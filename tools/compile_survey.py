@@ -42,8 +42,11 @@ def normalise(msg: str) -> str:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arch", choices=["x64", "x86"], default="x64")
-    ap.add_argument("--headers", choices=["decomp", "port"], default="decomp",
-                    help="decomp: only include/ and src/; port: port/include shims first")
+    ap.add_argument("--headers", choices=["decomp", "port", "aurora"], default="decomp",
+                    help="decomp: only include/ and src/; port: port/include shims first; "
+                         "aurora: port/include, then Aurora's include/, then the decomp's")
+    ap.add_argument("--aurora", default=str(REPO / "build/port-eval/aurora"),
+                    help="Aurora source checkout (for --headers aurora)")
     ap.add_argument("--files", choices=["game", "hsd", "all"], default="all")
     ap.add_argument("--obj", help="compile to objects in this directory instead of -fsyntax-only")
     ap.add_argument("--define", action="append", default=[])
@@ -74,8 +77,12 @@ def main():
         "-D_CRT_SECURE_NO_WARNINGS",
     ]
     inc = []
-    if args.headers == "port":
+    if args.headers in ("port", "aurora"):
         inc.append(str(REPO / "port/include"))
+        flags += ["-include", str(REPO / "port/include/port_prelude.h")]
+    if args.headers == "aurora":
+        inc.append(str(Path(args.aurora) / "include"))
+        flags.append("-DAURORA")
     inc += [str(REPO / "src"), str(REPO / "include")]
     for i in inc:
         flags += ["-I", i]
