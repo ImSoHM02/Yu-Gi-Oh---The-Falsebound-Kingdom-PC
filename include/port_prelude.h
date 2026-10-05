@@ -41,6 +41,18 @@
 #define fabsf port_ucrt_fabsf
 #include <math.h>
 #undef fabsf
+
+/*
+ * CodeWarrior treats a plain `inline` function as file-local. In C99 (clang's C
+ * mode) a plain `inline` definition emits nothing, and any call the optimizer
+ * does not inline fails to link (HSD's jobj.h alone has ~60 of these, e.g.
+ * HSD_JObjSetupMatrix). Make them static. The standard headers above were parsed
+ * before this point, so their own `inline`s are untouched.
+ */
+#ifndef __cplusplus
+#define inline static __inline
+#endif
+
 #define __fabsf(x) __builtin_fabsf(x)
 #define __fabs(x) __builtin_fabs(x)
 /* __frsqrte is declared by hand in src/game/math.c and used by its sqrtf; it is a

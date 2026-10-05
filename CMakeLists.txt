@@ -27,14 +27,25 @@ get_filename_component(DECOMP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 # ---------------------------------------------------------------------------
 set(AURORA_LIBS "")
 set(AURORA_INCLUDE "")
+if (PORT_AURORA_DIR)
+  # Headers are always used when a checkout is given, even without building the
+  # library (the 32-bit experiment: Dawn has no 32-bit Windows prebuilt).
+  set(AURORA_INCLUDE "${PORT_AURORA_DIR}/include")
+endif ()
 if (PORT_ENABLE_AURORA AND PORT_AURORA_DIR)
-  set(AURORA_ENABLE_DVD OFF CACHE BOOL "" FORCE)   # the game reads its own files
+  # Aurora's DVD layer (nod) reads GameCube/Wii disc images (iso, rvz...) through
+  # DVDOpen/DVDRead*; the game would then run against the user's own disc image.
+  option(PORT_AURORA_DVD "Build Aurora's nod-backed DVD layer" ON)
+  set(AURORA_ENABLE_DVD ${PORT_AURORA_DVD} CACHE BOOL "" FORCE)
   set(AURORA_ENABLE_THP OFF CACHE BOOL "" FORCE)   # not needed for the spike
   set(AURORA_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
   set(AURORA_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
   add_subdirectory("${PORT_AURORA_DIR}" aurora EXCLUDE_FROM_ALL)
-  set(AURORA_INCLUDE "${PORT_AURORA_DIR}/include")
-  set(AURORA_LIBS aurora::core aurora::gx aurora::vi aurora::main)
+  set(AURORA_LIBS aurora::core aurora::gx aurora::gd aurora::os aurora::pad aurora::mtx aurora::vi
+                  aurora::card aurora::si aurora::ms aurora::main)
+  if (PORT_AURORA_DVD)
+    list(APPEND AURORA_LIBS aurora::dvd)
+  endif ()
   include("${PORT_AURORA_DIR}/cmake/AuroraCopyRuntimeDLLs.cmake")
 endif ()
 
@@ -94,6 +105,9 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_
 add_library(port_glue STATIC src/compat.c)
 target_include_directories(port_glue PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" ${AURORA_INCLUDE} "${DECOMP_ROOT}/src" "${DECOMP_ROOT}/include")
 target_compile_definitions(port_glue PRIVATE TARGET_PC=1 AURORA=1 _CRT_SECURE_NO_WARNINGS)
+if (AURORA_LIBS)
+  target_link_libraries(port_glue PUBLIC ${AURORA_LIBS})
+endif ()
 
 # HSD archive loading experiment (no GPU, no Aurora needed)
 add_executable(archive_test src/archive_test.c)

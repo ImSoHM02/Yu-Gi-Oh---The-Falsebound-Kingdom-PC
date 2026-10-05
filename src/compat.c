@@ -37,18 +37,6 @@ double __frsqrte(double x)
     return 1.0 / sqrt(x);
 }
 
-/*
- * src/sysdolphin/baselib/util.h defines `inline float fabsf(float)` (C99 inline
- * definition, no external symbol). Calls the compiler does not inline need one.
- */
-float port_fabsf_external(float x)
-{
-    return __builtin_fabsf(x);
-}
-#if defined(_MSC_VER)
-#pragma comment(linker, "/alternatename:fabsf=port_fabsf_external")
-#endif
-
 /* ---- GX vertex arrays ---------------------------------------------------- */
 
 /*

@@ -49,8 +49,11 @@ MATH_RULES = [
             }
 """,
     ),
+    # `extern inline float sqrtf` only exists to reproduce two .rodata doubles
+    # (see the comment above it); on the host the C library's sqrtf is used.
+    Rule(r"extern inline float sqrtf\(float x\)", "static inline float port_unused_sqrtf(float x)"),
     # `double __frsqrte(double x);` is a CodeWarrior intrinsic declared by hand
-    # here; the PC prelude provides a real function instead.
+    # here; port/src/compat.c provides a real function instead.
 ]
 
 # ---------------------------------------------------------------------------
