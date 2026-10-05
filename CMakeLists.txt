@@ -69,32 +69,34 @@ add_custom_command(
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
 list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
 
-add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} ${GEN_OUT})
-set_target_properties(decomp_game PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
-
+# Everything that compiles decomp headers or sources shares one interface target.
 # Include order matters: port shims, then Aurora (replaces <dolphin/*.h>), then the
 # decomp (its own dolphin headers must stay behind Aurora's).
-target_include_directories(decomp_game PRIVATE
+add_library(decomp_env INTERFACE)
+target_include_directories(decomp_env INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   ${AURORA_INCLUDE}
   "${DECOMP_ROOT}/src"
   "${DECOMP_ROOT}/include"
   "${DECOMP_ROOT}/src/sysdolphin/baselib")   # generated debug.c includes "debug.h"
-target_compile_definitions(decomp_game PRIVATE
+target_compile_definitions(decomp_env INTERFACE
   TARGET_PC=1 AURORA=1 VERSION_GYFEA4 BUILD_VERSION=0 NDEBUG=1 _CRT_SECURE_NO_WARNINGS)
-
 # The decomp was written for CodeWarrior's C: calls to functions with no prototype
 # are accepted there (and a few units rely on it, see the report). clang rejects
 # them; keep building so the rest can be measured, but tools/compile_survey.py
 # --warn implicit-function-declaration lists every one (on 64-bit an implicit
 # `int` return truncates pointers, so they must be fixed, not ignored).
-if (MSVC)  # clang-cl and cl
-  target_compile_options(decomp_game PRIVATE /FI "${CMAKE_CURRENT_SOURCE_DIR}/include/port_prelude.h" /w
+if (MSVC)  # clang-cl
+  target_compile_options(decomp_env INTERFACE /FI "${CMAKE_CURRENT_SOURCE_DIR}/include/port_prelude.h" /w
     /clang:-Wno-implicit-function-declaration)
 else ()
-  target_compile_options(decomp_game PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/include/port_prelude.h" -w -fms-extensions
+  target_compile_options(decomp_env INTERFACE -include "${CMAKE_CURRENT_SOURCE_DIR}/include/port_prelude.h" -w -fms-extensions
     -Wno-implicit-function-declaration)
 endif ()
+
+add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} ${GEN_OUT})
+set_target_properties(decomp_game PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+target_link_libraries(decomp_game PUBLIC decomp_env)
 # main.c is `void main(void)` with the frame loop inside; the port supplies its own
 # loop (tick accumulator, Aurora events), so rename the game's entry point.
 set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_DEFINITIONS "main=game_main_original")
@@ -103,13 +105,25 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_
 # Port-side glue and tests
 # ---------------------------------------------------------------------------
 add_library(port_glue STATIC src/compat.c)
-target_include_directories(port_glue PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" ${AURORA_INCLUDE} "${DECOMP_ROOT}/src" "${DECOMP_ROOT}/include")
-target_compile_definitions(port_glue PRIVATE TARGET_PC=1 AURORA=1 _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(port_glue PUBLIC decomp_env)
 if (AURORA_LIBS)
   target_link_libraries(port_glue PUBLIC ${AURORA_LIBS})
 endif ()
 
-# HSD archive loading experiment (no GPU, no Aurora needed)
-add_executable(archive_test src/archive_test.c)
-target_include_directories(archive_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_compile_definitions(archive_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+# Type-description archive loader (prototype) and its host test. The test links the
+# decomp's own archive.c (unmodified) to show what the stock loader does on the host.
+add_library(port_dat STATIC src/dat_convert.c src/dat_hsd_types.c)
+target_link_libraries(port_dat PUBLIC decomp_env)
+target_include_directories(port_dat PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+# The HSD code runs matrix math through Aurora's (plain C) mtx library; compile it in
+# directly so the test also works for the 32-bit build, where Aurora itself is not built.
+file(GLOB AURORA_MTX_SRC CONFIGURE_DEPENDS "${PORT_AURORA_DIR}/lib/dolphin/mtx/*.c")
+add_executable(archive_test src/archive_test.c ${AURORA_MTX_SRC})
+# decomp_game provides the stock HSD loader (archive.c) and the HSD object code the test runs on
+# the converted data. The remaining SDK references (GX, OS, VI...) are not needed by the code
+# paths the test executes; unresolved symbols are tolerated at link time on purpose.
+target_link_libraries(archive_test PRIVATE port_dat decomp_game decomp_env)
+if (MSVC)
+  target_link_options(archive_test PRIVATE /FORCE:UNRESOLVED)
+endif ()
