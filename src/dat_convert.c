@@ -25,6 +25,13 @@ typedef struct Chunk {
     uint8_t mem[1];
 } Chunk;
 
+typedef struct ArrRec {
+    uint32_t start;
+    uint32_t n;
+    const DatType* type;
+    void* dst;
+} ArrRec;
+
 typedef struct Fixup {
     uint8_t* slot;
     uint32_t tgt;
@@ -38,12 +45,16 @@ struct DatCtx {
     uint32_t data_size;
     uint32_t nb_reloc;
     uint32_t* reloc;
+    uint32_t* targets;        /* sorted unique values the relocated slots point at */
+    uint32_t ntargets;
     uint8_t* reloc_bits;
     uint8_t* consumed_bits;
     const DatType** typeat;   /* per 4-byte word: type of the single object converted there */
     void** hostat;            /* per 4-byte word: its host address */
     Fixup* fix;
     size_t nfix, cfix;
+    ArrRec* arrs;             /* arrays converted so far (shared tails are aliased, not converted twice) */
+    size_t narrs, carrs;
     uint32_t nb_public;
     uint32_t* pub;            /* pairs: offset, symbol */
     const char* symbols;
@@ -82,6 +93,12 @@ static void* arena_alloc(DatCtx* c, size_t n)
     return p;
 }
 
+static int u32_cmp(const void* a, const void* b)
+{
+    uint32_t x = *(const uint32_t*)a, y = *(const uint32_t*)b;
+    return x < y ? -1 : x > y;
+}
+
 DatCtx* dat_open(uint8_t* file, size_t file_size, int in_place)
 {
     DatCtx* c;
@@ -106,6 +123,16 @@ DatCtx* dat_open(uint8_t* file, size_t file_size, int in_place)
         c->reloc[i] = o;
         if (o + 4 <= ds) setbit(c->reloc_bits, o / 4);
     }
+    /* sorted unique pointer targets: the end of an array of unknown length is the next one */
+    c->targets = (uint32_t*)malloc((nr ? nr : 1) * 4);
+    for (i = 0; i < nr; i++) {
+        uint32_t o = c->reloc[i];
+        c->targets[i] = (o + 4 <= ds) ? be32(file + 0x20 + o) : 0xFFFFFFFFu;
+    }
+    qsort(c->targets, nr, 4, u32_cmp);
+    c->ntargets = 0;
+    for (i = 0; i < nr; i++)
+        if (c->targets[i] != 0xFFFFFFFFu && (c->ntargets == 0 || c->targets[c->ntargets - 1] != c->targets[i])) c->targets[c->ntargets++] = c->targets[i];
     off += nr * 4;
     c->nb_public = np;
     c->pub = (uint32_t*)malloc((np ? np : 1) * 8);
@@ -127,8 +154,8 @@ void dat_close(DatCtx* c)
     if (!c) return;
     ch = c->chunks;
     while (ch) { Chunk* n = ch->next; free(ch); ch = n; }
-    free(c->reloc); free(c->reloc_bits); free(c->consumed_bits); free(c->typeat); free(c->hostat);
-    free(c->fix); free(c->pub); free(c->memo); free(c->ranges); free(c);
+    free(c->reloc); free(c->targets); free(c->reloc_bits); free(c->consumed_bits); free(c->typeat); free(c->hostat);
+    free(c->fix); free(c->arrs); free(c->pub); free(c->memo); free(c->ranges); free(c);
 }
 
 const uint8_t* dat_data(const DatCtx* c) { return c->data; }
@@ -238,25 +265,68 @@ static void write_scalar(DatCtx* c, const DatField* f, uint32_t off, uint8_t* ds
 
 static int slot_is_reloc(const DatCtx* c, uint32_t slot) { return slot % 4 == 0 && slot + 4 <= c->data_size && bit(c->reloc_bits, slot / 4); }
 
+/* Elements of `t` from tgt to the next pointer target (or the end of the data). */
+static int extent_count(const DatCtx* c, uint32_t tgt, int elem_size)
+{
+    uint32_t lo = 0, hi = c->ntargets, end;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2;
+        if (c->targets[mid] > tgt) hi = mid; else lo = mid + 1;
+    }
+    end = lo < c->ntargets ? c->targets[lo] : c->data_size;
+    return (int)((end - tgt) / (uint32_t)elem_size);
+}
+
+static const ArrRec* arr_starting_at(const DatCtx* c, const DatType* t, uint32_t off)
+{
+    size_t k;
+    for (k = 0; k < c->narrs; k++)
+        if (c->arrs[k].type == t && c->arrs[k].start == off) return &c->arrs[k];
+    return NULL;
+}
+
+/*
+ * Arrays of unknown length (vertex lists end in a sentinel element) can be shared by several owners in
+ * overlapping ways: one list may be the tail of another. Reading a sentinel out of data that was already
+ * converted in place would fail, so overlaps are resolved first:
+ *   - a start inside an array converted earlier is an alias into it;
+ *   - an array that runs into the start of one converted earlier takes its elements over.
+ */
 static void* convert_array(DatCtx* c, const DatType* t, uint32_t tgt, int n)
 {
     void* out;
-    int i;
+    const ArrRec* tail = NULL;
+    int i, n_own, n_tail = 0;
     MemoEntry* m = memo_find(c, tgt, 2, t);
+    size_t k;
     if (m) return m->dst;
+    for (k = 0; k < c->narrs; k++) {
+        const ArrRec* a = &c->arrs[k];
+        if (a->type == t && tgt > a->start && tgt < a->start + a->n * t->file_size && (tgt - a->start) % t->file_size == 0)
+            return (uint8_t*)a->dst + (size_t)((tgt - a->start) / t->file_size) * t->host_size;
+    }
     if (n < 0) {
         n = 0;
-        while (tgt + (uint64_t)(n + 1) * t->file_size <= c->data_size && t->is_end && !t->is_end(c->data + tgt + n * t->file_size)) n++;
-        n++; /* include the terminating element */
+        for (;;) {
+            if (tgt + (uint64_t)(n + 1) * t->file_size > c->data_size) break;
+            if (t->is_end && t->is_end(c->data + tgt + n * t->file_size)) { n++; break; }
+            n++;
+            if ((tail = arr_starting_at(c, t, tgt + (uint32_t)n * t->file_size)) != NULL) { n_tail = (int)tail->n; break; }
+        }
     }
+    n_own = n;
+    n += n_tail;
     if (n <= 0 || tgt + (uint64_t)n * t->file_size > c->data_size) return NULL;
     out = c->in_place ? (void*)(c->data + tgt) : arena_alloc(c, (size_t)n * t->host_size);
     memo_put(c, tgt, 2, t, out);
+    if (c->narrs == c->carrs) { c->carrs = c->carrs ? c->carrs * 2 : 64; c->arrs = (ArrRec*)realloc(c->arrs, c->carrs * sizeof(ArrRec)); }
+    c->arrs[c->narrs].start = tgt; c->arrs[c->narrs].n = (uint32_t)n; c->arrs[c->narrs].type = t; c->arrs[c->narrs].dst = out; c->narrs++;
     range_add(c, tgt, (uint32_t)n * t->file_size, t);
-    for (i = 0; i < n; i++) {
+    for (i = 0; i < n_own; i++) {
         convert_fields(c, t, tgt + i * t->file_size, (uint8_t*)out + (size_t)i * t->host_size);
         c->st.objects++;
     }
+    if (tail && !c->in_place) memcpy((uint8_t*)out + (size_t)n_own * t->host_size, tail->dst, (size_t)n_tail * t->host_size);
     return out;
 }
 
@@ -280,7 +350,7 @@ static void convert_pointer(DatCtx* c, const DatField* f, uint32_t off, uint8_t*
         out = convert_obj(c, f->target, tgt);
         break;
     case DP_OBJ_ARRAY:
-        out = convert_array(c, f->target, tgt, f->count ? f->count(dst) : -1);
+        out = convert_array(c, f->target, tgt, f->count ? f->count(dst) : f->extent ? extent_count(c, tgt, f->target->file_size) : -1);
         break;
     case DP_PTR_ARRAY:
     case DP_PTR_ARRAY_OF_ARRAYS: {

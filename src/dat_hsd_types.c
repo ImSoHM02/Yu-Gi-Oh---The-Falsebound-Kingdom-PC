@@ -22,6 +22,7 @@
 #include <sysdolphin/baselib/mobj.h>
 #include <sysdolphin/baselib/pobj.h>
 #include <sysdolphin/baselib/robj.h>
+#include <sysdolphin/baselib/spline.h>
 #include <sysdolphin/baselib/tobj.h>
 #include <sysdolphin/baselib/wobj.h>
 
@@ -31,6 +32,8 @@
 #define SCC(T, m, off, kind, n, cond) { (off), (uint16_t)offsetof(T, m), (kind), (n), 0, NULL, NULL, (cond), #m }
 #define PT(T, m, off, mode, target, count, cond) \
     { (off), (uint16_t)offsetof(T, m), DK_PTR, 1, (mode), (target), (count), (cond), #m }
+#define PTX(T, m, off, mode, target) \
+    { (off), (uint16_t)offsetof(T, m), DK_PTR, 1, (mode), (target), NULL, NULL, #m, 1 }
 #define TYPE(name, fsize, T, fields, endfn) \
     const DatType name = { #T, (fsize), (uint16_t)sizeof(T), fields, (int)(sizeof(fields) / sizeof((fields)[0])), endfn }
 
@@ -41,7 +44,7 @@ extern const DatType T_Joint, T_DObjDesc, T_MObjDesc, T_Material, T_PEDesc, T_TO
     T_TexLODDesc, T_TObjTevDesc, T_PObjDesc, T_VtxDesc, T_EnvelopeDesc, T_ShapeSetDesc, T_AnimJoint, T_AObjDesc,
     T_FObjDesc, T_RObjAnimJoint, T_MatAnimJoint, T_MatAnim, T_TexAnim, T_RenderAnim, T_ChanAnim, T_ShapeAnimJoint,
     T_ShapeAnimDObj, T_ShapeAnim, T_RObjDesc, T_IKHintDesc, T_CObjDesc, T_WObjDesc, T_CameraAnim, T_WObjAnim,
-    T_Mtx, T_Vec3, T_ModelSetDesc, T_SceneCamera, T_SceneData;
+    T_Mtx, T_Vec3, T_ModelSetDesc, T_SceneCamera, T_SceneData, T_RvalueList, T_ExpDesc, T_ByteCodeExpDesc, T_Spline, T_F32, T_F32x5;
 
 /* ---- small helper types ----------------------------------------------------- */
 static const DatField F_Vec3[] = { SC(Vec3, x, 0, DK_F32, 3) };
@@ -50,6 +53,36 @@ TYPE(T_Vec3, 0xC, Vec3, F_Vec3, NULL);
 typedef struct HostMtx { Mtx m; } HostMtx;
 static const DatField F_Mtx[] = { SC(HostMtx, m, 0, DK_F32, 12) };
 TYPE(T_Mtx, 0x30, HostMtx, F_Mtx, NULL);
+
+/* ---- splines (path animation): control points and arc-length tables of unknown length -------------- */
+typedef struct HostF32 { f32 v; } HostF32;
+typedef struct HostF32x5 { f32 v[5]; } HostF32x5;
+static const DatField F_F32[] = { SC(HostF32, v, 0, DK_F32, 1) };
+TYPE(T_F32, 4, HostF32, F_F32, NULL);
+static const DatField F_F32x5[] = { SC(HostF32x5, v, 0, DK_F32, 5) };
+TYPE(T_F32x5, 0x14, HostF32x5, F_F32x5, NULL);
+/* element counts follow how splGetSplinePoint / splArcLength* index the arrays */
+static int c_spline_cv(const void* p)
+{
+    const HSD_Spline* sp = (const HSD_Spline*)p;
+    switch (sp->type) {
+    case 0: return sp->numcv;
+    case 1: return (sp->numcv - 1) * 3 + 1;   /* bezier: 3 control points per segment, plus the first */
+    default: return sp->numcv + 2;            /* b-spline, cardinal: one before and one after the span */
+    }
+}
+static int c_spline_seglen(const void* p) { return ((const HSD_Spline*)p)->numcv; }
+static int c_spline_segpoly(const void* p) { return ((const HSD_Spline*)p)->numcv - 1; }
+static const DatField F_Spline[] = {
+    SC(HSD_Spline, type, 0x00, DK_U8, 1),
+    SC(HSD_Spline, numcv, 0x02, DK_S16, 1),
+    SC(HSD_Spline, tension, 0x04, DK_F32, 1),
+    PT(HSD_Spline, cv, 0x08, DP_OBJ_ARRAY, &T_Vec3, c_spline_cv, NULL),
+    SC(HSD_Spline, totalLength, 0x0C, DK_F32, 1),
+    PT(HSD_Spline, segLength, 0x10, DP_OBJ_ARRAY, &T_F32, c_spline_seglen, NULL),
+    PT(HSD_Spline, segPoly, 0x14, DP_OBJ_ARRAY, &T_F32x5, c_spline_segpoly, NULL),
+};
+TYPE(T_Spline, 0x18, HSD_Spline, F_Spline, NULL);
 
 /* ---- joint tree -------------------------------------------------------------- */
 static int c_joint_dobj(const void* p) { return !(((const HSD_Joint*)p)->flags & (JOBJ_PTCL | JOBJ_SPLINE)); }
@@ -61,7 +94,7 @@ static const DatField F_Joint[] = {
     PT(HSD_Joint, child, 0x08, DP_OBJ, &T_Joint, NULL, NULL),
     PT(HSD_Joint, next, 0x0C, DP_OBJ, &T_Joint, NULL, NULL),
     PT(HSD_Joint, u.dobjdesc, 0x10, DP_OBJ, &T_DObjDesc, NULL, c_joint_dobj),
-    PT(HSD_Joint, u.spline, 0x10, DP_UNTYPED, NULL, NULL, c_joint_spline),
+    PT(HSD_Joint, u.spline, 0x10, DP_OBJ, &T_Spline, NULL, c_joint_spline),
     PT(HSD_Joint, u.ptcl, 0x10, DP_UNTYPED, NULL, NULL, c_joint_ptcl),
     SC(HSD_Joint, rotation, 0x14, DK_F32, 3),
     SC(HSD_Joint, scale, 0x20, DK_F32, 3),
@@ -212,6 +245,7 @@ static const DatField F_VtxDesc[] = {
 TYPE(T_VtxDesc, 0x18, HSD_VtxDescList, F_VtxDesc, is_end_vtx);
 
 ISEND_WORD0(is_end_null, 0)
+#define ISEND_WORD1(name) static int name(const uint8_t* e) { return ((uint32_t)e[4] << 24 | (uint32_t)e[5] << 16 | (uint32_t)e[6] << 8 | e[7]) == 0; }
 static const DatField F_EnvelopeDesc[] = {
     PT(HSD_EnvelopeDesc, joint, 0x00, DP_OBJ, &T_Joint, NULL, NULL),
     SC(HSD_EnvelopeDesc, weight, 0x04, DK_F32, 1),
@@ -335,13 +369,33 @@ static int c_robj_limit(const void* p) { return RTYPE(p) == REFTYPE_LIMIT; }
 static const DatField F_RObjDesc[] = {
     PT(HSD_RObjDesc, next, 0x00, DP_OBJ, &T_RObjDesc, NULL, NULL),
     SC(HSD_RObjDesc, flags, 0x04, DK_U32, 1),
-    PT(HSD_RObjDesc, u.exp, 0x08, DP_UNTYPED, NULL, NULL, c_robj_exp),
-    PT(HSD_RObjDesc, u.bcexp, 0x08, DP_UNTYPED, NULL, NULL, c_robj_bc),
+    PT(HSD_RObjDesc, u.exp, 0x08, DP_OBJ, &T_ExpDesc, NULL, c_robj_exp),
+    PT(HSD_RObjDesc, u.bcexp, 0x08, DP_OBJ, &T_ByteCodeExpDesc, NULL, c_robj_bc),
     PT(HSD_RObjDesc, u.ik_hint, 0x08, DP_OBJ, &T_IKHintDesc, NULL, c_robj_ik),
     PT(HSD_RObjDesc, u.joint, 0x08, DP_ID, NULL, NULL, c_robj_joint),
     SCC(HSD_RObjDesc, u.limit, 0x08, DK_F32, 1, c_robj_limit),
 };
 TYPE(T_RObjDesc, 0x0C, HSD_RObjDesc, F_RObjDesc, NULL);
+
+/* Constraint inputs: array of {flags, joint} until joint == NULL. The joint is an ID key (HSD_IDGetData). */
+ISEND_WORD1(is_end_rvalue)
+static const DatField F_RvalueList[] = {
+    SC(HSD_RvalueList, flags, 0x00, DK_U32, 1),
+    PT(HSD_RvalueList, joint, 0x04, DP_ID, NULL, NULL, NULL),
+};
+TYPE(T_RvalueList, 0x08, HSD_RvalueList, F_RvalueList, is_end_rvalue);
+
+static const DatField F_ExpDesc[] = {
+    PT(HSD_ExpDesc, func, 0x00, DP_UNTYPED, NULL, NULL, NULL),   /* host function pointer: not stored in the archive */
+    PT(HSD_ExpDesc, rvalue, 0x04, DP_OBJ_ARRAY, &T_RvalueList, NULL, NULL),
+};
+TYPE(T_ExpDesc, 0x08, HSD_ExpDesc, F_ExpDesc, NULL);
+
+static const DatField F_ByteCodeExpDesc[] = {
+    PT(HSD_ByteCodeExpDesc, bytecode, 0x00, DP_BLOB, NULL, NULL, NULL),   /* byte stream (operands built with shifts in bytecode.c) */
+    PT(HSD_ByteCodeExpDesc, rvalue, 0x04, DP_OBJ_ARRAY, &T_RvalueList, NULL, NULL),
+};
+TYPE(T_ByteCodeExpDesc, 0x08, HSD_ByteCodeExpDesc, F_ByteCodeExpDesc, NULL);
 
 static const DatField F_IKHintDesc[] = { SC(HSD_IKHintDesc, bone_length, 0x00, DK_F32, 2) };
 TYPE(T_IKHintDesc, 0x08, HSD_IKHintDesc, F_IKHintDesc, NULL);
@@ -413,6 +467,6 @@ const DatType* const dat_hsd_all_types[] = {
     &T_TexLODDesc, &T_TObjTevDesc, &T_PObjDesc, &T_VtxDesc, &T_EnvelopeDesc, &T_ShapeSetDesc, &T_AnimJoint, &T_AObjDesc,
     &T_FObjDesc, &T_RObjAnimJoint, &T_MatAnimJoint, &T_MatAnim, &T_TexAnim, &T_RenderAnim, &T_ChanAnim, &T_ShapeAnimJoint,
     &T_ShapeAnimDObj, &T_ShapeAnim, &T_RObjDesc, &T_IKHintDesc, &T_CObjDesc, &T_WObjDesc, &T_CameraAnim, &T_WObjAnim,
-    &T_Mtx, &T_Vec3, &T_ModelSetDesc, &T_SceneCamera, &T_SceneData,
+    &T_Mtx, &T_Vec3, &T_ModelSetDesc, &T_SceneCamera, &T_SceneData, &T_RvalueList, &T_ExpDesc, &T_ByteCodeExpDesc, &T_Spline, &T_F32, &T_F32x5,
 };
 const int dat_hsd_all_types_count = (int)(sizeof(dat_hsd_all_types) / sizeof(dat_hsd_all_types[0]));

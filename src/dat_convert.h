@@ -56,6 +56,7 @@ typedef struct DatField {
     DatCountFn count;      /* element count / blob length; NULL = terminated */
     DatCondFn cond;        /* field is valid only when this returns non-zero (union members) */
     const char* name;
+    uint8_t extent;        /* DP_OBJ_ARRAY without count/terminator: runs until the next address any pointer refers to */
 } DatField;
 
 struct DatType {
