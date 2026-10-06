@@ -110,11 +110,27 @@ if (AURORA_LIBS)
   target_link_libraries(port_glue PUBLIC ${AURORA_LIBS})
 endif ()
 
-# Type-description archive loader (prototype) and its host test. The test links the
-# decomp's own archive.c (unmodified) to show what the stock loader does on the host.
-add_library(port_dat STATIC src/dat_convert.c src/dat_hsd_types.c)
+# Type-description archive loader and its host test. The descriptor tables are generated from the DAT_*
+# annotations of the decomp headers (tools/gen_dat_types.py, input tools/dat_types.toml) into the build
+# directory whenever one of those headers changes; the generator runs clang over them, so it needs the
+# compiler's own MSVC environment (the same one this build runs in). The test links the decomp's own
+# archive.c (unmodified) to show what the stock loader does on the host.
+set(DAT_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/dat_gen")
+file(GLOB_RECURSE DAT_GEN_HEADERS CONFIGURE_DEPENDS "${DECOMP_ROOT}/include/*.h" "${DECOMP_ROOT}/src/*.h")
+set(DAT_GEN_ARGS --out-dir "${DAT_GEN_DIR}" --clang "${CMAKE_C_COMPILER}")
+if (PORT_AURORA_DIR)
+  list(APPEND DAT_GEN_ARGS --aurora "${PORT_AURORA_DIR}")
+endif ()
+add_custom_command(
+  OUTPUT "${DAT_GEN_DIR}/dat_types_gen.c" "${DAT_GEN_DIR}/dat_types_gen.h"
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dat_types.py" ${DAT_GEN_ARGS}
+          --listing "${DAT_GEN_DIR}/dat_types_listing.txt"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dat_types.py" "${CMAKE_CURRENT_SOURCE_DIR}/tools/dat_types.toml"
+          "${CMAKE_CURRENT_SOURCE_DIR}/include/port_prelude.h" ${DAT_GEN_HEADERS}
+  COMMENT "Generating archive type descriptors from the DAT_* annotations")
+add_library(port_dat STATIC src/dat_convert.c src/dat_helpers.c "${DAT_GEN_DIR}/dat_types_gen.c")
 target_link_libraries(port_dat PUBLIC decomp_env)
-target_include_directories(port_dat PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(port_dat PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${DAT_GEN_DIR}")
 
 # The HSD code runs matrix math through Aurora's (plain C) mtx library; compile it in
 # directly so the test also works for the 32-bit build, where Aurora itself is not built.

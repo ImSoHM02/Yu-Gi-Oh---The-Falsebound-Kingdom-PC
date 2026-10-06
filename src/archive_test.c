@@ -25,7 +25,7 @@
 #include <sysdolphin/baselib/pobj.h>
 
 #include "dat_convert.h"
-#include "dat_hsd_types.h"
+#include "dat_types_gen.h"
 
 #undef snprintf   /* the decomp prelude renames it (unit_8009C110.c declares its own); this file wants libc's */
 
@@ -437,8 +437,8 @@ int main(int argc, char** argv)
     printf("pointer width %zu bytes, host is little-endian\n", sizeof(void*));
     printf("selfcheck of the type descriptions against this build's struct layouts:\n");
     {
-        int bad = dat_selfcheck(dat_hsd_all_types, dat_hsd_all_types_count, 0);
-        printf("  %d types, %d mismatches%s\n", dat_hsd_all_types_count, bad,
+        int bad = dat_selfcheck(dat_all_types, dat_all_types_count, 0);
+        printf("  %d types, %d mismatches%s\n", dat_all_types_count, bad,
                sizeof(void*) == 4 ? " (4-byte pointers: file offsets must equal offsetof)" : " (8-byte pointers: layouts legitimately differ, not checked)");
     }
 
