@@ -11,6 +11,8 @@
 #include <dolphin/gx.h>
 #include <dolphin/card.h>
 
+#include "dat_convert.h"
+
 #undef GXSetArray
 #undef CARDInit
 
@@ -28,15 +30,24 @@ double __frsqrte(double x)
 /* ---- GX vertex arrays ---------------------------------------------------- */
 
 /*
- * Aurora's GXSetArray needs (size, little-endian flag). HSD only passes
- * (attr, base, stride). A real implementation keeps a registry of loaded model
- * archives (base, length, endianness after conversion) and returns the bytes
- * from `base` to the end of the owning allocation. Spike: registry not built;
- * report 0x10000 bytes, little-endian = converted data (see spike-report.md).
+ * Aurora's GXSetArray needs (size, little-endian flag); HSD only passes (attr, base, stride).
+ * Vertex arrays that come out of a model archive stay in the archive's byte order (big-endian,
+ * the GPU path reads them as the console does) and the archive loader (dat_convert) records how
+ * far each one extends (dat_blob_extent: up to the next thing the archive points at; checked
+ * against the display lists of every model on the disc by `archive_test --check-extents`).
+ * An array that is not one of those (built by game code at run time, which would be host order)
+ * is not known here: it keeps the spike's guess of 64 KiB, little-endian. UNVERIFIED: nothing
+ * has drawn through Aurora yet.
  */
 void port_GXSetArray(GXAttr attr, const void* base, u8 stride)
 {
-    GXSetArray(attr, base, 0x10000u, stride, true);
+    size_t extent = dat_blob_extent(base);
+
+    if (extent != 0) {
+        GXSetArray(attr, base, (u32)extent, stride, false);
+    } else {
+        GXSetArray(attr, base, 0x10000u, stride, true);
+    }
 }
 
 void port_CARDInit(void)

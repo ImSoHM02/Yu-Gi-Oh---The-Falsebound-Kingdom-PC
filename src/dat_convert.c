@@ -1,4 +1,4 @@
-/* See dat_convert.h. Spike quality: no error recovery beyond counting what does not fit. */
+/* See dat_convert.h. No error recovery beyond counting what does not fit. */
 #include "dat_convert.h"
 
 #include <stdio.h>
@@ -66,7 +66,14 @@ struct DatCtx {
     int ranges_sorted;
     Chunk* chunks;
     DatStats st;
+    int flat;                 /* TPL style: no header and no relocation table, every non-zero pointer slot is an offset from the start of the file */
+    uint32_t* ext;            /* DP_BLOB fields with `extent`: pairs (data offset, length), sorted on first use */
+    size_t next, cext;
+    int ext_sorted;
+    struct DatCtx* live_next; /* contexts that are open, for dat_blob_extent */
 };
+
+static DatCtx* g_live;
 
 static uint32_t be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 static uint16_t be16(const uint8_t* p) { return (uint16_t)(p[0] << 8 | p[1]); }
@@ -145,17 +152,45 @@ DatCtx* dat_open(uint8_t* file, size_t file_size, int in_place)
     c->memo_cap = 1u << 12;
     c->memo = (MemoEntry*)calloc(c->memo_cap, sizeof(MemoEntry));
     c->st.reloc_total = nr;
+    c->live_next = g_live;
+    g_live = c;
+    return c;
+}
+
+DatCtx* dat_open_flat(uint8_t* file, size_t file_size)
+{
+    DatCtx* c;
+
+    if (file_size < 4 || file_size > 0x7FFFFFF0u) return NULL;
+    c = (DatCtx*)calloc(1, sizeof(DatCtx));
+    c->file = file; c->file_size = file_size; c->flat = 1;
+    c->data = file; c->data_size = (uint32_t)file_size;
+    c->reloc = (uint32_t*)malloc(4);
+    c->targets = (uint32_t*)malloc(4);
+    c->reloc_bits = (uint8_t*)calloc((c->data_size / 4 + 8) / 8 + 1, 1);
+    c->consumed_bits = (uint8_t*)calloc((c->data_size / 4 + 8) / 8 + 1, 1);
+    c->typeat = (const DatType**)calloc(c->data_size / 4 + 2, sizeof(void*));
+    c->hostat = (void**)calloc(c->data_size / 4 + 2, sizeof(void*));
+    c->pub = (uint32_t*)malloc(8);
+    c->symbols = "";
+    c->memo_cap = 1u << 12;
+    c->memo = (MemoEntry*)calloc(c->memo_cap, sizeof(MemoEntry));
+    c->live_next = g_live;
+    g_live = c;
     return c;
 }
 
 void dat_close(DatCtx* c)
 {
     Chunk* ch;
+    DatCtx** pp;
     if (!c) return;
+    for (pp = &g_live; *pp; pp = &(*pp)->live_next)
+        if (*pp == c) { *pp = c->live_next; break; }
     ch = c->chunks;
     while (ch) { Chunk* n = ch->next; free(ch); ch = n; }
     free(c->reloc); free(c->targets); free(c->reloc_bits); free(c->consumed_bits); free(c->typeat); free(c->hostat);
-    free(c->fix); free(c->arrs); free(c->pub); free(c->memo); free(c->ranges); free(c);
+    free(c->fix); free(c->arrs); free(c->pub); free(c->memo); free(c->ranges); free(c->ext); free(c);
 }
 
 const uint8_t* dat_data(const DatCtx* c) { return c->data; }
@@ -265,6 +300,13 @@ static void write_scalar(DatCtx* c, const DatField* f, uint32_t off, uint8_t* ds
 
 static int slot_is_reloc(const DatCtx* c, uint32_t slot) { return slot % 4 == 0 && slot + 4 <= c->data_size && bit(c->reloc_bits, slot / 4); }
 
+/* Does the word at `slot` hold a pointer? An HSD archive says so in its relocation table; a flat file by being non-zero. */
+static int slot_is_ptr(const DatCtx* c, uint32_t slot)
+{
+    if (c->flat) return slot + 4 <= c->data_size && be32(c->data + slot) != 0;
+    return slot_is_reloc(c, slot);
+}
+
 /* Elements of `t` from tgt to the next pointer target (or the end of the data). */
 static int extent_count(const DatCtx* c, uint32_t tgt, int elem_size)
 {
@@ -275,6 +317,48 @@ static int extent_count(const DatCtx* c, uint32_t tgt, int elem_size)
     }
     end = lo < c->ntargets ? c->targets[lo] : c->data_size;
     return (int)((end - tgt) / (uint32_t)elem_size);
+}
+
+/* ---- blob extents (vertex arrays) ----------------------------------------------- */
+
+static void ext_add(DatCtx* c, uint32_t off, uint32_t len)
+{
+    if (c->next == c->cext) {
+        c->cext = c->cext ? c->cext * 2 : 256;
+        c->ext = (uint32_t*)realloc(c->ext, c->cext * 2 * sizeof(uint32_t));
+    }
+    c->ext[c->next * 2] = off;
+    c->ext[c->next * 2 + 1] = len;
+    c->next++;
+    c->ext_sorted = 0;
+    c->st.extents++;
+}
+
+static int ext_cmp(const void* a, const void* b)
+{
+    uint32_t x = *(const uint32_t*)a, y = *(const uint32_t*)b;
+    return x < y ? -1 : x > y;
+}
+
+size_t dat_blob_extent(const void* p)
+{
+    DatCtx* c;
+    const uint8_t* q = (const uint8_t*)p;
+
+    for (c = g_live; c; c = c->live_next) {
+        size_t lo, hi;
+        uint32_t off;
+        if (q < c->data || q >= c->data + c->data_size) continue;
+        if (!c->ext_sorted) { qsort(c->ext, c->next, 2 * sizeof(uint32_t), ext_cmp); c->ext_sorted = 1; }
+        off = (uint32_t)(q - c->data);
+        lo = 0; hi = c->next;
+        while (lo < hi) {
+            size_t mid = (lo + hi) / 2;
+            if (c->ext[mid * 2] < off) lo = mid + 1; else hi = mid;
+        }
+        return lo < c->next && c->ext[lo * 2] == off ? c->ext[lo * 2 + 1] : 0;
+    }
+    return 0;
 }
 
 static const ArrRec* arr_starting_at(const DatCtx* c, const DatType* t, uint32_t off)
@@ -334,7 +418,7 @@ static void convert_pointer(DatCtx* c, const DatField* f, uint32_t off, uint8_t*
 {
     uint32_t slot = off + f->file_off;
     uint32_t tgt = be32(c->data + slot);
-    int rel = slot_is_reloc(c, slot);
+    int rel = slot_is_ptr(c, slot);
     void* out = NULL;
 
     if (!rel) {
@@ -362,7 +446,7 @@ static void convert_pointer(DatCtx* c, const DatField* f, uint32_t off, uint8_t*
         n = f->count ? f->count(dst) : -1;
         if (n < 0) {
             n = 0;
-            while (tgt + (n + 1) * 4 <= c->data_size && (slot_is_reloc(c, tgt + n * 4) || be32(c->data + tgt + n * 4) != 0)) n++;
+            while (tgt + (n + 1) * 4 <= c->data_size && (slot_is_ptr(c, tgt + n * 4) || be32(c->data + tgt + n * 4) != 0)) n++;
             n++; /* the NULL terminator */
         }
         if (n <= 0 || tgt + (uint64_t)n * 4 > c->data_size) { out = NULL; break; }
@@ -372,7 +456,7 @@ static void convert_pointer(DatCtx* c, const DatField* f, uint32_t off, uint8_t*
             uint32_t eslot = tgt + i * 4;
             uint32_t et = be32(c->data + eslot);
             void* ep = NULL;
-            if (slot_is_reloc(c, eslot)) {
+            if (slot_is_ptr(c, eslot)) {
                 setbit(c->consumed_bits, eslot / 4);
                 if (et < c->data_size) {
                     if (f->mode == DP_PTR_ARRAY_OF_ARRAYS) ep = convert_array(c, t, et, -1);
@@ -388,6 +472,7 @@ static void convert_pointer(DatCtx* c, const DatField* f, uint32_t off, uint8_t*
         out = c->data + tgt;
         c->st.blobs++;
         if (n > 0 && tgt + (uint64_t)n <= c->data_size) c->st.blob_bytes_known += (uint32_t)n;
+        if (f->extent) ext_add(c, tgt, (uint32_t)extent_count(c, tgt, 1));
         break;
     }
     case DP_STRING:
@@ -539,4 +624,54 @@ int dat_selfcheck(const DatType* const* types, int ntypes, int verbose)
         if (verbose) printf("  type %-18s file 0x%03X host 0x%03X fields %d\n", t->name, t->file_size, t->host_size, t->nfields);
     }
     return bad;
+}
+
+static void dig_mix(uint64_t* h, uint64_t v) { *h ^= v + 0x9E3779B97F4A7C15ull + (*h << 6) + (*h >> 2); }
+
+/*
+ * A pointer into the data or into the converted structs hashes as its offset, anything else as it is, so the value
+ * does not depend on where the allocator put things. The converted structs are the arena chunks in allocation order
+ * (host layout) or, converting in place, the data itself.
+ */
+uint64_t dat_digest(const DatCtx* c)
+{
+    uint64_t h = 1469598103934665603ull;
+    uint64_t dlo = (uint64_t)(uintptr_t)c->data, dhi = dlo + c->data_size;
+
+    if (c->in_place || c->flat) {
+        uint32_t off;
+        for (off = 0; off + 4 <= c->data_size; off += 4) {
+            uint32_t w;
+            memcpy(&w, c->data + off, 4);
+            dig_mix(&h, (w >= dlo && w < dhi) ? 0xDA7A000000000000ull | (w - dlo) : w);
+        }
+    }
+    if (!c->in_place) {
+        const Chunk* ch;
+        const Chunk** order;
+        uint64_t* base;
+        size_t n = 0, i, acc = 0;
+        for (ch = c->chunks; ch; ch = ch->next) n++;
+        order = (const Chunk**)malloc((n ? n : 1) * sizeof(*order));
+        base = (uint64_t*)malloc((n ? n : 1) * sizeof(*base));
+        for (ch = c->chunks, i = n; ch; ch = ch->next) order[--i] = ch;   /* oldest first */
+        for (i = 0; i < n; i++) { base[i] = acc; acc += order[i]->used; }
+        for (i = 0; i < n; i++) {
+            size_t off, k;
+            for (off = 0; off + 8 <= order[i]->used; off += 8) {
+                uint64_t w;
+                int hit = 0;
+                memcpy(&w, order[i]->mem + off, 8);
+                if (w >= dlo && w < dhi) { dig_mix(&h, 0xDA7A000000000000ull | (w - dlo)); continue; }
+                for (k = 0; k < n; k++) {
+                    uint64_t lo = (uint64_t)(uintptr_t)order[k]->mem;
+                    if (w >= lo && w < lo + order[k]->used) { dig_mix(&h, 0xA4E7A00000000000ull | (base[k] + (w - lo))); hit = 1; break; }
+                }
+                if (!hit) dig_mix(&h, w);
+            }
+        }
+        free(order);
+        free(base);
+    }
+    return h;
 }

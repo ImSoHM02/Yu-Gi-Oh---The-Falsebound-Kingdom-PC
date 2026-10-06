@@ -105,7 +105,7 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_
 # Port-side glue and tests
 # ---------------------------------------------------------------------------
 add_library(port_glue STATIC src/compat.c src/hsd_glue.c)
-target_link_libraries(port_glue PUBLIC decomp_env)
+target_link_libraries(port_glue PUBLIC decomp_env port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_glue PUBLIC ${AURORA_LIBS})
 endif ()
