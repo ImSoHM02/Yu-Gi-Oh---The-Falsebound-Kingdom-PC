@@ -981,7 +981,6 @@ class Emitter:
         for td in g.order:
             if td.scalar is not None:
                 cname, kind, n = td.scalar
-                size = None
                 body.append(f"static const DatField F_{td.name}[] = {{\n    {{ 0, 0, {kind}, {n}, 0, NULL, NULL, NULL, {c_str('v')}, 0 }},\n}};")
                 body.append(f"const DatType {td.symbol} = {{ {c_str(td.name)}, sizeof({cname}) * {n}, sizeof({cname}) * {n}, F_{td.name}, 1, NULL }};\n")
                 continue
@@ -1018,7 +1017,7 @@ class Emitter:
                " * layout is left to this compiler (offsetof/sizeof). */",
                '#include <stddef.h>', '#include <stdint.h>', "",
                *[f"#include <{h}>" for h in self.headers], "", '#include "dat_convert.h"', '#include "dat_gen_support.h"', '#include "dat_types_gen.h"', ""]
-        src += [d for d in self.fn_defs_sorted()]
+        src += self.fn_defs     # the condition/count/terminator functions the tables below point at
         src += body
         src += ["const DatType* const dat_all_types[] = {", *[f"    &{t.symbol}," for t in g.order], "};",
                 f"const int dat_all_types_count = {len(g.order)};", ""]
@@ -1029,9 +1028,6 @@ class Emitter:
                "/* every type, scalar helper types included (dat_selfcheck takes this list) */",
                "extern const DatType* const dat_all_types[];", "extern const int dat_all_types_count;", "", "#endif", ""]
         return "\n".join(src), "\n".join(hdr), self.listing()
-
-    def fn_defs_sorted(self) -> list[str]:
-        return self.fn_defs
 
     @staticmethod
     def first_leaf(rec: Rec) -> str:
