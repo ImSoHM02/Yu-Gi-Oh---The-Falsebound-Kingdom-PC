@@ -7,6 +7,8 @@
  *    recorded pointer). HSD's vertex descriptor lists carry neither, so the call
  *    is routed to port_GXSetArray, which looks the size up (see port/src).
  *  - GXTevClampMode lives in the GXEnum.h shim.
+ *  - GXWaitDrawDone and GXInitFogAdjTable (video.c, fog.c) are not declared by
+ *    Aurora's headers.
  */
 #ifndef PORT_DOLPHIN_GX_H
 #define PORT_DOLPHIN_GX_H
@@ -18,6 +20,9 @@ extern "C" {
 #endif
 
 void port_GXSetArray(GXAttr attr, const void* base, u8 stride);
+
+void GXWaitDrawDone(void);
+void GXInitFogAdjTable(GXFogAdjTable* table, u16 width, f32 projmtx[4][4]);
 
 #ifdef __cplusplus
 }

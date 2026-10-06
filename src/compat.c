@@ -14,18 +14,6 @@
 #undef GXSetArray
 #undef CARDInit
 
-/* unit_8009C110.c declares snprintf with a u32 count (prelude renames it). */
-int port_snprintf(char* s, u32 n, const char* fmt, ...)
-{
-    va_list ap;
-    int r;
-
-    va_start(ap, fmt);
-    r = vsnprintf(s, (size_t)n, fmt, ap);
-    va_end(ap);
-    return r;
-}
-
 /*
  * CodeWarrior __frsqrte: PowerPC reciprocal square root *estimate* (12 bits).
  * src/game/math.c refines it with three Newton steps, so a true rsqrt gives the

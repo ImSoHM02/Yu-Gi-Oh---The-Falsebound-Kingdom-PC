@@ -27,8 +27,6 @@
 #include "dat_convert.h"
 #include "dat_types_gen.h"
 
-#undef snprintf   /* the decomp prelude renames it (unit_8009C110.c declares its own); this file wants libc's */
-
 /* archive.c reports through OSReport. */
 void OSReport(const char* fmt, ...)
 {

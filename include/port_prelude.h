@@ -25,14 +25,6 @@
 #endif
 
 /*
- * src/game/unit_8009C110.c declares `int snprintf(char*, u32, const char*, ...)`
- * itself (u32 count), which conflicts with the C library's size_t on 64-bit.
- * Rename the C library's after its header was seen and provide the u32 version
- * in port/src/compat.c.
- */
-#define snprintf port_snprintf
-
-/*
  * src/sysdolphin/baselib/util.h:11 does `#undef fabsf` and defines its own
  * `inline float fabsf(float)` on top of CodeWarrior's `__fabsf` intrinsic. The
  * UCRT already defines fabsf inline, so rename that one while <math.h> is
