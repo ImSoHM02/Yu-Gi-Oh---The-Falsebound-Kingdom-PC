@@ -671,7 +671,13 @@ class Generator:
             parts = ([cond] if cond else []) + ([own] if own else []) + [f"!{p}" for p in prev]
             self.flatten_field(td, f, A, prefix, scopes, " && ".join(parts) if parts else None, out)
             if own is None:
-                break       # always valid: the remaining members can never match
+                # always valid: a member after it can never match, which is never what an annotated union means
+                for g in rec.fields[rec.fields.index(f) + 1:]:
+                    GA = parse_anns(g.anns, g.where)
+                    if "common" not in GA and str(GA.get("if", "")).strip() not in ("false", "0"):
+                        raise GenError(f"{g.where}: member of a union after {f.where}, which has no DAT_IF and so always matches; "
+                                       "give every member a DAT_IF (or DAT_COMMON for a shared prefix, DAT_IF(false) for a layout-only alias)")
+                break
             prev.append(own)
 
     def flatten_field(self, td: TypeDesc, f: Field, A: dict, prefix: str, scopes: list, cond: str | None, out: list) -> None:
@@ -1046,7 +1052,7 @@ class Emitter:
                     d = f"{lf.skind[3:]} x{lf.n}"
                 else:
                     sp = lf.ptr
-                    d = sp.mode[3:].lower() + (f" -> {sp.target.name}" if sp.target else "") + (f" count[{sp.count}]" if sp.count else "") + (" extent" if sp.extent else "")
+                    d = sp.mode[3:].lower() + (f" -> {sp.target.name}" if sp.target else "") + (f" count[{sp.count}]" + (f" x{sp.scale} bytes" if sp.scale != 1 else "") if sp.count else "") + (" extent" if sp.extent else "")
                 out.append(f"  +0x{lf.foff:03X} (host +0x{lf.hoff:03X}) {lf.name}: {d}" + (f"   if {lf.cond}" if lf.cond else ""))
             out.append("")
         return "\n".join(out)
@@ -1060,32 +1066,37 @@ def include_block(headers: list[str]) -> str:
     return "\n".join(f"#include <{h}>" for h in headers) + "\n"
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", default=str(HERE / "dat_types.toml"))
-    ap.add_argument("--out-dir", required=True, help="where dat_types_gen.c/.h are written")
-    ap.add_argument("--aurora", default=os.environ.get("PORT_AURORA_DIR", ""), help="Aurora checkout (its include/ supplies the SDK headers)")
-    ap.add_argument("--clang", help="clang.exe (default: the one of Visual Studio, else PATH)")
-    ap.add_argument("--listing", help="also write a readable listing of every descriptor")
-    ap.add_argument("--keep-probes", action="store_true", help="keep the temporary translation units in the output directory")
-    args = ap.parse_args()
+_ENV: dict | None = None
 
-    cfg = tomllib.loads(Path(args.config).read_text(encoding="utf-8"))
+
+def build_env() -> dict:
+    """The environment clang needs to find the MSVC headers: the caller's when it already has one (a developer
+    prompt, a CMake build), else the one vcvarsall.bat sets up (captured once, see vcenv.py)."""
+    global _ENV
+    if _ENV is None:
+        env = dict(os.environ)
+        if "INCLUDE" not in env:
+            sys.path.insert(0, str(HERE))
+            from vcenv import msvc_env
+            env = msvc_env("x64")
+        _ENV = env
+    return _ENV
+
+
+def generate(config: Path, out_dir: Path, aurora: str, clang_path: str | None, include_dirs: list[str] = (),
+             keep_probes: bool = False) -> tuple[Generator, str]:
+    """Run the whole pipeline; writes dat_types_gen.c/.h to out_dir and returns the generator and a readable listing."""
+    cfg = tomllib.loads(Path(config).read_text(encoding="utf-8"))
     headers = cfg["headers"]
     roots = cfg["roots"]
-    out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    env = dict(os.environ)
-    if "INCLUDE" not in env:
-        sys.path.insert(0, str(HERE))
-        from vcenv import msvc_env
-        env = msvc_env("x64")
+    env = build_env()
     inc = [str(REPO / "port/include")]
-    if args.aurora:
-        inc.append(str(Path(args.aurora) / "include"))
-    inc += [str(REPO / "src"), str(REPO / "include"), str(REPO / "src/sysdolphin/baselib")]
-    clang = Clang(find_clang(args.clang), inc, str(REPO / "port/include/port_prelude.h"), env)
+    if aurora:
+        inc.append(str(Path(aurora) / "include"))
+    inc += [str(REPO / "src"), str(REPO / "include"), str(REPO / "src/sysdolphin/baselib"), *include_dirs]
+    clang = Clang(find_clang(clang_path), inc, str(REPO / "port/include/port_prelude.h"), env)
 
     inc_text = include_block(headers)
     root_tu = out_dir / "dat_roots.c"
@@ -1117,15 +1128,31 @@ def main() -> int:
     c_src, h_src, listing = em.emit()
     (out_dir / "dat_types_gen.c").write_text(c_src, encoding="utf-8", newline="\n")
     (out_dir / "dat_types_gen.h").write_text(h_src, encoding="utf-8", newline="\n")
-    if args.listing:
-        Path(args.listing).write_text(listing, encoding="utf-8", newline="\n")
-    if not args.keep_probes:
+    if not keep_probes:
         for p in (root_tu, probe_tu):
             try:
                 p.unlink()
             except OSError:
                 pass
-    print(f"gen_dat_types: {len(gen.order)} types from {len(roots)} roots -> {out_dir}")
+    return gen, listing
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default=str(HERE / "dat_types.toml"))
+    ap.add_argument("--out-dir", required=True, help="where dat_types_gen.c/.h are written")
+    ap.add_argument("--aurora", default=os.environ.get("PORT_AURORA_DIR", ""), help="Aurora checkout (its include/ supplies the SDK headers)")
+    ap.add_argument("--clang", help="clang.exe (default: the one of Visual Studio, else PATH)")
+    ap.add_argument("--include-dir", action="append", default=[], help="extra include directory (after the port's and the decomp's)")
+    ap.add_argument("--listing", help="also write a readable listing of every descriptor")
+    ap.add_argument("--keep-probes", action="store_true", help="keep the temporary translation units in the output directory")
+    args = ap.parse_args()
+
+    out_dir = Path(args.out_dir)
+    gen, listing = generate(Path(args.config), out_dir, args.aurora, args.clang, args.include_dir, args.keep_probes)
+    if args.listing:
+        Path(args.listing).write_text(listing, encoding="utf-8", newline="\n")
+    print(f"gen_dat_types: {len(gen.order)} types from {len(gen.roots)} roots -> {out_dir}")
     return 0
 
 
