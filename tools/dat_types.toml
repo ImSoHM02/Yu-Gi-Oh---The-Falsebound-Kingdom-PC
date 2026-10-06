@@ -5,8 +5,8 @@
 # uses). Every type reachable from a root through pointers must be complete there.
 #
 # `roots` are the types the loader is started on: the game's `scene_data` object
-# of every model archive (SceneData) and the header of a Nintendo TPL file
-# (TplPalette). Everything else (HSD joints, materials, animations, TPL images)
+# of every model archive (SceneData, or PortSceneData for its 16 bytes in full) and
+# the header of a Nintendo TPL file (TplPalette). Everything else (HSD joints, materials, animations, TPL images)
 # is found by following the pointers of the annotated declarations.
 
 headers = [
@@ -24,9 +24,10 @@ headers = [
     "sysdolphin/baselib/wobj.h",
     "game/model.h",
     "game/asset_path.h",
+    "port_scene.h",   # port/include: the scene_data object with the members the game ignores
 ]
 
-roots = ["SceneData", "TplPalette"]
+roots = ["SceneData", "PortSceneData", "TplPalette"]
 
 # Functions the annotations call (DAT_COUNT(GXGetTexBufferSize(...))) that the
 # generated code takes from port/src/dat_helpers.c instead of the SDK.

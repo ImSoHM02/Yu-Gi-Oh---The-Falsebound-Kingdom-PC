@@ -2,7 +2,7 @@
  * Host test: load HSD model archives from the user's extracted disc on a PC.
  *
  *   archive_test --files <orig/GYFEA4/files> [--record N] [--all] [--scan-models] [--no-stock] [--no-load]
- *                [--check-extents] [--tpl]
+ *                [--check-extents] [--tpl] [--full-scene]
  *
  * Part A runs the decomp's own HSD_ArchiveParse on a raw record (what the game
  * does) and shows how it fails on a little-endian host and, on a 64-bit build,
@@ -388,6 +388,7 @@ static void add_tally(const char* name, uint32_t count, uint32_t bytes, void* us
 
 static int g_load = 1;
 static int g_tpl;
+static int g_full_scene;   /* convert scene_data as PortSceneData: all four members the archives store */
 
 static void convert_one(uint8_t* raw, size_t size, int verbose, Totals* t)
 {
@@ -399,7 +400,7 @@ static void convert_one(uint8_t* raw, size_t size, int verbose, Totals* t)
     if (!ctx) { printf("  dat_open failed\n"); return; }
     root = dat_public(ctx, "scene_data");
     if (root == 0xFFFFFFFFu) { t->no_root++; dat_close(ctx); return; }
-    sd = dat_convert_root(ctx, &T_SceneData, root);
+    sd = dat_convert_root(ctx, g_full_scene ? &T_PortSceneData : &T_SceneData, root);
     st = dat_stats(ctx);
     t->archives++;
     t->relocs += st->reloc_total; t->explained += st->reloc_explained; t->objects += st->objects; t->host_bytes += st->host_bytes;
@@ -591,6 +592,7 @@ int main(int argc, char** argv)
         else if (!strcmp(argv[i], "--no-load")) g_load = 0;
         else if (!strcmp(argv[i], "--check-extents")) g_check_extents = 1;
         else if (!strcmp(argv[i], "--tpl")) g_tpl = 1;
+        else if (!strcmp(argv[i], "--full-scene")) g_full_scene = 1;
         else if (!strcmp(argv[i], "--scan-models")) scan_models = 1;
         else if (!strcmp(argv[i], "--one") && i + 2 < argc) { one_file = argv[++i]; one_off = (size_t)strtoul(argv[++i], NULL, 16); }
     }
