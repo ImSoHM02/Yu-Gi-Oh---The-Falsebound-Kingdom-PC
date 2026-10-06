@@ -1,6 +1,7 @@
 /*
  * Port shim over Aurora's <dolphin/card.h>: Aurora's CARDInit takes the game
  * code and maker code (it names the save file folder); the SDK's takes nothing.
+ * It also lacks the declaration of CARDFormatAsync (save.c calls it).
  */
 #ifndef PORT_DOLPHIN_CARD_H
 #define PORT_DOLPHIN_CARD_H
@@ -12,6 +13,8 @@ extern "C" {
 #endif
 /* GYFE (game) + A4 (Konami) = disc id GYFEA4. */
 void port_CARDInit(void);
+
+s32 CARDFormatAsync(s32 chan, CARDCallback callback);
 #ifdef __cplusplus
 }
 #endif

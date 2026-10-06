@@ -109,7 +109,7 @@ Options: (1) decompile all (very large, they are about 1.04 million instructions
 
 ## 9. Proposed next steps
 
-1. Write the descriptor generator (clang text AST + record layouts, annotations as the tag source) and add TPL and `SceneData` annotations; extend coverage to the unexplained relocations (lights, fog) and add a GXSetArray extent source.
+1. Write the descriptor generator (clang text AST + record layouts, annotations as the tag source) and add TPL and `SceneData` annotations; extend coverage to the unexplained relocations (lights, fog) and add a GXSetArray extent source. **Done (2026-10-07): `dat-generator.md`.**
 2. Replace `dvd_file.c`, `video.c` XFB, `pad.c` backends with host versions (small, all units are matched, so write them as `port/src` overrides selected in CMake).
 3. Build the main loop in `port/` (`game_init`, then tick/render split per `docs/game-structs.md` section 2) once enough units link; link census says 143 functions are still missing.
 4. DOL data extractor.
@@ -119,9 +119,9 @@ Options: (1) decompile all (very large, they are about 1.04 million instructions
 ## 10. What is in `port/`
 
 * `CMakeLists.txt`: Aurora as a subdirectory (`-DPORT_AURORA_DIR=<checkout>`), `decomp_game`, `port_dat`, `port_glue`, `archive_test`.
-* `include/`: shims (`port_prelude.h`, `dolphin/{types,mtx,gx,card}.h`, `dolphin/gx/GXEnum.h`, `sys/types.h`).
-* `src/`: `compat.c`, `dat_convert.{h,c}`, `dat_hsd_types.{h,c}`, `archive_test.c`.
-* `tools/`: `vcenv.py`, `compile_survey.py`, `gen_pc_sources.py`, `link_census.py`, `data_census.py`.
+* `include/`: shims (`port_prelude.h`, `dolphin/{types,mtx,gx,card,vi}.h`, `dolphin/gx/GXEnum.h`, `sys/types.h`) and `port_scene.h` (the `scene_data` object in full).
+* `src/`: `compat.c`, `hsd_glue.c`, `dat_convert.{h,c}`, `dat_helpers.c`, `dat_gen_support.h`, `archive_test.c` (the descriptor tables are generated, see `dat-generator.md`; the hand-written `dat_hsd_types.{h,c}` of the spike are gone).
+* `tools/`: `vcenv.py`, `compile_survey.py`, `gen_pc_sources.py`, `link_census.py`, `data_census.py`, `gen_dat_types.py` (+ `dat_types.toml`, `test_gen_dat_types.py`).
 
 Build and run (from a plain shell, short build directory):
 ```

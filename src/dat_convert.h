@@ -80,6 +80,7 @@ typedef struct DatStats {
     uint32_t reached_twice_as_different_type;
     uint32_t blobs;
     uint64_t blob_bytes_known;
+    uint32_t extents;          /* blobs whose length is "up to the next thing in the archive" (vertex arrays), see dat_blob_extent */
 } DatStats;
 
 typedef struct DatCtx DatCtx;
@@ -89,6 +90,12 @@ typedef struct DatCtx DatCtx;
  * converts inside the buffer (only valid for 4-byte pointers).
  */
 DatCtx* dat_open(uint8_t* file, size_t file_size, int in_place);
+/*
+ * For files that are not HSD archives but store pointers as offsets from the start of the file with no relocation
+ * table, such as a Nintendo TPL: the whole file is the data, every non-zero pointer field is an offset, and the
+ * root is converted with dat_convert_root(ctx, type, 0). Never in place.
+ */
+DatCtx* dat_open_flat(uint8_t* file, size_t file_size);
 void dat_close(DatCtx* ctx);
 
 const uint8_t* dat_data(const DatCtx* ctx);
@@ -111,6 +118,21 @@ int dat_slot_explained(const DatCtx* ctx, uint32_t slot);
 /* Relocation table, host order. */
 uint32_t dat_reloc_count(const DatCtx* ctx);
 uint32_t dat_reloc_at(const DatCtx* ctx, uint32_t i);
+
+/*
+ * Length in bytes of the blob that starts at `p` when the descriptors mark its length as "up to whatever comes next"
+ * (DAT_EXTENT: a vertex array, whose size the archive does not store): from p to the next address any pointer of the
+ * archive refers to, or the end of the data. 0 when p is not the start of such a blob of an open archive. This is what
+ * port_GXSetArray hands to Aurora as the array size. Not thread safe against dat_open/dat_close.
+ */
+size_t dat_blob_extent(const void* p);
+
+/*
+ * Digest of what the conversion produced (every converted struct, pointers normalised to offsets), for regression
+ * checks: it must not change when the descriptors are regenerated unless the layout meant to change. Meaningful only
+ * between runs of the same build mode (host struct layout, or in place).
+ */
+uint64_t dat_digest(const DatCtx* ctx);
 
 /* Per-type tally of what was converted: calls fn(type name, structs, file bytes) for each type seen. */
 void dat_type_tally(const DatCtx* ctx, void (*fn)(const char* name, uint32_t count, uint32_t bytes, void* user), void* user);

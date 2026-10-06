@@ -1,7 +1,8 @@
 /*
  * Host test: load HSD model archives from the user's extracted disc on a PC.
  *
- *   archive_test --files <orig/GYFEA4/files> [--record N] [--all] [--no-stock] [--no-load]
+ *   archive_test --files <orig/GYFEA4/files> [--record N] [--all] [--scan-models] [--no-stock] [--no-load]
+ *                [--check-extents] [--tpl] [--full-scene]
  *
  * Part A runs the decomp's own HSD_ArchiveParse on a raw record (what the game
  * does) and shows how it fails on a little-endian host and, on a 64-bit build,
@@ -23,11 +24,11 @@
 #include <sysdolphin/baselib/dobj.h>
 #include <sysdolphin/baselib/jobj.h>
 #include <sysdolphin/baselib/pobj.h>
+#include <game/asset_path.h>
 
 #include "dat_convert.h"
-#include "dat_hsd_types.h"
-
-#undef snprintf   /* the decomp prelude renames it (unit_8009C110.c declares its own); this file wants libc's */
+#include "dat_gen_support.h"
+#include "dat_types_gen.h"
 
 /* archive.c reports through OSReport. */
 void OSReport(const char* fmt, ...)
@@ -253,8 +254,118 @@ static int load_check(SceneData* sd, int* jobjs_out)
 /* ---- Part B: type-description conversion ------------------------------------------ */
 typedef struct Totals {
     uint64_t relocs, explained, objects, host_bytes, unrel, relscalar, untyped, twice, blobs, blob_bytes, data_bytes, file_bytes;
+    uint64_t digest;
     int archives, no_root, loaded, animated, no_anim, no_models, jobjs;
 } Totals;
+
+/* ---- vertex array extents (DAT_EXTENT) -------------------------------------------- */
+/*
+ * Aurora's GXSetArray needs the size of each vertex array and HSD does not store it: the converter records, for every
+ * `vertex` pointer, the distance to the next thing the archive points at (dat_blob_extent). This checks that against what
+ * the display lists actually index: for every PObj, walk its display list, find the highest index used per indexed
+ * attribute and require (index + 1) * stride <= extent.
+ */
+typedef struct ExtStats { int pobjs, skipped, arrays, no_extent, short_extent, checked, shown; } ExtStats;
+static ExtStats g_ext;
+static const uint8_t* g_dbg_data;
+static int g_check_extents;
+
+static int direct_size(const HSD_VtxDescList* v)
+{
+    static const int comp[5] = { 1, 1, 2, 2, 4 };   /* GX_U8 GX_S8 GX_U16 GX_S16 GX_F32 */
+    if (v->attr >= GX_VA_PNMTXIDX && v->attr <= GX_VA_TEX7MTXIDX) return 1;
+    switch (v->attr) {
+    case GX_VA_POS: return (v->comp_cnt == GX_POS_XY ? 2 : 3) * comp[v->comp_type];
+    case GX_VA_NRM: return v->comp_cnt == GX_NRM_XYZ ? 3 * comp[v->comp_type] : -1;
+    case GX_VA_CLR0: case GX_VA_CLR1: {
+        static const int clr[6] = { 2, 3, 4, 2, 3, 4 };   /* RGB565 RGB8 RGBX8 RGBA4 RGBA6 RGBA8 */
+        return v->comp_type <= GX_RGBA8 ? clr[v->comp_type] : -1;
+    }
+    default:
+        if (v->attr >= GX_VA_TEX0 && v->attr <= GX_VA_TEX7) return (v->comp_cnt == GX_TEX_S ? 1 : 2) * comp[v->comp_type];
+        return -1;
+    }
+}
+
+static void check_pobj(const HSD_PObjDesc* po)
+{
+    const HSD_VtxDescList* by_attr[32] = { 0 };
+    uint32_t max_idx[32] = { 0 };
+    int seen[32] = { 0 };
+    const HSD_VtxDescList* v;
+    const uint8_t* d = (const uint8_t*)po->display;
+    size_t pos = 0, len = (size_t)po->n_display << 5;
+    int a, ai, ok = 1;
+
+    g_ext.pobjs++;
+    if (!po->verts) { g_ext.skipped++; return; }
+    for (v = po->verts; v->attr != GX_VA_NULL; v++) {
+        if (v->attr >= 32) { ok = 0; break; }
+        by_attr[v->attr] = v;
+        if (v->attr_type == GX_INDEX8 || v->attr_type == GX_INDEX16) {
+            g_ext.arrays++;
+            if (dat_blob_extent(v->vertex) == 0) g_ext.no_extent++;
+        } else if (v->attr_type == GX_DIRECT && direct_size(v) < 0) ok = 0;
+    }
+    if (!ok || !d) { g_ext.skipped++; return; }
+    while (pos < len) {
+        uint8_t op = d[pos];
+        unsigned n, i;
+        if (op == 0) { pos++; continue; }
+        if ((op & 0x80) == 0 || (op & 0xF8) == 0xC0 || pos + 3 > len) break;
+        n = (unsigned)d[pos + 1] << 8 | d[pos + 2];
+        pos += 3;
+        for (i = 0; i < n; i++) {
+            for (ai = 0; ai < 22; ai++) {
+                /* the order a vertex is stored in: matrix indices, POS, NBT (in the place of NRM), NRM, CLR0, CLR1, TEX0-7 */
+                static const int order[22] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 25, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 };
+                const HSD_VtxDescList* e = by_attr[order[ai]];
+                int a = order[ai];
+                uint32_t idx;
+                if (!e || e->attr_type == GX_NONE) continue;
+                if (e->attr_type == GX_DIRECT) { pos += (size_t)direct_size(e); continue; }
+                if (e->attr_type == GX_INDEX8) { idx = d[pos]; pos += 1; }
+                else { idx = (uint32_t)d[pos] << 8 | d[pos + 1]; pos += 2; }
+                seen[a] = 1;
+                if (idx > max_idx[a]) max_idx[a] = idx;
+            }
+            if (pos > len) { g_ext.skipped++; return; }
+        }
+    }
+    for (a = 0; a < 32; a++) {
+        size_t ext;
+        if (!by_attr[a] || !seen[a] || by_attr[a]->stride == 0) continue;
+        ext = dat_blob_extent(by_attr[a]->vertex);
+        g_ext.checked++;
+        if (ext && (size_t)(max_idx[a] + 1) * by_attr[a]->stride > ext) {
+            g_ext.short_extent++;
+            if (g_ext.shown++ < 5)
+                printf("    extent too short (%s archive at 0x%zX, record %d, vertex data +0x%zX): attr %d stride %u max index %u needs %zu bytes, extent is %zu\n", g_cur_file, g_cur_off, g_cur, (size_t)((const uint8_t*)by_attr[a]->vertex - g_dbg_data),
+                       a, (unsigned)by_attr[a]->stride, (unsigned)max_idx[a], (size_t)(max_idx[a] + 1) * by_attr[a]->stride, ext);
+        }
+    }
+}
+
+static void check_joint_tree(const HSD_Joint* j)
+{
+    for (; j; j = j->next) {
+        if (!(j->flags & (JOBJ_PTCL | JOBJ_SPLINE))) {
+            const HSD_DObjDesc* d;
+            for (d = j->u.dobjdesc; d; d = d->next) {
+                const HSD_PObjDesc* po;
+                for (po = d->pobjdesc; po; po = po->next) check_pobj(po);
+            }
+        }
+        if (!(j->flags & JOBJ_INSTANCE)) check_joint_tree(j->child);
+    }
+}
+
+static void check_extents(const SceneData* sd)
+{
+    int i;
+    if (!sd->models) return;
+    for (i = 0; sd->models[i]; i++) check_joint_tree(sd->models[i]->joint);
+}
 
 static void print_tally(const char* name, uint32_t count, uint32_t bytes, void* user)
 {
@@ -276,6 +387,8 @@ static void add_tally(const char* name, uint32_t count, uint32_t bytes, void* us
 }
 
 static int g_load = 1;
+static int g_tpl;
+static int g_full_scene;   /* convert scene_data as PortSceneData: all four members the archives store */
 
 static void convert_one(uint8_t* raw, size_t size, int verbose, Totals* t)
 {
@@ -287,12 +400,18 @@ static void convert_one(uint8_t* raw, size_t size, int verbose, Totals* t)
     if (!ctx) { printf("  dat_open failed\n"); return; }
     root = dat_public(ctx, "scene_data");
     if (root == 0xFFFFFFFFu) { t->no_root++; dat_close(ctx); return; }
-    sd = dat_convert_root(ctx, &T_SceneData, root);
+    sd = dat_convert_root(ctx, g_full_scene ? &T_PortSceneData : &T_SceneData, root);
     st = dat_stats(ctx);
     t->archives++;
     t->relocs += st->reloc_total; t->explained += st->reloc_explained; t->objects += st->objects; t->host_bytes += st->host_bytes;
     t->unrel += st->unrelocated_ptr; t->relscalar += st->relocated_scalar; t->untyped += st->untyped_ptr;
     t->twice += st->reached_twice_as_different_type; t->blobs += st->blobs; t->blob_bytes += st->blob_bytes_known;
+    {
+        uint64_t dg = dat_digest(ctx);
+        t->digest = t->digest * 1099511628211ull ^ dg;
+    }
+    g_dbg_data = dat_data(ctx);
+    if (g_check_extents) check_extents((const SceneData*)sd);
     if (!verbose) {
         dat_type_tally(ctx, add_tally, NULL);
         if (g_load) {
@@ -392,6 +511,65 @@ static int scan_mrg(const char* path, Totals* t)
     return n;
 }
 
+/* ---- TPL files (Texture/*.MRG): the descriptors of TplPalette, converted in flat mode -------------------- */
+typedef struct TplTotals { int files, palettes, images, cluts, bad_image, bad_clut, unpacked_set; uint64_t digest; } TplTotals;
+
+static void tpl_one(uint8_t* buf, size_t size, TplTotals* t)
+{
+    DatCtx* ctx = dat_open_flat(buf, size);
+    const TplPalette* pal;
+    uint32_t i;
+
+    if (!ctx) return;
+    pal = (const TplPalette*)dat_convert_root(ctx, &T_TplPalette, 0);
+    t->palettes++;
+    for (i = 0; pal && pal->descriptors && i < pal->count; i++) {
+        const TplDescriptor* d = &pal->descriptors[i];
+        if (d->image) {
+            const TplImage* im = d->image;
+            uint32_t need = dat_GXGetTexBufferSize(im->width, im->height, im->format, im->min_lod != im->max_lod, (uint8_t)(im->max_lod + 1));
+            const uint8_t* data = (const uint8_t*)im->data;
+            t->images++;
+            if (im->unpacked) t->unpacked_set++;
+            if (!data || data < buf || data + need > buf + size) t->bad_image++;
+        }
+        if (d->clut) {
+            const TplClut* cl = d->clut;
+            const uint8_t* data = (const uint8_t*)cl->data;
+            t->cluts++;
+            if (!data || data < buf || data + cl->entries * 2u > buf + size) t->bad_clut++;
+        }
+    }
+    t->digest = t->digest * 1099511628211ull ^ dat_digest(ctx);
+    dat_close(ctx);
+}
+
+static void tpl_scan(const char* path, TplTotals* t)
+{
+    FILE* f = fopen(path, "rb");
+    uint8_t* d;
+    long len;
+    size_t p, starts[4096], n = 0, k;
+
+    if (!f) return;
+    fseek(f, 0, SEEK_END); len = ftell(f); fseek(f, 0, SEEK_SET);
+    d = (uint8_t*)malloc((size_t)len + 64);
+    if (fread(d, 1, (size_t)len, f) != (size_t)len) { fclose(f); free(d); return; }
+    fclose(f);
+    for (p = 0; p + 12 <= (size_t)len && n < 4096; p += 0x20) {
+        uint32_t count, doff;
+        if (rd_be32(d + p) != TPL_MAGIC) continue;
+        count = rd_be32(d + p + 4); doff = rd_be32(d + p + 8);
+        if (count >= 1 && count <= 4096 && doff >= 0xC && (uint64_t)doff + (uint64_t)count * 8 <= (size_t)len - p) starts[n++] = p;
+    }
+    for (k = 0; k < n; k++) {
+        size_t end = k + 1 < n ? starts[k + 1] : (size_t)len;
+        tpl_one(d + starts[k], end - starts[k], t);
+    }
+    t->files++;
+    free(d);
+}
+
 int main(int argc, char** argv)
 {
     const char* files = NULL;
@@ -412,6 +590,9 @@ int main(int argc, char** argv)
         else if (!strcmp(argv[i], "--all")) all = 1;
         else if (!strcmp(argv[i], "--no-stock")) stock = 0;
         else if (!strcmp(argv[i], "--no-load")) g_load = 0;
+        else if (!strcmp(argv[i], "--check-extents")) g_check_extents = 1;
+        else if (!strcmp(argv[i], "--tpl")) g_tpl = 1;
+        else if (!strcmp(argv[i], "--full-scene")) g_full_scene = 1;
         else if (!strcmp(argv[i], "--scan-models")) scan_models = 1;
         else if (!strcmp(argv[i], "--one") && i + 2 < argc) { one_file = argv[++i]; one_off = (size_t)strtoul(argv[++i], NULL, 16); }
     }
@@ -437,8 +618,8 @@ int main(int argc, char** argv)
     printf("pointer width %zu bytes, host is little-endian\n", sizeof(void*));
     printf("selfcheck of the type descriptions against this build's struct layouts:\n");
     {
-        int bad = dat_selfcheck(dat_hsd_all_types, dat_hsd_all_types_count, 0);
-        printf("  %d types, %d mismatches%s\n", dat_hsd_all_types_count, bad,
+        int bad = dat_selfcheck(dat_all_types, dat_all_types_count, 0);
+        printf("  %d types, %d mismatches%s\n", dat_all_types_count, bad,
                sizeof(void*) == 4 ? " (4-byte pointers: file offsets must equal offsetof)" : " (8-byte pointers: layouts legitimately differ, not checked)");
     }
 
@@ -467,6 +648,7 @@ int main(int argc, char** argv)
                (unsigned long long)t.host_bytes, (unsigned long long)t.data_bytes, 100.0 * t.host_bytes / (t.data_bytes ? t.data_bytes : 1));
         printf("  blobs left in place %llu; model mismatches: unrelocated %llu, relocated-scalar %llu, untyped %llu, two-types %llu\n",
                (unsigned long long)t.blobs, (unsigned long long)t.unrel, (unsigned long long)t.relscalar, (unsigned long long)t.untyped, (unsigned long long)t.twice);
+        printf("  digest of the converted structs (%s) 0x%016llX\n", sizeof(void*) == 4 ? "in place" : "host layout", (unsigned long long)t.digest);
         printf("  time %.2f s (conversion of all records, plus the HSD loads below)\n", (double)(clock() - t0) / CLOCKS_PER_SEC);
         if (g_load)
             printf("  HSD_JObjLoadJoint on the converted data: %d of %d archives loaded (%d JObjs), %d animated with set 0 (pose changed), %d without a set 0\n",
@@ -511,10 +693,30 @@ int main(int argc, char** argv)
         if (g_load)
             printf("  HSD_JObjLoadJoint: %d loaded (%d JObjs), %d animated with set 0, %d no set 0, %d without model sets\n",
                    t.loaded, t.jobjs, t.animated, t.no_anim, t.no_models);
+        printf("  digest of the converted structs (%s) 0x%016llX\n", sizeof(void*) == 4 ? "in place" : "host layout", (unsigned long long)t.digest);
         printf("  time %.2f s\n", (double)(clock() - t0) / CLOCKS_PER_SEC);
         printf("  structs converted, by type:\n");
         for (i = 0; i < g_nagg; i++)
             printf("      %-22s %8llu structs in %3d archives\n", g_agg[i].name, (unsigned long long)g_agg[i].count, g_agg[i].archives);
+    }
+
+    if (g_check_extents)
+        printf("\nVertex array extents over every PObj converted above: %d PObjs (%d skipped: direct data this check cannot size), %d indexed arrays, %d without a recorded extent,\n"
+               "  %d attribute arrays checked against their display lists, %d too short\n",
+               g_ext.pobjs, g_ext.skipped, g_ext.arrays, g_ext.no_extent, g_ext.checked, g_ext.short_extent);
+
+    if (g_tpl) {
+        static const char* names[] = { "SYSTEM", "PICTURE", "MINIMAP", "EVENT", "EFFECT", "GENERAL", "BASE", NULL };
+        TplTotals tt;
+        int k;
+        memset(&tt, 0, sizeof(tt));
+        for (k = 0; names[k]; k++) {
+            snprintf(path, sizeof(path), "%s/Texture/%s.MRG", files, names[k]);
+            tpl_scan(path, &tt);
+        }
+        printf("\nTPL files in Texture/*.MRG (flat mode, TplPalette descriptors): %d containers, %d palettes, %d images, %d with a palette (CLUT)\n", tt.files, tt.palettes, tt.images, tt.cluts);
+        printf("  image data outside its TPL or past its end: %d, CLUT data: %d; images with `unpacked` already set on disc: %d\n", tt.bad_image, tt.bad_clut, tt.unpacked_set);
+        printf("  digest of the converted structs (%s) 0x%016llX\n", sizeof(void*) == 4 ? "in place" : "host layout", (unsigned long long)tt.digest);
     }
     return 0;
 }
