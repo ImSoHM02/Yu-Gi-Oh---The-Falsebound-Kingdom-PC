@@ -1,0 +1,352 @@
+/*
+ * The port's main loop.
+ *
+ * This is src/game/main.c's main() with the port's host services wrapped around it. The game's own
+ * per-frame calls run in the original order; what the port adds is only
+ *   - Aurora's event pump before each frame and aurora_begin_frame/aurora_end_frame around the rendering
+ *     (the end-of-frame call presents; it sits right after the XFB copy, where the console would hand the
+ *     XFB to the VI),
+ *   - the DVD loader step (port_dvd_pump) where the original resumed the loader thread,
+ *   - the host clock behind VIWaitForRetrace (sdk_vi.c): a game frame is still 2 virtual retraces of 1/60 s,
+ *     so logic and rendering stay at 30 Hz. Each game frame is presented once; interpolation and an uncapped
+ *     frame rate are later work and need the render passes split from the state they mutate
+ *     (docs/game-structs.md section 2).
+ *
+ * The body below must follow main.c if that file changes; it is a deliberate copy because the original
+ * loop has no hook points and may not be edited.
+ */
+#include "port_loop.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#include <aurora/aurora.h>
+#include <aurora/event.h>
+
+#include <dolphin/dvd.h>
+#include <dolphin/os.h>
+#include <dolphin/vi.h>
+#include <game/camera.h>
+#include <game/dvd_file.h>
+#include <game/game.h>
+#include <game/gxstate.h>
+#include <game/light.h>
+#include <game/pad.h>
+#include <game/save.h>
+#include <game/sound_if.h>
+#include <game/sys_init.h>
+#include <game/unit_80094AD8.h>
+#include <game/unit_8009C110.h>
+
+#include "port_screenshot.h"
+#include "port_time.h"
+#include "port_vi.h"
+
+/* PORT_TRACE_FRAME=1: announce the phases of the first frame (a crash in Aurora's worker threads has no stack). */
+#define TRACE0(msg)                               \
+    do {                                          \
+        if (game_frame == 0 && getenv("PORT_TRACE_FRAME")) { \
+            puts("[trace] " msg);                 \
+        }                                         \
+    } while (0)
+
+/* thp.c: [0] is set once the movie player is up (fn_800CCD4C). Only read here, for the status line. */
+extern s32 lbl_801D1078[2];
+
+/* Same constants as main.c (colour of the debug overlay quad, neutral colour of the snapshot quad). */
+static const GXColor overlay_color = { 0x80, 0x80, 0x80, 0x00 };
+static const DrawQuadTex snapshot_tex0 = { { 0x80, 0x80, 0x80, 0x80 }, 0.0f, 0.0f };
+static const DrawQuadUV snapshot_uv1 = { 1.0f, 1.0f };
+
+static GXColor overlay_color_for(int level)
+{
+    GXColor color = overlay_color;
+    color.a = level * 8 + 0x30;
+    return color;
+}
+
+/* Draws the snapshot of the last frame over the whole HUD screen (behind the pause and disc error screens). */
+static void draw_snapshot_quad(void)
+{
+    DrawQuad q;
+    q.flags = 0x807;
+    q.tag = 0x48;
+    q.layers = 1;
+    q.extra = 0;
+    q.unkC = 0x9D9DB;
+    q.unk8 = 0;
+    q.unk4 = 0;
+    q.flags |= 0x40000;
+    fn_8009F69C((GfxPrim*)&q, 0);
+    fn_8009FAD4((GfxPrim*)&q, 2);
+    q.tex0 = snapshot_tex0;
+    q.x0 = -320.0f;
+    q.y0 = -240.0f;
+    q.z0 = 633.0f;
+    q.uv1 = snapshot_uv1;
+    q.x1 = 320.0f;
+    q.y1 = 240.0f;
+    q.z1 = 633.0f;
+    fn_800A0C3C((GfxPrim*)&q);
+}
+
+/*
+ * fn_800A1A44(flush): walk the prims queued in an ordering table and draw them, then reset the pass
+ * (fn_800A1A78). That prim system (gxstate.c) keeps 32-bit pointers inside its byte stream and ordering
+ * table buckets (8-byte buckets, `next` links, a -1 sentinel, texture pointers at fixed offsets), so it is
+ * not 64-bit clean and faults on the first drawn prim. Diagnostic mode --skip-prim-flush draws nothing
+ * but still resets the pass, so the game logic, the loader and the pacing can be observed. It is a
+ * bring-up aid and never a fix: the prim buffer needs its own task (see port/docs/boot-bringup.md).
+ */
+static int skip_prim_flush;
+
+void fn_800A1A78(void);
+
+static void flush_pass(int pass)
+{
+    if (skip_prim_flush) {
+        fn_800A1A78();
+        return;
+    }
+    fn_800A1A44(pass);
+}
+
+/* Host events. Returns 0 when the window was closed. `suspended` tracks Aurora's pause (focus loss). */
+static int pump_events(int* suspended)
+{
+    const AuroraEvent* event = aurora_update();
+    int alive = 1;
+
+    for (; event != NULL && event->type != AURORA_NONE; ++event) {
+        switch (event->type) {
+        case AURORA_EXIT:
+            alive = 0;
+            break;
+        case AURORA_PAUSED:
+            *suspended = 1;
+            break;
+        case AURORA_UNPAUSED:
+            *suspended = 0;
+            port_vi_resync();
+            break;
+        default:
+            break;
+        }
+    }
+    return alive;
+}
+
+int port_run_game(const PortRunOptions* opt)
+{
+    int snapshot_valid = 0; /* the previous frame was captured into the snapshot texture */
+    int disc_error = 0;     /* the disc error screen is up (sound paused) */
+    int suspended = 0;
+    int game_frame = 0;     /* completed game frames */
+    int next_shot = 0;
+    uint64_t t_start;
+    uint64_t t_last_log;
+
+    skip_prim_flush = opt->skip_prim_flush;
+    printf("[port] game_init\n");
+    game_init();
+    printf("[port] game_init done: scene %d, entering the frame loop\n", g_sys.cur_scene);
+    if (opt->selftest) {
+        return port_selftest() != 0;
+    }
+    if (opt->debug_clear) {
+        /* Diagnostic: HSD's copy-clear colour through the game's own setter, so the window shows that the
+         * game's GX state reaches Aurora even while no prim is drawn. */
+        GXColor c = { 0x00, 0x28, 0x70, 0xFF };
+
+        fn_8008F74C(&c);
+    }
+    t_start = port_clock_ns();
+    t_last_log = t_start;
+    port_vi_resync();
+
+    for (;;) {
+        int disc;
+        int paused;
+        u32 start_retrace;
+        u32 elapsed;
+
+        if (!pump_events(&suspended)) {
+            printf("[port] window closed after %d frames\n", game_frame);
+            break;
+        }
+        if (opt->max_frames > 0 && game_frame >= opt->max_frames) {
+            printf("[port] frame limit reached (%d frames)\n", game_frame);
+            break;
+        }
+        if (opt->max_seconds > 0 && (double)(port_clock_ns() - t_start) * 1e-9 >= opt->max_seconds) {
+            printf("[port] time limit reached (%d frames)\n", game_frame);
+            break;
+        }
+        if (suspended || !aurora_begin_frame()) {
+            /* Window minimised or Aurora paused: the game does not advance. */
+            port_sleep_until_ns(port_clock_ns() + 8000000ull);
+            port_vi_resync();
+            continue;
+        }
+
+        if (opt->assume_sound_ready && lbl_801C1060.loaded) {
+            /* Diagnostic only: the sound driver never finishes loading its common bank without an audio
+             * backend (AR/ARQ/AI are silent stubs), and scene changes wait for it. */
+            lbl_801C1060.ready = 1;
+        }
+
+        TRACE0("frame begun");
+        disc = fn_8009E018();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */
+        paused = fn_8009D7F4(); /* SYSFLAG_PAUSED */
+        start_retrace = VIGetRetraceCount();
+
+        /* Soft reset, unless the memory card screen is busy writing. */
+        if (fn_80092FC0()) {
+            int do_reset = 1;
+            if (fn_8009E25C() && fn_800D380C()) {
+                do_reset = 0;
+            }
+            if (do_reset) {
+                int no_disc = DVDCheckDisk() == 0;
+                fn_8008F5A8();
+                OSResetSystem(no_disc, 0, 0);
+            }
+        }
+        fn_8009D9A4();
+        port_dvd_pump(); /* the original's fn_800923C0: resume the loader thread */
+
+    again:
+        if (disc_error) {
+            /* Disc error screen: no game logic, the scene is not drawn. */
+            fn_8009E150();
+            if (disc < 0 || disc == 1) {
+                fn_800CA3C4();
+                disc_error = 0;
+                goto again;
+            }
+            if (fn_80094460(1)) {
+                fn_800A1E80(0);
+                if (snapshot_valid && fn_8009F6CC()) {
+                    draw_snapshot_quad();
+                }
+                fn_8009DD88(disc);
+                flush_pass(0);
+                fn_80094440();
+            }
+        } else if (paused) {
+            /* Pause screen: START unpauses. */
+            fn_8009E150();
+            if (disc >= 0 && disc != 1) {
+                fn_800CA43C();
+                fn_8009D854(1);
+                disc_error = 1;
+                goto again;
+            }
+            if (fn_80092C84(0, PAD_Q_TRIGGER, HSD_PAD_START)) {
+                fn_8009D814(0);
+            }
+            if (fn_80094460(1)) {
+                fn_800A1E80(0);
+                if (snapshot_valid && fn_8009F6CC()) {
+                    draw_snapshot_quad();
+                }
+                fn_8009DB5C();
+                flush_pass(0);
+                fn_80094440();
+            }
+        } else {
+            /* Normal frame: one logic tick, then the 3D passes, then the HUD pass. */
+            if (disc >= 0 && disc != 1) {
+                fn_800CA43C();
+                fn_8009D854(1);
+                disc_error = 1;
+            } else if (fn_80094460(0)) {
+                fn_8009C268(); /* scene update */
+            }
+            fn_8009E150();
+            if (fn_80094460(0)) {
+                fn_8009360C();
+                fn_800A3740(-1);
+                fn_800A1E80(1);
+                fn_8009C72C(); /* scene 3D pass */
+                flush_pass(1);
+                fn_800A1E80(0);
+                fn_8009C6E0();
+                flush_pass(0);
+                fn_800A36B0(-1);
+                fn_80094440();
+            }
+            if (fn_80094460(1)) {
+                fn_800A1E80(0);
+                fn_8009C598(); /* scene 2D / HUD pass */
+                if (fn_8009E1A8()) {
+                    fn_8009FB84(0, 0.0f, 0.5f);
+                }
+                if (snapshot_valid) {
+                    int level = fn_8009E1E8();
+                    if (level > 0) {
+                        GXColor color = overlay_color_for(level);
+
+                        fn_8009FCE8(0, &color);
+                    }
+                }
+                fn_80094E50();
+                if (!skip_prim_flush) {
+                    fn_8009D9A8(); /* fade text ("now loading"): needs the system font texture, which is a TPL */
+                }
+                flush_pass(0);
+                fn_80094440();
+            }
+            /* Capture the finished frame for the pause / disc error screens. */
+            if (fn_8009D874() || fn_8009D834()) {
+                snapshot_valid = fn_8009F6DC(0, 1);
+                fn_8009D854(0);
+            } else {
+                snapshot_valid = 0;
+            }
+        }
+
+        /* End of frame: finish the XFB copy and present, then wait for the retraces. */
+        fn_8009E130();
+        fn_8009D9A0();
+        TRACE0("before XFB copy");
+        fn_8009E100();
+        TRACE0("before end_frame");
+        aurora_end_frame();
+        TRACE0("after end_frame");
+        fn_8009D99C();
+        elapsed = fn_8009E094(start_retrace);
+        fn_8009D924(fn_8009D8B4() ? 0 : elapsed);
+        fn_8009D8D4(fn_8009D8F4());
+        fn_8009D948();
+        game_frame++;
+
+        if (opt->log_every > 0 && game_frame % opt->log_every == 0) {
+            uint64_t now = port_clock_ns();
+
+            printf("[port] frame %d  scene %d (stack %d)  retrace %u  %.1f ms/frame  fade %d/%02X started %d  "
+                   "sound a%d l%d r%d  movie player %d  dvd queue %s\n",
+                   game_frame, g_sys.cur_scene, g_sys.stack_depth, (unsigned)VIGetRetraceCount(),
+                   (double)(now - t_last_log) * 1e-6 / (double)opt->log_every, g_sys.fade_state, g_sys.fade_level,
+                   g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready, lbl_801D1078[0],
+                   game_dvd.head != NULL ? "busy" : "idle");
+            t_last_log = now;
+        }
+        while (next_shot < opt->shot_count && opt->shot_frames[next_shot] <= game_frame) {
+            if (opt->shot_dir != NULL && opt->shot_frames[next_shot] == game_frame) {
+                char path[512];
+
+                snprintf(path, sizeof(path), "%s/frame_%05d.png", opt->shot_dir, game_frame);
+                printf("[port] screenshot %s: %s\n", path, port_screenshot_png(path) ? "ok" : "failed");
+            }
+            next_shot++;
+        }
+    }
+    {
+        double secs = (double)(port_clock_ns() - t_start) * 1e-9;
+
+        printf("[port] ran %d frames in %.2f s (%.2f frames/s), final scene %d, retrace count %u\n", game_frame, secs,
+               secs > 0 ? game_frame / secs : 0.0, g_sys.cur_scene, (unsigned)VIGetRetraceCount());
+    }
+    return 0;
+}

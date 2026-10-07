@@ -8,6 +8,7 @@
  */
 #include <dolphin/vi.h>
 
+#include "port_time.h"
 #include "port_vi.h"
 
 static u32 retrace_count;
@@ -47,14 +48,39 @@ VIRetraceCallback VISetPostRetraceCallback(VIRetraceCallback cb)
 }
 
 /*
- * TODO(port-runtime): the game expects this to block until the next vertical retrace (about 16.7 ms),
- * with the callbacks having run. Minimal version: advance the virtual retrace by one and return at
- * once, which keeps the game's "wait for N retraces" loops (main.c, fn_8009E094) finite but unpaced.
- * The port's main loop should block here (or own the retrace and make this a wait on it).
+ * The virtual retrace clock. One retrace is delivered per VIWaitForRetrace call (pacing happens there,
+ * on the caller's thread: the SDK's retrace interrupt has no counterpart, so the callbacks run
+ * synchronously inside the wait, exactly where the game could observe them). The game counts retraces
+ * (main.c waits for GameSysState.min_retraces of them per frame, the RNG advances on each), so a slow
+ * frame delays the clock instead of dropping retraces: the retraces it missed are delivered back to
+ * back by the next calls until the clock has caught up. A stall of more than a few periods (loading,
+ * a window drag, a debugger) is forgiven instead of replayed.
  */
+#define PORT_VI_PERIOD_NS (1000000000ull / PORT_VI_RETRACE_HZ)
+#define PORT_VI_RESYNC_NS (PORT_VI_PERIOD_NS * 4)
+
+static uint64_t next_retrace_ns; /* 0 = clock not started */
+
 void VIWaitForRetrace(void)
 {
+    uint64_t now = port_clock_ns();
+
+    if (next_retrace_ns == 0) {
+        next_retrace_ns = now + PORT_VI_PERIOD_NS;
+    }
+    if (now < next_retrace_ns) {
+        port_sleep_until_ns(next_retrace_ns);
+    } else if (now - next_retrace_ns > PORT_VI_RESYNC_NS) {
+        next_retrace_ns = now;
+    }
+    next_retrace_ns += PORT_VI_PERIOD_NS;
     port_vi_retrace();
+}
+
+/* Restarts the clock at the next wait (after a pause or a long load); the retrace count is kept. */
+void port_vi_resync(void)
+{
+    next_retrace_ns = 0;
 }
 
 /* TODO(port-runtime): HSD's retrace callback hands the finished XFB to the VI here; Aurora presents
