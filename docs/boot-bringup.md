@@ -40,6 +40,11 @@ uses the PDB next to the exe).
 
 `PORT_TRACE_SND=1` (or `2`) prints the sound driver's reads, ARAM transfers and voice events (`sound-host.md`).
 
+`PORT_TURBO=1` (diagnostic, `sdk_vi.c`) turns the 30 Hz pacing off: `VIWaitForRetrace` delivers its retrace at once instead of
+sleeping to the virtual clock. The game and the audio count retraces, not host time, so an unpaced run is the same run frame for
+frame (same scene changes, same draw call counts) at 500 to 1000 game frames per second instead of 30; it is what makes scripted
+runs of tens of thousands of frames practical (`file-conversion.md`). Not for playing: nothing limits the speed to the display.
+
 Model and graphics diagnostics (`model-archives.md`): `PORT_TRACE_MODEL=1` prints every archive conversion;
 `PORT_TRACE_EVT=1` traces the event script player; `PORT_TRACE_PRIM=1` describes every prim, drains Aurora's command
 stream after it and prints the call stack of non-rectangle prims; `PORT_GX_SYNC=1` drains the stream after each phase of
