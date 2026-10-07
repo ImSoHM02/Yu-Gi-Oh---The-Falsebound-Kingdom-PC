@@ -112,7 +112,7 @@ Options: (1) decompile all (very large, they are about 1.04 million instructions
 1. Write the descriptor generator (clang text AST + record layouts, annotations as the tag source) and add TPL and `SceneData` annotations; extend coverage to the unexplained relocations (lights, fog) and add a GXSetArray extent source. **Done (2026-10-07): `dat-generator.md`.**
 2. Replace `dvd_file.c`, `video.c` XFB, `pad.c` backends with host versions (small, all units are matched, so write them as `port/src` overrides selected in CMake).
 3. Build the main loop in `port/` (`game_init`, then tick/render split per `docs/game-structs.md` section 2) once enough units link; link census says 143 functions are still missing.
-4. DOL data extractor.
+4. DOL data extractor. **Done (2026-10-07): `link-bringup.md`**, which also covers the SDK shims and the link itself (the census numbers of section 3 are superseded there).
 5. Decide the REL approach after a translator trial on 3 to 5 modules.
 6. Finish the 32-bit Aurora experiment only if a 32-bit fallback is wanted.
 

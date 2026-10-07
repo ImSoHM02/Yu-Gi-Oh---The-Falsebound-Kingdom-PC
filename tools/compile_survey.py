@@ -102,8 +102,14 @@ def main():
     for f in files:
         cmd = [CLANG] + flags
         if args.obj:
-            Path(args.obj).mkdir(parents=True, exist_ok=True)
-            cmd += ["-c", "-o", str(Path(args.obj) / (f.stem + ".o"))]
+            # Mirror the source tree: src/game/fog.c and src/sysdolphin/baselib/fog.c must not share fog.o.
+            try:
+                rel = f.resolve().relative_to(REPO / "src")
+            except ValueError:
+                rel = Path(f.name)
+            obj = Path(args.obj) / rel.with_suffix(".o")
+            obj.parent.mkdir(parents=True, exist_ok=True)
+            cmd += ["-c", "-o", str(obj)]
         else:
             cmd += ["-fsyntax-only"]
         cmd.append(str(f))

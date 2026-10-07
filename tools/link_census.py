@@ -4,14 +4,18 @@ nothing defines yet?
 
   link_census.py <build dir of port/CMakeLists.txt>
 
-Reads the objects of decomp_game and the Aurora static libraries with llvm-nm and
-classifies every undefined symbol:
+Reads the objects of the decomp libraries (decomp_game, decomp_sound), the port libraries
+(port_glue, port_sdk, port_dol_data, port_dat) and the Aurora static libraries with llvm-nm and
+classifies every symbol the decomp and port objects reference but nothing defines:
   fn_*/lbl_*   decomp symbols whose unit is not decompiled yet (functions, data)
   sdk-aurora   SDK name that Aurora defines
   sdk-missing  SDK-looking name that Aurora does not define (needs a port shim)
   hsd          HSD/ps* names (baselib symbols not in the compiled set)
-  libc         C runtime
+  libc         C runtime (names the MSVC runtime import libraries export, or a known libc name)
   other
+Exit status 0 when nothing is missing (no decomp-fn, decomp-data, sdk-missing, hsd or other symbol), 1
+otherwise. The real test is `cmake --build <build dir> --target yugioh_fk` (it links); the census says
+what is missing without waiting for the linker to list it.
 """
 import collections
 import re
@@ -50,12 +54,32 @@ def parse_undefined(text):
     return s
 
 
+DECOMP_LIBS = ("decomp_game", "decomp_sound")
+PORT_LIBS = ("port_glue", "port_sdk", "port_dol_data", "port_dat")
+CRT_LIBS = ("ucrt.lib", "msvcrt.lib", "vcruntime.lib", "oldnames.lib", "legacy_stdio_definitions.lib")
+
+
+def crt_symbols():
+    """Symbols exported by the MSVC runtime import libraries of the compiler environment."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from vcenv import msvc_env
+        lib_dirs = msvc_env("x64").get("LIB", "").split(";")
+    except (SystemExit, ImportError):
+        return set()
+    libs = [Path(d) / n for d in lib_dirs if d for n in CRT_LIBS if (Path(d) / n).is_file()]
+    return parse_defined(nm(["--format=posix"], libs)) | {n[len("__imp_"):] for n in
+                                                          parse_defined(nm(["--format=posix"], libs))
+                                                          if n.startswith("__imp_")}
+
+
 def main():
     build = Path(sys.argv[1])
-    objs = list((build / "CMakeFiles/decomp_game.dir").rglob("*.obj"))
-    glue = list((build / "CMakeFiles/port_glue.dir").rglob("*.obj"))
+    objs = [o for lib in DECOMP_LIBS for o in (build / f"CMakeFiles/{lib}.dir").rglob("*.obj")]
+    glue = [o for lib in PORT_LIBS for o in (build / f"CMakeFiles/{lib}.dir").rglob("*.obj")]
     aurora_libs = list((build / "aurora").glob("*.lib"))
-    print(f"{len(objs)} decomp objects, {len(glue)} glue objects, {len(aurora_libs)} Aurora libs")
+    print(f"{len(objs)} decomp objects, {len(glue)} port objects, {len(aurora_libs)} Aurora libs")
+    crt = crt_symbols()
 
     defined = set()
     undefined = set()
@@ -66,6 +90,8 @@ def main():
         u = parse_undefined(nm(["--undefined-only", "--format=posix"], [o]))
         per_unit_undef[o.name] = u
         undefined |= u
+    for o in glue:
+        undefined |= parse_undefined(nm(["--undefined-only", "--format=posix"], [o]))
     glue_def = parse_defined(nm(["--format=posix"], glue))
     aurora_def = parse_defined(nm(["--format=posix"], aurora_libs))
     undef = sorted(undefined - defined - glue_def)
@@ -81,6 +107,8 @@ def main():
             cls["hsd"].append(s)
         elif SDK_PREFIX.match(s):
             cls["sdk-missing"].append(s)
+        elif s in crt:
+            cls["libc"].append(s)
         elif s.startswith("__imp_") or s in ("memcpy", "memset", "memmove", "strlen", "strcmp", "strncmp",
                                               "strcpy", "strncpy", "strcat", "memcmp", "rand", "srand",
                                               "sinf", "cosf", "tanf", "atan2f", "acosf", "asinf", "sqrtf",
@@ -116,6 +144,10 @@ def main():
                 f.write(f"{k}\t{s}\n")
     print(f"\nfull list: {out}")
 
+    missing = sum(len(cls.get(k, [])) for k in ("decomp-fn", "decomp-data", "sdk-missing", "hsd", "other"))
+    print("nothing missing" if missing == 0 else f"{missing} symbols missing")
+    return 1 if missing else 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
