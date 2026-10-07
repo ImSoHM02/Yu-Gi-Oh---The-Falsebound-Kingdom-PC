@@ -15,6 +15,22 @@
 #include <string.h>
 
 /*
+ * The sound driver (src/sound/*.cpp) is C++, and its header wraps the SDK includes in `extern "C"` with
+ * `#define wchar_t` around them (the MSL typedefs wchar_t). Aurora's headers pull in C++ standard headers
+ * (<cstdio> and friends), which break under both. Include them first: their guards then make the
+ * driver header's later includes no-ops.
+ */
+#ifdef __cplusplus
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cmath>
+#endif
+
+/*
  * Game code is written for 32-bit-pointer structs. The size/offset asserts in
  * include/game/*.h (GAME_STATIC_ASSERT, `#ifndef`-guarded in card.h) describe
  * the GameCube layout; they are only true for 32-bit pointers, so a 64-bit
@@ -30,9 +46,11 @@
  * UCRT already defines fabsf inline, so rename that one while <math.h> is
  * parsed.
  */
+#ifndef __cplusplus
 #define fabsf port_ucrt_fabsf
 #include <math.h>
 #undef fabsf
+#endif
 
 /*
  * CodeWarrior treats a plain `inline` function as file-local. In C99 (clang's C
