@@ -37,6 +37,7 @@
 #include <game/sys_init.h>
 #include <game/unit_80094AD8.h>
 #include <game/unit_8009C110.h>
+#include <game/unit_800CFFBC.h>
 
 #include "port_audio.h"
 #include "port_input.h"
@@ -51,6 +52,49 @@
             puts("[trace] " msg);                 \
         }                                         \
     } while (0)
+
+/* PORT_TRACE_EVT=1: the event script player's position and window texts whenever they change (a bad message id
+ * or a script that goes wrong shows up as the last line before a crash). */
+extern u8 lbl_8017AFE8[];
+
+static int trace_evt(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        const char* v = getenv("PORT_TRACE_EVT");
+
+        on = v != NULL && v[0] != '\0' && v[0] != '0';
+    }
+    return on;
+}
+
+static void trace_event_script(int frame)
+{
+    static const u8* last_pc;
+    static u16 last_text[EVT_WINDOW_COUNT];
+    const EvtState* g = &lbl_801D10B8;
+    int i;
+    int changed = g->pc != last_pc;
+
+    for (i = 0; i < EVT_WINDOW_COUNT; i++) {
+        changed |= g->win[i].text != last_text[i];
+    }
+    if (!changed) {
+        return;
+    }
+    last_pc = g->pc;
+    printf("[evt] frame %d script %u pc %s0x%X opcode %02X  window texts:", frame, (unsigned)g->script,
+           g->pc != NULL ? "+" : "", g->pc != NULL ? (unsigned)(g->pc - lbl_8017AFE8) : 0u,
+           g->pc != NULL ? (unsigned)*g->pc : 0u);
+    for (i = 0; i < EVT_WINDOW_COUNT; i++) {
+        last_text[i] = g->win[i].text;
+        if (g->win[i].text != 0xFFFF) {
+            printf(" [%d]=%04X", i, (unsigned)g->win[i].text);
+        }
+    }
+    printf("\n");
+}
 
 /* thp.c: [0] is set once the movie player is up (fn_800CCD4C). Only read here, for the status line. */
 extern s32 lbl_801D1078[2];
@@ -194,6 +238,9 @@ int port_run_game(const PortRunOptions* opt)
 
         /* Scripted input (--input-script) goes in below PADRead, at the PAD source, before the game reads the pads. */
         port_input_begin_frame(game_frame);
+        if (trace_evt()) {
+            trace_event_script(game_frame);
+        }
 
         TRACE0("frame begun");
         disc = fn_8009E018();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */
@@ -278,6 +325,9 @@ int port_run_game(const PortRunOptions* opt)
             }
             if (fn_80094460(1)) {
                 fn_800A1E80(0);
+                if (trace_evt()) {
+                    trace_event_script(game_frame);
+                }
                 fn_8009C598(); /* scene 2D / HUD pass */
                 if (opt->debug_prims) {
                     port_debug_prims_hud(); /* diagnostic rectangles, before the fade overlay (direct ones end up under it) */
@@ -354,6 +404,20 @@ int port_run_game(const PortRunOptions* opt)
 
         printf("[port] ran %d frames in %.2f s (%.2f frames/s), final scene %d, retrace count %u\n", game_frame, secs,
                secs > 0 ? game_frame / secs : 0.0, g_sys.cur_scene, (unsigned)VIGetRetraceCount());
+    }
+    {
+        unsigned array_calls;
+        unsigned array_unknown;
+        int converted;
+        int alive;
+        int dead;
+        uint64_t host_bytes;
+
+        port_gx_array_stats(&array_calls, &array_unknown);
+        port_model_archive_stats(&converted, &alive, &dead, &host_bytes);
+        printf("[port] model archives: %d converted, %d alive (%d released, not yet freed), %llu host bytes; "
+               "GXSetArray: %u calls, %u without a recorded extent\n",
+               converted, alive, dead, (unsigned long long)host_bytes, array_calls, array_unknown);
     }
     return 0;
 }

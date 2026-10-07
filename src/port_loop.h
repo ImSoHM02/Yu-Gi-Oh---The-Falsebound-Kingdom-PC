@@ -5,6 +5,8 @@
 #ifndef PORT_LOOP_H
 #define PORT_LOOP_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -40,8 +42,17 @@ int port_selftest_tpl(void);
 int port_selftest_input(void);
 int port_selftest_snd(void);
 
+/* The model archive part (port_selftest_model.c); returns the failure count. */
+int port_selftest_model(void);
+
 /* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. */
 int port_dvd_pump(void);
+
+/* Model archives converted to host layout (port/src/model_host.c): how many were converted, how many sets are alive,
+ * how many of those the game released but that are not freed yet, and the host bytes the sets hold. */
+void port_model_archive_stats(int* converted, int* alive, int* dead, uint64_t* host_bytes);
+/* GXSetArray calls so far and how many of them had no recorded extent (port/src/compat.c). */
+void port_gx_array_stats(unsigned* calls, unsigned* unknown);
 
 #ifdef __cplusplus
 }
