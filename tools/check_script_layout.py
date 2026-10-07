@@ -133,6 +133,15 @@ def main():
                     problems.append('op %d offset %d: table says S (s16), interpreters read it as u16 only' % (op, off))
                 elif row[0] == 'W' and kinds == {'s'}:
                     problems.append('op %d offset %d: table says W (u16), interpreters read it as s16 only' % (op, off))
+        # No byte may be part of two fields, and no offset may be read both as a byte and as a 16-bit value.
+        covered = {}
+        for off, kinds in sorted(got.items()):
+            if 'b' in kinds and kinds & {'w', 's'}:
+                problems.append('op %d offset %d: read both as a byte and as a 16-bit value' % (op, off))
+            for b in range(off, off + (1 if kinds == {'b'} else 2)):
+                if b in covered and covered[b] != off:
+                    problems.append('op %d: the field at offset %d overlaps the one at offset %d (byte %d)' % (op, off, covered[b], b))
+                covered[b] = off
         if got:
             top = max(got)
             need = max(0, (top - 15 + 15) // 16)  # records beyond the first that the reads reach

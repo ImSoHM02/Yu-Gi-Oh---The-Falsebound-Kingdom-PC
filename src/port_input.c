@@ -56,7 +56,7 @@ void port_input_init(void)
 
 /* ---- scripted input --------------------------------------------------------------------------------- */
 
-#define SCRIPT_MAX_EVENTS 256
+#define SCRIPT_MAX_EVENTS 1024
 #define SCRIPT_DEFAULT_HOLD 4
 
 typedef struct ScriptEvent {
@@ -194,7 +194,7 @@ int port_input_set_script(const char* text, char* err, int errlen)
             }
         }
         if (script_count >= SCRIPT_MAX_EVENTS) {
-            return fail(err, errlen, "input script: too many events (limit %s)", "256");
+            return fail(err, errlen, "input script: too many events (limit %s)", "1024");
         }
         script[script_count++] = ev;
     }
