@@ -5,7 +5,8 @@ nothing defines yet?
   link_census.py <build dir of port/CMakeLists.txt>
 
 Reads the objects of the decomp libraries (decomp_game, decomp_sound), the port libraries
-(port_glue, port_sdk, port_dol_data, port_dat) and the Aurora static libraries with llvm-nm and
+(port_glue, port_sdk, port_runtime, port_dol_data, port_dat), the objects of the yugioh_fk target itself
+(pc_main.c, crash_handler.c) and the Aurora static libraries with llvm-nm and
 classifies every symbol the decomp and port objects reference but nothing defines:
   fn_*/lbl_*   decomp symbols whose unit is not decompiled yet (functions, data)
   sdk-aurora   SDK name that Aurora defines
@@ -55,7 +56,7 @@ def parse_undefined(text):
 
 
 DECOMP_LIBS = ("decomp_game", "decomp_sound")
-PORT_LIBS = ("port_glue", "port_sdk", "port_dol_data", "port_dat")
+PORT_LIBS = ("port_glue", "port_sdk", "port_runtime", "port_dol_data", "port_dat", "yugioh_fk")  # yugioh_fk: the exe's own objects
 CRT_LIBS = ("ucrt.lib", "msvcrt.lib", "vcruntime.lib", "oldnames.lib", "legacy_stdio_definitions.lib")
 
 

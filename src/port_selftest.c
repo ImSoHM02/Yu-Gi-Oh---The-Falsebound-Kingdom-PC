@@ -10,6 +10,7 @@
 
 #include <game/dvd_file.h>
 #include <game/effect_module.h>
+#include <game/gxstate.h>
 #include <game/sys_init.h>
 
 static int failures;
@@ -102,11 +103,109 @@ static void test_effects(void)
     check(fn_800A95EC(0, 5) == 1 && fn_800A9504(0, 5) == NULL, "module can be unloaded");
 }
 
+/*
+ * The prim buffer's 32-bit handles (gxstate.c under TARGET_PC, port/docs/prim-handles.md): the records of the
+ * byte stream keep the console layout, links and texture slots round-trip, and the game's own submit calls
+ * build an ordering table that a walk like fn_800A1940's visits in the console's order. A private ordering
+ * table in the game's arena stands in for lbl_801BC08C; the frame loop rebuilds both before the next frame.
+ */
+static void test_prims(void)
+{
+    GfxOT ot;
+    GfxRectPrim q;
+    GfxPrim* node;
+    GfxLink next;
+    u8* buffer = game_arena_base;
+    u8* table = game_arena_base + 0xC0000;
+    int ids[8];
+    int count = 0;
+    int cmds = 0;
+    int i;
+    u32 tex_a, tex_b;
+    int dummy[4];
+
+    check(sizeof(GfxPrim) == 0x10 && sizeof(GfxBucket) == 8 && sizeof(GfxPrimTex) == 8, "prim header 0x10, bucket 8, texture block 8 bytes");
+    check(sizeof(GfxRectLayer) == 0x18 && sizeof(GfxQuadPrim) == 0x40 && sizeof(GfxRectPrim) == 0x30, "layer 0x18, quad prim 0x40, rect prim 0x30 bytes");
+    check(sizeof(GfxCmd) == 0x20, "GfxCmd is 0x20 bytes on the host (function and argument are host pointers)");
+
+    check(gfx_link_encode(NULL) == GFX_LINK_NULL && gfx_link_decode(GFX_LINK_NULL) == NULL, "link: NULL round-trips");
+    check(gfx_link_decode(gfx_link_encode((GfxPrim*)buffer)) == (GfxPrim*)buffer, "link: the first prim of the buffer (offset 0) round-trips");
+    check(gfx_link_encode((GfxPrim*)buffer) != GFX_LINK_NULL && gfx_link_encode((GfxPrim*)buffer) != GFX_LINK_END, "link: no valid prim encodes as NULL or END");
+    check(gfx_link_decode(gfx_link_encode((GfxPrim*)(table + 0x7FF8))) == (GfxPrim*)(table + 0x7FF8), "link: the last bucket of the table round-trips");
+
+    gfx_tex_table_reset();
+    tex_a = gfx_tex_ref(&dummy[0]);
+    tex_b = gfx_tex_ref(&dummy[1]);
+    check(tex_a != 0 && tex_b != 0 && tex_a != tex_b && gfx_tex_ref(&dummy[0]) == tex_a, "texture refs: distinct non-zero, interned");
+    check(gfx_tex_deref(tex_a) == (GameTexBuf*)&dummy[0] && gfx_tex_deref(tex_b) == (GameTexBuf*)&dummy[1], "texture refs: deref returns the pointer");
+    check(gfx_tex_ref(NULL) == 0 && gfx_tex_deref(0) == NULL && gfx_tex_deref(99) == NULL && gfx_tex_deref(0xFFFFFFFFu) == NULL, "texture refs: NULL, 0 and unknown refs");
+    gfx_tex_table_reset();
+    check(gfx_tex_deref(tex_a) == NULL, "texture refs: reset empties the table");
+
+    /* A textured rectangle, filled in through the game's own functions: the slot is a 32-bit handle in the texture block. */
+    {
+        union {
+            GfxQuadPrim q;
+            u8 raw[0x50];
+        } t;
+        GfxPrimTex* block = (GfxPrimTex*)(t.raw + 0x3C); /* right after the second corner, as the callers lay it out (tag 0x48) */
+
+        memset(&t, 0, sizeof(t));
+        t.q.hdr.flags = 0x807;
+        t.q.hdr.tag = 0x48;
+        t.q.hdr.count_m1 = 1;
+        check(fn_8009F914(&t.q.hdr, (GameTexBuf*)&dummy[2], 0) == 1, "fn_8009F914 accepts a texture");
+        check(gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[2] && (t.q.hdr.flags & 0x2000) == 0, "fn_8009F914: handle stored in the texture block (GfxPrimTex.tex)");
+        check(fn_8009F7DC(&t.q.hdr, (GameTexBuf*)&dummy[3], 0, 0, 0, 0, 0) == 1 && (t.q.hdr.flags & 0x2000) != 0 && gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[3],
+              "fn_8009F7DC: handle stored, bound flag set");
+        gfx_tex_table_reset();
+    }
+
+    /* Queue three rectangles (ids in the colour word) and a command through the game's submit calls. */
+    fn_8008F7AC(buffer, buffer + 0xC0000);
+    fn_800A19A4(&ot, (GfxBucket*)table, 12);
+    for (i = 0; i < 3; i++) {
+        static const u32 prio[3] = { 3, 9, 3 };
+        u8* before = fn_8008F79C();
+
+        memset(&q, 0, sizeof(q));
+        q.hdr.flags = 7;
+        q.hdr.tag = 0x30;
+        q.hdr.count_m1 = 1;
+        q.hdr.vtx_prog = 0x99B;
+        q.color.r = (u8)(i + 1);
+        fn_800A0BE4(&q.hdr, &ot, prio[i]);
+        check(fn_8008F79C() == before + 0x30, "queued rectangle takes 0x30 bytes of the buffer");
+    }
+    {
+        u8* before = fn_8008F79C();
+
+        fn_800A05A8(1, &ot, 5);
+        check(fn_8008F79C() == before + sizeof(GfxCmd), "queued command takes sizeof(GfxCmd) bytes of the buffer");
+        check(((GfxPrim*)before)->tag == sizeof(GfxCmd) && (((GfxPrim*)before)->flags & 0xF) == 9, "the command's copy carries its real size in the tag");
+    }
+    /* The walk of fn_800A1940, collecting what it visits. */
+    node = (GfxPrim*)(table + (((1 << ot.shift) - 1) << 3));
+    do {
+        next = node->next;
+        if ((node->flags & 0xF) == 7 && count < 8) {
+            ids[count++] = ((GfxRectPrim*)node)->color.r;
+        } else if ((node->flags & 0xF) == 9) {
+            cmds++;
+        }
+        node = gfx_link_decode(next);
+    } while (next != GFX_LINK_END);
+    check(count == 3 && ids[0] == 2 && ids[1] == 3 && ids[2] == 1, "table walk: highest bucket first, newest first inside a bucket");
+    check(cmds == 1, "table walk: the command is visited once");
+    fn_8008F7AC(buffer, buffer + 0xC0000);
+}
+
 int port_selftest(void)
 {
     failures = 0;
     test_dvd();
     test_effects();
+    test_prims();
     printf("[selftest] %d failure(s)\n", failures);
     return failures;
 }
