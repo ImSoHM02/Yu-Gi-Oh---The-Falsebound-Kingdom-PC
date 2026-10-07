@@ -162,8 +162,9 @@ Soaks (every one exits 0 with no crash and no FIFO abort, 0 prims skipped, 0 `GX
   525 events, A, B, d-pad, both sticks, L, R, X, Y every 20 to 60 frames; the screens show the command windows, base panels, camera and
   cursor changes);
 * scripted cursor moves with the team selection (12,000 and 20,000 frames);
-* 110,000 frames idle in the map scene (about 100,000 frames of map time; the TIME LIMIT gauge runs down to a third); the process
-  working set stays at about 575 MB from frame 50,000 to frame 99,000, and `voices N running of 64` (the voice pool) stays at 4.
+* 150,000 frames idle in the map scene (`end1`: 143,000 frames of map time, 10 minutes unpaced): the TIME LIMIT gauge runs out
+  at frame 123,000 and the mission is lost, see the next section; the process working set stays at about 575 MB from frame 50,000 to
+  frame 99,000, and `voices N running of 64` (the voice pool) stays at 4 while idle.
 
 ## How far story mode gets, and what is next
 
@@ -171,8 +172,14 @@ Soaks (every one exits 0 with no crash and no FIFO abort, 0 prims skipped, 0 `GX
 location icons) -> Team Make Up -> the world map's menu -> START BATTLE -> the map scene of mission 1`: the opening window (a map
 interpreter dialogue, opcode 22, read through the converted script), the command windows, cursor and camera control, base panels,
 the clock and the time limit, and the minimap. The hub interpreter ran its commands (the first 70 commands of `y01.lsc` hold opcodes
-13, 22, 25, 35, 36, 37, 38, 40, 43, 64 and the markers; opcode 12 asks for a movie the port does not play and falls through) and the
-map interpreter ran the opening commands of the mission segment (opcodes 22, 40 and markers) on converted data.
+13, 22, 25, 35, 36, 37, 38, 40, 43, 64 and the markers; opcode 12 asks for a movie the port does not play and falls through), and the
+map interpreter ran, on converted data and traced with `PORT_TRACE_EVT=1` (`[script]` lines): the mission's opening segment (opcodes
+13, 22, 23, 26, 40 and the markers: the camera moves to bases, the Marshal's windows), and, when the TIME LIMIT ran out at about frame
+123,000 (idling), the defeat segment: a wait (25), a sound (64), two dialogue windows (22: "Our forces are falling apart! We can't keep
+fighting!", screen `idle2/frame_134900.png`), a fade (13), the windows closing (40) and the end of the mission (39). The map scene
+then ends (map mode 4), the hub returns (scene 5, command 71) and the world map's menu works again (an A opens Team Make Up; screen
+`end1/frame_133500.png`). The other opcodes of the map interpreter (41 to 63, 65: units appear, the conditions) did not run: the idle
+map scene never leaves its entry marker until the time runs out.
 
 Next blockers (none needs the scripts again):
 
