@@ -67,6 +67,10 @@ struct DatCtx {
     Chunk* chunks;
     DatStats st;
     int flat;                 /* TPL style: no header and no relocation table, every non-zero pointer slot is an offset from the start of the file */
+    uint32_t base;            /* flat only: a pointer slot holds base + offset instead (a table with absolute GameCube addresses) */
+    uint8_t* user_arena;      /* converted structs go here (flat only) until it is full, then into chunks as usual */
+    size_t user_size, user_used;
+    int arena_overflow;       /* something did not fit into user_arena */
     uint32_t* ext;            /* DP_BLOB fields with `extent`: pairs (data offset, length), sorted on first use */
     size_t next, cext;
     int ext_sorted;
@@ -86,6 +90,15 @@ static void* arena_alloc(DatCtx* c, size_t n)
     Chunk* ch = c->chunks;
     void* p;
     n = (n + 15) & ~(size_t)15;
+    if (c->user_arena) {
+        if (c->user_used + n <= c->user_size) {
+            p = c->user_arena + c->user_used;
+            c->user_used += n;
+            c->st.host_bytes += n;
+            return p;
+        }
+        c->arena_overflow = 1;   /* the caller must discard the result; the chunk below is freed by dat_close */
+    }
     if (!ch || ch->used + n > ch->size) {
         size_t sz = n > (1u << 20) ? n : (1u << 20);
         Chunk* nc = (Chunk*)calloc(1, sizeof(Chunk) + sz);
@@ -159,11 +172,20 @@ DatCtx* dat_open(uint8_t* file, size_t file_size, int in_place)
 
 DatCtx* dat_open_flat(uint8_t* file, size_t file_size)
 {
+    return dat_open_flat_ex(file, file_size, 0, NULL, 0);
+}
+
+int dat_arena_overflowed(const DatCtx* c) { return c->arena_overflow; }
+
+DatCtx* dat_open_flat_ex(uint8_t* file, size_t file_size, uint32_t base, void* arena, size_t arena_size)
+{
     DatCtx* c;
 
     if (file_size < 4 || file_size > 0x7FFFFFF0u) return NULL;
     c = (DatCtx*)calloc(1, sizeof(DatCtx));
     c->file = file; c->file_size = file_size; c->flat = 1;
+    c->base = base;
+    c->user_arena = (uint8_t*)arena; c->user_size = arena ? arena_size : 0;
     c->data = file; c->data_size = (uint32_t)file_size;
     c->reloc = (uint32_t*)malloc(4);
     c->targets = (uint32_t*)malloc(4);
@@ -426,6 +448,7 @@ static void convert_pointer(DatCtx* c, const DatField* f, uint32_t off, uint8_t*
         put_ptr(dst + f->host_off, NULL);
         return;
     }
+    if (c->flat) tgt -= c->base;   /* an absolute address; one below `base` wraps to a huge offset and is rejected below */
     setbit(c->consumed_bits, slot / 4);
     if (tgt >= c->data_size) { c->st.unrelocated_ptr++; put_ptr(dst + f->host_off, NULL); return; }
 

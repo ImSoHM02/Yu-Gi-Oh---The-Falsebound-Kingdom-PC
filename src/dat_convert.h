@@ -96,6 +96,17 @@ DatCtx* dat_open(uint8_t* file, size_t file_size, int in_place);
  * root is converted with dat_convert_root(ctx, type, 0). Never in place.
  */
 DatCtx* dat_open_flat(uint8_t* file, size_t file_size);
+/*
+ * dat_open_flat with two additions for the runtime TPL loader (port/src/tpl_convert.c):
+ *   base  a pointer slot holds `base + offset` instead of `offset` (the font table in the DOL's .rodata keeps
+ *         absolute GameCube addresses; `file` is then the bytes starting at address `base`);
+ *   arena the converted structs are bump-allocated from arena[0..arena_size) (16-byte granules, first object at
+ *         arena[0]) instead of a context-owned chunk, so the caller decides how long they live. When it is too
+ *         small the context falls back to chunks (so nothing crashes) and dat_arena_overflowed() says the result
+ *         must be discarded. arena = NULL: the context owns the structs (until dat_close), as in dat_open_flat.
+ */
+DatCtx* dat_open_flat_ex(uint8_t* file, size_t file_size, uint32_t base, void* arena, size_t arena_size);
+int dat_arena_overflowed(const DatCtx* ctx);
 void dat_close(DatCtx* ctx);
 
 const uint8_t* dat_data(const DatCtx* ctx);

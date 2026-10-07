@@ -20,7 +20,8 @@ Byte order: the DOL is big-endian. Each element is byte-swapped once, here, acco
 declared type (user decision 2026-10-07: typed swap at load/build, no accessors in game code).
 Byte arrays (`u8`/`s8`) are copied as they are, which is what the event script reader expects.
 
-To add a table: add a `[[symbol]]` entry to dol_data.toml. A symbol that is not in .data/.rodata of
+To add a table: add a `[[symbol]]` entry to dol_data.toml (optional `size = <bytes>` overrides the length
+from symbols.txt, for a table that is the head of a larger run of data). A symbol that is not in .data/.rodata of
 the DOL (e.g. .bss) is rejected.
 """
 import argparse
@@ -191,6 +192,10 @@ def extract(dol_path: Path, root: Path, symbols_path: Path, table_path: Path, ou
         if name not in symbols:
             raise ExtractError(f"{name}: not in {symbols_path}")
         section, addr, size = symbols[name]
+        if "size" in e:
+            # The table is the head of a larger run of data (a TPL whose pointers lead to image data that
+            # symbols.txt lists as separate objects): extract the whole run under this one name.
+            size = int(e["size"])
         if size is None:
             raise ExtractError(f"{name}: symbols.txt has no size for it")
         decl = declared_type(root, name, e.get("declared_in", []))
