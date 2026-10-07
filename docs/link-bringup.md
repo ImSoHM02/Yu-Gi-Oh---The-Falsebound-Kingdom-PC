@@ -44,7 +44,7 @@ what the game expects; **silent** = no effect.
 | | `OSResetSystem` | minimal: `exit(0)` |
 | | `OSLink` (returns FALSE), `OSUnlink` | minimal: the effect loader stub must keep real modules away from them |
 | `sdk_vi.c` | `VIGetRetraceCount`, `VISet{Pre,Post}RetraceCallback`, `port_vi_retrace()` | real (virtual retrace: a counter and the two callbacks) |
-| | `VIWaitForRetrace` | minimal: advances one virtual retrace and returns, does not block (the game's retrace-count loops stay finite but unpaced) |
+| | `VIWaitForRetrace` | real since the boot task: sleeps to the next 1/60 s boundary of the host clock, then delivers one retrace |
 | | `VISetNextFrameBuffer`, `VISetBlack`, `VIGetNextField` | silent (field 0) |
 | `sdk_gx.c` | `GXSetCopyClamp`, `GXSetMisc`, `GXWaitDrawDone` | silent |
 | | `GXInitFogAdjTable` | silent: zeroes the table |
@@ -82,8 +82,8 @@ build directory and is never committed. Currently: `lbl_800ECAA0` (u32), `lbl_80
 * 12 implicit declarations remain in decomp code (`effect.c`: `fn_80092B08`, `fn_80092C84`, `fn_800D378C`,
   `fn_800C23A4`, `fn_800A4F18`; `unit_800060C8.c`: `fn_800D378C`, `fn_800D00D8`, `fn_800CFFBC`, `fn_800CFFE8`,
   `fn_800AED60`). All return at most 32 bits, so they are harmless on x64 today, but they break rule 1.
-* The thread stubs never run the DVD loader: reads queued through `dvd_file.c` do not complete until its host
-  replacement exists.
+* The thread stubs never run the DVD loader; `dvd_host.c` (boot task, `boot-bringup.md`) serves its queue from the
+  main loop instead. The movie decode thread (`thp.c`) and the effect loader are covered there too.
 * Aurora is configured with `AURORA_ENABLE_THP=ON` now (`thp.c` calls `THPInit`, `THPVideoDecode`,
   `THPAudioDecode`).
 

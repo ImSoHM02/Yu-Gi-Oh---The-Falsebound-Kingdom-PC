@@ -41,6 +41,9 @@
 #include "port_time.h"
 #include "port_vi.h"
 
+/* thp.c: [0] is set once the movie player is up (fn_800CCD4C). Only read here, for the status line. */
+extern s32 lbl_801D1078[2];
+
 /* Same constants as main.c (colour of the debug overlay quad, neutral colour of the snapshot quad). */
 static const GXColor overlay_color = { 0x80, 0x80, 0x80, 0x00 };
 static const DrawQuadTex snapshot_tex0 = { { 0x80, 0x80, 0x80, 0x80 }, 0.0f, 0.0f };
@@ -299,10 +302,10 @@ int port_run_game(const PortRunOptions* opt)
             uint64_t now = port_clock_ns();
 
             printf("[port] frame %d  scene %d (stack %d)  retrace %u  %.1f ms/frame  fade %d/%02X started %d  "
-                   "sound a%d l%d r%d  dvd queue %s\n",
+                   "sound a%d l%d r%d  movie player %d  dvd queue %s\n",
                    game_frame, g_sys.cur_scene, g_sys.stack_depth, (unsigned)VIGetRetraceCount(),
                    (double)(now - t_last_log) * 1e-6 / (double)opt->log_every, g_sys.fade_state, g_sys.fade_level,
-                   g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready,
+                   g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready, lbl_801D1078[0],
                    game_dvd.head != NULL ? "busy" : "idle");
             t_last_log = now;
         }
