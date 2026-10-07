@@ -1,11 +1,12 @@
 # Boot bring-up (x64): first run of `yugioh_fk.exe`
 
 State (2026-10-08): the executable starts, opens the user's disc image, runs `game_init` to the end, enters the
-frame loop at the game's own 30 Hz (two virtual retraces per frame) and keeps running with the title scene (scene 8)
-active. The prim buffer works on 64-bit (`prim-handles.md`) and TPL textures and the font are converted at load
-(`tpl-textures.md`): the fade's "Licensed by Nintendo" text draws, and with `--assume-sound-done` so does the title
-scene's logo animation (two texture layers) and the copyright line. The three title models (HSD archives), the movie,
-the sound and input are the next blockers (below). Build and link steps are in `link-bringup.md`.
+frame loop at the game's own 30 Hz (two virtual retraces per frame) and plays through the boot fade into the title
+scene (scene 8) **without any diagnostic flag**: the prim buffer works on 64-bit (`prim-handles.md`), TPL textures and
+the font are converted at load (`tpl-textures.md`), the sound driver runs silently on the main thread (`sound-host.md`:
+its common bank loads, the title's jingle wait ends by itself) and the keyboard (or a scripted input) reaches the pad
+(`input.md`): the title logo animates to "PUSH START" and START opens the NEW GAME / LOAD GAME menu. The three title
+models (HSD archives) and the movie are the next blockers (below). Build and link steps are in `link-bringup.md`.
 
 ## Run
 
@@ -21,23 +22,25 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 | `--log-every N` | status line every N frames: scene, retrace count, ms per frame, fade, sound, DVD queue (default 60) |
 | `--shot-dir D --shot f1,f2` | PNG screenshots of the window at those game frames (Windows; `PrintWindow` asks the compositor for the window's own content, so windows in front do not show; the window must not be minimised) |
 | `--debug-clear` | diagnostic: set HSD's copy-clear colour to blue through the game's own setter (`fn_8008F74C`); shows that the game's GX state reaches Aurora while nothing is drawn |
-| `--selftest` | after `game_init`, run 71 checks of the host DVD loader, the effect stub, the prim handles and the TPL conversion through the game's own entry points (`src/port_selftest.c`, `src/port_selftest_tpl.c`), then exit (status 0 = all pass; all 71 pass) |
+| `--selftest` | after `game_init`, run 146 checks of the host DVD loader, the effect stub, the prim handles, the TPL conversion, the input layer and the host audio through the game's own entry points (`src/port_selftest*.c`), then exit (status 0 = all pass; all 146 pass) |
 | `--skip-prim-flush` | diagnostic: draw no prims at all (the pass is still reset) |
 | `--skip-text` | diagnostic: skip the fade text (`fn_8009D9A8`); from the time before TPL files were converted, no longer needed |
 | `--debug-prims` | diagnostic: four test rectangles through the game's own prim functions, direct and queued (`prim-handles.md`, last section) |
-| `--assume-sound-ready` | diagnostic: mark the sound interface ready (see blocker 4) |
-| `--assume-sound-done` | diagnostic: once the scene fade has finished, mark the sound interface inactive so that the game's own "no sound system" paths report every cue finished; the title waits for its jingle otherwise (`tpl-textures.md`, last section) |
+| `--input-script S` | scripted pad input injected below `PADRead`, for example `"400:START,470:DOWN/3"` (`input.md`) |
 
 `PORT_TRACE_DVD=1` prints every loader request and every path the disc does not have. `PORT_TRACE_FRAME=1` announces the
 phases of the first frame (for failures that kill the process without a stack). A crash, an `abort()` (Aurora's fatal
 log messages end there) or a CRT invalid-parameter error prints the reason and a symbolised stack (`crash_handler.c`,
 uses the PDB next to the exe).
 
-Typical runs (400 frames: the fade, then the title scene; screenshots are written to `--shot-dir`):
+`PORT_TRACE_SND=1` (or `2`) prints the sound driver's reads, ARAM transfers and voice events (`sound-host.md`).
+
+Typical runs (screenshots are written to `--shot-dir`):
 
 ```
-yugioh_fk.exe --disc <image> --assume-sound-ready --frames 150 --shot-dir <dir> --shot 20,100        the fade text
-yugioh_fk.exe --disc <image> --assume-sound-ready --assume-sound-done --frames 400 --shot-dir <dir> --shot 170,250,350   the title logo
+yugioh_fk.exe --disc <image> --frames 150 --shot-dir <dir> --shot 20,100                              the fade text
+yugioh_fk.exe --disc <image> --frames 420 --shot-dir <dir> --shot 220,400                             the title logo, PUSH START
+yugioh_fk.exe --disc <image> --frames 560 --input-script "400:START" --shot-dir <dir> --shot 500      the NEW GAME / LOAD GAME menu
 ```
 
 ## What the port added
@@ -54,7 +57,10 @@ yugioh_fk.exe --disc <image> --assume-sound-ready --assume-sound-done --frames 4
 | `PADClamp` shim: `pad.c:fn_80092DC8` calls `PADClamp(&status)` on one `PADStatus` local; the SDK function (Aurora's too) clamps four channels, so it wrote 48 bytes past the local and the stack-cookie check killed the process intermittently (depends on the garbage behind the local). The shim clamps one entry through a four-entry scratch array. The same overrun existed on the console, unchecked. | `src/decomp_shims.c`, `CMakeLists.txt` | fixed; 5 of 5 runs clean afterwards |
 | Crash reporter, PNG screenshot | `src/crash_handler.c`, `src/port_screenshot.c` | debug aids |
 | Prim buffer on 64-bit: 32-bit link and texture handles in `gxstate.c` / `gxstate.h` under `TARGET_PC` (the one user-approved decomp edit; the `#else` branches are the original code) | `prim-handles.md`; `src/port_layout_check.c` (compile-time record sizes), `src/port_selftest.c` (21 runtime checks) | works: untextured prims, queued and direct, on screen |
-| `--debug-prims`, `--skip-text`, `--assume-sound-done` | `src/port_debug_prims.c`, `src/port_loop.c` | diagnostics |
+| `--debug-prims`, `--skip-text` | `src/port_debug_prims.c`, `src/port_loop.c` | diagnostics |
+| Silent host audio: AX voice emulation driven by the virtual retrace, the sound driver's DVD reads and ARAM transfers served on the main thread with completions at the next AX frame, byte-order conversion of its pack, bank and stream headers, a host-layout copy of its state header, a 32-bit voice handle | `sound-host.md`; `src/snd_ax.cpp`, `src/snd_host.cpp`, `src/audio_stubs.c`, `include/dolphin/ar.h`, `tools/gen_pc_sources.py` | works: the common bank and the title jingle load, voices run for the length of their samples; nothing is mixed |
+| Input: default keyboard layout on port 0, `--input-script` through `PADSetVirtualStatus` | `input.md`; `src/port_input.c` | works (key path verified with synthesised SDL events, no human at a keyboard yet) |
+| Sound cue tables (`SECTL.MRG`, bit-field words) rebuilt after the read | `src/dvd_host.c` | selftest only (no battle or map scene runs yet) |
 | TPL textures and the font: `asset_path.c` is compiled inside `asset_host.c` (included, not copied) with two calls redirected; TPL files and the DOL's font table are rebuilt in host layout by `tpl_convert.c` over `dat_convert.c` | `tpl-textures.md`; `src/asset_host.c`, `src/tpl_convert.c`, `src/port_selftest_tpl.c` | works: SYSTEM.MRG members 0, 1, 2, 5 and the font load; the font and the title's textures draw |
 
 Decomp source changed: `include/game/gxstate.h` and `src/game/gxstate.c`, guarded by `#ifdef TARGET_PC` only (user
@@ -72,22 +78,18 @@ build (`prim-handles.md`, "Int-conversion audit").
 3. **HSD archives are not converted (`dat_convert` integration).** The three title models
    (`Model/MONSTER.MRG`, ids 0x11-0x13) fail in `HSD_ArchiveParse` ("byte-order mismatch"); the model slots stay empty.
    This is the planned integration task.
-4. **The sound driver never becomes ready (needs an audio backend).** `fn_800CAC84` waits for group 0 (common bank 0xBC)
-   to finish loading. The bank load is a state machine (`fn_800E1714`, `unit_800E16C0.cpp`) that the driver steps from
-   its AX frame callback (`fn_800DC1E8`, registered with `AXRegisterCallback`, which `audio_stubs.c` drops), so it never
-   runs. Driving that callback from the port would not be enough: the load reads with the driver's own
-   `DVDReadAsyncPrio` calls (Aurora completes those on its DVD worker thread, so driver code would run off the main
-   thread) and sends the data to ARAM with `ARQPostRequest` using `(u32)` pointers, which Aurora would dereference
-   truncated (`link-bringup.md`, rule 2 call sites). The scene fade therefore stays in state 2 (`started` 0) and the title
-   never starts. `--assume-sound-ready` sets the flag by hand: the fade then finishes after 60 frames and `started`
-   becomes 1. The title then stays in `TITLE_WAIT_JINGLE` (`fn_800CA764(0x103D)` waits for a cue that never played) and
-   draws nothing; `--assume-sound-done` skips that wait by marking the interface inactive after the fade.
+4. **The sound driver: done as far as logic goes** (`sound-host.md`, 2026-10-08). It was never ready because its bank
+   load is a state machine stepped from the AX frame callback, which the port did not run, and whose DVD reads and ARQ
+   transfers Aurora completes on the wrong thread or too early. The port now emulates AX voices, steps the frame callback
+   200 times per virtual second on the main thread and serves the reads and ARAM copies itself: the interface is `ready`
+   about 0.2 s of virtual time after start-up, the fade finishes (`started` 1) and the title's jingle wait ends by itself.
 5. **Movies (THP): skipped by the game, not working.** The title scene asks `fn_800CCD4C` for the movie player; it
-   fails (`AIRegisterDMACallback` has no previous callback to return because the sound driver never registered one,
-   and the player refuses mode 1/2 without it), the status line shows `movie player 0`, and the title carries on without
+   fails (`AIRegisterDMACallback` has no previous callback to return because the SDK's AX, which would have registered
+   one, does not exist here, and the player refuses mode 1/2 without it), the status line shows `movie player 0`, and the title carries on without
    a movie (its own fallback). No movie request appeared in 75 s of idling. A working player needs the thread story (its
    decode thread `fn_800CC614` would never run under the `OSCreateThread` bookkeeping stub) and audio DMA.
-6. **Input.** Not looked at: with no pad the title idles. Aurora's PAD layer is untested with the game.
+6. **Input: done** (`input.md`, 2026-10-08). Aurora's PAD layer gets a default keyboard layout for port 0 and a scripted
+   source; the title reacts to START.
 
 ## Not verified
 

@@ -12,8 +12,7 @@
  *   --shot <f[,f...]>    game frames to capture into --shot-dir.
  *   --debug-clear        diagnostic: clear the screen to blue instead of black.
  *   --selftest           after game_init, check the DVD loader and the effect stub (port_selftest.c) and exit.
- *   --assume-sound-ready diagnostic: do not wait for the sound driver to load its common bank.
- *   --assume-sound-done  diagnostic: after the scene fade, treat every sound cue as finished (the title waits for its jingle).
+ *   --input-script <s>   scripted pad input, injected below PADRead: "FRAME:INPUTS[/HOLD],..." (see port_input.h).
  *   --skip-prim-flush    diagnostic: draw no prims at all.
  *   --debug-prims        diagnostic: draw test rectangles through the game's own prim functions (direct and queued).
  *   --skip-text          diagnostic: skip the fade text ("now loading").
@@ -28,6 +27,7 @@
 #include <dolphin/os.h>
 
 #include "crash_handler.h"
+#include "port_input.h"
 #include "port_loop.h"
 
 static void port_log(AuroraLogLevel level, const char* module, const char* message, unsigned int len)
@@ -64,6 +64,7 @@ int main(int argc, char* argv[])
     AuroraConfig config = { 0 };
     PortRunOptions opt = { 0 };
     const char* disc = getenv("YUGIOH_DISC");
+    const char* input_script = NULL;
     int i, code;
 
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -84,10 +85,8 @@ int main(int argc, char* argv[])
             opt.debug_clear = 1;
         } else if (strcmp(argv[i], "--selftest") == 0) {
             opt.selftest = 1;
-        } else if (strcmp(argv[i], "--assume-sound-ready") == 0) {
-            opt.assume_sound_ready = 1;
-        } else if (strcmp(argv[i], "--assume-sound-done") == 0) {
-            opt.assume_sound_done = 1;
+        } else if (strcmp(argv[i], "--input-script") == 0 && i + 1 < argc) {
+            input_script = argv[++i];
         } else if (strcmp(argv[i], "--skip-prim-flush") == 0) {
             opt.skip_prim_flush = 1;
         } else if (strcmp(argv[i], "--debug-prims") == 0) {
@@ -105,7 +104,18 @@ int main(int argc, char* argv[])
     config.mem1Size = MEM1_DEFAULT_SIZE;
     config.mem2Size = ARAM_DEFAULT_SIZE; /* ARAM: the sound driver streams banks into it through ARQ */
 
+    if (input_script != NULL) {
+        char err[160];
+
+        if (port_input_set_script(input_script, err, (int)sizeof(err)) != 0) {
+            fprintf(stderr, "%s\n", err);
+            return 2;
+        }
+        printf("[port] input script: %d events\n", port_input_script_events());
+    }
+
     aurora_initialize(argc, argv, &config);
+    port_input_init(); /* PAD layer up, default keyboard layout on port 0 */
 
     if (disc == NULL || !aurora_dvd_open(disc)) {
         fprintf(stderr, "Cannot open the game disc image%s%s. Pass --disc <GYFEA4 image> or set YUGIOH_DISC.\n",

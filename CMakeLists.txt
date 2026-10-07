@@ -58,14 +58,15 @@ file(GLOB HSD_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/sysdolphin/baselib/*.c")
 # math.c and debug.c use CodeWarrior inline asm / MSL internals; the generator
 # writes patched copies (rules in tools/gen_pc_sources.py, no decomp edits).
 set(GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
-set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
+set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c"
+            "${GEN_DIR}/include/sound/driver_state.h")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_command(
   OUTPUT ${GEN_OUT}
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py" "${GEN_DIR}"
   DEPENDS "${DECOMP_ROOT}/src/game/math.c" "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
-          "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py"
-  COMMENT "Generating PC copies of math.c and debug.c")
+          "${DECOMP_ROOT}/include/sound/driver_state.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py"
+  COMMENT "Generating PC copies of math.c, debug.c and the sound driver state header")
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
 list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
 # Units the port replaces (see port_runtime below): dvd_host.c includes the decomp's dvd_file.c itself with
@@ -98,7 +99,7 @@ else ()
     -Wno-implicit-function-declaration)
 endif ()
 
-add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} ${GEN_OUT})
+add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
 set_target_properties(decomp_game PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_link_libraries(decomp_game PUBLIC decomp_env)
 # main.c is `void main(void)` with the frame loop inside; the port supplies its own
@@ -114,8 +115,16 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/pad.c" PROPERTIES COMPILE_D
 # everywhere, and a new prim builder that stores a pointer (or NULL) into a handle slot fails to compile
 # here until it gets the guard. See "int-conversion audit" in prim-handles.md.
 
-# The Konami sound driver (src/sound, C++). It calls AX/AXFX/SYN/AR/AI, none of which Aurora has:
-# the port provides silent stand-ins (src/audio_stubs.c) until a host audio backend exists.
+# The Konami sound driver (src/sound, C++). It calls AX/AXFX/AR/ARQ/AI/DVD, of which Aurora has only AR/ARQ/DVD,
+# and those complete on the wrong thread or too early for the driver. The port provides a silent host audio
+# (port/docs/sound-host.md): AX voice emulation (src/snd_ax.cpp), DVD reads and ARAM copies with completions
+# on the main thread (src/snd_host.cpp), AI/AXFX stand-ins (src/audio_stubs.c). A host mixer is later work.
+#
+# Two build-time adaptations, neither edits a decomp file:
+#   - the driver's state header is generated with a 32-bit voice handle and host-correct row views
+#     (tools/gen_pc_sources.py), and the generated directory goes in front of the decomp's include path;
+#   - DVDReadAsyncPrio is renamed to port_snd_DVDReadAsyncPrio in the driver units, so its reads are served on
+#     the main thread (snd_host.cpp) instead of Aurora's disc worker.
 #
 # CodeWarrior does not decorate the names of C++ global variables, and the decomp refers to them by
 # their `lbl_`/`fn_` address names from several units (some of them defined outside the file's
@@ -133,6 +142,10 @@ endforeach ()
 add_library(decomp_sound STATIC ${SOUND_WRAPPERS})
 set_target_properties(decomp_sound PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 target_link_libraries(decomp_sound PUBLIC decomp_env)
+target_include_directories(decomp_sound BEFORE PRIVATE "${GEN_DIR}/include")
+target_compile_definitions(decomp_sound PRIVATE DVDReadAsyncPrio=port_snd_DVDReadAsyncPrio)
+# The generated header comes from the same custom command as math.c and debug.c.
+set_source_files_properties(${SOUND_WRAPPERS} PROPERTIES OBJECT_DEPENDS "${GEN_DIR}/include/sound/driver_state.h")
 # CodeWarrior accepts `case -1:` on an unsigned switch value; C++11 calls it a narrowing error.
 target_compile_options(decomp_sound PRIVATE $<$<BOOL:${MSVC}>:/clang:-Wno-c++11-narrowing>)
 
@@ -148,11 +161,16 @@ endif ()
 # SDK symbols that Aurora declares but does not define (OS threads and interrupts, reporting, VI
 # retrace, a few GX calls) and silent stand-ins for AX/AXFX/AI and two ARAM calls. Each file says
 # which parts are real and which are TODO(port-runtime) placeholders.
-add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stubs.c src/port_time.c)
+add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stubs.c src/port_time.c
+                            src/snd_ax.cpp src/snd_host.cpp)
 target_link_libraries(port_sdk PUBLIC decomp_env)
+# snd_host.cpp includes the generated host copy of the driver's state header.
+target_include_directories(port_sdk BEFORE PRIVATE "${GEN_DIR}/include")
+set_source_files_properties(src/snd_host.cpp PROPERTIES OBJECT_DEPENDS "${GEN_DIR}/include/sound/driver_state.h")
+set_target_properties(port_sdk PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 
 # The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
-add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_debug_prims.c src/port_layout_check.c src/decomp_shims.c)
+add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_layout_check.c src/decomp_shims.c src/port_input.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})

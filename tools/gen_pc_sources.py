@@ -10,7 +10,8 @@ The same rules, read as diffs, are the small `#ifdef TARGET_PC` guards that a
 decomp-side fix would need (see port/docs/spike-report.md).
 
 Usage: gen_pc_sources.py <out_dir>
-Writes <out_dir>/src/game/math.c and <out_dir>/src/sysdolphin/baselib/debug.c.
+Writes <out_dir>/src/game/math.c, <out_dir>/src/sysdolphin/baselib/debug.c and
+<out_dir>/include/sound/driver_state.h.
 """
 import re
 import sys
@@ -78,9 +79,58 @@ DEBUG_RULES = [
     ),
 ]
 
+# ---------------------------------------------------------------------------
+# include/sound/driver_state.h: the sound driver's state object is laid out for 32-bit pointers and the
+# driver's matched code addresses it two ways, by member name and by raw stride/offset (the SND_ROW and
+# SND_TAIL row views, and `(char*)g_sd + i * 0x40` in fn_800DBE44). On x64 a pointer member makes the two
+# disagree: `AXVPB* vpb` grows SndVoice from 0x40 to 0x48 bytes, so the stride-0x40 loops and the
+# `g_sd->voice[i]` loops would see different records. Two changes keep the object GameCube-exact where the
+# raw views reach it:
+#   * SndVoice::vpb becomes a 32-bit handle (port/include/port_snd_vpb.h; the AX voice pool of
+#     port/src/snd_ax.cpp is what it indexes), so SndVoice stays 0x40 bytes and the voice table keeps its
+#     0x30640 offset and 0x40 stride;
+#   * the row views' padding comes from offsetof(SndState, member) instead of the GameCube constants.
+#     Members behind the DVDFileInfo / ARQRequest / AXFX_REVERBSTD members (which hold pointers and so
+#     grow on the host) move; offsetof gives the host value, and on the GameCube the two are equal.
+# port/src/snd_host.cpp checks the resulting sizes and offsets at compile time.
+# ---------------------------------------------------------------------------
+SOUND_STATE_ROWS = [
+    # (row type, GameCube pad size, host expression)
+    ("SndVoiceRow", "0x30640", "offsetof(SndState, voice)"),
+    ("SndStreamRow", "0x31680", "offsetof(SndState, stream)"),
+    ("SndReqRow", "0x32064", "offsetof(SndState, req)"),
+    ("SndEventRow", "0x32184", "offsetof(SndState, event)"),
+    ("SndVoiceTail", "0x640", "offsetof(SndState, voice) - 0x30000"),
+    ("SndBankRow", "0x540", "offsetof(SndState, group_bank)"),
+    ("SndSlotRow", "0x32A08", "offsetof(SndState, f32A08)"),
+    ("SndSlotTail", "0x2A08", "offsetof(SndState, f32A08) - 0x30000"),
+    ("SndStreamTail", "0x1680", "offsetof(SndState, stream) - 0x30000"),
+    ("SndGroupTail", "0x1C08", "offsetof(SndState, group) - 0x30000"),
+    ("SndGreqTail", "0x244C", "offsetof(SndState, greq) - 0x30000"),
+]
+
+SOUND_STATE_RULES = [
+    Rule(
+        r"#include <dolphin/types.h>\n",
+        lambda m: m.group(0) + "#include <port_snd_vpb.h> /* TARGET_PC: SndVpbRef */\n",
+    ),
+    Rule(
+        r"/\* 0x00 \*/ AXVPB\* vpb;",
+        lambda m: "/* 0x00 */ SndVpbRef vpb; /* TARGET_PC: 32-bit handle, was AXVPB* */",
+    ),
+]
+for _name, _gc, _host in SOUND_STATE_ROWS:
+    SOUND_STATE_RULES.append(
+        Rule(
+            r"(typedef struct %s \{ u8 pad\[)%s(\];)" % (_name, re.escape(_gc)),
+            lambda m, _host=_host: m.group(1) + _host + m.group(2),
+        )
+    )
+
 UNITS = {
     "src/game/math.c": MATH_RULES,
     "src/sysdolphin/baselib/debug.c": DEBUG_RULES,
+    "include/sound/driver_state.h": SOUND_STATE_RULES,
 }
 
 

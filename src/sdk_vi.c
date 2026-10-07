@@ -8,6 +8,7 @@
  */
 #include <dolphin/vi.h>
 
+#include "port_audio.h"
 #include "port_time.h"
 #include "port_vi.h"
 
@@ -55,6 +56,10 @@ VIRetraceCallback VISetPostRetraceCallback(VIRetraceCallback cb)
  * frame delays the clock instead of dropping retraces: the retraces it missed are delivered back to
  * back by the next calls until the clock has caught up. A stall of more than a few periods (loading,
  * a window drag, a debugger) is forgiven instead of replayed.
+ *
+ * The sound driver's AX frames (5 ms) run from here too, before the sleep: each retrace owes 200 / 60 of them
+ * (port_audio_retrace), so the driver's state machines advance on the same virtual clock as the game, on the
+ * main thread, and the disc reads and ARAM copies they start run in time that would be idle anyway.
  */
 #define PORT_VI_PERIOD_NS (1000000000ull / PORT_VI_RETRACE_HZ)
 #define PORT_VI_RESYNC_NS (PORT_VI_PERIOD_NS * 4)
@@ -63,8 +68,10 @@ static uint64_t next_retrace_ns; /* 0 = clock not started */
 
 void VIWaitForRetrace(void)
 {
-    uint64_t now = port_clock_ns();
+    uint64_t now;
 
+    port_audio_retrace();
+    now = port_clock_ns();
     if (next_retrace_ns == 0) {
         next_retrace_ns = now + PORT_VI_PERIOD_NS;
     }
