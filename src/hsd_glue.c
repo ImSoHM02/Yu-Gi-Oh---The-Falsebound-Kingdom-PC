@@ -12,6 +12,7 @@
  * defined here, with the body of the header's inline copy.
  */
 #include <game/hsd/jobj.h>
+#include <sysdolphin/baselib/synth.h>
 
 void HSD_JObjSetupMatrix(HSD_JObj* jobj)
 {
@@ -20,3 +21,10 @@ void HSD_JObjSetupMatrix(HSD_JObj* jobj)
     }
     HSD_JObjSetupMatrixSub(jobj);
 }
+
+/*
+ * HSD_Synth_804D6018: the audio heap handle (an OSHeapHandle in the unsplit .sdata of the original
+ * binary; no decomp unit owns it). initialize.c stores the result of OSCreateHeap here for the HSD
+ * synth/audio allocators (HSD_AudioMalloc). Plain zero-initialised definition.
+ */
+OSHeapHandle HSD_Synth_804D6018;
