@@ -15,6 +15,7 @@
  *   --input-script <s>   scripted pad input, injected below PADRead: "FRAME:INPUTS[/HOLD],..." (see port_input.h).
  *   --skip-prim-flush    diagnostic: draw no prims at all.
  *   --debug-prims        diagnostic: draw test rectangles through the game's own prim functions (direct and queued).
+ *   --debug-models       diagnostic: cycle every model of MONSTER.MRG through model slot 0x10 (port_debug_models.c).
  *   --skip-text          diagnostic: skip the fade text ("now loading").
  */
 #include <stdio.h>
@@ -91,6 +92,8 @@ int main(int argc, char* argv[])
             opt.skip_prim_flush = 1;
         } else if (strcmp(argv[i], "--debug-prims") == 0) {
             opt.debug_prims = 1;
+        } else if (strcmp(argv[i], "--debug-models") == 0) {
+            opt.debug_models = 1;
         } else if (strcmp(argv[i], "--skip-text") == 0) {
             opt.skip_text = 1;
         } else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc) {

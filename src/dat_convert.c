@@ -404,6 +404,16 @@ size_t dat_blob_extent(const void* p)
     return 0;
 }
 
+int dat_in_live_data(const void* p)
+{
+    const DatCtx* c;
+    const uint8_t* q = (const uint8_t*)p;
+
+    for (c = g_live; c; c = c->live_next)
+        if (q >= c->data && q < c->data + c->data_size) return 1;
+    return 0;
+}
+
 static const ArrRec* arr_starting_at(const DatCtx* c, const DatType* t, uint32_t off)
 {
     size_t k;

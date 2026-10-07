@@ -15,6 +15,7 @@
 #include "dat_convert.h"
 
 #undef GXSetArray
+#undef GXCallDisplayList
 #undef CARDInit
 
 /*
@@ -74,6 +75,32 @@ void port_GXSetArray(GXAttr attr, const void* base, u8 stride)
         }
     }
     GXSetArray(attr, base, (u32)extent, stride, false);
+}
+
+/*
+ * Display lists (HSD's pobj.c, the only caller, hands over a model's PObj.display). Aurora copies the bytes into its
+ * command stream at this call, so the list only has to be right now. The check below (counted, the first few
+ * logged) says whether it lies in the data of an archive that is still loaded: a model that is drawn after its
+ * archive was released would feed stale bytes to the command processor (which aborts on a malformed stream).
+ */
+static unsigned g_dl_calls;
+static unsigned g_dl_stale;
+
+void port_gx_dl_stats(unsigned* calls, unsigned* stale)
+{
+    *calls = g_dl_calls;
+    *stale = g_dl_stale;
+}
+
+void port_GXCallDisplayList(const void* list, u32 nbytes)
+{
+    g_dl_calls++;
+    if (!dat_in_live_data(list)) {
+        if (++g_dl_stale <= 8) {
+            printf("[gx] GXCallDisplayList(%p, %u bytes): not in the data of a loaded archive\n", list, (unsigned)nbytes);
+        }
+    }
+    GXCallDisplayList(list, nbytes);
 }
 
 void port_CARDInit(void)

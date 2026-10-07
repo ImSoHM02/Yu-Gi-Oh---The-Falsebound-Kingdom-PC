@@ -95,9 +95,6 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS* info)
     if (rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2) {
         describe_address((void*)rec->ExceptionInformation[1]);
     }
-    { extern unsigned char lbl_800F157C[]; extern unsigned char lbl_800ECAA0[];
-      const CONTEXT* c = info->ContextRecord;
-      fprintf(stderr, "  DBG rax=%llx rcx=%llx rdx=%llx r8=%llx r9=%llx text=%p msgtab=%p\n", (unsigned long long)c->Rax, (unsigned long long)c->Rcx, (unsigned long long)c->Rdx, (unsigned long long)c->R8, (unsigned long long)c->R9, (void*)lbl_800F157C, (void*)lbl_800ECAA0); }
     print_stack(*info->ContextRecord);
     ExitProcess(3);
     return EXCEPTION_EXECUTE_HANDLER;
@@ -152,6 +149,14 @@ void __cdecl __report_gsfailure(uintptr_t stack_cookie)
 }
 #endif
 
+void port_print_stack(void)
+{
+    CONTEXT ctx;
+
+    RtlCaptureContext(&ctx);
+    print_stack(ctx);
+}
+
 void port_install_crash_handler(void)
 {
     SetUnhandledExceptionFilter(crash_filter);
@@ -163,5 +168,6 @@ void port_install_crash_handler(void)
 #else
 
 void port_install_crash_handler(void) {}
+void port_print_stack(void) {}
 
 #endif

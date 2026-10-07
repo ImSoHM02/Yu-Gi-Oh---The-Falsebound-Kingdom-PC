@@ -6,6 +6,8 @@
  *    an endianness flag (the draw happens later, on another thread, from the
  *    recorded pointer). HSD's vertex descriptor lists carry neither, so the call
  *    is routed to port_GXSetArray, which looks the size up (see port/src).
+ *  - GXCallDisplayList(list, nbytes): the same signature; port_GXCallDisplayList checks (diagnostics only) that a model's
+ *    display list still lies in a loaded archive before handing it to Aurora, which copies it into its command stream.
  *  - GXTevClampMode lives in the GXEnum.h shim.
  *  - GXWaitDrawDone and GXInitFogAdjTable (video.c, fog.c) are not declared by
  *    Aurora's headers.
@@ -20,6 +22,7 @@ extern "C" {
 #endif
 
 void port_GXSetArray(GXAttr attr, const void* base, u8 stride);
+void port_GXCallDisplayList(const void* list, u32 nbytes);
 
 void GXWaitDrawDone(void);
 void GXInitFogAdjTable(GXFogAdjTable* table, u16 width, f32 projmtx[4][4]);
@@ -29,5 +32,6 @@ void GXInitFogAdjTable(GXFogAdjTable* table, u16 width, f32 projmtx[4][4]);
 #endif
 
 #define GXSetArray(attr, base, stride) port_GXSetArray((attr), (base), (stride))
+#define GXCallDisplayList(list, nbytes) port_GXCallDisplayList((list), (nbytes))
 
 #endif

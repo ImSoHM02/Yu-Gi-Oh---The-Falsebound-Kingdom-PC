@@ -146,6 +146,9 @@ uint32_t dat_reloc_at(const DatCtx* ctx, uint32_t i);
  * port_GXSetArray hands to Aurora as the array size. Not thread safe against dat_open/dat_close.
  */
 size_t dat_blob_extent(const void* p);
+/* Does p lie in the data of an archive that is open (dat_open .. dat_close)? Diagnostics: a display list or vertex array
+ * that is drawn after its archive was released is not. */
+int dat_in_live_data(const void* p);
 
 /*
  * Digest of what the conversion produced (every converted struct, pointers normalised to offsets), for regression
