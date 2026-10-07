@@ -132,5 +132,5 @@ look doubled because the game's TEV stage 0 doubles colour and alpha (0x80 is ne
 behaviour. Screenshots of a run:
 
 ```
-yugioh_fk.exe --disc <image> --assume-sound-ready --skip-text --debug-prims --frames 200 --shot-dir <dir> --shot 40,120,195
+yugioh_fk.exe --disc <image> --skip-text --debug-prims --frames 200 --shot-dir <dir> --shot 40,120,195
 ```

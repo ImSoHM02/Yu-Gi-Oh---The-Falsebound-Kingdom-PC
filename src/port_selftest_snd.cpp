@@ -338,6 +338,35 @@ void test_driver()
     }
     check(fn_800CA814(0) != 0 && fn_800CA814(7) != 0, "groups 0 (bank 0xBC) and 7 (bank 0) hold their banks");
 
+    /* The cue tables the interface layer queued with the game's loader (SECTL.MRG, big-endian bit-field words). */
+    port_dvd_pump();
+    {
+        int cues = 0;
+        int plausible = 0;
+        int types[16] = { 0 };
+
+        for (int slot = 0; slot < SND_SLOT_COUNT; slot++) {
+            for (int j = 0; j < SND_CUES_PER_SLOT; j++) {
+                const SndCue c = lbl_801C1060.cues[slot][j];
+
+                if (c.type == 0xF) {
+                    break; /* the list of a slot ends at the first 0xF */
+                }
+                cues++;
+                types[c.type]++;
+                /* One-shot sounds are 0x9nbb (group n = 0 to 7 of the actor's banks, sound bb; sound_if.h) and the
+                 * trigger types are small (0 to 3); a bit-field decoded from the wrong end puts animation bits in
+                 * the type. */
+                if (c.type <= 3 && (c.sound & 0xF000) == 0x9000 && ((c.sound >> 8) & 0xF) <= 7 && (c.sound & 0xFF) < 0x80) {
+                    plausible++;
+                }
+            }
+        }
+        printf("[selftest] cue tables: %d cues, %d plausible (types 0/1/2/3: %d/%d/%d/%d)\n", cues, plausible, types[0],
+               types[1], types[2], types[3]);
+        check(cues > 500 && plausible == cues, "the cue tables read from SECTL.MRG decode into plausible cues (type, sound)");
+    }
+
     fn_800CA714(0x103D); /* the title's jingle: prepare the streams */
     steps = 0;
     while (fn_800CA764(0x103D) == 0 && steps < 3000) {

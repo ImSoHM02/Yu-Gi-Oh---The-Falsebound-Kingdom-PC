@@ -30,6 +30,7 @@
 #include <sound/driver_internal.h>
 
 #include "port_audio.h"
+#include "port_time.h"
 
 /* Layout of the host copy of the driver state (generated header, see gen_pc_sources.py): the raw-stride accessors
  * of the matched driver code rely on the GameCube sizes and offsets of everything they reach. */
@@ -165,6 +166,8 @@ Completion g_queue[kQueueSize];
 u32 g_head;
 u32 g_tail;
 u32 g_dvd_reads;
+u64 g_dvd_read_ns_max; /* longest single DVDReadPrio (blocks the main thread) */
+u64 g_dvd_read_ns_total;
 int g_trace = -1;
 
 bool trace_enabled()
@@ -266,7 +269,15 @@ extern "C" BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 lengt
         want = 0;
     }
     if (want > 0) {
+        u64 t0 = port_clock_ns();
+        u64 dt;
+
         result = DVDReadPrio(fi, addr, want, offset, prio);
+        dt = port_clock_ns() - t0;
+        g_dvd_read_ns_total += dt;
+        if (dt > g_dvd_read_ns_max) {
+            g_dvd_read_ns_max = dt;
+        }
     }
     if (result >= 0 && want < length) {
         memset(static_cast<u8*>(addr) + want, 0, (size_t)(length - want));
@@ -291,6 +302,16 @@ extern "C" BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 lengt
 extern "C" uint32_t port_snd_dvd_reads(void)
 {
     return g_dvd_reads;
+}
+
+extern "C" double port_snd_dvd_read_ms_max(void)
+{
+    return (double)g_dvd_read_ns_max * 1e-6;
+}
+
+extern "C" double port_snd_dvd_read_ms_total(void)
+{
+    return (double)g_dvd_read_ns_total * 1e-6;
 }
 
 /* ---- ARAM ---------------------------------------------------------------------------------------------- */

@@ -244,7 +244,8 @@ void sync_voice(HostVoice* h)
         printf("[ax] voice %u runs: format %u loop %u cur 0x%X end 0x%X loop 0x%X ratio 0x%X volume 0x%X delta %d  "
                "%llu samples = %.3f s at the voice's rate (AX frame %u)\n",
                (unsigned)(h - g_voice), (unsigned)d.format, (unsigned)d.loop_flag, (unsigned)d.cur_addr,
-               (unsigned)d.end_addr, (unsigned)d.loop_addr, (unsigned)d.ratio, (unsigned)d.volume, (int)d.delta,
+               (unsigned)d.end_addr, (unsigned)d.loop_addr, (unsigned)d.ratio, (unsigned)p->pb.ve.currentVolume,
+               (int)p->pb.ve.currentDelta,
                (unsigned long long)n, d.ratio != 0 ? (double)n / (32000.0 * (double)d.ratio / 65536.0) : 0.0, g_frames);
     }
     if (sync & AX_SYNC_FLAG_COPYVOL) {

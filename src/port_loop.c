@@ -328,13 +328,14 @@ int port_run_game(const PortRunOptions* opt)
             uint64_t now = port_clock_ns();
 
             printf("[port] frame %d  scene %d (stack %d)  retrace %u  %.1f ms/frame  fade %d/%02X started %d  "
-                   "sound a%d l%d r%d (AX frames %u, voices %u running of %u, driver reads %u)  movie player %d  "
+                   "sound a%d l%d r%d (AX frames %u, voices %u running of %u, driver reads %u, slowest %.1f ms)  movie player %d  "
                    "dvd queue %s\n",
                    game_frame, g_sys.cur_scene, g_sys.stack_depth, (unsigned)VIGetRetraceCount(),
                    (double)(now - t_last_log) * 1e-6 / (double)opt->log_every, g_sys.fade_state, g_sys.fade_level,
                    g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready,
                    (unsigned)port_ax_frame_count(), (unsigned)port_ax_running_voices(),
-                   (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), lbl_801D1078[0],
+                   (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), port_snd_dvd_read_ms_max(),
+                   lbl_801D1078[0],
                    game_dvd.head != NULL ? "busy" : "idle");
             t_last_log = now;
         }

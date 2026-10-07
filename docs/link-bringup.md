@@ -25,7 +25,7 @@ checked first). With a worktree that has no `orig/`, pass the main checkout's DO
 |---|---|
 | `decomp_game` | `src/game/*.c`, `src/sysdolphin/baselib/*.c`, generated `math.c`/`debug.c` (`gen_pc_sources.py`) |
 | `decomp_sound` | `src/sound/*.cpp`, each compiled through a generated wrapper that puts the file in `extern "C"` (CodeWarrior does not mangle variables; clang-cl does, and `unit_800E25F4.cpp` defines `lbl_8018E118`/`lbl_801D15A0` outside its `extern "C"` blocks) |
-| `port_sdk` | `sdk_os.c`, `sdk_vi.c`, `sdk_gx.c`, `audio_stubs.c`: SDK symbols Aurora declares but does not define |
+| `port_sdk` | `sdk_os.c`, `sdk_vi.c`, `sdk_gx.c`, `audio_stubs.c`, `snd_ax.cpp`, `snd_host.cpp`: SDK symbols Aurora declares but does not define (the last two are the silent host audio) |
 | `port_dol_data` | generated `dol_data_gen.c` (text bank, event scripts), `EXCLUDE_FROM_ALL`, pulled in by the exe |
 | `port_glue` | `compat.c`, `hsd_glue.c` (`HSD_JObjSetupMatrix`, `HSD_Synth_804D6018`) |
 | `yugioh_fk` | `pc_main.c` (Aurora init, then `game_main_original`) plus everything above and Aurora (now including `aurora::thp`) |
@@ -48,16 +48,15 @@ what the game expects; **silent** = no effect.
 | | `VISetNextFrameBuffer`, `VISetBlack`, `VIGetNextField` | silent (field 0) |
 | `sdk_gx.c` | `GXSetCopyClamp`, `GXSetMisc`, `GXWaitDrawDone` | silent |
 | | `GXInitFogAdjTable` | silent: zeroes the table |
-| `audio_stubs.c` | `AIInit`, `AIRegisterDMACallback`, `AIInitDMA`, `AIStartDMA`, `AIGetDMAStartAddr`, `AISetStreamPlayState`, `AISetStreamVolLeft/Right` | silent (values kept, nothing plays) |
-| | `ARGetBaseAddress` | real (0x4000) |
-| | `ARStartDMA` | silent: its main-memory argument arrives truncated to 32 bits |
-| | `AXInit`, `AXQuit`, `AXSetMode`, `AXRegisterCallback`, `AXRegisterAuxACallback`, `AXSetVoice{Priority,State,Mix,Ve,VeDelta,Loop,LoopAddr,EndAddr,AdpcmLoop}` | silent |
-| | `AXAcquireVoice` | silent: always NULL (no voices) |
+| `audio_stubs.c` | `AIInit`, `AIRegisterDMACallback`, `AIInitDMA`, `AIStartDMA`, `AIGetDMAStartAddr`, `AISetStreamPlayState`, `AISetStreamVolLeft/Right`, `ARGetBaseAddress` | silent (values kept, nothing plays; `ARGetBaseAddress` is real, 0x4000) |
 | | `AXFXReverbStdInit`, `AXFXReverbStdCallback` | silent |
+| `snd_ax.cpp` | `AXInit`, `AXQuit`, `AXSetMode`, `AXRegisterCallback`, `AXRegisterAuxACallback`, `AXAcquireVoice`, `AXFreeVoice`, `AXSetVoice{Priority,State,Type,Mix,Ve,VeDelta,Loop,LoopAddr,EndAddr,AdpcmLoop}` | real since the audio task: voice pool and DSP-side voice state without mixing, AX frames from the virtual retrace (`sound-host.md`) |
+| `snd_host.cpp` | `port_ARStartDMA`, `port_ARQPostRequest` (the `ARStartDMA` / `ARQPostRequest` macros of the `dolphin/ar.h` shim), `port_snd_DVDReadAsyncPrio` (the sound units' `DVDReadAsyncPrio`) | real: copies and reads at once, completions at the next AX frame, headers converted to host byte order |
 | `hsd_glue.c` | `HSD_Synth_804D6018` | zero-initialised definition |
 
-Header shims added: `include/dolphin/ar.h` (pulls in Aurora's `arq.h`, adapts the ARQ callback to Aurora's
-`uintptr_t` form), `include/port_vi.h`; the prelude now pre-includes the C++ standard headers for the sound driver
+Header shims added: `include/dolphin/ar.h` (pulls in Aurora's `arq.h`; `ARStartDMA` and `ARQPostRequest` become the
+port's own functions with `uintptr_t` addresses and a deferred ARQ callback), `include/port_vi.h`, `include/port_audio.h`,
+`include/port_snd_vpb.h`; the prelude now pre-includes the C++ standard headers for the sound driver
 (its header wraps the SDK includes in `extern "C"` and `#define wchar_t`).
 
 The decomp's `snprintf` conflict from the spike no longer exists (the units call the C library's), and
@@ -75,10 +74,9 @@ build directory and is never committed. Currently: `lbl_800ECAA0` (u32), `lbl_80
 ## Things the runtime tasks must know
 
 * **Pointers through 32-bit parameters** (rule 2) that the build accepts but that break at run time on x64:
-  `thp.c` passes `(u32)p->dma[...]` to `AIInitDMA` and reads the buffer back as `AIGetDMAStartAddr() + 0x80000000`;
-  `unit_800E25F4.cpp` passes `(u32)(lbl_801D1700 + 0x40040)` to `ARStartDMA`; `unit_800E16C0.cpp` (lines 240 and
-  319) passes `(u32)(lbl_801D1700 + ...)` as the `source` of `ARQPostRequest`, whose parameter is `uintptr_t` in
-  Aurora. The audio backend task has to change these call sites or replace the code around them.
+  `thp.c` passes `(u32)p->dma[...]` to `AIInitDMA` and reads the buffer back as `AIGetDMAStartAddr() + 0x80000000`
+  (the movie task). The sound driver's `ARStartDMA` and `ARQPostRequest` calls carry `uintptr_t` through the port's
+  macros (`include/dolphin/ar.h`), so those are fixed.
 * 12 implicit declarations remain in decomp code (`effect.c`: `fn_80092B08`, `fn_80092C84`, `fn_800D378C`,
   `fn_800C23A4`, `fn_800A4F18`; `unit_800060C8.c`: `fn_800D378C`, `fn_800D00D8`, `fn_800CFFBC`, `fn_800CFFE8`,
   `fn_800AED60`). All return at most 32 bits, so they are harmless on x64 today, but they break rule 1.

@@ -13,6 +13,7 @@ classifies every symbol the decomp and port objects reference but nothing define
   sdk-missing  SDK-looking name that Aurora does not define (needs a port shim)
   hsd          HSD/ps* names (baselib symbols not in the compiled set)
   libc         C runtime (names the MSVC runtime import libraries export, or a known libc name)
+  sdl          SDL_* (SDL3, which Aurora links; the port's input code and self test call it directly)
   other
 Exit status 0 when nothing is missing (no decomp-fn, decomp-data, sdk-missing, hsd or other symbol), 1
 otherwise. The real test is `cmake --build <build dir> --target yugioh_fk` (it links); the census says
@@ -108,6 +109,8 @@ def main():
             cls["hsd"].append(s)
         elif SDK_PREFIX.match(s):
             cls["sdk-missing"].append(s)
+        elif s.startswith("SDL_"):
+            cls["sdl"].append(s)
         elif s in crt:
             cls["libc"].append(s)
         elif s.startswith("__imp_") or s in ("memcpy", "memset", "memmove", "strlen", "strcmp", "strncmp",
@@ -120,10 +123,10 @@ def main():
         else:
             cls["other"].append(s)
 
-    for k in ("decomp-fn", "decomp-data", "sdk-aurora", "sdk-missing", "hsd", "libc", "other"):
+    for k in ("decomp-fn", "decomp-data", "sdk-aurora", "sdk-missing", "hsd", "libc", "sdl", "other"):
         v = cls.get(k, [])
         print(f"\n== {k}: {len(v)}")
-        if k in ("sdk-aurora", "sdk-missing", "hsd", "libc", "other"):
+        if k in ("sdk-aurora", "sdk-missing", "hsd", "libc", "sdl", "other"):
             for i in range(0, len(v), 6):
                 print("   " + ", ".join(v[i:i + 6]))
         else:

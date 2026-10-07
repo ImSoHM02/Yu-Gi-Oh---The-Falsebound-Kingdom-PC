@@ -84,16 +84,9 @@ keep them in step with `dol_data.toml`.
   place, member 0xB1 at 0xD54C0, reload).
 * `archive_test --files orig/GYFEA4/files --tpl`: all 293 TPL palettes in the 7 containers convert, 432 images, 6 palettes,
   no data outside its TPL.
-* On screen (`--shot`): the fade's "Licensed by Nintendo" line (font, I4 glyphs) and, with `--assume-sound-done`, the
-  title scene's logo animation (two texture layers) and the copyright line.
-
-## Diagnostic: `--assume-sound-done`
-
-The title state machine starts its jingle (`fn_800CA714(0x103D)`) and waits for `fn_800CA764(0x103D)`; without a sound
-driver the cue never finishes and the scene stays in `TITLE_WAIT_JINGLE`, which draws nothing. `--assume-sound-ready` is
-still needed for the scene fade. After the fade (`g_sys.started`), `--assume-sound-done` marks the sound interface inactive
-(`lbl_801C1060.active = 0`), which makes the game's own "no sound system" paths report every cue finished. It is a
-diagnostic only: scene changes wait for `ready`, which an inactive interface never reports, so use it to look at one scene.
+* On screen (`--shot`): the fade's "Licensed by Nintendo" line (font, I4 glyphs) and the title scene's logo animation
+  (two texture layers) and the copyright line (the title used to need the diagnostic flags `--assume-sound-ready` and
+  `--assume-sound-done`; the silent host audio, `sound-host.md`, made them unnecessary and they were removed).
 
 ## Not verified / next
 

@@ -59,6 +59,8 @@ void port_snd_dump_state(void);
 
 /* Reads of the sound driver served so far (statistics). */
 uint32_t port_snd_dvd_reads(void);
+double port_snd_dvd_read_ms_max(void);   /* longest single read, which blocks the main thread */
+double port_snd_dvd_read_ms_total(void);
 
 #ifdef __cplusplus
 }
