@@ -36,6 +36,8 @@ void port_debug_prims_hud(void);
 
 /* Checks the host DVD loader and the effect stub against the game's own entry points; returns the failure count. */
 int port_selftest(void);
+/* The TPL part of it (port_selftest_tpl.c); returns the failure count. */
+int port_selftest_tpl(void);
 
 /* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. */
 int port_dvd_pump(void);
