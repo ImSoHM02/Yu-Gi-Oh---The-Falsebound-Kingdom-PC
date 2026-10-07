@@ -8,8 +8,8 @@ its common bank loads, the title's jingle wait ends by itself) and the keyboard 
 (`input.md`): the title logo animates to "PUSH START" and START opens the NEW GAME / LOAD GAME menu. HSD model archives
 are converted at load (`model-archives.md`, 2026-10-08): the three god-monster models render behind the title, the
 menus lead on to the hero select, the challenge path to the team editor (3D monster previews) and, after 45 s of idling,
-the title starts a battle demo with an arena and six monsters. The story path reaches the world map and stops at the
-first mission script (a big-endian file the game reads raw: next blocker, `model-archives.md`, "Where it stops"); the
+the title starts a battle demo with an arena and six monsters. The story path plays the first mission's story scene
+and reaches the map scene (mission scripts, terrain and world map files are converted at load: `file-conversion.md`, 2026-10-08); the
 movie player is the other open item (below). Build and link steps are in `link-bringup.md`.
 
 ## Run
@@ -26,7 +26,7 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 | `--log-every N` | status line every N frames: scene, retrace count, ms per frame, fade, sound, DVD queue (default 60) |
 | `--shot-dir D --shot f1,f2` | PNG screenshots of the window at those game frames (Windows; `PrintWindow` asks the compositor for the window's own content, so windows in front do not show; the window must not be minimised) |
 | `--debug-clear` | diagnostic: set HSD's copy-clear colour to blue through the game's own setter (`fn_8008F74C`); shows that the game's GX state reaches Aurora while nothing is drawn |
-| `--selftest` | after `game_init`, run 146 checks of the host DVD loader, the effect stub, the prim handles, the TPL conversion, the input layer and the host audio through the game's own entry points (`src/port_selftest*.c`), then exit (status 0 = all pass; all 146 pass) |
+| `--selftest` | after `game_init`, run 206 checks of the host DVD loader, the effect stub, the prim handles, the TPL conversion, the model archives, the raw game file conversion (`file-conversion.md`), the input layer and the host audio through the game's own entry points (`src/port_selftest*.c`), then exit (status 0 = all pass; all 206 pass) |
 | `--skip-prim-flush` | diagnostic: draw no prims at all (the pass is still reset) |
 | `--skip-text` | diagnostic: skip the fade text (`fn_8009D9A8`); from the time before TPL files were converted, no longer needed |
 | `--debug-prims` | diagnostic: four test rectangles through the game's own prim functions, direct and queued (`prim-handles.md`, last section) |
@@ -39,6 +39,12 @@ log messages end there) or a CRT invalid-parameter error prints the reason and a
 uses the PDB next to the exe).
 
 `PORT_TRACE_SND=1` (or `2`) prints the sound driver's reads, ARAM transfers and voice events (`sound-host.md`).
+
+`PORT_TRACE_EVT=1` (`port_loop.c`) traces the event script player (script id, position, window texts) and, in the story hub and the
+map scene, the mission script interpreters: one `[script]` line whenever the command the context points at, the context's mode or the
+map scene's mode or phase changes (command index, kind, opcode, first three argument words in host order, map mode and phase).
+`PORT_TRACE_MAP=<n>` prints, every n game frames in the map scene, the flags, base, position, target and velocity of every unit that
+exists (`file-conversion.md` used it to follow a scripted order of the team).
 
 `PORT_TURBO=1` (diagnostic, `sdk_vi.c`) turns the 30 Hz pacing off: `VIWaitForRetrace` delivers its retrace at once instead of
 sleeping to the virtual clock. The game and the audio count retraces, not host time, so an unpaced run is the same run frame for

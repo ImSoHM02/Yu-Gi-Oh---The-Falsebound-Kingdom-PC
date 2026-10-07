@@ -19,6 +19,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
@@ -38,6 +39,8 @@
 #include <game/sys_init.h>
 #include <game/unit_80094AD8.h>
 #include <game/unit_8009C110.h>
+#include <game/unit_800060C8.h>
+#include <game/unit_8002D674.h>
 #include <game/unit_800CFFBC.h>
 
 #include "port_audio.h"
@@ -95,6 +98,75 @@ static void trace_event_script(int frame)
         }
     }
     printf("\n");
+}
+
+/* PORT_TRACE_EVT=1 also traces the mission script interpreters (the story hub, scene 5, and the map scene, scene 6): whenever
+ * the command the context points at, the context's mode or the map scene's mode or phase changes, one line with the command's
+ * index, kind, opcode and first three argument words (host order: the converted script, file-conversion.md). */
+static void trace_mission_script(int frame)
+{
+    static int last_scene = -1;
+    static u32 last_pc = 0xFFFFFFFFu;
+    static s32 last_mode = -1;
+    static s32 last_map_mode = -1;
+    static s32 last_phase = -1;
+    const HubScript* c = &lbl_80195F7C;
+    int scene = g_sys.cur_scene;
+
+    if (scene != 5 && scene != 6) {
+        last_scene = scene;
+        return;
+    }
+    if (scene == last_scene && c->pc == last_pc && c->mode == last_mode && lbl_8018E280.mode == last_map_mode
+        && lbl_8018E280.phase == last_phase) {
+        return;
+    }
+    last_scene = scene;
+    last_pc = c->pc;
+    last_mode = c->mode;
+    last_map_mode = lbl_8018E280.mode;
+    last_phase = lbl_8018E280.phase;
+    printf("[script] frame %d scene %d  pc %u  ctx mode %d sp %d", frame, scene, (unsigned)c->pc, (int)c->mode, (int)c->sp);
+    if (c->pc < 0x400u) {
+        const u8* b = (const u8*)fn_8002B818((int)c->pc);
+        u16 w[3];
+
+        memcpy(w, b + 2, sizeof(w));
+        printf("  kind %02X op %u args %04X %04X %04X", (unsigned)b[0], (unsigned)b[1], (unsigned)w[0], (unsigned)w[1], (unsigned)w[2]);
+    }
+    if (scene == 6) {
+        printf("  | map mode %d phase %d", (int)lbl_8018E280.mode, (int)lbl_8018E280.phase);
+    }
+    printf("\n");
+}
+
+/* PORT_TRACE_MAP=<n>: in the map scene, every n game frames, one line per unit that is out on the map or heading somewhere
+ * (flags, base, position, target, velocity) and the node garrisons: for following a scripted order of the team. */
+static void trace_map_units(int frame)
+{
+    static int period = -1;
+    int side;
+    int i;
+
+    if (period < 0) {
+        const char* v = getenv("PORT_TRACE_MAP");
+
+        period = v != NULL ? atoi(v) : 0;
+    }
+    if (period <= 0 || g_sys.cur_scene != 6 || frame % period != 0) {
+        return;
+    }
+    for (side = 0; side < 2; side++) {
+        for (i = 0; i < 8; i++) {
+            const MapUnit* u = &g_map_units[side][i];
+
+            if (u->data == NULL && u->flags == 0) {
+                continue;
+            }
+            printf("[map] frame %d  unit %d.%d flags %08X base %d pos (%.1f %.1f) target (%.1f %.1f) vel (%.3f %.3f)\n", frame, side, i,
+                   (unsigned)u->flags, (int)u->base, u->x, u->z, u->target_x, u->target_z, u->vel_x, u->vel_z);
+        }
+    }
 }
 
 /* PORT_GX_SYNC=1: drain Aurora's command stream (AuroraGXSync) after each phase of the frame and name the phase, so
@@ -267,7 +339,9 @@ int port_run_game(const PortRunOptions* opt)
         }
         if (trace_evt()) {
             trace_event_script(game_frame);
+            trace_mission_script(game_frame);
         }
+        trace_map_units(game_frame);
 
         TRACE0("frame begun");
         disc = fn_8009E018();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */

@@ -4,8 +4,8 @@ State (2026-10-08): every `Model/*.MRG` archive the game loads (MONSTER.MRG memb
 archives cut into 20 slots) is converted to host layout when the loader's read completes, through the type descriptors
 generated from the `DAT_*` annotations (`dat-generator.md`). The three title models, the card menu's monster previews
 and the battle demo's six monsters draw through the game's own HSD code and Aurora. `--selftest` loads all 186
-MONSTER.MRG model ids through the game's loader. The story path stops at the first mission script (a different,
-non-HSD file format: "Where it stops"), the challenge path runs to the team editor and survives soaks of thousands of
+MONSTER.MRG model ids through the game's loader. The story path stopped at the first mission script (a different,
+non-HSD file format: "Where it stops"; converted since, see `file-conversion.md`), the challenge path runs to the team editor and survives soaks of thousands of
 frames.
 
 ## The hook (`src/model_host.c`, no edit of `src/game/model.c`)
@@ -147,7 +147,8 @@ same place.
 
 ## Where it stops (the next blockers)
 
-1. **Mission scripts and map data are big-endian files the game reads raw** (design decision, a subsystem). The story path
+1. **Mission scripts and map data are big-endian files the game reads raw** (design decision, a subsystem; **done 2026-10-08:
+   converted at load, `file-conversion.md`**). The story path
    loads `map000_map_000.dat`, `map000W.dat` and `y01.lsc` through the plain file loader (`unit_8002D674.c:145-154`, `HubCmd`
    records of 0x10 bytes: `u8 id, u8 op, union { u16 w[7]; u8 b[14]; } arg`), and the hub scene's script step shows its
    first message with `arg.w[0]` = 0x470A instead of 0x0A47: the text id is read byte-swapped and
