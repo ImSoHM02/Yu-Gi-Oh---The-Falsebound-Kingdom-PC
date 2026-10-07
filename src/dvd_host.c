@@ -31,6 +31,8 @@
 #include <dolphin/dvd.h>
 #include <game/sound_if.h>
 
+#include "file_convert.h"
+
 /* The original reads whole 32-byte units even when the file ends earlier (it reads the next file's first
  * bytes). Aurora's disc layer rejects reads past the end of the file, so the part beyond it is zeroed. */
 BOOL port_DVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio);
@@ -101,6 +103,28 @@ static void port_convert_sound_cues(void* addr, s32 length)
     }
 }
 
+/*
+ * Raw big-endian game files read by the plain loader (category 4) and used in place: mission scripts (.lsc), terrain
+ * and world map files (map*.dat). Converted to host layout right after the read of the whole file, before the
+ * request's callback, by name (file_convert.h, port/docs/file-conversion.md). The request being served is the loader's
+ * `current`; a partial read (offset or length not the whole file) is left alone, none of these is ever read that way.
+ */
+static void port_convert_game_file(const DVDFileInfo* fileInfo, void* addr, s32 want, s32 offset)
+{
+    const DvdRequest* r = game_dvd.current;
+    unsigned fields = 0;
+    PortFileKind kind;
+
+    if (r == NULL || r->dest != addr || DVD_ID_CATEGORY(r->id) != 4 || offset != 0 || want != (s32)fileInfo->length) {
+        return;
+    }
+    kind = port_file_convert(r->path, addr, (size_t)want, &fields);
+    if (kind != PORT_FILE_OTHER && dvd_trace_enabled()) {
+        printf("[file] \"%s\": %s, %u multi-byte value(s) converted to host order\n", r->path,
+               kind == PORT_FILE_MISSION_SCRIPT ? "mission script" : kind == PORT_FILE_MAP_TERRAIN ? "terrain" : "world map", fields);
+    }
+}
+
 BOOL port_DVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio)
 {
     s32 avail = (s32)fileInfo->length - offset;
@@ -118,6 +142,7 @@ BOOL port_DVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 of
     }
     if (result > 0) {
         port_convert_sound_cues(addr, want);
+        port_convert_game_file(fileInfo, addr, want, offset);
     }
     if (callback != NULL) {
         callback(result, fileInfo);
