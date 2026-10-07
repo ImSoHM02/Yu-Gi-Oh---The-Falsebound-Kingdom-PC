@@ -109,6 +109,15 @@ DatCtx* dat_open_flat_ex(uint8_t* file, size_t file_size, uint32_t base, void* a
 int dat_arena_overflowed(const DatCtx* ctx);
 void dat_close(DatCtx* ctx);
 
+/*
+ * Frees the bookkeeping of the conversion (per-word type and address maps, memo, relocation table, ranges: about four
+ * times the archive's data size) once dat_convert_root has returned and nothing needs dat_public, dat_owner_of,
+ * dat_slot_explained, dat_unexplained or dat_type_tally any more (they report nothing afterwards; dat_stats keeps its
+ * numbers). What stays is what a loaded archive needs for as long as it is in use: the converted structs, the data
+ * pointer and the extent table of dat_blob_extent. Without it a context costs several times the structs it produced.
+ */
+void dat_trim(DatCtx* ctx);
+
 const uint8_t* dat_data(const DatCtx* ctx);
 uint32_t dat_data_size(const DatCtx* ctx);
 /* Public symbol (file offset of its object) or 0xFFFFFFFF. */

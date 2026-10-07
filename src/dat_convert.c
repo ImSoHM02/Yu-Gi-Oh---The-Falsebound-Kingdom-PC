@@ -74,6 +74,7 @@ struct DatCtx {
     uint32_t* ext;            /* DP_BLOB fields with `extent`: pairs (data offset, length), sorted on first use */
     size_t next, cext;
     int ext_sorted;
+    int trimmed;              /* dat_trim has freed the work tables */
     struct DatCtx* live_next; /* contexts that are open, for dat_blob_extent */
 };
 
@@ -100,7 +101,11 @@ static void* arena_alloc(DatCtx* c, size_t n)
         c->arena_overflow = 1;   /* the caller must discard the result; the chunk below is freed by dat_close */
     }
     if (!ch || ch->used + n > ch->size) {
-        size_t sz = n > (1u << 20) ? n : (1u << 20);
+        /* an archive's structs take about a fifth of its data (spike: 20%, MONSTER.MRG), so the chunks follow the size
+         * of the data instead of a fixed 1 MiB: a model that stays loaded costs about what it needs. */
+        size_t want = c->data_size / 4 + 0x4000;
+        size_t sz = want > (1u << 20) ? (1u << 20) : want;
+        if (n > sz) sz = n;
         Chunk* nc = (Chunk*)calloc(1, sizeof(Chunk) + sz);
         nc->size = sz;
         nc->next = c->chunks;
@@ -213,6 +218,22 @@ void dat_close(DatCtx* c)
     while (ch) { Chunk* n = ch->next; free(ch); ch = n; }
     free(c->reloc); free(c->targets); free(c->reloc_bits); free(c->consumed_bits); free(c->typeat); free(c->hostat);
     free(c->fix); free(c->arrs); free(c->pub); free(c->memo); free(c->ranges); free(c->ext); free(c);
+}
+
+static int ext_cmp(const void* a, const void* b);
+
+void dat_trim(DatCtx* c)
+{
+    if (!c || c->trimmed) return;
+    (void)dat_stats(c);   /* settle reloc_explained while the tables exist */
+    free(c->reloc); free(c->targets); free(c->reloc_bits); free(c->consumed_bits); free(c->typeat); free(c->hostat);
+    free(c->fix); free(c->arrs); free(c->pub); free(c->memo); free(c->ranges);
+    c->reloc = NULL; c->targets = NULL; c->reloc_bits = NULL; c->consumed_bits = NULL; c->typeat = NULL; c->hostat = NULL;
+    c->fix = NULL; c->arrs = NULL; c->pub = NULL; c->memo = NULL; c->ranges = NULL;
+    c->nb_reloc = 0; c->ntargets = 0; c->nfix = c->cfix = 0; c->narrs = c->carrs = 0; c->nb_public = 0;
+    c->memo_cap = c->memo_used = 0; c->nranges = c->cranges = 0;
+    if (!c->ext_sorted && c->next) { qsort(c->ext, c->next, 2 * sizeof(uint32_t), ext_cmp); c->ext_sorted = 1; }
+    c->trimmed = 1;
 }
 
 const uint8_t* dat_data(const DatCtx* c) { return c->data; }
@@ -581,6 +602,7 @@ const DatStats* dat_stats(const DatCtx* cc)
 {
     DatCtx* c = (DatCtx*)cc;
     uint32_t n = 0, i;
+    if (c->trimmed) return &c->st;   /* reloc_explained was settled by dat_trim */
     for (i = 0; i < c->nb_reloc; i++) {
         uint32_t o = c->reloc[i];
         if (o % 4 == 0 && o + 4 <= c->data_size && bit(c->consumed_bits, o / 4)) n++;
