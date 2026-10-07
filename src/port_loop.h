@@ -21,12 +21,17 @@ typedef struct PortRunOptions {
     int debug_clear;         /* diagnostic: set the copy-clear colour to blue (shows the GX path is alive) */
     int selftest;            /* run the port self test after game_init and exit (port_selftest.c) */
     int assume_sound_ready;  /* diagnostic: mark the sound interface ready (no audio backend yet, see port_loop.c) */
-    int skip_prim_flush;     /* diagnostic: draw no prims (the prim buffer is not 64-bit clean yet, see port_loop.c) */
+    int skip_prim_flush;     /* diagnostic: draw no prims at all (see port_loop.c) */
+    int skip_text;           /* diagnostic: skip the fade text ("now loading"), which needs the font texture (a TPL) */
+    int debug_prims;         /* diagnostic: draw test rectangles through the game's prim functions (port_debug_prims.c) */
 } PortRunOptions;
 
 /* Runs the game: game_init(), then one iteration of the original loop per displayed frame. Returns when the
  * window is closed or a limit of `opt` is reached; the process exit code (0 = ran to a limit or was closed). */
 int port_run_game(const PortRunOptions* opt);
+
+/* --debug-prims: submits test rectangles in the HUD pass, direct and queued (port_debug_prims.c). */
+void port_debug_prims_hud(void);
 
 /* Checks the host DVD loader and the effect stub against the game's own entry points; returns the failure count. */
 int port_selftest(void);

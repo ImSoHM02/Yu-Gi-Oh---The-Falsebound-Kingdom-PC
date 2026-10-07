@@ -13,7 +13,9 @@
  *   --debug-clear        diagnostic: clear the screen to blue instead of black.
  *   --selftest           after game_init, check the DVD loader and the effect stub (port_selftest.c) and exit.
  *   --assume-sound-ready diagnostic: do not wait for the sound driver to load its common bank.
- *   --skip-prim-flush    diagnostic: draw no prims (gxstate.c's prim buffer is not 64-bit clean yet).
+ *   --skip-prim-flush    diagnostic: draw no prims at all.
+ *   --debug-prims        diagnostic: draw test rectangles through the game's own prim functions (direct and queued).
+ *   --skip-text          diagnostic: skip the fade text ("now loading"); the font texture is a TPL that is not converted yet.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,6 +87,10 @@ int main(int argc, char* argv[])
             opt.assume_sound_ready = 1;
         } else if (strcmp(argv[i], "--skip-prim-flush") == 0) {
             opt.skip_prim_flush = 1;
+        } else if (strcmp(argv[i], "--debug-prims") == 0) {
+            opt.debug_prims = 1;
+        } else if (strcmp(argv[i], "--skip-text") == 0) {
+            opt.skip_text = 1;
         } else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc) {
             parse_shots(&opt, argv[++i]);
         }

@@ -92,13 +92,13 @@ static void draw_snapshot_quad(void)
 
 /*
  * fn_800A1A44(flush): walk the prims queued in an ordering table and draw them, then reset the pass
- * (fn_800A1A78). That prim system (gxstate.c) keeps 32-bit pointers inside its byte stream and ordering
- * table buckets (8-byte buckets, `next` links, a -1 sentinel, texture pointers at fixed offsets), so it is
- * not 64-bit clean and faults on the first drawn prim. Diagnostic mode --skip-prim-flush draws nothing
- * but still resets the pass, so the game logic, the loader and the pacing can be observed. It is a
- * bring-up aid and never a fix: the prim buffer needs its own task (see port/docs/boot-bringup.md).
+ * (fn_800A1A78). The prim buffer of gxstate.c keeps 32-bit handles in its byte stream on the host
+ * (port/docs/prim-handles.md), so the walk is safe. Diagnostic mode --skip-prim-flush draws nothing but
+ * still resets the pass, so the game logic, the loader and the pacing can be observed without a renderer.
+ * --skip-text skips only the fade text, which needs the font texture (a TPL, not converted yet).
  */
 static int skip_prim_flush;
+static int skip_text;
 
 void fn_800A1A78(void);
 
@@ -147,6 +147,7 @@ int port_run_game(const PortRunOptions* opt)
     uint64_t t_last_log;
 
     skip_prim_flush = opt->skip_prim_flush;
+    skip_text = opt->skip_text;
     printf("[port] game_init\n");
     game_init();
     printf("[port] game_init done: scene %d, entering the frame loop\n", g_sys.cur_scene);
@@ -279,6 +280,9 @@ int port_run_game(const PortRunOptions* opt)
             if (fn_80094460(1)) {
                 fn_800A1E80(0);
                 fn_8009C598(); /* scene 2D / HUD pass */
+                if (opt->debug_prims) {
+                    port_debug_prims_hud(); /* diagnostic rectangles, before the fade overlay (direct ones end up under it) */
+                }
                 if (fn_8009E1A8()) {
                     fn_8009FB84(0, 0.0f, 0.5f);
                 }
@@ -291,10 +295,10 @@ int port_run_game(const PortRunOptions* opt)
                     }
                 }
                 fn_80094E50();
-                if (!skip_prim_flush) {
+                if (!skip_prim_flush && !skip_text) {
                     fn_8009D9A8(); /* fade text ("now loading"): needs the system font texture, which is a TPL */
                 }
-                flush_pass(0);
+                flush_pass(opt->debug_prims ? 1 : 0); /* --debug-prims: also walk the ordering table (queued test prims) */
                 fn_80094440();
             }
             /* Capture the finished frame for the pause / disc error screens. */

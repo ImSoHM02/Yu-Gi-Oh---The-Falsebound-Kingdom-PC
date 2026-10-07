@@ -2,7 +2,9 @@
 
 State (2026-10-07): the executable starts, opens the user's disc image, runs `game_init` to the end, enters the
 frame loop at the game's own 30 Hz (two virtual retraces per frame) and keeps running with the title scene (scene 8)
-active. Nothing is drawn: the next blockers are below. Build and link steps are in `link-bringup.md`.
+active. The prim buffer works on 64-bit (`prim-handles.md`): untextured 2D prims, direct and queued, draw through
+Aurora. The title scene itself draws only its black fade overlay so far (no models, no textures); the next blockers
+are below. Build and link steps are in `link-bringup.md`.
 
 ## Run
 
@@ -19,7 +21,9 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 | `--shot-dir D --shot f1,f2` | PNG screenshots of the window at those game frames (Windows; `PrintWindow` asks the compositor for the window's own content, so windows in front do not show; the window must not be minimised) |
 | `--debug-clear` | diagnostic: set HSD's copy-clear colour to blue through the game's own setter (`fn_8008F74C`); shows that the game's GX state reaches Aurora while nothing is drawn |
 | `--selftest` | after `game_init`, run 21 checks of the host DVD loader and the effect stub through the game's own entry points (`src/port_selftest.c`), then exit (status 0 = all pass; all 21 pass) |
-| `--skip-prim-flush` | diagnostic: draw no prims (see blocker 1) |
+| `--skip-prim-flush` | diagnostic: draw no prims at all (the pass is still reset) |
+| `--skip-text` | diagnostic: skip the fade text ("now loading", `fn_8009D9A8`); its font texture is a TPL that is not converted yet (blocker 2) |
+| `--debug-prims` | diagnostic: four test rectangles through the game's own prim functions, direct and queued (`prim-handles.md`, last section) |
 | `--assume-sound-ready` | diagnostic: mark the sound interface ready (see blocker 4) |
 
 `PORT_TRACE_DVD=1` prints every loader request and every path the disc does not have. `PORT_TRACE_FRAME=1` announces the
@@ -27,9 +31,9 @@ phases of the first frame (for failures that kill the process without a stack). 
 log messages end there) or a CRT invalid-parameter error prints the reason and a symbolised stack (`crash_handler.c`,
 uses the PDB next to the exe).
 
-Without the two diagnostic options the run stops in the first frame, in the first prim flush (blocker 1; the visible
-failure varies with the uninitialised memory it walks: a NULL texture dereference at `gxstate.c:958`, or Aurora's
-GX FIFO processor aborting with "draw vertex data overrun" on a stream of empty point draws).
+Without `--skip-text` the run stops in the first HUD pass, in `fn_8009D9A8` (the fade text), at `text.c:320`:
+the font texture lookup returns a descriptor from the unconverted TPL (blocker 2). With `--skip-text` it runs on
+(150 and 200 frame runs clean, the fade overlay draws every frame).
 
 ## What the port added
 
@@ -42,31 +46,26 @@ GX FIFO processor aborting with "draw vertex data overrun" on a stream of empty 
 | Effect loader: replaces `effect_module.c`. Same state machine and API; a module is a table of host function pointers, every module is a stub whose entry returns 5 at once. No `OSLink`, no read of `*_MODULE.MRG`. Decompiled modules plug into `port_effect_module_code()`. | `src/effect_module_host.c` | stub, as decided |
 | Video / XFB: HSD's retrace-callback state machine runs unchanged on the virtual retrace (`VISetNextFrameBuffer` and `GXCopyDisp` do nothing, Aurora presents from `aurora_end_frame`). No override of `video.c` was needed. | (none) | works: no hang over 2240 frames |
 | `port_GXSetArray`: always big-endian; unknown extent = 64 KiB cut at the end of the arena | `src/compat.c` | UNVERIFIED (nothing drew) |
-| `fn_80094EB4` shim: `sys_init.c` declares its `GXColor*` parameter as `s32`; one compile definition redirects that file's call to a shim with the old signature | `src/decomp_shims.c`, `CMakeLists.txt` | goes away with the rule-1 prototype task |
 | `PADClamp` shim: `pad.c:fn_80092DC8` calls `PADClamp(&status)` on one `PADStatus` local; the SDK function (Aurora's too) clamps four channels, so it wrote 48 bytes past the local and the stack-cookie check killed the process intermittently (depends on the garbage behind the local). The shim clamps one entry through a four-entry scratch array. The same overrun existed on the console, unchecked. | `src/decomp_shims.c`, `CMakeLists.txt` | fixed; 5 of 5 runs clean afterwards |
 | Crash reporter, PNG screenshot | `src/crash_handler.c`, `src/port_screenshot.c` | debug aids |
+| Prim buffer on 64-bit: 32-bit link and texture handles in `gxstate.c` / `gxstate.h` under `TARGET_PC` (the one user-approved decomp edit; the `#else` branches are the original code) | `prim-handles.md`; `src/port_layout_check.c` (compile-time record sizes), `src/port_selftest.c` (21 runtime checks) | works: untextured prims, queued and direct, on screen |
+| `--debug-prims`, `--skip-text` | `src/port_debug_prims.c`, `src/port_loop.c` | diagnostics |
 
-No decomp source was changed.
+Decomp source changed: `include/game/gxstate.h` and `src/game/gxstate.c`, guarded by `#ifdef TARGET_PC` only (user
+decision 2026-10-07, see `prim-handles.md`). `port/CMakeLists.txt` compiles seven units with `-Wno-int-conversion`
+for the `hdr.next = NULL` stores.
 
 ## Where it stops (in the order met)
 
-1. **The prim buffer (`gxstate.c`) is not 64-bit clean. Needs a design decision.** The first 3D flush
-   (`fn_800A1A44(1)` -> `fn_800A181C` -> `fn_800A0C3C`) fails (a NULL texture, blocker 2, or garbage prims walked out of
-   the misaligned list). Reading the code, it is wrong on x64 independently of the missing textures: `GfxPrim` embeds `struct GfxPrim* next` (the type grows to 0x18, `vtx_prog` moves to +0x10, so
-   `GFX_PRIM_DATA` and every hand-computed offset in the stream shift), the ordering table is built from 8-byte buckets
-   addressed as `base + (n << 3)` (`fn_800A19A4`, `fn_800A0A5C`, `fn_800A1940`, 8-byte overlay of a 16-byte-on-x64
-   `GfxBucket`), the list sentinel is `(GfxPrim*)-1` stored in a 4-byte slot, and texture pointers are written into the
-   byte stream at fixed offsets (`*(GameTexBuf**)(q + 2) = tex`, `fn_8009F7DC`/`fn_8009F914`, read back at
-   `gxstate.c:957` and `:992`; layer records `GfxRectLayer` assume 4-byte pointers). About ten sites in `gxstate.c`, no
-   caller outside it touches the layout (148 references to the types elsewhere only pass `GfxPrim*` around).
-   Options: (a) keep the stream byte-identical to the console and make the pointer slots 32-bit handles
-   (`#ifdef TARGET_PC` in `gxstate.c`: `next` as an offset from `game_arena_base`, texture slots as an index into a small
-   port table of `TplDescriptor*`); (b) widen the layout (8-byte `next`, 8-byte texture slots, new bucket stride and new
-   `GfxRectLayer` size) and fix every offset constant. (a) keeps every constant of the matched code valid.
+1. **The prim buffer (`gxstate.c`): done** (`prim-handles.md`). One site in another unit stays wrong until it gets a
+   guarded one-line edit: `unit_800CCF1C.c:1331` stores a texture pointer straight into a layer slot (the layered
+   title prims are skipped with a log line; see "Known wrong site" there).
 2. **Texture palettes (`Texture/*.MRG`) are not converted.** `fn_8008FDBC` relocates the TPL in place with 32-bit offsets
-   and checks `TPL_MAGIC` on a big-endian file, so every `Texture/SYSTEM.MRG` load fails and the registry stays empty; the
-   next draw that looks a texture up (`fn_800913E0`, the "now loading" fade text in `fn_8009D9A8`) dereferences NULL
-   (`text.c:320`). `--skip-prim-flush` also skips that call. Needs the 3-type conversion of spike section 5.
+   and checks `TPL_MAGIC` on a big-endian file, so the `Texture/SYSTEM.MRG` data stays unrelocated and the registry
+   lookups hand out descriptors made of raw big-endian words; the first draw that uses one (`fn_800913E0`, the "now
+   loading" fade text in `fn_8009D9A8`) reads a garbage pointer at `text.c:320` (`(*image)[1]`, reading address
+   `FFFFFFFFFFFFFFFF`). Every textured prim fails the same way. `--skip-text` steps around the one call that runs
+   in the title. Needs the 3-type conversion of spike section 5.
 3. **HSD archives are not converted (`dat_convert` integration).** The three title models
    (`Model/MONSTER.MRG`, ids 0x11-0x13) fail in `HSD_ArchiveParse` ("byte-order mismatch"); the model slots stay empty.
    This is the planned integration task.
@@ -88,9 +87,11 @@ No decomp source was changed.
 
 ## Not verified
 
-- Anything drawn: no prim is flushed in the working runs, so the window is a flat colour (black, or the
-  `--debug-clear` blue). The window opens and Aurora presents a frame per game frame; `aurora_begin_frame` never returned
-  false in these runs.
+- Anything textured: no texture is converted. Untextured prims are verified on screen (`--debug-prims`, screenshots
+  of 2026-10-07: overlap order, alpha blend, fade overlay). `--debug-clear` shows nothing in the screenshots of this
+  session (blue was not visible even with `--skip-prim-flush`); use `--debug-prims` to see that prims reach the window.
+- Prim types other than the type 7 rectangle (lines, strips, points, per-vertex colours): the code paths are the
+  console's, and nothing in the title draws them.
 - The loader order and callbacks for anything beyond the boot requests (model drain with the loader paused, THP reads).
 - The 24 MB MEM1 (`MEM1_DEFAULT_SIZE`) as the arena for 64-bit structures: the HSD heap is what is left after the game's
   0xD38000-byte reservation, XFBs and FIFO (about 8 MB). If it runs out, raise `config.mem1Size` in `pc_main.c`.
