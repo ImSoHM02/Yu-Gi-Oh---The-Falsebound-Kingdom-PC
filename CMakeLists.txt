@@ -69,8 +69,9 @@ add_custom_command(
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
 list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
 # Units the port replaces (see port_runtime below): dvd_host.c includes the decomp's dvd_file.c itself with
-# its one asynchronous SDK call redirected, effect_module_host.c stands in for the REL module loader.
-list(FILTER GAME_SRC EXCLUDE REGEX "/(dvd_file|effect_module)\\.c$")
+# its one asynchronous SDK call redirected, asset_host.c includes asset_path.c with two calls redirected so that
+# TPL files are converted to host layout, effect_module_host.c stands in for the REL module loader.
+list(FILTER GAME_SRC EXCLUDE REGEX "/(dvd_file|asset_path|effect_module)\\.c$")
 
 # Everything that compiles decomp headers or sources shares one interface target.
 # Include order matters: port shims, then Aurora (replaces <dolphin/*.h>), then the
@@ -151,8 +152,8 @@ add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stu
 target_link_libraries(port_sdk PUBLIC decomp_env)
 
 # The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
-add_library(port_runtime STATIC src/dvd_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_debug_prims.c src/port_layout_check.c src/decomp_shims.c)
-target_link_libraries(port_runtime PUBLIC decomp_env port_sdk)
+add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_debug_prims.c src/port_layout_check.c src/decomp_shims.c)
+target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})
 endif ()
@@ -194,7 +195,7 @@ add_custom_command(
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dat_types.py" "${CMAKE_CURRENT_SOURCE_DIR}/tools/dat_types.toml"
           "${CMAKE_CURRENT_SOURCE_DIR}/include/port_prelude.h" ${DAT_GEN_HEADERS}
   COMMENT "Generating archive type descriptors from the DAT_* annotations")
-add_library(port_dat STATIC src/dat_convert.c src/dat_helpers.c "${DAT_GEN_DIR}/dat_types_gen.c")
+add_library(port_dat STATIC src/dat_convert.c src/dat_helpers.c src/tpl_convert.c "${DAT_GEN_DIR}/dat_types_gen.c")
 target_link_libraries(port_dat PUBLIC decomp_env)
 target_include_directories(port_dat PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${DAT_GEN_DIR}")
 

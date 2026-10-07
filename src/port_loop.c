@@ -95,7 +95,7 @@ static void draw_snapshot_quad(void)
  * (fn_800A1A78). The prim buffer of gxstate.c keeps 32-bit handles in its byte stream on the host
  * (port/docs/prim-handles.md), so the walk is safe. Diagnostic mode --skip-prim-flush draws nothing but
  * still resets the pass, so the game logic, the loader and the pacing can be observed without a renderer.
- * --skip-text skips only the fade text, which needs the font texture (a TPL, not converted yet).
+ * --skip-text skips only the fade text (a diagnostic from the time before TPL files were converted).
  */
 static int skip_prim_flush;
 static int skip_text;
@@ -194,6 +194,13 @@ int port_run_game(const PortRunOptions* opt)
             /* Diagnostic only: the sound driver never finishes loading its common bank without an audio
              * backend (AR/ARQ/AI are silent stubs), and scene changes wait for it. */
             lbl_801C1060.ready = 1;
+        }
+        if (opt->assume_sound_done && g_sys.started) {
+            /* Diagnostic only: the title starts its jingle (fn_800CA714) and waits for it (fn_800CA764), which
+             * never finishes without a sound driver. With the interface inactive the game's own "no sound
+             * system" paths report every cue as finished. Scene changes wait for `ready` again, so use it to
+             * look at one scene, after the first fade. */
+            lbl_801C1060.active = 0;
         }
 
         TRACE0("frame begun");
