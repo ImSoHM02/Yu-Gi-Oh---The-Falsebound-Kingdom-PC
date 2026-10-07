@@ -52,14 +52,14 @@ the font texture lookup returns a descriptor from the unconverted TPL (blocker 2
 | `--debug-prims`, `--skip-text` | `src/port_debug_prims.c`, `src/port_loop.c` | diagnostics |
 
 Decomp source changed: `include/game/gxstate.h` and `src/game/gxstate.c`, guarded by `#ifdef TARGET_PC` only (user
-decision 2026-10-07, see `prim-handles.md`). `port/CMakeLists.txt` compiles seven units with `-Wno-int-conversion`
-for the `hdr.next = NULL` stores.
+decision 2026-10-07, see `prim-handles.md`); on 2026-10-08 the same guard went around the 28 `hdr.next = NULL` stores in
+six other units and the one texture pointer store in `unit_800CCF1C.c`, and `-Wno-int-conversion` was dropped from the
+build (`prim-handles.md`, "Int-conversion audit").
 
 ## Where it stops (in the order met)
 
-1. **The prim buffer (`gxstate.c`): done** (`prim-handles.md`). One site in another unit stays wrong until it gets a
-   guarded one-line edit: `unit_800CCF1C.c:1331` stores a texture pointer straight into a layer slot (the layered
-   title prims are skipped with a log line; see "Known wrong site" there).
+1. **The prim buffer (`gxstate.c`): done** (`prim-handles.md`), including the one texture pointer stored straight into
+   a layer slot (`unit_800CCF1C.c:1331`, fixed 2026-10-08).
 2. **Texture palettes (`Texture/*.MRG`) are not converted.** `fn_8008FDBC` relocates the TPL in place with 32-bit offsets
    and checks `TPL_MAGIC` on a big-endian file, so the `Texture/SYSTEM.MRG` data stays unrelocated and the registry
    lookups hand out descriptors made of raw big-endian words; the first draw that uses one (`fn_800913E0`, the "now

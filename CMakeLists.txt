@@ -106,16 +106,12 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_
 # pad.c calls PADClamp on a single PADStatus; the SDK function clamps four channels and overruns the local.
 set_source_files_properties("${DECOMP_ROOT}/src/game/pad.c" PROPERTIES COMPILE_DEFINITIONS "PADClamp=port_PADClamp_one")
 
-# GfxPrim.next is a 32-bit handle on the PC (gxstate.h under TARGET_PC, port/docs/prim-handles.md). These
-# files store NULL into it (`q.hdr.next = NULL`), which clang rejects by default as an integer-from-pointer
-# conversion; the value 0 is exactly GFX_LINK_NULL, which is what they mean. unit_800CCF1C.c also stores a
-# texture pointer straight into GfxRectLayer.tex (line 1331), which becomes a bogus handle that gxstate.c
-# treats as "no texture": see "Known wrong site" in prim-handles.md. The flag stays per file so that every
-# other file still gets the error for a pointer stored into an integer (rule 2).
-foreach (name gxstate effect model unit_8009C110 unit_800A9AB8 unit_800C204C unit_800CCF1C)
-  set_source_files_properties("${DECOMP_ROOT}/src/game/${name}.c" PROPERTIES COMPILE_OPTIONS
-    "$<IF:$<BOOL:${MSVC}>,/clang:-Wno-int-conversion,-Wno-int-conversion>")
-endforeach ()
+# GfxPrim.next is a 32-bit handle on the PC (gxstate.h under TARGET_PC, port/docs/prim-handles.md). Every
+# store of NULL into a link slot (`q.hdr.next = NULL`) and the one texture pointer stored into a layer slot
+# (`q.layer.tex`, unit_800CCF1C.c) has a guarded TARGET_PC form in the decomp source, so no file needs
+# -Wno-int-conversion any more: clang's default error for an integer-from-pointer conversion is active
+# everywhere, and a new prim builder that stores a pointer (or NULL) into a handle slot fails to compile
+# here until it gets the guard. See "int-conversion audit" in prim-handles.md.
 
 # The Konami sound driver (src/sound, C++). It calls AX/AXFX/SYN/AR/AI, none of which Aurora has:
 # the port provides silent stand-ins (src/audio_stubs.c) until a host audio backend exists.
