@@ -7,15 +7,7 @@
  */
 #include <string.h>
 
-#include <dolphin/gx.h>
 #include <dolphin/pad.h>
-#include <game/unit_80094AD8.h>
-
-/* sys_init.c:game_init calls fn_80094EB4(1, 0, 0, 0, 0x5A, 0) with `s32 f` where the parameter is `GXColor*`. */
-int port_fn_80094EB4_s32(int slot, int mode, int speed, int cur, int max, int color)
-{
-    return fn_80094EB4(slot, mode, speed, cur, max, (GXColor*)(uintptr_t)(unsigned int)color);
-}
 
 /*
  * pad.c:fn_80092DC8 calls PADClamp(&status) on ONE PADStatus local. The SDK's PADClamp clamps all four

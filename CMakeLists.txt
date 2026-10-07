@@ -103,12 +103,19 @@ target_link_libraries(decomp_game PUBLIC decomp_env)
 # main.c is `void main(void)` with the frame loop inside; the port supplies its own
 # loop (tick accumulator, Aurora events), so rename the game's entry point.
 set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_DEFINITIONS "main=game_main_original")
-# sys_init.c declares fn_80094EB4's pointer parameter (GXColor*) as s32 and passes 0; on x64 the callee reads
-# 8 bytes of a 4-byte stack slot. The port redirects that one call to a shim with the old signature
-# (src/decomp_shims.c) instead of editing the decomp; the prototype task (rule 1) makes this go away.
-set_source_files_properties("${DECOMP_ROOT}/src/game/sys_init.c" PROPERTIES COMPILE_DEFINITIONS "fn_80094EB4=port_fn_80094EB4_s32")
 # pad.c calls PADClamp on a single PADStatus; the SDK function clamps four channels and overruns the local.
 set_source_files_properties("${DECOMP_ROOT}/src/game/pad.c" PROPERTIES COMPILE_DEFINITIONS "PADClamp=port_PADClamp_one")
+
+# GfxPrim.next is a 32-bit handle on the PC (gxstate.h under TARGET_PC, port/docs/prim-handles.md). These
+# files store NULL into it (`q.hdr.next = NULL`), which clang rejects by default as an integer-from-pointer
+# conversion; the value 0 is exactly GFX_LINK_NULL, which is what they mean. unit_800CCF1C.c also stores a
+# texture pointer straight into GfxRectLayer.tex (line 1331), which becomes a bogus handle that gxstate.c
+# treats as "no texture": see "Known wrong site" in prim-handles.md. The flag stays per file so that every
+# other file still gets the error for a pointer stored into an integer (rule 2).
+foreach (name gxstate effect model unit_8009C110 unit_800A9AB8 unit_800C204C unit_800CCF1C)
+  set_source_files_properties("${DECOMP_ROOT}/src/game/${name}.c" PROPERTIES COMPILE_OPTIONS
+    "$<IF:$<BOOL:${MSVC}>,/clang:-Wno-int-conversion,-Wno-int-conversion>")
+endforeach ()
 
 # The Konami sound driver (src/sound, C++). It calls AX/AXFX/SYN/AR/AI, none of which Aurora has:
 # the port provides silent stand-ins (src/audio_stubs.c) until a host audio backend exists.
@@ -148,7 +155,7 @@ add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stu
 target_link_libraries(port_sdk PUBLIC decomp_env)
 
 # The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
-add_library(port_runtime STATIC src/dvd_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/decomp_shims.c)
+add_library(port_runtime STATIC src/dvd_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_debug_prims.c src/port_layout_check.c src/decomp_shims.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})
