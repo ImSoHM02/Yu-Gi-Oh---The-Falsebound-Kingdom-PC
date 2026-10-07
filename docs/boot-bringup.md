@@ -1,10 +1,11 @@
 # Boot bring-up (x64): first run of `yugioh_fk.exe`
 
-State (2026-10-07): the executable starts, opens the user's disc image, runs `game_init` to the end, enters the
+State (2026-10-08): the executable starts, opens the user's disc image, runs `game_init` to the end, enters the
 frame loop at the game's own 30 Hz (two virtual retraces per frame) and keeps running with the title scene (scene 8)
-active. The prim buffer works on 64-bit (`prim-handles.md`): untextured 2D prims, direct and queued, draw through
-Aurora. The title scene itself draws only its black fade overlay so far (no models, no textures); the next blockers
-are below. Build and link steps are in `link-bringup.md`.
+active. The prim buffer works on 64-bit (`prim-handles.md`) and TPL textures and the font are converted at load
+(`tpl-textures.md`): the fade's "Licensed by Nintendo" text draws, and with `--assume-sound-done` so does the title
+scene's logo animation (two texture layers) and the copyright line. The three title models (HSD archives), the movie,
+the sound and input are the next blockers (below). Build and link steps are in `link-bringup.md`.
 
 ## Run
 
@@ -20,20 +21,24 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 | `--log-every N` | status line every N frames: scene, retrace count, ms per frame, fade, sound, DVD queue (default 60) |
 | `--shot-dir D --shot f1,f2` | PNG screenshots of the window at those game frames (Windows; `PrintWindow` asks the compositor for the window's own content, so windows in front do not show; the window must not be minimised) |
 | `--debug-clear` | diagnostic: set HSD's copy-clear colour to blue through the game's own setter (`fn_8008F74C`); shows that the game's GX state reaches Aurora while nothing is drawn |
-| `--selftest` | after `game_init`, run 21 checks of the host DVD loader and the effect stub through the game's own entry points (`src/port_selftest.c`), then exit (status 0 = all pass; all 21 pass) |
+| `--selftest` | after `game_init`, run 71 checks of the host DVD loader, the effect stub, the prim handles and the TPL conversion through the game's own entry points (`src/port_selftest.c`, `src/port_selftest_tpl.c`), then exit (status 0 = all pass; all 71 pass) |
 | `--skip-prim-flush` | diagnostic: draw no prims at all (the pass is still reset) |
-| `--skip-text` | diagnostic: skip the fade text ("now loading", `fn_8009D9A8`); its font texture is a TPL that is not converted yet (blocker 2) |
+| `--skip-text` | diagnostic: skip the fade text (`fn_8009D9A8`); from the time before TPL files were converted, no longer needed |
 | `--debug-prims` | diagnostic: four test rectangles through the game's own prim functions, direct and queued (`prim-handles.md`, last section) |
 | `--assume-sound-ready` | diagnostic: mark the sound interface ready (see blocker 4) |
+| `--assume-sound-done` | diagnostic: once the scene fade has finished, mark the sound interface inactive so that the game's own "no sound system" paths report every cue finished; the title waits for its jingle otherwise (`tpl-textures.md`, last section) |
 
 `PORT_TRACE_DVD=1` prints every loader request and every path the disc does not have. `PORT_TRACE_FRAME=1` announces the
 phases of the first frame (for failures that kill the process without a stack). A crash, an `abort()` (Aurora's fatal
 log messages end there) or a CRT invalid-parameter error prints the reason and a symbolised stack (`crash_handler.c`,
 uses the PDB next to the exe).
 
-Without `--skip-text` the run stops in the first HUD pass, in `fn_8009D9A8` (the fade text), at `text.c:320`:
-the font texture lookup returns a descriptor from the unconverted TPL (blocker 2). With `--skip-text` it runs on
-(150 and 200 frame runs clean, the fade overlay draws every frame).
+Typical runs (400 frames: the fade, then the title scene; screenshots are written to `--shot-dir`):
+
+```
+yugioh_fk.exe --disc <image> --assume-sound-ready --frames 150 --shot-dir <dir> --shot 20,100        the fade text
+yugioh_fk.exe --disc <image> --assume-sound-ready --assume-sound-done --frames 400 --shot-dir <dir> --shot 170,250,350   the title logo
+```
 
 ## What the port added
 
@@ -49,23 +54,21 @@ the font texture lookup returns a descriptor from the unconverted TPL (blocker 2
 | `PADClamp` shim: `pad.c:fn_80092DC8` calls `PADClamp(&status)` on one `PADStatus` local; the SDK function (Aurora's too) clamps four channels, so it wrote 48 bytes past the local and the stack-cookie check killed the process intermittently (depends on the garbage behind the local). The shim clamps one entry through a four-entry scratch array. The same overrun existed on the console, unchecked. | `src/decomp_shims.c`, `CMakeLists.txt` | fixed; 5 of 5 runs clean afterwards |
 | Crash reporter, PNG screenshot | `src/crash_handler.c`, `src/port_screenshot.c` | debug aids |
 | Prim buffer on 64-bit: 32-bit link and texture handles in `gxstate.c` / `gxstate.h` under `TARGET_PC` (the one user-approved decomp edit; the `#else` branches are the original code) | `prim-handles.md`; `src/port_layout_check.c` (compile-time record sizes), `src/port_selftest.c` (21 runtime checks) | works: untextured prims, queued and direct, on screen |
-| `--debug-prims`, `--skip-text` | `src/port_debug_prims.c`, `src/port_loop.c` | diagnostics |
+| `--debug-prims`, `--skip-text`, `--assume-sound-done` | `src/port_debug_prims.c`, `src/port_loop.c` | diagnostics |
+| TPL textures and the font: `asset_path.c` is compiled inside `asset_host.c` (included, not copied) with two calls redirected; TPL files and the DOL's font table are rebuilt in host layout by `tpl_convert.c` over `dat_convert.c` | `tpl-textures.md`; `src/asset_host.c`, `src/tpl_convert.c`, `src/port_selftest_tpl.c` | works: SYSTEM.MRG members 0, 1, 2, 5 and the font load; the font and the title's textures draw |
 
 Decomp source changed: `include/game/gxstate.h` and `src/game/gxstate.c`, guarded by `#ifdef TARGET_PC` only (user
-decision 2026-10-07, see `prim-handles.md`). `port/CMakeLists.txt` compiles seven units with `-Wno-int-conversion`
-for the `hdr.next = NULL` stores.
+decision 2026-10-07, see `prim-handles.md`); on 2026-10-08 the same guard went around the 28 `hdr.next = NULL` stores in
+six other units and the one texture pointer store in `unit_800CCF1C.c`, and `-Wno-int-conversion` was dropped from the
+build (`prim-handles.md`, "Int-conversion audit").
 
 ## Where it stops (in the order met)
 
-1. **The prim buffer (`gxstate.c`): done** (`prim-handles.md`). One site in another unit stays wrong until it gets a
-   guarded one-line edit: `unit_800CCF1C.c:1331` stores a texture pointer straight into a layer slot (the layered
-   title prims are skipped with a log line; see "Known wrong site" there).
-2. **Texture palettes (`Texture/*.MRG`) are not converted.** `fn_8008FDBC` relocates the TPL in place with 32-bit offsets
-   and checks `TPL_MAGIC` on a big-endian file, so the `Texture/SYSTEM.MRG` data stays unrelocated and the registry
-   lookups hand out descriptors made of raw big-endian words; the first draw that uses one (`fn_800913E0`, the "now
-   loading" fade text in `fn_8009D9A8`) reads a garbage pointer at `text.c:320` (`(*image)[1]`, reading address
-   `FFFFFFFFFFFFFFFF`). Every textured prim fails the same way. `--skip-text` steps around the one call that runs
-   in the title. Needs the 3-type conversion of spike section 5.
+1. **The prim buffer (`gxstate.c`): done** (`prim-handles.md`), including the one texture pointer stored straight into
+   a layer slot (`unit_800CCF1C.c:1331`, fixed 2026-10-08).
+2. **Texture palettes (`Texture/*.MRG`) and the font: done** (`tpl-textures.md`, 2026-10-08). `fn_8008FDBC` could not
+   relocate a TPL on the host (32-bit slots, big-endian magic), so every `SYSTEM.MRG` load failed and the font lookup
+   read garbage at `text.c:320`. The files and the DOL's font table are now rebuilt in host layout at load.
 3. **HSD archives are not converted (`dat_convert` integration).** The three title models
    (`Model/MONSTER.MRG`, ids 0x11-0x13) fail in `HSD_ArchiveParse` ("byte-order mismatch"); the model slots stay empty.
    This is the planned integration task.
@@ -77,7 +80,8 @@ for the `hdr.next = NULL` stores.
    thread) and sends the data to ARAM with `ARQPostRequest` using `(u32)` pointers, which Aurora would dereference
    truncated (`link-bringup.md`, rule 2 call sites). The scene fade therefore stays in state 2 (`started` 0) and the title
    never starts. `--assume-sound-ready` sets the flag by hand: the fade then finishes after 60 frames and `started`
-   becomes 1.
+   becomes 1. The title then stays in `TITLE_WAIT_JINGLE` (`fn_800CA764(0x103D)` waits for a cue that never played) and
+   draws nothing; `--assume-sound-done` skips that wait by marking the interface inactive after the fade.
 5. **Movies (THP): skipped by the game, not working.** The title scene asks `fn_800CCD4C` for the movie player; it
    fails (`AIRegisterDMACallback` has no previous callback to return because the sound driver never registered one,
    and the player refuses mode 1/2 without it), the status line shows `movie player 0`, and the title carries on without
@@ -87,7 +91,10 @@ for the `hdr.next = NULL` stores.
 
 ## Not verified
 
-- Anything textured: no texture is converted. Untextured prims are verified on screen (`--debug-prims`, screenshots
+- Textures beyond the first ones: only SYSTEM.MRG members 0, 1, 2 and 5 and the font have been drawn (the fade text,
+  the title logo with two layers, the copyright line). Colour-indexed images (the palette path), mipmapped images, EFB
+  copy textures and every other archive are loaded and checked by the selftest where possible but not shown
+  (`tpl-textures.md`, "Not verified"). Untextured prims are verified on screen (`--debug-prims`, screenshots
   of 2026-10-07: overlap order, alpha blend, fade overlay). `--debug-clear` shows nothing in the screenshots of this
   session (blue was not visible even with `--skip-prim-flush`); use `--debug-prims` to see that prims reach the window.
 - Prim types other than the type 7 rectangle (lines, strips, points, per-vertex colours): the code paths are the

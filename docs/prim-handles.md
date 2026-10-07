@@ -64,25 +64,44 @@ committed text byte for byte (checked), and the decomp build matches as before (
 all 2813 functions identical before and after, `main.dol: OK`).
 
 Not guarded, on purpose: the `cursor + 0x18 > end` pre-checks in the four command builders (the real check with
-the real size is in `fn_800A0A5C`), and every `hdr.next = NULL` in other units (the value 0 is `GFX_LINK_NULL`).
-`port/CMakeLists.txt` compiles the seven files that contain such a store with `-Wno-int-conversion` (clang makes the
-integer-from-pointer conversion an error by default); no other file gets the flag.
+the real size is in `fn_800A0A5C`). The `hdr.next = NULL` stores in the other units are guarded too, see the audit
+below.
 
-## Known wrong site (needs a one-line guarded edit in another unit)
+## Int-conversion audit (2026-10-08)
 
-`src/game/unit_800CCF1C.c:1331`: `q.layer.tex = (GameTexBuf*) tex2;` stores a texture pointer straight into the
-layer slot of a `DrawQuadLayered`. On the host that stores the truncated pointer, which `gfx_tex_deref` does not know,
-so the layered title prims (`fn_800CCF1C`, two texture layers) are skipped with a log line. The fix is
+Until now `port/CMakeLists.txt` built seven units with `-Wno-int-conversion` (clang's default error for a pointer
+stored into an integer), which would also have hidden a real pointer truncation. The flag is gone. To list what it hid,
+the seven units were compiled with the diagnostic on (`-Wno-everything -Wint-conversion`, `-fsyntax-only`, the build's
+other flags) before the edits: 29 sites, all of them in a prim link or texture slot.
+
+| Unit | Sites | What is stored | Class | Fix |
+|---|---|---|---|---|
+| `gxstate.c` | 9 (`w.q.hdr.next` and `q.hdr.next` in the three rectangle builders, four `cmd.hdr.next`, `empty->next` in `fn_800A08A0`, `p->next` in `fn_800A09B0`) | `NULL` into a `GfxLink` | harmless (0 is `GFX_LINK_NULL`) | guarded `= GFX_LINK_NULL` |
+| `effect.c` | 6 (`prim.hdr.next`) | `NULL` | harmless | same |
+| `model.c` | 2 | `NULL` | harmless | same |
+| `unit_8009C110.c` | 4 | `NULL` | harmless | same |
+| `unit_800A9AB8.c` | 3 | `NULL` | harmless | same |
+| `unit_800C204C.c` | 4 | `NULL` | harmless | same |
+| `unit_800CCF1C.c:1331` | 1 | `q.layer.tex = (GameTexBuf*) tex2;`, a `TplDescriptor*` into the 32-bit layer slot | **bug**: stored the truncated pointer, which `gfx_tex_deref` did not know, so the layered title prims were skipped with a log line | guarded `q.layer.tex = gfx_tex_ref(tex2);` |
+
+So there was exactly one pointer store, the one already known, and 28 NULL stores. Every site now has the form
 
 ```c
 #ifdef TARGET_PC
-    q.layer.tex = gfx_tex_ref(tex2); /* PC: 32-bit handle, see port/docs/prim-handles.md */
+    q.hdr.next = GFX_LINK_NULL; /* PC: 32-bit handle, see port/docs/prim-handles.md */
 #else
-    q.layer.tex = (GameTexBuf*) tex2;
+    q.hdr.next = NULL;
 #endif
 ```
 
-It is not applied here because the task limited decomp edits to `gxstate.c` and `gxstate.h`.
+(the `#else` line is the old line, byte for byte; every edit is a pure insertion, the diff has no deleted lines, and
+stripping the `TARGET_PC` branches gives the previous text). With that no unit needs `-Wno-int-conversion`: clang's
+default error is active for all of `src/game`, so a new prim builder that stores a pointer or `NULL` into a handle slot
+fails to compile on the PC until it gets the same guard (the decomp build is unaffected). The REL effect sources under
+`src/effect/` (`z310.c`, `b119.c`) have the same `q.hdr.next = NULL` stores; they are not part of the PC build yet and
+need the guard when module code is pulled in. Other typed texture fields that look similar (`HudTrail.tex`,
+`HudSparks.tex`, `HudBillboards.tex` in `include/game/hud_fx.h`) are ordinary game structs with host pointers, not slots
+of the prim byte stream; the prim gets `gfx_tex_ref()` of them in `fn_8009F914` / `fn_8009F7DC`.
 
 Also noted: `DrawQuad`, `DrawRect` and `DrawQuadLayered` split `vtx_prog` into two `u32` halves (`unk8`, `unkC`) in
 big-endian order. Only type 7 (rectangle) prims are built that way and `fn_800A0C3C` does not read `vtx_prog` for

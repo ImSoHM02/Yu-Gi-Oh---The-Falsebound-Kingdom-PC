@@ -206,6 +206,7 @@ int port_selftest(void)
     test_dvd();
     test_effects();
     test_prims();
+    failures += port_selftest_tpl(); /* port_selftest_tpl.c */
     printf("[selftest] %d failure(s)\n", failures);
     return failures;
 }

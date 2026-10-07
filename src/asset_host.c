@@ -1,0 +1,273 @@
+/*
+ * Host version of the texture asset registry (src/game/asset_path.c): TPL files are converted to host layout
+ * when they arrive.
+ *
+ * The game relocates a freshly read TPL in place (fn_8008FDBC): three small structs (TplPalette,
+ * TplDescriptor, TplImage/TplClut) with 32-bit offsets that become 32-bit pointers. On the host the structs are
+ * wider and the file's fields are big-endian, so that relocation cannot run (it fails on the magic, and on a
+ * little-endian machine it would have no room for the pointers). Per the user's decisions of 2026-10-07 the structs
+ * are rebuilt in host layout at load from the type descriptors (port/src/tpl_convert.c over dat_convert.c), typed
+ * fields are swapped once, and texel and palette bytes stay big-endian where they are, for Aurora.
+ *
+ * The decomp file is compiled as part of this unit (included below, not copied; the same idea as dvd_host.c),
+ * with two calls that leave it redirected, so asset_path.c itself is not edited:
+ *
+ *   - fn_80092740 (queue a file read): the two completion callbacks that relocate a TPL, fn_8008FE98 (one TPL
+ *     asset, kind 0..6) and fn_80090654 (the PICTURE.MRG archive), are replaced by host versions below. They do
+ *     what the originals do, with fn_8008FDBC replaced by the conversion. The originals stay linked and are never
+ *     called. Keep the two host callbacks in step with them if the decomp versions change.
+ *   - fn_80090AA8 (register a TPL that is already in memory): text.c registers the font table, a complete TPL image
+ *     in the DOL's .rodata whose pointers are absolute GameCube addresses (lbl_80148EBC, extracted by
+ *     tools/extract_dol_data.py as the 0x10084-byte run 0x80148EBC..0x80158F40). In this unit the decomp function is
+ *     renamed fn_80090AA8_decomp (its own call, in the PICTURE callback, goes there), and the exported
+ *     fn_80090AA8 that text.c reaches converts that table first.
+ *
+ * Where the converted structs live:
+ *   - a TPL asset read by fn_8009005C/fn_8008FF08 (the loader allocated the buffer, the entry owns it): one game_alloc
+ *     block holding the structs and a copy of the file (the texels are copied once, at load); the entry's palette
+ *     pointer is the block, so the game's own free (fn_80090790) releases everything, and the loader's buffer is
+ *     freed here. An unconverted buffer is never visible to the game.
+ *   - a TPL in a buffer somebody else owns (the 178 members of PICTURE.MRG sit at a fixed stride in the caller's
+ *     buffer and cannot move; the host structs do not fit between a member's header and its data): the structs go
+ *     into a malloc'd block that is freed once no asset entry points into it any more (checked on the next such
+ *     conversion).
+ *   - the font: a malloc'd block that lives for the whole run; its texels stay in the DOL data array.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <dolphin/os.h>
+#include <game/asset_path.h>
+#include <game/dvd_file.h>
+#include <game/sys_init.h>
+
+#include "tpl_convert.h"
+
+/* The font table (text.c, extern u8 lbl_80148EBC[]): defined by the generated dol_data_gen.c. Address and length
+ * must equal the entry in tools/dol_data.toml. */
+extern u8 lbl_80148EBC[];
+#define PORT_FONT_ADDR 0x80148EBCu
+#define PORT_FONT_SIZE 0x10084u
+
+DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest, s32 size, s32 offset,
+                             DvdRequestCallback callback, void* user);
+int fn_80090AA8_decomp(u8 kind, u8 sub, char* name, TplPalette* table);
+
+/* The game's loader, unchanged (src/game/asset_path.c), with two calls redirected. */
+#define fn_80092740 port_asset_queue
+#define fn_80090AA8 fn_80090AA8_decomp
+#include "../../src/game/asset_path.c"
+#undef fn_80092740
+#undef fn_80090AA8
+
+static int tpl_trace = -1;
+
+static int tpl_trace_enabled(void)
+{
+    if (tpl_trace < 0) {
+        const char* v = getenv("PORT_TRACE_DVD");
+
+        tpl_trace = v != NULL && v[0] != '\0' && v[0] != '0';
+    }
+    return tpl_trace;
+}
+
+/* ---- structs in a block of their own, for TPLs in buffers that the entry does not own -------------------------- */
+
+typedef struct TplAside {
+    struct TplAside* next;
+    uint8_t* mem; /* 16-byte aligned, inside this allocation */
+    size_t size;
+} TplAside;
+
+static TplAside* aside_list;
+
+static int aside_in_use(const TplAside* a)
+{
+    const AssetEntry* e;
+
+    for (e = lbl_801B7478.head; e != NULL; e = e->next) {
+        const uint8_t* p = (const uint8_t*)e->palette;
+
+        if (p >= a->mem && p < a->mem + a->size) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Allocates `size` bytes for converted structs (after freeing the blocks no entry refers to any more). */
+static TplAside* aside_alloc(size_t size)
+{
+    TplAside** pp = &aside_list;
+    TplAside* a;
+
+    while (*pp != NULL) {
+        if (aside_in_use(*pp)) {
+            pp = &(*pp)->next;
+        } else {
+            TplAside* dead = *pp;
+
+            *pp = dead->next;
+            free(dead);
+        }
+    }
+    a = (TplAside*)malloc(sizeof(TplAside) + size + 16);
+    if (a == NULL) {
+        return NULL;
+    }
+    a->mem = (uint8_t*)(((uintptr_t)(a + 1) + 15u) & ~(uintptr_t)15u);
+    a->size = size;
+    a->next = aside_list;
+    aside_list = a;
+    return a;
+}
+
+/* ---- the conversion hooks ---------------------------------------------------------------------------------------- */
+
+/* A loader-allocated buffer -> one game_alloc block (structs + copy of the file); frees `raw` on success. */
+static TplPalette* tpl_adopt(uint8_t* raw, size_t size)
+{
+    size_t need = port_tpl_struct_bytes(raw, size, 0);
+    size_t head = (need + 31u) & ~(size_t)31u;
+    uint8_t* block;
+    TplPalette* tpl;
+
+    if (need == 0) {
+        printf("[tpl] a loaded TPL has a bad header (%zu bytes)\n", size);
+        return NULL;
+    }
+    block = (uint8_t*)game_alloc((s32)(head + size));
+    if (block == NULL) {
+        printf("[tpl] out of game memory for a TPL of %zu bytes\n", size);
+        return NULL;
+    }
+    memcpy(block + head, raw, size);
+    tpl = port_tpl_convert(block + head, size, 0, block, head);
+    if (tpl == NULL) {
+        game_free(block);
+        return NULL;
+    }
+    game_free(raw);
+    return tpl;
+}
+
+/* Host version of fn_8008FE98: the DvdRequestCallback of a TPL read by fn_8008FF08. */
+static void port_tpl_loaded(DvdRequest* req, int ok)
+{
+    AssetEntry* entry = (AssetEntry*)req->user;
+
+    if (ok != 0) {
+        TplPalette* tpl = NULL;
+
+        if (entry->owns_buffer) {
+            tpl = tpl_adopt((uint8_t*)req->dest, (size_t)req->size);
+        } else {
+            size_t need = port_tpl_struct_bytes((const uint8_t*)req->dest, (size_t)req->size, 0);
+            TplAside* a = need != 0 ? aside_alloc(need) : NULL;
+
+            if (a != NULL) {
+                tpl = port_tpl_convert((uint8_t*)req->dest, (size_t)req->size, 0, a->mem, need);
+            }
+        }
+        if (tpl != NULL) {
+            entry->palette = tpl;
+            if (tpl_trace_enabled()) {
+                printf("[tpl] kind %d sub %d: %u image(s), %d bytes, converted\n", entry->kind, entry->sub,
+                       (unsigned)tpl->count, (int)req->size);
+            }
+        } else {
+            /* as the original on a bad file: the entry points at the raw buffer so that fn_80090790 frees it */
+            entry->palette = (TplPalette*)req->dest;
+            ok = 0;
+        }
+    } else {
+        entry->palette = NULL;
+    }
+    if (ok == 0) {
+        fn_80090790(entry);
+    }
+}
+
+/* Host version of fn_80090654: the DvdRequestCallback of the PICTURE.MRG archive (178 members of 0x1240 bytes). */
+static void port_picture_loaded(DvdRequest* req, int ok)
+{
+    u8 kind = (u8)(uintptr_t)req->user;
+    int i;
+
+    if (ok != 0) {
+        switch (kind) {
+        case 0: {
+            uint8_t* members[0xB2];
+            size_t total = 0;
+            size_t used = 0;
+            TplAside* a;
+
+            for (i = 0; i < 0xB1; i++) {
+                members[i] = (uint8_t*)req->dest + i * 0x1240;
+            }
+            members[0xB1] = (uint8_t*)req->dest + 0xD54C0;
+            for (i = 0; i < 0xB2; i++) {
+                total += port_tpl_struct_bytes(members[i], 0x1240, 0);
+            }
+            a = total != 0 ? aside_alloc(total) : NULL;
+            if (a == NULL) {
+                break;
+            }
+            for (i = 0; i < 0xB2; i++) {
+                size_t need = port_tpl_struct_bytes(members[i], 0x1240, 0);
+                TplPalette* tpl;
+
+                if (need == 0) {
+                    continue; /* the original skips a member whose magic is wrong */
+                }
+                tpl = port_tpl_convert(members[i], 0x1240, 0, a->mem + used, need);
+                used += need;
+                if (tpl != NULL) {
+                    fn_80090AA8(1, i, NULL, tpl);
+                }
+            }
+            break;
+        }
+        }
+    }
+}
+
+DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest, s32 size, s32 offset,
+                             DvdRequestCallback callback, void* user)
+{
+    if (callback == fn_8008FE98) {
+        callback = port_tpl_loaded;
+    } else if (callback == fn_80090654) {
+        callback = port_picture_loaded;
+    }
+    return fn_80092740(id, priority, path, dest, size, offset, callback, user);
+}
+
+/* The font table of text.c: converted once, on first registration. */
+static TplPalette* port_font_table(void)
+{
+    static TplPalette* font;
+
+    if (font == NULL) {
+        size_t need = port_tpl_struct_bytes(lbl_80148EBC, PORT_FONT_SIZE, PORT_FONT_ADDR);
+        void* arena = need != 0 ? malloc(need) : NULL; /* never freed: the font lives as long as the process */
+
+        if (arena != NULL) {
+            font = port_tpl_convert(lbl_80148EBC, PORT_FONT_SIZE, PORT_FONT_ADDR, arena, need);
+        }
+        if (font == NULL) {
+            OSPanic(__FILE__, __LINE__, "the font table in the DOL data (lbl_80148EBC) did not convert to a TPL");
+        }
+    }
+    return font;
+}
+
+int fn_80090AA8(u8 kind, u8 sub, char* name, TplPalette* table)
+{
+    if ((void*)table == (void*)lbl_80148EBC) {
+        table = port_font_table();
+    }
+    return fn_80090AA8_decomp(kind, sub, name, table);
+}

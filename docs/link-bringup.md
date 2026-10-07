@@ -68,7 +68,7 @@ already handled by `hsd_glue.c` and `include/dolphin/{card,gx,vi}.h`.
 
 `tools/extract_dol_data.py` + `tools/dol_data.toml` (table-driven: address and size from `symbols.txt`, element type
 from the `extern` declaration it is checked against, one byte swap per element at build time). Output goes to the
-build directory and is never committed. Currently: `lbl_800ECAA0` (u32), `lbl_800F157C` (u16), `lbl_80148EBC` (u8),
+build directory and is never committed. Currently: `lbl_800ECAA0` (u32), `lbl_800F157C` (u16), `lbl_80148EBC` (u8, the whole 0x10084-byte font TPL via the `size` key of `dol_data.toml`, converted at registration by `asset_host.c`, `tpl-textures.md`),
 `lbl_8017AF80` (u16), `lbl_8017AFE8` (u8, the event script bytes the player reads one by one). Tests:
 `python port/tools/test_extract_dol_data.py`.
 

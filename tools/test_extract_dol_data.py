@@ -72,6 +72,12 @@ class ExtractTest(unittest.TestCase):
         self.assertIn("u16 lbl_8010000C[2] = {\n    0x102, 0xFFFE,\n};", text)
         self.assertIn("u8 lbl_80100010[4] = {\n    0x1, 0x2, 0x3, 0x4,\n};", text)
 
+    def test_size_override_extracts_a_longer_run(self):
+        # lbl_8010000C is listed with 4 bytes; the table says it heads a run of 8 (itself and lbl_80100010)
+        text = self.run_extract(
+            '[[symbol]]\nname="lbl_8010000C"\ntype="u16"\nsize=8\ndeclared_in=["src/game/a.c"]\n')
+        self.assertIn("u16 lbl_8010000C[4] = {\n    0x102, 0xFFFE, 0x102, 0x304,\n};", text)
+
     def test_signed_types(self):
         (self.dir / "src/game/b.c").write_text("extern s16 lbl_8010000C[];\n", encoding="utf-8")
         text = self.run_extract('[[symbol]]\nname="lbl_8010000C"\ntype="s16"\ndeclared_in=["src/game/b.c"]\n')
