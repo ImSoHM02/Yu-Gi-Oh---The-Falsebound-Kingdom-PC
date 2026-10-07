@@ -1,0 +1,38 @@
+# Data tables the decomp declares (`extern <type> name[];`) but does not define, read out of the user's
+# main.dol by extract_dol_data.py at build time. Address and size come from config/GYFEA4/symbols.txt;
+# `type` is the element type (byte-swapped per element) and must equal the declaration found in one
+# of the `declared_in` files (paths relative to the repo root).
+#
+# Only symbols that are data in .rodata/.data of the DOL belong here. Region A's .data tables are
+# defined in C by the decomp (src/game/unit_800060C8.c) and must not be extracted.
+
+# Message table: u32 indices (in u16 units) into the text blob below (text.c).
+[[symbol]]
+name = "lbl_800ECAA0"
+type = "u32"
+declared_in = ["src/game/text.c"]
+
+# Text blob: u16 character codes of every message (text.c).
+[[symbol]]
+name = "lbl_800F157C"
+type = "u16"
+declared_in = ["src/game/text.c"]
+
+# Registered with fn_80090AA8(8, 0, 0, ...) as the message asset table (text.c).
+[[symbol]]
+name = "lbl_80148EBC"
+type = "u8"
+declared_in = ["src/game/text.c"]
+
+# Event scripts: offsets (u16, big-endian in the DOL) of the 51 scripts into the byte-code below.
+[[symbol]]
+name = "lbl_8017AF80"
+type = "u16"
+declared_in = ["src/game/unit_800CFFBC.c"]
+
+# Event script byte-code, read byte by byte by the player (multi-byte operands are assembled from
+# bytes in the decomp, so no swap): stays u8.
+[[symbol]]
+name = "lbl_8017AFE8"
+type = "u8"
+declared_in = ["src/game/unit_800CFFBC.c"]
