@@ -146,7 +146,7 @@ add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stu
 target_link_libraries(port_sdk PUBLIC decomp_env)
 
 # The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
-add_library(port_runtime STATIC src/dvd_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/decomp_shims.c)
+add_library(port_runtime STATIC src/dvd_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/decomp_shims.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})

@@ -17,6 +17,7 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 | `--frames N`, `--seconds S` | stop after N game frames / S seconds in the frame loop (exit code 0) |
 | `--log-every N` | status line every N frames: scene, retrace count, ms per frame, fade, sound, DVD queue (default 60) |
 | `--shot-dir D --shot f1,f2` | PNG screenshots of the window at those game frames (Windows, GDI screen grab; the window must be visible and unobscured) |
+| `--selftest` | after `game_init`, run 21 checks of the host DVD loader and the effect stub through the game's own entry points (`src/port_selftest.c`), then exit (status 0 = all pass; all 21 pass) |
 | `--skip-prim-flush` | diagnostic: draw no prims (see blocker 1) |
 | `--assume-sound-ready` | diagnostic: mark the sound interface ready (see blocker 4) |
 

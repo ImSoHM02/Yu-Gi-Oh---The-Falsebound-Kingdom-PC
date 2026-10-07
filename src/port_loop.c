@@ -141,6 +141,9 @@ int port_run_game(const PortRunOptions* opt)
     printf("[port] game_init\n");
     game_init();
     printf("[port] game_init done: scene %d, entering the frame loop\n", g_sys.cur_scene);
+    if (opt->selftest) {
+        return port_selftest() != 0;
+    }
     t_start = port_clock_ns();
     t_last_log = t_start;
     port_vi_resync();

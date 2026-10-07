@@ -18,6 +18,7 @@ typedef struct PortRunOptions {
     const char* shot_dir;    /* screenshots go here (NULL = none) */
     int shot_frames[PORT_MAX_SHOTS]; /* game frame numbers to capture, ascending */
     int shot_count;
+    int selftest;            /* run the port self test after game_init and exit (port_selftest.c) */
     int assume_sound_ready;  /* diagnostic: mark the sound interface ready (no audio backend yet, see port_loop.c) */
     int skip_prim_flush;     /* diagnostic: draw no prims (the prim buffer is not 64-bit clean yet, see port_loop.c) */
 } PortRunOptions;
@@ -25,6 +26,9 @@ typedef struct PortRunOptions {
 /* Runs the game: game_init(), then one iteration of the original loop per displayed frame. Returns when the
  * window is closed or a limit of `opt` is reached; the process exit code (0 = ran to a limit or was closed). */
 int port_run_game(const PortRunOptions* opt);
+
+/* Checks the host DVD loader and the effect stub against the game's own entry points; returns the failure count. */
+int port_selftest(void);
 
 /* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. */
 int port_dvd_pump(void);
