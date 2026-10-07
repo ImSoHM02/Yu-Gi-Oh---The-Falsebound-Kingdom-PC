@@ -5,8 +5,12 @@ frame loop at the game's own 30 Hz (two virtual retraces per frame) and plays th
 scene (scene 8) **without any diagnostic flag**: the prim buffer works on 64-bit (`prim-handles.md`), TPL textures and
 the font are converted at load (`tpl-textures.md`), the sound driver runs silently on the main thread (`sound-host.md`:
 its common bank loads, the title's jingle wait ends by itself) and the keyboard (or a scripted input) reaches the pad
-(`input.md`): the title logo animates to "PUSH START" and START opens the NEW GAME / LOAD GAME menu. The three title
-models (HSD archives) and the movie are the next blockers (below). Build and link steps are in `link-bringup.md`.
+(`input.md`): the title logo animates to "PUSH START" and START opens the NEW GAME / LOAD GAME menu. HSD model archives
+are converted at load (`model-archives.md`, 2026-10-08): the three god-monster models render behind the title, the
+menus lead on to the hero select, the challenge path to the team editor (3D monster previews) and, after 45 s of idling,
+the title starts a battle demo with an arena and six monsters. The story path reaches the world map and stops at the
+first mission script (a big-endian file the game reads raw: next blocker, `model-archives.md`, "Where it stops"); the
+movie player is the other open item (below). Build and link steps are in `link-bringup.md`.
 
 ## Run
 
@@ -26,6 +30,7 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 | `--skip-prim-flush` | diagnostic: draw no prims at all (the pass is still reset) |
 | `--skip-text` | diagnostic: skip the fade text (`fn_8009D9A8`); from the time before TPL files were converted, no longer needed |
 | `--debug-prims` | diagnostic: four test rectangles through the game's own prim functions, direct and queued (`prim-handles.md`, last section) |
+| `--debug-models` | diagnostic: loads every model of `MONSTER.MRG` in turn into slot 0x10 (one per `PORT_DEBUG_MODELS_PERIOD` frames, default 20) and submits its draw in the 3D pass (`port_debug_models.c`) |
 | `--input-script S` | scripted pad input injected below `PADRead`, for example `"400:START,470:DOWN/3"` (`input.md`) |
 
 `PORT_TRACE_DVD=1` prints every loader request and every path the disc does not have. `PORT_TRACE_FRAME=1` announces the
@@ -34,6 +39,13 @@ log messages end there) or a CRT invalid-parameter error prints the reason and a
 uses the PDB next to the exe).
 
 `PORT_TRACE_SND=1` (or `2`) prints the sound driver's reads, ARAM transfers and voice events (`sound-host.md`).
+
+Model and graphics diagnostics (`model-archives.md`): `PORT_TRACE_MODEL=1` prints every archive conversion;
+`PORT_TRACE_EVT=1` traces the event script player; `PORT_TRACE_PRIM=1` describes every prim, drains Aurora's command
+stream after it and prints the call stack of non-rectangle prims; `PORT_GX_SYNC=1` drains the stream after each phase of
+the frame and names the phase. The last two find the writer of a stream that Aurora's worker thread aborts on. The final
+summary line of every run prints the model, `GXSetArray`, display list and prim counters. A stack-cookie failure
+(`/GS`, a function wrote past a local) is named by `crash_handler.c` like an exception.
 
 Typical runs (screenshots are written to `--shot-dir`):
 
@@ -53,7 +65,9 @@ yugioh_fk.exe --disc <image> --frames 560 --input-script "400:START" --shot-dir 
 | DVD loader: the decomp's `dvd_file.c` is compiled inside `dvd_host.c` (included, not copied) with `DVDReadAsyncPrio` redirected to a synchronous read that runs the callback in place. Requests are served by `port_dvd_pump()` once per frame (where the original resumed the loader thread) and by model.c's own `fn_80092264` drain. | `src/dvd_host.c` | real for the title boot; reads block the main thread |
 | Effect loader: replaces `effect_module.c`. Same state machine and API; a module is a table of host function pointers, every module is a stub whose entry returns 5 at once. No `OSLink`, no read of `*_MODULE.MRG`. Decompiled modules plug into `port_effect_module_code()`. | `src/effect_module_host.c` | stub, as decided |
 | Video / XFB: HSD's retrace-callback state machine runs unchanged on the virtual retrace (`VISetNextFrameBuffer` and `GXCopyDisp` do nothing, Aurora presents from `aurora_end_frame`). No override of `video.c` was needed. | (none) | works: no hang over 2240 frames |
-| `port_GXSetArray`: always big-endian; unknown extent = 64 KiB cut at the end of the arena | `src/compat.c` | UNVERIFIED (nothing drew) |
+| `port_GXSetArray`: always big-endian, size = the archive loader's recorded extent of the array (fallback 64 KiB cut at the end of the arena, never used); `port_GXCallDisplayList` counts lists outside loaded archives | `src/compat.c` | works: 0 of 178,239 `GXSetArray` calls without an extent, 0 of 414,090 display lists stale (`model-archives.md`) |
+| HSD model archives: `model.c` is compiled inside `model_host.c` with the archive parse, `game_free` and the two custom MObj class sizes redirected; `scene_data` is converted through the generated descriptors | `model-archives.md`; `src/model_host.c`, `src/port_selftest_model.c` | works: 186 of 186 MONSTER.MRG models and two scenery archives load and build joint trees (selftest); three title models, team editor previews and battle demo draw |
+| `gxstate.c` is compiled inside `gxstate_host.c`: one stack record padded (`fn_8009FCE8` overran it), a guard that skips prims whose vertex program does not emit their vertices | `model-archives.md`; `src/gxstate_host.c` | works |
 | `PADClamp` shim: `pad.c:fn_80092DC8` calls `PADClamp(&status)` on one `PADStatus` local; the SDK function (Aurora's too) clamps four channels, so it wrote 48 bytes past the local and the stack-cookie check killed the process intermittently (depends on the garbage behind the local). The shim clamps one entry through a four-entry scratch array. The same overrun existed on the console, unchecked. | `src/decomp_shims.c`, `CMakeLists.txt` | fixed; 5 of 5 runs clean afterwards |
 | Crash reporter, PNG screenshot | `src/crash_handler.c`, `src/port_screenshot.c` | debug aids |
 | Prim buffer on 64-bit: 32-bit link and texture handles in `gxstate.c` / `gxstate.h` under `TARGET_PC` (the one user-approved decomp edit; the `#else` branches are the original code) | `prim-handles.md`; `src/port_layout_check.c` (compile-time record sizes), `src/port_selftest.c` (21 runtime checks) | works: untextured prims, queued and direct, on screen |
@@ -63,7 +77,9 @@ yugioh_fk.exe --disc <image> --frames 560 --input-script "400:START" --shot-dir 
 | Sound cue tables (`SECTL.MRG`, bit-field words) rebuilt after the read | `src/dvd_host.c` | selftest only (no battle or map scene runs yet) |
 | TPL textures and the font: `asset_path.c` is compiled inside `asset_host.c` (included, not copied) with two calls redirected; TPL files and the DOL's font table are rebuilt in host layout by `tpl_convert.c` over `dat_convert.c` | `tpl-textures.md`; `src/asset_host.c`, `src/tpl_convert.c`, `src/port_selftest_tpl.c` | works: SYSTEM.MRG members 0, 1, 2, 5 and the font load; the font and the title's textures draw |
 
-Decomp source changed: `include/game/gxstate.h` and `src/game/gxstate.c`, guarded by `#ifdef TARGET_PC` only (user
+Decomp source changed on 2026-10-08 for the model archives: `include/game/model.h` only, `SceneData` gained its two
+unread members `lights` and `fog` and the two small structs behind them (annotations and members, no code; `model-archives.md`).
+Earlier: `include/game/gxstate.h` and `src/game/gxstate.c`, guarded by `#ifdef TARGET_PC` only (user
 decision 2026-10-07, see `prim-handles.md`); on 2026-10-08 the same guard went around the 28 `hdr.next = NULL` stores in
 six other units and the one texture pointer store in `unit_800CCF1C.c`, and `-Wno-int-conversion` was dropped from the
 build (`prim-handles.md`, "Int-conversion audit").
@@ -75,9 +91,11 @@ build (`prim-handles.md`, "Int-conversion audit").
 2. **Texture palettes (`Texture/*.MRG`) and the font: done** (`tpl-textures.md`, 2026-10-08). `fn_8008FDBC` could not
    relocate a TPL on the host (32-bit slots, big-endian magic), so every `SYSTEM.MRG` load failed and the font lookup
    read garbage at `text.c:320`. The files and the DOL's font table are now rebuilt in host layout at load.
-3. **HSD archives are not converted (`dat_convert` integration).** The three title models
-   (`Model/MONSTER.MRG`, ids 0x11-0x13) fail in `HSD_ArchiveParse` ("byte-order mismatch"); the model slots stay empty.
-   This is the planned integration task.
+3. **HSD archives: done** (`model-archives.md`, 2026-10-08). `HSD_ArchiveParse` is redirected to the descriptor
+   converter; the three title models, the scenery archives and every MONSTER.MRG member load and draw. The next blocker
+   on the story path is the mission script format (big-endian `.lsc` and map files read raw, `text.c:149` crash), and
+   the draws show tinted or dark 3D models in the team editor and the battle demo (lighting and colour: not
+   investigated).
 4. **The sound driver: done as far as logic goes** (`sound-host.md`, 2026-10-08). It was never ready because its bank
    load is a state machine stepped from the AX frame callback, which the port did not run, and whose DVD reads and ARQ
    transfers Aurora completes on the wrong thread or too early. The port now emulates AX voices, steps the frame callback
@@ -86,7 +104,8 @@ build (`prim-handles.md`, "Int-conversion audit").
 5. **Movies (THP): skipped by the game, not working.** The title scene asks `fn_800CCD4C` for the movie player; it
    fails (`AIRegisterDMACallback` has no previous callback to return because the SDK's AX, which would have registered
    one, does not exist here, and the player refuses mode 1/2 without it), the status line shows `movie player 0`, and the title carries on without
-   a movie (its own fallback). No movie request appeared in 75 s of idling. A working player needs the thread story (its
+   a movie (its own fallback: after about 45 s of idling it starts a battle demo instead, with an arena and six monsters;
+   no movie request appeared). A working player needs the thread story (its
    decode thread `fn_800CC614` would never run under the `OSCreateThread` bookkeeping stub) and audio DMA.
 6. **Input: done** (`input.md`, 2026-10-08). Aurora's PAD layer gets a default keyboard layout for port 0 and a scripted
    source; the title reacts to START.
@@ -99,10 +118,14 @@ build (`prim-handles.md`, "Int-conversion audit").
   (`tpl-textures.md`, "Not verified"). Untextured prims are verified on screen (`--debug-prims`, screenshots
   of 2026-10-07: overlap order, alpha blend, fade overlay). `--debug-clear` shows nothing in the screenshots of this
   session (blue was not visible even with `--skip-prim-flush`); use `--debug-prims` to see that prims reach the window.
-- Prim types other than the type 7 rectangle (lines, strips, points, per-vertex colours): the code paths are the
-  console's, and nothing in the title draws them.
-- The loader order and callbacks for anything beyond the boot requests (model drain with the loader paused, THP reads).
-- The 24 MB MEM1 (`MEM1_DEFAULT_SIZE`) as the arena for 64-bit structures: the HSD heap is what is left after the game's
-  0xD38000-byte reservation, XFBs and FIFO (about 8 MB). If it runs out, raise `config.mem1Size` in `pc_main.c`.
-- Effect stubs under battle (no battle was reached).
+- Prim types other than the type 7 rectangle (lines, strips, points, per-vertex colours): the first non-rectangle prim
+  (a trail, a line strip) showed that the vertex program is wrong on the host for the overlay structs of several units;
+  those prims are skipped (`model-archives.md`, decomp-side finding 3), so no non-rectangle prim has been seen on screen.
+- The loader order and callbacks for anything beyond the boot requests and the model, scenery and picture loads
+  (THP reads).
+- The 24 MB MEM1 (`MEM1_DEFAULT_SIZE`) as the arena for 64-bit structures: converted model structs live in host memory
+  (`model-archives.md`), so the HSD heap is what is left after the game's 0xD38000-byte reservation, XFBs and FIFO
+  (about 8 MB); no run, including 4000 frames of menus with models and the battle demo, ran out. If it does,
+  raise `config.mem1Size` in `pc_main.c`.
+- Effect stubs under the battle demo (the arena demo runs with every effect module stubbed; no hit visuals).
 - Soft reset (`OSResetSystem` exits the process).

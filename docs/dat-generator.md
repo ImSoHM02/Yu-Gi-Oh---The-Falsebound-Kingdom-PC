@@ -26,9 +26,9 @@ the build with a message naming the field at fault. (To review a generated file 
 
     python port/tools/test_gen_dat_types.py      # 14 tests, a few seconds
 
-`tools/dat_types.toml` is the whole input: the headers to include and the root types (`SceneData`,
-`PortSceneData`, `TplPalette`). Every type reachable from a root through pointers gets a descriptor
-(57 types today). `[functions]` maps functions that annotations call (`GXGetTexBufferSize`) to host
+`tools/dat_types.toml` is the whole input: the headers to include and the root types (`SceneData`, which has all
+four roots of a model archive since 2026-10-08, and `TplPalette`). Every type reachable from a root through pointers
+gets a descriptor (56 types today; `model-archives.md` lists the ones in the game's headers). `[functions]` maps functions that annotations call (`GXGetTexBufferSize`) to host
 versions (`dat_GXGetTexBufferSize` in `src/dat_helpers.c`).
 
 ## How it works
@@ -43,7 +43,7 @@ versions (`dat_GXGetTexBufferSize` in `src/dat_helpers.c`).
    `i686-pc-windows-msvc`: a probe translation unit of `enum { DATP_n = __builtin_offsetof(T, a.b), ... }`
    whose values the AST dump prints. clang's i686 layout equals the PowerPC EABI layout for these
    types (the spike's `dat_selfcheck` showed it for the 43 hand-written ones; it passes again for all
-   57 generated ones on an x86 build, where file offset must equal `offsetof`). Only 1, 2 and 4 byte
+   generated ones on an x86 build, where file offset must equal `offsetof`). Only 1, 2 and 4 byte
    scalars are accepted (an 8-byte one is an error) and bit-fields are refused (MWCC and clang allocate
    bits in opposite order: describe such a struct by hand). `-enum int` makes enums 4 bytes, as clang.
 3. **Host layout** is not computed: the generated C says `offsetof(struct X, path)` and `sizeof(struct X)`
@@ -95,7 +95,8 @@ observable: shared arrays are aliased by whichever pointer reaches them first).
    what a declaration cannot say (counts, unions, terminators, blobs, ids). The annotations cost nothing
    in the CodeWarrior build; run the decomp gate after touching a header.
 2. Add the header to `headers` and the type to `roots` in `tools/dat_types.toml` (a type that only
-   exists for the port, like `PortSceneData`, goes in `port/include`).
+   exists for the port goes in `port/include`; there is none at the moment, `PortSceneData` was folded into the
+   game's `SceneData`).
 3. Build; read `dat_gen/dat_types_listing.txt`. The generator fails loudly (incomplete pointee,
    unsupported scalar, bit-field, two terminators for one element type, unknown annotation); fix the
    annotation, never the generated file.
@@ -110,13 +111,17 @@ observable: shared arrays are aliased by whichever pointer reaches them first).
   data (it adds the file base to the host pointers): the port's asset loader replaces it.
 * `dat_blob_extent(p)`: length of the vertex array that starts at `p`, from the converter's record of every
   `DAT_EXTENT` blob. `port_GXSetArray` (`src/compat.c`) passes it to Aurora with `le = false` (the arrays
-  stay big-endian); an array nobody registered keeps the spike's guess (64 KiB, little-endian).
+  stay big-endian); an array nobody registered keeps a guess of 64 KiB (still big-endian), counted at run time.
+* `dat_trim(ctx)`: frees the conversion's bookkeeping once `dat_convert_root` has returned (about four times the
+  archive's data size), keeping the converted structs and the extent table; chunks of a context are sized by the
+  archive (a quarter of its data plus 16 KiB) instead of a fixed 1 MiB. `dat_in_live_data(p)`: is `p` inside the data
+  of an open archive (diagnostics). Both are used by `model_host.c` (`model-archives.md`).
 * `dat_digest(ctx)`: a hash of everything converted (pointers normalised to offsets), the regression
   oracle for descriptor changes.
 
 ## Checks (`archive_test`, from the main checkout's disc files)
 
-    archive_test --files <orig/GYFEA4/files> --all --scan-models --no-stock --check-extents --tpl [--full-scene]
+    archive_test --files <orig/GYFEA4/files> --all --scan-models --no-stock --check-extents --tpl
 
 * **Equivalence with the hand-written descriptors** the spike used: both converted all 601 model
   archives; a scratch comparison (not kept: it needed both tables) hashed the converted structs of
@@ -126,7 +131,9 @@ observable: shared arrays are aliased by whichever pointer reaches them first).
   relocations explained, 0 unrelocated pointer fields, 0 relocated scalars, 0 untyped, 0 objects reached
   as two types, `HSD_JObjLoadJoint` on 18,395 and 4,503 JObjs, the same animation results. Host
   bytes allocated are identical (14,351,584 of 72,161,552 data bytes for MONSTER.MRG). Digests of this
-  version (host layout): MONSTER 0xA7A2CD21DEAC3A3F, containers 0x06F055217D6379A7. Differences in the
+  version (host layout, two roots): MONSTER 0xA7A2CD21DEAC3A3F, containers 0x06F055217D6379A7; since
+  2026-10-08 `scene_data` is converted with all four roots, digests MONSTER 0x38BEE48B2C21F203, containers
+  0x597664ACA9C7BDAE, TPL 0x48030BDD2A243C0B (unchanged by `dat_trim` and the chunk sizes). Differences in the
   per-type tally are names (`Vec` for `Vec3`, `floatx4` for `HostMtx`: a matrix is three rows of four,
   so three structs per matrix) and `HSD_TevRegAnim` getting its own descriptor (it shared `ChanAnim`'s).
 * **x86 in place**: the same descriptors, same results, and `dat_selfcheck` (file offset == `offsetof`)
@@ -138,7 +145,7 @@ observable: shared arrays are aliased by whichever pointer reaches them first).
 * **`--tpl`**: the 7 containers in `Texture/*.MRG` hold 293 TPLs (178 + 7 + 23 + 9 + 1 + 57 + 18, the
   counts `asset_path.h` gives), 432 images, 6 with a palette; the image and palette data of every one
   lies inside its TPL and covers `GXGetTexBufferSize` bytes.
-* **`--full-scene`**: converts `scene_data` as `PortSceneData` (below).
+* `--full-scene` is obsolete (accepted, ignored): `scene_data` is always converted in full.
 
 ## What the unexplained relocations are
 
@@ -146,12 +153,12 @@ The spike left 26.5 % (MONSTER) and 18.5 % (stage containers) of the relocations
 
 * `scene_data` is not two pointers: in all 601 archives it is **four**: `models`, `camera`, `lights`
   (NULL-terminated array of `{HSD_LightDesc*, anim list}`, 1,277 light sets, 83 with an animation list)
-  and `fog` (`{HSD_FogDesc*, anim list}`, in 41 archives, 10 animated). The game's `SceneData` declares the
-  first two and nothing reads the others. `port/include/port_scene.h` (`PortSceneData`, same host layout
-  in its first two members) describes them: relocations explained go from 73.54 % to 73.73 % (MONSTER) and
-  from 81.54 % to 83.05 % (containers) with no new contradiction; the 93 animation lists stay `untyped`.
-  A two-line change to `SceneData` in `include/game/model.h` (and `DAT_UNTYPED`/types for the lists) would
-  fold this into the game's type; not done, it is the decomp's file.
+  and `fog` (`{HSD_FogDesc*, anim list}`, in 41 archives, 10 animated). The game reads the first two and
+  nothing reads the others. The descriptor-generator task described them in a port-only type (`PortSceneData`):
+  relocations explained go from 73.54 % to 73.73 % (MONSTER) and from 81.54 % to 83.05 % (containers) with no new
+  contradiction; the 93 animation lists stay `untyped`. On 2026-10-08 (user permission for annotations in the
+  headers) the game's own `SceneData` in `include/game/model.h` got the two members and the types behind them
+  (`SceneLightSet`, `SceneFogSet`) and `port_scene.h` was deleted.
 * The rest is data nothing points at: in MONSTER record 0, 8-byte chains `{next, NULL}` (some looping back
   to their head) and 12-byte joint-shaped nodes with NULL third pointers, the shape of empty `RObjAnimJoint`,
   `ShapeAnimDObj` and `MatAnimJoint` trees, referenced from no converted struct; `ModelSetDesc.matanim`
@@ -162,7 +169,7 @@ The spike left 26.5 % (MONSTER) and 18.5 % (stage containers) of the relocations
 
 ## Not done
 
-* Light and fog animation lists (`PortLightSet.anim`, `PortFogSet.anim`).
-* TPL loading into the game's asset registry (descriptors and a converter test only).
+* Light and fog animation lists (`SceneLightSet.anim`, `SceneFogSet.anim`).
+* (Done since: TPL loading into the game's asset registry, `tpl-textures.md`; HSD model archives, `model-archives.md`.)
 * A generator for the DOL's data tables (`card_data.c` etc.) and the mission/map/save formats.
 * Descriptors for archives outside `Model/` and `Texture/` (effect module data, sound).

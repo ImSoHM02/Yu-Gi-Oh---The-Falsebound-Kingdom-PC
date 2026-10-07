@@ -5,6 +5,8 @@
 #ifndef PORT_LOOP_H
 #define PORT_LOOP_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -23,6 +25,7 @@ typedef struct PortRunOptions {
     int skip_prim_flush;     /* diagnostic: draw no prims at all (see port_loop.c) */
     int skip_text;           /* diagnostic: skip the fade text ("now loading"), which needs the font texture (a TPL) */
     int debug_prims;         /* diagnostic: draw test rectangles through the game's prim functions (port_debug_prims.c) */
+    int debug_models;        /* diagnostic: cycle every MONSTER.MRG model through slot 0x10 (port_debug_models.c) */
 } PortRunOptions;
 
 /* Runs the game: game_init(), then one iteration of the original loop per displayed frame. Returns when the
@@ -31,6 +34,10 @@ int port_run_game(const PortRunOptions* opt);
 
 /* --debug-prims: submits test rectangles in the HUD pass, direct and queued (port_debug_prims.c). */
 void port_debug_prims_hud(void);
+/* --debug-models: once per game frame, before the game's own frame; loads and shows the next model (port_debug_models.c). */
+void port_debug_models_frame(int frame);
+/* --debug-models: update and queue the debug slot in the 3D pass (port_debug_models.c). */
+void port_debug_models_3d(void);
 
 /* Checks the host DVD loader and the effect stub against the game's own entry points; returns the failure count. */
 int port_selftest(void);
@@ -40,8 +47,22 @@ int port_selftest_tpl(void);
 int port_selftest_input(void);
 int port_selftest_snd(void);
 
+/* The model archive part (port_selftest_model.c); returns the failure count. */
+int port_selftest_model(void);
+
 /* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. */
 int port_dvd_pump(void);
+
+/* Model archives converted to host layout (port/src/model_host.c): how many were converted, how many sets are alive,
+ * how many of those the game released but that are not freed yet, and the host bytes the sets hold. */
+void port_model_archive_stats(int* converted, int* alive, int* dead, uint64_t* host_bytes);
+/* GXSetArray calls so far and how many of them had no recorded extent (port/src/compat.c). */
+void port_gx_array_stats(unsigned* calls, unsigned* unknown);
+/* GXCallDisplayList calls so far and how many handed over a list outside the data of a loaded archive (compat.c). */
+void port_gx_dl_stats(unsigned* calls, unsigned* stale);
+/* Prims submitted to the 2D layer so far and how many were skipped for a vertex program that does not emit their
+ * vertices (gxstate_host.c). */
+void port_prim_stats(unsigned* checked, unsigned* skipped);
 
 #ifdef __cplusplus
 }

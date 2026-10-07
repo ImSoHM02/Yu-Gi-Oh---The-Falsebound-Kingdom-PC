@@ -62,6 +62,25 @@ static void print_stack(CONTEXT ctx)
     fflush(stderr);
 }
 
+/* The data symbol an address falls in (the exe's PDB names every global of the decomp): for an access violation
+ * "address 0x7ff6... is lbl_800F157C+0x5a1e0" tells at once which table an index ran off. */
+static void describe_address(void* addr)
+{
+    HANDLE process = GetCurrentProcess();
+    char buffer[sizeof(SYMBOL_INFO) + 256];
+    SYMBOL_INFO* sym = (SYMBOL_INFO*)buffer;
+    DWORD64 disp = 0;
+
+    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
+    SymInitialize(process, NULL, TRUE);
+    sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+    sym->MaxNameLen = 255;
+    if (SymFromAddr(process, (DWORD64)(uintptr_t)addr, &disp, sym)) {
+        fprintf(stderr, "  address %p is %s+0x%llx (symbol size 0x%lx)\n", addr, sym->Name, (unsigned long long)disp,
+                (unsigned long)sym->Size);
+    }
+}
+
 static LONG WINAPI crash_filter(EXCEPTION_POINTERS* info)
 {
     const EXCEPTION_RECORD* rec = info->ExceptionRecord;
@@ -73,6 +92,9 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS* info)
                 rec->ExceptionInformation[0] == 1 ? "writing" : "executing", (void*)rec->ExceptionInformation[1]);
     }
     fputc('\n', stderr);
+    if (rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2) {
+        describe_address((void*)rec->ExceptionInformation[1]);
+    }
     print_stack(*info->ContextRecord);
     ExitProcess(3);
     return EXCEPTION_EXECUTE_HANDLER;
@@ -108,6 +130,33 @@ static void invalid_parameter_handler(const wchar_t* expression, const wchar_t* 
     ExitProcess(3);
 }
 
+/* /GS: a function whose stack cookie changed (an overrun of one of its locals) fail-fasts from __report_gsfailure
+ * without any exception or signal, so nothing above reports it. Defining the CRT's reporting function here (the
+ * linker takes this object's definition before the library's) names the function that is returning: it is the
+ * first frame above this one that is not __security_check_cookie. Stack overruns are real bugs of the 64-bit
+ * port (a struct that the original sized for 32-bit pointers), so the message says so. */
+#ifdef _MSC_VER
+void __cdecl __report_gsfailure(uintptr_t stack_cookie)
+{
+    CONTEXT ctx;
+
+    (void)stack_cookie;
+    fflush(stdout);
+    fprintf(stderr, "\n*** STACK COOKIE CHECK FAILED: a function wrote past one of its locals; the culprit is the first frame below that is not __security_check_cookie\n");
+    RtlCaptureContext(&ctx);
+    print_stack(ctx);
+    ExitProcess(3);
+}
+#endif
+
+void port_print_stack(void)
+{
+    CONTEXT ctx;
+
+    RtlCaptureContext(&ctx);
+    print_stack(ctx);
+}
+
 void port_install_crash_handler(void)
 {
     SetUnhandledExceptionFilter(crash_filter);
@@ -119,5 +168,6 @@ void port_install_crash_handler(void)
 #else
 
 void port_install_crash_handler(void) {}
+void port_print_stack(void) {}
 
 #endif
