@@ -18,6 +18,7 @@
 #include "port_loop.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
@@ -40,6 +41,14 @@
 #include "port_screenshot.h"
 #include "port_time.h"
 #include "port_vi.h"
+
+/* PORT_TRACE_FRAME=1: announce the phases of the first frame (a crash in Aurora's worker threads has no stack). */
+#define TRACE0(msg)                               \
+    do {                                          \
+        if (game_frame == 0 && getenv("PORT_TRACE_FRAME")) { \
+            puts("[trace] " msg);                 \
+        }                                         \
+    } while (0)
 
 /* thp.c: [0] is set once the movie player is up (fn_800CCD4C). Only read here, for the status line. */
 extern s32 lbl_801D1078[2];
@@ -144,6 +153,13 @@ int port_run_game(const PortRunOptions* opt)
     if (opt->selftest) {
         return port_selftest() != 0;
     }
+    if (opt->debug_clear) {
+        /* Diagnostic: HSD's copy-clear colour through the game's own setter, so the window shows that the
+         * game's GX state reaches Aurora even while no prim is drawn. */
+        GXColor c = { 0x00, 0x28, 0x70, 0xFF };
+
+        fn_8008F74C(&c);
+    }
     t_start = port_clock_ns();
     t_last_log = t_start;
     port_vi_resync();
@@ -179,6 +195,7 @@ int port_run_game(const PortRunOptions* opt)
             lbl_801C1060.ready = 1;
         }
 
+        TRACE0("frame begun");
         disc = fn_8009E018();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */
         paused = fn_8009D7F4(); /* SYSFLAG_PAUSED */
         start_retrace = VIGetRetraceCount();
@@ -292,8 +309,11 @@ int port_run_game(const PortRunOptions* opt)
         /* End of frame: finish the XFB copy and present, then wait for the retraces. */
         fn_8009E130();
         fn_8009D9A0();
+        TRACE0("before XFB copy");
         fn_8009E100();
+        TRACE0("before end_frame");
         aurora_end_frame();
+        TRACE0("after end_frame");
         fn_8009D99C();
         elapsed = fn_8009E094(start_retrace);
         fn_8009D924(fn_8009D8B4() ? 0 : elapsed);

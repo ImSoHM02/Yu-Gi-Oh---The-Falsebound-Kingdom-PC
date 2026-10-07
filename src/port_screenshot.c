@@ -1,10 +1,11 @@
 /*
  * Debug screenshots of the game window as PNG (Windows only; port_screenshot_png returns 0 elsewhere).
  *
- * Aurora has no frame readback API, so this grabs the window's client area from the screen with GDI
- * (the desktop compositor holds the presented swap chain image). The window has to be visible and not
- * covered by another one. The PNG is written with stored (uncompressed) deflate blocks: big files but
- * no dependency. Used by the boot bring-up (`--shot`), never in a shipping path.
+ * Aurora has no frame readback API, so this asks the desktop compositor for the window's own content
+ * (PrintWindow with PW_RENDERFULLCONTENT) and cuts out the client area, so windows in front of the game
+ * do not end up in the picture. The window must not be minimised. The PNG is written with stored
+ * (uncompressed) deflate blocks: big files but no dependency. Used by the boot bring-up (`--shot`), never
+ * in a shipping path.
  */
 #include "port_screenshot.h"
 
@@ -172,7 +173,7 @@ int port_screenshot_png(const char* path)
     BITMAPINFO bi;
     uint8_t* bgra;
     uint8_t* rgb;
-    int width, height, i, ok = 0;
+    int width, height, i, ok = 0, grabbed;
 
     EnumWindows(find_window_cb, (LPARAM)&ctx);
     if (ctx.hwnd == NULL) {
@@ -187,7 +188,25 @@ int port_screenshot_png(const char* path)
     mem = CreateCompatibleDC(screen);
     bmp = CreateCompatibleBitmap(screen, width, height);
     SelectObject(mem, bmp);
-    if (BitBlt(mem, 0, 0, width, height, screen, origin.x, origin.y, SRCCOPY | CAPTUREBLT)) {
+    /* PrintWindow with PW_RENDERFULLCONTENT (2) asks DWM for the window's own content, so another window in front of
+     * it (or the desktop behind) does not end up in the picture. The client area is cut out of the full window. */
+    {
+        RECT wr;
+        HDC full = CreateCompatibleDC(screen);
+        int fw, fh;
+        HBITMAP fbmp;
+
+        GetWindowRect(ctx.hwnd, &wr);
+        fw = wr.right - wr.left;
+        fh = wr.bottom - wr.top;
+        fbmp = CreateCompatibleBitmap(screen, fw, fh);
+        SelectObject(full, fbmp);
+        grabbed = PrintWindow(ctx.hwnd, full, 2) &&
+                  BitBlt(mem, 0, 0, width, height, full, origin.x - wr.left, origin.y - wr.top, SRCCOPY);
+        DeleteObject(fbmp);
+        DeleteDC(full);
+    }
+    if (grabbed) {
         memset(&bi, 0, sizeof(bi));
         bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
         bi.bmiHeader.biWidth = width;

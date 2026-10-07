@@ -18,6 +18,7 @@ typedef struct PortRunOptions {
     const char* shot_dir;    /* screenshots go here (NULL = none) */
     int shot_frames[PORT_MAX_SHOTS]; /* game frame numbers to capture, ascending */
     int shot_count;
+    int debug_clear;         /* diagnostic: set the copy-clear colour to blue (shows the GX path is alive) */
     int selftest;            /* run the port self test after game_init and exit (port_selftest.c) */
     int assume_sound_ready;  /* diagnostic: mark the sound interface ready (no audio backend yet, see port_loop.c) */
     int skip_prim_flush;     /* diagnostic: draw no prims (the prim buffer is not 64-bit clean yet, see port_loop.c) */

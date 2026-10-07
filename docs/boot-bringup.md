@@ -16,15 +16,20 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 |---|---|
 | `--frames N`, `--seconds S` | stop after N game frames / S seconds in the frame loop (exit code 0) |
 | `--log-every N` | status line every N frames: scene, retrace count, ms per frame, fade, sound, DVD queue (default 60) |
-| `--shot-dir D --shot f1,f2` | PNG screenshots of the window at those game frames (Windows, GDI screen grab; the window must be visible and unobscured) |
+| `--shot-dir D --shot f1,f2` | PNG screenshots of the window at those game frames (Windows; `PrintWindow` asks the compositor for the window's own content, so windows in front do not show; the window must not be minimised) |
+| `--debug-clear` | diagnostic: set HSD's copy-clear colour to blue through the game's own setter (`fn_8008F74C`); shows that the game's GX state reaches Aurora while nothing is drawn |
 | `--selftest` | after `game_init`, run 21 checks of the host DVD loader and the effect stub through the game's own entry points (`src/port_selftest.c`), then exit (status 0 = all pass; all 21 pass) |
 | `--skip-prim-flush` | diagnostic: draw no prims (see blocker 1) |
 | `--assume-sound-ready` | diagnostic: mark the sound interface ready (see blocker 4) |
 
-`PORT_TRACE_DVD=1` prints every loader request and every path the disc does not have. A crash prints the exception, the
-faulting address and a symbolised stack (`crash_handler.c`, uses the PDB next to the exe).
+`PORT_TRACE_DVD=1` prints every loader request and every path the disc does not have. `PORT_TRACE_FRAME=1` announces the
+phases of the first frame (for failures that kill the process without a stack). A crash, an `abort()` (Aurora's fatal
+log messages end there) or a CRT invalid-parameter error prints the reason and a symbolised stack (`crash_handler.c`,
+uses the PDB next to the exe).
 
-Without the two diagnostic options the run stops in the first frame (blocker 1, then 2).
+Without the two diagnostic options the run stops in the first frame, in the first prim flush (blocker 1; the visible
+failure varies with the uninitialised memory it walks: a NULL texture dereference at `gxstate.c:958`, or Aurora's
+GX FIFO processor aborting with "draw vertex data overrun" on a stream of empty point draws).
 
 ## What the port added
 
@@ -38,6 +43,7 @@ Without the two diagnostic options the run stops in the first frame (blocker 1, 
 | Video / XFB: HSD's retrace-callback state machine runs unchanged on the virtual retrace (`VISetNextFrameBuffer` and `GXCopyDisp` do nothing, Aurora presents from `aurora_end_frame`). No override of `video.c` was needed. | (none) | works: no hang over 2240 frames |
 | `port_GXSetArray`: always big-endian; unknown extent = 64 KiB cut at the end of the arena | `src/compat.c` | UNVERIFIED (nothing drew) |
 | `fn_80094EB4` shim: `sys_init.c` declares its `GXColor*` parameter as `s32`; one compile definition redirects that file's call to a shim with the old signature | `src/decomp_shims.c`, `CMakeLists.txt` | goes away with the rule-1 prototype task |
+| `PADClamp` shim: `pad.c:fn_80092DC8` calls `PADClamp(&status)` on one `PADStatus` local; the SDK function (Aurora's too) clamps four channels, so it wrote 48 bytes past the local and the stack-cookie check killed the process intermittently (depends on the garbage behind the local). The shim clamps one entry through a four-entry scratch array. The same overrun existed on the console, unchecked. | `src/decomp_shims.c`, `CMakeLists.txt` | fixed; 5 of 5 runs clean afterwards |
 | Crash reporter, PNG screenshot | `src/crash_handler.c`, `src/port_screenshot.c` | debug aids |
 
 No decomp source was changed.
@@ -45,8 +51,8 @@ No decomp source was changed.
 ## Where it stops (in the order met)
 
 1. **The prim buffer (`gxstate.c`) is not 64-bit clean. Needs a design decision.** The first 3D flush
-   (`fn_800A1A44(1)` -> `fn_800A0C3C`) faults. The first fault seen is a NULL texture (blocker 2), but the code is wrong on
-   x64 independently of it: `GfxPrim` embeds `struct GfxPrim* next` (the type grows to 0x18, `vtx_prog` moves to +0x10, so
+   (`fn_800A1A44(1)` -> `fn_800A181C` -> `fn_800A0C3C`) fails (a NULL texture, blocker 2, or garbage prims walked out of
+   the misaligned list). Reading the code, it is wrong on x64 independently of the missing textures: `GfxPrim` embeds `struct GfxPrim* next` (the type grows to 0x18, `vtx_prog` moves to +0x10, so
    `GFX_PRIM_DATA` and every hand-computed offset in the stream shift), the ordering table is built from 8-byte buckets
    addressed as `base + (n << 3)` (`fn_800A19A4`, `fn_800A0A5C`, `fn_800A1940`, 8-byte overlay of a 16-byte-on-x64
    `GfxBucket`), the list sentinel is `(GfxPrim*)-1` stored in a 4-byte slot, and texture pointers are written into the
@@ -82,8 +88,9 @@ No decomp source was changed.
 
 ## Not verified
 
-- Anything drawn: every screenshot is a black window (no prim is flushed). The window opens and Aurora presents a frame
-  per game frame; `aurora_begin_frame` never returned false in these runs.
+- Anything drawn: no prim is flushed in the working runs, so the window is a flat colour (black, or the
+  `--debug-clear` blue). The window opens and Aurora presents a frame per game frame; `aurora_begin_frame` never returned
+  false in these runs.
 - The loader order and callbacks for anything beyond the boot requests (model drain with the loader paused, THP reads).
 - The 24 MB MEM1 (`MEM1_DEFAULT_SIZE`) as the arena for 64-bit structures: the HSD heap is what is left after the game's
   0xD38000-byte reservation, XFBs and FIFO (about 8 MB). If it runs out, raise `config.mem1Size` in `pc_main.c`.

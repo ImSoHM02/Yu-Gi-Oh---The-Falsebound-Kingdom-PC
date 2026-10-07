@@ -10,6 +10,7 @@
  *   --log-every <n>      print a status line every n game frames (default 60, 0 = never).
  *   --shot-dir <dir>     directory for screenshots (Windows only).
  *   --shot <f[,f...]>    game frames to capture into --shot-dir.
+ *   --debug-clear        diagnostic: clear the screen to blue instead of black.
  *   --selftest           after game_init, check the DVD loader and the effect stub (port_selftest.c) and exit.
  *   --assume-sound-ready diagnostic: do not wait for the sound driver to load its common bank.
  *   --skip-prim-flush    diagnostic: draw no prims (gxstate.c's prim buffer is not 64-bit clean yet).
@@ -76,6 +77,8 @@ int main(int argc, char* argv[])
             opt.log_every = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--shot-dir") == 0 && i + 1 < argc) {
             opt.shot_dir = argv[++i];
+        } else if (strcmp(argv[i], "--debug-clear") == 0) {
+            opt.debug_clear = 1;
         } else if (strcmp(argv[i], "--selftest") == 0) {
             opt.selftest = 1;
         } else if (strcmp(argv[i], "--assume-sound-ready") == 0) {

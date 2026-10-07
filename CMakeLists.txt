@@ -107,6 +107,8 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_
 # 8 bytes of a 4-byte stack slot. The port redirects that one call to a shim with the old signature
 # (src/decomp_shims.c) instead of editing the decomp; the prototype task (rule 1) makes this go away.
 set_source_files_properties("${DECOMP_ROOT}/src/game/sys_init.c" PROPERTIES COMPILE_DEFINITIONS "fn_80094EB4=port_fn_80094EB4_s32")
+# pad.c calls PADClamp on a single PADStatus; the SDK function clamps four channels and overruns the local.
+set_source_files_properties("${DECOMP_ROOT}/src/game/pad.c" PROPERTIES COMPILE_DEFINITIONS "PADClamp=port_PADClamp_one")
 
 # The Konami sound driver (src/sound, C++). It calls AX/AXFX/SYN/AR/AI, none of which Aurora has:
 # the port provides silent stand-ins (src/audio_stubs.c) until a host audio backend exists.
