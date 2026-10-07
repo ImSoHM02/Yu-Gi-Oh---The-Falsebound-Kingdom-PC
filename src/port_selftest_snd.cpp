@@ -1,0 +1,378 @@
+/*
+ * Self test of the host audio (--selftest, called from port_selftest.c): the AX voice emulation on voices set up
+ * the way the sound driver sets them up, the completion queue (reads and ARAM transfers are finished by the next AX
+ * frame, not inside the call), the byte-order conversion of the bank headers, and the driver itself through the
+ * game's own interface (sound_if.c): the common bank loads and the title jingle becomes ready.
+ */
+#include "port_loop.h"
+
+#include <stdio.h>
+#include <string.h>
+
+extern "C" {
+#include <dolphin/ax.h>
+#include <dolphin/dvd.h>
+}
+#include <dolphin/ar.h>
+
+extern "C" {
+#include <game/sound_if.h>
+BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio);
+}
+
+#include "port_audio.h"
+
+namespace {
+
+int failures;
+
+void check(int ok, const char* what)
+{
+    printf("[selftest] %s: %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) {
+        failures++;
+    }
+}
+
+/* A voice as fn_800E115C sets it up: ADPCM at `ratio` (16.16, 1.0 = 32 kHz), addresses in nibbles. */
+void start_voice(AXVPB* vp, u32 cur, u32 end, u32 loop, u16 loop_flag, u32 ratio, u16 volume)
+{
+    vp->pb.addr.loopFlag = loop_flag;
+    vp->pb.addr.format = 0;
+    vp->pb.addr.loopAddressHi = loop >> 16;
+    vp->pb.addr.loopAddressLo = (u16)loop;
+    vp->pb.addr.endAddressHi = end >> 16;
+    vp->pb.addr.endAddressLo = (u16)end;
+    vp->pb.addr.currentAddressHi = cur >> 16;
+    vp->pb.addr.currentAddressLo = (u16)cur;
+    vp->pb.src.ratioHi = ratio >> 16;
+    vp->pb.src.ratioLo = (u16)ratio;
+    vp->pb.src.currentAddressFrac = 0;
+    vp->pb.ve.currentVolume = volume;
+    vp->pb.ve.currentDelta = 0;
+    vp->pb.state = 1;
+    vp->sync = 0x16121E; /* the value the driver writes when it starts a voice */
+}
+
+u32 cur_addr(const AXVPB* vp)
+{
+    return ((u32)vp->pb.addr.currentAddressHi << 16) | vp->pb.addr.currentAddressLo;
+}
+
+int steps_until_stopped(AXVPB* vp, int limit)
+{
+    int n = 0;
+
+    while (vp->pb.state != 0 && n < limit) {
+        port_ax_step();
+        n++;
+    }
+    return n;
+}
+
+constexpr u32 kSilent = 0x8002; /* aram_chunk * 2 + 2, the driver's silent loop block */
+
+void test_voices()
+{
+    AXVPB* vp;
+    int n;
+
+    /* 2000 ADPCM frames = 28000 samples from nibble 0x10002 to the last nibble of the last frame. */
+    const u32 cur = 0x10002;
+    const u32 end = 0x10000 + 2000 * 16 - 1;
+
+    vp = AXAcquireVoice(20, nullptr, 0);
+    check(vp != nullptr && vp->priority == 20, "AXAcquireVoice hands out a voice at the requested priority");
+    start_voice(vp, cur, end, kSilent, 0, 0x10000, 0x3FFF);
+    port_ax_step();
+    check(vp->pb.state == 1 && cur_addr(vp) == cur, "a started voice has not moved in the frame that synchronised it");
+    n = steps_until_stopped(vp, 1000);
+    printf("[selftest] one-shot of 28000 samples at 32 kHz ended after %d AX frames (%.3f s)\n", n, n * 0.005);
+    check(n >= 174 && n <= 178, "a one-shot voice ends after its samples last (28000 / 160 = 175 AX frames)");
+    check(cur_addr(vp) == kSilent, "a stopped one-shot voice sits on its loop address (the driver's silent block)");
+
+    start_voice(vp, cur, end, kSilent, 0, 0x20000, 0x3FFF);
+    port_ax_step();
+    n = steps_until_stopped(vp, 1000);
+    check(n >= 86 && n <= 90, "twice the sample rate ends in half the time");
+
+    {
+        const u32 loop_start = 0x10002 + 14 * 16;
+        int moved_back = 0;
+        u32 last;
+
+        start_voice(vp, cur, end, loop_start, 1, 0x10000, 0x3FFF);
+        port_ax_step();
+        last = cur_addr(vp);
+        for (int i = 0; i < 400; i++) {
+            port_ax_step();
+            if (cur_addr(vp) < last) {
+                moved_back++;
+            }
+            last = cur_addr(vp);
+        }
+        /* 175 frames to the end, then 173.6 per pass through the loop: two wraps in 400. */
+        check(vp->pb.state == 1 && moved_back == 2, "a looping voice wraps twice in 400 frames and keeps running");
+        check(cur_addr(vp) >= loop_start && cur_addr(vp) <= end, "a looping voice stays between its loop and end addresses");
+    }
+
+    /* The fade-out the driver uses to stop a voice: AXSetVoiceVeDelta(-0x18); it frees the voice under 0x780. */
+    start_voice(vp, cur, end, kSilent, 0, 0x10000, 0x3FFF);
+    port_ax_step();
+    AXSetVoiceVeDelta(vp, -0x18);
+    n = 0;
+    while ((s16)vp->pb.ve.currentVolume >= 0x780 && n < 100) {
+        port_ax_step();
+        n++;
+    }
+    check(n >= 4 && n <= 8, "a voice fading out at -0x18 per sample is under 0x780 within a few frames");
+
+    /* A voice stopped by AXSetVoiceState(0) halts. */
+    start_voice(vp, cur, end, kSilent, 0, 0x10000, 0x3FFF);
+    port_ax_step();
+    port_ax_step();
+    AXSetVoiceState(vp, 0);
+    port_ax_step();
+    port_ax_step(); /* the DSP's final position has been copied back by now */
+    {
+        u32 a = cur_addr(vp);
+
+        port_ax_step();
+        port_ax_step();
+        check(vp->pb.state == 0 && cur_addr(vp) == a, "AXSetVoiceState(0) stops a voice where it is");
+    }
+}
+
+void test_acquire()
+{
+    AXVPB* v[AX_MAX_VOICES];
+    AXVPB* stolen;
+    int dropped = 0;
+
+    AXInit();
+    for (int i = 0; i < AX_MAX_VOICES; i++) {
+        v[i] = AXAcquireVoice(5, [](void*) {}, (u32)i);
+        if (v[i] == nullptr) {
+            break;
+        }
+    }
+    check(v[AX_MAX_VOICES - 1] != nullptr, "64 voices can be acquired");
+    check(AXAcquireVoice(5, nullptr, 0) == nullptr, "a request at the same priority finds no voice when all 64 are taken");
+    stolen = AXAcquireVoice(6, nullptr, 0);
+    check(stolen == v[0], "a higher priority request steals the oldest voice of the lowest priority");
+    AXSetVoicePriority(v[1], 30);
+    stolen = AXAcquireVoice(7, nullptr, 0);
+    check(stolen == v[2], "the next one takes the next oldest, not the voice raised to priority 30");
+    (void)dropped;
+    AXInit(); /* back to an empty pool */
+}
+
+/* ---- completions ---- */
+
+struct DvdProbe {
+    int calls;
+    s32 result;
+    DVDFileInfo* file;
+};
+DvdProbe g_dvd_probe;
+int g_arq_calls;
+ARQRequest* g_arq_req;
+
+void dvd_cb(s32 result, DVDFileInfo* fi)
+{
+    g_dvd_probe.calls++;
+    g_dvd_probe.result = result;
+    g_dvd_probe.file = fi;
+}
+
+void arq_cb(ARQRequest* req)
+{
+    g_arq_calls++;
+    g_arq_req = req;
+}
+
+void test_completions()
+{
+    DVDFileInfo fi;
+    DVDFileInfo ref;
+    u8 got[64];
+    u8 want[64];
+    s32 entry = DVDConvertPathToEntrynum("/sd_intr/grp.pac");
+    ARQRequest req;
+    u8 src[256];
+    u8* aram = static_cast<u8*>(ARGetStorageAddress());
+
+    check(entry >= 0 && DVDFastOpen(entry, &fi) && DVDFastOpen(entry, &ref), "sd_intr/grp.pac is on the disc");
+    memset(got, 0xEE, sizeof(got));
+    port_ax_step(); /* flush anything older */
+    memset(&g_dvd_probe, 0, sizeof(g_dvd_probe));
+    check(port_snd_DVDReadAsyncPrio(&fi, got, 64, 0, dvd_cb, 0) == TRUE, "the driver's read is accepted");
+    check(g_dvd_probe.calls == 0 && port_snd_pending_completions() == 1,
+          "its callback has not run inside the call and is queued");
+    check(DVDReadPrio(&ref, want, 64, 0, 0) == 64 && memcmp(got, want, 64) == 0, "the data is there already (read on the main thread)");
+    port_ax_step();
+    check(g_dvd_probe.calls == 1 && g_dvd_probe.result == 64 && g_dvd_probe.file == &fi && port_snd_pending_completions() == 0,
+          "the next AX frame delivers the callback once, with the result and the file");
+    port_ax_step();
+    check(g_dvd_probe.calls == 1, "and never again");
+
+    /* A read that starts inside the last 32 bytes asks for more than the file has: the rest is zeroed. */
+    memset(got, 0xEE, sizeof(got));
+    check(port_snd_DVDReadAsyncPrio(&fi, got, 64, (s32)fi.length - 16, nullptr, 0) == TRUE && memcmp(got + 16, "\0\0\0\0\0\0\0\0", 8) == 0,
+          "a read past the end of the file is zero filled");
+
+    /* ARQ: the copy is done at once, the callback comes with the next frame. */
+    for (int i = 0; i < 256; i++) {
+        src[i] = (u8)(i * 7 + 1);
+    }
+    memset(aram + 0xF00000, 0, 256);
+    g_arq_calls = 0;
+    port_ARQPostRequest(&req, 0x3100002, ARQ_TYPE_MRAM_TO_ARAM, ARQ_PRIORITY_HIGH, (uintptr_t)src, 0xF00000, 256, arq_cb);
+    check(g_arq_calls == 0 && memcmp(aram + 0xF00000, src, 256) == 0,
+          "an ARQ request copies to ARAM at once and does not call back inside the call");
+    port_ax_step();
+    check(g_arq_calls == 1 && g_arq_req == &req, "the next AX frame delivers the ARQ callback");
+    memset(got, 0, sizeof(got));
+    port_ARStartDMA(ARAM_DIR_ARAM_TO_MRAM, (uintptr_t)got, 0xF00000, 64);
+    check(memcmp(got, src, 64) == 0, "ARStartDMA reads ARAM back into main memory");
+}
+
+/* ---- byte order ---- */
+
+void put16(u8* p, u32 v)
+{
+    p[0] = (u8)(v >> 8);
+    p[1] = (u8)v;
+}
+
+void put32(u8* p, u32 v)
+{
+    p[0] = (u8)(v >> 24);
+    p[1] = (u8)(v >> 16);
+    p[2] = (u8)(v >> 8);
+    p[3] = (u8)v;
+}
+
+void put_sound(u8* s)
+{
+    put32(s + 0x08, 44100);
+    put16(s + 0x0C, 1);
+    put16(s + 0x0E, 0);
+    put32(s + 0x10, 0x00000002);
+    put32(s + 0x14, 0x0001F3A5);
+    put32(s + 0x18, 0x00000002);
+    for (int i = 0; i < 16; i++) {
+        put16(s + 0x1C + i * 2, 0x100 + i);
+    }
+    put16(s + 0x3C, 0x0800);
+    put16(s + 0x3E, 0x0C);
+    put16(s + 0x4A, 77);
+    put16(s + 0x4C, 18);
+    put16(s + 0x4E, 0x6A);
+    put16(s + 0x50, 0x40);
+    put16(s + 0x52, 0x7F);
+}
+
+void test_byte_order()
+{
+    static u8 bank[0x6020];
+    static u8 stream[0xE0];
+
+    memset(bank, 0, sizeof(bank));
+    put32(bank + 0x00, 0x0059F0A0);
+    put32(bank + 0x04, 141);
+    put_sound(bank + 0x20);
+    put_sound(bank + 0x20 + 255 * 0x60);
+    port_snd_swap_group_bank(bank);
+
+    u32 f00, count, rate;
+    u16 loop_flag, format, coef5, priority, pan;
+    u32 end_addr;
+    memcpy(&f00, bank + 0x00, 4);
+    memcpy(&count, bank + 0x04, 4);
+    memcpy(&rate, bank + 0x20 + 0x08, 4);
+    memcpy(&loop_flag, bank + 0x20 + 0x0C, 2);
+    memcpy(&format, bank + 0x20 + 0x0E, 2);
+    memcpy(&end_addr, bank + 0x20 + 0x14, 4);
+    memcpy(&coef5, bank + 0x20 + 0x1C + 10, 2);
+    memcpy(&priority, bank + 0x20 + 0x4C, 2);
+    memcpy(&pan, bank + 0x20 + 0x50, 2);
+    check(f00 == 0x0059F0A0 && count == 141, "a bank header's size and sound count come out as host integers");
+    check(rate == 44100 && loop_flag == 1 && format == 0 && end_addr == 0x0001F3A5, "sound entry: rate, loop flag, format, addresses");
+    check(coef5 == 0x105 && priority == 18 && pan == 0x40, "sound entry: coefficients, priority, pan");
+    memcpy(&rate, bank + 0x20 + 255 * 0x60 + 0x08, 4);
+    check(rate == 44100, "the last of the 256 entries is converted too");
+
+    memset(stream, 0, sizeof(stream));
+    put32(stream + 0x08, 0x10000000);
+    put_sound(stream + 0x20);
+    put_sound(stream + 0x20 + 0x60);
+    port_snd_swap_stream_bank(stream);
+    {
+        u32 flags;
+        u32 r1;
+
+        memcpy(&flags, stream + 8, 4);
+        memcpy(&r1, stream + 0x20 + 0x60 + 0x08, 4);
+        check(flags == 0x10000000 && r1 == 44100, "a stream header's flags and both sound entries are converted");
+    }
+}
+
+/* ---- the driver through the game's interface ---- */
+
+void test_driver()
+{
+    int steps = 0;
+
+    check(lbl_801C1060.active == 1, "the game started the driver (fn_800CAD98)");
+    while (!lbl_801C1060.ready && steps < 3000) {
+        fn_800CAC84(); /* the game polls this once per frame (fn_8009C268) */
+        port_ax_step();
+        steps++;
+    }
+    printf("[selftest] sound interface ready after %d AX frames (%.2f s)\n", steps, steps * 0.005);
+    check(lbl_801C1060.loaded && lbl_801C1060.ready, "the driver reads both pack headers and loads the common bank by itself");
+    for (int i = 0; i < 200; i++) { /* the bank of group 7 is queued behind the common bank */
+        fn_800CAC84();
+        port_ax_step();
+    }
+    check(fn_800CA814(0) != 0 && fn_800CA814(7) != 0, "groups 0 (bank 0xBC) and 7 (bank 0) hold their banks");
+
+    fn_800CA714(0x103D); /* the title's jingle: prepare the streams */
+    steps = 0;
+    while (fn_800CA764(0x103D) == 0 && steps < 3000) {
+        port_ax_step();
+        steps++;
+    }
+    printf("[selftest] title jingle 0x103D ready after %d AX frames (%.2f s)\n", steps, steps * 0.005);
+    check(fn_800CA764(0x103D) != 0 && steps < 3000, "the title's jingle wait ends by itself");
+
+    fn_800CA714(0x1001); /* start it */
+    for (int i = 0; i < 100; i++) {
+        port_ax_step();
+    }
+    check(port_ax_running_voices() == 2, "starting it runs its two stream voices");
+    for (int i = 0; i < 400; i++) {
+        port_ax_step();
+    }
+    check(port_ax_running_voices() == 2, "and they are still running two seconds later (the stream loops through ARAM)");
+}
+
+} // namespace
+
+extern "C" int port_selftest_snd(void)
+{
+    void (*saved)(void) = port_ax_get_callback();
+
+    failures = 0;
+    AXRegisterCallback(nullptr); /* drive voices by hand, without the driver's callback */
+    AXInit();                    /* a clean pool (nothing has been acquired yet: no frame has run) */
+    test_voices();
+    test_acquire();
+    test_completions();
+    test_byte_order();
+    AXInit();
+    AXRegisterCallback(saved);
+    test_driver();
+    return failures;
+}

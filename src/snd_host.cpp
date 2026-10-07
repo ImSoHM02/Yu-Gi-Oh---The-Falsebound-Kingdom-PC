@@ -1,0 +1,395 @@
+/*
+ * Host services of the sound driver: its DVD reads, its ARAM transfers, and the completions of both.
+ *
+ * What the driver (src/sound) does on the console, and what the port does instead:
+ *
+ *   - It starts file reads with DVDReadAsyncPrio and gets a callback from the DVD interrupt. Aurora's own
+ *     DVDReadAsyncPrio completes on Aurora's disc worker thread, where driver code must not run. The decomp
+ *     sound units are compiled with DVDReadAsyncPrio renamed to port_snd_DVDReadAsyncPrio (port/CMakeLists.txt):
+ *     the read is done at once through DVDReadPrio on the main thread (it waits for the worker, as the game's
+ *     own loader does in dvd_host.c), and the callback is queued and delivered by the next AX frame.
+ *   - It sends data to ARAM with ARQPostRequest and gets a callback when the DMA is done. Same treatment
+ *     (port/include/dolphin/ar.h turns the call into port_ARQPostRequest): the copy happens at once into the
+ *     ARAM buffer Aurora owns, the callback is queued.
+ *   - Byte order. The pack headers and the bank and stream headers come from the disc big-endian and the driver
+ *     reads their fields as host integers. Each one is converted once, in place, right after the read and
+ *     before its callback runs (the "typed fields are swapped once at load" rule). The sample data that goes to
+ *     ARAM stays as it is: it is ADPCM bytes for the DSP side of a mixer.
+ *     The reads are told apart by the file and the destination, and, for the bank and stream headers (the same
+ *     buffer also receives sample data), by the phase of the driver's own state machine at the time of the call:
+ *     the header read is the one issued in phase 1 of the bank loader (fn_800E1714, SndState::f32448) and in
+ *     phase 0xA of the stream machine (fn_800E1B44, SndStream::f10).
+ *
+ * All of this runs on the main thread: reads and callbacks never overlap with game code, which is what lets the
+ * driver keep its own (interrupt-masking) discipline and lets the port keep the OS interrupt calls as flags.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <sound/driver_internal.h>
+
+#include "port_audio.h"
+
+/* Layout of the host copy of the driver state (generated header, see gen_pc_sources.py): the raw-stride accessors
+ * of the matched driver code rely on the GameCube sizes and offsets of everything they reach. */
+static_assert(sizeof(SndSound) == 0x60, "SndSound");
+static_assert(sizeof(SndStreamBank) == 0xE0, "SndStreamBank");
+static_assert(sizeof(SndGroupBank) == 0x6020, "SndGroupBank");
+static_assert(sizeof(SndVoice) == 0x40, "SndVoice must keep its GameCube size (SndVpbRef is a 32-bit handle)");
+static_assert(sizeof(SndStream) == 0xEC, "SndStream");
+static_assert(sizeof(SndGroup) == 0x68, "SndGroup");
+static_assert(sizeof(SndStreamReq) == 0x30, "SndStreamReq");
+static_assert(sizeof(SndEvent) == 0x14, "SndEvent");
+static_assert(sizeof(SndSlot08) == 8, "SndSlot08");
+static_assert(sizeof(SndGroupReq) == 0xC, "SndGroupReq");
+static_assert(offsetof(SndState, group_bank) == 0x540, "group_bank");
+static_assert(offsetof(SndState, voice) == 0x30640, "voice table");
+static_assert(offsetof(SndState, stream) == 0x31680, "stream records");
+static_assert(offsetof(SndState, group) == 0x31C08, "group records");
+/* Members behind the DVDFileInfo / ARQRequest members (req, event, greq, f32A08, ...) move on the host; the row views
+ * follow them through offsetof. */
+static_assert(offsetof(SndSlotRow, s) == offsetof(SndState, f32A08), "slot row view");
+static_assert(offsetof(SndSlotTail, s) + 0x30000 == offsetof(SndState, f32A08), "slot tail view");
+static_assert(offsetof(SndVoiceRow, v) == 0x30640 && offsetof(SndVoiceTail, v) == 0x640, "voice row views");
+static_assert(offsetof(SndBankRow, b) == 0x540, "bank row view");
+
+extern "C" {
+extern u8* lbl_801D1700;   /* the 0x80040-byte DVD read buffer of the driver (unit_800E25F4.cpp) */
+extern u8 lbl_801D15A0[];  /* str.pac header, u32[0x58] */
+extern u32 lbl_802841A0[]; /* grp.pac header, u32[0xC0] */
+}
+
+namespace {
+
+/* ---- byte order ---------------------------------------------------------------------------------------- */
+
+u16 swap16(u16 v)
+{
+    return (u16)((v >> 8) | (v << 8));
+}
+
+u32 swap32(u32 v)
+{
+    return (v >> 24) | ((v >> 8) & 0xFF00u) | ((v << 8) & 0xFF0000u) | (v << 24);
+}
+
+void swap_u32_array(void* p, size_t count)
+{
+    u32* a = static_cast<u32*>(p);
+
+    for (size_t i = 0; i < count; i++) {
+        a[i] = swap32(a[i]);
+    }
+}
+
+/* One 0x60-byte sound entry of a bank: u32 sample rate at 0x08, u16 loop flag and format, three u32 sample
+ * addresses at 0x10, then u16 fields up to 0x53 (ADPCM coefficients, predictor state, priority, volume, pan). */
+void swap_sound(SndSound* s)
+{
+    s->sample_rate = swap32(s->sample_rate);
+    s->loop_flag = swap16(s->loop_flag);
+    s->format = swap16(s->format);
+    s->loop_addr = swap32(s->loop_addr);
+    s->end_addr = swap32(s->end_addr);
+    s->cur_addr = swap32(s->cur_addr);
+    for (int i = 0; i < 16; i++) {
+        s->coef[i] = swap16(s->coef[i]);
+    }
+    s->gain = swap16(s->gain);
+    s->pred_scale = swap16(s->pred_scale);
+    s->yn1 = swap16(s->yn1);
+    s->yn2 = swap16(s->yn2);
+    s->loop_pred_scale = swap16(s->loop_pred_scale);
+    s->loop_yn1 = swap16(s->loop_yn1);
+    s->loop_yn2 = swap16(s->loop_yn2);
+    s->f4A = swap16(s->f4A);
+    s->priority = swap16(s->priority);
+    s->volume = swap16(s->volume);
+    s->pan = swap16(s->pan);
+    s->span = swap16(s->span);
+}
+
+/* The 0x6020-byte header of a bank in grp.pac: size of the sample data, number of sounds, 0x18 unknown bytes
+ * (not read by the driver, left alone), 256 sound entries. */
+void swap_group_bank(SndGroupBank* b)
+{
+    b->f00 = swap32(b->f00);
+    b->count = (s32)swap32((u32)b->count);
+    for (int i = 0; i < 256; i++) {
+        swap_sound(&b->sound[i]);
+    }
+}
+
+/* The 0xE0-byte header of a stream in str.pac: 0x20 header bytes (the driver reads the u32 at +8 as the stream
+ * flags and nothing else), two sound entries. */
+void swap_stream_bank(SndStreamBank* b)
+{
+    u32 flags;
+
+    memcpy(&flags, &b->header[8], 4);
+    flags = swap32(flags);
+    memcpy(&b->header[8], &flags, 4);
+    for (int i = 0; i < 2; i++) {
+        swap_sound(&b->sound[i]);
+    }
+}
+
+} // namespace
+
+extern "C" void port_snd_swap_group_bank(void* bank)
+{
+    swap_group_bank(static_cast<SndGroupBank*>(bank));
+}
+
+extern "C" void port_snd_swap_stream_bank(void* bank)
+{
+    swap_stream_bank(static_cast<SndStreamBank*>(bank));
+}
+
+namespace {
+
+/* ---- completion queue ---------------------------------------------------------------------------------- */
+
+struct Completion {
+    bool arq;
+    DVDCallback dvd_callback;
+    DVDFileInfo* file;
+    s32 result;
+    void (*arq_callback)(ARQRequest*);
+    ARQRequest* request;
+};
+
+constexpr u32 kQueueSize = 64;
+Completion g_queue[kQueueSize];
+u32 g_head;
+u32 g_tail;
+u32 g_dvd_reads;
+int g_trace = -1;
+
+bool trace_enabled()
+{
+    if (g_trace < 0) {
+        const char* v = getenv("PORT_TRACE_SND");
+
+        g_trace = v != nullptr ? atoi(v) : 0; /* 1: events, 2: also a state dump every 100 AX frames */
+    }
+    return g_trace != 0;
+}
+
+void push(const Completion& c)
+{
+    if (g_tail - g_head >= kQueueSize) {
+        fprintf(stderr, "[audio] completion queue overflow\n");
+        abort();
+    }
+    g_queue[g_tail++ % kQueueSize] = c;
+}
+
+/* Converts the header that a finished read left in the driver's buffers, when it is one. */
+const char* convert_loaded(DVDFileInfo* fi, void* addr, s32 length, s32 offset)
+{
+    SndState* sd = g_sd;
+
+    if (fi == &sd->grp_pack_file && addr == lbl_802841A0 && offset == 0 && length == 0x300) {
+        swap_u32_array(lbl_802841A0, 0xC0);
+        return "grp.pac header";
+    }
+    if (fi == &sd->str_pack_file && addr == lbl_801D15A0 && offset == 0 && length == 0x160) {
+        swap_u32_array(lbl_801D15A0, 0x58);
+        return "str.pac header";
+    }
+    if (fi == &sd->group_file && sd->f32448 == 1 && addr == lbl_801D1700 + 0x40040 && length == 0x6020) {
+        swap_group_bank(static_cast<SndGroupBank*>(addr));
+        return "bank header";
+    }
+    if (fi == &sd->stream_file && sd->ev_stream != -1 && sd->stream[sd->ev_stream].f10 == 0xA &&
+        addr == lbl_801D1700 + 0x20 && length == 0xE0) {
+        swap_stream_bank(static_cast<SndStreamBank*>(addr));
+        return "stream header";
+    }
+    return nullptr;
+}
+
+} // namespace
+
+extern "C" int port_snd_trace(void)
+{
+    return trace_enabled() ? g_trace : 0;
+}
+
+/* PORT_TRACE_SND=2: the state of the busy streams and of the voices, for finding where a state machine waits. */
+extern "C" void port_snd_dump_state(void)
+{
+    SndState* sd = g_sd;
+
+    if (sd == nullptr) {
+        return;
+    }
+    printf("[snd] state: ev %u..%u ev_stream %d busy %u  greq %u..%u/%u  volumes a %d b %d c %d  group 0 fades %d %d %d\n",
+           sd->ev_head, sd->ev_tail, sd->ev_stream, sd->busy_flags, sd->f32440, sd->f32444, sd->f32448, sd->volume_a,
+           sd->volume_b, sd->volume_c, sd->group[0].fade[0].cur, sd->group[0].fade[1].cur, sd->group[0].fade[2].cur);
+    for (int i = 0; i < 6; i++) {
+        const SndStream& s = sd->stream[i];
+
+        if (s.flags != 0 || s.f10 != 0 || s.state != 0) {
+            printf("[snd]   stream %d: flags %08X state %08X f10 %d id %d key %d mask %02X timer %d voices %d/%d fB4 %d "
+                   "fCC %d mono %d pos %u\n",
+                   i, s.flags, s.state, s.f10, s.id, s.key, s.mask, s.timer, s.voice[0], s.voice[1], s.fB4, s.fCC, s.mono,
+                   s.pos);
+        }
+    }
+    for (int i = 0; i < 64; i++) {
+        const SndVoice& v = sd->voice[i];
+
+        if (v.flags != 0 || v.state != 0) {
+            printf("[snd]   voice %d: flags %08X state %08X owner %d slot %d vol %d vpb %u\n", i, v.flags, v.state, v.owner,
+                   v.slot, v.vol, v.vpb.handle);
+        }
+    }
+}
+
+/* ---- DVD ----------------------------------------------------------------------------------------------- */
+
+extern "C" BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 length, s32 offset, DVDCallback callback,
+                                          s32 prio)
+{
+    s32 avail = (s32)fi->length - offset;
+    s32 want = length < avail ? length : avail;
+    s32 result = 0;
+    const char* what = nullptr;
+    Completion c = {};
+
+    /* The console reads whole 32-byte units and so reads past the end of the file; Aurora's disc layer refuses
+     * that, so the part behind the file is zeroed (same rule as the game loader in dvd_host.c). */
+    if (want < 0) {
+        want = 0;
+    }
+    if (want > 0) {
+        result = DVDReadPrio(fi, addr, want, offset, prio);
+    }
+    if (result >= 0 && want < length) {
+        memset(static_cast<u8*>(addr) + want, 0, (size_t)(length - want));
+    }
+    if (result >= 0) {
+        what = convert_loaded(fi, addr, length, offset);
+    }
+    g_dvd_reads++;
+    if (trace_enabled()) {
+        printf("[snd] dvd read %d bytes at %d -> %p result %d%s%s (AX frame %u)\n", (int)length, (int)offset, addr,
+               (int)result, what != nullptr ? " " : "", what != nullptr ? what : "", (unsigned)port_ax_frame_count());
+    }
+    if (callback != nullptr) {
+        c.dvd_callback = callback;
+        c.file = fi;
+        c.result = result;
+        push(c);
+    }
+    return TRUE;
+}
+
+extern "C" uint32_t port_snd_dvd_reads(void)
+{
+    return g_dvd_reads;
+}
+
+/* ---- ARAM ---------------------------------------------------------------------------------------------- */
+
+namespace {
+
+/* Copies between main memory and ARAM; false when the ARAM range does not exist. */
+bool aram_copy(u32 type, uintptr_t mainmem, u32 aram, u32 length)
+{
+    u8* base = static_cast<u8*>(ARGetStorageAddress());
+
+    if (base == nullptr || mainmem == 0 || (u64)aram + length > (u64)ARGetSize()) {
+        return false;
+    }
+    if (type == ARAM_DIR_MRAM_TO_ARAM) {
+        memcpy(base + aram, reinterpret_cast<const void*>(mainmem), length);
+    } else {
+        memcpy(reinterpret_cast<void*>(mainmem), base + aram, length);
+    }
+    return true;
+}
+
+} // namespace
+
+extern "C" void port_ARStartDMA(u32 type, uintptr_t mainmem_addr, u32 aram_addr, u32 length)
+{
+    if (!aram_copy(type, mainmem_addr, aram_addr, length) && trace_enabled()) {
+        printf("[snd] ARStartDMA outside ARAM: aram 0x%X length 0x%X\n", (unsigned)aram_addr, (unsigned)length);
+    }
+}
+
+extern "C" void port_ARQPostRequest(ARQRequest* task, u32 owner, u32 type, u32 priority, uintptr_t source,
+                                    uintptr_t dest, u32 length, void (*callback)(ARQRequest*))
+{
+    bool ok;
+    Completion c = {};
+
+    task->owner = owner;
+    task->type = type;
+    task->priority = priority;
+    task->length = length;
+    if (type == ARAM_DIR_MRAM_TO_ARAM) {
+        ok = aram_copy(type, source, (u32)dest, length);
+    } else {
+        ok = aram_copy(type, dest, (u32)source, length);
+    }
+    if (trace_enabled()) {
+        printf("[snd] ARQ %s %u bytes, aram 0x%X%s (AX frame %u)\n", type == ARAM_DIR_MRAM_TO_ARAM ? "to ARAM" : "from ARAM",
+               (unsigned)length, (unsigned)(type == ARAM_DIR_MRAM_TO_ARAM ? dest : source), ok ? "" : " (outside ARAM)",
+               (unsigned)port_ax_frame_count());
+    }
+    if (callback != nullptr) {
+        c.arq = true;
+        c.arq_callback = callback;
+        c.request = task;
+        push(c);
+    }
+}
+
+/* ---- driver quirks ------------------------------------------------------------------------------------- */
+
+/*
+ * Called from AXInit, which fn_800E2790 runs after it has cleared the driver state and before it sets the streams
+ * up. fn_800DFC90 queues an event with `s->f3C = (s->f3C + 1) % s->f30`, and a stream's f30 (its number of ARAM
+ * pieces) is only set when its header is parsed, after the first event (the "start" event) has been queued. On the
+ * PowerPC that is a division by zero that does not trap (the compiler's divw / mullw / subf sequence leaves
+ * f3C + 1), and the parse overwrites f3C with 1 before anything reads it. On x64 the division traps. A divisor of
+ * 1 stands in until the header is parsed; the value it produces for f3C (0 instead of f3C + 1) is overwritten the
+ * same way.
+ */
+extern "C" void port_snd_on_ax_init(void)
+{
+    if (g_sd == nullptr) {
+        return;
+    }
+    for (int i = 0; i < 6; i++) {
+        g_sd->stream[i].f30 = 1;
+    }
+}
+
+/* ---- delivery ---------------------------------------------------------------------------------------------- */
+
+extern "C" void port_snd_deliver_completions(void)
+{
+    /* Only what was queued before this frame: a callback that starts the next read waits for the next frame. */
+    u32 end = g_tail;
+
+    while (g_head != end) {
+        Completion c = g_queue[g_head++ % kQueueSize];
+
+        if (c.arq) {
+            c.arq_callback(c.request);
+        } else {
+            c.dvd_callback(c.result, c.file);
+        }
+    }
+}
+
+extern "C" uint32_t port_snd_pending_completions(void)
+{
+    return g_tail - g_head;
+}

@@ -20,8 +20,6 @@ typedef struct PortRunOptions {
     int shot_count;
     int debug_clear;         /* diagnostic: set the copy-clear colour to blue (shows the GX path is alive) */
     int selftest;            /* run the port self test after game_init and exit (port_selftest.c) */
-    int assume_sound_ready;  /* diagnostic: mark the sound interface ready (no audio backend yet, see port_loop.c) */
-    int assume_sound_done;   /* diagnostic: once the scene fade has finished, mark the sound interface inactive so that cues report "finished" (see port_loop.c) */
     int skip_prim_flush;     /* diagnostic: draw no prims at all (see port_loop.c) */
     int skip_text;           /* diagnostic: skip the fade text ("now loading"), which needs the font texture (a TPL) */
     int debug_prims;         /* diagnostic: draw test rectangles through the game's prim functions (port_debug_prims.c) */
@@ -38,6 +36,9 @@ void port_debug_prims_hud(void);
 int port_selftest(void);
 /* The TPL part of it (port_selftest_tpl.c); returns the failure count. */
 int port_selftest_tpl(void);
+/* The input part (port_selftest_input.c) and the host audio part (port_selftest_snd.cpp). */
+int port_selftest_input(void);
+int port_selftest_snd(void);
 
 /* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. */
 int port_dvd_pump(void);

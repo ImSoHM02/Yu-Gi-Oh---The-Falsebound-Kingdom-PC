@@ -38,6 +38,8 @@
 #include <game/unit_80094AD8.h>
 #include <game/unit_8009C110.h>
 
+#include "port_audio.h"
+#include "port_input.h"
 #include "port_screenshot.h"
 #include "port_time.h"
 #include "port_vi.h"
@@ -190,18 +192,8 @@ int port_run_game(const PortRunOptions* opt)
             continue;
         }
 
-        if (opt->assume_sound_ready && lbl_801C1060.loaded) {
-            /* Diagnostic only: the sound driver never finishes loading its common bank without an audio
-             * backend (AR/ARQ/AI are silent stubs), and scene changes wait for it. */
-            lbl_801C1060.ready = 1;
-        }
-        if (opt->assume_sound_done && g_sys.started) {
-            /* Diagnostic only: the title starts its jingle (fn_800CA714) and waits for it (fn_800CA764), which
-             * never finishes without a sound driver. With the interface inactive the game's own "no sound
-             * system" paths report every cue as finished. Scene changes wait for `ready` again, so use it to
-             * look at one scene, after the first fade. */
-            lbl_801C1060.active = 0;
-        }
+        /* Scripted input (--input-script) goes in below PADRead, at the PAD source, before the game reads the pads. */
+        port_input_begin_frame(game_frame);
 
         TRACE0("frame begun");
         disc = fn_8009E018();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */
@@ -336,10 +328,13 @@ int port_run_game(const PortRunOptions* opt)
             uint64_t now = port_clock_ns();
 
             printf("[port] frame %d  scene %d (stack %d)  retrace %u  %.1f ms/frame  fade %d/%02X started %d  "
-                   "sound a%d l%d r%d  movie player %d  dvd queue %s\n",
+                   "sound a%d l%d r%d (AX frames %u, voices %u running of %u, driver reads %u)  movie player %d  "
+                   "dvd queue %s\n",
                    game_frame, g_sys.cur_scene, g_sys.stack_depth, (unsigned)VIGetRetraceCount(),
                    (double)(now - t_last_log) * 1e-6 / (double)opt->log_every, g_sys.fade_state, g_sys.fade_level,
-                   g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready, lbl_801D1078[0],
+                   g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready,
+                   (unsigned)port_ax_frame_count(), (unsigned)port_ax_running_voices(),
+                   (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), lbl_801D1078[0],
                    game_dvd.head != NULL ? "busy" : "idle");
             t_last_log = now;
         }
