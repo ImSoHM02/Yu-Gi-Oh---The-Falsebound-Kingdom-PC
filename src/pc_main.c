@@ -1,24 +1,29 @@
 /*
- * Entry point of the PC port: initialises Aurora and hands over to the game.
+ * Entry point of the PC port: initialises Aurora, opens the user's disc image and runs the game
+ * through the port's own main loop (port_loop.c). The original main() (src/game/main.c, compiled here
+ * as game_main_original) is not called.
  *
- * This is the link-bring-up version. It exists so that the executable has an entry point and pulls in
- * every unit; it is not expected to run the game correctly.
- *
- * TODO(port-runtime): replace the call to game_main_original with the port's own main loop. The
- * original `main()` (src/game/main.c, compiled here under that name) never returns: it initialises the
- * game, then runs one iteration per displayed frame, each lasting GameSysState.min_retraces (2)
- * retraces, i.e. logic and drawing at 30 Hz. The port needs a tick accumulator (30 Hz logic, render
- * interpolation), the virtual retrace that drives VIWaitForRetrace and the retrace callbacks (see
- * sdk_vi.c), and aurora_update/begin_frame/end_frame around each rendered frame.
+ * Command line (debug and bring-up options; none is needed for a normal run beyond the disc):
+ *   --disc <path>        GameCube disc image of the USA version (iso, rvz, ...); default $YUGIOH_DISC.
+ *   --frames <n>         stop after n game frames (30 per second).
+ *   --seconds <s>        stop after s seconds in the frame loop.
+ *   --log-every <n>      print a status line every n game frames (default 60, 0 = never).
+ *   --shot-dir <dir>     directory for screenshots (Windows only).
+ *   --shot <f[,f...]>    game frames to capture into --shot-dir.
+ *   --assume-sound-ready diagnostic: do not wait for the sound driver to load its common bank.
+ *   --skip-prim-flush    diagnostic: draw no prims (gxstate.c's prim buffer is not 64-bit clean yet).
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <aurora/aurora.h>
+#include <aurora/dvd.h>
 #include <aurora/main.h> /* `#define main aurora_main`: Aurora's own main() calls this one after SDL setup */
+#include <dolphin/os.h>
 
-/* src/game/main.c, built with -Dmain=game_main_original. */
-extern void game_main_original(void);
+#include "crash_handler.h"
+#include "port_loop.h"
 
 static void port_log(AuroraLogLevel level, const char* module, const char* message, unsigned int len)
 {
@@ -33,9 +38,51 @@ static void port_log(AuroraLogLevel level, const char* module, const char* messa
     }
 }
 
+static void parse_shots(PortRunOptions* opt, const char* list)
+{
+    const char* p = list;
+
+    while (*p != '\0' && opt->shot_count < PORT_MAX_SHOTS) {
+        char* end;
+        long v = strtol(p, &end, 10);
+
+        if (end == p) {
+            break;
+        }
+        opt->shot_frames[opt->shot_count++] = (int)v;
+        p = *end == ',' ? end + 1 : end;
+    }
+}
+
 int main(int argc, char* argv[])
 {
     AuroraConfig config = { 0 };
+    PortRunOptions opt = { 0 };
+    const char* disc = getenv("YUGIOH_DISC");
+    int i, code;
+
+    setvbuf(stdout, NULL, _IONBF, 0);
+    port_install_crash_handler();
+    opt.log_every = 60;
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--disc") == 0 && i + 1 < argc) {
+            disc = argv[++i];
+        } else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
+            opt.max_frames = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
+            opt.max_seconds = atof(argv[++i]);
+        } else if (strcmp(argv[i], "--log-every") == 0 && i + 1 < argc) {
+            opt.log_every = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--shot-dir") == 0 && i + 1 < argc) {
+            opt.shot_dir = argv[++i];
+        } else if (strcmp(argv[i], "--assume-sound-ready") == 0) {
+            opt.assume_sound_ready = 1;
+        } else if (strcmp(argv[i], "--skip-prim-flush") == 0) {
+            opt.skip_prim_flush = 1;
+        } else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc) {
+            parse_shots(&opt, argv[++i]);
+        }
+    }
 
     config.appName = "Yu-Gi-Oh! The Falsebound Kingdom";
     config.logCallback = port_log;
@@ -44,7 +91,17 @@ int main(int argc, char* argv[])
     config.mem2Size = ARAM_DEFAULT_SIZE; /* ARAM: the sound driver streams banks into it through ARQ */
 
     aurora_initialize(argc, argv, &config);
-    game_main_original();
+
+    if (disc == NULL || !aurora_dvd_open(disc)) {
+        fprintf(stderr, "Cannot open the game disc image%s%s. Pass --disc <GYFEA4 image> or set YUGIOH_DISC.\n",
+                disc != NULL ? ": " : "", disc != NULL ? disc : "");
+        aurora_shutdown();
+        return 1;
+    }
+    /* On the console the boot ROM has set up the arena before main(); Aurora does it in OSInit. */
+    OSInit();
+
+    code = port_run_game(&opt);
     aurora_shutdown();
-    return 0;
+    return code;
 }

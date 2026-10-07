@@ -68,6 +68,9 @@ add_custom_command(
   COMMENT "Generating PC copies of math.c and debug.c")
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
 list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
+# Units the port replaces (see port_runtime below): dvd_host.c includes the decomp's dvd_file.c itself with
+# its one asynchronous SDK call redirected, effect_module_host.c stands in for the REL module loader.
+list(FILTER GAME_SRC EXCLUDE REGEX "/(dvd_file|effect_module)\\.c$")
 
 # Everything that compiles decomp headers or sources shares one interface target.
 # Include order matters: port shims, then Aurora (replaces <dolphin/*.h>), then the
@@ -100,6 +103,10 @@ target_link_libraries(decomp_game PUBLIC decomp_env)
 # main.c is `void main(void)` with the frame loop inside; the port supplies its own
 # loop (tick accumulator, Aurora events), so rename the game's entry point.
 set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_DEFINITIONS "main=game_main_original")
+# sys_init.c declares fn_80094EB4's pointer parameter (GXColor*) as s32 and passes 0; on x64 the callee reads
+# 8 bytes of a 4-byte stack slot. The port redirects that one call to a shim with the old signature
+# (src/decomp_shims.c) instead of editing the decomp; the prototype task (rule 1) makes this go away.
+set_source_files_properties("${DECOMP_ROOT}/src/game/sys_init.c" PROPERTIES COMPILE_DEFINITIONS "fn_80094EB4=port_fn_80094EB4_s32")
 
 # The Konami sound driver (src/sound, C++). It calls AX/AXFX/SYN/AR/AI, none of which Aurora has:
 # the port provides silent stand-ins (src/audio_stubs.c) until a host audio backend exists.
@@ -135,8 +142,18 @@ endif ()
 # SDK symbols that Aurora declares but does not define (OS threads and interrupts, reporting, VI
 # retrace, a few GX calls) and silent stand-ins for AX/AXFX/AI and two ARAM calls. Each file says
 # which parts are real and which are TODO(port-runtime) placeholders.
-add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stubs.c)
+add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stubs.c src/port_time.c)
 target_link_libraries(port_sdk PUBLIC decomp_env)
+
+# The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
+add_library(port_runtime STATIC src/dvd_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/decomp_shims.c)
+target_link_libraries(port_runtime PUBLIC decomp_env port_sdk)
+if (AURORA_LIBS)
+  target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})
+endif ()
+if (WIN32)
+  target_link_libraries(port_runtime PUBLIC winmm)
+endif ()
 
 # Game data tables that the decomp declares but does not define (text bank, event scripts), read out
 # of the user's own main.dol at build time and byte-swapped per declared element type. The generated
@@ -196,9 +213,12 @@ if (AURORA_LIBS)
     message(FATAL_ERROR "main.dol not found at ${PORT_DOL}. The port reads game data tables from your own "
                         "GYFEA4 (USA) main.dol: put it at orig/GYFEA4/sys/main.dol or pass -DPORT_DOL=<path>.")
   endif ()
-  add_executable(yugioh_fk src/pc_main.c)
+  add_executable(yugioh_fk src/pc_main.c src/crash_handler.c)
   target_include_directories(yugioh_fk PRIVATE ${AURORA_INCLUDE})
-  target_link_libraries(yugioh_fk PRIVATE decomp_game decomp_sound port_glue port_sdk port_dol_data ${AURORA_LIBS})
+  if (WIN32)
+    target_link_libraries(yugioh_fk PRIVATE dbghelp)
+  endif ()
+  target_link_libraries(yugioh_fk PRIVATE decomp_game decomp_sound port_runtime port_glue port_sdk port_dol_data ${AURORA_LIBS})
   if (MSVC)
     target_link_options(yugioh_fk PRIVATE /errorlimit:0)   # list every unresolved symbol, not the first 20
   endif ()

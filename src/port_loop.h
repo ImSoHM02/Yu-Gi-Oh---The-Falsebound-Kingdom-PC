@@ -1,0 +1,36 @@
+/*
+ * The port's own main loop (replaces the frame loop inside src/game/main.c, which is compiled as
+ * game_main_original and never called).
+ */
+#ifndef PORT_LOOP_H
+#define PORT_LOOP_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PORT_MAX_SHOTS 32
+
+typedef struct PortRunOptions {
+    int max_frames;          /* stop after this many game frames (0 = run until the window closes) */
+    double max_seconds;      /* stop after this much wall-clock time in the frame loop (0 = no limit) */
+    int log_every;           /* print a status line every N frames (0 = never) */
+    const char* shot_dir;    /* screenshots go here (NULL = none) */
+    int shot_frames[PORT_MAX_SHOTS]; /* game frame numbers to capture, ascending */
+    int shot_count;
+    int assume_sound_ready;  /* diagnostic: mark the sound interface ready (no audio backend yet, see port_loop.c) */
+    int skip_prim_flush;     /* diagnostic: draw no prims (the prim buffer is not 64-bit clean yet, see port_loop.c) */
+} PortRunOptions;
+
+/* Runs the game: game_init(), then one iteration of the original loop per displayed frame. Returns when the
+ * window is closed or a limit of `opt` is reached; the process exit code (0 = ran to a limit or was closed). */
+int port_run_game(const PortRunOptions* opt);
+
+/* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. */
+int port_dvd_pump(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
