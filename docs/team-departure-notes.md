@@ -3,6 +3,26 @@
 Status: the task was interrupted early (machine restart). No run was made, no code was changed, and the
 build in progress was killed. This file records what was read and the next steps. Nothing here is verified by a run.
 
+## UPDATE after the restart: root cause found (category a, input flow)
+
+Runs with `PORT_TRACE_UI=1` (new, `port_loop.c`: one `[ui]` line whenever the map menu state or a player unit's flags change):
+
+* Scripted flow: frame 8020 A opens the base menu on the castle (mode 2, base 1), 8060 A (phase 10, "Choose a team."), 8100 A
+  (phase 11, "Where should the team go?"), 8140 A at phase 11 runs `fn_80019C14` (unit 0 `flags` 0x26, destination set, phase back to 10),
+  8180 A at phase 10 clears bit 0x20 again (line 3447, "pick the team again") and goes to phase 11. So the script alternates and the
+  unit holds `flags` 6 or 0x26, exactly the state the earlier report saw.
+* **`fn_80019638` refuses to move a unit while the base menu is open**: its first statement returns 0 when `side == 0 && mode == 2` and
+  `phase` is 0xA or 0xB (or 0x1E..0x27, 0x32..0x3B). This is in the original (checked against the asm at 0x80019638: `cmpwi 0x14 == 2`,
+  `0x18 == 0xA / 0xB / 0x1E..0x27 / 0x32..0x3B` then `li r3,0`), so it is not a port or translation bug. The unit departs only after the
+  player leaves the menu (B).
+* Verified: the same story script plus `8220:A,8260:B,8300:B,8340:B` (order again, then B out of the menu): at frame 8261 unit 0 `flags`
+  0x26 -> 7 (bit 0 "out on the map" set, `fn_80019638` ran), 0xD, 0x9, then 0 at 8288 (the destination was the cursor, which sat on the
+  team's own castle, so the unit walked out and back into its garrison) and the menu mode ended at 8301.
+
+So the "team never leaves" report was the scripted input (category a): the real flow is base menu -> choose team -> choose destination (A)
+-> **B to close the menu** -> the team marches. Nothing in region A's C or the port is wrong on this path. Remaining work: move the
+cursor to the enemy castle with the stick before the A of the destination, then follow the march into the engagement and scene 3.
+
 ## The problem
 
 Story mode, mission 1 map scene (scene 6) on PC: a team ordered out never leaves its base, so no battle starts.
