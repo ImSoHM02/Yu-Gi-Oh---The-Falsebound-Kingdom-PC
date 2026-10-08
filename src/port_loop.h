@@ -43,6 +43,8 @@ void port_debug_models_3d(void);
 int port_selftest(void);
 /* The TPL part of it (port_selftest_tpl.c); returns the failure count. */
 int port_selftest_tpl(void);
+/* The display part: the settings store and the HUD anchoring rule (port_selftest_display.c). */
+int port_selftest_display(void);
 /* The input part (port_selftest_input.c) and the host audio part (port_selftest_snd.cpp). */
 int port_selftest_input(void);
 int port_selftest_snd(void);

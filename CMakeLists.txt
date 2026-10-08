@@ -110,6 +110,8 @@ target_link_libraries(decomp_game PUBLIC decomp_env)
 set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_DEFINITIONS "main=game_main_original")
 # pad.c calls PADClamp on a single PADStatus; the SDK function clamps four channels and overruns the local.
 set_source_files_properties("${DECOMP_ROOT}/src/game/pad.c" PROPERTIES COMPILE_DEFINITIONS "PADClamp=port_PADClamp_one")
+# HSD's pad read goes through port_PADRead (port/src/port_input.c): no START while Alt is held (Alt+Enter is the fullscreen toggle).
+set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/controller.c" PROPERTIES COMPILE_DEFINITIONS "PADRead=port_PADRead")
 # The map scene asks fn_8002CD8C whether a unit is in view before it draws its marker; the test knows only the 4:3 picture.
 # The redirected version (port/src/port_widescreen_game.c) widens its x limit on a widescreen display.
 set_source_files_properties("${DECOMP_ROOT}/src/game/unit_800060C8.c" PROPERTIES COMPILE_DEFINITIONS "fn_8002CD8C=port_on_screen_wide")
@@ -185,7 +187,7 @@ set_source_files_properties(src/snd_host.cpp PROPERTIES OBJECT_DEPENDS "${GEN_DI
 set_target_properties(port_sdk PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 
 # The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
-add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c)
+add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})

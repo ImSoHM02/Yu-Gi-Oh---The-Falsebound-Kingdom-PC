@@ -15,8 +15,28 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_scancode.h>
 #include <dolphin/pad.h>
+
+/*
+ * The game reads the pads through HSD_PadRenewStatus (controller.c), which calls PADRead; port/CMakeLists.txt compiles that
+ * file with PADRead redirected here. Enter is START, and Alt+Enter toggles fullscreen (port_display.c), so while Alt is held the
+ * keyboard's START is not passed on: the toggle must not also press START in the game. Everything else is Aurora's PADRead.
+ */
+u32 port_PADRead(PADStatus* status)
+{
+    u32 r = PADRead(status);
+
+    if ((SDL_GetModState() & SDL_KMOD_ALT) != 0) {
+        int i;
+
+        for (i = 0; i < 4; i++) {
+            status[i].button &= (u16)~PAD_BUTTON_START;
+        }
+    }
+    return r;
+}
 
 /* ---- default keyboard layout ------------------------------------------------------------------------ */
 
@@ -231,11 +251,9 @@ void port_input_begin_frame(int game_frame)
         if (ev->trigger_left != 0) st.triggerLeft = ev->trigger_left;
         if (ev->trigger_right != 0) st.triggerRight = ev->trigger_right;
     }
-    if (active) {
-        PADSetVirtualStatus(PAD_CHAN0, &st);
-        virtual_active = 1;
-    } else if (virtual_active) {
-        PADClearVirtualStatus(PAD_CHAN0);
-        virtual_active = 0;
-    }
+    /* A scripted run owns the pad: between events a neutral status stays installed, so that a real keyboard or controller
+     * (stick drift, a key pressed in another window) cannot change what the script does. */
+    PADSetVirtualStatus(PAD_CHAN0, &st);
+    virtual_active = 1;
+    (void)active;
 }

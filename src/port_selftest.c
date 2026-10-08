@@ -210,6 +210,7 @@ int port_selftest(void)
     failures += port_selftest_model(); /* port_selftest_model.c */
     failures += port_selftest_files(); /* port_selftest_files.c */
     failures += port_selftest_tables(); /* port_selftest_tables.c */
+    failures += port_selftest_display(); /* port_selftest_display.c */
     failures += port_selftest_input(); /* port_selftest_input.c */
     failures += port_selftest_snd();   /* port_selftest_snd.cpp (last: it runs the sound driver forward in time) */
     printf("[selftest] %d failure(s)\n", failures);
