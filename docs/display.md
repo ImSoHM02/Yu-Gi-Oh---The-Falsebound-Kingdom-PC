@@ -1,81 +1,206 @@
-# Display: resolution, widescreen and HUD anchoring (WIP, paused 2026-10-08)
+# Display: resolution, widescreen and HUD anchoring (2026-10-09)
 
-Status: research only, no code written yet. This file records what was found so far and where to continue.
-Branch `worktree-agent-a833bd8e002d71673`, forked from `a54a6c1`.
+State: the game renders at the native resolution of the window at any size, keeps its 4:3 picture centred with black
+bars (default), or fills a wider window with a Hor+ 3D view and an anchored HUD (`--aspect wide`). Window size, fullscreen,
+aspect mode and HUD placement are settings in one store (`port_settings.c`) that a menu can change while the game runs.
+No Aurora patch, no decomp edit: everything is in `port/`.
 
-## Aurora's mapping of the game's 640x480 space (read from the Aurora checkout, commit as in `build/port-eval/aurora`)
+## What the game and Aurora do with 640x480
 
-* The game draws in a "logical" 640x480 space. `VIConfigure(rmode)` (HSD calls it in `video.c`) sets Aurora's logical
-  framebuffer size (`vi::configured_fb_size()`, default 640x480; `GXNtsc480IntDf` is 640x480).
-  HSD's `setupNormalCamera` (`src/sysdolphin/baselib/cobj.c`) scales camera viewports by `rmode->fbWidth / 640` and
-  `efbHeight / 480` (identity for 640x480).
-* The content framebuffer (EFB texture, `g_frameBuffer` in `lib/webgpu/gpu.cpp`) is sized by `window::get_window_size()`:
-  `fb_width/fb_height` = native window pixels, unless `g_frameBufferAspectFit` (fit the logical aspect, 4:3) or
-  `g_frameBufferScale` (VISetFrameBufferScale) is set. The present pass blits it to the swapchain with
-  `calculate_present_viewport` (aspect-preserving, centred, bars cleared black).
-* Viewport policy, `AuroraSetViewportPolicy(policy)` (`include/dolphin/gx/GXAurora.h`, applied on the next `aurora_update`):
-  * `AURORA_VIEWPORT_FIT` (enum value 0 and the initial `viewportPolicy`): content framebuffer is the largest 4:3 rectangle
-    that fits the window, logical viewports and scissors scaled uniformly. This is the pillarbox mode, native resolution,
-    nothing else needed. NOTE: until `update()` sees a pending policy `g_frameBufferAspectFit` stays false, so with no call
-    at all the content framebuffer is the whole window and the logical rectangles are stretched non-uniformly (the game is
-    probably distorted at 16:9 right now; confirm by running it).
-  * `AURORA_VIEWPORT_STRETCH`: content framebuffer = whole window; logical viewport/scissor scaled by (W/640, H/480).
-    This is the base for widescreen (Hor+).
-  * `AURORA_VIEWPORT_NATIVE`: GX viewport/scissor/copy rectangles are used as native pixels (port would convert everything).
-* `GXSetViewport` / `GXSetScissor` are cached and mapped in `lib/gx/gx.cpp` (`map_logical_viewport`, `map_logical_scissor`).
-  Overrides in native pixels: `GXSetViewportRender`, `GXSetScissorRender`; `GXSetProjectionFull` loads an arbitrary 4x4.
-* EFB to texture copies (`GXCopyTex`, `lib/dolphin/gx/GXFrameBuffer.cpp`): in FIT and STRETCH the source rectangle is mapped
-  like a scissor (native pixels) and the destination texture is created at the scaled size (`scale_copy_dst`), so
-  copies, snapshots and shadow maps come out at native resolution and stay consistent with the viewport mapping.
-  `GXCopyDisp`, `GXSetDispCopy*` are no-ops (present is `aurora_end_frame`).
-* Window: `AuroraConfig.windowWidth/windowHeight/startFullscreen` exist (default 1280x960, minimum 640x480, resizable);
-  runtime: `VISetWindowFullscreen(bool)`, `VIGetWindowFullscreen`, `VISetWindowSize`, `VICenterWindow`, `VISetFrameBufferScale`.
-  `port/src/pc_main.c` currently sets only `windowPosX/Y`.
+* The game draws in a logical 640x480 space. HSD's camera set-up (`cobj.c`) scales the viewport by the render mode's width
+  and EFB height over 640x480 (identity here: `GXNtsc480IntDf`), calls `GXSetViewport`, `GXSetScissor` and finally
+  `GXSetProjection`. The 3D camera is `PROJ_FRUSTUM` (`camera.c`, `cam_desc_3d`), the HUD camera `PROJ_ORTHO` (-320..320 by
+  240..-240). 2D prims (`gxstate.c`) are positioned in those HUD units.
+* Aurora (`lib/gx`, `lib/window.cpp`, `lib/webgpu/gpu.cpp`) renders into a content framebuffer whose size follows the window and
+  presents it with an aspect-preserving blit. `AuroraSetViewportPolicy` chooses how the logical rectangles map onto it:
+  `FIT` (the largest 4:3 rectangle of the window, uniform scale), `STRETCH` (the whole window, x and y scaled separately),
+  `NATIVE` (rectangles are native pixels). Before this task nobody called it, so the content framebuffer was the whole window
+  and the 4:3 picture was stretched (the policy variable says FIT but the framebuffer is only fitted once the call is made).
+* EFB copies (`GXCopyTex`: the pause snapshot, shadow maps, screen captures) map their source rectangle like a scissor and create
+  the destination texture at the scaled size, so they come out at native resolution and stay consistent with the viewport
+  mapping in FIT and STRETCH. `GXCopyDisp` and the XFB calls are no-ops; `aurora_end_frame` presents.
+* Aurora drops a `GXSetScissor` whose register value did not change, so a render scissor (`GXSetScissorRender`) set on top of it
+  would stay in force. Scissors in widescreen mode therefore all go out as render scissors (`send_scissor`).
 
-## What the game does with them (decomp, `src/`)
+## Modes (`display.aspect`)
 
-* Cameras are HSD cobjs (`camera.c`): the 3D camera is `PROJ_FRUSTUM` (`cam_desc_3d`, viewport/scissor 0,0,640,480), the HUD
-  camera is `PROJ_ORTHO` (`cam_desc_hud`: top 240, bottom -240, left -320, right 320). `makeProjectionMtx` builds the matrix and
-  `GXSetProjection` is called after `GXSetViewport`/`GXSetScissor` in all three setup routines (normal, top half, bottom half),
-  so a port shim on `GXSetProjection` sees perspective (type GX_PERSPECTIVE: x scale in `m[0][0]`, offset in `m[0][2]`) and
-  orthographic (`m[0][0]`, `m[0][3]`) matrices. `fn_800933BC` reports a camera aspect (4/3 default) to callers.
-* 2D prims (`gxstate.c`): every HUD prim goes through `fn_800A0C3C` (draw now). In the HUD pass `flush_pass(0)` does NOT walk
-  the ordering table, so HUD prims are drawn immediately in call order; the 3D pass (`flush_pass(1)`) walks queued prims
-  (billboards, trails, effect quads; commands of type 8/9 switch 3D/2D). `port/src/gxstate_host.c` already wraps
-  `fn_800A0C3C` (and `fn_800A0A5C`, `fn_800A0BE4`), the natural place for per-prim classification and for re-issuing
-  the HUD projection with a different anchor. Positions are in HUD units (x -320..320, y -240..240); the rectangle prim (type 7)
-  carries two corners, others carry vertex positions in the data area.
-* EFB copies in the game: `fn_8009F260` (`gxstate.c`, `GXSetTexCopySrc(0,0,w,h)`; slot 0 is the pause/disc-error snapshot,
-  drawn by `draw_snapshot_quad` in `port_loop.c` as a full-screen quad of -320..320, slots 1 to 3 are 640x480 scratch targets,
-  prim flag bit 14 copies the EFB before a prim), `shadow.c` (shadow map camera with its own viewport/scissor of the texture
-  size, then `GXCopyTex`), `tobj.c:1601` (`HSD_TObj` EFB capture), `light.c:879`. Render-to-texture passes must not get the
-  widescreen projection compensation (the copy undoes the stretch by itself); the snapshot quad must cover the whole screen.
-* No frustum culling code was found in `src/sysdolphin` or `src/game` (grep for frustum/cull gives only GX cull-mode state and
-  the shadow camera; `model.c:1058` "culls what is not visible" in the queued model draw still has to be read).
-  Game-side world to screen projection for HUD markers (damage numbers, cursors) has not been looked at yet.
+| Value | Viewport policy | What the game shows |
+|---|---|---|
+| `4:3` (default) | `FIT` | The game's 640x480 picture at the largest size that fits, centred, black bars. Native resolution, nothing else changed. |
+| `wide` | `STRETCH` while the window is wider than 4:3, otherwise `FIT` | Hor+ 3D, anchored HUD (below). A window taller than 4:3 has nothing to widen and shows the 4:3 picture. |
+| `stretch` | `STRETCH` | The 4:3 picture stretched over the window: what the game does by itself, kept as a baseline and for people who want it. |
 
-## Plan (not started)
+The policy follows the window every frame (`port_display_begin_frame`), so resizing, switching modes and going fullscreen work
+live. `a` below is the 4:3 picture's share of the screen width, computed from the content framebuffer Aurora reports
+(`AuroraGetRenderSize`), so it is always consistent with what is on screen: `a = (4/3) / (W/H)` (0.75 at 16:9, 0.571 at 21:9).
 
-1. New port module `port/src/port_display.c/.h`: display settings (window size, fullscreen, aspect mode pillar|wide, settings file),
-   applied through `AuroraConfig` at start and `AuroraSetViewportPolicy` (FIT for pillarbox, STRETCH for wide).
-   Flags `--window WxH`, `--fullscreen`, `--aspect 4:3|wide`, Alt+Enter toggle (SDL event watch or the port's input layer),
-   optional settings file. Check what the unmodified game looks like at 1920x1080 first (suspected stretch, see above).
-2. Shims in `port/include/dolphin/gx.h` (same pattern as `port_GXSetChanMatColor`; `port_gx3d.h`'s `pgx_` wrappers will call
-   them because the shim defines the redirect before including `port_gx3d.h`): `port_GXSetProjection`, `port_GXSetViewport`,
-   `port_GXSetScissor`. In wide mode: map the logical rectangle in x as `x' = a*x + c` (a = (4/3)/(W/H), c by anchor),
-   and scale the projection x row by k = a * w_game / w_remapped (k = a for full-width viewports, k = 1 for anchored sub-viewports).
-   Re-send the base projection when the viewport changes so the call order does not matter.
-3. HUD anchoring in the `fn_800A0C3C` wrapper: classify the prim (full-screen quads stretch, left third left, right third right,
-   else centre), keep groups together (a window's frame, fill and text must share one anchor; probably by spatial
-   overlap with the previous prim's group), override table per scene; re-issue the HUD ortho projection with `x' = a*x + c`.
-   First collect data: add a `PORT_TRACE_HUD` trace of all HUD prims (bbox, texture, flags) per scene.
-4. Screenshots per scene at 4:3 (1440x1080) and 16:9 (1920x1080 on the second monitor, `PORT_WINDOW_POS=2080,100`, `--mute`),
-   contact sheets, before/after for the HUD rule; regression runs (`--selftest`, census, 30,000 frame story soak).
+## The projection hook (3D, goal 3)
 
-## State of the work when paused
+`port/include/dolphin/gx.h` redirects `GXSetProjection`, `GXSetViewport`, `GXSetScissor`, `GXGetProjectionv` and `GXBegin` for every
+decomp source to `port_GX*` (`port_display_gx.c`), the same way `GXSetChanMatColor` is. The shim keeps the projection as the game
+set it and sends Aurora a corrected one:
 
-* Worktree `<project>\.claude\worktrees\agent-a833bd8e002d71673`, no source changed.
-* Build dir `<home>/AppData/Local/Temp/ps/fbkm` configured and `yugioh_fk.exe` built from `a54a6c1` (log
-  `<home>/AppData/Local/Temp/ps/fbkm_logs/build1.log`, `BUILD_EXIT=0`). Rebuild with
-  `python port/tools/pcbuild.py --build-dir <home>/AppData/Local/Temp/ps/fbkm --aurora <aurora> --dol <main.dol> build yugioh_fk`.
-* Nothing has been run or screenshotted yet. Not verified: everything above about Aurora was read from source, not observed.
+    x_ndc' = s * x_ndc + t
+    perspective:  m00 *= s,  m02 = s * m02 - t        orthographic:  m00 *= s,  m03 = s * m03 + t
+
+* A perspective camera with a full-width viewport (width >= 600 and left <= 20, which is every screen camera the game has) gets
+  `s = a`: the vertical field of view is unchanged and the horizontal one widens (Hor+). The title, the arenas, the map, the
+  cutscene models and the 3D previews were checked.
+* A viewport that is not full width is left alone (stretched like the rest, consistent with its EFB copy). The only one found
+  in a run through the story, the battle demo and the menus is the shadow map's 512x512 render (`[display] sub-viewport` in
+  `PORT_TRACE_DISPLAY=1` logs every other one). A render to a texture must not be corrected: the copy undoes Aurora's stretch.
+* The game reads its projection back in one place (`camera.c` `fn_80093180`, for the effect modules); `port_GXGetProjectionv`
+  returns the matrix as the game set it, not the corrected one.
+* Quads of the 3D passes that cover the 4:3 view (+-8283 wide at the far plane: screen captures and dimming of the battle intro,
+  `effect.c`, `model.c`) are drawn with the uncorrected camera, so they cover the wider view too.
+
+### Culling (what would pop at the 4:3 edges)
+
+No frustum culling exists in HSD (`cobj.c`, `jobj.c`, `pobj.c`: none). The game has two visibility tests against the 4:3 rectangle
+(projected with focal length 633, x in -320..320, y in -240..240):
+
+* `fn_80097118` (`model.c`): bounding sphere of a model slot, used by the queued draw (`fn_80099958`), the shadow code and
+  the map. `model_host.c` compiles `model.c` with its only call of `fn_800A2768` redirected to `port_cull_project`
+  (`port_widescreen_game.c`), which scales the view-space x by `a`, so the accepted x range grows by 1/a.
+* `fn_8002CD8C` (`unit_80026718.c`): "is this sphere in view", asked by the map scene before it draws a unit's marker
+  (`unit_800060C8.c`, two calls). The CMake file compiles `unit_800060C8.c` with `fn_8002CD8C=port_on_screen_wide`, a copy of the
+  function with the x limit divided by `a` (keep it in step with the original).
+
+Not changed, a limitation, not a visual bug: the map scene confines its cursor to a screen box of +-230 by (-150..50)
+(`unit_800060C8.c` `fn_80016058`, `screen_x`), and scrolls the camera when the cursor reaches the box, so the cursor never goes
+into the extra width. The map's mouse work (later) replaces that code path anyway. Also not changed: world-to-screen
+projections that place HUD markers and damage numbers (`unit_80026718.c` `fn_8002D188`, `effect.c` `fn_800B2ACC` callers): they compute HUD
+coordinates with focal length 633, which is exactly the centre mapping below, so a marker stays on its 3D object.
+
+## The HUD (goal 4)
+
+2D prims are drawn through `fn_800A0C3C` in HUD units. In widescreen mode each prim of the HUD pass gets an anchor, which is a
+choice of `(s, t)` for the orthographic projection while that prim is drawn:
+
+| Anchor | `s` | `t` | Clip |
+|---|---|---|---|
+| `center` | `a` | 0 | to the 4:3 area (so nothing parked just outside the 4:3 screen shows in the extra width) |
+| `left` | `a` | `-(1-a)` | none |
+| `right` | `a` | `+(1-a)` | none |
+| `stretch` | 1 | 0 | none |
+| `track` (everything that is not a prim) | `a` | 0 | none |
+
+Margins scale with the picture height (a window 16 units from the left edge stays 16*0.75 units, i.e. the same number of pixels
+at the height's scale), and squares stay square.
+
+### The rule (`port_display_gx.c`, `port_display_hud_assign`)
+
+1. **Fills stretch.** An untextured prim at least 600 units wide (fades, letterbox bars), a screen capture (an EFB copy texture)
+   that covers the screen (the pause snapshot, the battle transition), and a full-screen texture below 600 pixels wide (the
+   title's 256x192 vignette) cover the whole screen. gxstate.c's own screen-covering quads (`fn_8009FB84`, `fn_8009FCE8`: the
+   tinted copy of the EFB and the fade of the snapshot) call `fn_800A0C3C` inside the unit, past the wrapper, so
+   `gxstate_host.c` forces `stretch` around them (`port_display_hud_force_begin`).
+2. **Pictures keep their aspect.** A textured full-screen prim of a 640-pixel-wide texture (the backdrop of a menu or story scene)
+   sits in the middle. A screen with one is composed for it: everything else on it stays `center` too, because frames, text and 3D
+   previews were laid out against the picture. Fades still stretch.
+3. **Everything else is anchored as a group.** Prims that overlap or touch (2 units of margin) form a cluster: a window's frame
+   pieces, its text and icons, the pieces of the title logo. The cluster's box decides for all of them: centre in the left third
+   (< -110, hysteresis to -80 for a window that already sits left) `left`, in the right third `right`, else `center`; a cluster wider
+   than 540 units is `center`.
+4. **Per-screen overrides.** The card menu (scenes 1 and 2: the team editor puts 3D previews of monsters into its frames, placed
+   for 4:3 by a camera the HUD cannot move) and the story and event scenes (5: portrait frame, text and picture belong together)
+   are always `center`. `display.hud_anchor = center` makes every scene `center`.
+
+Why groups and not single prims: the title logo is five overlapping prims whose centres fall in three different thirds; the
+battle HUD's panels are nine-slice frames, text and icons; a naive per-prim rule tears them apart (the first version did, and
+the clusters of the previous frame had the same problem while a window slides in).
+
+### Deferral and barriers (how the groups are known in time)
+
+Prims of the HUD pass are drawn the moment the game submits them, but a group is only complete when the pass is. So with
+widescreen and edge anchoring on, `gxstate_host.c` copies each prim (as long as `fn_800A0C3C` reads it: the layout arithmetic of
+that function, or the prim's tag, whichever is more; 0x200 at most) into a batch and draws the batch, in order, when something else needs the
+screen. The cached state setters that game code calls between prims (line width, colour and alpha update, depth mode, dither)
+are queued in the batch as commands and replayed in order. Everything else that draws or changes GX state runs
+`port_hud_barrier()` first (`port/include/port_hud_barrier.h`): the GX shims, the 37 traced GX wrappers in `port_gx3d.h`,
+`GXBegin`, display lists, EFB copies, `fn_800A1E80`, `fn_800A1A44`, `fn_800A1A78`, `fn_800A1A9C` and the pass boundaries
+(`port_loop.c` marks the 3D passes and the HUD pass with `port_display_set_pass`). In the first story mission the whole HUD pass of
+the map and of a battle is one batch (about 550 prims); `PORT_TRACE_HUD_FLUSH=1` prints each batch with what flushed it. The
+line-width setter splitting the batches (map scene, `unit_80026718.c` `fn_8002A048`) was found that way.
+
+A debug switch, `PORT_DEFER_HUD=1`, defers the HUD pass in every mode. Frames of the first story that are deterministic
+(title, menus, story pictures and dialogue: 12 of the screenshot set) are pixel-identical with and without it. Runs of the game
+are not frame-identical past the first mission scenes even without the switch (two runs of the same build differ in the
+animation phase of the map and the battle), so the map and battle HUD were compared by eye and by difference images
+(differences only in animated parts), not by identity.
+
+### What each scene does (observed, 16:9)
+
+| Scene | Result |
+|---|---|
+| Title (8), NEW GAME / LOAD GAME, STORY / CHALLENGE, hero select | 3D widened (the gods fill the width), logo, menu entries and text centred, vignette stretched. |
+| Story / event scenes (5), card menu and Team Make Up (1, 2) | The 4:3 composition in the middle with black bars; fades cover the screen. |
+| Map scene (6): minimap, TIME LIMIT gauge, CURSOR / CAMERA, ? CASTLE / ICON MODE, base menu, icon mode, dialogue windows, pause | Minimap and the party panel left, gauge and button prompts right, CAMERA and wide dialogue windows centre; the pause snapshot covers the screen. |
+| Battle (3): monster panels, skill names, damage numbers, results | The three panels at the left edge, centre and right edge, the enemy's panel and the results panel at the top centre, skill names at their bottom corner, damage numbers with their panel; the intro's darkening covers the whole view. |
+| Battle demo (idle title) | The two corner logos stick to their corners. |
+
+## Settings (`port_settings.c`, one store for everything the user can change)
+
+Typed settings with a key, default, range, label, group and help text, registered by the module that owns them
+(`port_display_define_settings` for these). Sources, lowest first: default, the settings file, `PORT_*` environment variables
+(the key in upper case, dots as underscores: `PORT_DISPLAY_ASPECT`), command-line flags, the user. Environment and flag values
+are used for the run and are never written to the file; the user's changes are, and the game writes the file at exit when
+something changed (`port_settings_dirty`). The file is `yugioh_fk.ini` next to the executable (`PORT_SETTINGS` or `--settings`
+changes it): `key = value` lines with comments, unknown keys kept. A menu enumerates the store
+(`port_settings_count`, `port_settings_def_at`), reads and sets by key (`get_int`, `set_int`, `set_text`...), watches
+`port_settings_generation` (it changes whenever any value does) and calls `port_settings_save`.
+
+| Key | Values | Applied |
+|---|---|---|
+| `display.aspect` | `4:3` (default), `wide`, `stretch` | live (next frame) |
+| `display.hud_anchor` | `edges` (default), `center` | live |
+| `display.fullscreen` | bool; borderless on the display the window is on | live (Alt+Enter and F11 toggle it) |
+| `display.width`, `display.height` | window size, 640x480 up | live while windowed; used at start |
+| `display.remember_window` | bool (default true) | at exit: store the window's size and position unless a flag set them |
+| `window.x`, `window.y` | position, -1 = system | start only (the window is placed when it is created) |
+
+Nothing needs a restart except the initial window position. Flags: `--window WxH`, `--fullscreen`, `--windowed`,
+`--aspect 4:3|wide|stretch`, `--hud-anchor edges|center`, `--window-pos X,Y` (or `PORT_WINDOW_POS`), `--settings <file>`,
+`--set key=value` (any key), `--settings-script "FRAME:key=value,..."` (a test hook: sets settings at game frames through the
+setters a menu uses). Alt+Enter and F11 toggle fullscreen; the keyboard's Enter (START) is withheld from the game while Alt is
+held (`port_PADRead`, `controller.c` is compiled with `PADRead` redirected). A scripted run (`--input-script`) now keeps a neutral
+virtual pad installed between its events, so a real keyboard or controller cannot change what the script does (an
+attached controller had moved menu cursors in two runs).
+
+## Tools and diagnostics
+
+| Switch | Effect |
+|---|---|
+| `PORT_TRACE_DISPLAY=1` | window, framebuffer and fullscreen on every resize with the display it is on; widescreen on/off; sub-viewports |
+| `PORT_TRACE_HUD=<frame>[-<last>]` | every prim of the traced frames with its box, texture, anchor, why, and the function that drew it (needs the PDB next to the exe) |
+| `PORT_TRACE_HUD_FLUSH=1` | each deferred batch, with what flushed it |
+| `PORT_TRACE_BIGPRIMS=1` | every distinct screen-sized or very wide prim, once (how the fills and pictures were found) |
+| `PORT_DEFER_HUD=1` | defers the HUD pass in every mode (a test of the deferral) |
+
+`yugioh_fk.exe --selftest` has 45 more checks (settings store, the HUD rule on prim boxes that reproduce the battle HUD, composed
+scenes, Alt+Enter and START): 281 pass, 0 fail.
+
+## Not verified
+
+* The THP movie player (scene 10) does not run on the PC yet. It draws its frame with `GXBegin` outside the prim layer; it would
+  get the `track` mapping (centred, aspect kept, no clip) and its own full-screen quad is not stretched.
+* No screenshot of a unit label or icon above a 3D unit in the map (icon mode shows the 2D map); markers use the centre mapping
+  by construction. Hits and effects are missing anyway (effect modules are stubs).
+* Aspect ratios: 16:9 (windowed 1600x900 and fullscreen 1920x1080 on the second monitor), 21:9 (2200x900, battle demo only),
+  4:3 and the taller-than-4:3 fallback in a 1000x700 window. 32:9 and portrait windows were not run.
+* High-DPI scaling (`SDL_WINDOW_HIGH_PIXEL_DENSITY`): the window size settings are SDL window units, the framebuffer follows the
+  pixel size; not run on a scaled display.
+* Fullscreen was only used on the second monitor of the development machine (never on the primary one); behaviour with one
+  monitor is Aurora's/SDL's borderless fullscreen.
+* The anchoring thresholds (+-110, 540, 600) come from the scenes of the first mission and the menus; scenes of later missions
+  (shops, other battle layouts) may have a window that straddles a third.
+* A first-person check of how it feels: the pillarboxed menus and pictures are a design choice (aspect kept); filling the bars
+  (a blurred copy of the picture, an extended background) is possible later.
+* Linux and macOS builds: `port_symbol_name` and the call-chain helper are Windows only (diagnostics); nothing else is.
+
+## Files
+
+`port/src/port_settings.c/.h` (store), `port_display.c/.h` (window, modes, events, script), `port_display_gx.c/.h` (projection
+hook, HUD rule), `port_widescreen_game.c` (culling), `port/include/port_hud_barrier.h`, `gxstate_host.c` (deferral),
+`port/include/dolphin/gx.h` and `port_gx3d.h` (shims, barriers), `port_selftest_display.c`, `port_input.c` (`port_PADRead`,
+scripted pad), `crash_handler.c` (`port_symbol_name`, `port_stack_addresses`).

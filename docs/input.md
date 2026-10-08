@@ -39,6 +39,13 @@ default mapping and the keyboard is an additional source for port 0. The layout 
 adapter test (A on Space, START on Enter, Tab for Z, Q and E for L and R, arrows, WASD, IJKL), with Left Shift for B and
 F, R for X and Y (the test uses the mouse for B).
 
+## Alt+Enter and a scripted pad (2026-10-09, `display.md`)
+
+Enter is START and Alt+Enter toggles borderless fullscreen (F11 too). HSD's pad read goes through `port_PADRead`
+(`controller.c` is compiled with `PADRead` redirected, `port/CMakeLists.txt`), which withholds START while Alt is held, so the
+toggle does not also press START. A scripted run (`--input-script`) owns the pad: between its events a neutral virtual status
+stays installed, so a real keyboard or controller cannot change what the script does.
+
 ## Scripted input
 
 `--input-script "<script>"` (`port_input_set_script`, `port_input_begin_frame`):
