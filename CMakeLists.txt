@@ -147,7 +147,11 @@ add_library(decomp_sound STATIC ${SOUND_WRAPPERS})
 set_target_properties(decomp_sound PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 target_link_libraries(decomp_sound PUBLIC decomp_env)
 target_include_directories(decomp_sound BEFORE PRIVATE "${GEN_DIR}/include")
-target_compile_definitions(decomp_sound PRIVATE DVDReadAsyncPrio=port_snd_DVDReadAsyncPrio)
+# fn_800DD3A0 (driver shutdown) waits in a bare loop for voices that only AX frames can free; the console runs those
+# frames from an interrupt. The driver's own definition is renamed and the port defines fn_800DD3A0 around it
+# (snd_host.cpp: port_snd_shutdown_wrapper), see docs/audio.md "Driver shutdown".
+target_compile_definitions(decomp_sound PRIVATE DVDReadAsyncPrio=port_snd_DVDReadAsyncPrio
+                           fn_800DD3A0=port_snd_driver_shutdown)
 # The generated header comes from the same custom command as math.c and debug.c.
 set_source_files_properties(${SOUND_WRAPPERS} PROPERTIES OBJECT_DEPENDS "${GEN_DIR}/include/sound/driver_state.h")
 # CodeWarrior accepts `case -1:` on an unsigned switch value; C++11 calls it a narrowing error.

@@ -19,6 +19,7 @@ extern "C" {
 
 extern "C" {
 #include <game/sound_if.h>
+#include <sound/driver.h>
 BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio);
 }
 
@@ -390,6 +391,49 @@ void test_driver()
     check(port_ax_running_voices() == 2, "and they are still running two seconds later (the stream loops through ARAM)");
 }
 
+/* Shut the driver down while sounds play (the title jingle's two streams from test_driver and a one-shot), then start it
+ * again and wait until it is ready: the shutdown has to return (its wait loop needs AX frames to free fading voices) and
+ * a second AXInit / fn_800E2790 has to work. */
+void test_shutdown_restart()
+{
+    int steps = 0;
+    int stopping = 0;
+    uint32_t frames_before;
+    int busy = 0;
+
+    fn_800CA7BC(0, 0);
+    for (int i = 0; i < 20; i++) {
+        port_ax_step();
+    }
+    printf("[selftest] before the shutdown: %u voices running of %u acquired\n", port_ax_running_voices(), port_ax_acquired_voices());
+    check(port_ax_running_voices() >= 3, "sounds are playing before the shutdown (two jingle streams and a one-shot)");
+    frames_before = port_ax_frame_count();
+    fn_800CAC0C(); /* the game's shutdown of the sound interface: fn_800DD3A0 inside */
+    printf("[selftest] shutdown took %u AX frames\n", port_ax_frame_count() - frames_before);
+    check(!lbl_801C1060.active && port_ax_frame_count() > frames_before, "the driver shutdown returns, and it ran AX frames to free the fading voices");
+    check(port_ax_acquired_voices() == 0, "AXQuit released every voice");
+    (void)stopping;
+    (void)busy;
+
+    /* The game restarts the driver only on a fresh boot (the shutdown is part of the soft reset), where fn_800CAE14 has
+     * reset the interface's group table first; without it the interface believes the banks are still loaded. */
+    fn_800CAE14();
+    fn_800CAD98(); /* start it again */
+    while (!lbl_801C1060.ready && steps < 3000) {
+        fn_800CAC84();
+        port_ax_step();
+        steps++;
+    }
+    printf("[selftest] sound interface ready again after %d AX frames (pending completions %u, headers read %d, loaded %d, callback %p)\n", steps,
+           (unsigned)port_snd_pending_completions(), fn_800E2758(), lbl_801C1060.loaded, (void*)port_ax_get_callback());
+    check(lbl_801C1060.active && lbl_801C1060.loaded && lbl_801C1060.ready, "a driver started a second time loads its common bank and becomes ready");
+    fn_800CA7BC(0, 0);
+    for (int i = 0; i < 10; i++) {
+        port_ax_step();
+    }
+    check(port_ax_running_voices() == 1, "and plays a one-shot again");
+}
+
 /* ---- the DSP model: decoder, converter, gains, timing ---- */
 
 struct Rng {
@@ -739,5 +783,6 @@ extern "C" int port_selftest_snd(void)
     AXInit();
     AXRegisterCallback(saved);
     test_driver();
+    test_shutdown_restart();
     return failures;
 }

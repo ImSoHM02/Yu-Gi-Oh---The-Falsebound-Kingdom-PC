@@ -392,6 +392,81 @@ extern "C" void port_snd_on_ax_init(void)
     }
 }
 
+/*
+ * Driver shutdown. fn_800DD3A0 cancels every sound (three groups, each under OSDisableInterrupts), then spins in
+ *
+ *     while (busy != 0) { busy = 0; for (i = 0; i < 64; i++) if (g_sd->voice[i].flags != 0) busy++; }
+ *
+ * until the AX frame callback has freed the voices that are fading out (it frees a voice when its volume has dropped
+ * under 0x780, a handful of frames). On the console the AX interrupt fires inside that loop. Here frames run only from
+ * VIWaitForRetrace, so the loop would never end. The decomp's definition is compiled under the name
+ * port_snd_driver_shutdown (port/CMakeLists.txt) and fn_800DD3A0 is this wrapper; while it runs, enabling interrupts
+ * again (the end of each of the three groups, OSRestoreInterrupts in sdk_os.c) delivers AX frames until no voice that
+ * the driver has told to stop is left, exactly the frames the interrupt would have run. The loop itself needs no
+ * change: by the third group every voice is on its way out.
+ *
+ * A voice that is still there after 4000 frames (20 s of virtual time) is released by force with a message, so a driver
+ * state the port did not foresee ends the shutdown instead of hanging it.
+ */
+extern "C" void port_snd_driver_shutdown(void);
+
+namespace {
+
+bool g_in_shutdown;
+bool g_pumping; /* the frame callback itself masks and restores interrupts: no pump inside the pump */
+int g_shutdown_enables;
+
+bool any_voice_stopping(bool any)
+{
+    for (int i = 0; i < 64; i++) {
+        const SndVoice& v = g_sd->voice[i];
+
+        if (v.flags != 0 && (any || (v.state & 1) != 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+extern "C" void port_snd_interrupts_enabled(void)
+{
+    int frames = 0;
+
+    if (!g_in_shutdown || g_pumping || g_sd == nullptr) {
+        return;
+    }
+    g_pumping = true;
+    g_shutdown_enables++;
+    /* A voice with the "fading out" bit (state & 1) is on its way out; the wait ends when none is left. */
+    while (any_voice_stopping(false) && frames < 4000) {
+        port_ax_step();
+        frames++;
+    }
+    if (g_shutdown_enables >= 3 && any_voice_stopping(true)) {
+        for (int i = 0; i < 64; i++) {
+            if (g_sd->voice[i].flags != 0) {
+                fprintf(stderr, "[audio] driver shutdown: voice %d (flags %08X state %08X) did not end, released\n", i,
+                        g_sd->voice[i].flags, g_sd->voice[i].state);
+                g_sd->voice[i].flags = 0;
+            }
+        }
+    }
+    if (port_snd_trace()) {
+        printf("[snd] shutdown: %d AX frames run while the driver waited (group %d of 3)\n", frames, g_shutdown_enables);
+    }
+    g_pumping = false;
+}
+
+extern "C" void fn_800DD3A0(void)
+{
+    g_in_shutdown = true;
+    g_shutdown_enables = 0;
+    port_snd_driver_shutdown();
+    g_in_shutdown = false;
+}
+
 /* ---- delivery ---------------------------------------------------------------------------------------------- */
 
 extern "C" void port_snd_deliver_completions(void)
@@ -408,6 +483,20 @@ extern "C" void port_snd_deliver_completions(void)
             c.dvd_callback(c.result, c.file);
         }
     }
+}
+
+extern "C" uint32_t port_snd_driver_voices(void)
+{
+    uint32_t n = 0;
+
+    if (g_sd != nullptr) {
+        for (int i = 0; i < 64; i++) {
+            if (g_sd->voice[i].flags != 0) {
+                n++;
+            }
+        }
+    }
+    return n;
 }
 
 extern "C" uint32_t port_snd_pending_completions(void)

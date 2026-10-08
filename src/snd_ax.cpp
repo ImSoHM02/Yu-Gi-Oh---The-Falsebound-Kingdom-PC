@@ -538,6 +538,18 @@ extern "C" uint32_t port_ax_running_voices(void)
     return n;
 }
 
+extern "C" uint32_t port_ax_parked_voices(void)
+{
+    uint32_t n = 0;
+
+    for (u32 i = 0; i < AX_MAX_VOICES; i++) {
+        if (g_voice[i].vpb.priority == 1 && g_voice[i].dsp.state != AX_PB_STATE_RUN) {
+            n++;
+        }
+    }
+    return n;
+}
+
 extern "C" uint32_t port_ax_acquired_voices(void)
 {
     uint32_t n = 0;

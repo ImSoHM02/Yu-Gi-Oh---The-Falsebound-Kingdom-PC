@@ -43,6 +43,8 @@ void port_snd_swap_stream_bank(void* bank); /* a 0xE0-byte SndStreamBank */
 uint32_t port_ax_frame_count(void);   /* AX frames run since AXInit */
 uint32_t port_ax_running_voices(void); /* acquired voices whose DSP state is "running" */
 uint32_t port_ax_acquired_voices(void);
+uint32_t port_ax_parked_voices(void);   /* acquired, stopped, priority 1: what the driver leaves behind when it frees a voice */
+uint32_t port_snd_driver_voices(void);  /* slots of the driver's own voice table in use (a sound is playing or fading) */
 
 /*
  * Completion queue (snd_host.cpp): the driver's DVD read callbacks and ARQ callbacks are queued by the host
