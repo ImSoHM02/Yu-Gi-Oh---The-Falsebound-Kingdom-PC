@@ -18,6 +18,10 @@
 #undef GXCallDisplayList
 #undef CARDInit
 
+/* PORT_TRACE_GX3D (port_gx3d.h): the display list calls show where each model's state applies. */
+extern int port_gx3d_active;
+void port_gx3d_log(const char* fmt, ...);
+
 /*
  * CodeWarrior __frsqrte: PowerPC reciprocal square root *estimate* (12 bits).
  * src/game/math.c refines it with three Newton steps, so a true rsqrt gives the
@@ -61,6 +65,13 @@ void port_GXSetArray(GXAttr attr, const void* base, u8 stride)
     size_t extent = dat_blob_extent(base);
 
     g_array_calls++;
+    if (port_gx3d_active) {
+        const unsigned char* b = (const unsigned char*)base;
+
+        port_gx3d_log("GXSetArray attr %d base %p stride %d extent %u  first bytes %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x", (int)attr,
+                      base, (int)stride, (unsigned)extent, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9],
+                      b[10], b[11], b[12], b[13], b[14], b[15]);
+    }
     if (extent == 0) {
         uintptr_t hi = (uintptr_t)OSGetArenaHi();
         uintptr_t lo = (uintptr_t)base;
@@ -95,6 +106,9 @@ void port_gx_dl_stats(unsigned* calls, unsigned* stale)
 void port_GXCallDisplayList(const void* list, u32 nbytes)
 {
     g_dl_calls++;
+    if (port_gx3d_active) {
+        port_gx3d_log("GXCallDisplayList %p %u bytes", list, (unsigned)nbytes);
+    }
     if (!dat_in_live_data(list)) {
         if (++g_dl_stale <= 8) {
             printf("[gx] GXCallDisplayList(%p, %u bytes): not in the data of a loaded archive\n", list, (unsigned)nbytes);

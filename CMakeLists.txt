@@ -87,7 +87,8 @@ target_include_directories(decomp_env INTERFACE
   "${DECOMP_ROOT}/include"
   "${DECOMP_ROOT}/src/sysdolphin/baselib")   # generated debug.c includes "debug.h"
 target_compile_definitions(decomp_env INTERFACE
-  TARGET_PC=1 AURORA=1 VERSION_GYFEA4 BUILD_VERSION=0 NDEBUG=1 _CRT_SECURE_NO_WARNINGS)
+  TARGET_PC=1 AURORA=1 VERSION_GYFEA4 BUILD_VERSION=0 NDEBUG=1 _CRT_SECURE_NO_WARNINGS
+  PORT_GX3D_TRACE=1)   # PORT_TRACE_GX3D wrappers (port/include/port_gx3d.h); inert unless the environment variable is set
 # The decomp was written for CodeWarrior's C: calls to functions with no prototype
 # are accepted there (and a few units rely on it, see the report). clang rejects
 # them; keep building so the rest can be measured, but tools/compile_survey.py
@@ -154,7 +155,7 @@ target_compile_options(decomp_sound PRIVATE $<$<BOOL:${MSVC}>:/clang:-Wno-c++11-
 # ---------------------------------------------------------------------------
 # Port-side glue and tests
 # ---------------------------------------------------------------------------
-add_library(port_glue STATIC src/compat.c src/hsd_glue.c)
+add_library(port_glue STATIC src/compat.c src/hsd_glue.c src/gx_chan.c)
 target_link_libraries(port_glue PUBLIC decomp_env port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_glue PUBLIC ${AURORA_LIBS})
@@ -172,7 +173,7 @@ set_source_files_properties(src/snd_host.cpp PROPERTIES OBJECT_DEPENDS "${GEN_DI
 set_target_properties(port_sdk PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 
 # The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
-add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c)
+add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})

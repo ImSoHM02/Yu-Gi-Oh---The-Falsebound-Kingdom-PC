@@ -11,6 +11,8 @@
  *  - GXTevClampMode lives in the GXEnum.h shim.
  *  - GXWaitDrawDone and GXInitFogAdjTable (video.c, fog.c) are not declared by
  *    Aurora's headers.
+ *  - GXSetChanMatColor / GXSetChanAmbColor(GX_COLOR0 / GX_ALPHA0 ...): per-component semantics of the SDK
+ *    (port_GXSetChanMatColor and port_GXSetChanAmbColor, port/src/gx_chan.c, port/docs/lighting.md).
  */
 #ifndef PORT_DOLPHIN_GX_H
 #define PORT_DOLPHIN_GX_H
@@ -27,11 +29,21 @@ void port_GXCallDisplayList(const void* list, u32 nbytes);
 void GXWaitDrawDone(void);
 void GXInitFogAdjTable(GXFogAdjTable* table, u16 width, f32 projmtx[4][4]);
 
+/* The SDK updates only the RGB part of a channel's colour register for GX_COLOR0/1 and only the alpha part for
+ * GX_ALPHA0/1 (HSD sets them in two calls); Aurora's versions overwrite the whole register. port/src/gx_chan.c. */
+void port_GXSetChanMatColor(GXChannelID chan, GXColor color);
+void port_GXSetChanAmbColor(GXChannelID chan, GXColor color);
+
 #ifdef __cplusplus
 }
 #endif
 
 #define GXSetArray(attr, base, stride) port_GXSetArray((attr), (base), (stride))
 #define GXCallDisplayList(list, nbytes) port_GXCallDisplayList((list), (nbytes))
+#define GXSetChanMatColor port_GXSetChanMatColor
+#define GXSetChanAmbColor port_GXSetChanAmbColor
+
+/* PORT_TRACE_GX3D: logging wrappers for the state calls of 3D drawing (port/include/port_gx3d.h, C only). */
+#include "port_gx3d.h"
 
 #endif
