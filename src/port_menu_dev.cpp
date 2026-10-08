@@ -148,7 +148,7 @@ namespace menu {
 
 void dev_draw_overlay()
 {
-    if (!port_settings_get_int("dev.overlay")) {
+    if (!port_settings_get_int("dev.overlay") || g_shot_hide) { /* the screenshot is the game alone */
         return;
     }
     PortMenuFrameStats st;

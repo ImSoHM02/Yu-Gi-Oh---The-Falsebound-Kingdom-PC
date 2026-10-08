@@ -96,7 +96,7 @@ void dev_draw_overlay(); /* the frame-rate overlay if dev.overlay is on */
 void dev_request_screenshot();
 /* Once per drawn frame, before the menu is drawn: carries out a pending screenshot. */
 void dev_frame_hook(int game_frame);
-/* The menu steps aside for the frames around a screenshot so that it is not in the picture. */
+/* The menu, the overlay and the toasts step aside for the frames around a screenshot so that they are not in the picture. */
 bool dev_hide_menu_for_shot();
 
 /* ---- state shared between the files --------------------------------------------------------------------------- */

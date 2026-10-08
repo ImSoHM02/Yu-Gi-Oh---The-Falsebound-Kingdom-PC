@@ -553,6 +553,9 @@ void draw_graphics_tab()
     setting_bool("graphics.vsync");
     setting_enum("graphics.msaa");
 
+    section("This menu");
+    setting_float("menu.scale", "Menu size", "%.0f%%", 100.0f);
+
     section("Current state");
     {
         AuroraWindowSize s = aurora_get_window_size();
@@ -567,7 +570,7 @@ void draw_graphics_tab()
     if (ImGui::Button("Reset graphics to defaults")) {
         static const char* const keys[] = { "display.aspect", "display.hud_anchor", "display.fullscreen", "display.width",
                                             "display.height", "display.remember_window", "graphics.resolution",
-                                            "graphics.filter", "graphics.vsync", "graphics.msaa" };
+                                            "graphics.filter", "graphics.vsync", "graphics.msaa", "menu.scale" };
 
         for (const char* k : keys) {
             if (!port_settings_overridden(k)) {
@@ -792,6 +795,9 @@ void draw_toasts()
 
     g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(), [now](const Toast& t) { return t.expires_ns <= now; }),
                    g_toasts.end());
+    if (dev_hide_menu_for_shot()) {
+        return; /* the screenshot is the game alone; the toasts come back after it */
+    }
     for (size_t i = 0; i < g_toasts.size(); i++) {
         char name[32];
 

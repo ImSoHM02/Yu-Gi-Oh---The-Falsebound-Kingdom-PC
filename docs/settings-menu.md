@@ -16,7 +16,7 @@ patch and no decomp edit.
 
 | Menu / tab | What is there | State |
 |---|---|---|
-| **Settings > Graphics** | aspect ratio (4:3 / wide / stretch), HUD in widescreen (edges / center), fullscreen (borderless; Alt+Enter and F11 too), window size (presets from 640x480 to 2560x1440 and an exact width x height applied with Enter), remember window size and position; internal resolution (window, 1x to 4x of 640x480), scaling filter (bilinear / area), VSync, anti-aliasing (off / 2x / 4x / 8x MSAA, needs a restart); a line with the window, the render size and the backend | all live except MSAA; all checked |
+| **Settings > Graphics** | aspect ratio (4:3 / wide / stretch), HUD in widescreen (edges / center), fullscreen (borderless; Alt+Enter and F11 too), window size (presets from 640x480 to 2560x1440 and an exact width x height applied with Enter), remember window size and position; internal resolution (window, 1x to 4x of 640x480), scaling filter (bilinear / area), VSync, anti-aliasing (off / 2x / 4x / 8x MSAA, needs a restart); the size of this menu (60 to 250 percent of the automatic size); a line with the window, the render size and the backend | all live except MSAA; all checked |
 | **Settings > Audio** | master volume, mute, music volume, sound-effect volume | live; split by the driver's own voice flags (`audio.md`, "Volume") |
 | **Settings > Controls** | the menu key; pause the pad while the menu is open; open the menu from the gamepad; a table of every GameCube input (A B X Y Z L R START, D-pad, main stick and C-stick directions) with its keyboard / mouse binding and its gamepad binding, click one and press the key, button or stick movement to rebind (Esc cancels, right-click clears); main and C-stick deadzones; reset to defaults | live; saved |
 | **Enhancements** | placeholder: "coming later" for frame rate (30 Hz logic with interpolated frames) and cheats; nothing in it is a control | placeholder |
@@ -44,7 +44,7 @@ freezes the draw data and renders it on the swapchain after the present blit of 
 * the menu is drawn at the window's resolution on top of the finished picture, never through the game's GX state, the widescreen
   projection hook or the HUD deferral (`display.md`); the picture does not change when it opens. Checked: the title's STORY /
   CHALLENGE screen (HUD anchored) at 16:9 wide and at 4:3 is pixel-identical when the menu was never opened and when it was opened and
-  closed again; with the menu open every pixel outside the bar and the window is identical too (`tools: hud_check.py`);
+  closed again; with the menu open every pixel outside the bar and the window is identical too (`port/tools/menu_checks.py hud`);
 * nothing in the menu allocates game memory or runs game code; with the menu closed and no overlay `port_menu_frame_draw`
   returns at once (it still pumps the script, the gamepad shortcut and the settings autosave);
 * the font is Segoe UI from the system when it exists (else ImGui's default), built at the size for the window at start; the size
@@ -125,7 +125,7 @@ game. "Reset controls to defaults" asks first.
   last 30 frames, the period between frame starts (it includes the pacing sleep: about 33 ms paced, much less unpaced), the frame's
   own work (`aurora_begin_frame` to the end of `aurora_end_frame`) and the worst work time of the last 120 frames, with a graph in the
   overlay. The overlay sits at the top right, below the bar when the menu is open.
-* **Take screenshot** (also `--menu-script shot`): the menu steps aside for four frames so it is not in the picture, then the
+* **Take screenshot** (also `--menu-script shot`): the menu, the overlay and the toasts step aside for four frames so they are not in the picture, then the
   window's client area is written as a PNG into `dev.screenshot_dir` (default `screenshots` next to the exe) as
   `yugioh_fk_YYYYMMDD_HHMMSS.png` (`port_screenshot_png`, the same PrintWindow capture as `--shot`: Windows only, the window must not
   be minimised), and a toast names the file. Screenshots are game content; the folder is not in the repository.
@@ -179,10 +179,13 @@ from the person using the machine, so widgets are driven with the keyboard navig
   text field keeping Space and Enter from the game, the toggle key (repeat ignored, rebound), the gamepad shortcut's timer, the
   script parser, the diagnostic switches, and a virtual gamepad for the gamepad paths (`input.md`).
 * Screenshots of every tab over the title, the first map's HUD and the battle demo (`PORT_SEED=1`), at 4:3 (1280x960) and 16:9
-  wide (1600x900), one contact sheet per tab: `%LOCALAPPDATA%/Temp/ps/fbkn_shots/matrix/sheet_<tab>.png` (game content: not in the
-  repository).
-* The graphics options (`graphics.*`) were run live and from the command line: 1x and area filter change the picture, 2x at a
-  1280x960 window is identical to the native render, MSAA 4x changes the edges, VSync on runs; none crashes.
+  wide (1600x900), one contact sheet per tab (`port/tools/menu_checks.py shots`; the sheets of the 2026-10-09 run are in
+  `%LOCALAPPDATA%/Temp/ps/fbkn_shots/matrix/sheet_<tab>.png`: game content, not in the repository).
+* `port/tools/menu_checks.py audio` and `hud` repeat the volume and the pixel-identity checks below against a build without the
+  menu (`--baseline-exe`).
+* The graphics options (`graphics.*`) were run live (`--settings-script`, 1x then back to window then VSync on, in one run) and from
+  the command line: 1x, 3x, 4x and the area filter change the picture, 2x at a 1280x960 window is identical to the native
+  render (it is that size), MSAA 4x and 8x change the edges, VSync on runs, and 1x also at 16:9 wide; none crashes.
 * Volume: dumps of the title audio (`audio.md`, "Volume").
 * A 14,000-frame story run that opens and closes the menu every 11 frames (tabs cycled, keyboard navigation inside), and a
   38,500-frame story run with 30,000 frames of random pad input and the menu closed: see the report.
@@ -199,8 +202,9 @@ from the person using the machine, so widgets are driven with the keyboard navig
 * High-DPI displays (the layout follows the window height in SDL window units); fonts other than Segoe UI and platforms other than
   Windows (the screenshot item needs Windows; the rest is cross-platform code that was only built here).
 * Fullscreen on the primary monitor (only the second monitor was used).
-* MSAA 2x and 8x (4x was run), VSync's effect on tearing, and the internal resolution in every scene (the title and the 16:9
-  title were compared).
+* MSAA 2x had no effect I could tell from the title's own run-to-run animation noise (about 20,000 pixels differ between two
+  identical runs; 4x changed 44,000 and 8x 49,000, at the edges), VSync's effect on tearing, and the internal resolution in every
+  scene (the title, at 4:3 and at 16:9, was compared; 3x and 4x also differ from native, as they should).
 * Alt+Enter while the menu is open: ImGui's keyboard navigation may focus the menu bar when Alt is released.
 * The Developer tab's PrintWindow screenshot while the window is covered by another (the compositor draws it anyway) or minimised
   (it fails and says so).
