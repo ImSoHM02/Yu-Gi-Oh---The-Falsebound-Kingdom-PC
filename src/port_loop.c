@@ -46,6 +46,7 @@
 #include <game/unit_800CFFBC.h>
 
 #include "port_audio.h"
+#include "port_autoplay.h"
 #include "port_debug.h"
 #include "port_display.h"
 #include "port_display_gx.h"
@@ -456,6 +457,10 @@ int port_run_game(const PortRunOptions* opt)
             printf("[port] window closed after %d frames\n", game_frame);
             break;
         }
+        if (port_autoplay_quit_requested()) {
+            printf("[port] the autoplay controller ended the run after %d frames\n", game_frame);
+            break;
+        }
         if (opt->max_frames > 0 && game_frame >= opt->max_frames) {
             printf("[port] frame limit reached (%d frames)\n", game_frame);
             break;
@@ -476,6 +481,7 @@ int port_run_game(const PortRunOptions* opt)
         port_menu_frame_begin(game_frame); /* frame timing for the Developer tab and the overlay */
         /* Scripted input (--input-script) goes in below PADRead, at the PAD source, before the game reads the pads. */
         port_input_begin_frame(game_frame);
+        port_autoplay_frame(game_frame); /* --autoplay: a controller process answers with the pad (dev tool, off by default) */
         if (opt->debug_models) {
             port_debug_models_frame(game_frame);
         }

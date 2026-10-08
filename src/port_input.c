@@ -650,6 +650,22 @@ int port_input_script_events(void)
     return script_count;
 }
 
+void port_input_set_virtual(unsigned buttons, int lx, int ly, int cx, int cy, int tl, int tr)
+{
+    PADStatus st;
+
+    memset(&st, 0, sizeof(st));
+    st.button = (u16)buttons;
+    st.stickX = (s8)clamp_int(lx, -127, 127);
+    st.stickY = (s8)clamp_int(ly, -127, 127);
+    st.substickX = (s8)clamp_int(cx, -127, 127);
+    st.substickY = (s8)clamp_int(cy, -127, 127);
+    st.triggerLeft = (u8)clamp_int(tl, 0, 255);
+    st.triggerRight = (u8)clamp_int(tr, 0, 255);
+    PADSetVirtualStatus(PAD_CHAN0, &st);
+    virtual_active = 1;
+}
+
 void port_input_begin_frame(int game_frame)
 {
     PADStatus st;

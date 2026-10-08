@@ -45,6 +45,7 @@
 
 #include "crash_handler.h"
 #include "port_audio.h"
+#include "port_autoplay.h"
 #include "port_card.h"
 #include "port_display.h"
 #include "port_input.h"
@@ -158,6 +159,8 @@ int main(int argc, char* argv[])
             opt.debug_models = 1;
         } else if (strcmp(argv[i], "--skip-text") == 0) {
             opt.skip_text = 1;
+        } else if (strcmp(argv[i], "--autoplay") == 0) {
+            port_autoplay_enable();
         } else if (strcmp(argv[i], "--movie-file") == 0 && i + 1 < argc) {
             opt.movie_file = argv[++i];
         } else if (strcmp(argv[i], "--mute") == 0) {

@@ -1,0 +1,296 @@
+/*
+ * --autoplay: a developer tool that lets a controller process play the game from its state (port/docs/playability.md).
+ *
+ * A scripted run (--input-script) presses buttons at fixed game frames, which breaks whenever the game takes a few frames more
+ * or less (a movie, a fade, a different random number). This module closes the loop without touching the game: once per game
+ * frame, before the game reads the pad, it prints one line of the game's state on stdout and waits for the controller's answer on
+ * stdin, which becomes the virtual pad status at the PAD source (the same place --input-script uses, port_input_set_virtual). The game
+ * code is not called and nothing above PADRead changes: it is a person with a very fast reading of the screen.
+ *
+ *   game -> controller, one line per frame:      @S f=123 scene=6 stack=1 ...        (key=value tokens; lists are comma-separated)
+ *   controller -> game, any number of lines of:  SHOT <path>   a screenshot (the frame that was presented last)
+ *                                                LOG <text>    printed as "[autoplay] <text>"
+ *                                                QUIT          the game leaves its loop after this frame
+ *                                                and then exactly one line that ends the frame:
+ *                                                PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
+ *   Standard input closing, or an unreadable line, ends the autoplay (the pad is released and the game runs on).
+ *
+ * Off unless asked for; nothing in a normal run reads stdin or prints a state line. The state line has no game content in it beyond
+ * numbers (positions, flags, hit points), and the tool is a debugging aid in the same sense as --input-script and the PORT_TRACE_*
+ * switches (port_debug.h).
+ */
+#include "port_autoplay.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <game/battle.h>
+#include <game/card_data.h>
+#include <game/game.h>
+#include <game/map.h>
+#include <game/save.h>
+#include <game/sys_init.h>
+#include <game/unit_8009C110.h>
+#include <game/unit_800060C8.h>
+#include <game/unit_800C204C.h>
+#include <game/unit_800CCF1C.h>
+#include <game/unit_8002D674.h>
+
+#include "port_input.h"
+#include "port_screenshot.h"
+
+extern BattleState lbl_801BF7E0; /* effect.c */
+void* fn_8002B7EC(void);         /* unit_800060C8.c: the memory card work context (SaveCtx) in the arena */
+int fn_800CB738(void);           /* thp.c: number of the movie frame that is drawn, -1 unless playing */
+
+static int g_active;
+static int g_quit;
+static unsigned g_lines;
+
+int port_autoplay_enable(void)
+{
+    g_active = 1;
+    g_quit = 0;
+    return 1;
+}
+
+int port_autoplay_active(void)
+{
+    return g_active;
+}
+
+int port_autoplay_quit_requested(void)
+{
+    return g_quit;
+}
+
+/* ---- the state line ------------------------------------------------------------------------------------------------- */
+
+static void put(char** p, char* end, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
+
+#include <stdarg.h>
+
+static void put(char** p, char* end, const char* fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vsnprintf(*p, (size_t)(end - *p), fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        *p += (n < end - *p) ? n : (end - *p - 1);
+    }
+}
+
+/* CRC-32 of the part of GameData that a save file holds (the first GAMEDATA_SAVE_SIZE bytes: the ranking, the skill cards, the money, the
+ * roster, the marshals, the formations; the runtime army slots behind them are not saved): a load must give back what was saved. */
+static unsigned game_data_crc(void)
+{
+    const unsigned char* p = (const unsigned char*)&lbl_801BCA80;
+    unsigned crc = 0xFFFFFFFFu;
+    unsigned i;
+    int k;
+
+    for (i = 0; i < GAMEDATA_SAVE_SIZE; i++) {
+        crc ^= p[i];
+        for (k = 0; k < 8; k++) {
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+        }
+    }
+    return ~crc;
+}
+
+static void state_line(char* buf, size_t size, int frame)
+{
+    char* p = buf;
+    char* end = buf + size;
+    const MapScene* m = &lbl_8018E280;
+    const BattleState* b = &lbl_801BF7E0;
+    const HubScene* h = &lbl_80195DC8;
+    const HubScript* hs = &lbl_80195F7C;
+    const CardMenu* c = &lbl_801BFC00;
+    int scene = g_sys.cur_scene;
+    int i;
+    int side;
+
+    put(&p, end, "@S f=%d scene=%d stack=%d fade=%d/%d started=%d mv=%d", frame, scene, (int)g_sys.stack_depth, (int)g_sys.fade_state,
+        (int)g_sys.fade_level, (int)g_sys.started, fn_800CB738());
+    put(&p, end, " story=%d mission=%d gold=%u gd=%08x", (int)lbl_801BCA80.story, (int)lbl_801BCA80.mission, (unsigned)lbl_801BCA80.gold,
+        game_data_crc());
+    if (scene == 5 || scene == 8) {
+        const SaveCtx* sc = (const SaveCtx*)fn_8002B7EC();
+
+        if (sc != NULL) {
+            put(&p, end, " save=%d,%d,%d,%d,msg%x,choice%d,mode%d,card%d", (int)sc->state, (int)sc->sub, (int)sc->step, (int)sc->substep,
+                (unsigned)sc->message, (int)sc->choice, (int)sc->mode, (int)sc->card_result);
+        }
+    }
+    if (scene == 5) {
+        put(&p, end, " hub=%d,%d,%d,%d,%d", (int)h->mode, (int)h->timer, (int)hs->mode, (int)hs->pc, (int)hs->wait);
+    }
+    if (scene == 1) {
+        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A, (int)c->unk144B);
+    }
+    if (scene == 6) {
+        const MapUnit* u;
+
+        put(&p, end, " map=%d,%d day=%d,%d,%d,%d left=%d mflags=%x,%x,%x", (int)m->mode, (int)m->phase, (int)m->day, (int)m->hour, (int)m->minute,
+            (int)m->second, (int)m->time_left, (unsigned)m->flags, (unsigned)m->flags2, (unsigned)m->unk90);
+        put(&p, end, " hover=%d.%d.%d sel=%d,%d,%d ptr=%.1f,%.1f dest=%.1f,%.1f menu=%d,%d,%d selq=%d,%d,%d", (int)m->hover_side, (int)m->hover_unit,
+            (int)m->hover_count, (int)m->sel_player, (int)m->sel_enemy, (int)m->sel_node, m->pointer.pos.x, m->pointer.pos.z, m->pointer.dest.x,
+            m->pointer.dest.z, (int)m->menu_base, (int)m->menu_slot, (int)m->menu_kind, (int)m->sel_count, (int)m->sel_side, (int)m->sel_unit);
+        put(&p, end, " popup=%x,%x", (unsigned)m->popup[0].flags, (unsigned)m->popup[1].flags);
+        put(&p, end, " nodes=%d units=%d,%d mask=%x script=%d,%d,%d,%d", (int)m->node_count, (int)m->player_units, (int)m->enemy_units,
+            (unsigned)m->player_node_mask, (int)hs->mode, (int)hs->pc, (int)hs->sp, (int)hs->wait);
+        for (side = 0; side < 2; side++) {
+            put(&p, end, " u%d=", side);
+            for (i = 0; i < 8; i++) {
+                u = &g_map_units[side][i];
+                put(&p, end, "%s%x:%.0f:%.0f:%d", i == 0 ? "" : ",", (unsigned)u->flags, u->x, u->z, (int)u->base);
+            }
+        }
+        for (side = 0; side < 2; side++) {
+            put(&p, end, " hp%d=", side);
+            for (i = 0; i < 8; i++) {
+                const ArmySlot* a = (const ArmySlot*)g_map_units[side][i].data;
+
+                if (a != NULL && (g_map_units[side][i].flags & 1) != 0 || (a != NULL && side == 0 && i < m->player_units)) {
+                    put(&p, end, "%s%d:%d:%d", i == 0 ? "" : ",", (int)a->monster[0].stats.hp, (int)a->monster[1].stats.hp, (int)a->monster[2].stats.hp);
+                } else {
+                    put(&p, end, "%s-", i == 0 ? "" : ",");
+                }
+            }
+        }
+        put(&p, end, " nodeown=");
+        for (i = 0; i < 8 && i < (int)m->node_count; i++) {
+            const MapNode* n = (const MapNode*)g_map_units[2][i].data;
+
+            put(&p, end, "%s%d", i == 0 ? "" : ",", n != NULL ? (int)n->owner : -1);
+        }
+        put(&p, end, " nodepos=");
+        for (i = 0; i < 8 && i < (int)m->node_count; i++) {
+            put(&p, end, "%s%.0f:%.0f", i == 0 ? "" : ",", g_map_units[2][i].x, g_map_units[2][i].z);
+        }
+    }
+    if (scene == 3) {
+        put(&p, end, " bat=%d,%d,%d,%d,%d,%d,%d,%d", (int)b->phase, (int)b->order_head, (int)b->order_pos, (int)b->acting, (int)b->unk3F4,
+            (int)b->unk3F8, (int)b->banner, (int)b->skill_slot);
+        put(&p, end, " bhp=");
+        for (side = 0; side < BATTLE_SIDES; side++) {
+            for (i = 0; i < BATTLE_MONSTERS; i++) {
+                const BattleMonster* mo = &b->side[side].monster[i];
+
+                put(&p, end, "%s%d", (side == 0 && i == 0) ? "" : ",", mo->slot != NULL ? (int)mo->slot->stats.hp : -1);
+            }
+        }
+        put(&p, end, " ben=");
+        for (side = 0; side < BATTLE_SIDES; side++) {
+            for (i = 0; i < BATTLE_MONSTERS; i++) {
+                put(&p, end, "%s%d", (side == 0 && i == 0) ? "" : ",", (int)b->side[side].monster[i].energy);
+            }
+        }
+    }
+    put(&p, end, "\n");
+}
+
+/* ---- the controller's answer ---------------------------------------------------------------------------------------- */
+
+static const struct {
+    const char* name;
+    unsigned bit;
+} k_buttons[] = {
+    { "A", 0x0100 }, { "B", 0x0200 }, { "X", 0x0400 }, { "Y", 0x0800 }, { "START", 0x1000 }, { "UP", 0x0008 },
+    { "DOWN", 0x0004 }, { "LEFT", 0x0001 }, { "RIGHT", 0x0002 }, { "Z", 0x0010 }, { "R", 0x0020 }, { "L", 0x0040 },
+};
+
+static int clampi(long v, long lo, long hi)
+{
+    return (int)(v < lo ? lo : v > hi ? hi : v);
+}
+
+/* "PAD A START LX=100 ..." -> the virtual status. */
+static void apply_pad(char* args)
+{
+    unsigned buttons = 0;
+    int lx = 0, ly = 0, cx = 0, cy = 0, tl = 0, tr = 0;
+    char* save = NULL;
+    char* tok;
+
+    for (tok = strtok_s(args, " \t\r\n", &save); tok != NULL; tok = strtok_s(NULL, " \t\r\n", &save)) {
+        char* eq = strchr(tok, '=');
+        size_t i;
+
+        if (eq != NULL) {
+            long v = strtol(eq + 1, NULL, 10);
+
+            *eq = '\0';
+            if (_stricmp(tok, "LX") == 0) lx = clampi(v, -127, 127);
+            else if (_stricmp(tok, "LY") == 0) ly = clampi(v, -127, 127);
+            else if (_stricmp(tok, "CX") == 0) cx = clampi(v, -127, 127);
+            else if (_stricmp(tok, "CY") == 0) cy = clampi(v, -127, 127);
+            else if (_stricmp(tok, "TL") == 0) tl = clampi(v, 0, 255);
+            else if (_stricmp(tok, "TR") == 0) tr = clampi(v, 0, 255);
+            continue;
+        }
+        for (i = 0; i < sizeof(k_buttons) / sizeof(k_buttons[0]); i++) {
+            if (_stricmp(tok, k_buttons[i].name) == 0) {
+                buttons |= k_buttons[i].bit;
+            }
+        }
+    }
+    port_input_set_virtual(buttons, lx, ly, cx, cy, tl, tr);
+}
+
+void port_autoplay_frame(int game_frame)
+{
+    static char state[4096];
+    char line[1024];
+
+    if (!g_active) {
+        return;
+    }
+    state_line(state, sizeof(state), game_frame);
+    fputs(state, stdout);
+    fflush(stdout);
+    g_lines++;
+    for (;;) {
+        char* s;
+
+        if (fgets(line, sizeof(line), stdin) == NULL) {
+            printf("[autoplay] the controller closed its end: the pad is released and the run goes on by itself\n");
+            g_active = 0;
+            port_input_set_virtual(0, 0, 0, 0, 0, 0, 0);
+            return;
+        }
+        s = line;
+        while (*s == ' ' || *s == '\t') {
+            s++;
+        }
+        if (_strnicmp(s, "PAD", 3) == 0) {
+            apply_pad(s + 3);
+            return;
+        } else if (_strnicmp(s, "SHOT ", 5) == 0) {
+            char* path = s + 5;
+            size_t n = strlen(path);
+
+            while (n > 0 && (path[n - 1] == '\n' || path[n - 1] == '\r' || path[n - 1] == ' ')) {
+                path[--n] = '\0';
+            }
+            printf("[autoplay] screenshot %s: %s\n", path, port_screenshot_png(path) ? "ok" : "failed");
+        } else if (_strnicmp(s, "LOG ", 4) == 0) {
+            printf("[autoplay] %s", s + 4);
+            if (strchr(s, '\n') == NULL) {
+                printf("\n");
+            }
+        } else if (_strnicmp(s, "QUIT", 4) == 0) {
+            g_quit = 1;
+            port_input_set_virtual(0, 0, 0, 0, 0, 0, 0);
+            return;
+        } else {
+            printf("[autoplay] ignored line: %s", s);
+        }
+    }
+}

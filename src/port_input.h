@@ -42,6 +42,11 @@ void port_input_begin_frame(int game_frame);
 /* Number of events in the script (for the log). */
 int port_input_script_events(void);
 
+/* Installs a virtual pad status on port 0 for the next read (PADSetVirtualStatus), the way a script event does: `buttons` are
+ * the PAD_BUTTON_* / PAD_TRIGGER_* bits, the sticks -127..127, the triggers 0..255. Used by --autoplay (port_autoplay.c), which
+ * calls it once per frame after port_input_begin_frame; an all-zero call leaves a neutral status installed. */
+void port_input_set_virtual(unsigned buttons, int lx, int ly, int cx, int cy, int tl, int tr);
+
 /* ---- rebinding (the menu's Controls tab) --------------------------------------------------------------------------- */
 
 typedef enum PortInputSlotKind {

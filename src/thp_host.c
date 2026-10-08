@@ -32,11 +32,17 @@ void port_thp_host_init(void)
     port_os_register_host_thread_entry(fn_800CC614);
 }
 
-/* Dev only: --movie-file / PORT_MOVIE_FILE. The title opens movie 0 of the table; this puts another disc file there. */
+/* Dev only: --movie-file / PORT_MOVIE_FILE. The title opens movie 0 of the table; this puts another disc file there, or "none":
+ * no file, so that `fn_800CC74C(0, 0)` returns 0 and the title goes on as it does when a movie cannot be opened (the flow, and
+ * so every frame number, of the runs before the movie player worked). */
 int port_thp_set_opening_movie(const char* path)
 {
     static char name[DVD_PATH_MAX];
 
+    if (path != NULL && strcmp(path, "none") == 0) {
+        lbl_8018CCB0[0] = NULL;
+        return 1;
+    }
     if (path == NULL || strlen(path) >= sizeof(name) || !fn_80091BF4(path)) {
         return 0;
     }
