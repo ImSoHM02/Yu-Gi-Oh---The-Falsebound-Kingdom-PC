@@ -26,6 +26,7 @@ typedef struct PortRunOptions {
     int skip_text;           /* diagnostic: skip the fade text ("now loading"), which needs the font texture (a TPL) */
     int debug_prims;         /* diagnostic: draw test rectangles through the game's prim functions (port_debug_prims.c) */
     int debug_models;        /* diagnostic: cycle every MONSTER.MRG model through slot 0x10 (port_debug_models.c) */
+    const char* movie_file;  /* diagnostic (--movie-file, PORT_MOVIE_FILE): the disc path the title plays as its opening movie, e.g. Movie/fka_trial.thp (thp_host.c) */
 } PortRunOptions;
 
 /* Runs the game: game_init(), then one iteration of the original loop per displayed frame. Returns when the
@@ -56,8 +57,17 @@ int port_selftest_files(void);
 /* The typed arena and stage tables of src/game/card_tables.c (port_selftest_tables.c); returns the failure count. */
 int port_selftest_tables(void);
 
-/* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. */
+/* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. It also runs the
+ * movie player's thread when a callback resumed it (sdk_os.c). */
 int port_dvd_pump(void);
+
+/* The movie player (thp.c): registers its thread with the port's thread scheduler (thp_host.c); call before game_init. */
+void port_thp_host_init(void);
+/* Dev only (--movie-file): makes the title's opening movie another THP file of the disc (the game has one table entry, fka_opmv).
+ * Returns 0 and leaves the game's own file when the path is not on the disc. */
+int port_thp_set_opening_movie(const char* path);
+/* The THP part of the self test (port_selftest_thp.c); returns the failure count. */
+int port_selftest_thp(void);
 
 /* Model archives converted to host layout (port/src/model_host.c): how many were converted, how many sets are alive,
  * how many of those the game released but that are not freed yet, and the host bytes the sets hold. */

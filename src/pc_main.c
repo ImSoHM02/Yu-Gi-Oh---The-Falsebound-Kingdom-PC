@@ -158,6 +158,8 @@ int main(int argc, char* argv[])
             opt.debug_models = 1;
         } else if (strcmp(argv[i], "--skip-text") == 0) {
             opt.skip_text = 1;
+        } else if (strcmp(argv[i], "--movie-file") == 0 && i + 1 < argc) {
+            opt.movie_file = argv[++i];
         } else if (strcmp(argv[i], "--mute") == 0) {
             mute = 1;
         } else if (strcmp(argv[i], "--audio-wav") == 0 && i + 1 < argc) {
@@ -223,6 +225,9 @@ int main(int argc, char* argv[])
     }
 
     /* The self test runs unpaced and plays random data through the mixer: it never goes to the device (a dump still works). */
+    if (opt.movie_file == NULL) {
+        opt.movie_file = getenv("PORT_MOVIE_FILE");
+    }
     port_audio_configure(mute || opt.selftest, audio_wav);
 
     config.appName = "Yu-Gi-Oh! The Falsebound Kingdom";

@@ -515,21 +515,16 @@ extern "C" int port_audio_output_disabled(void)
     return g_mute || turbo();
 }
 
-extern "C" void port_audio_ax_frame(const float* left, const float* right)
+/*
+ * One AX frame as the SDK's AX leaves it for the AI: 160 interleaved stereo 16-bit samples, clipped as the console clips
+ * (the AX buffer is 16 bits). The master volume is not applied here: it belongs to the last stage (port_audio_ai_output), so
+ * that it covers what the movie player mixes into the frame as well.
+ */
+extern "C" void port_audio_ax_frame(const float* left, const float* right, int16_t* out)
 {
-    int16_t* out;
-    const float master = port_audio_master_gain(); /* 1.0f leaves every sample bit for bit as it was */
-
-    if (g_ax == nullptr || g_force_mixing) { /* g_force_mixing: the self test's own frames are never output */
-        return;
-    }
-    if (g_pending_frames + 160 > (uint32_t)kPendingFrames) {
-        port_audio_flush();
-    }
-    out = g_pending + g_pending_frames * 2;
     for (int i = 0; i < 160; i++) {
-        float l = left[i] * master;
-        float r = right[i] * master;
+        float l = left[i];
+        float r = right[i];
         float a = l < 0 ? -l : l;
         float b = r < 0 ? -r : r;
 
@@ -553,11 +548,58 @@ extern "C" void port_audio_ax_frame(const float* left, const float* right)
             r = -32768.0f;
             g_clipped_samples++;
         }
-        out[i * 2] = (int16_t)lrintf(l);
-        out[i * 2 + 1] = (int16_t)lrintf(r);
+        /* The AI's sample order is right first, then left (the SDK's AX writes its frame that way, and the movie player's
+         * buffers follow it: THPAudioDecode puts the file's left channel in the odd slots and its right in the even ones).
+         * port_audio_ai_output turns it into the device's left-right order. */
+        out[i * 2] = (int16_t)lrintf(r);
+        out[i * 2 + 1] = (int16_t)lrintf(l);
     }
-    g_pending_frames += 160;
     g_ax_frames++;
+}
+
+/*
+ * What the AI plays: `count` interleaved stereo frames (host byte order), the buffer that was programmed last. This is the
+ * AX frame when nothing hooks the AI and the movie player's mix of it when one does. The master volume and mute apply here,
+ * to the whole output; at the default 100 percent the samples go through untouched.
+ */
+extern "C" void port_audio_ai_output(const int16_t* frames, uint32_t count)
+{
+    const float master = port_audio_master_gain();
+    int16_t* out;
+
+    if (g_force_mixing) { /* the self test's own frames are never output */
+        return;
+    }
+    if (g_ax == nullptr) {
+        port_audio_ax_open(); /* a movie before the sound driver's AXInit: the AI has the output to itself */
+        if (g_ax == nullptr) {
+            return;
+        }
+    }
+    if (!g_mixing) {
+        return; /* nothing listens: no device, no dump */
+    }
+    if (count > (uint32_t)kPendingFrames) {
+        count = (uint32_t)kPendingFrames;
+    }
+    if (g_pending_frames + count > (uint32_t)kPendingFrames) {
+        port_audio_flush();
+    }
+    out = g_pending + g_pending_frames * 2;
+    /* The AI's frames are right-then-left; the output (SDL, the WAV dump) is left-then-right. */
+    if (master == 1.0f) {
+        for (uint32_t i = 0; i < count; i++) {
+            out[i * 2] = frames[i * 2 + 1];
+            out[i * 2 + 1] = frames[i * 2];
+        }
+    } else {
+        for (uint32_t i = 0; i < count * 2; i++) {
+            float v = (float)frames[i ^ 1] * master;
+
+            out[i] = (int16_t)lrintf(v < -32768.0f ? -32768.0f : v > 32767.0f ? 32767.0f : v);
+        }
+    }
+    g_pending_frames += count;
 }
 
 extern "C" void port_audio_flush(void)

@@ -27,6 +27,7 @@
 #include <string.h>
 
 extern "C" {
+#include <dolphin/ai.h>
 #include <dolphin/ax.h>
 }
 #include <dolphin/ar.h>
@@ -51,6 +52,11 @@ struct HostVoice {
 
 HostVoice g_voice[AX_MAX_VOICES];
 AXVPB g_null_vpb;
+
+/* __AXOutBuffer: the two buffers the AX frames alternate between (0x280 bytes = 160 stereo samples each). The movie player
+ * reads the one programmed a call ago, so the second must not be written before the AI has been programmed with the first. */
+alignas(32) int16_t g_ax_out[2][320];
+int g_ax_out_index;
 
 bool g_ready;                  /* AXInit has run */
 void (*g_callback)();          /* AXRegisterCallback */
@@ -245,12 +251,19 @@ void AXInit(void)
     g_frames = 0;
     g_retrace_acc = 0;
     g_ready = true;
+    memset(g_ax_out, 0, sizeof(g_ax_out));
+    g_ax_out_index = 0;
+    /* __AXOutInit: AX takes the AI's DMA callback and starts the DMA. */
+    AIRegisterDMACallback(port_ax_step);
+    port_ai_reset();
     port_audio_ax_open();
     port_snd_on_ax_init();
 }
 
 void AXQuit(void)
 {
+    /* __AXOutQuit: the DMA stops (the callback stays registered, no interrupt comes). */
+    AIStopDMA();
     g_ready = false;
     g_callback = nullptr;
     g_aux_callback = nullptr;
@@ -521,8 +534,19 @@ extern "C" void port_ax_step(void)
             }
         }
     }
-    if (mixing) {
-        port_audio_ax_frame(left, right);
+    /* The frame goes into the AX output buffer and is programmed into the AI (AIInitDMA), as __AXOutNewFrame does with
+     * __AXNextFrame and AIInitDMA; the AI plays it one tick later, and a hook on the AI (the movie player) can read it,
+     * mix into it and program its own instead. Without a listener the buffer is silence: only the movie player reads it. */
+    {
+        int16_t* out = g_ax_out[g_ax_out_index];
+
+        if (mixing) {
+            port_audio_ax_frame(left, right, out);
+        } else {
+            memset(out, 0, sizeof(g_ax_out[0]));
+        }
+        AIInitDMA(reinterpret_cast<uintptr_t>(out), sizeof(g_ax_out[0]));
+        g_ax_out_index ^= 1;
     }
     /* 2. Interrupt-time work that finished since the last frame, then the driver's frame callback. */
     port_snd_deliver_completions();
@@ -543,13 +567,13 @@ extern "C" void port_ax_step(void)
 
 extern "C" void port_audio_retrace(void)
 {
-    if (!g_ready) {
+    if (!g_ready && !port_ai_active()) {
         return;
     }
     g_retrace_acc += PORT_AX_FRAMES_PER_SEC;
     while (g_retrace_acc >= PORT_VI_RETRACE_HZ) {
         g_retrace_acc -= PORT_VI_RETRACE_HZ;
-        port_ax_step();
+        port_ai_tick(); /* the AI plays what was programmed, then its callback (AX's frame, or the movie player's mix) runs */
     }
     port_audio_flush(); /* the frames of this retrace go to the device and the dump in one piece */
 }

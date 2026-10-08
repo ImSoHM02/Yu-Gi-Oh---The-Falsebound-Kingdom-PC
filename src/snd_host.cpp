@@ -437,7 +437,7 @@ extern "C" void port_snd_interrupts_enabled(void)
     g_shutdown_enables++;
     /* A voice with the "fading out" bit (state & 1) is on its way out; the wait ends when none is left. */
     while (any_voice_stopping(false) && frames < 4000) {
-        port_ax_step();
+        port_ai_tick(); /* the AI interrupt: AX's frame callback (and the movie player's, if it is chained to it) */
         frames++;
     }
     if (g_shutdown_enables >= 3 && any_voice_stopping(true)) {

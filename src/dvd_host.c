@@ -33,6 +33,7 @@
 
 #include "file_convert.h"
 #include "port_debug.h"
+#include "thp_convert.h"
 
 /* The original reads whole 32-byte units even when the file ends earlier (it reads the next file's first
  * bytes). Aurora's disc layer rejects reads past the end of the file, so the part beyond it is zeroed. */
@@ -119,6 +120,32 @@ static void port_convert_game_file(const DVDFileInfo* fileInfo, void* addr, s32 
     }
 }
 
+/*
+ * THP movies (category 5, the movie reader of thp.c): the file header, the component table, the component infos and the size
+ * words at the start of every frame are big-endian u32s that the player copies and uses as numbers; they are swapped in place
+ * after the read (thp_convert.h). The request's own offset and size place the read in the file: the length of the disc read
+ * is the size rounded up to 32 bytes.
+ */
+static void port_convert_movie_read(void* addr)
+{
+    const DvdRequest* r = game_dvd.current;
+    unsigned words = 0;
+    PortThpPart part;
+
+    if (r == NULL || r->dest != addr || DVD_ID_CATEGORY(r->id) != DVD_ID_CATEGORY_STREAM) {
+        return;
+    }
+    part = port_thp_convert_read(r->path, addr, (size_t)r->size, (size_t)r->offset, &words);
+    if (part != PORT_THP_OTHER && part != PORT_THP_FRAME && dvd_trace_enabled()) {
+        printf("[file] \"%s\": THP %s, %u word(s) converted to host order\n", r->path,
+               part == PORT_THP_HEADER         ? "header"
+               : part == PORT_THP_COMPONENTS   ? "component table"
+               : part == PORT_THP_VIDEO_INFO   ? "video info"
+                                               : "audio info",
+               words);
+    }
+}
+
 BOOL port_DVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio)
 {
     s32 avail = (s32)fileInfo->length - offset;
@@ -137,6 +164,7 @@ BOOL port_DVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 of
     if (result > 0) {
         port_convert_sound_cues(addr, want);
         port_convert_game_file(fileInfo, addr, want, offset);
+        port_convert_movie_read(addr);
     }
     if (callback != NULL) {
         callback(result, fileInfo);
@@ -148,11 +176,23 @@ BOOL port_DVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 of
  * for the next frame instead of starving the loop. */
 #define PORT_DVD_PUMP_MAX 256
 
-/* One loader pass: serves queued requests until the queue is empty. Returns how many it served. */
+/* sdk_os.c: runs the game threads that were resumed (the movie player's), until none is. */
+int port_os_run_threads(void);
+
+/*
+ * One loader pass: serves queued requests until the queue is empty. Returns how many it served.
+ *
+ * The movie player is a state machine on a thread of its own (thp.c): each completed read wakes it, it queues the
+ * next read, and so on through the file header, the component infos and the first twenty frames. On the console the
+ * thread preempts the main thread the moment an interrupt handler (the DVD callback) resumes it. Here the callbacks
+ * run inside this loop and the thread is run between two requests (port_os_run_threads), so the whole opening of a
+ * movie takes one pass of this function, as the console's takes a few milliseconds.
+ */
 int port_dvd_pump(void)
 {
     int served = 0;
 
+    port_os_run_threads();
     while (game_dvd.running && game_dvd.head != NULL && served < PORT_DVD_PUMP_MAX) {
         if (dvd_trace_enabled()) {
             DvdRequest* r = fn_80092058();
@@ -162,6 +202,7 @@ int port_dvd_pump(void)
         }
         fn_80092264();
         served++;
+        port_os_run_threads();
     }
     return served;
 }

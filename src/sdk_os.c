@@ -1,11 +1,13 @@
 /*
  * Dolphin OS symbols that Aurora declares but does not define (link bring-up).
  *
- * Real: OSReport, OSPanic, the interrupt calls, OSGetSoundMode/OSSetSoundMode, OSGetResetSwitchState.
- * Minimal, marked TODO(port-runtime): the thread calls, OSResetSystem, OSLink/OSUnlink.
+ * Real: OSReport, OSPanic, the interrupt calls, OSGetSoundMode/OSSetSoundMode, OSGetResetSwitchState, and the
+ * movie player's thread (run to its next self-suspend on the main thread, see "threads" below).
+ * Minimal, marked TODO(port-runtime): the other thread calls, OSResetSystem, OSLink/OSUnlink.
  *
  * Aurora declares OSReport/OSPanic weak and expects the game to supply them.
  */
+#include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,20 +92,77 @@ BOOL OSRestoreInterrupts(BOOL level)
 /* ---- threads --------------------------------------------------------------- */
 
 /*
- * TODO(port-runtime): the game starts two worker threads and never runs anything else in parallel.
+ * The game starts two worker threads and never runs anything else in parallel.
  * dvd_file.c (priority 8, entry fn_8009230C) loops "service the DVD queue; OSSuspendThread(self) when
  * it is empty", and the main loop wakes it with OSResumeThread; thp.c (priority 9, entry fn_800CC614)
- * is the movie decode thread. These stubs only keep the bookkeeping the callers read (suspend count,
- * current thread); no thread ever runs, so DVD reads queued through dvd_file.c never complete until
- * the host replacement of that unit (or a real thread here) exists.
+ * is the movie player thread (a state machine: each wake does one step, then suspends itself).
+ *
+ * The functions keep the bookkeeping the callers read (suspend count, current thread). The DVD loader's
+ * thread never runs: dvd_host.c replaces its work (port_dvd_pump). A thread whose entry was registered
+ * with port_os_register_host_thread_entry() does run, on the main thread and only where the port says so
+ * (port_os_run_threads, called from the DVD pump and so once per game frame and after every request): when
+ * it has been resumed (suspend count 0) its entry function is called, and its own OSSuspendThread ends
+ * that run by jumping back to the scheduler. That is the whole of its life on the console as well: the
+ * movie thread has no state on its stack between two wakes (it restarts its loop at the top), so running
+ * it from the top at every wake is the same thing. It runs where the console's scheduler would have
+ * switched to it (it is above the main thread in priority, so right after the interrupt that resumed it
+ * returned), but never inside the call that resumed it.
+ *
+ * TODO(port-runtime): a game thread that keeps state on its stack across a suspend would need a real
+ * context (a fiber); none exists.
  */
 static OSThread main_thread;
+
+typedef void* (*HostThreadEntry)(void*);
+
+#define HOST_ENTRY_MAX 4
+#define HOST_THREAD_MAX 4
+
+typedef struct HostThread {
+    OSThread* thread;
+    HostThreadEntry entry;
+    void* arg;
+} HostThread;
+
+static HostThreadEntry host_entries[HOST_ENTRY_MAX];
+static HostThread host_threads[HOST_THREAD_MAX];
+static OSThread* running_thread; /* the host thread that port_os_run_threads is running now */
+static jmp_buf scheduler_env;
+
+void port_os_register_host_thread_entry(void* (*entry)(void*))
+{
+    int i;
+
+    for (i = 0; i < HOST_ENTRY_MAX; i++) {
+        if (host_entries[i] == entry) {
+            return;
+        }
+    }
+    for (i = 0; i < HOST_ENTRY_MAX; i++) {
+        if (host_entries[i] == NULL) {
+            host_entries[i] = entry;
+            return;
+        }
+    }
+}
+
+static HostThread* find_host_thread(const OSThread* thread)
+{
+    int i;
+
+    for (i = 0; i < HOST_THREAD_MAX; i++) {
+        if (host_threads[i].thread == thread) {
+            return &host_threads[i];
+        }
+    }
+    return NULL;
+}
 
 BOOL OSCreateThread(OSThread* thread, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                     OSPriority priority, u16 attr)
 {
-    (void)func;
-    (void)param;
+    int i;
+
     thread->state = OS_THREAD_STATE_READY;
     thread->attr = attr;
     thread->suspend = 1; /* created suspended, as in the SDK */
@@ -112,12 +171,33 @@ BOOL OSCreateThread(OSThread* thread, void* (*func)(void*), void* param, void* s
     thread->val = NULL;
     thread->stackBase = (u8*)stack;
     thread->stackEnd = (u8*)stack - stackSize;
+    for (i = 0; i < HOST_ENTRY_MAX; i++) {
+        if (func != NULL && host_entries[i] == func) {
+            HostThread* ht = find_host_thread(thread);
+
+            if (ht == NULL) {
+                ht = find_host_thread(NULL);
+            }
+            if (ht == NULL) {
+                return FALSE; /* more host threads than the port was written for */
+            }
+            ht->thread = thread;
+            ht->entry = func;
+            ht->arg = param;
+            break;
+        }
+    }
     return TRUE;
 }
 
 s32 OSSuspendThread(OSThread* thread)
 {
-    return thread->suspend++;
+    s32 old = thread->suspend++;
+
+    if (thread == running_thread) {
+        longjmp(scheduler_env, 1); /* the thread suspends itself: its run is over */
+    }
+    return old;
 }
 
 s32 OSResumeThread(OSThread* thread)
@@ -132,12 +212,61 @@ s32 OSResumeThread(OSThread* thread)
 
 OSThread* OSGetCurrentThread(void)
 {
-    return &main_thread;
+    return running_thread != NULL ? running_thread : &main_thread;
 }
 
 void OSCancelThread(OSThread* thread)
 {
+    HostThread* ht = find_host_thread(thread);
+
     thread->state = OS_THREAD_STATE_MORIBUND;
+    if (ht != NULL) {
+        ht->thread = NULL;
+    }
+}
+
+static void run_host_thread(HostThread* ht)
+{
+    OSThread* thread = ht->thread;
+
+    running_thread = thread;
+    thread->state = OS_THREAD_STATE_RUNNING;
+    if (setjmp(scheduler_env) == 0) {
+        ht->entry(ht->arg);
+        /* The entry returned: the thread is finished. */
+        thread->state = OS_THREAD_STATE_MORIBUND;
+        ht->thread = NULL;
+    }
+    running_thread = NULL;
+    if (thread->state == OS_THREAD_STATE_RUNNING) {
+        thread->state = OS_THREAD_STATE_READY;
+    }
+}
+
+/* Runs every host thread that is resumed, until none is (a run can resume another). Returns how many runs there were. */
+int port_os_run_threads(void)
+{
+    int runs = 0;
+    int again;
+
+    if (running_thread != NULL) {
+        return 0; /* a host thread's own code calling a loader step: the scheduler is not re-entered */
+    }
+    do {
+        int i;
+
+        again = 0;
+        for (i = 0; i < HOST_THREAD_MAX; i++) {
+            HostThread* ht = &host_threads[i];
+
+            if (ht->thread != NULL && ht->thread->state != OS_THREAD_STATE_MORIBUND && ht->thread->suspend == 0) {
+                run_host_thread(ht);
+                runs++;
+                again = runs < 64;
+            }
+        }
+    } while (again);
+    return runs;
 }
 
 /* ---- reset ------------------------------------------------------------------ */

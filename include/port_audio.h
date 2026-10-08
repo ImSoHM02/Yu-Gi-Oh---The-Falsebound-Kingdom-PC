@@ -26,6 +26,17 @@ extern "C" {
 void port_audio_retrace(void);
 
 /*
+ * The audio interface (snd_ai.cpp), ticked once per AX frame: the DMA plays the buffer the software programmed last, then the
+ * registered DMA callback runs and programs the next (the SDK's AX registers port_ax_step; the movie player chains to it and
+ * programs a mix of it with the movie's sound instead). See port/docs/audio.md, "THP".
+ */
+void port_ai_tick(void);
+void port_ai_reset(void);              /* AXInit: DMA on, nothing programmed yet */
+int port_ai_active(void);              /* the DMA runs and a callback is registered: ticks do something */
+uint32_t port_ai_tick_count(void);
+uintptr_t port_AIGetDMAStartPtr(void); /* the host pointer of the buffer programmed last (thp.c's PC branch) */
+
+/*
  * One AX frame: the emulated DSP advances every running voice by 160 samples, queued DVD and ARQ completions
  * are delivered, the driver's frame callback (AXRegisterCallback) runs, then pending voice parameters are
  * synchronised (AX's __AXSyncPBs). Used by port_audio_retrace and by the self test.
@@ -104,7 +115,11 @@ void port_audio_ax_open(void);
 void port_audio_ax_close(void);
 int port_audio_mixing(void);
 void port_audio_test_mixing(int on);                              /* self test: run the mixer with no device and no dump */
-void port_audio_ax_frame(const float* left, const float* right); /* 16-bit sample scale, clipped here */
+/* One AX frame as the SDK leaves it for the AI: float samples at 16-bit scale in, 160 interleaved stereo int16 (host order)
+ * out, clipped here. Not output yet: the AI plays what it was programmed with (port_audio_ai_output). */
+void port_audio_ax_frame(const float* left, const float* right, int16_t* out);
+/* What the AI plays this tick: `count` stereo frames in host order (snd_ai.cpp). Master volume and mute apply here. */
+void port_audio_ai_output(const int16_t* frames, uint32_t count);
 void port_audio_flush(void);                                      /* end of each retrace: hand the frames over */
 void port_audio_shutdown(void);
 

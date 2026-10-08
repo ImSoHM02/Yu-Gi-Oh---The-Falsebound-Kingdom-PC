@@ -175,7 +175,7 @@ endif ()
 # retrace, a few GX calls) and silent stand-ins for AX/AXFX/AI and two ARAM calls. Each file says
 # which parts are real and which are TODO(port-runtime) placeholders.
 add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stubs.c src/port_time.c
-                            src/snd_ax.cpp src/snd_mix.cpp src/snd_host.cpp src/audio_out.cpp)
+                            src/snd_ax.cpp src/snd_ai.cpp src/snd_mix.cpp src/snd_host.cpp src/audio_out.cpp)
 target_link_libraries(port_sdk PUBLIC decomp_env)
 if (AURORA_LIBS)
   # audio_out.cpp opens an SDL3 playback device (Aurora's SDL; aurora::core links it publicly).
@@ -204,7 +204,7 @@ if (AURORA_LIBS)
   add_dependencies(port_menu port_version)
 endif ()
 
-add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c)
+add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})

@@ -321,6 +321,8 @@ static void gx_sync(int frame, const char* phase)
 
 /* thp.c: [0] is set once the movie player is up (fn_800CCD4C). Only read here, for the status line. */
 extern s32 lbl_801D1078[2];
+int fn_800CB738(void); /* thp.c: number of the movie frame that is drawn, -1 unless playing */
+int fn_800CB6F4(void); /* thp.c: number of frames of the open movie, -1 until the header is read */
 
 /* Same constants as main.c (colour of the debug overlay quad, neutral colour of the snapshot quad). */
 static const GXColor overlay_color = { 0x80, 0x80, 0x80, 0x00 };
@@ -419,9 +421,14 @@ int port_run_game(const PortRunOptions* opt)
 
     skip_prim_flush = opt->skip_prim_flush;
     skip_text = opt->skip_text;
+    port_thp_host_init(); /* the movie player's thread runs on the main thread (sdk_os.c) */
     printf("[port] game_init\n");
     game_init();
     printf("[port] game_init done: scene %d, entering the frame loop\n", g_sys.cur_scene);
+    if (opt->movie_file != NULL && opt->movie_file[0] != '\0') {
+        printf("[port] opening movie: %s (%s)\n", opt->movie_file,
+               port_thp_set_opening_movie(opt->movie_file) ? "set" : "not on the disc: the game's own movie plays");
+    }
     if (opt->selftest) {
         int failed = port_selftest() != 0;
 
@@ -642,14 +649,14 @@ int port_run_game(const PortRunOptions* opt)
 
             port_audio_describe(audio_line, sizeof(audio_line));
             printf("[port] frame %d  scene %d (stack %d)  retrace %u  %.1f ms/frame  fade %d/%02X started %d  "
-                   "sound a%d l%d r%d (AX frames %u, voices %u running, %u in the driver table, %u parked, %u acquired, driver reads %u, slowest %.1f ms, %s)  movie player %d  "
+                   "sound a%d l%d r%d (AX frames %u, voices %u running, %u in the driver table, %u parked, %u acquired, driver reads %u, slowest %.1f ms, %s)  movie player %d frame %d  "
                    "dvd queue %s\n",
                    game_frame, g_sys.cur_scene, g_sys.stack_depth, (unsigned)VIGetRetraceCount(),
                    (double)(now - t_last_log) * 1e-6 / (double)opt->log_every, g_sys.fade_state, g_sys.fade_level,
                    g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready,
                    (unsigned)port_ax_frame_count(), (unsigned)port_ax_running_voices(),
                    (unsigned)port_snd_driver_voices(), (unsigned)port_ax_parked_voices(), (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), port_snd_dvd_read_ms_max(),
-                   audio_line, lbl_801D1078[0],
+                   audio_line, lbl_801D1078[0], lbl_801D1078[0] != 0 ? fn_800CB738() : -1,
                    game_dvd.head != NULL ? "busy" : "idle");
             t_last_log = now;
         }
@@ -658,7 +665,11 @@ int port_run_game(const PortRunOptions* opt)
                 char path[512];
 
                 snprintf(path, sizeof(path), "%s/frame_%05d.png", opt->shot_dir, game_frame);
-                printf("[port] screenshot %s: %s\n", path, port_screenshot_png(path) ? "ok" : "failed");
+                printf("[port] screenshot %s: %s", path, port_screenshot_png(path) ? "ok" : "failed");
+                if (lbl_801D1078[0] != 0 && fn_800CB738() >= 0) {
+                    printf(" (movie frame %d of %d)", fn_800CB738(), fn_800CB6F4());
+                }
+                printf("\n");
             }
             next_shot++;
         }
