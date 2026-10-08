@@ -364,10 +364,12 @@ extern "C" void port_audio_source_put(PortAudioSource* s, const int16_t* frames,
         push_silence(s, kPrebufferMs);
     } else if (queued_ms <= 0.0) {
         s->underruns++;
+        printf("[audio] underrun of '%s' (the queue ran dry) at %.2f s of audio\n", s->name, (double)s->frames_put / s->rate);
         push_silence(s, kPrebufferMs);
         s->queued_avg_ms = kTargetMs;
     } else if (queued_ms > kOverrunMs) {
         s->overruns++;
+        printf("[audio] overrun of '%s' (queue %.0f ms, dropped) at %.2f s of audio\n", s->name, queued_ms, (double)s->frames_put / s->rate);
         SDL_ClearAudioStream(s->stream);
         push_silence(s, kPrebufferMs);
         s->queued_avg_ms = kTargetMs;
@@ -380,6 +382,16 @@ extern "C" void port_audio_source_put(PortAudioSource* s, const int16_t* frames,
          * 10 ms of average error is 0.3 percent of speed, a time constant of a few seconds. */
         double shift = (s->queued_avg_ms - kTargetMs) * 0.0003;
         float ratio;
+        static int rate_control = -1; /* PORT_AUDIO_RATE_CONTROL=0: diagnostic, leaves the frequency ratio at 1 */
+
+        if (rate_control < 0) {
+            const char* v = getenv("PORT_AUDIO_RATE_CONTROL");
+
+            rate_control = !(v != nullptr && v[0] == '0');
+        }
+        if (!rate_control) {
+            shift = 0.0;
+        }
 
         shift = shift < -kMaxRatioShift ? -kMaxRatioShift : shift > kMaxRatioShift ? kMaxRatioShift : shift;
         ratio = 1.0f + (float)shift;
