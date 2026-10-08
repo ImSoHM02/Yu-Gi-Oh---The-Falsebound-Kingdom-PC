@@ -55,6 +55,7 @@ static struct {
     int vp_full;      /* it covers the full width: this is a camera of the screen, not a render to a texture or a window */
     u32 sc[4];        /* the game's scissor (logical units) */
     int have_sc;
+    int render_scissor_used; /* a render scissor was sent: scissors keep going out that way (send_scissor) */
 
     PortAnchor anchor; /* the HUD mapping in effect */
     int clip;          /* with it, drawing is clipped to the 4:3 area */
@@ -112,7 +113,9 @@ static void send_projection(void)
     memcpy(m, G.base, sizeof(m));
     if (G.active && G.vp_full) {
         if (G.ptype == GX_PERSPECTIVE) {
-            s = G.a;
+            /* a quad of the 3D passes that covers the whole 4:3 view (+-8283 at the far plane) must cover the wider view too:
+             * it is drawn with the camera as the game set it */
+            s = G.anchor == PORT_ANCHOR_STRETCH ? 1.0f : G.a;
         } else {
             hud_map(&s, &t);
         }
@@ -134,22 +137,34 @@ static void send_scissor(void)
     if (!G.have_sc) {
         return;
     }
-    if (G.active && G.clip && G.vp_full && G.ptype == GX_ORTHOGRAPHIC) {
-        /* Clip to the 4:3 area, in native pixels (the game's scissor is mapped the way Aurora's STRETCH policy maps it). */
+    /* Aurora drops a GXSetScissor whose register value did not change, so a render scissor that overrode it (the clip below)
+     * would stay in force: once this layer has sent one, every scissor goes out as a render scissor, mapped as Aurora maps a
+     * logical one (scale by the content framebuffer over 640x480, round outwards). The logical call still goes out first so
+     * that Aurora's own state (the copy source rectangles) follows the game. */
+    GXSetScissor(G.sc[0], G.sc[1], G.sc[2], G.sc[3]);
+    if (G.active || G.render_scissor_used) {
         float sx = (float)G.fb_w / 640.0f, sy = (float)G.fb_h / 480.0f;
-        float band0 = floorf((float)G.fb_w * (1.0f - G.a) * 0.5f + 0.5f);
-        float band1 = (float)G.fb_w - band0;
         float x0 = floorf((float)G.sc[0] * sx), x1 = ceilf((float)(G.sc[0] + G.sc[2]) * sx);
         float y0 = floorf((float)G.sc[1] * sy), y1 = ceilf((float)(G.sc[1] + G.sc[3]) * sy);
 
-        x0 = x0 < band0 ? band0 : x0;
-        x1 = x1 > band1 ? band1 : x1;
+        if (G.active && G.clip && G.vp_full && G.ptype == GX_ORTHOGRAPHIC) {
+            /* held to the 4:3 area */
+            float band0 = floorf((float)G.fb_w * (1.0f - G.a) * 0.5f + 0.5f);
+            float band1 = (float)G.fb_w - band0;
+
+            x0 = x0 < band0 ? band0 : x0;
+            x1 = x1 > band1 ? band1 : x1;
+        }
+        x1 = x1 > (float)G.fb_w ? (float)G.fb_w : x1;
+        y1 = y1 > (float)G.fb_h ? (float)G.fb_h : y1;
         if (x1 < x0) {
             x1 = x0;
         }
+        if (y1 < y0) {
+            y1 = y0;
+        }
         GXSetScissorRender((u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0));
-    } else {
-        GXSetScissor(G.sc[0], G.sc[1], G.sc[2], G.sc[3]);
+        G.render_scissor_used = 1;
     }
 }
 
@@ -410,6 +425,16 @@ static const char* anchor_name(PortAnchor a)
     return names[a];
 }
 
+/*
+ * Scenes whose HUD is laid out as one 4:3 composition: the card menu (the team editor places 3D previews of monsters inside
+ * its frames, and the 3D camera knows nothing about them), and the story and event scenes (portrait frame, text and picture
+ * belong together). Their HUD stays in the middle, as if on a 4:3 screen; fades and screen captures still cover the screen.
+ */
+static int scene_composed(int scene)
+{
+    return scene == 1 || scene == 2 || scene == 5;
+}
+
 /* Picks the anchor of a prim of the HUD pass and records it for the clusters of the next pass. */
 static PortAnchor classify_prim(const PortHudPrim* p, int* clip, const char** why)
 {
@@ -443,8 +468,8 @@ static PortAnchor classify_prim(const PortHudPrim* p, int* clip, const char** wh
     if (g_rec_n < MAX_REC) {
         g_rec[g_rec_n++] = b;
     }
-    if (!G.edges || g_backdrop) {
-        *why = g_backdrop ? "composed screen" : "hud centered";
+    if (!G.edges || g_backdrop || scene_composed(G.scene)) {
+        *why = !G.edges ? "hud centered" : "composed screen";
         return PORT_ANCHOR_CENTER;
     }
     b.x0 -= 1.0f, b.x1 += 1.0f, b.y0 -= 1.0f, b.y1 += 1.0f;
@@ -559,8 +584,16 @@ void port_display_hud_prim_begin(const PortHudPrim* p)
         if (!G.edges && anchor != PORT_ANCHOR_STRETCH) {
             anchor = PORT_ANCHOR_CENTER;
         }
+        clip = anchor == PORT_ANCHOR_CENTER; /* only what stays in the middle is held to the 4:3 area */
         if (G.active) {
             set_hud_mapping(anchor, clip);
+        }
+    } else if (G.pass != PORT_PASS_NONE && !G.forced && p->x1 - p->x0 > 10000.0f) {
+        /* the screen-covering quads of the 3D passes (screen captures, dimming: +-8283 wide) */
+        anchor = PORT_ANCHOR_STRETCH;
+        why = "3D screen quad";
+        if (G.active) {
+            set_hud_mapping(anchor, 0);
         }
     }
     if (trace_hud_frame()) {
@@ -577,7 +610,7 @@ void port_display_hud_prim_begin(const PortHudPrim* p)
 
 void port_display_hud_prim_end(void)
 {
-    if (G.pass == PORT_PASS_HUD && !G.forced) {
+    if (G.pass != PORT_PASS_NONE && !G.forced) {
         set_hud_mapping(PORT_ANCHOR_TRACK, 0);
     }
 }
