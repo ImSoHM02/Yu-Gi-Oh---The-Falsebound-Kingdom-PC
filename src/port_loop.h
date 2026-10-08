@@ -62,9 +62,9 @@ void port_model_archive_stats(int* converted, int* alive, int* dead, uint64_t* h
 void port_gx_array_stats(unsigned* calls, unsigned* unknown);
 /* GXCallDisplayList calls so far and how many handed over a list outside the data of a loaded archive (compat.c). */
 void port_gx_dl_stats(unsigned* calls, unsigned* stale);
-/* Prims submitted to the 2D layer so far and how many were skipped for a vertex program that does not emit their
- * vertices (gxstate_host.c). */
-void port_prim_stats(unsigned* checked, unsigned* skipped);
+/* Prims submitted to the 2D layer so far and how many of them had a vertex program that does not emit their vertices
+ * (counted and logged, not skipped; gxstate_host.c). */
+void port_prim_stats(unsigned* checked, unsigned* bad);
 
 #ifdef __cplusplus
 }
