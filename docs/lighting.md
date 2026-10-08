@@ -39,8 +39,8 @@ followed by `GXSetChanMatColor chan 2 00 00 00 00` in front of every draw.
 
 ### 2. The arena and stage tables are `u32` words that the game reads as bytes (missing arena and map ground, garbage lights)
 
-`ArenaDef[20]` (`.rodata 0x8015B230`, 0x990 bytes each) and `StageDef` (`0x80167170`, 0x7A0 bytes each) have no
-recovered layout, so `src/game/card_tables.c` defines them as `const u32 name[]` holding the console's big-endian words
+`ArenaDef[20]` (`.rodata 0x8015B230`, 0x990 bytes each) and the stage table (`0x80167170`, 0x7A0 bytes per record) had no
+recovered layout (the heading below describes the state before the fix), so `src/game/card_tables.c` defines them as `const u32 name[]` holding the console's big-endian words
 as numbers. The game reads them through overlay structs (`ModelPlacement`, `ArenaEnv`/`ArenaLight` in effect.c,
 `StageRec` in unit_800060C8.c, `ArenaDef` in model.h): u8, u16, s16, u32 and f32 members at their byte offsets. On a
 little-endian host the bytes of every word are reversed, so:
@@ -51,18 +51,27 @@ little-endian host the bytes of every word are reversed, so:
   type and range;
 * the camera paths and masks of the arena (`cam_pos_*`, `cursor_mask*`, `cam_max`) were wrong.
 
-Fix, port side: `port/src/static_tables.c` rebuilds both tables in host layout once before `game_init`
-(`port_static_tables_init`, called from `port_run_game`): the big-endian bytes are restored from the words and every
-multi-byte member is swapped in place, field by field (the offsets are those of model.h and of the readers: the
-placements' u16/s16 members and their three u32 joint masks, the environment's fog floats and the 12 four-byte values
-of each light, the camera vectors, the six u16 of the cursor masks, `cam_max`). `port/src/card_data_host.c` includes the
-decomp's `card_data.c` with the two table names redirected to the converted arrays, so `fn_800A592C` (arena) and
-`fn_800A5900` (stage) return pointers into them (same pattern as `model_host.c`). The stage table holds 27 stage records (27 * 0x7A0 bytes, ids 0 to 26); what follows up to the monster table (5,616 bytes) is some
-other data, and `fn_800A5900`'s bound of 30 is loose, so the converted array has room for 30 records and keeps the last three zero.
+Fix (decomp side, replaces the first port-side workaround of `static_tables.c` and `card_data_host.c`, now deleted): the
+tables are typed C data. `include/game/scene_def.h` has the layouts (`ModelPlacement` with `u32 joint_mask[3]`,
+`SceneLight` 0x38, `SceneEnv` 0x1D0, `StageDef` 0x7A0, `ArenaDef` 0x990, `BlankStageDef` 0x750 and `StageTable`), and
+`src/game/card_tables.c` defines `ArenaDef lbl_8015B230[20]` and `StageTable lbl_80167170` with initialisers generated
+from the original bytes, so the host's own compiler lays the fields out in its byte order and `main.dol` is
+byte-identical (`data_check.py` clean). `effect.c`, `unit_800060C8.c`, `unit_8009C110.c` and `model.c` read them through
+the same types (the private `ArenaEnv`/`StageRec_b0b4` overlays are gone); `fn_800A592C` and `fn_800A5900` return
+`const ArenaDef*` and `const StageDef*`. The light descriptions keep their six words as `u32 desc[6]` (the three light
+description types overlap, and C89 initialisers cannot select a union member); the readers cast the address as before.
+
+What the stage table holds: 27 stage records (27 * 0x7A0 bytes, ids 0 to 26, model ids 5000 + 100 * id + n) and, up to the
+monster table, 5,616 bytes (0x15F0) that are three identical records of 0x750 bytes: 20 placements of 0x18 bytes
+(`MODEL_ID_NONE`, flags 7, -1, -1) and three empty environments. They are the same shape as a stage with a shorter
+placement, nothing reads them, and `fn_800A5900`'s bound of 30 is loose (ids 27 to 29 land inside this block at offsets
+that are not record starts). The block is part of the table's single object (the linker drops an unreferenced separate
+object, which an experiment showed), so the table is one `StageTable`.
 
 `port/src/port_selftest_tables.c` (`--selftest`) checks the 20 arenas and 27 stages for plausibility (model ids, light
-types, finite positions, fog ranges, camera paths) and one value from the raw words (arena 0, placement 0: flag bytes
-`2B C0`). `PORT_TRACE_TABLES=1 yugioh_fk.exe --disc <iso> --selftest` prints every placement and light (arena 0, for
+types, finite positions, fog ranges, camera paths), the console's flag bytes (arena 0, placement 0: `2B C0` at offsets 0xE
+and 0xF), a light and a model id from the literals, and that the stage table is one object of 0xE3D0 bytes ending in three
+empty records. `PORT_TRACE_TABLES=1 yugioh_fk.exe --disc <iso> --selftest` prints every placement and light (arena 0, for
 instance: an ambient light, a directional light at (1000, 2000, -500) and a point light, three stories with their fog colours
 and ranges).
 
