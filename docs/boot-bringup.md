@@ -104,9 +104,9 @@ build (`prim-handles.md`, "Int-conversion audit").
    read garbage at `text.c:320`. The files and the DOL's font table are now rebuilt in host layout at load.
 3. **HSD archives: done** (`model-archives.md`, 2026-10-08). `HSD_ArchiveParse` is redirected to the descriptor
    converter; the three title models, the scenery archives and every MONSTER.MRG member load and draw. The next blocker
-   on the story path is the mission script format (big-endian `.lsc` and map files read raw, `text.c:149` crash), and
-   the draws show tinted or dark 3D models in the team editor and the battle demo (lighting and colour: not
-   investigated).
+   on the story path was the mission script format (big-endian `.lsc` and map files read raw, `text.c:149` crash; solved
+   in `file-conversion.md`), and the draws showed tinted or dark 3D models and no arena or map ground (solved
+   2026-10-08: three causes, `lighting.md`).
 4. **The sound driver: done as far as logic goes** (`sound-host.md`, 2026-10-08). It was never ready because its bank
    load is a state machine stepped from the AX frame callback, which the port did not run, and whose DVD reads and ARQ
    transfers Aurora completes on the wrong thread or too early. The port now emulates AX voices, steps the frame callback

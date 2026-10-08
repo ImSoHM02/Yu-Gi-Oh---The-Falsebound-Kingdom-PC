@@ -30,6 +30,7 @@
 #include <dolphin/vi.h>
 #include <game/battle.h>
 #include <game/camera.h>
+#include <game/card_data.h>
 #include <game/dvd_file.h>
 #include <game/game.h>
 #include <game/gxstate.h>
@@ -301,6 +302,42 @@ static int gx_sync_enabled(void)
     return on;
 }
 
+/*
+ * PORT_SEED=<n> (diagnostic, port/docs/lighting.md): sets HSD's random number state to n at game frame PORT_SEED_FRAME
+ * (default 1300, shortly before the idle title picks its battle demo's mission and time of day), so that the demo is
+ * the same on every run and different seeds show different arenas. Used to put the same arena and time of day on
+ * the screen as a Dolphin run for a side by side comparison.
+ */
+extern u32* HSD_RandSeedPtr;
+
+static void port_debug_seed(int frame)
+{
+    static int armed = -1;
+    static unsigned long seed;
+    static int at = 1300;
+
+    if (armed < 0) {
+        const char* v = getenv("PORT_SEED");
+        const char* f = getenv("PORT_SEED_FRAME");
+
+        armed = v != NULL && v[0] != '\0';
+        if (armed) {
+            seed = strtoul(v, NULL, 0);
+        }
+        if (f != NULL && f[0] != '\0') {
+            at = atoi(f);
+        }
+    }
+    if (armed && frame == at) {
+        *HSD_RandSeedPtr = (u32)seed;
+        printf("[port] HSD_Rand state set to %lu at frame %d\n", seed, frame);
+    }
+    if (armed && frame == at + 450) {
+        printf("[port] demo: mission %d, time of day %d, arena %d (scene %d)\n", fn_800A71DC(), fn_800A7094(),
+               (int)lbl_801BF7E0.arena, g_sys.cur_scene);
+    }
+}
+
 static void gx_sync(int frame, const char* phase)
 {
     if (gx_sync_enabled()) {
@@ -463,6 +500,7 @@ int port_run_game(const PortRunOptions* opt)
         trace_map_units(game_frame);
         trace_map_ui(game_frame);
         trace_battle(game_frame);
+        port_debug_seed(game_frame);
 
         TRACE0("frame begun");
         disc = fn_8009E018();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */

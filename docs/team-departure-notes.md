@@ -63,8 +63,8 @@ order, B B, then A every 40 frames) in an unpaced run:
 Screens (all outside the repo): `<home>/AppData/Local/Temp/ps/fbki_shots/r4/frame_09500.png` (the wolf's window; r4 is the run
 before the battle menu fix), `r7/frame_09700.png` and `r8/frame_11000.png` (battle commands in progress), `r8/frame_12000.png` (results),
 `r8/frame_13500.png` (back on the map), `soak1/frame_12000.png` and `soak1/frame_29900.png` (the same flow through `--battle`).
-In every battle screen the 3D arena and the monsters are dark (the known lighting problem, not touched here); the HUD panels, hit points
-and results are right.
+In every battle screen of that session the 3D arena and the monsters are dark (the lighting problem that `lighting.md` solved the same
+day: the same run now shows the arena and lit monsters); the HUD panels, hit points and results are right.
 
 ## Run commands
 
@@ -104,6 +104,7 @@ Run (the traces are environment variables; `PORT_TURBO=1` is the unpaced retrace
 * That the battle numbers, the experience values and the event windows are what the console shows (no side-by-side with Dolphin).
 * More than the first battle: only one engagement was played. The second engagement, the defeat path of a battle and winning a mission
   were not run; mission 1's remaining script (units that appear, conditions) did not run beyond the wolf event.
-* The 3D parts of the map scene and of battles: black ground and arena, dark models (rendering, unchanged).
+* The 3D parts of the map scene and of battles (black ground and arena, dark models at the time of this note; fixed since,
+  `lighting.md`).
 * Whether a human's menu flow has other steps than the one scripted here (the flow was reproduced from the code and the trace, not by
   playing it).

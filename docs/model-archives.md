@@ -189,14 +189,17 @@ same place.
 
 ## Not verified
 
-* Colours and lighting of 3D models. The title models look right for a dark scene; in the team editor the previews are
-  tinted (olive green, one black silhouette) and the battle demo is dark with the monsters in dim green and no visible
-  arena. Not compared with Dolphin. Candidates: the custom MObj TEV path (`fn_8009AA04`, colour constants through
-  `HSD_TExpCnst` pointers), light objects (`HSD_LObj` through Aurora: the archives' own light sets are converted but the
-  game does not load them), fog, and colour words read as `u32` somewhere.
+* Colours and lighting of 3D models: **solved 2026-10-08, see `lighting.md`.** The dark title models, the olive previews, the
+  dim green battle demo and the missing arena and map ground had three causes, none of them in the model conversion:
+  Aurora's `GXSetChanMatColor`/`GXSetChanAmbColor` overwrote a channel's RGB when HSD set its alpha half (black material
+  on every lit surface), the arena and stage tables were `u32` words read as bytes (no scenery drawn, garbage lights), and
+  `tev.c`'s `u32` colour compare. The title and the battle demo match Dolphin side by side (the title scene and one arena at
+  one time of day); the converted `HSD_LightDesc`/fog sets are still unread (the game builds its own lights, light.c).
+  Still not compared with Dolphin: the Team Make Up previews, the story map and the first battle (no input source for Dolphin).
 * `--debug-models` submits the draws of all 186 models (about 30 more display lists per frame in the title) and none
-  appears on screen in the title's camera; the camera, scale or lighting of that scene hides it. The card menu and the
-  battle demo are the scenes with verified 3D output.
+  appears on screen in the title's camera (re-run after the lighting fix: still none; the draw is submitted in the 3D pass
+  with the scene's camera and lights, but nothing shows, so camera or scale of that scene hides it). The card menu, the title
+  and the battle demo are the scenes with verified 3D output.
 * Models with envelopes (skinned) and shape animations were loaded and built into joint trees by the selftest and drawn
   by the all-models run (no Aurora abort), and the immediate-mode shape-animation path of `pobj.c` (`interpretShapeAnimDisplayList`
   reads big-endian vertex data with host `f32` loads) was not exercised on screen: 4 of the 601 archives have shape animations.

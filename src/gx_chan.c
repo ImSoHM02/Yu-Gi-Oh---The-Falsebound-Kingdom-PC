@@ -13,7 +13,7 @@
  * GX_COLOR1A1, for which both of its code paths agree.
  *
  * The shim <dolphin/gx.h> redirects the two functions here for every decomp source. The shadow is the register
- * file the game has written (the hardware resets it to zero, as does this one).
+ * file as the game has written it, starting from what GXInit sets.
  */
 #include <dolphin/types.h>
 #include <dolphin/gx.h>
@@ -21,8 +21,9 @@
 #undef GXSetChanMatColor
 #undef GXSetChanAmbColor
 
-static GXColor s_mat[2];
-static GXColor s_amb[2];
+/* The values GXInit leaves (white material, black ambient; Aurora's GXInit sets the same through its own calls). */
+static GXColor s_mat[2] = { { 255, 255, 255, 255 }, { 255, 255, 255, 255 } };
+static GXColor s_amb[2] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
 
 static void set_channel(GXColor shadow[2], GXChannelID chan, GXColor c, void (*real)(GXChannelID, GXColor))
 {

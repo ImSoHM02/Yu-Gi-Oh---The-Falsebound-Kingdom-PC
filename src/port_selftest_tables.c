@@ -102,6 +102,28 @@ static int env_ok(const TEnv* e, int* lights)
     return 1;
 }
 
+static void print_env(const TEnv* env)
+{
+    int k;
+
+    for (k = 0; k < 3; k++) {
+        int l;
+
+        printf("[tables]   story %d: fog %d (%02x%02x%02x%02x) %g..%g\n", k, env[k].fog_type, env[k].fog_color[0],
+               env[k].fog_color[1], env[k].fog_color[2], env[k].fog_color[3], env[k].fog_start, env[k].fog_end);
+        for (l = 0; l < 8; l++) {
+            const TLight* t = &env[k].light[l];
+
+            if (t->flags >> 4) {
+                printf("[tables]     light %d: type %d flags %x color %02x%02x%02x%02x pos %g %g %g interest %g %g %g desc %08x %08x %08x\n",
+                       l, t->flags >> 4, t->flags & 15, t->color[0], t->color[1], t->color[2], t->color[3], t->pos[0],
+                       t->pos[1], t->pos[2], t->interest[0], t->interest[1], t->interest[2], t->desc[0], t->desc[1],
+                       t->desc[2]);
+            }
+        }
+    }
+}
+
 static int placements_ok(const ModelPlacement* p)
 {
     int i;
@@ -158,21 +180,7 @@ int port_selftest_tables(void)
                            ((const uint32_t*)&a->place[k].joint_mask)[1], ((const uint32_t*)&a->place[k].joint_mask)[2]);
                 }
             }
-            for (k = 0; k < 3; k++) {
-                int l;
-
-                printf("[tables]   story %d: fog %d (%02x%02x%02x%02x) %g..%g\n", k, env[k].fog_type, env[k].fog_color[0],
-                       env[k].fog_color[1], env[k].fog_color[2], env[k].fog_color[3], env[k].fog_start, env[k].fog_end);
-                for (l = 0; l < 8; l++) {
-                    const TLight* t = &env[k].light[l];
-
-                    if (t->flags >> 4) {
-                        printf("[tables]     light %d: type %d flags %x color %02x%02x%02x%02x pos %g %g %g interest %g %g %g\n", l,
-                               t->flags >> 4, t->flags & 15, t->color[0], t->color[1], t->color[2], t->color[3], t->pos[0],
-                               t->pos[1], t->pos[2], t->interest[0], t->interest[1], t->interest[2]);
-                    }
-                }
-            }
+            print_env(env);
         }
         arena_bad += !ok;
     }
@@ -187,24 +195,7 @@ int port_selftest_tables(void)
         }
         if (trace || !ok) {
             printf("[tables] stage %d: %s, placements %s\n", i, ok ? "ok" : "BAD", placements_ok(s->place) ? "ok" : "BAD");
-            for (k = 0; k < 3; k++) {
-                int dummy = 0;
-                int l;
-
-                printf("[tables]   story %d: %s, fog %d (%02x%02x%02x%02x) %g..%g\n", k, env_ok(&env[k], &dummy) ? "ok" : "BAD",
-                       env[k].fog_type, env[k].fog_color[0], env[k].fog_color[1], env[k].fog_color[2], env[k].fog_color[3],
-                       env[k].fog_start, env[k].fog_end);
-                for (l = 0; l < 8; l++) {
-                    const TLight* t = &env[k].light[l];
-
-                    if (t->flags >> 4) {
-                        printf("[tables]     light %d: type %d flags %x color %02x%02x%02x%02x pos %g %g %g interest %g %g %g desc %08x %08x %08x\n",
-                               l, t->flags >> 4, t->flags & 15, t->color[0], t->color[1], t->color[2], t->color[3], t->pos[0],
-                               t->pos[1], t->pos[2], t->interest[0], t->interest[1], t->interest[2], t->desc[0], t->desc[1],
-                               t->desc[2]);
-                    }
-                }
-            }
+            print_env(env);
         }
         stage_bad += !ok;
     }
