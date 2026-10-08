@@ -12,9 +12,12 @@
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_timer.h>
 #include <aurora/aurora.h>
+#include <aurora/event.h>
 #include <dolphin/pad.h>
 
+#include "port_display.h"
 #include "port_input.h"
+#include "port_settings.h"
 
 static int failures;
 
@@ -152,10 +155,46 @@ static void test_keyboard(void)
           "everything released");
 }
 
+u32 port_PADRead(PADStatus* status); /* port_input.c: HSD's pad read, with START withheld while Alt is held */
+
+static void test_alt_enter(void)
+{
+    PADStatus st[PAD_CHANMAX];
+    AuroraEvent ev;
+    int before = port_settings_get_int("display.fullscreen");
+
+    /* Enter is START; Alt+Enter toggles fullscreen and must not press START in the game */
+    key(SDL_SCANCODE_RETURN, true);
+    port_PADRead(st);
+    check((st[PAD_CHAN0].button & PAD_BUTTON_START) != 0, "Enter alone reaches the game as START");
+    SDL_SetModState(SDL_KMOD_LALT);
+    port_PADRead(st);
+    check((st[PAD_CHAN0].button & PAD_BUTTON_START) == 0, "with Alt held the game does not see START");
+    SDL_SetModState(SDL_KMOD_NONE);
+    key(SDL_SCANCODE_RETURN, false);
+
+    memset(&ev, 0, sizeof(ev));
+    ev.type = AURORA_SDL_EVENT;
+    ev.sdl.type = SDL_EVENT_KEY_DOWN;
+    ev.sdl.key.key = SDLK_RETURN;
+    ev.sdl.key.mod = SDL_KMOD_LALT;
+    port_display_handle_event(&ev);
+    check(port_settings_get_int("display.fullscreen") != before, "Alt+Enter flips display.fullscreen");
+    ev.sdl.key.key = SDLK_F11;
+    ev.sdl.key.mod = SDL_KMOD_NONE;
+    port_display_handle_event(&ev);
+    check(port_settings_get_int("display.fullscreen") == before, "F11 flips it back");
+    ev.sdl.key.key = SDLK_RETURN;
+    ev.sdl.key.mod = SDL_KMOD_NONE;
+    port_display_handle_event(&ev);
+    check(port_settings_get_int("display.fullscreen") == before, "Enter alone does not toggle fullscreen");
+}
+
 int port_selftest_input(void)
 {
     failures = 0;
     test_script();
     test_keyboard();
+    test_alt_enter();
     return failures;
 }
