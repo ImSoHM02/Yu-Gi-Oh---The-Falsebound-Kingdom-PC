@@ -18,7 +18,6 @@ copied; `CMakeLists.txt` drops `model.c` from `decomp_game`) with four names red
 | `HSD_ArchiveParse` (in `fn_8009AF68`, the one caller on the whole disc path) | `port_HSD_ArchiveParse` | validates the header, converts the object graph of the public symbol `scene_data` (`SceneData`: models, camera, lights, fog) with `dat_open` + `dat_convert_root(T_SceneData)`, records the set, fills the slot's `HSD_Archive` (host-order header, data and top pointers) |
 | `HSD_ArchiveGetPublicAddress` | `port_HSD_ArchiveGetPublicAddress` | `"scene_data"` returns the converted root; no other symbol is described (a message says so) |
 | `game_free` | `port_model_game_free` | `fn_8009A2DC` frees the loader-allocated archive buffer with it; the set built from that buffer is marked dead there |
-| `hsdInitClassInfo` | `port_model_InitClassInfo` | see "Decomp-side findings" 1: the two custom MObj classes get `sizeof` instead of the console's literal 0x54/0x24 |
 
 What the game gets: `m->scene_data` is a host `SceneData*` whose `models[i]->joint`, `anim`, `matanim`, `shapeanim`,
 `camera->cobj` and so on are host pointers to host-layout structs (scalars swapped once). Display lists, vertex arrays,
@@ -111,11 +110,12 @@ the 414 stage archives): the rest is unreachable residue, see `dat-generator.md`
    texture block written after `fn_8009F69C` ends at 0x42 (tag 0x48). Harmless on the console (the frame has slack), a
    `/GS` fail-fast on every fade quad on the host: pressing A on the hero select screen killed the process (exit
    0xC0000409, no exception, no abort). `crash_handler.c` now defines `__report_gsfailure` and names the culprit's frame; the unit
-   `gxstate_host.c` (gxstate.c included with `GfxQuadPrim` renamed to a padded copy) fixes it.
+   `gxstate_host.c` (gxstate.c included with `GfxQuadPrim` renamed to a padded copy) fixed it at first; since the decomp pads the record under `TARGET_PC` (2026-10-08) the port no longer pads anything.
 2. **Prims whose vertex program does not emit their vertices** (`gxstate_host.c`): see "Decomp-side findings" 3. Such a prim
-   is skipped and logged instead of aborting Aurora; type 7 (the rectangle) is never affected. The guard applies at the
-   three submission functions (`fn_800A0C3C`, `fn_800A0A5C`, `fn_800A0BE4`), counted in the final summary line.
-3. **Custom MObj classes**: `port_model_InitClassInfo` (above).
+   was skipped and logged instead of aborting Aurora; type 7 (the rectangle) is never affected. After the decomp-side fix
+   (halves in host order under `TARGET_PC`) the check is only a counter and a log (2026-10-08, "drawn anyway"): the three submission
+   functions (`fn_800A0C3C`, `fn_800A0A5C`, `fn_800A0BE4`) pass every prim on and the final summary line says how many had a bad program.
+3. **Custom MObj classes**: redirected to `sizeof` here at first; `model.c` passes `sizeof` itself since 2026-10-08 and the redirect is gone.
 4. `crash_handler.c` also prints the data symbol an access violation touched (when the PDB has one), `PORT_TRACE_EVT=1`
    traces the event script player (script id, position, window texts), `--debug-models` cycles all 186 models through
    model slot 0x10 on any scene (draws are submitted; none showed up on screen in the title's camera, see below).
@@ -167,7 +167,7 @@ same place.
 1. **`model.c:641` and `:660`**: `hsdInitClassInfo(..., "custom_hsd_mobj0"/"custom_hsd_mobj1", 0x54, 0x24)` pass the console's
    class and object sizes as literals. On 64-bit `sizeof(HSD_MObjInfo)` and `sizeof(ModelMObj)` are larger and
    `class.c:94-95` (`obj_size >= parent->obj_size`) fires on the first model load. Fix: `sizeof(HSD_MObjInfo)`,
-   `sizeof(ModelMObj)` (identical code on the console). Worked around in `model_host.c`.
+   `sizeof(ModelMObj)` (identical code on the console). Fixed on the decomp side (2026-10-08); the redirect in `model_host.c` is gone.
 2. **`gxstate.c`, `fn_8009FCE8`** (`GfxQuadPrim q`): the prim is 0x44 bytes long with its texture block; the local is 0x40.
    Pad it like `fn_8009FB84` (`struct { GfxQuadPrim q; u8 tail[0x10]; }`) under `TARGET_PC` (it would change the matched
    frame otherwise). Worked around in `gxstate_host.c`.

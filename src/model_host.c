@@ -18,10 +18,10 @@
  *   - HSD_ArchiveGetPublicAddress    -> port_HSD_ArchiveGetPublicAddress: "scene_data" is the converted root.
  *   - game_free                      -> port_model_game_free: model.c frees the loader-allocated archive buffer there
  *                                       (fn_8009A2DC); the converted structs of that buffer are released with it.
- *   - hsdInitClassInfo               -> port_model_InitClassInfo: fn_8009AE0C and fn_8009AD58 register the game's two
- *                                       MObj subclasses with the console's literal sizes (0x54 for the class,
- *                                       0x24 for an object); the host structs are wider, so HSD's own size assert
- *                                       (class.c:94) would fire. They are replaced by sizeof().
+ *
+ * (The registration of the game's two MObj subclasses, fn_8009AE0C and fn_8009AD58, used to be redirected here to
+ * replace the console's literal class sizes by sizeof(); model.c passes sizeof() itself now, so the call is not
+ * redirected any more.)
  *
  * Where the converted structs live: host malloc (the DatCtx's chunks), not the game's heap. They are about a fifth of
  * the archive's size (20.0% over the 187 MONSTER.MRG archives), two to three times what the 24 MB MEM1 arena
@@ -58,28 +58,12 @@
 #define HSD_ArchiveParse port_HSD_ArchiveParse
 #define HSD_ArchiveGetPublicAddress port_HSD_ArchiveGetPublicAddress
 #define game_free port_model_game_free
-#define hsdInitClassInfo port_model_InitClassInfo
 #include "../../src/game/model.c"
 #undef HSD_ArchiveParse
 #undef HSD_ArchiveGetPublicAddress
 #undef game_free
-#undef hsdInitClassInfo
 
 void game_free(void* ptr);
-void hsdInitClassInfo(HSD_ClassInfo* class_info, HSD_ClassInfo* parent_info, char* base_class_library, char* type,
-                      s32 info_size, s32 class_size);
-
-/* ---- the game's MObj subclasses --------------------------------------------------------------------------------- */
-
-void port_model_InitClassInfo(HSD_ClassInfo* class_info, HSD_ClassInfo* parent_info, char* base_class_library, char* type,
-                              s32 info_size, s32 class_size)
-{
-    if (strcmp(type, "custom_hsd_mobj0") == 0 || strcmp(type, "custom_hsd_mobj1") == 0) {
-        info_size = (s32)sizeof(HSD_MObjInfo); /* the console's 0x54 */
-        class_size = (s32)sizeof(ModelMObj);   /* the console's 0x24 */
-    }
-    hsdInitClassInfo(class_info, parent_info, base_class_library, type, info_size, class_size);
-}
 
 /* ---- converted archives ----------------------------------------------------------------------------------------- */
 
