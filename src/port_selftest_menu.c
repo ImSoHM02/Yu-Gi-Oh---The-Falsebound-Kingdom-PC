@@ -12,6 +12,8 @@
 #include <string.h>
 
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_timer.h>
 #include <aurora/aurora.h>
@@ -407,6 +409,137 @@ static void test_debug_and_card(void)
     }
 }
 
+/*
+ * The gamepad paths, with an SDL virtual gamepad (SDL_AttachVirtualJoystick): Aurora sees it as a controller on port 0, the
+ * bindings of the settings are applied to it, a rebind captures its buttons, its deadzone follows the settings and the menu's
+ * Back-button shortcut sees it. No hardware needed; what is not covered is a real device's own mapping and rumble.
+ */
+static void vbutton(SDL_Joystick* joy, SDL_GamepadButton b, bool down)
+{
+    SDL_SetJoystickVirtualButton(joy, (int)b, down);
+    aurora_update();
+}
+
+static void vaxis(SDL_Joystick* joy, SDL_GamepadAxis a, float v)
+{
+    SDL_SetJoystickVirtualAxis(joy, (int)a, (Sint16)(v * 32767.0f));
+    aurora_update();
+}
+
+static void test_virtual_gamepad(void)
+{
+    SDL_VirtualJoystickDesc desc;
+    SDL_JoystickID id;
+    SDL_Joystick* joy;
+    PADStatus st;
+    int a = slot_index("a"), b = slot_index("b"), x = slot_index("x");
+    char label[48];
+    int is_default = 0;
+
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.name = "Port selftest gamepad";
+    aurora_set_background_input(true); /* the test window may not have the focus */
+    id = SDL_AttachVirtualJoystick(&desc);
+    joy = id != 0 ? SDL_OpenJoystick(id) : NULL;
+    aurora_update();
+    aurora_update();
+    check(id != 0 && joy != NULL && PADCount() >= 1 && PADGetName(PAD_CHAN0) != NULL, "a virtual gamepad connects and is port 0's controller");
+    if (joy == NULL || PADGetName(PAD_CHAN0) == NULL) {
+        if (joy != NULL) {
+            SDL_CloseJoystick(joy);
+        }
+        if (id != 0) {
+            SDL_DetachVirtualJoystick(id);
+        }
+        aurora_set_background_input(false);
+        return;
+    }
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    check(strcmp(port_input_controller_name(), "Port selftest gamepad") == 0, "port_input_controller_name reports it");
+
+    vbutton(joy, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    check(read_pad().button == PAD_BUTTON_A, "gamepad default: the south button is A");
+    vbutton(joy, SDL_GAMEPAD_BUTTON_SOUTH, false);
+    check(port_input_pad_label(a, label, sizeof(label), &is_default) == 1 && is_default == 1 && strcmp(label, "a") == 0,
+          "the effective label of A is the controller's default ('a', default)");
+
+    /* rebind A to the west button: X had it, so X takes the south button (a swap) */
+    check(port_input_assign(a, 1, "x") != NULL && strcmp(port_settings_get_string("input.pad.a"), "x") == 0 &&
+              strcmp(port_settings_get_string("input.pad.x"), "a") == 0,
+          "a gamepad rebind swaps with the input that had the button");
+    port_input_begin_frame(0);
+    vbutton(joy, SDL_GAMEPAD_BUTTON_WEST, true);
+    check(read_pad().button == PAD_BUTTON_A, "after the rebind the west button is A");
+    vbutton(joy, SDL_GAMEPAD_BUTTON_WEST, false);
+    vbutton(joy, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    check(read_pad().button == PAD_BUTTON_X, "and the south button is X");
+    vbutton(joy, SDL_GAMEPAD_BUTTON_SOUTH, false);
+
+    /* capture a gamepad button for B */
+    port_menu_test_begin_capture(b, 0);
+    vbutton(joy, SDL_GAMEPAD_BUTTON_NORTH, true);
+    check(read_pad().button == 0, "while a gamepad rebind waits the press does not reach the game");
+    vbutton(joy, SDL_GAMEPAD_BUTTON_NORTH, false);
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 0 && strcmp(port_settings_get_string("input.pad.b"), "y") == 0,
+          "the captured gamepad button is stored by its SDL name (north = 'y')");
+    port_input_begin_frame(0);
+    vbutton(joy, SDL_GAMEPAD_BUTTON_NORTH, true);
+    check(read_pad().button == PAD_BUTTON_B, "and it works: the north button is B");
+    vbutton(joy, SDL_GAMEPAD_BUTTON_NORTH, false);
+
+    /* an axis for a trigger: the left trigger axis for L is the default; bind L to a button instead */
+    port_input_assign(slot_index("l"), 1, "leftshoulder");
+    port_input_begin_frame(0);
+    vbutton(joy, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+    st = read_pad();
+    check((st.button & PAD_TRIGGER_L) != 0 && st.triggerLeft > 100, "L bound to the left bumper (a digital L reads as a full analog press)");
+    vbutton(joy, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false);
+
+    /* deadzone */
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    vaxis(joy, SDL_GAMEPAD_AXIS_LEFTY, -0.55f); /* SDL's y is down: this is up */
+    st = read_pad();
+    check(st.stickY > 20, "a stick pushed to 55 percent moves the main stick with the default deadzone");
+    port_settings_set_float("input.deadzone", 0.6f);
+    port_input_begin_frame(0);
+    st = read_pad();
+    check(st.stickY == 0, "the same push is inside a 60 percent deadzone: the game sees nothing");
+    port_settings_reset("input.deadzone");
+    port_input_begin_frame(0);
+    vaxis(joy, SDL_GAMEPAD_AXIS_LEFTY, 0.0f);
+
+    /* stick direction on a button: main stick up on the d-pad up button of the pad */
+    port_input_assign(slot_index("lstick_up"), 1, "dpup");
+    port_input_begin_frame(0);
+    vbutton(joy, SDL_GAMEPAD_BUTTON_DPAD_UP, true);
+    st = read_pad();
+    check(st.stickY > 100, "the main stick's up direction can be bound to a button of the pad");
+    vbutton(joy, SDL_GAMEPAD_BUTTON_DPAD_UP, false);
+
+    /* the menu's shortcut */
+    check(port_menu_test_gamepad_back() == 0, "Back is not held");
+    vbutton(joy, SDL_GAMEPAD_BUTTON_BACK, true);
+    check(port_menu_test_gamepad_back() == 1, "the shortcut sees the gamepad's Back button held");
+    vbutton(joy, SDL_GAMEPAD_BUTTON_BACK, false);
+
+    (void)x;
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    SDL_CloseJoystick(joy);
+    SDL_DetachVirtualJoystick(id);
+    aurora_update();
+    aurora_update();
+    aurora_set_background_input(false);
+    port_input_begin_frame(0);
+    check(port_input_controller_name()[0] == '\0', "the controller is gone after it is detached");
+}
+
 int port_selftest_menu(void)
 {
     char tmp[600];
@@ -423,6 +556,7 @@ int port_selftest_menu(void)
     test_bindings(tmp);
     test_capture();
     test_open_and_capture();
+    test_virtual_gamepad();
     test_script_and_hold();
     test_debug_and_card();
     port_settings_set_path(orig);

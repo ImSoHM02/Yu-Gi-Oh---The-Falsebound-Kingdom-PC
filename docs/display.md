@@ -159,13 +159,29 @@ changes it): `key = value` lines with comments, unknown keys kept. A menu enumer
 | `display.remember_window` | bool (default true) | at exit: store the window's size and position unless a flag set them |
 | `window.x`, `window.y` | position, -1 = system | start only (the window is placed when it is created) |
 
-Nothing needs a restart except the initial window position. Flags: `--window WxH`, `--fullscreen`, `--windowed`,
+Rendering settings added with the settings menu (`settings-menu.md`; applied in `port_display.c`, `apply_graphics`):
+
+| Key | Values | Applied |
+|---|---|---|
+| `graphics.resolution` | `window` (default: the game renders at the window's size), `1x`..`4x` (a fixed multiple of the game's 640x480 picture, scaled to the window) | live, `VISetFrameBufferScale` |
+| `graphics.filter` | `bilinear` (default), `area`: how a fixed internal resolution is scaled to the window (no effect with `window`) | live, `aurora_set_resampler` |
+| `graphics.vsync` | bool, default off (what the port always did) | live, `aurora_enable_vsync` |
+| `graphics.msaa` | `off` (default), `2x`, `4x`, `8x` | at start (`PORT_SETTING_RESTART`: `AuroraConfig.msaa`) |
+
+Nothing needs a restart except the initial window position and the MSAA setting. Flags: `--window WxH`, `--fullscreen`, `--windowed`,
 `--aspect 4:3|wide|stretch`, `--hud-anchor edges|center`, `--window-pos X,Y` (or `PORT_WINDOW_POS`), `--settings <file>`,
 `--set key=value` (any key), `--settings-script "FRAME:key=value,..."` (a test hook: sets settings at game frames through the
 setters a menu uses). Alt+Enter and F11 toggle fullscreen; the keyboard's Enter (START) is withheld from the game while Alt is
 held (`port_PADRead`, `controller.c` is compiled with `PADRead` redirected). A scripted run (`--input-script`) now keeps a neutral
 virtual pad installed between its events, so a real keyboard or controller cannot change what the script does (an
 attached controller had moved menu cursors in two runs).
+
+The settings menu (`settings-menu.md`, Graphics tab) is the UI of these keys. It is drawn by Aurora's ImGui integration on the
+swapchain after the present blit, so it is outside everything this document describes: no GX state, no projection correction, no
+HUD deferral or anchoring. A title screen at 16:9 (HUD anchored) and at 4:3 is pixel-identical with the menu never opened, and
+after it was opened and closed; with it open, every pixel outside the bar and the settings window is identical too. The settings
+store gained a `flags` field (`PORT_SETTING_RESTART`), `port_settings_overridden` (a flag or variable forces the value: the menu
+greys it out) and `port_settings_env_name`; `MAX_SETTINGS` went from 96 to 192 (the controls tab adds about 45 keys).
 
 ## Tools and diagnostics
 
@@ -176,6 +192,9 @@ attached controller had moved menu cursors in two runs).
 | `PORT_TRACE_HUD_FLUSH=1` | each deferred batch, with what flushed it |
 | `PORT_TRACE_BIGPRIMS=1` | every distinct screen-sized or very wide prim, once (how the fills and pictures were found) |
 | `PORT_DEFER_HUD=1` | defers the HUD pass in every mode (a test of the deferral) |
+
+The `PORT_TRACE_*` and `PORT_DEFER_HUD` switches are read through `port_debug.h` now and can be flipped while the game runs from the
+menu's Developer tab; their meaning is unchanged. (`PORT_TRACE_HUD=<frame>` has a button for "the next frame" as well.)
 
 `yugioh_fk.exe --selftest` has 45 more checks (settings store, the HUD rule on prim boxes that reproduce the battle HUD, composed
 scenes, Alt+Enter and START): 281 pass, 0 fail.

@@ -507,7 +507,6 @@ typedef struct ScriptEvent {
     int start;  /* first game frame the inputs are down */
     int end;    /* first game frame they are up again */
     u16 buttons;
-    u32 ext;    /* PAD_BUTTON_BACK and friends */
     s8 stick_x, stick_y, substick_x, substick_y;
     u8 trigger_left, trigger_right;
 } ScriptEvent;
@@ -559,10 +558,6 @@ static int parse_input(ScriptEvent* ev, const char* tok, char* err, int errlen)
                 ev->buttons |= button_names[i].bit;
                 return 0;
             }
-        }
-        if (strcmp(name, "BACK") == 0) { /* the gamepad's Back / Select: not a GameCube button, the menu's gamepad shortcut */
-            ev->ext |= PAD_BUTTON_BACK;
-            return 0;
         }
         return fail(err, errlen, "input script: unknown button \"%s\"", tok);
     } else {
@@ -674,7 +669,6 @@ void port_input_begin_frame(int game_frame)
         }
         active = 1;
         st.button |= ev->buttons;
-        st.extButton |= ev->ext;
         if (ev->stick_x != 0) st.stickX = ev->stick_x;
         if (ev->stick_y != 0) st.stickY = ev->stick_y;
         if (ev->substick_x != 0) st.substickX = ev->substick_x;

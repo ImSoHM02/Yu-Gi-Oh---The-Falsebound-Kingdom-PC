@@ -26,7 +26,7 @@ void port_input_init(void);
  * Parses a script of timed button events: comma-separated `FRAME:INPUTS[/HOLD]` items, for example
  * "120:START,180:A/10,300:UP+A,400:LY=100/30". FRAME is the game frame (the number of frames completed, as in
  * --shot), HOLD the number of frames the inputs stay down (default 4). INPUTS is a list joined by `+` of
- * button names (A B X Y Z L R START UP DOWN LEFT RIGHT BACK) and stick values (LX LY CX CY, -127 to 127; TL TR,
+ * button names (A B X Y Z L R START UP DOWN LEFT RIGHT) and stick values (LX LY CX CY, -127 to 127; TL TR,
  * 0 to 255; written NAME=value). Returns 0, or -1 with a message in `err` (size errlen) when the text is
  * malformed.
  */

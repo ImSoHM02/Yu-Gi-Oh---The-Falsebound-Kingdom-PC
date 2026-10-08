@@ -1,0 +1,206 @@
+# Settings menu (Dear ImGui overlay, 2026-10-09)
+
+An in-game menu in the style of the Harbour Masters ports (Ship of Harkinian and friends): a menu bar across the top and a
+settings window with tabs, drawn with Dear ImGui over the running game. **F1 shows and hides it** (rebindable); holding the
+gamepad's Back (Select) button for one second does the same. The game keeps running behind it. Every option is a setting of the
+central store (`port_settings.h`, `display.md` "Settings"), applied live by the module that owns it and saved in `yugioh_fk.ini`.
+
+Code: `port/src/port_menu.cpp` (frame integration, theme, widgets, Graphics / Audio / Enhancements / Mods / Help),
+`port_menu_controls.cpp` (Controls and the rebinding capture), `port_menu_dev.cpp` (Developer, overlay, screenshot),
+`port_menu_internal.hpp` (shared pieces and the "how to add an option" notes), `port_menu.h` (the C API the rest of the port
+calls); `port_debug.c/.h` (the trace switches), `port_card.c/.h` (the memory card folder), `port_input.c` (bindings),
+`port_selftest_menu.c`. The menu is its own static library (`port_menu`, C++20, no decomp prelude or header shims); no Aurora
+patch and no decomp edit.
+
+## What each menu does
+
+| Menu / tab | What is there | State |
+|---|---|---|
+| **Settings > Graphics** | aspect ratio (4:3 / wide / stretch), HUD in widescreen (edges / center), fullscreen (borderless; Alt+Enter and F11 too), window size (presets from 640x480 to 2560x1440 and an exact width x height applied with Enter), remember window size and position; internal resolution (window, 1x to 4x of 640x480), scaling filter (bilinear / area), VSync, anti-aliasing (off / 2x / 4x / 8x MSAA, needs a restart); a line with the window, the render size and the backend | all live except MSAA; all checked |
+| **Settings > Audio** | master volume, mute, music volume, sound-effect volume | live; split by the driver's own voice flags (`audio.md`, "Volume") |
+| **Settings > Controls** | the menu key; pause the pad while the menu is open; open the menu from the gamepad; a table of every GameCube input (A B X Y Z L R START, D-pad, main stick and C-stick directions) with its keyboard / mouse binding and its gamepad binding, click one and press the key, button or stick movement to rebind (Esc cancels, right-click clears); main and C-stick deadzones; reset to defaults | live; saved |
+| **Enhancements** | placeholder: "coming later" for frame rate (30 Hz logic with interpolated frames) and cheats; nothing in it is a control | placeholder |
+| **Mods** | placeholder: "No mods loaded"; the mod loader comes later | placeholder |
+| **Developer** | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
+| **Help** | version (`git describe` at build time), the keys, a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`), the settings file path | |
+
+The menu bar has Settings (Graphics, Audio, Controls, Save settings now), Enhancements, Mods, Developer (overlay, Take
+screenshot) and Help; each opens or focuses the matching tab of the window. The window can be moved, resized and closed with its
+X (the bar stays). A frame-rate overlay (`dev.overlay`) stays up when the menu is closed.
+
+Options that a command-line flag or a `PORT_*` variable forces for the run are **greyed out** with a tooltip that says which one
+(the saved value is not changed and the file is never written with the forced value). Hovering a label or widget shows the help
+text of the setting; right-click offers "Reset to default"; a setting that is only read at start shows "restart to apply" once it
+differs from the value the game started with.
+
+## How it is built into the frame
+
+Aurora owns the ImGui context. `aurora_initialize` creates it and calls `AuroraConfig.imGuiInitCallback` (the port's
+`imgui_init`: font, theme, `IniFilename = NULL`, navigation flags); `aurora_begin_frame` runs `ImGui::NewFrame`; `aurora_end_frame`
+freezes the draw data and renders it on the swapchain after the present blit of the game's picture. The port calls
+`port_menu_frame_draw` between the game's last draw call and `aurora_end_frame` (`port_loop.c`), plus `port_menu_frame_begin` /
+`port_menu_frame_end` around the frame for the timing. Consequences:
+
+* the menu is drawn at the window's resolution on top of the finished picture, never through the game's GX state, the widescreen
+  projection hook or the HUD deferral (`display.md`); the picture does not change when it opens. Checked: the title's STORY /
+  CHALLENGE screen (HUD anchored) at 16:9 wide and at 4:3 is pixel-identical when the menu was never opened and when it was opened and
+  closed again; with the menu open every pixel outside the bar and the window is identical too (`tools: hud_check.py`);
+* nothing in the menu allocates game memory or runs game code; with the menu closed and no overlay `port_menu_frame_draw`
+  returns at once (it still pumps the script, the gamepad shortcut and the settings autosave);
+* the font is Segoe UI from the system when it exists (else ImGui's default), built at the size for the window at start; the size
+  of everything follows the window's height (900 px = 1.0, clamped to 0.85 to 2.5) times `menu.scale`, through the style and
+  `FontGlobalScale`, so a resized window or fullscreen rescales it at the next frame. High-DPI displays were not tried.
+
+### Input
+
+* **Toggle**: `port_menu_handle_event` (called from the event pump, like Alt+Enter) reacts to the key in `menu.toggle_key`
+  (default `F1`), unless a rebind is waiting or ImGui has a text field. The raw event is used, so it works whatever ImGui consumes.
+* **The pad is paused while the menu is open** (`menu.block_input`, default on): `port_input_set_blocked` calls Aurora's
+  `PADBlockInput`, which disables the PAD layer and drops held buttons, so the game sees no keyboard or gamepad input and nothing a
+  scripted run injects. With the setting off the menu opens but the game keeps its pad. Closing re-enables it (nothing that was
+  held is replayed).
+* **ImGui's own capture**: Aurora registers an input layer for ImGui above the game's. While ImGui wants the keyboard or text
+  input (`io.WantCaptureKeyboard` / `WantTextInput`: a field being typed in, a slider being edited, a keyboard-navigated widget) or the
+  mouse (`WantCaptureMouse`: the pointer is over a menu window), the events do not reach the PAD layer at all, so Enter in the exact
+  window-size field is not START and a mouse button bound in Controls is not pressed by a click on the menu. Aurora's router
+  cancels what the game layer was holding when the capture starts.
+* **Mouse, keyboard and gamepad in the menu**: the mouse works as in any ImGui program. Keyboard navigation (arrows, Enter or Space,
+  Esc) and gamepad navigation (D-pad, A, B) are on (`NavEnableKeyboard | NavEnableGamepad`); they only take the keyboard while a
+  menu window has the focus, so a closed menu leaves every key to the game.
+* **Gamepad shortcut**: hold Back for one second (`menu.gamepad_open`, polled through SDL's gamepad state each frame, so it
+  also works while the pad is paused). It toggles; a continued hold does not repeat; release and hold again toggles again.
+* **Rebinding capture**: Aurora's `binding::capture_next` (a layer above every other, priority INT32_MAX): the next key, mouse
+  button, gamepad button or axis pull goes to the rebind and to nobody else. A wrong kind of input for the cell waits on; Esc
+  cancels; ten seconds without input cancels. The result is applied by `port_input_assign` (a swap when another input held it).
+
+## Settings added with the menu
+
+| Key | Meaning | Default | Applied by |
+|---|---|---|---|
+| `menu.toggle_key` | SDL key name that shows and hides the menu | `F1` | `port_menu.cpp` |
+| `menu.scale` | multiplier of the automatic menu size, 0.6 to 2.5 | 1.0 | `port_menu.cpp` |
+| `menu.block_input` | pause the game's pad while the menu is open | on | `port_input_set_blocked` |
+| `menu.gamepad_open` | hold Back for a second to toggle the menu | on | `port_menu.cpp` |
+| `dev.overlay` | frame-rate overlay | off | `port_menu_dev.cpp` |
+| `dev.screenshot_dir` | folder for Take screenshot (empty: `screenshots` next to the exe) | empty | `port_menu_dev.cpp` |
+| `graphics.resolution`, `graphics.filter`, `graphics.vsync`, `graphics.msaa` | `display.md` | | `port_display.c` |
+| `audio.master`, `audio.music`, `audio.sfx`, `audio.mute` | `audio.md`, "Volume" | 100 / 100 / 100 / off | `audio_out.cpp`, `snd_ax.cpp` |
+| `input.key.<slot>`, `input.pad.<slot>`, `input.deadzone`, `input.deadzone_c` | `input.md`, "Bindings as settings" | the default layout | `port_input.c` |
+| `card.dir` | memory card folder (below) | empty | `port_card.c` |
+
+The store's capacity went from 96 to 192 entries. `PortSettingDef` has a trailing `flags` field (`PORT_SETTING_RESTART`; an
+omitted initialiser is 0, so every existing definition is unchanged).
+
+### Persistence
+
+A change made in the menu goes through the store's setters (source "user") and is written to `yugioh_fk.ini` in three places:
+about 0.7 s after the last change while the menu is open (so a crash does not lose it), when the menu closes, and at exit
+(`port_display_shutdown`, unchanged). Flags and `PORT_*` variables never reach the file. `--selftest` no longer writes the settings
+file at exit (its own test settings had been landing in it).
+
+## How to add an option
+
+1. Register the setting in the module that applies it: a `PortSettingDef` (key `group.name`, kind, label, default, range or enum
+   names, one line of help, `PORT_SETTING_RESTART` if it is read once at start), defined from a `*_define_settings()` that
+   `pc_main.c` calls before the file is read.
+2. Show it: in the tab function (`draw_graphics_tab` and friends) call `menu::setting_bool("key")`, `setting_enum`, `setting_int`
+   (a slider; the format argument is the display, for example `"%d%%"`) or `setting_float`. The widget takes label and help from the
+   definition and does the greying, the tooltip, the reset on right click and the restart marker. A row that is not a plain
+   setting (a button, a table) starts with `menu::row_label("text")` to line up with the others.
+3. Apply it where it belongs: read it when `port_settings_generation()` changes (that is what the display, audio and input modules
+   do each frame). The menu never applies a value itself.
+4. A new tab: add it to `menu::Tab`, `kTabNames`, `kTabIds` and the switch in `draw_panel`.
+
+## Controls tab
+
+See `input.md`, "Bindings as settings", for the setting format and how it reaches Aurora. In the table, a keyboard cell shows the
+key's name (`Space`, `Left Shift`, `Mouse 1`), a gamepad cell the controller type's default in dim text with "(default)" or the
+override in plain words ("Left bumper", "Left stick up"). While a rebind waits the cell is highlighted ("press a key..."). Taking a
+key that another input has swaps the two and says so in a toast. The menu key's own cell warns when the key is also bound in the
+game. "Reset controls to defaults" asks first.
+
+## Developer tab
+
+* **Frame statistics**: the menu times each game frame (`port_menu_frame_begin` / `_end` in the loop): frames per second over the
+  last 30 frames, the period between frame starts (it includes the pacing sleep: about 33 ms paced, much less unpaced), the frame's
+  own work (`aurora_begin_frame` to the end of `aurora_end_frame`) and the worst work time of the last 120 frames, with a graph in the
+  overlay. The overlay sits at the top right, below the bar when the menu is open.
+* **Take screenshot** (also `--menu-script shot`): the menu steps aside for four frames so it is not in the picture, then the
+  window's client area is written as a PNG into `dev.screenshot_dir` (default `screenshots` next to the exe) as
+  `yugioh_fk_YYYYMMDD_HHMMSS.png` (`port_screenshot_png`, the same PrintWindow capture as `--shot`: Windows only, the window must not
+  be minimised), and a toast names the file. Screenshots are game content; the folder is not in the repository.
+* **Trace switches** (`port_debug.h`): `PORT_TRACE_DVD`, `_MODEL`, `_PRIM`, `_DISPLAY`, `_HUD_FLUSH`, `_BIGPRIMS`, `_EVT`, `_UI`,
+  `_BATTLE`, `_MAP=<n>`, `_SND=<n>`, `PORT_DEFER_HUD` and `PORT_GX_SYNC`. Each starts as its environment variable says and can be
+  changed while the game runs; the sites read it with `port_debug(PORT_DBG_xxx)` (a plain array read, a few lines changed in each
+  of `asset_host.c`, `dvd_host.c`, `gxstate_host.c`, `model_host.c`, `port_display.c`, `port_display_gx.c`, `port_loop.c`,
+  `snd_host.cpp`). They are **not saved** (a trace left on in the file would flood a later run). Two buttons trace just the next
+  game frame for `PORT_TRACE_GX3D` and `PORT_TRACE_HUD`. Switches read once at start (`PORT_TURBO`, `PORT_AUDIO`, `PORT_AUDIO_WAV`,
+  `PORT_AUDIO_RATE_CONTROL`, `PORT_GX3D_NOLIGHT`, `PORT_SEED`, `PORT_TRACE_FRAME`, `PORT_WINDOW_POS`) are listed under "Needs a
+  restart" with their current value.
+
+## Memory card isolation
+
+Test runs used to share Aurora's memory card (`%APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\USA\Card A`), the player's own save.
+`--card-dir <dir>` (or `PORT_CARD_DIR`, or `card.dir` in the settings) moves it: the folder is created if missing and becomes
+**`AuroraConfig.userPath`**, so the card ends up in `<dir>/USA/Card A` and Aurora's other per-user files (`imgui.ini` and the
+controller mapping files) go there too. `port_card.c`; the effective path is printed at start (`[card] slot A: ...`) and shown in the
+Developer tab. Aurora's `CARDSetBasePath` would have been the card-only call, but it builds its path from `aurora::g_gameName`, a
+4-byte array that `aurora_dvd_open` fills without a terminator and that `get_card_region` reads with `strlen`: on this build it
+silently fell back to the default location (found by running it), so it is not used. Aurora's caches (`dawn_cache.db`,
+`pipeline_cache.db`) stay in the default folder. Default: empty (Aurora's own location).
+
+## Test hooks
+
+`--menu-script "FRAME:op[=arg],..."` drives the menu at game frames (`FRAME` as in `--shot`):
+
+| Op | |
+|---|---|
+| `open`, `close`, `toggle` | show or hide the menu |
+| `tab=graphics\|audio\|controls\|enhancements\|mods\|developer\|help` | open the menu on that tab |
+| `panel=0\|1` | hide or show the settings window (the bar stays) |
+| `key=<SDL key name>[:up\|:down]` | a synthetic key press, released two frames later (or only one of the two); with the menu open and `NavEnableKeyboard` the arrows and Enter drive the widgets |
+| `capture=<slot>:kb\|pad` | start a rebind (`a`, `start`, `dpad_up`, `lstick_left`, ... or `menu` for the menu key); the next key (or gamepad input) completes it |
+| `cancel`, `toast=<text>`, `shot` | cancel a rebind, show a toast, take a screenshot as the menu item does |
+| `vpad=attach\|detach\|down:<button>\|up:<button>` | a virtual SDL gamepad (SDL button names such as `back`, `a`, `dpdown`) |
+
+There is **no scripted mouse**: ImGui's SDL backend asks SDL which window the real mouse is over (`SDL_GetMouseFocus`) to decide
+which window ImGui's pointer is in, and takes the pointer position from the real mouse (`SDL_GetGlobalMouseState`) at every
+frame while no button is down, so pushed pointer events are discarded. Moving the real pointer onto a test window would take it
+from the person using the machine, so widgets are driven with the keyboard navigation instead (the same widget code runs).
+`--settings-script` (`display.md`) sets settings at frames as a menu would. The unit-level checks are in `--selftest`
+(`port_selftest_menu.c`).
+
+## Verification
+
+* `--selftest`: 353 checks, 0 failures (72 are new): the settings round trip through the file (audio, graphics, deadzone, menu
+  key, key and pad bindings, enum written by name, floats), a forced value kept out of the file, the restart flag, the volume gains,
+  bindings applied to the PAD layer by real SDL key events (rebind, swap, mouse button, clear, save, reset to defaults), the
+  rebinding capture (the press does not reach the game; Esc; the wrong kind of input; the menu key), an open menu and a focused
+  text field keeping Space and Enter from the game, the toggle key (repeat ignored, rebound), the gamepad shortcut's timer, the
+  script parser, the diagnostic switches, and a virtual gamepad for the gamepad paths (`input.md`).
+* Screenshots of every tab over the title, the first map's HUD and the battle demo (`PORT_SEED=1`), at 4:3 (1280x960) and 16:9
+  wide (1600x900), one contact sheet per tab: `%LOCALAPPDATA%/Temp/ps/fbkn_shots/matrix/sheet_<tab>.png` (game content: not in the
+  repository).
+* The graphics options (`graphics.*`) were run live and from the command line: 1x and area filter change the picture, 2x at a
+  1280x960 window is identical to the native render, MSAA 4x changes the edges, VSync on runs; none crashes.
+* Volume: dumps of the title audio (`audio.md`, "Volume").
+* A 14,000-frame story run that opens and closes the menu every 11 frames (tabs cycled, keyboard navigation inside), and a
+  38,500-frame story run with 30,000 frames of random pad input and the menu closed: see the report.
+
+## Not verified
+
+* A real mouse in the menu (hover, click, drag, scroll): ImGui's SDL3 backend and Aurora's input layers are used unmodified, but no
+  script can drive them (above) and nobody used a mouse on it.
+* A real gamepad: its own mapping for its type, rumble, hot-plugging while the menu is open. Everything gamepad-related was run
+  with an SDL virtual gamepad (`SDL_AttachVirtualJoystick`, a standard-layout device): the PAD layer and the settings' overrides,
+  the rebind capture, the deadzone and the Back shortcut in `--selftest`, and in a paced run of the real frame loop (`vpad=` ops)
+  holding Back for a second opened the menu, three D-pad presses moved ImGui's navigation cursor down to the "Exact size" field,
+  and holding Back again closed it.
+* High-DPI displays (the layout follows the window height in SDL window units); fonts other than Segoe UI and platforms other than
+  Windows (the screenshot item needs Windows; the rest is cross-platform code that was only built here).
+* Fullscreen on the primary monitor (only the second monitor was used).
+* MSAA 2x and 8x (4x was run), VSync's effect on tearing, and the internal resolution in every scene (the title and the 16:9
+  title were compared).
+* Alt+Enter while the menu is open: ImGui's keyboard navigation may focus the menu bar when Alt is released.
+* The Developer tab's PrintWindow screenshot while the window is covered by another (the compositor draws it anyway) or minimised
+  (it fails and says so).

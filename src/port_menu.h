@@ -34,7 +34,8 @@ void port_menu_init(void);
 /* --menu-script "FRAME:op[=arg],...": a test hook that drives the menu at game frames. Ops: open, close, toggle, tab=<name>,
  * panel=0|1, key=<scancode name>[:up|:down] (a synthetic key press and release two frames later, or just one of them: arrows and
  * Enter drive the widgets through ImGui's keyboard navigation; there is no scripted mouse, see settings-menu.md), capture=<slot>:<kb|pad> (the slot id
- * of a binding such as a, start, lstick_up, or menu for the menu key), cancel, toast=<text>, shot (the menu's Take screenshot).
+ * of a binding such as a, start, lstick_up, or menu for the menu key), cancel, toast=<text>, shot (the menu's Take screenshot),
+ * vpad=attach|detach|down:<button>|up:<button> (a virtual SDL gamepad for runs without hardware; buttons by SDL name: back, a, dpdown).
  * Returns 0, or -1 with a message in err. */
 int port_menu_set_script(const char* text, char* err, int errlen);
 
@@ -74,6 +75,8 @@ int port_menu_test_capturing(void);
 void port_menu_test_pump(void);
 /* The gamepad shortcut's hold timer over a sequence of (pressed, seconds) steps; returns how many times it fired. */
 int port_menu_test_back_hold(const int* pressed, const double* seconds, int steps);
+/* Whether the gamepad shortcut sees a Back button held on any connected gamepad (the SDL poll behind it). */
+int port_menu_test_gamepad_back(void);
 /* The scancode the menu key resolves to (0 if none). */
 int port_menu_test_toggle_scancode(void);
 

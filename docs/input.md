@@ -1,8 +1,10 @@
-# Input: keyboard layout and scripted input
+# Input: bindings, rebinding and scripted input
 
-State (2026-10-08): the game reads pad port 0 from Aurora's PAD layer. A default keyboard layout is bound at start-up,
-and `--input-script` injects timed events at the PAD source for runs without a human. Both sit below `PADRead`; no
-game state is touched above it. A full mouse and keyboard feature (rebinding UI, mouse pointer) is later work.
+State (2026-10-09): the game reads pad port 0 from Aurora's PAD layer. The keyboard layout below is the default of a set of
+settings (`input.key.*`, `input.pad.*`, `input.deadzone*`): the settings menu's Controls tab rebinds every GameCube input on the
+keyboard (and mouse buttons) and on a gamepad, and the bindings are saved in `yugioh_fk.ini` ("Bindings as settings" below).
+`--input-script` injects timed events at the PAD source for runs without a human. All of it sits below `PADRead`; no game state is
+touched above it. A mouse pointer for the game's own menus is later work.
 
 ## How the game reads the pad
 
@@ -16,8 +18,9 @@ source has no default bindings (every key is `PAD_KEY_INVALID`).
 ## Default keyboard layout (port 0)
 
 `port_input_init()` (`port/src/port_input.c`, called from `pc_main.c` right after `aurora_initialize`) calls `PADInit()`
-(the game's own `HSD_PadInit` calls it again later: a no-op) and binds, unless the user's saved bindings
-(`keyboard_bindings.dat` in Aurora's user path) already define a keyboard for port 0:
+(the game's own `HSD_PadInit` calls it again later: a no-op) and applies the bindings of the settings to port 0. Aurora's own
+`keyboard_bindings.dat` is no longer consulted for the result (the settings are the one store; before the menu the layout was
+only bound when that file did not define a keyboard). The defaults:
 
 | GameCube | Key |
 |---|---|
@@ -38,6 +41,34 @@ game's analog reads see. Opposite keys on one axis cancel. A connected gamepad (
 default mapping and the keyboard is an additional source for port 0. The layout follows the one in Aurora's own pad
 adapter test (A on Space, START on Enter, Tab for Z, Q and E for L and R, arrows, WASD, IJKL), with Left Shift for B and
 F, R for X and Y (the test uses the mouse for B).
+
+## Bindings as settings (2026-10-09, `settings-menu.md`)
+
+Twenty GameCube inputs ("slots": A B X Y Z L R START, the four D-pad directions, the four directions of the main stick and of the
+C-stick) each have two settings, a keyboard one and a gamepad one (`port_input.c`, table `k_slots`):
+
+* `input.key.<slot>` (`a`, `start`, `dpad_up`, `lstick_left`, `cstick_down`, ...): an SDL scancode name (`Space`, `Left Shift`,
+  `Return`, `F5`; `SDL_GetScancodeName` and `SDL_GetScancodeFromName`, so independent of the keyboard layout), `Mouse1` to `Mouse5` for
+  a mouse button (Aurora's `-(button + 1)` encoding), or empty for none. A stick direction is a full deflection.
+* `input.pad.<slot>`: empty = the controller type's own mapping in Aurora (for example `a` is the south button; the L and R
+  slots default to the analog triggers), or an SDL gamepad button name (`a`, `x`, `leftshoulder`, `dpup`, `back`...), or an axis name
+  with a sign for an analog source (`lefty-`, `lefttrigger+`; in SDL's y axis negative is up). A button slot accepts a button (and
+  L and R also a trigger axis, which then replaces the digital press); a stick direction accepts an axis or a button.
+* `input.deadzone`, `input.deadzone_c`: the deadzone of the main and C stick as a fraction of full travel (default 0.2441 =
+  Aurora's 8000/32767; the keyboard has none).
+
+`port_input_begin_frame` re-applies them to Aurora (`PADSetKeyButtonBindings`, `PADSetKeyAxisBindings`, `PADRestoreDefaultMapping` then
+`PADSetButtonMapping` and `PADSetAxisMapping` for the overrides, `PADGetDeadZones`) whenever the settings generation, the number of
+controllers or the name of port 0's controller changes, so a rebind takes effect at the next frame and a controller plugged in later
+gets the saved overrides. Two inputs never share a key or a pad input through the menu: taking one swaps (`port_input_assign`).
+`PADBlockInput` (Aurora) is what pauses the pad while the menu is open (`port_input_set_blocked`).
+
+Verification: `--selftest` drives all of it with real SDL key events and an **SDL virtual gamepad** (`SDL_AttachVirtualJoystick`, no
+hardware): the default layout, a rebind and its swap, a mouse button as a binding, clearing, saving to the file and reading it back,
+reset to defaults, the capture ("press the key") for keyboard and gamepad including Esc and the wrong kind of input, that the captured
+press does not reach the game, a gamepad rebind applied to the connected controller (west button becomes A and the old owner takes
+the south button), a button for L, a button for a stick direction, the deadzone (55 percent push seen at the default, not at 60
+percent) and the controller going away.
 
 ## Alt+Enter and a scripted pad (2026-10-09, `display.md`)
 

@@ -25,6 +25,33 @@ python port/tools/pcbuild.py ... build yugioh_fk
 yugioh_fk.exe --disc <image> --input-script "150:START/3" --audio-wav title.wav          (title: START at frame 150 starts the jingle)
 ```
 
+## Volume (settings menu, 2026-10-09)
+
+Four settings (`port_settings.h`; the Audio tab of the settings menu is their UI, `settings-menu.md`): `audio.master` (0 to 100,
+percent), `audio.music`, `audio.sfx` (the same), `audio.mute` (bool). They apply live, are saved in `yugioh_fk.ini`, and a flag or
+`PORT_AUDIO_MASTER` and friends can force them for a run. The default is 100, 100, 100 and off, and at the defaults every sample
+is bit for bit what it was before the settings existed.
+
+* **Master and mute** multiply the whole AX mix in `port_audio_ax_frame` (`audio_out.cpp`), before the clip to 16 bits, so a WAV dump
+  shows them (the dump is the output, not the raw mix). Mute is a master gain of 0 (the game's sound keeps running underneath).
+  The gain is linear in amplitude (50 percent is half the amplitude, -6 dB), the same law as the driver's own volumes.
+* **The music / sound-effect split is the sound driver's own classification of its voices.** Every voice in the driver's table
+  (`SndVoice::flags`, `include/sound/driver_state.h`) carries `SND_VF_STREAM_MASK` (0x180000: a streamed sound from `str.pac`: the
+  title jingle, the map and battle music, the fanfares) or `SND_VF_GROUP_MASK` (0x600000: a one-shot of a group bank from
+  `grp.pac`: menu sounds, attacks, hits, monster cries). `port_snd_voice_kinds` (`snd_host.cpp`) maps the driver's voice table to the AX
+  voice indices; `port_ax_step` (`snd_ax.cpp`) renders a voice whose kind has a gain other than 1.0 into scratch buffers and adds
+  them scaled, so voices at gain 1.0 take the exact same float additions as before. A voice remembers its last kind for the
+  de-pop tail after the driver has let go of it. A voice the driver does not list (not expected) is left at gain 1. The driver's
+  own master volumes (`volume_a/b/c`, which the game's sound options and fades change) are separate and untouched.
+* Streamed voices that are not music (if `str.pac` holds spoken lines or jingles, they count as music) are the one place the
+  split can differ from a listener's idea of it; nothing in the bank headers says more than "stream".
+
+Checked with WAV dumps (`PORT_TURBO=1`, title: START at frame 150 starts the jingle, A at 480 and 560 play the "decide" sound):
+this build at the default volumes against the build before the menu: identical SHA-1 (810,560 frames); `audio.music=50`: the dump's
+RMS 0.62 of the default (the jingle halved, the sounds not); `audio.sfx=0` / `audio.music=0`: only the music / only the sounds, and
+their sum equals the default dump to within 1 LSB (so every voice is in exactly one class); `audio.master=50`: every sample half
+(within 0.5 LSB); `audio.mute`: silence. These need no device; with a device the same gains reach the SDL stream.
+
 ## The pipeline
 
 ```

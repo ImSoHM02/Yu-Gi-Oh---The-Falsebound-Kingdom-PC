@@ -752,7 +752,7 @@ void draw_panel()
     }
     ImGui::SetNextWindowPos(ImVec2(10.0f * s, bar_h + 10.0f * s), ImGuiCond_Appearing);
     ImGui::SetNextWindowSize(ImVec2(std::min(700.0f * s, io.DisplaySize.x - 20.0f * s),
-                                    std::min(560.0f * s, io.DisplaySize.y - bar_h - 20.0f * s)),
+                                    std::min(610.0f * s, io.DisplaySize.y - bar_h - 20.0f * s)),
                              ImGuiCond_Appearing);
     ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f * s, 260.0f * s), ImVec2(io.DisplaySize.x, io.DisplaySize.y));
     if (ImGui::Begin("Settings", &g_shared.panel, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
@@ -956,7 +956,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD };
 
 struct ScriptItem {
     int frame;
@@ -982,6 +982,45 @@ void push_key(SDL_Scancode sc, bool down)
     SDL_PushEvent(&e);
 }
 
+/* A virtual SDL gamepad for runs without hardware (vpad=attach|detach|down:<button>|up:<button>): the same controller path as a real
+ * device (Aurora's PAD layer, ImGui's gamepad navigation, the Back-button shortcut). Background events are allowed so that a test
+ * window without the focus still gets them. */
+SDL_JoystickID g_vpad_id;
+SDL_Joystick* g_vpad;
+
+void vpad_op(const char* text)
+{
+    if (strcmp(text, "attach") == 0) {
+        SDL_VirtualJoystickDesc desc;
+
+        if (g_vpad != nullptr) {
+            return;
+        }
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.name = "Script gamepad";
+        aurora_set_background_input(true);
+        g_vpad_id = SDL_AttachVirtualJoystick(&desc);
+        g_vpad = g_vpad_id != 0 ? SDL_OpenJoystick(g_vpad_id) : nullptr;
+        printf("[menu] virtual gamepad %s\n", g_vpad != nullptr ? "attached" : "could not be attached");
+    } else if (strcmp(text, "detach") == 0) {
+        if (g_vpad != nullptr) {
+            SDL_CloseJoystick(g_vpad);
+            SDL_DetachVirtualJoystick(g_vpad_id);
+            g_vpad = nullptr;
+        }
+    } else if (g_vpad != nullptr) {
+        bool down = strncmp(text, "down:", 5) == 0;
+        SDL_GamepadButton b = SDL_GetGamepadButtonFromString(text + (down ? 5 : 3));
+
+        if (b != SDL_GAMEPAD_BUTTON_INVALID) {
+            SDL_SetJoystickVirtualButton(g_vpad, (int)b, down);
+        }
+    }
+}
+
 void run_script(int frame)
 {
     for (ScriptItem& it : g_script) {
@@ -998,6 +1037,7 @@ void run_script(int frame)
             open_tab(it.a);
             break;
         case OP_PANEL: g_shared.panel = it.a != 0; break;
+        case OP_VPAD: vpad_op(it.text); break;
         case OP_KEY_DOWN: push_key((SDL_Scancode)it.a, true); break;
         case OP_KEY_UP: push_key((SDL_Scancode)it.a, false); break;
         case OP_CAPTURE: controls_begin_capture(it.a, it.b != 0); break;
@@ -1060,6 +1100,18 @@ int port_menu_set_script(const char* text, char* err, int errlen)
             }
             if (it.a < 0) {
                 snprintf(err, (size_t)errlen, "menu script: unknown tab '%s' (graphics audio controls enhancements mods developer help)", arg);
+                return -1;
+            }
+        } else if (strcmp(op, "vpad") == 0) {
+            it.op = OP_VPAD;
+            snprintf(it.text, sizeof(it.text), "%s", arg);
+            if (strcmp(arg, "attach") != 0 && strcmp(arg, "detach") != 0 && strncmp(arg, "down:", 5) != 0 &&
+                strncmp(arg, "up:", 3) != 0) {
+                snprintf(err, (size_t)errlen, "menu script: vpad expects attach, detach, down:<button> or up:<button> (SDL gamepad button names)");
+                return -1;
+            }
+            if (arg[0] == 'd' && arg[1] == 'o' && SDL_GetGamepadButtonFromString(arg + 5) == SDL_GAMEPAD_BUTTON_INVALID) {
+                snprintf(err, (size_t)errlen, "menu script: unknown gamepad button '%s'", arg + 5);
                 return -1;
             }
         } else if (strcmp(op, "panel") == 0) {
@@ -1303,6 +1355,11 @@ extern "C" int port_menu_test_back_hold(const int* pressed, const double* second
         fired += back_hold_step(b, pressed[i] != 0, seconds[i]) ? 1 : 0;
     }
     return fired;
+}
+
+extern "C" int port_menu_test_gamepad_back(void)
+{
+    return gamepad_back_pressed() ? 1 : 0;
 }
 
 extern "C" int port_menu_test_toggle_scancode(void)
