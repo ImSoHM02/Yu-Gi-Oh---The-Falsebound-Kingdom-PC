@@ -40,6 +40,7 @@ void port_GXSetProjection(f32 mtx[4][4], GXProjectionType type);
 void port_GXSetViewport(f32 left, f32 top, f32 width, f32 height, f32 nearz, f32 farz);
 void port_GXSetScissor(u32 left, u32 top, u32 width, u32 height);
 void port_GXGetProjectionv(f32* p);
+void port_GXBegin(GXPrimitive type, GXVtxFmt fmt, u16 nverts); /* draw-order barrier of the HUD layer: port_hud_barrier.h */
 
 #ifdef __cplusplus
 }
@@ -53,6 +54,7 @@ void port_GXGetProjectionv(f32* p);
 #define GXSetViewport port_GXSetViewport
 #define GXSetScissor port_GXSetScissor
 #define GXGetProjectionv port_GXGetProjectionv
+#define GXBegin port_GXBegin
 
 /* PORT_TRACE_GX3D: logging wrappers for the state calls of 3D drawing (port/include/port_gx3d.h, C only). */
 #include "port_gx3d.h"

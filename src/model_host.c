@@ -58,10 +58,14 @@
 #define HSD_ArchiveParse port_HSD_ArchiveParse
 #define HSD_ArchiveGetPublicAddress port_HSD_ArchiveGetPublicAddress
 #define game_free port_model_game_free
+/* fn_80097118 (the visibility test of a model's bounding sphere) projects with fn_800A2768, its only use in this unit; the
+ * redirected version widens the accepted x range on a widescreen display (port_widescreen_game.c). */
+#define fn_800A2768 port_cull_project
 #include "../../src/game/model.c"
 #undef HSD_ArchiveParse
 #undef HSD_ArchiveGetPublicAddress
 #undef game_free
+#undef fn_800A2768
 
 void game_free(void* ptr);
 

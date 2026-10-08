@@ -19,12 +19,14 @@
 #include <dolphin/gx.h>
 
 #include "crash_handler.h"
+#include "port_hud_barrier.h"
 
-/* port/include/dolphin/gx.h redirects these four to the port_GX* functions below; here the real ones are needed. */
+/* port/include/dolphin/gx.h redirects these to the port_GX* functions below; here the real ones are needed. */
 #undef GXSetProjection
 #undef GXSetViewport
 #undef GXSetScissor
 #undef GXGetProjectionv
+#undef GXBegin
 
 /* ---- state ------------------------------------------------------------------------------------------------------- */
 
@@ -39,6 +41,8 @@ typedef struct Cluster {
     Box b;
     PortAnchor anchor;
 } Cluster;
+
+int port_hud_pending; /* port_hud_barrier.h */
 
 static struct {
     int wide;        /* setting: display.aspect is wide */
@@ -64,6 +68,7 @@ static struct {
     int scene;
     int frame;
     int forced;        /* a port_display_hud_force_begin is open */
+    int defer_all;     /* PORT_DEFER_HUD=1: defer the prims of the HUD pass even when nothing is anchored (a test of the deferral) */
 } G = { .anchor = PORT_ANCHOR_TRACK };
 
 static int trace_display(void)
@@ -185,6 +190,7 @@ static void set_hud_mapping(PortAnchor anchor, int clip)
 
 void port_GXSetProjection(f32 mtx[4][4], GXProjectionType type)
 {
+    port_hud_barrier();
     memcpy(G.base, mtx, sizeof(G.base));
     G.ptype = type;
     G.have_proj = 1;
@@ -200,6 +206,7 @@ void port_GXSetViewport(f32 left, f32 top, f32 width, f32 height, f32 nearz, f32
 {
     int full = width >= 600.0f && left <= 20.0f;
 
+    port_hud_barrier();
     G.vp[0] = left, G.vp[1] = top, G.vp[2] = width, G.vp[3] = height, G.vp[4] = nearz, G.vp[5] = farz;
     G.have_vp = 1;
     if (trace_display() && !full) {
@@ -230,9 +237,17 @@ void port_GXSetViewport(f32 left, f32 top, f32 width, f32 height, f32 nearz, f32
 
 void port_GXSetScissor(u32 left, u32 top, u32 width, u32 height)
 {
+    port_hud_barrier();
     G.sc[0] = left, G.sc[1] = top, G.sc[2] = width, G.sc[3] = height;
     G.have_sc = 1;
     send_scissor();
+}
+
+/* Every draw of the game that is not a prim of the 2D layer starts with GXBegin: it must come after the prims waiting. */
+void port_GXBegin(GXPrimitive type, GXVtxFmt fmt, u16 nverts)
+{
+    port_hud_barrier();
+    GXBegin(type, fmt, nverts);
 }
 
 /* The game reads its own projection back (camera.c fn_80093180, for the effect modules): give it what it set. */
@@ -249,6 +264,11 @@ void port_GXGetProjectionv(f32* p)
     p[4] = G.ptype == GX_PERSPECTIVE ? G.base[1][2] : G.base[1][3];
     p[5] = G.base[2][2];
     p[6] = G.base[2][3];
+}
+
+float port_display_wide_factor(void)
+{
+    return G.active ? G.a : 1.0f;
 }
 
 /* ---- per frame -------------------------------------------------------------------------------------------------------- */
@@ -270,32 +290,63 @@ void port_display_gx_frame(int game_frame, int wide, int hud_edges)
         printf("[display] widescreen correction %s (framebuffer %ux%u, 4:3 share %.3f)\n", G.active ? "on" : "off", w, h,
                (double)G.a);
     }
+    if (G.defer_all == 0) {
+        const char* v = getenv("PORT_DEFER_HUD");
+
+        G.defer_all = v != NULL && v[0] != '\0' && v[0] != '0' ? 1 : -1;
+    }
 }
 
 /* ---- the HUD rule ----------------------------------------------------------------------------------------------------- */
 
 /*
  * Every prim of the HUD pass gets an anchor. Three things decide it, in this order:
- *   1. Solid fills that cover the width (fades, letterbox bars) and screen captures stretch over the whole screen.
- *   2. A full-screen *picture* (a 640x480 texture: a backdrop of a menu or of a story scene) keeps its aspect and sits in the
- *      middle. Seeing one marks the whole screen as composed for that picture: everything else on it stays in the middle too
- *      (a menu's frames, 3D previews and text were laid out against the picture and against 3D models that the camera places
- *      for 4:3), while fades still cover the whole screen.
+ *   1. Solid fills that cover the width (fades, letterbox bars) and screen captures stretch over the whole screen; a low
+ *      resolution full-screen texture (the title's vignette) is a fill too.
+ *   2. A full-screen *picture* (a 640x480 texture: the backdrop of a menu or of a story scene) keeps its aspect and sits in the
+ *      middle. A screen that has one is composed for it: everything else on that screen stays in the middle too (the frames,
+ *      text and 3D previews were laid out against the picture), while fades still cover the whole screen.
  *   3. Everything else is anchored as a group. Prims that overlap or touch form a cluster (a window frame, its text and its
  *      icons; the pieces of the logo): the cluster's bounding box decides, and all its prims get the same anchor. A cluster
  *      whose centre is in the left third sticks to the left edge, one in the right third to the right edge, the rest stays
- *      centred; a cluster almost as wide as the screen stays centred. The clusters are those of the previous pass (the prims
- *      are drawn as the game submits them, so a cluster is only known complete afterwards; the HUD changes little from one
- *      frame to the next, and a prim that no cluster of the previous pass touches falls back to the same rule on its own box).
- * display.hud_anchor = center skips step 3 (everything centred).
+ *      centred; a cluster almost as wide as the screen stays centred.
+ * display.hud_anchor = center skips step 3 (everything centred). Scenes that are one 4:3 composition (scene_composed) skip it
+ * too. Step 3 needs the whole pass in view, so on a widescreen display gxstate_host.c keeps the prims of the HUD pass and draws
+ * them together (port_display_hud_defer, _assign, _apply; port_hud_barrier.h says what flushes them early).
  */
-static Box g_rec[MAX_REC];
-static int g_rec_n;
-static Cluster g_prev[MAX_CLUSTERS];
+static Cluster g_prev[MAX_CLUSTERS]; /* the clusters of the previous batch: only for a little hysteresis */
 static int g_prev_n;
-static int g_backdrop_now; /* a picture was seen in this pass */
-static int g_backdrop;     /* a picture was seen in the previous pass: the screen is composed for it */
-static int g_hud_index;    /* prims of the current HUD pass so far (trace) */
+static int g_hud_index; /* prims of the current HUD pass so far (trace) */
+
+typedef enum Kind {
+    KIND_NORMAL,
+    KIND_FILL,    /* covers the screen: stretches */
+    KIND_PICTURE, /* full-screen picture: keeps its aspect, centred, and makes the screen composed */
+} Kind;
+
+static Kind prim_kind(const PortHudPrim* p, const char** why)
+{
+    float w = p->x1 - p->x0, h = p->y1 - p->y0;
+
+    if (!p->textured && w >= 600.0f) {
+        *why = "solid fill";
+        return KIND_FILL;
+    }
+    if (p->tex_kind == 2 && w >= 600.0f && h >= 440.0f) {
+        *why = "screen capture";
+        return KIND_FILL;
+    }
+    if (p->textured && w >= 600.0f && h >= 440.0f) {
+        if (p->tex_w >= 600) {
+            *why = "picture";
+            return KIND_PICTURE;
+        }
+        *why = "overlay"; /* a low-resolution full-screen texture (a vignette): meant to cover */
+        return KIND_FILL;
+    }
+    *why = "-";
+    return KIND_NORMAL;
+}
 
 static int boxes_touch(const Box* a, const Box* b, float margin)
 {
@@ -328,7 +379,25 @@ static PortAnchor anchor_rule(const Box* b, int previous)
     return PORT_ANCHOR_CENTER;
 }
 
+/*
+ * Scenes whose HUD is laid out as one 4:3 composition: the card menu (the team editor places 3D previews of monsters inside
+ * its frames, and the 3D camera knows nothing about them), and the story and event scenes (portrait frame, text and picture
+ * belong together). Their HUD stays in the middle, as if on a 4:3 screen; fades and screen captures still cover the screen.
+ */
+static int scene_composed(int scene)
+{
+    return scene == 1 || scene == 2 || scene == 5;
+}
+
+static const char* anchor_name(PortAnchor a)
+{
+    static const char* const names[] = { "center", "left", "right", "stretch", "track" };
+
+    return names[a];
+}
+
 static int g_parent[MAX_REC];
+static Box g_box[MAX_REC];
 
 static int uf_find(int i)
 {
@@ -341,157 +410,10 @@ static int uf_find(int i)
 
 static int cmp_x0(const void* pa, const void* pb)
 {
-    float a = g_rec[*(const int*)pa].x0, b = g_rec[*(const int*)pb].x0;
+    float a = g_box[*(const int*)pa].x0, b = g_box[*(const int*)pb].x0;
 
     return a < b ? -1 : (a > b ? 1 : 0);
 }
-
-/* At the end of a HUD pass: group the prims of the pass into clusters, for the next pass. */
-static void build_clusters(void)
-{
-    static int order[MAX_REC];
-    static Cluster next[MAX_CLUSTERS];
-    static int root_to_cluster[MAX_REC];
-    int next_n = 0;
-    int i, j;
-
-    for (i = 0; i < g_rec_n; i++) {
-        g_parent[i] = i;
-        order[i] = i;
-    }
-    qsort(order, (size_t)g_rec_n, sizeof(order[0]), cmp_x0);
-    for (i = 0; i < g_rec_n; i++) {
-        const Box* a = &g_rec[order[i]];
-
-        for (j = i + 1; j < g_rec_n; j++) {
-            const Box* b = &g_rec[order[j]];
-
-            if (b->x0 > a->x1 + 2.0f) {
-                break; /* sorted by x0: nothing further to the right can touch a */
-            }
-            if (boxes_touch(a, b, 2.0f)) {
-                int ra = uf_find(order[i]), rb = uf_find(order[j]);
-
-                if (ra != rb) {
-                    g_parent[rb] = ra;
-                }
-            }
-        }
-    }
-    for (i = 0; i < g_rec_n; i++) {
-        root_to_cluster[i] = -1;
-    }
-    for (i = 0; i < g_rec_n; i++) {
-        int r = uf_find(i);
-        Cluster* c;
-
-        if (root_to_cluster[r] < 0) {
-            if (next_n >= MAX_CLUSTERS) {
-                continue; /* more groups than expected: the rest falls back to the per-prim rule */
-            }
-            root_to_cluster[r] = next_n;
-            next[next_n].b = g_rec[i];
-            next_n++;
-            continue;
-        }
-        c = &next[root_to_cluster[r]];
-        c->b.x0 = fminf(c->b.x0, g_rec[i].x0);
-        c->b.y0 = fminf(c->b.y0, g_rec[i].y0);
-        c->b.x1 = fmaxf(c->b.x1, g_rec[i].x1);
-        c->b.y1 = fmaxf(c->b.y1, g_rec[i].y1);
-    }
-    for (i = 0; i < next_n; i++) {
-        int previous = -1;
-        float best = 0.0f;
-
-        for (j = 0; j < g_prev_n; j++) {
-            float o = overlap_area(&next[i].b, &g_prev[j].b);
-
-            if (o > best) {
-                best = o;
-                previous = (int)g_prev[j].anchor;
-            }
-        }
-        next[i].anchor = anchor_rule(&next[i].b, previous);
-    }
-    memcpy(g_prev, next, sizeof(next[0]) * (size_t)next_n);
-    g_prev_n = next_n;
-}
-
-static const char* anchor_name(PortAnchor a)
-{
-    static const char* const names[] = { "center", "left", "right", "stretch", "track" };
-
-    return names[a];
-}
-
-/*
- * Scenes whose HUD is laid out as one 4:3 composition: the card menu (the team editor places 3D previews of monsters inside
- * its frames, and the 3D camera knows nothing about them), and the story and event scenes (portrait frame, text and picture
- * belong together). Their HUD stays in the middle, as if on a 4:3 screen; fades and screen captures still cover the screen.
- */
-static int scene_composed(int scene)
-{
-    return scene == 1 || scene == 2 || scene == 5;
-}
-
-/* Picks the anchor of a prim of the HUD pass and records it for the clusters of the next pass. */
-static PortAnchor classify_prim(const PortHudPrim* p, int* clip, const char** why)
-{
-    float w = p->x1 - p->x0, h = p->y1 - p->y0;
-    Box b = { p->x0, p->y0, p->x1, p->y1 };
-    PortAnchor anchor;
-    int i, best_i = -1;
-    float best = 0.0f;
-
-    *clip = 1;
-    if (!p->textured && w >= 600.0f) {
-        *why = "solid fill";
-        *clip = 0;
-        return PORT_ANCHOR_STRETCH;
-    }
-    if (p->tex_kind == 2 && w >= 600.0f && h >= 440.0f) {
-        *why = "screen capture";
-        *clip = 0;
-        return PORT_ANCHOR_STRETCH;
-    }
-    if (p->textured && w >= 600.0f && h >= 440.0f) {
-        if (p->tex_w >= 600) {
-            g_backdrop_now = 1;
-            *why = "picture";
-            return PORT_ANCHOR_CENTER;
-        }
-        *why = "overlay";
-        *clip = 0;
-        return PORT_ANCHOR_STRETCH; /* a low-resolution full-screen texture (a vignette): meant to cover */
-    }
-    if (g_rec_n < MAX_REC) {
-        g_rec[g_rec_n++] = b;
-    }
-    if (!G.edges || g_backdrop || scene_composed(G.scene)) {
-        *why = !G.edges ? "hud centered" : "composed screen";
-        return PORT_ANCHOR_CENTER;
-    }
-    b.x0 -= 1.0f, b.x1 += 1.0f, b.y0 -= 1.0f, b.y1 += 1.0f;
-    for (i = 0; i < g_prev_n; i++) {
-        float o = overlap_area(&b, &g_prev[i].b);
-
-        if (o > best) {
-            best = o;
-            best_i = i;
-        }
-    }
-    if (best_i >= 0) {
-        *why = "cluster";
-        anchor = g_prev[best_i].anchor;
-    } else {
-        *why = "new";
-        anchor = anchor_rule(&b, -1);
-    }
-    return anchor;
-}
-
-/* ---- passes and prims ---------------------------------------------------------------------------------------- */
 
 static int trace_hud_frame(void)
 {
@@ -511,6 +433,155 @@ static int trace_hud_frame(void)
     return first >= 0 && G.frame >= first && G.frame <= last;
 }
 
+static void trace_prim_line(const PortHudPrim* p, PortAnchor anchor, const char* why)
+{
+    char caller[96];
+
+    port_symbol_name(p->caller, caller, (int)sizeof(caller));
+    printf("[hud] f%d p%d #%d type %d (%.1f,%.1f)-(%.1f,%.1f) w%.1f h%.1f n%d L%d  tex %s %dx%d fmt %d mtx %d flags %05X -> %s (%s) from %s\n",
+           G.frame, (int)G.pass, g_hud_index, p->type, p->x0, p->y0, p->x1, p->y1, p->x1 - p->x0, p->y1 - p->y0, p->count,
+           p->layers, p->tex_kind == 0 ? "-" : (p->tex_kind == 2 ? "efb" : "file"), p->tex_w, p->tex_h, p->tex_fmt, p->pos_mtx,
+           (unsigned)p->flags, G.pass == PORT_PASS_HUD ? anchor_name(anchor) : "-", why, caller);
+    g_hud_index++;
+}
+
+int port_display_hud_defer(void)
+{
+    if (G.pass != PORT_PASS_HUD || G.forced) {
+        return 0;
+    }
+    return (G.active && G.edges && !scene_composed(G.scene)) || G.defer_all > 0;
+}
+
+/* Anchors for the n prims of a batch (see the rule above). */
+void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
+{
+    static int order[MAX_REC];
+    static int root_to_cluster[MAX_REC];
+    static Cluster next[MAX_CLUSTERS];
+    static int box_of[MAX_REC]; /* batch index -> box index, or -1 */
+    static const char* why[MAX_REC];
+    int nbox = 0, next_n = 0, picture = 0;
+    int i, j;
+
+    if (n > MAX_REC) {
+        n = MAX_REC; /* gxstate_host.c flushes before this */
+    }
+    for (i = 0; i < n; i++) {
+        Kind k = prim_kind(&prims[i], &why[i]);
+
+        box_of[i] = -1;
+        if (k == KIND_FILL) {
+            out[i] = PORT_ANCHOR_STRETCH;
+        } else if (k == KIND_PICTURE) {
+            out[i] = PORT_ANCHOR_CENTER;
+            picture = 1;
+        } else {
+            out[i] = PORT_ANCHOR_CENTER;
+            box_of[i] = nbox;
+            g_box[nbox].x0 = prims[i].x0, g_box[nbox].y0 = prims[i].y0;
+            g_box[nbox].x1 = prims[i].x1, g_box[nbox].y1 = prims[i].y1;
+            nbox++;
+        }
+    }
+    if (!G.edges || picture || scene_composed(G.scene)) {
+        for (i = 0; i < n; i++) {
+            if (box_of[i] >= 0) {
+                why[i] = !G.edges ? "hud centered" : "composed screen";
+            }
+        }
+    } else {
+        for (i = 0; i < nbox; i++) {
+            g_parent[i] = i;
+            order[i] = i;
+        }
+        qsort(order, (size_t)nbox, sizeof(order[0]), cmp_x0);
+        for (i = 0; i < nbox; i++) {
+            const Box* a = &g_box[order[i]];
+
+            for (j = i + 1; j < nbox; j++) {
+                const Box* b = &g_box[order[j]];
+
+                if (b->x0 > a->x1 + 2.0f) {
+                    break; /* sorted by x0: nothing further to the right can touch a */
+                }
+                if (boxes_touch(a, b, 2.0f)) {
+                    int ra = uf_find(order[i]), rb = uf_find(order[j]);
+
+                    if (ra != rb) {
+                        g_parent[rb] = ra;
+                    }
+                }
+            }
+        }
+        for (i = 0; i < nbox; i++) {
+            root_to_cluster[i] = -1;
+        }
+        for (i = 0; i < nbox; i++) {
+            int r = uf_find(i);
+            Cluster* c;
+
+            if (root_to_cluster[r] < 0) {
+                if (next_n >= MAX_CLUSTERS) {
+                    continue;
+                }
+                root_to_cluster[r] = next_n;
+                next[next_n].b = g_box[i];
+                next_n++;
+                continue;
+            }
+            c = &next[root_to_cluster[r]];
+            c->b.x0 = fminf(c->b.x0, g_box[i].x0);
+            c->b.y0 = fminf(c->b.y0, g_box[i].y0);
+            c->b.x1 = fmaxf(c->b.x1, g_box[i].x1);
+            c->b.y1 = fmaxf(c->b.y1, g_box[i].y1);
+        }
+        for (i = 0; i < next_n; i++) {
+            int previous = -1;
+            float best = 0.0f;
+
+            for (j = 0; j < g_prev_n; j++) {
+                float o = overlap_area(&next[i].b, &g_prev[j].b);
+
+                if (o > best) {
+                    best = o;
+                    previous = (int)g_prev[j].anchor;
+                }
+            }
+            next[i].anchor = anchor_rule(&next[i].b, previous);
+        }
+        for (i = 0; i < n; i++) {
+            if (box_of[i] >= 0) {
+                int c = root_to_cluster[uf_find(box_of[i])];
+
+                if (c >= 0) {
+                    out[i] = next[c].anchor;
+                    why[i] = "cluster";
+                } else {
+                    out[i] = anchor_rule(&g_box[box_of[i]], -1);
+                    why[i] = "too many clusters";
+                }
+            }
+        }
+        memcpy(g_prev, next, sizeof(next[0]) * (size_t)next_n);
+        g_prev_n = next_n;
+    }
+    if (trace_hud_frame()) {
+        for (i = 0; i < n; i++) {
+            trace_prim_line(&prims[i], out[i], why[i]);
+        }
+    }
+}
+
+void port_display_hud_apply(PortAnchor anchor)
+{
+    if (G.active) {
+        set_hud_mapping(anchor, anchor == PORT_ANCHOR_CENTER);
+    }
+}
+
+/* ---- passes and prims ---------------------------------------------------------------------------------------- */
+
 void port_display_set_scene(int scene)
 {
     G.scene = scene;
@@ -523,16 +594,11 @@ PortPass port_display_pass(void)
 
 void port_display_set_pass(PortPass pass)
 {
-    if (G.pass == PORT_PASS_HUD && pass != PORT_PASS_HUD) {
-        build_clusters();
-        g_backdrop = g_backdrop_now;
-    }
+    port_hud_barrier(); /* prims still waiting belong to the pass that is ending */
+    G.pass = pass;
     if (pass == PORT_PASS_HUD) {
-        g_rec_n = 0;
-        g_backdrop_now = 0;
         g_hud_index = 0;
     }
-    G.pass = pass;
     set_hud_mapping(PORT_ANCHOR_TRACK, 0);
 }
 
@@ -572,22 +638,24 @@ static void trace_big_prim(const PortHudPrim* p)
     }
 }
 
+/*
+ * A prim that is drawn at once (everything outside the deferral: the 3D passes, composed scenes, display modes without
+ * anchoring). In the HUD pass fills stretch and everything else stays in the middle.
+ */
 void port_display_hud_prim_begin(const PortHudPrim* p)
 {
     PortAnchor anchor = PORT_ANCHOR_TRACK;
-    int clip = 0;
     const char* why = "-";
 
     trace_big_prim(p);
     if (G.pass == PORT_PASS_HUD && !G.forced) {
-        anchor = classify_prim(p, &clip, &why);
-        if (!G.edges && anchor != PORT_ANCHOR_STRETCH) {
-            anchor = PORT_ANCHOR_CENTER;
+        Kind k = prim_kind(p, &why);
+
+        anchor = k == KIND_FILL ? PORT_ANCHOR_STRETCH : PORT_ANCHOR_CENTER;
+        if (why[0] == '-') {
+            why = !G.edges ? "hud centered" : "composed screen";
         }
-        clip = anchor == PORT_ANCHOR_CENTER; /* only what stays in the middle is held to the 4:3 area */
-        if (G.active) {
-            set_hud_mapping(anchor, clip);
-        }
+        port_display_hud_apply(anchor);
     } else if (G.pass != PORT_PASS_NONE && !G.forced && p->x1 - p->x0 > 10000.0f) {
         /* the screen-covering quads of the 3D passes (screen captures, dimming: +-8283 wide) */
         anchor = PORT_ANCHOR_STRETCH;
@@ -597,15 +665,8 @@ void port_display_hud_prim_begin(const PortHudPrim* p)
         }
     }
     if (trace_hud_frame()) {
-        char caller[96];
-
-        port_symbol_name(p->caller, caller, (int)sizeof(caller));
-        printf("[hud] f%d p%d #%d type %d (%.1f,%.1f)-(%.1f,%.1f) w%.1f h%.1f n%d L%d  tex %s %dx%d fmt %d mtx %d flags %05X -> %s (%s) from %s\n",
-               G.frame, (int)G.pass, g_hud_index, p->type, p->x0, p->y0, p->x1, p->y1, p->x1 - p->x0, p->y1 - p->y0, p->count,
-               p->layers, p->tex_kind == 0 ? "-" : (p->tex_kind == 2 ? "efb" : "file"), p->tex_w, p->tex_h, p->tex_fmt, p->pos_mtx,
-               (unsigned)p->flags, G.pass == PORT_PASS_HUD ? anchor_name(anchor) : "-", why, caller);
+        trace_prim_line(p, anchor, why);
     }
-    g_hud_index++;
 }
 
 void port_display_hud_prim_end(void)
@@ -617,6 +678,7 @@ void port_display_hud_prim_end(void)
 
 void port_display_hud_force_begin(PortAnchor anchor)
 {
+    port_hud_barrier();
     G.forced = 1;
     if (G.active) {
         set_hud_mapping(anchor, anchor == PORT_ANCHOR_CENTER);

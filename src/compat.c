@@ -14,6 +14,7 @@
 
 #include "dat_convert.h"
 #include "port_display_gx.h"
+#include "port_hud_barrier.h"
 
 #undef GXSetArray
 #undef GXCallDisplayList
@@ -107,6 +108,7 @@ void port_gx_dl_stats(unsigned* calls, unsigned* stale)
 void port_GXCallDisplayList(const void* list, u32 nbytes)
 {
     g_dl_calls++;
+    port_hud_barrier(); /* HUD prims that are waiting come first */
     port_display_note_draw("display list");
     if (port_gx3d_active) {
         port_gx3d_log("GXCallDisplayList %p %u bytes", list, (unsigned)nbytes);

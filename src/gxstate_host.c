@@ -26,18 +26,53 @@ u8* fn_800A0A5C_decomp(u8* cursor, GfxPrim* prim, GfxOT* ot, u32 prio);
 void fn_800A0BE4_decomp(GfxPrim* prim, GfxOT* ot, u32 prio);
 s32 fn_8009FB84_decomp(GXColor* color, f32 x, f32 y);
 s32 fn_8009FCE8_decomp(s32 blend, GXColor* color);
+/* The entry points that other units use to change GX state or to draw or capture something that is not a prim: on a widescreen
+ * display they must see the HUD prims that are waiting drawn first (port_hud_barrier.h). */
+void fn_8009FEF0_decomp(s32 mode);
+void fn_800A0000_decomp(s32 dither);
+void fn_800A00FC_decomp(s32 width, s32 offs);
+void fn_800A0300_decomp(uintptr_t alpha);
+void fn_800A0480_decomp(uintptr_t color);
+void fn_800A1A44_decomp(s32 flush);
+void fn_800A1A78_decomp(void);
+void fn_800A1A9C_decomp(void);
+void fn_800A1E80_decomp(s32 init);
+s32 fn_8009F518_decomp(s32 slot, u8 clear, u8 sync);
+s32 fn_8009F6DC_decomp(u8 clear, u8 sync);
 
 #define fn_800A0C3C fn_800A0C3C_decomp
 #define fn_800A0A5C fn_800A0A5C_decomp
 #define fn_800A0BE4 fn_800A0BE4_decomp
 #define fn_8009FB84 fn_8009FB84_decomp
 #define fn_8009FCE8 fn_8009FCE8_decomp
+#define fn_8009FEF0 fn_8009FEF0_decomp
+#define fn_800A0000 fn_800A0000_decomp
+#define fn_800A00FC fn_800A00FC_decomp
+#define fn_800A0300 fn_800A0300_decomp
+#define fn_800A0480 fn_800A0480_decomp
+#define fn_800A1A44 fn_800A1A44_decomp
+#define fn_800A1A78 fn_800A1A78_decomp
+#define fn_800A1A9C fn_800A1A9C_decomp
+#define fn_800A1E80 fn_800A1E80_decomp
+#define fn_8009F518 fn_8009F518_decomp
+#define fn_8009F6DC fn_8009F6DC_decomp
 #include "../../src/game/gxstate.c"
 #undef fn_800A0C3C
 #undef fn_800A0A5C
 #undef fn_800A0BE4
 #undef fn_8009FB84
 #undef fn_8009FCE8
+#undef fn_8009FEF0
+#undef fn_800A0000
+#undef fn_800A00FC
+#undef fn_800A0300
+#undef fn_800A0480
+#undef fn_800A1A44
+#undef fn_800A1A78
+#undef fn_800A1A9C
+#undef fn_800A1E80
+#undef fn_8009F518
+#undef fn_8009F6DC
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,6 +82,7 @@ s32 fn_8009FCE8_decomp(s32 blend, GXColor* color);
 
 #include "crash_handler.h"
 #include "port_display_gx.h"
+#include "port_hud_barrier.h"
 
 /*
  * PORT_TRACE_PRIM=1 (diagnostic): every prim that leaves through fn_800A0C3C is described first (its flag word, size,
@@ -214,13 +250,181 @@ static void prim_hud_info(const GfxPrim* prim, PortHudPrim* out, const void* cal
     }
 }
 
+/*
+ * Deferral of the HUD pass (port/docs/display.md, "HUD anchoring"). Whether prims belong together is only known once the
+ * pass has submitted them all, so on a widescreen display the prims of the HUD pass are copied here instead of being drawn,
+ * and drawn together, in the same order, when something else needs the screen: a barrier (port_hud_barrier.h) or the end of the
+ * pass. The copy is as long as fn_800A0C3C reads it (the layout arithmetic of that function: positions, colours and texture
+ * coordinates by vertex, then the 8-byte texture block, then the extra layers) or as long as the prim's own tag says,
+ * whichever is more.
+ *
+ * The cached state setters that game code calls between prims (line width, colour and alpha update, depth mode, dither) do
+ * not end a batch: while the deferral is on they are queued among the prims as commands and replayed in order, so that a
+ * window, its text and the line drawing between them stay one batch.
+ */
+#define HUD_DEFER_MAX 1024
+#define HUD_DEFER_BYTES (160 * 1024)
+#define HUD_PRIM_MAX 0x200
+
+enum { DEFER_PRIM, DEFER_DEPTH, DEFER_DITHER, DEFER_LINE_WIDTH, DEFER_ALPHA_UPDATE, DEFER_COLOR_UPDATE };
+
+typedef struct DeferItem {
+    u8 kind;
+    u32 off;   /* DEFER_PRIM: offset of the copy in g_defer_buf */
+    s32 prim;  /* DEFER_PRIM: index in g_defer_info */
+    intptr_t a, b;
+} DeferItem;
+
+static u8 g_defer_buf[HUD_DEFER_BYTES] __attribute__((aligned(16)));
+static DeferItem g_defer_item[HUD_DEFER_MAX];
+static PortHudPrim g_defer_info[HUD_DEFER_MAX];
+static PortAnchor g_defer_anchor[HUD_DEFER_MAX];
+static size_t g_defer_used;
+static int g_defer_items;
+static int g_defer_prim_count;
+static unsigned g_defer_flushes;
+static unsigned g_defer_prims;
+
+/* PORT_TRACE_HUD_FLUSH=1: every batch of the deferral with what flushed it. */
+static int hud_flush_trace_enabled(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        const char* v = getenv("PORT_TRACE_HUD_FLUSH");
+
+        on = v != NULL && v[0] != '\0' && v[0] != '0';
+    }
+    return on;
+}
+
+static size_t prim_copy_size(const GfxPrim* prim)
+{
+    u32 flags = prim->flags;
+    u32 count = (u32)prim->count_m1 + 1;
+    int hc = (flags >> 7) & 1;
+    int tm = (flags >> 11) & 1;
+    int ext = (flags >> 15) & 1;
+    size_t end = sizeof(GfxPrim) + (size_t)count * 12 + (size_t)(hc ? count : 1) * 4 + (size_t)(tm ? count : 0) * 8;
+
+    if (tm) {
+        end += 8; /* blend, the two nibbles, the texture handle */
+        if (ext && prim->tex_layers > 0) {
+            end += (size_t)prim->tex_layers * lbl_800EC948[count];
+        }
+    } else if (flags & 0x1000) {
+        end += 2; /* blend */
+    }
+    if (end < prim->tag) {
+        end = prim->tag;
+    }
+    return end > HUD_PRIM_MAX ? HUD_PRIM_MAX : end;
+}
+
+void port_hud_flush_deferred(void)
+{
+    int n = g_defer_items;
+    int i;
+
+    port_hud_pending = 0; /* first: the draws below must not come back here through a barrier */
+    if (n == 0) {
+        return;
+    }
+    g_defer_flushes++;
+    g_defer_prims += (unsigned)g_defer_prim_count;
+    if (hud_flush_trace_enabled()) {
+        void* frames[6];
+        int got = port_stack_addresses(frames, 6), k;
+
+        printf("[hud] batch of %d prims (%d items) drawn; flushed by", g_defer_prim_count, n);
+        for (k = 0; k < got; k++) {
+            char name[96];
+
+            port_symbol_name(frames[k], name, (int)sizeof(name));
+            printf(" <- %s", name);
+        }
+        printf("\n");
+    }
+    port_display_hud_assign(g_defer_info, g_defer_prim_count, g_defer_anchor);
+    for (i = 0; i < n; i++) {
+        const DeferItem* it = &g_defer_item[i];
+
+        switch (it->kind) {
+        case DEFER_PRIM:
+            port_display_hud_apply(g_defer_anchor[it->prim]);
+            fn_800A0C3C_decomp((GfxPrim*)(g_defer_buf + it->off));
+            break;
+        case DEFER_DEPTH:
+            fn_8009FEF0_decomp((s32)it->a);
+            break;
+        case DEFER_DITHER:
+            fn_800A0000_decomp((s32)it->a);
+            break;
+        case DEFER_LINE_WIDTH:
+            fn_800A00FC_decomp((s32)it->a, (s32)it->b);
+            break;
+        case DEFER_ALPHA_UPDATE:
+            fn_800A0300_decomp((uintptr_t)it->a);
+            break;
+        case DEFER_COLOR_UPDATE:
+            fn_800A0480_decomp((uintptr_t)it->a);
+            break;
+        }
+    }
+    port_display_hud_apply(PORT_ANCHOR_TRACK);
+    g_defer_items = 0;
+    g_defer_prim_count = 0;
+    g_defer_used = 0;
+}
+
+/* Batches drawn through the deferral and the prims in them (for the status line). */
+void port_hud_defer_stats(unsigned* flushes, unsigned* prims)
+{
+    *flushes = g_defer_flushes;
+    *prims = g_defer_prims;
+}
+
+/* Queues a state call among the prims (when the deferral is on; the caller checks); returns 0 when it cannot (the queue is full). */
+static int defer_command(int kind, intptr_t a, intptr_t b)
+{
+    DeferItem* it;
+
+    if (g_defer_items >= HUD_DEFER_MAX) {
+        port_hud_flush_deferred();
+    }
+    it = &g_defer_item[g_defer_items++];
+    it->kind = (u8)kind;
+    it->a = a;
+    it->b = b;
+    port_hud_pending = 1;
+    return 1;
+}
+
 void fn_800A0C3C(GfxPrim* prim)
 {
     PortHudPrim hud;
-    int in_hud = port_display_pass() != PORT_PASS_NONE && (prim->flags & 0xF) != 0xF; /* every pass is traced; the HUD pass is anchored */
+    int in_pass = port_display_pass() != PORT_PASS_NONE && (prim->flags & 0xF) != 0xF; /* every pass is traced; the HUD pass is anchored */
 
-    if (in_hud) {
+    if (in_pass) {
         prim_hud_info(prim, &hud, __builtin_return_address(0));
+        if (port_display_hud_defer()) {
+            size_t size = prim_copy_size(prim);
+            DeferItem* it;
+
+            prim_check(prim);
+            if (g_defer_items >= HUD_DEFER_MAX || g_defer_prim_count >= HUD_DEFER_MAX || g_defer_used + size > HUD_DEFER_BYTES) {
+                port_hud_flush_deferred(); /* a very full HUD: the batch is split here */
+            }
+            memcpy(g_defer_buf + g_defer_used, prim, size);
+            it = &g_defer_item[g_defer_items++];
+            it->kind = DEFER_PRIM;
+            it->off = (u32)g_defer_used;
+            it->prim = g_defer_prim_count;
+            g_defer_info[g_defer_prim_count++] = hud;
+            g_defer_used += (size + 15) & ~(size_t)15;
+            port_hud_pending = 1;
+            return;
+        }
         port_display_hud_prim_begin(&hud);
     }
     prim_check(prim);
@@ -237,7 +441,7 @@ void fn_800A0C3C(GfxPrim* prim)
     if (prim_trace_enabled()) {
         AuroraGXSync();
     }
-    if (in_hud) {
+    if (in_pass) {
         port_display_hud_prim_end();
     }
 }
@@ -277,4 +481,92 @@ s32 fn_8009FCE8(s32 blend, GXColor* color)
     r = fn_8009FCE8_decomp(blend, color);
     port_display_hud_force_end();
     return r;
+}
+
+/* The entry points of gxstate.c that change state or draw something that is not a prim (renamed at the top): each first
+ * draws the HUD prims that are waiting. */
+void fn_8009FEF0(s32 mode)
+{
+    if (port_display_hud_defer()) {
+        defer_command(DEFER_DEPTH, (intptr_t)mode, 0);
+        return;
+    }
+    port_hud_barrier();
+    fn_8009FEF0_decomp(mode);
+}
+
+void fn_800A0000(s32 dither)
+{
+    if (port_display_hud_defer()) {
+        defer_command(DEFER_DITHER, (intptr_t)dither, 0);
+        return;
+    }
+    port_hud_barrier();
+    fn_800A0000_decomp(dither);
+}
+
+void fn_800A00FC(s32 width, s32 offs)
+{
+    if (port_display_hud_defer()) {
+        defer_command(DEFER_LINE_WIDTH, (intptr_t)width, (intptr_t)offs);
+        return;
+    }
+    port_hud_barrier();
+    fn_800A00FC_decomp(width, offs);
+}
+
+void fn_800A0300(uintptr_t alpha)
+{
+    if (port_display_hud_defer()) {
+        defer_command(DEFER_ALPHA_UPDATE, (intptr_t)alpha, 0);
+        return;
+    }
+    port_hud_barrier();
+    fn_800A0300_decomp(alpha);
+}
+
+void fn_800A0480(uintptr_t color)
+{
+    if (port_display_hud_defer()) {
+        defer_command(DEFER_COLOR_UPDATE, (intptr_t)color, 0);
+        return;
+    }
+    port_hud_barrier();
+    fn_800A0480_decomp(color);
+}
+
+void fn_800A1A44(s32 flush)
+{
+    port_hud_barrier();
+    fn_800A1A44_decomp(flush);
+}
+
+void fn_800A1A78(void)
+{
+    port_hud_barrier();
+    fn_800A1A78_decomp();
+}
+
+void fn_800A1A9C(void)
+{
+    port_hud_barrier();
+    fn_800A1A9C_decomp();
+}
+
+void fn_800A1E80(s32 init)
+{
+    port_hud_barrier();
+    fn_800A1E80_decomp(init);
+}
+
+s32 fn_8009F518(s32 slot, u8 clear, u8 sync)
+{
+    port_hud_barrier();
+    return fn_8009F518_decomp(slot, clear, sync);
+}
+
+s32 fn_8009F6DC(u8 clear, u8 sync)
+{
+    port_hud_barrier();
+    return fn_8009F6DC_decomp(clear, sync);
 }

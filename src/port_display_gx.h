@@ -35,6 +35,10 @@ typedef enum PortAnchor {
     PORT_ANCHOR_TRACK,   /* like CENTER but not clipped: follows what the 3D camera shows (and is the state outside prims) */
 } PortAnchor;
 
+/* The 4:3 picture's share of the screen width while the widening is in effect (0.75 at 16:9), otherwise 1. Game-side visibility
+ * tests against the 4:3 rectangle divide their limits by it (port_widescreen_game.c). */
+float port_display_wide_factor(void);
+
 /* Called once per frame by port_display_begin_frame. `wide`: display.aspect is wide; `hud_edges`: display.hud_anchor is edges. */
 void port_display_gx_frame(int game_frame, int wide, int hud_edges);
 
@@ -56,9 +60,18 @@ typedef struct PortHudPrim {
     const void* caller;   /* return address of the draw call */
 } PortHudPrim;
 
-/* Called around fn_800A0C3C for every prim drawn in a pass (anchoring applies to the HUD pass; the others are traced). */
+/* Called around fn_800A0C3C for every prim drawn at once in a pass (anchoring applies to the HUD pass; the others are traced). */
 void port_display_hud_prim_begin(const PortHudPrim* prim);
 void port_display_hud_prim_end(void);
+
+/*
+ * The deferral of the HUD pass (port_hud_barrier.h). When port_display_hud_defer() is true gxstate_host.c keeps the prims
+ * instead of drawing them; when a barrier comes it asks for the anchors of the n kept prims (port_display_hud_assign), then
+ * draws each one after port_display_hud_apply(its anchor), and finally port_display_hud_apply(PORT_ANCHOR_TRACK).
+ */
+int port_display_hud_defer(void);
+void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out);
+void port_display_hud_apply(PortAnchor anchor);
 
 /* Forces an anchor for what is drawn until _end (per-call-site override of the rule: gxstate.c's own full-screen quads). */
 void port_display_hud_force_begin(PortAnchor anchor);
