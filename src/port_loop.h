@@ -49,6 +49,8 @@ int port_selftest_snd(void);
 
 /* The model archive part (port_selftest_model.c); returns the failure count. */
 int port_selftest_model(void);
+/* The raw game file part: mission scripts, terrain and world map files (port_selftest_files.c); returns the failure count. */
+int port_selftest_files(void);
 
 /* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. */
 int port_dvd_pump(void);

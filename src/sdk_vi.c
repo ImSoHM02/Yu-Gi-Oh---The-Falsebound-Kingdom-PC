@@ -6,6 +6,8 @@
  * advances on one) and HSD's video.c flips its XFBs from the retrace callbacks. This file models a
  * virtual 60 Hz retrace: a counter plus the two callbacks, advanced by port_vi_retrace().
  */
+#include <stdlib.h>
+
 #include <dolphin/vi.h>
 
 #include "port_audio.h"
@@ -66,11 +68,30 @@ VIRetraceCallback VISetPostRetraceCallback(VIRetraceCallback cb)
 
 static uint64_t next_retrace_ns; /* 0 = clock not started */
 
+/* PORT_TURBO=1 (diagnostic, for scripted runs): no pacing at all. Every retrace is delivered at once, so the game logic
+ * and the audio clock see the same virtual time as in a paced run (they count retraces, not host time) and the run is as
+ * deterministic, only as fast as the host renders. */
+static int turbo_enabled(void)
+{
+    static int turbo = -1;
+
+    if (turbo < 0) {
+        const char* v = getenv("PORT_TURBO");
+
+        turbo = v != NULL && v[0] != '\0' && v[0] != '0';
+    }
+    return turbo;
+}
+
 void VIWaitForRetrace(void)
 {
     uint64_t now;
 
     port_audio_retrace();
+    if (turbo_enabled()) {
+        port_vi_retrace();
+        return;
+    }
     now = port_clock_ns();
     if (next_retrace_ns == 0) {
         next_retrace_ns = now + PORT_VI_PERIOD_NS;

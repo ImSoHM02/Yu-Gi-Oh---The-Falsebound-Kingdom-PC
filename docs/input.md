@@ -53,8 +53,9 @@ input  = A | B | X | Y | Z | L | R | START | UP | DOWN | LEFT | RIGHT       (but
 
 `FRAME` is the game frame (the number of completed frames, as in `--shot`); the inputs are down for `HOLD` frames
 (default 4). Examples: `"400:START"`, `"120:START,180:A/10"`, `"300:UP+A"`, `"500:LY=100/30"`. Overlapping events are
-OR-ed for buttons; a later non-zero stick or trigger value wins. A malformed script makes the program exit with status 2
-and a message.
+OR-ed for buttons; a later non-zero stick or trigger value wins. A script has at most 1024 events (it was 256 until the
+story-mode runs of `file-conversion.md`, which press A every 30 frames for 10,000 frames). A malformed script makes the
+program exit with status 2 and a message.
 
 At the start of each game frame, before the game reads the pads, `port_loop.c` calls `port_input_begin_frame(frame)`, which
 installs the combined status with `PADSetVirtualStatus(0, ...)` (Aurora's own hook for injecting a status below `PADRead`;
