@@ -11,8 +11,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <aurora/aurora.h>
 #include <dolphin/dvd.h>
 #include <game/dvd_file.h>
+#include <game/sound_if.h>
 #include <game/sys_init.h>
 #include <game/thp.h>
 
@@ -197,9 +199,229 @@ static void test_conversion(void)
     port_thp_forget();
 }
 
+/* ---- the player, run on the real opening movie ----------------------------------------------------------------------- */
+
+/* Independent DSP-ADPCM decoder for one channel of a THP audio record (written from the format, not from Aurora's code). */
+static void ref_decode_channel(const uint8_t* data, uint32_t n, const int16_t coef[8][2], int yn1, int yn2, int16_t* out)
+{
+    uint32_t pos = 0;
+    uint32_t nib = 0;
+    unsigned pred = 0;
+    unsigned scale = 0;
+    uint32_t i;
+
+    for (i = 0; i < n; i++) {
+        int s;
+        long long acc;
+        long long v;
+
+        if ((nib & 15) == 0) {
+            pred = (data[pos] >> 4) & 7;
+            scale = data[pos] & 15;
+            pos++;
+            nib += 2;
+        }
+        s = (nib & 1) ? (data[pos++] & 15) : (data[pos] >> 4);
+        nib++;
+        if (s >= 8) {
+            s -= 16;
+        }
+        acc = (long long)coef[pred][1] * yn2 + (long long)coef[pred][0] * yn1 + ((long long)s * (1LL << scale)) * 2048;
+        v = acc * 32 + 0x8000;
+        v = v < -2147483648LL ? -2147483648LL : v > 2147483647LL ? 2147483647LL : v;
+        out[i] = (int16_t)(v >> 16);
+        yn2 = yn1;
+        yn1 = out[i];
+    }
+}
+
+/* The audio of one movie frame as the file holds it (two components: video, then audio): left = the record's first channel,
+ * right = its second. `frame` is the disc's bytes, big-endian. */
+static uint32_t ref_frame_audio(const uint8_t* frame, int16_t* left, int16_t* right)
+{
+    const uint8_t* audio = frame + 8 + 4 * 2 + be32(frame + 8); /* behind the header words and the video component */
+    uint32_t next = be32(audio);
+    uint32_t n = be32(audio + 4);
+    int16_t lc[8][2];
+    int16_t rc[8][2];
+    int i;
+
+    for (i = 0; i < 16; i++) {
+        lc[i / 2][i % 2] = (int16_t)(((unsigned)audio[8 + 2 * i] << 8) | audio[9 + 2 * i]);
+        rc[i / 2][i % 2] = (int16_t)(((unsigned)audio[40 + 2 * i] << 8) | audio[41 + 2 * i]);
+    }
+    ref_decode_channel(audio + 80, n, lc, (int16_t)(((unsigned)audio[72] << 8) | audio[73]), (int16_t)(((unsigned)audio[74] << 8) | audio[75]), left);
+    if (next != 0) {
+        ref_decode_channel(audio + 80 + next, n, rc, (int16_t)(((unsigned)audio[76] << 8) | audio[77]), (int16_t)(((unsigned)audio[78] << 8) | audio[79]), right);
+    } else {
+        memcpy(right, left, n * sizeof(int16_t));
+    }
+    return n;
+}
+
+#define MOVIE_STATE() (&((MoviePlayer*)(game_arena_base + MOVIE_ARENA_OFFSET))->st)
+extern s32 lbl_801D1078[2];
+#define SKIP_FRAMES 262   /* the movie is silent for its first 8 s (frame 240); frames from 262 on carry the music */
+#define CHECK_FRAMES 20
+#define GOT_MAX (32000 * 16)
+
+static void test_player(void)
+{
+    const MovieState* st = MOVIE_STATE();
+    int mode = fn_800CABE8() != 0 ? 1 : 0;
+    uint8_t* raw = (uint8_t*)game_alloc(0x40000);
+    int16_t* expect_l = (int16_t*)calloc(4096 * (CHECK_FRAMES + 2), sizeof(int16_t));
+    int16_t* expect_r = (int16_t*)calloc(4096 * (CHECK_FRAMES + 2), sizeof(int16_t));
+    int16_t* got_l = (int16_t*)calloc(GOT_MAX, sizeof(int16_t));
+    int16_t* got_r = (int16_t*)calloc(GOT_MAX, sizeof(int16_t));
+    uint32_t got = 0;
+    uint32_t exp_n = 0;
+    uint32_t ax_before;
+    int ticks = 0;
+    int decoded = 0;
+    int i;
+
+    if (raw == NULL || expect_l == NULL || expect_r == NULL || got_l == NULL || got_r == NULL) {
+        check(0, "THP player: memory");
+        return;
+    }
+    port_thp_forget();
+    if (lbl_801D1078[0] != 0) {
+        /* game_init entered the title scene, which brought a player up for its opening movie (and opened nothing yet): shut it down
+         * first, as fn_800CBFC0 does when the scene ends. Bringing a player up twice would chain its callback to itself. */
+        fn_800CC794();
+    }
+    check(fn_800CCD4C(mode) == 1 && lbl_801D1078[0] == 1,
+          "THP player: fn_800CCD4C brings the player up (AIRegisterDMACallback returns the sound driver's callback in mode 1)");
+    check(fn_800CC74C(0, 0) == 1, "THP player: fn_800CC74C opens the opening movie");
+    check(st->stage == MOVIE_STAGE_OPEN, "THP player: stage 2 (open) before anything ran");
+    port_dvd_pump();
+    check(st->stage == MOVIE_STAGE_PLAYING && !st->error,
+          "THP player: one loader pass runs the thread through the header, the component table, the infos and the first 20 frames to the playing state");
+    check(fn_800CB6F4() == 1024 && st->video.width == 640 && st->video.height == 480 && st->has_audio, "THP player: 1,024 frames, 640 x 480, with audio");
+    ax_before = port_ax_frame_count();
+
+    /* Play 9.6 s of the movie: per game tick one frame and 6 or 7 AI ticks (the retrace accumulator of snd_ax.cpp). Collect what the
+     * player programs into the AI (the buffer AIInitDMA was given last, right then left) from the first tick with audio on. */
+    {
+        uint32_t acc = 0;
+        int audio_on = 0;
+
+        for (i = 0; i < 288 && !st->error; i++) {
+            int n;
+
+            if (fn_800CB8A4()) {
+                decoded++;
+            }
+            if (!audio_on && fn_800CB738() > 0) {
+                fn_800CBBD8(1); /* the title does this when the movie is past frame 0 */
+                audio_on = 1;
+            }
+            acc += PORT_AX_FRAMES_PER_SEC * 2; /* two retraces per game frame */
+            for (n = (int)(acc / 60), acc %= 60; n > 0; n--) {
+                const int16_t* buf;
+
+                port_ai_tick();
+                ticks++;
+                buf = (const int16_t*)port_AIGetDMAStartPtr(); /* THP programmed its own buffer in this tick's callback */
+                if (audio_on && got + 160 <= GOT_MAX) {
+                    int j;
+
+                    for (j = 0; j < 160; j++) {
+                        got_r[got + j] = buf[2 * j];
+                        got_l[got + j] = buf[2 * j + 1];
+                    }
+                    got += 160;
+                }
+            }
+            port_dvd_pump();
+            /* The window keeps being pumped: a window that is not pumped for several seconds is one that Windows calls "not
+             * responding", and the keyboard test that follows (port_selftest_input.c) then misses its first key (found with a
+             * plain four second sleep in this place). */
+            aurora_update();
+        }
+    }
+    check(decoded >= 280 && !st->error, "THP player: 280 frames decoded in 288 game ticks, no error");
+    check(port_ax_frame_count() - ax_before == (uint32_t)ticks, "THP player: the sound driver's AX frame ran once per AI tick while the player was chained to it");
+    check(port_thp_bad_frames() == 0, "THP player: no frame named a next frame bigger than the header's maximum");
+
+    /* The audio: frames SKIP_FRAMES.. of the file, decoded independently, against what the AI was programmed with. */
+    {
+        uint32_t off = 0x58;
+        uint32_t size = 6752;
+        uint32_t found = 0;
+        uint32_t k;
+        int f;
+
+        for (f = 0; f < SKIP_FRAMES + CHECK_FRAMES; f++) {
+            if (!read_raw(raw, (int)((size + 31) & ~31u), (int)off)) {
+                break;
+            }
+            if (f >= SKIP_FRAMES) {
+                exp_n += ref_frame_audio(raw, expect_l + exp_n, expect_r + exp_n);
+            }
+            off += size;
+            size = be32(raw);
+        }
+        /* The output starts with sample 0 of the movie when the audio was switched on. The position of frame SKIP_FRAMES in it is found by
+         * scanning for a stretch of the decode that is not silent (the sample counts of the frames before it are not summed up: that
+         * would take them from the file's own words), then every sample of the 20 frames is compared at that offset. */
+        uint32_t e0 = 0;
+        uint32_t same = 0;
+        uint32_t i2;
+
+        while (e0 + 2000 < exp_n && (expect_l[e0] < 200 && expect_l[e0] > -200)) {
+            e0++;
+        }
+        for (k = 0; k + 2000 <= got && !found; k++) {
+            if (memcmp(got_l + k, expect_l + e0, 2000 * sizeof(int16_t)) == 0 && memcmp(got_r + k, expect_r + e0, 2000 * sizeof(int16_t)) == 0) {
+                found = k + 1;
+            }
+        }
+        check(found != 0 && exp_n > 2000,
+              "THP player: the movie's audio as the AI is programmed with it (sound driver silent) equals an independent decode of the file, both channels");
+        if (found != 0) {
+            int64_t delta = (int64_t)(found - 1) - (int64_t)e0; /* index in the AI's stream = index in the decode + delta */
+
+            for (i2 = 0; i2 < exp_n; i2++) {
+                int64_t g = (int64_t)i2 + delta;
+
+                if (g >= 0 && g < (int64_t)got && got_l[g] == expect_l[i2] && got_r[g] == expect_r[i2]) {
+                    same++;
+                }
+            }
+            printf("[thp-test] the AI's stream equals the independent decode of frames %d..%d for %u of %u samples (frame %d starts at sample %lld = %.2f s into the movie)\n",
+                   SKIP_FRAMES, SKIP_FRAMES + CHECK_FRAMES - 1, (unsigned)same, (unsigned)exp_n, SKIP_FRAMES, (long long)delta, (double)delta / 32000.0);
+            check(same == exp_n, "THP player: and all 20 frames of it agree, sample for sample, both channels");
+        }
+    }
+
+    /* Pause, stop, shut down: the AI goes back to the sound driver alone. */
+    check(fn_800CBC88(1) == 1 && st->paused, "THP player: fn_800CBC88 pauses");
+    check(fn_800CB8A4() == 0, "THP player: a paused player decodes nothing");
+    check(fn_800CBC88(0) == 1 && !st->paused, "THP player: and resumes");
+    check(fn_800CBD9C() == 1 && st->stage == MOVIE_STAGE_STOPPED, "THP player: fn_800CBD9C stops (stage 1)");
+    check(fn_800CC794() == 1 && lbl_801D1078[0] == 0, "THP player: fn_800CC794 shuts the player down");
+    ax_before = port_ax_frame_count();
+    for (i = 0; i < 20; i++) {
+        port_ai_tick();
+    }
+    check(port_ax_frame_count() - ax_before == 20, "THP player: after the shutdown every AI tick is the sound driver's AX frame again");
+    port_dvd_pump();
+    port_thp_forget();
+    free(expect_l);
+    free(expect_r);
+    free(got_l);
+    free(got_r);
+    game_free(raw);
+}
+
 int port_selftest_thp(void)
 {
     failures = 0;
     test_conversion();
+    if (getenv("PORT_SKIP_THP_PLAYER_TEST") == NULL) {
+        test_player();
+    }
     return failures;
 }

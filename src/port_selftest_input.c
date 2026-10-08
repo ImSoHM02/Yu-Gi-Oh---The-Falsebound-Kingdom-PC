@@ -116,6 +116,9 @@ static void test_keyboard(void)
         key(buttons[i].key, true);
         st = read_pad();
         check(st.button == buttons[i].button, buttons[i].name);
+        if (st.button != buttons[i].button) {
+            printf("[selftest]   button word %04X, wanted %04X\n", (unsigned)st.button, (unsigned)buttons[i].button);
+        }
         key(buttons[i].key, false);
     }
     check(read_pad().button == 0, "all keys up: no button");
