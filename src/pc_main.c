@@ -17,6 +17,15 @@
  *   --debug-prims        diagnostic: draw test rectangles through the game's own prim functions (direct and queued).
  *   --debug-models       diagnostic: cycle every model of MONSTER.MRG through model slot 0x10 (port_debug_models.c).
  *   --skip-text          diagnostic: skip the fade text ("now loading").
+ *   --window WxH         size of the window's drawing area when not fullscreen (display.width, display.height).
+ *   --fullscreen, --windowed   borderless fullscreen on the display the window is on / a normal window.
+ *   --aspect <a>         4:3 (pillarbox, default), wide (Hor+ 3D, anchored HUD) or stretch (display.aspect).
+ *   --hud-anchor <a>     edges (default) or center: the HUD in widescreen (display.hud_anchor).
+ *   --set key=value      any setting of the store (port_settings.h). Flags and PORT_* variables override the settings
+ *                        file for the run without being written to it.
+ *   --settings-script S  test hook: "FRAME:key=value,..." sets settings at game frames (as a menu would), for example
+ *                        "60:display.aspect=wide,120:display.fullscreen=true".
+ *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or $PORT_SETTINGS).
  *   --mute               no audio output (same as PORT_AUDIO=0). The mixer still runs when a dump is requested.
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
  *                        stereo, 16 bit; valid at any point of the run, also with PORT_TURBO=1 and --mute).
@@ -32,9 +41,32 @@
 
 #include "crash_handler.h"
 #include "port_audio.h"
+#include "port_display.h"
 #include "port_input.h"
 #include "port_loop.h"
+#include "port_settings.h"
 #include "win_console.h"
+
+/* Sets a setting for this run only (a command-line flag): not written to the settings file. Prints the reason and
+ * returns 0 when the value is not accepted. */
+static int set_cli(const char* key, const char* text)
+{
+    char err[200];
+
+    if (!port_settings_set_text(key, text, PORT_SETTING_FROM_CLI, err, (int)sizeof(err))) {
+        fprintf(stderr, "%s\n", err);
+        return 0;
+    }
+    return 1;
+}
+
+static void set_cli_int(const char* key, int value)
+{
+    char text[32];
+
+    snprintf(text, sizeof(text), "%d", value);
+    set_cli(key, text);
+}
 
 static void port_log(AuroraLogLevel level, const char* module, const char* message, unsigned int len)
 {
@@ -80,6 +112,17 @@ int main(int argc, char* argv[])
     setvbuf(stdout, NULL, _IONBF, 0);
     port_install_crash_handler();
     opt.log_every = 60;
+
+    /* Settings: defaults, then the file, then PORT_* variables, then the flags below (each overrides the one before). */
+    port_display_define_settings();
+    for (i = 1; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--settings") == 0) {
+            port_settings_set_path(argv[i + 1]);
+        }
+    }
+    port_settings_load();
+    port_settings_apply_env();
+
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--disc") == 0 && i + 1 < argc) {
             disc = argv[++i];
@@ -113,6 +156,48 @@ int main(int argc, char* argv[])
             parse_shots(&opt, argv[++i]);
         } else if (strcmp(argv[i], "--window-pos") == 0 && i + 1 < argc) {
             window_pos = argv[++i];
+        } else if (strcmp(argv[i], "--window") == 0 && i + 1 < argc) {
+            int w, h;
+
+            if (sscanf(argv[++i], "%dx%d", &w, &h) != 2 || w < 640 || h < 480) {
+                fprintf(stderr, "bad window size '%s' (expected WxH, at least 640x480)\n", argv[i]);
+                return 2;
+            }
+            set_cli_int("display.width", w);
+            set_cli_int("display.height", h);
+        } else if (strcmp(argv[i], "--fullscreen") == 0) {
+            set_cli("display.fullscreen", "true");
+        } else if (strcmp(argv[i], "--windowed") == 0) {
+            set_cli("display.fullscreen", "false");
+        } else if (strcmp(argv[i], "--aspect") == 0 && i + 1 < argc) {
+            if (!set_cli("display.aspect", argv[++i])) {
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--hud-anchor") == 0 && i + 1 < argc) {
+            if (!set_cli("display.hud_anchor", argv[++i])) {
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--set") == 0 && i + 1 < argc) {
+            char* kv = argv[++i];
+            char* eq = strchr(kv, '=');
+
+            if (eq == NULL) {
+                fprintf(stderr, "--set expects key=value\n");
+                return 2;
+            }
+            *eq = '\0';
+            if (!set_cli(kv, eq + 1)) {
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--settings-script") == 0 && i + 1 < argc) {
+            char err[200];
+
+            if (port_display_set_script(argv[++i], err, (int)sizeof(err)) != 0) {
+                fprintf(stderr, "%s\n", err);
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--settings") == 0 && i + 1 < argc) {
+            i++; /* read before the settings file was loaded */
         }
     }
 
@@ -125,19 +210,19 @@ int main(int argc, char* argv[])
     config.mem1Size = MEM1_DEFAULT_SIZE;
     config.mem2Size = ARAM_DEFAULT_SIZE; /* ARAM: the sound driver streams banks into it through ARQ */
     /* Window position in desktop coordinates ("X,Y"; a second monitor to the right of a 1920-wide primary starts
-     * at X = 1920). Without one, or with a negative value, the system places the window. */
-    config.windowPosX = -1;
-    config.windowPosY = -1;
+     * at X = 1920). --window-pos and PORT_WINDOW_POS override window.x / window.y of the settings. Without one, or
+     * with a negative value, the system places the window. */
     if (window_pos != NULL) {
         int x, y;
 
         if (sscanf(window_pos, "%d,%d", &x, &y) == 2) {
-            config.windowPosX = x;
-            config.windowPosY = y;
+            set_cli_int("window.x", x);
+            set_cli_int("window.y", y);
         } else {
             fprintf(stderr, "bad window position '%s' (expected X,Y)\n", window_pos);
         }
     }
+    port_display_configure_aurora(&config); /* window size, position and fullscreen from the settings */
 
     if (input_script != NULL) {
         char err[160];
@@ -150,6 +235,7 @@ int main(int argc, char* argv[])
     }
 
     aurora_initialize(argc, argv, &config);
+    port_display_init();
     port_input_init(); /* PAD layer up, default keyboard layout on port 0 */
 
     if (disc == NULL || !aurora_dvd_open(disc)) {
@@ -162,6 +248,7 @@ int main(int argc, char* argv[])
     OSInit();
 
     code = port_run_game(&opt);
+    port_display_shutdown();
     aurora_shutdown();
     return code;
 }

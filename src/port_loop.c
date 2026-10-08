@@ -46,6 +46,7 @@
 #include <game/unit_800CFFBC.h>
 
 #include "port_audio.h"
+#include "port_display.h"
 #include "port_input.h"
 #include "port_screenshot.h"
 #include "port_time.h"
@@ -414,6 +415,7 @@ static int pump_events(int* suspended)
     int alive = 1;
 
     for (; event != NULL && event->type != AURORA_NONE; ++event) {
+        port_display_handle_event(event); /* Alt+Enter / F11, window moves and resizes */
         switch (event->type) {
         case AURORA_EXIT:
             alive = 0;
@@ -482,6 +484,7 @@ int port_run_game(const PortRunOptions* opt)
             printf("[port] time limit reached (%d frames)\n", game_frame);
             break;
         }
+        port_display_begin_frame(game_frame); /* settings that changed since the last frame (fullscreen, window size, aspect mode) */
         if (suspended || !aurora_begin_frame()) {
             /* Window minimised or Aurora paused: the game does not advance. */
             port_sleep_until_ns(port_clock_ns() + 8000000ull);

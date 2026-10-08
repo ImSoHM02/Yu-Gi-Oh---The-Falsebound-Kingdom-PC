@@ -160,7 +160,7 @@ target_compile_options(decomp_sound PRIVATE $<$<BOOL:${MSVC}>:/clang:-Wno-c++11-
 # ---------------------------------------------------------------------------
 # Port-side glue and tests
 # ---------------------------------------------------------------------------
-add_library(port_glue STATIC src/compat.c src/hsd_glue.c src/gx_chan.c)
+add_library(port_glue STATIC src/compat.c src/hsd_glue.c src/gx_chan.c src/port_settings.c src/port_display.c)
 target_link_libraries(port_glue PUBLIC decomp_env port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_glue PUBLIC ${AURORA_LIBS})

@@ -1,0 +1,285 @@
+/*
+ * Display of the PC port: window, resolution, aspect ratio, widescreen projection and HUD anchoring.
+ * See port_display.h and port/docs/display.md.
+ */
+#include "port_display.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <aurora/event.h>
+#include <dolphin/gx.h>
+#include <dolphin/vi.h>
+
+#include "port_settings.h"
+
+/* ---- settings ---------------------------------------------------------------------------------------- */
+
+static const char* const aspect_names[] = { "4:3", "wide", "stretch", NULL };
+static const char* const anchor_names[] = { "edges", "center", NULL };
+
+static const PortSettingDef k_display_settings[] = {
+    { "display.aspect", PORT_SETTING_ENUM, "Display", "Aspect ratio", PORT_ASPECT_43, 0, NULL, 0, 0, 0, 0, aspect_names,
+      "4:3 keeps the game's picture and centres it with black bars; wide shows more to the sides (3D widened, HUD "
+      "anchored); stretch fills the window with the 4:3 picture" },
+    { "display.hud_anchor", PORT_SETTING_ENUM, "Display", "HUD in widescreen", PORT_HUD_EDGES, 0, NULL, 0, 0, 0, 0,
+      anchor_names, "edges: HUD elements stick to the screen edges; center: the HUD stays in the middle 4:3 area" },
+    { "display.fullscreen", PORT_SETTING_BOOL, "Display", "Fullscreen (borderless)", 0, 0, NULL, 0, 0, 0, 0, NULL,
+      "Alt+Enter or F11 toggles it while playing" },
+    { "display.width", PORT_SETTING_INT, "Display", "Window width", 1280, 0, NULL, 640, 16384, 0, 0, NULL,
+      "size of the window's drawing area when not fullscreen" },
+    { "display.height", PORT_SETTING_INT, "Display", "Window height", 960, 0, NULL, 480, 16384, 0, 0, NULL, NULL },
+    { "display.remember_window", PORT_SETTING_BOOL, "Display", "Remember window size and position", 1, 0, NULL, 0, 0, 0,
+      0, NULL, "store the window's size and position when the game exits (unless a flag overrode them)" },
+    { "window.x", PORT_SETTING_INT, "Display", "Window X", -1, 0, NULL, -32768, 32767, 0, 0, NULL,
+      "-1 lets the system place the window" },
+    { "window.y", PORT_SETTING_INT, "Display", "Window Y", -1, 0, NULL, -32768, 32767, 0, 0, NULL, NULL },
+};
+
+void port_display_define_settings(void)
+{
+    size_t i;
+
+    for (i = 0; i < sizeof(k_display_settings) / sizeof(k_display_settings[0]); i++) {
+        port_settings_define(&k_display_settings[i]);
+    }
+}
+
+/* ---- state -------------------------------------------------------------------------------------------- */
+
+typedef struct Display {
+    unsigned generation;      /* settings generation the fields below were read at */
+    PortAspect aspect;
+    PortHudAnchor hud;
+    int fullscreen;           /* the setting */
+    int width, height;        /* windowed size from the setting */
+    int applied_width, applied_height;
+    int applied_fullscreen;
+    int applied_aspect;       /* -1 until the first apply */
+    int win_w, win_h;         /* last windowed client size reported by the window */
+    int win_x, win_y;         /* last windowed position reported by the window */
+    int have_win_pos;
+} Display;
+
+static Display g_d = { .applied_aspect = -1 };
+
+PortAspect port_display_aspect(void)
+{
+    return g_d.aspect;
+}
+
+static void read_settings(void)
+{
+    g_d.generation = port_settings_generation();
+    g_d.aspect = (PortAspect)port_settings_get_int("display.aspect");
+    g_d.hud = (PortHudAnchor)port_settings_get_int("display.hud_anchor");
+    g_d.fullscreen = port_settings_get_int("display.fullscreen");
+    g_d.width = port_settings_get_int("display.width");
+    g_d.height = port_settings_get_int("display.height");
+}
+
+static void apply_policy(void)
+{
+    if ((int)g_d.aspect == g_d.applied_aspect) {
+        return;
+    }
+    /* 4:3: Aurora fits its content framebuffer to the game's 640x480 aspect (native resolution, bars cleared by the
+     * present pass). Wide and stretch: the content framebuffer is the whole window and the logical rectangles are
+     * scaled to it in x and y separately; wide then corrects the projections and the HUD (port_display, display.md). */
+    AuroraSetViewportPolicy(g_d.aspect == PORT_ASPECT_43 ? AURORA_VIEWPORT_FIT : AURORA_VIEWPORT_STRETCH);
+    g_d.applied_aspect = (int)g_d.aspect;
+}
+
+/* ---- start-up ----------------------------------------------------------------------------------------- */
+
+void port_display_configure_aurora(AuroraConfig* config)
+{
+    int x = port_settings_get_int("window.x");
+    int y = port_settings_get_int("window.y");
+
+    read_settings();
+    config->windowWidth = (uint32_t)g_d.width;
+    config->windowHeight = (uint32_t)g_d.height;
+    config->startFullscreen = g_d.fullscreen != 0;
+    config->windowPosX = x;
+    config->windowPosY = y;
+    g_d.applied_width = g_d.width;
+    g_d.applied_height = g_d.height;
+    g_d.applied_fullscreen = g_d.fullscreen;
+}
+
+void port_display_init(void)
+{
+    read_settings();
+    apply_policy();
+}
+
+/* ---- per frame ---------------------------------------------------------------------------------------- */
+
+/* --settings-script "FRAME:key=value,...": a test hook that sets settings at game frames through the same setters a menu
+ * uses (source USER, so the file would keep them; the test runs use a scratch file), to exercise the live paths without a
+ * human: switching aspect modes, fullscreen and window sizes while the game runs. */
+#define SCRIPT_MAX 64
+
+typedef struct ScriptItem {
+    int frame;
+    char key[48];
+    char value[48];
+    int done;
+} ScriptItem;
+
+static ScriptItem g_script[SCRIPT_MAX];
+static int g_script_count;
+
+int port_display_set_script(const char* text, char* err, int errlen)
+{
+    const char* p = text;
+
+    g_script_count = 0;
+    while (*p != '\0') {
+        char item[128];
+        size_t n = strcspn(p, ",");
+        char* colon;
+        char* eq;
+        ScriptItem* it;
+
+        if (n >= sizeof(item) || g_script_count >= SCRIPT_MAX) {
+            snprintf(err, (size_t)errlen, "settings script: item too long or too many items");
+            return -1;
+        }
+        memcpy(item, p, n);
+        item[n] = '\0';
+        p += n + (p[n] == ',' ? 1 : 0);
+        colon = strchr(item, ':');
+        eq = colon != NULL ? strchr(colon, '=') : NULL;
+        if (colon == NULL || eq == NULL || (size_t)(eq - colon) > sizeof(it->key)) {
+            snprintf(err, (size_t)errlen, "settings script: '%s' is not FRAME:key=value", item);
+            return -1;
+        }
+        it = &g_script[g_script_count++];
+        it->frame = atoi(item);
+        it->done = 0;
+        snprintf(it->key, sizeof(it->key), "%.*s", (int)(eq - colon - 1), colon + 1);
+        snprintf(it->value, sizeof(it->value), "%s", eq + 1);
+    }
+    return 0;
+}
+
+static void run_script(int game_frame)
+{
+    int i;
+
+    for (i = 0; i < g_script_count; i++) {
+        ScriptItem* it = &g_script[i];
+        char err[160];
+
+        if (!it->done && game_frame >= it->frame) {
+            it->done = 1;
+            if (port_settings_set_text(it->key, it->value, PORT_SETTING_FROM_USER, err, sizeof(err))) {
+                printf("[display] frame %d: %s = %s\n", game_frame, it->key, it->value);
+            } else {
+                printf("[display] frame %d: %s\n", game_frame, err);
+            }
+        }
+    }
+}
+
+void port_display_begin_frame(int game_frame)
+{
+    run_script(game_frame);
+    if (port_settings_generation() == g_d.generation) {
+        return;
+    }
+    read_settings();
+    apply_policy();
+    if (g_d.fullscreen != g_d.applied_fullscreen) {
+        VISetWindowFullscreen(g_d.fullscreen != 0);
+        g_d.applied_fullscreen = g_d.fullscreen;
+    }
+    if (!g_d.fullscreen && (g_d.width != g_d.applied_width || g_d.height != g_d.applied_height)) {
+        VISetWindowSize((uint32_t)g_d.width, (uint32_t)g_d.height);
+        g_d.applied_width = g_d.width;
+        g_d.applied_height = g_d.height;
+    }
+}
+
+void port_display_toggle_fullscreen(void)
+{
+    port_settings_set_int("display.fullscreen", !port_settings_get_int("display.fullscreen"));
+}
+
+void port_display_handle_event(const struct AuroraEvent* event)
+{
+    switch (event->type) {
+    case AURORA_WINDOW_RESIZED:
+        if (getenv("PORT_TRACE_DISPLAY") != NULL) {
+            SDL_Window* w = aurora_get_window();
+            SDL_DisplayID id = SDL_GetDisplayForWindow(w);
+            SDL_Rect bounds = { 0, 0, 0, 0 };
+            int wx = 0, wy = 0;
+
+            SDL_GetDisplayBounds(id, &bounds);
+            SDL_GetWindowPosition(w, &wx, &wy);
+            printf("[display] window %dx%d (framebuffer %ux%u, native %ux%u) at %d,%d, fullscreen %d, display %u bounds %d,%d %dx%d\n",
+                   (int)event->windowSize.width, (int)event->windowSize.height, event->windowSize.fb_width,
+                   event->windowSize.fb_height, event->windowSize.native_fb_width, event->windowSize.native_fb_height, wx, wy,
+                   VIGetWindowFullscreen() ? 1 : 0, (unsigned)id, bounds.x, bounds.y, bounds.w, bounds.h);
+        }
+        if (!VIGetWindowFullscreen() && !g_d.fullscreen) {
+            g_d.win_w = (int)event->windowSize.width;
+            g_d.win_h = (int)event->windowSize.height;
+        }
+        break;
+    case AURORA_WINDOW_MOVED:
+        if (!VIGetWindowFullscreen() && !g_d.fullscreen) {
+            g_d.win_x = event->windowPos.x;
+            g_d.win_y = event->windowPos.y;
+            g_d.have_win_pos = 1;
+        }
+        break;
+    case AURORA_SDL_EVENT:
+        if (event->sdl.type == SDL_EVENT_KEY_DOWN && !event->sdl.key.repeat) {
+            SDL_Keycode key = event->sdl.key.key;
+
+            if (key == SDLK_F11 || (key == SDLK_RETURN && (event->sdl.key.mod & SDL_KMOD_ALT) != 0)) {
+                port_display_toggle_fullscreen();
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static int overridden(const char* key)
+{
+    PortSettingSource src = port_settings_source(key);
+
+    return src == PORT_SETTING_FROM_ENV || src == PORT_SETTING_FROM_CLI;
+}
+
+int port_display_remember_window(void)
+{
+    int changed = 0;
+
+    if (VIGetWindowFullscreen() || g_d.fullscreen) {
+        return 0;
+    }
+    if (g_d.win_w >= 640 && g_d.win_h >= 480 && !overridden("display.width") && !overridden("display.height")) {
+        changed |= port_settings_set_int("display.width", g_d.win_w);
+        changed |= port_settings_set_int("display.height", g_d.win_h);
+    }
+    if (g_d.have_win_pos && !overridden("window.x") && !overridden("window.y")) {
+        changed |= port_settings_set_int("window.x", g_d.win_x);
+        changed |= port_settings_set_int("window.y", g_d.win_y);
+    }
+    return changed;
+}
+
+void port_display_shutdown(void)
+{
+    if (port_settings_get_int("display.remember_window") && port_display_remember_window()) {
+        port_settings_save();
+    }
+}
