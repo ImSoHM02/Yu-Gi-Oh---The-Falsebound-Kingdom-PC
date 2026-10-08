@@ -180,6 +180,21 @@ attached controller had moved menu cursors in two runs).
 `yugioh_fk.exe --selftest` has 45 more checks (settings store, the HUD rule on prim boxes that reproduce the battle HUD, composed
 scenes, Alt+Enter and START): 281 pass, 0 fail.
 
+## Checks that were run
+
+* `--selftest`: 281 checks, 0 failures. `pcbuild.py census`: nothing missing.
+* 4:3 is the old picture: in a 1280x960 window `--aspect 4:3`, `--aspect wide` (nothing to widen, correction off) and
+  `--aspect stretch` (what the game did before any policy call) give pixel-identical screenshots of the title, the menus, the
+  hero select, a dialogue scene and the story map.
+* A 38,500-frame random-input story soak (30,000 frames of random pad input after the first mission's map) in `--aspect wide`
+  1600x900: no crash, final scene the map, 10.6 million prims through the deferral.
+* Live changes while the battle demo runs (`--settings-script`): window 1600x900 -> 1000x700 -> 2200x900, `4:3` -> `wide` ->
+  `stretch`, fullscreen on and off. Fullscreen opened on the second monitor every time (`PORT_TRACE_DISPLAY=1` prints the display
+  id and bounds: `display 2 bounds 1920,0 1920x1080`); a fullscreen start with `--window-pos 2080,100` lands there too.
+  Dragging a window edge by hand was not done; SDL reports it through the same resize event.
+* The deferral (above): 12 deterministic frames pixel-identical with `PORT_DEFER_HUD=1` and without; the rest by eye.
+* No decomp or Aurora file changed (`git diff --stat` of `src/`, `include/`, `config/`, `tools/`, `docs/` is empty).
+
 ## Not verified
 
 * The THP movie player (scene 10) does not run on the PC yet. It draws its frame with `GXBegin` outside the prim layer; it would
