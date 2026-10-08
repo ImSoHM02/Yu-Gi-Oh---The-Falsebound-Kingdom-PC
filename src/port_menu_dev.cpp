@@ -1,0 +1,272 @@
+/*
+ * The Developer tab and the frame-rate overlay: frame statistics, the PORT_TRACE_* switches that can be flipped while the
+ * game runs, screenshots, and where the settings and the memory card live. See port_menu.h and
+ * port/docs/settings-menu.md, "Developer".
+ */
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_time.h>
+#include <SDL3/SDL_timer.h>
+#include <aurora/gfx.h>
+#include <imgui.h>
+
+#include "port_card.h"
+#include "port_debug.h"
+#include "port_menu.h"
+#include "port_menu_internal.hpp"
+#include "port_screenshot.h"
+#include "port_settings.h"
+
+namespace menu {
+
+namespace {
+
+constexpr int kHistory = 120;
+
+struct Timing {
+    uint64_t begin_ns = 0;
+    uint64_t prev_begin_ns = 0;
+    float period[kHistory] = {};
+    float busy[kHistory] = {};
+    int head = 0;     /* next slot to write */
+    int count = 0;
+    double last_busy_ms = 0;
+    double last_period_ms = 0;
+};
+Timing g_t;
+
+/* screenshot: a request hides the menu for a few frames (the capture shows what was presented) and then takes it */
+int g_shot_wait;      /* frames until the capture; 0 = none pending */
+bool g_shot_hide;
+
+uint64_t now_ns()
+{
+    return SDL_GetTicksNS();
+}
+
+void shot_path(char* out, size_t n)
+{
+    const char* dir = port_settings_get_string("dev.screenshot_dir");
+    char base[512];
+    SDL_DateTime dt;
+    SDL_Time t = 0;
+
+    if (dir != nullptr && dir[0] != '\0') {
+        snprintf(base, sizeof(base), "%s", dir);
+    } else {
+        const char* exe = SDL_GetBasePath();
+
+        snprintf(base, sizeof(base), "%sscreenshots", exe != nullptr ? exe : "");
+    }
+    SDL_CreateDirectory(base);
+    SDL_GetCurrentTime(&t);
+    SDL_TimeToDateTime(t, &dt, true);
+    snprintf(out, n, "%s/yugioh_fk_%04d%02d%02d_%02d%02d%02d.png", base, dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second);
+}
+
+} // namespace
+
+void dev_frame_begin(int)
+{
+    uint64_t t = now_ns();
+
+    g_t.prev_begin_ns = g_t.begin_ns;
+    g_t.begin_ns = t;
+    if (g_t.prev_begin_ns != 0) {
+        g_t.last_period_ms = (double)(t - g_t.prev_begin_ns) * 1e-6;
+    }
+}
+
+void dev_frame_end()
+{
+    double busy = (double)(now_ns() - g_t.begin_ns) * 1e-6;
+
+    g_t.last_busy_ms = busy;
+    if (g_t.prev_begin_ns != 0) {
+        g_t.period[g_t.head] = (float)g_t.last_period_ms;
+        g_t.busy[g_t.head] = (float)busy;
+        g_t.head = (g_t.head + 1) % kHistory;
+        g_t.count = std::min(g_t.count + 1, kHistory);
+    }
+}
+
+void dev_request_screenshot()
+{
+    if (g_shot_wait == 0) {
+        g_shot_wait = 4;
+        g_shot_hide = true;
+    }
+}
+
+bool dev_hide_menu_for_shot()
+{
+    return g_shot_hide;
+}
+
+void dev_frame_hook(int)
+{
+    if (g_shot_wait > 0 && --g_shot_wait == 0) {
+        char path[640];
+
+        shot_path(path, sizeof(path));
+        if (port_screenshot_png(path)) {
+            toast("Screenshot saved: %s", path);
+        } else {
+            toast("Screenshot failed (only available on Windows, and not while minimised)");
+        }
+        g_shot_hide = false;
+    }
+}
+
+} // namespace menu
+
+extern "C" void port_menu_frame_stats(PortMenuFrameStats* out)
+{
+    using menu::g_t;
+    int n = std::min(g_t.count, 30);
+    double sum = 0;
+    float worst = 0;
+
+    for (int i = 1; i <= n; i++) {
+        sum += g_t.period[(g_t.head - i + menu::kHistory) % menu::kHistory];
+    }
+    for (int i = 1; i <= g_t.count; i++) {
+        worst = std::max(worst, g_t.busy[(g_t.head - i + menu::kHistory) % menu::kHistory]);
+    }
+    out->period_ms = g_t.last_period_ms;
+    out->busy_ms = g_t.last_busy_ms;
+    out->busy_max_ms = worst;
+    out->fps = n > 0 && sum > 0 ? 1000.0 * n / sum : 0.0;
+}
+
+namespace menu {
+
+void dev_draw_overlay()
+{
+    if (!port_settings_get_int("dev.overlay")) {
+        return;
+    }
+    PortMenuFrameStats st;
+    ImGuiIO& io = ImGui::GetIO();
+    float s = ui_scale();
+    float top = shared().open ? ImGui::GetFrameHeight() + 8.0f * s : 8.0f * s;
+    static float plot[kHistory];
+
+    port_menu_frame_stats(&st);
+    for (int i = 0; i < kHistory; i++) {
+        plot[i] = g_t.busy[(g_t.head + i) % kHistory];
+    }
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 8.0f * s, top), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.62f);
+    ImGui::Begin("##overlay", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+                     ImGuiWindowFlags_NoMove);
+    ImGui::Text("%.1f fps (game frames)", st.fps);
+    ImGui::Text("frame %.1f ms   work %.1f ms   worst %.1f ms", st.period_ms, st.busy_ms, st.busy_max_ms);
+    ImGui::PlotLines("##busy", plot, kHistory, 0, nullptr, 0.0f, 33.3f, ImVec2(220.0f * s, 38.0f * s));
+    ImGui::End();
+}
+
+void draw_developer_tab()
+{
+    PortMenuFrameStats st;
+
+    port_menu_frame_stats(&st);
+    section("Frame rate");
+    setting_bool("dev.overlay");
+    ImGui::Text("%.1f fps   frame %.1f ms   work %.1f ms   worst of the last 120: %.1f ms", st.fps, st.period_ms, st.busy_ms,
+                st.busy_max_ms);
+    ImGui::TextDisabled("The game logic runs at 30 Hz and the loop is paced to it; \"work\" is the time the frame itself took.");
+    {
+        const AuroraStats* a = aurora_get_stats();
+
+        if (a != nullptr) {
+            ImGui::TextDisabled("Aurora: %u draw calls (%u merged), %u pipelines created, %u queued", a->drawCallCount,
+                                a->mergedDrawCallCount, a->createdPipelines, a->queuedPipelines);
+        }
+    }
+
+    section("Tools");
+    if (ImGui::Button("Take screenshot")) {
+        dev_request_screenshot();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save settings now")) {
+        if (port_settings_save()) {
+            toast("Settings saved to %s", port_settings_path());
+        }
+    }
+    ImGui::TextDisabled("The menu steps aside for a moment, so the picture is the game alone.");
+    {
+        char path[512];
+
+        ImGui::TextDisabled("Settings file: %s", port_settings_path());
+        ImGui::TextDisabled("Screenshots: %s", port_settings_get_string("dev.screenshot_dir")[0] != '\0'
+                                                    ? port_settings_get_string("dev.screenshot_dir")
+                                                    : "screenshots folder next to the executable");
+        if (port_card_slot_a_path(path, (int)sizeof(path))) {
+            ImGui::TextDisabled("Memory card (slot A): %s", path);
+        }
+        if (port_card_directory()[0] != '\0') {
+            ImGui::TextColored(accent(), "The memory card folder is redirected by card.dir / --card-dir.");
+        }
+    }
+
+    section("Trace switches (this session only, never saved)");
+    ImGui::TextDisabled("Each switch is the PORT_* environment variable of the same name; a value set here lasts until the game exits.");
+    for (int i = 0; i < PORT_DBG_COUNT; i++) {
+        const PortDebugSwitch* sw = port_debug_switch(i);
+        int v = port_debug((PortDebugSwitchId)i);
+        char id[96];
+
+        snprintf(id, sizeof(id), "%s##dbg%d", sw->label, i);
+        if (sw->is_int) {
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+            if (ImGui::SliderInt(id, &v, 0, sw->max)) {
+                port_debug_set(i, v);
+            }
+        } else {
+            bool on = v != 0;
+
+            if (ImGui::Checkbox(id, &on)) {
+                port_debug_set(i, on ? 1 : 0);
+            }
+        }
+        tooltip(sw->help);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", sw->env);
+    }
+    {
+        int frame = shared().game_frame;
+
+        if (ImGui::Button("Trace the next frame: GX3D")) {
+            port_gx3d_trace_frames(frame + 1, frame + 1);
+        }
+        tooltip("Logs the 3D state calls of the next game frame (PORT_TRACE_GX3D=<frame>).");
+        ImGui::SameLine();
+        if (ImGui::Button("Trace the next frame: HUD prims")) {
+            port_display_trace_hud_frames(frame + 1, frame + 1);
+        }
+        tooltip("Logs every HUD prim of the next game frame with its box, texture and anchor (PORT_TRACE_HUD=<frame>).");
+    }
+
+    section("Needs a restart");
+    ImGui::TextDisabled("Read once when the game starts; set them in the environment or on the command line.");
+    for (int i = 0; i < port_debug_restart_count(); i++) {
+        const PortDebugRestartSwitch* r = port_debug_restart_switch(i);
+        const char* cur = getenv(r->env);
+
+        ImGui::BulletText("%s", r->env);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s%s%s", cur != nullptr ? "(set: " : "(not set)", cur != nullptr ? cur : "", cur != nullptr ? ")" : "");
+        tooltip(r->help);
+    }
+}
+
+} // namespace menu

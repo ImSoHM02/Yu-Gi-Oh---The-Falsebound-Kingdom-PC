@@ -4,14 +4,17 @@
  */
 #include "port_display.h"
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <aurora/event.h>
+#include <aurora/gfx.h>
 #include <dolphin/gx.h>
 #include <dolphin/vi.h>
 
+#include "port_debug.h"
 #include "port_display_gx.h"
 #include "port_settings.h"
 
@@ -19,8 +22,20 @@
 
 static const char* const aspect_names[] = { "4:3", "wide", "stretch", NULL };
 static const char* const anchor_names[] = { "edges", "center", NULL };
+static const char* const resolution_names[] = { "window", "1x", "2x", "3x", "4x", NULL };
+static const char* const filter_names[] = { "bilinear", "area", NULL };
+static const char* const msaa_names[] = { "off", "2x", "4x", "8x", NULL };
 
 static const PortSettingDef k_display_settings[] = {
+    { "graphics.resolution", PORT_SETTING_ENUM, "Graphics", "Internal resolution", 0, 0, NULL, 0, 0, 0, 0, resolution_names,
+      "window: the game renders at the size of the window (the default); 1x..4x: a fixed multiple of the game's 640x480 picture, "
+      "scaled to the window (a pixelated or softer look, and less work for a slow GPU)" },
+    { "graphics.filter", PORT_SETTING_ENUM, "Graphics", "Scaling filter", 0, 0, NULL, 0, 0, 0, 0, filter_names,
+      "how a fixed internal resolution is scaled to the window; no effect with resolution = window" },
+    { "graphics.vsync", PORT_SETTING_BOOL, "Graphics", "VSync", 0, 0, NULL, 0, 0, 0, 0, NULL,
+      "wait for the display's refresh before presenting a frame (the game logic runs at 30 Hz either way)" },
+    { "graphics.msaa", PORT_SETTING_ENUM, "Graphics", "Anti-aliasing (MSAA)", 0, 0, NULL, 0, 0, 0, 0, msaa_names,
+      "multisampling of the game's 3D and 2D drawing; read once when the game starts", PORT_SETTING_RESTART },
     { "display.aspect", PORT_SETTING_ENUM, "Display", "Aspect ratio", PORT_ASPECT_43, 0, NULL, 0, 0, 0, 0, aspect_names,
       "4:3 keeps the game's picture and centres it with black bars; wide shows more to the sides (3D widened, HUD "
       "anchored); stretch fills the window with the 4:3 picture" },
@@ -54,6 +69,8 @@ typedef struct Display {
     PortAspect aspect;
     PortHudAnchor hud;
     int fullscreen;           /* the setting */
+    int vsync, resolution, filter; /* graphics.* settings */
+    int applied_vsync, applied_resolution, applied_filter; /* -1 until applied */
     int width, height;        /* windowed size from the setting */
     int applied_width, applied_height;
     int applied_fullscreen;
@@ -63,7 +80,7 @@ typedef struct Display {
     int have_win_pos;
 } Display;
 
-static Display g_d = { .applied_aspect = -1 };
+static Display g_d = { .applied_aspect = -1, .applied_vsync = -1, .applied_resolution = -1, .applied_filter = -1 };
 
 PortAspect port_display_aspect(void)
 {
@@ -76,6 +93,9 @@ static void read_settings(void)
     g_d.aspect = (PortAspect)port_settings_get_int("display.aspect");
     g_d.hud = (PortHudAnchor)port_settings_get_int("display.hud_anchor");
     g_d.fullscreen = port_settings_get_int("display.fullscreen");
+    g_d.vsync = port_settings_get_int("graphics.vsync");
+    g_d.resolution = port_settings_get_int("graphics.resolution");
+    g_d.filter = port_settings_get_int("graphics.filter");
     g_d.width = port_settings_get_int("display.width");
     g_d.height = port_settings_get_int("display.height");
 }
@@ -121,14 +141,35 @@ void port_display_configure_aurora(AuroraConfig* config)
     config->startFullscreen = g_d.fullscreen != 0;
     config->windowPosX = x;
     config->windowPosY = y;
+    config->vsync = g_d.vsync != 0;
+    config->msaa = 1u << port_settings_get_int("graphics.msaa"); /* off, 2x, 4x, 8x: read once, the swapchain is made with it */
     g_d.applied_width = g_d.width;
     g_d.applied_height = g_d.height;
     g_d.applied_fullscreen = g_d.fullscreen;
+    g_d.applied_vsync = g_d.vsync;
+}
+
+/* The graphics.* settings that Aurora takes live. */
+static void apply_graphics(void)
+{
+    if (g_d.vsync != g_d.applied_vsync) {
+        aurora_enable_vsync(g_d.vsync != 0);
+        g_d.applied_vsync = g_d.vsync;
+    }
+    if (g_d.resolution != g_d.applied_resolution) {
+        VISetFrameBufferScale(g_d.resolution == 0 ? 0.0f : (float)g_d.resolution); /* 0 = the size of the window */
+        g_d.applied_resolution = g_d.resolution;
+    }
+    if (g_d.filter != g_d.applied_filter) {
+        aurora_set_resampler(g_d.filter == 1 ? SAMPLER_AREA : SAMPLER_BILINEAR);
+        g_d.applied_filter = g_d.filter;
+    }
 }
 
 void port_display_init(void)
 {
     read_settings();
+    apply_graphics();
     apply_policy();
 }
 
@@ -216,6 +257,7 @@ void port_display_begin_frame(int game_frame)
             g_d.applied_width = g_d.width;
             g_d.applied_height = g_d.height;
         }
+        apply_graphics();
     }
     apply_policy(); /* also when only the window changed shape */
     port_display_gx_frame(game_frame, g_d.aspect == PORT_ASPECT_WIDE, g_d.hud == PORT_HUD_EDGES);
@@ -230,7 +272,7 @@ void port_display_handle_event(const struct AuroraEvent* event)
 {
     switch (event->type) {
     case AURORA_WINDOW_RESIZED:
-        if (getenv("PORT_TRACE_DISPLAY") != NULL) {
+        if (port_debug(PORT_DBG_TRACE_DISPLAY)) {
             SDL_Window* w = aurora_get_window();
             SDL_DisplayID id = SDL_GetDisplayForWindow(w);
             SDL_Rect bounds = { 0, 0, 0, 0 };

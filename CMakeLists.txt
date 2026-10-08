@@ -165,7 +165,7 @@ target_compile_options(decomp_sound PRIVATE $<$<BOOL:${MSVC}>:/clang:-Wno-c++11-
 # ---------------------------------------------------------------------------
 # Port-side glue and tests
 # ---------------------------------------------------------------------------
-add_library(port_glue STATIC src/compat.c src/hsd_glue.c src/gx_chan.c src/port_settings.c src/port_card.c src/port_display.c src/port_display_gx.c)
+add_library(port_glue STATIC src/compat.c src/hsd_glue.c src/gx_chan.c src/port_settings.c src/port_card.c src/port_debug.c src/port_display.c src/port_display_gx.c)
 target_link_libraries(port_glue PUBLIC decomp_env port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_glue PUBLIC ${AURORA_LIBS})
@@ -187,7 +187,24 @@ set_source_files_properties(src/snd_host.cpp PROPERTIES OBJECT_DEPENDS "${GEN_DI
 set_target_properties(port_sdk PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 
 # The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
-add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c)
+# The settings menu (Dear ImGui through Aurora's own integration). It is C++ and sees only Aurora, SDL, ImGui and the port's plain-C headers
+# (settings, input, audio, debug switches, card), not the decomp's shims: no decomp_env, so none of the game prelude or the
+# redirected <dolphin/*.h>. port/docs/settings-menu.md.
+set(VERSION_DIR "${CMAKE_CURRENT_BINARY_DIR}/version")
+file(MAKE_DIRECTORY "${VERSION_DIR}")
+add_custom_target(port_version
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_version.py" "${VERSION_DIR}/port_version.h" "${DECOMP_ROOT}"
+  BYPRODUCTS "${VERSION_DIR}/port_version.h"
+  COMMENT "Writing port_version.h (git describe)")
+if (AURORA_LIBS)
+  add_library(port_menu STATIC src/port_menu.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp)
+  set_target_properties(port_menu PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
+  target_include_directories(port_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${VERSION_DIR}")
+  target_link_libraries(port_menu PUBLIC aurora::core)
+  add_dependencies(port_menu port_version)
+endif ()
+
+add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})
@@ -261,7 +278,7 @@ if (AURORA_LIBS)
   if (WIN32)
     target_link_libraries(yugioh_fk PRIVATE dbghelp)
   endif ()
-  target_link_libraries(yugioh_fk PRIVATE decomp_game decomp_sound port_runtime port_glue port_sdk port_dol_data ${AURORA_LIBS})
+  target_link_libraries(yugioh_fk PRIVATE decomp_game decomp_sound port_runtime port_menu port_glue port_sdk port_dol_data ${AURORA_LIBS})
   if (MSVC)
     target_link_options(yugioh_fk PRIVATE /errorlimit:0)   # list every unresolved symbol, not the first 20
   endif ()

@@ -30,6 +30,7 @@
 #include <sound/driver_internal.h>
 
 #include "port_audio.h"
+#include "port_debug.h"
 #include "port_time.h"
 
 /* Layout of the host copy of the driver state (generated header, see gen_pc_sources.py): the raw-stride accessors
@@ -168,16 +169,11 @@ u32 g_tail;
 u32 g_dvd_reads;
 u64 g_dvd_read_ns_max; /* longest single DVDReadPrio (blocks the main thread) */
 u64 g_dvd_read_ns_total;
-int g_trace = -1;
 
+/* PORT_TRACE_SND: 1 events, 2 also a state dump every 100 AX frames (port_debug.h: the menu can change it). */
 bool trace_enabled()
 {
-    if (g_trace < 0) {
-        const char* v = getenv("PORT_TRACE_SND");
-
-        g_trace = v != nullptr ? atoi(v) : 0; /* 1: events, 2: also a state dump every 100 AX frames */
-    }
-    return g_trace != 0;
+    return port_debug(PORT_DBG_TRACE_SND) != 0;
 }
 
 void push(const Completion& c)
@@ -218,7 +214,7 @@ const char* convert_loaded(DVDFileInfo* fi, void* addr, s32 length, s32 offset)
 
 extern "C" int port_snd_trace(void)
 {
-    return trace_enabled() ? g_trace : 0;
+    return port_debug(PORT_DBG_TRACE_SND);
 }
 
 /* PORT_TRACE_SND=2: the state of the busy streams and of the voices, for finding where a state machine waits. */
@@ -497,6 +493,25 @@ extern "C" uint32_t port_snd_driver_voices(void)
         }
     }
     return n;
+}
+
+/* What each AX voice plays, by the driver's own flags (SndVoice::flags): 1 = a streamed sound (str.pac: music and fanfares),
+ * 2 = a one-shot of a group bank (grp.pac: menu sounds, attacks, hits, cries), 0 = free or not the driver's. The settings
+ * menu's music and sound-effect volumes are applied per voice by this (snd_ax.cpp, port_ax_step). */
+extern "C" void port_snd_voice_kinds(uint8_t kinds[64])
+{
+    memset(kinds, 0, 64);
+    if (g_sd == nullptr) {
+        return;
+    }
+    for (int i = 0; i < 64; i++) {
+        const SndVoice& v = g_sd->voice[i];
+
+        if (v.flags == 0 || v.vpb.handle < 1 || v.vpb.handle > 64) {
+            continue;
+        }
+        kinds[v.vpb.handle - 1] = (v.flags & SND_VF_STREAM_MASK) != 0 ? 1 : (v.flags & SND_VF_GROUP_MASK) != 0 ? 2 : 0;
+    }
 }
 
 extern "C" uint32_t port_snd_pending_completions(void)

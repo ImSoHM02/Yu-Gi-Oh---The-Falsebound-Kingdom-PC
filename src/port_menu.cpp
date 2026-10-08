@@ -1,0 +1,1361 @@
+/*
+ * The in-game settings menu: frame integration, theme, widgets over the settings store, and the Graphics, Audio,
+ * Enhancements, Mods and Help tabs. The Controls tab is port_menu_controls.cpp, the Developer tab port_menu_dev.cpp.
+ * See port_menu.h and port/docs/settings-menu.md.
+ */
+#include "port_menu.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
+#include <aurora/aurora.h>
+#include <aurora/event.h>
+#include <imgui.h>
+
+#include "../include/port_audio.h" /* not on this library's include path: port/include also holds the decomp's header shims */
+#include "port_debug.h"
+#include "port_display.h"
+#include "port_input.h"
+#include "port_menu_internal.hpp"
+#include "port_settings.h"
+
+extern "C" void AuroraGetRenderSize(uint32_t* width, uint32_t* height); /* dolphin/gx/GXAurora.h: the content framebuffer */
+
+#if __has_include("port_version.h")
+#include "port_version.h"
+#endif
+#ifndef PORT_VERSION_STRING
+#define PORT_VERSION_STRING "unknown"
+#endif
+
+namespace menu {
+
+const char* const kTabNames[TAB_COUNT] = { "Graphics", "Audio", "Controls", "Enhancements", "Mods", "Developer", "Help" };
+const char* const kTabIds[TAB_COUNT] = { "graphics", "audio", "controls", "enhancements", "mods", "developer", "help" };
+
+namespace {
+
+Shared g_shared;
+bool g_ready;             /* the ImGui context exists and the menu was initialised */
+float g_font_scale_base = 1.0f; /* the scale the font atlas was built at */
+float g_applied_scale;    /* the scale the style is at */
+ImGuiStyle g_base_style;  /* the theme at scale 1 */
+ImVec4 g_accent = ImVec4(0.96f, 0.76f, 0.26f, 1.0f);
+
+struct Toast {
+    std::string text;
+    uint64_t expires_ns;
+};
+std::vector<Toast> g_toasts;
+
+std::vector<std::pair<std::string, std::string>> g_startup_values; /* settings with PORT_SETTING_RESTART: value at start */
+
+uint64_t now_ns()
+{
+    return SDL_GetTicksNS();
+}
+
+std::string value_text(const PortSettingDef* d)
+{
+    char buf[64];
+
+    switch (d->kind) {
+    case PORT_SETTING_FLOAT:
+        snprintf(buf, sizeof(buf), "%g", (double)port_settings_get_float(d->key));
+        return buf;
+    case PORT_SETTING_STRING:
+        return port_settings_get_string(d->key);
+    default:
+        snprintf(buf, sizeof(buf), "%d", port_settings_get_int(d->key));
+        return buf;
+    }
+}
+
+bool restart_pending(const PortSettingDef* d)
+{
+    if ((d->flags & PORT_SETTING_RESTART) == 0) {
+        return false;
+    }
+    for (const auto& kv : g_startup_values) {
+        if (kv.first == d->key) {
+            return kv.second != value_text(d);
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+Shared& shared()
+{
+    return g_shared;
+}
+
+ImVec4 accent()
+{
+    return g_accent;
+}
+
+/* ---- scale and theme ---------------------------------------------------------------------------------------- */
+
+namespace {
+
+float window_height_points()
+{
+    AuroraWindowSize s = aurora_get_window_size();
+
+    return s.height != 0 ? (float)s.height : 960.0f;
+}
+
+float auto_scale()
+{
+    float h = window_height_points();
+    float s = h / 900.0f;
+
+    return s < 0.85f ? 0.85f : (s > 2.5f ? 2.5f : s);
+}
+
+void build_theme(ImGuiStyle& st)
+{
+    ImVec4* c = st.Colors;
+    const ImVec4 acc = g_accent;
+    const ImVec4 acc_dim(0.78f, 0.60f, 0.16f, 1.0f);
+
+    ImGui::StyleColorsDark(&st);
+    st.WindowRounding = 6.0f;
+    st.ChildRounding = 4.0f;
+    st.FrameRounding = 4.0f;
+    st.PopupRounding = 5.0f;
+    st.GrabRounding = 4.0f;
+    st.TabRounding = 4.0f;
+    st.ScrollbarRounding = 6.0f;
+    st.WindowBorderSize = 1.0f;
+    st.FrameBorderSize = 0.0f;
+    st.PopupBorderSize = 1.0f;
+    st.WindowPadding = ImVec2(12.0f, 10.0f);
+    st.FramePadding = ImVec2(8.0f, 4.0f);
+    st.ItemSpacing = ImVec2(8.0f, 7.0f);
+    st.ItemInnerSpacing = ImVec2(6.0f, 4.0f);
+    st.IndentSpacing = 18.0f;
+    st.GrabMinSize = 12.0f;
+    st.WindowTitleAlign = ImVec2(0.0f, 0.5f);
+    st.SeparatorTextBorderSize = 1.0f;
+    st.SeparatorTextPadding = ImVec2(10.0f, 3.0f);
+
+    c[ImGuiCol_Text] = ImVec4(0.92f, 0.93f, 0.95f, 1.0f);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.52f, 0.54f, 0.60f, 1.0f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.075f, 0.080f, 0.105f, 0.96f);
+    c[ImGuiCol_ChildBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.090f, 0.095f, 0.125f, 0.98f);
+    c[ImGuiCol_Border] = ImVec4(0.24f, 0.25f, 0.32f, 0.9f);
+    c[ImGuiCol_FrameBg] = ImVec4(0.135f, 0.145f, 0.190f, 1.0f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.185f, 0.195f, 0.255f, 1.0f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(0.225f, 0.235f, 0.305f, 1.0f);
+    c[ImGuiCol_TitleBg] = ImVec4(0.060f, 0.064f, 0.085f, 1.0f);
+    c[ImGuiCol_TitleBgActive] = ImVec4(0.100f, 0.105f, 0.140f, 1.0f);
+    c[ImGuiCol_MenuBarBg] = ImVec4(0.065f, 0.070f, 0.095f, 0.97f);
+    c[ImGuiCol_CheckMark] = acc;
+    c[ImGuiCol_SliderGrab] = acc_dim;
+    c[ImGuiCol_SliderGrabActive] = acc;
+    c[ImGuiCol_Button] = ImVec4(0.17f, 0.18f, 0.24f, 1.0f);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.24f, 0.25f, 0.33f, 1.0f);
+    c[ImGuiCol_ButtonActive] = ImVec4(0.30f, 0.31f, 0.41f, 1.0f);
+    c[ImGuiCol_Header] = ImVec4(0.18f, 0.19f, 0.26f, 1.0f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(0.25f, 0.26f, 0.35f, 1.0f);
+    c[ImGuiCol_HeaderActive] = ImVec4(0.30f, 0.31f, 0.42f, 1.0f);
+    c[ImGuiCol_Separator] = ImVec4(0.24f, 0.25f, 0.32f, 1.0f);
+    c[ImGuiCol_Tab] = ImVec4(0.11f, 0.12f, 0.16f, 1.0f);
+    c[ImGuiCol_TabHovered] = ImVec4(0.30f, 0.27f, 0.14f, 1.0f);
+    c[ImGuiCol_TabSelected] = ImVec4(0.26f, 0.23f, 0.11f, 1.0f);
+    c[ImGuiCol_TabSelectedOverline] = acc;
+    c[ImGuiCol_TabDimmed] = ImVec4(0.09f, 0.10f, 0.13f, 1.0f);
+    c[ImGuiCol_TabDimmedSelected] = ImVec4(0.20f, 0.18f, 0.09f, 1.0f);
+    c[ImGuiCol_TextSelectedBg] = ImVec4(acc.x, acc.y, acc.z, 0.30f);
+    c[ImGuiCol_NavCursor] = acc;
+    c[ImGuiCol_PlotLines] = ImVec4(0.55f, 0.72f, 0.95f, 1.0f);
+    c[ImGuiCol_PlotHistogram] = acc_dim;
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0.05f, 0.055f, 0.075f, 0.6f);
+    c[ImGuiCol_ScrollbarGrab] = ImVec4(0.22f, 0.23f, 0.30f, 1.0f);
+}
+
+} // namespace
+
+float ui_scale()
+{
+    float user = port_settings_get_float("menu.scale");
+
+    return auto_scale() * (user > 0.1f ? user : 1.0f);
+}
+
+namespace {
+
+/* Applies the scale: the style from the scale-1 theme, the font by the global scale (the atlas stays at the size it was built at). */
+void sync_scale()
+{
+    float s = ui_scale();
+
+    if (std::fabs(s - g_applied_scale) < 0.005f) {
+        return;
+    }
+    ImGuiStyle& st = ImGui::GetStyle();
+
+    st = g_base_style;
+    st.ScaleAllSizes(s);
+    ImGui::GetIO().FontGlobalScale = s / g_font_scale_base;
+    g_applied_scale = s;
+}
+
+} // namespace
+
+/* ---- widgets over the settings store ---------------------------------------------------------------------------- */
+
+namespace {
+
+void show_tooltip(const char* text)
+{
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
+} // namespace
+
+void tooltip(const char* text)
+{
+    if (text == nullptr || text[0] == '\0') {
+        return;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort)) {
+        show_tooltip(text);
+    }
+}
+
+void section(const char* title)
+{
+    ImGui::Spacing();
+    ImGui::SeparatorText(title);
+}
+
+/* A row of a tab: the label on the left, the widget at a fixed column on the right. Returns whether the label is hovered. */
+bool row_label(const char* text)
+{
+    float x0 = ImGui::GetCursorPosX();
+    float avail = ImGui::GetContentRegionAvail().x;
+    float col = std::min(avail * 0.40f, ImGui::GetFontSize() * 15.0f);
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(text);
+    bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort);
+
+    ImGui::SameLine(x0 + col);
+    ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 6.0f, std::min(avail - col, ImGui::GetFontSize() * 18.0f)));
+    return hovered;
+}
+
+namespace {
+
+struct Row {
+    const PortSettingDef* def = nullptr;
+    bool forced = false;
+    bool label_hovered = false;
+    char id[128];
+};
+
+bool begin_row(const char* key, const char* label, Row& r)
+{
+    r.def = port_settings_find(key);
+    if (r.def == nullptr) {
+        ImGui::TextDisabled("(setting %s is not registered)", key);
+        return false;
+    }
+    r.forced = port_settings_overridden(key) != 0;
+    snprintf(r.id, sizeof(r.id), "##%s", key);
+    if (r.forced) {
+        ImGui::BeginDisabled();
+    }
+    r.label_hovered = row_label(label != nullptr ? label : r.def->label);
+    return true;
+}
+
+void end_row(const Row& r)
+{
+    const PortSettingDef* d = r.def;
+    std::string tip = d->help != nullptr ? d->help : "";
+    bool widget_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort);
+
+    if (r.forced) {
+        ImGui::EndDisabled();
+        char env[96];
+
+        port_settings_env_name(d->key, env, sizeof(env));
+        tip += tip.empty() ? "" : "\n\n";
+        tip += port_settings_source(d->key) == PORT_SETTING_FROM_ENV
+                   ? std::string("Forced for this run by the environment variable ") + env + "."
+                   : std::string("Forced for this run by a command-line flag.");
+        tip += "\nThe value in the settings file is not changed.";
+    } else if ((d->flags & PORT_SETTING_RESTART) != 0) {
+        tip += tip.empty() ? "" : "\n\n";
+        tip += "Read once when the game starts: a change applies after the next start.";
+    }
+    if ((widget_hovered || r.label_hovered) && !tip.empty()) {
+        show_tooltip(tip.c_str());
+    }
+    if (!r.forced && ImGui::BeginPopupContextItem()) {
+        if (ImGui::MenuItem("Reset to default")) {
+            port_settings_reset(d->key);
+        }
+        ImGui::EndPopup();
+    }
+    if (restart_pending(d)) {
+        ImGui::SameLine();
+        ImGui::TextColored(g_accent, "restart to apply");
+    }
+}
+
+} // namespace
+
+bool setting_bool(const char* key, const char* label)
+{
+    Row r;
+    bool changed = false;
+
+    if (!begin_row(key, label, r)) {
+        return false;
+    }
+    bool v = port_settings_get_int(key) != 0;
+
+    if (ImGui::Checkbox(r.id, &v)) {
+        port_settings_set_int(key, v ? 1 : 0);
+        changed = true;
+    }
+    end_row(r);
+    return changed;
+}
+
+bool setting_enum(const char* key, const char* label)
+{
+    Row r;
+    bool changed = false;
+
+    if (!begin_row(key, label, r)) {
+        return false;
+    }
+    int cur = port_settings_get_int(key);
+    const char* const* names = r.def->names;
+    const char* preview = names != nullptr && cur >= 0 ? names[cur] : "";
+
+    if (ImGui::BeginCombo(r.id, preview)) {
+        for (int i = 0; names != nullptr && names[i] != nullptr; i++) {
+            if (ImGui::Selectable(names[i], i == cur)) {
+                port_settings_set_int(key, i);
+                changed = true;
+            }
+            if (i == cur) {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    end_row(r);
+    return changed;
+}
+
+bool setting_int(const char* key, const char* label, const char* format)
+{
+    Row r;
+    bool changed = false;
+
+    if (!begin_row(key, label, r)) {
+        return false;
+    }
+    int v = port_settings_get_int(key);
+
+    if (ImGui::SliderInt(r.id, &v, r.def->min, r.def->max, format, ImGuiSliderFlags_AlwaysClamp)) {
+        changed = port_settings_set_int(key, v) != 0;
+    }
+    end_row(r);
+    return changed;
+}
+
+bool setting_float(const char* key, const char* label, const char* format, float display_scale)
+{
+    Row r;
+    bool changed = false;
+
+    if (!begin_row(key, label, r)) {
+        return false;
+    }
+    float v = port_settings_get_float(key) * display_scale;
+
+    if (ImGui::SliderFloat(r.id, &v, r.def->fmin * display_scale, r.def->fmax * display_scale, format,
+                           ImGuiSliderFlags_AlwaysClamp)) {
+        changed = port_settings_set_float(key, v / display_scale) != 0;
+    }
+    end_row(r);
+    return changed;
+}
+
+void toast(const char* fmt, ...)
+{
+    char buf[300];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    g_toasts.push_back({ buf, now_ns() + 3500000000ull });
+    if (g_toasts.size() > 4) {
+        g_toasts.erase(g_toasts.begin());
+    }
+    printf("[menu] %s\n", buf);
+}
+
+/* ---- Graphics ------------------------------------------------------------------------------------------------ */
+
+namespace {
+
+struct Preset {
+    int w, h;
+};
+constexpr Preset kPresets[] = {
+    { 640, 480 }, { 800, 600 }, { 960, 720 }, { 1280, 960 }, { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 },
+};
+
+void window_size_controls()
+{
+    int w = port_settings_get_int("display.width");
+    int h = port_settings_get_int("display.height");
+    bool fullscreen = port_settings_get_int("display.fullscreen") != 0;
+    bool forced = port_settings_overridden("display.width") || port_settings_overridden("display.height");
+    char preview[48];
+    const char* custom = "custom";
+
+    snprintf(preview, sizeof(preview), "%dx%d", w, h);
+    for (const Preset& p : kPresets) {
+        if (p.w == w && p.h == h) {
+            custom = nullptr;
+        }
+    }
+    if (fullscreen || forced) {
+        ImGui::BeginDisabled();
+    }
+    row_label("Window size");
+    if (ImGui::BeginCombo("##preset", custom != nullptr ? custom : preview)) {
+        for (const Preset& p : kPresets) {
+            char label[32];
+
+            snprintf(label, sizeof(label), "%dx%d%s", p.w, p.h, p.w * 3 == p.h * 4 ? "  (4:3)" : (p.w * 9 == p.h * 16 ? "  (16:9)" : ""));
+            if (ImGui::Selectable(label, p.w == w && p.h == h)) {
+                port_settings_set_int("display.width", p.w);
+                port_settings_set_int("display.height", p.h);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (fullscreen || forced) {
+        ImGui::EndDisabled();
+    }
+    tooltip(forced ? "Forced for this run by a command-line flag or PORT_DISPLAY_WIDTH / PORT_DISPLAY_HEIGHT."
+                   : (fullscreen ? "Not used while fullscreen." : "Size of the window's drawing area when not fullscreen. Dragging the window's edge works too; the size is remembered when the game exits."));
+    {
+        /* exact values: Enter applies (typing a number must not resize the window at every digit) */
+        if (fullscreen || forced) {
+            ImGui::BeginDisabled();
+        }
+        row_label("Exact size");
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        bool apply = ImGui::InputInt("##width", &w, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        ImGui::TextUnformatted("x");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        apply |= ImGui::InputInt("##height", &h, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        ImGui::TextDisabled("press Enter to apply");
+        if (fullscreen || forced) {
+            ImGui::EndDisabled();
+        }
+        if (apply) {
+            port_settings_set_int("display.width", w);
+            port_settings_set_int("display.height", h);
+        }
+    }
+}
+
+const char* backend_name()
+{
+    switch (aurora_get_backend()) {
+    case BACKEND_D3D11: return "Direct3D 11";
+    case BACKEND_D3D12: return "Direct3D 12";
+    case BACKEND_METAL: return "Metal";
+    case BACKEND_VULKAN: return "Vulkan";
+    case BACKEND_OPENGL: return "OpenGL";
+    case BACKEND_OPENGLES: return "OpenGL ES";
+    case BACKEND_WEBGPU: return "WebGPU";
+    case BACKEND_NULL: return "Null";
+    default: return "automatic";
+    }
+}
+
+} // namespace
+
+void draw_graphics_tab()
+{
+    section("Display");
+    setting_enum("display.aspect");
+    {
+        bool wide = port_settings_get_int("display.aspect") == PORT_ASPECT_WIDE;
+
+        if (!wide) {
+            ImGui::BeginDisabled();
+        }
+        setting_enum("display.hud_anchor");
+        if (!wide) {
+            ImGui::EndDisabled();
+            tooltip("Only used with the aspect ratio set to wide.");
+        }
+    }
+    setting_bool("display.fullscreen");
+    ImGui::SameLine();
+    ImGui::TextDisabled("Alt+Enter, F11");
+    window_size_controls();
+    setting_bool("display.remember_window");
+
+    section("Rendering");
+    setting_enum("graphics.resolution");
+    {
+        bool native = port_settings_get_int("graphics.resolution") == 0;
+
+        if (native) {
+            ImGui::BeginDisabled();
+        }
+        setting_enum("graphics.filter");
+        if (native) {
+            ImGui::EndDisabled();
+            tooltip("Only used with a fixed internal resolution (1x to 4x).");
+        }
+    }
+    setting_bool("graphics.vsync");
+    setting_enum("graphics.msaa");
+
+    section("Current state");
+    {
+        AuroraWindowSize s = aurora_get_window_size();
+        uint32_t rw = 0, rh = 0;
+
+        AuroraGetRenderSize(&rw, &rh);
+        ImGui::TextDisabled("Window %ux%u  |  rendering %ux%u  |  %s%s", s.native_fb_width, s.native_fb_height, rw, rh,
+                            backend_name(),
+                            (SDL_GetWindowFlags(aurora_get_window()) & SDL_WINDOW_FULLSCREEN) != 0 ? "  |  fullscreen" : "");
+    }
+    ImGui::Spacing();
+    if (ImGui::Button("Reset graphics to defaults")) {
+        static const char* const keys[] = { "display.aspect", "display.hud_anchor", "display.fullscreen", "display.width",
+                                            "display.height", "display.remember_window", "graphics.resolution",
+                                            "graphics.filter", "graphics.vsync", "graphics.msaa" };
+
+        for (const char* k : keys) {
+            if (!port_settings_overridden(k)) {
+                port_settings_reset(k);
+            }
+        }
+    }
+}
+
+/* ---- Audio --------------------------------------------------------------------------------------------------- */
+
+void draw_audio_tab()
+{
+    section("Volume");
+    setting_int("audio.master", nullptr, "%d%%");
+    setting_bool("audio.mute");
+    setting_int("audio.music", nullptr, "%d%%");
+    setting_int("audio.sfx", nullptr, "%d%%");
+    ImGui::Spacing();
+    if (port_audio_output_disabled()) {
+        ImGui::TextColored(g_accent, "Audio output is off for this run (--mute, PORT_AUDIO=0 or PORT_TURBO).");
+        ImGui::TextDisabled("The levels still apply to a WAV dump (--audio-wav).");
+        ImGui::Spacing();
+    }
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("Music is the sound driver's streamed sounds (the title jingle, map and battle music, fanfares); sound "
+                        "effects are its one-shot sounds (menu sounds, attacks, hits, monster cries). The two are told apart by the "
+                        "driver's own voice flags. The game's own sound options (stereo, mono) are separate and unchanged.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    if (ImGui::Button("Reset audio to defaults")) {
+        static const char* const keys[] = { "audio.master", "audio.music", "audio.sfx", "audio.mute" };
+
+        for (const char* k : keys) {
+            if (!port_settings_overridden(k)) {
+                port_settings_reset(k);
+            }
+        }
+    }
+}
+
+/* ---- Enhancements, Mods ------------------------------------------------------------------------------------- */
+
+void draw_enhancements_tab()
+{
+    section("Enhancements");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("Coming later: frame rate (the game logic keeps its 30 Hz; frames in between would be interpolated), "
+                        "cheats and gameplay tweaks. Nothing here does anything yet; options will appear in this tab as the "
+                        "features are built.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::BulletText("Frame rate: coming later");
+    ImGui::BulletText("Cheats: coming later");
+}
+
+void draw_mods_tab()
+{
+    section("Mods");
+    ImGui::TextDisabled("No mods loaded.");
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("The mod loader comes later: loose files that override the game's own files first, then data and script "
+                        "mods, then new monsters. Loaded mods will be listed here.");
+    ImGui::PopTextWrapPos();
+}
+
+/* ---- Help / About ---------------------------------------------------------------------------------------------- */
+
+void draw_help_tab()
+{
+    char key[64];
+
+    section("About");
+    ImGui::TextColored(g_accent, "Yu-Gi-Oh! The Falsebound Kingdom, PC port");
+    ImGui::Text("Version %s", PORT_VERSION_STRING);
+    ImGui::TextDisabled("Dear ImGui %s   |   %s", IMGUI_VERSION, backend_name());
+
+    section("Keys");
+    {
+        const int sc = toggle_scancode();
+
+        snprintf(key, sizeof(key), "%s", sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "(none)");
+    }
+    ImGui::BulletText("%s: show or hide this menu (rebind it in Controls)", key);
+    ImGui::BulletText("Alt+Enter or F11: fullscreen");
+    ImGui::BulletText("Gamepad: hold Back (Select) for one second to show or hide this menu");
+    ImGui::BulletText("The game keeps running behind the menu; its pad input is paused while the menu is open");
+    ImGui::BulletText("Right-click a setting to reset it to its default");
+
+    section("Credits");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextWrapped("A native port built on a decompilation of the GameCube game (USA, GYFEA4). Aurora, a GameCube SDK "
+                       "reimplementation, provides the platform layer. Dear ImGui draws this menu. HSD and Dolphin SDK source "
+                       "is adapted from the Super Smash Bros. Melee decompilation (doldecomp/melee); see CREDITS.md for the full "
+                       "list.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::TextDisabled("Settings file: %s", port_settings_path());
+}
+
+/* ---- panel and bar ---------------------------------------------------------------------------------------------- */
+
+namespace {
+
+void open_tab(int tab)
+{
+    g_shared.panel = true;
+    g_shared.request_tab = tab;
+    g_shared.tab = tab;
+}
+
+void draw_bar()
+{
+    if (!ImGui::BeginMainMenuBar()) {
+        return;
+    }
+    ImGui::TextColored(g_accent, "Yu-Gi-Oh! FK");
+    ImGui::TextDisabled("|");
+    if (ImGui::BeginMenu("Settings")) {
+        if (ImGui::MenuItem("Graphics")) open_tab(TAB_GRAPHICS);
+        if (ImGui::MenuItem("Audio")) open_tab(TAB_AUDIO);
+        if (ImGui::MenuItem("Controls")) open_tab(TAB_CONTROLS);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Save settings now")) {
+            if (port_settings_save()) {
+                toast("Settings saved to %s", port_settings_path());
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Enhancements")) {
+        ImGui::MenuItem("Coming later", nullptr, false, false);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Open page")) open_tab(TAB_ENHANCEMENTS);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Mods")) {
+        ImGui::MenuItem("No mods loaded", nullptr, false, false);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Open page")) open_tab(TAB_MODS);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Developer")) {
+        bool overlay = port_settings_get_int("dev.overlay") != 0;
+
+        if (ImGui::MenuItem("Frame rate overlay", nullptr, overlay)) {
+            port_settings_set_int("dev.overlay", overlay ? 0 : 1);
+        }
+        if (ImGui::MenuItem("Take screenshot")) {
+            dev_request_screenshot();
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Open page")) open_tab(TAB_DEVELOPER);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Help")) {
+        if (ImGui::MenuItem("About")) open_tab(TAB_HELP);
+        ImGui::EndMenu();
+    }
+    {
+        PortMenuFrameStats st;
+        char right[96];
+        const int sc = toggle_scancode();
+
+        port_menu_frame_stats(&st);
+        snprintf(right, sizeof(right), "%.0f fps    %s closes this menu", st.fps, sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "(unbound)");
+        ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(right).x - ImGui::GetStyle().WindowPadding.x * 2.0f);
+        ImGui::TextDisabled("%s", right);
+    }
+    ImGui::EndMainMenuBar();
+}
+
+void draw_panel()
+{
+    ImGuiIO& io = ImGui::GetIO();
+    float s = ui_scale();
+    float bar_h = ImGui::GetFrameHeight();
+
+    if (!g_shared.panel) {
+        return;
+    }
+    ImGui::SetNextWindowPos(ImVec2(10.0f * s, bar_h + 10.0f * s), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(std::min(700.0f * s, io.DisplaySize.x - 20.0f * s),
+                                    std::min(560.0f * s, io.DisplaySize.y - bar_h - 20.0f * s)),
+                             ImGuiCond_Appearing);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f * s, 260.0f * s), ImVec2(io.DisplaySize.x, io.DisplaySize.y));
+    if (ImGui::Begin("Settings", &g_shared.panel, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+        if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
+            for (int i = 0; i < TAB_COUNT; i++) {
+                ImGuiTabItemFlags flags = g_shared.request_tab == i ? ImGuiTabItemFlags_SetSelected : 0;
+
+                if (ImGui::BeginTabItem(kTabNames[i], nullptr, flags)) {
+                    g_shared.tab = i;
+                    ImGui::BeginChild("##content", ImVec2(0, 0), ImGuiChildFlags_None);
+                    switch (i) {
+                    case TAB_GRAPHICS: draw_graphics_tab(); break;
+                    case TAB_AUDIO: draw_audio_tab(); break;
+                    case TAB_CONTROLS: draw_controls_tab(); break;
+                    case TAB_ENHANCEMENTS: draw_enhancements_tab(); break;
+                    case TAB_MODS: draw_mods_tab(); break;
+                    case TAB_DEVELOPER: draw_developer_tab(); break;
+                    default: draw_help_tab(); break;
+                    }
+                    ImGui::EndChild();
+                    ImGui::EndTabItem();
+                }
+            }
+            ImGui::EndTabBar();
+        }
+        g_shared.request_tab = -1;
+    }
+    ImGui::End();
+}
+
+void draw_toasts()
+{
+    uint64_t now = now_ns();
+    ImGuiIO& io = ImGui::GetIO();
+    float s = ui_scale();
+    float y = io.DisplaySize.y - 16.0f * s;
+
+    g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(), [now](const Toast& t) { return t.expires_ns <= now; }),
+                   g_toasts.end());
+    for (size_t i = 0; i < g_toasts.size(); i++) {
+        char name[32];
+
+        snprintf(name, sizeof(name), "##toast%zu", i);
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, y), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
+        ImGui::SetNextWindowBgAlpha(0.88f);
+        ImGui::Begin(name, nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+        ImGui::TextUnformatted(g_toasts[i].text.c_str());
+        y -= ImGui::GetWindowHeight() + 6.0f * s;
+        ImGui::End();
+    }
+}
+
+} // namespace
+
+} // namespace menu
+
+/* ============================================================================================================= */
+/* C API, frame integration, input                                                                                 */
+/* ============================================================================================================= */
+
+using namespace menu;
+
+namespace {
+
+const PortSettingDef k_menu_settings[] = {
+    { "menu.toggle_key", PORT_SETTING_STRING, "Menu", "Menu key", 0, 0, "F1", 0, 0, 0, 0, nullptr,
+      "SDL key name that shows and hides the settings menu" },
+    { "menu.scale", PORT_SETTING_FLOAT, "Menu", "Menu size", 0, 1.0f, nullptr, 0, 0, 0.6f, 2.5f, nullptr,
+      "multiplies the automatic size of the menu, which follows the window's height" },
+    { "menu.block_input", PORT_SETTING_BOOL, "Menu", "Pause the pad while the menu is open", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
+      "the game keeps running behind the menu but does not see the keyboard or gamepad while it is up (the mouse is for the menu)" },
+    { "menu.gamepad_open", PORT_SETTING_BOOL, "Menu", "Open the menu from the gamepad", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
+      "hold the gamepad's Back (Select) button for one second to show or hide the menu; also lets the gamepad move around in it" },
+    { "dev.overlay", PORT_SETTING_BOOL, "Developer", "Frame rate overlay", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
+      "game frames per second, frame time and a graph of the last two seconds in a corner of the screen" },
+    { "dev.screenshot_dir", PORT_SETTING_STRING, "Developer", "Screenshot folder", 0, 0, "", 0, 0, 0, 0, nullptr,
+      "where Take screenshot saves its PNG files; empty = a screenshots folder next to the game's executable" },
+};
+
+/* ---- the toggle key -------------------------------------------------------------------------------------------- */
+
+int g_toggle_scancode = -1; /* cached parse of menu.toggle_key */
+unsigned g_toggle_generation;
+
+} // namespace
+
+int menu::toggle_scancode()
+{
+    unsigned gen = port_settings_generation();
+
+    if (gen != g_toggle_generation || g_toggle_scancode < 0) {
+        const char* name = port_settings_get_string("menu.toggle_key");
+        SDL_Scancode sc = (name != nullptr && name[0] != '\0') ? SDL_GetScancodeFromName(name) : SDL_SCANCODE_UNKNOWN;
+
+        g_toggle_scancode = (int)sc;
+        g_toggle_generation = gen;
+    }
+    return g_toggle_scancode;
+}
+
+namespace {
+
+/* ---- gamepad: hold Back to open ----------------------------------------------------------------------------------- */
+
+constexpr double kBackHoldSeconds = 1.0;
+
+struct BackHold {
+    double held = 0.0;
+    bool fired = false; /* toggled for this press; wait for the release */
+};
+BackHold g_back;
+
+/* One step of the Back-button shortcut: returns true on the frame the hold reaches its time. */
+bool back_hold_step(BackHold& b, bool pressed, double dt)
+{
+    if (!pressed) {
+        b.held = 0.0;
+        b.fired = false;
+        return false;
+    }
+    b.held += dt;
+    if (!b.fired && b.held >= kBackHoldSeconds) {
+        b.fired = true;
+        return true;
+    }
+    return false;
+}
+
+bool gamepad_back_pressed()
+{
+    int n = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&n);
+    bool pressed = false;
+
+    for (int i = 0; i < n && ids != nullptr; i++) {
+        SDL_Gamepad* g = SDL_GetGamepadFromID(ids[i]);
+
+        if (g != nullptr && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK)) {
+            pressed = true;
+        }
+    }
+    SDL_free(ids);
+    return pressed;
+}
+
+uint64_t g_last_frame_ns;
+
+/* ---- fonts, init ------------------------------------------------------------------------------------------------ */
+
+bool file_exists(const char* path)
+{
+    SDL_PathInfo info;
+
+    return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
+}
+
+void imgui_init(const AuroraWindowSize* size)
+{
+    ImGuiIO& io = ImGui::GetIO();
+    float h = size != nullptr && size->height != 0 ? (float)size->height : 960.0f;
+    float s = h / 900.0f;
+
+    s = s < 0.85f ? 0.85f : (s > 2.5f ? 2.5f : s);
+    g_font_scale_base = s;
+    io.IniFilename = nullptr; /* the layout of the windows is not kept; the settings file is the one store */
+    io.LogFilename = nullptr;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad; /* a gamepad moves around in the menu (not verified with hardware) */
+
+    ImFont* font = nullptr;
+    char path[512] = "";
+    const char* windir = getenv("WINDIR");
+
+    if (windir != nullptr) {
+        snprintf(path, sizeof(path), "%s/Fonts/segoeui.ttf", windir);
+        if (file_exists(path)) {
+            font = io.Fonts->AddFontFromFileTTF(path, 17.0f * s);
+        }
+    }
+    if (font == nullptr) {
+        ImFontConfig cfg;
+
+        cfg.SizePixels = 15.0f * s;
+        font = io.Fonts->AddFontDefault(&cfg);
+    }
+    ImGui::StyleColorsDark(&g_base_style);
+    build_theme(g_base_style);
+    ImGui::GetStyle() = g_base_style;
+    g_applied_scale = 1.0f; /* the style is at scale 1; sync_scale scales it to the real size on the first frame */
+    ImGui::GetIO().FontGlobalScale = 1.0f;
+    g_ready = true;
+}
+
+} // namespace
+
+/* ---- the script (test hook) ------------------------------------------------------------------------------------- */
+
+namespace {
+
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_MOVE, OP_DOWN, OP_UP, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT };
+
+struct ScriptItem {
+    int frame;
+    ScriptOp op;
+    int a, b;
+    char text[64];
+    bool done;
+};
+
+std::vector<ScriptItem> g_script;
+
+void push_mouse(int type, float x, float y)
+{
+    SDL_Event e;
+
+    SDL_zero(e);
+    e.type = type;
+    if (type == SDL_EVENT_MOUSE_MOTION) {
+        e.motion.windowID = SDL_GetWindowID(aurora_get_window());
+        e.motion.x = x;
+        e.motion.y = y;
+    } else {
+        e.button.windowID = SDL_GetWindowID(aurora_get_window());
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+        e.button.clicks = 1;
+        e.button.x = x;
+        e.button.y = y;
+    }
+    SDL_PushEvent(&e);
+}
+
+void push_key(SDL_Scancode sc, bool down)
+{
+    SDL_Event e;
+
+    SDL_zero(e);
+    e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.timestamp = SDL_GetTicksNS();
+    e.key.windowID = SDL_GetWindowID(aurora_get_window());
+    e.key.scancode = sc;
+    e.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
+    e.key.down = down;
+    SDL_PushEvent(&e);
+}
+
+void run_script(int frame)
+{
+    for (ScriptItem& it : g_script) {
+        if (it.done || frame < it.frame) {
+            continue;
+        }
+        it.done = true;
+        switch (it.op) {
+        case OP_OPEN: port_menu_set_open(1); break;
+        case OP_CLOSE: port_menu_set_open(0); break;
+        case OP_TOGGLE: port_menu_set_open(!port_menu_is_open()); break;
+        case OP_TAB:
+            port_menu_set_open(1);
+            open_tab(it.a);
+            break;
+        case OP_PANEL: g_shared.panel = it.a != 0; break;
+        case OP_MOVE: push_mouse(SDL_EVENT_MOUSE_MOTION, (float)it.a, (float)it.b); break;
+        case OP_DOWN: push_mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, (float)it.a, (float)it.b); break;
+        case OP_UP: push_mouse(SDL_EVENT_MOUSE_BUTTON_UP, (float)it.a, (float)it.b); break;
+        case OP_KEY_DOWN: push_key((SDL_Scancode)it.a, true); break;
+        case OP_KEY_UP: push_key((SDL_Scancode)it.a, false); break;
+        case OP_CAPTURE: controls_begin_capture(it.a, it.b != 0); break;
+        case OP_CANCEL: controls_cancel_capture(); break;
+        case OP_TOAST: toast("%s", it.text); break;
+        case OP_SHOT: dev_request_screenshot(); break;
+        }
+    }
+}
+
+} // namespace
+
+int port_menu_set_script(const char* text, char* err, int errlen)
+{
+    const char* p = text;
+
+    g_script.clear();
+    while (*p != '\0') {
+        char item[160];
+        size_t n = strcspn(p, ",");
+        char* colon;
+        char* eq;
+        ScriptItem it;
+
+        if (n >= sizeof(item)) {
+            snprintf(err, (size_t)errlen, "menu script: item too long");
+            return -1;
+        }
+        memcpy(item, p, n);
+        item[n] = '\0';
+        p += n + (p[n] == ',' ? 1 : 0);
+        colon = strchr(item, ':');
+        if (colon == nullptr) {
+            snprintf(err, (size_t)errlen, "menu script: '%s' is not FRAME:op", item);
+            return -1;
+        }
+        *colon = '\0';
+        std::memset(&it, 0, sizeof(it));
+        it.frame = atoi(item);
+        eq = strchr(colon + 1, '=');
+        if (eq != nullptr) {
+            *eq++ = '\0';
+        }
+        const char* op = colon + 1;
+        const char* arg = eq != nullptr ? eq : "";
+
+        if (strcmp(op, "open") == 0) {
+            it.op = OP_OPEN;
+        } else if (strcmp(op, "close") == 0) {
+            it.op = OP_CLOSE;
+        } else if (strcmp(op, "toggle") == 0) {
+            it.op = OP_TOGGLE;
+        } else if (strcmp(op, "tab") == 0) {
+            it.op = OP_TAB;
+            it.a = -1;
+            for (int i = 0; i < TAB_COUNT; i++) {
+                if (strcmp(arg, kTabIds[i]) == 0) {
+                    it.a = i;
+                }
+            }
+            if (it.a < 0) {
+                snprintf(err, (size_t)errlen, "menu script: unknown tab '%s' (graphics audio controls enhancements mods developer help)", arg);
+                return -1;
+            }
+        } else if (strcmp(op, "panel") == 0) {
+            it.op = OP_PANEL;
+            it.a = atoi(arg);
+        } else if (strcmp(op, "move") == 0 || strcmp(op, "click") == 0) {
+            int x = 0, y = 0;
+
+            if (sscanf(arg, "%dx%d", &x, &y) != 2) {
+                snprintf(err, (size_t)errlen, "menu script: %s expects XxY (window pixels, for example click=640x40)", op);
+                return -1;
+            }
+            it.a = x;
+            it.b = y;
+            it.op = OP_MOVE;
+            if (strcmp(op, "click") == 0) { /* motion now, press two frames later, release two frames after that */
+                ScriptItem d = it, u = it;
+
+                g_script.push_back(it);
+                d.op = OP_DOWN;
+                d.frame = it.frame + 2;
+                u.op = OP_UP;
+                u.frame = it.frame + 4;
+                g_script.push_back(d);
+                g_script.push_back(u);
+                continue;
+            }
+        } else if (strcmp(op, "key") == 0) {
+            char name[48];
+            char* suffix;
+            bool down = true, up = true;
+
+            snprintf(name, sizeof(name), "%s", arg);
+            suffix = strchr(name, ':');
+            if (suffix != nullptr) {
+                *suffix++ = '\0';
+                down = strcmp(suffix, "up") != 0;
+                up = strcmp(suffix, "down") != 0;
+            }
+            SDL_Scancode sc = SDL_GetScancodeFromName(name);
+
+            if (sc == SDL_SCANCODE_UNKNOWN) {
+                snprintf(err, (size_t)errlen, "menu script: unknown key '%s'", name);
+                return -1;
+            }
+            it.a = (int)sc;
+            if (down) {
+                it.op = OP_KEY_DOWN;
+                g_script.push_back(it);
+            }
+            if (up) {
+                it.op = OP_KEY_UP;
+                it.frame += down ? 2 : 0;
+                g_script.push_back(it);
+            }
+            continue;
+        } else if (strcmp(op, "capture") == 0) {
+            char slot[32];
+            char* sep;
+
+            it.op = OP_CAPTURE;
+            snprintf(slot, sizeof(slot), "%s", arg);
+            sep = strchr(slot, ':');
+            if (sep == nullptr) {
+                snprintf(err, (size_t)errlen, "menu script: capture expects SLOT:kb|pad (SLOT is a slot id like a, start, lstick_up, or menu)");
+                return -1;
+            }
+            *sep++ = '\0';
+            it.b = strcmp(sep, "kb") == 0 ? 1 : 0;
+            it.a = -1;
+            if (strcmp(slot, "menu") == 0) {
+                it.a = kMenuKeySlot;
+            }
+            for (int i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
+                if (strcmp(port_input_slot(i)->id, slot) == 0) {
+                    it.a = i;
+                }
+            }
+            if (it.a == -1) {
+                snprintf(err, (size_t)errlen, "menu script: unknown slot '%s'", slot);
+                return -1;
+            }
+        } else if (strcmp(op, "cancel") == 0) {
+            it.op = OP_CANCEL;
+        } else if (strcmp(op, "toast") == 0) {
+            it.op = OP_TOAST;
+            snprintf(it.text, sizeof(it.text), "%s", arg);
+        } else if (strcmp(op, "shot") == 0) {
+            it.op = OP_SHOT;
+        } else {
+            snprintf(err, (size_t)errlen, "menu script: unknown op '%s'", op);
+            return -1;
+        }
+        g_script.push_back(it);
+    }
+    return 0;
+}
+
+/* ---- C API -------------------------------------------------------------------------------------------------------- */
+
+extern "C" void port_menu_define_settings(void)
+{
+    for (const PortSettingDef& d : k_menu_settings) {
+        port_settings_define(&d);
+    }
+}
+
+extern "C" void port_menu_configure_aurora(AuroraConfig* config)
+{
+    config->imGuiInitCallback = imgui_init;
+}
+
+extern "C" void port_menu_init(void)
+{
+    if (!g_ready) {
+        return;
+    }
+    for (int i = 0; i < port_settings_count(); i++) {
+        const PortSettingDef* d = port_settings_def_at(i);
+
+        if ((d->flags & PORT_SETTING_RESTART) != 0) {
+            g_startup_values.emplace_back(d->key, value_text(d));
+        }
+    }
+    g_last_frame_ns = now_ns();
+}
+
+extern "C" int port_menu_is_open(void)
+{
+    return g_shared.open ? 1 : 0;
+}
+
+extern "C" void port_menu_set_open(int open)
+{
+    bool want = open != 0;
+
+    if (want == g_shared.open || !g_ready) {
+        return;
+    }
+    g_shared.open = want;
+    if (!want) {
+        controls_cancel_capture();
+        port_input_set_blocked(0);
+        if (port_settings_dirty()) {
+            port_settings_save(); /* what was changed in the menu is on disk when it closes */
+        }
+    } else {
+        port_input_set_blocked(port_settings_get_int("menu.block_input"));
+    }
+}
+
+extern "C" void port_menu_handle_event(const struct AuroraEvent* event)
+{
+    if (!g_ready || event->type != AURORA_SDL_EVENT) {
+        return;
+    }
+    if (event->sdl.type == SDL_EVENT_KEY_DOWN && !event->sdl.key.repeat) {
+        int sc = toggle_scancode();
+
+        if (sc == 0 || (int)event->sdl.key.scancode != sc || controls_capturing()) {
+            return; /* while a rebind waits, the key belongs to it */
+        }
+        if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput) {
+            return; /* typing in a field */
+        }
+        port_menu_set_open(!g_shared.open);
+    }
+}
+
+extern "C" void port_menu_frame_begin(int game_frame)
+{
+    if (!g_ready) {
+        return;
+    }
+    g_shared.game_frame = game_frame;
+    dev_frame_begin(game_frame);
+}
+
+extern "C" void port_menu_frame_draw(int game_frame)
+{
+    static unsigned saved_generation;
+    static uint64_t changed_ns;
+
+    if (!g_ready || ImGui::GetCurrentContext() == nullptr) {
+        return;
+    }
+    g_shared.game_frame = game_frame;
+    sync_scale();
+    run_script(game_frame);
+    {
+        uint64_t t = now_ns();
+        double dt = g_last_frame_ns != 0 ? (double)(t - g_last_frame_ns) * 1e-9 : 0.0;
+
+        g_last_frame_ns = t;
+        if (port_settings_get_int("menu.gamepad_open") && back_hold_step(g_back, gamepad_back_pressed(), dt)) {
+            port_menu_set_open(!g_shared.open);
+            toast(g_shared.open ? "Menu opened (hold Back to close)" : "Menu closed");
+        }
+    }
+    if (g_shared.open) {
+        port_input_set_blocked(port_settings_get_int("menu.block_input")); /* follows the setting while the menu is up */
+        /* Settings edited in the menu reach the file shortly after the last change (a crash must not lose them). */
+        if (port_settings_generation() != saved_generation) {
+            saved_generation = port_settings_generation();
+            changed_ns = now_ns();
+        } else if (changed_ns != 0 && now_ns() - changed_ns > 700000000ull) {
+            changed_ns = 0;
+            if (port_settings_dirty()) {
+                port_settings_save();
+            }
+        }
+    }
+    controls_frame();
+    dev_frame_hook(game_frame);
+    if (g_shared.open && !dev_hide_menu_for_shot()) {
+        draw_bar();
+        draw_panel();
+    }
+    dev_draw_overlay();
+    draw_toasts();
+}
+
+extern "C" void port_menu_frame_end(void)
+{
+    if (g_ready) {
+        dev_frame_end();
+    }
+}
+
+extern "C" void port_menu_test_force_text_input(int on)
+{
+    if (ImGui::GetCurrentContext() != nullptr) {
+        ImGui::GetIO().WantTextInput = on != 0;
+    }
+}
+
+extern "C" void port_menu_test_begin_capture(int slot, int keyboard)
+{
+    controls_begin_capture(slot, keyboard != 0);
+}
+
+extern "C" void port_menu_test_cancel_capture(void)
+{
+    controls_cancel_capture();
+}
+
+extern "C" int port_menu_test_capturing(void)
+{
+    return controls_capturing() ? 1 : 0;
+}
+
+extern "C" void port_menu_test_pump(void)
+{
+    controls_frame();
+}
+
+extern "C" int port_menu_test_back_hold(const int* pressed, const double* seconds, int steps)
+{
+    BackHold b;
+    int fired = 0;
+
+    for (int i = 0; i < steps; i++) {
+        fired += back_hold_step(b, pressed[i] != 0, seconds[i]) ? 1 : 0;
+    }
+    return fired;
+}
+
+extern "C" int port_menu_test_toggle_scancode(void)
+{
+    return toggle_scancode();
+}
+
+extern "C" void port_menu_shutdown(void)
+{
+    if (g_ready && g_shared.open) {
+        port_menu_set_open(0);
+    }
+}

@@ -42,7 +42,7 @@ static void test_settings(void)
     const char* path = "selftest_settings.tmp";
     unsigned gen;
     FILE* f;
-    char text[4096];
+    char text[65536]; /* the whole file: every registered setting is in it (the menu's settings made it longer than 4 KB) */
     size_t n;
     size_t i;
 

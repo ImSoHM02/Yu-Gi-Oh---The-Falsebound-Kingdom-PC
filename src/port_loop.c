@@ -46,9 +46,11 @@
 #include <game/unit_800CFFBC.h>
 
 #include "port_audio.h"
+#include "port_debug.h"
 #include "port_display.h"
 #include "port_display_gx.h"
 #include "port_input.h"
+#include "port_menu.h"
 #include "port_screenshot.h"
 #include "port_time.h"
 #include "port_vi.h"
@@ -67,14 +69,7 @@ extern u8 lbl_8017AFE8[];
 
 static int trace_evt(void)
 {
-    static int on = -1;
-
-    if (on < 0) {
-        const char* v = getenv("PORT_TRACE_EVT");
-
-        on = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    return on;
+    return port_debug(PORT_DBG_TRACE_EVT);
 }
 
 static void trace_event_script(int frame)
@@ -148,15 +143,10 @@ static void trace_mission_script(int frame)
  * (flags, base, position, target, velocity) and the node garrisons: for following a scripted order of the team. */
 static void trace_map_units(int frame)
 {
-    static int period = -1;
+    int period = port_debug(PORT_DBG_TRACE_MAP);
     int side;
     int i;
 
-    if (period < 0) {
-        const char* v = getenv("PORT_TRACE_MAP");
-
-        period = v != NULL ? atoi(v) : 0;
-    }
     if (period <= 0 || g_sys.cur_scene != 6 || frame % period != 0) {
         return;
     }
@@ -177,7 +167,6 @@ static void trace_map_units(int frame)
  * flags of a player unit change, with the pad edges of the frame: for finding which branch of the menu code an input took. */
 static void trace_map_ui(int frame)
 {
-    static int on = -1;
     static int have;
     static int last[16];
     static unsigned last_flags[8];
@@ -187,12 +176,7 @@ static void trace_map_ui(int frame)
     int i;
     const MapScene* g = &lbl_8018E280;
 
-    if (on < 0) {
-        const char* v = getenv("PORT_TRACE_UI");
-
-        on = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    if (!on || g_sys.cur_scene != 6) {
+    if (!port_debug(PORT_DBG_TRACE_UI) || g_sys.cur_scene != 6) {
         have = 0;
         return;
     }
@@ -238,7 +222,6 @@ extern BattleState lbl_801BF7E0; /* effect.c */
  * hp/energy. For following a scripted battle. */
 static void trace_battle(int frame)
 {
-    static int on = -1;
     static int have;
     static int last[40];
     int cur[40];
@@ -247,12 +230,7 @@ static void trace_battle(int frame)
     int i;
     const BattleState* b = &lbl_801BF7E0;
 
-    if (on < 0) {
-        const char* v = getenv("PORT_TRACE_BATTLE");
-
-        on = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    if (!on || g_sys.cur_scene != 3) {
+    if (!port_debug(PORT_DBG_TRACE_BATTLE) || g_sys.cur_scene != 3) {
         have = 0;
         return;
     }
@@ -294,14 +272,7 @@ static void trace_battle(int frame)
  * attributed to the phase whose sync was the last one printed. */
 static int gx_sync_enabled(void)
 {
-    static int on = -1;
-
-    if (on < 0) {
-        const char* v = getenv("PORT_GX_SYNC");
-
-        on = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    return on;
+    return port_debug(PORT_DBG_GX_SYNC);
 }
 
 /*
@@ -417,6 +388,7 @@ static int pump_events(int* suspended)
 
     for (; event != NULL && event->type != AURORA_NONE; ++event) {
         port_display_handle_event(event); /* Alt+Enter / F11, window moves and resizes */
+        port_menu_handle_event(event);    /* the menu's toggle key */
         switch (event->type) {
         case AURORA_EXIT:
             alive = 0;
@@ -494,6 +466,7 @@ int port_run_game(const PortRunOptions* opt)
             continue;
         }
 
+        port_menu_frame_begin(game_frame); /* frame timing for the Developer tab and the overlay */
         /* Scripted input (--input-script) goes in below PADRead, at the PAD source, before the game reads the pads. */
         port_input_begin_frame(game_frame);
         if (opt->debug_models) {
@@ -652,7 +625,9 @@ int port_run_game(const PortRunOptions* opt)
         fn_8009E100();
         gx_sync(game_frame, "XFB copy");
         TRACE0("before end_frame");
+        port_menu_frame_draw(game_frame); /* the ImGui menu: drawn by Aurora on the swapchain after the game's picture, outside the GX state */
         aurora_end_frame();
+        port_menu_frame_end();
         TRACE0("after end_frame");
         fn_8009D99C();
         elapsed = fn_8009E094(start_retrace);

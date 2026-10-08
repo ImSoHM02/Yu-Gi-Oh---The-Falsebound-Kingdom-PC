@@ -19,6 +19,7 @@
 #include <dolphin/gx.h>
 
 #include "crash_handler.h"
+#include "port_debug.h"
 #include "port_hud_barrier.h"
 
 /* port/include/dolphin/gx.h redirects these to the port_GX* functions below; here the real ones are needed. */
@@ -73,14 +74,7 @@ static struct {
 
 static int trace_display(void)
 {
-    static int on = -1;
-
-    if (on < 0) {
-        const char* v = getenv("PORT_TRACE_DISPLAY");
-
-        on = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    return on;
+    return port_debug(PORT_DBG_TRACE_DISPLAY); /* PORT_TRACE_DISPLAY, switchable in the menu (port_debug.h) */
 }
 
 /* ---- sending the corrected state to Aurora ---------------------------------------------------------------------- */
@@ -290,11 +284,7 @@ void port_display_gx_frame(int game_frame, int wide, int hud_edges)
         printf("[display] widescreen correction %s (framebuffer %ux%u, 4:3 share %.3f)\n", G.active ? "on" : "off", w, h,
                (double)G.a);
     }
-    if (G.defer_all == 0) {
-        const char* v = getenv("PORT_DEFER_HUD");
-
-        G.defer_all = v != NULL && v[0] != '\0' && v[0] != '0' ? 1 : -1;
-    }
+    G.defer_all = port_debug(PORT_DBG_DEFER_HUD) ? 1 : -1; /* read at the start of every frame: the menu can switch it */
 }
 
 /* ---- the HUD rule ----------------------------------------------------------------------------------------------------- */
@@ -415,22 +405,29 @@ static int cmp_x0(const void* pa, const void* pb)
     return a < b ? -1 : (a > b ? 1 : 0);
 }
 
+static int g_trace_hud_first = -2, g_trace_hud_last = -2; /* PORT_TRACE_HUD=<frame>[-<last>], or the menu's button */
+
 static int trace_hud_frame(void)
 {
-    static int first = -2, last = -2;
-
-    if (first == -2) {
+    if (g_trace_hud_first == -2) {
         const char* v = getenv("PORT_TRACE_HUD");
 
-        first = last = -1;
+        g_trace_hud_first = g_trace_hud_last = -1;
         if (v != NULL && v[0] != '\0') {
             char* end;
 
-            first = (int)strtol(v, &end, 10);
-            last = *end == '-' ? (int)strtol(end + 1, NULL, 10) : first;
+            g_trace_hud_first = (int)strtol(v, &end, 10);
+            g_trace_hud_last = *end == '-' ? (int)strtol(end + 1, NULL, 10) : g_trace_hud_first;
         }
     }
-    return first >= 0 && G.frame >= first && G.frame <= last;
+    return g_trace_hud_first >= 0 && G.frame >= g_trace_hud_first && G.frame <= g_trace_hud_last;
+}
+
+/* The Developer tab's "trace the next frames" button (needs the PDB next to the exe for the names of the callers). */
+void port_display_trace_hud_frames(int first, int last)
+{
+    g_trace_hud_first = first;
+    g_trace_hud_last = last;
 }
 
 static void trace_prim_line(const PortHudPrim* p, PortAnchor anchor, const char* why)
@@ -605,18 +602,12 @@ void port_display_set_pass(PortPass pass)
 /* PORT_TRACE_BIGPRIMS=1: every distinct screen-sized or very wide prim, once (scene, caller, texture, flags). */
 static void trace_big_prim(const PortHudPrim* p)
 {
-    static int on = -1;
     static unsigned long long seen[256];
     static int seen_count;
     unsigned long long sig;
     int i;
 
-    if (on < 0) {
-        const char* v = getenv("PORT_TRACE_BIGPRIMS");
-
-        on = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    if (!on || p->x1 - p->x0 < 500.0f) {
+    if (!port_debug(PORT_DBG_TRACE_BIGPRIMS) || p->x1 - p->x0 < 500.0f) {
         return;
     }
     sig = ((unsigned long long)(unsigned)G.scene << 56) ^ ((unsigned long long)(uintptr_t)p->caller << 8) ^

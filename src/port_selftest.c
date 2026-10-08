@@ -13,6 +13,8 @@
 #include <game/gxstate.h>
 #include <game/sys_init.h>
 
+#include "port_menu.h"
+
 static int failures;
 
 static void check(int ok, const char* what)
@@ -212,6 +214,7 @@ int port_selftest(void)
     failures += port_selftest_tables(); /* port_selftest_tables.c */
     failures += port_selftest_display(); /* port_selftest_display.c */
     failures += port_selftest_input(); /* port_selftest_input.c */
+    failures += port_selftest_menu();  /* port_selftest_menu.c */
     failures += port_selftest_snd();   /* port_selftest_snd.cpp (last: it runs the sound driver forward in time) */
     printf("[selftest] %d failure(s)\n", failures);
     return failures;

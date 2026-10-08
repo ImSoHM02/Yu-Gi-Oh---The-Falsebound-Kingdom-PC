@@ -81,6 +81,7 @@ s32 fn_8009F6DC_decomp(u8 clear, u8 sync);
 #include <dolphin/gx.h>
 
 #include "crash_handler.h"
+#include "port_debug.h"
 #include "port_display_gx.h"
 #include "port_hud_barrier.h"
 
@@ -92,14 +93,7 @@ s32 fn_8009F6DC_decomp(u8 clear, u8 sync);
  */
 static int prim_trace_enabled(void)
 {
-    static int on = -1;
-
-    if (on < 0) {
-        const char* v = getenv("PORT_TRACE_PRIM");
-
-        on = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    return on;
+    return port_debug(PORT_DBG_TRACE_PRIM); /* PORT_TRACE_PRIM, switchable in the menu (port_debug.h) */
 }
 
 static unsigned g_prims_checked;
@@ -288,14 +282,7 @@ static unsigned g_defer_prims;
 /* PORT_TRACE_HUD_FLUSH=1: every batch of the deferral with what flushed it. */
 static int hud_flush_trace_enabled(void)
 {
-    static int on = -1;
-
-    if (on < 0) {
-        const char* v = getenv("PORT_TRACE_HUD_FLUSH");
-
-        on = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    return on;
+    return port_debug(PORT_DBG_TRACE_HUD_FLUSH);
 }
 
 static size_t prim_copy_size(const GfxPrim* prim)

@@ -25,7 +25,9 @@
  *                        file for the run without being written to it.
  *   --settings-script S  test hook: "FRAME:key=value,..." sets settings at game frames (as a menu would), for example
  *                        "60:display.aspect=wide,120:display.fullscreen=true".
- *   --card-dir <dir>     memory card folder for both slots instead of Aurora's default location (card.dir, PORT_CARD_DIR). Test
+ *   --menu-script S      test hook: "FRAME:op[=arg],..." drives the settings menu (open, close, tab=graphics, click=XxY,
+ *                        key=NAME, capture=SLOT:kb|pad, ...; see port_menu.h and port/docs/settings-menu.md).
+ *   --card-dir <dir>    memory card folder for both slots instead of Aurora's default location (card.dir, PORT_CARD_DIR). Test
  *                        runs use it so that they never touch a real save. Created if missing.
  *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or $PORT_SETTINGS).
  *   --mute               no audio output (same as PORT_AUDIO=0). The mixer still runs when a dump is requested.
@@ -47,6 +49,7 @@
 #include "port_display.h"
 #include "port_input.h"
 #include "port_loop.h"
+#include "port_menu.h"
 #include "port_settings.h"
 #include "win_console.h"
 
@@ -119,6 +122,9 @@ int main(int argc, char* argv[])
     /* Settings: defaults, then the file, then PORT_* variables, then the flags below (each overrides the one before). */
     port_display_define_settings();
     port_card_define_settings();
+    port_audio_define_settings();
+    port_input_define_settings();
+    port_menu_define_settings();
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {
             port_settings_set_path(argv[i + 1]);
@@ -204,6 +210,13 @@ int main(int argc, char* argv[])
                 fprintf(stderr, "%s\n", err);
                 return 2;
             }
+        } else if (strcmp(argv[i], "--menu-script") == 0 && i + 1 < argc) {
+            char err[200];
+
+            if (port_menu_set_script(argv[++i], err, (int)sizeof(err)) != 0) {
+                fprintf(stderr, "%s\n", err);
+                return 2;
+            }
         } else if (strcmp(argv[i], "--settings") == 0 && i + 1 < argc) {
             i++; /* read before the settings file was loaded */
         }
@@ -232,6 +245,7 @@ int main(int argc, char* argv[])
     }
     port_display_configure_aurora(&config); /* window size, position and fullscreen from the settings */
     port_card_configure_aurora(&config);    /* card.dir: Aurora's user path, so that a test run never touches the real card */
+    port_menu_configure_aurora(&config);    /* the ImGui init callback: font, theme and input flags of the settings menu */
 
     if (input_script != NULL) {
         char err[160];
@@ -245,7 +259,8 @@ int main(int argc, char* argv[])
 
     aurora_initialize(argc, argv, &config);
     port_display_init();
-    port_input_init(); /* PAD layer up, default keyboard layout on port 0 */
+    port_input_init(); /* PAD layer up, the bindings of the settings (default layout in input.md) on port 0 */
+    port_menu_init();
 
     if (disc == NULL || !aurora_dvd_open(disc)) {
         fprintf(stderr, "Cannot open the game disc image%s%s. Pass --disc <GYFEA4 image> or set YUGIOH_DISC.\n",
@@ -257,7 +272,10 @@ int main(int argc, char* argv[])
     OSInit();
 
     code = port_run_game(&opt);
-    port_display_shutdown();
+    port_menu_shutdown();
+    if (!opt.selftest) {
+        port_display_shutdown(); /* writes the settings file; the self test registers settings of its own and must not leave them in the player's file */
+    }
     aurora_shutdown();
     return code;
 }

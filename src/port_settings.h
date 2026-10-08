@@ -52,7 +52,11 @@ typedef struct PortSettingDef {
     float fmin, fmax;        /* range of a float */
     const char* const* names; /* enum value names, NULL terminated */
     const char* help;        /* one line for a tooltip (may be NULL) */
+    unsigned flags;          /* PORT_SETTING_* below (an omitted trailing initialiser is 0) */
 } PortSettingDef;
+
+/* PortSettingDef.flags */
+#define PORT_SETTING_RESTART 0x1u /* read once at start-up: a change applies after the next start (the menu says so) */
 
 /* Registers a setting (the definition must stay valid: static storage). A value waiting from the file is applied.
  * Registering a key twice is ignored. */
@@ -83,6 +87,13 @@ int port_settings_set_text(const char* key, const char* text, PortSettingSource 
 void port_settings_reset(const char* key);
 
 PortSettingSource port_settings_source(const char* key);
+
+/* 1 when an environment variable or a command-line flag sets the value for this run (the file's value is kept but not in force;
+ * a menu shows such a setting greyed out). */
+int port_settings_overridden(const char* key);
+
+/* The environment variable that sets `key` ("display.aspect" -> "PORT_DISPLAY_ASPECT"). */
+void port_settings_env_name(const char* key, char* out, int size);
 
 /* Increases whenever any value changes. */
 unsigned port_settings_generation(void);

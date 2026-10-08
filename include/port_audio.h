@@ -54,6 +54,10 @@ uint32_t port_snd_driver_voices(void);  /* slots of the driver's own voice table
 void port_snd_deliver_completions(void);
 uint32_t port_snd_pending_completions(void);
 
+/* snd_host.cpp: what the sound driver says each AX voice (index 0..63) plays: 1 = a streamed sound (music), 2 = a one-shot
+ * (sound effect), 0 = free or unknown. */
+void port_snd_voice_kinds(uint8_t kinds[64]);
+
 /* snd_host.cpp: called by AXInit, once the driver has cleared its state (see the comment there). */
 void port_snd_on_ax_init(void);
 
@@ -69,6 +73,20 @@ void port_snd_dump_state(void);
  * audio stream on the default playback device, which SDL mixes and converts, and optionally a WAV dump.
  */
 typedef struct PortAudioSource PortAudioSource;
+
+/*
+ * Volume (settings audio.master, audio.music, audio.sfx, audio.mute; the settings menu's Audio tab). Gains are 0..1, read from
+ * the store (cached per settings generation); 1.0 changes no sample. The master gain is applied to the whole AX mix in
+ * port_audio_ax_frame (so a WAV dump shows it), the music and sound-effect gains to the voices of the sound driver's streamed
+ * (str.pac) and one-shot (grp.pac) sounds in port_ax_step, told apart by the driver's own voice flags (snd_host.cpp).
+ */
+void port_audio_define_settings(void);
+float port_audio_master_gain(void); /* 0 while audio.mute is on */
+float port_audio_music_gain(void);
+float port_audio_sfx_gain(void);
+/* 1 when the run has no audio device by choice (--mute, PORT_AUDIO=0, or an unpaced PORT_TURBO run): the volumes then only
+ * show in a WAV dump. */
+int port_audio_output_disabled(void);
 
 /* Options: mute = no device (a dump still works); wav_path = dump the AX mix there (further sources go to
  * <path without .wav>.<source>.wav). Call before the game starts. The environment variables PORT_AUDIO=0 and

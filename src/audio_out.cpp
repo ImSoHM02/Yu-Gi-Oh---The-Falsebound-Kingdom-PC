@@ -29,6 +29,7 @@
 #include <SDL3/SDL_init.h>
 
 #include "port_audio.h"
+#include "port_settings.h"
 #include "port_vi.h"
 
 struct PortAudioSource {
@@ -448,9 +449,76 @@ extern "C" void port_audio_test_mixing(int on)
     g_force_mixing = on != 0;
 }
 
+/* ---- volume settings ----------------------------------------------------------------------------- */
+
+namespace {
+
+const PortSettingDef k_audio_settings[] = {
+    { "audio.master", PORT_SETTING_INT, "Audio", "Master volume", 100, 0, nullptr, 0, 100, 0, 0, nullptr,
+      "percent of the game's own output level, applied to everything the port plays (100 = unchanged)" },
+    { "audio.music", PORT_SETTING_INT, "Audio", "Music volume", 100, 0, nullptr, 0, 100, 0, 0, nullptr,
+      "the sound driver's streamed sounds (str.pac: the title jingle, map and battle music, fanfares); 100 = unchanged" },
+    { "audio.sfx", PORT_SETTING_INT, "Audio", "Sound effects volume", 100, 0, nullptr, 0, 100, 0, 0, nullptr,
+      "the sound driver's one-shot sounds (grp.pac: menu sounds, attacks, hits, monster cries); 100 = unchanged" },
+    { "audio.mute", PORT_SETTING_BOOL, "Audio", "Mute", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
+      "silences the output (the game's sound keeps running)" },
+};
+
+unsigned g_gain_generation;
+float g_gain_master = 1.0f;
+float g_gain_music = 1.0f;
+float g_gain_sfx = 1.0f;
+
+void refresh_gains()
+{
+    unsigned gen = port_settings_generation();
+
+    if (gen == g_gain_generation) {
+        return;
+    }
+    g_gain_generation = gen;
+    g_gain_master = port_settings_get_int("audio.mute") ? 0.0f : (float)port_settings_get_int("audio.master") * 0.01f;
+    g_gain_music = (float)port_settings_get_int("audio.music") * 0.01f;
+    g_gain_sfx = (float)port_settings_get_int("audio.sfx") * 0.01f;
+}
+
+} // namespace
+
+extern "C" void port_audio_define_settings(void)
+{
+    for (const PortSettingDef& d : k_audio_settings) {
+        port_settings_define(&d);
+    }
+}
+
+extern "C" float port_audio_master_gain(void)
+{
+    refresh_gains();
+    return g_gain_master;
+}
+
+extern "C" float port_audio_music_gain(void)
+{
+    refresh_gains();
+    return g_gain_music;
+}
+
+extern "C" float port_audio_sfx_gain(void)
+{
+    refresh_gains();
+    return g_gain_sfx;
+}
+
+extern "C" int port_audio_output_disabled(void)
+{
+    configure_from_environment();
+    return g_mute || turbo();
+}
+
 extern "C" void port_audio_ax_frame(const float* left, const float* right)
 {
     int16_t* out;
+    const float master = port_audio_master_gain(); /* 1.0f leaves every sample bit for bit as it was */
 
     if (g_ax == nullptr || g_force_mixing) { /* g_force_mixing: the self test's own frames are never output */
         return;
@@ -460,8 +528,8 @@ extern "C" void port_audio_ax_frame(const float* left, const float* right)
     }
     out = g_pending + g_pending_frames * 2;
     for (int i = 0; i < 160; i++) {
-        float l = left[i];
-        float r = right[i];
+        float l = left[i] * master;
+        float r = right[i] * master;
         float a = l < 0 ? -l : l;
         float b = r < 0 ? -r : r;
 

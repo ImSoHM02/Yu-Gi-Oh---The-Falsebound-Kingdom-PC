@@ -8,6 +8,8 @@
 
 #include <dolphin/gx.h>
 
+#include "port_debug.h"
+
 /* Aurora's private light object layout (lib/gx/gx.hpp, GXLightObj_), used only to print what a light holds. */
 typedef struct PortGXLightObj {
     GXColor color;
@@ -40,6 +42,14 @@ static void parse_range(void)
     if (*v == '-') {
         range_last = atoi(v + 1);
     }
+}
+
+/* The Developer tab's "trace the next frames" button (the same trace as PORT_TRACE_GX3D=<first>-<last>). */
+void port_gx3d_trace_frames(int first, int last)
+{
+    range_first = first;
+    range_last = last;
+    range_parsed = 1;
 }
 
 void port_gx3d_begin_frame(int game_frame)

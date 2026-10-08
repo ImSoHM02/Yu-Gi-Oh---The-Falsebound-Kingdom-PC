@@ -13,8 +13,8 @@
 #include <windows.h>
 #endif
 
-#define MAX_SETTINGS 96
-#define MAX_PENDING 96
+#define MAX_SETTINGS 192 /* display, audio and menu settings plus the 40-odd key and pad bindings of the controls tab */
+#define MAX_PENDING 192
 #define STR_MAX 256
 
 typedef struct Value {
@@ -343,6 +343,30 @@ PortSettingSource port_settings_source(const char* key)
     Entry* e = find_entry(key);
 
     return e != NULL ? e->source : PORT_SETTING_FROM_DEFAULT;
+}
+
+int port_settings_overridden(const char* key)
+{
+    PortSettingSource src = port_settings_source(key);
+
+    return src == PORT_SETTING_FROM_ENV || src == PORT_SETTING_FROM_CLI;
+}
+
+void port_settings_env_name(const char* key, char* out, int size)
+{
+    int n = 0;
+    const char* prefix = "PORT_";
+
+    if (size <= 0) {
+        return;
+    }
+    for (; *prefix != '\0' && n + 1 < size; prefix++) {
+        out[n++] = *prefix;
+    }
+    for (; *key != '\0' && n + 1 < size; key++) {
+        out[n++] = *key == '.' ? '_' : (char)toupper((unsigned char)*key);
+    }
+    out[n] = '\0';
 }
 
 unsigned port_settings_generation(void)

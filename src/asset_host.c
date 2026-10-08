@@ -42,6 +42,7 @@
 #include <game/dvd_file.h>
 #include <game/sys_init.h>
 
+#include "port_debug.h"
 #include "tpl_convert.h"
 
 /* The font table (text.c, extern u8 lbl_80148EBC[]): defined by the generated dol_data_gen.c. Address and length
@@ -61,16 +62,9 @@ int fn_80090AA8_decomp(u8 kind, u8 sub, char* name, TplPalette* table);
 #undef fn_80092740
 #undef fn_80090AA8
 
-static int tpl_trace = -1;
-
 static int tpl_trace_enabled(void)
 {
-    if (tpl_trace < 0) {
-        const char* v = getenv("PORT_TRACE_DVD");
-
-        tpl_trace = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    return tpl_trace;
+    return port_debug(PORT_DBG_TRACE_DVD); /* PORT_TRACE_DVD, switchable in the menu (port_debug.h) */
 }
 
 /* ---- structs in a block of their own, for TPLs in buffers that the entry does not own -------------------------- */

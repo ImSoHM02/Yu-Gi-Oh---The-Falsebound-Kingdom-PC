@@ -46,6 +46,7 @@ struct HostVoice {
     AXVPB vpb; /* first member: a pointer to the AXVPB is a pointer to the HostVoice */
     DspVoice dsp;
     u32 stamp; /* order inside its priority stack (a larger value is newer); the SDK steals the oldest */
+    u8 kind;   /* what the sound driver last used the voice for: 1 music (stream), 2 sound effect (one-shot), 0 unknown */
 };
 
 HostVoice g_voice[AX_MAX_VOICES];
@@ -459,16 +460,45 @@ extern "C" void port_ax_step(void)
     const size_t aram_size = aram != nullptr ? (size_t)ARGetSize() : 0;
     float left[snd::kFrameSamples];
     float right[snd::kFrameSamples];
+    /* The settings menu's music and sound-effect volumes (audio.music, audio.sfx): a voice whose kind has a gain other than 1.0
+     * renders into scratch buffers that are added scaled, so that at the default 100 percent the mix is the same float
+     * additions in the same order as before the menu existed (the WAV dumps stay bit for bit). */
+    float gains[3] = { 1.0f, 1.0f, 1.0f }; /* by kind: 0 other, 1 music, 2 sound effect */
+    uint8_t kinds[AX_MAX_VOICES];
+    bool scaled = false;
 
     if (mixing) {
         memset(left, 0, sizeof(left));
         memset(right, 0, sizeof(right));
+        gains[1] = port_audio_music_gain();
+        gains[2] = port_audio_sfx_gain();
+        scaled = gains[1] != 1.0f || gains[2] != 1.0f;
+        if (scaled) {
+            port_snd_voice_kinds(kinds);
+        }
     }
     for (u32 i = 0; i < AX_MAX_VOICES; i++) {
         HostVoice* h = &g_voice[i];
+        float g = 1.0f;
 
+        if (scaled) {
+            if (kinds[i] != 0) {
+                h->kind = kinds[i]; /* remembered for the de-pop tail after the driver has let go of the voice */
+            }
+            g = gains[h->kind];
+        }
         if (mixing) {
-            snd::render_pop(h->dsp, left, right); /* the tail of a voice that stopped in an earlier frame */
+            if (g == 1.0f) {
+                snd::render_pop(h->dsp, left, right); /* the tail of a voice that stopped in an earlier frame */
+            } else {
+                float tl[snd::kFrameSamples] = {}, tr[snd::kFrameSamples] = {};
+
+                snd::render_pop(h->dsp, tl, tr);
+                for (u32 j = 0; j < snd::kFrameSamples; j++) {
+                    left[j] += tl[j] * g;
+                    right[j] += tr[j] * g;
+                }
+            }
         }
         if (h->vpb.priority == 0) {
             if (h->dsp.state == AX_PB_STATE_RUN) {
@@ -476,7 +506,15 @@ extern "C" void port_ax_step(void)
             }
             h->dsp.state = AX_PB_STATE_STOP; /* __AXSyncPBs keeps the voices on the free stack stopped */
         } else if (h->dsp.state == AX_PB_STATE_RUN) {
-            if (mixing) {
+            if (mixing && g != 1.0f) {
+                float tl[snd::kFrameSamples] = {}, tr[snd::kFrameSamples] = {};
+
+                snd::render(h->dsp, aram, aram_size, i, tl, tr);
+                for (u32 j = 0; j < snd::kFrameSamples; j++) {
+                    left[j] += tl[j] * g;
+                    right[j] += tr[j] * g;
+                }
+            } else if (mixing) {
                 snd::render(h->dsp, aram, aram_size, i, left, right);
             } else {
                 snd::advance_timing(h->dsp, i);

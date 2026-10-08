@@ -1,0 +1,431 @@
+/*
+ * Self test of the settings menu's logic (--selftest, called from port_selftest.c): the settings round trip through the
+ * file, forced values, the bindings (saved and applied to the PAD layer), the rebinding capture, that an open menu or a text
+ * field keeps the keyboard from the game, the menu key, the gamepad shortcut's timer, the script parser, the volume gains,
+ * the diagnostic switches and the card folder. Runs without a drawn frame; the drawing itself is checked with screenshots
+ * (port/docs/settings-menu.md).
+ */
+#include "port_loop.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_timer.h>
+#include <aurora/aurora.h>
+#include <aurora/event.h>
+#include <dolphin/pad.h>
+
+#include "port_audio.h"
+#include "port_card.h"
+#include "port_debug.h"
+#include "port_input.h"
+#include "port_menu.h"
+#include "port_settings.h"
+
+static int failures;
+
+static void check(int ok, const char* what)
+{
+    printf("[selftest] %s: %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) {
+        failures++;
+    }
+}
+
+static PADStatus read_pad(void)
+{
+    PADStatus status[PAD_CHANMAX];
+
+    PADRead(status);
+    return status[PAD_CHAN0];
+}
+
+static void key(SDL_Scancode scancode, bool down)
+{
+    SDL_Event e;
+
+    memset(&e, 0, sizeof(e));
+    e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.timestamp = SDL_GetTicksNS();
+    e.key.scancode = scancode;
+    e.key.key = SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false);
+    e.key.down = down;
+    SDL_PushEvent(&e);
+    aurora_update(); /* delivers it to Aurora's input layers, as the main loop does once per frame */
+}
+
+static int slot_index(const char* id)
+{
+    int i;
+
+    for (i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
+        if (strcmp(port_input_slot(i)->id, id) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int file_has_line(const char* path, const char* line)
+{
+    FILE* f = fopen(path, "r");
+    char buf[512];
+    int found = 0;
+
+    if (f == NULL) {
+        return 0;
+    }
+    while (fgets(buf, sizeof(buf), f) != NULL) {
+        size_t n = strlen(buf);
+
+        while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) {
+            buf[--n] = '\0';
+        }
+        if (strcmp(buf, line) == 0) {
+            found = 1;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+static void test_settings_file(const char* tmp)
+{
+    char err[160];
+
+    port_settings_set_int("audio.master", 70);
+    port_settings_set_int("audio.music", 35);
+    port_settings_set_int("audio.sfx", 20);
+    port_settings_set_int("audio.mute", 1);
+    port_settings_set_int("graphics.resolution", 2);
+    port_settings_set_int("graphics.msaa", 2);
+    port_settings_set_float("input.deadzone", 0.3f);
+    port_settings_set_string("menu.toggle_key", "F2");
+    port_settings_set_string("input.key.a", "G");
+    port_settings_set_string("input.pad.a", "x");
+    check(port_settings_save() && file_has_line(tmp, "audio.music = 35") && file_has_line(tmp, "audio.sfx = 20") &&
+              file_has_line(tmp, "audio.mute = true") && file_has_line(tmp, "graphics.resolution = 2x") &&
+              file_has_line(tmp, "graphics.msaa = 4x") && file_has_line(tmp, "menu.toggle_key = F2") &&
+              file_has_line(tmp, "input.key.a = G") && file_has_line(tmp, "input.pad.a = x") &&
+              file_has_line(tmp, "input.deadzone = 0.3"),
+          "menu settings (audio, graphics, deadzone, menu key, key and pad bindings) are written to the settings file");
+
+    port_settings_set_int("audio.music", 99);
+    port_settings_set_string("input.key.a", "Space");
+    port_settings_set_int("graphics.resolution", 0);
+    check(port_settings_load() && port_settings_get_int("audio.music") == 35 && strcmp(port_settings_get_string("input.key.a"), "G") == 0 &&
+              port_settings_get_int("graphics.resolution") == 2 && port_settings_get_int("audio.mute") == 1,
+          "reading the file back restores every value");
+
+    /* A flag or variable forces a value for the run and is never written. */
+    check(port_settings_set_text("display.aspect", "wide", PORT_SETTING_FROM_CLI, err, sizeof(err)) &&
+              port_settings_overridden("display.aspect") == 1 && port_settings_get_int("display.aspect") == 1,
+          "a command-line value is in force and reported as an override");
+    check(port_settings_save() && !file_has_line(tmp, "display.aspect = wide") && file_has_line(tmp, "display.aspect = 4:3"),
+          "the file keeps the saved value, not the command-line one");
+    port_settings_set_int("display.aspect", 0);
+    check(port_settings_overridden("display.aspect") == 0, "the user changing it takes the override away");
+    check(port_settings_find("graphics.msaa") != NULL && (port_settings_find("graphics.msaa")->flags & PORT_SETTING_RESTART) != 0,
+          "MSAA is marked as needing a restart");
+
+    /* back to the defaults */
+    port_settings_reset("audio.master");
+    port_settings_reset("audio.music");
+    port_settings_reset("audio.sfx");
+    port_settings_reset("audio.mute");
+    port_settings_reset("graphics.resolution");
+    port_settings_reset("graphics.msaa");
+    port_settings_reset("input.deadzone");
+    port_settings_reset("menu.toggle_key");
+    port_settings_reset("input.key.a");
+    port_settings_reset("input.pad.a");
+    port_settings_reset("display.aspect");
+}
+
+static void test_gains(void)
+{
+    port_settings_set_int("audio.master", 70);
+    port_settings_set_int("audio.music", 50);
+    port_settings_set_int("audio.sfx", 20);
+    check(port_audio_master_gain() > 0.699f && port_audio_master_gain() < 0.701f && port_audio_music_gain() == 0.5f &&
+              port_audio_sfx_gain() > 0.199f && port_audio_sfx_gain() < 0.201f,
+          "the volume settings become gains (70 percent, 50 percent, 20 percent)");
+    port_settings_set_int("audio.mute", 1);
+    check(port_audio_master_gain() == 0.0f, "mute makes the master gain 0");
+    port_settings_reset("audio.master");
+    port_settings_reset("audio.music");
+    port_settings_reset("audio.sfx");
+    port_settings_reset("audio.mute");
+    check(port_audio_master_gain() == 1.0f && port_audio_music_gain() == 1.0f && port_audio_sfx_gain() == 1.0f,
+          "the defaults are gains of exactly 1.0 (the mix is unchanged)");
+}
+
+static void test_bindings(const char* tmp)
+{
+    int a = slot_index("a"), b = slot_index("b");
+    const char* swapped;
+    PADStatus st;
+
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    key(SDL_SCANCODE_SPACE, true);
+    check(read_pad().button == PAD_BUTTON_A, "default: Space is A");
+    key(SDL_SCANCODE_SPACE, false);
+
+    check(port_input_assign(a, 0, "G") == NULL && strcmp(port_settings_get_string("input.key.a"), "G") == 0,
+          "binding G to A is stored in the settings");
+    port_input_begin_frame(0); /* the bindings follow the settings at the next frame */
+    key(SDL_SCANCODE_G, true);
+    st = read_pad();
+    check(st.button == PAD_BUTTON_A, "a new binding is applied: G is A");
+    key(SDL_SCANCODE_G, false);
+    key(SDL_SCANCODE_SPACE, true);
+    check(read_pad().button == 0, "the old key no longer does anything");
+    key(SDL_SCANCODE_SPACE, false);
+
+    swapped = port_input_assign(a, 0, "Left Shift"); /* B's key */
+    check(swapped != NULL && strcmp(swapped, "B") == 0 && strcmp(port_settings_get_string("input.key.b"), "G") == 0 &&
+              strcmp(port_settings_get_string("input.key.a"), "Left Shift") == 0,
+          "taking a key that another input has swaps the two bindings");
+    port_input_begin_frame(0);
+    key(SDL_SCANCODE_LSHIFT, true);
+    check(read_pad().button == PAD_BUTTON_A, "after the swap Left Shift is A");
+    key(SDL_SCANCODE_LSHIFT, false);
+    key(SDL_SCANCODE_G, true);
+    check(read_pad().button == PAD_BUTTON_B, "after the swap G is B");
+    key(SDL_SCANCODE_G, false);
+
+    port_input_assign(a, 0, "Mouse1");
+    port_input_begin_frame(0);
+    {
+        SDL_Event e;
+
+        memset(&e, 0, sizeof(e));
+        e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.down = true;
+        SDL_PushEvent(&e);
+        aurora_update();
+        check(read_pad().button == PAD_BUTTON_A, "a mouse button can be bound (Mouse1 = A)");
+        e.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.down = false;
+        SDL_PushEvent(&e);
+        aurora_update();
+    }
+
+    port_input_clear(a, 0);
+    check(strcmp(port_settings_get_string("input.key.a"), "") == 0, "clearing a keyboard binding leaves it empty (none)");
+    port_input_begin_frame(0);
+    key(SDL_SCANCODE_LSHIFT, true);
+    check(read_pad().button == 0, "an unbound input does nothing");
+    key(SDL_SCANCODE_LSHIFT, false);
+
+    port_input_assign(b, 0, "H");
+    check(port_settings_save() && file_has_line(tmp, "input.key.b = H") && file_has_line(tmp, "input.key.a = "),
+          "bindings (and an empty one) are saved in the settings file");
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    key(SDL_SCANCODE_SPACE, true);
+    check(read_pad().button == PAD_BUTTON_A, "reset to defaults: Space is A again");
+    key(SDL_SCANCODE_SPACE, false);
+    key(SDL_SCANCODE_LSHIFT, true);
+    check(read_pad().button == PAD_BUTTON_B, "reset to defaults: Left Shift is B again");
+    key(SDL_SCANCODE_LSHIFT, false);
+    check(port_settings_get_float("input.deadzone") > 0.24f && port_settings_get_float("input.deadzone") < 0.25f,
+          "reset to defaults: the deadzone is Aurora's 8000/32767");
+}
+
+static void test_capture(void)
+{
+    int a = slot_index("a"), b = slot_index("b");
+    PADStatus st;
+
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    port_menu_test_begin_capture(b, 1);
+    check(port_menu_test_capturing() == 1, "capture starts");
+    key(SDL_SCANCODE_SPACE, true); /* A's key: the capture takes it, the game does not see A */
+    st = read_pad();
+    check(st.button == 0, "while a rebind waits, the press does not reach the game");
+    key(SDL_SCANCODE_SPACE, false);
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 0 && strcmp(port_settings_get_string("input.key.b"), "Space") == 0 &&
+              strcmp(port_settings_get_string("input.key.a"), "Left Shift") == 0,
+          "the captured key is bound (and A, which had it, got B's old key)");
+
+    port_menu_test_begin_capture(a, 1);
+    key(SDL_SCANCODE_ESCAPE, true);
+    key(SDL_SCANCODE_ESCAPE, false);
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 0 && strcmp(port_settings_get_string("input.key.a"), "Left Shift") == 0, "Esc cancels the rebind");
+
+    port_menu_test_begin_capture(a, 0); /* the gamepad cell waits for a gamepad input: a key is the wrong kind */
+    key(SDL_SCANCODE_G, true);
+    key(SDL_SCANCODE_G, false);
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 1 && strcmp(port_settings_get_string("input.pad.a"), "") == 0,
+          "a key does not satisfy a gamepad rebind: it keeps waiting");
+    port_menu_test_cancel_capture();
+    check(port_menu_test_capturing() == 0, "capture can be cancelled");
+
+    port_menu_test_begin_capture(-2, 1);
+    key(SDL_SCANCODE_F5, true);
+    key(SDL_SCANCODE_F5, false);
+    port_menu_test_pump();
+    check(strcmp(port_settings_get_string("menu.toggle_key"), "F5") == 0 && port_menu_test_toggle_scancode() == (int)SDL_SCANCODE_F5,
+          "the menu key can be rebound by pressing it");
+    port_settings_reset("menu.toggle_key");
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+}
+
+static AuroraEvent key_event(SDL_Scancode sc, bool repeat)
+{
+    AuroraEvent ev;
+
+    memset(&ev, 0, sizeof(ev));
+    ev.type = AURORA_SDL_EVENT;
+    ev.sdl.type = SDL_EVENT_KEY_DOWN;
+    ev.sdl.key.scancode = sc;
+    ev.sdl.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
+    ev.sdl.key.down = true;
+    ev.sdl.key.repeat = repeat;
+    return ev;
+}
+
+static void test_open_and_capture(void)
+{
+    AuroraEvent f1 = key_event(SDL_SCANCODE_F1, false);
+    AuroraEvent f1_repeat = key_event(SDL_SCANCODE_F1, true);
+    AuroraEvent f2 = key_event(SDL_SCANCODE_F2, false);
+
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    check(port_menu_is_open() == 0 && port_input_blocked() == 0, "the menu starts closed and the pad is not paused");
+    port_menu_handle_event(&f1);
+    check(port_menu_is_open() == 1 && port_input_blocked() == 1, "F1 opens the menu and pauses the game's pad");
+    key(SDL_SCANCODE_SPACE, true);
+    check(read_pad().button == 0, "with the menu open the game does not see Space");
+    key(SDL_SCANCODE_SPACE, false);
+    port_menu_handle_event(&f1_repeat);
+    check(port_menu_is_open() == 1, "a key repeat does not toggle");
+    port_menu_handle_event(&f1);
+    check(port_menu_is_open() == 0 && port_input_blocked() == 0, "F1 closes it again and the pad is back");
+    key(SDL_SCANCODE_SPACE, true);
+    check(read_pad().button == PAD_BUTTON_A, "with the menu closed Space is A again");
+    key(SDL_SCANCODE_SPACE, false);
+
+    /* menu.block_input off: the menu opens but the game keeps its pad */
+    port_settings_set_int("menu.block_input", 0);
+    port_menu_set_open(1);
+    key(SDL_SCANCODE_SPACE, true);
+    check(port_input_blocked() == 0 && read_pad().button == PAD_BUTTON_A, "with menu.block_input off the pad stays with the game");
+    key(SDL_SCANCODE_SPACE, false);
+    port_menu_set_open(0);
+    port_settings_reset("menu.block_input");
+
+    /* a text field: ImGui wants the keyboard, so Enter must not become START */
+    port_menu_test_force_text_input(1);
+    key(SDL_SCANCODE_RETURN, true);
+    check(read_pad().button == 0, "while a text field has the keyboard, Enter does not reach the game as START");
+    port_menu_handle_event(&f1);
+    check(port_menu_is_open() == 0, "and the menu key does not toggle while typing");
+    key(SDL_SCANCODE_RETURN, false);
+    port_menu_test_force_text_input(0);
+    key(SDL_SCANCODE_RETURN, true);
+    check((read_pad().button & PAD_BUTTON_START) != 0, "with the field gone, Enter is START again");
+    key(SDL_SCANCODE_RETURN, false);
+
+    /* rebinding the menu key */
+    port_settings_set_string("menu.toggle_key", "F2");
+    port_menu_handle_event(&f1);
+    check(port_menu_is_open() == 0, "after rebinding to F2, F1 does nothing");
+    port_menu_handle_event(&f2);
+    check(port_menu_is_open() == 1, "and F2 opens the menu");
+    port_menu_handle_event(&f2);
+    port_settings_reset("menu.toggle_key");
+}
+
+static void test_script_and_hold(void)
+{
+    char err[200];
+    static const int pressed_a[] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    static const double secs_a[] = { 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30.,
+                                     1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30.,
+                                     1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30., 1 / 30. };
+    int pressed_b[80];
+    double secs_b[80];
+    int i;
+
+    check(port_menu_set_script("10:open,20:tab=audio,30:click=100x100,40:key=F1,50:capture=a:kb,55:cancel,60:move=5x6,70:close", err, sizeof(err)) == 0,
+          "a menu script with open, tab, click, key, capture and close parses");
+    check(port_menu_set_script("10:tab=nothing", err, sizeof(err)) == -1, "an unknown tab is refused");
+    check(port_menu_set_script("10:bogus", err, sizeof(err)) == -1, "an unknown op is refused");
+    check(port_menu_set_script("open", err, sizeof(err)) == -1, "an item without FRAME: is refused");
+    check(port_menu_set_script("10:capture=zz:kb", err, sizeof(err)) == -1, "an unknown binding slot is refused");
+    check(port_menu_set_script("10:click=5", err, sizeof(err)) == -1, "a click needs X,Y");
+    port_menu_set_script("", err, sizeof(err));
+
+    check(port_menu_test_back_hold(pressed_a, secs_a, 36) == 1, "holding Back for 1.2 s fires the shortcut once");
+    check(port_menu_test_back_hold(pressed_a, secs_a, 28) == 0, "holding it for 0.93 s does not");
+    for (i = 0; i < 80; i++) {
+        pressed_b[i] = (i < 35 || i >= 40) ? 1 : 0; /* held, released for five steps, held again */
+        secs_b[i] = 1 / 30.;
+    }
+    check(port_menu_test_back_hold(pressed_b, secs_b, 80) == 2, "release and hold again: it fires a second time");
+}
+
+static void test_debug_and_card(void)
+{
+    port_debug_set(PORT_DBG_TRACE_UI, 1);
+    check(port_debug(PORT_DBG_TRACE_UI) == 1, "a trace switch can be turned on while running");
+    port_debug_set(PORT_DBG_TRACE_UI, 0);
+    port_debug_set(PORT_DBG_TRACE_SND, 2);
+    check(port_debug(PORT_DBG_TRACE_SND) == 2 && port_snd_trace() == 2, "an integer trace switch takes its level and the sound host sees it");
+    port_debug_set(PORT_DBG_TRACE_SND, 0);
+    check(port_snd_trace() == 0, "and turns off again");
+    check(port_debug_switch(PORT_DBG_COUNT - 1) != NULL && port_debug_restart_count() > 0, "the restart-only switches are listed");
+
+    if (port_card_directory()[0] != '\0') {
+        char path[512];
+        char dir[512];
+        size_t i, n;
+
+        snprintf(dir, sizeof(dir), "%s", port_card_directory());
+        for (i = 0; dir[i] != '\0'; i++) {
+            if (dir[i] == '\\') dir[i] = '/';
+        }
+        port_card_slot_a_path(path, (int)sizeof(path));
+        for (i = 0; path[i] != '\0'; i++) {
+            if (path[i] == '\\') path[i] = '/';
+        }
+        n = strlen(dir);
+        check(strncmp(path, dir, n) == 0, "the memory card is inside card.dir (not Aurora's default folder)");
+    }
+}
+
+int port_selftest_menu(void)
+{
+    char tmp[600];
+    char orig[600];
+    const char* temp = getenv("TEMP");
+
+    failures = 0;
+    snprintf(orig, sizeof(orig), "%s", port_settings_path());
+    snprintf(tmp, sizeof(tmp), "%s/fbk_selftest_menu.ini", temp != NULL ? temp : ".");
+    remove(tmp);
+    port_settings_set_path(tmp); /* the test writes its own file, never the one the run was given */
+    test_settings_file(tmp);
+    test_gains();
+    test_bindings(tmp);
+    test_capture();
+    test_open_and_capture();
+    test_script_and_hold();
+    test_debug_and_card();
+    port_settings_set_path(orig);
+    remove(tmp);
+    return failures;
+}

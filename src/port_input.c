@@ -1,12 +1,17 @@
 /*
- * Input of the PC port: default keyboard layout and scripted input. See port_input.h and port/docs/input.md.
+ * Input of the PC port: settings-driven bindings of the pad on port 0 and scripted input. See port_input.h and
+ * port/docs/input.md.
  *
  * Aurora's PAD layer (lib/dolphin/pad) turns SDL gamepad and keyboard events into the PADStatus that PADRead
  * returns; the game's HSD_PadRenewStatus reads that, as the console's read of the controller port. This file
  * only configures that layer:
- *   - the keyboard source needs bindings and has none by default (every key is PAD_KEY_INVALID): the default
- *     layout is set here, for port 0;
+ *   - the keyboard source needs bindings and has none by default (every key is PAD_KEY_INVALID): the bindings of the
+ *     settings (input.key.*, default layout in input.md) are applied to port 0;
+ *   - a gamepad keeps Aurora's mapping for its type unless a setting (input.pad.*) overrides an input; the deadzones come
+ *     from the settings as well;
  *   - PADSetVirtualStatus injects a status below PADRead (Aurora's own test hook), which the scripted input uses.
+ * The menu rebinds by writing the settings; port_input_begin_frame applies a change at the next frame. Aurora's own
+ * keyboard_bindings.dat is not used (the settings file is the one store).
  */
 #include "port_input.h"
 
@@ -15,9 +20,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_scancode.h>
 #include <dolphin/pad.h>
+
+#include "port_settings.h"
+
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp strcasecmp
+#define _strnicmp strncasecmp
+#endif
 
 /*
  * The game reads the pads through HSD_PadRenewStatus (controller.c), which calls PADRead; port/CMakeLists.txt compiles that
@@ -38,40 +52,450 @@ u32 port_PADRead(PADStatus* status)
     return r;
 }
 
-/* ---- default keyboard layout ------------------------------------------------------------------------ */
+/* ---- the bindings as settings ----------------------------------------------------------------------------- */
+
+/* Default keyboard layout (port 0). The game never reads L and R as analog values from a keyboard: Aurora turns a pressed L or R
+ * into a full analog press (180).
+ *   A / B / X / Y         Space / Left Shift / F / R
+ *   Z / L / R             Tab / Q / E
+ *   START                 Enter
+ *   D-pad                 arrow keys
+ *   main stick            W A S D
+ *   C-stick               I J K L                                                                                  */
+typedef struct SlotDef {
+    PortInputSlot pub;
+    const char* default_key;
+    unsigned pad_button; /* PADButton, or 0 */
+    unsigned pad_axis_plus; /* for stick directions: the PADAxis */
+} SlotDef;
+
+#define BTN(id, label, keydef, button) \
+    { { id, label, PORT_SLOT_BUTTON, "input.key." id, "input.pad." id }, keydef, button, 0 }
+#define DPAD(id, label, keydef, button) \
+    { { id, label, PORT_SLOT_DPAD, "input.key." id, "input.pad." id }, keydef, button, 0 }
+#define MAINST(id, label, keydef, axis) \
+    { { id, label, PORT_SLOT_MAIN_STICK, "input.key." id, "input.pad." id }, keydef, 0, axis }
+#define CST(id, label, keydef, axis) \
+    { { id, label, PORT_SLOT_C_STICK, "input.key." id, "input.pad." id }, keydef, 0, axis }
+
+static const SlotDef k_slots[PORT_INPUT_SLOT_COUNT] = {
+    BTN("a", "A", "Space", PAD_BUTTON_A),
+    BTN("b", "B", "Left Shift", PAD_BUTTON_B),
+    BTN("x", "X", "F", PAD_BUTTON_X),
+    BTN("y", "Y", "R", PAD_BUTTON_Y),
+    BTN("z", "Z", "Tab", PAD_TRIGGER_Z),
+    BTN("l", "L", "Q", PAD_TRIGGER_L),
+    BTN("r", "R", "E", PAD_TRIGGER_R),
+    BTN("start", "START", "Return", PAD_BUTTON_START),
+    DPAD("dpad_up", "D-pad up", "Up", PAD_BUTTON_UP),
+    DPAD("dpad_down", "D-pad down", "Down", PAD_BUTTON_DOWN),
+    DPAD("dpad_left", "D-pad left", "Left", PAD_BUTTON_LEFT),
+    DPAD("dpad_right", "D-pad right", "Right", PAD_BUTTON_RIGHT),
+    MAINST("lstick_up", "Main stick up", "W", PAD_AXIS_LEFT_Y_POS),
+    MAINST("lstick_down", "Main stick down", "S", PAD_AXIS_LEFT_Y_NEG),
+    MAINST("lstick_left", "Main stick left", "A", PAD_AXIS_LEFT_X_NEG),
+    MAINST("lstick_right", "Main stick right", "D", PAD_AXIS_LEFT_X_POS),
+    CST("cstick_up", "C-stick up", "I", PAD_AXIS_RIGHT_Y_POS),
+    CST("cstick_down", "C-stick down", "K", PAD_AXIS_RIGHT_Y_NEG),
+    CST("cstick_left", "C-stick left", "J", PAD_AXIS_RIGHT_X_NEG),
+    CST("cstick_right", "C-stick right", "L", PAD_AXIS_RIGHT_X_POS),
+};
+
+/* 20 keyboard + 20 gamepad definitions, built at start-up from the table above (PortSettingDef is a plain struct kept alive by
+ * the store, so these live in static storage). */
+static PortSettingDef g_key_defs[PORT_INPUT_SLOT_COUNT];
+static PortSettingDef g_pad_defs[PORT_INPUT_SLOT_COUNT];
+static char g_key_help[PORT_INPUT_SLOT_COUNT][96];
+static char g_pad_help[PORT_INPUT_SLOT_COUNT][96];
+static char g_label_key[PORT_INPUT_SLOT_COUNT][40];
+static char g_label_pad[PORT_INPUT_SLOT_COUNT][40];
+
+static const PortSettingDef k_dead_defs[] = {
+    { "input.deadzone", PORT_SETTING_FLOAT, "Gamepad", "Main stick deadzone", 0, 0.2441f, NULL, 0, 0, 0.0f, 0.6f, NULL,
+      "how far the main stick must move before the game sees it (a fraction of full travel); 0.24 is Aurora's own default" },
+    { "input.deadzone_c", PORT_SETTING_FLOAT, "Gamepad", "C-stick deadzone", 0, 0.2441f, NULL, 0, 0, 0.0f, 0.6f, NULL,
+      "the same for the C-stick" },
+};
+
+void port_input_define_settings(void)
+{
+    int i;
+
+    for (i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
+        const SlotDef* s = &k_slots[i];
+
+        snprintf(g_label_key[i], sizeof(g_label_key[i]), "Keyboard: %s", s->pub.label);
+        snprintf(g_label_pad[i], sizeof(g_label_pad[i]), "Gamepad: %s", s->pub.label);
+        snprintf(g_key_help[i], sizeof(g_key_help[i]), "SDL key name (Space, Left Shift, ...), Mouse1..Mouse5 or empty for none");
+        snprintf(g_pad_help[i], sizeof(g_pad_help[i]), "SDL gamepad button, or axis with a sign (lefty-); empty = the controller's default");
+        g_key_defs[i] = (PortSettingDef){ s->pub.key_setting, PORT_SETTING_STRING, "Keyboard", g_label_key[i], 0, 0, s->default_key, 0, 0, 0, 0, NULL, g_key_help[i], 0 };
+        g_pad_defs[i] = (PortSettingDef){ s->pub.pad_setting, PORT_SETTING_STRING, "Gamepad", g_label_pad[i], 0, 0, "", 0, 0, 0, 0, NULL, g_pad_help[i], 0 };
+        port_settings_define(&g_key_defs[i]);
+        port_settings_define(&g_pad_defs[i]);
+    }
+    for (i = 0; i < (int)(sizeof(k_dead_defs) / sizeof(k_dead_defs[0])); i++) {
+        port_settings_define(&k_dead_defs[i]);
+    }
+}
+
+const PortInputSlot* port_input_slot(int index)
+{
+    return index >= 0 && index < PORT_INPUT_SLOT_COUNT ? &k_slots[index].pub : NULL;
+}
+
+/* ---- names <-> Aurora's numbers --------------------------------------------------------------------------- */
+
+#define MOUSE_PREFIX "Mouse"
+
+/* "Space" -> scancode, "Mouse2" -> -(2 + 1) (Aurora's encoding of SDL_BUTTON_n), "" / unknown -> PAD_KEY_INVALID. */
+static int key_code(const char* name)
+{
+    if (name == NULL || name[0] == '\0' || _stricmp(name, "none") == 0) {
+        return PAD_KEY_INVALID;
+    }
+    if (_strnicmp(name, MOUSE_PREFIX, 5) == 0 && name[5] >= '1' && name[5] <= '5' && name[6] == '\0') {
+        return -((name[5] - '0') + 1);
+    }
+    {
+        SDL_Scancode sc = SDL_GetScancodeFromName(name);
+
+        if (sc == SDL_SCANCODE_UNKNOWN) {
+            static int warned;
+
+            if (warned++ < 8) {
+                fprintf(stderr, "[input] unknown key name '%s' (using none)\n", name);
+            }
+            return PAD_KEY_INVALID;
+        }
+        return (int)sc;
+    }
+}
+
+typedef struct PadSource {
+    int valid;
+    int is_axis;
+    int native; /* SDL_GamepadButton or SDL_GamepadAxis */
+    int sign;   /* axis: +1 / -1 */
+} PadSource;
+
+/* "a" -> button, "lefty-" -> axis with a sign, "" / unknown -> invalid. */
+static PadSource pad_source(const char* text)
+{
+    PadSource r = { 0, 0, 0, 0 };
+    char name[40];
+    size_t n;
+
+    if (text == NULL || text[0] == '\0') {
+        return r;
+    }
+    snprintf(name, sizeof(name), "%s", text);
+    n = strlen(name);
+    if (n > 1 && (name[n - 1] == '+' || name[n - 1] == '-')) {
+        SDL_GamepadAxis axis;
+
+        r.sign = name[n - 1] == '+' ? 1 : -1;
+        name[n - 1] = '\0';
+        axis = SDL_GetGamepadAxisFromString(name);
+        if (axis != SDL_GAMEPAD_AXIS_INVALID) {
+            r.valid = 1;
+            r.is_axis = 1;
+            r.native = (int)axis;
+        }
+    } else {
+        SDL_GamepadButton button = SDL_GetGamepadButtonFromString(name);
+
+        if (button != SDL_GAMEPAD_BUTTON_INVALID) {
+            r.valid = 1;
+            r.native = (int)button;
+        }
+    }
+    return r;
+}
+
+void port_input_key_label(int slot, char* out, int size)
+{
+    const char* v;
+
+    if (size <= 0) {
+        return;
+    }
+    out[0] = '\0';
+    if (slot < 0 || slot >= PORT_INPUT_SLOT_COUNT) {
+        return;
+    }
+    v = port_settings_get_string(k_slots[slot].pub.key_setting);
+    if (key_code(v) == PAD_KEY_INVALID) {
+        snprintf(out, (size_t)size, "none");
+    } else if (_strnicmp(v, MOUSE_PREFIX, 5) == 0) {
+        snprintf(out, (size_t)size, "Mouse %c", v[5]);
+    } else {
+        snprintf(out, (size_t)size, "%s", SDL_GetScancodeName((SDL_Scancode)key_code(v)));
+    }
+}
+
+const char* port_input_controller_name(void)
+{
+    const char* name = PADGetName(PAD_CHAN0);
+
+    return name != NULL ? name : "";
+}
+
+int port_input_pad_label(int slot, char* out, int size, int* is_default)
+{
+    const char* v;
+    const SlotDef* s;
+    u32 n = 0;
+
+    if (size <= 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    if (is_default != NULL) {
+        *is_default = 0;
+    }
+    if (slot < 0 || slot >= PORT_INPUT_SLOT_COUNT) {
+        return 0;
+    }
+    s = &k_slots[slot];
+    v = port_settings_get_string(s->pub.pad_setting);
+    if (v[0] != '\0') {
+        snprintf(out, (size_t)size, "%s", v);
+        return 1;
+    }
+    if (is_default != NULL) {
+        *is_default = 1;
+    }
+    if (PADGetName(PAD_CHAN0) == NULL) {
+        return 0;
+    }
+    if (s->pad_button != 0) {
+        PADButtonMapping* m = PADGetButtonMappings(PAD_CHAN0, &n);
+        u32 i;
+
+        for (i = 0; m != NULL && i < n; i++) {
+            if (m[i].padButton == s->pad_button) {
+                if (m[i].nativeButton != PAD_NATIVE_BUTTON_INVALID) {
+                    snprintf(out, (size_t)size, "%s", PADGetNativeButtonName(m[i].nativeButton));
+                    return 1;
+                }
+                break;
+            }
+        }
+        if (s->pad_button == PAD_TRIGGER_L || s->pad_button == PAD_TRIGGER_R) { /* no button: the analog trigger presses it */
+            snprintf(out, (size_t)size, "%s", s->pad_button == PAD_TRIGGER_L ? "lefttrigger+" : "righttrigger+");
+            return 1;
+        }
+        return 0;
+    } else {
+        PADAxisMapping* m = PADGetAxisMappings(PAD_CHAN0, &n);
+        u32 i;
+
+        for (i = 0; m != NULL && i < n; i++) {
+            if (m[i].padAxis == s->pad_axis_plus) {
+                if (m[i].nativeAxis.nativeAxis >= 0) {
+                    snprintf(out, (size_t)size, "%s%c", PADGetNativeAxisName(m[i].nativeAxis),
+                             m[i].nativeAxis.sign == AXIS_SIGN_NEGATIVE ? '-' : '+');
+                    return 1;
+                }
+                if (m[i].nativeButton >= 0) {
+                    snprintf(out, (size_t)size, "%s", PADGetNativeButtonName((u32)m[i].nativeButton));
+                    return 1;
+                }
+                break;
+            }
+        }
+    }
+    return 0;
+}
+
+/* ---- applying the settings to Aurora ---------------------------------------------------------------------- */
+
+static unsigned g_applied_generation;
+static int g_applied_valid;
+static char g_applied_controller[96];
+static u32 g_applied_pad_count;
+
+void port_input_apply_bindings(void)
+{
+    PADKeyButtonBinding kb[PAD_BUTTON_COUNT];
+    PADKeyAxisBinding ka[PAD_AXIS_COUNT];
+    int nb = 0, na = 0, i;
+    PADDeadZones* dz;
+
+    for (i = 0; i < PAD_AXIS_COUNT; i++) {
+        ka[i] = (PADKeyAxisBinding){ PAD_KEY_INVALID, (PADAxis)i, 0 };
+    }
+    for (i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
+        const SlotDef* s = &k_slots[i];
+        int code = key_code(port_settings_get_string(s->pub.key_setting));
+
+        if (s->pad_button != 0) {
+            kb[nb++] = (PADKeyButtonBinding){ code, (PADButton)s->pad_button };
+        } else {
+            ka[s->pad_axis_plus].scancode = code;
+            ka[s->pad_axis_plus].influence = 1; /* full deflection (Aurora ignores it; kept as the old layout had it) */
+            na++;
+        }
+    }
+    (void)na;
+    PADSetKeyButtonBindings(PAD_CHAN0, kb);
+    PADSetKeyAxisBindings(PAD_CHAN0, ka);
+    PADSetKeyboardActive(PAD_CHAN0, TRUE);
+
+    /* The gamepad: the controller type's own mapping, then the overrides of the settings. */
+    if (PADGetName(PAD_CHAN0) != NULL) {
+        PADRestoreDefaultMapping(PAD_CHAN0);
+        for (i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
+            const SlotDef* s = &k_slots[i];
+            PadSource src = pad_source(port_settings_get_string(s->pub.pad_setting));
+
+            if (!src.valid) {
+                continue;
+            }
+            if (s->pad_button != 0) {
+                if (src.is_axis) {
+                    /* An analog source for a button (a trigger for L or R): the analog trigger axis of the pad, no button. */
+                    PADButtonMapping bm = { PAD_NATIVE_BUTTON_INVALID, (PADButton)s->pad_button };
+                    PADSetButtonMapping(PAD_CHAN0, bm);
+                    if (s->pad_button == PAD_TRIGGER_L || s->pad_button == PAD_TRIGGER_R) {
+                        PADAxisMapping am = { { src.native, src.sign > 0 ? AXIS_SIGN_POSITIVE : AXIS_SIGN_NEGATIVE },
+                                              SDL_GAMEPAD_BUTTON_INVALID,
+                                              s->pad_button == PAD_TRIGGER_L ? PAD_AXIS_TRIGGER_L : PAD_AXIS_TRIGGER_R };
+                        PADSetAxisMapping(PAD_CHAN0, am);
+                    }
+                } else {
+                    PADButtonMapping bm = { (u32)src.native, (PADButton)s->pad_button };
+                    PADSetButtonMapping(PAD_CHAN0, bm);
+                    if (s->pad_button == PAD_TRIGGER_L || s->pad_button == PAD_TRIGGER_R) { /* a button replaces the analog trigger */
+                        PADAxisMapping am = { { -1, AXIS_SIGN_POSITIVE }, SDL_GAMEPAD_BUTTON_INVALID,
+                                              s->pad_button == PAD_TRIGGER_L ? PAD_AXIS_TRIGGER_L : PAD_AXIS_TRIGGER_R };
+                        PADSetAxisMapping(PAD_CHAN0, am);
+                    }
+                }
+            } else {
+                PADAxisMapping am;
+
+                if (src.is_axis) {
+                    am = (PADAxisMapping){ { src.native, src.sign > 0 ? AXIS_SIGN_POSITIVE : AXIS_SIGN_NEGATIVE },
+                                           SDL_GAMEPAD_BUTTON_INVALID, (PADAxis)s->pad_axis_plus };
+                } else {
+                    am = (PADAxisMapping){ { -1, AXIS_SIGN_POSITIVE }, src.native, (PADAxis)s->pad_axis_plus };
+                }
+                PADSetAxisMapping(PAD_CHAN0, am);
+            }
+        }
+        dz = PADGetDeadZones(PAD_CHAN0);
+        if (dz != NULL) {
+            dz->useDeadzones = true;
+            dz->stickDeadZone = (u16)(port_settings_get_float("input.deadzone") * 32767.0f);
+            dz->substickDeadZone = (u16)(port_settings_get_float("input.deadzone_c") * 32767.0f);
+        }
+    }
+    g_applied_generation = port_settings_generation();
+    g_applied_valid = 1;
+    snprintf(g_applied_controller, sizeof(g_applied_controller), "%s", port_input_controller_name());
+    g_applied_pad_count = PADCount();
+}
+
+/* Apply again when the store changed or another controller appeared. */
+static void refresh_bindings(void)
+{
+    if (g_applied_valid && g_applied_generation == port_settings_generation() && g_applied_pad_count == PADCount() &&
+        strcmp(g_applied_controller, port_input_controller_name()) == 0) {
+        return;
+    }
+    port_input_apply_bindings();
+}
+
+const char* port_input_assign(int slot, int gamepad, const char* value)
+{
+    const char* swapped = NULL;
+    const char* mine;
+    int i;
+
+    if (slot < 0 || slot >= PORT_INPUT_SLOT_COUNT) {
+        return NULL;
+    }
+    mine = port_settings_get_string(gamepad ? k_slots[slot].pub.pad_setting : k_slots[slot].pub.key_setting);
+    if (gamepad && mine[0] == '\0') { /* the old binding is the controller's default: show what it was so the other slot can take it */
+        static char eff[40];
+
+        if (port_input_pad_label(slot, eff, sizeof(eff), NULL)) {
+            mine = eff;
+        }
+    }
+    {
+        char old[48];
+
+        snprintf(old, sizeof(old), "%s", mine);
+        for (i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
+            const char* theirs;
+            char eff2[40];
+            int same;
+
+            if (i == slot) {
+                continue;
+            }
+            if (gamepad) {
+                int is_def = 0;
+
+                port_input_pad_label(i, eff2, sizeof(eff2), &is_def);
+                theirs = eff2;
+                same = theirs[0] != '\0' && strcmp(theirs, value) == 0;
+            } else {
+                theirs = port_settings_get_string(k_slots[i].pub.key_setting);
+                same = key_code(theirs) != PAD_KEY_INVALID && key_code(theirs) == key_code(value);
+            }
+            if (same) {
+                port_settings_set_string(gamepad ? k_slots[i].pub.pad_setting : k_slots[i].pub.key_setting, old);
+                swapped = k_slots[i].pub.label;
+                break;
+            }
+        }
+    }
+    port_settings_set_string(gamepad ? k_slots[slot].pub.pad_setting : k_slots[slot].pub.key_setting, value);
+    return swapped;
+}
+
+void port_input_clear(int slot, int gamepad)
+{
+    if (slot >= 0 && slot < PORT_INPUT_SLOT_COUNT) {
+        port_settings_set_string(gamepad ? k_slots[slot].pub.pad_setting : k_slots[slot].pub.key_setting, "");
+    }
+}
+
+void port_input_reset_defaults(void)
+{
+    int i;
+
+    for (i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
+        port_settings_reset(k_slots[i].pub.key_setting);
+        port_settings_reset(k_slots[i].pub.pad_setting);
+    }
+    port_settings_reset("input.deadzone");
+    port_settings_reset("input.deadzone_c");
+}
+
+static int g_blocked;
+
+void port_input_set_blocked(int blocked)
+{
+    blocked = blocked != 0;
+    if (blocked != g_blocked) {
+        g_blocked = blocked;
+        PADBlockInput(blocked != 0);
+    }
+}
+
+int port_input_blocked(void)
+{
+    return g_blocked;
+}
 
 void port_input_init(void)
 {
-    /* GameCube button                     key
-     * A / B / X / Y                       Space / Left Shift / F / R
-     * Z / L / R                           Tab / Q / E
-     * START                               Enter
-     * D-pad up, down, left, right         arrow keys
-     * main stick up, left, down, right    W A S D
-     * C-stick up, left, down, right       I J K L
-     * (L and R are digital: Aurora reads a pressed L or R as a full analog press, 180.) */
-    PADKeyButtonBinding buttons[PAD_BUTTON_COUNT] = {
-        { SDL_SCANCODE_SPACE, PAD_BUTTON_A },   { SDL_SCANCODE_LSHIFT, PAD_BUTTON_B }, { SDL_SCANCODE_F, PAD_BUTTON_X },
-        { SDL_SCANCODE_R, PAD_BUTTON_Y },       { SDL_SCANCODE_RETURN, PAD_BUTTON_START }, { SDL_SCANCODE_TAB, PAD_TRIGGER_Z },
-        { SDL_SCANCODE_Q, PAD_TRIGGER_L },      { SDL_SCANCODE_E, PAD_TRIGGER_R },     { SDL_SCANCODE_UP, PAD_BUTTON_UP },
-        { SDL_SCANCODE_DOWN, PAD_BUTTON_DOWN }, { SDL_SCANCODE_LEFT, PAD_BUTTON_LEFT }, { SDL_SCANCODE_RIGHT, PAD_BUTTON_RIGHT },
-    };
-    PADKeyAxisBinding axes[PAD_AXIS_COUNT] = {
-        { SDL_SCANCODE_D, PAD_AXIS_LEFT_X_POS, 1 },  { SDL_SCANCODE_A, PAD_AXIS_LEFT_X_NEG, 1 },
-        { SDL_SCANCODE_W, PAD_AXIS_LEFT_Y_POS, 1 },  { SDL_SCANCODE_S, PAD_AXIS_LEFT_Y_NEG, 1 },
-        { SDL_SCANCODE_L, PAD_AXIS_RIGHT_X_POS, 1 }, { SDL_SCANCODE_J, PAD_AXIS_RIGHT_X_NEG, 1 },
-        { SDL_SCANCODE_I, PAD_AXIS_RIGHT_Y_POS, 1 }, { SDL_SCANCODE_K, PAD_AXIS_RIGHT_Y_NEG, 1 },
-        { PAD_KEY_INVALID, PAD_AXIS_TRIGGER_L, 0 },  { PAD_KEY_INVALID, PAD_AXIS_TRIGGER_R, 0 },
-    };
-    u32 count = 0;
-
-    PADInit(); /* loads the user's saved bindings, if any */
-    if (PADGetKeyButtonBindings(PAD_CHAN0, &count) != NULL) {
-        return; /* the keyboard of port 0 is already set up (saved bindings): keep them */
-    }
-    PADSetKeyButtonBindings(PAD_CHAN0, buttons);
-    PADSetKeyAxisBindings(PAD_CHAN0, axes);
-    PADSetKeyboardActive(PAD_CHAN0, TRUE);
+    PADInit(); /* the game's own HSD_PadInit calls it again later: a no-op */
+    port_input_apply_bindings();
 }
 
 /* ---- scripted input --------------------------------------------------------------------------------- */
@@ -83,6 +507,7 @@ typedef struct ScriptEvent {
     int start;  /* first game frame the inputs are down */
     int end;    /* first game frame they are up again */
     u16 buttons;
+    u32 ext;    /* PAD_BUTTON_BACK and friends */
     s8 stick_x, stick_y, substick_x, substick_y;
     u8 trigger_left, trigger_right;
 } ScriptEvent;
@@ -134,6 +559,10 @@ static int parse_input(ScriptEvent* ev, const char* tok, char* err, int errlen)
                 ev->buttons |= button_names[i].bit;
                 return 0;
             }
+        }
+        if (strcmp(name, "BACK") == 0) { /* the gamepad's Back / Select: not a GameCube button, the menu's gamepad shortcut */
+            ev->ext |= PAD_BUTTON_BACK;
+            return 0;
         }
         return fail(err, errlen, "input script: unknown button \"%s\"", tok);
     } else {
@@ -232,6 +661,7 @@ void port_input_begin_frame(int game_frame)
     int active = 0;
     int i;
 
+    refresh_bindings(); /* a rebind in the menu, or a controller that was plugged in */
     if (script_count == 0) {
         return;
     }
@@ -244,6 +674,7 @@ void port_input_begin_frame(int game_frame)
         }
         active = 1;
         st.button |= ev->buttons;
+        st.extButton |= ev->ext;
         if (ev->stick_x != 0) st.stickX = ev->stick_x;
         if (ev->stick_y != 0) st.stickY = ev->stick_y;
         if (ev->substick_x != 0) st.substickX = ev->substick_x;

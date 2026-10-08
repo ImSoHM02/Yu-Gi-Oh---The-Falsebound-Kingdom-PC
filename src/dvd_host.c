@@ -32,6 +32,7 @@
 #include <game/sound_if.h>
 
 #include "file_convert.h"
+#include "port_debug.h"
 
 /* The original reads whole 32-byte units even when the file ends earlier (it reads the next file's first
  * bytes). Aurora's disc layer rejects reads past the end of the file, so the part beyond it is zeroed. */
@@ -47,16 +48,9 @@ s32 port_DVDConvertPathToEntrynum(const char* path);
 #undef DVDReadAsyncPrio
 #undef DVDConvertPathToEntrynum
 
-static int trace_dvd = -1;
-
 static int dvd_trace_enabled(void)
 {
-    if (trace_dvd < 0) {
-        const char* v = getenv("PORT_TRACE_DVD");
-
-        trace_dvd = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    return trace_dvd;
+    return port_debug(PORT_DBG_TRACE_DVD); /* PORT_TRACE_DVD, switchable in the menu (port_debug.h) */
 }
 
 s32 port_DVDConvertPathToEntrynum(const char* path)

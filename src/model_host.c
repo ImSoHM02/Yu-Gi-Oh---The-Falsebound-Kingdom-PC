@@ -53,6 +53,7 @@
 
 #include "dat_convert.h"
 #include "dat_types_gen.h"
+#include "port_debug.h"
 
 /* The calls that leave the game's loader redirected (declarations come from the headers model.c includes). */
 #define HSD_ArchiveParse port_HSD_ArchiveParse
@@ -84,16 +85,10 @@ typedef struct PortArchive {
 
 static PortArchive* g_archives;
 static int g_loaded;         /* archives converted so far */
-static int g_trace = -1;
 
 static int model_trace(void)
 {
-    if (g_trace < 0) {
-        const char* v = getenv("PORT_TRACE_MODEL");
-
-        g_trace = v != NULL && v[0] != '\0' && v[0] != '0';
-    }
-    return g_trace;
+    return port_debug(PORT_DBG_TRACE_MODEL);
 }
 
 static uint32_t be32(const uint8_t* p)
