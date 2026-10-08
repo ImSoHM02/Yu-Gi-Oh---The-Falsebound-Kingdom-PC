@@ -187,16 +187,12 @@ Next blockers (none needs the scripts again):
    scenery come from the `Model/LOCALnn.MRG` archives converted at load (the minimap picture of the same stage is right), so this is a
    rendering problem of the 3D pass (lighting, colour, or state the ground model needs), the same family as the known dark or tinted 3D
    models (`model-archives.md`, "Not verified"). Not investigated here.
-2. **Sending a team out and the first engagement**: not reached. With the pad script used here (A and stick presses, no knowledge of the
-   menu flow) the map scene's base menu (map mode 2) alternates between "Choose a team." (phase 10) and "Where should the team go?"
-   (phase 11) on every A. `PORT_TRACE_MAP=300` shows what the order does: the first unit's `flags` become 6 (selected, destination
-   set) and `target` is the cursor position, but the unit stays in its base (`flags` bit 0 clear, `pos` and `vel` never change) in 6,000
-   frames: `fn_80018318` skips units that are not out on the map, and the code that sends a garrisoned unit out (`fn_80019638`, called for
-   `flags & 0x20`, which `fn_80019AAC` sets for the units queued in the selection panel) never ran. So either the real flow needs
-   another step (queue the team with the d-pad or X, then A) or an input edge or layout problem in the map scene's menu code
-   eats it; that is not decided here. No scene 3 over the map was seen in 20,000 frames. The battle scene itself runs (demo,
-   challenge path), but the push, the pop and the map scene's re-entry in mode 9 (all three files reloaded through the hook) are not
-   exercised on this path.
+2. **Sending a team out and the first engagement: solved (2026-10-08, `team-departure-notes.md`).** The team never left because the
+   scripted input never closed the base menu (the game's own `fn_80019638` refuses to send a unit out while the base menu is in
+   phase 0xA or 0xB; the order itself is accepted), and once it did, the battle stalled because the battle command menu table of
+   `effect.c` was a zero placeholder (fixed on the decomp side). `python port/tools/story_input.py --battle 30000` now plays the first
+   team to the enemy castle, through the wolf event, the engagement (mode 9, scene 3 pushed over the map scene), a whole battle, the
+   results, and back into the map scene (the three map files reload through the hook): the push, the pop and the re-entry are exercised.
 3. **THP movies**: the first mission opens with a movie request (opcode 12); the host's movie player is not reached, and `thp.c`'s header
    structs need the conversion listed in the inventory.
 4. **Saves**: the memory card save writes `GameData` and friends as host structs (little-endian, 64-bit layout): not compatible with the

@@ -1,136 +1,109 @@
-# Team departure in mission 1's map scene: handoff notes (2026-10-08, interrupted)
+# Team departure and the first battle on PC (2026-10-08)
 
-Status: the task was interrupted early (machine restart). No run was made, no code was changed, and the
-build in progress was killed. This file records what was read and the next steps. Nothing here is verified by a run.
+Task: in story mode's mission 1 map scene a team that was ordered out never left its base, so no battle started
+(`file-conversion.md`, "How far story mode gets", blocker 2). State: **solved.** A scripted team now leaves its castle,
+marches to the enemy castle, meets a wolf, fights the first battle (scene 3), gets the results and returns to the map scene.
+Two causes, one of them in the input and one in the decomp's data.
 
-## UPDATE after the restart: root cause found (category a, input flow)
+## Cause 1: the scripted input never closed the base menu (category a, no code change)
 
-Runs with `PORT_TRACE_UI=1` (new, `port_loop.c`: one `[ui]` line whenever the map menu state or a player unit's flags change):
+Traced with `PORT_TRACE_UI=1` (new, `port_loop.c`: one `[ui]` line whenever the map menu state, the pointer or a player
+unit's flags change):
 
-* Scripted flow: frame 8020 A opens the base menu on the castle (mode 2, base 1), 8060 A (phase 10, "Choose a team."), 8100 A
-  (phase 11, "Where should the team go?"), 8140 A at phase 11 runs `fn_80019C14` (unit 0 `flags` 0x26, destination set, phase back to 10),
-  8180 A at phase 10 clears bit 0x20 again (line 3447, "pick the team again") and goes to phase 11. So the script alternates and the
-  unit holds `flags` 6 or 0x26, exactly the state the earlier report saw.
-* **`fn_80019638` refuses to move a unit while the base menu is open**: its first statement returns 0 when `side == 0 && mode == 2` and
-  `phase` is 0xA or 0xB (or 0x1E..0x27, 0x32..0x3B). This is in the original (checked against the asm at 0x80019638: `cmpwi 0x14 == 2`,
-  `0x18 == 0xA / 0xB / 0x1E..0x27 / 0x32..0x3B` then `li r3,0`), so it is not a port or translation bug. The unit departs only after the
-  player leaves the menu (B).
-* Verified: the same story script plus `8220:A,8260:B,8300:B,8340:B` (order again, then B out of the menu): at frame 8261 unit 0 `flags`
-  0x26 -> 7 (bit 0 "out on the map" set, `fn_80019638` ran), 0xD, 0x9, then 0 at 8288 (the destination was the cursor, which sat on the
-  team's own castle, so the unit walked out and back into its garrison) and the menu mode ended at 8301.
+* The old script pressed A every 40 frames in the base menu. A at "Where should the team go?" (phase 11) runs `fn_80019C14`
+  (unit `flags` 0x26: selected, destination set, bit 0x20 = "leave the garrison") and goes back to "Choose a team." (phase 10);
+  the next A at phase 10 clears bit 0x20 again (`unit_800060C8.c` line ~3447, picking the team again) and goes to phase 11. So the
+  unit alternated between `flags` 0x26 and 6 for ever, which is the state the earlier report saw.
+* `fn_80019638` (the code that actually sends a garrisoned unit out, called for every garrisoned unit with `flags & 0x20`) **returns 0
+  while the base menu is open**: its first statement is `if (side == 0 && mode == 2 && (phase == 0xA || phase == 0xB || (0x1E..0x27)
+  || (0x32..0x3B))) return 0;`. This is in the original (the asm at 0x80019638 has the same compares: `cmpwi 0x14(r4), 2`; `0x18(r4)`
+  against 0xA, 0xB, 0x1E..0x27, 0x32..0x3B), so it is the game's design: the order is only carried out once the player leaves the menu
+  (B). The C of `fn_80019AAC`, `fn_80019C14` and `fn_80019638` is right (the other order site, `fn_8001CFEC` phase 1, is for units that are
+  already out on the map and correctly has no 0x20).
+* Verified: with `B, B` after the order, unit 0 `flags` go 0x26 -> 7 (bit 0, out on the map), the unit walks at 0.5 map units per frame
+  and is on its way for about 700 frames.
 
-So the "team never leaves" report was the scripted input (category a): the real flow is base menu -> choose team -> choose destination (A)
--> **B to close the menu** -> the team marches. Nothing in region A's C or the port is wrong on this path. Remaining work: move the
-cursor to the enemy castle with the stick before the A of the destination, then follow the march into the engagement and scene 3.
+## Cause 2: the battle's command menu table was a zero placeholder (category c, decomp data; one decomp edit)
 
-## Progress 2: the team marches, meets a wolf, and scene 3 starts (run r5)
+After the team met the wolf (map mode 3 event at about frame 9009, mode 9 engagement at 9157, scene 3 at 9278) the battle stayed in
+phase 5 (the monster's command menu) for ever: A did nothing. `PORT_TRACE_BATTLE=1` (new, `port_loop.c`) showed the state machine
+stuck at `phase 0x05` with no change of any kind. In `fn_800BC070` phase 5 reads `battle_menu[0].e[i]`, and takes a pressed button
+only for entries with `e->name != NULL`. `battle_menu` is the original's 0x150-byte `.data` table at 0x8018C3E8 (4 rows of 7 entries
+`{ button mask, enabled, kind, pad, name, message index, pad }`), which `src/game/effect.c` declared as
+`static BattleMenuRow battle_menu[4] = { 0 };` ("the .data table holds pointers and is left zero here": a layout placeholder from
+the coverage phase; effect.c is not linked in the decomp build, so nothing had ever used it). All names were NULL, so no command could
+be chosen.
 
-Input timetable (story script cut at frame 8140, then): `8160:LX=100/105` (cursor right to the enemy castle, about 13 units per frame
-of full stick: from x -416 to 951 in 105 frames), `8300:A` (order, phase 11), `8340:B,8380:B` (phase 10 -> 0 -> mode 0, menu closed), then
-`A` every 40 frames from 9020 (a map event: the unit passes x about 78 and a wolf's window "GRRRR..." opens in mode 3, waiting for A).
-Result: unit 0 `flags` 7 (marching at 0.5 units per frame), mode 3 event at frame 9009, mode 9 (engagement) at 9157, scene 3 (battle, stack 2)
-by frame 9500: the battle HUD shows the wolf (750 hp) against Celtic Guardian's team (800, 800, 480); the arena itself draws black
-(the known 3D lighting problem). Screens: `<home>/AppData/Local/Temp/ps/fbki_shots/r5/frame_09300.png`, `frame_09800.png`.
+**The decomp edit** (`src/game/effect.c`, commit `22c6694`): the table is now defined with the original's contents, generated from the
+dtk asm of the unit (`lbl_8018C3E8`): names are `&effect_rodata_head[off]` (the ten Shift-JIS strings already in that file) and, in
+row 1, `lbl_801BF6F0[0..2]` (the skills' glyph buffers; an `extern` declaration in front). The initializer lists the fields in order, so
+the `enabled:1, kind:7` bit-field byte comes out as 0x80 | kind on the console (MSB first) and right on the PC (LSB first). Nothing else
+changed. Match check: `python configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK`; `build/GYFEA4/report.json` before and
+after: all 2,813 functions identical in `fuzzy_match_percent`, no unit measure changed; `equiv_check.py --no-detail`: 243 OK, 52 NOTE,
+5 WARN (the same five as before: `fn_80018318`, `fn_800C159C`, `fn_800C13C4`, `fn_800BF650`, `fn_800BA01C`).
 
-## The problem
+## How far it gets now
 
-Story mode, mission 1 map scene (scene 6) on PC: a team ordered out never leaves its base, so no battle starts.
-From `file-conversion.md` ("How far story mode gets"): `PORT_TRACE_MAP=300` shows the first unit's `flags` become 6
-(bits 1 and 2: selected, destination set), `target` = the cursor position, `flags` bit 0 clear (garrisoned), `pos`
-and `vel` never change in 6,000 frames. `fn_80018318` skips units that are not out; `fn_80019638` (sends a garrisoned
-unit out) runs only for `flags & 0x20`, and nothing set bit 5.
+`story_input.py --battle 30000` (the script of this task: the story timetable up to the base menu, the cursor to the enemy castle, the
+order, B B, then A every 40 frames) in an unpaced run:
 
-## Established by reading `src/game/unit_800060C8.c` (no run yet)
+| Frame | What happens |
+|---|---|
+| 8020, 8060, 8100 | base menu opens on the castle, "Choose a team.", "Where should the team go?" |
+| 8160 to 8265 | the stick moves the cursor from x -416 to the enemy castle at x 1024 (13 map units per frame at full stick) |
+| 8300 A, 8340 B, 8380 B | order given (`flags` 0x26), menu closed, `flags` 7: the team marches |
+| 9009 | map mode 3: the wolf's window "GRRRR..." waits for A |
+| 9157 | map mode 9 (engagement), pointer flies to the foe |
+| 9278 | scene 3 (battle, stack 2 over the map scene): wolf 750 hp against Feral Imp 800, Celtic Guardian 800, Kuriboh 480 |
+| 9380 to 11900 | each monster's turn: A = attack; hit points go down on both sides (wolf 750 -> 8, Kuriboh 480 -> 357), energy drops to 0 |
+| 11896 to 12027 | result phases 0x80 to 0x83: the experience window (Yugi Lv 1 Exp 14, Feral Imp 12, Celtic Guardian 14, Kuriboh 14) |
+| 12500 | scene 6 again: the map scene is re-entered (the three map files reloaded through the load hook), the team stands on the map, command window "MOVE / ? TEAM" |
+| 30000 | still running, no crash (441 frames/s; 9.75 million prims, 0 with a bad vertex program) |
 
-Departure path:
+Screens (all outside the repo): `<home>/AppData/Local/Temp/ps/fbki_shots/r4/frame_09500.png` (the wolf's window; r4 is the run
+before the battle menu fix), `r7/frame_09700.png` and `r8/frame_11000.png` (battle commands in progress), `r8/frame_12000.png` (results),
+`r8/frame_13500.png` (back on the map), `soak1/frame_12000.png` and `soak1/frame_29900.png` (the same flow through `--battle`).
+In every battle screen the 3D arena and the monsters are dark (the known lighting problem, not touched here); the HUD panels, hit points
+and results are right.
 
-* `fn_80018318()` is called every map update (line 1190), then a loop at 1198-1210 walks every base's garrison list and calls
-  `fn_80019638(owner, unit, u->unk14, u->unk15)` for each garrisoned unit with `TestBit(u->flags, 5)` (flag 0x20).
-  `fn_80019638` (line 4889) finds a free spot in front of the base, clears `flags` bit 5 on success (line 4971), sets
-  `unk11` (tkind) and removes the unit from the garrison list.
-* Bit 5 is set only at three places: `fn_80019C14` (line 4853, "sends player unit to the pointer destination"),
-  `fn_80019AAC` (line 4858, the queue panel: orders every unit in `sel_queue`), both under `if (!TestBit(flags, 0))`,
-  and (cleared again) at line 3447 in the base menu phase 0xA.
-* `fn_80019AAC` is called from `fn_8001CFEC` line 3122, in the branch of the A button (`PAD_cfec(1, 0x100)`) with
-  `g->phase == 2` (the queue panel: units were queued with the d-pad/X path at line ~3130+, `flags |= 0x200`, `sel_queue`,
-  `sel_count`). The A press in `phase 0 or 1` with `sel_side == 0` moves to phase 2.
-* **A different order site sets exactly the observed state.** `fn_8001CFEC` lines ~2976-2990, `g->phase == 1`:
-  `flags |= 2; fn_80096B14/fn_80096B38(unit, 4); phase = 0; unk11 = 0xFF; target_z/x = pointer.dest; unk28 = 1.0f; flags |= 4`.
-  It has no `flags |= 0x20`, so a unit that is garrisoned (bit 0 clear) and ordered here ends with `flags` 6 and a target and
-  never leaves. For a unit that is already out on the map this is correct (it only needs a new target). `fn_80019C14`
-  is the same sequence plus the garrison clause (`unk14 = unk15 = 0xFF; flags |= 0x20`).
-  The unit index is `g->unk31`, taken from `g->hover_unit` (set at ~2970 together with `unk30 = hover_side`, `mode = 2`).
-* So the question is why a garrisoned unit reaches `phase == 1` with `unk31` = a unit that is not out. Either the real flow
-  never lets you pick a garrisoned unit by hover (the hover/selection code `fn_800174AC` or the code that builds `hover_unit`
-  /`hover_side` should skip units with `flags` bit 0 clear), or the scripted pad flow (A on the cursor over a base with a unit
-  hidden in it) takes this path in the original too and the original relies on the queue panel instead.
+## Run commands
 
-## Current best hypotheses (none tested)
+Build (build dir `<home>/AppData/Local/Temp/ps/fbki`; the first build takes a long time because of Aurora's dependencies):
 
-1. (c, decomp C) The hover pick (`fn_800174AC`, which also drives `hover_unit`/`hover_side`/`hover_count`) wrongly includes
-   garrisoned units, or `fn_8001CFEC`'s phase-1 branch lacks the garrison clause of `fn_80019C14`. Compare both with the asm:
-   `python tools/equiv_check.py --function fn_8001CFEC` and `fn_800174AC` (needs the build tools copied from the main checkout, see
-   below). With `-inline deferred,auto` the original may have inlined `fn_80019C14` at this site; a decompiler that wrote
-   `unk11 = 0xFF` instead of the inlined `unk14/unk15/0x20` clause would show up as extra or missing instructions in objdiff.
-2. (a, input) The flow that a human uses is: cursor over a base -> A (base panel, mode 2, "Choose a team." phase 0xA, pick the
-   unit from the garrison list with A, then "Where should the team go?" phase 0xB, move the cursor, A). Which of those
-   branches gives `unit.flags = 6` has not been traced; `PORT_TRACE_MAP` prints `flags` per unit per frame, add a trace of
-   `g->phase`, `g->mode`, `unk30`, `unk31` at each A press to see which branch of `fn_8001CFEC` runs.
-3. (b, PC) A signedness/uninitialised/64-bit problem in the base menu: `MENU_NODE_cfec()`, `MON_ID_cfec()`, `FRAME_SNAP_cfec`
-   are region A's byte-offset accessors (see CLAUDE.md "Later decomp tasks for PC": offsets into `MapScene` break on x64 when a
-   pointer field precedes the offset). A wrong `garrison[g->menu_slot]` would explain a wrong unit being picked. Check
-   `MENU_NODE_cfec` in particular.
+    python port/tools/pcbuild.py --build-dir "<home>/AppData/Local/Temp/ps/fbki" --aurora "<main checkout>/build/port-eval/aurora" --dol "<main checkout>/orig/GYFEA4/sys/main.dol" configure
+    python port/tools/pcbuild.py --build-dir ... --aurora ... --dol ... build yugioh_fk
 
-Ruled out so far: `TestBit` itself (`unit_80026718.c`: `(flags & (1 << bit)) != 0`, fine on x64); the C of `fn_80019AAC` and
-`fn_80019C14` (both read correct and set 0x20 when bit 0 is clear).
+Run (the traces are environment variables; `PORT_TURBO=1` is the unpaced retrace):
 
-## Commands (nothing was run; these are the intended ones)
+    python port/tools/story_input.py --battle 30000 > script.txt
+    PORT_TURBO=1 PORT_TRACE_UI=1 PORT_TRACE_BATTLE=1 PORT_TRACE_MAP=300 yugioh_fk.exe --disc <iso> --frames 30000 --log-every 500 ^
+        --input-script <contents of script.txt> --shot-dir <dir outside the repo> --shot 9400,12000,13500,29900
 
-Build (a configure succeeded; the build of `yugioh_fk` was started and killed at about step 140 of 573, the Aurora/abseil/Dawn
-dependencies; a restart resumes where it stopped):
+* `PORT_TRACE_UI=1`: `[ui]` lines in the map scene (mode, phase, hover side.unit and count, `unk30/31`, base menu base/slot/kind, queue,
+  pointer position, flags of the player units that are not 0).
+* `PORT_TRACE_BATTLE=1`: `[battle]` lines in the battle scene (phase, turn queue head and position, acting mask, command window side
+  and monster, banner, flags, skill slot, intro, and hp/energy of the six monsters). `cmd side` shows `256` while no window is open (the
+  field is an `s32` holding a byte pair; harmless).
+* `PORT_TRACE_MAP=<n>`, `PORT_TRACE_EVT=1` as before (`file-conversion.md`).
 
-    cd "<project>/.claude/worktrees/agent-a40f2ac183681fddc"
-    python port/tools/pcbuild.py --build-dir "<home>/AppData/Local/Temp/ps/fbki" \
-      --aurora "<project>/build/port-eval/aurora" \
-      --dol "<project>/orig/GYFEA4/sys/main.dol" configure
-    python port/tools/pcbuild.py --build-dir ...fbki --aurora ... --dol ... build yugioh_fk
+## Other findings
 
-(A faster start: copy the finished object tree of the main checkout's build `<home>/AppData/Local/Temp/ps/fbk64` is not
-possible because it is configured for another source dir; Aurora's dependencies are the long part.)
+* `BattleMenuEntry` (`effect.h`) has a pointer, so its `sizeof` is 0x18 on x64 (0x0C on the console); nothing reads the table by raw
+  offset (all access is by field), so this is fine. The `enabled`/`kind` bit-fields are LSB-first on the PC; only named access is used.
+* A battle in which the monsters spend all their energy ends with the foe still alive (8 hp here) and the results: the scripted
+  A (attack) costs energy, so this is the game, not a bug. Use other commands to win.
+* No other zero data placeholder of that kind is left in `src/game/*.c` (grep for "left zero"/"placeholder"/"zero here").
+* The three cleanups of the task were done (commit `43c223f`): `gxstate_host.c` no longer pads the `fn_8009FCE8` record (the decomp
+  does under `TARGET_PC`), its bad-vertex-program check is a counter and a log ("drawn anyway", the number is in the final summary
+  line), and `model_host.c` no longer redirects `hsdInitClassInfo`. Regression runs afterwards: `--selftest` (0 failures), the challenge
+  path to the team editor for 6,500 frames (2.03 million prims, 0 bad, exit 0), the idle title's battle demo for 3,200 frames (54,164
+  prims, 0 bad), the story path and the battle above.
 
-Run (story into the map scene, then the order; frames from `port/tools/story_input.py`):
+## Not verified
 
-    PORT_TURBO=1 PORT_TRACE_MAP=300 PORT_TRACE_EVT=1 yugioh_fk.exe --disc "<project>/game/Yu-Gi-Oh! - The Forbidden Kingdom.iso" \
-      --frames 12000 --log-every 100 --input-script "$(python port/tools/story_input.py)" \
-      --shot-dir <home>/AppData/Local/Temp/ps/fbki_shots --shot 8300,8750
-
-The story timetable ends at frame 8300 with the map scene's first command window "Where should the team go?". Orders to try after
-it: the cursor is at the player's castle; `A` opens the base panel (phase 0xA "Choose a team."), `A` picks the first team
-(phase 0xB), move the cursor with `LX=100/30` (stick), `A` to confirm. For the queue-panel route: cursor over a unit/base,
-`X`/`Y` (the `0x400` button at line ~3128: `PAD_cfec(1, 0x400)`; check which pad bit that is in `fn_80092C84` terms) queues a unit,
-then `A`. `/HOLD` defaults to 4 frames; the menu may need holds of 2 or more frames spaced at least 20 frames apart.
-
-Comparing C with the original asm (the decomp build needs `build/compilers`, `build/binutils`, `build/tools` and `orig/GYFEA4`
-copied, not junctioned, from the main checkout; the generated asm of the original is also under the main checkout's
-`build/GYFEA4/asm`):
-
-    python tools/equiv_check.py --function fn_8001CFEC
-    python tools/equiv_check.py --function fn_800174AC
-
-## Next steps
-
-1. Finish the PC build (above) and run the story script with `PORT_TRACE_MAP=300`; add a temporary trace (not committed, or
-   guarded by an env var in `port/`) of `g->mode`, `g->phase`, `g->unk30`, `g->unk31`, `g->hover_unit`, `g->hover_side` and each
-   unit's `flags` when A is pressed, to learn which branch of `fn_8001CFEC` produced `flags == 6`.
-2. Decide between hypotheses 1 and 2: if the hover pick can select a garrisoned unit, check `fn_800174AC` against the asm; if the
-   scripted A went through the "wrong" branch, drive the real flow instead (base panel, pick unit, destination) and see whether
-   `fn_80019638` then runs (break on `flags & 0x20`).
-3. For every function on the path (`fn_8001CFEC`, `fn_800174AC`, `fn_80019AAC`, `fn_80019C14`, `fn_80019638`, `fn_80018318`,
-   `MENU_NODE_cfec`) run `equiv_check --function` and read the objdiff diff for branch conditions, signedness, constants and
-   field offsets; prefer functions with WARNs or large diffs as suspects.
-4. Fix at the root: a decomp C fix goes in `src/game/unit_800060C8.c` (keep or raise every `fuzzy_match_percent`: snapshot
-   `build/GYFEA4/report.json` before and after; `ninja` must print `build/GYFEA4/main.dol: OK`; `equiv_check --no-detail` may
-   only lose WARNs); a 64-bit layout problem gets a small `#ifdef TARGET_PC` edit; anything else in `port/`.
-5. Then follow the team to its destination and the engagement (scene 3), take screenshots, and do the three cleanups from the
-   task brief (`port/src/gxstate_host.c`: drop the `fn_8009FCE8` record padding; turn the bad-vertex-program prim guard into a
-   counter that only logs; `port/src/model_host.c`: drop the `hsdInitClassInfo` redirect). They were not started.
+* That the battle numbers, the experience values and the event windows are what the console shows (no side-by-side with Dolphin).
+* More than the first battle: only one engagement was played. The second engagement, the defeat path of a battle and winning a mission
+  were not run; mission 1's remaining script (units that appear, conditions) did not run beyond the wolf event.
+* The 3D parts of the map scene and of battles: black ground and arena, dark models (rendering, unchanged).
+* Whether a human's menu flow has other steps than the one scripted here (the flow was reproduced from the code and the trace, not by
+  playing it).
