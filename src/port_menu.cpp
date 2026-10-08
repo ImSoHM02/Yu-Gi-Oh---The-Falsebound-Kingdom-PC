@@ -762,7 +762,7 @@ void draw_panel()
 
                 if (ImGui::BeginTabItem(kTabNames[i], nullptr, flags)) {
                     g_shared.tab = i;
-                    ImGui::BeginChild("##content", ImVec2(0, 0), ImGuiChildFlags_None);
+                    ImGui::BeginChild("##content", ImVec2(0, 0), ImGuiChildFlags_NavFlattened); /* keyboard and gamepad navigation go straight into it */
                     switch (i) {
                     case TAB_GRAPHICS: draw_graphics_tab(); break;
                     case TAB_AUDIO: draw_audio_tab(); break;
@@ -921,7 +921,10 @@ void imgui_init(const AuroraWindowSize* size)
     g_font_scale_base = s;
     io.IniFilename = nullptr; /* the layout of the windows is not kept; the settings file is the one store */
     io.LogFilename = nullptr;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad; /* a gamepad moves around in the menu (not verified with hardware) */
+    /* The menu is used with the mouse, and also with the keyboard (arrows, Enter or Space, Esc) and the gamepad (D-pad, A, B):
+     * navigation is on for both. It only takes the keyboard while a menu window has the focus, so a closed menu leaves every
+     * key to the game. The gamepad path is not verified with hardware. */
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
 
     ImFont* font = nullptr;
     char path[512] = "";
@@ -953,7 +956,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_MOVE, OP_DOWN, OP_UP, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT };
 
 struct ScriptItem {
     int frame;
@@ -964,27 +967,6 @@ struct ScriptItem {
 };
 
 std::vector<ScriptItem> g_script;
-
-void push_mouse(int type, float x, float y)
-{
-    SDL_Event e;
-
-    SDL_zero(e);
-    e.type = type;
-    if (type == SDL_EVENT_MOUSE_MOTION) {
-        e.motion.windowID = SDL_GetWindowID(aurora_get_window());
-        e.motion.x = x;
-        e.motion.y = y;
-    } else {
-        e.button.windowID = SDL_GetWindowID(aurora_get_window());
-        e.button.button = SDL_BUTTON_LEFT;
-        e.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-        e.button.clicks = 1;
-        e.button.x = x;
-        e.button.y = y;
-    }
-    SDL_PushEvent(&e);
-}
 
 void push_key(SDL_Scancode sc, bool down)
 {
@@ -1016,9 +998,6 @@ void run_script(int frame)
             open_tab(it.a);
             break;
         case OP_PANEL: g_shared.panel = it.a != 0; break;
-        case OP_MOVE: push_mouse(SDL_EVENT_MOUSE_MOTION, (float)it.a, (float)it.b); break;
-        case OP_DOWN: push_mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, (float)it.a, (float)it.b); break;
-        case OP_UP: push_mouse(SDL_EVENT_MOUSE_BUTTON_UP, (float)it.a, (float)it.b); break;
         case OP_KEY_DOWN: push_key((SDL_Scancode)it.a, true); break;
         case OP_KEY_UP: push_key((SDL_Scancode)it.a, false); break;
         case OP_CAPTURE: controls_begin_capture(it.a, it.b != 0); break;
@@ -1086,28 +1065,6 @@ int port_menu_set_script(const char* text, char* err, int errlen)
         } else if (strcmp(op, "panel") == 0) {
             it.op = OP_PANEL;
             it.a = atoi(arg);
-        } else if (strcmp(op, "move") == 0 || strcmp(op, "click") == 0) {
-            int x = 0, y = 0;
-
-            if (sscanf(arg, "%dx%d", &x, &y) != 2) {
-                snprintf(err, (size_t)errlen, "menu script: %s expects XxY (window pixels, for example click=640x40)", op);
-                return -1;
-            }
-            it.a = x;
-            it.b = y;
-            it.op = OP_MOVE;
-            if (strcmp(op, "click") == 0) { /* motion now, press two frames later, release two frames after that */
-                ScriptItem d = it, u = it;
-
-                g_script.push_back(it);
-                d.op = OP_DOWN;
-                d.frame = it.frame + 2;
-                u.op = OP_UP;
-                u.frame = it.frame + 4;
-                g_script.push_back(d);
-                g_script.push_back(u);
-                continue;
-            }
         } else if (strcmp(op, "key") == 0) {
             char name[48];
             char* suffix;

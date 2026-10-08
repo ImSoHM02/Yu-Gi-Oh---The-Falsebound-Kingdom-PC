@@ -360,13 +360,13 @@ static void test_script_and_hold(void)
     double secs_b[80];
     int i;
 
-    check(port_menu_set_script("10:open,20:tab=audio,30:click=100x100,40:key=F1,50:capture=a:kb,55:cancel,60:move=5x6,70:close", err, sizeof(err)) == 0,
-          "a menu script with open, tab, click, key, capture and close parses");
+    check(port_menu_set_script("10:open,20:tab=audio,40:key=F1,45:key=Down:up,50:capture=a:kb,55:cancel,70:close", err, sizeof(err)) == 0,
+          "a menu script with open, tab, key, capture and close parses");
     check(port_menu_set_script("10:tab=nothing", err, sizeof(err)) == -1, "an unknown tab is refused");
     check(port_menu_set_script("10:bogus", err, sizeof(err)) == -1, "an unknown op is refused");
     check(port_menu_set_script("open", err, sizeof(err)) == -1, "an item without FRAME: is refused");
     check(port_menu_set_script("10:capture=zz:kb", err, sizeof(err)) == -1, "an unknown binding slot is refused");
-    check(port_menu_set_script("10:click=5", err, sizeof(err)) == -1, "a click needs X,Y");
+    check(port_menu_set_script("10:key=NoSuchKey", err, sizeof(err)) == -1, "an unknown key name is refused");
     port_menu_set_script("", err, sizeof(err));
 
     check(port_menu_test_back_hold(pressed_a, secs_a, 36) == 1, "holding Back for 1.2 s fires the shortcut once");

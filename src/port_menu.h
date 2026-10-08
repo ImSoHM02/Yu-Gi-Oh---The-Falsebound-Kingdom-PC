@@ -32,8 +32,8 @@ void port_menu_configure_aurora(AuroraConfig* config);
 void port_menu_init(void);
 
 /* --menu-script "FRAME:op[=arg],...": a test hook that drives the menu at game frames. Ops: open, close, toggle, tab=<name>,
- * panel=0|1, click=XxY (window pixels; a left click: motion, press two frames later, release two frames after that), move=XxY,
- * key=<scancode name>[:up|:down] (a synthetic key press and release, or just one of them), capture=<slot>:<kb|pad> (the slot id
+ * panel=0|1, key=<scancode name>[:up|:down] (a synthetic key press and release two frames later, or just one of them: arrows and
+ * Enter drive the widgets through ImGui's keyboard navigation; there is no scripted mouse, see settings-menu.md), capture=<slot>:<kb|pad> (the slot id
  * of a binding such as a, start, lstick_up, or menu for the menu key), cancel, toast=<text>, shot (the menu's Take screenshot).
  * Returns 0, or -1 with a message in err. */
 int port_menu_set_script(const char* text, char* err, int errlen);

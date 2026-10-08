@@ -25,8 +25,8 @@
  *                        file for the run without being written to it.
  *   --settings-script S  test hook: "FRAME:key=value,..." sets settings at game frames (as a menu would), for example
  *                        "60:display.aspect=wide,120:display.fullscreen=true".
- *   --menu-script S      test hook: "FRAME:op[=arg],..." drives the settings menu (open, close, tab=graphics, click=XxY,
- *                        key=NAME, capture=SLOT:kb|pad, ...; see port_menu.h and port/docs/settings-menu.md).
+ *   --menu-script S      test hook: "FRAME:op[=arg],..." drives the settings menu (open, close, tab=graphics, key=NAME,
+ *                        capture=SLOT:kb|pad, ...; see port_menu.h and port/docs/settings-menu.md).
  *   --card-dir <dir>    memory card folder for both slots instead of Aurora's default location (card.dir, PORT_CARD_DIR). Test
  *                        runs use it so that they never touch a real save. Created if missing.
  *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or $PORT_SETTINGS).
