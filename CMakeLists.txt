@@ -73,8 +73,9 @@ list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
 # its one asynchronous SDK call redirected, asset_host.c includes asset_path.c with two calls redirected so that
 # TPL files are converted to host layout, model_host.c includes model.c with the archive parse redirected so that
 # HSD model archives are converted to host layout, gxstate_host.c includes gxstate.c with one stack record padded
-# (fn_8009FCE8, see the file), effect_module_host.c stands in for the REL module loader.
-list(FILTER GAME_SRC EXCLUDE REGEX "/(dvd_file|asset_path|effect_module|model|gxstate)\\.c$")
+# (fn_8009FCE8, see the file), effect_module_host.c stands in for the REL module loader, card_data_host.c includes
+# card_data.c with its arena and stage tables redirected to the host-layout copies of static_tables.c.
+list(FILTER GAME_SRC EXCLUDE REGEX "/(dvd_file|asset_path|effect_module|model|gxstate|card_data)\\.c$")
 
 # Everything that compiles decomp headers or sources shares one interface target.
 # Include order matters: port shims, then Aurora (replaces <dolphin/*.h>), then the
@@ -173,7 +174,7 @@ set_source_files_properties(src/snd_host.cpp PROPERTIES OBJECT_DEPENDS "${GEN_DI
 set_target_properties(port_sdk PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 
 # The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
-add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c)
+add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/card_data_host.c src/static_tables.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})

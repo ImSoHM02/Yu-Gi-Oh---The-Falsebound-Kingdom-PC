@@ -407,6 +407,7 @@ int port_run_game(const PortRunOptions* opt)
 
     skip_prim_flush = opt->skip_prim_flush;
     skip_text = opt->skip_text;
+    port_static_tables_init(); /* host-layout copies of the arena and stage tables (static_tables.c) */
     printf("[port] game_init\n");
     game_init();
     printf("[port] game_init done: scene %d, entering the frame loop\n", g_sys.cur_scene);

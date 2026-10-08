@@ -51,6 +51,12 @@ int port_selftest_snd(void);
 int port_selftest_model(void);
 /* The raw game file part: mission scripts, terrain and world map files (port_selftest_files.c); returns the failure count. */
 int port_selftest_files(void);
+/* The arena and stage tables in host layout (port_selftest_tables.c, static_tables.c); returns the failure count. */
+int port_selftest_tables(void);
+
+/* Rebuilds the arena table (ArenaDef[20]) and the stage table (StageDef) in host layout, once (port/src/static_tables.c);
+ * must run before the game reads either (card_data_host.c redirects the accessors to the copies). */
+void port_static_tables_init(void);
 
 /* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. */
 int port_dvd_pump(void);
