@@ -151,5 +151,5 @@ frame count, acquired and running voices, the driver's reads and the slowest one
   boot (the status line prints it; warm disk cache, an ISO on a local disk). A cold or network disc could stall a frame; a
   worker thread that hands completions back at the next AX frame is the remedy and the completion queue already fits it.
 * Disc errors and a missing disc (`DVDGetCommandBlockStatus` states) are not simulated.
-* The movie player's audio (`AIRegisterDMACallback` still returns no previous callback, which keeps `fn_800CCD4C` from
-  starting a movie) is the THP task; `audio.md` says how a second producer plugs into the output.
+* The movie player's audio is done (2026-10-09): `AXInit` registers the AX frame as the AI's DMA callback, the movie player chains to it
+  and mixes into the frame (`audio.md`, "THP"; `port_ax_step` is now the AI interrupt's callback and runs once per AI tick).

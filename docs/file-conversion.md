@@ -26,7 +26,7 @@ movie reader (category 5). `PORT_TRACE_DVD=1` prints every request of a run.
 | `sd_intr/SECTL.MRG` | 1 | `sound_if.c`, category 2 | 4-byte cues of two u16 words with a bit-field | converted (bit-field aware) | done: `dvd_host.c`, `sound-host.md` |
 | `sd_intr/grp.pac`, `system.grp`, `sd_strm/str.pac` | 3 | the sound driver, direct DVD reads | pack headers, bank headers, stream headers are big-endian words, sample data is ADPCM | converted in place in the driver's read hook | done: `snd_host.cpp`, `sound-host.md` |
 | `effect/B_MODULE.MRG`, `Z_MODULE.MRG` | 2 | `effect_module.c`, category 1 | REL code modules (decompiled on the decomp side, never converted) | not data | not read: `effect_module_host.c` reports every effect finished |
-| `Movie/fka_opmv.thp`, `fka_trial.thp` | 2 | `thp.c`, category 5 | `thp.c` copies four big-endian header structs into `MovieState` (`MovieHeader` 0x30, `MovieCompInfo` 0x14, `MovieVideoInfo` 8, `MovieAudioInfo` 0xC; u32 fields and one f32) and reads the first u32 of every frame as the next frame's size (`thp.c:518`) and the table of u32 component sizes at frame offset 8 (`thp.c:666`, `:691`); the compressed components go to Aurora's `THPVideoDecode`/`THPAudioDecode` untouched | **needs a typed conversion** | **not done** (movie player is not reached: the title falls back to the battle demo). Needs the same hook with `MovieHeader` and friends, and the frame size words |
+| `Movie/fka_opmv.thp`, `fka_trial.thp` | 2 | `thp.c`, category 5 | `thp.c` copies four big-endian header structs into `MovieState` (`MovieHeader` 0x30, `MovieCompInfo` 0x14, `MovieVideoInfo` 8, `MovieAudioInfo` 0xC; u32 fields and one f32) and reads the first u32 of every frame as the next frame's size (`thp.c:518`) and the table of u32 component sizes at frame offset 8 (`thp.c:666`, `:691`); the compressed components go to Aurora's `THPVideoDecode`/`THPAudioDecode` untouched | **typed conversion** | **done here**: `thp_convert.c`, see "THP movies" below |
 | `opening.bnr` | 1 | nothing in the decomp | banner image for the GameCube menu | not read | none |
 
 DOL-resident data (not files): the text bank and the event script tables are extracted from the user's `main.dol` at
@@ -122,6 +122,40 @@ decompiled code reads the buffer `fn_8002B86C()` returns (the loads in `fn_8002F
 users), so this is converted on the strength of its contents (every word is a plausible coordinate); a REL effect module may be
 the reader.
 
+## THP movies (2026-10-09)
+
+The movie player (`src/game/thp.c`) reads a THP 1.0 file in pieces through the loader's request category 5 (the stream category,
+`DVD_ID_CATEGORY_STREAM`), and every piece except the compressed components is a run of big-endian u32 words that the player copies into
+its own state or uses as a number. The hook calls `port_thp_convert_read` (`thp_convert.c`) right after the read, before the callback, for a
+category 5 request, with the request's own `path`, `offset` and `size` (not the 32-byte rounded length of the disc read). The file's place
+decides what a read is, and the header read at offset 0 remembers the layout that the later reads are placed by (a movie is always
+opened header first, `thp.c` stage 3):
+
+| Read | Offset, size | Converted |
+|---|---|---|
+| `MovieHeader` | 0, 0x30 | 11 words from +4 on (version, buffer sizes, `fps` as the bits of an f32, frame count and sizes, the offsets); `"THP\0"` stays a string |
+| `MovieCompInfo` | `component_offset`, 0x14 | the u32 count; the 16 kind bytes (0 video, 1 audio, 0xFF unused) stay bytes |
+| `MovieVideoInfo` | behind the table, 8 | width, height |
+| `MovieAudioInfo` | behind the table, 0xC | channels, frequency, samples |
+| a frame | `first_frame_offset` or later, the frame's size | the next-frame and previous-frame sizes and one size per component (`2 + num_components` words); the video and audio components stay as they are |
+
+The components are Aurora's: `THPVideoDecode` and `THPAudioDecode` read them as the big-endian streams they are (the audio record
+header's own fields are read byte-wise), so nothing in them is swapped. A read before the header, or one that is none of the file's
+parts, is left as read and logged. `PORT_TRACE_DVD=1` prints one `[file]` line per header-type read. A frame whose next-size word exceeds the
+header's `max_buffer_size` is counted (`port_thp_bad_frames`) and logged: it would overrun the player's buffer; none of the 1,024 frames of
+`fka_opmv.thp` or the first 900 of `fka_trial.thp` does.
+
+Checked in `--selftest` (`port_selftest_thp.c`): the four header reads through the game's loader compared with the disc's big-endian bytes
+(every field, the `f32`), six frames' words, the component bytes untouched, and the refusal of a read before the header or of another file.
+The player itself runs on the real opening movie (next section of `audio.md`, "THP"): 1,024 frames, 640 x 480, 32,000 Hz stereo ADPCM.
+
+Which movies the game plays: the title scene's opening movie (`Movie/fka_opmv.thp`, table `lbl_8018CCB0` of `thp.c`, one entry) and the
+debug movie viewer (scene 10, same table). **`fka_trial.thp` (150 MB, 3,840 frames) is referenced by nothing in the DOL** (the string table
+has the one name) and no event script starts a THP movie: the event script player's "movie" scripts (opcode 12 of the mission scripts, ids
+`category * 10000 + number`) are its own cut-scenes of dialogue windows, pictures and models, not THP files (`unit_800CFFBC.h`). The trial
+movie is playable for testing: `--movie-file Movie/fka_trial.thp` (or `PORT_MOVIE_FILE`) makes the title open it where it opens the opening
+movie (`thp_host.c`, `playability.md`).
+
 ## Run commands, screens and soaks
 
 Build as in `boot-bringup.md` (`pcbuild.py configure`, `build yugioh_fk`). `python port/tools/story_input.py` prints the
@@ -193,8 +227,7 @@ Next blockers (none needs the scripts again):
    `effect.c` was a zero placeholder (fixed on the decomp side). `python port/tools/story_input.py --battle 30000` now plays the first
    team to the enemy castle, through the wolf event, the engagement (mode 9, scene 3 pushed over the map scene), a whole battle, the
    results, and back into the map scene (the three map files reload through the hook): the push, the pop and the re-entry are exercised.
-3. **THP movies**: the first mission opens with a movie request (opcode 12); the host's movie player is not reached, and `thp.c`'s header
-   structs need the conversion listed in the inventory.
+3. **THP movies: done (2026-10-09)**, see "THP movies" above. The first mission's opcode 12 is not a THP movie (an event script).
 4. **Saves**: the memory card save writes `GameData` and friends as host structs (little-endian, 64-bit layout): not compatible with the
    console's saves and not stable across layout changes. The card icon files are fine.
 

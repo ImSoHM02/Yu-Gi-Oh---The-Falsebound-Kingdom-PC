@@ -4,7 +4,7 @@ State (2026-10-08): the Konami sound driver (`src/sound`, decompiled, unchanged)
 and an SDL3 output. What the console plays through the driver is mixed here: sound effects (one-shots), the streamed
 music (the title jingle, the story and battle music), with volume, pan and fades. The logic side (voices, banks, streams,
 fades, the driver's state machines on the virtual clock) is `sound-host.md` and did not change; this document is what was
-added on top. Not part of it: the movie player's audio (THP, "THP" below) and reverb.
+added on top, and (2026-10-09) the AI model that the movie player's sound goes through ("THP" below). Not part of it: reverb.
 
 ## Run and switches
 
@@ -32,9 +32,11 @@ percent), `audio.music`, `audio.sfx` (the same), `audio.mute` (bool). They apply
 `PORT_AUDIO_MASTER` and friends can force them for a run. The default is 100, 100, 100 and off, and at the defaults every sample
 is bit for bit what it was before the settings existed.
 
-* **Master and mute** multiply the whole AX mix in `port_audio_ax_frame` (`audio_out.cpp`), before the clip to 16 bits, so a WAV dump
-  shows them (the dump is the output, not the raw mix). Mute is a master gain of 0 (the game's sound keeps running underneath).
-  The gain is linear in amplitude (50 percent is half the amplitude, -6 dB), the same law as the driver's own volumes.
+* **Master and mute** multiply the whole output in `port_audio_ai_output` (`audio_out.cpp`), the last stage (since 2026-10-09: the AX
+  mix and the movie's sound are both in it), so a WAV dump shows them (the dump is the output, not the raw mix). Mute is a master gain
+  of 0 (the game's sound keeps running underneath). The gain is linear in amplitude (50 percent is half the amplitude, -6 dB), the same
+  law as the driver's own volumes. Before 2026-10-09 the gain was applied to the float mix before the clip and the rounding; now it
+  scales the 16-bit samples (rounded once more), which differs by at most one LSB.
 * **The music / sound-effect split is the sound driver's own classification of its voices.** Every voice in the driver's table
   (`SndVoice::flags`, `include/sound/driver_state.h`) carries `SND_VF_STREAM_MASK` (0x180000: a streamed sound from `str.pac`: the
   title jingle, the map and battle music, the fanfares) or `SND_VF_GROUP_MASK` (0x600000: a one-shot of a group bank from
@@ -140,41 +142,75 @@ in real time. The two clocks drift (tens of parts per million), and the game thr
 Pacing is not touched: the mixer runs inside the time `VIWaitForRetrace` would sleep anyway, and a retrace costs a
 few hundred microseconds of mixing (below).
 
-### THP (the movie player's audio): how it plugs into the output
+### THP (the movie player's audio): the AI model (2026-10-09)
 
-Not implemented here (the THP task's), designed for. What `thp.c` does, read from `fn_800CCD4C` / `fn_800CCBB8` / `fn_800CC82C`:
-it hooks the AI's DMA-done interrupt (`AIRegisterDMACallback(fn_800CCBB8)`; the call returns the callback that was there, the
-SDK's AX registers one) and works in double buffers of 0x280 bytes = 160 stereo frames = exactly one AX frame (5 ms):
+What `thp.c` does, read from `fn_800CCD4C` / `fn_800CCBB8` / `fn_800CC82C`: it hooks the AI's DMA-done interrupt
+(`AIRegisterDMACallback(fn_800CCBB8)`; the call returns the callback that was there, the SDK's AX registers one) and works in
+double buffers of 0x280 bytes = 160 stereo frames = exactly one AX frame (5 ms):
 
 * **mode 0** (no sound driver): the callback flips its buffer, fills it with the movie's decoded audio (`fn_800CC82C`),
   `AIInitDMA(buffer, 0x280)`. The AI plays THP's buffers only.
-* **modes 1 and 2** (the sound driver runs during the movie): the callback first calls the previous callback, which is AX's
-  (it makes AX's output of the next frame and programs it with `AIInitDMA`), then reads that buffer with
-  `AIGetDMAStartAddr()` as `cur_src`, **mixes the movie's audio into it** into its own buffer and programs *that*. So in these
-  modes THP is a filter between AX and the device, not a second source: the device plays what THP programmed.
+* **modes 1 and 2** (the sound driver runs during the movie; the title passes `fn_800CABE8() != 0`, so mode 1 in a normal run): the
+  callback first calls the previous callback, which is AX's (it makes AX's output of the next frame and programs it with
+  `AIInitDMA`), then reads that buffer (mode 1: the one from the call before) as `cur_src`, **mixes the movie's audio into it**
+  into its own buffer and programs *that*. So in these modes THP is a filter between AX and the device, not a second source: the
+  device plays what THP programmed.
 
-What the port has to give it, and how the output takes it:
+The port now models the AI the way the console works (`snd_ai.cpp`), and `thp.c` runs unchanged on top of it:
 
-1. An AI tick every AX frame (the retrace accumulator of `port_audio_retrace`, 200 per second) that calls the registered DMA
-   callback, and an `AIRegisterDMACallback` that returns the port's own "AX output" callback while the sound driver runs
-   (that is what lets modes 1 and 2 start: `fn_800CCD4C` refuses them when the call returns null).
-2. The AX frame split into two parts at that point: the render (`snd::render`, now called from `port_ax_step`) writes its
-   frame as a host 160-frame big-endian 16-bit buffer and does what AX does (`AIInitDMA(buffer, 0x280)`), then the driver's
-   frame callback and the sync run as now.
-3. After the callbacks of a tick, the AI "plays" the buffer that was programmed last: convert it to host order and
-   `port_audio_source_put(source, frames, 160)`. With THP absent that buffer is AX's own, so the output is what it is today; with
-   THP in modes 1 and 2 it is THP's mix of AX and the movie; in mode 0 it is THP's alone. One source ("ax" for the AI output
-   at 32 kHz, or "ai" if you want the dump name to say so) is enough; `port_audio_source_open` is there for a second rate
-   (the AI can run at 48 kHz: `AISetDSPSampleRate`) and for a source that has to run on after the sound driver stops.
-4. `AIGetDMAStartAddr` has to return something `thp.c` can read and compare: it stores `AIGetDMAStartAddr() + 0x80000000` in
-   a `u32` and later uses the result as the address of the buffer (`DCInvalidateRange((void*) p->cur_src, 0x280)`, then reads
-   the samples through `(s16*) p->cur_src`), a `PC:` comment in `thp.c:131`. With host pointers that needs a decomp-side
-   fix (a `u32` handle table like `prim-handles.md`, or `uintptr_t` fields), which the THP task makes under the 64-bit rule.
-5. Pause and the movie's end: the movie's own `AIRegisterDMACallback(p->old_cb)` restores the AX callback; nothing in the
-   output changes.
+* **The DMA registers and the tick.** `AIInitDMA` sets the start and length registers, `AIStartDMA` / `AIStopDMA` run or stop the DMA,
+  and `port_ai_tick` is one DMA period (160 samples, 5 ms; 200 per second of virtual time, driven by `port_audio_retrace` from
+  `VIWaitForRetrace` as the AX frames were before). A tick is (1) the DMA latches the registers and plays that buffer (handed to the
+  output, `port_audio_ai_output`) and then (2) the interrupt: the registered callback runs and programs the next buffer. The first
+  tick has nothing programmed and plays nothing; from the second on the output is the buffers in the order they were programmed, one
+  AX frame behind the callback, as on the console. A callback that programs nothing makes the DMA play the last buffer again (the
+  registers keep their values), as the hardware does. The callback runs whether or not anything listens (a muted or unpaced run
+  too): the movie's video waits for its audio ring to drain (`fn_800CB8A4` returns without decoding while the next audio slot is
+  full), so the AI callback is the movie's clock.
+* **AX is the AI's callback.** `AXInit` registers `port_ax_step` with `AIRegisterDMACallback` and starts the DMA (`__AXOutInit`), so
+  `fn_800CCD4C` gets the callback it chains to; `AXQuit` stops the DMA. `port_ax_step` renders its frame into one of two 0x280-byte
+  buffers (`__AXOutBuffer`, alternating) and programs it with `AIInitDMA`, then runs the driver's frame callback and the voice
+  sync as before. Without a listener the buffer is silence (only the movie player reads it).
+* **Sample order and byte order.** A buffer is 160 stereo frames of `s16` in host byte order, **right sample first, then left**. That is
+  the console's order (the SDK's `THPAudioDecode` puts a record's first channel in the odd slots and its second in the even ones, and
+  the movie's own mixer, `fn_800CC82C`, adds `src[0]` to `cur[0]`), and it is what Dolphin's dump shows once its writer has turned the
+  pair around: the movie's first channel is the dump's left channel, and was verified sample for sample (below). The AX frame is written
+  right first for the same reason, and `port_audio_ai_output` swaps each pair into the device's left-right order. No byte swap is
+  needed anywhere: the AX buffer and THP's buffers are filled and read by host code (`THPAudioDecode` is Aurora's and writes host `s16`).
+* **Master volume and mute** are applied in `port_audio_ai_output` (the last stage), so they cover the movie's sound as well; the AX
+  frame itself is clipped to 16 bits but not scaled. At 100 percent every sample is untouched. (Before this task the gain was applied
+  to the float mix, before the clip and the rounding; the two differ by at most one LSB, and only below 100 percent.)
+* **`AIGetDMAStartAddr`.** The SDK returns the 32-bit physical address of the buffer, and `thp.c` adds `0x80000000` to get a pointer, which
+  a host buffer address cannot survive. `thp.c` has a `#ifdef TARGET_PC` branch for the two lines (`port_AIGetDMAStartPtr`, the
+  register's full host pointer); the stripped GameCube text is byte for byte the original (`strip_check.py`). `AIGetDMAStartAddr` itself
+  still returns the low 30 bits for any other caller (there is none).
+* **The movie's thread** (priority 9, entry `fn_800CC614`) is run by `sdk_os.c` on the main thread, to its next self-suspend, wherever the
+  DVD pump runs (`dvd_host.c`): see `playability.md`, "Movies".
+* The driver's shutdown (`fn_800DD3A0`) pumps `port_ai_tick` instead of bare AX frames while it waits for its voices to fade, so the
+  AI interrupt (and a chained movie callback) is delivered the way the console delivers it.
 
-The WAV dump of Dolphin's run of the opening movie (`dspdump.wav`, 16 to 73 s of the 2026-10-08 run, scratch directory, not
-committed) is a ready reference for the movie's sound: it is what the AI plays during the movie.
+### THP: verification (2026-10-09)
+
+Done with the real opening movie and Dolphin's dump, from WAV dumps (`--audio-wav`) of the port and a reference decode written from the
+THP and DSP-ADPCM formats (not from Aurora's code): `port/tools/thp_checks/thp_audio_ref.py` decodes the movie's audio record of every frame (ffmpeg's `thp`
+demuxer gives the same frames for the picture).
+
+| Check | Result |
+|---|---|
+| the idle title's dump (the movie starts about 4 s into the run, its first 8 s are silent), movie seconds 8 to 24, against the reference decode | correlation 1.00000, gain 1.0000, error 205 to 216 dB below the signal: **bit for bit** (the residual is float rounding of the comparison) |
+| the same movie in **Dolphin's dump** (`reference/dolphin_audio/..._21-53-43_dspdump.wav`: the opening movie is in it twice, movie second 10 at 16.82 s and at 196.63 s of the dump; each starts silent for 8 s) against the reference decode | correlation 1.00000, gain 1.0000, error 77 to 95 dB below the signal for movie seconds 8 to 22 (Dolphin's clock is 32,028 Hz, so the comparison is per window after alignment): Dolphin plays the same samples, left and right |
+| port against Dolphin directly, movie seconds 8 to 22 | correlation 1.00000, gain 1.0000, error 74 to 95 dB below the signal, both channels |
+| movie seconds 24 to 30, where the title starts the jingle (`0x1001`, an AX stream) over the movie and the player mixes it (mode 1) | the port's output minus the reference decode equals the jingle of an AX-only run (`base_title.wav`): correlation 1.000000, gain 1.00000, **max difference 1 LSB**, both channels: the mix, the AX buffer one call behind (mode 1) and the clamp are right |
+| the jingle alone after the movie's sound ends (movie seconds 30.5 to 36), port against Dolphin's first instance | correlation 0.9997 and 0.9991, gain 0.996 and 0.993, error 32 and 27 dB below the signal (the same quality as the earlier title jingle comparison); the jingle starts 1,171 samples (37 ms) apart in the two runs |
+| `fka_trial.thp` (`--movie-file`), movie seconds 6 to 24 | the same: correlation 1.00000, gain 1.0000, 197 to 217 dB below the signal |
+| `--selftest` | 29 new checks: the loader's conversion of the file's own words, the player opened and run on the real movie through its thread and DVD callbacks (288 game ticks, 1,900 AI ticks), 21,378 samples of frames 262 to 281 equal an independent C decoder's, both channels, pause, stop, shutdown, and AX frames once per AI tick before and after |
+| a paced run of the opening movie with SDL's disk driver (`SDL_AUDIODRIVER=disk`, no sound played) | 33.3 ms per frame throughout (the decode of a 640 x 480 frame costs 3 to 9 ms), no underrun; the one overrun is the disk driver's known 2 percent slow pacing |
+
+**Not matched with Dolphin**: in Dolphin's first instance an extra sound of about -13 dBFS (RMS) is mixed in at movie seconds 22 to 27 that the
+port's dump does not have (the residual of the dump minus the decode is quiet there until the jingle starts at 24.5 s); it is not the movie's
+sound (that is exact to 74 dB or more up to second 22) and not analysed; it belongs to the sound driver's side. **Not compared with Dolphin**: the dimming effect that the title applies over the movie from movie frame 360 to 660 (`fn_8009E1C4`; the
+frames there differ from a plain decode by design), the movie's start time relative to the title's own timeline (the port starts it at
+game frame 125 of a run; nothing in the dump pins Dolphin's start), and anything on a real sound device (only SDL's disk driver was used).
 
 ### Driver shutdown (`fn_800DD3A0`)
 
@@ -209,15 +245,15 @@ count of "voices" from 7 to 42 over 4,000 frames was the acquired count and is n
 Already right before this task: `port/include/dolphin/ar.h` turns `ARStartDMA` into `port_ARStartDMA(type, uintptr_t, aram,
 len)` (`snd_host.cpp`), so the host pointer of `unit_800E25F4.cpp:225` is not truncated; the 0x640-byte silent block is
 copied to ARAM at `aram_chunk` at init, and every one-shot parks on it (the dumps are silent there). The `PC:` comment at
-that call is stale; it is a decomp comment and was left alone. `thp.c`'s `AIGetDMAStartAddr() + 0x80000000` is the THP task's
-(above).
+that call is stale; it is a decomp comment and was left alone. `thp.c`'s `AIGetDMAStartAddr() + 0x80000000` is guarded under
+`TARGET_PC` (THP section, above).
 
 ## What the driver does that you will hear
 
 * **The title jingle** (`0x1001`) is a looping stream pair (two mono streams, one per channel: the left voice has mixer
   volumes L 0x7F00 / R 0x100, the right one the reverse) of about 31 s with a fade-out over the next 2 to 3 s. It starts when START
-  is pressed during the logo animation (`unit_800CCF1C.c`); in the real game it also follows the opening movie, which the port
-  does not play yet (THP).
+  is pressed during the logo animation (`unit_800CCF1C.c`); in the real game it also follows the opening movie (the title starts it at
+  movie frame 741, about 24.7 s into the movie, and the player mixes it into the movie's sound), which the port plays now.
 * The menu sounds (`0x9000` and friends) are one-shots of the common bank (0xBC): "decide" 2.06 s, the cursor tick 0.078 s.
 * Battle music is a stream pair that starts at volume 0 and is faded in by the driver, one-shots come from the six
   monster banks (groups 1 to 6).
@@ -260,11 +296,11 @@ ratio, volume, mixer volumes, control bits).
 
 The Dolphin run was 330 s of the idle title (`F:/Emulation/Emulators/Dolphin/Dolphin.exe -u <scratch> -b -e <iso>`, `[Core]
 GFXBackend = Null`, `[DSP] Backend = No Audio Output`, `DumpAudio = True`; the window was moved to the second monitor; no
-user configuration touched). Without input the idle title plays: the opening movie (its audio is THP: 16 to 73 s), the title
-with its jingle (it begins at 144.13 s of the dump), the trial movie's sound effects, and the jingle again later over the
-movie. So only the jingle could be compared with the port; it is the long streamed sound and covers the volume
-envelope, the pan (the left stream voice at L 0x7F00 / R 0x100 and the right one the reverse), the converter and the loop.
-The movie audio is a ready reference for the THP task (`dspdump.wav` in the scratch directory, not committed).
+user configuration touched). Without input the idle title plays: the opening movie (its audio is THP; the first instance is at about
+7 to 41 s of the dump, the music and the jingle after it to about 73 s), the title with its jingle (it begins at 144.13 s of the dump),
+the movie again (186 to 220 s) and so on. The 2026-10-08 comparison used the jingle, the long streamed sound that covers the volume
+envelope, the pan (the left stream voice at L 0x7F00 / R 0x100 and the right one the reverse), the converter and the loop. The movie's
+sound in the same dump is what the THP comparison above uses (`dspdump.wav` in the scratch directory, not committed).
 
 Not compared with Dolphin: the one-shot sounds (nothing in the idle title plays them), the battle sounds (see below), the
 fade-out (the game's own timing differs between a START press and the idle flow).

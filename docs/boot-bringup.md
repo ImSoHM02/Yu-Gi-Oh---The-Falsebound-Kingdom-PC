@@ -120,12 +120,10 @@ build (`prim-handles.md`, "Int-conversion audit").
    transfers Aurora completes on the wrong thread or too early. The port now emulates AX voices, steps the frame callback
    200 times per virtual second on the main thread and serves the reads and ARAM copies itself: the interface is `ready`
    about 0.2 s of virtual time after start-up, the fade finishes (`started` 1) and the title's jingle wait ends by itself.
-5. **Movies (THP): skipped by the game, not working.** The title scene asks `fn_800CCD4C` for the movie player; it
-   fails (`AIRegisterDMACallback` has no previous callback to return because the SDK's AX, which would have registered
-   one, does not exist here, and the player refuses mode 1/2 without it), the status line shows `movie player 0`, and the title carries on without
-   a movie (its own fallback: after about 45 s of idling it starts a battle demo instead, with an arena and six monsters;
-   no movie request appeared). A working player needs the thread story (its
-   decode thread `fn_800CC614` would never run under the `OSCreateThread` bookkeeping stub) and audio DMA.
+5. **Movies (THP): done (2026-10-09)**, see `playability.md`, "Movies". The title's opening movie plays (picture and sound checked), START
+   skips it; the player's thread runs on the main thread (`sdk_os.c`), the file's header words are converted at load (`thp_convert.c`) and the
+   AI is modelled (`snd_ai.cpp`, `audio.md`, "THP"). (Before: `AIRegisterDMACallback` returned no previous callback, so the player refused
+   mode 1, and its decode thread never ran.)
 6. **Input: done** (`input.md`, 2026-10-08). Aurora's PAD layer gets a default keyboard layout for port 0 and a scripted
    source; the title reacts to START.
 

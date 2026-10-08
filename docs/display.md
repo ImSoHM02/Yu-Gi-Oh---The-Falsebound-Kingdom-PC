@@ -216,8 +216,9 @@ scenes, Alt+Enter and START): 281 pass, 0 fail.
 
 ## Not verified
 
-* The THP movie player (scene 10) does not run on the PC yet. It draws its frame with `GXBegin` outside the prim layer; it would
-  get the `track` mapping (centred, aspect kept, no clip) and its own full-screen quad is not stretched.
+* The THP movie (the title's opening movie, since 2026-10-09; scene 10, the debug viewer, was not run) draws its frame with `GXBegin`
+  outside the prim layer. In a 16:9 window (1600x900) the movie is the 4:3 picture in the middle with black bars (checked); the quad
+  is not stretched.
 * No screenshot of a unit label or icon above a 3D unit in the map (icon mode shows the 2D map); markers use the centre mapping
   by construction. Hits and effects are missing anyway (effect modules are stubs).
 * Aspect ratios: 16:9 (windowed 1600x900 and fullscreen 1920x1080 on the second monitor), 21:9 (2200x900, battle demo only),
