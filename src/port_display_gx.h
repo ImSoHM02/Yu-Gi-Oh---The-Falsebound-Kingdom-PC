@@ -1,0 +1,74 @@
+/*
+ * The GX side of the display layer: widescreen projections and HUD anchoring (port/docs/display.md).
+ *
+ * Aurora's STRETCH viewport policy maps the game's logical 640x480 space onto the whole window, x and y scaled separately.
+ * In widescreen mode this layer corrects what that does to the picture, from three places:
+ *   - the shims on GXSetProjection / GXSetViewport / GXSetScissor / GXGetProjectionv (port/include/dolphin/gx.h redirects the
+ *     decomp's calls to port_GX*): a perspective camera with a full-width viewport has its x scale multiplied by the width of
+ *     the 4:3 picture as a fraction of the window (Hor+: the vertical field of view stays, the horizontal one widens), and the
+ *     HUD camera (orthographic, full width) gets the same scale with an offset that anchors what is drawn to the left, the
+ *     centre or the right of the screen;
+ *   - port_display_hud_prim_begin / _end, called around fn_800A0C3C in gxstate_host.c: decides, per prim of the HUD pass, which
+ *     anchor it gets (the rule is in port_display_gx.c);
+ *   - the pass markers set by port_loop.c.
+ */
+#ifndef PORT_DISPLAY_GX_H
+#define PORT_DISPLAY_GX_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum PortPass {
+    PORT_PASS_NONE,         /* between passes */
+    PORT_PASS_SCENE3D,      /* the scene's 3D pass and the walk of the prims it queued (world space) */
+    PORT_PASS_SCENE3D_LATE, /* the second scene pass (fn_8009C6E0), drawn right after the first */
+    PORT_PASS_HUD,          /* the 2D pass: prims are drawn at once in HUD units, x -320..320, y -240..240 */
+} PortPass;
+
+/* How a piece of the 2D layer is placed on a screen wider than 4:3. */
+typedef enum PortAnchor {
+    PORT_ANCHOR_CENTER,  /* in the middle, the 4:3 layout scaled to the screen's height; clipped to the 4:3 area */
+    PORT_ANCHOR_LEFT,    /* the 4:3 layout's distance to the left screen edge is kept */
+    PORT_ANCHOR_RIGHT,   /* the same for the right edge */
+    PORT_ANCHOR_STRETCH, /* covers the whole screen (fades, solid fills, screen captures) */
+    PORT_ANCHOR_TRACK,   /* like CENTER but not clipped: follows what the 3D camera shows (and is the state outside prims) */
+} PortAnchor;
+
+/* Called once per frame by port_display_begin_frame. `wide`: display.aspect is wide; `hud_edges`: display.hud_anchor is edges. */
+void port_display_gx_frame(int game_frame, int wide, int hud_edges);
+
+void port_display_set_pass(PortPass pass);
+PortPass port_display_pass(void);
+void port_display_set_scene(int scene); /* the game's current scene id (g_sys.cur_scene), once per frame */
+
+/* What the 2D layer knows about a prim before it is drawn (gxstate_host.c fills it). */
+typedef struct PortHudPrim {
+    float x0, y0, x1, y1; /* bounding box of its vertices, HUD units */
+    int type;             /* GfxPrim type: 0-6 vertex list, 7 rectangle */
+    int flags;
+    int count;            /* vertices */
+    int layers;           /* extra texture layers */
+    int textured;
+    int tex_w, tex_h, tex_fmt;
+    int tex_kind;         /* 0 none, 1 file texture, 2 EFB copy (the snapshot and the scratch targets) */
+    int pos_mtx;          /* position matrix index (0 view, 1 identity, 2 flipped) */
+    const void* caller;   /* return address of the draw call */
+} PortHudPrim;
+
+/* Called around fn_800A0C3C for every prim drawn in a pass (anchoring applies to the HUD pass; the others are traced). */
+void port_display_hud_prim_begin(const PortHudPrim* prim);
+void port_display_hud_prim_end(void);
+
+/* Forces an anchor for what is drawn until _end (per-call-site override of the rule: gxstate.c's own full-screen quads). */
+void port_display_hud_force_begin(PortAnchor anchor);
+void port_display_hud_force_end(void);
+
+/* A draw that is not a prim (a model's display list) happened: traced in PORT_TRACE_HUD frames. */
+void port_display_note_draw(const char* what);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

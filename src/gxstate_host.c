@@ -24,21 +24,29 @@
 void fn_800A0C3C_decomp(GfxPrim* prim);
 u8* fn_800A0A5C_decomp(u8* cursor, GfxPrim* prim, GfxOT* ot, u32 prio);
 void fn_800A0BE4_decomp(GfxPrim* prim, GfxOT* ot, u32 prio);
+s32 fn_8009FB84_decomp(GXColor* color, f32 x, f32 y);
+s32 fn_8009FCE8_decomp(s32 blend, GXColor* color);
 
 #define fn_800A0C3C fn_800A0C3C_decomp
 #define fn_800A0A5C fn_800A0A5C_decomp
 #define fn_800A0BE4 fn_800A0BE4_decomp
+#define fn_8009FB84 fn_8009FB84_decomp
+#define fn_8009FCE8 fn_8009FCE8_decomp
 #include "../../src/game/gxstate.c"
 #undef fn_800A0C3C
 #undef fn_800A0A5C
 #undef fn_800A0BE4
+#undef fn_8009FB84
+#undef fn_8009FCE8
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <dolphin/gx.h>
 
 #include "crash_handler.h"
+#include "port_display_gx.h"
 
 /*
  * PORT_TRACE_PRIM=1 (diagnostic): every prim that leaves through fn_800A0C3C is described first (its flag word, size,
@@ -112,8 +120,109 @@ static void prim_check(const GfxPrim* prim)
     }
 }
 
+/*
+ * What the display layer (port_display.c) needs to know about a prim of the HUD pass: where it is, whether it is textured and
+ * with what. The layout arithmetic follows fn_800A0C3C (src/game/gxstate.c): a rectangle (type 7) is a GfxQuadPrim when it is
+ * textured and a GfxRectPrim when not; the other types are vertex lists whose data area is consumed in the order of the
+ * vertex program (nibble 9 a position, 0xB a colour, 0xD a texture coordinate).
+ */
+static void prim_hud_info(const GfxPrim* prim, PortHudPrim* out, const void* caller)
+{
+    const u8* data = GFX_PRIM_DATA(prim);
+    u32 flags = prim->flags;
+    u32 type = flags & 0xF;
+    u32 count = (u32)prim->count_m1 + 1;
+    int hc = (flags >> 7) & 1;
+    int tm = (flags >> 11) & 1;
+    int ext = (flags >> 15) & 1;
+    float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+
+    memset(out, 0, sizeof(*out));
+    out->type = (int)type;
+    out->flags = (int)flags;
+    out->count = (int)count;
+    out->layers = ext ? (int)prim->tex_layers : 0;
+    out->textured = tm;
+    out->pos_mtx = (int)((flags >> 4) & 7);
+    out->caller = caller;
+    if (type == 7) {
+        if (tm) {
+            const GfxQuadPrim* r = (const GfxQuadPrim*)prim;
+
+            x0 = r->p0.x, y0 = r->p0.y, x1 = r->p1.x, y1 = r->p1.y;
+        } else {
+            const GfxRectPrim* r = (const GfxRectPrim*)prim;
+
+            x0 = r->p0.x, y0 = r->p0.y, x1 = r->p1.x, y1 = r->p1.y;
+        }
+    } else {
+        u64 prog = prim->vtx_prog;
+        const u8* d = data;
+
+        while ((prog & 0xF) != 0) {
+            switch (prog & 0xF) {
+            case 9: {
+                const GfxPos* pos = (const GfxPos*)d;
+
+                x0 = pos->x < x0 ? pos->x : x0;
+                x1 = pos->x > x1 ? pos->x : x1;
+                y0 = pos->y < y0 ? pos->y : y0;
+                y1 = pos->y > y1 ? pos->y : y1;
+                d += 12;
+                break;
+            }
+            case 0xB:
+                d += 4;
+                break;
+            case 0xD:
+                d += 8;
+                break;
+            }
+            prog >>= 4;
+        }
+    }
+    if (x0 > x1) { /* the corners of a rectangle may come in any order */
+        float t = x0;
+
+        x0 = x1;
+        x1 = t;
+    }
+    if (y0 > y1) {
+        float t = y0;
+
+        y0 = y1;
+        y1 = t;
+    }
+    out->x0 = x0, out->y0 = y0, out->x1 = x1, out->y1 = y1;
+    if (tm && type != 0xF) {
+        const u8* q = data + count * 12 + (hc ? count : 1) * 4 + (tm ? count : 0) * 8 + 2;
+        GameTexBuf* tex = gfx_tex_deref(*(const GfxTexRef*)(q + 2));
+
+        if (tex != NULL && tex->image != NULL) {
+            int slot;
+
+            out->tex_w = tex->image->width;
+            out->tex_h = tex->image->height;
+            out->tex_fmt = (int)tex->image->format;
+            out->tex_kind = 1;
+            for (slot = 0; slot < 4; slot++) {
+                if (fn_8009F4EC(slot) == tex) {
+                    out->tex_kind = 2;
+                }
+            }
+        }
+    }
+}
+
 void fn_800A0C3C(GfxPrim* prim)
 {
+    PortHudPrim hud;
+    int in_hud = port_display_pass() != PORT_PASS_NONE && (prim->flags & 0xF) != 0xF; /* every pass is traced; the HUD pass is anchored */
+
+    if (in_hud) {
+        prim_hud_info(prim, &hud, __builtin_return_address(0));
+        port_display_hud_prim_begin(&hud);
+    }
     prim_check(prim);
     if (prim_trace_enabled()) {
         printf("[prim] flags %05X tag %u count %u layers %u prog %llX\n", (unsigned)prim->flags, (unsigned)prim->tag,
@@ -128,6 +237,9 @@ void fn_800A0C3C(GfxPrim* prim)
     if (prim_trace_enabled()) {
         AuroraGXSync();
     }
+    if (in_hud) {
+        port_display_hud_prim_end();
+    }
 }
 
 u8* fn_800A0A5C(u8* cursor, GfxPrim* prim, GfxOT* ot, u32 prio)
@@ -140,4 +252,29 @@ void fn_800A0BE4(GfxPrim* prim, GfxOT* ot, u32 prio)
 {
     prim_check(prim);
     fn_800A0BE4_decomp(prim, ot, prio);
+}
+
+/*
+ * The two screen-covering quads of gxstate.c (the tinted copy of the EFB that fn_8009FB84 draws and the fade of the snapshot
+ * that fn_8009FCE8 draws) call fn_800A0C3C inside the unit, past the wrapper above, so their anchor is forced here: they
+ * cover the whole screen on a widescreen display (port_display_gx.h, PORT_ANCHOR_STRETCH).
+ */
+s32 fn_8009FB84(GXColor* color, f32 x, f32 y)
+{
+    s32 r;
+
+    port_display_hud_force_begin(PORT_ANCHOR_STRETCH);
+    r = fn_8009FB84_decomp(color, x, y);
+    port_display_hud_force_end();
+    return r;
+}
+
+s32 fn_8009FCE8(s32 blend, GXColor* color)
+{
+    s32 r;
+
+    port_display_hud_force_begin(PORT_ANCHOR_STRETCH);
+    r = fn_8009FCE8_decomp(blend, color);
+    port_display_hud_force_end();
+    return r;
 }

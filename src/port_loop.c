@@ -47,6 +47,7 @@
 
 #include "port_audio.h"
 #include "port_display.h"
+#include "port_display_gx.h"
 #include "port_input.h"
 #include "port_screenshot.h"
 #include "port_time.h"
@@ -484,6 +485,7 @@ int port_run_game(const PortRunOptions* opt)
             printf("[port] time limit reached (%d frames)\n", game_frame);
             break;
         }
+        port_display_set_scene(g_sys.cur_scene);
         port_display_begin_frame(game_frame); /* settings that changed since the last frame (fullscreen, window size, aspect mode) */
         if (suspended || !aurora_begin_frame()) {
             /* Window minimised or Aurora paused: the game does not advance. */
@@ -538,12 +540,14 @@ int port_run_game(const PortRunOptions* opt)
             }
             if (fn_80094460(1)) {
                 fn_800A1E80(0);
+                port_display_set_pass(PORT_PASS_HUD);
                 if (snapshot_valid && fn_8009F6CC()) {
                     draw_snapshot_quad();
                 }
                 fn_8009DD88(disc);
                 flush_pass(0);
                 fn_80094440();
+                port_display_set_pass(PORT_PASS_NONE);
             }
         } else if (paused) {
             /* Pause screen: START unpauses. */
@@ -559,12 +563,14 @@ int port_run_game(const PortRunOptions* opt)
             }
             if (fn_80094460(1)) {
                 fn_800A1E80(0);
+                port_display_set_pass(PORT_PASS_HUD);
                 if (snapshot_valid && fn_8009F6CC()) {
                     draw_snapshot_quad();
                 }
                 fn_8009DB5C();
                 flush_pass(0);
                 fn_80094440();
+                port_display_set_pass(PORT_PASS_NONE);
             }
         } else {
             /* Normal frame: one logic tick, then the 3D passes, then the HUD pass. */
@@ -581,6 +587,7 @@ int port_run_game(const PortRunOptions* opt)
                 fn_8009360C();
                 fn_800A3740(-1);
                 fn_800A1E80(1);
+                port_display_set_pass(PORT_PASS_SCENE3D);
                 fn_8009C72C(); /* scene 3D pass */
                 if (opt->debug_models) {
                     port_debug_models_3d();
@@ -588,14 +595,17 @@ int port_run_game(const PortRunOptions* opt)
                 flush_pass(1);
                 gx_sync(game_frame, "scene 3D pass");
                 fn_800A1E80(0);
+                port_display_set_pass(PORT_PASS_SCENE3D_LATE);
                 fn_8009C6E0();
                 gx_sync(game_frame, "fn_8009C6E0");
                 flush_pass(0);
                 fn_800A36B0(-1);
                 fn_80094440();
+                port_display_set_pass(PORT_PASS_NONE);
             }
             if (fn_80094460(1)) {
                 fn_800A1E80(0);
+                port_display_set_pass(PORT_PASS_HUD);
                 if (trace_evt()) {
                     trace_event_script(game_frame);
                 }
@@ -624,6 +634,7 @@ int port_run_game(const PortRunOptions* opt)
                 flush_pass(opt->debug_prims ? 1 : 0); /* --debug-prims: also walk the ordering table (queued test prims) */
                 gx_sync(game_frame, "HUD flush");
                 fn_80094440();
+                port_display_set_pass(PORT_PASS_NONE);
             }
             /* Capture the finished frame for the pause / disc error screens. */
             if (fn_8009D874() || fn_8009D834()) {

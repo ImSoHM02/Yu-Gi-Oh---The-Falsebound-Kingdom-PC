@@ -34,6 +34,13 @@ void GXInitFogAdjTable(GXFogAdjTable* table, u16 width, f32 projmtx[4][4]);
 void port_GXSetChanMatColor(GXChannelID chan, GXColor color);
 void port_GXSetChanAmbColor(GXChannelID chan, GXColor color);
 
+/* Widescreen and HUD anchoring (port/src/port_display_gx.c, port/docs/display.md): projection, viewport and scissor go through
+ * the display layer, which widens perspective cameras (Hor+) and places the 2D layer; with the 4:3 setting they pass through. */
+void port_GXSetProjection(f32 mtx[4][4], GXProjectionType type);
+void port_GXSetViewport(f32 left, f32 top, f32 width, f32 height, f32 nearz, f32 farz);
+void port_GXSetScissor(u32 left, u32 top, u32 width, u32 height);
+void port_GXGetProjectionv(f32* p);
+
 #ifdef __cplusplus
 }
 #endif
@@ -42,6 +49,10 @@ void port_GXSetChanAmbColor(GXChannelID chan, GXColor color);
 #define GXCallDisplayList(list, nbytes) port_GXCallDisplayList((list), (nbytes))
 #define GXSetChanMatColor port_GXSetChanMatColor
 #define GXSetChanAmbColor port_GXSetChanAmbColor
+#define GXSetProjection port_GXSetProjection
+#define GXSetViewport port_GXSetViewport
+#define GXSetScissor port_GXSetScissor
+#define GXGetProjectionv port_GXGetProjectionv
 
 /* PORT_TRACE_GX3D: logging wrappers for the state calls of 3D drawing (port/include/port_gx3d.h, C only). */
 #include "port_gx3d.h"

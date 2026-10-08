@@ -13,6 +13,7 @@
 #include <dolphin/os.h>
 
 #include "dat_convert.h"
+#include "port_display_gx.h"
 
 #undef GXSetArray
 #undef GXCallDisplayList
@@ -106,6 +107,7 @@ void port_gx_dl_stats(unsigned* calls, unsigned* stale)
 void port_GXCallDisplayList(const void* list, u32 nbytes)
 {
     g_dl_calls++;
+    port_display_note_draw("display list");
     if (port_gx3d_active) {
         port_gx3d_log("GXCallDisplayList %p %u bytes", list, (unsigned)nbytes);
     }

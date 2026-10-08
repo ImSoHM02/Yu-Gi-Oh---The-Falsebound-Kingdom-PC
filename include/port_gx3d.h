@@ -275,6 +275,8 @@ static inline void pgx_GXSetVtxAttrFmt(GXVtxFmt fmt, GXAttr attr, GXCompCnt cnt,
 #define GXSetBlendMode pgx_GXSetBlendMode
 #define GXLoadNrmMtxImm pgx_GXLoadNrmMtxImm
 #define GXLoadPosMtxImm pgx_GXLoadPosMtxImm
+#undef GXSetProjection /* the shim redirected these two to port_GX* (port/src/port_display_gx.c); the wrappers call those */
+#undef GXSetViewport
 #define GXSetProjection pgx_GXSetProjection
 #define GXSetViewport pgx_GXSetViewport
 #define GXSetCurrentMtx pgx_GXSetCurrentMtx

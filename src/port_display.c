@@ -12,6 +12,7 @@
 #include <dolphin/gx.h>
 #include <dolphin/vi.h>
 
+#include "port_display_gx.h"
 #include "port_settings.h"
 
 /* ---- settings ---------------------------------------------------------------------------------------- */
@@ -79,16 +80,32 @@ static void read_settings(void)
     g_d.height = port_settings_get_int("display.height");
 }
 
+/* The aspect of the window's drawing area in pixels (not of the content framebuffer, which Aurora fits to 4:3 in FIT). */
+static float window_aspect(void)
+{
+    AuroraWindowSize size = aurora_get_window_size();
+
+    return size.native_fb_height != 0 ? (float)size.native_fb_width / (float)size.native_fb_height : 4.0f / 3.0f;
+}
+
+/*
+ * The viewport policy follows the aspect setting and the shape of the window:
+ *   4:3      Aurora's FIT: the content framebuffer is the largest 4:3 rectangle in the window (native resolution, the bars
+ *            are cleared by the present pass).
+ *   wide     STRETCH when the window is wider than 4:3, so that the content framebuffer is the whole window and the logical
+ *            640x480 rectangles are scaled to it in x and y separately; port_display_gx.c then corrects every projection
+ *            and anchors the HUD. A window taller than 4:3 has nothing to widen: FIT.
+ *   stretch  STRETCH with no correction: the 4:3 picture filled into the window (what the game does by itself).
+ */
 static void apply_policy(void)
 {
-    if ((int)g_d.aspect == g_d.applied_aspect) {
+    int stretch = g_d.aspect == PORT_ASPECT_STRETCH || (g_d.aspect == PORT_ASPECT_WIDE && window_aspect() > 4.0f / 3.0f + 0.01f);
+
+    if (stretch == g_d.applied_aspect) {
         return;
     }
-    /* 4:3: Aurora fits its content framebuffer to the game's 640x480 aspect (native resolution, bars cleared by the
-     * present pass). Wide and stretch: the content framebuffer is the whole window and the logical rectangles are
-     * scaled to it in x and y separately; wide then corrects the projections and the HUD (port_display, display.md). */
-    AuroraSetViewportPolicy(g_d.aspect == PORT_ASPECT_43 ? AURORA_VIEWPORT_FIT : AURORA_VIEWPORT_STRETCH);
-    g_d.applied_aspect = (int)g_d.aspect;
+    AuroraSetViewportPolicy(stretch ? AURORA_VIEWPORT_STRETCH : AURORA_VIEWPORT_FIT);
+    g_d.applied_aspect = stretch;
 }
 
 /* ---- start-up ----------------------------------------------------------------------------------------- */
@@ -188,20 +205,20 @@ static void run_script(int game_frame)
 void port_display_begin_frame(int game_frame)
 {
     run_script(game_frame);
-    if (port_settings_generation() == g_d.generation) {
-        return;
+    if (port_settings_generation() != g_d.generation) {
+        read_settings();
+        if (g_d.fullscreen != g_d.applied_fullscreen) {
+            VISetWindowFullscreen(g_d.fullscreen != 0);
+            g_d.applied_fullscreen = g_d.fullscreen;
+        }
+        if (!g_d.fullscreen && (g_d.width != g_d.applied_width || g_d.height != g_d.applied_height)) {
+            VISetWindowSize((uint32_t)g_d.width, (uint32_t)g_d.height);
+            g_d.applied_width = g_d.width;
+            g_d.applied_height = g_d.height;
+        }
     }
-    read_settings();
-    apply_policy();
-    if (g_d.fullscreen != g_d.applied_fullscreen) {
-        VISetWindowFullscreen(g_d.fullscreen != 0);
-        g_d.applied_fullscreen = g_d.fullscreen;
-    }
-    if (!g_d.fullscreen && (g_d.width != g_d.applied_width || g_d.height != g_d.applied_height)) {
-        VISetWindowSize((uint32_t)g_d.width, (uint32_t)g_d.height);
-        g_d.applied_width = g_d.width;
-        g_d.applied_height = g_d.height;
-    }
+    apply_policy(); /* also when only the window changed shape */
+    port_display_gx_frame(game_frame, g_d.aspect == PORT_ASPECT_WIDE, g_d.hud == PORT_HUD_EDGES);
 }
 
 void port_display_toggle_fullscreen(void)

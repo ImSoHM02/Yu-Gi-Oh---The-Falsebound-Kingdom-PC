@@ -8,6 +8,8 @@
  */
 #include "crash_handler.h"
 
+#include <stdio.h>
+
 #ifdef _WIN32
 
 #include <signal.h>
@@ -157,6 +159,43 @@ void port_print_stack(void)
     print_stack(ctx);
 }
 
+void port_symbol_name(const void* addr, char* out, int outlen)
+{
+    HANDLE process = GetCurrentProcess();
+    char buffer[sizeof(SYMBOL_INFO) + 256];
+    SYMBOL_INFO* sym = (SYMBOL_INFO*)buffer;
+    DWORD64 disp = 0;
+    static int initialised;
+
+    if (!initialised) {
+        SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        SymInitialize(process, NULL, TRUE);
+        initialised = 1;
+    }
+    sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+    sym->MaxNameLen = 255;
+    if (SymFromAddr(process, (DWORD64)(uintptr_t)addr, &disp, sym)) {
+        snprintf(out, (size_t)outlen, "%s+0x%llx", sym->Name, (unsigned long long)disp);
+    } else {
+        snprintf(out, (size_t)outlen, "?");
+    }
+}
+
+int port_stack_addresses(void** out, int max)
+{
+    void* frames[32];
+    int n, i;
+
+    if (max > 28) {
+        max = 28;
+    }
+    n = (int)RtlCaptureStackBackTrace(2, (DWORD)max, frames, NULL);
+    for (i = 0; i < n; i++) {
+        out[i] = frames[i];
+    }
+    return n;
+}
+
 void port_install_crash_handler(void)
 {
     SetUnhandledExceptionFilter(crash_filter);
@@ -169,5 +208,16 @@ void port_install_crash_handler(void)
 
 void port_install_crash_handler(void) {}
 void port_print_stack(void) {}
+void port_symbol_name(const void* addr, char* out, int outlen)
+{
+    (void)addr;
+    snprintf(out, (size_t)outlen, "?");
+}
+int port_stack_addresses(void** out, int max)
+{
+    (void)out;
+    (void)max;
+    return 0;
+}
 
 #endif
