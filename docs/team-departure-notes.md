@@ -23,6 +23,15 @@ So the "team never leaves" report was the scripted input (category a): the real 
 -> **B to close the menu** -> the team marches. Nothing in region A's C or the port is wrong on this path. Remaining work: move the
 cursor to the enemy castle with the stick before the A of the destination, then follow the march into the engagement and scene 3.
 
+## Progress 2: the team marches, meets a wolf, and scene 3 starts (run r5)
+
+Input timetable (story script cut at frame 8140, then): `8160:LX=100/105` (cursor right to the enemy castle, about 13 units per frame
+of full stick: from x -416 to 951 in 105 frames), `8300:A` (order, phase 11), `8340:B,8380:B` (phase 10 -> 0 -> mode 0, menu closed), then
+`A` every 40 frames from 9020 (a map event: the unit passes x about 78 and a wolf's window "GRRRR..." opens in mode 3, waiting for A).
+Result: unit 0 `flags` 7 (marching at 0.5 units per frame), mode 3 event at frame 9009, mode 9 (engagement) at 9157, scene 3 (battle, stack 2)
+by frame 9500: the battle HUD shows the wolf (750 hp) against Celtic Guardian's team (800, 800, 480); the arena itself draws black
+(the known 3D lighting problem). Screens: `<home>/AppData/Local/Temp/ps/fbki_shots/r5/frame_09300.png`, `frame_09800.png`.
+
 ## The problem
 
 Story mode, mission 1 map scene (scene 6) on PC: a team ordered out never leaves its base, so no battle starts.
