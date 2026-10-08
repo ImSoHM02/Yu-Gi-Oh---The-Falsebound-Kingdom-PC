@@ -25,6 +25,8 @@
  *                        file for the run without being written to it.
  *   --settings-script S  test hook: "FRAME:key=value,..." sets settings at game frames (as a menu would), for example
  *                        "60:display.aspect=wide,120:display.fullscreen=true".
+ *   --card-dir <dir>     memory card folder for both slots instead of Aurora's default location (card.dir, PORT_CARD_DIR). Test
+ *                        runs use it so that they never touch a real save. Created if missing.
  *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or $PORT_SETTINGS).
  *   --mute               no audio output (same as PORT_AUDIO=0). The mixer still runs when a dump is requested.
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
@@ -41,6 +43,7 @@
 
 #include "crash_handler.h"
 #include "port_audio.h"
+#include "port_card.h"
 #include "port_display.h"
 #include "port_input.h"
 #include "port_loop.h"
@@ -115,6 +118,7 @@ int main(int argc, char* argv[])
 
     /* Settings: defaults, then the file, then PORT_* variables, then the flags below (each overrides the one before). */
     port_display_define_settings();
+    port_card_define_settings();
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {
             port_settings_set_path(argv[i + 1]);
@@ -173,6 +177,10 @@ int main(int argc, char* argv[])
             if (!set_cli("display.aspect", argv[++i])) {
                 return 2;
             }
+        } else if (strcmp(argv[i], "--card-dir") == 0 && i + 1 < argc) {
+            if (!set_cli("card.dir", argv[++i])) {
+                return 2;
+            }
         } else if (strcmp(argv[i], "--hud-anchor") == 0 && i + 1 < argc) {
             if (!set_cli("display.hud_anchor", argv[++i])) {
                 return 2;
@@ -223,6 +231,7 @@ int main(int argc, char* argv[])
         }
     }
     port_display_configure_aurora(&config); /* window size, position and fullscreen from the settings */
+    port_card_configure_aurora(&config);    /* card.dir: Aurora's user path, so that a test run never touches the real card */
 
     if (input_script != NULL) {
         char err[160];

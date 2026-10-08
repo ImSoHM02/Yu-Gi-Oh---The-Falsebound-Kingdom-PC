@@ -13,6 +13,7 @@
 #include <dolphin/os.h>
 
 #include "dat_convert.h"
+#include "port_card.h"
 #include "port_display_gx.h"
 #include "port_hud_barrier.h"
 
@@ -123,5 +124,10 @@ void port_GXCallDisplayList(const void* list, u32 nbytes)
 
 void port_CARDInit(void)
 {
-    CARDInit("GYFE", "A4");
+    char path[512];
+
+    CARDInit("GYFE", "A4"); /* the card folder is Aurora's user path: card.dir (--card-dir) moves it, port_card.c */
+    if (port_card_slot_a_path(path, (int)sizeof(path))) {
+        printf("[card] slot A: %s\n", path);
+    }
 }
