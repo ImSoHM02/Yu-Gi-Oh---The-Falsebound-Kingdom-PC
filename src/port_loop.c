@@ -647,16 +647,18 @@ int port_run_game(const PortRunOptions* opt)
 
         if (opt->log_every > 0 && game_frame % opt->log_every == 0) {
             uint64_t now = port_clock_ns();
+            char audio_line[160];
 
+            port_audio_describe(audio_line, sizeof(audio_line));
             printf("[port] frame %d  scene %d (stack %d)  retrace %u  %.1f ms/frame  fade %d/%02X started %d  "
-                   "sound a%d l%d r%d (AX frames %u, voices %u running of %u, driver reads %u, slowest %.1f ms)  movie player %d  "
+                   "sound a%d l%d r%d (AX frames %u, voices %u running of %u, driver reads %u, slowest %.1f ms, %s)  movie player %d  "
                    "dvd queue %s\n",
                    game_frame, g_sys.cur_scene, g_sys.stack_depth, (unsigned)VIGetRetraceCount(),
                    (double)(now - t_last_log) * 1e-6 / (double)opt->log_every, g_sys.fade_state, g_sys.fade_level,
                    g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready,
                    (unsigned)port_ax_frame_count(), (unsigned)port_ax_running_voices(),
                    (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), port_snd_dvd_read_ms_max(),
-                   lbl_801D1078[0],
+                   audio_line, lbl_801D1078[0],
                    game_dvd.head != NULL ? "busy" : "idle");
             t_last_log = now;
         }
@@ -698,6 +700,13 @@ int port_run_game(const PortRunOptions* opt)
                "prims: %u submitted, %u with a bad vertex program (drawn anyway)\n",
                converted, alive, dead, (unsigned long long)host_bytes, array_calls, array_unknown, dl_calls, dl_stale,
                prims, prims_bad);
+    }
+    {
+        char audio_line[160];
+
+        port_audio_describe(audio_line, sizeof(audio_line));
+        printf("[port] %s\n", audio_line);
+        port_audio_shutdown(); /* closes the WAV dump with its final header */
     }
     return 0;
 }

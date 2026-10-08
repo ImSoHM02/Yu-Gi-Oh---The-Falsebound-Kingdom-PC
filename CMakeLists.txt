@@ -166,8 +166,12 @@ endif ()
 # retrace, a few GX calls) and silent stand-ins for AX/AXFX/AI and two ARAM calls. Each file says
 # which parts are real and which are TODO(port-runtime) placeholders.
 add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stubs.c src/port_time.c
-                            src/snd_ax.cpp src/snd_host.cpp)
+                            src/snd_ax.cpp src/snd_mix.cpp src/snd_host.cpp src/audio_out.cpp)
 target_link_libraries(port_sdk PUBLIC decomp_env)
+if (AURORA_LIBS)
+  # audio_out.cpp opens an SDL3 playback device (Aurora's SDL; aurora::core links it publicly).
+  target_link_libraries(port_sdk PUBLIC aurora::core)
+endif ()
 # snd_host.cpp includes the generated host copy of the driver's state header.
 target_include_directories(port_sdk BEFORE PRIVATE "${GEN_DIR}/include")
 set_source_files_properties(src/snd_host.cpp PROPERTIES OBJECT_DEPENDS "${GEN_DIR}/include/sound/driver_state.h")

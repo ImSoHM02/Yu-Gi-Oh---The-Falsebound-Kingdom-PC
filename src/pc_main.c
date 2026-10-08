@@ -17,6 +17,9 @@
  *   --debug-prims        diagnostic: draw test rectangles through the game's own prim functions (direct and queued).
  *   --debug-models       diagnostic: cycle every model of MONSTER.MRG through model slot 0x10 (port_debug_models.c).
  *   --skip-text          diagnostic: skip the fade text ("now loading").
+ *   --mute               no audio output (same as PORT_AUDIO=0). The mixer still runs when a dump is requested.
+ *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
+ *                        stereo, 16 bit; valid at any point of the run, also with PORT_TURBO=1 and --mute).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +31,7 @@
 #include <dolphin/os.h>
 
 #include "crash_handler.h"
+#include "port_audio.h"
 #include "port_input.h"
 #include "port_loop.h"
 
@@ -66,6 +70,8 @@ int main(int argc, char* argv[])
     PortRunOptions opt = { 0 };
     const char* disc = getenv("YUGIOH_DISC");
     const char* input_script = NULL;
+    const char* audio_wav = NULL;
+    int mute = 0;
     int i, code;
 
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -96,10 +102,16 @@ int main(int argc, char* argv[])
             opt.debug_models = 1;
         } else if (strcmp(argv[i], "--skip-text") == 0) {
             opt.skip_text = 1;
+        } else if (strcmp(argv[i], "--mute") == 0) {
+            mute = 1;
+        } else if (strcmp(argv[i], "--audio-wav") == 0 && i + 1 < argc) {
+            audio_wav = argv[++i];
         } else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc) {
             parse_shots(&opt, argv[++i]);
         }
     }
+
+    port_audio_configure(mute, audio_wav);
 
     config.appName = "Yu-Gi-Oh! The Falsebound Kingdom";
     config.logCallback = port_log;
