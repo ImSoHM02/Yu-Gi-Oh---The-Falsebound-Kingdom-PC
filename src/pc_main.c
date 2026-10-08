@@ -69,6 +69,7 @@ int main(int argc, char* argv[])
     AuroraConfig config = { 0 };
     PortRunOptions opt = { 0 };
     const char* disc = getenv("YUGIOH_DISC");
+    const char* window_pos = getenv("PORT_WINDOW_POS");
     const char* input_script = NULL;
     const char* audio_wav = NULL;
     int mute = 0;
@@ -108,6 +109,8 @@ int main(int argc, char* argv[])
             audio_wav = argv[++i];
         } else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc) {
             parse_shots(&opt, argv[++i]);
+        } else if (strcmp(argv[i], "--window-pos") == 0 && i + 1 < argc) {
+            window_pos = argv[++i];
         }
     }
 
@@ -118,6 +121,20 @@ int main(int argc, char* argv[])
     config.logLevel = LOG_INFO;
     config.mem1Size = MEM1_DEFAULT_SIZE;
     config.mem2Size = ARAM_DEFAULT_SIZE; /* ARAM: the sound driver streams banks into it through ARQ */
+    /* Window position in desktop coordinates ("X,Y"; a second monitor to the right of a 1920-wide primary starts
+     * at X = 1920). Without one, or with a negative value, the system places the window. */
+    config.windowPosX = -1;
+    config.windowPosY = -1;
+    if (window_pos != NULL) {
+        int x, y;
+
+        if (sscanf(window_pos, "%d,%d", &x, &y) == 2) {
+            config.windowPosX = x;
+            config.windowPosY = y;
+        } else {
+            fprintf(stderr, "bad window position '%s' (expected X,Y)\n", window_pos);
+        }
+    }
 
     if (input_script != NULL) {
         char err[160];

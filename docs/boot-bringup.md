@@ -25,6 +25,7 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 | `--frames N`, `--seconds S` | stop after N game frames / S seconds in the frame loop (exit code 0) |
 | `--log-every N` | status line every N frames: scene, retrace count, ms per frame, fade, sound, DVD queue (default 60) |
 | `--shot-dir D --shot f1,f2` | PNG screenshots of the window at those game frames (Windows; `PrintWindow` asks the compositor for the window's own content, so windows in front do not show; the window must not be minimised) |
+| `--window-pos X,Y` or `PORT_WINDOW_POS=X,Y` | place the window at desktop coordinates X,Y (the flag wins over the variable; without either the system places it). On the development machine the second monitor starts at X = 1920, so automated runs use `PORT_WINDOW_POS=2080,100` to keep the window off the main monitor |
 | `--debug-clear` | diagnostic: set HSD's copy-clear colour to blue through the game's own setter (`fn_8008F74C`); shows that the game's GX state reaches Aurora while nothing is drawn |
 | `--selftest` | after `game_init`, run 206 checks of the host DVD loader, the effect stub, the prim handles, the TPL conversion, the model archives, the raw game file conversion (`file-conversion.md`), the input layer and the host audio through the game's own entry points (`src/port_selftest*.c`), then exit (status 0 = all pass; all 206 pass) |
 | `--skip-prim-flush` | diagnostic: draw no prims at all (the pass is still reset) |
