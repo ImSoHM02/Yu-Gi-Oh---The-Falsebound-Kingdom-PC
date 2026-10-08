@@ -17,7 +17,7 @@ There are three ways a TPL reaches the registry, and the port handles all three:
 | Path | Who | Buffer | Handled by |
 |---|---|---|---|
 | one TPL asset (`fn_8009005C` -> `fn_8008FF08`, callback `fn_8008FE98`) | every kind except the picture archive | the loader allocates it, the entry owns it | `port_tpl_loaded` |
-| the whole PICTURE.MRG (`fn_80090724`, callback `fn_80090654`) | not called by any decompiled function yet (the caller is in a function that has no C) | the caller's buffer, 178 members at a 0x1240 stride | `port_picture_loaded` |
+| the whole PICTURE.MRG (`fn_80090724`, callback `fn_80090654`) | `fn_800CA068` (card menu) | the caller's buffer, 178 members at a 0x1240 stride | `port_picture_loaded` |
 | a table already in memory (`fn_80090AA8`) | `text.c`: the font, `lbl_80148EBC` | the DOL's `.rodata`, absolute GameCube pointers | the exported `fn_80090AA8` |
 
 ## The converter
