@@ -262,9 +262,16 @@ void push_silence(PortAudioSource* s, double ms)
     }
 }
 
+/* At process exit (the soft reset exits the process, a run can end in several places): finish the dumps only. SDL may be
+ * gone by then (aurora_shutdown), so no SDL call is made here; port_run_game calls port_audio_shutdown() on its normal ends. */
 void shutdown_atexit()
 {
-    port_audio_shutdown();
+    port_audio_flush();
+    for (int i = 0; i < kMaxSources; i++) {
+        if (g_used[i]) {
+            close_wav(&g_sources[i]);
+        }
+    }
 }
 
 } // namespace
@@ -364,12 +371,17 @@ extern "C" void port_audio_source_put(PortAudioSource* s, const int16_t* frames,
         push_silence(s, kPrebufferMs);
     } else if (queued_ms <= 0.0) {
         s->underruns++;
-        printf("[audio] underrun of '%s' (the queue ran dry) at %.2f s of audio\n", s->name, (double)s->frames_put / s->rate);
+        if (s->underruns <= 10) { /* the counters keep counting, the log does not flood */
+            printf("[audio] underrun of '%s' (the queue ran dry) at %.2f s of audio\n", s->name, (double)s->frames_put / s->rate);
+        }
         push_silence(s, kPrebufferMs);
         s->queued_avg_ms = kTargetMs;
     } else if (queued_ms > kOverrunMs) {
         s->overruns++;
-        printf("[audio] overrun of '%s' (queue %.0f ms, dropped) at %.2f s of audio\n", s->name, queued_ms, (double)s->frames_put / s->rate);
+        if (s->overruns <= 10) {
+            printf("[audio] overrun of '%s' (queue %.0f ms, dropped) at %.2f s of audio\n", s->name, queued_ms,
+                   (double)s->frames_put / s->rate);
+        }
         SDL_ClearAudioStream(s->stream);
         push_silence(s, kPrebufferMs);
         s->queued_avg_ms = kTargetMs;
@@ -440,7 +452,7 @@ extern "C" void port_audio_ax_frame(const float* left, const float* right)
 {
     int16_t* out;
 
-    if (g_ax == nullptr) {
+    if (g_ax == nullptr || g_force_mixing) { /* g_force_mixing: the self test's own frames are never output */
         return;
     }
     if (g_pending_frames + 160 > (uint32_t)kPendingFrames) {

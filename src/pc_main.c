@@ -114,7 +114,8 @@ int main(int argc, char* argv[])
         }
     }
 
-    port_audio_configure(mute, audio_wav);
+    /* The self test runs unpaced and plays random data through the mixer: it never goes to the device (a dump still works). */
+    port_audio_configure(mute || opt.selftest, audio_wav);
 
     config.appName = "Yu-Gi-Oh! The Falsebound Kingdom";
     config.logCallback = port_log;

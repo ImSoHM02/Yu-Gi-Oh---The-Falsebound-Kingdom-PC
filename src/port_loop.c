@@ -449,7 +449,10 @@ int port_run_game(const PortRunOptions* opt)
     game_init();
     printf("[port] game_init done: scene %d, entering the frame loop\n", g_sys.cur_scene);
     if (opt->selftest) {
-        return port_selftest() != 0;
+        int failed = port_selftest() != 0;
+
+        port_audio_shutdown();
+        return failed;
     }
     if (opt->debug_clear) {
         /* Diagnostic: HSD's copy-clear colour through the game's own setter, so the window shows that the

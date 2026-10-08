@@ -9,7 +9,6 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <vector>
 
 extern "C" {
 #include <dolphin/ax.h>
@@ -391,6 +390,55 @@ void test_driver()
     check(port_ax_running_voices() == 2, "and they are still running two seconds later (the stream loops through ARAM)");
 }
 
+/* The battle banks: groups 1 to 6 hold the banks of the six monsters of a battle (bank = monster id + 1, the ones the
+ * battle demo with PORT_SEED=5 loads). Load them through the game's interface, play sound 0 of each and check that a voice
+ * runs for each. With --audio-wav and PORT_TRACE_SND=1 the voices' start frames and parameters can be checked against an
+ * independent decode of the bank (port/docs/audio.md, "Verification"). */
+void test_battle_banks()
+{
+    static const int banks[6] = { 0x37, 0x52, 0x55, 0x5, 0x68, 0x3E };
+    int steps = 0;
+    bool all = false;
+    int started = 0;
+
+    for (int i = 0; i < 1000 && port_ax_running_voices() > 0; i++) { /* the one-shot of the restart test */
+        port_ax_step();
+    }
+    for (int g = 0; g < 6; g++) {
+        fn_800CAB1C(g + 1, banks[g], 0);
+    }
+    while (!all && steps < 6000) {
+        all = true;
+        for (int g = 1; g <= 6; g++) {
+            all = all && fn_800CA814(g) != 0;
+        }
+        fn_800CAC84();
+        port_ax_step();
+        steps++;
+    }
+    printf("[selftest] battle banks (groups 1 to 6) loaded after %d AX frames\n", steps);
+    check(all, "the six battle banks load into groups 1 to 6 through the game's interface");
+    for (int g = 1; g <= 6; g++) {
+        uint32_t before = port_ax_running_voices();
+
+        fn_800CA7BC(g, 0x9000);
+        for (int i = 0; i < 4; i++) {
+            port_ax_step();
+        }
+        if (port_ax_running_voices() > before) {
+            started++;
+        }
+        /* Wait for the sound to end plus a short gap, so that each can be told apart in a dump. */
+        for (int i = 0; i < 1000 && port_ax_running_voices() > before; i++) {
+            port_ax_step();
+        }
+        for (int i = 0; i < 40; i++) {
+            port_ax_step();
+        }
+    }
+    check(started == 6, "sound 0 of each battle bank starts a voice");
+}
+
 /* Shut the driver down while sounds play (the title jingle's two streams from test_driver and a one-shot), then start it
  * again and wait until it is ready: the shutdown has to return (its wait loop needs AX frames to free fading voices) and
  * a second AXInit / fn_800E2790 has to work. */
@@ -517,7 +565,8 @@ void test_dsp_decoder()
     snd::DspVoice d;
     int mismatches = 0;
     int out_frames = 0;
-    std::vector<float> got;
+    float got[20 * 160];
+    int got_n = 0;
 
     fill_ram(0x12345678u);
     d = make_voice(4, 100);
@@ -526,13 +575,14 @@ void test_dsp_decoder()
         memset(l, 0, sizeof(l));
         memset(r, 0, sizeof(r));
         snd::render(d, g_ram, sizeof(g_ram), 0, l, r);
-        got.insert(got.end(), l, l + 160);
+        memcpy(got + got_n, l, sizeof(l));
+        got_n += 160;
         out_frames++;
     }
     /* The converter delays by three source samples; at ratio 1.0 it passes the decoded samples through unchanged. */
     /* The last three decoded samples are never output: the voice stops when it has decoded its last sample, and the
      * converter is three samples behind (a hold of the last output fills the rest of the frame). */
-    for (int j = 3; j < (int)got.size() && j < 1400; j++) {
+    for (int j = 3; j < got_n && j < 1400; j++) {
         if (got[j] != (float)ref[j - 3]) {
             if (mismatches == 0) {
                 printf("[selftest] first decoder mismatch at output %d: got %.0f, reference %d\n", j, got[j], ref[j - 3]);
@@ -617,7 +667,8 @@ void test_dsp_loop_and_pop()
 {
     float l[160], r[160];
     snd::DspVoice d = make_voice(4, 3); /* 42 samples, loops back to frame 5 */
-    std::vector<float> got;
+    float got[2 * 160];
+    int got_n = 0;
     s16 ref_loop[200];
     int bad = 0;
 
@@ -630,7 +681,8 @@ void test_dsp_loop_and_pop()
         memset(l, 0, sizeof(l));
         memset(r, 0, sizeof(r));
         snd::render(d, g_ram, sizeof(g_ram), 0, l, r);
-        got.insert(got.end(), l, l + 160);
+        memcpy(got + got_n, l, sizeof(l));
+        got_n += 160;
     }
     /* Samples 0..41 are frames 4 to 6; then the voice continues at frame 5 (frames 5 and 6 over and over), every pass
      * starting with the loop context. */
@@ -783,6 +835,7 @@ extern "C" int port_selftest_snd(void)
     AXInit();
     AXRegisterCallback(saved);
     test_driver();
-    test_shutdown_restart();
+    test_shutdown_restart(); /* the title jingle's streams play until here; the next test wants a quiet driver */
+    test_battle_banks();
     return failures;
 }

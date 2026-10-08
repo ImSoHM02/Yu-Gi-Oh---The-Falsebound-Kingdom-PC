@@ -120,9 +120,10 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/pad.c" PROPERTIES COMPILE_D
 # here until it gets the guard. See "int-conversion audit" in prim-handles.md.
 
 # The Konami sound driver (src/sound, C++). It calls AX/AXFX/AR/ARQ/AI/DVD, of which Aurora has only AR/ARQ/DVD,
-# and those complete on the wrong thread or too early for the driver. The port provides a silent host audio
+# and those complete on the wrong thread or too early for the driver. The port provides a host audio
 # (port/docs/sound-host.md): AX voice emulation (src/snd_ax.cpp), DVD reads and ARAM copies with completions
-# on the main thread (src/snd_host.cpp), AI/AXFX stand-ins (src/audio_stubs.c). A host mixer is later work.
+# on the main thread (src/snd_host.cpp), AI/AXFX stand-ins (src/audio_stubs.c); the mixer behind the voices
+# (src/snd_mix.cpp) and the SDL3 output with its WAV dump (src/audio_out.cpp) are in port/docs/audio.md.
 #
 # Two build-time adaptations, neither edits a decomp file:
 #   - the driver's state header is generated with a 32-bit voice handle and host-correct row views
