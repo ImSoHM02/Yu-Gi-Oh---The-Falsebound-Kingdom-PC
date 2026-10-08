@@ -7,14 +7,14 @@
  * completions on the main thread) make the driver's own state machines run, silently
  * (port/docs/sound-host.md).
  *
- * What is left silent:
+ * What is left silent (the mixer behind the AX voices and the output to the device are snd_mix.cpp / audio_out.cpp,
+ * port/docs/audio.md; "THP" there says how the movie player's AI side is meant to plug in):
  *   - AI: the movie player streams its audio through AIInitDMA/AIStartDMA double buffers and reads
  *     AIGetDMAStartAddr to see which half is playing (thp.c). Nothing consumes the buffers yet, and
  *     AIRegisterDMACallback returns no previous callback (the SDK's AX registers one), which keeps the movie
  *     player from starting (docs: boot-bringup.md, blocker 5).
  *   - AXFX reverb: the driver sets up its reverb state and never calls the callback without an audio backend.
- * TODO(port-runtime/audio): a host backend with a real mixer replaces the AI side and consumes the voices of
- * snd_ax.cpp.
+ * TODO(port-runtime/thp): the AI side (an AI tick per AX frame, the DMA callback chain, the buffers THP mixes into).
  */
 #include <dolphin/ai.h>
 #include <dolphin/ar.h>

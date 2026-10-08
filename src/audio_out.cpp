@@ -1,0 +1,550 @@
+/*
+ * Audio output of the port: where the mixed samples go.
+ *
+ * Producers hand over stereo 16-bit frames through a *source* (port_audio_source_open / _put). The sound driver's AX
+ * mix (snd_ax.cpp, 32 kHz) is one source; the movie player's AI DMA buffers are meant to be a second one (see
+ * port/docs/audio.md, "THP"). Each source has
+ *   - an SDL3 audio stream bound to the default playback device (SDL mixes the streams and converts to the device's
+ *     rate and format), unless audio is muted or the run is unpaced (PORT_TURBO), and
+ *   - an optional WAV dump (PORT_AUDIO_WAV), written whatever the mute and turbo settings are, so a run can be checked
+ *     without listening, and at any speed.
+ *
+ * Time. The producers run on the game's virtual clock: snd_ax.cpp renders 200 AX frames per second of virtual time,
+ * driven by the retrace pacing in sdk_vi.c, and hands the frames over once per retrace. The device consumes in real
+ * time. The two clocks drift apart by tens of parts per million, and the game thread stalls now and then (loading), so
+ * the queue in front of the device is kept near a small target by two means:
+ *   - rate control: the stream's frequency ratio follows the (averaged) queue level by a fraction of a percent, which
+ *     absorbs drift without a click and without a visible change of pitch;
+ *   - the edges: an empty queue (underrun) is refilled with a short stretch of silence before the next data, so that one
+ *     stall costs one gap and not a stutter; a queue far over target (overrun, a burst after a long stall) is dropped.
+ * When the run is paced the producer cannot run ahead of the device by more than a retrace or two, so overruns only
+ * happen after a stall of the audio thread.
+ */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL_audio.h>
+#include <SDL3/SDL_init.h>
+
+#include "port_audio.h"
+#include "port_vi.h"
+
+struct PortAudioSource {
+    char name[16];
+    int rate;
+    SDL_AudioStream* stream; /* NULL: no device (muted, unpaced or unavailable) */
+    FILE* wav;
+    uint64_t wav_frames;
+    uint64_t wav_synced;
+
+    /* Statistics and rate control */
+    uint64_t frames_put;
+    uint32_t underruns;
+    uint32_t overruns;
+    uint32_t puts;
+    double queued_avg_ms; /* running average of the queue level just before a put */
+    double queued_last_ms;
+    float ratio;
+    bool started;
+};
+
+namespace {
+
+constexpr int kMaxSources = 4;
+constexpr double kTargetMs = 40.0;     /* queue level just before a put that rate control steers to */
+constexpr double kPrebufferMs = 40.0;  /* silence inserted after an underrun and before the first data */
+constexpr double kOverrunMs = 250.0;   /* a queue above this is dropped */
+constexpr float kMaxRatioShift = 0.01f;
+constexpr int kPendingFrames = 4096;
+
+bool g_configured;
+bool g_mute;
+char g_wav_path[512];
+bool g_atexit;
+bool g_sdl_audio;
+SDL_AudioDeviceID g_device;
+char g_device_name[96];
+int g_device_rate;
+PortAudioSource g_sources[kMaxSources];
+bool g_used[kMaxSources];
+
+PortAudioSource* g_ax;
+int16_t g_pending[kPendingFrames * 2];
+uint32_t g_pending_frames;
+bool g_mixing;
+bool g_force_mixing; /* the self test runs the mixer without a listener */
+
+/* AX mix statistics */
+uint64_t g_ax_frames;
+uint64_t g_clipped_samples;
+float g_peak;
+
+void configure_from_environment()
+{
+    const char* v;
+
+    if (g_configured) {
+        return;
+    }
+    g_configured = true;
+    v = getenv("PORT_AUDIO");
+    if (v != nullptr && v[0] == '0') {
+        g_mute = true;
+    }
+    v = getenv("PORT_AUDIO_WAV");
+    if (v != nullptr && v[0] != '\0' && g_wav_path[0] == '\0') {
+        snprintf(g_wav_path, sizeof(g_wav_path), "%s", v);
+    }
+}
+
+bool turbo()
+{
+    const char* v = getenv("PORT_TURBO");
+
+    return v != nullptr && v[0] != '\0' && v[0] != '0';
+}
+
+/* ---- WAV dump -------------------------------------------------------------------------------------- */
+
+void put_le32(uint8_t* p, uint32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+void write_wav_header(FILE* f, int rate, uint64_t frames)
+{
+    uint8_t h[44];
+    uint32_t bytes = (uint32_t)(frames * 4);
+
+    memcpy(h, "RIFF", 4);
+    put_le32(h + 4, 36 + bytes);
+    memcpy(h + 8, "WAVEfmt ", 8);
+    put_le32(h + 16, 16);
+    h[20] = 1; /* PCM */
+    h[21] = 0;
+    h[22] = 2; /* channels */
+    h[23] = 0;
+    put_le32(h + 24, (uint32_t)rate);
+    put_le32(h + 28, (uint32_t)rate * 4);
+    h[32] = 4; /* block align */
+    h[33] = 0;
+    h[34] = 16; /* bits */
+    h[35] = 0;
+    memcpy(h + 36, "data", 4);
+    put_le32(h + 40, bytes);
+    fwrite(h, 1, sizeof(h), f);
+}
+
+/* Rewrites the sizes in the header so that the file is valid even if the process dies. */
+void sync_wav(PortAudioSource* s)
+{
+    if (s->wav == nullptr) {
+        return;
+    }
+    fflush(s->wav);
+    if (fseek(s->wav, 0, SEEK_SET) == 0) {
+        write_wav_header(s->wav, s->rate, s->wav_frames);
+    }
+    fseek(s->wav, 0, SEEK_END);
+    fflush(s->wav);
+    s->wav_synced = s->wav_frames;
+}
+
+void open_wav(PortAudioSource* s, int index)
+{
+    char path[640];
+
+    if (g_wav_path[0] == '\0') {
+        return;
+    }
+    if (index == 0) {
+        snprintf(path, sizeof(path), "%s", g_wav_path);
+    } else {
+        /* Further sources: <name>.<source name>.wav next to the first. */
+        size_t n = strlen(g_wav_path);
+
+        if (n > 4 && _stricmp(g_wav_path + n - 4, ".wav") == 0) {
+            n -= 4;
+        }
+        snprintf(path, sizeof(path), "%.*s.%s.wav", (int)n, g_wav_path, s->name);
+    }
+    s->wav = fopen(path, "wb+");
+    if (s->wav == nullptr) {
+        fprintf(stderr, "[audio] cannot write %s\n", path);
+        return;
+    }
+    write_wav_header(s->wav, s->rate, 0);
+    printf("[audio] dumping source '%s' (%d Hz stereo) to %s\n", s->name, s->rate, path);
+}
+
+void close_wav(PortAudioSource* s)
+{
+    if (s->wav != nullptr) {
+        sync_wav(s);
+        fclose(s->wav);
+        s->wav = nullptr;
+    }
+}
+
+/* ---- device ---------------------------------------------------------------------------------------- */
+
+bool open_device()
+{
+    SDL_AudioSpec have;
+    const char* name;
+
+    if (g_device != 0) {
+        return true;
+    }
+    if (!g_sdl_audio) {
+        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+            fprintf(stderr, "[audio] SDL audio unavailable: %s (running silent)\n", SDL_GetError());
+            return false;
+        }
+        g_sdl_audio = true;
+    }
+    g_device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+    if (g_device == 0) {
+        fprintf(stderr, "[audio] cannot open the playback device: %s (running silent)\n", SDL_GetError());
+        return false;
+    }
+    name = SDL_GetAudioDeviceName(g_device);
+    snprintf(g_device_name, sizeof(g_device_name), "%s", name != nullptr ? name : "?");
+    if (SDL_GetAudioDeviceFormat(g_device, &have, nullptr)) {
+        g_device_rate = have.freq;
+        printf("[audio] playback device '%s': %d Hz, %d channels\n", g_device_name, have.freq, have.channels);
+    } else {
+        printf("[audio] playback device '%s'\n", g_device_name);
+    }
+    SDL_ResumeAudioDevice(g_device);
+    return true;
+}
+
+SDL_AudioStream* open_stream(int rate)
+{
+    SDL_AudioSpec spec;
+    SDL_AudioStream* stream;
+
+    if (g_mute || turbo() || !open_device()) {
+        return nullptr;
+    }
+    spec.format = SDL_AUDIO_S16;
+    spec.channels = 2;
+    spec.freq = rate;
+    stream = SDL_CreateAudioStream(&spec, nullptr);
+    if (stream == nullptr) {
+        fprintf(stderr, "[audio] cannot create an audio stream: %s\n", SDL_GetError());
+        return nullptr;
+    }
+    if (!SDL_BindAudioStream(g_device, stream)) {
+        fprintf(stderr, "[audio] cannot bind the audio stream: %s\n", SDL_GetError());
+        SDL_DestroyAudioStream(stream);
+        return nullptr;
+    }
+    return stream;
+}
+
+void push_silence(PortAudioSource* s, double ms)
+{
+    int frames = (int)(ms * 0.001 * s->rate);
+    static const int16_t zeros[1024 * 2] = {};
+
+    while (frames > 0) {
+        int n = frames < 1024 ? frames : 1024;
+
+        SDL_PutAudioStreamData(s->stream, zeros, n * 4);
+        frames -= n;
+    }
+}
+
+/* At process exit (the soft reset exits the process, a run can end in several places): finish the dumps only. SDL may be
+ * gone by then (aurora_shutdown), so no SDL call is made here; port_run_game calls port_audio_shutdown() on its normal ends. */
+void shutdown_atexit()
+{
+    port_audio_flush();
+    for (int i = 0; i < kMaxSources; i++) {
+        if (g_used[i]) {
+            close_wav(&g_sources[i]);
+        }
+    }
+}
+
+} // namespace
+
+/* ---- C API --------------------------------------------------------------------------------------- */
+
+extern "C" void port_audio_configure(int mute, const char* wav_path)
+{
+    g_configured = false;
+    configure_from_environment();
+    if (mute) {
+        g_mute = true;
+    }
+    if (wav_path != nullptr && wav_path[0] != '\0') {
+        snprintf(g_wav_path, sizeof(g_wav_path), "%s", wav_path);
+    }
+}
+
+extern "C" PortAudioSource* port_audio_source_open(const char* name, int rate_hz)
+{
+    int index = -1;
+    PortAudioSource* s;
+
+    configure_from_environment();
+    for (int i = 0; i < kMaxSources; i++) {
+        if (!g_used[i]) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0) {
+        return nullptr;
+    }
+    if (!g_atexit) {
+        atexit(shutdown_atexit);
+        g_atexit = true;
+    }
+    g_used[index] = true;
+    s = &g_sources[index];
+    memset(s, 0, sizeof(*s));
+    snprintf(s->name, sizeof(s->name), "%s", name != nullptr ? name : "audio");
+    s->rate = rate_hz;
+    s->ratio = 1.0f;
+    s->stream = open_stream(rate_hz);
+    open_wav(s, index);
+    if (s->stream == nullptr && s->wav == nullptr) {
+        printf("[audio] source '%s': %s\n", s->name,
+               g_mute ? "muted (no device, no dump)" : turbo() ? "unpaced run (no device, no dump)" : "no output");
+    } else if (s->stream != nullptr) {
+        printf("[audio] source '%s': %d Hz stereo to the device%s\n", s->name, rate_hz, s->wav != nullptr ? " and a dump" : "");
+    }
+    return s;
+}
+
+extern "C" void port_audio_source_close(PortAudioSource* s)
+{
+    if (s == nullptr) {
+        return;
+    }
+    if (s == g_ax) {
+        port_audio_flush();
+        g_ax = nullptr;
+        g_mixing = false;
+    }
+    close_wav(s);
+    if (s->stream != nullptr) {
+        SDL_DestroyAudioStream(s->stream);
+        s->stream = nullptr;
+    }
+    g_used[s - g_sources] = false;
+}
+
+extern "C" void port_audio_source_put(PortAudioSource* s, const int16_t* frames, uint32_t count)
+{
+    if (s == nullptr || count == 0) {
+        return;
+    }
+    s->frames_put += count;
+    s->puts++;
+    if (s->wav != nullptr) {
+        fwrite(frames, 4, count, s->wav);
+        s->wav_frames += count;
+        if (s->wav_frames - s->wav_synced >= (uint64_t)s->rate * 2) {
+            sync_wav(s);
+        }
+    }
+    if (s->stream == nullptr) {
+        return;
+    }
+
+    /* Queue level in front of the device, before this put. */
+    double queued_ms = (double)SDL_GetAudioStreamQueued(s->stream) / 4.0 * 1000.0 / (double)s->rate;
+
+    if (!s->started) {
+        s->started = true;
+        s->queued_avg_ms = kTargetMs;
+        push_silence(s, kPrebufferMs);
+    } else if (queued_ms <= 0.0) {
+        s->underruns++;
+        if (s->underruns <= 10) { /* the counters keep counting, the log does not flood */
+            printf("[audio] underrun of '%s' (the queue ran dry) at %.2f s of audio\n", s->name, (double)s->frames_put / s->rate);
+        }
+        push_silence(s, kPrebufferMs);
+        s->queued_avg_ms = kTargetMs;
+    } else if (queued_ms > kOverrunMs) {
+        s->overruns++;
+        if (s->overruns <= 10) {
+            printf("[audio] overrun of '%s' (queue %.0f ms, dropped) at %.2f s of audio\n", s->name, queued_ms,
+                   (double)s->frames_put / s->rate);
+        }
+        SDL_ClearAudioStream(s->stream);
+        push_silence(s, kPrebufferMs);
+        s->queued_avg_ms = kTargetMs;
+    } else {
+        s->queued_avg_ms += (queued_ms - s->queued_avg_ms) * (1.0 / 16.0);
+    }
+    s->queued_last_ms = queued_ms;
+    {
+        /* A queue longer than the target means the device is slow against the game's clock: play a bit faster.
+         * 10 ms of average error is 0.3 percent of speed, a time constant of a few seconds. */
+        double shift = (s->queued_avg_ms - kTargetMs) * 0.0003;
+        float ratio;
+        static int rate_control = -1; /* PORT_AUDIO_RATE_CONTROL=0: diagnostic, leaves the frequency ratio at 1 */
+
+        if (rate_control < 0) {
+            const char* v = getenv("PORT_AUDIO_RATE_CONTROL");
+
+            rate_control = !(v != nullptr && v[0] == '0');
+        }
+        if (!rate_control) {
+            shift = 0.0;
+        }
+
+        shift = shift < -kMaxRatioShift ? -kMaxRatioShift : shift > kMaxRatioShift ? kMaxRatioShift : shift;
+        ratio = 1.0f + (float)shift;
+        if (ratio != s->ratio) {
+            s->ratio = ratio;
+            SDL_SetAudioStreamFrequencyRatio(s->stream, ratio);
+        }
+    }
+    SDL_PutAudioStreamData(s->stream, frames, (int)(count * 4));
+}
+
+extern "C" uint32_t port_audio_source_queued_ms(const PortAudioSource* s)
+{
+    return s != nullptr ? (uint32_t)(s->queued_last_ms + 0.5) : 0;
+}
+
+/* ---- the AX mix --------------------------------------------------------------------------------- */
+
+extern "C" void port_audio_ax_open(void)
+{
+    if (g_ax != nullptr) {
+        return;
+    }
+    g_ax = port_audio_source_open("ax", 32000);
+    g_mixing = g_ax != nullptr && (g_ax->stream != nullptr || g_ax->wav != nullptr);
+    g_pending_frames = 0;
+}
+
+extern "C" void port_audio_ax_close(void)
+{
+    /* AXQuit: what is queued plays out; the source stays for the next AXInit. */
+    port_audio_flush();
+}
+
+extern "C" int port_audio_mixing(void)
+{
+    return g_mixing || g_force_mixing;
+}
+
+extern "C" void port_audio_test_mixing(int on)
+{
+    g_force_mixing = on != 0;
+}
+
+extern "C" void port_audio_ax_frame(const float* left, const float* right)
+{
+    int16_t* out;
+
+    if (g_ax == nullptr || g_force_mixing) { /* g_force_mixing: the self test's own frames are never output */
+        return;
+    }
+    if (g_pending_frames + 160 > (uint32_t)kPendingFrames) {
+        port_audio_flush();
+    }
+    out = g_pending + g_pending_frames * 2;
+    for (int i = 0; i < 160; i++) {
+        float l = left[i];
+        float r = right[i];
+        float a = l < 0 ? -l : l;
+        float b = r < 0 ? -r : r;
+
+        if (a > g_peak) {
+            g_peak = a;
+        }
+        if (b > g_peak) {
+            g_peak = b;
+        }
+        if (l > 32767.0f) {
+            l = 32767.0f;
+            g_clipped_samples++;
+        } else if (l < -32768.0f) {
+            l = -32768.0f;
+            g_clipped_samples++;
+        }
+        if (r > 32767.0f) {
+            r = 32767.0f;
+            g_clipped_samples++;
+        } else if (r < -32768.0f) {
+            r = -32768.0f;
+            g_clipped_samples++;
+        }
+        out[i * 2] = (int16_t)lrintf(l);
+        out[i * 2 + 1] = (int16_t)lrintf(r);
+    }
+    g_pending_frames += 160;
+    g_ax_frames++;
+}
+
+extern "C" void port_audio_flush(void)
+{
+    if (g_ax != nullptr && g_pending_frames != 0) {
+        port_audio_source_put(g_ax, g_pending, g_pending_frames);
+    }
+    g_pending_frames = 0;
+}
+
+extern "C" void port_audio_shutdown(void)
+{
+    port_audio_flush();
+    for (int i = 0; i < kMaxSources; i++) {
+        if (g_used[i]) {
+            port_audio_source_close(&g_sources[i]);
+        }
+    }
+    g_ax = nullptr;
+    g_mixing = false;
+    if (g_device != 0) {
+        SDL_CloseAudioDevice(g_device);
+        g_device = 0;
+    }
+    if (g_sdl_audio) {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        g_sdl_audio = false;
+    }
+}
+
+extern "C" void port_audio_describe(char* buf, size_t size)
+{
+    if (g_ax == nullptr) {
+        snprintf(buf, size, "audio off");
+        return;
+    }
+    snprintf(buf, size, "audio %s q %ums ratio %.4f under %u over %u peak %.0f clip %llu",
+             g_ax->stream != nullptr ? "device" : g_ax->wav != nullptr ? "dump" : "none", port_audio_source_queued_ms(g_ax),
+             g_ax->ratio, (unsigned)g_ax->underruns, (unsigned)g_ax->overruns, (double)g_peak,
+             (unsigned long long)g_clipped_samples);
+}
+
+extern "C" void port_audio_stats(PortAudioStats* st)
+{
+    memset(st, 0, sizeof(*st));
+    st->ax_frames_mixed = g_ax_frames;
+    st->clipped_samples = g_clipped_samples;
+    st->peak = g_peak;
+    if (g_ax != nullptr) {
+        st->frames_put = g_ax->frames_put;
+        st->underruns = g_ax->underruns;
+        st->overruns = g_ax->overruns;
+        st->queued_ms = g_ax->queued_last_ms;
+        st->ratio = g_ax->ratio;
+        st->device = g_ax->stream != nullptr;
+        st->dump = g_ax->wav != nullptr;
+    }
+}

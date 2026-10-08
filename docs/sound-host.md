@@ -1,10 +1,12 @@
-# Silent host audio: the sound driver runs without an audio backend
+# Host audio, driver side: the sound driver runs on the main thread
 
 State (2026-10-08): the Konami sound driver (`src/sound`, decompiled, unchanged) runs its own state machines on the
-main thread with no audio output. The game's sound interface (`sound_if.c`, matched, unchanged) becomes ready by
-itself, the title's jingle wait ends by itself and sound effects "play" for the time their samples last. Nothing is
-mixed or heard: this is the part of an audio backend that the driver's logic needs, with the mixer left out.
-`--assume-sound-ready` and `--assume-sound-done` are gone. Input is in `input.md`.
+main thread. The game's sound interface (`sound_if.c`, matched, unchanged) becomes ready by itself, the title's jingle wait
+ends by itself and sound effects play for the time their samples last. This document is the part of an audio backend that
+the driver's logic needs: the AX voice emulation, the completion queue, the byte order of the driver's files. The mixer
+behind the voices and the output to the device (SDL3, WAV dump) were added after it and are in `audio.md`; the voices'
+timing model described here is still what runs when nothing listens (muted and unpaced runs). `--assume-sound-ready` and
+`--assume-sound-done` are gone. Input is in `input.md`.
 
 ## What the driver needs from the SDK, and what the port does
 
@@ -69,10 +71,10 @@ data is already in place when the callback runs, so the driver sees what it woul
   address (`s->pos`, and `pos < pos_prev` is the wrap that makes the driver refill the ring).
 * The volume ramp (`AXSetVoiceVeDelta(-0x18)` is how the driver fades a voice out) is `delta * 160` per frame; the driver
   frees the voice when `currentVolume < 0x780`.
-* Not modelled: nothing decodes ADPCM, resamples or mixes; the aux buses, ITD, FIR and the DSP's cycle budget do not
-  exist. A voice "plays" for exactly the length of its samples. The mixer of a real backend goes into
-  `advance_voice()`: read ADPCM at `cur_addr` from ARAM, apply `pb.mix` and the volume, and emit
-  `ratio * 160` samples per 5 ms frame.
+* This timing model is `snd::advance_timing()` (`snd_mix.cpp`); a voice "plays" for exactly the length of its samples. When
+  something listens, `snd::render()` moves the voice the same way and also decodes the ADPCM from ARAM, resamples, applies
+  the envelope and the mixer volumes and adds the result to the frame (`audio.md`). The aux buses, ITD, FIR and the DSP's
+  cycle budget do not exist.
 
 Timing check: the title's "decide" sound (`0x9000`, 90,876 samples at 44.1 kHz) ends 2.06 s after it starts, 412
 AX frames; the selftest has a 28,000-sample voice end after 175 frames (0.875 s).
@@ -137,16 +139,17 @@ frame count, acquired and running voices, the driver's reads and the slowest one
 
 ## Not verified / next
 
-* Only the title's sounds have run in the game: the common bank, the title jingle (prepared, 0x80000000 kind), the
-  menu sounds (one-shots of group 0). Groups 1 to 6 (battle banks), the `0x8nbb` looping sounds, the timed sequences
-  (`0xFnnn`), fades and stops through `fn_800CA6C4`, pause and resume (`AXRegisterCallback(0)` and back), and a second
-  `fn_800E2790` have not been exercised.
-* `fn_800DD3A0` (driver shutdown, called from `sys_init.c`) busy-waits for fading voices to be freed by AX frames. On the
-  console the AX interrupt runs inside the loop; here the frames run only from `VIWaitForRetrace`, so a shutdown with a
-  fading voice would hang. No voice exists at the point `sys_init.c` calls it today.
+* Run in the game (the first battle, the title, the hero select and the map): the common bank, the title jingle, the menu
+  sounds, the story's and the battle's music (a stream pair that starts at volume 0, and the four-voice map music), the
+  result fanfare. Run in `--selftest`: sound 0 of each battle bank (groups 1 to 6), a shutdown with sounds playing and a
+  second `fn_800E2790`. Not exercised: the `0x8nbb` looping sounds, the timed sequences (`0xFnnn`), stops and fades through
+  `fn_800CA6C4`, pause and resume (`AXRegisterCallback(0)` and back), and the battle's hit sounds (they come from the effect
+  and hit animations, which the stubbed effect modules do not run: the battle demo is silent).
+* `fn_800DD3A0` (driver shutdown, called from `sys_init.c`) busy-waited for fading voices to be freed by AX frames. Fixed:
+  the port wraps it and delivers the frames its wait needs (`audio.md`, "Driver shutdown").
 * Reads block the main thread for as long as the disc layer takes: up to 256 KiB per read, slowest 1.0 ms over the title
   boot (the status line prints it; warm disk cache, an ISO on a local disk). A cold or network disc could stall a frame; a
   worker thread that hands completions back at the next AX frame is the remedy and the completion queue already fits it.
 * Disc errors and a missing disc (`DVDGetCommandBlockStatus` states) are not simulated.
-* The mixer, AI output and the movie player's audio (`AIRegisterDMACallback` still returns no previous callback, which
-  keeps `fn_800CCD4C` from starting a movie) are the audio backend task.
+* The movie player's audio (`AIRegisterDMACallback` still returns no previous callback, which keeps `fn_800CCD4C` from
+  starting a movie) is the THP task; `audio.md` says how a second producer plugs into the output.

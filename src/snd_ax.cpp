@@ -1,5 +1,5 @@
 /*
- * Host AX: the voice side of the audio SDK that the Konami sound driver (src/sound) runs on, without mixing.
+ * Host AX: the voice side of the audio SDK that the Konami sound driver (src/sound) runs on, with a mixer behind it.
  *
  * Aurora has no AX. The driver does not only call AX functions, it also writes into the AXVPB parameter blocks
  * (`vp->pb.addr...`, `vp->pb.state`, `vp->sync |= 4`) and reads the DSP's results back out of them: it decides a
@@ -9,21 +9,18 @@
  *
  *   - 64 AXVPB objects (the voice pool), priorities and stealing as in the SDK (AXAlloc.c);
  *   - the setters, with the SDK's sync flags;
- *   - per voice, the state the DSP would hold (a copy of the PB fields that the sync flags select, the sample
- *     position and the volume ramp), advanced by one AX frame of 160 samples per port_ax_step() at the voice's
- *     sample-rate ratio. A voice that reaches its end address loops to the loop address, or, when the loop flag
- *     is off, stops and jumps to the loop address (the driver points that at its silent block);
+ *   - per voice, the state the DSP would hold (snd_dsp.h: a copy of the PB fields that the sync flags select, the
+ *     decoder state, the sample position and the volume ramp), advanced by one AX frame of 160 samples per
+ *     port_ax_step() at the voice's sample-rate ratio. A voice that reaches its end address loops to the loop address
+ *     (with the loop context of the PB), or, when the loop flag is off, stops and jumps to the loop address (the driver
+ *     points that at its silent block);
  *   - the frame order of AXOut.c: DSP frame, then the user callback, then __AXSyncPBs (a voice with pending
  *     sync flags gets them copied to the DSP side; a voice without gets the DSP's state, volume and current
  *     address copied back into its AXVPB, as __AXServiceVPB does).
  *
- * Nothing is mixed or decoded: a voice "plays" for exactly the time its samples last. A real backend adds the
- * mixer behind advance_voice() (decode ADPCM from ARAM at the position, apply pb.mix and the volume, resample)
- * and keeps everything else.
- *
- * Addresses are in the units the DSP uses: nibbles for ADPCM (8 bytes = 16 nibbles = one frame of 14 samples,
- * the first two nibbles of a frame are its header), samples for PCM16, bytes for PCM8. The driver only plays
- * ADPCM (it refuses formats 10 and 25), the other two are advanced one address per sample.
+ * The DSP frame is either arithmetic only (snd_mix.cpp: advance_timing) or a real render (snd::render: ADPCM from ARAM,
+ * resampling, volume envelope and mixer volumes) when something listens (audio_out.cpp: a device or a WAV dump). Both
+ * move a voice the same way, so the driver cannot tell which one ran; port_selftest_snd.cpp checks that.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,29 +29,18 @@
 extern "C" {
 #include <dolphin/ax.h>
 }
+#include <dolphin/ar.h>
 
 #include "port_audio.h"
 #include "port_snd_vpb.h"
 #include "port_vi.h"
+#include "snd_dsp.h"
 
 namespace {
 
-enum { AX_PB_STATE_STOP = 0, AX_PB_STATE_RUN = 1 };
-enum { AX_FORMAT_ADPCM = 0 };
+using snd::DspVoice;
 
-/* What the DSP holds for a voice (the part of the AXPB that the sync flags copy). */
-struct DspVoice {
-    u16 state;
-    u16 loop_flag;
-    u16 format;
-    u32 loop_addr;
-    u32 end_addr;
-    u32 cur_addr;
-    u32 ratio; /* 16.16 source samples per output sample */
-    u32 frac;  /* fraction of the next source sample, 16 bits */
-    u16 volume;
-    s16 delta; /* volume change per output sample */
-};
+enum { AX_PB_STATE_STOP = 0, AX_PB_STATE_RUN = 1 };
 
 struct HostVoice {
     AXVPB vpb; /* first member: a pointer to the AXVPB is a pointer to the HostVoice */
@@ -72,6 +58,7 @@ void* g_aux_context;
 u32 g_frames;
 u32 g_stamp;
 u32 g_retrace_acc;
+u32 g_aux_sends_seen;          /* voices whose mixer volumes asked for an aux bus (not mixed, see snd_mix.cpp) */
 
 HostVoice* host_voice(AXVPB* p)
 {
@@ -101,94 +88,14 @@ void reset_pool()
     g_stamp = 0;
 }
 
-/* ---- ADPCM addressing -------------------------------------------------------------------------------- */
-
-/* Index (0 to 13) of the sample that nibble address `addr` holds inside its frame; the two header nibbles count as the first. */
-u32 adpcm_sample_index(u32 addr)
-{
-    u32 r = addr & 15;
-
-    return r < 2 ? 0 : r - 2;
-}
-
-/* Samples from `cur` through `end`, both included; 0 when the end lies behind the current address. */
-u64 adpcm_samples_to_end(u32 cur, u32 end)
-{
-    s64 n;
-
-    if (end < cur) {
-        return 0;
-    }
-    n = (s64)((end >> 4) - (cur >> 4)) * 14 + (s64)adpcm_sample_index(end) - (s64)adpcm_sample_index(cur) + 1;
-    return n > 0 ? (u64)n : 0;
-}
-
-u32 adpcm_advance(u32 addr, u64 samples)
-{
-    u64 total = adpcm_sample_index(addr) + samples;
-
-    return (u32)((addr & ~15u) + (total / 14) * 16 + 2 + total % 14);
-}
-
-u64 samples_to_end(const DspVoice& d)
-{
-    if (d.format == AX_FORMAT_ADPCM) {
-        return adpcm_samples_to_end(d.cur_addr, d.end_addr);
-    }
-    return d.end_addr >= d.cur_addr ? (u64)(d.end_addr - d.cur_addr) + 1 : 0;
-}
-
-u32 advance_addr(const DspVoice& d, u32 addr, u64 samples)
-{
-    return d.format == AX_FORMAT_ADPCM ? adpcm_advance(addr, samples) : (u32)(addr + samples);
-}
-
-/* One AX frame of one running voice: position and volume, no audio. */
-void advance_voice(HostVoice* h)
-{
-    DspVoice& d = h->dsp;
-    u64 acc = (u64)d.ratio * PORT_AX_FRAME_SAMPLES + d.frac;
-    u64 n = acc >> 16;
-    u64 to_end;
-    s32 vol;
-
-    d.frac = (u32)(acc & 0xFFFF);
-    vol = (s32)d.volume + (s32)d.delta * PORT_AX_FRAME_SAMPLES;
-    d.volume = (u16)(vol < 0 ? 0 : vol > 0xFFFF ? 0xFFFF : vol);
-    if (n == 0) {
-        return;
-    }
-    to_end = samples_to_end(d);
-    if (n < to_end) {
-        d.cur_addr = advance_addr(d, d.cur_addr, n);
-        return;
-    }
-    /* The frame crosses the end address. */
-    if (d.loop_flag != 0) {
-        DspVoice loop_view = d;
-        u64 loop_len;
-
-        loop_view.cur_addr = d.loop_addr;
-        loop_len = samples_to_end(loop_view);
-        d.cur_addr = d.loop_addr;
-        if (loop_len != 0) {
-            d.cur_addr = advance_addr(d, d.loop_addr, (n - to_end) % loop_len);
-        }
-    } else {
-        if (port_snd_trace()) {
-            printf("[ax] voice %u reached its end (AX frame %u)\n", (unsigned)(h - g_voice), g_frames);
-        }
-        d.state = AX_PB_STATE_STOP;
-        d.cur_addr = d.loop_addr;
-    }
-}
-
 /* ---- the sync step (AXVPB.c: __AXServiceVPB) ------------------------------------------------------------ */
 
 u32 addr32(u16 hi, u16 lo)
 {
     return ((u32)hi << 16) | lo;
 }
+
+constexpr u32 kMaxRatio = 0x800000; /* 128 times the output rate; the driver stays under 4 */
 
 void sync_voice(HostVoice* h)
 {
@@ -213,6 +120,11 @@ void sync_voice(HostVoice* h)
             printf("[ax] voice %u state %u -> %u (AX frame %u)\n", (unsigned)(h - g_voice), (unsigned)d.state,
                    (unsigned)p->pb.state, g_frames);
         }
+        if (d.state == AX_PB_STATE_RUN && p->pb.state != AX_PB_STATE_RUN) {
+            snd::begin_pop(d); /* stopped from outside: the output is held and ramped out, not cut */
+        } else if (d.state != AX_PB_STATE_RUN && p->pb.state == AX_PB_STATE_RUN) {
+            d.pop_l = d.pop_r = d.last_l = d.last_r = 0.0f;
+        }
         d.state = p->pb.state;
     }
     if (sync & AX_SYNC_FLAG_COPYADDR) {
@@ -231,21 +143,54 @@ void sync_voice(HostVoice* h)
     if (sync & (AX_SYNC_FLAG_COPYADDR | AX_SYNC_FLAG_COPYCURADDR)) {
         d.cur_addr = addr32(p->pb.addr.currentAddressHi, p->pb.addr.currentAddressLo);
         d.frac = 0;
+        snd::on_new_address(d);
+    }
+    if (sync & AX_SYNC_FLAG_COPYADPCM) {
+        for (int i = 0; i < 8; i++) {
+            d.coef[i * 2] = (int16_t)p->pb.adpcm.a[i][0];
+            d.coef[i * 2 + 1] = (int16_t)p->pb.adpcm.a[i][1];
+        }
+        d.pred_scale = p->pb.adpcm.pred_scale;
+        d.yn1 = (int16_t)p->pb.adpcm.yn1;
+        d.yn2 = (int16_t)p->pb.adpcm.yn2;
+    }
+    if (sync & AX_SYNC_FLAG_COPYADPCMLOOP) {
+        d.loop_pred_scale = p->pb.adpcmLoop.loop_pred_scale;
+        d.loop_yn1 = (int16_t)p->pb.adpcmLoop.loop_yn1;
+        d.loop_yn2 = (int16_t)p->pb.adpcmLoop.loop_yn2;
     }
     if (sync & (AX_SYNC_FLAG_COPYSRC | AX_SYNC_FLAG_COPYRATIO)) {
         d.ratio = addr32(p->pb.src.ratioHi, p->pb.src.ratioLo);
+        if (d.ratio > kMaxRatio) {
+            d.ratio = kMaxRatio;
+        }
         if (sync & AX_SYNC_FLAG_COPYSRC) {
             d.frac = p->pb.src.currentAddressFrac;
+            snd::set_history(d, p->pb.src.last_samples);
         }
     }
+    if (sync & AX_SYNC_FLAG_COPYAXPBMIX) {
+        static_assert(sizeof(AXPBMIX) == snd::kMixWords * sizeof(u16), "AXPBMIX is 18 u16");
+        memcpy(d.mix, &p->pb.mix, sizeof(d.mix));
+        if (g_aux_sends_seen == 0 &&
+            (d.mix[snd::kMixAuxAL] | d.mix[snd::kMixAuxAR] | d.mix[snd::kMixAuxBL] | d.mix[snd::kMixAuxBR] |
+             d.mix[snd::kMixAuxBS] | d.mix[snd::kMixAuxAS]) != 0) {
+            g_aux_sends_seen++;
+            fprintf(stderr, "[audio] a voice sends to an aux bus; aux buses are not mixed (docs/audio.md)\n");
+        }
+    }
+    if (sync & AX_SYNC_FLAG_COPYMXRCTRL) {
+        d.mixer_ctrl = p->pb.mixerCtrl;
+    }
     if (port_snd_trace() && (sync & AX_SYNC_FLAG_COPYSTATE) && d.state == AX_PB_STATE_RUN) {
-        u64 n = samples_to_end(d);
+        u64 n = snd::samples_to_end(d);
 
         printf("[ax] voice %u runs: format %u loop %u cur 0x%X end 0x%X loop 0x%X ratio 0x%X volume 0x%X delta %d  "
-               "%llu samples = %.3f s at the voice's rate (AX frame %u)\n",
+               "mix L 0x%X R 0x%X S 0x%X ctrl 0x%X  %llu samples = %.3f s at the voice's rate (AX frame %u)\n",
                (unsigned)(h - g_voice), (unsigned)d.format, (unsigned)d.loop_flag, (unsigned)d.cur_addr,
                (unsigned)d.end_addr, (unsigned)d.loop_addr, (unsigned)d.ratio, (unsigned)p->pb.ve.currentVolume,
-               (int)p->pb.ve.currentDelta,
+               (int)p->pb.ve.currentDelta, (unsigned)d.mix[snd::kMixL], (unsigned)d.mix[snd::kMixR],
+               (unsigned)d.mix[snd::kMixS], (unsigned)d.mixer_ctrl,
                (unsigned long long)n, d.ratio != 0 ? (double)n / (32000.0 * (double)d.ratio / 65536.0) : 0.0, g_frames);
     }
     if (sync & AX_SYNC_FLAG_COPYVOL) {
@@ -299,6 +244,7 @@ void AXInit(void)
     g_frames = 0;
     g_retrace_acc = 0;
     g_ready = true;
+    port_audio_ax_open();
     port_snd_on_ax_init();
 }
 
@@ -307,12 +253,14 @@ void AXQuit(void)
     g_ready = false;
     g_callback = nullptr;
     g_aux_callback = nullptr;
+    port_audio_ax_close();
     reset_pool();
 }
 
 void AXSetMode(u32 mode)
 {
-    (void)mode; /* TODO(audio backend): stereo / Dolby Pro Logic II output mode */
+    /* The driver always asks for AX_MODE_STEREO (0); the surround bus is folded into left and right (snd_mix.cpp). */
+    (void)mode;
 }
 
 void AXRegisterCallback(void (*callback)())
@@ -347,7 +295,11 @@ AXVPB* AXAcquireVoice(u32 priority, void (*callback)(void*), u32 userContext)
         }
         if (h != nullptr) {
             if (h->dsp.state == AX_PB_STATE_RUN) {
+                /* The old sound is cut off here and the new one starts at the next sync: hold its last output and
+                 * ramp it out instead of leaving a step. */
                 h->vpb.depop = 1;
+                snd::begin_pop(h->dsp);
+                h->dsp.state = AX_PB_STATE_STOP;
             }
             if (h->vpb.callback != nullptr) {
                 h->vpb.callback(&h->vpb);
@@ -500,15 +452,39 @@ extern "C" void port_ax_step(void)
     if (!g_ready) {
         return;
     }
-    /* 1. The DSP renders the frame for the voices that were running at the last sync. */
+    /* 1. The DSP renders the frame for the voices that were running at the last sync: audio when something listens,
+     *    position and volume only otherwise (the same movement, see snd_dsp.h). */
+    const bool mixing = port_audio_mixing() != 0;
+    const u8* aram = static_cast<const u8*>(ARGetStorageAddress());
+    const size_t aram_size = aram != nullptr ? (size_t)ARGetSize() : 0;
+    float left[snd::kFrameSamples];
+    float right[snd::kFrameSamples];
+
+    if (mixing) {
+        memset(left, 0, sizeof(left));
+        memset(right, 0, sizeof(right));
+    }
     for (u32 i = 0; i < AX_MAX_VOICES; i++) {
         HostVoice* h = &g_voice[i];
 
+        if (mixing) {
+            snd::render_pop(h->dsp, left, right); /* the tail of a voice that stopped in an earlier frame */
+        }
         if (h->vpb.priority == 0) {
+            if (h->dsp.state == AX_PB_STATE_RUN) {
+                snd::begin_pop(h->dsp);
+            }
             h->dsp.state = AX_PB_STATE_STOP; /* __AXSyncPBs keeps the voices on the free stack stopped */
         } else if (h->dsp.state == AX_PB_STATE_RUN) {
-            advance_voice(h);
+            if (mixing) {
+                snd::render(h->dsp, aram, aram_size, i, left, right);
+            } else {
+                snd::advance_timing(h->dsp, i);
+            }
         }
+    }
+    if (mixing) {
+        port_audio_ax_frame(left, right);
     }
     /* 2. Interrupt-time work that finished since the last frame, then the driver's frame callback. */
     port_snd_deliver_completions();
@@ -537,6 +513,7 @@ extern "C" void port_audio_retrace(void)
         g_retrace_acc -= PORT_VI_RETRACE_HZ;
         port_ax_step();
     }
+    port_audio_flush(); /* the frames of this retrace go to the device and the dump in one piece */
 }
 
 extern "C" void (*port_ax_get_callback(void))()
@@ -555,6 +532,18 @@ extern "C" uint32_t port_ax_running_voices(void)
 
     for (u32 i = 0; i < AX_MAX_VOICES; i++) {
         if (g_voice[i].vpb.priority != 0 && g_voice[i].dsp.state == AX_PB_STATE_RUN) {
+            n++;
+        }
+    }
+    return n;
+}
+
+extern "C" uint32_t port_ax_parked_voices(void)
+{
+    uint32_t n = 0;
+
+    for (u32 i = 0; i < AX_MAX_VOICES; i++) {
+        if (g_voice[i].vpb.priority == 1 && g_voice[i].dsp.state != AX_PB_STATE_RUN) {
             n++;
         }
     }

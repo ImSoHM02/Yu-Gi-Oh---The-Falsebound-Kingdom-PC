@@ -6,6 +6,7 @@
  */
 #include "port_loop.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -17,10 +18,12 @@ extern "C" {
 
 extern "C" {
 #include <game/sound_if.h>
+#include <sound/driver.h>
 BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio);
 }
 
 #include "port_audio.h"
+#include "snd_dsp.h"
 
 namespace {
 
@@ -387,6 +390,426 @@ void test_driver()
     check(port_ax_running_voices() == 2, "and they are still running two seconds later (the stream loops through ARAM)");
 }
 
+/* The battle banks: groups 1 to 6 hold the banks of the six monsters of a battle (bank = monster id + 1, the ones the
+ * battle demo with PORT_SEED=5 loads). Load them through the game's interface, play sound 0 of each and check that a voice
+ * runs for each. With --audio-wav and PORT_TRACE_SND=1 the voices' start frames and parameters can be checked against an
+ * independent decode of the bank (port/docs/audio.md, "Verification"). */
+void test_battle_banks()
+{
+    static const int banks[6] = { 0x37, 0x52, 0x55, 0x5, 0x68, 0x3E };
+    int steps = 0;
+    bool all = false;
+    int started = 0;
+
+    for (int i = 0; i < 1000 && port_ax_running_voices() > 0; i++) { /* the one-shot of the restart test */
+        port_ax_step();
+    }
+    for (int g = 0; g < 6; g++) {
+        fn_800CAB1C(g + 1, banks[g], 0);
+    }
+    while (!all && steps < 6000) {
+        all = true;
+        for (int g = 1; g <= 6; g++) {
+            all = all && fn_800CA814(g) != 0;
+        }
+        fn_800CAC84();
+        port_ax_step();
+        steps++;
+    }
+    printf("[selftest] battle banks (groups 1 to 6) loaded after %d AX frames\n", steps);
+    check(all, "the six battle banks load into groups 1 to 6 through the game's interface");
+    for (int g = 1; g <= 6; g++) {
+        uint32_t before = port_ax_running_voices();
+
+        fn_800CA7BC(g, 0x9000);
+        for (int i = 0; i < 4; i++) {
+            port_ax_step();
+        }
+        if (port_ax_running_voices() > before) {
+            started++;
+        }
+        /* Wait for the sound to end plus a short gap, so that each can be told apart in a dump. */
+        for (int i = 0; i < 1000 && port_ax_running_voices() > before; i++) {
+            port_ax_step();
+        }
+        for (int i = 0; i < 40; i++) {
+            port_ax_step();
+        }
+    }
+    check(started == 6, "sound 0 of each battle bank starts a voice");
+}
+
+/* Shut the driver down while sounds play (the title jingle's two streams from test_driver and a one-shot), then start it
+ * again and wait until it is ready: the shutdown has to return (its wait loop needs AX frames to free fading voices) and
+ * a second AXInit / fn_800E2790 has to work. */
+void test_shutdown_restart()
+{
+    int steps = 0;
+    int stopping = 0;
+    uint32_t frames_before;
+    int busy = 0;
+
+    fn_800CA7BC(0, 0);
+    for (int i = 0; i < 20; i++) {
+        port_ax_step();
+    }
+    printf("[selftest] before the shutdown: %u voices running of %u acquired\n", port_ax_running_voices(), port_ax_acquired_voices());
+    check(port_ax_running_voices() >= 3, "sounds are playing before the shutdown (two jingle streams and a one-shot)");
+    frames_before = port_ax_frame_count();
+    fn_800CAC0C(); /* the game's shutdown of the sound interface: fn_800DD3A0 inside */
+    printf("[selftest] shutdown took %u AX frames\n", port_ax_frame_count() - frames_before);
+    check(!lbl_801C1060.active && port_ax_frame_count() > frames_before, "the driver shutdown returns, and it ran AX frames to free the fading voices");
+    check(port_ax_acquired_voices() == 0, "AXQuit released every voice");
+    (void)stopping;
+    (void)busy;
+
+    /* The game restarts the driver only on a fresh boot (the shutdown is part of the soft reset), where fn_800CAE14 has
+     * reset the interface's group table first; without it the interface believes the banks are still loaded. */
+    fn_800CAE14();
+    fn_800CAD98(); /* start it again */
+    while (!lbl_801C1060.ready && steps < 3000) {
+        fn_800CAC84();
+        port_ax_step();
+        steps++;
+    }
+    printf("[selftest] sound interface ready again after %d AX frames (pending completions %u, headers read %d, loaded %d, callback %p)\n", steps,
+           (unsigned)port_snd_pending_completions(), fn_800E2758(), lbl_801C1060.loaded, (void*)port_ax_get_callback());
+    check(lbl_801C1060.active && lbl_801C1060.loaded && lbl_801C1060.ready, "a driver started a second time loads its common bank and becomes ready");
+    fn_800CA7BC(0, 0);
+    for (int i = 0; i < 10; i++) {
+        port_ax_step();
+    }
+    check(port_ax_running_voices() == 1, "and plays a one-shot again");
+}
+
+/* ---- the DSP model: decoder, converter, gains, timing ---- */
+
+struct Rng {
+    u32 s;
+    u32 next()
+    {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        return s;
+    }
+};
+
+u8 g_ram[1 << 16]; /* a stand-in ARAM for the renderer, byte addressed */
+
+/* A voice as the driver's sync would leave it: ADPCM, running, unity volume, centred, ratio 1.0. */
+snd::DspVoice make_voice(u32 first_frame, u32 frames)
+{
+    static const s16 coefs[16] = { 0x0000, 0x0000, 0x0800, 0x0000, 0x0000, 0x0800, 0x0400, 0x0400,
+                                   0x1000, (s16)0xF800, 0x0E00, (s16)0xFA00, 0x0C00, (s16)0xFC00, 0x0800, (s16)0xFC00 };
+    snd::DspVoice d;
+
+    memset(&d, 0, sizeof(d));
+    d.state = snd::kStateRun;
+    d.format = snd::kFormatAdpcm;
+    d.cur_addr = first_frame * 16 + 2;
+    d.end_addr = (first_frame + frames) * 16 - 1;
+    d.loop_addr = 0x8002;
+    d.ratio = 0x10000;
+    d.volume = 0x8000;
+    d.mixer_ctrl = snd::kCtrlL | snd::kCtrlR;
+    d.mix[snd::kMixL] = d.mix[snd::kMixR] = 0x8000;
+    memcpy(d.coef, coefs, sizeof(coefs));
+    d.pred_scale = g_ram[first_frame * 8];
+    return d;
+}
+
+/* The decoder written the other way round (by frame and byte, not by nibble address). ps_first replaces the header of
+ * the first frame when it is not 0xFFFFFFFF. */
+void ref_decode(u32 first_frame, u32 frames, u32 ps_first, const s16* coef, int y1, int y2, s16* out)
+{
+    for (u32 f = 0; f < frames; f++) {
+        u32 base = (first_frame + f) * 8;
+        u32 ps = (f == 0 && ps_first != 0xFFFFFFFFu) ? ps_first : g_ram[base];
+
+        for (int k = 0; k < 14; k++) {
+            u8 byte = g_ram[base + 1 + k / 2];
+            int nib = k % 2 == 0 ? byte >> 4 : byte & 15;
+            int idx = (ps >> 4) & 7;
+            long long v;
+
+            if (nib >= 8) {
+                nib -= 16;
+            }
+            v = ((long long)nib << (ps & 15)) * 2048 + 1024 + (long long)coef[idx * 2] * y1 + (long long)coef[idx * 2 + 1] * y2;
+            v >>= 11;
+            v = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
+            y2 = y1;
+            y1 = (int)v;
+            out[f * 14 + k] = (s16)v;
+        }
+    }
+}
+
+void fill_ram(u32 seed)
+{
+    Rng rng = { seed };
+
+    for (size_t i = 0; i < sizeof(g_ram); i++) {
+        g_ram[i] = (u8)rng.next();
+    }
+    for (u32 f = 0; f < 4096; f++) {
+        g_ram[f * 8] = (u8)(((rng.next() % 8) << 4) | (rng.next() % 9)); /* predictor 0 to 7, scale 0 to 8 */
+    }
+}
+
+void test_dsp_decoder()
+{
+    s16 ref[100 * 14];
+    float l[160], r[160];
+    snd::DspVoice d;
+    int mismatches = 0;
+    int out_frames = 0;
+    float got[20 * 160];
+    int got_n = 0;
+
+    fill_ram(0x12345678u);
+    d = make_voice(4, 100);
+    ref_decode(4, 100, 0xFFFFFFFFu, d.coef, 0, 0, ref);
+    while (d.state == snd::kStateRun && out_frames < 20) {
+        memset(l, 0, sizeof(l));
+        memset(r, 0, sizeof(r));
+        snd::render(d, g_ram, sizeof(g_ram), 0, l, r);
+        memcpy(got + got_n, l, sizeof(l));
+        got_n += 160;
+        out_frames++;
+    }
+    /* The converter delays by three source samples; at ratio 1.0 it passes the decoded samples through unchanged. */
+    /* The last three decoded samples are never output: the voice stops when it has decoded its last sample, and the
+     * converter is three samples behind (a hold of the last output fills the rest of the frame). */
+    for (int j = 3; j < got_n && j < 1400; j++) {
+        if (got[j] != (float)ref[j - 3]) {
+            if (mismatches == 0) {
+                printf("[selftest] first decoder mismatch at output %d: got %.0f, reference %d\n", j, got[j], ref[j - 3]);
+            }
+            mismatches++;
+        }
+    }
+    printf("[selftest] decoder: %d mismatches, %d AX frames, state %u, cur 0x%X\n", mismatches, out_frames, d.state, d.cur_addr);
+    check(mismatches == 0 && d.state == snd::kStateStop && out_frames == 9,
+          "ADPCM decoder: 1400 samples of random frames (all eight predictors, scales 0 to 8) equal an independent decoder, "
+          "and the one-shot ends after 1400 samples (9 AX frames)");
+    check(d.cur_addr == d.loop_addr, "an ended one-shot parks on its loop address");
+}
+
+void test_dsp_gain()
+{
+    float l[160], r[160], l1[160], r1[160];
+    snd::DspVoice d = make_voice(4, 100);
+    snd::DspVoice u = make_voice(4, 100);
+    int bad = 0;
+
+    d.volume = 0x4000;
+    d.mix[snd::kMixL] = 0x8000;
+    d.mix[snd::kMixR] = 0x4000;
+    for (int frame = 0; frame < 3; frame++) {
+        memset(l, 0, sizeof(l));
+        memset(r, 0, sizeof(r));
+        memset(l1, 0, sizeof(l1));
+        memset(r1, 0, sizeof(r1));
+        snd::render(d, g_ram, sizeof(g_ram), 0, l, r);
+        snd::render(u, g_ram, sizeof(g_ram), 0, l1, r1);
+        for (int j = 0; j < 160; j++) {
+            if (l[j] != l1[j] * 0.5f || r[j] != l1[j] * 0.25f) {
+                bad++;
+            }
+        }
+    }
+    check(bad == 0, "gains: envelope 0x4000 with mixer volumes 0x8000 / 0x4000 give 0.5 and 0.25 of the unity output");
+
+    /* Surround is folded into both channels at -3 dB; a bus whose control bit is off is not mixed. */
+    d = make_voice(4, 100);
+    u = make_voice(4, 100);
+    d.mixer_ctrl = snd::kCtrlS;
+    d.mix[snd::kMixS] = 0x8000;
+    d.mix[snd::kMixL] = 0x8000;
+    memset(l, 0, sizeof(l));
+    memset(r, 0, sizeof(r));
+    memset(l1, 0, sizeof(l1));
+    memset(r1, 0, sizeof(r1));
+    snd::render(d, g_ram, sizeof(g_ram), 0, l, r);
+    snd::render(u, g_ram, sizeof(g_ram), 0, l1, r1);
+    bad = 0;
+    for (int j = 0; j < 160; j++) {
+        if (fabsf(l[j] - l1[j] * 0.70710678f) > 1e-3f || l[j] != r[j]) {
+            bad++;
+        }
+    }
+    check(bad == 0, "the surround bus goes to left and right at -3 dB, and a bus with its control bit off adds nothing");
+
+    /* The volume envelope ramps per sample. */
+    d = make_voice(4, 100);
+    d.delta = -0x10;
+    memset(l, 0, sizeof(l));
+    memset(r, 0, sizeof(r));
+    snd::render(d, g_ram, sizeof(g_ram), 0, l, r);
+    u = make_voice(4, 100);
+    memset(l1, 0, sizeof(l1));
+    memset(r1, 0, sizeof(r1));
+    snd::render(u, g_ram, sizeof(g_ram), 0, l1, r1);
+    bad = 0;
+    for (int j = 0; j < 160; j++) {
+        float want = l1[j] * ((float)(0x8000 - 0x10 * j) / 32768.0f);
+
+        if (fabsf(l[j] - want) > 0.01f) {
+            bad++;
+        }
+    }
+    check(bad == 0 && d.volume == 0x8000 - 0x10 * 160, "the volume envelope ramps by its delta per output sample, and the PB sees 160 steps");
+}
+
+void test_dsp_loop_and_pop()
+{
+    float l[160], r[160];
+    snd::DspVoice d = make_voice(4, 3); /* 42 samples, loops back to frame 5 */
+    float got[2 * 160];
+    int got_n = 0;
+    s16 ref_loop[200];
+    int bad = 0;
+
+    d.loop_flag = 1;
+    d.loop_addr = 5 * 16 + 2;
+    d.loop_pred_scale = 0x21; /* not the frame header in ARAM: the loop context has to win for the first frame */
+    d.loop_yn1 = 1234;
+    d.loop_yn2 = -777;
+    for (int frame = 0; frame < 2; frame++) {
+        memset(l, 0, sizeof(l));
+        memset(r, 0, sizeof(r));
+        snd::render(d, g_ram, sizeof(g_ram), 0, l, r);
+        memcpy(got + got_n, l, sizeof(l));
+        got_n += 160;
+    }
+    /* Samples 0..41 are frames 4 to 6; then the voice continues at frame 5 (frames 5 and 6 over and over), every pass
+     * starting with the loop context. */
+    {
+        s16 first[42];
+        s16 body[28];
+
+        ref_decode(4, 3, 0xFFFFFFFFu, d.coef, 0, 0, first);
+        ref_decode(5, 2, 0x21, d.coef, 1234, -777, body);
+        for (int i = 0; i < 42; i++) {
+            ref_loop[i] = first[i];
+        }
+        for (int i = 42; i < 200; i++) {
+            ref_loop[i] = body[(i - 42) % 28];
+        }
+    }
+    for (int j = 3; j < 200; j++) {
+        if (got[j] != (float)ref_loop[j - 3]) {
+            bad++;
+        }
+    }
+    check(bad == 0 && d.state == snd::kStateRun,
+          "a looping voice continues at its loop address with the loop context of the PB (predictor, scale, history), pass after pass");
+
+    /* De-pop: a voice stopped from outside ramps its last output to zero over the next frame instead of a step. */
+    d = make_voice(4, 100);
+    memset(l, 0, sizeof(l));
+    memset(r, 0, sizeof(r));
+    snd::render(d, g_ram, sizeof(g_ram), 0, l, r);
+    snd::begin_pop(d);
+    d.state = snd::kStateStop;
+    memset(l, 0, sizeof(l));
+    memset(r, 0, sizeof(r));
+    snd::render_pop(d, l, r);
+    check(d.last_l == 0.0f && fabsf(l[159]) < 1e-3f && l[0] != 0.0f, "a stopped voice ramps its last output to zero over the next frame (no step)");
+    memset(l, 0, sizeof(l));
+    memset(r, 0, sizeof(r));
+    snd::render_pop(d, l, r);
+    {
+        float sum = 0;
+
+        for (int j = 0; j < 160; j++) {
+            sum += fabsf(l[j]);
+        }
+        check(sum == 0.0f, "and only once");
+    }
+}
+
+/* The timing-only path and the audio path move voices identically: same position, same state, same volume, frame by frame. */
+void test_dsp_timing_equivalence()
+{
+    Rng rng = { 0xC0FFEE11u };
+    int trials = 400;
+    int bad = 0;
+    int ended = 0;
+    int wrapped = 0;
+
+    fill_ram(0x2468ACE1u);
+    for (int t = 0; t < trials && bad < 5; t++) {
+        snd::DspVoice a;
+        snd::DspVoice b;
+        u32 fmt = rng.next() % 4 == 0 ? (rng.next() % 2 ? snd::kFormatPcm16 : snd::kFormatPcm8) : snd::kFormatAdpcm;
+        u32 span = 40 + rng.next() % 3000;
+
+        memset(&a, 0, sizeof(a));
+        a.state = snd::kStateRun;
+        a.format = (u16)fmt;
+        if (fmt == snd::kFormatAdpcm) {
+            /* Sample nibbles only (the two header nibbles of a frame never hold an address the driver uses; they are tested
+             * on their own in test_dsp_header_addresses). */
+            a.cur_addr = ((0x40 + rng.next() % 0x2000) & ~15u) + 2 + rng.next() % 14;
+            a.end_addr = a.cur_addr + span * 2;
+            a.end_addr = (a.end_addr & ~15u) + 2 + rng.next() % 14;
+            a.loop_addr = ((0x40 + rng.next() % 0x2000) & ~15u) + 2 + rng.next() % 14;
+            if (rng.next() % 20 == 0) {
+                a.cur_addr &= ~15u; /* starts on the header nibbles of its frame (nibble 0 or 1) */
+                a.cur_addr += rng.next() % 2;
+            }
+            if (rng.next() % 10 == 0) {
+                a.end_addr = a.cur_addr > 0x80 ? a.cur_addr - 0x40 : 0; /* an end behind the current address */
+            }
+        } else {
+            a.cur_addr = 0x40 + rng.next() % 0x1000;
+            a.end_addr = a.cur_addr + span;
+            a.loop_addr = 0x40 + rng.next() % 0x1000;
+        }
+        a.loop_flag = (u16)(rng.next() % 2);
+        a.ratio = 0x1000 + rng.next() % 0x40000;
+        a.frac = rng.next() & 0xFFFF;
+        a.volume = (u16)(rng.next() % 0x8000);
+        a.delta = (s16)((int)(rng.next() % 0x400) - 0x200);
+        a.mixer_ctrl = 3;
+        a.mix[snd::kMixL] = a.mix[snd::kMixR] = 0x4000;
+        a.pred_scale = (u16)(rng.next() & 0x7F);
+        a.coef[2] = 0x0800;
+        b = a;
+        for (int frame = 0; frame < 200; frame++) {
+            float l[160] = {};
+            float r[160] = {};
+            u32 prev_cur = b.cur_addr;
+
+            if (a.state != snd::kStateRun) {
+                break;
+            }
+            snd::advance_timing(a, 0);
+            snd::render(b, g_ram, sizeof(g_ram), 0, l, r);
+            if (b.cur_addr < prev_cur && b.state == snd::kStateRun) {
+                wrapped++;
+            }
+            if (a.state != b.state || a.cur_addr != b.cur_addr || a.volume != b.volume || (a.state == snd::kStateRun && a.frac != b.frac)) {
+                printf("[selftest] trial %d frame %d: timing path state %u cur 0x%X vol 0x%X frac 0x%X, audio path state %u cur 0x%X vol 0x%X frac 0x%X "
+                       "(format %u loop %u ratio 0x%X end 0x%X loop_addr 0x%X)\n",
+                       t, frame, a.state, a.cur_addr, a.volume, a.frac, b.state, b.cur_addr, b.volume, b.frac, fmt, a.loop_flag, a.ratio,
+                       a.end_addr, a.loop_addr);
+                bad++;
+                break;
+            }
+            if (a.state != snd::kStateRun) {
+                ended++;
+            }
+        }
+    }
+    printf("[selftest] DSP timing equivalence: %d voices, %d ended, %d loop wraps\n", trials, ended, wrapped);
+    check(bad == 0 && ended > 20 && wrapped > 20,
+          "the timing-only path and the audio path move 400 random voices (ADPCM, PCM16, PCM8, loops, ratios 0.06 to 4, ramps) identically, frame by frame");
+}
+
 } // namespace
 
 extern "C" int port_selftest_snd(void)
@@ -400,8 +823,19 @@ extern "C" int port_selftest_snd(void)
     test_acquire();
     test_completions();
     test_byte_order();
+    test_dsp_decoder();
+    test_dsp_gain();
+    test_dsp_loop_and_pop();
+    test_dsp_timing_equivalence();
+    /* The same one-shot, loop and fade checks with the mixer running instead of the timing model. */
+    port_audio_test_mixing(1);
+    AXInit();
+    test_voices();
+    port_audio_test_mixing(0);
     AXInit();
     AXRegisterCallback(saved);
     test_driver();
+    test_shutdown_restart(); /* the title jingle's streams play until here; the next test wants a quiet driver */
+    test_battle_banks();
     return failures;
 }

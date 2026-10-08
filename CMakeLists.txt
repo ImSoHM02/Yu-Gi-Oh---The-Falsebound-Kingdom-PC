@@ -119,9 +119,10 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/pad.c" PROPERTIES COMPILE_D
 # here until it gets the guard. See "int-conversion audit" in prim-handles.md.
 
 # The Konami sound driver (src/sound, C++). It calls AX/AXFX/AR/ARQ/AI/DVD, of which Aurora has only AR/ARQ/DVD,
-# and those complete on the wrong thread or too early for the driver. The port provides a silent host audio
+# and those complete on the wrong thread or too early for the driver. The port provides a host audio
 # (port/docs/sound-host.md): AX voice emulation (src/snd_ax.cpp), DVD reads and ARAM copies with completions
-# on the main thread (src/snd_host.cpp), AI/AXFX stand-ins (src/audio_stubs.c). A host mixer is later work.
+# on the main thread (src/snd_host.cpp), AI/AXFX stand-ins (src/audio_stubs.c); the mixer behind the voices
+# (src/snd_mix.cpp) and the SDL3 output with its WAV dump (src/audio_out.cpp) are in port/docs/audio.md.
 #
 # Two build-time adaptations, neither edits a decomp file:
 #   - the driver's state header is generated with a 32-bit voice handle and host-correct row views
@@ -146,7 +147,11 @@ add_library(decomp_sound STATIC ${SOUND_WRAPPERS})
 set_target_properties(decomp_sound PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 target_link_libraries(decomp_sound PUBLIC decomp_env)
 target_include_directories(decomp_sound BEFORE PRIVATE "${GEN_DIR}/include")
-target_compile_definitions(decomp_sound PRIVATE DVDReadAsyncPrio=port_snd_DVDReadAsyncPrio)
+# fn_800DD3A0 (driver shutdown) waits in a bare loop for voices that only AX frames can free; the console runs those
+# frames from an interrupt. The driver's own definition is renamed and the port defines fn_800DD3A0 around it
+# (snd_host.cpp: port_snd_shutdown_wrapper), see docs/audio.md "Driver shutdown".
+target_compile_definitions(decomp_sound PRIVATE DVDReadAsyncPrio=port_snd_DVDReadAsyncPrio
+                           fn_800DD3A0=port_snd_driver_shutdown)
 # The generated header comes from the same custom command as math.c and debug.c.
 set_source_files_properties(${SOUND_WRAPPERS} PROPERTIES OBJECT_DEPENDS "${GEN_DIR}/include/sound/driver_state.h")
 # CodeWarrior accepts `case -1:` on an unsigned switch value; C++11 calls it a narrowing error.
@@ -165,8 +170,12 @@ endif ()
 # retrace, a few GX calls) and silent stand-ins for AX/AXFX/AI and two ARAM calls. Each file says
 # which parts are real and which are TODO(port-runtime) placeholders.
 add_library(port_sdk STATIC src/sdk_os.c src/sdk_vi.c src/sdk_gx.c src/audio_stubs.c src/port_time.c
-                            src/snd_ax.cpp src/snd_host.cpp)
+                            src/snd_ax.cpp src/snd_mix.cpp src/snd_host.cpp src/audio_out.cpp)
 target_link_libraries(port_sdk PUBLIC decomp_env)
+if (AURORA_LIBS)
+  # audio_out.cpp opens an SDL3 playback device (Aurora's SDL; aurora::core links it publicly).
+  target_link_libraries(port_sdk PUBLIC aurora::core)
+endif ()
 # snd_host.cpp includes the generated host copy of the driver's state header.
 target_include_directories(port_sdk BEFORE PRIVATE "${GEN_DIR}/include")
 set_source_files_properties(src/snd_host.cpp PROPERTIES OBJECT_DEPENDS "${GEN_DIR}/include/sound/driver_state.h")

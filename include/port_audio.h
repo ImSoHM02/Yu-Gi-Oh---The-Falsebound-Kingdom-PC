@@ -1,10 +1,12 @@
 /*
- * Port-side audio host (silent): the AX voice emulation and the completion queue that run the Konami sound
- * driver's own state machines on the main thread. See port/docs/sound-host.md.
+ * Port-side audio host: the AX voice emulation and the completion queue that run the Konami sound driver's own
+ * state machines on the main thread (port/docs/sound-host.md), the mixer behind the voices (snd_mix.cpp) and the
+ * output (audio_out.cpp: SDL3 device, WAV dump). See port/docs/audio.md.
  */
 #ifndef PORT_AUDIO_H
 #define PORT_AUDIO_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -41,6 +43,8 @@ void port_snd_swap_stream_bank(void* bank); /* a 0xE0-byte SndStreamBank */
 uint32_t port_ax_frame_count(void);   /* AX frames run since AXInit */
 uint32_t port_ax_running_voices(void); /* acquired voices whose DSP state is "running" */
 uint32_t port_ax_acquired_voices(void);
+uint32_t port_ax_parked_voices(void);   /* acquired, stopped, priority 1: what the driver leaves behind when it frees a voice */
+uint32_t port_snd_driver_voices(void);  /* slots of the driver's own voice table in use (a sound is playing or fading) */
 
 /*
  * Completion queue (snd_host.cpp): the driver's DVD read callbacks and ARQ callbacks are queued by the host
@@ -56,6 +60,50 @@ void port_snd_on_ax_init(void);
 /* PORT_TRACE_SND=1: print the driver's reads, ARAM transfers and voice events. */
 int port_snd_trace(void);   /* 0 off, 1 events, 2 events and state dumps */
 void port_snd_dump_state(void);
+
+/*
+ * Output (audio_out.cpp).
+ *
+ * A *source* is a producer of interleaved stereo 16-bit frames at a fixed rate. The AX mix is one (opened by AXInit);
+ * the movie player's AI DMA buffers are meant to be another (docs/audio.md, "THP"). Each source feeds its own SDL3
+ * audio stream on the default playback device, which SDL mixes and converts, and optionally a WAV dump.
+ */
+typedef struct PortAudioSource PortAudioSource;
+
+/* Options: mute = no device (a dump still works); wav_path = dump the AX mix there (further sources go to
+ * <path without .wav>.<source>.wav). Call before the game starts. The environment variables PORT_AUDIO=0 and
+ * PORT_AUDIO_WAV=<path> are read when this is not called (and under what it sets). PORT_TURBO=1 runs have no device. */
+void port_audio_configure(int mute, const char* wav_path);
+
+PortAudioSource* port_audio_source_open(const char* name, int rate_hz);
+void port_audio_source_close(PortAudioSource* s);
+void port_audio_source_put(PortAudioSource* s, const int16_t* frames, uint32_t count); /* stereo, interleaved */
+uint32_t port_audio_source_queued_ms(const PortAudioSource* s);                          /* level before the last put */
+
+/* The AX mix: a source at 32 kHz, opened by AXInit. port_audio_mixing() says whether anything listens (a device or a
+ * dump); when it does not, voices only advance in time (snd_dsp.h: advance_timing). One AX frame is 160 samples. */
+void port_audio_ax_open(void);
+void port_audio_ax_close(void);
+int port_audio_mixing(void);
+void port_audio_test_mixing(int on);                              /* self test: run the mixer with no device and no dump */
+void port_audio_ax_frame(const float* left, const float* right); /* 16-bit sample scale, clipped here */
+void port_audio_flush(void);                                      /* end of each retrace: hand the frames over */
+void port_audio_shutdown(void);
+
+typedef struct PortAudioStats {
+    uint64_t ax_frames_mixed;
+    uint64_t frames_put;
+    uint64_t clipped_samples;
+    uint32_t underruns;
+    uint32_t overruns;
+    float peak;
+    float ratio;
+    double queued_ms;
+    int device;
+    int dump;
+} PortAudioStats;
+void port_audio_stats(PortAudioStats* st);
+void port_audio_describe(char* buf, size_t size); /* one line for the status line */
 
 /* Reads of the sound driver served so far (statistics). */
 uint32_t port_snd_dvd_reads(void);

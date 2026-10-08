@@ -60,11 +60,19 @@ BOOL OSDisableInterrupts(void)
     return old;
 }
 
+/* The console takes a pending interrupt the moment interrupts are enabled again. The only one the port models is the
+ * AX frame, and only where code is known to wait for it inside a loop that has no call in it (the sound driver's shutdown,
+ * snd_host.cpp); everywhere else AX frames run from VIWaitForRetrace. */
+extern void port_snd_interrupts_enabled(void);
+
 BOOL OSEnableInterrupts(void)
 {
     BOOL old = interrupts_enabled;
 
     interrupts_enabled = TRUE;
+    if (!old) {
+        port_snd_interrupts_enabled();
+    }
     return old;
 }
 
@@ -73,6 +81,9 @@ BOOL OSRestoreInterrupts(BOOL level)
     BOOL old = interrupts_enabled;
 
     interrupts_enabled = level;
+    if (level && !old) {
+        port_snd_interrupts_enabled();
+    }
     return old;
 }
 
