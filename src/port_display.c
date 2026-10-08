@@ -296,7 +296,10 @@ int port_display_remember_window(void)
 
 void port_display_shutdown(void)
 {
-    if (port_settings_get_int("display.remember_window") && port_display_remember_window()) {
-        port_settings_save();
+    if (port_settings_get_int("display.remember_window")) {
+        port_display_remember_window();
+    }
+    if (port_settings_dirty()) {
+        port_settings_save(); /* what the user changed in the game (the menu, Alt+Enter) is kept */
     }
 }

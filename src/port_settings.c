@@ -27,6 +27,7 @@ typedef struct Entry {
     const PortSettingDef* def;
     Value cur;   /* what the game uses */
     Value saved; /* what the file gets (an environment or command-line override is not in it) */
+    Value filev; /* what the file has now (as loaded or last saved): saved != filev means there is something to write */
     PortSettingSource source;
 } Entry;
 
@@ -265,6 +266,7 @@ void port_settings_define(const PortSettingDef* def)
     e->def = def;
     value_default(def, &e->cur);
     e->saved = e->cur;
+    e->filev = e->cur;
     e->source = PORT_SETTING_FROM_DEFAULT;
     for (i = 0; i < g_pending_count; i++) {
         if (strcmp(g_pending[i].key, def->key) == 0) {
@@ -274,6 +276,7 @@ void port_settings_define(const PortSettingDef* def)
             if (parse_value(def, g_pending[i].text, &v, err, sizeof(err))) {
                 e->cur = v;
                 e->saved = v;
+                e->filev = v;
                 e->source = PORT_SETTING_FROM_FILE;
             } else {
                 fprintf(stderr, "[settings] %s: %s (using the default)\n", port_settings_path(), err);
@@ -431,6 +434,9 @@ int port_settings_set_text(const char* key, const char* text, PortSettingSource 
         return 0;
     }
     commit(e, &v, source, source == PORT_SETTING_FROM_FILE || source == PORT_SETTING_FROM_USER);
+    if (source == PORT_SETTING_FROM_FILE) {
+        e->filev = e->saved;
+    }
     return 1;
 }
 
@@ -584,5 +590,20 @@ int port_settings_save(void)
         }
     }
     fclose(f);
+    for (i = 0; i < g_count; i++) {
+        g_entries[i].filev = g_entries[i].saved;
+    }
     return 1;
+}
+
+int port_settings_dirty(void)
+{
+    int i;
+
+    for (i = 0; i < g_count; i++) {
+        if (!value_equal(g_entries[i].def, &g_entries[i].saved, &g_entries[i].filev)) {
+            return 1;
+        }
+    }
+    return 0;
 }

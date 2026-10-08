@@ -90,7 +90,9 @@ static void test_settings(void)
     port_settings_set_text("selftest.late", "77", PORT_SETTING_FROM_CLI, err, sizeof(err));
     check(port_settings_get_int("selftest.late") == 77 && port_settings_source("selftest.late") == PORT_SETTING_FROM_CLI,
           "a command-line value overrides the saved one");
+    check(port_settings_dirty() == 1, "changes that the file does not have yet are reported");
     check(port_settings_save() == 1, "the file is written");
+    check(port_settings_dirty() == 0, "after a save there is nothing left to write");
     f = fopen(path, "r");
     n = f != NULL ? fread(text, 1, sizeof(text) - 1, f) : 0;
     text[n] = '\0';

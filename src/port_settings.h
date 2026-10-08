@@ -98,6 +98,9 @@ void port_settings_set_path(const char* path);
 const char* port_settings_path(void);
 int port_settings_load(void);
 int port_settings_save(void);
+/* 1 when a setting has a saved value that the file does not have yet (a menu or a key changed it since the file was read or
+ * written). The game saves the file at exit when this is set. */
+int port_settings_dirty(void);
 
 #ifdef __cplusplus
 }
