@@ -30,6 +30,7 @@
 #include "crash_handler.h"
 #include "port_input.h"
 #include "port_loop.h"
+#include "win_console.h"
 
 static void port_log(AuroraLogLevel level, const char* module, const char* message, unsigned int len)
 {
@@ -69,6 +70,7 @@ int main(int argc, char* argv[])
     const char* input_script = NULL;
     int i, code;
 
+    port_attach_console();
     setvbuf(stdout, NULL, _IONBF, 0);
     port_install_crash_handler();
     opt.log_every = 60;

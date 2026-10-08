@@ -241,7 +241,9 @@ if (AURORA_LIBS)
     message(FATAL_ERROR "main.dol not found at ${PORT_DOL}. The port reads game data tables from your own "
                         "GYFEA4 (USA) main.dol: put it at orig/GYFEA4/sys/main.dol or pass -DPORT_DOL=<path>.")
   endif ()
-  add_executable(yugioh_fk src/pc_main.c src/crash_handler.c)
+  # A windowed program (no console window of its own; SDL's WinMain calls Aurora's main). Log output goes to the
+  # pipe or terminal the parent passes (src/win_console.c).
+  add_executable(yugioh_fk WIN32 src/pc_main.c src/crash_handler.c src/win_console.c)
   target_include_directories(yugioh_fk PRIVATE ${AURORA_INCLUDE})
   if (WIN32)
     target_link_libraries(yugioh_fk PRIVATE dbghelp)

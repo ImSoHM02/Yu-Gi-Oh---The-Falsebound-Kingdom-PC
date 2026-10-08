@@ -34,6 +34,8 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 | `--debug-models` | diagnostic: loads every model of `MONSTER.MRG` in turn into slot 0x10 (one per `PORT_DEBUG_MODELS_PERIOD` frames, default 20) and submits its draw in the 3D pass (`port_debug_models.c`) |
 | `--input-script S` | scripted pad input injected below `PADRead`, for example `"400:START,470:DOWN/3"` (`input.md`) |
 
+`yugioh_fk.exe` is a windowed program (GUI subsystem, `src/win_console.c`): starting it opens no console window. Log output goes to the pipe or file the parent passes (scripts and workers capture it as before, exit codes unchanged), or to the terminal it was started from; started from Explorer it has none.
+
 `PORT_TRACE_DVD=1` prints every loader request and every path the disc does not have. `PORT_TRACE_FRAME=1` announces the
 phases of the first frame (for failures that kill the process without a stack). A crash, an `abort()` (Aurora's fatal
 log messages end there) or a CRT invalid-parameter error prints the reason and a symbolised stack (`crash_handler.c`,
