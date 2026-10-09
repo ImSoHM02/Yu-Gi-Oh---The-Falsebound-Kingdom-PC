@@ -34,7 +34,7 @@ static const PortSettingDef k_display_settings[] = {
     { "graphics.filter", PORT_SETTING_ENUM, "Graphics", "Scaling filter", 0, 0, NULL, 0, 0, 0, 0, filter_names,
       "how a fixed internal resolution is scaled to the window; no effect with resolution = window" },
     { "graphics.vsync", PORT_SETTING_BOOL, "Graphics", "VSync", 0, 0, NULL, 0, 0, 0, 0, NULL,
-      "wait for the display's refresh before presenting a frame (the game logic runs at 30 Hz either way); always on when the frame rate is set to display" },
+      "wait for the display's refresh before presenting a frame (the game logic runs at 30 Hz either way); always on in fullscreen and when the frame rate is set to display" },
     { "graphics.msaa", PORT_SETTING_ENUM, "Graphics", "Anti-aliasing (MSAA)", 0, 0, NULL, 0, 0, 0, 0, msaa_names,
       "multisampling of the game's 3D and 2D drawing; read once when the game starts", PORT_SETTING_RESTART },
     { "display.aspect", PORT_SETTING_ENUM, "Display", "Aspect ratio", PORT_ASPECT_43, 0, NULL, 0, 0, 0, 0, aspect_names,
@@ -88,13 +88,58 @@ PortAspect port_display_aspect(void)
     return g_d.aspect;
 }
 
+float port_display_refresh_hz(void)
+{
+    static int forced = -1;
+    static float forced_hz;
+    SDL_Window* w;
+    SDL_DisplayID id;
+    const SDL_DisplayMode* mode;
+
+    if (forced < 0) {
+        const char* v = getenv("PORT_DISPLAY_HZ");
+
+        forced_hz = v != NULL ? (float)atof(v) : 0.0f;
+        forced = forced_hz > 0.0f;
+    }
+    if (forced) {
+        return forced_hz;
+    }
+    w = aurora_get_window();
+    if (w == NULL) {
+        return 0.0f;
+    }
+    id = SDL_GetDisplayForWindow(w);
+    if (id == 0) {
+        return 0.0f;
+    }
+    mode = SDL_GetCurrentDisplayMode(id);
+    if (mode == NULL || mode->refresh_rate <= 0.0f) {
+        mode = SDL_GetDesktopDisplayMode(id);
+    }
+    if (port_debug(PORT_DBG_TRACE_DISPLAY)) {
+        static float last;
+
+        if (mode != NULL && mode->refresh_rate != last) {
+            last = mode->refresh_rate;
+            printf("[display] refresh of display %u: %.3f Hz (%d/%d), mode %dx%d\n", (unsigned)id, (double)mode->refresh_rate,
+                   (int)mode->refresh_rate_numerator, (int)mode->refresh_rate_denominator, mode->w, mode->h);
+        }
+    }
+    return mode != NULL && mode->refresh_rate > 0.0f ? mode->refresh_rate : 0.0f;
+}
+
 static void read_settings(void)
 {
     g_d.generation = port_settings_generation();
     g_d.aspect = (PortAspect)port_settings_get_int("display.aspect");
     g_d.hud = (PortHudAnchor)port_settings_get_int("display.hud_anchor");
     g_d.fullscreen = port_settings_get_int("display.fullscreen");
-    g_d.vsync = port_settings_get_int("graphics.vsync") || port_framegen_wants_vsync(); /* the frame rate "display" is paced by VSync */
+    /* The frame rate "display" is paced by VSync. A fullscreen swapchain is always presented with VSync: without it Aurora picks the
+     * Mailbox mode, and in fullscreen on Windows every present of that mode waited about 25 ms for a free frame (measured on a 59 Hz
+     * monitor: the game thread blocked in aurora_begin_frame, the logic fell to 26 ticks per second; with VSync a present costs
+     * 0.5 ms and the ticks stay at 30.0). port/docs/frame-rate.md, "Fullscreen and display pacing". */
+    g_d.vsync = port_settings_get_int("graphics.vsync") || port_framegen_wants_vsync() || g_d.fullscreen;
     g_d.resolution = port_settings_get_int("graphics.resolution");
     g_d.filter = port_settings_get_int("graphics.filter");
     g_d.width = port_settings_get_int("display.width");

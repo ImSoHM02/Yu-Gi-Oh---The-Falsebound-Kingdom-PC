@@ -58,6 +58,10 @@ void port_display_shutdown(void);
 
 PortAspect port_display_aspect(void);
 
+/* The refresh rate in Hz of the display the window is on right now (the desktop mode: borderless fullscreen and windowed both
+ * run at it), 0 when it is not known. Follows the window from one monitor to another. PORT_DISPLAY_HZ=<hz> overrides it (a test). */
+float port_display_refresh_hz(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -79,7 +79,17 @@ typedef struct PortFramegenStats {
     double tick_max_ms;
     double sub_avg_ms[5];  /* of a present: aurora_begin_frame, patching, GXCallDisplayList, the menu, aurora_end_frame */
     uint64_t late_slots;   /* extra frames that started more than a frame period after their slot */
-    uint64_t skipped;      /* extra frames not started because they would have run over the retrace */
+    uint64_t skipped;      /* extra frames not started because they would have run over the retrace, or left out to let the display catch up */
+    float refresh_hz;      /* the refresh of the display the window is on (0 = unknown) */
+    double nominal_ms;     /* frame period the presents aim at: the setting capped by the refresh (0 = unlimited) */
+    double slot_ms;        /* frame period in force (longer than nominal while the display or GPU holds frames back) */
+    double wait_avg_ms;    /* running average of the wait for a free frame in aurora_begin_frame */
+    uint64_t throttled;    /* presents that waited long for a free frame (each backs the grid off) */
+    uint64_t first_dropped;/* ticks whose first present was left out because it would have delayed the next tick */
+    double gap_avg_ms, gap_sd_ms, gap_max_ms; /* time between the starts of consecutive presents (the evenness of the frames) */
+    double prep_avg_ms, prep_max_ms; /* tick_end: walk, pairing and interpolation set-up of one tick */
+    double prep_walk_ms, prep_pair_ms; /* of which the walk, and the pairing with the set-up of the interpolation */
+    uint64_t gap_long;     /* of those, how many were longer than 1.5 frame periods (a frame the display showed twice) */
 } PortFramegenStats;
 void port_framegen_stats(PortFramegenStats* out);
 

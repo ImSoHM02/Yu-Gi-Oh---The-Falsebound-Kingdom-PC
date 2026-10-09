@@ -35,6 +35,7 @@
 #include <dolphin/gx.h>
 
 #include "port_debug.h"
+#include "port_display.h"
 #include "port_hud_barrier.h"
 #include "port_loop.h"
 #include "port_menu.h"
@@ -1391,8 +1392,23 @@ typedef struct Framegen {
     uint64_t base_ns;     /* start of the tick */
     uint64_t period_ns;   /* its nominal length */
     uint64_t next_ns;     /* when the next extra frame is due (0 = now) */
-    uint64_t cost_ns;     /* running estimate of what one present takes */
-    uint64_t slot_ns;     /* frame period of the target rate (0 = as fast as possible) */
+    int plan_n, plan_j;   /* paced runs with a frame period: frames planned for this tick, and how many slots were used */
+    uint64_t plan_t0, plan_s; /* the time of the tick's first frame and the spacing of the planned ones */
+    double plan_acc;      /* fraction of a frame carried from tick to tick (the rate is not a multiple of 30) */
+    uint64_t cost_ns;     /* running estimate of the work of one present (its time without the wait for a free frame in aurora_begin_frame) */
+    uint64_t slot_ns;     /* frame period in force (0 = as fast as possible): nominal_ns, stretched while the display or GPU holds frames back */
+    uint64_t nominal_ns;  /* frame period of the target rate capped by the display's refresh (0 = no cap: "unlimited") */
+    int fps_mode;         /* 0 fixed rate, FPS_DISPLAY, FPS_UNLIMITED */
+    float refresh_hz;     /* the refresh of the display the window is on (0 = unknown), read every tick */
+    uint64_t wait_ns;     /* running average of the time aurora_begin_frame blocks: Aurora has no free frame because the display (VSync) or the GPU is behind */
+    int calm;             /* presents in a row that did not block */
+    int throttle_skip;    /* the last present blocked for long: the next opportunity is left out so that the queue drains */
+    uint64_t throttled, first_dropped; /* statistics: presents that blocked, first presents left out (never delay a tick) */
+    uint64_t last_present_ns;          /* start of the previous present: the spacing statistics below */
+    double gap_sum, gap_sq, gap_max;   /* milliseconds between the starts of consecutive presents */
+    uint64_t gap_n, gap_long;          /* how many, and how many were longer than 1.5 frame periods */
+    double prep_sum, prep_max;         /* milliseconds tick_end spends walking, pairing and preparing the interpolation of a tick */
+    double prep_walk_sum, prep_pair_sum; /* of which the stream walk, and the pairing with the interpolation set-up */
     int presents_tick;
     int can_present;      /* the tick's stream is ready */
     int first_done;
@@ -1484,10 +1500,39 @@ static void read_settings(void)
         g.hz = 30;
     }
     g.interp = port_settings_get_int("graphics.interpolation");
-    if (idx == FPS_DISPLAY || idx == FPS_UNLIMITED) {
-        g.slot_ns = 0;
+    g.fps_mode = idx == FPS_DISPLAY ? FPS_DISPLAY : (idx == FPS_UNLIMITED ? FPS_UNLIMITED : 0);
+    g.nominal_ns = ~0ull; /* recomputed by update_rate at the next tick (the display may have changed too) */
+}
+
+/*
+ * The frame period the presents follow. A fixed rate above the display's refresh cannot be shown (the compositor drops the frames,
+ * or under VSync every present waits for a vblank and holds the game thread up), so the rate is capped by the refresh of the
+ * display the window is on: 120 on a 59 Hz monitor is 59 Hz. "display" is the refresh itself and follows the window from one
+ * monitor to another. A rate within half a hertz of the refresh is the refresh (60 on a 59.94 Hz display). "unlimited" has no
+ * cap. Called at the start of every held-back tick (reading the display's mode is cheap).
+ */
+static void update_rate(void)
+{
+    float r = port_display_refresh_hz();
+    double hz;
+    uint64_t nominal;
+
+    g.refresh_hz = r;
+    if (g.fps_mode == FPS_UNLIMITED) {
+        nominal = 0;
     } else {
-        g.slot_ns = 1000000000ull / (uint64_t)g.hz;
+        hz = g.fps_mode == FPS_DISPLAY ? (r > 0.0f ? (double)r : 60.0) : (double)g.hz;
+        if (g.fps_mode == 0 && r > 0.0f && hz > (double)r - 0.5) {
+            hz = (double)r;
+        }
+        hz = hz < 30.0 ? 30.0 : hz;
+        nominal = (uint64_t)(1e9 / hz);
+    }
+    if (nominal != g.nominal_ns) {
+        g.nominal_ns = nominal;
+        g.slot_ns = nominal;
+        g.calm = 0;
+        g.next_ns = 0;
     }
 }
 
@@ -1720,6 +1765,20 @@ void port_framegen_stats(PortFramegenStats* out)
     }
     out->late_slots = g.late_slots;
     out->skipped = g.skipped;
+    out->refresh_hz = g.refresh_hz;
+    out->nominal_ms = (double)g.nominal_ns * 1e-6;
+    out->slot_ms = (double)g.slot_ns * 1e-6;
+    out->wait_avg_ms = (double)g.wait_ns * 1e-6;
+    out->throttled = g.throttled;
+    out->first_dropped = g.first_dropped;
+    out->gap_avg_ms = g.gap_n != 0 ? g.gap_sum / (double)g.gap_n : 0.0;
+    out->gap_sd_ms = g.gap_n > 1 ? sqrt(fmax(0.0, g.gap_sq / (double)g.gap_n - (g.gap_sum / (double)g.gap_n) * (g.gap_sum / (double)g.gap_n))) : 0.0;
+    out->gap_max_ms = g.gap_max;
+    out->gap_long = g.gap_long;
+    out->prep_avg_ms = g.tm_ticks != 0 ? g.prep_sum / (double)g.tm_ticks : 0.0;
+    out->prep_max_ms = g.prep_max;
+    out->prep_walk_ms = g.tm_ticks != 0 ? g.prep_walk_sum / (double)g.tm_ticks : 0.0;
+    out->prep_pair_ms = g.tm_ticks != 0 ? g.prep_pair_sum / (double)g.tm_ticks : 0.0;
 }
 
 /* ---- capture ------------------------------------------------------------------------------------------------------------- */
@@ -1778,9 +1837,14 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
         return 0;
     }
     images_tick_finished(g.presents_tick); /* the previous held tick's copies are complete */
+    update_rate();
     if (g.stats_from > 0 && game_frame == g.stats_from) {
         g.present_ms_sum = g.present_ms_max = g.tick_ms_sum = g.tick_ms_max = 0.0;
         g.tm_presents = g.tm_ticks = g.late_slots = g.skipped = 0;
+        g.gap_n = g.gap_long = 0;
+        g.prep_sum = g.prep_max = g.prep_walk_sum = g.prep_pair_sum = 0.0;
+        g.gap_sum = g.gap_sq = g.gap_max = 0.0;
+        g.throttled = g.first_dropped = 0;
         memset(g.sub_ms, 0, sizeof(g.sub_ms));
         g.stats.presents = g.stats.ticks = 0; /* the summary covers the run from this tick on */
     }
@@ -1815,6 +1879,7 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
 void port_framegen_tick_end(int allow_interp)
 {
     Tick* t = g.cur;
+    uint64_t prep0;
 
     if (!g.holding) {
         return;
@@ -1855,10 +1920,12 @@ void port_framegen_tick_end(int allow_interp)
             }
         }
     }
+    prep0 = port_clock_ns();
     t->walk_ok = walk_stream(t, t->data, t->stream_size);
     if (t->walk_ok) {
         classify_refs(t);
     }
+    g.prep_walk_sum += (double)(port_clock_ns() - prep0) * 1e-6;
     if (!t->walk_ok) {
         g.stats.walk_fail++;
         t->nmats = 0;
@@ -1868,7 +1935,10 @@ void port_framegen_tick_end(int allow_interp)
                   g.prev->walk_ok && !(g.fixed_alpha >= 1.0);
     t->pairs = t->moving = t->jumps = t->cut = t->npaired = 0;
     if (g.interp_ok) {
+        uint64_t pp0 = port_clock_ns();
+
         pair_ticks(t, g.prev, &g.tab, &g.tabsize);
+        g.prep_pair_sum += (double)(port_clock_ns() - pp0) * 1e-6;
     } else {
         int i;
 
@@ -1881,6 +1951,12 @@ void port_framegen_tick_end(int allow_interp)
     t->valid = 1;
     g.patched = 0;
     g.can_present = 1;
+    {
+        double ms = (double)(port_clock_ns() - prep0) * 1e-6;
+
+        g.prep_sum += ms;
+        g.prep_max = ms > g.prep_max ? ms : g.prep_max;
+    }
     g.stats.last_stream = (uint32_t)t->stream_size;
     g.stats.last_mats = (uint32_t)t->nmats;
     g.stats.last_pairs = (uint32_t)t->pairs;
@@ -1967,11 +2043,46 @@ static void shot_if_wanted(int index)
     }
 }
 
+/*
+ * aurora_begin_frame blocks while Aurora has no free frame: its worker is still presenting the earlier ones, and under VSync (or
+ * in a fullscreen swapchain) every present waits for a vblank, so the game thread can only run as far ahead as the display lets it.
+ * A wait is the display or the GPU saying "slower": the frame grid backs off (a longer period, 1/16 per blocked present, plus half
+ * of the wait) until the waits stop, and creeps back to the nominal period while they stay away. The waiting present itself is
+ * counted, and the next opportunity is left out when the wait was longer than a frame period, so that the queue drains instead of
+ * a tick being delayed again. The nominal period is the target rate capped by the refresh (update_rate), so with the refresh known
+ * this seldom triggers; it is the safety net for a display that does not run at the rate it reports and for a slow GPU.
+ */
+static void note_wait(uint64_t w)
+{
+    g.wait_ns = (g.wait_ns * 7 + w) / 8;
+    if (g.nominal_ns == 0 || g.turbo || g.test_k > 0) {
+        return;
+    }
+    if (w > 1500000ull && w > g.nominal_ns / 4) {
+        g.slot_ns += g.slot_ns / 16 + w / 2;
+        if (g.slot_ns > g.nominal_ns * 8) {
+            g.slot_ns = g.nominal_ns * 8;
+        }
+        g.calm = 0;
+        g.throttled++;
+        if (w > g.nominal_ns) {
+            g.throttle_skip = 1;
+        }
+    } else if (++g.calm >= 8 && g.slot_ns > g.nominal_ns) {
+        g.slot_ns -= g.slot_ns / 64;
+        if (g.slot_ns < g.nominal_ns) {
+            g.slot_ns = g.nominal_ns;
+        }
+        g.calm = 0;
+    }
+}
+
 /* One frame of the tick's stream at `alpha` through Aurora. Returns 0 when Aurora did not start a frame. */
 static int do_present(double alpha)
 {
     Tick* t = g.cur;
     uint64_t t0 = port_clock_ns(), t1, ta, tb, tc, td, te;
+    int counted = 0;
 
     if (g.drop_tick > 0 && g.game_frame == g.drop_tick && g.presents_tick == 0 && !g.first_done) {
         g.drop_tick = -g.drop_tick; /* once */
@@ -1982,6 +2093,19 @@ static int do_present(double alpha)
         return 0;
     }
     ta = port_clock_ns();
+    note_wait(ta - t0);
+    if (g.last_present_ns != 0 && !counted) {
+        double gap = (double)(t0 - g.last_present_ns) * 1e-6;
+
+        g.gap_n++;
+        g.gap_sum += gap;
+        g.gap_sq += gap * gap;
+        g.gap_max = gap > g.gap_max ? gap : g.gap_max;
+        if (g.slot_ns != 0 && gap * 1e6 > 1.5 * (double)g.nominal_ns) {
+            g.gap_long++;
+        }
+    }
+    g.last_present_ns = t0;
     port_menu_frame_begin(g.game_frame);
     patch_stream(g.fixed_alpha >= 0.0 ? g.fixed_alpha : alpha);
     rewrite_refs(t, g.presents_tick, g.interp_ok);
@@ -2000,7 +2124,11 @@ static int do_present(double alpha)
     g.sub_ms[4] += (double)(te - td) * 1e-6; /* aurora_end_frame: the FIFO drained, the frame submitted and presented */
     g.first_done = 1;
     t1 = port_clock_ns();
-    g.cost_ns = g.cost_ns == 0 ? t1 - t0 : (g.cost_ns * 7 + (t1 - t0)) / 8;
+    {
+        uint64_t work = (t1 - t0) - (ta - t0 < t1 - t0 ? ta - t0 : t1 - t0); /* without the wait for a free frame in aurora_begin_frame */
+
+        g.cost_ns = g.cost_ns == 0 ? work : (g.cost_ns * 7 + work) / 8;
+    }
     {
         double ms = (double)(t1 - t0) * 1e-6;
 
@@ -2008,6 +2136,7 @@ static int do_present(double alpha)
         g.present_ms_sum += ms;
         g.present_ms_max = ms > g.present_ms_max ? ms : g.present_ms_max;
     }
+    g.carry = 0; /* the tick's stream was shown (the first present may have been left out and a later one shown it) */
     g.stats.presents++;
     g.presents_tick++;
     g.stats.presents_last_tick = g.presents_tick;
@@ -2038,18 +2167,47 @@ int port_framegen_present_first(void)
     if (g.turbo || g.test_k > 0) {
         alpha = g.interp ? 1.0 / (double)test_presents() : 1.0;
     } else {
-        /* The presents sit on a fixed grid of the frame period that runs on across ticks (a tick's first present waits for
-         * its slot, a fraction of a frame at most), so the average rate is the setting's, not a multiple of 30. */
+        /*
+         * The tick's frames are planned together. The number is the rate's: the frame period is not a divisor of the tick (144 Hz is
+         * 4.8 frames per tick), so a fraction is carried from tick to tick (4, 5, 5, 5, 5, ...). The first frame goes out as soon as the
+         * tick is prepared; the others follow at an even spacing so that the last one and the next tick's first one are as far apart as
+         * the rest (the preparation of a tick takes a few milliseconds, which a grid that runs on across ticks lands in the middle of a
+         * slot). Frame j shows alpha = j / n of the way from the previous tick to this one: the steps of the motion are equal in
+         * time however the calls jitter. Without a frame period ("unlimited") frames follow each other as fast as they fit and alpha
+         * is the time elapsed.
+         */
         if (g.slot_ns != 0) {
-            if (g.next_ns == 0 || now > g.next_ns + 2 * g.slot_ns || g.next_ns > now + 2 * g.slot_ns) {
-                g.next_ns = now;
+            int n;
+
+            g.plan_acc += (double)g.period_ns / (double)g.slot_ns;
+            n = (int)g.plan_acc;
+            if (n > 64) {
+                n = 64;
             }
-            if (g.next_ns > now) {
-                port_sleep_until_ns(g.next_ns);
-                now = port_clock_ns();
+            g.plan_acc -= (double)n;
+            if (g.plan_acc > 2.0) {
+                g.plan_acc = 2.0;
             }
+            g.plan_n = n;
+            g.plan_j = 0;
+            g.plan_t0 = now;
+            g.plan_s = n > 0 ? g.period_ns / (uint64_t)n : g.period_ns;
+            g.next_ns = n > 1 ? now + g.plan_s : 0;
+            if (n == 0) {
+                return 0; /* the display cannot take a frame every tick: this one is not shown */
+            }
+            alpha = g.interp ? 0.0 : 1.0;
+        } else {
+            alpha = alpha_now(now);
         }
-        alpha = alpha_now(now);
+        /* The first present obeys the same rule as the others: it never delays the next tick. Its time (and, if the display held the
+         * last one back for long, the wait for it) must fit in the tick, else the frame is left out (the previous picture stays up). */
+        if (g.throttle_skip || now + g.cost_ns > g.base_ns + g.period_ns + 1000000ull) {
+            g.throttle_skip = 0;
+            g.first_dropped++;
+            g.plan_j = g.slot_ns != 0 ? 1 : 0;
+            return 0;
+        }
     }
     ok = do_present(alpha);
     if (!ok) {
@@ -2059,12 +2217,7 @@ int port_framegen_present_first(void)
     }
     g.carry = 0;
     if (g.slot_ns != 0 && !(g.turbo || g.test_k > 0)) {
-        uint64_t after = port_clock_ns();
-
-        g.next_ns += g.slot_ns;
-        if (g.next_ns + g.slot_ns < after) {
-            g.next_ns = after;
-        }
+        g.plan_j = 1;
     }
     return 1;
 }
@@ -2088,21 +2241,43 @@ void port_framegen_wait(uint64_t deadline_ns)
     }
     for (;;) {
         uint64_t now = port_clock_ns();
+        double alpha;
 
         if (now >= deadline_ns) {
             return;
         }
-        if (g.next_ns > now) {
-            port_sleep_until_ns(g.next_ns < deadline_ns ? g.next_ns : deadline_ns);
-            continue;
+        if (g.slot_ns != 0) {
+            /* the tick's planned frames (port_framegen_present_first): frame j is due at plan_t0 + j * plan_s */
+            if (g.plan_j >= g.plan_n) {
+                port_sleep_until_ns(deadline_ns);
+                return;
+            }
+            g.next_ns = g.plan_t0 + (uint64_t)g.plan_j * g.plan_s;
+            if (now > g.next_ns + g.plan_s) {
+                g.skipped++; /* a whole spacing late (the display or the machine stalled): drop the frame, never burst to catch up */
+                g.late_slots++;
+                g.plan_j++;
+                continue;
+            }
+            if (g.next_ns > now) {
+                port_sleep_until_ns(g.next_ns < deadline_ns ? g.next_ns : deadline_ns);
+                continue;
+            }
         }
         if (now + g.cost_ns > deadline_ns + 1000000ull) {
             g.skipped++;
             port_sleep_until_ns(deadline_ns); /* would run over the retrace */
             return;
         }
-        if (g.slot_ns != 0 && now > g.next_ns + g.slot_ns) {
-            g.late_slots++;
+        if (g.throttle_skip) {
+            g.throttle_skip = 0; /* the display held the last present back for long: leave this slot out, let the queue drain */
+            g.skipped++;
+            if (g.slot_ns != 0) {
+                g.plan_j++;
+            } else {
+                port_sleep_until_ns(now + 1000000ull);
+            }
+            continue;
         }
         if (!pump()) {
             g.fail_tick = 1;
@@ -2110,18 +2285,14 @@ void port_framegen_wait(uint64_t deadline_ns)
             return;
         }
         now = port_clock_ns();
-        if (!do_present(alpha_now(now))) {
+        alpha = g.slot_ns != 0 ? (g.interp ? (double)g.plan_j / (double)g.plan_n : 1.0) : alpha_now(now);
+        if (!do_present(alpha)) {
             g.fail_tick = 1;
             port_sleep_until_ns(deadline_ns);
             return;
         }
         if (g.slot_ns != 0) {
-            uint64_t after = port_clock_ns();
-
-            g.next_ns += g.slot_ns;
-            if (g.next_ns + g.slot_ns < after) {
-                g.next_ns = after; /* fell behind: do not burst */
-            }
+            g.plan_j++;
         }
     }
 }

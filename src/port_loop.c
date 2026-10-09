@@ -432,6 +432,7 @@ int port_run_game(const PortRunOptions* opt)
     int next_shot = 0;
     uint64_t t_start;
     uint64_t t_last_log;
+    uint64_t last_presents = 0;
 
     skip_prim_flush = opt->skip_prim_flush;
     skip_text = opt->skip_text;
@@ -710,6 +711,12 @@ int port_run_game(const PortRunOptions* opt)
                            (unsigned long long)fs.presents, (unsigned long long)fs.ticks, fs.presents_last_tick, fs.last_stream,
                            fs.last_mats, fs.last_pairs, fs.last_moving, fs.last_jumps, fs.last_cut ? " (a cut)" : "",
                            (unsigned long long)fs.walk_fail, (unsigned long long)fs.patched);
+                    printf("[port]   pacing: display %.2f Hz, target %.2f ms (%.1f fps), period in force %.2f ms, %.1f frames/s shown over these ticks, "
+                           "begin_frame wait %.2f ms, %llu presents waited, %llu left out\n",
+                           (double)fs.refresh_hz, fs.nominal_ms, fs.nominal_ms > 0.0 ? 1000.0 / fs.nominal_ms : 0.0, fs.slot_ms,
+                           (double)(fs.presents - last_presents) * 1e9 / (double)(now - t_last_log), fs.wait_avg_ms,
+                           (unsigned long long)fs.throttled, (unsigned long long)(fs.skipped + fs.first_dropped));
+                    last_presents = fs.presents;
                 }
             }
             t_last_log = now;
@@ -743,6 +750,13 @@ int port_run_game(const PortRunOptions* opt)
             printf("[port]   timing: a present takes %.2f ms on average (worst %.1f), the game's own tick %.2f ms (worst %.1f); %llu frames started late, %llu skipped for the retrace\n",
                    fs.present_avg_ms, fs.present_max_ms, fs.tick_avg_ms, fs.tick_max_ms, (unsigned long long)fs.late_slots,
                    (unsigned long long)fs.skipped);
+            printf("[port]   spacing of the presents: %.2f ms on average, standard deviation %.2f, longest %.1f; %llu gaps over 1.5 frame periods\n",
+                   fs.gap_avg_ms, fs.gap_sd_ms, fs.gap_max_ms, (unsigned long long)fs.gap_long);
+            printf("[port]   preparing a tick (stream walk, pairing, interpolation set-up) takes %.2f ms on average (worst %.1f): the walk %.2f, the pairing %.2f\n", fs.prep_avg_ms,
+                   fs.prep_max_ms, fs.prep_walk_ms, fs.prep_pair_ms);
+            printf("[port]   pacing at the end: display %.2f Hz, target period %.2f ms, in force %.2f ms, begin_frame wait %.2f ms; %llu presents waited for a free frame, %llu first presents left out, %llu frames left out in the waits\n",
+                   (double)fs.refresh_hz, fs.nominal_ms, fs.slot_ms, fs.wait_avg_ms, (unsigned long long)fs.throttled,
+                   (unsigned long long)fs.first_dropped, (unsigned long long)fs.skipped);
             {
                 const AuroraStats* as = aurora_get_stats();
 
