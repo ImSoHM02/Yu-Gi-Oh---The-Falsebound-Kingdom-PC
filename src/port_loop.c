@@ -50,6 +50,7 @@
 #include "port_debug.h"
 #include "port_display.h"
 #include "port_display_gx.h"
+#include "port_framegen.h"
 #include "port_input.h"
 #include "port_menu.h"
 #include "port_screenshot.h"
@@ -314,7 +315,7 @@ static void port_debug_seed(int frame)
 
 static void gx_sync(int frame, const char* phase)
 {
-    if (gx_sync_enabled()) {
+    if (gx_sync_enabled() && !port_framegen_holding()) { /* a held-back tick has nothing in Aurora to drain */
         AuroraGXSync();
         printf("[sync] frame %d after %s\n", frame, phase);
     }
@@ -383,38 +384,45 @@ static void flush_pass(int pass)
     fn_800A1A44(pass);
 }
 
-/* Host events. Returns 0 when the window was closed. `suspended` tracks Aurora's pause (focus loss). */
-static int pump_events(int* suspended)
+/* Host events. Returns 0 once the window was closed. Aurora's pause (focus loss) is tracked in g_suspended. The frame
+ * generation layer pumps events too, between the game's ticks (port_framegen.c), so the state lives here and not in the loop. */
+static int g_suspended;
+static int g_window_closed;
+
+int port_loop_pump_events(void)
 {
     const AuroraEvent* event = aurora_update();
-    int alive = 1;
 
     for (; event != NULL && event->type != AURORA_NONE; ++event) {
         port_display_handle_event(event); /* Alt+Enter / F11, window moves and resizes */
         port_menu_handle_event(event);    /* the menu's toggle key */
         switch (event->type) {
         case AURORA_EXIT:
-            alive = 0;
+            g_window_closed = 1;
             break;
         case AURORA_PAUSED:
-            *suspended = 1;
+            g_suspended = 1;
             break;
         case AURORA_UNPAUSED:
-            *suspended = 0;
+            g_suspended = 0;
             port_vi_resync();
             break;
         default:
             break;
         }
     }
-    return alive;
+    return !g_window_closed;
+}
+
+int port_loop_suspended(void)
+{
+    return g_suspended;
 }
 
 int port_run_game(const PortRunOptions* opt)
 {
     int snapshot_valid = 0; /* the previous frame was captured into the snapshot texture */
     int disc_error = 0;     /* the disc error screen is up (sound paused) */
-    int suspended = 0;
     int game_frame = 0;     /* completed game frames */
     int next_shot = 0;
     uint64_t t_start;
@@ -450,10 +458,12 @@ int port_run_game(const PortRunOptions* opt)
     for (;;) {
         int disc;
         int paused;
+        int held;               /* frame generation: this tick's GX commands are held back and presented by port_framegen.c */
+        int plain_frame = 1;    /* the tick is a normal game frame (not the pause or disc error screens): interpolation is allowed */
         u32 start_retrace;
         u32 elapsed;
 
-        if (!pump_events(&suspended)) {
+        if (!port_loop_pump_events()) {
             printf("[port] window closed after %d frames\n", game_frame);
             break;
         }
@@ -471,14 +481,24 @@ int port_run_game(const PortRunOptions* opt)
         }
         port_display_set_scene(g_sys.cur_scene);
         port_display_begin_frame(game_frame); /* settings that changed since the last frame (fullscreen, window size, aspect mode) */
-        if (suspended || !aurora_begin_frame()) {
+        if (port_loop_suspended()) {
             /* Window minimised or Aurora paused: the game does not advance. */
             port_sleep_until_ns(port_clock_ns() + 8000000ull);
             port_vi_resync();
             continue;
         }
-
-        port_menu_frame_begin(game_frame); /* frame timing for the Developer tab and the overlay */
+        /* A frame rate above 30: the tick's commands are held back and presented later, in more than one frame; Aurora's frame
+         * is started by the presents (port_framegen.c). At 30 Hz the tick draws live exactly as it always did. */
+        held = port_framegen_tick_begin(game_frame, g_sys.cur_scene, g_sys.min_retraces);
+        if (!held) {
+            if (!aurora_begin_frame()) {
+                /* Window minimised or Aurora paused: the game does not advance. */
+                port_sleep_until_ns(port_clock_ns() + 8000000ull);
+                port_vi_resync();
+                continue;
+            }
+            port_menu_frame_begin(game_frame); /* frame timing for the Developer tab and the overlay */
+        }
         /* Scripted input (--input-script) goes in below PADRead, at the PAD source, before the game reads the pads. */
         port_input_begin_frame(game_frame);
         port_autoplay_frame(game_frame); /* --autoplay: a controller process answers with the pad (dev tool, off by default) */
@@ -518,6 +538,7 @@ int port_run_game(const PortRunOptions* opt)
     again:
         if (disc_error) {
             /* Disc error screen: no game logic, the scene is not drawn. */
+            plain_frame = 0;
             fn_8009E150();
             if (disc < 0 || disc == 1) {
                 fn_800CA3C4();
@@ -537,6 +558,7 @@ int port_run_game(const PortRunOptions* opt)
             }
         } else if (paused) {
             /* Pause screen: START unpauses. */
+            plain_frame = 0;
             fn_8009E150();
             if (disc >= 0 && disc != 1) {
                 fn_800CA43C();
@@ -638,12 +660,21 @@ int port_run_game(const PortRunOptions* opt)
         fn_8009E100();
         gx_sync(game_frame, "XFB copy");
         TRACE0("before end_frame");
-        port_menu_frame_draw(game_frame); /* the ImGui menu: drawn by Aurora on the swapchain after the game's picture, outside the GX state */
-        aurora_end_frame();
-        port_menu_frame_end();
+        if (held) {
+            /* Frame generation: the tick's commands are complete. Present the first frame of the tick now; the game's retrace
+             * waits below present the others (their time is the time the original spent idle). */
+            port_framegen_tick_end(plain_frame);
+            port_framegen_present_first();
+            port_framegen_wait_arm(1);
+        } else {
+            port_menu_frame_draw(game_frame); /* the ImGui menu: drawn by Aurora on the swapchain after the game's picture, outside the GX state */
+            aurora_end_frame();
+            port_menu_frame_end();
+        }
         TRACE0("after end_frame");
         fn_8009D99C();
         elapsed = fn_8009E094(start_retrace);
+        port_framegen_wait_arm(0);
         fn_8009D924(fn_8009D8B4() ? 0 : elapsed);
         fn_8009D8D4(fn_8009D8F4());
         fn_8009D948();
@@ -664,6 +695,18 @@ int port_run_game(const PortRunOptions* opt)
                    (unsigned)port_snd_driver_voices(), (unsigned)port_ax_parked_voices(), (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), port_snd_dvd_read_ms_max(),
                    audio_line, lbl_801D1078[0], lbl_801D1078[0] != 0 ? fn_800CB738() : -1,
                    game_dvd.head != NULL ? "busy" : "idle");
+            {
+                PortFramegenStats fs;
+
+                port_framegen_stats(&fs);
+                if (fs.ticks != 0) {
+                    printf("[port]   frame generation: %llu presents for %llu ticks (%d in the last), stream %u bytes, %u matrices, %u paired, "
+                           "%u moving, %u refused as jumps%s, %llu walk failures, %llu matrices written\n",
+                           (unsigned long long)fs.presents, (unsigned long long)fs.ticks, fs.presents_last_tick, fs.last_stream,
+                           fs.last_mats, fs.last_pairs, fs.last_moving, fs.last_jumps, fs.last_cut ? " (a cut)" : "",
+                           (unsigned long long)fs.walk_fail, (unsigned long long)fs.patched);
+                }
+            }
             t_last_log = now;
         }
         while (next_shot < opt->shot_count && opt->shot_frames[next_shot] <= game_frame) {

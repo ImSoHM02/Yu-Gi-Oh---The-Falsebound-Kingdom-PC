@@ -29,6 +29,12 @@ typedef struct PortRunOptions {
     const char* movie_file;  /* diagnostic (--movie-file, PORT_MOVIE_FILE): the disc path the title plays as its opening movie, e.g. Movie/fka_trial.thp (thp_host.c) */
 } PortRunOptions;
 
+/* Host events (Aurora's update, the display and menu hooks, window close and focus loss). Returns 0 once the window was closed.
+ * The loop calls it once per game tick; the frame generation layer calls it between ticks (port_framegen.c). */
+int port_loop_pump_events(void);
+/* 1 while Aurora is paused (the window lost focus or is minimised): the game does not advance. */
+int port_loop_suspended(void);
+
 /* Runs the game: game_init(), then one iteration of the original loop per displayed frame. Returns when the
  * window is closed or a limit of `opt` is reached; the process exit code (0 = ran to a limit or was closed). */
 int port_run_game(const PortRunOptions* opt);
@@ -46,6 +52,8 @@ int port_selftest(void);
 int port_selftest_tpl(void);
 /* The display part: the settings store and the HUD anchoring rule (port_selftest_display.c). */
 int port_selftest_display(void);
+/* The frame generation part: interpolation math, command stream walk and pairing (port_selftest_framegen.c). */
+int port_selftest_framegen(void);
 /* The input part (port_selftest_input.c) and the host audio part (port_selftest_snd.cpp). */
 int port_selftest_input(void);
 int port_selftest_snd(void);

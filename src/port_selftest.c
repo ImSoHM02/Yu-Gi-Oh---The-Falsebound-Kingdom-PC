@@ -214,6 +214,7 @@ int port_selftest(void)
     failures += port_selftest_thp();   /* port_selftest_thp.c */
     failures += port_selftest_tables(); /* port_selftest_tables.c */
     failures += port_selftest_display(); /* port_selftest_display.c */
+    failures += port_selftest_framegen(); /* port_selftest_framegen.c */
     failures += port_selftest_input(); /* port_selftest_input.c */
     failures += port_selftest_menu();  /* port_selftest_menu.c */
     failures += port_selftest_snd();   /* port_selftest_snd.cpp (last: it runs the sound driver forward in time) */

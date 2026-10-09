@@ -616,14 +616,34 @@ void draw_audio_tab()
 
 void draw_enhancements_tab()
 {
-    section("Enhancements");
+    section("Frame rate");
+    setting_enum("graphics.fps");
+    {
+        bool fast = port_settings_get_int("graphics.fps") != 0;
+
+        if (!fast) {
+            ImGui::BeginDisabled();
+        }
+        setting_bool("graphics.interpolation");
+        if (!fast) {
+            ImGui::EndDisabled();
+            tooltip("Only used with a frame rate above 30.");
+        }
+    }
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("Coming later: frame rate (the game logic keeps its 30 Hz; frames in between would be interpolated), "
-                        "cheats and gameplay tweaks. Nothing here does anything yet; options will appear in this tab as the "
-                        "features are built.");
+    ImGui::TextDisabled("The game's logic, sound and timing always run at the original 30 ticks per second. Above 30, the frames "
+                        "between two ticks are the last tick drawn again with the movement interpolated, so the picture is smooth "
+                        "but one tick (33 ms) behind the game. With interpolation off they are exact repeats of the latest tick. "
+                        "Display follows the monitor (VSync is turned on for it); unlimited draws as fast as the machine allows.");
     ImGui::PopTextWrapPos();
-    ImGui::Spacing();
-    ImGui::BulletText("Frame rate: coming later");
+    {
+        PortMenuFrameStats st;
+
+        port_menu_frame_stats(&st);
+        ImGui::TextDisabled("Showing %.1f frames per second; the game runs 30 ticks per second.", st.fps);
+    }
+
+    section("Cheats");
     ImGui::BulletText("Cheats: coming later");
 }
 

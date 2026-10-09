@@ -16,6 +16,7 @@
 
 #include "port_debug.h"
 #include "port_display_gx.h"
+#include "port_framegen.h"
 #include "port_settings.h"
 
 /* ---- settings ---------------------------------------------------------------------------------------- */
@@ -33,7 +34,7 @@ static const PortSettingDef k_display_settings[] = {
     { "graphics.filter", PORT_SETTING_ENUM, "Graphics", "Scaling filter", 0, 0, NULL, 0, 0, 0, 0, filter_names,
       "how a fixed internal resolution is scaled to the window; no effect with resolution = window" },
     { "graphics.vsync", PORT_SETTING_BOOL, "Graphics", "VSync", 0, 0, NULL, 0, 0, 0, 0, NULL,
-      "wait for the display's refresh before presenting a frame (the game logic runs at 30 Hz either way)" },
+      "wait for the display's refresh before presenting a frame (the game logic runs at 30 Hz either way); always on when the frame rate is set to display" },
     { "graphics.msaa", PORT_SETTING_ENUM, "Graphics", "Anti-aliasing (MSAA)", 0, 0, NULL, 0, 0, 0, 0, msaa_names,
       "multisampling of the game's 3D and 2D drawing; read once when the game starts", PORT_SETTING_RESTART },
     { "display.aspect", PORT_SETTING_ENUM, "Display", "Aspect ratio", PORT_ASPECT_43, 0, NULL, 0, 0, 0, 0, aspect_names,
@@ -93,7 +94,7 @@ static void read_settings(void)
     g_d.aspect = (PortAspect)port_settings_get_int("display.aspect");
     g_d.hud = (PortHudAnchor)port_settings_get_int("display.hud_anchor");
     g_d.fullscreen = port_settings_get_int("display.fullscreen");
-    g_d.vsync = port_settings_get_int("graphics.vsync");
+    g_d.vsync = port_settings_get_int("graphics.vsync") || port_framegen_wants_vsync(); /* the frame rate "display" is paced by VSync */
     g_d.resolution = port_settings_get_int("graphics.resolution");
     g_d.filter = port_settings_get_int("graphics.filter");
     g_d.width = port_settings_get_int("display.width");

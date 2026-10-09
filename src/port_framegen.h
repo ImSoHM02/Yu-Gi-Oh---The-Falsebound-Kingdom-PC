@@ -1,0 +1,93 @@
+/*
+ * Frame generation: more presented frames than game ticks (port/docs/frame-rate.md).
+ *
+ * The game's logic and drawing stay at their original 30 Hz (two virtual retraces per tick). With a frame rate above 30 the
+ * port holds back each tick's GX commands (the stream Aurora's GX calls write, a real GX hardware command stream), takes them
+ * out of Aurora's FIFO buffer at the end of the tick, and presents them several times: the later presents in a tick's
+ * 33 ms interval are the same stream with the matrices (model-view, normal, projection) interpolated between the previous
+ * tick's and this tick's values, so the picture moves smoothly in between. The game never sees any of it: its code runs once
+ * per tick exactly as before, the retrace clock, the audio and the pad polling are not touched.
+ *
+ * port_loop.c drives the per-tick calls; sdk_vi.c's VIWaitForRetrace calls port_framegen_wait instead of sleeping, so the
+ * extra presents fall into the time the original spent idle; the GXDrawDone shim (port_GXDrawDone) is where the tick's
+ * commands are taken.
+ */
+#ifndef PORT_FRAMEGEN_H
+#define PORT_FRAMEGEN_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Registers graphics.fps and graphics.interpolation. Call with the other define functions, before the settings file is read. */
+void port_framegen_define_settings(void);
+
+/* 1 when the frame rate setting asks for VSync as the pacing ("display"): port_display.c turns VSync on for it. */
+int port_framegen_wants_vsync(void);
+
+/*
+ * Start of a game tick (after the host events were pumped, before the game's frame). Returns 1 when this tick is held back and
+ * presented by this layer: the caller must then not call aurora_begin_frame/aurora_end_frame for the tick, and the tick's
+ * commands stay out of Aurora until port_framegen_tick_end. Returns 0 at 30 Hz: the caller runs the tick exactly as it always did.
+ * `min_retraces` is the nominal length of the tick in retraces (2).
+ */
+int port_framegen_tick_begin(int game_frame, int scene, int min_retraces);
+
+/*
+ * End of the tick's drawing (after the XFB copy): takes the rest of the tick's commands, walks them, pairs their matrices with
+ * the previous tick's and prepares the replay. `allow_interp` is 0 for a tick that must be shown as it is (the pause and disc
+ * error screens).
+ */
+void port_framegen_tick_end(int allow_interp);
+
+/* Presents the tick's first frame now (the one that always happens). Returns 0 when Aurora could not start a frame. */
+int port_framegen_present_first(void);
+
+/* Between port_framegen_tick_end and the next tick, the game's retrace waits (VIWaitForRetrace) present frames. */
+void port_framegen_wait_arm(int on);
+
+/* VIWaitForRetrace: waits for deadline_ns (a port_clock_ns value) and presents the extra frames of the tick while it does. */
+void port_framegen_wait(uint64_t deadline_ns);
+/* Unpaced runs (PORT_TURBO): the tick's remaining frames at once, at fixed positions between the two ticks. */
+void port_framegen_wait_turbo(void);
+
+/* GXDrawDone as the game calls it (port/include/dolphin/gx.h redirects it): takes the tick's commands instead of waiting for them. */
+void port_GXDrawDone(void);
+
+/* 1 while a tick is held back (the game is between port_framegen_tick_begin and port_framegen_tick_end). */
+int port_framegen_holding(void);
+
+typedef struct PortFramegenStats {
+    uint64_t ticks;        /* ticks held back and presented by this layer */
+    uint64_t presents;     /* frames presented by it */
+    uint64_t patched;      /* matrices written into replayed frames */
+    uint64_t walk_fail;    /* ticks whose command stream could not be walked (shown as they are) */
+    uint32_t last_stream;  /* bytes of the last tick's stream */
+    uint32_t last_mats;    /* matrices in it */
+    uint32_t last_pairs;   /* of which paired with the previous tick */
+    uint32_t last_moving;  /* of which differ from the previous tick's and are interpolated */
+    uint32_t last_jumps;   /* pairs refused because the matrix jumped (teleport, cut) */
+    int last_cut;          /* the last tick was treated as a scene cut */
+    int fps;               /* the setting: 30 = off, 0 = display / unlimited */
+    int presents_last_tick;
+} PortFramegenStats;
+void port_framegen_stats(PortFramegenStats* out);
+
+/* ---- test hooks (port_selftest_framegen.c) ----------------------------------------------------------------------------------- */
+
+/* Decomposes the 3x3 part of two matrices and interpolates (the math of the replay). `a` and `b` are `nwords` floats (12 = a 3x4
+ * position matrix, 9 = a 3x3 normal matrix). Returns 0 and leaves `out` unset when the pair is refused as a jump. */
+int port_framegen_test_interpolate(const float* a, const float* b, int nwords, float alpha, float* out);
+/* Walks a command stream and reports what it found: the number of matrix writes, DRAWDONE commands and whether it ended cleanly. */
+int port_framegen_test_walk(const uint8_t* stream, uint32_t size, int* mats, int* drawdone);
+/* Walks two command streams and pairs the second one's matrix writes with the first one's: how many were paired, how many of the
+ * pairs move, how many were refused as jumps. Returns 0 if either stream could not be walked. */
+int port_framegen_test_pair(const uint8_t* prev, uint32_t pn, const uint8_t* cur, uint32_t cn, int* pairs, int* moving, int* jumps);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

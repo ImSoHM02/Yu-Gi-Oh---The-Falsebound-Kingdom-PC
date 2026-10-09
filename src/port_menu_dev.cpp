@@ -167,7 +167,7 @@ void dev_draw_overlay()
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
                      ImGuiWindowFlags_NoMove);
-    ImGui::Text("%.1f fps (game frames)", st.fps);
+    ImGui::Text("%.1f fps", st.fps);
     ImGui::Text("frame %.1f ms   work %.1f ms   worst %.1f ms", st.period_ms, st.busy_ms, st.busy_max_ms);
     ImGui::PlotLines("##busy", plot, kHistory, 0, nullptr, 0.0f, 33.3f, ImVec2(220.0f * s, 38.0f * s));
     ImGui::End();
@@ -182,7 +182,8 @@ void draw_developer_tab()
     setting_bool("dev.overlay");
     ImGui::Text("%.1f fps   frame %.1f ms   work %.1f ms   worst of the last 120: %.1f ms", st.fps, st.period_ms, st.busy_ms,
                 st.busy_max_ms);
-    ImGui::TextDisabled("The game logic runs at 30 Hz and the loop is paced to it; \"work\" is the time the frame itself took.");
+    ImGui::TextDisabled("The game logic runs at 30 Hz and the loop is paced to it; with a higher frame rate (Enhancements) the frames in between "
+                        "are presented while the game waits. \"work\" is the time one presented frame itself took.");
     {
         const AuroraStats* a = aurora_get_stats();
 

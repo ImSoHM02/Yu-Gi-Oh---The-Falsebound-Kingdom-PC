@@ -11,6 +11,7 @@
 #include <dolphin/vi.h>
 
 #include "port_audio.h"
+#include "port_framegen.h"
 #include "port_time.h"
 #include "port_vi.h"
 
@@ -89,6 +90,7 @@ void VIWaitForRetrace(void)
 
     port_audio_retrace();
     if (turbo_enabled()) {
+        port_framegen_wait_turbo(); /* frame generation, unpaced: the tick's extra frames at fixed positions (port_framegen.c) */
         port_vi_retrace();
         return;
     }
@@ -97,7 +99,9 @@ void VIWaitForRetrace(void)
         next_retrace_ns = now + PORT_VI_PERIOD_NS;
     }
     if (now < next_retrace_ns) {
-        port_sleep_until_ns(next_retrace_ns);
+        /* The time the original game spent idle. With a frame rate above 30 the extra frames of the tick are presented in it
+         * (port_framegen.c); otherwise this is the plain sleep. The retrace still happens at the same instant. */
+        port_framegen_wait(next_retrace_ns);
     } else if (now - next_retrace_ns > PORT_VI_RESYNC_NS) {
         next_retrace_ns = now;
     }

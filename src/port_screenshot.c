@@ -166,6 +166,7 @@ static int write_png(const char* path, const uint8_t* rgb, int width, int height
 int port_screenshot_png(const char* path)
 {
     FindWindowCtx ctx = { GetCurrentProcessId(), NULL };
+    const char* delay = getenv("PORT_SHOT_DELAY_MS"); /* an unpaced run presents faster than the compositor shows: wait for the last present to appear */
     RECT rc;
     POINT origin = { 0, 0 };
     HDC screen, mem;
@@ -175,6 +176,9 @@ int port_screenshot_png(const char* path)
     uint8_t* rgb;
     int width, height, i, ok = 0, grabbed;
 
+    if (delay != NULL && atoi(delay) > 0) {
+        Sleep((DWORD)atoi(delay));
+    }
     EnumWindows(find_window_cb, (LPARAM)&ctx);
     if (ctx.hwnd == NULL) {
         return 0;

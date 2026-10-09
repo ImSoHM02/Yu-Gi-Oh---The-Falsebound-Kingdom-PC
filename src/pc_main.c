@@ -48,6 +48,7 @@
 #include "port_autoplay.h"
 #include "port_card.h"
 #include "port_display.h"
+#include "port_framegen.h"
 #include "port_input.h"
 #include "port_loop.h"
 #include "port_menu.h"
@@ -122,6 +123,7 @@ int main(int argc, char* argv[])
 
     /* Settings: defaults, then the file, then PORT_* variables, then the flags below (each overrides the one before). */
     port_display_define_settings();
+    port_framegen_define_settings();
     port_card_define_settings();
     port_audio_define_settings();
     port_input_define_settings();
