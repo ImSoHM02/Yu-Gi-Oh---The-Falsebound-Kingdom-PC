@@ -4,7 +4,7 @@ State: the title models, the Team Make Up previews, the battle demo (every arena
 picks), the story map's ground and the first battle draw lit, in colour, with their arenas, and look like Dolphin's
 output where a side by side was possible ("Comparison with Dolphin"). Before, every 3D surface was black or a
 dim tint and the arena and map ground were missing. There were three independent causes, none of them in Aurora's
-lighting shader.
+lighting shader; a fourth (2026-10-10), the camera stack's light save on 64-bit, darkened the map under event dialogs.
 
 ## Causes and fixes
 
@@ -94,6 +94,49 @@ are identical to a build of the same HEAD without the edit; `equiv_check.py --no
 No other colour word in the 3D path is kept in a `u32`: the 2D layer's `u32 color` parameters (HUD, `fn_800A04F4`...) are
 packed 0xRRGGBBAA words that the 2D prims copy as words (those draw correctly), and every 3D colour (`HSD_LightDesc.color`,
 the material, `HSD_TExpCnst` of `fn_8009AA04`, the constants of `HSD_TExpSetReg`, fog) is a `GXColor`.
+
+### 4. The camera stack saved the lights as a console-sized byte blob (map lights lost under event dialogs, by link layout) (2026-10-10)
+
+Symptom (`frame-rate.md`, open point 1 of 2026-10-09): in the story map scene while an event dialog is up (story script ticks
+about 7094 to 7900, again at about 9100 for "Is it an ambush?!"), one build drew the ground black and untextured and the
+buildings flat brown, and another build of the same sources drew them lit but too dark. Which one a build showed depended on
+code and data layout; an unused function flipped it.
+
+Cause: the event script player draws its models between a camera push and pop (`fn_800D176C` in `unit_800CFFBC.c`, every frame
+while an event runs): `fn_80093F48` (camera.c) saves the eight light slots, the event replaces the light set (slot 3 and up),
+and `fn_80093E40` restores each slot with `fn_800A3BB0(i, &save->lights[i])`, which reads the record as a `GameLight*`. The
+record type `CamLightSave` (`include/game/camera.h`) was `u8 data[0x5C]; u8 type; u8 pad[3]`, the console's 0x60 bytes. On
+64-bit `GameLight` holds pointers (`HSD_LightDesc`, two `HSD_WObjDesc`) and is 0xA0 bytes with `type` at 0x88, so the save
+copied only the first 0x60 bytes and the restore read every field past them, `type` among them, from the next record: slot
+i's `type` was byte 0x28 of slot i+1's copy, the low byte of `desc.u`. So
+
+* slot 0 (the map's ambient light) read the sun's `desc.u` (NULL for an infinite light), type 0: the ambient light was
+  removed in every build (the "good" build's darker picture);
+* slot 1 (the sun) read the low byte of `&g_lights[2].u` (slot 2 is a point light): an address in `.bss`. When that byte was
+  0 the sun was removed too and only the point light lit the scene (the black ground); when it was 7 or more,
+  `fn_800A3BB0` returned without touching the slot and the sun survived. `g_lights` at `.data` offset 0x1C2850 in the
+  build of main (`llvm-pdbutil dump -symbols`): 0x1C2850 + 0x1B0 = 0x1C2A00, low byte 0, the black ground; 0x48 bytes of
+  padding in front of `g_lights` moved it to a low byte of 0x50 and reproduced the other picture;
+* slot 2 and the slots past it read their parameters from the wrong place as well (the self test below sees the point
+  light come back wrong).
+
+Not the heap, the stack, timing or ASLR (the experiments of `frame-rate.md` were right to rule them out): the value read is
+the address of a static array, fixed per link.
+
+Fix (decomp side, guarded, GameCube text unchanged): under `#ifdef TARGET_PC` `CamLightSave` has `GameLight`'s members up to
+`type` (`HSD_LightDesc desc; HSD_WObjDesc position, interest;` the parameter union, `u8 type`), so the save copies the same
+fields as on the console (everything before `shadow`) and the restore reads them at the right offsets. camera.c is unchanged.
+`port/src/port_selftest_lights.c` (`--selftest`) checks the offsets against `GameLight` at compile time and runs the event's
+push, light swap and pop on the map's light set (ambient, sun, point): before the fix 2 of its 4 checks fail (ambient and
+point light), after it all pass.
+
+Verified: the build of main (low byte 0) and the shifted build (low byte 0x50) draw ticks 7000, 7500 and 8100 pixel-identical
+with the fix; the map under the event dialog is lit with ambient, sun and point light (`fbkr_shots/fix/frame_07501.png`,
+outside the repository). The 30 Hz story run (21 ticks from 150 to 11800, `--battle 9500`) is pixel-identical to main except
+the ticks with an event dialog over the map (7100 to 7900, 9100). Not compared with Dolphin (the scene needs input); the fix
+follows the console's semantics (all three map lights survive the pop, which is what the console's 0x60 byte copy does).
+No other game struct copies a pointer-bearing struct into a byte blob (grep of `*(Type*) ptr` copies and `u8 x[0x..]`
+members in `include/game`).
 
 ## What was not wrong
 
@@ -189,8 +232,8 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 * `GXSetChanCtrl` with more than four lights (`lightState >> 4`), the per-pixel lighting of Aurora (disabled in the build)
   and spot function `GX_SP_RING*` were not exercised by any scene seen.
 * `--debug-models` still shows none of its models in the title's camera.
-* **The map scene after START BATTLE can draw with its sun light missing, depending on the build** (2026-10-09, found by comparing the 30 Hz path
-  of two builds): ground black and untextured, buildings flat brown, for a few hundred ticks until the next menu. The same sources show it or not
-  according to code layout (an unused function flips it). It is a game-side difference in the light list (the second `HSD_LObjSetupInit` of a frame
-  lacks the sun), not a TEV or Aurora problem. Details, the experiments that ruled things out and next steps: `frame-rate.md`, "State and open points", item 1.
-  It may account for some of the dark 3D pictures of the earlier lighting reports.
+* Fixed 2026-10-10 (cause 4 above): the map scene under an event dialog drew without its sun (black ground) or without its ambient
+  light (too dark), depending on the link layout. The earlier dark 3D of the title models and the Team Make Up previews was causes 1 to 3:
+  the only caller of the camera push (`fn_80093F48`) is the event script draw, the title and intro frames of the story run are
+  pixel-identical before and after the fix, and the Team Make Up menu sets its own lights (`unit_800C204C.c`) without the camera stack
+  (not rerun on screen).
