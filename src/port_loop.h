@@ -64,6 +64,8 @@ int port_selftest_model(void);
 int port_selftest_files(void);
 /* The typed arena and stage tables of src/game/card_tables.c (port_selftest_tables.c); returns the failure count. */
 int port_selftest_tables(void);
+/* The camera stack's light save and restore (port_selftest_lights.c); returns the failure count. */
+int port_selftest_lights(void);
 
 /* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. It also runs the
  * movie player's thread when a callback resumed it (sdk_os.c). */
