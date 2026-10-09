@@ -1402,6 +1402,10 @@ typedef struct Framegen {
     int shot_list[64]; /* PORT_FRAMEGEN_SHOT_FRAMES=a,b,c: single ticks */
     int shot_n;
     int trace;
+    /* timing statistics */
+    double present_ms_sum, present_ms_max, tick_ms_sum, tick_ms_max;
+    uint64_t late_slots, skipped;
+    int drop_tick;        /* PORT_FRAMEGEN_DROP=<tick>: Aurora "refuses" the first present of that tick (tests the carry path) */
 } Framegen;
 
 static Framegen g;
@@ -1421,6 +1425,8 @@ static void read_env(void)
     g.force = v != NULL && v[0] != '\0' && v[0] != '0';
     v = getenv("PORT_FRAMEGEN_K");
     g.test_k = v != NULL ? atoi(v) : 0;
+    v = getenv("PORT_FRAMEGEN_DROP");
+    g.drop_tick = v != NULL ? atoi(v) : 0;
     v = getenv("PORT_FRAMEGEN_ALPHA");
     g.fixed_alpha = v != NULL && v[0] != '\0' ? atof(v) : -1.0;
     v = getenv("PORT_FRAMEGEN_TRACE");
@@ -1519,7 +1525,9 @@ static uint64_t image_ptr(CopyImage* im, int v)
         v = MAXV - 1;
     }
     if (im->ver[v] == NULL) {
-        im->ver[v] = calloc(1, im->bytes != 0 ? im->bytes : 256);
+        /* Aurora reads this memory as an ordinary texture if a replay draws the image before any copy filled it: big enough for
+         * a texture of the screen's size in any format, whatever the copy's own size was. */
+        im->ver[v] = calloc(1, im->bytes > 0x180000u ? im->bytes : 0x180000u);
     }
     return (uint64_t)(uintptr_t)im->ver[v];
 }
@@ -1617,6 +1625,50 @@ static void rewrite_refs(Tick* t, int j, int interp)
     }
 }
 
+/* Test hook: walks `stream`, treats the images it copies into as written by `written_n` replays of an earlier tick, rewrites the
+ * stream for replay `j` and returns the pointers and version words of its copy references in stream order (at most `max`). The
+ * image table is reset first and left empty. Returns the number of references, or -1 if the stream cannot be walked. */
+int port_framegen_test_copy_refs(const uint8_t* stream, uint32_t size, int written_n, int j, int interp, uint64_t* ptrs, uint32_t* vers,
+                                 int* kinds, int* after, int max)
+{
+    Tick t;
+    int i, n, k;
+
+    memset(&t, 0, sizeof(t));
+    tick_reserve(&t, size + 16);
+    memcpy(t.data, stream, size);
+    t.size = t.stream_size = size;
+    g_nimgs = 0;
+    memset(g_imgs, 0, sizeof(g_imgs));
+    if (!walk_stream(&t, t.data, t.stream_size)) {
+        tick_free(&t);
+        return -1;
+    }
+    classify_refs(&t);
+    for (i = 0; i < g_nimgs; i++) {
+        g_imgs[i].written_n = written_n;
+        g_imgs[i].copied_now = 0;
+    }
+    rewrite_refs(&t, j, interp);
+    n = t.nrefs < max ? t.nrefs : max;
+    for (k = 0; k < n; k++) {
+        ptrs[k] = rd64(t.data + t.refs[k].off);
+        vers[k] = t.refs[k].kind == REF_TEX_READ ? rd32(t.data + t.refs[k].off_ver) : 0;
+        kinds[k] = t.refs[k].kind;
+        after[k] = t.refs[k].after_copy;
+    }
+    n = t.nrefs;
+    tick_free(&t);
+    for (i = 0; i < g_nimgs; i++) {
+        for (k = 1; k < MAXV; k++) {
+            free(g_imgs[i].ver[k]);
+        }
+    }
+    g_nimgs = 0;
+    memset(g_imgs, 0, sizeof(g_imgs));
+    return n;
+}
+
 /* Presents per tick in the deterministic (unpaced) mode. */
 static int test_presents(void)
 {
@@ -1638,6 +1690,12 @@ void port_framegen_stats(PortFramegenStats* out)
 {
     *out = g.stats;
     out->fps = g.hz;
+    out->present_avg_ms = g.stats.presents != 0 ? g.present_ms_sum / (double)g.stats.presents : 0.0;
+    out->present_max_ms = g.present_ms_max;
+    out->tick_avg_ms = g.stats.ticks != 0 ? g.tick_ms_sum / (double)g.stats.ticks : 0.0;
+    out->tick_max_ms = g.tick_ms_max;
+    out->late_slots = g.late_slots;
+    out->skipped = g.skipped;
 }
 
 /* ---- capture ------------------------------------------------------------------------------------------------------------- */
@@ -1694,7 +1752,6 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
     g.first_done = 0;
     g.fail_tick = 0;
     g.turbo_done = 0;
-    g.next_ns = 0;
     g.can_present = 0;
     g.wait_armed = 0;
     g.holding = 1;
@@ -1724,6 +1781,12 @@ void port_framegen_tick_end(int allow_interp)
     capture_append();
     g.holding = 0;
     g.stats.ticks++;
+    {
+        double ms = (double)(port_clock_ns() - g.base_ns) * 1e-6;
+
+        g.tick_ms_sum += ms;
+        g.tick_ms_max = ms > g.tick_ms_max ? ms : g.tick_ms_max;
+    }
     t->walk_ok = walk_stream(t, t->data, t->stream_size);
     if (t->walk_ok) {
         classify_refs(t);
@@ -1841,6 +1904,11 @@ static int do_present(double alpha)
     Tick* t = g.cur;
     uint64_t t0 = port_clock_ns(), t1;
 
+    if (g.drop_tick > 0 && g.game_frame == g.drop_tick && g.presents_tick == 0 && !g.first_done) {
+        g.drop_tick = -g.drop_tick; /* once */
+        printf("[framegen] test: the first present of tick %d is refused\n", g.game_frame);
+        return 0;
+    }
     if (!aurora_begin_frame()) {
         return 0;
     }
@@ -1857,6 +1925,12 @@ static int do_present(double alpha)
     }
     t1 = port_clock_ns();
     g.cost_ns = g.cost_ns == 0 ? t1 - t0 : (g.cost_ns * 7 + (t1 - t0)) / 8;
+    {
+        double ms = (double)(t1 - t0) * 1e-6;
+
+        g.present_ms_sum += ms;
+        g.present_ms_max = ms > g.present_ms_max ? ms : g.present_ms_max;
+    }
     g.stats.presents++;
     g.presents_tick++;
     g.stats.presents_last_tick = g.presents_tick;
@@ -1887,6 +1961,17 @@ int port_framegen_present_first(void)
     if (g.turbo || g.test_k > 0) {
         alpha = g.interp ? 1.0 / (double)test_presents() : 1.0;
     } else {
+        /* The presents sit on a fixed grid of the frame period that runs on across ticks (a tick's first present waits for
+         * its slot, a fraction of a frame at most), so the average rate is the setting's, not a multiple of 30. */
+        if (g.slot_ns != 0) {
+            if (g.next_ns == 0 || now > g.next_ns + 2 * g.slot_ns || g.next_ns > now + 2 * g.slot_ns) {
+                g.next_ns = now;
+            }
+            if (g.next_ns > now) {
+                port_sleep_until_ns(g.next_ns);
+                now = port_clock_ns();
+            }
+        }
         alpha = alpha_now(now);
     }
     ok = do_present(alpha);
@@ -1896,7 +1981,14 @@ int port_framegen_present_first(void)
         return 0;
     }
     g.carry = 0;
-    g.next_ns = g.slot_ns != 0 ? now + g.slot_ns : 0;
+    if (g.slot_ns != 0 && !(g.turbo || g.test_k > 0)) {
+        uint64_t after = port_clock_ns();
+
+        g.next_ns += g.slot_ns;
+        if (g.next_ns + g.slot_ns < after) {
+            g.next_ns = after;
+        }
+    }
     return 1;
 }
 
@@ -1928,8 +2020,12 @@ void port_framegen_wait(uint64_t deadline_ns)
             continue;
         }
         if (now + g.cost_ns > deadline_ns + 1000000ull) {
+            g.skipped++;
             port_sleep_until_ns(deadline_ns); /* would run over the retrace */
             return;
+        }
+        if (g.slot_ns != 0 && now > g.next_ns + g.slot_ns) {
+            g.late_slots++;
         }
         if (!pump()) {
             g.fail_tick = 1;

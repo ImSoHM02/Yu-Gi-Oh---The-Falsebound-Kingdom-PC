@@ -19,7 +19,7 @@ patch and no decomp edit.
 | **Settings > Graphics** | aspect ratio (4:3 / wide / stretch), HUD in widescreen (edges / center), fullscreen (borderless; Alt+Enter and F11 too), window size (presets from 640x480 to 2560x1440 and an exact width x height applied with Enter), remember window size and position; internal resolution (window, 1x to 4x of 640x480), scaling filter (bilinear / area), VSync, anti-aliasing (off / 2x / 4x / 8x MSAA, needs a restart); the size of this menu (60 to 250 percent of the automatic size); a line with the window, the render size and the backend | all live except MSAA; all checked |
 | **Settings > Audio** | master volume, mute, music volume, sound-effect volume | live; split by the driver's own voice flags (`audio.md`, "Volume") |
 | **Settings > Controls** | the menu key; pause the pad while the menu is open; open the menu from the gamepad; a table of every GameCube input (A B X Y Z L R START, D-pad, main stick and C-stick directions) with its keyboard / mouse binding and its gamepad binding, click one and press the key, button or stick movement to rebind (Esc cancels, right-click clears); main and C-stick deadzones; reset to defaults | live; saved |
-| **Enhancements** | placeholder: "coming later" for frame rate (30 Hz logic with interpolated frames) and cheats; nothing in it is a control | placeholder |
+| **Enhancements** | frame rate (30, 60, 90, 120, 144, 165, 240, display, unlimited; the game's logic stays at 30 ticks per second and the frames in between are interpolated: `frame-rate.md`), interpolation on or off, a line with the frames per second being shown; cheats are a placeholder | frame rate live; cheats not built |
 | **Mods** | placeholder: "No mods loaded"; the mod loader comes later | placeholder |
 | **Developer** | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
 | **Help** | version (`git describe` at build time), the keys, a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`), the settings file path | |
@@ -39,7 +39,9 @@ Aurora owns the ImGui context. `aurora_initialize` creates it and calls `AuroraC
 `imgui_init`: font, theme, `IniFilename = NULL`, navigation flags); `aurora_begin_frame` runs `ImGui::NewFrame`; `aurora_end_frame`
 freezes the draw data and renders it on the swapchain after the present blit of the game's picture. The port calls
 `port_menu_frame_draw` between the game's last draw call and `aurora_end_frame` (`port_loop.c`), plus `port_menu_frame_begin` /
-`port_menu_frame_end` around the frame for the timing. Consequences:
+`port_menu_frame_end` around the frame for the timing. With a frame rate above 30 (`frame-rate.md`) the loop does not make the frame itself:
+the frame generation layer presents the tick several times, and each presented frame gets its own `port_menu_frame_begin` / `_draw` / `_end`
+(so the menu, its toasts and the overlay run at the presented rate and stay responsive). Consequences:
 
 * the menu is drawn at the window's resolution on top of the finished picture, never through the game's GX state, the widescreen
   projection hook or the HUD deferral (`display.md`); the picture does not change when it opens. Checked: the title's STORY /
@@ -84,6 +86,7 @@ freezes the draw data and renders it on the swapchain after the present blit of 
 | `dev.overlay` | frame-rate overlay | off | `port_menu_dev.cpp` |
 | `dev.screenshot_dir` | folder for Take screenshot (empty: `screenshots` next to the exe) | empty | `port_menu_dev.cpp` |
 | `graphics.resolution`, `graphics.filter`, `graphics.vsync`, `graphics.msaa` | `display.md` | | `port_display.c` |
+| `graphics.fps`, `graphics.interpolation` | `frame-rate.md` | 30 / on | `port_framegen.c` (the menu's Enhancements tab) |
 | `audio.master`, `audio.music`, `audio.sfx`, `audio.mute` | `audio.md`, "Volume" | 100 / 100 / 100 / off | `audio_out.cpp`, `snd_ax.cpp` |
 | `input.key.<slot>`, `input.pad.<slot>`, `input.deadzone`, `input.deadzone_c` | `input.md`, "Bindings as settings" | the default layout | `port_input.c` |
 | `card.dir` | memory card folder (below) | empty | `port_card.c` |
@@ -121,7 +124,8 @@ game. "Reset controls to defaults" asks first.
 
 ## Developer tab
 
-* **Frame statistics**: the menu times each game frame (`port_menu_frame_begin` / `_end` in the loop): frames per second over the
+* **Frame statistics**: the menu times each presented frame (`port_menu_frame_begin` / `_end`; at 30 Hz that is one per game tick, above 30 one per
+  presented frame): frames per second over the
   last 30 frames, the period between frame starts (it includes the pacing sleep: about 33 ms paced, much less unpaced), the frame's
   own work (`aurora_begin_frame` to the end of `aurora_end_frame`) and the worst work time of the last 120 frames, with a graph in the
   overlay. The overlay sits at the top right, below the bar when the menu is open.

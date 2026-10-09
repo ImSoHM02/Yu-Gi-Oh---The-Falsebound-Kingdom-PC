@@ -72,6 +72,13 @@ typedef struct PortFramegenStats {
     int last_cut;          /* the last tick was treated as a scene cut */
     int fps;               /* the setting: 30 = off, 0 = display / unlimited */
     int presents_last_tick;
+    /* timing (milliseconds of the host clock) */
+    double present_avg_ms; /* one present: begin_frame, the replay, the menu, end_frame (Aurora's drain of the stream included) */
+    double present_max_ms;
+    double tick_avg_ms;    /* the game's own tick: from the start of the loop iteration to the end of its drawing */
+    double tick_max_ms;
+    uint64_t late_slots;   /* extra frames that started more than a frame period after their slot */
+    uint64_t skipped;      /* extra frames not started because they would have run over the retrace */
 } PortFramegenStats;
 void port_framegen_stats(PortFramegenStats* out);
 
@@ -82,6 +89,11 @@ void port_framegen_stats(PortFramegenStats* out);
 int port_framegen_test_interpolate(const float* a, const float* b, int nwords, float alpha, float* out);
 /* Walks a command stream and reports what it found: the number of matrix writes, DRAWDONE commands and whether it ended cleanly. */
 int port_framegen_test_walk(const uint8_t* stream, uint32_t size, int* mats, int* drawdone);
+/* Walks a stream, rewrites its EFB copy texture references for replay `j` of a tick (`written_n` replays of the previous tick wrote the
+ * images) and returns the pointers, data version words, kinds (0 read, 1 copy destination, 2 destroy) and after-copy flags of the
+ * references in stream order. Returns their number, or -1 if the stream cannot be walked. */
+int port_framegen_test_copy_refs(const uint8_t* stream, uint32_t size, int written_n, int j, int interp, uint64_t* ptrs, uint32_t* vers,
+                                 int* kinds, int* after, int max);
 /* Walks two command streams and pairs the second one's matrix writes with the first one's: how many were paired, how many of the
  * pairs move, how many were refused as jumps. Returns 0 if either stream could not be walked. */
 int port_framegen_test_pair(const uint8_t* prev, uint32_t pn, const uint8_t* cur, uint32_t cn, int* pairs, int* moving, int* jumps);

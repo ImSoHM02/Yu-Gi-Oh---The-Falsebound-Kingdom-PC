@@ -374,11 +374,69 @@ static void test_pairing(void)
           "pairing: a teleport is refused as a jump");
 }
 
+static void put64(Buf* b, uint64_t v)
+{
+    put32(b, (uint32_t)(v >> 32)), put32(b, (uint32_t)v);
+}
+
+static void aurora_cmd(Buf* b, uint32_t sub)
+{
+    put8(b, 0x50), put16(b, sub);
+}
+
+static void texobj(Buf* b, uint64_t data, uint32_t version)
+{
+    aurora_cmd(b, 0x0030);
+    put8(b, 0);        /* map */
+    put64(b, data);
+    put32(b, 64), put32(b, 64), put32(b, 4), put32(b, 0); /* width, height, format, tlut */
+    put8(b, 0);        /* flags */
+    put32(b, 77);      /* texObjId */
+    put32(b, version);
+}
+
+static void test_copy_refs(void)
+{
+    Buf b = { { 0 }, 0 };
+    uint64_t p[8];
+    uint32_t v[8];
+    int kind[8], after[8];
+    int n;
+    const uint64_t D = 0x0000123456780000ull, S = 0x0000ABCDEF000000ull;
+
+    aurora_cmd(&b, 0x0036), put32(&b, 64), put32(&b, 64), put32(&b, 4), put8(&b, 0); /* GX_AURORA_LOAD_COPY_DST */
+    texobj(&b, D, 500);                                                               /* the previous frame's copy, drawn first */
+    aurora_cmd(&b, 0x0037), put64(&b, D);                                             /* this frame's copy */
+    texobj(&b, D, 501);                                                               /* drawn after the copy (a shadow map) */
+    aurora_cmd(&b, 0x0034), put64(&b, D);                                             /* destroy */
+    texobj(&b, S, 600);                                                               /* an ordinary texture */
+
+    n = port_framegen_test_copy_refs(b.d, b.n, 3, 0, 1, p, v, kind, after, 8);
+    check(n == 5 && kind[0] == 0 && kind[1] == 1 && kind[2] == 0 && kind[3] == 2 && kind[4] == 0 && after[0] == 0 && after[2] == 1,
+          "copy images: the references of a stream (read, copy, read after the copy, destroy, an ordinary texture) are found and classified");
+    check(n == 5 && p[0] == D && p[1] == D && p[2] == D && p[3] == D && p[4] == S && v[0] == 500 && v[2] == 501,
+          "copy images: replay 0 is the game's own buffer, untouched (one replay is the live frame)");
+    n = port_framegen_test_copy_refs(b.d, b.n, 3, 1, 1, p, v, kind, after, 8);
+    check(n == 5 && p[1] != D && p[1] != 0 && p[2] == p[1] && p[3] == p[1] && p[4] == S && v[4] == 600,
+          "copy images: replay 1 copies into its own version, draws it after the copy, destroys it, and leaves other textures alone");
+    check(n == 5 && p[0] == p[1] && p[0] != D, "copy images: replay 1 reads what replay 1 of the previous tick wrote (version 1), and then writes it");
+    check(n == 5 && v[0] != 500 && v[2] != 501, "copy images: the texture's data version changes with the pointer, so that Aurora rebinds");
+    n = port_framegen_test_copy_refs(b.d, b.n, 3, 3, 1, p, v, kind, after, 8);
+    check(n == 5 && p[0] != p[1] && p[1] != D && p[0] != D, "copy images: with fewer versions written than replays, the read takes the last written one");
+    /* not interpolated (the pause screen): replay 1 reads version 2 (the last one written) although it writes version 1; replay 2
+     * reads version 2 as well, and now it is the version it writes */
+    n = port_framegen_test_copy_refs(b.d, b.n, 3, 1, 0, p, v, kind, after, 8);
+    check(n == 5 && p[0] != p[1] && p[0] != D && p[1] != D, "copy images: a tick that is not interpolated reads the last version written, not its own replay's");
+    n = port_framegen_test_copy_refs(b.d, b.n, 3, 2, 0, p, v, kind, after, 8);
+    check(n == 5 && p[0] == p[1] && p[0] != D, "copy images: ...in every replay (replay 2 reads version 2, which it also writes)");
+}
+
 int port_selftest_framegen(void)
 {
     failures = 0;
     test_math();
     test_walk();
     test_pairing();
+    test_copy_refs();
     return failures;
 }

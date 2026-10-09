@@ -8,9 +8,10 @@
  *     XFB to the VI),
  *   - the DVD loader step (port_dvd_pump) where the original resumed the loader thread,
  *   - the host clock behind VIWaitForRetrace (sdk_vi.c): a game frame is still 2 virtual retraces of 1/60 s,
- *     so logic and rendering stay at 30 Hz. Each game frame is presented once; interpolation and an uncapped
- *     frame rate are later work and need the render passes split from the state they mutate
- *     (docs/game-structs.md section 2).
+ *     so logic and rendering stay at 30 Hz. At 30 Hz each game frame is presented once, live, as it always was. With a
+ *     frame rate above 30 the tick's GX commands are held back and the frame generation layer presents them more
+ *     than once, with interpolated matrices, in the time the original spent waiting for the retraces
+ *     (port_framegen.c, port/docs/frame-rate.md); the game's own code runs once per tick, in the same order.
  *
  * The body below must follow main.c if that file changes; it is a deliberate copy because the original
  * loop has no hook points and may not be edited.
@@ -726,8 +727,19 @@ int port_run_game(const PortRunOptions* opt)
     {
         double secs = (double)(port_clock_ns() - t_start) * 1e-9;
 
+        PortFramegenStats fs;
+
         printf("[port] ran %d frames in %.2f s (%.2f frames/s), final scene %d, retrace count %u\n", game_frame, secs,
                secs > 0 ? game_frame / secs : 0.0, g_sys.cur_scene, (unsigned)VIGetRetraceCount());
+        port_framegen_stats(&fs);
+        if (fs.ticks != 0) {
+            printf("[port] frame generation: %llu frames presented for %llu ticks (%.2f per tick), %llu matrices interpolated, %llu streams not walked\n",
+                   (unsigned long long)fs.presents, (unsigned long long)fs.ticks, (double)fs.presents / (double)fs.ticks,
+                   (unsigned long long)fs.patched, (unsigned long long)fs.walk_fail);
+            printf("[port]   timing: a present takes %.2f ms on average (worst %.1f), the game's own tick %.2f ms (worst %.1f); %llu frames started late, %llu skipped for the retrace\n",
+                   fs.present_avg_ms, fs.present_max_ms, fs.tick_avg_ms, fs.tick_max_ms, (unsigned long long)fs.late_slots,
+                   (unsigned long long)fs.skipped);
+        }
     }
     {
         unsigned array_calls;

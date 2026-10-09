@@ -35,6 +35,7 @@ python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 | `--skip-text` | diagnostic: skip the fade text (`fn_8009D9A8`); from the time before TPL files were converted, no longer needed |
 | `--debug-prims` | diagnostic: four test rectangles through the game's own prim functions, direct and queued (`prim-handles.md`, last section) |
 | `--debug-models` | diagnostic: loads every model of `MONSTER.MRG` in turn into slot 0x10 (one per `PORT_DEBUG_MODELS_PERIOD` frames, default 20) and submits its draw in the 3D pass (`port_debug_models.c`) |
+| `--set graphics.fps=<30\|60\|90\|120\|144\|165\|240\|display\|unlimited>`, `--set graphics.interpolation=<on\|off>` | frame rate above the game's 30 Hz ticks, interpolated frames on or off (`frame-rate.md`); also `PORT_GRAPHICS_FPS` and the Enhancements tab |
 | `--mute`, `--audio-wav <path>` | no audio device (`PORT_AUDIO=0`); write the mixed sound of the driver to a WAV file (`PORT_AUDIO_WAV=<path>`); both in `audio.md` |
 | `--input-script S` | scripted pad input injected below `PADRead`, for example `"400:START,470:DOWN/3"` (`input.md`) |
 
@@ -78,7 +79,7 @@ yugioh_fk.exe --disc <image> --frames 560 --input-script "400:START" --shot-dir 
 
 | Piece | File | Status |
 |---|---|---|
-| Main loop: `game_init`, then main.c's per-frame calls in the original order, `aurora_update` / `aurora_begin_frame` before and `aurora_end_frame` (present) right after the XFB copy | `src/port_loop.c` | real. A deliberate copy of `main()`'s body (the original has no hook points): follow `src/game/main.c` if it changes. Each game frame is presented once; interpolation and uncapped FPS are later work. |
+| Main loop: `game_init`, then main.c's per-frame calls in the original order, `aurora_update` / `aurora_begin_frame` before and `aurora_end_frame` (present) right after the XFB copy | `src/port_loop.c` | real. A deliberate copy of `main()`'s body (the original has no hook points): follow `src/game/main.c` if it changes. At 30 Hz each game frame is presented once, live. With a frame rate above 30 (2026-10-09, `frame-rate.md`) the tick's GX commands are held back and presented several times with interpolated matrices inside the retrace waits (`port_framegen.c`); the game's own code and the retrace clock are unchanged. |
 | Entry: argument parsing, `aurora_dvd_open` on the user's disc, `OSInit()` (Aurora sets the arena up there; on the console the boot ROM has done it before `main`) | `src/pc_main.c` | real |
 | Virtual retrace: `VIWaitForRetrace` sleeps to the next 1/60 s boundary of the host clock and delivers one retrace (callbacks run inside the wait); slow frames delay the clock, stalls over 4 periods are forgiven. Measured 33.3 ms per frame, 2.001 retraces per frame over 2240 frames. | `src/sdk_vi.c`, `src/port_time.c` | real |
 | DVD loader: the decomp's `dvd_file.c` is compiled inside `dvd_host.c` (included, not copied) with `DVDReadAsyncPrio` redirected to a synchronous read that runs the callback in place. Requests are served by `port_dvd_pump()` once per frame (where the original resumed the loader thread) and by model.c's own `fn_80092264` drain. | `src/dvd_host.c` | real for the title boot; reads block the main thread |
