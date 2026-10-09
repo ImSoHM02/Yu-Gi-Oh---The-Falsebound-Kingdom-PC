@@ -61,9 +61,9 @@ static const int k_fps_hz[] = { 30, 60, 90, 120, 144, 165, 240, 0, 0 };
 
 static const PortSettingDef k_framegen_settings[] = {
     { "graphics.fps", PORT_SETTING_ENUM, "Enhancements", "Frame rate", 0, 0, NULL, 0, 0, 0, 0, k_fps_names,
-      "EXPERIMENTAL (port/docs/frame-rate.md, hand-off). How many frames per second are shown. The game's logic always runs at its original 30 ticks per second; the frames in "
-      "between are the last tick drawn again with its motion interpolated. 30 is the original. display follows the monitor "
-      "(turns VSync on), unlimited draws as fast as it can." },
+      "EXPERIMENTAL (port/docs/frame-rate.md). How many frames per second are shown. The game's logic always runs at its original 30 ticks per second; the frames in "
+      "between are the last tick drawn again with its motion interpolated. 30 is the original. A rate above the refresh of the monitor "
+      "the window is on is capped to it. display is that refresh (turns VSync on), unlimited draws as fast as it can (VSync in fullscreen)." },
     { "graphics.interpolation", PORT_SETTING_BOOL, "Enhancements", "Interpolate frames", 1, 0, NULL, 0, 0, 0, 0, NULL,
       "On: the frames between two ticks show the movement interpolated (the picture is one tick, 33 ms, behind the game). Off: "
       "they repeat the latest tick unchanged (only useful for comparing)." },
@@ -1846,8 +1846,7 @@ typedef struct Framegen {
     uint64_t next_ns;     /* when the next extra frame is due (0 = now) */
     int use_grid;         /* VSync is on: the frames follow a grid at the display's period that runs on across ticks (else the per-tick plan below) */
     int blocking;         /* VSync is on and the rate is the display's (or unlimited): no grid, each present waits for the display and that paces them */
-    uint64_t cost_total_ns; /* experiment: average of the whole present, waits included */
-    uint64_t vblank_ns;   /* a moment just after a vblank (the end of a wait for the display), 0 = not known */
+    uint64_t cost_total_ns; /* running estimate of a whole present, the wait for the display included (the gate of the block-paced regime) */
     int plan_n, plan_j;   /* paced runs with a frame period: frames planned for this tick, and how many slots were used */
     uint64_t plan_t0, plan_s; /* the time of the tick's first frame and the spacing of the planned ones */
     double plan_acc;      /* fraction of a frame carried from tick to tick (the rate is not a multiple of 30) */
@@ -1994,7 +1993,7 @@ static void update_rate(void)
          * as soon as the previous one was taken (aurora_begin_frame blocks until the display has), which holds the supply at the
          * consumption exactly, and the frame's time is taken after the wait, when the display has just flipped.
          */
-        if (g.use_grid && r > 0.0f && hz >= (double)r - 0.5 && getenv("PORT_FG_NOBLOCK") == NULL) {
+        if (g.use_grid && r > 0.0f && hz >= (double)r - 0.5) {
             g.blocking = 1;
         }
     }
@@ -2568,41 +2567,17 @@ static void note_wait(uint64_t w)
 static double alpha_now(uint64_t now);
 
 /*
- * How far past the tick's end (the retrace the game waits for) a present may be expected to finish. A frame is never started that is
- * expected to delay the next tick by more than this: 1 ms for the cost of the work, but with the display as the clock a present returns
- * when the display takes the frame, so a vblank that falls a few milliseconds after the tick's end leaves the choice between a
- * present that ends up to a few milliseconds late (the next tick starts late, the retrace clock is absolute, so it catches up at once
- * and nothing slows down) and a frame less (a frame shown twice, for hundreds of ticks while the vblanks keep that phase against the
- * tick's: measured, 1.8 instead of 2.0 frames per tick). A third of a frame period is allowed.
+ * What a present is expected to take, to decide whether it still fits before the tick's end (the retrace the game waits for): its work,
+ * and with the display as the clock (g.blocking) the whole of it, the wait for the display to take the previous frame included (the
+ * average of what the presents really took, up to a frame period). A frame that would end more than a millisecond after the tick's
+ * end is left out: the previous picture stays up one frame longer, and no tick starts late.
  */
-static uint64_t overrun_slack(void)
+static uint64_t expected_cost(void)
 {
-    return g.blocking && g.nominal_ns != 0 && getenv("PORT_FG_OLDGATE") == NULL ? g.nominal_ns / 3 : 1000000ull;
+    return g.blocking ? g.cost_total_ns : g.cost_ns;
 }
 
-/* What a present is expected to take to be through with the display: its work, and with the display as the clock (g.blocking) the wait for
- * it to take the previous frame, up to one frame period. */
-static uint64_t expected_cost(uint64_t now)
-{
-    uint64_t wait = 0;
-
-    if (g.blocking && getenv("PORT_FG_OLDGATE") != NULL) {
-        return g.cost_total_ns;
-    }
-    if (g.blocking) {
-        uint64_t p = g.nominal_ns;
-
-        if (g.vblank_ns != 0 && now >= g.vblank_ns && now - g.vblank_ns < 200000000ull && p != 0) {
-            /* the next vblank after `now`, counted from the last one seen: the present returns from its wait then */
-            uint64_t m = (now - g.vblank_ns + p - 1) / p;
-
-            wait = g.vblank_ns + m * p - now;
-        } else {
-            wait = g.wait_ns < p ? g.wait_ns : p;
-        }
-    }
-    return g.cost_ns + wait;
-}
+#define OVERRUN_SLACK_NS 1000000ull
 
 /* One frame of the tick's stream at `alpha` through Aurora (alpha < 0: the time after the wait for a free frame decides). Returns 0 when
  * Aurora did not start a frame. */
@@ -2622,15 +2597,6 @@ static int do_present(double alpha)
     }
     ta = port_clock_ns();
     note_wait(ta - t0);
-    if (g.blocking && ta - t0 > 300000ull) {
-        g.vblank_ns = ta; /* the wait ended with the display taking the previous frame: a vblank, a moment ago */
-    }
-    if (g.use_grid && g.slot_ns != 0 && ta - t0 > 500000ull && !(g.turbo || g.test_k > 0) && getenv("PORT_FG_NOPIN") == NULL) {
-        /* The present had to wait for the display: aurora_begin_frame returned just after a vblank. The grid takes that as its phase
-         * (the caller adds a period), so a supply that drifts against the display (the refresh the monitor really runs at is never exactly
-         * the one it reports) is pulled back to the vblank instead of crossing the part of the period where every present waits. */
-        g.next_ns = ta;
-    }
     if (g.last_present_ns != 0 && !counted) {
         double gap = (double)(t0 - g.last_present_ns) * 1e-6;
 
@@ -2729,7 +2695,7 @@ int port_framegen_present_first(void)
             port_sleep_until_ns(g.next_ns);
             now = port_clock_ns();
         }
-        if (g.throttle_skip || now + expected_cost(now) > g.base_ns + g.period_ns + overrun_slack()) {
+        if (g.throttle_skip || now + expected_cost() > g.base_ns + g.period_ns + OVERRUN_SLACK_NS) {
             g.throttle_skip = 0;
             g.first_dropped++;
             g.next_ns += g.slot_ns;
@@ -2772,7 +2738,7 @@ int port_framegen_present_first(void)
         }
         /* The first present obeys the same rule as the others: it never delays the next tick. Its time (and, if the display held the
          * last one back for long, the wait for it) must fit in the tick, else the frame is left out (the previous picture stays up). */
-        if (g.throttle_skip || now + expected_cost(now) > g.base_ns + g.period_ns + overrun_slack()) {
+        if (g.throttle_skip || now + expected_cost() > g.base_ns + g.period_ns + OVERRUN_SLACK_NS) {
             g.throttle_skip = 0;
             g.first_dropped++;
             g.plan_j = g.slot_ns != 0 ? 1 : 0;
@@ -2830,7 +2796,7 @@ void port_framegen_wait(uint64_t deadline_ns)
                 port_sleep_until_ns(g.next_ns < deadline_ns ? g.next_ns : deadline_ns);
                 continue;
             }
-            if (now + expected_cost(now) > deadline_ns + overrun_slack()) {
+            if (now + expected_cost() > deadline_ns + OVERRUN_SLACK_NS) {
                 g.skipped++;
                 port_sleep_until_ns(deadline_ns); /* would run over the retrace */
                 return;
@@ -2883,7 +2849,7 @@ void port_framegen_wait(uint64_t deadline_ns)
                 continue;
             }
         }
-        if (now + expected_cost(now) > deadline_ns + overrun_slack()) {
+        if (now + expected_cost() > deadline_ns + OVERRUN_SLACK_NS) {
             g.skipped++;
             port_sleep_until_ns(deadline_ns); /* would run over the retrace */
             return;

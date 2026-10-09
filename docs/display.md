@@ -165,7 +165,7 @@ Rendering settings added with the settings menu (`settings-menu.md`; applied in 
 |---|---|---|
 | `graphics.resolution` | `window` (default: the game renders at the window's size), `1x`..`4x` (a fixed multiple of the game's 640x480 picture, scaled to the window) | live, `VISetFrameBufferScale` |
 | `graphics.filter` | `bilinear` (default), `area`: how a fixed internal resolution is scaled to the window (no effect with `window`) | live, `aurora_set_resampler` |
-| `graphics.vsync` | bool, default off (what the port always did) | live, `aurora_enable_vsync` |
+| `graphics.vsync` | bool, default off (what the port always did); **always on in fullscreen** and when `graphics.fps` is `display` (the value is ignored there and the menu says so) | live, `aurora_enable_vsync` |
 | `graphics.msaa` | `off` (default), `2x`, `4x`, `8x` | at start (`PORT_SETTING_RESTART`: `AuroraConfig.msaa`) |
 
 Nothing needs a restart except the initial window position and the MSAA setting. Flags: `--window WxH`, `--fullscreen`, `--windowed`,
@@ -188,8 +188,9 @@ greys it out) and `port_settings_env_name`; `MAX_SETTINGS` went from 96 to 192 (
 The corrections in this document (the widened projection, the render scissors, the HUD anchors, the deferred HUD batches) are all applied when the game submits
 its tick, so they are part of the GX command stream that frame generation holds back and replays: a replayed frame has the layout of the tick it replays (checked
 pixel for pixel at 16:9, `--aspect wide`, in the battle demo). They are therefore computed from the window size at the time of the tick: a window resized
-during an interval shows the old layout for up to 33 ms. `graphics.fps = display` turns VSync on (`port_display.c`, `read_settings`). Fullscreen on the
-development machine's second monitor (59 Hz) makes `aurora_begin_frame` block for a vblank: see the hand-off in `frame-rate.md`.
+during an interval shows the old layout for up to 33 ms. `graphics.fps = display` turns VSync on (`port_display.c`, `read_settings`), and so does fullscreen: a fullscreen swapchain without VSync gets Aurora's
+Mailbox present mode, and on Windows every present of that mode waited about 25 ms for a free frame, which held the game thread up and slowed the logic to 25.8 ticks per
+second (measured on the development machine's 59 Hz second monitor). With VSync a present costs 0.5 ms. How the presents are spaced for each display: "Pacing" in `frame-rate.md`.
 
 ## Tools and diagnostics
 
