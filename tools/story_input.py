@@ -2,7 +2,12 @@
 """Prints a scripted input (--input-script) that plays story mode from the title screen into the first mission's map scene.
 
 The game takes its pad input at fixed frames, so the script is a timetable of the first story (Yugi's war campaign,
-mission 1, y01.lsc), measured in game frames of an unpaced run (PORT_TURBO=1; a paced run reaches the same frames):
+mission 1, y01.lsc), measured in game frames of an unpaced run (PORT_TURBO=1; a paced run reaches the same frames).
+
+Run it with `--movie-file none` (2026-10-09): the title's opening movie plays now, and the timetable below is the one of the runs
+without it. With the movie the first START ends the movie (from movie frame 240, game frame 365) and a second one is PUSH START, and every
+later frame moves. For anything longer than the first minutes use `port/tools/autoplay.py` and `story_play.py`
+(a controller that plays from the game's state, port/docs/playability.md), which is not timed.
 
     400   START               title: PUSH START
     480   A                   NEW GAME

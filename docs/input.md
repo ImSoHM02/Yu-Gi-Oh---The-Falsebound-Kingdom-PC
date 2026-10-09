@@ -100,6 +100,33 @@ installs the combined status with `PADSetVirtualStatus(0, ...)` (Aurora's own ho
 the real keyboard and gamepad keep working in parallel) or removes it with `PADClearVirtualStatus(0)` when no event is
 active. HSD then derives its edges from successive reads exactly as with a human.
 
+## Autoplay: a controller process that plays from the game's state (2026-10-09, dev tool)
+
+A timed script (`--input-script`) breaks whenever the game takes a few frames more or less (a movie in front of the title, a fade, a
+different random number). `--autoplay` closes the loop without touching the game (`port_autoplay.c`): once per game frame, right after
+`port_input_begin_frame` and before the game reads the pad, the game prints one line of its state on **stdout** and waits for one
+answer on **stdin**, which becomes the virtual pad status at the PAD source (`port_input_set_virtual`, the same `PADSetVirtualStatus` an
+event of an input script uses). Nothing above `PADRead` changes and no game function is called by the tool; the program that answers
+is any process, in practice `port/tools/autoplay.py` (a Python class) and the helpers of `port/tools/story_play.py`.
+
+```
+game -> controller, once per frame:  @S f=123 scene=6 stack=1 fade=0/0 started=1 mv=-1 story=0 mission=0 gold=1000 gd=79a0939d map=0,0 ptr=... u0=... hp0=... nodeown=...
+controller -> game, any number of:   SHOT <path>   screenshot of the frame that was presented last
+                                     LOG <text>    printed as "[autoplay] <text>"
+                                     QUIT          the game leaves its loop after this frame
+                                     and exactly one line that ends the frame:   PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
+```
+
+The state line has numbers only: `f` frame, `scene` (`g_sys.cur_scene`, -2 = a change in progress), `stack`, `fade`, `mv` movie frame, `story`, `mission`, `gold`,
+`gd` (CRC-32 of the part of `GameData` that a save holds, so that a load can be compared), `pad=buttons,trigger edges,e<err>,c<connected>,q<queue>`
+(what the HSD pad layer holds for port 0, to see whether a press arrived), per scene: the hub (`hub=mode,timer,ctx mode,
+pc,wait`; while an event script runs `evt=script,sel<window>,wait<frames>,cmd<group>.<command>.<argument>`: the hub's `pc` stays put for the whole
+script, so `evt` is what shows progress), the card dialogs (`save=state,sub,step,substep,msgId,choice,mode,cardResult`), the Team Make Up menu, the map scene (mode and
+phase, clock, `mflags`, `popup`, cursor `ptr` and `dest`, `menu`, `sel`, every unit's flags, position and base, the monsters' hit points,
+the owner and position of every base, the script's pc) and the battle (phase, queue, hit points and energy of the six monsters). Nothing
+of the game's text or pictures. Standard input closing ends the autoplay (the pad is released and the run goes on); a normal run never
+reads stdin. The controller runs the game unpaced and muted (`autoplay.py` sets `PORT_TURBO=1` and `--mute`).
+
 ## Verification
 
 * `--selftest` (`port_selftest_input.c`, 40 checks): the parser (good scripts, four kinds of malformed ones); a script read

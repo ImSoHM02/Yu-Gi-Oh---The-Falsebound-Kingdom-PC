@@ -14,8 +14,14 @@ def clamp(v, lo, hi):
 
 # ---- boot ---------------------------------------------------------------------------------------------------------------------
 
+SKIP_MOVIE = False   # True when the run plays the opening movie (no --movie-file none): START skips it, and a second START is PUSH START
+
+
 def boot_to_hub(g, hero=0):
-    """From power on to the story's first dialogue (scene 5, the hub). The opening movie is off (--movie-file none)."""
+    """From power on to the story's first dialogue (scene 5, the hub). The opening movie is off (--movie-file none) unless SKIP_MOVIE."""
+    if SKIP_MOVIE:
+        g.wait_until(lambda s: s.f >= 420, what='movie frame 240 (START skips it from there)')
+        g.press('START', after=120)      # the movie stops and the title screen is up
     g.wait_until(lambda s: s.f >= 400, what='the title screen')
     g.press('START', after=76)   # PUSH START
     g.press('A', after=76)       # NEW GAME

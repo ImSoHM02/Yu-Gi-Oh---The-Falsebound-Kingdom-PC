@@ -36,7 +36,9 @@
 #include <game/unit_800060C8.h>
 #include <game/unit_800C204C.h>
 #include <game/unit_800CCF1C.h>
+#include <game/unit_800CFFBC.h>
 #include <game/unit_8002D674.h>
+#include <sysdolphin/baselib/controller.h>
 
 #include "port_input.h"
 #include "port_screenshot.h"
@@ -120,6 +122,9 @@ static void state_line(char* buf, size_t size, int frame)
         (int)g_sys.fade_level, (int)g_sys.started, fn_800CB738());
     put(&p, end, " story=%d mission=%d gold=%u gd=%08x", (int)lbl_801BCA80.story, (int)lbl_801BCA80.mission, (unsigned)lbl_801BCA80.gold,
         game_data_crc());
+    /* what the game's pad layer holds for port 0: the copy's buttons, trigger edges and error, whether it is connected, the raw queue fill */
+    put(&p, end, " pad=%x,%x,e%d,c%d,q%d", (unsigned)HSD_PadCopyStatus[0].button, (unsigned)HSD_PadCopyStatus[0].trigger,
+        (int)HSD_PadCopyStatus[0].err, (int)HSD_PadCopyStatus[0].connected, (int)HSD_PadLibData.qcount);
     if (scene == 5 || scene == 8) {
         const SaveCtx* sc = (const SaveCtx*)fn_8002B7EC();
 
@@ -130,6 +135,13 @@ static void state_line(char* buf, size_t size, int frame)
     }
     if (scene == 5) {
         put(&p, end, " hub=%d,%d,%d,%d,%d", (int)h->mode, (int)h->timer, (int)hs->mode, (int)hs->pc, (int)hs->wait);
+        if (lbl_801D10B8.pc != NULL) {
+            /* the event script player: running script, the window it waits on, and the command it stands at (group, command, argument) */
+            const EvtState* ev = &lbl_801D10B8;
+
+            put(&p, end, " evt=%d,sel%d,wait%d,cmd%d.%d.%d", (int)ev->script, (int)ev->sel, (int)ev->wait, (int)ev->pc[0], (int)ev->pc[1],
+                (int)ev->pc[2]);
+        }
     }
     if (scene == 1) {
         put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A, (int)c->unk144B);
