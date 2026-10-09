@@ -108,7 +108,22 @@ typedef struct Interp {
     float rot_deg;
 } Interp;
 
+/* A host pointer the stream carries that names an EFB copy texture (see "copy textures" below). */
+enum { REF_TEX_READ, REF_COPY_DEST, REF_COPY_DESTROY };
+
+typedef struct PtrRef {
+    uint32_t off;       /* offset of the 8-byte pointer */
+    uint32_t off_ver;   /* REF_TEX_READ: offset of the texture data version word */
+    uint64_t ptr;
+    uint32_t bytes;     /* REF_COPY_DEST: size of the destination image (an upper bound) */
+    uint32_t ver;       /* REF_TEX_READ: the version word as written */
+    uint8_t kind;
+    uint8_t after_copy; /* REF_TEX_READ: the stream copied into this image before this point */
+} PtrRef;
+
 typedef struct Tick {
+    PtrRef* refs;
+    int nrefs, refcap;
     uint8_t* data;       /* the commands, then the suffix that puts the matrix state right again */
     size_t size, cap;
     size_t stream_size;  /* without the suffix */
@@ -129,6 +144,7 @@ typedef struct Tick {
 typedef struct Walker {
     const uint8_t* s;
     size_t n;
+    uint32_t copy_w, copy_h; /* the latest GX_AURORA_LOAD_COPY_DST */
     uint32_t vcd_lo, vcd_hi;
     uint32_t vat_a[8], vat_b[8], vat_c[8];
     uint32_t vp_hash;
@@ -148,6 +164,25 @@ static uint32_t rd16(const uint8_t* p)
 static uint32_t rd32(const uint8_t* p)
 {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static uint64_t rd64(const uint8_t* p)
+{
+    return ((uint64_t)rd32(p) << 32) | rd32(p + 4);
+}
+
+static void wr64(uint8_t* p, uint64_t v)
+{
+    int i;
+
+    for (i = 0; i < 8; i++) {
+        p[i] = (uint8_t)(v >> (56 - 8 * i));
+    }
+}
+
+static void wr32(uint8_t* p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24), p[1] = (uint8_t)(v >> 16), p[2] = (uint8_t)(v >> 8), p[3] = (uint8_t)v;
 }
 
 static float rdf(const uint8_t* p)
@@ -333,6 +368,19 @@ static void tick_add_dd(Tick* t, uint32_t off)
     t->dd_off[t->ndd++] = off;
 }
 
+static void add_ref(Tick* t, int kind, uint32_t off, uint32_t off_ver, uint64_t ptr, uint32_t bytes, uint32_t ver)
+{
+    PtrRef* r;
+
+    if (t->nrefs == t->refcap) {
+        t->refcap = t->refcap != 0 ? t->refcap * 2 : 64;
+        t->refs = (PtrRef*)realloc(t->refs, (size_t)t->refcap * sizeof(PtrRef));
+    }
+    r = &t->refs[t->nrefs++];
+    memset(r, 0, sizeof(*r));
+    r->kind = (uint8_t)kind, r->off = off, r->off_ver = off_ver, r->ptr = ptr, r->bytes = bytes, r->ver = ver;
+}
+
 static MatRec* tick_add_rec(Tick* t)
 {
     if (t->nmats == t->mcap) {
@@ -354,6 +402,7 @@ static void tick_free(Tick* t)
     free(t->it);
     free(t->paired);
     free(t->dd_off);
+    free(t->refs);
     memset(t, 0, sizeof(*t));
 }
 
@@ -487,14 +536,36 @@ static int walk_aurora(Walker* w, Tick* t, size_t pos, size_t* len)
         *len = 3 + 2 + rd16(s + pos + 3);
         return 1;
     case 0x0021: *len = 3; return 1;
-    case 0x0030: *len = 3 + 34; return 1;
+    case 0x0030: /* GX_AURORA_LOAD_TEXOBJ: u8 map, u64 data, ..., u32 texObjId, u32 data version */
+        *len = 3 + 34;
+        if (pos + *len <= n) {
+            add_ref(t, REF_TEX_READ, (uint32_t)(pos + 4), (uint32_t)(pos + 3 + 30), rd64(s + pos + 4), 0, rd32(s + pos + 3 + 30));
+        }
+        return 1;
     case 0x0031: *len = 3 + 23; return 1;
     case 0x0032:
     case 0x0033: *len = 3 + 4; return 1;
-    case 0x0034: *len = 3 + 8; return 1;
+    case 0x0034: /* GX_AURORA_DESTROY_COPY_TEX: u64 destination */
+        *len = 3 + 8;
+        if (pos + *len <= n) {
+            add_ref(t, REF_COPY_DESTROY, (uint32_t)(pos + 3), 0, rd64(s + pos + 3), 0, 0);
+        }
+        return 1;
     case 0x0035: *len = 3 + 16; return 1;
-    case 0x0036: *len = 3 + 13; return 1;
-    case 0x0037: *len = 3 + 8; return 1;
+    case 0x0036: /* GX_AURORA_LOAD_COPY_DST: u32 width, u32 height, u32 format, u8 mipmap */
+        *len = 3 + 13;
+        if (pos + *len <= n) {
+            w->copy_w = rd32(s + pos + 3), w->copy_h = rd32(s + pos + 7);
+        }
+        return 1;
+    case 0x0037: /* GX_AURORA_LOAD_COPY_DEST: u64 destination of the next EFB copy */
+        *len = 3 + 8;
+        if (pos + *len <= n) {
+            uint64_t bytes = (uint64_t)w->copy_w * w->copy_h * 4 + 256;
+
+            add_ref(t, REF_COPY_DEST, (uint32_t)(pos + 3), 0, rd64(s + pos + 3), (uint32_t)(bytes > 0x4000000u ? 0x4000000u : bytes), 0);
+        }
+        return 1;
     case 0x0038: *len = 3; return 1;
     case 0x0039: *len = 3 + 8; return 1;
     case 0x003A: *len = 3; return 1;
@@ -564,6 +635,7 @@ static int walk_stream(Tick* t, const uint8_t* s, size_t n)
     w.n = n;
     t->nmats = 0;
     t->ndd = 0;
+    t->nrefs = 0;
     t->n_indx = 0;
     g_occ_epoch++;
     while (pos < n && w.fail == NULL) {
@@ -1396,6 +1468,155 @@ static void read_settings(void)
     }
 }
 
+/* ---- copy textures ------------------------------------------------------------------------------------------------------ */
+
+/*
+ * The game copies the EFB into textures (GXCopyTex: shadow maps, the pause snapshot, the battle intro's blur). Some of those
+ * copies feed the NEXT frame: the stream draws the image first (what the previous frame copied into it) and copies the new
+ * picture into it later. Replayed more than once, a tick would feed the copy of one replay into the next replay, and the
+ * effect would integrate at the presented rate instead of the game's: the intro's blur became four times as strong at 120 Hz.
+ *
+ * So every replay of a tick works on its own version of each such image. The stream names the images by host pointer
+ * (GX_AURORA_LOAD_COPY_DEST for the copy, GX_AURORA_LOAD_TEXOBJ for the use, GX_AURORA_DESTROY_COPY_TEX); a replay rewrites
+ * those pointers (and the texture's data version, so that Aurora rebinds) to version `j` of the image, j being the number of the
+ * replay in its tick. Replay j reads what replay j of the previous tick copied: the same picture the original frame would see,
+ * one tick older, at the same phase of the interpolation. Version 0 is the game's own buffer, so a tick with one replay (and the
+ * live 30 Hz path) is exactly the original. An image the tick copies into and then draws (shadow maps) reads the version its own
+ * replay just wrote. A tick that is not interpolated (the pause screen) reads the last version written, so a still frame stays still.
+ */
+#define MAXV 8
+#define MAX_IMAGES 32
+
+typedef struct CopyImage {
+    uint64_t orig;
+    void* ver[MAXV];   /* [0] is not allocated: it is the game's buffer */
+    uint32_t bytes;
+    int written_n;     /* versions 0 .. written_n - 1 hold the latest copy */
+    int copied_now;    /* the tick being held copies into it */
+} CopyImage;
+
+static CopyImage g_imgs[MAX_IMAGES];
+static int g_nimgs;
+
+static CopyImage* find_image(uint64_t p)
+{
+    int i;
+
+    for (i = 0; i < g_nimgs; i++) {
+        if (g_imgs[i].orig == p) {
+            return &g_imgs[i];
+        }
+    }
+    return NULL;
+}
+
+static uint64_t image_ptr(CopyImage* im, int v)
+{
+    if (v <= 0) {
+        return im->orig;
+    }
+    if (v >= MAXV) {
+        v = MAXV - 1;
+    }
+    if (im->ver[v] == NULL) {
+        im->ver[v] = calloc(1, im->bytes != 0 ? im->bytes : 256);
+    }
+    return (uint64_t)(uintptr_t)im->ver[v];
+}
+
+/* After a walk: which texture reads come after a copy into the same image, and which images this tick copies into. */
+static void classify_refs(Tick* t)
+{
+    uint64_t copied[16];
+    int ncopied = 0, i, k;
+
+    for (i = 0; i < t->nrefs; i++) {
+        PtrRef* r = &t->refs[i];
+
+        if (r->kind == REF_COPY_DEST) {
+            CopyImage* im = find_image(r->ptr);
+
+            if (im == NULL && g_nimgs < MAX_IMAGES) {
+                im = &g_imgs[g_nimgs++];
+                memset(im, 0, sizeof(*im));
+                im->orig = r->ptr;
+                im->written_n = 1;
+            }
+            if (im != NULL) {
+                im->bytes = im->bytes > r->bytes ? im->bytes : r->bytes;
+                im->copied_now = 1;
+            }
+            for (k = 0; k < ncopied; k++) {
+                if (copied[k] == r->ptr) {
+                    break;
+                }
+            }
+            if (k == ncopied && ncopied < 16) {
+                copied[ncopied++] = r->ptr;
+            }
+        } else if (r->kind == REF_TEX_READ) {
+            for (k = 0; k < ncopied; k++) {
+                if (copied[k] == r->ptr) {
+                    r->after_copy = 1;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/* The tick that copied into images has been presented `replays` times: versions 0 .. replays - 1 are written. */
+static void images_tick_finished(int replays)
+{
+    int i;
+
+    for (i = 0; i < g_nimgs; i++) {
+        if (g_imgs[i].copied_now) {
+            g_imgs[i].written_n = replays < 1 ? 1 : (replays > MAXV ? MAXV : replays);
+            g_imgs[i].copied_now = 0;
+        }
+    }
+}
+
+/* The live path (30 Hz) copies into the game's own buffers: version 0 is the latest everywhere. */
+static void images_live_tick(void)
+{
+    int i;
+
+    for (i = 0; i < g_nimgs; i++) {
+        g_imgs[i].written_n = 1;
+        g_imgs[i].copied_now = 0;
+    }
+}
+
+/* Points the stream's copy textures at version `j` (replay number in the tick). `interp`: the tick is interpolated. */
+static void rewrite_refs(Tick* t, int j, int interp)
+{
+    int i;
+    int wr = j >= MAXV ? MAXV - 1 : j;
+
+    for (i = 0; i < t->nrefs; i++) {
+        const PtrRef* r = &t->refs[i];
+        CopyImage* im = find_image(r->ptr);
+        int v;
+
+        if (im == NULL) {
+            continue;
+        }
+        if (r->kind == REF_TEX_READ && !r->after_copy) {
+            int last = im->written_n > 0 ? im->written_n - 1 : 0;
+
+            v = interp ? (j < last ? j : last) : last;
+        } else {
+            v = wr;
+        }
+        wr64(t->data + r->off, image_ptr(im, v));
+        if (r->kind == REF_TEX_READ) {
+            wr32(t->data + r->off_ver, r->ver ^ ((uint32_t)v * 0x9E3779B1u));
+        }
+    }
+}
+
 /* Presents per tick in the deterministic (unpaced) mode. */
 static int test_presents(void)
 {
@@ -1459,8 +1680,10 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
         g.cur->valid = 0; /* the next held-back tick has no neighbour to interpolate from */
         g.prev->valid = 0;
         g.carry = 0;
+        images_live_tick();
         return 0;
     }
+    images_tick_finished(g.presents_tick); /* the previous held tick's copies are complete */
     g.game_frame = game_frame;
     g.last_scene = g.scene;
     g.scene = scene;
@@ -1502,6 +1725,9 @@ void port_framegen_tick_end(int allow_interp)
     g.holding = 0;
     g.stats.ticks++;
     t->walk_ok = walk_stream(t, t->data, t->stream_size);
+    if (t->walk_ok) {
+        classify_refs(t);
+    }
     if (!t->walk_ok) {
         g.stats.walk_fail++;
         t->nmats = 0;
@@ -1620,6 +1846,7 @@ static int do_present(double alpha)
     }
     port_menu_frame_begin(g.game_frame);
     patch_stream(g.fixed_alpha >= 0.0 ? g.fixed_alpha : alpha);
+    rewrite_refs(t, g.presents_tick, g.interp_ok);
     GXCallDisplayList(t->data, (u32)t->size);
     port_menu_frame_draw(g.game_frame);
     aurora_end_frame();
