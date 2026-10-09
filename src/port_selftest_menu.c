@@ -122,7 +122,9 @@ static void test_settings_file(const char* tmp)
               port_settings_get_int("graphics.resolution") == 2 && port_settings_get_int("audio.mute") == 1,
           "reading the file back restores every value");
 
-    /* A flag or variable forces a value for the run and is never written. */
+    /* A flag or variable forces a value for the run and is never written. Start from a known saved value: the player's
+     * own settings file (loaded at startup) may hold any aspect. */
+    port_settings_set_int("display.aspect", 0);
     check(port_settings_set_text("display.aspect", "wide", PORT_SETTING_FROM_CLI, err, sizeof(err)) &&
               port_settings_overridden("display.aspect") == 1 && port_settings_get_int("display.aspect") == 1,
           "a command-line value is in force and reported as an override");
