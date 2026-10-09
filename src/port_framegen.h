@@ -77,6 +77,7 @@ typedef struct PortFramegenStats {
     double present_max_ms;
     double tick_avg_ms;    /* the game's own tick: from the start of the loop iteration to the end of its drawing */
     double tick_max_ms;
+    double sub_avg_ms[5];  /* of a present: aurora_begin_frame, patching, GXCallDisplayList, the menu, aurora_end_frame */
     uint64_t late_slots;   /* extra frames that started more than a frame period after their slot */
     uint64_t skipped;      /* extra frames not started because they would have run over the retrace */
 } PortFramegenStats;

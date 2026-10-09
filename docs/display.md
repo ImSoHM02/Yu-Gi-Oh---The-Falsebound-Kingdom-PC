@@ -183,6 +183,14 @@ after it was opened and closed; with it open, every pixel outside the bar and th
 store gained a `flags` field (`PORT_SETTING_RESTART`), `port_settings_overridden` (a flag or variable forces the value: the menu
 greys it out) and `port_settings_env_name`; `MAX_SETTINGS` went from 96 to 192 (the controls tab adds about 45 keys).
 
+## Frame rate above 30 (2026-10-09, `frame-rate.md`)
+
+The corrections in this document (the widened projection, the render scissors, the HUD anchors, the deferred HUD batches) are all applied when the game submits
+its tick, so they are part of the GX command stream that frame generation holds back and replays: a replayed frame has the layout of the tick it replays (checked
+pixel for pixel at 16:9, `--aspect wide`, in the battle demo). They are therefore computed from the window size at the time of the tick: a window resized
+during an interval shows the old layout for up to 33 ms. `graphics.fps = display` turns VSync on (`port_display.c`, `read_settings`). Fullscreen on the
+development machine's second monitor (59 Hz) makes `aurora_begin_frame` block for a vblank: see the hand-off in `frame-rate.md`.
+
 ## Tools and diagnostics
 
 | Switch | Effect |

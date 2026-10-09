@@ -60,7 +60,7 @@ static const int k_fps_hz[] = { 30, 60, 90, 120, 144, 165, 240, 0, 0 };
 
 static const PortSettingDef k_framegen_settings[] = {
     { "graphics.fps", PORT_SETTING_ENUM, "Enhancements", "Frame rate", 0, 0, NULL, 0, 0, 0, 0, k_fps_names,
-      "How many frames per second are shown. The game's logic always runs at its original 30 ticks per second; the frames in "
+      "EXPERIMENTAL (port/docs/frame-rate.md, hand-off). How many frames per second are shown. The game's logic always runs at its original 30 ticks per second; the frames in "
       "between are the last tick drawn again with its motion interpolated. 30 is the original. display follows the monitor "
       "(turns VSync on), unlimited draws as fast as it can." },
     { "graphics.interpolation", PORT_SETTING_BOOL, "Enhancements", "Interpolate frames", 1, 0, NULL, 0, 0, 0, 0, NULL,
@@ -154,6 +154,7 @@ typedef struct Walker {
 } Walker;
 
 static void read_params(void);
+static void strip_drawdone(void);
 static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tabsizep);
 
 static uint32_t rd16(const uint8_t* p)
@@ -1404,7 +1405,9 @@ typedef struct Framegen {
     int trace;
     /* timing statistics */
     double present_ms_sum, present_ms_max, tick_ms_sum, tick_ms_max;
-    uint64_t late_slots, skipped;
+    double sub_ms[5];
+    uint64_t late_slots, skipped, tm_presents, tm_ticks; /* timing counters (reset at PORT_FRAMEGEN_STATS_FROM) */
+    int stats_from;
     int drop_tick;        /* PORT_FRAMEGEN_DROP=<tick>: Aurora "refuses" the first present of that tick (tests the carry path) */
 } Framegen;
 
@@ -1425,6 +1428,8 @@ static void read_env(void)
     g.force = v != NULL && v[0] != '\0' && v[0] != '0';
     v = getenv("PORT_FRAMEGEN_K");
     g.test_k = v != NULL ? atoi(v) : 0;
+    v = getenv("PORT_FRAMEGEN_STATS_FROM");
+    g.stats_from = v != NULL ? atoi(v) : 0;
     v = getenv("PORT_FRAMEGEN_DROP");
     g.drop_tick = v != NULL ? atoi(v) : 0;
     v = getenv("PORT_FRAMEGEN_ALPHA");
@@ -1690,10 +1695,17 @@ void port_framegen_stats(PortFramegenStats* out)
 {
     *out = g.stats;
     out->fps = g.hz;
-    out->present_avg_ms = g.stats.presents != 0 ? g.present_ms_sum / (double)g.stats.presents : 0.0;
+    out->present_avg_ms = g.tm_presents != 0 ? g.present_ms_sum / (double)g.tm_presents : 0.0;
     out->present_max_ms = g.present_ms_max;
-    out->tick_avg_ms = g.stats.ticks != 0 ? g.tick_ms_sum / (double)g.stats.ticks : 0.0;
+    out->tick_avg_ms = g.tm_ticks != 0 ? g.tick_ms_sum / (double)g.tm_ticks : 0.0;
     out->tick_max_ms = g.tick_ms_max;
+    {
+        int k;
+
+        for (k = 0; k < 5; k++) {
+            out->sub_avg_ms[k] = g.tm_presents != 0 ? g.sub_ms[k] / (double)g.tm_presents : 0.0;
+        }
+    }
     out->late_slots = g.late_slots;
     out->skipped = g.skipped;
 }
@@ -1724,6 +1736,18 @@ void port_GXDrawDone(void)
     port_hud_barrier();
     GXSetDrawDone(); /* GXFlush and the DRAWDONE command; nothing is published while Aurora's frame is not active */
     capture_append();
+    /* HSD waits for the draw-done callback before it ends the next frame (HSD_VIGXSetDrawDone loops until it ran). Aurora fires it from
+     * its worker when the DRAWDONE command is processed, which here would be a present (and not at all if a present is refused), so
+     * it is delivered now, on the game thread, where the original's synchronous GXDrawDone delivered it; the DRAWDONE commands are
+     * taken out of the stream (tick_end). */
+    {
+        GXDrawDoneCallback cb = GXSetDrawDoneCallback(NULL);
+
+        GXSetDrawDoneCallback(cb);
+        if (cb != NULL) {
+            cb();
+        }
+    }
 }
 
 int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
@@ -1742,6 +1766,12 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
         return 0;
     }
     images_tick_finished(g.presents_tick); /* the previous held tick's copies are complete */
+    if (g.stats_from > 0 && game_frame == g.stats_from) {
+        g.present_ms_sum = g.present_ms_max = g.tick_ms_sum = g.tick_ms_max = 0.0;
+        g.tm_presents = g.tm_ticks = g.late_slots = g.skipped = 0;
+        memset(g.sub_ms, 0, sizeof(g.sub_ms));
+        g.stats.presents = g.stats.ticks = 0; /* the summary covers the run from this tick on */
+    }
     g.game_frame = game_frame;
     g.last_scene = g.scene;
     g.scene = scene;
@@ -1784,6 +1814,7 @@ void port_framegen_tick_end(int allow_interp)
     {
         double ms = (double)(port_clock_ns() - g.base_ns) * 1e-6;
 
+        g.tm_ticks++;
         g.tick_ms_sum += ms;
         g.tick_ms_max = ms > g.tick_ms_max ? ms : g.tick_ms_max;
     }
@@ -1808,6 +1839,7 @@ void port_framegen_tick_end(int allow_interp)
             t->mats[i].pair = -1;
         }
     }
+    strip_drawdone();
     build_suffix(t);
     t->valid = 1;
     g.patched = 0;
@@ -1902,7 +1934,7 @@ static void shot_if_wanted(int index)
 static int do_present(double alpha)
 {
     Tick* t = g.cur;
-    uint64_t t0 = port_clock_ns(), t1;
+    uint64_t t0 = port_clock_ns(), t1, ta, tb, tc, td, te;
 
     if (g.drop_tick > 0 && g.game_frame == g.drop_tick && g.presents_tick == 0 && !g.first_done) {
         g.drop_tick = -g.drop_tick; /* once */
@@ -1912,22 +1944,30 @@ static int do_present(double alpha)
     if (!aurora_begin_frame()) {
         return 0;
     }
+    ta = port_clock_ns();
     port_menu_frame_begin(g.game_frame);
     patch_stream(g.fixed_alpha >= 0.0 ? g.fixed_alpha : alpha);
     rewrite_refs(t, g.presents_tick, g.interp_ok);
+    tb = port_clock_ns();
     GXCallDisplayList(t->data, (u32)t->size);
+    tc = port_clock_ns();
     port_menu_frame_draw(g.game_frame);
+    td = port_clock_ns();
     aurora_end_frame();
+    te = port_clock_ns();
     port_menu_frame_end();
-    if (!g.first_done) {
-        strip_drawdone();
-        g.first_done = 1;
-    }
+    g.sub_ms[0] += (double)(ta - t0) * 1e-6; /* aurora_begin_frame */
+    g.sub_ms[1] += (double)(tb - ta) * 1e-6; /* the patch of the matrices and copy pointers */
+    g.sub_ms[2] += (double)(tc - tb) * 1e-6; /* GXCallDisplayList: the stream into Aurora's FIFO */
+    g.sub_ms[3] += (double)(td - tc) * 1e-6; /* the menu */
+    g.sub_ms[4] += (double)(te - td) * 1e-6; /* aurora_end_frame: the FIFO drained, the frame submitted and presented */
+    g.first_done = 1;
     t1 = port_clock_ns();
     g.cost_ns = g.cost_ns == 0 ? t1 - t0 : (g.cost_ns * 7 + (t1 - t0)) / 8;
     {
         double ms = (double)(t1 - t0) * 1e-6;
 
+        g.tm_presents++;
         g.present_ms_sum += ms;
         g.present_ms_max = ms > g.present_ms_max ? ms : g.present_ms_max;
     }

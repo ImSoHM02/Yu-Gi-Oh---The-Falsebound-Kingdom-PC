@@ -24,6 +24,7 @@
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
+#include <aurora/gfx.h>
 
 #include <dolphin/dvd.h>
 #include <dolphin/gx.h>
@@ -739,6 +740,18 @@ int port_run_game(const PortRunOptions* opt)
             printf("[port]   timing: a present takes %.2f ms on average (worst %.1f), the game's own tick %.2f ms (worst %.1f); %llu frames started late, %llu skipped for the retrace\n",
                    fs.present_avg_ms, fs.present_max_ms, fs.tick_avg_ms, fs.tick_max_ms, (unsigned long long)fs.late_slots,
                    (unsigned long long)fs.skipped);
+            {
+                const AuroraStats* as = aurora_get_stats();
+
+                printf("[port]   of a present: begin_frame %.2f, patch %.2f, the stream into the FIFO %.2f, menu %.2f, end_frame (FIFO drain, submit, present) %.2f ms",
+                       fs.sub_avg_ms[0], fs.sub_avg_ms[1], fs.sub_avg_ms[2], fs.sub_avg_ms[3], fs.sub_avg_ms[4]);
+                if (as != NULL) {
+                    printf("; Aurora's last frame: %u draw calls (%u merged), uploads: %u vertex, %u uniform, %u index, %u storage bytes",
+                           as->drawCallCount, as->mergedDrawCallCount, as->lastVertSize, as->lastUniformSize, as->lastIndexSize,
+                           as->lastStorageSize);
+                }
+                printf("\n");
+            }
         }
     }
     {
