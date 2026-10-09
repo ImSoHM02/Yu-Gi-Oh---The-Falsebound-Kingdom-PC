@@ -6,6 +6,18 @@ Test runs of the task all used `PORT_WINDOW_POS=2080,100` (the second monitor), 
 stay outside the repository (paths below). The scratch scripts are in `<home>/AppData/Local/Temp/ps/fbko_tools/` (not committed;
 the THP checks are in `port/tools/thp_checks/`).
 
+What plays now, from the title screen with no diagnostic flag:
+
+* the opening movie (picture and sound; START skips it), "Movies" below;
+* the story from NEW GAME through mission 1: dialogues, Team Make Up, the map scene, orders, every battle, the capture of Makhad, the results,
+  the hub, and the start of mission 2 (its map, a capture and three battles);
+* mission 1 lost on purpose, and played again;
+* saving at the world map menu, restarting, LOAD GAME (the same `GameData`), and the game's own messages for no, corrupt, truncated and
+  wrong-version card data;
+* soaks of random input: 62,152 frames from the mission 1 map, 54,400 frames from the title through the menus, and a 30-minute paced one.
+
+One decomp edit beyond the movie player's `TARGET_PC` line: a match-neutral `sizeof` fix in `unit_800C204C.c` (bug 1).
+
 ## Movies
 
 The title scene's opening movie (`Movie/fka_opmv.thp`, 640 x 480, 1,024 frames at 29.97 fps, stereo ADPCM at 32 kHz, 34.2 s) plays on PC:
@@ -77,3 +89,153 @@ own code), so only the first 880 frames of the trial movie were run.
 Not run: scene 10 (the debug viewer, which loops a movie and draws it through `fn_800CAF74`'s EFB copy), a movie with mode 0 (no sound
 driver) through a real run (only `--selftest` can start the player in mode 0, and it uses mode 1), a real sound device for the movie's sound
 (SDL's disk driver only), a movie that fails to open (the thread would spin, above).
+
+## Playing the game from a script: `--autoplay` and the flows
+
+A timed `--input-script` breaks as soon as a fade, a movie or a random number moves the game by a few frames, and the story needs about
+60,000 frames of presses. `--autoplay` (`input.md`, "Autoplay") closes the loop instead: once per game frame the game prints one line of its
+state and takes one pad line back, at the PAD source (`PADSetVirtualStatus`), so the game runs its own input code on what the pad
+"sends". The controller is `port/tools/autoplay.py` (`Game`: `step`, `hold`, `wait`, `press`, `wait_until`, `press_until`, `shot`) and
+`port/tools/story_play.py` (boot to the hub, Team Make Up, the map scene; steer the map cursor; base menu orders; unit orders; battles).
+`port/tools/playability_flows.py` runs the task's scenarios and prints `[check] PASS/FAIL` lines (exit status 1 on a failure):
+
+| Flow | What it does | Result of the last run (the final build of this task) |
+|---|---|---|
+| `win` | NEW GAME, story, mission 1: both teams from the castle to Makhad, every battle, the capture, the results, the story hub, the Team Make Up menu of mission 2, START BATTLE, the map scene of mission 2 | PASS: 40,516 game frames (22 minutes of game time), 10 battles, `mission` 0 to 1, gold 1000 to 2,873, mission 2 map with 6 bases (`nodeown 1,1,0,1,1,1`) |
+| `lose` | the same, but only the first team goes; the team is beaten at Makhad (END_MISSION with 0), the mission is offered again | PASS: back in the Team Make Up menu with `mission` 0, the map scene starts again from the same bases (`nodeown 1,0,2,2`) |
+| `saveload` | the win, SAVE at the world map menu, quit, restart with the same `--card-dir`, LOAD GAME, ASSEMBLE TEAM, START BATTLE, the mission 2 map | PASS (below) |
+| `emptycard` | LOAD GAME with no card folder, an empty folder, a corrupt, a truncated and a wrong-version file | PASS: the game's own messages, the title survives (below) |
+| `soak` | chaos input for N game frames (`--chaos`, `--seed`, `--menus` for the title on, `--paced` for real time) | below |
+
+All of them run unpaced and muted with a scratch card folder (`--card`). `--movie` plays the opening movie and skips it with START.
+
+### Mission 1, win and loss
+
+The scripted player reads the state line only: a window waits for A, a battle's target selection (phases 0x15 and 0x16) wants A, Y or X for a
+**living** target (the first run pressed A for ever on a dead slot, and the game answered with its error sound), the base menu takes two A presses
+(open, then ENTER on TEAM COMMAND) and its orders are only carried out when it is closed (`team-departure-notes.md`), a popup ("MAKHAD was
+liberated!") waits for A. With that, mission 1 is played to its end on PC with the game's own code from the title: the teams march, meet the
+wolves and the guards, fight (the battles are the A-spam kind: one plain attack per turn), capture Makhad, get the results screen and the
+rewards, and the story goes on to the next dialogue segment and the Team Make Up menu of mission 2. In the loss flow the garrison is beaten
+in its first fight and the script's loss branch ends the mission. Shots across mission 1 and the save and load screens are listed at the end of
+this file.
+
+### Mission 2: a short run
+
+From the win flow: START BATTLE, the map scene of mission 2 (6 bases, two teams in the castle at (1120, 800), five enemy units), then the first
+team to the undefended base 1 at (32, 1024): captured with no fight ("We've successfully taken the fort from the enemy. The few guards that were
+here have run off." and the script's following messages), and in the next 18,000 frames three enemy attacks on that base were fought to their
+results and a fourth begun (day 2; the A-spam player loses monsters). No crash. Not played: the end of mission 2.
+
+### Saving and loading
+
+* **Offered points**: the world map menu after the mission's dialogues (Z, SAVE). The first save shows "PRESS THE A BUTTON TO BEGIN SAVING
+  DATA", then "SAVE SUCCESSFUL."; a second save over a file shows the game's "OVERWRITE DATA. ... SAVE DATA NOW?" with **No** selected by
+  default (A cancels it; LEFT then A overwrites: the file's modification time changes).
+* **The file** (Aurora's card emulation, `<card-dir>/USA/Card A/A4-GYFE-Yu_Gi_Oh_FK.gci`): 24,640 bytes = the 0x40-byte GCI directory header
+  (game `GYFE`, maker `A4`, file name `Yu_Gi_Oh_FK`, 3 blocks, comment at 0, icon at 0x40) + 0x6000 bytes: the two comment lines
+  (`Yu-Gi-Oh!` / `The Falsebound Kingdom`), the banner and icon image (copied from the disc's `icon/card_y.bin`), the header at body offset
+  0x4200 (u16 checksum, u16 version 1), the payload at 0x4400: `GameData[0 .. 0x1160)`. `include/game/save.h` has the layout. **PC saves are
+  PC-native** (user decision 2026-10-08): the header and the payload are in host (little-endian) byte order, so a GameCube save is not read
+  and a PC save is not a GameCube save. The checksum (XOR of the payload's halfwords with 0x4C6B, `fn_800D40E4`) was recomputed independently
+  from the file (`port/tools/gci_check.py`): it matches.
+* **Round trip**: the second process loads the save of the first (a different address space) and the state is the same: `GameData`'s saved
+  part has the same CRC-32 (`gd=79a0939d`, 0x114C bytes: mission, story, gold, roster, army formation), `mission` 1, gold 2,873, and the loaded
+  game goes on through ASSEMBLE TEAM and START BATTLE into the mission 2 map with the same six bases.
+* **The 0x14 bytes of host pointers**: the save writes `GAMEDATA_SAVE_FILE_SIZE` = 0x1160 bytes (the payload rounded up to 32), which is 0x14 bytes
+  past the pointer-free `GameData` of 0x114C bytes: the start of the player's `ArmySlot[0]`. On x64 its first two fields are host
+  pointers (`marshal_def`, `marshal_rec`), so those bytes in the file are addresses of the process that saved (a second save of the same game
+  changed exactly 9 bytes: the checksum and those pointer bytes). The slot is rebuilt by `fn_800A6848` before anything reads it, and the flow
+  proves that ASSEMBLE TEAM, the first user, works right after a load of a file whose slot 0 holds another process's pointers. Not changed
+  (zeroing them would change the checksum's input, in game code); a reader that wants a clean file can ignore bytes 0x114C to 0x1160 of the payload.
+* **No data and bad data**, each through LOAD GAME from the title: no card folder, and an empty folder, give the game's "no data" message
+  (`msg64d`, state 0x23); a payload byte flipped (the checksum catches it) and a changed version give the game's "data cannot be loaded"
+  message (`msg651`); a truncated file (0x2040 bytes) gives the game's card-error message (`msg63c`, card result -5). In all five cases A closes the
+  message and the title menu is back; nothing crashes and nothing is loaded.
+
+## The soaks, and the one crash they found
+
+`playability_flows.py soak` pushes random input for N frames: with the chance `--chaos` per slot it sends a random button or a stick push for 4 to 20
+frames, otherwise the sane policy (A on windows, battles and popups). Every state change is written to the game log; a stall detector
+(`--shots` takes a screenshot) and a crash trace tell what happened.
+
+| Run | Frames | Result |
+|---|---|---|
+| soak 1: from the mission 1 map, chaos 0.3, seed 20261009, both teams ordered to Makhad first | 62,152 (about 35 minutes of game time; the map scene 11,686, battles 41,924) | no crash |
+| soak 2: from the title screen (`--menus`), chaos 0.6, seed 2: menus, saves, the Team Make Up editor, the hub dialogues | crashed at frame 23,411 | **bug 1** below |
+| soak 2 again after the fix | 54,400 (the hub 20,359, the Team Make Up menu 32,464) | no crash |
+| soak 2 with seed 3 (`--menus`, chaos 0.6) | 54,400 (title 2,365, scene 2 3,406, hub 18,134, Team Make Up 18,066, map scene 11,549) | no crash |
+| soak 2 with seed 5 (`--menus`, chaos 0.9) | 54,400 (title 2,271, hub 31,830, Team Make Up 4,355, map scene 15,364) | no crash |
+| soak 2 with seed 11 (`--menus`, chaos 0.3) | 54,400 (title 419, hub 13,930, Team Make Up 39,531) | no crash |
+| soak 3: from the mission 1 map, `--paced` (real time at 30 Hz), chaos 0.3, seed 7, 54,000 frames | 62,152 in 34 minutes 33 seconds of real time (29.98 frames a second; the soak itself 54,000 frames = 30 minutes; the map scene 16,769, battles 36,661) | no crash, no stall, the game still running at the end |
+
+### Bug 1: the Team Make Up status page crashed on a wild pointer (decomp edit, match-neutral)
+
+Symptom: the draw path of the Team Make Up menu (scene 1) read address 0x000005780514032E in `fn_800C21E0` (the monster's marker window) when the cursor was on a monster
+(`unit_view`). Cause: `fn_800C551C` passed `(ArmySlotMonster*)((u8*)&slot + sel * 0x24 + 0x10)`, the GameCube offsets. `ArmySlotMonster` holds two
+pointers, so on x64 it is 0x2C bytes and `ArmySlot.monster[]` starts at 0x18: the callee got a pointer off its record and read a pointer out of
+the middle of a monster's stats. The same class of mistake was fixed in region A with `ARMY_MON` and in `unit_80026718.c` with `HudMonView`; this
+call in the card menu unit was missed. Fix, `src/game/unit_800C204C.c:2297`: `sel * sizeof(ArmySlotMonster) + GAME_OFFSETOF(ArmySlot, monster)`
+instead of the literals. It is the same expression on the GameCube (0x24 and 0x10), and **`build/GYFEA4/src/game/unit_800C204C.o` is
+byte-identical before and after** (`cmp`; `main.dol: OK`, `233 files OK`, `equiv_check` with the same 5 accepted WARNs in the game units).
+Because the edit is a plain `sizeof`/`offsetof` replacement (user decision 2026-10-08) it has no `TARGET_PC` guard, so `strip_check.py` reports the
+file as different from the reference (the change is outside any `TARGET_PC` block). The other raw `0x24` / `0x10` / `0x80` stride patterns in
+`src/game` were searched for: none left in the card menu unit, and the remaining `(u8*)` casts are pointer-free records.
+
+### What the soaks cannot say
+
+The chaos player does not play well: its battles are single plain attacks and its map orders are scripted, so the chaos soaks cover the menus
+and the draw and input code at length (the Team Make Up menu for 32,000 frames), not the whole game. A stalled-looking state in a soak is
+usually a long dialogue (`evt=` in the state line says which window the story's event script waits on): the first reading of the slow run of
+soak 2 as "stuck at hub pc 22 for 4,000 frames" was wrong (chaos presses A on about 2.5 percent of its slots, and a story segment has dozens of
+windows).
+
+## Bugs found in this task
+
+| # | Where | Bug | Fix |
+|---|---|---|---|
+| 1 | `unit_800C204C.c:2297` (decomp) | the Team Make Up unit view used the GameCube stride and offset of `ArmySlotMonster`: wild pointer on x64 | `sizeof` / `GAME_OFFSETOF`, object code unchanged |
+| 2 | `thp.c` (decomp, `#ifdef TARGET_PC`) | `AIGetDMAStartAddr() + 0x80000000` cannot hold a host pointer | `port_AIGetDMAStartPtr()` |
+| 3 | port: `sdk_os.c`, `dvd_host.c` | the movie player's thread never ran | host thread runner (above) |
+| 4 | port: `snd_ai.cpp` | the AI interface was a stub; the player's DMA callback was never called | the AI model (`audio.md`) |
+| 5 | port: movie files | the THP header, component infos and frame size words are big-endian | `thp_convert.c` |
+
+Things that looked like bugs and were not (so nobody chases them again): a battle that "never ends" at phase 0x16 (the target slot is dead: pick a
+living one); a base order that waited for ever for the base menu (a captured base shows message windows first, and the free cursor of the map
+scene is briefly up before the first one opens: wait for the windows to close, not for `map_mode 0`); a "no data" dialog that did not close (the
+next A press selected LOAD GAME again); 278 G in the Team Make Up menu (a formation cost, not a gold display bug); a hub that looks stuck at
+`pc 22` for thousands of frames (an event script of dozens of dialogue windows).
+
+## Dev tools of this task
+
+| Tool | What |
+|---|---|
+| `yugioh_fk.exe --autoplay` | the state line out, the pad line in (`input.md`); `evt=` (event script: script, window, command), `pad=` (what the HSD pad layer holds for port 0) and the map, battle and card menu fields |
+| `--movie-file <disc path>` or `none` (`PORT_MOVIE_FILE`) | the title's opening movie from another disc file, or none (the flows use `none`: a scripted run does not want 34 seconds of movie in front of the title) |
+| `port/tools/autoplay.py`, `story_play.py`, `playability_flows.py` | the controller, the story helpers, the flows above |
+| `port/tools/gci_check.py` | reads a PC card file: the GCI header, the comments, the version, and recomputes the checksum |
+| `port/tools/thp_checks/` | the movie checks: independent THP audio decode, frame comparison against ffmpeg (`FFMPEG` env var), WAV comparison against Dolphin's dump |
+| `--audio-wav <file>` | the AX or AI output as a WAV (`audio.md`) |
+
+Off by default: nothing here is on in a normal run, and there is no warp or cheat; every flow plays through the game's own screens.
+
+## Screens and dumps (outside the repository)
+
+* `<home>/AppData/Local/Temp/ps/fbko_shots/gal/`: 28 shots across mission 1 (the map scene, the first battle's phases, the map after the win).
+* `.../flows/`: `win_m2_map.png` (the mission 2 map), `save_prompt.png`, `save_done.png`, `load_msg.png`, `resave_prompt.png` (the overwrite question).
+* `.../m2/`: `m2_free_cursor.png`, `m2_node1_captured.png`, `m2_order_problem.png` (the capture message), and the movie frames with ffmpeg references.
+* `.../soak/`: `stall_f3493_scene5.png` (a long hub dialogue, not a stall), `probe_after_A.png`; `.../ap1` to `ap8`: the first explorations.
+* WAV dumps and logs in `<home>/AppData/Local/Temp/ps/fbko_out/` (`idle2.wav`, `trial.wav`, `ab_old.wav` / `ab_new.wav`, `soak*.log`, `flow_*.log`).
+
+## Open issues and not verified
+
+* The picture of the 3D scenes was not compared with Dolphin (mission 2's map starts at 22:00 and is dark by design; the first battle's arena
+  looks right in the gallery shots).
+* A real sound device for the movie's sound (SDL's disk driver only); a movie that fails to open; scene 10 (the debug movie viewer).
+* The Dolphin comparison of anything outside the movie's sound: the story flows were checked against the game's own state (hit points, base
+  owners, `GameData` CRC), not against Dolphin frames.
+* The end of mission 2 and the rest of the game; stories 2 and 3 (their icon files `card_s.bin`, `card_j.bin`); heroes other than the first;
+  saving to slot B; a full card; a save written by a GameCube (not read, by decision).
+* Real-time play by a human (all of this ran scripted; one paced soak ran in real time).
+* A scripted flow once diverged from the others (a battle took another number of frames) and was never reproduced in nine repeats.
+* The 0x14 bytes of host pointers in the save file (above).
