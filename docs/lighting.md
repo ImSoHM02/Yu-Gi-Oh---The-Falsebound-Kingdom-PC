@@ -189,3 +189,8 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 * `GXSetChanCtrl` with more than four lights (`lightState >> 4`), the per-pixel lighting of Aurora (disabled in the build)
   and spot function `GX_SP_RING*` were not exercised by any scene seen.
 * `--debug-models` still shows none of its models in the title's camera.
+* **The map scene after START BATTLE can draw with its sun light missing, depending on the build** (2026-10-09, found by comparing the 30 Hz path
+  of two builds): ground black and untextured, buildings flat brown, for a few hundred ticks until the next menu. The same sources show it or not
+  according to code layout (an unused function flips it). It is a game-side difference in the light list (the second `HSD_LObjSetupInit` of a frame
+  lacks the sun), not a TEV or Aurora problem. Details, the experiments that ruled things out and next steps: `frame-rate.md`, "State and open points", item 1.
+  It may account for some of the dark 3D pictures of the earlier lighting reports.

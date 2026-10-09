@@ -1,10 +1,12 @@
 # Frame rate above 30: interpolated frames (2026-10-09)
 
-State: the game's logic, drawing and timing run exactly as before, 30 ticks per second (two virtual retraces per tick). With
+State (experimental, off by default): the game's logic, drawing and timing run exactly as before, 30 ticks per second (two virtual retraces per tick). With
 `graphics.fps` above 30 the picture is presented more often: each tick is drawn once by the game, and the frames in between are
 that tick's draw commands replayed with the camera and model matrices **interpolated** between the previous tick and this one. Rates:
-30 (the original, the default, the live path unchanged), 60, 90, 120, 144, 165, 240, `display` (paced by VSync) and `unlimited`.
-Nothing in `src/`, `include/`, `config/` or `tools/` changed, and no Aurora patch is needed.
+30 (the original, the default, the live path unchanged), 60, 90, 120, 144, 165, 240, `display` (the refresh of the monitor the window is on, paced by VSync)
+and `unlimited`; a fixed rate above the refresh of the monitor the window is on is capped to it (120 on a 59.94 Hz monitor presents at 59.94).
+One decomp file changed, for a bug that frame generation made visible (`src/sysdolphin/baselib/pobj.c`, `#ifdef TARGET_PC`: shape-animated meshes were read in the wrong byte order,
+which looked like a flickering floor in the battle demo; `model-archives.md`, "Shape animations"); no Aurora patch.
 
 ## Use
 
@@ -13,7 +15,7 @@ Nothing in `src/`, `include/`, `config/` or `tools/` changed, and no Aurora patc
 | Menu | F1, Enhancements: Frame rate, Interpolate frames (`settings-menu.md`) |
 | Settings file | `graphics.fps = 120`, `graphics.interpolation = true` in `yugioh_fk.ini` |
 | Command line / environment | `--set graphics.fps=120`, `--set graphics.interpolation=false`, or `PORT_GRAPHICS_FPS=120` |
-| `display` | VSync is turned on for it (`display.md`); the present rate is the monitor's |
+| `display` | VSync is turned on for it (`display.md`); the present rate is the refresh of the monitor the window is on, and follows the window to another monitor. Fullscreen is always presented with VSync, whatever the setting says |
 | `unlimited` | presents as fast as the machine allows inside the time of the tick (it burns a core; with VSync off it tears) |
 
 The setting is read at the start of every tick, so it changes live (the first tick after a change is shown as it is).
@@ -79,9 +81,9 @@ game's code runs in the same order and the same number of times, so the logic is
    and the translation linearly: the end points are reproduced exactly (a plain lerp of a rotation shrinks the model on the way: the midpoint of a 45
    degree turn is 8 percent smaller, of a quarter turn 29 percent), scale and mirroring survive, and degenerate matrices (a hidden object scaled to nothing) fall back
    to a linear blend. Identical matrices (most of the world) are not touched, bit for bit. The projection's six parameters are interpolated
-   linearly. **Refused as jumps**: a translation of more than 35 percent of the object's distance in one tick, a turn of more than 100 degrees, a
+   linearly. **Refused as jumps** (after the camera's own motion has been taken out, "The camera's own motion" below): a translation of more than 35 percent of the object's distance in one tick, a turn of more than 100 degrees, a
    change of scale by more than 4x, a projection whose scale moves by more than 25 percent or whose type changes. When more than 35 percent of at least six
-   position pairs jump, the tick is a scene cut and none of it is interpolated. A scene change (`g_sys.cur_scene`), the pause and the
+   position pairs jump, or the camera itself turned more than 30 degrees or moved more than 0.6 of the scene's distance, the tick is a scene cut and none of it is interpolated. A scene change (`g_sys.cur_scene`), the pause and the
    disc error screens, the first tick after the setting changed, and a tick that follows a refused present are never interpolated.
 5. **Present** (`do_present`). `aurora_begin_frame`, patch the paired matrices into the stream at `alpha` (0 = the previous tick's, 1 =
    this tick's, so the last present of the interval is exactly the tick), `GXCallDisplayList`, the menu, `aurora_end_frame`. The replays
@@ -99,15 +101,111 @@ game's code runs in the same order and the same number of times, so the logic is
 ### Pacing
 
 * The retrace clock (`sdk_vi.c`) is untouched: `VIWaitForRetrace` calls `port_framegen_wait(deadline)` where it slept. With nothing to
-  present it is the same sleep. The audio's `port_audio_retrace()` still runs first in every wait.
-* The presents sit on a **grid of the frame period that runs on across ticks** (an average of exactly fps: 2399 presents per 500 ticks at
-  144 Hz). The first present of a tick waits for its slot (a fraction of a frame at most); the others fall into the waits. A present that would run
-  over the retrace (the running average of its cost says so) is not started; a slot more than one period late is counted. Aurora's `end_frame`
-  drains the stream before it returns, so a present is not free on the game thread: see Performance.
-* `alpha = (now - start of the tick) / (2 retraces)`, clamped to 0..1 (a slow tick holds at 1). Unpaced runs (`PORT_TURBO=1`) present exactly
-  `round(fps / 30)` frames per tick at alpha `j / K`, so a run is deterministic (`PORT_FRAMEGEN_K=n` sets K).
+  present it is the same sleep. The audio's `port_audio_retrace()` still runs first in every wait. The clock is absolute (a retrace
+  every 1/60 s from the start), so a present that runs a little long makes the next tick start a little late and the waits after it
+  shorter: the ticks per second do not change.
+* **The rate that is aimed at** (`update_rate`, read at every tick): the setting, capped by the refresh of the display the window is on
+  (`port_display_refresh_hz`: SDL's desktop mode of `SDL_GetDisplayForWindow`, so it follows the window from one monitor to another, and
+  `display` is that refresh itself). 120 on a 59.94 Hz monitor is 59.94. A rate within half a hertz of the refresh is the refresh
+  (60 on 59.94). `unlimited` has no cap. `PORT_DISPLAY_HZ=<hz>` overrides the query (a test).
+* **Three ways of spacing the frames**, chosen by what the display does with them:
+
+  | Display | Spacing | Why |
+  |---|---|---|
+  | no VSync (windowed, the default) | **a plan per tick**: the number of frames is the rate's (a fraction is carried from tick to tick: 144 Hz is 4, 5, 5, 5, 5), the first goes out as soon as the tick is prepared, the others at an even spacing `T / n`; frame `j` shows `alpha = j / n` | the preparation of a tick (stream walk, pairing, interpolation set-up: 1.2 + 2.9 ms in a battle) is dead time at the start of every tick; a grid that runs on across ticks lands slots in it and delays them (at 144 Hz in the battle demo: 100 of 250 ticks had a gap of up to 12.5 ms, deviation 2.05 ms; with the plan 0 long gaps, 0.65 ms) |
+  | VSync and a rate below the refresh (60 on a 144 Hz monitor) | a grid at the rate's period that runs on across ticks | the supply is far below the consumption: nothing queues |
+  | VSync and a rate that is the display's (`display`, or any rate at or above the refresh, or `unlimited`) | **the display is the clock** (`g.blocking`): no grid, each present is issued as soon as the previous one was taken (`aurora_begin_frame` blocks until Aurora has a free frame, which is when the display has taken one), the frame's `alpha` is the time after that wait, and a present is only started if its whole expected time (the average of what the presents really took, the wait included) fits before the tick's end | any open-loop supply at the display's own rate drifts against the vblanks (the monitor never runs at the refresh it reports, and the tick's clock is exactly 60 Hz against 59.94) and crosses the part of the period where every present waits; the frame period then backed off and hunted (measured in the first version: 1.67 frames per tick, deviation 6.7 ms) |
+
+* **A fullscreen swapchain is always presented with VSync** (`port_display.c`, `read_settings`): without it Aurora picks the Mailbox mode, and
+  in fullscreen on Windows every present of that mode waited about 25 ms for a free frame (measured on a 59.94 Hz monitor with one present
+  per tick: `aurora_begin_frame` took 24.7 of 25.2 ms), so the game thread was blocked a quarter of every tick and the logic ran at 25.8 ticks per
+  second (a stall of more than four periods is forgiven by the retrace clock: it loses that time). That was the fullscreen problem reported after the first version.
+  With VSync a present costs 0.5 ms and the ticks stay at 30.0. The VSync setting is therefore ignored in fullscreen (the menu says so).
+* **Never delay a tick** (`expected_cost`): every present, the first of the tick included, is only started if it is expected to end no more
+  than a millisecond after the tick's end; otherwise it is left out (the previous picture stays up one frame longer). A present that
+  waited longer than two frame periods for a free frame leaves out the next opportunity as well, so that the queue drains. The
+  cost is the average of the work of a present (`cost_ns`), or of the whole present with the wait (`cost_total_ns`) in the display-clocked
+  regime. `aurora_begin_frame` itself is the only thing that can block the game thread; with the frame period capped by the refresh it
+  waited 0.03 ms on average in every windowed and VSync run below.
+* A frame period that the display does not keep up with (a wait of more than a quarter of a period, averaged) is stretched by 1/32 per present
+  up to 1.5 times and creeps back; one wait (a missed vblank, a hiccup of the driver or compositor) changes nothing: reacting to single waits
+  made the first version hunt.
+* In grid and display-clocked runs the interpolation's alpha is the time of the frame (the slot, or the time after the wait), in plan runs it is
+  `j / n`; `PORT_TURBO` runs (unpaced, deterministic) present exactly `round(fps / 30)` frames per tick at alpha `j / K` as before.
 * Each present pumps the host events, so the window, the F1 menu and the gamepad shortcut respond at the presented rate; the game's pad is read
   once per tick as before. A refused `aurora_begin_frame` (minimised window) keeps the stream and prepends it to the next tick's.
+* Statistics (`--log-every`, and at exit): the display's refresh, the period aimed at and in force, frames per second shown, the average wait
+  in `aurora_begin_frame`, how many presents waited for a free frame, how many were left out, the spacing of the presents (average, deviation,
+  longest, gaps longer than 1.5 periods), and what preparing a tick takes (walk and pairing).
+
+**Measured** (this branch's final build, the title scene, 900 paced ticks each, `--log-every 30`, `PORT_WINDOW_POS=2080,100`: the 59.94 Hz second monitor; `--mute`; ticks per second from the 30-tick means):
+
+| Mode | ticks/s | presents per tick | notes |
+|---|---|---|---|
+| windowed, 60 | 30.03 | 2.00 | begin wait 0.03 ms, spacing deviation 1.3 ms |
+| windowed, 120 (capped to 59.94) | 30.03 | 2.00 | spacing deviation 0.8 ms |
+| windowed, `display` (VSync) | 30.01 | 2.9 | see open point 3: the compositor paces this |
+| fullscreen, 60 | 30.01 | 1.7 | VSync, display-clocked; another game was using 50 to 70 percent of the GPU |
+| fullscreen, 120 (capped) | 30.01 | 1.7 | the same |
+| fullscreen, `display` | 30.01 | 1.7 | the same |
+| windowed, 120 with `PORT_DISPLAY_HZ=144` (battle demo, 3,100 ticks) | 30.03 | 3.99 | 119.3 presents per second, spacing deviation 0.75 ms, tick preparation 0.7 ms |
+| windowed, 120, live changes (size, aspect, fullscreen on and off, VSync on and off; 1,100 ticks) | 29.96 | 2.1 | no crash; the one slow interval is the fullscreen toggle |
+| windowed and fullscreen, 120, minimised and restored three times | 30.0 | | no crash, 33.3 ms per tick afterwards |
+
+Before the fix, fullscreen on this monitor ran the logic at 25.8 ticks per second. A few short runs (windowed 120, 144, 240, `display`; fullscreen 144 and `display`; the battle demo at 144) were made on the 144 Hz main
+monitor with an earlier build of the same pacing code: 120 to 144 presents per second, begin wait 0.03 ms, 0 to 8 frames left out, a steady 33.3 ms per tick (the whole-run means in
+those logs include the start-up second). The machine was shared with another game then too, so the display-clocked numbers above are the loaded-machine numbers.
+
+## The camera's own motion (2026-10-09)
+
+Before, every position matrix was judged on its own: a translation of more than 35 percent of the object's own distance in one tick was a jump
+and the object stepped at 30 Hz while the others glided. In a fast dolly the near objects moved the most relative to their distance, so they
+were refused and the far ones were not (in the battle intro, ticks 9386 to 9424 of the story run: 3,588 of 71,409 matrices, 5 percent of
+them, 553 of 1,830 in the worst tick), which looked like tearing between objects.
+
+`estimate_camera` now finds the camera's motion first. A model-view matrix is the view times the model, so everything that stands still in the
+world moves in view space by the same rigid motion when the camera moves: `A' = R A`, `t' = R t + c`, the same `R` and `c` for all of it.
+For a sample of the paired position matrices (up to 384) it takes the rotation `R = Q_b Q_a^T` (the rotation parts of the Gram-Schmidt
+decomposition the interpolation already makes) and the translation `c = t_b - R t_a`, and looks for the `(R, c)` the most pairs agree on
+(within 0.01 degrees and 2e-5 of the distance: the things that stand still agree to the rounding of the floats; 48 candidates against the
+whole sample). It needs a sixth of the sample and at least six pairs to agree; a camera that did not move (under 0.02 degrees and a negligible
+translation) is no motion and nothing is done, so a still camera costs nothing and changes nothing.
+
+With a camera motion each pair goes through a decision tree:
+
+1. It stands still in the world (`b' = R^T (b - c)` equals `a` within the rounding): `camera only`. At alpha it is `a` moved by the camera at alpha
+   (slerp of `R` from the identity, `c` scaled), so every static thing moves on the same path and no seam opens between neighbours.
+2. It moves in the world: `b'` is judged as before (jump limits of a translation, a turn, a scale; a refused one steps), interpolated in the
+   previous tick's view space, and the camera's motion at alpha is applied on top. A monster walking while the camera dollies is half way in
+   the world (its own motion plus the camera's), its feet stay on the ground.
+3. It moves with the camera (a sky dome, something attached to the view: no translation): step 2's judgement fails (it "moves" by the
+   camera's inverse), and the old judgement in view space accepts it (nothing moved), so it stays put.
+
+The normal matrices follow the position matrix of their draw (same decision, rotation only). A camera that turned more than 30 degrees, or
+moved more than 0.6 of the scene's distance (the median over the sample, not that of what stands still with the camera: a battle's monsters are
+30 units from the lens and the arena 400) in one tick has cut: the tick is not interpolated, as before.
+
+| Story scan (12,500 ticks to the first battle's results, unpaced at 120 Hz, `PORT_FRAMEGEN_TRACE=1`) | before (`PORT_FRAMEGEN_CAM=0`) | after |
+|---|---|---|
+| matrices refused as jumps, all scenes | 40,930 | **6,269** |
+| battle (scene 3) | 39,953 in 94 ticks | 5,870 in 34 ticks |
+| map (scene 6) | 564 | 287 |
+| the intro's dolly, ticks 9386 to 9424 | 3,588 of 71,409 | **2** |
+| scene cuts found | 4 | 4 (the same ticks: 807, 7094, 9279, 12340) |
+| ticks in which a camera motion was found | | 21 (-2), 324 (battle), 421 (map), 60 (demo) |
+
+What remains refused in the battle are objects that really jump (a skill effect's models appearing: 552 matrices in the same ticks, the camera not found
+because under a sixth of the sample agree). Replays at alpha 1 are still pixel-identical to the live frame (battle intro ticks 9400 to 9402: 0 pixels differ); the
+steps between presents are as even as without the camera (PSNR between consecutive presents 45 dB inside a tick, the same as with the
+old judgement; with looser tolerances (0.15 degrees, 3e-4 of the distance) the static things carried an error of up to a tenth of a unit and it
+dropped to 36 to 43 dB, which is why the tolerances are tight).
+
+Self-tests (`--selftest`, `test_camera`): a camera that dollies 14 units and turns 3.4 degrees in a scene of 14 pieces of scenery in a ring (25 to 65 units away), a
+walking monster and a sky dome: the motion is found (3.4 degrees), nothing but the sky is refused by the estimate (without it three or more are),
+every piece of scenery is within 0.5 units of the half-way view of the camera at alpha 0.5, the monster is half way in the world, the sky does not drift, alpha 1 is the tick, a camera that
+stood still is no motion, and two cuts (75 degrees; a jump of more than half the distance) are cuts. `PORT_FRAMEGEN_CAM=0|1`,
+`PORT_FRAMEGEN_CAM_ROT` and `PORT_FRAMEGEN_CAM_TRANS` switch it and set the cut limits; `PORT_FRAMEGEN_TRACE=1` prints the camera of every tick,
+`=3` also the clusters of `(R, c)` in the sample (what stands still, what moves with the camera, what is far).
 
 ## What is interpolated, and what is not
 
@@ -124,33 +222,24 @@ order, interpolate vertex positions that moved by less than a limit); it was lef
 
 ## Verification
 
-All runs: `PORT_WINDOW_POS=2080,100`, `--mute`, `--card-dir` a scratch folder, the build of this branch, 1280x960 window unless said.
+All runs: `PORT_WINDOW_POS=2080,100` (the 59.94 Hz second monitor), `--mute`, `--card-dir` a scratch folder, the build of this branch, 1280x960 window unless said.
 
 | Check | Result |
 |---|---|
-| Walk and pair, math, copy references (`--selftest`, 409 checks) | 0 failures; `pcbuild.py census`: nothing missing |
-| A replay at alpha 1 against the live frame (battle demo, `PORT_SEED=1`, ticks 2600 and 2601; unpaced, K = 4, in-between frames captured with `PORT_FRAMEGEN_SHOT_DIR`) | **pixel-identical** (0 pixels differ, max channel difference 0) |
-| The same in the battle intro (the radial blur that draws the previous frame; 5 ticks) | **pixel-identical** with the per-replay copy versions; 90 percent of the pixels differed before them |
-| Title, a movie frame, the forced one-replay path (`PORT_FRAMEGEN_FORCE=1` at 30 Hz) against the live path | pixel-identical |
-| In-between frames move evenly (battle demo, tick 2600: 5,461 / 5,536 / 5,437 pixels differ between consecutive presents, 0.45 percent, only the moving monsters; the battle intro's camera sweep: PSNR between consecutive presents 20 to 27 dB inside a tick and 20 to 23 dB across the tick boundary) | the in-between frames lie between the two tick frames; no pop at the boundary in the intro. In the battle demo the tick boundary shows the pre-existing floor flicker (below), not the interpolation |
-| Logic is unchanged: tick rate | 593 to 594 ticks in 20.0 s at 30, 60, 120, 144 and 240 Hz (paced; the retrace count is 2.00 per tick everywhere) |
-| Presents per tick | 2.00, 4.00, 4.80 (144 Hz: 2399 per 500 ticks), 7.93 at 60, 120, 144, 240 Hz |
-| Logic is unchanged: game state | the battle demo (`PORT_SEED=1`, `PORT_TRACE_BATTLE=1`, paced, 115 s): the 59 state lines (phase, order, hit points, energy per frame) are **identical** at 30 and 120 Hz |
-| Audio is unchanged | the WAV dumps of a scripted title and menu run (unpaced, 1500 ticks, 6,399,404 bytes) have the same SHA-1 at 30 and 120 Hz |
-| Playability flows at 120 Hz (`playability_flows.py win`, `saveload`; the autoplay controller answers once per tick) | both pass (mission 1 won, mission 2's map; save, quit, restart, load, compare) |
+| `--selftest` (walk, pair, math, copy references, camera) and `pcbuild.py census` | 420 checks, 0 failures; nothing missing |
+| Logic is unchanged: ticks per second | 30.01 to 30.03 in every paced run above (windowed and fullscreen, 60 / 120 / `display`); 29.96 in the run with live window changes |
+| Logic is unchanged: game state | the battle demo (`PORT_SEED=1`, `PORT_TRACE_BATTLE=1`, paced, 3,100 ticks): the 71 state lines (phase, order, hit points, energy per frame) are **identical** at 30 Hz, at 120 Hz (capped to 59.94: 2 presents per tick) and at 120 Hz with the cap lifted (`PORT_DISPLAY_HZ=144`: 4 presents per tick) |
+| Audio is unchanged | the WAV dump of a scripted title and menu run (unpaced, 1,500 ticks, 6,399,404 bytes) has the same SHA-1 (`afc7786e7a3ea852dcda663223fc74dfae33510c`) at 30 and 120 Hz |
+| Playability flows at 120 Hz (`playability_flows.py win`, `saveload`; unpaced; my own exe and card folder) | both pass on the final build (`win`: mission 1 won, mission 2's map with 6 bases; `saveload`: save, restart, LOAD GAME restores the data, ASSEMBLE TEAM and mission 2 play; 0 checks failed in each) |
+| Soak: 38,500 ticks at 120 Hz, 30,000 frames of random pad input after mission 1's map (unpaced) | no crash; 154,000 frames presented (4.00 per tick); 29.8 million matrices interpolated; 0 streams that could not be walked; final scene the map |
+| Resizing, minimising and fullscreen at 120 Hz | minimised and restored three times, windowed and fullscreen: no crash, 33.3 ms per tick afterwards. A scripted sequence (`--settings-script`: wide, 1000x700, fullscreen on and off, stretch, 1700x900, VSync on and off, 4:3) ran through. Alt+Enter itself was not pressed (the script calls the same setter) |
+| The 30 Hz path against the build of main (`story_input.py --battle`, one `--shot` per listed tick, 17 ticks from the title to the battle) | 15 ticks pixel-identical (title, menus, hero select, dialogues, the map, the first battle). Two ticks (7500 and 9100, the map scene after START BATTLE) differ in the 3D picture (ground black and untextured in this build): **not caused by this branch's code**, see open point 1 |
+| The camera's motion (story scan, selftest) | "The camera's own motion" above |
+| A replay at alpha 1 against the live frame (battle demo, `PORT_SEED=1`, ticks 2600 and 2601; unpaced, K = 4) | **pixel-identical** (0 pixels differ). The same in the battle intro (5 ticks), title, a movie frame, widescreen and the pause screen (earlier runs of the same replay code; the camera changes since touch only the matrices) |
+| Decomp side | `strip_check.py` on `pobj.c` against main: OK (the `TARGET_PC` blocks stripped, the text is main's); `ninja`: `build/GYFEA4/main.dol: OK` and `233 files OK`; `equiv_check.py --no-detail`: the 5 accepted main.dol WARNs only; `pobj.o` byte-identical |
 
-More checks (all at 120 Hz, unpaced and deterministic unless said):
-
-| Check | Result |
-|---|---|
-| Soak: 38,500 ticks, 30,000 frames of random pad input after mission 1's map (`story_input.py --random-soak 30000`) | no crash, 154,000 frames presented (4.00 per tick), 27.7 million matrices interpolated, 0 streams that could not be walked |
-| Widescreen (`--aspect wide`, 1600x900): battle demo ticks 2600 and 2601, last replay against the live frame | pixel-identical |
-| The opening movie: frames 500 and 700, last replay against live; the WAV dump of a 900-tick run (movie sound included, 3,839,404 bytes) | pixel-identical; same SHA-1 at 30 and 120 Hz |
-| Pause screen (START in the map scene): ticks before, at and after, and a tick 40 later | pixel-identical to live; the replays of a pause tick are not interpolated (their stream is 4,473 bytes) and all four look the same |
-| Settings changed live while the game runs (60, 120, 144, interpolation off and on, 30, unlimited, display, 30) | presents per tick follow at once (2, 4, 4.8, 4 with no pairs, 4, none, 13 at the title, about 3.8 on a 59 Hz display, none); no crash |
-| A refused present (`PORT_FRAMEGEN_DROP`): the stream is kept and joined to the next tick's | works (the first version hung the game: the draw-done callback was tied to the present; now delivered at capture) |
-| The F1 menu at 120 Hz | draws, responds; the Enhancements tab shows the options (a flag-forced value is greyed out) |
-| Playability flows `win` and `saveload` at 120 Hz (`PORT_GRAPHICS_FPS=120`, my own exe and card folder) | both pass |
+Earlier checks of the replay machinery (all at 120 Hz, unpaced unless said): in-between frames move evenly (battle demo tick 2600: 0.45 percent of the pixels differ between consecutive presents, only the moving monsters); the pause screen's replays are not interpolated;
+settings changed live (60, 120, 144, interpolation off and on, 30, unlimited, `display`) follow at once; a refused present (`PORT_FRAMEGEN_DROP`) keeps the stream and joins it to the next tick's; the F1 menu draws and responds.
 
 ## Performance
 
@@ -165,8 +254,8 @@ Aurora reports 497 draw calls and 3,779 merged ones), unpaced, AMD Radeon RX 670
 
 The game's own tick (logic and drawing, as far as the commands) takes 0.9 ms (worst 1.5). At 2.5 ms a present, 120 Hz needs 4 x 2.5 + 0.9 = 11 ms of
 each 33 ms, 240 Hz 21 ms: the renderer has room windowed. The GPU's own time was not measured separately (Aurora's profiler reports to Tracy only);
-the numbers are the game thread's wall time, which includes waiting for Aurora's worker. Not measured: a paced battle run at 120 and 144 Hz
-(late and skipped frames), and anything on a 120/144 Hz display.
+the numbers are the game thread's wall time, which includes waiting for Aurora's worker. A paced battle run at 144 Hz (windowed, the cap lifted by `PORT_DISPLAY_HZ`): a present 1.3 ms, the game's own tick 0.7 ms, tick preparation 0.7 ms on average (3.7 to 4 ms in the heaviest battle ticks: the stream walk 1.2 and the pairing 2.9);
+37 frames left out in 3,100 ticks.
 
 ## Diagnostics and test hooks
 
@@ -185,6 +274,11 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_FRAMEGEN_DUMP_DIR=<dir>` with the shot list (`PORT_FRAMEGEN_SHOT_DIR` and `_SHOT_FRAMES` / `_FROM` / `_TO`) | the raw GX command stream of those ticks as `tNNNNN.bin` (game content: outside the repository). A parser of it (commands, matrix writes masked) shows exactly what Aurora received; two ticks with the same state differ only in matrices, lights and texture-matrix writes |
 | `PORT_FRAMEGEN_KILL_VS=<n>` | turns every draw whose vertex is `n` bytes into NOPs (a bisect: it found the shape-animation draws of `model-archives.md`, 26 bytes per vertex) |
 | `PORT_FRAMEGEN_JUMP_TRANS`, `_JUMP_ROT`, `_JUMP_SCALE` | the jump thresholds (0.35, 100 degrees, 4) |
+| `PORT_FRAMEGEN_CAM=0\|1`, `_CAM_ROT`, `_CAM_TRANS` | the camera's motion on and off (the old per-matrix judgement), and the cut limits (30 degrees, 0.6 of the scene's distance) |
+| `PORT_FRAMEGEN_TRACE=3` | also the clusters of `(R, c)` the camera estimate finds in the sample (what stands still, what moves with the camera, what is far) |
+| `PORT_DISPLAY_HZ=<hz>` | overrides the display's refresh for the cap and for `display` (tests: lifts the cap on a slower monitor) |
+| `PORT_TRACE_DISPLAY=1` | prints the refresh of the display the window is on when it changes |
+| `PORT_TRACE_GX3D=<first>-<last>`, `PORT_DL_RANGE=<first>-<last>` (with `PORT_DL_FRAME`) | the GX state trace of those game frames, with texture, array and display-list hashes; and a bisect that draws only those display lists of each frame (`lighting.md`, `model-archives.md`) |
 | status line (`--log-every`) and the final summary | presents and ticks, the last tick's stream, matrices, pairs, moving, refused; totals, the timing of a present and its parts, Aurora's last frame (draw calls, uploads) |
 
 The scratch tools used for the runs (not in the repository, in `%LOCALAPPDATA%/Temp/ps/fbkp_tools/` of the development machine): `run.py` (standard
@@ -195,63 +289,36 @@ launcher), `story_shots.py` (story script plus in-between screenshots, `--live` 
 
 `port/src/port_framegen.c/.h` (everything above), `port_fifo_tap.cpp` (the three Aurora functions), `port_selftest_framegen.c`,
 `port_loop.c` (the tick calls, `port_loop_pump_events`, the summary), `sdk_vi.c` (the wait), `port/include/dolphin/gx.h` (`GXDrawDone` redirect),
-`port_display.c` (VSync for `display`), `port_menu.cpp` (the Enhancements tab), `port_screenshot.c` (`PORT_SHOT_DELAY_MS`).
+`port_display.c` (the display's refresh, VSync for `display` and for fullscreen), `port_menu.cpp` (the Enhancements tab), `port_screenshot.c` (`PORT_SHOT_DELAY_MS`),
+`gx3d_trace.c`, `compat.c`, `port_display_gx.c` and `port_gx3d.h` (trace additions), `src/sysdolphin/baselib/pobj.c` (the shape-animation byte order, `#ifdef TARGET_PC`).
 
-## Hand-off (2026-10-09): state, open problems, next steps
+## State and open points (2026-10-09)
 
-**Status: experimental.** The default (30) runs the original live path: `port_framegen_tick_begin` returns 0, nothing is held back, and the loop
-calls what `main` calls, in the same order (the only differences in that path are the wrapper `port_GXDrawDone`, which forwards to Aurora's
-`GXDrawDone` when nothing is held, and the loop's event pump now living in a function). `PORT_FRAMEGEN_FORCE=1` at 30 Hz gave pixel-identical frames. Above 30
-the feature works in everything that was run (list above) but the following is open. No decomp source and no Aurora source was changed.
+**Status: experimental, off by default.** The default (30) runs the original live path: `port_framegen_tick_begin` returns 0, nothing is held back, and the loop
+calls what `main` calls, in the same order. Above 30 everything in the verification table works; the logic runs at 30.0 ticks per second in every mode that was measured,
+windowed and fullscreen. No Aurora source was changed; one decomp file changed (`pobj.c`, guarded).
 
-### What works
-Presenting at 60/90/120/144/165/240/display/unlimited with 30 ticks per second exactly; interpolation of model-view, normal and projection
-matrices; the live settings and the menu; replays at alpha 1 identical to live (battle, intro, wide, movie, pause); audio and game state identical.
+What the follow-up of this date changed: the "flickering floor" of the first hand-off was not a frame-generation problem and not lighting: shape-animated scenery was read in the wrong byte order
+(fixed, `model-archives.md`); fullscreen on the second monitor slowed the logic to 25.8 ticks per second because Aurora's Mailbox mode blocks every present there (fixed: VSync in fullscreen, a refresh cap,
+presents that never delay a tick); fast camera moves are interpolated through an estimate of the camera's own motion (refusals in the story scan 40,930 to 6,269).
 
-### Graphical problems seen in the current runs, hypotheses, and what to do
+### Open points
 
-1. **Fullscreen on the second monitor looks wrong (the user's report; not reproduced in screenshots, which are windowed).** The second monitor is 59 Hz
-   (queried with `EnumDisplaySettings`: DISPLAY1 144 Hz at 0,0, DISPLAY2 59 Hz at 1920,0). In fullscreen `aurora_begin_frame` blocks for a vblank
-   (35 ms per present in `perf_f2.log`), so with 4 presents per tick the presenter is always late: `port_framegen_present_first` (forced, once per tick)
-   blocks 17 to 35 ms, the tick's compute then starts late, and the cost estimate makes the wait loop skip presents ("would run over the retrace").
-   Expected symptoms: judder, uneven alpha steps, possibly the game running slower than 30 ticks per second (not measured in fullscreen; the paced
-   runs above were windowed). Hypotheses: (a) the present must never block the game thread: give the first present the same "does it fit" test,
-   cap the number of presents per tick by the display's refresh (`SDL_GetCurrentDisplayMode` / `SDL_GetWindowDisplayMode`), and never present faster than the refresh in
-   fullscreen; (b) with vsync forced off, Aurora's fullscreen path may still use a blocking present mode: check `aurora_enable_vsync` and the
-   present mode (`Mailbox` windowed, apparently FIFO in fullscreen). **Next step:** run `--fullscreen --set graphics.fps=60` and `120` paced on the second monitor
-   with `--log-every 30`: look at ms/frame (must be 33.3) and the summary's late and skipped counts; capture frames with `PORT_FRAMEGEN_SHOT_DIR` and
-   `PORT_SHOT_DELAY_MS=100`.
-2. **The battle demo's floor alternates between textured and black every tick, in the live 30 Hz path too** (`live3/frame_02601.png` against
-   `live3/frame_02602.png`, 12.6 percent of the pixels differ; the same alternation shows in every comparison of consecutive ticks). It is **not** caused by this
-   work (the live path is unchanged) but frame generation makes it more visible (the other motion becomes smooth, the floor still flickers at 30 Hz).
-   Hypothesis: a per-tick toggle in the arena's lighting or in a texture/pipeline state (the notes in `lighting.md` and `model-archives.md` already list dark or black floors).
-   **Next step:** trace the floor's draws (`PORT_TRACE_GX3D=<tick>` on two consecutive ticks, diff the TEV and texture state).
-3. **Partial interpolation in fast camera moves.** With the jump limit at 35 percent of the object's distance per tick, 553 of 1,830 matrices were refused
-   in ticks 9386 to 9424 (the battle intro's dolly: average motion 8 to 15 percent of the distance per tick, largest 0.35), so some objects move smoothly and
-   others step, which can look like tearing between objects. Hypothesis: the limit is too tight for a camera that moves toward objects (near objects move more
-   relative to their distance). **Next step:** rerun the story scan (`story_shots.py` with `--frames-total 12500`, `PORT_FRAMEGEN_TRACE=1`) with `PORT_FRAMEGEN_JUMP_TRANS=0.8` and compare
-   the refusals and cuts per scene (the scan of the default is in this session's notes: scene 3 had 5,196 refusals, 1 cut); keep the cut detector
-   (more than 35 percent of at least six position pairs) as the guard for real cuts.
-4. **The 2D HUD is stepped at 30 Hz and markers can lead the interpolated 3D unit** (design decision, above). Next step: pair prims by texture, vertex format and order and
-   interpolate vertex positions that moved by less than a limit.
-5. **Not seen but worth a look:** the first present of a tick waits for its slot on the frame grid, so at low rates the game thread sleeps in `port_framegen_present_first`
-   (harmless, but it delays `fn_8009D99C` by up to a frame); Aurora evicts texture objects after 600 presented frames, so at 120 Hz after 5 seconds (re-uploads, not measured).
+1. **A latent layout-sensitive difference in the game's lights (found by the "30 Hz identical to main" check; not caused by this branch).** In the map scene after START BATTLE (story script ticks about 7094 to 8000)
+   one build of the same sources draws the 3D picture normally and another has the map's sun light missing from the second light setup of the frame (the first `HSD_LObjSetupInit` of the frame lists the sun, a later one does not),
+   which leaves the ground black and untextured and the buildings flat brown. Which one a given build shows depends on its code layout: **adding one function that is never called** to `port_framegen.c` (the camera test hook) flips it, and
+   so do small unrelated additions (every build of the final sources, also with a BSS probe, a stack fill before each tick, zero-initialised locals or a per-tick heap check, drew the black ground; every build that carried temporary light logging or dummy functions drew the normal picture, and so did builds
+   with the camera test hook left out). Runs of one build are identical, also in parallel with another instance (not a timing race), the game heap passes `OSCheckHeap` every tick
+   (no corruption of its metadata), zeroing the decomp's automatic variables (`-ftrivial-auto-var-init=zero`) and filling the stack before every tick change nothing, and the address of the loaded archives differs from run to run (ASLR) without effect.
+   It first shows in the GX trace at game frame 7094 (`PORT_TRACE_GX3D=7085-7100`, compare the `GXInitLight*` / `GXLoadLightObjImm` calls of two builds: the second light setup of the frame lacks the sun); logging the list operations of `lobj.c` flipped the build back to the normal picture, so the bad one could not be followed further. Also seen in the same trace: `HSD_TExpSetReg` (`texp.c`) assembles TEV constants in an **uninitialised local array** (`GXColor reg[8]`), so some `GXSetTevColor` / `GXSetTevKColor` calls carry stack garbage in channels the TEV does not use (original code; harmless as far as seen).
+   Probably the cause of some of the dark or black 3D pictures reported before (title models, the map ground): worth its own task (a use of memory that the port's host layout changes: candidates are the light list and shadow path of `light.c` / `lobj.c` / `HSD_Shadow`, `lobj->next` chains, `HSD_ObjAlloc` pool reuse).
+2. **The display-clocked regime (VSync with a rate at or above the refresh, fullscreen always) is not validated on an idle machine.** The numbers on the second monitor (1.7 presents per tick instead of 2, spacing deviation 10 to 11 ms) were taken while another game used 50 to 70 percent of the GPU;
+   the logic is unaffected (30.0). Next step: rerun `pace.py`-style fullscreen runs (`--log-every 30`, the final summary) on an idle GPU; if the spacing stays uneven, predict the next vblank from the end of the last blocked wait and gate on that instead of on the average cost.
+3. **Windowed VSync on a monitor whose refresh differs from the primary monitor's** is paced by the compositor: windowed `display` on the 59.94 Hz second monitor (the primary is 144 Hz) presented 88 frames per second, 2.9 per tick, unevenly (two thirds of them cannot be shown). A per-tick cap with a time-based alpha made it worse
+   (two presents back to back, no blocking: nearly equal pictures); a cap needs alpha by index (`j / n`) in that regime. The default (VSync off, windowed) is not affected.
+4. **The 2D HUD is stepped at 30 Hz and markers can lead the interpolated 3D unit** (design decision above; the optional 2D markers following 3D units were not started).
+5. **Tick preparation** (stream walk and pairing, 3.7 to 4 ms in the heaviest battle ticks) is dead time at the start of every tick; at 240 Hz it takes a fifth of the tick. Aurora evicts texture objects after 600 presented frames (5 seconds at 120 Hz): the re-uploads were not measured.
+6. `SCENE.MRG` records 1, 11 and 14 carry shape sets (like the arena 8 forest) but the scenes that load them were not seen; the fix applies to them as well but was not looked at on screen.
+7. Not run: the `playability_flows.py lose` and `soak --paced` flows; Linux and macOS; `graphics.resolution` above 1x with `--aspect stretch` at a high rate; a real Alt+Enter key press with frame generation on.
 
-### Next steps, in order
-1. Reproduce and fix the fullscreen problem (1 above) on the second monitor, paced; then measure the real tick rate in fullscreen.
-2. Paced battle runs at 120 and 144 Hz windowed on the second monitor: late and skipped frames, ms per frame (33.3), CPU use.
-3. Tune the jump limit (3) and re-verify the identity checks.
-4. 2D interpolation (4), optional.
-5. Docs: when the above is settled, remove the "experimental" marker in the setting's help text (`port_framegen.c`, `k_framegen_settings`).
-
-### Verification done / not done
-Done: tick rate unchanged (593 to 594 ticks in 20 s at every rate, windowed); game state identical (59 battle state lines at 30 and 120 Hz, paced); audio identical
-(WAV SHA-1 at 30 and 120 Hz, title and menus, and the movie); playability flows `win` and `saveload` at 120 Hz; soak of 38,500 ticks; selftest 409 checks, 0 failures;
-census clean; pixel identity of the last replay with the live frame (title, movie, battle, intro, wide, pause); settings changes live; the refused-present path.
-Not done: anything in fullscreen except the throughput numbers above; a 144 Hz display (only the 59 Hz second monitor was allowed); paced battle runs at 120/144 Hz;
-GPU time; resizing, minimising and fullscreen toggling while frame generation runs (only the frame rate setting was changed live); the `playability_flows.py lose` and `soak --paced` flows;
-Linux and macOS (the code is portable except `port_screenshot.c`); `--aspect stretch` and graphics.resolution above 1x at a high rate.
-
-Screenshots (game content, outside the repository, `%LOCALAPPDATA%/Temp/ps/fbkp_shots/`): `b4/` (battle demo ticks 2600 and 2601, four presents each), `live3/` (live
-reference), `intro4b/` and `intro_live/` (battle intro, replays against live), `map4/` and `pan4/` (map scene), `wide_live/` and `wide_k4/` (widescreen), `mov_live/`
-and `mov_k4/` (movie), `pause_live/` and `pause_k4/` (pause), `menu/frame_00150.png` (the Enhancements tab).
+Screenshots and videos (game content, outside the repository, `%LOCALAPPDATA%/Temp/ps/fbkq_shots/`, `fbkq_video/`): the floor fix before and after (`video_fix`, `video_seed1`), the 30 Hz comparison against main (`cmp30*`).
