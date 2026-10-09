@@ -52,8 +52,35 @@ void port_gx3d_trace_frames(int first, int last)
     range_parsed = 1;
 }
 
+/* PORT_DL_RANGE=<first>-<last> (diagnostic): in game frames >= PORT_DL_FRAME (default 0), only the display lists numbered first..last
+ * (counted per frame, from 0, in call order) are drawn; the rest are skipped. Bisects which model draws what. */
+static int dl_lo = -1, dl_hi = -1, dl_from, dl_counter, dl_on, dl_parsed;
+
+int port_gx3d_dl_skip(void)
+{
+    int n = dl_counter++;
+
+    return dl_on && (n < dl_lo || n > dl_hi);
+}
+
 void port_gx3d_begin_frame(int game_frame)
 {
+    if (!dl_parsed) {
+        const char* v = getenv("PORT_DL_RANGE");
+        const char* f = getenv("PORT_DL_FRAME");
+
+        dl_parsed = 1;
+        if (v != NULL && v[0] != '\0') {
+            dl_lo = atoi(v);
+            while (*v != '\0' && *v != '-') {
+                v++;
+            }
+            dl_hi = *v == '-' ? atoi(v + 1) : dl_lo;
+        }
+        dl_from = f != NULL ? atoi(f) : 0;
+    }
+    dl_counter = 0;
+    dl_on = dl_lo >= 0 && game_frame >= dl_from;
     if (port_gx3d_force_nolight < 0) {
         const char* v = getenv("PORT_GX3D_NOLIGHT");
 

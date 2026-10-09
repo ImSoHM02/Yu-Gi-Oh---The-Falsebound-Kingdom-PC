@@ -119,6 +119,14 @@ the port's merge first). `PORT_GX3D_TRACE` is defined for the decomp targets onl
 The cost when the variable is not set is a load and a branch per call. `port/src/gx3d_trace.c` prints; `port_loop.c`
 calls `port_gx3d_begin_frame` once per game frame.
 
+Added 2026-10-09 (the shape-animation bug, `model-archives.md`): the trace also prints texture matrices (`GXLoadTexMtxImm`), texture
+objects with the data pointer, a hash of its first 64 bytes, size, format and wrap, TLUT objects and loads (with a hash of the entries),
+EFB copies (`GXSetTexCopySrc`, `GXSetTexCopyDst`, `GXCopyTex`), scissors, immediate draws (`GXBegin`), a hash of every vertex array
+and display list, and `PORT_DL_RANGE=<first>-<last>` (with `PORT_DL_FRAME=<frame>`, default 0) which draws only the display lists
+numbered first..last of each game frame (counted from 0 in call order) and skips the rest: bisecting which display list draws what took
+five runs. To compare two traced frames: mask the pointers and diff the lines (`gxdiff.py` in the scratch tools did it), and for the
+stream Aurora actually received, `PORT_FRAMEGEN_DUMP_DIR` (`frame-rate.md`).
+
 Experiments in the same file (documented because they answer "is it the lighting or the rest?" in one run):
 `PORT_GX3D_NOLIGHT=1` turns lighting off in every channel (the surface shows texture times material), `=2` forces
 `GX_AF_NONE` (no spot or distance attenuation), `=3` forces `GX_DF_NONE` (no N.L). With `=1` the title already showed the

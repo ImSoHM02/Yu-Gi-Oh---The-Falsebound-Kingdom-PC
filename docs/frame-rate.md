@@ -182,6 +182,8 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_SHOT_DELAY_MS=<ms>` | wait before a screenshot is taken. **Needed in unpaced runs**: they present faster than the compositor shows, and a `PrintWindow` right after a present returns an older frame (this cost hours: such shots looked like a 35 percent difference). 100 ms makes `--shot` and the line above exact |
 | `PORT_FRAMEGEN_STATS_FROM=<tick>` | the timing and present counts of the summary start at this tick |
 | `PORT_FRAMEGEN_DROP=<tick>` | Aurora "refuses" the first present of that tick (tests the keep-the-stream path) |
+| `PORT_FRAMEGEN_DUMP_DIR=<dir>` with the shot list (`PORT_FRAMEGEN_SHOT_DIR` and `_SHOT_FRAMES` / `_FROM` / `_TO`) | the raw GX command stream of those ticks as `tNNNNN.bin` (game content: outside the repository). A parser of it (commands, matrix writes masked) shows exactly what Aurora received; two ticks with the same state differ only in matrices, lights and texture-matrix writes |
+| `PORT_FRAMEGEN_KILL_VS=<n>` | turns every draw whose vertex is `n` bytes into NOPs (a bisect: it found the shape-animation draws of `model-archives.md`, 26 bytes per vertex) |
 | `PORT_FRAMEGEN_JUMP_TRANS`, `_JUMP_ROT`, `_JUMP_SCALE` | the jump thresholds (0.35, 100 degrees, 4) |
 | status line (`--log-every`) and the final summary | presents and ticks, the last tick's stream, matrices, pairs, moving, refused; totals, the timing of a present and its parts, Aurora's last frame (draw calls, uploads) |
 

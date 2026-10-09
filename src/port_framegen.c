@@ -673,6 +673,18 @@ static int walk_stream(Tick* t, const uint8_t* s, size_t n)
                 h = fnv(h, s + pos + 3, take);
                 assign_ctx(&w, t, h);
             }
+            {
+                static int kill_vs = -2; /* experiment: PORT_FRAMEGEN_KILL_VS=<vertex size> turns the draws with that vertex size into NOPs */
+
+                if (kill_vs == -2) {
+                    const char* kv = getenv("PORT_FRAMEGEN_KILL_VS");
+
+                    kill_vs = kv != NULL ? atoi(kv) : -1;
+                }
+                if (kill_vs == vs) {
+                    memset((uint8_t*)(uintptr_t)(s + pos), 0, len);
+                }
+            }
             pos += len;
             continue;
         }
@@ -1817,6 +1829,31 @@ void port_framegen_tick_end(int allow_interp)
         g.tm_ticks++;
         g.tick_ms_sum += ms;
         g.tick_ms_max = ms > g.tick_ms_max ? ms : g.tick_ms_max;
+    }
+    {
+        /* PORT_FRAMEGEN_DUMP_DIR=<dir> with PORT_FRAMEGEN_SHOT_FRAMES / _FROM / _TO: the raw GX command stream of the tick (a diagnostic; the
+         * streams are game content, keep them out of the repository) */
+        const char* dir = getenv("PORT_FRAMEGEN_DUMP_DIR");
+
+        if (dir != NULL && dir[0] != '\0') {
+            int wanted = g.game_frame >= g.shot_from && g.game_frame <= g.shot_to;
+            int i;
+
+            for (i = 0; i < g.shot_n; i++) {
+                wanted |= g.shot_list[i] == g.game_frame;
+            }
+            if (wanted) {
+                char path[400];
+                FILE* f;
+
+                snprintf(path, sizeof(path), "%s/t%05d.bin", dir, g.game_frame);
+                f = fopen(path, "wb");
+                if (f != NULL) {
+                    fwrite(t->data, 1, t->stream_size, f);
+                    fclose(f);
+                }
+            }
+        }
     }
     t->walk_ok = walk_stream(t, t->data, t->stream_size);
     if (t->walk_ok) {

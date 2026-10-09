@@ -381,6 +381,9 @@ static void add_tally(const char* name, uint32_t count, uint32_t bytes, void* us
 {
     int i;
     (void)user;
+    if (!strcmp(name, "HSD_ShapeSetDesc")) {
+        printf("    [shape sets] %u in %s archive at 0x%zX (record %d)\n", count, g_cur_file, g_cur_off, g_cur);
+    }
     for (i = 0; i < g_nagg; i++) if (!strcmp(g_agg[i].name, name)) break;
     if (i == g_nagg && g_nagg < 64) { snprintf(g_agg[g_nagg].name, sizeof(g_agg[0].name), "%s", name); g_nagg++; }
     if (i < 64) { g_agg[i].count += count; g_agg[i].bytes += bytes; g_agg[i].archives++; }

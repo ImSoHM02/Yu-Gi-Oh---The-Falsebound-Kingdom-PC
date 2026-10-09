@@ -86,6 +86,14 @@ typedef struct PortArchive {
 static PortArchive* g_archives;
 static int g_loaded;         /* archives converted so far */
 
+static void count_shape_sets(const char* name, uint32_t count, uint32_t bytes, void* user)
+{
+    (void)bytes;
+    if (strcmp(name, "HSD_ShapeSetDesc") == 0) {
+        *(unsigned*)user += count;
+    }
+}
+
 static int model_trace(void)
 {
     return port_debug(PORT_DBG_TRACE_MODEL);
@@ -211,6 +219,14 @@ s32 port_HSD_ArchiveParse(HSD_Archive* archive, u8* src, size_t file_size)
         printf("[model] converted %p: %u bytes, %u structs, %llu host bytes, %u of %u relocations explained\n", (void*)src,
                (unsigned)size, (unsigned)st->objects, (unsigned long long)st->host_bytes, (unsigned)st->reloc_explained,
                (unsigned)st->reloc_total);
+        {
+            unsigned shapes = 0;
+
+            dat_type_tally(ctx, count_shape_sets, &shapes); /* a shape animation is drawn by pobj.c's immediate-mode path */
+            if (shapes != 0) {
+                printf("[model]   %u shape sets (CPU-blended vertex arrays: pobj.c get_shape_*_xyz)\n", shapes);
+            }
+        }
     }
     dat_trim(ctx);
 

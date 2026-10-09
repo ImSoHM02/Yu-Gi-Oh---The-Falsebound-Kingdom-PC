@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 
 #include <dolphin/types.h>
@@ -24,6 +25,7 @@
 /* PORT_TRACE_GX3D (port_gx3d.h): the display list calls show where each model's state applies. */
 extern int port_gx3d_active;
 void port_gx3d_log(const char* fmt, ...);
+int port_gx3d_dl_skip(void); /* PORT_DL_RANGE (gx3d_trace.c) */
 
 /*
  * CodeWarrior __frsqrte: PowerPC reciprocal square root *estimate* (12 bits).
@@ -71,8 +73,14 @@ void port_GXSetArray(GXAttr attr, const void* base, u8 stride)
     if (port_gx3d_active) {
         const unsigned char* b = (const unsigned char*)base;
 
-        port_gx3d_log("GXSetArray attr %d base %p stride %d extent %u  first bytes %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x", (int)attr,
-                      base, (int)stride, (unsigned)extent, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9],
+        unsigned h = 2166136261u;
+        size_t k;
+
+        for (k = 0; k < extent; k++) {
+            h = (h ^ b[k]) * 16777619u;
+        }
+        port_gx3d_log("GXSetArray attr %d base %p stride %d extent %u hash %08x first bytes %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x", (int)attr,
+                      base, (int)stride, (unsigned)extent, h, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9],
                       b[10], b[11], b[12], b[13], b[14], b[15]);
     }
     if (extent == 0) {
@@ -112,12 +120,22 @@ void port_GXCallDisplayList(const void* list, u32 nbytes)
     port_hud_barrier(); /* HUD prims that are waiting come first */
     port_display_note_draw("display list");
     if (port_gx3d_active) {
-        port_gx3d_log("GXCallDisplayList %p %u bytes", list, (unsigned)nbytes);
+        const unsigned char* d = (const unsigned char*)list;
+        unsigned h = 2166136261u;
+        u32 k;
+
+        for (k = 0; k < nbytes; k++) {
+            h = (h ^ d[k]) * 16777619u;
+        }
+        port_gx3d_log("GXCallDisplayList %p %u bytes hash %08x", list, (unsigned)nbytes, h);
     }
     if (!dat_in_live_data(list)) {
         if (++g_dl_stale <= 8) {
             printf("[gx] GXCallDisplayList(%p, %u bytes): not in the data of a loaded archive\n", list, (unsigned)nbytes);
         }
+    }
+    if (port_gx3d_dl_skip()) {
+        return;
     }
     GXCallDisplayList(list, nbytes);
 }

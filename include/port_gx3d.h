@@ -22,6 +22,7 @@
 extern int port_gx3d_force_nolight; /* experiment: PORT_GX3D_NOLIGHT=1 turns lighting off in every channel */
 extern int port_gx3d_active; /* 1 while the current game frame is inside the traced range */
 void port_gx3d_begin_frame(int game_frame);
+int port_gx3d_dl_skip(void); /* PORT_DL_RANGE (diagnostic): 1 = leave this display list out */
 void port_gx3d_log(const char* fmt, ...);
 /* Prints the decoded contents of a light object (Aurora's private layout, trace only). */
 void port_gx3d_log_lightobj(const char* what, const GXLightObj* obj, int id);
@@ -189,7 +190,16 @@ static inline void pgx_GXSetTexCoordGen2(GXTexCoordID dst, GXTexGenType fn, GXTe
 static inline void pgx_GXLoadTexObj(GXTexObj* o, GXTexMapID id)
 {
     port_hud_barrier();
-    if (PGX_ON()) port_gx3d_log("GXLoadTexObj %p map %d", (void*)o, (int)id);
+    if (PGX_ON()) {
+        const u8* d = (const u8*)GXGetTexObjData(o);
+        unsigned h = 2166136261u;
+        int i;
+
+        for (i = 0; d != NULL && i < 64; i++) h = (h ^ d[i]) * 16777619u;
+        port_gx3d_log("GXLoadTexObj %p map %d  data %p (hash64 %08x) %ux%u fmt %d wrap %d/%d tlut %u", (void*)o, (int)id, (const void*)d, h,
+                      (unsigned)GXGetTexObjWidth(o), (unsigned)GXGetTexObjHeight(o), (int)GXGetTexObjFmt(o), (int)GXGetTexObjWrapS(o),
+                      (int)GXGetTexObjWrapT(o), (unsigned)GXGetTexObjTlut(o));
+    }
     GXLoadTexObj(o, id);
 }
 static inline void pgx_GXSetFog(GXFogType type, f32 start, f32 end, f32 nearz, f32 farz, GXColor c)
@@ -281,6 +291,64 @@ static inline void pgx_GXSetVtxAttrFmt(GXVtxFmt fmt, GXAttr attr, GXCompCnt cnt,
     GXSetVtxAttrFmt(fmt, attr, cnt, type, frac);
 }
 
+static inline void pgx_GXInitTlutObj(GXTlutObj* o, const void* data, GXTlutFmt fmt, u16 n)
+{
+    port_hud_barrier();
+    if (PGX_ON()) {
+        const u8* d = (const u8*)data;
+        unsigned h = 2166136261u;
+        unsigned i;
+
+        for (i = 0; d != NULL && i < (unsigned)n * 2u; i++) h = (h ^ d[i]) * 16777619u;
+        port_gx3d_log("GXInitTlutObj %p data %p fmt %d entries %u hash %08x", (void*)o, data, (int)fmt, (unsigned)n, h);
+    }
+    GXInitTlutObj(o, data, fmt, n);
+}
+static inline void pgx_GXLoadTlut(const GXTlutObj* o, u32 idx)
+{
+    port_hud_barrier();
+    if (PGX_ON()) port_gx3d_log("GXLoadTlut %p name %u", (const void*)o, (unsigned)idx);
+    GXLoadTlut(o, idx);
+}
+static inline void pgx_GXLoadTexMtxImm(f32 m[][4], u32 id, GXTexMtxType type)
+{
+    port_hud_barrier();
+    if (PGX_ON()) {
+        if (type == GX_MTX3x4)
+            port_gx3d_log("GXLoadTexMtxImm id %u 3x4 [%g %g %g %g | %g %g %g %g | %g %g %g %g]", (unsigned)id, m[0][0], m[0][1], m[0][2],
+                          m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1], m[2][2], m[2][3]);
+        else
+            port_gx3d_log("GXLoadTexMtxImm id %u 2x4 [%g %g %g %g | %g %g %g %g]", (unsigned)id, m[0][0], m[0][1], m[0][2], m[0][3],
+                          m[1][0], m[1][1], m[1][2], m[1][3]);
+    }
+    GXLoadTexMtxImm(m, id, type);
+}
+static inline void pgx_GXCopyTex(void* dest, GXBool clear)
+{
+    port_hud_barrier();
+    if (PGX_ON()) port_gx3d_log("GXCopyTex dest %p clear %d", dest, (int)clear);
+    GXCopyTex(dest, clear);
+}
+static inline void pgx_GXSetTexCopySrc(u16 l, u16 t, u16 w, u16 h)
+{
+    port_hud_barrier();
+    if (PGX_ON()) port_gx3d_log("GXSetTexCopySrc %u %u %u %u", (unsigned)l, (unsigned)t, (unsigned)w, (unsigned)h);
+    GXSetTexCopySrc(l, t, w, h);
+}
+static inline void pgx_GXSetTexCopyDst(u16 w, u16 h, GXTexFmt fmt, GXBool mip)
+{
+    port_hud_barrier();
+    if (PGX_ON()) port_gx3d_log("GXSetTexCopyDst %u %u fmt %d mip %d", (unsigned)w, (unsigned)h, (int)fmt, (int)mip);
+    GXSetTexCopyDst(w, h, fmt, mip);
+}
+
+
+#define GXInitTlutObj pgx_GXInitTlutObj
+#define GXLoadTlut pgx_GXLoadTlut
+#define GXLoadTexMtxImm pgx_GXLoadTexMtxImm
+#define GXCopyTex pgx_GXCopyTex
+#define GXSetTexCopySrc pgx_GXSetTexCopySrc
+#define GXSetTexCopyDst pgx_GXSetTexCopyDst
 #define GXSetNumChans pgx_GXSetNumChans
 #define GXSetChanCtrl pgx_GXSetChanCtrl
 #undef GXSetChanAmbColor /* the shim redirected both to port_GXSetChan*Color (port/src/gx_chan.c); the wrappers call those */

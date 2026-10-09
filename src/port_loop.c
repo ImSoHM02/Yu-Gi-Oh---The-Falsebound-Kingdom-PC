@@ -309,6 +309,9 @@ static void port_debug_seed(int frame)
         *HSD_RandSeedPtr = (u32)seed;
         printf("[port] HSD_Rand state set to %lu at frame %d\n", seed, frame);
     }
+    if (armed && frame > at + 450 && frame % 100 == 0 && g_sys.cur_scene == 3) {
+        printf("[port] demo battle at frame %d: arena %d, mission %d, time of day %d\n", frame, (int)lbl_801BF7E0.arena, fn_800A71DC(), fn_800A7094());
+    }
     if (armed && frame == at + 450) {
         printf("[port] demo: mission %d, time of day %d, arena %d (scene %d)\n", fn_800A71DC(), fn_800A7094(),
                (int)lbl_801BF7E0.arena, g_sys.cur_scene);

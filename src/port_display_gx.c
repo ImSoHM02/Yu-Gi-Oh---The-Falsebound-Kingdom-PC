@@ -22,6 +22,9 @@
 #include "port_debug.h"
 #include "port_hud_barrier.h"
 
+extern int port_gx3d_active; /* gx3d_trace.c */
+void port_gx3d_log(const char* fmt, ...);
+
 /* port/include/dolphin/gx.h redirects these to the port_GX* functions below; here the real ones are needed. */
 #undef GXSetProjection
 #undef GXSetViewport
@@ -232,6 +235,9 @@ void port_GXSetViewport(f32 left, f32 top, f32 width, f32 height, f32 nearz, f32
 void port_GXSetScissor(u32 left, u32 top, u32 width, u32 height)
 {
     port_hud_barrier();
+    if (port_gx3d_active) {
+        port_gx3d_log("GXSetScissor %u %u %u %u", left, top, width, height);
+    }
     G.sc[0] = left, G.sc[1] = top, G.sc[2] = width, G.sc[3] = height;
     G.have_sc = 1;
     send_scissor();
@@ -241,6 +247,9 @@ void port_GXSetScissor(u32 left, u32 top, u32 width, u32 height)
 void port_GXBegin(GXPrimitive type, GXVtxFmt fmt, u16 nverts)
 {
     port_hud_barrier();
+    if (port_gx3d_active) {
+        port_gx3d_log("GXBegin type %d fmt %d n %u", (int)type, (int)fmt, (unsigned)nverts);
+    }
     GXBegin(type, fmt, nverts);
 }
 

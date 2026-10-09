@@ -187,6 +187,30 @@ same place.
    `fn_80090918(..., 0x...)` in `card_data.c`, `effect.c` (2), `fog.c`, `model.c`, `unit_8009C110.c`, `unit_800A2BA8.c`.
 5. Mission scripts, map files and the other big-endian data files (above, "Where it stops" 1).
 
+## Shape animations (2026-10-09: the battle demo's "flickering floor")
+
+The idle title's battle demo (`PORT_SEED=1`: arena 8, mission 2, night, from about frame 2200) showed huge flat untextured polygons
+(black and dark green wedges and walls) that changed every frame and hid the floor and the monsters behind them. First reported as the
+floor alternating between textured and black each tick. It was not the floor, a texture, lighting or Aurora: the GX command stream of
+two ticks was identical in everything but matrices and lights (diffed with `PORT_FRAMEGEN_DUMP_DIR`), and turning off the draws whose
+vertices carry their positions as direct floats (`PORT_FRAMEGEN_KILL_VS=26`) gave a correct arena.
+
+Those draws are **shape animations** (`HSD_ShapeSet`, `pobj.c` `drawShapeAnim`): the CPU blends the shape targets' positions and
+normals into float buffers and `interpretShapeAnimDisplayList` emits them with `GXPosition3f32` and friends, 26 bytes per vertex
+(direct position and normal, indexed texture coordinate). The targets' vertex arrays are archive data: they stay big-endian (the
+rule for vertex arrays, Aurora reads them so), but `get_shape_vertex_xyz`, `get_shape_normal_xyz` and `get_shape_nbt_xyz` read them on
+the CPU with `memcpy` and `u16`/`s16` loads, so every float was byte-swapped garbage: polygons thousands of units wide that moved with
+the blend weights. The arena's scenery (the forest around the plaza) is such a mesh.
+
+Fix: the three functions decode big-endian under `#ifdef TARGET_PC` (`src/sysdolphin/baselib/pobj.c`: `shape_be_f32`, `shape_be_u16`,
+`shape_be_s16`; the console branch is the original text and `pobj.o` is byte-identical). It is the only CPU reader of a vertex array
+(`grep '->vertex' src/` finds the two `GXSetArray` calls and these three). Nothing else changed: the title frames before the demo
+are pixel-identical, the demo from frame 2200 is now the arena (stone plaza, forest, shadows).
+
+Which archives have shape sets (`archive_test --scan-models --all` prints them): `BATTLE08.MRG` record 3 (arena 8) and `SCENE.MRG`
+records 1, 11 and 14. Only the first was seen on screen. `PORT_TRACE_MODEL=1` now prints `N shape sets` after the conversion of
+any archive that has them, so the first run through a scene that uses one shows up in the log.
+
 ## Not verified
 
 * Colours and lighting of 3D models: **solved 2026-10-08, see `lighting.md`.** The dark title models, the olive previews, the
@@ -201,8 +225,11 @@ same place.
   with the scene's camera and lights, but nothing shows, so camera or scale of that scene hides it). The card menu, the title
   and the battle demo are the scenes with verified 3D output.
 * Models with envelopes (skinned) and shape animations were loaded and built into joint trees by the selftest and drawn
-  by the all-models run (no Aurora abort), and the immediate-mode shape-animation path of `pobj.c` (`interpretShapeAnimDisplayList`
-  reads big-endian vertex data with host `f32` loads) was not exercised on screen: 4 of the 601 archives have shape animations.
+  by the all-models run (no Aurora abort). The shape-animation path was fixed in the frame-rate follow-up ("Shape animations",
+  below); envelope (skinned) pobjs need no CPU read of vertex data (the matrices go to the GPU) and drew correctly in every scene seen.
+  Of the 601 archives, 4 have shape animations; only `BATTLE08.MRG` record 3 (arena 8) was seen on screen. `SCENE.MRG` records 1, 11
+  and 14 also carry shape sets: the scenes that load them (`PORT_TRACE_MODEL=1` prints `shape sets` for each) did not come up in the
+  title, the demo, the story to the first battle and its results.
 * The light and fog descriptions are converted (their animation lists are `untyped`) but nothing reads them.
 * The cross-fade tree `fn_800986C0` builds from the same `scene_data` is not tracked by the lifetime rules (a reload of a slot
   while a fade tree is alive would leave it pointing at freed structs).
