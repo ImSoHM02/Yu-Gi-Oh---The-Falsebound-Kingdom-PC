@@ -109,6 +109,18 @@ int port_framegen_test_copy_refs(const uint8_t* stream, uint32_t size, int writt
  * pairs move, how many were refused as jumps. Returns 0 if either stream could not be walked. */
 int port_framegen_test_pair(const uint8_t* prev, uint32_t pn, const uint8_t* cur, uint32_t cn, int* pairs, int* moving, int* jumps);
 
+typedef struct PortFramegenCamTest {
+    int cam_ok, inliers, samples; /* the camera's motion was found, and how many sampled pairs agree on it */
+    double rot_deg, rel_trans;    /* its turn in degrees and its translation as a fraction of the scene's distance */
+    int pairs, moving, jumps, cut;
+    int rec_refused;              /* the position matrix asked for is not interpolated (refused, or not paired) */
+    float out[12];                /* that matrix at `alpha`, as a replay writes it */
+} PortFramegenCamTest;
+/* Like port_framegen_test_pair, with the camera estimate (`camera` 0 switches it off: the judgement of every object by its own view-space
+ * motion) and the interpolated value of the `rec`-th position matrix of the second stream at `alpha`. Returns 0 if a stream cannot be walked. */
+int port_framegen_test_camera(const uint8_t* prev, uint32_t pn, const uint8_t* cur, uint32_t cn, int camera, double alpha, int rec,
+                              PortFramegenCamTest* out);
+
 #ifdef __cplusplus
 }
 #endif

@@ -88,6 +88,11 @@ PortAspect port_display_aspect(void)
     return g_d.aspect;
 }
 
+int port_display_vsync_active(void)
+{
+    return g_d.vsync != 0;
+}
+
 float port_display_refresh_hz(void)
 {
     static int forced = -1;

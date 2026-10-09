@@ -62,6 +62,9 @@ PortAspect port_display_aspect(void);
  * run at it), 0 when it is not known. Follows the window from one monitor to another. PORT_DISPLAY_HZ=<hz> overrides it (a test). */
 float port_display_refresh_hz(void);
 
+/* 1 while Aurora presents with VSync (the setting, fullscreen, or the frame rate "display"): a present then waits for the display. */
+int port_display_vsync_active(void);
+
 #ifdef __cplusplus
 }
 #endif

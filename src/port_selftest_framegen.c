@@ -431,6 +431,119 @@ static void test_copy_refs(void)
     check(n == 5 && p[0] == p[1] && p[0] != D, "copy images: ...in every replay (replay 2 reads version 2, which it also writes)");
 }
 
+/* ---- the camera's motion ------------------------------------------------------------------------------------------------ */
+
+#define CAM_STATIC 14
+
+/* View = R_y(-yaw) * (p - c) for a thing of the world at p (own rotation about y): 3x4. */
+static void view_of(float m[12], double yaw, double cx, double cz, double px, double py, double pz, double own_yaw)
+{
+    double r[3][3], d[3] = { px - cx, py, pz - cz }, o[3][3];
+    int i, j;
+
+    rot_axis(0, 1, 0, -yaw, r);
+    rot_axis(0, 1, 0, own_yaw, o);
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++) {
+            m[i * 4 + j] = (float)(r[i][0] * o[0][j] + r[i][1] * o[1][j] + r[i][2] * o[2][j]);
+        }
+        m[i * 4 + 3] = (float)(r[i][0] * d[0] + r[i][1] * d[1] + r[i][2] * d[2]);
+    }
+}
+
+static void static_pos(int i, double* x, double* z)
+{
+    double a = 6.283185307179586 * i / CAM_STATIC;
+
+    *x = 25.0 * cos(a), *z = -40.0 + 25.0 * sin(a);
+}
+
+/* A scene seen by a camera at yaw `yaw`, position (cx, cz): 14 pieces of scenery in a ring, a monster walking along x, and a sky dome that
+ * turns with the world and is centred on the camera (no translation). */
+static void cam_scene(Buf* b, double yaw, double cx, double cz, double monster_x)
+{
+    float m[12];
+    int i;
+    double x, z;
+
+    b->n = 0;
+    setup_vertex_format(b);
+    for (i = 0; i < CAM_STATIC; i++) {
+        static_pos(i, &x, &z);
+        view_of(m, yaw, cx, cz, x, 0.0, z, 0.1 * i);
+        pos_mtx(b, i % 8, m);
+        draw(b, 100 * (i + 1), 3);
+    }
+    view_of(m, yaw, cx, cz, monster_x, 0.0, -40.0, 0.3);
+    pos_mtx(b, 2, m);
+    draw(b, 5000, 3);
+    view_of(m, yaw, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0); /* the sky: rotation only */
+    pos_mtx(b, 3, m);
+    draw(b, 6000, 3);
+    drawdone(b);
+}
+
+static void test_camera(void)
+{
+    Buf a = { { 0 }, 0 }, b = { { 0 }, 0 };
+    PortFramegenCamTest t, off;
+    float expect[12];
+    double x, z, worst = 0.0;
+    int i, found, off_refused = 0;
+
+    /* the camera dollies 14 units forward and turns 3.4 degrees in one tick; the scenery is 25 to 65 units away */
+    cam_scene(&a, 0.0, 0.0, 0.0, -6.0);
+    cam_scene(&b, 0.06, 2.0, -14.0, -4.0);
+    found = port_framegen_test_camera(a.d, a.n, b.d, b.n, 1, 0.5, 0, &t);
+    check(found && t.cam_ok && fabs(t.rot_deg - 0.06 * 180.0 / 3.14159265358979) < 0.05 && t.inliers >= CAM_STATIC - 1,
+          "camera: a dolly and a turn of the camera are found from the paired matrices (turn 3.4 degrees, the scenery agrees)");
+    check(found && t.cut == 0 && t.jumps <= 1, "camera: ...and nothing but the sky (attached to the view) is refused");
+    found = port_framegen_test_camera(a.d, a.n, b.d, b.n, 0, 0.5, 0, &off);
+    check(found && off.jumps >= 3, "camera: without the estimate the same tick refuses the near objects (each judged by its own distance)");
+    for (i = 0; i < CAM_STATIC; i++) {
+        int ok = port_framegen_test_camera(a.d, a.n, b.d, b.n, 1, 0.5, i, &t);
+
+        static_pos(i, &x, &z);
+        view_of(expect, 0.03, 1.0, -7.0, x, 0.0, z, 0.1 * i); /* the world seen from the camera half way */
+        worst = fmax(worst, max_diff(t.out, expect, 12));
+        if (!ok || t.rec_refused) {
+            worst = 1e9;
+        }
+        ok = port_framegen_test_camera(a.d, a.n, b.d, b.n, 0, 0.5, i, &off);
+        off_refused += off.rec_refused;
+    }
+    check(worst < 0.5, "camera: every piece of scenery is half way at alpha 0.5 (within 0.5 units of the camera's half-way view, at 25 to 65 units)");
+    check(off_refused >= 1, "camera: ...which the judgement without the estimate did not give (some of them were refused and stepped)");
+    /* the monster walks 2 units along x while the camera moves */
+    found = port_framegen_test_camera(a.d, a.n, b.d, b.n, 1, 0.5, CAM_STATIC, &t);
+    view_of(expect, 0.03, 1.0, -7.0, -5.0, 0.0, -40.0, 0.3);
+    check(found && !t.rec_refused && max_diff(t.out, expect, 12) < 0.5, "camera: a monster walking while the camera moves is half way in the world (its own motion plus the camera's)");
+    /* the sky is attached to the view: it must not drift by the camera's translation */
+    found = port_framegen_test_camera(a.d, a.n, b.d, b.n, 1, 0.5, CAM_STATIC + 1, &t);
+    check(found && !t.rec_refused && fabs(t.out[3]) < 1e-3 && fabs(t.out[7]) < 1e-3 && fabs(t.out[11]) < 1e-3,
+          "camera: a thing attached to the view (a sky dome, no translation) stays where it is while the camera moves");
+    /* alpha 1 is the tick itself */
+    found = port_framegen_test_camera(a.d, a.n, b.d, b.n, 1, 1.0, 5, &t);
+    {
+        float want[12];
+
+        static_pos(5, &x, &z);
+        view_of(want, 0.06, 2.0, -14.0, x, 0.0, z, 0.5);
+        check(found && max_diff(t.out, want, 12) < 1e-3, "camera: at alpha 1 the scenery is where the tick has it (to the rounding of the camera's own estimate)");
+    }
+    /* a camera that stands still is not a motion */
+    cam_scene(&b, 0.0, 0.0, 0.0, -4.0);
+    found = port_framegen_test_camera(a.d, a.n, b.d, b.n, 1, 0.5, 0, &t);
+    check(found && !t.cam_ok && !t.cut, "camera: a camera that stood still is no motion (only the monster moved)");
+    /* a cut: the camera is somewhere else, looking elsewhere */
+    cam_scene(&b, 1.3, 30.0, -90.0, -4.0);
+    found = port_framegen_test_camera(a.d, a.n, b.d, b.n, 1, 0.5, 0, &t);
+    check(found && t.cut == 1, "camera: a camera that turned 75 degrees in one tick has cut: nothing is interpolated");
+    cam_scene(&b, 0.02, 60.0, -90.0, -4.0);
+    found = port_framegen_test_camera(a.d, a.n, b.d, b.n, 1, 0.5, 0, &t);
+    check(found && t.cut == 1, "camera: ...and so has one that jumped more than half the distance of the scene");
+}
+
 int port_selftest_framegen(void)
 {
     failures = 0;
@@ -438,5 +551,6 @@ int port_selftest_framegen(void)
     test_walk();
     test_pairing();
     test_copy_refs();
+    test_camera();
     return failures;
 }

@@ -99,9 +99,11 @@ typedef struct MatRec {
 } MatRec;
 
 typedef struct Interp {
-    uint8_t mode;    /* 0 as written, 1 linear on nlerp words, 2 decomposed 3x4, 3 decomposed 3x3 */
+    uint8_t mode;    /* 0 as written, 1 linear on nlerp words, 2 decomposed 3x4, 3 decomposed 3x3, 4 only the camera's motion (the previous pose in a[]) */
     uint8_t nlerp;
-    float a[12];     /* mode 1: the previous tick's words */
+    uint8_t cam;     /* the pose is interpolated in the previous tick's view space and the camera's motion is applied on top (CamDelta) */
+    float a[12];     /* mode 1: the previous tick's words; mode 4: the previous tick's matrix */
+    float bp[12];    /* with cam, mode 1: this tick's matrix taken back into the previous tick's view space */
     float t0[3], t1[3];
     float q0[4], q1[4];
     float s0[9], s1[9];
@@ -122,7 +124,25 @@ typedef struct PtrRef {
     uint8_t after_copy; /* REF_TEX_READ: the stream copied into this image before this point */
 } PtrRef;
 
+/*
+ * The camera's own motion between two ticks. A model-view matrix is the view times the model: everything that stands still in the world
+ * moves in view space by the same rigid motion when the camera moves, A' = R A and t' = R t + c (R a rotation, c a translation, the
+ * same for all of them). The estimate takes the most common (R, c) among the paired position matrices; what has it is "static"
+ * and glides with the camera, whatever the speed of the camera, and the rest is judged by its own motion in the previous tick's view
+ * space (b' = R^T (b - c)). Before this, every object was judged by how far it moved in view space as a fraction of its own distance,
+ * so a fast dolly or pan stopped the near objects (refused as jumps) and not the far ones.
+ */
+typedef struct CamDelta {
+    int ok;           /* a motion was found (a camera that stood still is no motion: ok = 0 and nothing is done) */
+    float q[4];       /* the rotation as a quaternion (x, y, z, w) */
+    float t[3];       /* the translation */
+    int inliers, samples;
+    double rot_deg;   /* statistics: the rotation's angle and the translation as a fraction of the inliers' mean distance */
+    double rel_trans;
+} CamDelta;
+
 typedef struct Tick {
+    CamDelta cam;
     PtrRef* refs;
     int nrefs, refcap;
     uint8_t* data;       /* the commands, then the suffix that puts the matrix state right again */
@@ -946,6 +966,9 @@ static void slerp(const float a[4], const float b[4], double t, double out[4])
 
 static double g_jump_trans = 0.35;   /* a translation larger than this fraction of the object's distance in one tick is a jump */
 static double g_jump_rot = 100.0;    /* a rotation larger than this many degrees in one tick is a jump */
+static double g_cam_rot = 30.0;    /* a camera that turns more than this many degrees in one tick has cut */
+static double g_cam_trans = 0.6;   /* ... or moves more than this fraction of the distance of what stands still */
+static int g_cam_enabled = 1;
 static double g_jump_scale = 4.0;    /* a change of scale by more than this factor is a jump */
 static int g_params_read;
 
@@ -966,6 +989,15 @@ static void read_params(void)
     if ((v = getenv("PORT_FRAMEGEN_JUMP_SCALE")) != NULL) {
         g_jump_scale = atof(v);
     }
+    if ((v = getenv("PORT_FRAMEGEN_CAM")) != NULL) {
+        g_cam_enabled = atoi(v) != 0; /* 0: judge every object by its own motion in view space, as before the camera estimate */
+    }
+    if ((v = getenv("PORT_FRAMEGEN_CAM_ROT")) != NULL) {
+        g_cam_rot = atof(v);
+    }
+    if ((v = getenv("PORT_FRAMEGEN_CAM_TRANS")) != NULL) {
+        g_cam_trans = atof(v);
+    }
 }
 
 /*
@@ -978,6 +1010,7 @@ static int make_interp(Interp* it, int kind, const float* a, const float* b, int
 
     *jump = 0;
     it->mode = 0;
+    it->cam = 0;
     for (i = 0; i < nwords; i++) {
         uint32_t ua, ub;
 
@@ -1092,18 +1125,103 @@ static int make_interp(Interp* it, int kind, const float* a, const float* b, int
     }
 }
 
-/* Writes the interpolation at alpha into `out` (nwords floats); b is the current tick's value (the end point). */
-static void eval_interp(const Interp* it, const float* b, int nwords, double alpha, float* out)
+/* The camera's motion at a point of the interval, for the whole present (the same for every matrix): rotation matrix and translation. */
+typedef struct CamEval {
+    int ok;
+    double r[3][3];
+    double t[3];
+} CamEval;
+
+static void cam_eval_at(const CamDelta* c, double alpha, CamEval* out)
+{
+    static const float identity[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    double q[4];
+    int i;
+
+    out->ok = c->ok;
+    if (!c->ok) {
+        return;
+    }
+    slerp(identity, c->q, alpha, q);
+    quat_to_mat(q, out->r);
+    for (i = 0; i < 3; i++) {
+        out->t[i] = (double)c->t[i] * alpha;
+    }
+}
+
+/* out = camera * out for a position (12 words, with translation) or normal (9 words) matrix. */
+static void cam_apply(const CamEval* ce, int nwords, float* out)
+{
+    int stride = nwords == 12 ? 4 : 3;
+    double m[3][3], t[3];
+    int i, j, k;
+
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++) {
+            m[i][j] = 0.0;
+            for (k = 0; k < 3; k++) {
+                m[i][j] += ce->r[i][k] * (double)out[k * stride + j];
+            }
+        }
+    }
+    if (nwords == 12) {
+        for (i = 0; i < 3; i++) {
+            t[i] = ce->r[i][0] * (double)out[3] + ce->r[i][1] * (double)out[7] + ce->r[i][2] * (double)out[11] + ce->t[i];
+        }
+    }
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++) {
+            out[i * stride + j] = (float)m[i][j];
+        }
+        if (nwords == 12) {
+            out[i * 4 + 3] = (float)t[i];
+        }
+    }
+}
+
+/* b taken back into the previous tick's view space: A = R^T A_b, t = R^T (t_b - c). */
+static void cam_unapply(const CamDelta* c, const float* b, int nwords, float* out)
+{
+    double q[4], r[3][3];
+    int stride = nwords == 12 ? 4 : 3;
+    int i, j, k;
+
+    q[0] = c->q[0], q[1] = c->q[1], q[2] = c->q[2], q[3] = c->q[3];
+    quat_to_mat(q, r);
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++) {
+            double v = 0.0;
+
+            for (k = 0; k < 3; k++) {
+                v += r[k][i] * (double)b[k * stride + j]; /* R^T */
+            }
+            out[i * stride + j] = (float)v;
+        }
+    }
+    if (nwords == 12) {
+        double d[3] = { (double)b[3] - c->t[0], (double)b[7] - c->t[1], (double)b[11] - c->t[2] };
+
+        for (i = 0; i < 3; i++) {
+            out[i * 4 + 3] = (float)(r[0][i] * d[0] + r[1][i] * d[1] + r[2][i] * d[2]);
+        }
+    }
+}
+
+/* Writes the interpolation at alpha into `out` (nwords floats); b is the current tick's value (the end point). `ce`: the camera's motion at
+ * alpha (NULL = none); it is applied to the pairs that were set up against it (Interp.cam). */
+static void eval_interp(const Interp* it, const float* b, int nwords, double alpha, float* out, const CamEval* ce)
 {
     int i, j;
 
-    if (it->mode == 1) {
+    if (it->mode == 4) {
+        memcpy(out, it->a, (size_t)nwords * sizeof(float));
+    } else if (it->mode == 1) {
+        const float* end = it->cam ? it->bp : b;
+
         for (i = 0; i < nwords; i++) {
-            out[i] = i < it->nlerp ? (float)(it->a[i] + ((double)b[i] - it->a[i]) * alpha) : b[i];
+            out[i] = i < it->nlerp ? (float)(it->a[i] + ((double)end[i] - it->a[i]) * alpha) : end[i];
         }
-        return;
-    }
-    {
+    } else {
         double q[4], r[3][3], m[3][3];
         double s[9];
         int stride = it->mode == 2 ? 4 : 3;
@@ -1125,6 +1243,9 @@ static void eval_interp(const Interp* it, const float* b, int nwords, double alp
             }
         }
     }
+    if (it->cam && ce != NULL && ce->ok) {
+        cam_apply(ce, nwords, out);
+    }
 }
 
 int port_framegen_test_interpolate(const float* a, const float* b, int nwords, float alpha, float* out)
@@ -1143,7 +1264,7 @@ int port_framegen_test_interpolate(const float* a, const float* b, int nwords, f
         memcpy(out, b, (size_t)nwords * sizeof(float));
         return 1;
     }
-    eval_interp(&it, b, nwords, alpha, out);
+    eval_interp(&it, b, nwords, alpha, out, NULL);
     return 1;
 }
 
@@ -1161,7 +1282,7 @@ static void trace_stray(const Interp* it, int kind, const float* a, const float*
     if (it->mode == 0) {
         return;
     }
-    eval_interp(it, b, nwords, 0.5, mid);
+    eval_interp(it, b, nwords, 0.5, mid, NULL);
     for (i = 0; i < nwords; i++) {
         double l = 0.5 * ((double)a[i] + b[i]);
         double d = fabs((double)mid[i] - l);
@@ -1191,6 +1312,255 @@ static void trace_stray(const Interp* it, int kind, const float* a, const float*
     }
 }
 
+/* ---- the camera's motion ------------------------------------------------------------------------------------------------ */
+
+static void qmul(const double a[4], const double b[4], double o[4])
+{
+    o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+    o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+    o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+
+#define CAM_SAMPLES 384
+#define CAM_CANDIDATES 48
+
+/*
+ * Finds the camera's motion from the paired position matrices (see CamDelta): for every sampled pair the rotation R = Q_b Q_a^T and the
+ * translation c = t_b - R t_a, then the (R, c) that most pairs agree with (everything that stands still agrees exactly, up to float
+ * rounding; a moving object does not agree with anything). It needs at least a sixth of the sample to agree.
+ */
+static void estimate_camera(Tick* cur, const Tick* prev)
+{
+    static double sq[CAM_SAMPLES][4], st[CAM_SAMPLES][3], sd[CAM_SAMPLES];
+    CamDelta* cam = &cur->cam;
+    int npos = 0, ns = 0, stride, i, k, c, best = -1, bestn = 0;
+
+    memset(cam, 0, sizeof(*cam));
+    for (i = 0; i < cur->nmats; i++) {
+        const MatRec* r = &cur->mats[i];
+
+        npos += r->kind == KIND_POS && r->pair >= 0 && r->nwords == 12;
+    }
+    if (npos < 8) {
+        return;
+    }
+    stride = (npos + CAM_SAMPLES - 1) / CAM_SAMPLES;
+    for (i = 0, k = 0; i < cur->nmats && ns < CAM_SAMPLES; i++) {
+        const MatRec* r = &cur->mats[i];
+        const float* a;
+        double ma[3][3], mb[3][3], qa[4], qb[4], qc[4], rd[3][3], ta[3], tb[3], ca[4];
+        float sa[9], sb[9];
+        int x, y;
+
+        if (r->kind != KIND_POS || r->pair < 0 || r->nwords != 12 || (k++ % stride) != 0) {
+            continue;
+        }
+        a = prev->mats[r->pair].v;
+        for (x = 0; x < 3; x++) {
+            for (y = 0; y < 3; y++) {
+                ma[x][y] = a[x * 4 + y];
+                mb[x][y] = r->v[x * 4 + y];
+            }
+        }
+        if (!decompose3(ma, qa, sa) || !decompose3(mb, qb, sb)) {
+            continue;
+        }
+        ca[0] = -qa[0], ca[1] = -qa[1], ca[2] = -qa[2], ca[3] = qa[3];
+        qmul(qb, ca, qc); /* R = Q_b Q_a^T */
+        if (qc[3] < 0.0) {
+            qc[0] = -qc[0], qc[1] = -qc[1], qc[2] = -qc[2], qc[3] = -qc[3];
+        }
+        quat_to_mat(qc, rd);
+        ta[0] = a[3], ta[1] = a[7], ta[2] = a[11];
+        tb[0] = r->v[3], tb[1] = r->v[7], tb[2] = r->v[11];
+        for (x = 0; x < 3; x++) {
+            st[ns][x] = tb[x] - (rd[x][0] * ta[0] + rd[x][1] * ta[1] + rd[x][2] * ta[2]);
+            sq[ns][x] = qc[x];
+        }
+        sq[ns][3] = qc[3];
+        {
+            double da = sqrt(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2]);
+            double db = sqrt(tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
+
+            sd[ns] = da > db ? da : db;
+        }
+        ns++;
+    }
+    cam->samples = ns;
+    if (ns < 8) {
+        return;
+    }
+    {
+        int cstride = ns > CAM_CANDIDATES ? ns / CAM_CANDIDATES : 1;
+
+        for (c = 0; c < ns; c += cstride) {
+            int n = 0;
+
+            for (i = 0; i < ns; i++) {
+                double dot = sq[i][0] * sq[c][0] + sq[i][1] * sq[c][1] + sq[i][2] * sq[c][2] + sq[i][3] * sq[c][3];
+                double tol = 2e-5 * (sd[i] > sd[c] ? sd[i] : sd[c]) + 1e-3;
+
+                if (fabs(dot) > 0.999999999 && fabs(st[i][0] - st[c][0]) < tol && fabs(st[i][1] - st[c][1]) < tol &&
+                    fabs(st[i][2] - st[c][2]) < tol) {
+                    n++;
+                }
+            }
+            if (n > bestn) {
+                bestn = n;
+                best = c;
+            }
+        }
+    }
+    cam->inliers = bestn;
+    if (g_trace_level >= 3 && best >= 0) {
+        /* the clusters of (rotation, translation) in the sample, largest first: what agrees with what */
+        unsigned char used[CAM_SAMPLES];
+        int round;
+
+        memset(used, 0, sizeof(used));
+        for (round = 0; round < 4; round++) {
+            int cb = -1, cn = 0;
+
+            for (c = 0; c < ns; c++) {
+                int n = 0;
+
+                if (used[c]) {
+                    continue;
+                }
+                for (i = 0; i < ns; i++) {
+                    double dot = sq[i][0] * sq[c][0] + sq[i][1] * sq[c][1] + sq[i][2] * sq[c][2] + sq[i][3] * sq[c][3];
+                    double tol = 2e-5 * (sd[i] > sd[c] ? sd[i] : sd[c]) + 1e-3;
+
+                    n += !used[i] && fabs(dot) > 0.999999999 && fabs(st[i][0] - st[c][0]) < tol && fabs(st[i][1] - st[c][1]) < tol &&
+                         fabs(st[i][2] - st[c][2]) < tol;
+                }
+                if (n > cn) {
+                    cn = n, cb = c;
+                }
+            }
+            if (cb < 0 || cn < 3) {
+                break;
+            }
+            printf("[framegen]   cluster %d: %d samples, turn %.2f deg, translation %.2f, mean distance of its objects %.1f\n", round, cn,
+                   2.0 * acos(fabs(sq[cb][3]) > 1.0 ? 1.0 : fabs(sq[cb][3])) * 180.0 / 3.14159265358979,
+                   sqrt(st[cb][0] * st[cb][0] + st[cb][1] * st[cb][1] + st[cb][2] * st[cb][2]), sd[cb]);
+            for (i = 0; i < ns; i++) {
+                double dot = sq[i][0] * sq[cb][0] + sq[i][1] * sq[cb][1] + sq[i][2] * sq[cb][2] + sq[i][3] * sq[cb][3];
+                double tol = 2e-5 * (sd[i] > sd[cb] ? sd[i] : sd[cb]) + 1e-3;
+
+                used[i] |= fabs(dot) > 0.999999999 && fabs(st[i][0] - st[cb][0]) < tol && fabs(st[i][1] - st[cb][1]) < tol &&
+                           fabs(st[i][2] - st[cb][2]) < tol;
+            }
+        }
+    }
+    if (best < 0 || bestn < 6 || bestn * 6 < ns) {
+        return;
+    }
+    {
+        double qs[4] = { 0, 0, 0, 0 }, ts[3] = { 0, 0, 0 }, dist = 0.0, norm;
+        int n = 0;
+
+        for (i = 0; i < ns; i++) {
+            double dot = sq[i][0] * sq[best][0] + sq[i][1] * sq[best][1] + sq[i][2] * sq[best][2] + sq[i][3] * sq[best][3];
+            double tol = 2e-5 * (sd[i] > sd[best] ? sd[i] : sd[best]) + 1e-3;
+            double sign = dot < 0 ? -1.0 : 1.0;
+
+            if (fabs(dot) > 0.999999999 && fabs(st[i][0] - st[best][0]) < tol && fabs(st[i][1] - st[best][1]) < tol &&
+                fabs(st[i][2] - st[best][2]) < tol) {
+                for (k = 0; k < 4; k++) {
+                    qs[k] += sign * sq[i][k];
+                }
+                for (k = 0; k < 3; k++) {
+                    ts[k] += st[i][k];
+                }
+                dist += sd[i];
+                n++;
+            }
+        }
+        norm = sqrt(qs[0] * qs[0] + qs[1] * qs[1] + qs[2] * qs[2] + qs[3] * qs[3]);
+        if (n == 0 || norm < 1e-9) {
+            return;
+        }
+        for (k = 0; k < 4; k++) {
+            qs[k] /= norm;
+        }
+        if (qs[3] < 0.0) {
+            for (k = 0; k < 4; k++) {
+                qs[k] = -qs[k];
+            }
+        }
+        for (k = 0; k < 3; k++) {
+            ts[k] /= (double)n;
+        }
+        cam->rot_deg = 2.0 * acos(qs[3] > 1.0 ? 1.0 : qs[3]) * 180.0 / 3.14159265358979;
+        {
+            double tm = sqrt(ts[0] * ts[0] + ts[1] * ts[1] + ts[2] * ts[2]);
+
+            double med;
+            double sorted[CAM_SAMPLES];
+            int a, b;
+
+            dist /= (double)n;
+            /* the translation is judged against the distance of the scene (the median over the whole sample), not of what stands still with
+             * the camera: a battle's monsters are 30 units from the lens and the arena 400, and a dolly of 20 units is a fast move for the
+             * first and nothing for the second */
+            for (a = 0; a < ns; a++) {
+                sorted[a] = sd[a];
+            }
+            for (a = 1; a < ns; a++) {
+                double v = sorted[a];
+
+                for (b = a - 1; b >= 0 && sorted[b] > v; b--) {
+                    sorted[b + 1] = sorted[b];
+                }
+                sorted[b + 1] = v;
+            }
+            med = sorted[ns / 2];
+            cam->rel_trans = tm / (med > 1e-6 ? med : 1e-6);
+            if (cam->rot_deg < 0.02 && tm < 2e-3 + 2e-4 * dist) {
+                return; /* the camera stood still: nothing to correct, the static things are equal to the bit */
+            }
+        }
+        for (k = 0; k < 4; k++) {
+            cam->q[k] = (float)qs[k];
+        }
+        for (k = 0; k < 3; k++) {
+            cam->t[k] = (float)ts[k];
+        }
+        cam->ok = 1;
+    }
+}
+
+/* Is b' (b taken back into the previous view space) the same as a up to what the camera estimate can resolve: a thing that stands still. */
+static int camera_only(const float* a, const float* bp, int nwords)
+{
+    int stride = nwords == 12 ? 4 : 3, i, j;
+    double lin = 0.0, d = 0.0, tol;
+
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++) {
+            double x = fabs((double)a[i * stride + j]);
+
+            lin = x > lin ? x : lin;
+            d = fmax(d, fabs((double)a[i * stride + j] - (double)bp[i * stride + j]));
+        }
+    }
+    if (d > 1e-4 * (lin > 1e-6 ? lin : 1.0)) {
+        return 0;
+    }
+    if (nwords == 12) {
+        double da = sqrt((double)a[3] * a[3] + (double)a[7] * a[7] + (double)a[11] * a[11]);
+        double db = sqrt((double)bp[3] * bp[3] + (double)bp[7] * bp[7] + (double)bp[11] * bp[11]);
+
+        tol = 2e-5 * (da > db ? da : db) + 1e-3;
+        if (fabs((double)a[3] - bp[3]) > tol || fabs((double)a[7] - bp[7]) > tol || fabs((double)a[11] - bp[11]) > tol) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* Pairs the matrix writes of `cur` with those of `prev`. Fills cur->paired with the records that move. */
 static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tabsizep)
 {
@@ -1199,10 +1569,12 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
     size_t tabsize;
     uint32_t mask;
     uint32_t* jumped_ctx;
-    int njc = 0;
+    uint32_t* nocam_ctx;
+    int njc = 0, nnc = 0;
 
     cur->pairs = cur->moving = cur->jumps = cur->cut = 0;
     cur->npaired = 0;
+    memset(&cur->cam, 0, sizeof(cur->cam));
     if (prev == NULL || !prev->valid || prev->nmats == 0) {
         return;
     }
@@ -1226,7 +1598,7 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
         }
         tab[k] = (uint32_t)i + 1;
     }
-    jumped_ctx = (uint32_t*)malloc((size_t)(cur->nmats + 1) * sizeof(uint32_t));
+    /* which of the previous tick's writes is this tick's write */
     for (i = 0; i < cur->nmats; i++) {
         MatRec* r = &cur->mats[i];
         uint32_t h = key_hash(r->kind, r->slot, r->ctx) ^ (uint32_t)r->occ * 2654435761u;
@@ -1242,19 +1614,68 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
             }
             k = (k + 1) & mask;
         }
-        if (r->pair < 0) {
-            continue;
+        cur->pairs += r->pair >= 0;
+    }
+    /* the camera's own motion, then every object judged by its motion on top of it */
+    if (g_cam_enabled) {
+        estimate_camera(cur, prev);
+        if (cur->cam.ok && (cur->cam.rot_deg > g_cam_rot || cur->cam.rel_trans > g_cam_trans)) {
+            /* the camera cut: it jumped, and everything that stands still with it */
+            cur->cut = 1;
+            for (i = 0; i < cur->nmats; i++) {
+                cur->mats[i].pair = -1;
+                cur->it[i].mode = 0;
+            }
+            cur->moving = 0;
+            return;
         }
-        cur->pairs++;
-        if (r->kind == KIND_NRM) {
-            continue; /* decided below, with the position matrix of the same draw */
+    }
+    jumped_ctx = (uint32_t*)malloc((size_t)(cur->nmats + 1) * sizeof(uint32_t));
+    nocam_ctx = (uint32_t*)malloc((size_t)(cur->nmats + 1) * sizeof(uint32_t));
+    for (i = 0; i < cur->nmats; i++) {
+        MatRec* r = &cur->mats[i];
+
+        if (r->pair < 0 || r->kind == KIND_NRM) {
+            continue; /* a normal matrix is decided below, with the position matrix of the same draw */
         }
         {
-            int jump = 0;
-            int ok = make_interp(&cur->it[i], r->kind, prev->mats[r->pair].v, r->v, r->nwords, &jump);
+            const float* a = prev->mats[r->pair].v;
+            int jump = 0, ok;
 
             if (r->kind == KIND_POS) {
                 pos_pairs++;
+            }
+            if (r->kind == KIND_POS && cur->cam.ok) {
+                float bp[12];
+
+                /* 1. it moves with the world: its motion is what is left after the camera's */
+                cam_unapply(&cur->cam, r->v, 12, bp);
+                if (camera_only(a, bp, 12)) {
+                    Interp* it = &cur->it[i];
+
+                    memset(it, 0, sizeof(*it));
+                    it->mode = 4;
+                    it->cam = 1;
+                    memcpy(it->a, a, 12 * sizeof(float));
+                    cur->moving++;
+                    continue;
+                }
+                ok = make_interp(&cur->it[i], KIND_POS, a, bp, 12, &jump);
+                if (!jump) {
+                    cur->it[i].cam = 1;
+                    memcpy(cur->it[i].bp, bp, sizeof(bp));
+                    if (ok) {
+                        cur->moving++;
+                    }
+                    continue;
+                }
+                /* 2. it moves with the camera (a sky dome, something attached to the view): the old judgement, in view space */
+                ok = make_interp(&cur->it[i], KIND_POS, a, r->v, 12, &jump);
+                if (!jump) {
+                    nocam_ctx[nnc++] = r->ctx;
+                }
+            } else {
+                ok = make_interp(&cur->it[i], r->kind, a, r->v, r->nwords, &jump);
             }
             if (jump) {
                 cur->jumps++;
@@ -1266,7 +1687,7 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
             } else if (ok) {
                 cur->moving++;
                 if (g_trace_level >= 2) {
-                    trace_stray(&cur->it[i], r->kind, prev->mats[r->pair].v, r->v, r->nwords, r->ctx);
+                    trace_stray(&cur->it[i], r->kind, a, r->v, r->nwords, r->ctx);
                 }
             }
         }
@@ -1280,12 +1701,14 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
         }
         cur->moving = 0;
         free(jumped_ctx);
+        free(nocam_ctx);
         return;
     }
     /* normal matrices follow their draw's position matrix */
     for (i = 0; i < cur->nmats; i++) {
         MatRec* r = &cur->mats[i];
-        int j, refused = 0, jump = 0, ok;
+        const float* a;
+        int j, refused = 0, nocam = 0, jump = 0, ok;
 
         if (r->kind != KIND_NRM || r->pair < 0) {
             continue;
@@ -1296,12 +1719,40 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
                 break;
             }
         }
+        for (j = 0; j < nnc; j++) {
+            if (nocam_ctx[j] == r->ctx) {
+                nocam = 1;
+                break;
+            }
+        }
         if (refused) {
             cur->jumps++;
             r->pair = -1;
             continue;
         }
-        ok = make_interp(&cur->it[i], r->kind, prev->mats[r->pair].v, r->v, r->nwords, &jump);
+        a = prev->mats[r->pair].v;
+        if (cur->cam.ok && !nocam) {
+            float bp[9];
+
+            cam_unapply(&cur->cam, r->v, 9, bp);
+            if (camera_only(a, bp, 9)) {
+                Interp* it = &cur->it[i];
+
+                memset(it, 0, sizeof(*it));
+                it->mode = 4;
+                it->cam = 1;
+                memcpy(it->a, a, 9 * sizeof(float));
+                cur->moving++;
+                continue;
+            }
+            ok = make_interp(&cur->it[i], KIND_NRM, a, bp, 9, &jump);
+            if (!jump) {
+                cur->it[i].cam = 1;
+                memcpy(cur->it[i].bp, bp, sizeof(bp));
+            }
+        } else {
+            ok = make_interp(&cur->it[i], r->kind, a, r->v, r->nwords, &jump);
+        }
         if (jump) {
             cur->jumps++;
             r->pair = -1;
@@ -1333,6 +1784,7 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
         cur->mot_dt_avg = n > 0 ? (float)(sum / n) : 0.0f;
     }
     free(jumped_ctx);
+    free(nocam_ctx);
 }
 
 /* Appends to the stream the last write of every matrix slot whose last write is interpolated, unchanged, so that the matrix
@@ -1392,6 +1844,10 @@ typedef struct Framegen {
     uint64_t base_ns;     /* start of the tick */
     uint64_t period_ns;   /* its nominal length */
     uint64_t next_ns;     /* when the next extra frame is due (0 = now) */
+    int use_grid;         /* VSync is on: the frames follow a grid at the display's period that runs on across ticks (else the per-tick plan below) */
+    int blocking;         /* VSync is on and the rate is the display's (or unlimited): no grid, each present waits for the display and that paces them */
+    uint64_t cost_total_ns; /* experiment: average of the whole present, waits included */
+    uint64_t vblank_ns;   /* a moment just after a vblank (the end of a wait for the display), 0 = not known */
     int plan_n, plan_j;   /* paced runs with a frame period: frames planned for this tick, and how many slots were used */
     uint64_t plan_t0, plan_s; /* the time of the tick's first frame and the spacing of the planned ones */
     double plan_acc;      /* fraction of a frame carried from tick to tick (the rate is not a multiple of 30) */
@@ -1518,8 +1974,11 @@ static void update_rate(void)
     uint64_t nominal;
 
     g.refresh_hz = r;
+    g.use_grid = port_display_vsync_active();
+    g.blocking = 0;
     if (g.fps_mode == FPS_UNLIMITED) {
         nominal = 0;
+        g.blocking = g.use_grid;
     } else {
         hz = g.fps_mode == FPS_DISPLAY ? (r > 0.0f ? (double)r : 60.0) : (double)g.hz;
         if (g.fps_mode == 0 && r > 0.0f && hz > (double)r - 0.5) {
@@ -1527,12 +1986,27 @@ static void update_rate(void)
         }
         hz = hz < 30.0 ? 30.0 : hz;
         nominal = (uint64_t)(1e9 / hz);
+        /*
+         * With VSync and a rate that is the display's own, the display is the clock. A grid at the same period is an open loop whose phase
+         * drifts against the vblanks (the monitor never runs at exactly the refresh it reports, and the tick's own clock is 60.00 Hz
+         * against 59.94): it crosses the part of the period in which every present waits for a free frame and the frame period backs
+         * off, drains and hunts (measured at 59.94 Hz fullscreen: 1.67 frames per tick, deviation 6.7 ms). Instead each present is issued
+         * as soon as the previous one was taken (aurora_begin_frame blocks until the display has), which holds the supply at the
+         * consumption exactly, and the frame's time is taken after the wait, when the display has just flipped.
+         */
+        if (g.use_grid && r > 0.0f && hz >= (double)r - 0.5 && getenv("PORT_FG_NOBLOCK") == NULL) {
+            g.blocking = 1;
+        }
     }
-    if (nominal != g.nominal_ns) {
-        g.nominal_ns = nominal;
-        g.slot_ns = nominal;
-        g.calm = 0;
-        g.next_ns = 0;
+    {
+        uint64_t slot = g.blocking ? 0 : nominal;
+
+        if (nominal != g.nominal_ns || (g.blocking != 0) != (g.slot_ns == 0 && nominal != 0)) {
+            g.nominal_ns = nominal;
+            g.slot_ns = slot;
+            g.calm = 0;
+            g.next_ns = 0;
+        }
     }
 }
 
@@ -1934,6 +2408,7 @@ void port_framegen_tick_end(int allow_interp)
     g.interp_ok = allow_interp && g.interp && t->walk_ok && !g.carry && g.scene == g.last_scene && g.prev->valid &&
                   g.prev->walk_ok && !(g.fixed_alpha >= 1.0);
     t->pairs = t->moving = t->jumps = t->cut = t->npaired = 0;
+    memset(&t->cam, 0, sizeof(t->cam));
     if (g.interp_ok) {
         uint64_t pp0 = port_clock_ns();
 
@@ -1965,9 +2440,10 @@ void port_framegen_tick_end(int allow_interp)
     g.stats.last_cut = t->cut;
     if (g.trace) {
         printf("[framegen] tick %d scene %d: %u bytes, %d matrices (%d indexed loads), %d paired, %d moving, %d jumped, "
-               "motion avg %.5f max %.4f of the distance, turn up to %.1f deg%s%s%s\n",
+               "motion avg %.5f max %.4f of the distance, turn up to %.1f deg, camera %s (%d of %d samples agree: turn %.2f deg, move %.3f of the distance)%s%s%s\n",
                g.game_frame, g.scene, (unsigned)t->stream_size, t->nmats, (int)t->n_indx, t->pairs, t->moving, t->jumps,
-               t->mot_dt_avg, t->mot_dt_max, t->mot_rot_max,
+               t->mot_dt_avg, t->mot_dt_max, t->mot_rot_max, t->cam.ok ? "moved" : "still or not found", t->cam.inliers, t->cam.samples,
+               t->cam.rot_deg, t->cam.rel_trans,
                t->cut ? ", CUT" : "", g.interp_ok ? "" : ", not interpolated", t->walk_ok ? "" : ", WALK FAILED");
     }
 }
@@ -1977,6 +2453,7 @@ void port_framegen_tick_end(int allow_interp)
 static void patch_stream(double alpha)
 {
     Tick* t = g.cur;
+    CamEval ce;
     int i;
 
     if (t->npaired == 0 && !g.patched) {
@@ -1996,13 +2473,14 @@ static void patch_stream(double alpha)
         }
         return;
     }
+    cam_eval_at(&t->cam, alpha, &ce);
     for (i = 0; i < t->npaired; i++) {
         int idx = t->paired[i];
         const MatRec* r = &t->mats[idx];
         float out[12];
         int k;
 
-        eval_interp(&t->it[idx], r->v, r->nwords, alpha, out);
+        eval_interp(&t->it[idx], r->v, r->nwords, alpha, out, &ce);
         for (k = 0; k < r->nwords; k++) {
             if (t->it[idx].mode == 1 && k >= t->it[idx].nlerp) {
                 break; /* the projection's type word stays */
@@ -2046,38 +2524,88 @@ static void shot_if_wanted(int index)
 /*
  * aurora_begin_frame blocks while Aurora has no free frame: its worker is still presenting the earlier ones, and under VSync (or
  * in a fullscreen swapchain) every present waits for a vblank, so the game thread can only run as far ahead as the display lets it.
- * A wait is the display or the GPU saying "slower": the frame grid backs off (a longer period, 1/16 per blocked present, plus half
- * of the wait) until the waits stop, and creeps back to the nominal period while they stay away. The waiting present itself is
- * counted, and the next opportunity is left out when the wait was longer than a frame period, so that the queue drains instead of
- * a tick being delayed again. The nominal period is the target rate capped by the refresh (update_rate), so with the refresh known
- * this seldom triggers; it is the safety net for a display that does not run at the rate it reports and for a slow GPU.
+ * A wait is the display or the GPU saying "slower": the frame period backs off by 1/16 per blocked present (at most to 1.5 times the
+ * nominal period: the nominal period already is capped by the refresh, so a display that holds frames back needs little, and a
+ * start-up stall, a shader compile or a load that makes one present wait for 200 ms must not slow the frames for minutes) and creeps
+ * back to the nominal period by 1/32 per 4 presents that did not wait. A present that waited longer than a frame period also leaves
+ * out the next opportunity, so that the queue drains instead of a tick being delayed again. This seldom triggers with the refresh
+ * known; it is the safety net for a display that does not run at the rate it reports and for a slow GPU.
  */
 static void note_wait(uint64_t w)
 {
+    if (g.trace >= 3) {
+        printf("[framegen] present %llu tick %d plan %d/%d: begin_frame took %.3f ms, returned at %.3f ms, slot %.3f ms\n", (unsigned long long)g.stats.presents,
+               g.game_frame, g.plan_j, g.plan_n, (double)w * 1e-6, (double)port_clock_ns() * 1e-6, (double)g.slot_ns * 1e-6);
+    }
     g.wait_ns = (g.wait_ns * 7 + w) / 8;
-    if (g.nominal_ns == 0 || g.turbo || g.test_k > 0) {
+    if (w > 1500000ull) {
+        g.throttled++;
+    }
+    if (g.slot_ns == 0 || g.turbo || g.test_k > 0) {
         return;
     }
-    if (w > 1500000ull && w > g.nominal_ns / 4) {
-        g.slot_ns += g.slot_ns / 16 + w / 2;
-        if (g.slot_ns > g.nominal_ns * 8) {
-            g.slot_ns = g.nominal_ns * 8;
+    /* A single wait (a missed vblank, a driver or compositor hiccup) is not a reason to change anything: reacting to one stretched the
+     * frame period, which moved every later present against the vblanks and caused more waits, for ever (measured). Only waits that
+     * persist back the period off. */
+    if (g.wait_ns > g.nominal_ns / 2) {
+        g.slot_ns += g.slot_ns / 32;
+        if (g.slot_ns > g.nominal_ns + g.nominal_ns / 2) {
+            g.slot_ns = g.nominal_ns + g.nominal_ns / 2;
         }
         g.calm = 0;
-        g.throttled++;
-        if (w > g.nominal_ns) {
-            g.throttle_skip = 1;
-        }
-    } else if (++g.calm >= 8 && g.slot_ns > g.nominal_ns) {
+    } else if (g.wait_ns < g.nominal_ns / 8 && ++g.calm >= 8 && g.slot_ns > g.nominal_ns) {
         g.slot_ns -= g.slot_ns / 64;
         if (g.slot_ns < g.nominal_ns) {
             g.slot_ns = g.nominal_ns;
         }
         g.calm = 0;
     }
+    if (w > 2 * g.nominal_ns) {
+        g.throttle_skip = 1; /* a stall of more than two frame periods: leave the next opportunity out so that the queue drains */
+    }
 }
 
-/* One frame of the tick's stream at `alpha` through Aurora. Returns 0 when Aurora did not start a frame. */
+static double alpha_now(uint64_t now);
+
+/*
+ * How far past the tick's end (the retrace the game waits for) a present may be expected to finish. A frame is never started that is
+ * expected to delay the next tick by more than this: 1 ms for the cost of the work, but with the display as the clock a present returns
+ * when the display takes the frame, so a vblank that falls a few milliseconds after the tick's end leaves the choice between a
+ * present that ends up to a few milliseconds late (the next tick starts late, the retrace clock is absolute, so it catches up at once
+ * and nothing slows down) and a frame less (a frame shown twice, for hundreds of ticks while the vblanks keep that phase against the
+ * tick's: measured, 1.8 instead of 2.0 frames per tick). A third of a frame period is allowed.
+ */
+static uint64_t overrun_slack(void)
+{
+    return g.blocking && g.nominal_ns != 0 && getenv("PORT_FG_OLDGATE") == NULL ? g.nominal_ns / 3 : 1000000ull;
+}
+
+/* What a present is expected to take to be through with the display: its work, and with the display as the clock (g.blocking) the wait for
+ * it to take the previous frame, up to one frame period. */
+static uint64_t expected_cost(uint64_t now)
+{
+    uint64_t wait = 0;
+
+    if (g.blocking && getenv("PORT_FG_OLDGATE") != NULL) {
+        return g.cost_total_ns;
+    }
+    if (g.blocking) {
+        uint64_t p = g.nominal_ns;
+
+        if (g.vblank_ns != 0 && now >= g.vblank_ns && now - g.vblank_ns < 200000000ull && p != 0) {
+            /* the next vblank after `now`, counted from the last one seen: the present returns from its wait then */
+            uint64_t m = (now - g.vblank_ns + p - 1) / p;
+
+            wait = g.vblank_ns + m * p - now;
+        } else {
+            wait = g.wait_ns < p ? g.wait_ns : p;
+        }
+    }
+    return g.cost_ns + wait;
+}
+
+/* One frame of the tick's stream at `alpha` through Aurora (alpha < 0: the time after the wait for a free frame decides). Returns 0 when
+ * Aurora did not start a frame. */
 static int do_present(double alpha)
 {
     Tick* t = g.cur;
@@ -2094,6 +2622,15 @@ static int do_present(double alpha)
     }
     ta = port_clock_ns();
     note_wait(ta - t0);
+    if (g.blocking && ta - t0 > 300000ull) {
+        g.vblank_ns = ta; /* the wait ended with the display taking the previous frame: a vblank, a moment ago */
+    }
+    if (g.use_grid && g.slot_ns != 0 && ta - t0 > 500000ull && !(g.turbo || g.test_k > 0) && getenv("PORT_FG_NOPIN") == NULL) {
+        /* The present had to wait for the display: aurora_begin_frame returned just after a vblank. The grid takes that as its phase
+         * (the caller adds a period), so a supply that drifts against the display (the refresh the monitor really runs at is never exactly
+         * the one it reports) is pulled back to the vblank instead of crossing the part of the period where every present waits. */
+        g.next_ns = ta;
+    }
     if (g.last_present_ns != 0 && !counted) {
         double gap = (double)(t0 - g.last_present_ns) * 1e-6;
 
@@ -2101,11 +2638,14 @@ static int do_present(double alpha)
         g.gap_sum += gap;
         g.gap_sq += gap * gap;
         g.gap_max = gap > g.gap_max ? gap : g.gap_max;
-        if (g.slot_ns != 0 && gap * 1e6 > 1.5 * (double)g.nominal_ns) {
+        if (g.nominal_ns != 0 && gap * 1e6 > 1.5 * (double)g.nominal_ns) {
             g.gap_long++;
         }
     }
     g.last_present_ns = t0;
+    if (alpha < 0.0) {
+        alpha = alpha_now(ta); /* paced by the display: the frame's time is the moment the wait ended */
+    }
     port_menu_frame_begin(g.game_frame);
     patch_stream(g.fixed_alpha >= 0.0 ? g.fixed_alpha : alpha);
     rewrite_refs(t, g.presents_tick, g.interp_ok);
@@ -2128,6 +2668,7 @@ static int do_present(double alpha)
         uint64_t work = (t1 - t0) - (ta - t0 < t1 - t0 ? ta - t0 : t1 - t0); /* without the wait for a free frame in aurora_begin_frame */
 
         g.cost_ns = g.cost_ns == 0 ? work : (g.cost_ns * 7 + work) / 8;
+        g.cost_total_ns = g.cost_total_ns == 0 ? t1 - t0 : (g.cost_total_ns * 7 + (t1 - t0)) / 8;
     }
     {
         double ms = (double)(t1 - t0) * 1e-6;
@@ -2142,6 +2683,13 @@ static int do_present(double alpha)
     g.stats.presents_last_tick = g.presents_tick;
     shot_if_wanted(g.presents_tick);
     return 1;
+}
+
+/* Grid frames: the time a frame is shown for is its slot when it starts within the slot (the steps of the interpolation are then even
+ * however the calls jitter), else the time it really starts. */
+static uint64_t slot_time(uint64_t now)
+{
+    return g.slot_ns != 0 && g.next_ns != 0 && now >= g.next_ns && now - g.next_ns < g.slot_ns ? g.next_ns : now;
 }
 
 static double alpha_now(uint64_t now)
@@ -2166,6 +2714,28 @@ int port_framegen_present_first(void)
     }
     if (g.turbo || g.test_k > 0) {
         alpha = g.interp ? 1.0 / (double)test_presents() : 1.0;
+    } else if (g.slot_ns != 0 && g.use_grid) {
+        /*
+         * VSync: the frames sit on a grid at the display's period that runs on across ticks, so that the supply is as steady as the
+         * display's consumption (a tick's first frame waits for its slot, a fraction of a frame at most). A supply that comes in bursts at
+         * the tick's rhythm (2.0 frames per tick of 33.333 ms against a 59.94 Hz display) drifts against the vblanks and every present
+         * ends up waiting for a free frame (measured, the per-tick plan below at 59.94 Hz fullscreen: 1.67 frames per tick, spacing
+         * deviation 6.7 ms). Alpha is the time of the slot.
+         */
+        if (g.next_ns == 0 || now > g.next_ns + 2 * g.slot_ns || g.next_ns > now + 2 * g.slot_ns) {
+            g.next_ns = now;
+        }
+        if (g.next_ns > now) {
+            port_sleep_until_ns(g.next_ns);
+            now = port_clock_ns();
+        }
+        if (g.throttle_skip || now + expected_cost(now) > g.base_ns + g.period_ns + overrun_slack()) {
+            g.throttle_skip = 0;
+            g.first_dropped++;
+            g.next_ns += g.slot_ns;
+            return 0;
+        }
+        alpha = alpha_now(slot_time(now));
     } else {
         /*
          * The tick's frames are planned together. The number is the rate's: the frame period is not a divisor of the tick (144 Hz is
@@ -2198,11 +2768,11 @@ int port_framegen_present_first(void)
             }
             alpha = g.interp ? 0.0 : 1.0;
         } else {
-            alpha = alpha_now(now);
+            alpha = -1.0;
         }
         /* The first present obeys the same rule as the others: it never delays the next tick. Its time (and, if the display held the
          * last one back for long, the wait for it) must fit in the tick, else the frame is left out (the previous picture stays up). */
-        if (g.throttle_skip || now + g.cost_ns > g.base_ns + g.period_ns + 1000000ull) {
+        if (g.throttle_skip || now + expected_cost(now) > g.base_ns + g.period_ns + overrun_slack()) {
             g.throttle_skip = 0;
             g.first_dropped++;
             g.plan_j = g.slot_ns != 0 ? 1 : 0;
@@ -2217,7 +2787,16 @@ int port_framegen_present_first(void)
     }
     g.carry = 0;
     if (g.slot_ns != 0 && !(g.turbo || g.test_k > 0)) {
-        g.plan_j = 1;
+        if (g.use_grid) {
+            uint64_t after = port_clock_ns();
+
+            g.next_ns += g.slot_ns;
+            if (g.next_ns + g.slot_ns < after) {
+                g.next_ns = after; /* fell behind: do not burst */
+            }
+        } else {
+            g.plan_j = 1;
+        }
     }
     return 1;
 }
@@ -2246,6 +2825,46 @@ void port_framegen_wait(uint64_t deadline_ns)
         if (now >= deadline_ns) {
             return;
         }
+        if (g.slot_ns != 0 && g.use_grid) {
+            if (g.next_ns > now) {
+                port_sleep_until_ns(g.next_ns < deadline_ns ? g.next_ns : deadline_ns);
+                continue;
+            }
+            if (now + expected_cost(now) > deadline_ns + overrun_slack()) {
+                g.skipped++;
+                port_sleep_until_ns(deadline_ns); /* would run over the retrace */
+                return;
+            }
+            if (g.throttle_skip) {
+                g.throttle_skip = 0;
+                g.skipped++;
+                g.next_ns += g.slot_ns;
+                continue;
+            }
+            if (now > g.next_ns + g.slot_ns) {
+                g.late_slots++;
+            }
+            if (!pump()) {
+                g.fail_tick = 1;
+                port_sleep_until_ns(deadline_ns);
+                return;
+            }
+            now = port_clock_ns();
+            if (!do_present(alpha_now(slot_time(now)))) {
+                g.fail_tick = 1;
+                port_sleep_until_ns(deadline_ns);
+                return;
+            }
+            {
+                uint64_t after = port_clock_ns();
+
+                g.next_ns += g.slot_ns;
+                if (g.next_ns + g.slot_ns < after) {
+                    g.next_ns = after; /* fell behind: do not burst */
+                }
+            }
+            continue;
+        }
         if (g.slot_ns != 0) {
             /* the tick's planned frames (port_framegen_present_first): frame j is due at plan_t0 + j * plan_s */
             if (g.plan_j >= g.plan_n) {
@@ -2264,7 +2883,7 @@ void port_framegen_wait(uint64_t deadline_ns)
                 continue;
             }
         }
-        if (now + g.cost_ns > deadline_ns + 1000000ull) {
+        if (now + expected_cost(now) > deadline_ns + overrun_slack()) {
             g.skipped++;
             port_sleep_until_ns(deadline_ns); /* would run over the retrace */
             return;
@@ -2285,7 +2904,7 @@ void port_framegen_wait(uint64_t deadline_ns)
             return;
         }
         now = port_clock_ns();
-        alpha = g.slot_ns != 0 ? (g.interp ? (double)g.plan_j / (double)g.plan_n : 1.0) : alpha_now(now);
+        alpha = g.slot_ns != 0 ? (g.interp ? (double)g.plan_j / (double)g.plan_n : 1.0) : -1.0;
         if (!do_present(alpha)) {
             g.fail_tick = 1;
             port_sleep_until_ns(deadline_ns);
@@ -2312,4 +2931,58 @@ void port_framegen_wait_turbo(void)
             return;
         }
     }
+}
+
+/* ---- test hook: the camera's motion (port_selftest_framegen.c) ----------------------------------------------------------- */
+
+int port_framegen_test_camera(const uint8_t* prev, uint32_t pn, const uint8_t* cur, uint32_t cn, int camera, double alpha, int rec,
+                              PortFramegenCamTest* out)
+{
+    Tick a, b;
+    uint32_t* tab;
+    size_t tabsize = 1024;
+    int ok, i, k = 0, saved = g_cam_enabled;
+
+    read_params();
+    memset(&a, 0, sizeof(a));
+    memset(&b, 0, sizeof(b));
+    memset(out, 0, sizeof(*out));
+    ok = walk_stream(&a, prev, pn);
+    a.valid = ok;
+    ok = ok && walk_stream(&b, cur, cn);
+    if (!ok) {
+        tick_free(&a);
+        tick_free(&b);
+        return 0;
+    }
+    g_cam_enabled = camera;
+    tab = (uint32_t*)calloc(tabsize, sizeof(uint32_t));
+    pair_ticks(&b, &a, &tab, &tabsize);
+    free(tab);
+    g_cam_enabled = saved;
+    out->cam_ok = b.cam.ok, out->inliers = b.cam.inliers, out->samples = b.cam.samples;
+    out->rot_deg = b.cam.rot_deg, out->rel_trans = b.cam.rel_trans;
+    out->pairs = b.pairs, out->moving = b.moving, out->jumps = b.jumps, out->cut = b.cut;
+    out->rec_refused = 1;
+    for (i = 0; i < b.nmats; i++) {
+        const MatRec* r = &b.mats[i];
+
+        if (r->kind != KIND_POS) {
+            continue;
+        }
+        if (k++ == rec) {
+            memcpy(out->out, r->v, sizeof(out->out));
+            if (r->pair >= 0 && b.it[i].mode != 0) {
+                CamEval ce;
+
+                cam_eval_at(&b.cam, alpha, &ce);
+                eval_interp(&b.it[i], r->v, 12, alpha, out->out, &ce);
+                out->rec_refused = 0;
+            }
+            break;
+        }
+    }
+    tick_free(&a);
+    tick_free(&b);
+    return 1;
 }
