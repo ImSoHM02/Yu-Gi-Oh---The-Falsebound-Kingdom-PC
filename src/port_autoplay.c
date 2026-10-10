@@ -47,6 +47,7 @@
 #include "port_screenshot.h"
 
 extern BattleState lbl_801BF7E0; /* effect.c */
+extern TitleState lbl_801D108C;  /* unit_800CCF1C.c: not static under TARGET_PC */
 void* fn_8002B7EC(void);         /* unit_800060C8.c: the memory card work context (SaveCtx) in the arena */
 int fn_800CB738(void);           /* thp.c: number of the movie frame that is drawn, -1 unless playing */
 
@@ -145,6 +146,11 @@ static void state_line(char* buf, size_t size, int frame)
             put(&p, end, " evt=%d,sel%d,wait%d,cmd%d.%d.%d", (int)ev->script, (int)ev->sel, (int)ev->wait, (int)ev->pc[0], (int)ev->pc[1],
                 (int)ev->pc[2]);
         }
+    }
+    if (scene == 8) {
+        /* the title menu: step and the four selections (first menu, second menu, hero, list); the mouse flows read them */
+        put(&p, end, " title=%d,%d,%d,%d,%d", (int)lbl_801D108C.state, (int)lbl_801D108C.sel[0], (int)lbl_801D108C.sel[1],
+            (int)lbl_801D108C.sel[2], (int)lbl_801D108C.sel[3]);
     }
     if (scene == 1) {
         put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A, (int)c->unk144B);

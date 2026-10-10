@@ -101,6 +101,18 @@ def flow_map(args):
         px, py = pointer(s)
         check(abs(px - 300) < 0.6 and abs(py + 200) < 0.6, 'the pointer reaches (300, -200), outside the 4:3 box of the stick (%.1f, %.1f)' % (px, py))
         shot(g, 'map_01_far_corner.png')
+        if 'wide' in args:
+            # widescreen: the view is wider than 4:3 and so is the pointer's reach (the stick's box is 230 / a wide, the mouse's the screen)
+            g.mouse(400, -60)
+            s = g.wait(3)
+            px, py = pointer(s)
+            check(abs(px - 400) < 0.6 and abs(py + 60) < 0.6, 'wide: the pointer reaches x = 400, beyond the 4:3 picture (%.1f, %.1f)' % (px, py))
+            shot(g, 'map_01b_wide_edge.png')
+            g.mouse(-400, 20)
+            s = g.wait(3)
+            check(abs(pointer(s)[0] + 400) < 0.6, 'wide: and x = -400 on the left')
+            g.mouse(0, 0)
+            g.wait(3)
 
         # 2. the castle: hover and click
         idx, cx, cy = our_castle(g.state)
@@ -161,7 +173,7 @@ def flow_map(args):
         g.mouse(0, 0)
         g.wait(6)
         ptr0 = g.state.ptr
-        g.mouse(318, 0)
+        g.mouse(424 if 'wide' in args else 318, 0)   # the screen's right edge: 320 / a, with a = 0.75 at 16:9
         s = g.wait(90)
         ptr1 = s.ptr
         moved = math.hypot(ptr1[0] - ptr0[0], ptr1[1] - ptr0[1])
@@ -180,9 +192,99 @@ def flow_map(args):
         g.quit()
 
 
+# ---- menus ---------------------------------------------------------------------------------------------------------------------
+
+def title_state(s):
+    """(step, sel first menu, sel second menu, sel hero, sel list) of the title menu."""
+    return tuple(s.ints('title')) if s.get('title') else (-1, -1, -1, -1, -1)
+
+
+def to_screen(sx, sy):
+    """640x480 screen units (y down) of the title -> the view space of the mouse commands."""
+    return sx - 320.0, 240.0 - sy
+
+
+def flow_menus(args):
+    g = begin(args, 'menus')
+    try:
+        g.wait_until(lambda s: s.f >= 400, what='the title screen')
+        g.press('START', after=40)
+        g.wait_until(lambda s: title_state(s)[0] == 4, what='the NEW GAME / LOAD GAME menu')
+        g.wait(40)
+        shot(g, 'menus_00_title_menu.png')
+
+        # NEW GAME / LOAD GAME: hover selects, a click confirms
+        g.mouse(*to_screen(320, 320))
+        s = g.wait(2)
+        check(title_state(s)[1] == 1, 'NEW GAME / LOAD GAME: the pointer over LOAD GAME selects it (sel %s)' % (title_state(s),))
+        shot(g, 'menus_01_hover_load.png')
+        g.mouse(*to_screen(320, 160))
+        s = g.wait(2)
+        check(title_state(s)[1] == 0, 'and over NEW GAME selects that (sel %s)' % (title_state(s),))
+        g.mouse(*to_screen(320, 240))     # between the plates: nothing is hit, the selection stays
+        s = g.wait(2)
+        check(title_state(s)[1] == 0, 'a pointer between the items leaves the selection alone')
+        g.mouse(*to_screen(320, 320))
+        g.wait(2)
+        g.mouse(*to_screen(560, 60))      # off every item: the selection stays on LOAD GAME
+        s = g.wait(2)
+        check(title_state(s)[1] == 1, 'off the items the selection stays (LOAD GAME)')
+        # the keyboard still works: a D-pad step moves the selection, a resting pointer does not take it back
+        g.press('UP', after=4)
+        s = g.wait(4)
+        check(title_state(s)[1] == 0, 'the D-pad moves the selection and the resting pointer does not undo it (sel %s)' % (title_state(s),))
+        g.mouse(*to_screen(320, 160))
+        g.wait(2)
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: title_state(s)[0] in (5, 6, 7), what='the next menu')
+        check(title_state(s)[0] == 5, 'a left click on NEW GAME confirms it: STORY / CHALLENGE (step %d)' % title_state(s)[0])
+        g.wait(60)
+        shot(g, 'menus_02_story_challenge.png')
+
+        # STORY / CHALLENGE
+        g.mouse(*to_screen(320, 320))
+        s = g.wait(2)
+        check(title_state(s)[2] == 1, 'STORY / CHALLENGE: the pointer over CHALLENGE selects it (sel %s)' % (title_state(s),))
+        g.mouse(*to_screen(320, 160))
+        s = g.wait(2)
+        check(title_state(s)[2] == 0, 'and over STORY selects that')
+        g.click(3, hold=2)
+        s = g.wait_until(lambda s: title_state(s)[0] == 4, what='back to the first menu', max_frames=600)
+        check(title_state(s)[0] == 4, 'a right click is B: back to NEW GAME / LOAD GAME')
+        g.wait(60)
+        g.mouse(*to_screen(320, 160))
+        g.wait(2)
+        g.click(1, hold=2)
+        g.wait_until(lambda s: title_state(s)[0] == 5, what='STORY / CHALLENGE again', max_frames=600)
+        g.wait(60)
+        g.mouse(*to_screen(320, 160))
+        g.wait(2)
+        g.click(1, hold=2)                  # STORY
+        s = g.wait_until(lambda s: title_state(s)[0] == 14, what='the hero select', max_frames=3000)
+        g.wait(60)
+        shot(g, 'menus_03_hero_select.png')
+        check(title_state(g.state)[0] == 14, 'a left click on STORY reaches the hero select')
+
+        # the hero select: two plates (the third needs the other stories to be cleared)
+        g.mouse(*to_screen(145, 401))
+        s = g.wait(2)
+        check(title_state(s)[3] == 1, 'hero select: the pointer over the left plate selects it (sel %s)' % (title_state(s),))
+        shot(g, 'menus_04_hero_hover.png')
+        g.mouse(*to_screen(495, 401))
+        s = g.wait(2)
+        check(title_state(s)[3] == 0, 'and over the right plate selects that')
+        g.click(3, hold=2)
+        s = g.wait_until(lambda s: title_state(s)[0] != 14, what='leaving the hero select', max_frames=600)
+        check(title_state(s)[0] != 14, 'a right click leaves the hero select (step %d)' % title_state(s)[0])
+
+        print('[done] menus flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
-FLOWS = {'map': flow_map}
+FLOWS = {'map': flow_map, 'menus': flow_menus}
 
 
 def main():

@@ -94,6 +94,7 @@ struct State {
     bool present = false;
     float wx = 0.0f, wy = 0.0f;
     bool moved = false;
+    unsigned serial = 0; // counts moves and button presses: a consumer that compares it sees every one, whoever takes `moved`
     // Buttons: left, middle, right.
     PortMouseButtonState btn[3] = {};
     // Wheel (notches, positive = away from the user) and drag (window units) waiting to be turned into pad values.
@@ -186,6 +187,7 @@ EventResult on_event(const InputEvent& ev, void*)
         if (p->phase == Phase::Move) {
             if (!g.present || std::fabs(p->position.x - g.wx) >= 0.5f || std::fabs(p->position.y - g.wy) >= 0.5f) {
                 g.moved = true;
+                g.serial++;
             }
             if (g.btn[1].down) {
                 g.drag_dx += p->delta.x;
@@ -199,6 +201,7 @@ EventResult on_event(const InputEvent& ev, void*)
 
             if (!g.present || std::fabs(p->position.x - g.wx) >= 0.5f || std::fabs(p->position.y - g.wy) >= 0.5f) {
                 g.moved = true;
+                g.serial++;
             }
             g.wx = p->position.x;
             g.wy = p->position.y;
@@ -208,6 +211,7 @@ EventResult on_event(const InputEvent& ev, void*)
                     g.btn[i].down = 1;
                     g.btn[i].pending++;
                     g.moved = true; // a click places the pointer first (the game reads it a tick later)
+                    g.serial++;
                 } else {
                     g.btn[i].down = 0;
                 }
@@ -537,6 +541,7 @@ extern "C" void port_mouse_view(PortMouseView* out)
     out->win_w = w;
     out->win_h = h;
     out->moved = g.moved;
+    out->serial = g.serial;
     out->left = g.btn[0].down;
     out->middle = g.btn[1].down;
     out->right = g.btn[2].down;
@@ -619,6 +624,7 @@ extern "C" void port_mouse_test_reset(void)
     g.present = false;
     g.moved = false;
     g.wx = g.wy = 0.0f;
+    g.serial = 0;
     g.overlay_buttons = 0;
     g.overlay_cx = g.overlay_cy = 0;
     g.overlay_tl = g.overlay_tr = 0;

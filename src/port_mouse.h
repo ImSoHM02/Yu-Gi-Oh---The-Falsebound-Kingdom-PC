@@ -96,6 +96,7 @@ typedef struct PortMouseView {
     float x, y;        /* the pointer, clamped to the picture */
     float a;           /* the picture's share of the window width (1 when nothing is widened) */
     int moved;         /* the position changed (or a button went down) since port_mouse_take_moved() last returned it */
+    unsigned serial;   /* counts every move and button press: a consumer that keeps the last value it saw misses none (the menus' hover) */
     int left, right, middle; /* physical buttons down now */
     float win_w, win_h;
 } PortMouseView;

@@ -14,17 +14,18 @@
 
 #include <dolphin/mtx.h>
 #include <dolphin/types.h>
+#include <game/card_data.h>
 #include <game/game.h>
 #include <game/math.h>
+#include <game/sound_if.h>
 #include <game/sys_init.h>
 #include <game/unit_800060C8.h>
+#include <game/unit_800CCF1C.h>
 
 #include "port_debug.h"
 #include "port_display_gx.h"
 #include "port_mouse.h"
 #include "port_mouse_game.h"
-
-#define SCENE_MAP 6
 
 /* The box of the pointer as fn_80016058 reads it (MAP_PTR_X_MAX and friends in unit_800060C8.c under TARGET_PC). */
 f32 g_port_map_x_max = 230.0f;
@@ -219,9 +220,141 @@ void port_mouse_game_begin_tick(int game_frame)
     port_mouse_begin_frame(game_frame, &ctx);
 }
 
+/* ---- menus that follow the pointer ---------------------------------------------------------------------------------------------- */
+
+/*
+ * A menu with a selection index and an item layout the port knows: the pointer over an item selects it, through the same index the
+ * D-pad changes (and with the same cursor sound), before the scene reads the pad in the same tick, so a click confirms the item that is
+ * under the pointer. Only when the mouse moved or was clicked since the last tick, so the keyboard and the pad keep working: a
+ * resting pointer never takes the selection back.
+ *
+ * What has hover (each is a table below):
+ *   the title: NEW GAME / LOAD GAME, STORY / CHALLENGE (and its other form), the five-item list, the hero select
+ * Everything else takes a click (A) and a right click (B) only: the world map menu of the hub, Team Make Up, the map's base and
+ * command menus, the battle's command menu, dialogue windows.
+ */
+extern TitleState lbl_801D108C; /* unit_800CCF1C.c: not static under TARGET_PC */
+
+static unsigned g_hover_serial;
+
+typedef struct MenuLayout {
+    int n;
+    float x[5], y[5];  /* the centre of each item's plate, 640x480 screen units (y down) */
+    float hw, hh;      /* half size of the area that selects it */
+} MenuLayout;
+
+/* Where the pointer is on the title's 640x480 screen (the title is a centred 4:3 composition at every aspect). */
+static void title_screen_pos(const PortMouseView* v, float* sx, float* sy)
+{
+    *sx = 320.0f + v->x;
+    *sy = 240.0f - v->y;
+}
+
+/* The item under the point, or -1. */
+static int layout_hit(const MenuLayout* m, float sx, float sy)
+{
+    int i;
+
+    for (i = 0; i < m->n; i++) {
+        if (fabsf(sx - m->x[i]) <= m->hw && fabsf(sy - m->y[i]) <= m->hh) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void select_item(u8* sel, int item, const char* what)
+{
+    if (item >= 0 && *sel != item) {
+        *sel = (u8)item;
+        fn_800CA714(0x9006); /* the cursor sound of a D-pad step */
+        if (trace()) {
+            printf("[mouse] frame %d: %s item %d under the pointer\n", g_frame, what, item);
+        }
+    }
+}
+
+static void hover_title(const PortMouseView* v)
+{
+    TitleState* s = &lbl_801D108C;
+    float sx, sy;
+    MenuLayout m;
+    int i;
+
+    title_screen_pos(v, &sx, &sy);
+    m.hw = 110.0f; /* the plate is 200 wide and 39 high; a little slack */
+    m.hh = 24.0f;
+    switch (s->state) {
+    case 4: /* NEW GAME / LOAD GAME */
+        if (s->alpha[0xB] == 0x80) {
+            m.n = 2;
+            for (i = 0; i < 2; i++) {
+                m.x[i] = 320.0f;
+                m.y[i] = 480.0f * (float)(i + 1) / 3.0f;
+            }
+            select_item(&s->sel[0], layout_hit(&m, sx, sy), "title menu");
+        }
+        break;
+    case 5:
+    case 8: /* STORY / CHALLENGE */
+        if (s->alpha[0xC] == 0x80) {
+            m.n = 2;
+            for (i = 0; i < 2; i++) {
+                m.x[i] = 320.0f;
+                m.y[i] = 480.0f * (float)(2 * (i + 1)) / 6.0f;
+            }
+            select_item(&s->sel[1], layout_hit(&m, sx, sy), "title second menu");
+        }
+        break;
+    case 13: /* the five-item list */
+        if (s->alpha[0xE] == 0x80) {
+            m.n = 5;
+            for (i = 0; i < 5; i++) {
+                m.x[i] = 320.0f;
+                m.y[i] = 480.0f * (float)(i + 2) / 7.0f;
+            }
+            select_item(&s->sel[3], layout_hit(&m, sx, sy), "title list");
+        }
+        break;
+    case 14: /* the hero select: three plates (the third only once the other stories are cleared) */
+        if (s->alpha[0xD] == 0x80) {
+            m.n = (fn_800A6D1C() & 3) == 3 ? 3 : 2;
+            m.x[0] = 495.0f;
+            m.y[0] = 401.0f;
+            m.x[1] = 145.0f;
+            m.y[1] = 401.0f;
+            m.x[2] = 320.0f;
+            m.y[2] = 324.0f;
+            select_item(&s->sel[2], layout_hit(&m, sx, sy), "hero select");
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 void port_mouse_game_hover(int game_frame)
 {
-    (void)game_frame;
+    PortMouseView v;
+    PortMouseOptions o;
+
+    g_frame = game_frame;
+    port_mouse_view(&v);
+    if (!v.enabled || !v.present || v.serial == g_hover_serial) {
+        return;
+    }
+    g_hover_serial = v.serial;
+    port_mouse_options(&o);
+    if (!o.hover_select) {
+        return;
+    }
+    switch (g_sys.cur_scene) {
+    case SCENE_TITLE:
+        hover_title(&v);
+        break;
+    default:
+        break;
+    }
 }
 
 void port_mouse_game_test_reset(float horizon)
