@@ -137,8 +137,8 @@ the mapping above for that button. "Reset controls to defaults" resets the mouse
   `--no-mouse` as an override that is never written).
 * `mouse_flows.py map` (4:3 and `--aspect wide --window 1600x900`): the pointer follows the mouse to five points and to a corner outside the stick's box (and to x = +-400 at 16:9), the stick
   still stops at its box (230, -150..50; 306.7 wide), the castle under the pointer is the hover and a click opens the base menu, a right click closes it, the wheel zooms 40
-  units a notch and stops at 100 and 700, a middle drag turns and tilts the camera, the pointer at the right edge scrolls the ground 1,585 units in three seconds and rests when
-  it is back in the middle. `order`: castle (A), TEAM COMMAND (A), team (A), a ground point chosen with the mouse (A: the order is exactly the ground under the pointer),
+  units a notch and stops at 100 and 700, a middle drag turns and tilts the camera, the pointer at the right edge scrolls the ground about 2,000 units in three seconds (the camera's cap is 25 units a tick; it stops at the map's border) and rests
+  when it is back in the middle. `order`: castle (A), TEAM COMMAND (A), team (A), a ground point chosen with the mouse (A: the order is exactly the ground under the pointer),
   two right clicks (the menu closes and the team marches out of the castle), the marching unit hovered and clicked (A: move), a new point (A: it is redirected there).
   `menus`: the title's menus and the hero select by hover and click, B back. Screenshots in `%LOCALAPPDATA%/Temp/ps/reference/mouse_review/` (game content, not committed).
 * No change without the mouse: the idle title and the seeded battle demo (`PORT_SEED=1`, paced 30 Hz, 4:3, 1280x960) at frames 300, 1800 and 1900 are **pixel-identical** to a build of
