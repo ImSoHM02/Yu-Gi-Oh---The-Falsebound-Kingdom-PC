@@ -47,6 +47,11 @@ and logged. The converted buffer has the same size and layout as the file image,
 the id grid at `+0x8164`) stays valid. `PORT_TRACE_DVD=1` prints one `[file]` line per conversion with the number of
 values swapped.
 
+Mods (`mods.md`) sit **below** this conversion: a whole-file override reaches the hook as the file's bytes (Aurora's DVD overlay serves the
+loose file with its own length), and the records of mods are copied into the read buffer right after the disc read and before
+`port_convert_game_file` and the callbacks run. A mod's mission script, terrain or world map file therefore must have exactly the size the
+conversion needs (0x4130, 0xA120, 1236 bytes: the mod loader refuses other sizes) and is converted like the disc's.
+
 ## Mission scripts
 
 Layout (`include/game/map.h`, `MissionScript`): `ScriptHeader` (17 bytes), eight `ScriptNode` (0x11 bytes), three

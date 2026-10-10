@@ -214,6 +214,7 @@ int port_selftest(void)
     failures += port_selftest_thp();   /* port_selftest_thp.c */
     failures += port_selftest_tables(); /* port_selftest_tables.c */
     failures += port_selftest_lights(); /* port_selftest_lights.c */
+    failures += port_selftest_mods();   /* port_selftest_mods.c */
     failures += port_selftest_display(); /* port_selftest_display.c */
     failures += port_selftest_framegen(); /* port_selftest_framegen.c */
     failures += port_selftest_input(); /* port_selftest_input.c */

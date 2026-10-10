@@ -20,6 +20,12 @@
  * Requests complete in the order the loader would have picked them (highest priority value first,
  * submission order among equals); the console's seek and transfer time is not modelled.
  *
+ * Mods (port_mods.h, port/docs/mods.md): whole-file overrides are Aurora DVD overlay files, so they reach this loader
+ * (and the sound driver) as ordinary files with the length of the loose file. Record overrides inside the .MRG archives
+ * are applied here: port_DVDFastOpen lengthens the file when a mod appends records past its end, and
+ * port_DVDReadAsyncPrio copies the records of mods that overlap the bytes just read into the buffer, right after the disc
+ * read and before the conversions below, so a mod's bytes are converted exactly like the disc's.
+ *
  * TODO(port-runtime): reads block the main thread for as long as Aurora's disc layer (nod) takes. Large
  * streaming reads (the movie, category 5) would want a real worker that hands completions back to the
  * main loop through a queue; that needs the THP thread story first.
@@ -33,12 +39,16 @@
 
 #include "file_convert.h"
 #include "port_debug.h"
+#include "port_mods.h"
 #include "thp_convert.h"
 
 /* The original reads whole 32-byte units even when the file ends earlier (it reads the next file's first
  * bytes). Aurora's disc layer rejects reads past the end of the file, so the part beyond it is zeroed. */
 BOOL port_DVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio);
 #define DVDReadAsyncPrio port_DVDReadAsyncPrio
+/* The open: a mod can lengthen an archive (records appended past its end). */
+BOOL port_DVDFastOpen(s32 entry, DVDFileInfo* fileInfo);
+#define DVDFastOpen port_DVDFastOpen
 /* Same idea for the lookup: PORT_TRACE_DVD=1 prints every request and every path the disc does not have. */
 s32 port_DVDConvertPathToEntrynum(const char* path);
 #define DVDConvertPathToEntrynum port_DVDConvertPathToEntrynum
@@ -48,6 +58,7 @@ s32 port_DVDConvertPathToEntrynum(const char* path);
 
 #undef DVDReadAsyncPrio
 #undef DVDConvertPathToEntrynum
+#undef DVDFastOpen
 
 static int dvd_trace_enabled(void)
 {
@@ -146,22 +157,49 @@ static void port_convert_movie_read(void* addr)
     }
 }
 
+/* The length the disc (or an overlay file) gives the file the loader has open; fileInfo->length can be longer (see below). */
+static s32 g_open_real_length;
+
+/* The loader opens one file at a time (game_dvd.file) for the request it is serving (game_dvd.current). With mods installed
+ * the file may be longer than the disc's: records appended past the end of an archive (port_mods.h). The game then sees the
+ * longer length, the read below asks the disc only for the bytes it has. */
+BOOL port_DVDFastOpen(s32 entry, DVDFileInfo* fileInfo)
+{
+    BOOL ok = DVDFastOpen(entry, fileInfo);
+
+    g_open_real_length = ok ? (s32)fileInfo->length : 0;
+    if (ok && port_mods_active() && game_dvd.current != NULL) {
+        fileInfo->length = (u32)port_mods_virtual_length(game_dvd.current->path, (s32)fileInfo->length);
+    }
+    return ok;
+}
+
 BOOL port_DVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio)
 {
     s32 avail = (s32)fileInfo->length - offset;
     s32 want = length < avail ? length : avail;
+    s32 real_avail = g_open_real_length - offset;
+    s32 real_want;
     s32 result = 0;
 
     if (want < 0) {
         want = 0;
     }
-    if (want > 0) {
-        result = DVDReadPrio(fileInfo, addr, want, offset, prio);
+    real_want = want < real_avail ? want : real_avail;
+    if (real_want < 0) {
+        real_want = 0;
     }
-    if (result >= 0 && want < length) {
-        memset((u8*)addr + want, 0, (size_t)(length - want));
+    if (real_want > 0) {
+        result = DVDReadPrio(fileInfo, addr, real_want, offset, prio);
     }
-    if (result > 0) {
+    if (result >= 0 && real_want < length) {
+        memset((u8*)addr + real_want, 0, (size_t)(length - real_want));
+    }
+    if (result >= 0 && want > 0 && port_mods_active() && game_dvd.current != NULL) {
+        /* the records of mods that lie in these bytes replace what the disc gave (zeros past its end) */
+        port_mods_patch_read(game_dvd.current->path, offset, addr, want);
+    }
+    if (result > 0 || (result == 0 && real_want == 0 && want > 0)) { /* the second case: bytes that only a mod provides */
         port_convert_sound_cues(addr, want);
         port_convert_game_file(fileInfo, addr, want, offset);
         port_convert_movie_read(addr);

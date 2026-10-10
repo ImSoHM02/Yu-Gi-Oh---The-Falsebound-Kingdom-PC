@@ -29,6 +29,7 @@ typedef enum PortDebugSwitchId {
     PORT_DBG_TRACE_BATTLE,    /* PORT_TRACE_BATTLE: battle state machine changes */
     PORT_DBG_TRACE_MAP,       /* PORT_TRACE_MAP=<n>: every n frames, the units on the map (integer switch) */
     PORT_DBG_TRACE_SND,       /* PORT_TRACE_SND=<n>: 1 sound driver events, 2 also state dumps (integer switch) */
+    PORT_DBG_TRACE_MODS,      /* PORT_TRACE_MODS: every read served from a mod (port_mods.c) */
     PORT_DBG_COUNT
 } PortDebugSwitchId;
 

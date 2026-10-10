@@ -15,7 +15,7 @@
 
 #define MAX_SETTINGS 192 /* display, audio and menu settings plus the 40-odd key and pad bindings of the controls tab */
 #define MAX_PENDING 192
-#define STR_MAX 256
+#define STR_MAX 1024 /* a string setting: up to 1023 characters (mods.order lists every mod folder) */
 
 typedef struct Value {
     int i;
@@ -525,7 +525,7 @@ const char* port_settings_path(void)
 int port_settings_load(void)
 {
     FILE* f = fopen(port_settings_path(), "r");
-    char line[512];
+    char line[STR_MAX + 128]; /* a long string setting (mods.order) fits one line */
     int lineno = 0;
 
     if (f == NULL) {

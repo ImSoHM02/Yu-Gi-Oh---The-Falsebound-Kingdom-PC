@@ -5,8 +5,8 @@ settings window with tabs, drawn with Dear ImGui over the running game. **F1 sho
 gamepad's Back (Select) button for one second does the same. The game keeps running behind it. Every option is a setting of the
 central store (`port_settings.h`, `display.md` "Settings"), applied live by the module that owns it and saved in `yugioh_fk.ini`.
 
-Code: `port/src/port_menu.cpp` (frame integration, theme, widgets, Graphics / Audio / Enhancements / Mods / Help),
-`port_menu_controls.cpp` (Controls and the rebinding capture), `port_menu_dev.cpp` (Developer, overlay, screenshot),
+Code: `port/src/port_menu.cpp` (frame integration, theme, widgets, Graphics / Audio / Enhancements / Help),
+`port_menu_controls.cpp` (Controls and the rebinding capture), `port_menu_mods.cpp` (Mods), `port_menu_dev.cpp` (Developer, overlay, screenshot),
 `port_menu_internal.hpp` (shared pieces and the "how to add an option" notes), `port_menu.h` (the C API the rest of the port
 calls); `port_debug.c/.h` (the trace switches), `port_card.c/.h` (the memory card folder), `port_input.c` (bindings),
 `port_selftest_menu.c`. The menu is its own static library (`port_menu`, C++20, no decomp prelude or header shims); no Aurora
@@ -20,12 +20,12 @@ patch and no decomp edit.
 | **Settings > Audio** | master volume, mute, music volume, sound-effect volume | live; split by the driver's own voice flags (`audio.md`, "Volume") |
 | **Settings > Controls** | the menu key; pause the pad while the menu is open; open the menu from the gamepad; a table of every GameCube input (A B X Y Z L R START, D-pad, main stick and C-stick directions) with its keyboard / mouse binding and its gamepad binding, click one and press the key, button or stick movement to rebind (Esc cancels, right-click clears); main and C-stick deadzones; reset to defaults | live; saved |
 | **Enhancements** | frame rate (30, 60, 90, 120, 144, 165, 240, display, unlimited; the game's logic stays at 30 ticks per second and the frames in between are interpolated: `frame-rate.md`), interpolation on or off, a line with the frames per second being shown; cheats are a placeholder | frame rate live; cheats not built |
-| **Mods** | placeholder: "No mods loaded"; the mod loader comes later | placeholder |
+| **Mods** | the mods of the mods folder in load order: a checkbox (enable), up and down arrows (order), the number of whole files and records, a count of refused files; the selected mod's `mod.ini` text (name, version, author, description) and its refusals and warnings (a file over its game buffer, a record over its room, a path that leaves the mod's folder); the conflicts between mods; **Open mods folder** (the system's file manager), **Rescan**, **Apply now**, **Reset load order**; a line with what is loaded this run. Order and enabled state are saved at once (`mods.order`, `mods.disabled`); **Apply now** installs them for files the game opens from then on (models and pictures already in memory stay until their scene is loaded again; a restart applies everything). Details in `mods.md` | live (apply now); mods folder read at start |
 | **Developer** | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
 | **Help** | version (`git describe` at build time), the keys, a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`), the settings file path | |
 
-The menu bar has Settings (Graphics, Audio, Controls, Save settings now), Enhancements, Mods, Developer (overlay, Take
-screenshot) and Help; each opens or focuses the matching tab of the window. The window can be moved, resized and closed with its
+The menu bar has Settings (Graphics, Audio, Controls, Save settings now), Enhancements, Mods (says how many mods are loaded), Developer
+(overlay, Take screenshot) and Help; each opens or focuses the matching tab of the window. The window can be moved, resized and closed with its
 X (the bar stays). A frame-rate overlay (`dev.overlay`) stays up when the menu is closed.
 
 Options that a command-line flag or a `PORT_*` variable forces for the run are **greyed out** with a tooltip that says which one
@@ -90,7 +90,9 @@ the frame generation layer presents the tick several times, and each presented f
 | `audio.master`, `audio.music`, `audio.sfx`, `audio.mute` | `audio.md`, "Volume" | 100 / 100 / 100 / off | `audio_out.cpp`, `snd_ax.cpp` |
 | `input.key.<slot>`, `input.pad.<slot>`, `input.deadzone`, `input.deadzone_c` | `input.md`, "Bindings as settings" | the default layout | `port_input.c` |
 | `card.dir` | memory card folder (below) | empty | `port_card.c` |
+| `mods.enabled`, `mods.dir`, `mods.order`, `mods.disabled` | the mod loader (`mods.md`); `mods.dir` is read at start | on / empty / empty / empty | `port_mods.c` (the Mods tab) |
 
+A string setting can now hold 1023 characters (it was 255; `mods.order` lists every mod's folder name, and the settings file's line buffer grew with it).
 The store's capacity went from 96 to 192 entries. `PortSettingDef` has a trailing `flags` field (`PORT_SETTING_RESTART`; an
 omitted initialiser is 0, so every existing definition is unchanged).
 
@@ -134,7 +136,7 @@ game. "Reset controls to defaults" asks first.
   `yugioh_fk_YYYYMMDD_HHMMSS.png` (`port_screenshot_png`, the same PrintWindow capture as `--shot`: Windows only, the window must not
   be minimised), and a toast names the file. Screenshots are game content; the folder is not in the repository.
 * **Trace switches** (`port_debug.h`): `PORT_TRACE_DVD`, `_MODEL`, `_PRIM`, `_DISPLAY`, `_HUD_FLUSH`, `_BIGPRIMS`, `_EVT`, `_UI`,
-  `_BATTLE`, `_MAP=<n>`, `_SND=<n>`, `PORT_DEFER_HUD` and `PORT_GX_SYNC`. Each starts as its environment variable says and can be
+  `_BATTLE`, `_MAP=<n>`, `_SND=<n>`, `_MODS` (every read a mod serves), `PORT_DEFER_HUD` and `PORT_GX_SYNC`. Each starts as its environment variable says and can be
   changed while the game runs; the sites read it with `port_debug(PORT_DBG_xxx)` (a plain array read, a few lines changed in each
   of `asset_host.c`, `dvd_host.c`, `gxstate_host.c`, `model_host.c`, `port_display.c`, `port_display_gx.c`, `port_loop.c`,
   `snd_host.cpp`). They are **not saved** (a trace left on in the file would flood a later run). Two buttons trace just the next

@@ -1,0 +1,1804 @@
+/*
+ * The mod loader of the PC port, stage 1. See port_mods.h and port/docs/mods.md.
+ *
+ * Three steps, each usable on its own (the self test builds synthetic mods with them):
+ *   scan     reads a folder of mods: mod.ini, and every file below <mod>/files, classified as a whole-file override or as a
+ *            record of an archive and checked (path safety, links, the game's size limits). Refusals and warnings are kept
+ *            per mod for the menu.
+ *   resolve  orders the mods (settings mods.order / mods.disabled), lets the later mod win where two override the same file
+ *            or record, and builds the lookup tables the hooks use. Conflicts are collected as text.
+ *   install  makes a resolved index the live set: its whole files become Aurora DVD overlay files, its records are patched
+ *            into reads by the host loader (dvd_host.c).
+ */
+#include "port_mods.h"
+
+#include <ctype.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_misc.h>
+#include <aurora/dvd.h>
+#include <game/thp.h>
+
+#include "port_debug.h"
+#include "port_mods_fs.h"
+#include "port_mods_layouts.h"
+#include "port_settings.h"
+
+#define MAX_MODS 128
+#define MAX_FILES_PER_MOD 20000
+#define MAX_DEPTH 12
+#define MOD_MSG_MAX 64
+#define NAME_MAX_LEN 96
+
+/* ---- helpers -------------------------------------------------------------------------------------------------------- */
+
+static void* xrealloc(void* p, size_t n)
+{
+    void* q = realloc(p, n);
+
+    if (q == NULL) {
+        fprintf(stderr, "[mods] out of memory\n");
+        abort();
+    }
+    return q;
+}
+
+static char* xstrdup(const char* s)
+{
+    size_t n = strlen(s) + 1;
+    char* p = (char*)xrealloc(NULL, n);
+
+    memcpy(p, s, n);
+    return p;
+}
+
+#define GROW(arr, n, cap)                                                                                              \
+    do {                                                                                                               \
+        if ((n) >= (cap)) {                                                                                            \
+            (cap) = (cap) ? (cap) * 2 : 8;                                                                             \
+            (arr) = xrealloc((arr), (size_t)(cap) * sizeof(*(arr)));                                                   \
+        }                                                                                                              \
+    } while (0)
+
+static int ieq(const char* a, const char* b)
+{
+    for (; *a != '\0' && *b != '\0'; a++, b++) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) {
+            return 0;
+        }
+    }
+    return *a == *b;
+}
+
+static int icmp(const char* a, const char* b)
+{
+    for (; *a != '\0' && *b != '\0'; a++, b++) {
+        int d = tolower((unsigned char)*a) - tolower((unsigned char)*b);
+
+        if (d != 0) {
+            return d;
+        }
+    }
+    return tolower((unsigned char)*a) - tolower((unsigned char)*b);
+}
+
+static void copy_str(char* dst, size_t size, const char* src)
+{
+    snprintf(dst, size, "%s", src);
+}
+
+static int trace_on(void)
+{
+    return port_debug(PORT_DBG_TRACE_MODS);
+}
+
+/* ---- types ---------------------------------------------------------------------------------------------------------- */
+
+typedef struct ModMsg {
+    int level; /* 0 note, 1 warning, 2 refused */
+    char text[480];
+} ModMsg;
+
+/* One accepted file of a mod. */
+typedef struct ModEntry {
+    char* host;                      /* absolute path of the loose file */
+    char* rel;                       /* path below files/, as found */
+    char key[160];                   /* normalised game path of a whole file, or of the archive for a record */
+    uint64_t size;
+    const PortArchiveLayout* layout; /* non-NULL: a record of that archive */
+    uint32_t index;                  /* record index */
+    uint32_t start;                  /* record: byte offset in the archive */
+    uint32_t room;                   /* record: bytes the layout gives it */
+} ModEntry;
+
+typedef struct PortMod {
+    char name[NAME_MAX_LEN]; /* folder name */
+    char path[320];          /* the mod's folder */
+    char title[96];
+    char author[64];
+    char version[32];
+    char description[256];
+    ModEntry* entries;
+    int n_entries, cap_entries;
+    ModMsg msgs[MOD_MSG_MAX];
+    int n_msgs;
+    int whole, records, refused, warned;
+} PortMod;
+
+struct PortModScan {
+    char dir[520];
+    PortMod* mods;
+    int n_mods;
+    unsigned serial;
+};
+
+typedef struct IdxRecord {
+    uint32_t index, start, room;
+    uint64_t size;
+    char* host;
+    int mod; /* position in the load order */
+} IdxRecord;
+
+typedef struct IdxArchive {
+    char key[160];
+    const PortArchiveLayout* layout;
+    IdxRecord* recs;
+    int n, cap;
+    uint32_t virt_len; /* the longest end of a record: the file is at least this long */
+} IdxArchive;
+
+typedef struct IdxWhole {
+    char key[160];
+    char* rel;
+    char* host;
+    uint64_t size;
+    int mod;
+} IdxWhole;
+
+struct PortModIndex {
+    int n_mods;
+    char (*mod_name)[NAME_MAX_LEN]; /* load order */
+    unsigned char* mod_enabled;
+    int* mod_scan;                  /* load order position -> scan position */
+    int* win;                       /* entries of each position that win */
+    IdxWhole* whole;
+    int n_whole, cap_whole;
+    IdxArchive* arch;
+    int n_arch, cap_arch;
+    char** conflicts;
+    int n_conflicts, cap_conflicts;
+    int refused;
+    int enabled;
+    int installed;
+    unsigned scan_serial;
+};
+
+/* ---- statistics ---------------------------------------------------------------------------------------------------- */
+
+static PortModsStats g_stats;
+
+void port_mods_stats(PortModsStats* out)
+{
+    *out = g_stats;
+}
+
+/* ---- path rules ----------------------------------------------------------------------------------------------------- */
+
+int port_mods_rel_path_ok(const char* rel)
+{
+    const char* p = rel;
+    const char* comp = rel;
+
+    if (rel == NULL || rel[0] == '\0' || rel[0] == '/' || rel[0] == '\\') {
+        return 0;
+    }
+    for (;; p++) {
+        unsigned char c = (unsigned char)*p;
+
+        if (c == '/' || c == '\0') {
+            size_t n = (size_t)(p - comp);
+
+            if (n == 0) {
+                return 0; /* an empty component: "a//b" or a trailing slash */
+            }
+            if ((n == 1 && comp[0] == '.') || (n == 2 && comp[0] == '.' && comp[1] == '.')) {
+                return 0;
+            }
+            if (comp[n - 1] == '.' || comp[n - 1] == ' ') {
+                return 0; /* Windows drops them: ".. " would name ".." */
+            }
+            if (c == '\0') {
+                return 1;
+            }
+            comp = p + 1;
+        } else if (c < 0x20 || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') {
+            return 0;
+        }
+    }
+}
+
+/* ---- messages ------------------------------------------------------------------------------------------------------- */
+
+static void mod_msg(PortMod* m, int level, const char* fmt, ...)
+{
+    char text[480];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    if (level == 2) {
+        m->refused++;
+    } else if (level == 1) {
+        m->warned++;
+    }
+    if (m->n_msgs < MOD_MSG_MAX) {
+        m->msgs[m->n_msgs].level = level;
+        copy_str(m->msgs[m->n_msgs].text, sizeof(m->msgs[m->n_msgs].text), text);
+        m->n_msgs++;
+    }
+    if (level >= 1) {
+        printf("[mods] %s: %s: %s\n", m->name, level == 2 ? "refused" : "warning", text);
+    }
+}
+
+/* ---- reading a mod ---------------------------------------------------------------------------------------------------- */
+
+static void trim_in_place(char* s)
+{
+    char* p = s;
+    size_t n;
+
+    while (*p != '\0' && isspace((unsigned char)*p)) {
+        p++;
+    }
+    n = strlen(p);
+    while (n > 0 && isspace((unsigned char)p[n - 1])) {
+        n--;
+    }
+    memmove(s, p, n);
+    s[n] = '\0';
+}
+
+/* mod.ini: "key = value" lines (name, author, version, description), '#' or ';' comments, [sections] ignored. */
+static void parse_ini(PortMod* m, const char* path)
+{
+    size_t size = 0;
+    char* data = (char*)SDL_LoadFile(path, &size);
+    char* text;
+    char* line;
+    char* next;
+
+    if (data == NULL) {
+        return;
+    }
+    if (size > 65536) {
+        size = 65536;
+    }
+    text = (char*)xrealloc(NULL, size + 1);
+    memcpy(text, data, size);
+    text[size] = '\0';
+    SDL_free(data);
+    if ((unsigned char)text[0] == 0xEF && (unsigned char)text[1] == 0xBB && (unsigned char)text[2] == 0xBF) {
+        memmove(text, text + 3, strlen(text + 3) + 1);
+    }
+    for (line = text; line != NULL; line = next) {
+        char* eq;
+        char key[32];
+        size_t vlen;
+
+        next = strchr(line, '\n');
+        if (next != NULL) {
+            *next++ = '\0';
+        }
+        trim_in_place(line);
+        if (line[0] == '\0' || line[0] == '#' || line[0] == ';' || line[0] == '[') {
+            continue;
+        }
+        eq = strchr(line, '=');
+        if (eq == NULL) {
+            continue;
+        }
+        *eq = '\0';
+        copy_str(key, sizeof(key), line);
+        trim_in_place(key);
+        trim_in_place(eq + 1);
+        vlen = strlen(eq + 1);
+        if (vlen >= 2 && eq[1] == '"' && eq[vlen] == '"') {
+            eq[vlen] = '\0';
+            eq++;
+        }
+        if (ieq(key, "name")) {
+            copy_str(m->title, sizeof(m->title), eq + 1);
+        } else if (ieq(key, "author")) {
+            copy_str(m->author, sizeof(m->author), eq + 1);
+        } else if (ieq(key, "version")) {
+            copy_str(m->version, sizeof(m->version), eq + 1);
+        } else if (ieq(key, "description")) {
+            copy_str(m->description, sizeof(m->description), eq + 1);
+        }
+    }
+    free(text);
+}
+
+typedef struct WalkCtx {
+    PortMod* mod;
+    char root[640];       /* <mod>/files/ with a trailing slash */
+    size_t root_len;
+    char root_canon[640]; /* the real path of files/ */
+    int files;
+    int overflow;
+} WalkCtx;
+
+static int entry_cmp(const void* a, const void* b)
+{
+    const ModEntry* x = (const ModEntry*)a;
+    const ModEntry* y = (const ModEntry*)b;
+    int d = strcmp(x->key, y->key);
+
+    if (d != 0) {
+        return d;
+    }
+    if (x->index != y->index) {
+        return x->index < y->index ? -1 : 1;
+    }
+    return strcmp(x->rel, y->rel);
+}
+
+/* The first bytes of a loose file, for the plausibility warnings. */
+static size_t peek_file(const char* path, void* buf, size_t n)
+{
+    SDL_IOStream* io = SDL_IOFromFile(path, "rb");
+    size_t got = 0;
+
+    if (io != NULL) {
+        got = SDL_ReadIO(io, buf, n);
+        SDL_CloseIO(io);
+    }
+    return got;
+}
+
+/* ---- movie files ------------------------------------------------------------------------------------------------------
+ * The movie player (src/game/thp.c) trusts its file: it carves the three picture planes, 20 frame buffers and 6 audio buffers
+ * out of the game arena behind the MoviePlayer at MOVIE_ARENA_OFFSET with sizes from the file's header (thp.c:415-445), reads
+ * each frame with the size the previous frame names (thp.c:507-531) and decodes as many audio samples as the frame says
+ * (fn_800CB77C). A replacement movie is walked once here, at scan time: one whose buffers would not fit the arena, or whose
+ * frames or sample counts would write past those buffers, is refused. Aurora's THPVideoDecode takes the picture size from the
+ * frame's own data, which is not checked (port/docs/mods.md: only install mods you trust). */
+#define MODS_GAME_ARENA_SIZE 0xD38000u /* game_arena_reserve (src/game/sys_init.c) */
+
+static uint32_t rd_be32(const uint8_t* p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static int read_at(SDL_IOStream* io, uint64_t off, void* buf, size_t n)
+{
+    return SDL_SeekIO(io, (Sint64)off, SDL_IO_SEEK_SET) >= 0 && SDL_ReadIO(io, buf, n) == n;
+}
+
+static uint64_t round32(uint64_t v)
+{
+    return (v + 31) & ~(uint64_t)31;
+}
+
+int port_mods_check_movie(const char* path, uint64_t size, char* why, size_t why_size)
+{
+    SDL_IOStream* io = SDL_IOFromFile(path, "rb");
+    uint8_t hdr[0x30], comp[0x14], b[8 + 4 * 16];
+    uint32_t sizes[16];
+    uint32_t max_buf, max_audio, frames, ncomp, width = 0, height = 0, i, k;
+    uint64_t off, frame_size, need, room, hdr_len;
+    int has_audio = 0;
+    int ok = 0;
+
+    why[0] = '\0';
+    if (io == NULL) {
+        snprintf(why, why_size, "cannot be read");
+        return 0;
+    }
+    if (!read_at(io, 0, hdr, sizeof(hdr)) || memcmp(hdr, "THP\0", 4) != 0 || rd_be32(hdr + 4) != 0x10000) {
+        snprintf(why, why_size, "not a THP 1.0 movie (the player stops on it)");
+        goto out;
+    }
+    max_buf = rd_be32(hdr + 0x08);
+    max_audio = rd_be32(hdr + 0x0C);
+    frames = rd_be32(hdr + 0x14);
+    off = rd_be32(hdr + 0x20);
+    if (!read_at(io, off, comp, sizeof(comp))) {
+        snprintf(why, why_size, "the component table at 0x%llX is past the end", (unsigned long long)off);
+        goto out;
+    }
+    ncomp = rd_be32(comp);
+    if (ncomp == 0 || ncomp > 16) {
+        snprintf(why, why_size, "%u components (the player holds 1 to 16)", ncomp);
+        goto out;
+    }
+    off += sizeof(comp);
+    for (i = 0; i < ncomp; i++) {
+        uint8_t info[12];
+
+        if (comp[4 + i] == 0) {
+            if (!read_at(io, off, info, 8)) {
+                snprintf(why, why_size, "the video information is past the end");
+                goto out;
+            }
+            width = rd_be32(info);
+            height = rd_be32(info + 4);
+            off += 8;
+        } else if (comp[4 + i] == 1) {
+            has_audio = 1;
+            off += 12;
+        } else {
+            snprintf(why, why_size, "component %u has the unknown type %u", i, comp[4 + i]);
+            goto out;
+        }
+    }
+
+    /* the buffers the player carves, against the arena behind the player (thp.c:288 and 415-445) */
+    need = round32((uint64_t)width * height) + 2 * round32((uint64_t)width * height / 4) + MOVIE_READ_BUFS * round32(max_buf) +
+           (has_audio ? MOVIE_AUDIO_BUFS * round32((uint64_t)max_audio * 4) : 0);
+    room = MODS_GAME_ARENA_SIZE - MOVIE_ARENA_OFFSET - round32(sizeof(MoviePlayer));
+    if (width > 0x10000 || height > 0x10000 || need > room) {
+        snprintf(why, why_size, "%ux%u, frames up to %u bytes and %u audio samples need %llu bytes of buffers; the arena has %llu",
+                 width, height, max_buf, max_audio, (unsigned long long)need, (unsigned long long)room);
+        goto out;
+    }
+
+    /* every frame the player reads: its size is named by the previous one, its audio says how many samples it decodes */
+    if (frames > size / 8) {
+        snprintf(why, why_size, "%u frames do not fit a file of %llu bytes", frames, (unsigned long long)size);
+        goto out;
+    }
+    off = rd_be32(hdr + 0x28);
+    frame_size = rd_be32(hdr + 0x18);
+    hdr_len = 8 + 4 * (uint64_t)ncomp;
+    for (i = 0; i < frames; i++) {
+        uint64_t pos;
+
+        if (frame_size < hdr_len || frame_size > max_buf || off + frame_size > size || !read_at(io, off, b, (size_t)hdr_len)) {
+            snprintf(why, why_size, "frame %u (0x%llX bytes at 0x%llX) does not fit its buffer of %u bytes or the file", i,
+                     (unsigned long long)frame_size, (unsigned long long)off, max_buf);
+            goto out;
+        }
+        for (k = 0; k < ncomp; k++) {
+            sizes[k] = rd_be32(b + 8 + 4 * k);
+        }
+        pos = off + hdr_len;
+        for (k = 0; k < ncomp; k++) {
+            if (comp[4 + k] == 1 && has_audio) {
+                uint8_t ah[8];
+
+                if (pos + 80 > off + frame_size || !read_at(io, pos, ah, sizeof(ah)) || rd_be32(ah + 4) > max_audio) {
+                    snprintf(why, why_size, "frame %u: its audio does not fit the frame or has more than %u samples", i, max_audio);
+                    goto out;
+                }
+            }
+            pos += sizes[k];
+        }
+        off += frame_size;
+        frame_size = rd_be32(b);
+    }
+    ok = 1;
+out:
+    SDL_CloseIO(io);
+    return ok;
+}
+
+static void add_file(WalkCtx* c, const char* full, uint64_t size)
+{
+    PortMod* m = c->mod;
+    const char* rel = full + c->root_len;
+    char canon[1024];
+    char key[160];
+    char parent[160];
+    const char* leaf;
+    const char* slash;
+    const PortArchiveLayout* layout = NULL;
+    ModEntry e;
+
+    if (c->files >= MAX_FILES_PER_MOD) {
+        if (!c->overflow) {
+            c->overflow = 1;
+            mod_msg(m, 2, "more than %d files: the rest are ignored", MAX_FILES_PER_MOD);
+        }
+        return;
+    }
+    c->files++;
+    if (!port_mods_rel_path_ok(rel)) {
+        mod_msg(m, 2, "files/%s: the path is not allowed (absolute, \"..\", a colon, a backslash or a special character)", rel);
+        return;
+    }
+    if (!port_fs_canonical(full, canon, sizeof(canon)) || !port_fs_within(c->root_canon, canon)) {
+        mod_msg(m, 2, "files/%s: a link that leaves the mod's files folder", rel);
+        return;
+    }
+    if (size > 0x7FFFFFFFull) {
+        mod_msg(m, 2, "files/%s: larger than 2 GiB", rel);
+        return;
+    }
+    if (port_path_key(rel, key, sizeof(key)) == 0) {
+        mod_msg(m, 2, "files/%s: the path is too long", rel);
+        return;
+    }
+    memset(&e, 0, sizeof(e));
+    slash = strrchr(key, '/');
+    if (slash != NULL) {
+        size_t n = (size_t)(slash - key);
+
+        memcpy(parent, key, n);
+        parent[n] = '\0';
+        leaf = slash + 1;
+        layout = port_layout_find(parent);
+    } else {
+        parent[0] = '\0';
+        leaf = key;
+    }
+
+    if (layout != NULL) {
+        /* <archive>/<index>.<ext>: one record */
+        const char* p = leaf;
+        uint32_t index = 0;
+        int digits = 0;
+        uint32_t start, room;
+
+        while (isdigit((unsigned char)*p) && digits < 7) {
+            index = index * 10u + (uint32_t)(*p - '0');
+            p++;
+            digits++;
+        }
+        if (digits == 0 || digits >= 7 || (*p != '.' && *p != '\0')) {
+            mod_msg(m, 2, "files/%s: a file inside %s is a record and must be named <index>.<ext> (decimal record index)", rel,
+                    layout->path);
+            return;
+        }
+        if (!port_layout_span(layout, index, &start, &room)) {
+            if (index >= layout->max_count) {
+                mod_msg(m, 2, "files/%s: record %u is past the last record the game can address (%u): %s", rel, index,
+                        layout->max_count - 1, layout->source);
+            } else {
+                mod_msg(m, 2, "files/%s: the offset table of %s gives record %u no room (an empty slot)", rel, layout->path, index);
+            }
+            return;
+        }
+        if (size > room) {
+            mod_msg(m, 2, "files/%s: %llu bytes do not fit record %u of %s, which has room for %u bytes (%s)", rel,
+                    (unsigned long long)size, index, layout->path, room, layout->source);
+            return;
+        }
+        {
+            uint8_t head[8];
+            size_t got = peek_file(full, head, sizeof(head));
+
+            if (layout->kind == PORT_REC_HSD) {
+                uint32_t word = got >= 4 ? ((uint32_t)head[0] << 24) | ((uint32_t)head[1] << 16) | ((uint32_t)head[2] << 8) | head[3] : 0;
+
+                if (size < 0x20) {
+                    mod_msg(m, 1, "files/%s: %llu bytes is too small for a model archive (the game ignores a record under 0x20 bytes)",
+                            rel, (unsigned long long)size);
+                } else if (word > size) {
+                    mod_msg(m, 1, "files/%s: the archive's size word 0x%X is larger than the file (%llu bytes): it will not parse", rel,
+                            word, (unsigned long long)size);
+                }
+            } else if (layout->kind == PORT_REC_TPL) {
+                if (got < 4 || head[0] != 0x00 || head[1] != 0x20 || head[2] != 0xAF || head[3] != 0x30) {
+                    mod_msg(m, 1, "files/%s: does not start with the TPL magic 0x0020AF30", rel);
+                }
+            }
+        }
+        if (index >= layout->count) {
+            mod_msg(m, 0, "files/%s: appends record %u past the %u records of the disc's file; the game's own range checks may not "
+                          "reach it yet",
+                    rel, index, layout->count);
+        }
+        e.layout = layout;
+        e.index = index;
+        e.start = start;
+        e.room = room;
+        copy_str(e.key, sizeof(e.key), parent);
+    } else {
+        const PortFileRule* rule = port_file_rule_find(key);
+        char prefix[160];
+        size_t pi;
+
+        /* a folder named like an archive holds its records directly; deeper, the path would need a folder where the disc has a file */
+        for (pi = 0; key[pi] != '\0'; pi++) {
+            if (key[pi] == '/') {
+                memcpy(prefix, key, pi);
+                prefix[pi] = '\0';
+                if (port_layout_find(prefix) != NULL) {
+                    mod_msg(m, 2, "files/%s: inside the folder %s, which stands for the archive: its record files go directly in it", rel,
+                            prefix);
+                    return;
+                }
+            }
+        }
+        if (rule != NULL) {
+            if (rule->refuse) {
+                mod_msg(m, 2, "files/%s: %s", rel, rule->what);
+                return;
+            }
+            if (rule->exact != 0 && size != rule->exact) {
+                mod_msg(m, 2, "files/%s: %llu bytes; the game's file is %u bytes and the port converts it by that layout (%s)", rel,
+                        (unsigned long long)size, rule->exact, rule->what);
+                return;
+            }
+            if (rule->cap != 0 && size > rule->cap) {
+                mod_msg(m, 2, "files/%s: %llu bytes do not fit the game's buffer of %u bytes: %s (%s)", rel, (unsigned long long)size,
+                        rule->cap, rule->what, rule->source);
+                return;
+            }
+        } else {
+            mod_msg(m, 0, "files/%s: not a file the game reads (yet); it is added to the disc under that name", rel);
+        }
+        if (port_glob_match("movie/*.thp", key)) {
+            char why[256];
+
+            if (!port_mods_check_movie(full, size, why, sizeof(why))) {
+                mod_msg(m, 2, "files/%s: refused movie: %s", rel, why);
+                return;
+            }
+        }
+        copy_str(e.key, sizeof(e.key), key);
+    }
+    e.host = xstrdup(full);
+    e.rel = xstrdup(rel);
+    e.size = size;
+    GROW(m->entries, m->n_entries, m->cap_entries);
+    m->entries[m->n_entries++] = e;
+    if (e.layout != NULL) {
+        m->records++;
+    } else {
+        m->whole++;
+    }
+}
+
+static SDL_EnumerationResult SDLCALL walk_cb(void* ud, const char* dirname, const char* fname);
+
+static void walk_dir(WalkCtx* c, const char* dir, int depth)
+{
+    (void)depth;
+    if (!SDL_EnumerateDirectory(dir, walk_cb, c)) {
+        mod_msg(c->mod, 1, "cannot read %s: %s", dir, SDL_GetError());
+    }
+}
+
+static int g_walk_depth;
+
+static SDL_EnumerationResult SDLCALL walk_cb(void* ud, const char* dirname, const char* fname)
+{
+    WalkCtx* c = (WalkCtx*)ud;
+    char full[1024];
+    SDL_PathInfo info;
+    size_t dn = strlen(dirname);
+
+    if (fname[0] == '.') {
+        return SDL_ENUM_CONTINUE; /* .gitkeep, .DS_Store, ... */
+    }
+    snprintf(full, sizeof(full), "%s%s%s", dirname, (dn > 0 && dirname[dn - 1] != '/' && dirname[dn - 1] != '\\') ? "/" : "", fname);
+    {
+        char* b;
+
+        for (b = full; *b != '\0'; b++) {
+            if (*b == '\\') {
+                *b = '/';
+            }
+        }
+    }
+    if (strlen(full) <= c->root_len) {
+        return SDL_ENUM_CONTINUE;
+    }
+    if (!SDL_GetPathInfo(full, &info)) {
+        return SDL_ENUM_CONTINUE;
+    }
+    if (info.type == SDL_PATHTYPE_DIRECTORY) {
+        char canon[1024];
+
+        if (g_walk_depth >= MAX_DEPTH) {
+            mod_msg(c->mod, 2, "%s: folders nested more than %d deep", full + c->root_len, MAX_DEPTH);
+            return SDL_ENUM_CONTINUE;
+        }
+        if (!port_fs_canonical(full, canon, sizeof(canon)) || !port_fs_within(c->root_canon, canon)) {
+            mod_msg(c->mod, 2, "files/%s: a link to a folder outside the mod's files folder", full + c->root_len);
+            return SDL_ENUM_CONTINUE;
+        }
+        g_walk_depth++;
+        walk_dir(c, full, g_walk_depth);
+        g_walk_depth--;
+    } else if (info.type == SDL_PATHTYPE_FILE) {
+        add_file(c, full, (uint64_t)info.size);
+    }
+    return SDL_ENUM_CONTINUE;
+}
+
+static void scan_mod(PortMod* m)
+{
+    WalkCtx c;
+    char files[640];
+    char ini[640];
+    char mod_canon[640];
+    char files_canon[640];
+    SDL_PathInfo info;
+
+    snprintf(ini, sizeof(ini), "%s/mod.ini", m->path);
+    parse_ini(m, ini);
+    if (m->title[0] == '\0') {
+        copy_str(m->title, sizeof(m->title), m->name);
+    }
+    snprintf(files, sizeof(files), "%s/files", m->path);
+    if (!SDL_GetPathInfo(files, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
+        mod_msg(m, 1, "no files folder (%s): the mod has nothing to load", files);
+        return;
+    }
+    if (!port_fs_canonical(m->path, mod_canon, sizeof(mod_canon)) || !port_fs_canonical(files, files_canon, sizeof(files_canon))) {
+        mod_msg(m, 2, "cannot resolve the files folder");
+        return;
+    }
+    if (!port_fs_within(mod_canon, files_canon)) {
+        mod_msg(m, 2, "the files folder is a link that leaves the mod's folder");
+        return;
+    }
+    memset(&c, 0, sizeof(c));
+    c.mod = m;
+    snprintf(c.root, sizeof(c.root), "%s/", files);
+    c.root_len = strlen(c.root);
+    copy_str(c.root_canon, sizeof(c.root_canon), files_canon);
+    g_walk_depth = 0;
+    walk_dir(&c, files, 0);
+    if (m->n_entries > 1) {
+        qsort(m->entries, (size_t)m->n_entries, sizeof(ModEntry), entry_cmp);
+    }
+}
+
+static int mod_name_cmp(const void* a, const void* b)
+{
+    return icmp(((const PortMod*)a)->name, ((const PortMod*)b)->name);
+}
+
+typedef struct DirList {
+    char names[MAX_MODS][NAME_MAX_LEN];
+    int n;
+    const char* dir;
+    int too_many;
+} DirList;
+
+static SDL_EnumerationResult SDLCALL list_cb(void* ud, const char* dirname, const char* fname)
+{
+    DirList* l = (DirList*)ud;
+    char full[1024];
+    SDL_PathInfo info;
+    size_t dn = strlen(dirname);
+
+    if (fname[0] == '.' || fname[0] == '_') {
+        return SDL_ENUM_CONTINUE;
+    }
+    snprintf(full, sizeof(full), "%s%s%s", dirname, (dn > 0 && dirname[dn - 1] != '/' && dirname[dn - 1] != '\\') ? "/" : "", fname);
+    if (!SDL_GetPathInfo(full, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
+        return SDL_ENUM_CONTINUE;
+    }
+    if (strlen(fname) >= NAME_MAX_LEN) {
+        printf("[mods] ignored a folder with a name longer than %d characters: %s\n", NAME_MAX_LEN - 1, fname);
+        return SDL_ENUM_CONTINUE;
+    }
+    if (strchr(fname, '|') != NULL) {
+        printf("[mods] ignored \"%s\": a mod folder name cannot contain '|' (the settings use it as a separator)\n", fname);
+        return SDL_ENUM_CONTINUE;
+    }
+    if (l->n >= MAX_MODS) {
+        l->too_many = 1;
+        return SDL_ENUM_CONTINUE;
+    }
+    copy_str(l->names[l->n++], NAME_MAX_LEN, fname);
+    return SDL_ENUM_CONTINUE;
+}
+
+static unsigned g_scan_serial;
+
+PortModScan* port_mods_scan(const char* dir)
+{
+    PortModScan* s = (PortModScan*)xrealloc(NULL, sizeof(*s));
+    DirList* l = (DirList*)xrealloc(NULL, sizeof(*l));
+    char* c;
+    int i;
+
+    memset(s, 0, sizeof(*s));
+    memset(l, 0, sizeof(*l));
+    s->serial = ++g_scan_serial;
+    copy_str(s->dir, sizeof(s->dir), dir != NULL ? dir : "");
+    for (c = s->dir; *c != '\0'; c++) {
+        if (*c == '\\') {
+            *c = '/';
+        }
+    }
+    {
+        size_t n = strlen(s->dir);
+
+        while (n > 1 && s->dir[n - 1] == '/') {
+            s->dir[--n] = '\0';
+        }
+    }
+    l->dir = s->dir;
+    if (s->dir[0] != '\0') {
+        SDL_EnumerateDirectory(s->dir, list_cb, l);
+    }
+    if (l->too_many) {
+        printf("[mods] more than %d mod folders: the rest are ignored\n", MAX_MODS);
+    }
+    if (l->n > 0) {
+        s->mods = (PortMod*)xrealloc(NULL, (size_t)l->n * sizeof(PortMod));
+        memset(s->mods, 0, (size_t)l->n * sizeof(PortMod));
+        for (i = 0; i < l->n; i++) {
+            copy_str(s->mods[i].name, NAME_MAX_LEN, l->names[i]);
+            snprintf(s->mods[i].path, sizeof(s->mods[i].path), "%s/%s", s->dir, l->names[i]);
+        }
+        s->n_mods = l->n;
+        qsort(s->mods, (size_t)s->n_mods, sizeof(PortMod), mod_name_cmp);
+        for (i = 0; i < s->n_mods; i++) {
+            scan_mod(&s->mods[i]);
+        }
+    }
+    free(l);
+    return s;
+}
+
+void port_mods_scan_free(PortModScan* s)
+{
+    int i, j;
+
+    if (s == NULL) {
+        return;
+    }
+    for (i = 0; i < s->n_mods; i++) {
+        for (j = 0; j < s->mods[i].n_entries; j++) {
+            free(s->mods[i].entries[j].host);
+            free(s->mods[i].entries[j].rel);
+        }
+        free(s->mods[i].entries);
+    }
+    free(s->mods);
+    free(s);
+}
+
+/* ---- resolving ---------------------------------------------------------------------------------------------------- */
+
+typedef struct NameList {
+    char name[MAX_MODS][NAME_MAX_LEN];
+    int n;
+} NameList;
+
+/* "a|b|c" -> names, trimmed, without empty ones. */
+static void split_names(const char* text, NameList* out)
+{
+    const char* p = text != NULL ? text : "";
+
+    out->n = 0;
+    while (*p != '\0' && out->n < MAX_MODS) {
+        const char* end = strchr(p, '|');
+        size_t n = end != NULL ? (size_t)(end - p) : strlen(p);
+
+        if (n >= NAME_MAX_LEN) {
+            n = NAME_MAX_LEN - 1;
+        }
+        memcpy(out->name[out->n], p, n);
+        out->name[out->n][n] = '\0';
+        trim_in_place(out->name[out->n]);
+        if (out->name[out->n][0] != '\0') {
+            out->n++;
+        }
+        if (end == NULL) {
+            break;
+        }
+        p = end + 1;
+    }
+}
+
+static int list_has(const NameList* l, const char* name)
+{
+    int i;
+
+    for (i = 0; i < l->n; i++) {
+        if (ieq(l->name[i], name)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void add_conflict(PortModIndex* idx, const char* fmt, ...)
+{
+    char text[300];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    GROW(idx->conflicts, idx->n_conflicts, idx->cap_conflicts);
+    idx->conflicts[idx->n_conflicts++] = xstrdup(text);
+}
+
+static IdxArchive* find_archive(PortModIndex* idx, const char* key)
+{
+    int i;
+
+    for (i = 0; i < idx->n_arch; i++) {
+        if (strcmp(idx->arch[i].key, key) == 0) {
+            return &idx->arch[i];
+        }
+    }
+    return NULL;
+}
+
+static int rec_cmp(const void* a, const void* b)
+{
+    const IdxRecord* x = (const IdxRecord*)a;
+    const IdxRecord* y = (const IdxRecord*)b;
+
+    return x->start < y->start ? -1 : x->start > y->start;
+}
+
+PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, const char* disabled, int enabled)
+{
+    PortModIndex* idx = (PortModIndex*)xrealloc(NULL, sizeof(*idx));
+    NameList* ord = (NameList*)xrealloc(NULL, sizeof(*ord));
+    NameList* dis = (NameList*)xrealloc(NULL, sizeof(*dis));
+    unsigned char taken[MAX_MODS] = { 0 };
+    int pos = 0;
+    int i, j, k;
+
+    memset(idx, 0, sizeof(*idx));
+    idx->enabled = enabled != 0;
+    idx->scan_serial = scan != NULL ? scan->serial : 0;
+    idx->n_mods = scan != NULL ? scan->n_mods : 0;
+    idx->mod_name = xrealloc(NULL, (size_t)(idx->n_mods + 1) * sizeof(*idx->mod_name));
+    idx->mod_enabled = xrealloc(NULL, (size_t)(idx->n_mods + 1));
+    idx->mod_scan = xrealloc(NULL, (size_t)(idx->n_mods + 1) * sizeof(int));
+    idx->win = xrealloc(NULL, (size_t)(idx->n_mods + 1) * sizeof(int));
+    memset(idx->win, 0, (size_t)(idx->n_mods + 1) * sizeof(int));
+    split_names(order, ord);
+    split_names(disabled, dis);
+
+    /* load order: the names of `order` that exist, then the others alphabetically (the scan is sorted) */
+    for (i = 0; i < ord->n; i++) {
+        for (j = 0; j < idx->n_mods; j++) {
+            if (!taken[j] && ieq(scan->mods[j].name, ord->name[i])) {
+                taken[j] = 1;
+                idx->mod_scan[pos++] = j;
+                break;
+            }
+        }
+    }
+    for (j = 0; j < idx->n_mods; j++) {
+        if (!taken[j]) {
+            idx->mod_scan[pos++] = j;
+        }
+    }
+    for (i = 0; i < idx->n_mods; i++) {
+        const PortMod* m = &scan->mods[idx->mod_scan[i]];
+
+        copy_str(idx->mod_name[i], NAME_MAX_LEN, m->name);
+        idx->mod_enabled[i] = (unsigned char)(enabled && !list_has(dis, m->name));
+        idx->refused += m->refused;
+    }
+    free(ord);
+    free(dis);
+
+    for (i = 0; i < idx->n_mods; i++) {
+        const PortMod* m = &scan->mods[idx->mod_scan[i]];
+
+        if (!idx->mod_enabled[i]) {
+            continue;
+        }
+        for (j = 0; j < m->n_entries; j++) {
+            const ModEntry* e = &m->entries[j];
+
+            if (e->layout == NULL) {
+                /* a whole file: replaces what an earlier mod gave, and the records an earlier mod put into it */
+                IdxWhole* w = NULL;
+                IdxArchive* a;
+
+                for (k = 0; k < idx->n_whole; k++) {
+                    if (strcmp(idx->whole[k].key, e->key) == 0) {
+                        w = &idx->whole[k];
+                        break;
+                    }
+                }
+                if (w != NULL) {
+                    if (w->mod == i) {
+                        add_conflict(idx, "%s: \"%s\" has two files of that name; the last in alphabetical order is used", e->rel,
+                                     idx->mod_name[i]);
+                    } else {
+                        add_conflict(idx, "%s: \"%s\" replaces \"%s\"", e->rel, idx->mod_name[i], idx->mod_name[w->mod]);
+                    }
+                    idx->win[w->mod]--;
+                    free(w->rel);
+                    free(w->host);
+                } else {
+                    GROW(idx->whole, idx->n_whole, idx->cap_whole);
+                    w = &idx->whole[idx->n_whole++];
+                }
+                copy_str(w->key, sizeof(w->key), e->key);
+                w->rel = xstrdup(e->rel);
+                w->host = xstrdup(e->host);
+                w->size = e->size;
+                w->mod = i;
+                idx->win[i]++;
+                a = find_archive(idx, e->key);
+                if (a != NULL && a->n > 0) {
+                    add_conflict(idx, "%s: \"%s\" replaces the whole file, so %d record(s) of earlier mods in it are not used", e->rel,
+                                 idx->mod_name[i], a->n);
+                    for (k = 0; k < a->n; k++) {
+                        idx->win[a->recs[k].mod]--;
+                        free(a->recs[k].host);
+                    }
+                    a->n = 0;
+                }
+            } else {
+                IdxArchive* a = find_archive(idx, e->key);
+                IdxRecord* r = NULL;
+
+                if (a == NULL) {
+                    GROW(idx->arch, idx->n_arch, idx->cap_arch);
+                    a = &idx->arch[idx->n_arch++];
+                    memset(a, 0, sizeof(*a));
+                    copy_str(a->key, sizeof(a->key), e->key);
+                    a->layout = e->layout;
+                }
+                for (k = 0; k < a->n; k++) {
+                    if (a->recs[k].index == e->index) {
+                        r = &a->recs[k];
+                        break;
+                    }
+                }
+                if (r != NULL && r->mod == i) {
+                    add_conflict(idx, "%s record %u: \"%s\" has more than one file for it; the last in alphabetical order is used",
+                                 e->layout->path, e->index, idx->mod_name[i]);
+                    idx->win[r->mod]--;
+                    free(r->host);
+                } else if (r != NULL) {
+                    add_conflict(idx, "%s record %u: \"%s\" replaces \"%s\"", e->layout->path, e->index, idx->mod_name[i],
+                                 idx->mod_name[r->mod]);
+                    idx->win[r->mod]--;
+                    free(r->host);
+                } else {
+                    GROW(a->recs, a->n, a->cap);
+                    r = &a->recs[a->n++];
+                }
+                r->index = e->index;
+                r->start = e->start;
+                r->room = e->room;
+                r->size = e->size;
+                r->host = xstrdup(e->host);
+                r->mod = i;
+                idx->win[i]++;
+            }
+        }
+    }
+    /* drop archives that ended with no record, sort the others, find the length they need */
+    for (i = 0, k = 0; i < idx->n_arch; i++) {
+        IdxArchive* a = &idx->arch[i];
+
+        if (a->n == 0) {
+            free(a->recs);
+            continue;
+        }
+        qsort(a->recs, (size_t)a->n, sizeof(IdxRecord), rec_cmp);
+        a->virt_len = 0;
+        for (j = 0; j < a->n; j++) {
+            uint32_t end = a->recs[j].start + a->recs[j].room;
+
+            if (end > a->virt_len) {
+                a->virt_len = end;
+            }
+        }
+        if (k != i) {
+            idx->arch[k] = *a;
+        }
+        k++;
+    }
+    idx->n_arch = k;
+    return idx;
+}
+
+void port_mods_index_free(PortModIndex* idx)
+{
+    int i, j;
+
+    if (idx == NULL || idx->installed) {
+        return; /* an installed index may still be used by an open overlay file: it is kept */
+    }
+    for (i = 0; i < idx->n_whole; i++) {
+        free(idx->whole[i].rel);
+        free(idx->whole[i].host);
+    }
+    for (i = 0; i < idx->n_arch; i++) {
+        for (j = 0; j < idx->arch[i].n; j++) {
+            free(idx->arch[i].recs[j].host);
+        }
+        free(idx->arch[i].recs);
+    }
+    for (i = 0; i < idx->n_conflicts; i++) {
+        free(idx->conflicts[i]);
+    }
+    free(idx->conflicts);
+    free(idx->whole);
+    free(idx->arch);
+    free(idx->mod_name);
+    free(idx->mod_enabled);
+    free(idx->mod_scan);
+    free(idx->win);
+    free(idx);
+}
+
+void port_mods_index_info(const PortModIndex* idx, PortModIndexInfo* out)
+{
+    int i, active = 0, records = 0;
+
+    memset(out, 0, sizeof(*out));
+    if (idx == NULL) {
+        return;
+    }
+    for (i = 0; i < idx->n_mods; i++) {
+        active += idx->mod_enabled[i] ? 1 : 0;
+    }
+    for (i = 0; i < idx->n_arch; i++) {
+        records += idx->arch[i].n;
+    }
+    out->mods = idx->n_mods;
+    out->active_mods = active;
+    out->whole_files = idx->n_whole;
+    out->records = records;
+    out->conflicts = idx->n_conflicts;
+    out->refused = idx->refused;
+}
+
+int port_mods_index_conflict(const PortModIndex* idx, int i, char* out, size_t size)
+{
+    if (idx == NULL || i < 0 || i >= idx->n_conflicts) {
+        return 0;
+    }
+    snprintf(out, size, "%s", idx->conflicts[i]);
+    return 1;
+}
+
+/* ---- the live set -------------------------------------------------------------------------------------------------- */
+
+static PortModIndex* g_live;
+static PortModIndex* g_retired[64];
+static int g_retired_count;
+static int g_callbacks_set;
+static int g_overlay_has_files;
+
+int port_mods_active(void)
+{
+    return g_live != NULL && (g_live->n_whole > 0 || g_live->n_arch > 0);
+}
+
+int64_t port_mods_live_whole_size(const char* game_path)
+{
+    char key[160];
+    int i;
+
+    if (g_live == NULL || port_path_key(game_path, key, sizeof(key)) == 0) {
+        return -1;
+    }
+    for (i = 0; i < g_live->n_whole; i++) {
+        if (strcmp(g_live->whole[i].key, key) == 0) {
+            return (int64_t)g_live->whole[i].size;
+        }
+    }
+    return -1;
+}
+
+const char* port_mods_live_record_mod(const char* game_path, uint32_t record)
+{
+    char key[160];
+    IdxArchive* a;
+    int i;
+
+    if (g_live == NULL || port_path_key(game_path, key, sizeof(key)) == 0) {
+        return NULL;
+    }
+    a = find_archive(g_live, key);
+    if (a == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < a->n; i++) {
+        if (a->recs[i].index == record) {
+            return g_live->mod_name[a->recs[i].mod];
+        }
+    }
+    return NULL;
+}
+
+int32_t port_mods_virtual_length(const char* game_path, int32_t real_length)
+{
+    char key[160];
+    IdxArchive* a;
+
+    if (g_live == NULL || g_live->n_arch == 0 || port_path_key(game_path, key, sizeof(key)) == 0) {
+        return real_length;
+    }
+    a = find_archive(g_live, key);
+    if (a != NULL && (int64_t)a->virt_len > (int64_t)real_length) {
+        __atomic_fetch_add(&g_stats.extended_opens, 1u, __ATOMIC_RELAXED);
+        if (trace_on()) {
+            printf("[mods] %s: length %d -> %u (records past the end of the disc's file)\n", a->layout->path, (int)real_length,
+                   (unsigned)a->virt_len);
+        }
+        return (int32_t)a->virt_len;
+    }
+    return real_length;
+}
+
+/* Copies n bytes of a record from the loose file (zero past its end) to dst. */
+static void copy_loose(const IdxRecord* r, uint64_t rel, uint8_t* dst, uint64_t n)
+{
+    uint64_t avail = rel < r->size ? r->size - rel : 0;
+    uint64_t take = n < avail ? n : avail;
+    uint64_t got = 0;
+
+    if (take > 0) {
+        SDL_IOStream* io = SDL_IOFromFile(r->host, "rb");
+
+        if (io != NULL) {
+            if (SDL_SeekIO(io, (Sint64)rel, SDL_IO_SEEK_SET) >= 0) {
+                got = SDL_ReadIO(io, dst, (size_t)take);
+            }
+            SDL_CloseIO(io);
+        }
+        if (got < take) {
+            static int warned;
+
+            if (warned++ < 8) {
+                fprintf(stderr, "[mods] cannot read %s (offset %llu): %s\n", r->host, (unsigned long long)rel, SDL_GetError());
+            }
+        }
+    }
+    if (got < n) {
+        memset(dst + got, 0, (size_t)(n - got));
+    }
+}
+
+int port_mods_patch_read(const char* game_path, int32_t offset, void* buf, int32_t length)
+{
+    PortModIndex* idx = g_live;
+    char key[160];
+    IdxArchive* a;
+    uint64_t rd0, rd1;
+    int touched = 0;
+    int i;
+
+    if (idx == NULL || idx->n_arch == 0 || length <= 0 || offset < 0 || buf == NULL) {
+        return 0;
+    }
+    if (port_path_key(game_path, key, sizeof(key)) == 0) {
+        return 0;
+    }
+    a = find_archive(idx, key);
+    if (a == NULL) {
+        return 0;
+    }
+    rd0 = (uint64_t)offset;
+    rd1 = rd0 + (uint64_t)length;
+    for (i = 0; i < a->n; i++) {
+        const IdxRecord* r = &a->recs[i];
+        uint64_t r0 = r->start;
+        uint64_t r1 = r0 + r->room;
+        uint64_t lo, hi;
+
+        if (r1 <= rd0 || r0 >= rd1) {
+            continue;
+        }
+        lo = r0 > rd0 ? r0 : rd0;
+        hi = r1 < rd1 ? r1 : rd1;
+        copy_loose(r, lo - r0, (uint8_t*)buf + (lo - rd0), hi - lo);
+        touched++;
+        __atomic_fetch_add(&g_stats.record_patches, 1u, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&g_stats.record_bytes, (uint32_t)(hi - lo), __ATOMIC_RELAXED);
+        if (trace_on()) {
+            printf("[mods] %s record %u <- %s (%s): bytes 0x%llX..0x%llX of the file\n", a->layout->path, r->index,
+                   idx->mod_name[r->mod], r->host, (unsigned long long)lo, (unsigned long long)hi);
+        }
+    }
+    return touched;
+}
+
+/* ---- Aurora overlay callbacks (called from Aurora's DVD thread) -------------------------------------------------- */
+
+typedef struct OvHandle {
+    SDL_IOStream* io;
+} OvHandle;
+
+static void* ov_open(void* userdata)
+{
+    const IdxWhole* w = (const IdxWhole*)userdata;
+    SDL_IOStream* io = SDL_IOFromFile(w->host, "rb");
+    OvHandle* h;
+
+    if (io == NULL) {
+        fprintf(stderr, "[mods] cannot open %s: %s\n", w->host, SDL_GetError());
+        return NULL;
+    }
+    h = (OvHandle*)calloc(1, sizeof(*h));
+    if (h == NULL) {
+        SDL_CloseIO(io);
+        return NULL;
+    }
+    h->io = io;
+    __atomic_fetch_add(&g_stats.whole_opens, 1u, __ATOMIC_RELAXED);
+    if (trace_on()) {
+        printf("[mods] opened %s (%llu bytes) <- %s\n", w->rel, (unsigned long long)w->size, w->host);
+    }
+    return h;
+}
+
+static void ov_close(void* handle)
+{
+    OvHandle* h = (OvHandle*)handle;
+
+    if (h != NULL) {
+        SDL_CloseIO(h->io);
+        free(h);
+    }
+}
+
+static int64_t ov_read(void* handle, uint8_t* buf, size_t len)
+{
+    OvHandle* h = (OvHandle*)handle;
+    size_t n = SDL_ReadIO(h->io, buf, len);
+
+    if (n == 0 && len > 0 && SDL_GetIOStatus(h->io) == SDL_IO_STATUS_ERROR) {
+        return -1;
+    }
+    return (int64_t)n;
+}
+
+static int64_t ov_seek(void* handle, int64_t offset, int32_t whence)
+{
+    OvHandle* h = (OvHandle*)handle;
+
+    return (int64_t)SDL_SeekIO(h->io, (Sint64)offset, (SDL_IOWhence)whence);
+}
+
+static void register_callbacks(void)
+{
+    static const AuroraOverlayCallbacks k = { ov_open, ov_close, ov_read, ov_seek };
+
+    if (!g_callbacks_set) {
+        aurora_dvd_overlay_callbacks(&k);
+        g_callbacks_set = 1;
+    }
+}
+
+void port_mods_install(PortModIndex* idx)
+{
+    int n = idx != NULL ? idx->n_whole : 0;
+    int i;
+
+    register_callbacks();
+    if (n > 0 || g_overlay_has_files) {
+        AuroraOverlayFile* files = (AuroraOverlayFile*)xrealloc(NULL, (size_t)(n > 0 ? n : 1) * sizeof(*files));
+        char** names = (char**)xrealloc(NULL, (size_t)(n > 0 ? n : 1) * sizeof(*names));
+
+        for (i = 0; i < n; i++) {
+            size_t len = strlen(idx->whole[i].rel) + 2;
+
+            names[i] = (char*)xrealloc(NULL, len);
+            snprintf(names[i], len, "/%s", idx->whole[i].rel);
+            files[i].fileName = names[i];
+            files[i].userData = &idx->whole[i];
+            files[i].size = (size_t)idx->whole[i].size;
+        }
+        aurora_dvd_overlay_files(files, (size_t)n, NULL); /* Aurora keeps its own copy of the names */
+        for (i = 0; i < n; i++) {
+            free(names[i]);
+        }
+        free(names);
+        free(files);
+        g_overlay_has_files = n > 0;
+    }
+    if (g_live != NULL && g_live != idx && g_retired_count < (int)(sizeof(g_retired) / sizeof(g_retired[0]))) {
+        g_retired[g_retired_count++] = g_live;
+    }
+    g_live = idx;
+    if (idx != NULL) {
+        idx->installed = 1;
+    }
+}
+
+/* ---- settings and start-up ----------------------------------------------------------------------------------------- */
+
+static const PortSettingDef k_mod_settings[] = {
+    { "mods.enabled", PORT_SETTING_BOOL, "Mods", "Load mods", 1, 0, NULL, 0, 0, 0, 0, NULL,
+      "load the mods of the mods folder; off, the game runs exactly as on the disc (--no-mods or PORT_MODS=0 turn it off for one "
+      "run)" },
+    { "mods.dir", PORT_SETTING_STRING, "Mods", "Mods folder", 0, 0, "", 0, 0, 0, 0, NULL,
+      "empty = a 'mods' folder next to the executable (--mods-dir, PORT_MODS_DIR). Read when the game starts",
+      PORT_SETTING_RESTART },
+    { "mods.order", PORT_SETTING_STRING, "Mods", "Load order", 0, 0, "", 0, 0, 0, 0, NULL,
+      "mod folder names separated by '|', first = loaded first; a mod later in the list wins where two change the same file. Mods "
+      "that are not listed follow in alphabetical order" },
+    { "mods.disabled", PORT_SETTING_STRING, "Mods", "Disabled mods", 0, 0, "", 0, 0, 0, 0, NULL,
+      "mod folder names separated by '|' that are installed but not loaded" },
+};
+
+void port_mods_define_settings(void)
+{
+    size_t i;
+
+    for (i = 0; i < sizeof(k_mod_settings) / sizeof(k_mod_settings[0]); i++) {
+        port_settings_define(&k_mod_settings[i]);
+    }
+}
+
+static const char* mods_dir(void)
+{
+    static char dir[520];
+    const char* s = port_settings_get_string("mods.dir");
+    char* c;
+
+    if (s != NULL && s[0] != '\0') {
+        copy_str(dir, sizeof(dir), s);
+    } else {
+        const char* base = SDL_GetBasePath();
+
+        snprintf(dir, sizeof(dir), "%smods", base != NULL ? base : "./");
+    }
+    for (c = dir; *c != '\0'; c++) {
+        if (*c == '\\') {
+            *c = '/';
+        }
+    }
+    return dir;
+}
+
+const char* port_mods_ui_dir(void)
+{
+    return mods_dir();
+}
+
+static PortModScan* g_scan;      /* what the menu shows */
+static PortModIndex* g_ui;       /* the settings as they stand, resolved (conflicts, winners) */
+static unsigned g_ui_generation; /* settings generation and scan g_ui was built for */
+static unsigned g_ui_serial;
+static char g_installed_sig[2048];
+static int g_installed_valid;
+static PortModIndexInfo g_installed_info;
+static unsigned g_apply_count;
+
+static void index_signature(const PortModIndex* idx, char* out, size_t size)
+{
+    size_t n = 0;
+    int i;
+
+    n += (size_t)snprintf(out + n, size - n, "%d/%u:", idx->enabled, idx->scan_serial);
+    for (i = 0; i < idx->n_mods && n + 1 < size; i++) {
+        n += (size_t)snprintf(out + n, size - n, "%s=%d;", idx->mod_name[i], idx->mod_enabled[i]);
+    }
+}
+
+static void log_summary(const PortModIndex* idx, const char* dir)
+{
+    PortModIndexInfo info;
+    int i;
+
+    port_mods_index_info(idx, &info);
+    if (info.mods == 0) {
+        printf("[mods] no mods in %s\n", dir);
+        return;
+    }
+    printf("[mods] %d mod(s) in %s: %d enabled; %d whole-file override(s), %d record override(s), %d conflict(s), %d refused\n",
+           info.mods, dir, info.active_mods, info.whole_files, info.records, info.conflicts, info.refused);
+    for (i = 0; i < idx->n_conflicts; i++) {
+        printf("[mods] conflict: %s\n", idx->conflicts[i]);
+    }
+    for (i = 0; i < idx->n_mods; i++) {
+        printf("[mods]   %d. %s%s\n", i + 1, idx->mod_name[i], idx->mod_enabled[i] ? "" : " (disabled)");
+    }
+}
+
+static void ensure_scan(void)
+{
+    if (g_scan == NULL) {
+        g_scan = port_mods_scan(mods_dir());
+    }
+}
+
+static void apply_settings(void)
+{
+    PortModIndex* idx;
+
+    ensure_scan();
+    idx = port_mods_resolve(g_scan, port_settings_get_string("mods.order"), port_settings_get_string("mods.disabled"),
+                            port_settings_get_int("mods.enabled"));
+    port_mods_install(idx);
+    index_signature(idx, g_installed_sig, sizeof(g_installed_sig));
+    g_installed_valid = 1;
+    g_apply_count++;
+    port_mods_index_info(idx, &g_installed_info);
+    log_summary(idx, g_scan->dir);
+}
+
+void port_mods_init(int selftest)
+{
+    port_debug(PORT_DBG_TRACE_MODS); /* the first read of a switch reads the environment: do it on this thread */
+    register_callbacks();
+    if (selftest) {
+        printf("[mods] self test run: the mods folder is not read\n");
+        return;
+    }
+    if (!port_settings_get_int("mods.enabled")) {
+        printf("[mods] off (--no-mods, PORT_MODS=0 or mods.enabled): the game runs as on the disc\n");
+        return;
+    }
+    apply_settings();
+}
+
+void port_mods_shutdown(void)
+{
+    /* The live set stays installed: the process is ending and an open overlay file may still use it. */
+    port_mods_scan_free(g_scan);
+    g_scan = NULL;
+    port_mods_index_free(g_ui);
+    g_ui = NULL;
+}
+
+/* ---- the menu's view ------------------------------------------------------------------------------------------------ */
+
+static void ui_sync(void)
+{
+    unsigned gen = port_settings_generation();
+
+    ensure_scan();
+    if (g_ui == NULL || g_ui_generation != gen || g_ui_serial != g_scan->serial) {
+        port_mods_index_free(g_ui);
+        g_ui = port_mods_resolve(g_scan, port_settings_get_string("mods.order"), port_settings_get_string("mods.disabled"), 1);
+        g_ui_generation = gen;
+        g_ui_serial = g_scan->serial;
+    }
+}
+
+int port_mods_ui_count(void)
+{
+    ui_sync();
+    return g_ui->n_mods;
+}
+
+static void fill_ui(const PortMod* m, PortModUi* out)
+{
+    memset(out, 0, sizeof(*out));
+    copy_str(out->name, sizeof(out->name), m->name);
+    copy_str(out->title, sizeof(out->title), m->title);
+    copy_str(out->author, sizeof(out->author), m->author);
+    copy_str(out->version, sizeof(out->version), m->version);
+    copy_str(out->description, sizeof(out->description), m->description);
+    copy_str(out->path, sizeof(out->path), m->path);
+    out->enabled = 1;
+    out->whole_files = m->whole;
+    out->records = m->records;
+    out->refused = m->refused;
+    out->warnings = m->warned;
+    out->messages = m->n_msgs;
+}
+
+int port_mods_scan_count(const PortModScan* scan)
+{
+    return scan != NULL ? scan->n_mods : 0;
+}
+
+int port_mods_scan_get(const PortModScan* scan, int position, PortModUi* out)
+{
+    if (scan == NULL || position < 0 || position >= scan->n_mods) {
+        return 0;
+    }
+    fill_ui(&scan->mods[position], out);
+    return 1;
+}
+
+int port_mods_scan_message(const PortModScan* scan, int position, int message, int* level, char* out, size_t size)
+{
+    const PortMod* m;
+
+    if (scan == NULL || position < 0 || position >= scan->n_mods) {
+        return 0;
+    }
+    m = &scan->mods[position];
+    if (message < 0 || message >= m->n_msgs) {
+        return 0;
+    }
+    if (level != NULL) {
+        *level = m->msgs[message].level;
+    }
+    snprintf(out, size, "%s", m->msgs[message].text);
+    return 1;
+}
+
+int port_mods_ui_get(int position, PortModUi* out)
+{
+    ui_sync();
+    if (position < 0 || position >= g_ui->n_mods) {
+        return 0;
+    }
+    fill_ui(&g_scan->mods[g_ui->mod_scan[position]], out);
+    out->enabled = g_ui->mod_enabled[position];
+    out->winning = g_ui->win[position];
+    return 1;
+}
+
+int port_mods_ui_message(int position, int message, int* level, char* out, size_t size)
+{
+    ui_sync();
+    if (position < 0 || position >= g_ui->n_mods) {
+        return 0;
+    }
+    return port_mods_scan_message(g_scan, g_ui->mod_scan[position], message, level, out, size);
+}
+
+static void join_names(char (*names)[NAME_MAX_LEN], const unsigned char* include, int n, char* out, size_t size)
+{
+    size_t len = 0;
+    int i;
+
+    out[0] = '\0';
+    for (i = 0; i < n; i++) {
+        size_t need;
+
+        if (include != NULL && !include[i]) {
+            continue;
+        }
+        need = strlen(names[i]) + (len > 0 ? 1 : 0);
+        if (len + need + 1 > size) {
+            fprintf(stderr, "[mods] too many mods for one setting value (%zu characters at most)\n", size - 1);
+            break;
+        }
+        len += (size_t)snprintf(out + len, size - len, "%s%s", len > 0 ? "|" : "", names[i]);
+    }
+}
+
+#define SETTING_TEXT_MAX 1024
+
+void port_mods_ui_set_enabled(int position, int enabled)
+{
+    char text[SETTING_TEXT_MAX];
+    unsigned char* off;
+    int i;
+
+    ui_sync();
+    if (position < 0 || position >= g_ui->n_mods) {
+        return;
+    }
+    off = (unsigned char*)xrealloc(NULL, (size_t)g_ui->n_mods + 1);
+    for (i = 0; i < g_ui->n_mods; i++) {
+        off[i] = (unsigned char)(!g_ui->mod_enabled[i]);
+    }
+    off[position] = (unsigned char)(!enabled);
+    join_names(g_ui->mod_name, off, g_ui->n_mods, text, sizeof(text));
+    free(off);
+    port_settings_set_string("mods.disabled", text);
+}
+
+void port_mods_ui_move(int position, int delta)
+{
+    char text[SETTING_TEXT_MAX];
+    char (*names)[NAME_MAX_LEN];
+    int target = position + delta;
+    int n;
+
+    ui_sync();
+    n = g_ui->n_mods;
+    if (position < 0 || position >= n || target < 0 || target >= n || target == position) {
+        return;
+    }
+    names = xrealloc(NULL, (size_t)n * sizeof(*names));
+    memcpy(names, g_ui->mod_name, (size_t)n * sizeof(*names));
+    {
+        char tmp[NAME_MAX_LEN];
+
+        memcpy(tmp, names[position], sizeof(tmp));
+        memcpy(names[position], names[target], sizeof(tmp));
+        memcpy(names[target], tmp, sizeof(tmp));
+    }
+    join_names(names, NULL, n, text, sizeof(text));
+    free(names);
+    port_settings_set_string("mods.order", text);
+}
+
+void port_mods_ui_reset_order(void)
+{
+    port_settings_set_string("mods.order", "");
+}
+
+int port_mods_ui_conflict(int i, char* out, size_t size)
+{
+    ui_sync();
+    return port_mods_index_conflict(g_ui, i, out, size);
+}
+
+int port_mods_ui_pending(void)
+{
+    static unsigned cached_gen;
+    static unsigned cached_serial;
+    static unsigned cached_apply = ~0u;
+    static int cached;
+    char sig[2048];
+    PortModIndex* probe;
+
+    ui_sync();
+    if (cached_apply == g_apply_count && cached_gen == g_ui_generation && cached_serial == g_ui_serial) {
+        return cached;
+    }
+    cached_apply = g_apply_count;
+    cached_gen = g_ui_generation;
+    cached_serial = g_ui_serial;
+    if (!g_installed_valid) {
+        /* nothing installed yet: pending when the settings ask for mods and there are some */
+        cached = port_settings_get_int("mods.enabled") && g_ui->n_mods > 0;
+        return cached;
+    }
+    probe = port_mods_resolve(g_scan, port_settings_get_string("mods.order"), port_settings_get_string("mods.disabled"),
+                              port_settings_get_int("mods.enabled"));
+    index_signature(probe, sig, sizeof(sig));
+    cached = strcmp(sig, g_installed_sig) != 0;
+    port_mods_index_free(probe);
+    return cached;
+}
+
+int port_mods_ui_installed(PortModIndexInfo* out)
+{
+    if (!g_installed_valid) {
+        return 0;
+    }
+    *out = g_installed_info;
+    return 1;
+}
+
+void port_mods_ui_apply(void)
+{
+    apply_settings();
+}
+
+void port_mods_ui_rescan(void)
+{
+    port_mods_scan_free(g_scan);
+    g_scan = port_mods_scan(mods_dir());
+    printf("[mods] rescanned %s: %d mod(s)\n", g_scan->dir, g_scan->n_mods);
+}
+
+int port_mods_ui_forced_off(void)
+{
+    return port_settings_overridden("mods.enabled") && !port_settings_get_int("mods.enabled");
+}
+
+int port_mods_ui_open_folder(void)
+{
+    const char* dir = mods_dir();
+    char canon[1024];
+    char url[2200];
+    size_t n = 0;
+    const char* p;
+
+    SDL_CreateDirectory(dir);
+    if (!port_fs_canonical(dir, canon, sizeof(canon))) {
+        copy_str(canon, sizeof(canon), dir);
+    }
+    n += (size_t)snprintf(url, sizeof(url), "file://%s", canon[0] == '/' ? "" : "/");
+    for (p = canon; *p != '\0' && n + 4 < sizeof(url); p++) {
+        unsigned char c = (unsigned char)*p;
+
+        if (isalnum(c) || c == '/' || c == ':' || c == '-' || c == '_' || c == '.' || c == '~') {
+            url[n++] = (char)c;
+        } else {
+            n += (size_t)snprintf(url + n, sizeof(url) - n, "%%%02X", c);
+        }
+    }
+    url[n] = '\0';
+    if (trace_on()) {
+        printf("[mods] opening %s\n", url);
+    }
+    return SDL_OpenURL(url) ? 1 : 0;
+}

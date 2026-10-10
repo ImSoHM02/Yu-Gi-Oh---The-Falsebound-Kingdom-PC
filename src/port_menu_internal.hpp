@@ -69,7 +69,7 @@ ImVec4 accent();
 void draw_graphics_tab();     /* port_menu.cpp */
 void draw_audio_tab();        /* port_menu.cpp */
 void draw_enhancements_tab(); /* port_menu.cpp */
-void draw_mods_tab();         /* port_menu.cpp */
+void draw_mods_tab();         /* port_menu_mods.cpp */
 void draw_help_tab();         /* port_menu.cpp */
 void draw_controls_tab();     /* port_menu_controls.cpp */
 void draw_developer_tab();    /* port_menu_dev.cpp */
