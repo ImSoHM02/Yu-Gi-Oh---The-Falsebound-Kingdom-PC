@@ -35,6 +35,7 @@
  *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; port/docs/effects.md).
  *   --mods-dir <dir>     folder of mods instead of 'mods' next to the executable (mods.dir, PORT_MODS_DIR; port/docs/mods.md).
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
+ *   --no-mouse           the game ignores the mouse (mouse.enabled=false, PORT_MOUSE=0; port/docs/mouse.md).
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
  *                        stereo, 16 bit; valid at any point of the run, also with PORT_TURBO=1 and --mute).
  */
@@ -58,6 +59,7 @@
 #include "port_loop.h"
 #include "port_menu.h"
 #include "port_mods.h"
+#include "port_mouse.h"
 #include "port_settings.h"
 #include "win_console.h"
 
@@ -133,6 +135,7 @@ int main(int argc, char* argv[])
     port_card_define_settings();
     port_audio_define_settings();
     port_input_define_settings();
+    port_mouse_define_settings();
     port_menu_define_settings();
     port_mods_define_settings();
     port_effects_define_settings();
@@ -150,6 +153,15 @@ int main(int argc, char* argv[])
             char err[200];
 
             port_settings_set_text("mods.enabled", "false", PORT_SETTING_FROM_ENV, err, (int)sizeof(err));
+        }
+    }
+    {
+        const char* mouse_env = getenv("PORT_MOUSE"); /* PORT_MOUSE=0: no mouse for this run (the key's own variable is PORT_MOUSE_ENABLED) */
+
+        if (mouse_env != NULL && strcmp(mouse_env, "0") == 0) {
+            char err[200];
+
+            port_settings_set_text("mouse.enabled", "false", PORT_SETTING_FROM_ENV, err, (int)sizeof(err));
         }
     }
     {
@@ -224,6 +236,8 @@ int main(int argc, char* argv[])
             }
         } else if (strcmp(argv[i], "--no-mods") == 0) {
             set_cli("mods.enabled", "false");
+        } else if (strcmp(argv[i], "--no-mouse") == 0) {
+            set_cli("mouse.enabled", "false");
         } else if (strcmp(argv[i], "--mods-dir") == 0 && i + 1 < argc) {
             if (!set_cli("mods.dir", argv[++i])) {
                 return 2;
@@ -308,6 +322,8 @@ int main(int argc, char* argv[])
     aurora_initialize(argc, argv, &config);
     port_display_init();
     port_input_init(); /* PAD layer up, the bindings of the settings (default layout in input.md) on port 0 */
+    port_mouse_init(); /* the mouse layer, just below the PAD layer (mouse.md) */
+    port_mouse_set_hermetic(input_script != NULL || port_autoplay_active()); /* a scripted run takes only injected mouse events */
     port_menu_init();
 
     if (disc == NULL || !aurora_dvd_open(disc)) {
@@ -321,6 +337,7 @@ int main(int argc, char* argv[])
     OSInit();
 
     code = port_run_game(&opt);
+    port_mouse_shutdown();
     port_menu_shutdown();
     port_mods_shutdown();
     if (!opt.selftest) {

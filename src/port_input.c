@@ -25,6 +25,7 @@
 #include <SDL3/SDL_scancode.h>
 #include <dolphin/pad.h>
 
+#include "port_mouse.h"
 #include "port_settings.h"
 
 #ifndef _WIN32
@@ -48,6 +49,12 @@ u32 port_PADRead(PADStatus* status)
         for (i = 0; i < 4; i++) {
             status[i].button &= (u16)~PAD_BUTTON_START;
         }
+    }
+    if (status[0].err == PAD_ERR_NONE) {
+        /* The mouse, as one more source for port 0: clicks as buttons, the wheel and a middle drag as triggers and the C stick
+         * (port_mouse.h). It is added after the read because it is made once per game tick, not by Aurora's PAD layer. */
+        port_mouse_pad_overlay(&status[0].button, &status[0].substickX, &status[0].substickY, &status[0].triggerLeft,
+                               &status[0].triggerRight);
     }
     return r;
 }
@@ -485,6 +492,7 @@ void port_input_set_blocked(int blocked)
         g_blocked = blocked;
         PADBlockInput(blocked != 0);
     }
+    port_mouse_set_blocked(blocked); /* the menu has the mouse as well as the pad */
 }
 
 int port_input_blocked(void)
@@ -509,6 +517,10 @@ typedef struct ScriptEvent {
     u16 buttons;
     s8 stick_x, stick_y, substick_x, substick_y;
     u8 trigger_left, trigger_right;
+    /* The mouse (port_mouse.h): position in thousandths of the window, buttons 1 = left, 2 = middle, 4 = right, wheel notches. */
+    int has_mx, has_my, mx, my;
+    unsigned mouse_buttons;
+    int wheel;
 } ScriptEvent;
 
 static ScriptEvent script[SCRIPT_MAX_EVENTS];
@@ -553,6 +565,10 @@ static int parse_input(ScriptEvent* ev, const char* tok, char* err, int errlen)
     }
     name[n] = '\0';
     if (eq == NULL) {
+        if (name[0] == 'M' && name[1] >= '1' && name[1] <= '3' && name[2] == '\0') {
+            ev->mouse_buttons |= 1u << (name[1] - '1'); /* M1 left, M2 middle, M3 right */
+            return 0;
+        }
         for (i = 0; i < sizeof(button_names) / sizeof(button_names[0]); i++) {
             if (strcmp(name, button_names[i].name) == 0) {
                 ev->buttons |= button_names[i].bit;
@@ -575,6 +591,14 @@ static int parse_input(ScriptEvent* ev, const char* tok, char* err, int errlen)
             ev->trigger_left = (u8)clamp_int(v, 0, 255);
         } else if (strcmp(name, "TR") == 0) {
             ev->trigger_right = (u8)clamp_int(v, 0, 255);
+        } else if (strcmp(name, "MX") == 0) {
+            ev->has_mx = 1;
+            ev->mx = clamp_int(v, 0, 1000);
+        } else if (strcmp(name, "MY") == 0) {
+            ev->has_my = 1;
+            ev->my = clamp_int(v, 0, 1000);
+        } else if (strcmp(name, "MW") == 0) {
+            ev->wheel = clamp_int(v, -20, 20);
         } else {
             return fail(err, errlen, "input script: unknown analog input \"%s\"", tok);
         }
@@ -637,6 +661,9 @@ int port_input_set_script(const char* text, char* err, int errlen)
                 return -1;
             }
         }
+        if (ev.has_mx != ev.has_my) {
+            return fail(err, errlen, "input script: MX and MY go together in \"%s\"", item);
+        }
         if (script_count >= SCRIPT_MAX_EVENTS) {
             return fail(err, errlen, "input script: too many events (limit %s)", "1024");
         }
@@ -680,6 +707,20 @@ void port_input_begin_frame(int game_frame)
     for (i = 0; i < script_count; i++) {
         const ScriptEvent* ev = &script[i];
 
+        /* The mouse items go through Aurora's input router as a synthetic mouse (port_mouse_inject_*): the position, the wheel and
+         * the pressing of the buttons at the first frame, their release at the end of the hold. */
+        if (game_frame == ev->start) {
+            if (ev->has_mx) port_mouse_inject_move_permille(ev->mx, ev->my);
+            if (ev->wheel != 0) port_mouse_inject_wheel((float)ev->wheel);
+            for (int b = 0; b < 3; b++) {
+                if ((ev->mouse_buttons & (1u << b)) != 0) port_mouse_inject_button(b + 1, 1);
+            }
+        }
+        if (game_frame == ev->end) {
+            for (int b = 0; b < 3; b++) {
+                if ((ev->mouse_buttons & (1u << b)) != 0) port_mouse_inject_button(b + 1, 0);
+            }
+        }
         if (game_frame < ev->start || game_frame >= ev->end) {
             continue;
         }

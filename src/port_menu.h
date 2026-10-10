@@ -68,6 +68,8 @@ void port_menu_frame_stats(PortMenuFrameStats* out);
 
 /* Makes ImGui believe a text field has the keyboard (io.WantTextInput), as the next frame would while the user types. */
 void port_menu_test_force_text_input(int on);
+/* Makes ImGui believe the pointer is over a menu window (io.WantCaptureMouse), as the next frame would while the user points at it. */
+void port_menu_test_force_capture_mouse(int on);
 /* The rebinding capture without the UI: start, cancel, ask, and the per-frame step that applies a captured input. */
 void port_menu_test_begin_capture(int slot, int keyboard); /* slot: PortInputSlot index, or -2 for the menu key */
 void port_menu_test_cancel_capture(void);

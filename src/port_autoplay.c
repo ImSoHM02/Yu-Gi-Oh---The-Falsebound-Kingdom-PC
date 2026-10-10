@@ -10,6 +10,8 @@
  *   game -> controller, one line per frame:      @S f=123 scene=6 stack=1 ...        (key=value tokens; lists are comma-separated)
  *   controller -> game, any number of lines of:  SHOT <path>   a screenshot (the frame that was presented last)
  *                                                LOG <text>    printed as "[autoplay] <text>"
+ *                                                MOUSE <x> <y>  the mouse moves to a point of the view space (mouse.md; also MOUSEPM x y in
+ *                                                               thousandths of the window, MBTN <1|2|3> <0|1>, WHEEL <notches>)
  *                                                QUIT          the game leaves its loop after this frame
  *                                                and then exactly one line that ends the frame:
  *                                                PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
@@ -41,9 +43,11 @@
 #include <sysdolphin/baselib/controller.h>
 
 #include "port_input.h"
+#include "port_mouse.h"
 #include "port_screenshot.h"
 
 extern BattleState lbl_801BF7E0; /* effect.c */
+extern TitleState lbl_801D108C;  /* unit_800CCF1C.c: not static under TARGET_PC */
 void* fn_8002B7EC(void);         /* unit_800060C8.c: the memory card work context (SaveCtx) in the arena */
 int fn_800CB738(void);           /* thp.c: number of the movie frame that is drawn, -1 unless playing */
 
@@ -143,6 +147,11 @@ static void state_line(char* buf, size_t size, int frame)
                 (int)ev->pc[2]);
         }
     }
+    if (scene == 8) {
+        /* the title menu: step and the four selections (first menu, second menu, hero, list); the mouse flows read them */
+        put(&p, end, " title=%d,%d,%d,%d,%d", (int)lbl_801D108C.state, (int)lbl_801D108C.sel[0], (int)lbl_801D108C.sel[1],
+            (int)lbl_801D108C.sel[2], (int)lbl_801D108C.sel[3]);
+    }
     if (scene == 1) {
         put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A, (int)c->unk144B);
     }
@@ -175,6 +184,27 @@ static void state_line(char* buf, size_t size, int frame)
                     put(&p, end, "%s-", i == 0 ? "" : ",");
                 }
             }
+        }
+        /* the mouse tests: where the game sees the pointer on the screen (view space), the camera, and where the units and bases
+           are on the screen (view space, y up) */
+        put(&p, end, " pscr=%.1f,%.1f cam=%.3f,%.3f,%.1f", m->pointer.screen_x, m->pointer.screen_y, g_map_camera.yaw, g_map_camera.pitch,
+            g_map_camera.distance);
+        for (side = 0; side < 2; side++) {
+            put(&p, end, " us%d=", side);
+            for (i = 0; i < 8; i++) {
+                Vec scr;
+
+                u = &g_map_units[side][i];
+                fn_8002D188((Vec*)&u->x, &scr);
+                put(&p, end, "%s%.0f:%.0f", i == 0 ? "" : ",", scr.x, scr.y);
+            }
+        }
+        put(&p, end, " ns=");
+        for (i = 0; i < 8 && i < (int)m->node_count; i++) {
+            Vec scr;
+
+            fn_8002D188((Vec*)&g_map_units[2][i].x, &scr);
+            put(&p, end, "%s%.0f:%.0f", i == 0 ? "" : ",", scr.x, scr.y);
         }
         put(&p, end, " nodeown=");
         for (i = 0; i < 8 && i < (int)m->node_count; i++) {
@@ -284,6 +314,31 @@ void port_autoplay_frame(int game_frame)
         if (_strnicmp(s, "PAD", 3) == 0) {
             apply_pad(s + 3);
             return;
+        } else if (_strnicmp(s, "MOUSE ", 6) == 0) {
+            /* MOUSE <x> <y>: the mouse goes to a point of the game's view space (x -320..320 across the 4:3 picture, y 240 at the top) */
+            float x = 0.0f, y = 0.0f;
+
+            if (sscanf(s + 6, "%f %f", &x, &y) == 2) {
+                port_mouse_inject_move_view(x, y);
+            } else {
+                printf("[autoplay] bad MOUSE line: %s", s);
+            }
+        } else if (_strnicmp(s, "MOUSEPM ", 8) == 0) {
+            /* MOUSEPM <x> <y>: the same in thousandths of the window */
+            int x = 0, y = 0;
+
+            if (sscanf(s + 8, "%d %d", &x, &y) == 2) {
+                port_mouse_inject_move_permille(x, y);
+            }
+        } else if (_strnicmp(s, "MBTN ", 5) == 0) {
+            /* MBTN <1 left | 2 middle | 3 right> <0 up | 1 down> */
+            int b = 0, down = 0;
+
+            if (sscanf(s + 5, "%d %d", &b, &down) == 2 && b >= 1 && b <= 3) {
+                port_mouse_inject_button(b, down);
+            }
+        } else if (_strnicmp(s, "WHEEL ", 6) == 0) {
+            port_mouse_inject_wheel((float)atof(s + 6));
         } else if (_strnicmp(s, "SHOT ", 5) == 0) {
             char* path = s + 5;
             size_t n = strlen(path);

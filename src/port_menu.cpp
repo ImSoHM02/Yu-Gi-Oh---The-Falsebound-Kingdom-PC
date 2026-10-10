@@ -1358,6 +1358,13 @@ extern "C" void port_menu_test_force_text_input(int on)
     }
 }
 
+extern "C" void port_menu_test_force_capture_mouse(int on)
+{
+    if (ImGui::GetCurrentContext() != nullptr) {
+        ImGui::GetIO().WantCaptureMouse = on != 0;
+    }
+}
+
 extern "C" void port_menu_test_begin_capture(int slot, int keyboard)
 {
     controls_begin_capture(slot, keyboard != 0);

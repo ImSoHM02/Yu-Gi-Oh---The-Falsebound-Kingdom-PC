@@ -1,0 +1,756 @@
+/*
+ * Self test of the mouse (--selftest, called from port_selftest.c; port/docs/mouse.md): the screen mapping at the three display
+ * modes and several window sizes, the click state machine, injected events reaching the pad as buttons, triggers and C stick
+ * values, what the settings menu captures, and the map pointer's placement and box. Events go through Aurora's input router
+ * (synthetic mouse source, and a real SDL event through the pump), the same path a mouse takes.
+ */
+#include "port_loop.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
+#include <aurora/aurora.h>
+#include <aurora/event.h>
+#include <dolphin/pad.h>
+#include <game/unit_800060C8.h>
+
+#include "port_display.h"
+#include "port_input.h"
+#include "port_menu.h"
+#include "port_mouse.h"
+#include "port_mouse_game.h"
+#include "port_settings.h"
+
+u32 port_PADRead(PADStatus* status); /* port_input.c: HSD's pad read, the mouse added to port 0 */
+
+static int failures;
+
+static void check(int ok, const char* what)
+{
+    printf("[selftest] %s: %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) {
+        failures++;
+    }
+}
+
+static int near(float a, float b, float eps)
+{
+    return fabsf(a - b) <= eps;
+}
+
+static void set(const char* key, const char* text)
+{
+    char err[160];
+
+    if (!port_settings_set_text(key, text, PORT_SETTING_FROM_USER, err, (int)sizeof(err))) {
+        printf("[selftest]   setting %s=%s refused: %s\n", key, text, err);
+    }
+}
+
+/* One game tick of the mouse layer and a read of the pad, as the main loop does them. */
+static PADStatus tick(int frame, int hold, int zoom, int rotate)
+{
+    PortMouseTickContext ctx = { hold, zoom, rotate };
+    PADStatus st[PAD_CHANMAX];
+
+    port_mouse_begin_frame(frame, &ctx);
+    port_PADRead(st);
+    return st[PAD_CHAN0];
+}
+
+/* ---- the mapping ---------------------------------------------------------------------------------------------------------- */
+
+static void test_mapping(void)
+{
+    static const struct {
+        int aspect;
+        float w, h;
+    } cases[] = {
+        { PORT_ASPECT_43, 1280, 960 }, { PORT_ASPECT_43, 1600, 900 },  { PORT_ASPECT_43, 1000, 1000 }, { PORT_ASPECT_WIDE, 1600, 900 },
+        { PORT_ASPECT_WIDE, 2560, 1080 }, { PORT_ASPECT_WIDE, 1000, 1000 }, { PORT_ASPECT_WIDE, 1280, 960 }, { PORT_ASPECT_STRETCH, 1600, 900 },
+        { PORT_ASPECT_STRETCH, 800, 1000 }, { PORT_ASPECT_43, 640, 480 }, { PORT_ASPECT_WIDE, 1920, 1080 },
+    };
+    float vx, vy, a, wx, wy;
+    int in, i, ok = 1, round_trips = 0;
+
+    /* 4:3 in a 4:3 window: the window is the picture */
+    in = port_mouse_map_to_view(640, 480, 1280, 960, PORT_ASPECT_43, &vx, &vy, &a);
+    check(in && near(vx, 0, 1e-3f) && near(vy, 0, 1e-3f) && a == 1.0f, "4:3, 1280x960: the centre of the window is the centre of the picture");
+    port_mouse_map_to_view(0, 0, 1280, 960, PORT_ASPECT_43, &vx, &vy, &a);
+    check(near(vx, -320, 1e-3f) && near(vy, 240, 1e-3f), "4:3, 1280x960: the top left corner is (-320, 240), y up");
+    port_mouse_map_to_view(1280, 960, 1280, 960, PORT_ASPECT_43, &vx, &vy, &a);
+    check(near(vx, 320, 1e-3f) && near(vy, -240, 1e-3f), "4:3, 1280x960: the bottom right corner is (320, -240)");
+
+    /* 4:3 picture in a 16:9 window: pillarbox of 200 pixels each side at 1600x900 */
+    in = port_mouse_map_to_view(200, 0, 1600, 900, PORT_ASPECT_43, &vx, &vy, &a);
+    check(in && near(vx, -320, 1e-3f) && near(vy, 240, 1e-3f) && a == 1.0f, "4:3, 1600x900: the picture starts after the 200 pixel bar");
+    in = port_mouse_map_to_view(100, 450, 1600, 900, PORT_ASPECT_43, &vx, &vy, &a);
+    check(!in && near(vx, -320, 1e-3f) && near(vy, 0, 1e-3f), "4:3, 1600x900: a point on the bar is off the picture and clamps to its edge");
+    in = port_mouse_map_to_view(800, 450, 1600, 900, PORT_ASPECT_43, &vx, &vy, &a);
+    check(in && near(vx, 0, 1e-3f) && near(vy, 0, 1e-3f), "4:3, 1600x900: the centre");
+    /* taller than 4:3: letterbox, 125 pixels top and bottom at 1000x1000 */
+    in = port_mouse_map_to_view(500, 125, 1000, 1000, PORT_ASPECT_43, &vx, &vy, &a);
+    check(in && near(vx, 0, 1e-3f) && near(vy, 240, 1e-3f), "4:3, 1000x1000: the picture starts after the 125 pixel bar at the top");
+    in = port_mouse_map_to_view(500, 50, 1000, 1000, PORT_ASPECT_43, &vx, &vy, &a);
+    check(!in && near(vy, 240, 1e-3f), "4:3, 1000x1000: above the picture is off it");
+
+    /* wide: 16:9 shows the picture 0.75 of the width: x spans +-320/0.75 */
+    in = port_mouse_map_to_view(0, 0, 1600, 900, PORT_ASPECT_WIDE, &vx, &vy, &a);
+    check(in && near(a, 0.75f, 1e-4f) && near(vx, -320.0f / 0.75f, 1e-2f) && near(vy, 240, 1e-3f), "wide, 1600x900: the window's left edge is x = -426.7 (Hor+), a = 0.75");
+    port_mouse_map_to_view(1400, 450, 1600, 900, PORT_ASPECT_WIDE, &vx, &vy, &a);
+    check(near(vx, 320, 1e-2f) && near(vy, 0, 1e-3f), "wide, 1600x900: x = 320 (the old picture's right edge) is at 1400 pixels");
+    port_mouse_map_to_view(0, 0, 2560, 1080, PORT_ASPECT_WIDE, &vx, &vy, &a);
+    check(near(a, (4.0f / 3.0f) * 1080.0f / 2560.0f, 1e-4f) && near(vx, -320.0f / a, 1e-2f), "wide, 2560x1080 (21:9): a = 0.5625");
+    in = port_mouse_map_to_view(500, 125, 1000, 1000, PORT_ASPECT_WIDE, &vx, &vy, &a);
+    check(in && a == 1.0f && near(vy, 240, 1e-3f), "wide in a window taller than 4:3 is the 4:3 picture (nothing to widen)");
+    port_mouse_map_to_view(1280, 960, 1280, 960, PORT_ASPECT_WIDE, &vx, &vy, &a);
+    check(a == 1.0f && near(vx, 320, 1e-3f), "wide in a 4:3 window: a = 1");
+
+    /* stretch: the whole window is the picture */
+    in = port_mouse_map_to_view(1600, 900, 1600, 900, PORT_ASPECT_STRETCH, &vx, &vy, &a);
+    check(in && a == 1.0f && near(vx, 320, 1e-3f) && near(vy, -240, 1e-3f), "stretch, 1600x900: the window corner is the picture corner");
+    port_mouse_map_to_view(400, 500, 800, 1000, PORT_ASPECT_STRETCH, &vx, &vy, &a);
+    check(near(vx, 0, 1e-3f) && near(vy, 0, 1e-3f), "stretch, 800x1000: the centre");
+
+    /* round trips on a grid inside the picture */
+    for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+        int gx, gy;
+
+        for (gx = -4; gx <= 4; gx++) {
+            for (gy = -4; gy <= 4; gy++) {
+                float px = (float)gx * 70.0f, py = (float)gy * 55.0f;
+                float x2, y2, a2;
+
+                if (!port_mouse_view_to_window(px, py, cases[i].w, cases[i].h, cases[i].aspect, &wx, &wy)) {
+                    continue; /* beyond the picture (a wide x in a 4:3 mode) */
+                }
+                port_mouse_map_to_view(wx, wy, cases[i].w, cases[i].h, cases[i].aspect, &x2, &y2, &a2);
+                round_trips++;
+                if (!near(x2, px, 0.02f) || !near(y2, py, 0.02f)) {
+                    ok = 0;
+                    printf("[selftest]   round trip failed: aspect %d %gx%g (%g, %g) -> window (%g, %g) -> (%g, %g)\n", cases[i].aspect,
+                           cases[i].w, cases[i].h, px, py, wx, wy, x2, y2);
+                }
+            }
+        }
+    }
+    check(ok && round_trips > 400, "view -> window -> view round trips on a grid, 11 modes and window sizes");
+
+    /* The pad's and the mouse's boxes of the map pointer */
+    {
+        PortMapBox b;
+
+        port_map_box_pad(1.0f, &b);
+        check(b.x_max == 230.0f && b.y_max == 50.0f && b.y_min == -150.0f, "the pad's box on a 4:3 picture is the game's own (+-230, -150..50)");
+        port_map_box_pad(0.75f, &b);
+        check(near(b.x_max, 230.0f / 0.75f, 1e-3f) && b.y_max == 50.0f && b.y_min == -150.0f, "on a 16:9 picture the pad reaches the same share of the wider width (306.7)");
+        port_map_box_mouse(1.0f, 1, 1.0e6f, &b);
+        check(near(b.x_max, 320.0f * 0.94f, 1e-3f) && near(b.y_min, -240.0f * 0.94f, 1e-3f) && near(b.y_max, 240.0f * 0.94f, 1e-3f),
+              "the mouse's box with edge scrolling is the screen less a 3 percent band");
+        port_map_box_mouse(0.75f, 1, 1.0e6f, &b);
+        check(near(b.x_max, 320.0f / 0.75f * 0.94f, 1e-2f), "and it widens with the picture");
+        port_map_box_mouse(1.0f, 1, 100.0f, &b);
+        check(near(b.y_max, 81.0f, 1e-3f), "a horizon at y = 100 keeps the pointer's top at 81");
+        port_map_box_mouse(1.0f, 0, 1.0e6f, &b);
+        check(b.x_max > 320.0f && b.y_min < -240.0f && b.y_max > 240.0f, "without edge scrolling the box is larger than the screen (nothing is beyond it)");
+    }
+}
+
+/* ---- the click state machine ----------------------------------------------------------------------------------------------- */
+
+static void test_state_machine(void)
+{
+    PortMouseButtonState b = { 0, 0, 0 };
+    int seq[8];
+    int i;
+
+    /* a click that went down and up between two ticks */
+    b.down = 1;
+    b.pending = 1;
+    b.down = 0;
+    for (i = 0; i < 4; i++) {
+        seq[i] = port_mouse_button_tick(&b, 0);
+    }
+    check(seq[0] == 1 && seq[1] == 0 && seq[2] == 0 && seq[3] == 0, "a click shorter than a tick is one whole tick of press");
+    /* held */
+    memset(&b, 0, sizeof(b));
+    b.down = 1;
+    b.pending = 1;
+    for (i = 0; i < 3; i++) {
+        seq[i] = port_mouse_button_tick(&b, 0);
+    }
+    b.down = 0;
+    seq[3] = port_mouse_button_tick(&b, 0);
+    check(seq[0] == 1 && seq[1] == 1 && seq[2] == 1 && seq[3] == 0, "a held button stays down for as long as it is held");
+    /* two quick clicks in one tick */
+    memset(&b, 0, sizeof(b));
+    b.pending = 2;
+    for (i = 0; i < 5; i++) {
+        seq[i] = port_mouse_button_tick(&b, 0);
+    }
+    check(seq[0] == 1 && seq[1] == 0 && seq[2] == 1 && seq[3] == 0 && seq[4] == 0, "two clicks in one tick are two presses with a release between");
+    /* the hold */
+    memset(&b, 0, sizeof(b));
+    b.down = 1;
+    b.pending = 1;
+    seq[0] = port_mouse_button_tick(&b, 1);
+    seq[1] = port_mouse_button_tick(&b, 1);
+    seq[2] = port_mouse_button_tick(&b, 0);
+    check(seq[0] == 0 && seq[1] == 0 && seq[2] == 1 && b.pending == 0, "a press is held back while the gate is on and shown at once after it");
+    /* a press that was already shown is not taken back by the gate */
+    memset(&b, 0, sizeof(b));
+    b.down = 1;
+    b.pending = 1;
+    port_mouse_button_tick(&b, 0);
+    seq[0] = port_mouse_button_tick(&b, 1);
+    check(seq[0] == 1, "the gate does not release a button the game already sees");
+}
+
+/* ---- injected events -> the pad ---------------------------------------------------------------------------------------------- */
+
+static void test_pad(void)
+{
+    PADStatus st;
+    unsigned before;
+    unsigned short b;
+    signed char cx, cy;
+    unsigned char tl, tr;
+    int f = 100;
+
+    port_mouse_test_reset();
+    port_mouse_inject_move_permille(500, 500);
+    port_mouse_inject_button(1, 1);
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) != 0, "a left click is A at the PAD source");
+    port_mouse_inject_button(1, 0);
+    st = tick(f++, 0, 0, 0);
+    check((st.button & (PAD_BUTTON_A | PAD_BUTTON_B)) == 0, "and it is released with the button");
+
+    port_mouse_inject_button(1, 1);
+    port_mouse_inject_button(1, 0);
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) != 0, "a click that came and went between two ticks is still a press");
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) == 0, "for one tick");
+
+    port_mouse_inject_button(3, 1);
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_B) != 0 && (st.button & PAD_BUTTON_A) == 0, "a right click is B");
+    port_mouse_inject_button(3, 0);
+    tick(f++, 0, 0, 0);
+
+    port_mouse_inject_button(2, 1);
+    st = tick(f++, 0, 0, 0);
+    check((st.button & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X | PAD_BUTTON_Y)) == 0, "the middle button presses nothing by default");
+    set("mouse.middle", "y");
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_Y) != 0, "mouse.middle = y: it presses Y");
+    port_mouse_inject_button(2, 0);
+    tick(f++, 0, 0, 0);
+    port_settings_reset("mouse.middle");
+
+    set("mouse.left", "x");
+    port_mouse_inject_button(1, 1);
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_X) != 0 && (st.button & PAD_BUTTON_A) == 0, "mouse.left = x: the left click presses X");
+    port_mouse_inject_button(1, 0);
+    tick(f++, 0, 0, 0);
+    port_settings_reset("mouse.left");
+
+    port_mouse_inject_button(1, 1);
+    st = tick(f++, 1, 0, 0);
+    check((st.button & PAD_BUTTON_A) == 0, "a press is held back while the map pointer is being placed");
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) != 0, "and arrives on the next tick");
+    port_mouse_inject_button(1, 0);
+    tick(f++, 0, 0, 0);
+
+    /* the title's PUSH START prompt and the opening movie wait for START only: a left click is START there (and A) */
+    {
+        PortMouseTickContext c = { 0, 0, 0, 1 };
+        PADStatus pads[PAD_CHANMAX];
+
+        port_mouse_inject_button(1, 1);
+        port_mouse_begin_frame(f++, &c);
+        port_PADRead(pads);
+        check((pads[PAD_CHAN0].button & PAD_BUTTON_START) != 0 && (pads[PAD_CHAN0].button & PAD_BUTTON_A) != 0,
+              "on the title's PUSH START prompt a left click is START as well as A");
+        port_mouse_inject_button(1, 0);
+        port_mouse_begin_frame(f++, &c);
+        port_mouse_inject_button(3, 1);
+        port_mouse_begin_frame(f++, &c);
+        port_PADRead(pads);
+        check((pads[PAD_CHAN0].button & PAD_BUTTON_START) == 0 && (pads[PAD_CHAN0].button & PAD_BUTTON_B) != 0, "a right click is not START");
+        port_mouse_inject_button(3, 0);
+        tick(f++, 0, 0, 0);
+        st = tick(f++, 0, 0, 0);
+        check((st.button & PAD_BUTTON_START) == 0, "and elsewhere no click is START");
+    }
+
+    /* disabled */
+    set("mouse.enabled", "false");
+    port_mouse_inject_button(1, 1);
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) == 0, "mouse.enabled = false: no click reaches the game");
+    port_mouse_inject_button(1, 0);
+    tick(f++, 0, 0, 0);
+    port_settings_reset("mouse.enabled");
+
+    /* a mouse button bound in the Controls table is the PAD layer's: this layer must not press a second button */
+    before = port_settings_generation();
+    port_input_assign(2, 0, "Mouse1"); /* slot 2 = X */
+    check(port_settings_generation() != before, "(Mouse 1 is bound to X in the Controls table)");
+    port_mouse_inject_button(1, 1);
+    tick(f++, 0, 0, 0);
+    port_mouse_test_peek(&b, &cx, &cy, &tl, &tr);
+    check((b & PAD_BUTTON_A) == 0, "a button that is bound in the Controls table is not also A");
+    port_mouse_inject_button(1, 0);
+    tick(f++, 0, 0, 0);
+    port_input_reset_defaults();
+
+    /* the wheel: camera distance through the triggers. The game takes 30 off a trigger (PADClamp) and moves the camera by 0.1 per
+       unit: a trigger of 180 is 15 distance units a tick, the most. One notch is zoom_step = 40 distance units. */
+    port_mouse_inject_wheel(1.0f);
+    st = tick(f++, 0, 1, 0);
+    check(st.triggerLeft == 180 && st.triggerRight == 0 && (st.button & PAD_TRIGGER_L) == 0, "wheel up zooms in: the left trigger (15 units a tick at most), no L button");
+    st = tick(f++, 0, 1, 0);
+    check(st.triggerLeft == 180, "the rest of the notch comes on the next ticks (40 = 15 + 15 + 10)");
+    st = tick(f++, 0, 1, 0);
+    check(st.triggerLeft == 130 && st.triggerRight == 0, "the last 10 units are a trigger of 130");
+    st = tick(f++, 0, 1, 0);
+    check(st.triggerLeft == 0 && st.triggerRight == 0, "and then nothing");
+    port_mouse_inject_wheel(-1.0f);
+    st = tick(f++, 0, 1, 0);
+    check(st.triggerRight == 180 && st.triggerLeft == 0, "wheel down zooms out: the right trigger");
+    tick(f++, 0, 1, 0);
+    tick(f++, 0, 1, 0);
+    port_mouse_inject_wheel(2.0f);
+    st = tick(f++, 0, 0, 0);
+    check(st.triggerLeft == 0 && st.triggerRight == 0, "outside the map the wheel does nothing");
+    st = tick(f++, 0, 1, 0);
+    check(st.triggerLeft == 0, "and it is not saved up for later");
+    set("mouse.wheel_zoom", "false");
+    port_mouse_inject_wheel(1.0f);
+    st = tick(f++, 0, 1, 0);
+    check(st.triggerLeft == 0, "mouse.wheel_zoom = false");
+    port_settings_reset("mouse.wheel_zoom");
+
+    /* the drag: middle button held and moving turns the camera through the C stick */
+    port_mouse_inject_move(300.0f, 300.0f);
+    port_mouse_inject_button(2, 1);
+    tick(f++, 0, 0, 1);
+    port_mouse_inject_move(310.0f, 305.0f);
+    st = tick(f++, 0, 0, 1);
+    /* PADClamp takes 23 off a C stick axis: 23 + e is e. A pixel is e = 2 for the yaw and 1.6 for the pitch (0.004 radians). */
+    check(st.substickX == 43 && st.substickY == -31, "a drag of (10, 5) pixels is C stick (43, -31): yaw 20, pitch -8 after PADClamp");
+    st = tick(f++, 0, 0, 1);
+    check(st.substickX == 0 && st.substickY == 0, "the drag is spent when the mouse stops");
+    port_mouse_inject_move(110.0f, 300.0f);
+    st = tick(f++, 0, 0, 1);
+    check(st.substickX == -127, "a fast drag is limited to full travel of the stick");
+    port_mouse_inject_button(2, 0);
+    port_mouse_inject_move(400.0f, 300.0f);
+    st = tick(f++, 0, 0, 1);
+    check(st.substickX == 0, "without the middle button a move turns nothing");
+    port_mouse_inject_button(2, 1);
+    port_mouse_inject_move(420.0f, 300.0f);
+    st = tick(f++, 0, 0, 0);
+    check(st.substickX == 0, "outside the map the drag does nothing");
+    port_mouse_inject_button(2, 0);
+    tick(f++, 0, 0, 0);
+    port_mouse_test_reset();
+}
+
+/* ---- who gets the mouse ------------------------------------------------------------------------------------------------------ */
+
+static void test_capture(void)
+{
+    unsigned n0;
+    unsigned short b;
+    signed char cx, cy;
+    unsigned char tl, tr;
+    PADStatus st;
+    SDL_Event e;
+    int f = 300;
+
+    port_mouse_test_reset();
+    n0 = port_mouse_test_event_count();
+    port_mouse_inject_button(1, 1);
+    st = tick(f++, 0, 0, 0);
+    check(port_mouse_test_event_count() == n0 + 1 && (st.button & PAD_BUTTON_A) != 0, "an injected click reaches the layer through the router");
+
+    /* the settings menu gets the mouse: Dear ImGui wants it (the pointer is over a menu window) */
+    port_menu_test_force_capture_mouse(1);
+    port_mouse_test_reconcile();
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) == 0, "when ImGui captures the mouse the held click is cancelled (nothing stays pressed)");
+    n0 = port_mouse_test_event_count();
+    port_mouse_inject_button(1, 0);
+    port_mouse_inject_button(1, 1);
+    st = tick(f++, 0, 0, 0);
+    check(port_mouse_test_event_count() == n0 && (st.button & PAD_BUTTON_A) == 0, "and a click on the menu never reaches the game");
+    port_mouse_inject_wheel(1.0f);
+    port_mouse_inject_move(100.0f, 100.0f);
+    check(port_mouse_test_event_count() == n0, "nor does the wheel or a move over the menu");
+    port_mouse_inject_button(1, 0);
+    port_menu_test_force_capture_mouse(0);
+    port_mouse_test_reconcile();
+    port_mouse_inject_button(1, 1);
+    st = tick(f++, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) != 0, "when the pointer leaves the menu the game has the mouse again");
+    port_mouse_inject_button(1, 0);
+    tick(f++, 0, 0, 0);
+
+    /* a menu that is open with the pad paused */
+    port_mouse_set_blocked(1);
+    n0 = port_mouse_test_event_count();
+    port_mouse_inject_button(1, 1);
+    st = tick(f++, 0, 0, 0);
+    check(port_mouse_test_event_count() == n0 && (st.button & PAD_BUTTON_A) == 0, "with the menu open (pad paused) the game ignores the mouse");
+    port_mouse_inject_button(1, 0);
+    port_mouse_set_blocked(0);
+    tick(f++, 0, 0, 0);
+
+    /* a scripted run takes only injected events; a real SDL event (a person at the window) is ignored */
+    port_mouse_test_reset();
+    port_mouse_set_hermetic(1);
+    memset(&e, 0, sizeof(e));
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.timestamp = SDL_GetTicksNS();
+    e.motion.windowID = SDL_GetWindowID(aurora_get_window());
+    e.motion.x = 321.0f;
+    e.motion.y = 123.0f;
+    n0 = port_mouse_test_event_count();
+    SDL_PushEvent(&e);
+    aurora_update();
+    check(port_mouse_test_event_count() == n0, "hermetic: a real mouse event is ignored");
+    port_mouse_inject_move(10.0f, 20.0f);
+    check(port_mouse_test_event_count() == n0 + 1, "hermetic: an injected one counts");
+    check(port_mouse_test_pointer_mode() == 1, "hermetic: the system pointer stays visible");
+    port_mouse_set_hermetic(0);
+    e.motion.timestamp = SDL_GetTicksNS();
+    e.motion.x = 400.0f;
+    SDL_PushEvent(&e);
+    aurora_update();
+    {
+        PortMouseView v;
+
+        port_mouse_view(&v);
+        check(port_mouse_test_event_count() == n0 + 2 && v.present && v.moved, "not hermetic: a real SDL mouse event goes through Aurora's router into the layer");
+    }
+    port_mouse_test_peek(&b, &cx, &cy, &tl, &tr);
+
+    /* the system pointer */
+    set("mouse.cursor", "hide");
+    check(port_mouse_test_pointer_mode() == 3, "mouse.cursor = hide asks Aurora to hide the pointer");
+    set("mouse.cursor", "auto");
+    check(port_mouse_test_pointer_mode() == 2, "mouse.cursor = auto: hidden after two idle seconds");
+    set("mouse.cursor", "show");
+    check(port_mouse_test_pointer_mode() == 1, "mouse.cursor = show");
+    set("mouse.enabled", "false");
+    set("mouse.cursor", "hide");
+    check(port_mouse_test_pointer_mode() == 1, "with the mouse off the pointer is never hidden");
+    port_settings_reset("mouse.enabled");
+    port_settings_reset("mouse.cursor");
+    port_mouse_test_reset();
+}
+
+/* ---- mouse buttons in the Controls tab ----------------------------------------------------------------------------------------- */
+
+static void sdl_mouse_button(int button, bool down)
+{
+    SDL_Event e;
+
+    memset(&e, 0, sizeof(e));
+    e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+    e.button.timestamp = SDL_GetTicksNS();
+    e.button.windowID = SDL_GetWindowID(aurora_get_window());
+    e.button.button = (Uint8)button;
+    e.button.down = down;
+    e.button.x = 200.0f;
+    e.button.y = 200.0f;
+    SDL_PushEvent(&e);
+    aurora_update();
+}
+
+static void test_bindings(void)
+{
+    PADStatus st;
+    unsigned n0;
+
+    port_mouse_test_reset();
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+
+    /* rebinding: the next mouse button goes to the cell that waits, not to the game */
+    n0 = port_mouse_test_event_count();
+    port_menu_test_begin_capture(1, 1); /* slot 1 = B, keyboard cell */
+    sdl_mouse_button(3, true);
+    sdl_mouse_button(3, false);
+    check(port_mouse_test_event_count() == n0, "while a rebind waits, a mouse button goes to the rebind and not to the mouse layer");
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 0 && strcmp(port_settings_get_string("input.key.b"), "Mouse3") == 0,
+          "a mouse button can be captured in the Controls table (the right button: Mouse3)");
+
+    /* bound: the PAD layer presses B for it, and the mouse layer's own right = B mapping stays out of the way */
+    port_input_begin_frame(0);
+    sdl_mouse_button(3, true);
+    st = tick(950, 0, 0, 0);
+    check((st.button & PAD_BUTTON_B) != 0, "the bound button presses B through the PAD layer");
+    {
+        unsigned short b;
+        signed char cx, cy;
+        unsigned char tl, tr;
+
+        port_mouse_test_peek(&b, &cx, &cy, &tl, &tr);
+        check(b == 0, "and the mouse layer adds nothing of its own for it");
+    }
+    sdl_mouse_button(3, false);
+    st = tick(951, 0, 0, 0);
+    check((st.button & PAD_BUTTON_B) == 0, "released with it");
+
+    /* the unbound left button still is A through the mouse layer */
+    sdl_mouse_button(1, true);
+    st = tick(952, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) != 0, "the left button, not bound there, is still A (a real SDL event through Aurora's router)");
+    sdl_mouse_button(1, false);
+    tick(953, 0, 0, 0);
+
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    port_mouse_test_reset();
+}
+
+/* ---- the map pointer --------------------------------------------------------------------------------------------------------- */
+
+static void test_map_pointer(void)
+{
+    f32 sx = 0, sy = 0, px = 0, py = 0;
+    PortMouseView v;
+    int owns;
+    float horizon;
+    int r;
+
+    port_mouse_test_reset();
+    port_mouse_game_test_reset(1.0e6f);
+    g_map_pad.stick_x = g_map_pad.stick_y = 0;
+
+    /* the mouse has not moved: the pad's box (the game's own) */
+    port_mouse_set_blocked(0);
+    port_map_pointer_begin();
+    check(g_port_map_x_max == 230.0f && g_port_map_x_min == -230.0f && g_port_map_y_max == 50.0f && g_port_map_y_min == -150.0f,
+          "before the mouse moves the pointer's box is the game's own");
+    check(port_map_mouse_pointer(&sx, &sy, &px, &py) == 0, "and the mouse does not place the pointer");
+
+    /* the mouse moves to view (100, -50) */
+    port_mouse_inject_move_view(100.0f, -50.0f);
+    port_mouse_view(&v);
+    check(v.present && v.moved && near(v.x, 100, 0.05f) && near(v.y, -50, 0.05f), "an injected move to the view point (100, -50) reads back as that point");
+    port_map_pointer_begin();
+    port_mouse_game_test_state(&owns, &horizon);
+    check(owns == 1, "the mouse owns the pointer after it moved");
+    check(near(g_port_map_x_max, 320.0f * 0.94f, 1e-2f) && near(g_port_map_x_min, -320.0f * 0.94f, 1e-2f) && near(g_port_map_y_min, -240.0f * 0.94f, 1e-2f),
+          "and the box is the screen less the edge band");
+    r = port_map_mouse_pointer(&sx, &sy, &px, &py);
+    check(r == 1 && near(sx, 100, 0.05f) && near(sy, -50, 0.05f) && near(px, sx, 1e-3f) && near(py, sy, 1e-3f),
+          "the pointer is put at the mouse; prev is the same point (no scroll)");
+    check(port_map_mouse_pointer(&sx, &sy, &px, &py) == 0, "an idle mouse inside the box does not move the pointer again");
+
+    /* the mouse in the edge band: the pointer is pinned by the game's clamp, prev keeps the overshoot (twice, edge_pan_speed 1) */
+    port_mouse_inject_move_view(319.0f, 0.0f);
+    port_map_pointer_begin();
+    r = port_map_mouse_pointer(&sx, &sy, &px, &py);
+    check(r == 1 && near(sx, 319, 0.05f) && near(px, 320.0f * 0.94f + (319.0f - 320.0f * 0.94f) * 2.0f, 0.1f), "at the screen's right edge prev lies beyond the box by twice the overshoot: the camera scrolls");
+    port_map_pointer_begin();
+    check(port_map_mouse_pointer(&sx, &sy, &px, &py) == 1, "and it keeps scrolling while the mouse rests there");
+    set("mouse.edge_pan_speed", "2");
+    port_map_pointer_begin();
+    port_map_mouse_pointer(&sx, &sy, &px, &py);
+    check(near(px, 320.0f * 0.94f + (319.0f - 320.0f * 0.94f) * 4.0f, 0.1f), "mouse.edge_pan_speed = 2 doubles it");
+    port_settings_reset("mouse.edge_pan_speed");
+    set("mouse.edge_pan", "false");
+    port_map_pointer_begin();
+    check(port_map_mouse_pointer(&sx, &sy, &px, &py) == 0 && g_port_map_x_max > 320.0f, "mouse.edge_pan = false: resting at the edge scrolls nothing");
+    port_settings_reset("mouse.edge_pan");
+
+    /* the horizon: the pointer cannot go above it (the ground would be behind the camera) */
+    port_mouse_game_test_reset(100.0f);
+    port_mouse_inject_move_view(0.0f, 10.0f);
+    port_map_pointer_begin();
+    check(near(g_port_map_y_max, 81.0f, 1e-3f), "with the horizon at y = 100 the pointer's top is 81");
+    port_map_mouse_pointer(&sx, &sy, &px, &py);
+    port_mouse_inject_move_view(0.0f, 200.0f);
+    port_map_pointer_begin();
+    r = port_map_mouse_pointer(&sx, &sy, &px, &py);
+    check(r == 1 && near(sy, 200, 0.05f) && near(py, 81.0f + (200.0f - 81.0f) * 2.0f, 0.1f), "a mouse above it asks to scroll forward");
+
+    /* the stick takes the pointer back */
+    g_map.pointer.screen_x = 280.0f;
+    g_map.pointer.screen_y = 0.0f;
+    g_map_pad.stick_x = 40;
+    port_map_pointer_begin();
+    port_mouse_game_test_state(&owns, &horizon);
+    check(owns == 0 && g_port_map_x_max == 280.0f && g_port_map_x_min == -230.0f, "a stick push takes the pointer back; a pointer the mouse left outside the pad's box stays where it is");
+    check(port_map_mouse_pointer(&sx, &sy, &px, &py) == 0, "and the mouse does not move it until the mouse moves");
+    g_map_pad.stick_x = 0;
+    g_map.pointer.screen_x = g_map.pointer.screen_y = 0.0f;
+    port_mouse_inject_move_view(-50.0f, -50.0f);
+    port_map_pointer_begin();
+    port_mouse_game_test_state(&owns, &horizon);
+    check(owns == 1 && port_map_mouse_pointer(&sx, &sy, &px, &py) == 1, "a mouse move gives it to the mouse again");
+
+    port_mouse_game_test_reset(-1.0e9f);
+    port_mouse_test_reset();
+}
+
+/* ---- the input script ---------------------------------------------------------------------------------------------------------- */
+
+static void test_script(void)
+{
+    char err[160];
+    PortMouseView v;
+    PADStatus st;
+    int f;
+    int a_frames[10] = { 0 };
+
+    check(port_input_set_script("2:MX=500+MY=500+M1/2,6:MW=2", err, sizeof(err)) == 0 && port_input_script_events() == 2,
+          "a script with mouse items parses (MX MY in thousandths of the window, M1 M2 M3, MW notches)");
+    check(port_input_set_script("5:MX=300", err, sizeof(err)) == -1, "MX without MY is refused");
+    check(port_input_set_script("5:M4", err, sizeof(err)) == -1, "an unknown mouse button is refused");
+
+    port_mouse_test_reset();
+    port_input_set_script("2:MX=250+MY=750+M1/2,6:MW=1", err, sizeof(err));
+    for (f = 0; f < 10; f++) {
+        port_input_begin_frame(f);
+        st = tick(f, 0, 1, 0);
+        a_frames[f] = (st.button & PAD_BUTTON_A) != 0;
+        if (f == 2) {
+            port_mouse_view(&v);
+            check(v.present && v.moved, "script: the move at frame 2 reached the layer");
+        }
+        if (f == 6) {
+            check(st.triggerLeft == 180, "script: the wheel item at frame 6 zooms in");
+        }
+    }
+    check(!a_frames[1] && a_frames[2] && a_frames[3] && !a_frames[4] && !a_frames[5], "script: M1/2 presses A for the hold of two frames");
+    {
+        float wx, wy, ww, wh;
+
+        port_mouse_window_size(&ww, &wh);
+        port_mouse_view(&v);
+        port_mouse_view_to_window(v.x, v.y, ww, wh, (int)port_display_aspect(), &wx, &wy);
+        check(near(wx, ww * 0.25f, 1.0f) && near(wy, wh * 0.75f, 1.0f), "script: MX=250 MY=750 is a quarter across and three quarters down the window");
+    }
+    port_input_set_script("", err, sizeof(err));
+    port_input_begin_frame(11);
+    port_mouse_test_reset();
+}
+
+/* ---- settings -------------------------------------------------------------------------------------------------------------------- */
+
+static int file_has_line(const char* path, const char* line)
+{
+    FILE* f = fopen(path, "r");
+    char buf[1100];
+    int found = 0;
+
+    if (f == NULL) {
+        return 0;
+    }
+    while (fgets(buf, sizeof(buf), f) != NULL) {
+        size_t n = strlen(buf);
+
+        while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) {
+            buf[--n] = '\0';
+        }
+        if (strcmp(buf, line) == 0) {
+            found = 1;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+static void test_settings(void)
+{
+    char tmp[600];
+    char orig[600];
+    char err[160];
+    PortMouseView v;
+    PortMouseOptions o;
+    const char* temp = getenv("TEMP");
+    PADStatus st;
+
+    snprintf(orig, sizeof(orig), "%s", port_settings_path());
+    snprintf(tmp, sizeof(tmp), "%s/fbk_selftest_mouse.ini", temp != NULL ? temp : ".");
+    remove(tmp);
+    port_settings_set_path(tmp);
+
+    port_mouse_reset_defaults();
+    check(port_settings_get_int("mouse.enabled") == 1 && strcmp(port_settings_get_enum_name("mouse.left"), "a") == 0 &&
+              strcmp(port_settings_get_enum_name("mouse.right"), "b") == 0 && strcmp(port_settings_get_enum_name("mouse.middle"), "none") == 0 &&
+              strcmp(port_settings_get_enum_name("mouse.cursor"), "show") == 0 && port_settings_get_int("mouse.hover_select") == 1 &&
+              port_settings_get_int("mouse.edge_pan") == 1 && port_settings_get_int("mouse.wheel_zoom") == 1 &&
+              port_settings_get_int("mouse.drag_rotate") == 1,
+          "defaults: the mouse is on, left = A, right = B, edge scrolling, wheel zoom, drag turn, pointer shown");
+
+    set("mouse.left", "start");
+    set("mouse.cursor", "auto");
+    port_settings_set_float("mouse.edge_pan_speed", 1.5f);
+    port_settings_set_int("mouse.hover_select", 0);
+    check(port_settings_save() && file_has_line(tmp, "mouse.left = start") && file_has_line(tmp, "mouse.cursor = auto") &&
+              file_has_line(tmp, "mouse.edge_pan_speed = 1.5") && file_has_line(tmp, "mouse.hover_select = false"),
+          "mouse settings are written to the settings file");
+    port_mouse_reset_defaults();
+    check(port_settings_load() && strcmp(port_settings_get_enum_name("mouse.left"), "start") == 0 &&
+              near(port_settings_get_float("mouse.edge_pan_speed"), 1.5f, 1e-4f) && port_settings_get_int("mouse.hover_select") == 0,
+          "and read back");
+    port_mouse_options(&o);
+    check(o.hover_select == 0 && near(o.edge_pan_speed, 1.5f, 1e-4f), "the game side sees the changed options (live, no restart)");
+
+    /* --no-mouse / PORT_MOUSE=0 force it off for the run without touching the file */
+    port_mouse_reset_defaults();
+    check(port_settings_save() && file_has_line(tmp, "mouse.enabled = true"), "(saved: enabled)");
+    check(port_settings_set_text("mouse.enabled", "false", PORT_SETTING_FROM_CLI, err, sizeof(err)) && port_settings_overridden("mouse.enabled") == 1,
+          "--no-mouse is a command-line override");
+    port_mouse_test_reset();
+    port_mouse_inject_move_permille(500, 500);
+    port_mouse_inject_button(1, 1);
+    st = tick(900, 0, 0, 0);
+    port_mouse_view(&v);
+    check(!v.enabled && (st.button & PAD_BUTTON_A) == 0, "with it the game ignores the mouse");
+    port_mouse_inject_button(1, 0);
+    check(port_settings_save() && file_has_line(tmp, "mouse.enabled = true") && !file_has_line(tmp, "mouse.enabled = false"),
+          "and the file keeps the saved value");
+    port_settings_set_int("mouse.enabled", 1);
+    port_mouse_inject_button(1, 1);
+    st = tick(901, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) != 0, "the user turning it on in the menu takes the override away");
+    port_mouse_inject_button(1, 0);
+    tick(902, 0, 0, 0);
+
+    port_mouse_reset_defaults();
+    port_mouse_test_reset();
+    port_settings_set_path(orig);
+    remove(tmp);
+}
+
+int port_selftest_mouse(void)
+{
+    failures = 0;
+    port_mouse_init(); /* already up in a real start; idempotent */
+    test_mapping();
+    test_state_machine();
+    test_pad();
+    test_capture();
+    test_bindings();
+    test_map_pointer();
+    test_script();
+    test_settings();
+    return failures;
+}

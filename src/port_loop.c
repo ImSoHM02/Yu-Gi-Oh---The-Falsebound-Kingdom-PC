@@ -55,6 +55,8 @@
 #include "port_framegen.h"
 #include "port_input.h"
 #include "port_menu.h"
+#include "port_mouse.h"
+#include "port_mouse_game.h"
 #include "port_screenshot.h"
 #include "port_time.h"
 #include "port_vi.h"
@@ -401,6 +403,7 @@ int port_loop_pump_events(void)
     for (; event != NULL && event->type != AURORA_NONE; ++event) {
         port_display_handle_event(event); /* Alt+Enter / F11, window moves and resizes */
         port_menu_handle_event(event);    /* the menu's toggle key */
+        port_mouse_handle_event(event);   /* the pointer leaving the window */
         switch (event->type) {
         case AURORA_EXIT:
             g_window_closed = 1;
@@ -511,6 +514,7 @@ int port_run_game(const PortRunOptions* opt)
         /* Scripted input (--input-script) goes in below PADRead, at the PAD source, before the game reads the pads. */
         port_input_begin_frame(game_frame);
         port_autoplay_frame(game_frame); /* --autoplay: a controller process answers with the pad (dev tool, off by default) */
+        port_mouse_game_begin_tick(game_frame); /* the mouse: this tick's buttons, wheel and drag (port_mouse.h), added to the pad by port_PADRead */
         if (opt->debug_models) {
             port_debug_models_frame(game_frame);
         }
@@ -597,6 +601,7 @@ int port_run_game(const PortRunOptions* opt)
                 fn_8009D854(1);
                 disc_error = 1;
             } else if (fn_80094460(0)) {
+                port_mouse_game_hover(game_frame); /* menus that follow the pointer: the item under it is selected before the scene reads it */
                 fn_8009C268(); /* scene update */
                 gx_sync(game_frame, "scene update");
             }

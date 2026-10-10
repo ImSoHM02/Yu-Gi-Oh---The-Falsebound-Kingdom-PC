@@ -153,6 +153,34 @@ class Game:
         self.frames += 1
         return self.next_state()
 
+    # ---- the mouse (port/docs/mouse.md): injected through Aurora's input router, taken with the next frame's PAD line -----------
+    def mouse(self, x, y):
+        """The mouse goes to a point of the game's view space: x -320..320 across the 4:3 picture (wider on a widescreen display), y 240
+        at the top and -240 at the bottom."""
+        self.pending.append('MOUSE %g %g' % (x, y))
+
+    def mouse_pm(self, x, y):
+        """The mouse goes to a point of the window in thousandths (0..1000 across and down)."""
+        self.pending.append('MOUSEPM %d %d' % (x, y))
+
+    def mbtn(self, button, down):
+        """A mouse button goes down (1) or up (0): 1 left, 2 middle, 3 right."""
+        self.pending.append('MBTN %d %d' % (button, 1 if down else 0))
+
+    def click(self, button=1, hold=2, after=0):
+        """A click: the button is down for `hold` frames, then `after` frames of nothing."""
+        self.mbtn(button, True)
+        s = self.step('')
+        for _ in range(max(0, hold - 1)):
+            s = self.step('')
+        self.mbtn(button, False)
+        s = self.step('')
+        return self.hold('', after) if after else s
+
+    def wheel(self, notches):
+        """The wheel turns: positive is away from the user (zoom in)."""
+        self.pending.append('WHEEL %g' % notches)
+
     # ---- helpers ------------------------------------------------------------------------------------------------------
     def shot(self, path):
         self.pending.append('SHOT ' + path)

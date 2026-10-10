@@ -13,7 +13,7 @@
 #include <windows.h>
 #endif
 
-#define MAX_SETTINGS 192 /* display, audio and menu settings plus the 40-odd key and pad bindings of the controls tab */
+#define MAX_SETTINGS 224 /* display, audio, menu and mouse settings plus the 40-odd key and pad bindings of the controls tab */
 #define MAX_PENDING 192
 #define STR_MAX 1024 /* a string setting: up to 1023 characters (mods.order lists every mod folder) */
 

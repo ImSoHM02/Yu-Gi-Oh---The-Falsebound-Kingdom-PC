@@ -65,6 +65,7 @@ int port_selftest_display(void);
 int port_selftest_framegen(void);
 /* The input part (port_selftest_input.c) and the host audio part (port_selftest_snd.cpp). */
 int port_selftest_input(void);
+int port_selftest_mouse(void); /* port_selftest_mouse.c */
 int port_selftest_snd(void);
 
 /* The model archive part (port_selftest_model.c); returns the failure count. */
