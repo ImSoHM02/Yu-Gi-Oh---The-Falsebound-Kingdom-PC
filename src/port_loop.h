@@ -35,6 +35,10 @@ int port_loop_pump_events(void);
 /* 1 while Aurora is paused (the window lost focus or is minimised): the game does not advance. */
 int port_loop_suspended(void);
 
+/* Effect gallery (port_fx_gallery.c, PORT_FX_GALLERY): called at the start of every game frame; the shot is taken after the frame. */
+void port_fx_gallery_frame(int frame, int scene);
+const char* port_fx_gallery_shot_due(int frame);
+
 /* Number of the game frame being run (0 before the loop starts). Read by trace output that wants to say when. */
 extern int g_port_game_frame;
 

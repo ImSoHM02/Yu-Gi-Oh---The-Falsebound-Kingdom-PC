@@ -1,0 +1,152 @@
+/*
+ * Effect gallery (developer tool, port/docs/effects.md): runs the decompiled effect modules one after the other inside a
+ * battle and takes screenshots, so every module can be looked at and a crash names the module.
+ *
+ *   PORT_FX_GALLERY=<dir>        turn it on; screenshots go to <dir>/<module>_<n>.png (Windows only)
+ *   PORT_FX_GALLERY_MODS=b012,z310   only these modules (default: every module in the table)
+ *   PORT_FX_GALLERY_FIRST=<n>    start at the n-th module of the list (resume after a crash)
+ *   PORT_FX_GALLERY_ARGS=<b>,<c> the two target masks passed as arg_b and arg_c (hex; bit side * 8 + monster; default 100,1)
+ *   PORT_FX_GALLERY_ARG=<n>      the creation argument (the effect variant, default 0)
+ *   PORT_FX_GALLERY_MAX=<n>      most game frames one module may run (default 400)
+ *
+ * It waits for a battle (scene 3) that has run for a while, runs each module when no effect is running, takes shots 12, 30 and
+ * 60 frames after the start and prints one line per module: how it started, how many entry calls it took to finish and why.
+ * Use it with the battle demo (PORT_SEED=<n>, PORT_TURBO=1, --frames). The module's start goes through the game's own
+ * loader calls (fn_800A90AC, fn_800A8D74), the same as the battle's.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <game/effect_module.h>
+#include <game/sys_init.h>
+
+#include "effect_modules.h"
+#include "port_loop.h"
+#include "port_screenshot.h"
+
+#define SHOT_COUNT 3
+static const int shot_after[SHOT_COUNT] = { 12, 30, 60 };
+
+static int gallery_ready;
+static const char* gallery_dir;
+static int next_module; /* index into the list */
+static int list_count;
+static const PortEffectModule* list[256];
+static int arg_b = 0x100, arg_c = 0x1, arg_create, max_frames = 400;
+static int scene3_since = -1;
+
+static int running_slot = -1;
+static int running_index = -1;
+static int start_frame;
+static int pending_shots;
+
+static void gallery_init(void)
+{
+    const char* v;
+    const char* mods = getenv("PORT_FX_GALLERY_MODS");
+    int i;
+
+    gallery_ready = 1;
+    gallery_dir = getenv("PORT_FX_GALLERY");
+    if (gallery_dir == NULL || gallery_dir[0] == '\0') {
+        gallery_dir = NULL;
+        return;
+    }
+    for (i = 0; i < port_effect_module_count && list_count < 256; i++) {
+        const PortEffectModule* m = &port_effect_module_table[i];
+
+        if (mods != NULL && mods[0] != '\0') {
+            const char* p = strstr(mods, m->name);
+
+            if (p == NULL || (p != mods && p[-1] != ',')) {
+                continue;
+            }
+        }
+        list[list_count++] = m;
+    }
+    if ((v = getenv("PORT_FX_GALLERY_FIRST")) != NULL) {
+        next_module = atoi(v);
+    }
+    if ((v = getenv("PORT_FX_GALLERY_ARGS")) != NULL) {
+        sscanf(v, "%x,%x", (unsigned*)&arg_b, (unsigned*)&arg_c);
+    }
+    if ((v = getenv("PORT_FX_GALLERY_ARG")) != NULL) {
+        arg_create = atoi(v);
+    }
+    if ((v = getenv("PORT_FX_GALLERY_MAX")) != NULL) {
+        max_frames = atoi(v);
+    }
+    printf("[fxgallery] %d modules, first %d, masks b=%X c=%X, create argument %d, into %s\n", list_count, next_module, arg_b, arg_c,
+           arg_create, gallery_dir);
+}
+
+void port_fx_gallery_frame(int frame, int scene)
+{
+    if (!gallery_ready) {
+        gallery_init();
+    }
+    if (gallery_dir == NULL) {
+        return;
+    }
+    if (scene != 3) {
+        scene3_since = -1;
+        if (running_slot >= 0) {
+            printf("[fxgallery] %s: the battle ended while it ran\n", list[running_index]->name);
+            running_slot = -1;
+        }
+        return;
+    }
+    if (scene3_since < 0) {
+        scene3_since = frame;
+    }
+    if (running_slot >= 0) {
+        /* still running? the loader frees the slot when the entry returns 5 */
+        if (fn_800A8750(running_slot) < 0 || fn_800A88F0(running_slot) == 0) {
+            printf("[fxgallery] %s: finished after %d frames\n", list[running_index]->name, frame - start_frame);
+            running_slot = -1;
+        } else if (frame - start_frame >= max_frames) {
+            printf("[fxgallery] %s: still running after %d frames, stopped\n", list[running_index]->name, max_frames);
+            fn_800A8A7C(running_slot);
+            running_slot = -1;
+        }
+        return;
+    }
+    if (next_module >= list_count || frame - scene3_since < 240 || fn_800A87E4(-1, -1) != 0) {
+        return;
+    }
+    {
+        const PortEffectModule* m = list[next_module];
+        int slot;
+
+        running_index = next_module++;
+        fn_800A90AC(m->kind, m->id, 1, 0);
+        slot = fn_800A8D74(m->kind, m->id, arg_create, arg_b, arg_c);
+        start_frame = frame;
+        pending_shots = 0;
+        if (slot < 0) {
+            printf("[fxgallery] %s: finished inside the start call (the create call returned 5)\n", m->name);
+            return;
+        }
+        running_slot = slot;
+        printf("[fxgallery] %s: started in slot %d at frame %d\n", m->name, slot, frame);
+    }
+}
+
+const char* port_fx_gallery_shot_due(int frame)
+{
+    static char path[600];
+    int i;
+
+    if (gallery_dir == NULL || running_slot < 0) {
+        return NULL;
+    }
+    for (i = 0; i < SHOT_COUNT; i++) {
+        if (frame - start_frame == shot_after[i] && !(pending_shots & (1 << i))) {
+            pending_shots |= 1 << i;
+            snprintf(path, sizeof(path), "%s/%s_%d.png", gallery_dir, list[running_index]->name, i + 1);
+            return path;
+        }
+    }
+    return NULL;
+}

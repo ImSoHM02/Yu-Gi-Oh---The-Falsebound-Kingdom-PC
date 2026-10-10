@@ -523,6 +523,7 @@ int port_run_game(const PortRunOptions* opt)
         trace_map_ui(game_frame);
         trace_battle(game_frame);
         port_debug_seed(game_frame);
+        port_fx_gallery_frame(game_frame, g_sys.cur_scene); /* PORT_FX_GALLERY: runs the effect modules one by one in a battle */
 
         TRACE0("frame begun");
         disc = fn_8009E018();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */
@@ -723,6 +724,13 @@ int port_run_game(const PortRunOptions* opt)
                 }
             }
             t_last_log = now;
+        }
+        {
+            const char* gallery_shot = port_fx_gallery_shot_due(game_frame);
+
+            if (gallery_shot != NULL) {
+                port_screenshot_png(gallery_shot);
+            }
         }
         while (next_shot < opt->shot_count && opt->shot_frames[next_shot] <= game_frame) {
             if (opt->shot_dir != NULL && opt->shot_frames[next_shot] == game_frame) {
