@@ -1,0 +1,73 @@
+# Known issues (PC port)
+
+Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
+area that fixes it once it is fixed.
+
+## 2026-10-11: Aurora aborts on a depth texture copy when MSAA is on
+
+**What happens.**
+- With `graphics.msaa` at 2x or more (the user had 8x), the game dies in the title's battle demo when the battle effects
+  start.
+- The log ends with `[FATAL: aurora::gfx;Depth tex copies from multisampled EFB targets are not supported]`, raised in
+  Aurora's `lib/gfx/encoding.cpp:264` (`render`, on the render worker thread), which calls `abort`.
+- Reproduced with the user's settings on monitor 2: the game died at game frame 2127. The modules loaded just before were
+  b101, b098, b055, b113 and b067 (`PORT_TRACE_EFFECTS=1`), all in C except the stubs.
+- The same run with `--set graphics.msaa=off` played 150 s of the demo with 29 effect loads and starts and no crash.
+- Frame generation (`graphics.fps`) is not involved.
+
+**Cause.**
+- One of the effect modules (now running in C) copies the depth buffer into a texture (an EFB depth copy, used by the
+  console for screen effects).
+- Aurora cannot copy depth from a multisampled target, and treats it as fatal.
+- The effects tests ran with MSAA off, so they never hit it.
+
+**Workaround.** Set MSAA off: F1, then Graphics, then MSAA off, then restart. Or set `graphics.msaa = off` in
+`yugioh_fk.ini`, or pass `--set graphics.msaa=off`. Another option is `--effects stub` (no effects).
+
+**Fix needed (port).**
+1. Find which module issues the depth copy.
+2. Choose a fix:
+   - resolve the depth copy from sample 0 of the multisampled depth texture (an Aurora change: a small pass that reads
+     `texture_depth_multisampled_2d`);
+   - draw the effect's pass without MSAA;
+   - at the very least, skip the copy with a one-time warning instead of aborting.
+
+**Also check.** Whether the modules that draw a black lower half under a pale sky (b047, b049, b050, b111, b112, b113,
+`port/docs/effects.md`) use the same depth copy; b113 was among the modules loaded here.
+
+## 2026-10-11: crash reports are lost when the game is started from Explorer
+
+**What happens.** `port/src/crash_handler.c` prints its report (exception, address, symbolised stack) to stderr only.
+The exe is a GUI-subsystem program, so when it is started from Explorer or a shortcut, stderr goes nowhere and a crash
+leaves no trace.
+
+**Workaround.** Start it from a Command Prompt with stderr redirected to a file, for example
+`yugioh_fk.exe --disc "<iso>" 2> crash.txt`.
+
+**Fix needed (port, small).** Also write the report to a file: next to the exe, or in the card/user folder, for example
+`crash-<date>.txt`. The settings menu could offer "open last crash report".
+
+## 2026-10-11: night castle arena: scenery beyond the parapet draws solid black (unconfirmed)
+
+**What happens.**
+- The user's screenshot of the battle demo, on a castle rooftop at night with Harpie Ladies against a warrior team:
+  - the near parapet and the stone floor are lit and textured;
+  - the castle walls, towers and buildings beyond the parapet are solid black silhouettes against the starry sky;
+  - a lit window on the tower shows.
+- Settings in that shot: wide aspect, 4x internal resolution, 30 fps, MSAA 8x.
+
+**Unknown.**
+- This may be correct: night fog with a black fog colour (`fog.c`), with the sky drawn without fog.
+- Or it may be missing lighting or missing textures on that arena's scenery.
+- The Dolphin reference shots (`%LOCALAPPDATA%/Temp/ps/reference/dolphin_frames/`) only cover daytime arenas: the mountain
+  and the beach.
+
+**Next step.**
+1. Find the arena and time of day: `PORT_SEED=<n>` prints mission, time of day and arena (`port/docs/lighting.md`).
+2. Compare with the console. This needs Dolphin cleared for monitor 2 (`CLAUDE.md`) or another console capture.
+3. If the console shows the walls, trace the scenery's fog and light state with `PORT_TRACE_GX3D`.
+
+**Not issues in the same shot.**
+- The two logos (top left and bottom right) are drawn by the console's battle demo too.
+- The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art (see the HD texture packs idea in
+  `port/docs/tool-ideas.md`).
