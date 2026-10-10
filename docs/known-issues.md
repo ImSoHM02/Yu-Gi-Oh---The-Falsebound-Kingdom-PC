@@ -62,10 +62,24 @@ leaves no trace.
 - The Dolphin reference shots (`%LOCALAPPDATA%/Temp/ps/reference/dolphin_frames/`) only cover daytime arenas: the mountain
   and the beach.
 
+**Lead from the game's data (2026-10-11).**
+- The arena table's fog (`ArenaDef.env[story]`, `scene_def.h`, read from the user's DOL) gives every night preset a fog
+  colour of near black or very dark navy.
+- Examples: arena 0 `(0,0,23)` from 0 to 5500, arena 2 `(0,0,13)` 0-6000, arena 6 `(7,5,23)` 0-5000, arena 16
+  `(0,0,23)` 0-6500.
+- So far scenery at night is meant to sink into a near-black fog.
+- The open question is only whether the PC fogs it too strongly. That would mean Aurora's fog range or fog type does not
+  follow the GX formula, or the night lights are missing.
+
 **Next step.**
 1. Find the arena and time of day: `PORT_SEED=<n>` prints mission, time of day and arena (`port/docs/lighting.md`).
-2. Compare with the console. This needs Dolphin cleared for monitor 2 (`CLAUDE.md`) or another console capture.
-3. If the console shows the walls, trace the scenery's fog and light state with `PORT_TRACE_GX3D`.
+2. Draw the same frame with fog off (a port debug switch) to see whether the walls are lit and textured underneath.
+   - If they are, compare Aurora's fog value at the walls' depth with the GX formula for that fog type and range. This
+     is arithmetic and needs no emulator.
+   - If they are not, trace the night lights.
+3. To settle it, compare with the console. This needs Dolphin cleared for monitor 2 (`CLAUDE.md`) or another console
+   capture.
+4. If the console shows the walls, trace the scenery's fog and light state with `PORT_TRACE_GX3D`.
 
 **Not issues in the same shot.**
 - The two logos (top left and bottom right) are drawn by the console's battle demo too.
