@@ -479,10 +479,10 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
         size_t pi;
 
         /* a folder named like an archive holds its records directly; deeper, the path would need a folder where the disc has a file */
-        for (pi = 0; key[pi] != ' '; pi++) {
+        for (pi = 0; key[pi] != '\0'; pi++) {
             if (key[pi] == '/') {
                 memcpy(prefix, key, pi);
-                prefix[pi] = ' ';
+                prefix[pi] = '\0';
                 if (port_layout_find(prefix) != NULL) {
                     mod_msg(m, 2, "files/%s: inside the folder %s, which stands for the archive: its record files go directly in it", rel,
                             prefix);
