@@ -31,6 +31,8 @@
  *                        runs use it so that they never touch a real save. Created if missing.
  *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or $PORT_SETTINGS).
  *   --mute               no audio output (same as PORT_AUDIO=0). The mixer still runs when a dump is requested.
+ *   --effects c|stub     run the decompiled effect modules (default) or stub every effect (effects.mode, PORT_EFFECTS;
+ *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; port/docs/effects.md).
  *   --mods-dir <dir>     folder of mods instead of 'mods' next to the executable (mods.dir, PORT_MODS_DIR; port/docs/mods.md).
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
@@ -49,6 +51,7 @@
 #include "port_audio.h"
 #include "port_autoplay.h"
 #include "port_card.h"
+#include "effect_modules.h"
 #include "port_display.h"
 #include "port_framegen.h"
 #include "port_input.h"
@@ -132,6 +135,7 @@ int main(int argc, char* argv[])
     port_input_define_settings();
     port_menu_define_settings();
     port_mods_define_settings();
+    port_effects_define_settings();
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {
             port_settings_set_path(argv[i + 1]);
@@ -146,6 +150,17 @@ int main(int argc, char* argv[])
             char err[200];
 
             port_settings_set_text("mods.enabled", "false", PORT_SETTING_FROM_ENV, err, (int)sizeof(err));
+        }
+    }
+    {
+        const char* fx_env = getenv("PORT_EFFECTS"); /* PORT_EFFECTS=c|stub (the key's own variable is PORT_EFFECTS_MODE) */
+
+        if (fx_env != NULL && fx_env[0] != '\0') {
+            char err[200];
+
+            if (!port_settings_set_text("effects.mode", fx_env, PORT_SETTING_FROM_ENV, err, (int)sizeof(err))) {
+                fprintf(stderr, "%s\n", err);
+            }
         }
     }
 
@@ -211,6 +226,10 @@ int main(int argc, char* argv[])
             set_cli("mods.enabled", "false");
         } else if (strcmp(argv[i], "--mods-dir") == 0 && i + 1 < argc) {
             if (!set_cli("mods.dir", argv[++i])) {
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--effects") == 0 && i + 1 < argc) {
+            if (!set_cli("effects.mode", argv[++i])) {
                 return 2;
             }
         } else if (strcmp(argv[i], "--hud-anchor") == 0 && i + 1 < argc) {

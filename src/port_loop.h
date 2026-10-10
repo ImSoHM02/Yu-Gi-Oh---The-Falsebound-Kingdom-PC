@@ -35,6 +35,9 @@ int port_loop_pump_events(void);
 /* 1 while Aurora is paused (the window lost focus or is minimised): the game does not advance. */
 int port_loop_suspended(void);
 
+/* Number of the game frame being run (0 before the loop starts). Read by trace output that wants to say when. */
+extern int g_port_game_frame;
+
 /* Runs the game: game_init(), then one iteration of the original loop per displayed frame. Returns when the
  * window is closed or a limit of `opt` is reached; the process exit code (0 = ran to a limit or was closed). */
 int port_run_game(const PortRunOptions* opt);
@@ -48,6 +51,8 @@ void port_debug_models_3d(void);
 
 /* Checks the host DVD loader and the effect stub against the game's own entry points; returns the failure count. */
 int port_selftest(void);
+/* The decompiled effect modules (port_selftest_effects.c): the module table, work sizes, a scripted effect, every module. */
+int port_selftest_effects(void);
 /* The TPL part of it (port_selftest_tpl.c); returns the failure count. */
 int port_selftest_tpl(void);
 /* The display part: the settings store and the HUD anchoring rule (port_selftest_display.c). */

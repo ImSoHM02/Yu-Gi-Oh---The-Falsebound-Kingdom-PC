@@ -13,6 +13,7 @@
 #include <game/gxstate.h>
 #include <game/sys_init.h>
 
+#include "effect_modules.h"
 #include "port_menu.h"
 
 static int failures;
@@ -92,6 +93,8 @@ static void test_effects(void)
 {
     int slot;
 
+    g_port_effects_force_stub = 1; /* the stub's behaviour: module b005 may have C one day */
+    fn_800A95EC(0, 5);
     check(fn_800A90AC(0, 5, 1, 0) == 1, "effect module load request is accepted");
     check(fn_800A9700(0, 5, EFFECT_MODULE_LOADING) == NULL, "module is never in the LOADING state");
     check(fn_800A9504(0, 5) != NULL, "module (0, 5) is available at once");
@@ -103,6 +106,7 @@ static void test_effects(void)
     check(fn_800A93E0(-1, -1) >= 0 && fn_800A9700(0, 5, EFFECT_MODULE_IDLE) != NULL, "unused module goes IDLE (fn_800A93E0)");
     fn_800A8D9C(-1, -1);
     check(fn_800A95EC(0, 5) == 1 && fn_800A9504(0, 5) == NULL, "module can be unloaded");
+    g_port_effects_force_stub = 0;
 }
 
 /*
@@ -207,6 +211,7 @@ int port_selftest(void)
     failures = 0;
     test_dvd();
     test_effects();
+    failures += port_selftest_effects(); /* port_selftest_effects.c */
     test_prims();
     failures += port_selftest_tpl(); /* port_selftest_tpl.c */
     failures += port_selftest_model(); /* port_selftest_model.c */

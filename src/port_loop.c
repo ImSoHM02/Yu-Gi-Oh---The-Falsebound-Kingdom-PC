@@ -424,6 +424,8 @@ int port_loop_suspended(void)
     return g_suspended;
 }
 
+int g_port_game_frame; /* the game frame being run (port_loop.h), for trace lines */
+
 int port_run_game(const PortRunOptions* opt)
 {
     int snapshot_valid = 0; /* the previous frame was captured into the snapshot texture */
@@ -486,6 +488,7 @@ int port_run_game(const PortRunOptions* opt)
             break;
         }
         port_display_set_scene(g_sys.cur_scene);
+        g_port_game_frame = game_frame;
         port_display_begin_frame(game_frame); /* settings that changed since the last frame (fullscreen, window size, aspect mode) */
         if (port_loop_suspended()) {
             /* Window minimised or Aurora paused: the game does not advance. */

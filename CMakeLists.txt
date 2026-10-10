@@ -163,6 +163,40 @@ set_source_files_properties(${SOUND_WRAPPERS} PROPERTIES OBJECT_DEPENDS "${GEN_D
 target_compile_options(decomp_sound PRIVATE $<$<BOOL:${MSVC}>:/clang:-Wno-c++11-narrowing>)
 
 # ---------------------------------------------------------------------------
+# Effect modules (the REL modules of effect/*_MODULE.MRG, decompiled in src/effect)
+# ---------------------------------------------------------------------------
+# Every module whose C source is complete runs on the host in place of the console's REL image
+# (port/docs/effects.md). The generator (tools/gen_effect_modules.py) decides which modules are complete, writes
+# one wrapper per module that renames the retail entry points `_prolog`/`_epilog`/`_unresolved`, and the
+# (kind, id) table the loader (src/effect_module_host.c) looks modules up in. It runs at configure time, so
+# CMake reconfigures when a module source changes (a module that becomes complete joins the build by itself).
+# The module sources store NULL into the 32-bit prim link slots (`q.hdr.next = NULL`, GfxLink is a u32 on the
+# PC), which clang rejects as an int conversion: the generator checks that every such store is NULL, and the
+# library builds with -Wno-int-conversion (the rest of the decomp has no such flag any more).
+set(EFFECT_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen/effect_modules")
+file(GLOB EFFECT_MODULE_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/effect/*.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${EFFECT_MODULE_SRC}
+             "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_effect_modules.py")
+execute_process(COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_effect_modules.py"
+                --root "${DECOMP_ROOT}" --out "${EFFECT_GEN_DIR}"
+                RESULT_VARIABLE EFFECT_GEN_RESULT ERROR_VARIABLE EFFECT_GEN_LOG)
+if (NOT EFFECT_GEN_RESULT EQUAL 0)
+  message(FATAL_ERROR "gen_effect_modules.py failed:
+${EFFECT_GEN_LOG}")
+endif ()
+message(STATUS "${EFFECT_GEN_LOG}")
+include("${EFFECT_GEN_DIR}/effect_modules.cmake")
+add_library(decomp_effects STATIC ${PORT_EFFECT_WRAPPERS} "${EFFECT_GEN_DIR}/effect_modules_gen.c")
+set_target_properties(decomp_effects PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+target_link_libraries(decomp_effects PUBLIC decomp_env)
+target_include_directories(decomp_effects PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+if (MSVC)
+  target_compile_options(decomp_effects PRIVATE /clang:-Wno-int-conversion "SHELL:/FI \"${CMAKE_CURRENT_SOURCE_DIR}/include/port_effect_prelude.h\"")
+else ()
+  target_compile_options(decomp_effects PRIVATE -Wno-int-conversion "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/include/port_effect_prelude.h\"")
+endif ()
+
+# ---------------------------------------------------------------------------
 # Port-side glue and tests
 # ---------------------------------------------------------------------------
 add_library(port_glue STATIC src/compat.c src/hsd_glue.c src/gx_chan.c src/port_settings.c src/port_card.c src/port_debug.c src/port_display.c src/port_display_gx.c)
@@ -205,7 +239,7 @@ if (AURORA_LIBS)
 endif ()
 
 add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_fifo_tap.cpp src/port_selftest_framegen.c
-                            src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c)
+                            src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_selftest_effects.c src/effect_host.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})
@@ -279,7 +313,7 @@ if (AURORA_LIBS)
   if (WIN32)
     target_link_libraries(yugioh_fk PRIVATE dbghelp)
   endif ()
-  target_link_libraries(yugioh_fk PRIVATE decomp_game decomp_sound port_runtime port_menu port_glue port_sdk port_dol_data ${AURORA_LIBS})
+  target_link_libraries(yugioh_fk PRIVATE decomp_effects decomp_game decomp_sound port_runtime port_menu port_glue port_sdk port_dol_data ${AURORA_LIBS})
   if (MSVC)
     target_link_options(yugioh_fk PRIVATE /errorlimit:0)   # list every unresolved symbol, not the first 20
   endif ()

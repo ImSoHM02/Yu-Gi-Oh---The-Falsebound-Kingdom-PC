@@ -8,33 +8,38 @@
  * whole state machine (module entries FREE/LOADING/LINKED/IDLE, eviction by priority, four effect slots,
  * the command protocol of fn_800A8D9C, argument publishing, delay and pause) with the same API
  * (include/game/effect_module.h), and swaps what a module IS: a table of host function pointers
- * (PortEffectModule) instead of an image in the arena.
+ * (PortEffectModule, effect_modules.h) instead of an image in the arena.
  *
- * STUB: until a module is decompiled, every (kind, id) maps to `stub_module`, whose entry reports
- * "finished" (EFFECT_RESULT_DONE, 5) at once: no OSLink, no DVD read of *_MODULE.MRG. A module is
- * "loaded" the moment it is requested (state LINKED at once, never LOADING). An effect that starts
- * is therefore freed again inside fn_800A8BA8 (its on_end callback runs, the module goes IDLE) and the
- * call returns -1, which is the loader's own "entry function finished at once" result; battle code has
- * an apply-at-once path for it (the effect's visuals and hit animations are lost, the hit applies
- * immediately). Decompiled modules plug in by returning their PortEffectModule from
- * port_effect_module_code().
+ * Which code a module has (port/docs/effects.md):
+ *   - a module whose src/effect/<m>.c is completely in C (tools/gen_effect_modules.py finds them at configure
+ *     time) runs its decompiled code: port_effect_module_table, built from the wrappers in decomp_effects;
+ *   - every other module, and every module that `--effects stub` / PORT_EFFECTS=stub / PORT_EFFECT_STUB=b032,z061
+ *     asks for, is the stub: its entry reports "finished" (EFFECT_RESULT_DONE, 5) at once, the effect is freed
+ *     inside fn_800A8BA8 (its on_end callback runs, the module goes IDLE) and the call returns -1, which is the
+ *     loader's own "entry function finished at once" result; battle code has an apply-at-once path for it (the
+ *     effect's visuals, hit animations and hit sounds are lost, the hit applies immediately).
+ * The choice is made when a module is loaded (fn_800A90AC), so a switch applies to the next load.
  *
- * What is not kept: the arena image slots (game_arena_base + 0xC8000, 16 x 0x8000) are no longer
- * written, the .bss block is never allocated, and fn_800A8F48 (the DVD callback) has nothing to do.
- * The effect work areas (arena + 0x148000, 4 x 0x8000) are still passed to the entry functions.
+ * A module is "loaded" the moment it is requested (state LINKED at once, never LOADING): there is no OSLink
+ * and no DVD read of *_MODULE.MRG. The decompiled modules have no writable statics (every object of
+ * decomp_effects has empty .data and .bss; tools/check_effect_data.py), so the console's "fresh image on each
+ * load" (.data as on disc, .bss zeroed) holds without a copy. What is not kept: the arena image slots
+ * (game_arena_base + 0xC8000, 16 x 0x8000) are no longer written, the .bss block is never allocated, and
+ * fn_800A8F48 (the DVD callback) has nothing to do. The effect work areas (arena + 0x148000, 4 x 0x8000) are
+ * passed to the entry functions as on the console.
  */
 #include <dolphin/os.h>
 #include <game/dvd_file.h>
 #include <game/effect_module.h>
 #include <game/sys_init.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-/* The code of one effect module, as host function pointers (the table that replaces the REL image). */
-typedef struct PortEffectModule {
-    void (*prolog)(void);                  /* first effect of the module starts */
-    void (*epilog)(void);                  /* last effect of the module ended */
-    int (*entry)(void* work, int cmd);     /* EffectCmd protocol: >= 0 create, -1 tick, -2 pause, -3 stop; 5 = done */
-} PortEffectModule;
+#include "effect_modules.h"
+#include "port_debug.h"
+#include "port_loop.h"
+#include "port_settings.h"
 
 static void stub_hook(void)
 {
@@ -47,14 +52,130 @@ static int stub_entry(void* work, int cmd)
     return EFFECT_RESULT_DONE;
 }
 
-static const PortEffectModule stub_module = { stub_hook, stub_hook, stub_entry };
+static const unsigned stub_work_size = 1;
+static const PortEffectModule stub_module = { "stub", -1, -1, stub_hook, stub_hook, stub_entry, &stub_work_size };
 
-/* The code behind module (kind, id). Every module is the stub until it has been decompiled. */
+/* ---- settings and switches -------------------------------------------------------------------------------------- */
+
+static const char* const k_effects_modes[] = { "c", "stub", NULL };
+
+static const PortSettingDef k_effects_settings[] = {
+    { "effects.mode", PORT_SETTING_ENUM, "Effects", "Battle effects", 0, 0.0f, NULL, 0, 1, 0.0f, 0.0f, k_effects_modes,
+      "c: run the decompiled effect modules (every module that is completely in C); stub: every effect finishes at once "
+      "(no visuals, no hit sounds). Applies to the next module load. --effects c|stub, PORT_EFFECTS.", 0 },
+};
+
+void port_effects_define_settings(void)
+{
+    port_settings_define(&k_effects_settings[0]);
+}
+
+/* PORT_EFFECT_STUB=b032,z061: modules forced back to the stub (a bisecting aid). Parsed on first use. */
+#define STUB_LIST_MAX 64
+static char stub_list[STUB_LIST_MAX][8];
+static int stub_list_count;
+static int stub_list_ready;
+
+static void stub_list_parse(void)
+{
+    const char* v = getenv("PORT_EFFECT_STUB");
+
+    stub_list_ready = 1;
+    stub_list_count = 0;
+    while (v != NULL && *v != '\0' && stub_list_count < STUB_LIST_MAX) {
+        size_t n = strcspn(v, ", ;");
+
+        if (n > 0 && n < sizeof(stub_list[0])) {
+            memcpy(stub_list[stub_list_count], v, n);
+            stub_list[stub_list_count][n] = '\0';
+            stub_list_count++;
+        }
+        v += n;
+        while (*v == ',' || *v == ' ' || *v == ';') {
+            v++;
+        }
+    }
+}
+
+static int forced_stub(const char* name)
+{
+    int i;
+
+    if (!stub_list_ready) {
+        stub_list_parse();
+    }
+    for (i = 0; i < stub_list_count; i++) {
+        if (strcmp(stub_list[i], name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+#define EFFECT_TRACE(level) (port_debug(PORT_DBG_TRACE_EFFECTS) >= (level))
+#define FX_PRINT(fmt, ...) printf("[effects] f%d " fmt, g_port_game_frame, __VA_ARGS__) /* f<n>: the game frame it happened in */
+
+static const char kind_letter[] = "bze";
+
+/* "b012" for (0, 12); only for traces. */
+static const char* module_label(int kind, int id)
+{
+    static char buf[4][12];
+    static int next;
+    char* out = buf[next++ & 3];
+
+    snprintf(out, sizeof(buf[0]), "%c%03d", kind >= 0 && kind < 3 ? kind_letter[kind] : '?', id);
+    return out;
+}
+
+/* ---- the module table ------------------------------------------------------------------------------------------- */
+
+const PortEffectModule* port_effect_find(int kind, int id)
+{
+    int i;
+
+    for (i = 0; i < port_effect_module_count; i++) {
+        const PortEffectModule* m = &port_effect_module_table[i];
+
+        if (m->kind == kind && m->id == id) {
+            return m;
+        }
+    }
+    return NULL;
+}
+
+/*
+ * The work area of effect slot j. The console's is game_arena_base + 0x148000 + j * 0x8000. A module keeps pointers to
+ * tables inside its work area in 32-bit members (effect_host.c), so the host's is in the low 4 GB; nothing but the
+ * module looks at the area. The arena's copy is the fallback for the stub, which never touches the area.
+ */
+static u8* slot_work_area(int j)
+{
+    u8* w = (u8*)port_effect_work_area(j);
+
+    return w != NULL ? w : (u8*)((uintptr_t)game_arena_base + 0x148000 + ((uintptr_t)j << 15));
+}
+
+int g_port_effects_force_stub; /* test hook (effect_modules.h): every module loaded now is the stub */
+
+/* The code behind module (kind, id): its decompiled module, or the stub. */
 static const PortEffectModule* port_effect_module_code(int kind, int id)
 {
-    (void)kind;
-    (void)id;
-    return &stub_module;
+    const PortEffectModule* m;
+
+    if (g_port_effects_force_stub || port_settings_get_int("effects.mode") != 0 || !port_effect_low_memory_ok()) {
+        return &stub_module;
+    }
+    m = port_effect_find(kind, id);
+    if (m == NULL || forced_stub(m->name)) {
+        return &stub_module;
+    }
+    if (*m->work_size > EFFECT_WORK_BYTES) {
+        fprintf(stderr, "[effects] %s: work struct is %u bytes on this host, over the %u-byte slot: stubbed\n", m->name,
+                *m->work_size, EFFECT_WORK_BYTES);
+        return &stub_module;
+    }
+    return m;
 }
 
 /* Code of the linked module in each entry of the state (parallel to EffectModuleState.modules). */
@@ -243,6 +364,10 @@ int fn_800A8A7C(int slot)
         OSRestoreInterrupts(level);
         return 0;
     }
+    if (EFFECT_TRACE(1)) {
+        FX_PRINT("end slot %d %s after %u calls (result %d)\n", slot, module_label(s->kind, s->id), (unsigned)s->count,
+               (int)s->result);
+    }
     if (s->on_end != NULL) {
         s->on_end(s->user);
     }
@@ -264,7 +389,6 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
     const PortEffectModule* code;
     int j;
     int result;
-    uintptr_t base2;
 
     if (kind < 0 || kind >= EFFECT_KIND_COUNT) {
         return -1;
@@ -277,9 +401,8 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
         return -1;
     }
     code = module_code[m - g->modules];
-    base2 = (uintptr_t)game_arena_base + 0x148000;
     for (j = EFFECT_SLOT_COUNT - 1; j >= 0; j--, s--) {
-        u8* work = (u8*)(base2 + (j << 15));
+        u8* work = slot_work_area(j);
 
         if (s->state != EFFECT_SLOT_FREE) {
             continue;
@@ -303,11 +426,18 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
         s->result = 0;
         s->on_end = on_end;
         s->user = user;
+        if (EFFECT_TRACE(1)) {
+            FX_PRINT("start slot %d %s (%s) arg %d b 0x%X c 0x%X -> %d\n", j, module_label(kind, id), code->name, arg,
+                   (unsigned)arg_b, (unsigned)arg_c, result);
+        }
         if (result == EFFECT_RESULT_DONE) {
             fn_800A8A7C(j);
             j = -1;
         }
         return j;
+    }
+    if (EFFECT_TRACE(1)) {
+        FX_PRINT("start %s refused: all %d slots busy\n", module_label(kind, id), EFFECT_SLOT_COUNT);
     }
     return -1;
 }
@@ -324,7 +454,7 @@ void fn_800A8D9C(int kind, int id)
     int j;
 
     for (j = 0; j < EFFECT_SLOT_COUNT; j++, s++) {
-        u8* work = (u8*)((intptr_t)game_arena_base + 0x150000 + (j << 15) - 0x8000);
+        u8* work = slot_work_area(j);
         int cmd = -1;
 
         if (s->state == EFFECT_SLOT_RUNNING && (kind < 0 || s->kind == kind) && (id < 0 || s->id == id)) {
@@ -344,6 +474,10 @@ void fn_800A8D9C(int kind, int id)
                     fn_800A8694(s->arg_c);
                     s->result = module_code[m - g->modules]->entry(work, cmd);
                     s->count++;
+                    if (EFFECT_TRACE(2)) {
+                        FX_PRINT("tick slot %d %s cmd %d -> %d (call %u)\n", j, module_label(s->kind, s->id), cmd,
+                               (int)s->result, (unsigned)s->count);
+                    }
                     if (cmd == EFFECT_CMD_PAUSE) {
                         if (s->result == EFFECT_RESULT_DONE) {
                             s->state = EFFECT_SLOT_WAITING;
@@ -408,6 +542,10 @@ int fn_800A90AC(int kind, int id, int priority, int force)
     m->priority = prio;
     m->bss = NULL;
     m->state = EFFECT_MODULE_LINKED;
+    if (EFFECT_TRACE(1)) {
+        FX_PRINT("load %s into entry %d, priority %d%s: %s\n", module_label(kind, id), (int)(m - g->modules), prio,
+               force ? " (forced)" : "", module_code[m - g->modules] == &stub_module ? "stub" : "C");
+    }
     OSRestoreInterrupts(level);
     return 1;
 }
@@ -506,6 +644,9 @@ int fn_800A95EC(int kind, int id)
                 continue;
             }
             fn_800A89F4(m->kind, m->id);
+            if (EFFECT_TRACE(1)) {
+                FX_PRINT("unload %s from entry %d\n", module_label(m->kind, m->id), i);
+            }
             module_code[i] = NULL;
             m->bss = NULL;
             m->kind = EFFECT_KIND_NONE;
