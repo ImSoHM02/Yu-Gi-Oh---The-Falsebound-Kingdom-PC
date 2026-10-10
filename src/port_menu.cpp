@@ -644,6 +644,14 @@ void draw_enhancements_tab()
         ImGui::TextDisabled("Showing %.1f frames per second; the game runs 30 ticks per second.", st.fps);
     }
 
+    section("Battle effects");
+    setting_enum("effects.mode");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("The attack and magic effects of a battle are code in the game's effect modules. Those that have been decompiled "
+                        "run; the others finish at once (no picture, no hit sound). \"stub\" turns all of them off. The choice is made "
+                        "when a battle loads an effect, so it applies from the next effect on. See port/docs/effects.md.");
+    ImGui::PopTextWrapPos();
+
     section("Cheats");
     ImGui::BulletText("Cheats: coming later");
 }

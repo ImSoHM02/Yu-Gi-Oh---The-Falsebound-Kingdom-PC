@@ -410,6 +410,11 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
         if (fn_800A87E4(s->kind, s->id) == 0) {
             code->prolog();
         }
+        if (code != &stub_module && ((uintptr_t)work > 0xFFFFFFFFu || (uintptr_t)work + EFFECT_WORK_BYTES > 0x100000000ull)) {
+            /* The module keeps 32-bit pointers into its work area (port_effect_prelude.h): an area above 4 GB would be truncated. */
+            fprintf(stderr, "[effects] work area %p of slot %d is above 4 GB: effect %s not started\n", (void*)work, j, code->name);
+            return -1;
+        }
         fn_800A86B4(arg_b);
         fn_800A8694(arg_c);
         result = code->entry(work, arg);

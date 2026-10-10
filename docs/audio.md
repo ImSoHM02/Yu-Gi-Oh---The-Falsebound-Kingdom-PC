@@ -306,7 +306,7 @@ sound in the same dump is what the THP comparison above uses (`dspdump.wav` in t
 Not compared with Dolphin: the one-shot sounds (nothing in the idle title plays them), the battle sounds (see below), the
 fade-out (the game's own timing differs between a START press and the idle flow).
 
-## The battle's own sounds are missing, and why
+## The battle's own sounds: back for the decompiled effect modules
 
 The battle demo (idle title) and the first battle play their music and the menu sounds but none of the hit and attack
 sounds that Dolphin makes at every attack (bursts of about 2 s, every 6.7 s in the demo). Those sounds are triggered by
@@ -314,7 +314,10 @@ sounds that Dolphin makes at every attack (bursts of about 2 s, every 6.7 s in t
 slot has an event; `fn_800A88F0` and `fn_800A8750` are in `effect_module.c`, which the port replaces by
 `effect_module_host.c`, where every module is a stub that is finished at once: the condition is never true, the functions are
 never reached, and no cue is played. The six battle banks are loaded (groups 1 to 6) and play when asked (selftest). This
-needs no audio work; it comes back with the effect modules.
+needs no audio work; it came back with the effect modules (2026-10-10, `effects.md`): modules whose C is complete run in a battle, `fn_800A88F0`
+sees their event, and the cues play. The battle demo with `PORT_SEED=1` starts 29 sound voices with the effects on and 2 with `PORT_EFFECTS=stub`; the two
+mixed dumps are identical in 122 of 143 seconds, and in the other 21 (the attacks) the stub run is silent. Attacks whose module is not complete yet are
+still silent.
 
 ## Not verified
 

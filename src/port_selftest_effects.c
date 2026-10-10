@@ -260,9 +260,6 @@ static void test_tex_handles(void)
     int a, b;
     unsigned ha = port_fx_tex_handle(&a), hb = port_fx_tex_handle(&b);
 
-    printf("[selftest] texture handles: a=%08X b=%08X again %08X real(a) %p (&a %p) real(b) %p (&b %p)\n", ha, hb, port_fx_tex_handle(&a),
-           port_fx_tex_real(ha), (void*)&a, port_fx_tex_real(hb), (void*)&b);
-
     check(port_fx_tex_handle(NULL) == 0 && port_fx_tex_real(0) == NULL, "texture handles: NULL is 0 and 0 is NULL");
     check(ha != 0 && hb != 0 && ha != hb && ha < 0x10000000u, "texture handles: distinct, nonzero, 32-bit numbers");
     check(port_fx_tex_handle(&a) == ha && port_fx_tex_real(ha) == &a && port_fx_tex_real(hb) == &b,

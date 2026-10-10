@@ -1,0 +1,296 @@
+# Effect modules on PC
+
+The attacks, spells and hit flashes of a battle are code in 233 relocatable modules (`effect/B_MODULE.MRG`, `Z_MODULE.MRG`). The decomp
+rewrites them as C (`src/effect/<module>.c`, shared bodies in `src/effect/lib`, `docs/effect-lib.md`); the console loads one of them into the arena
+with `OSLink` and calls `prolog`, the effect entry and `epilog` through offsets in its REL header. On the PC the loader is
+`port/src/effect_module_host.c`, and **every module whose C is complete runs its own decompiled code** (104 of the 233 on 2026-10-10: the ones
+`tools/module_bodies.py --status` shows with `none 0`). The others keep the old stub: their entry reports "finished" at once, so the battle
+applies the hit immediately without a picture and without the hit sounds (`fn_800A88F0` is what guards those, `audio.md`).
+
+Verified (everything below with the effects on, muted, `PORT_WINDOW_POS=2080,100`, a scratch card): all 104 modules start, tick and end in a
+real battle without a crash (the gallery); the battle demo over seeds 1 to 12; `playability_flows.py win` (mission 1 won through all its battles,
+33,742 frames); a soak; and the hit sounds are back (29 sound voices against 2 in the same demo). Not compared with Dolphin (see "What is not
+verified").
+
+## Using it
+
+| | |
+|---|---|
+| `--effects c\|stub`, `PORT_EFFECTS=c\|stub`, `--set effects.mode=stub`, Enhancements tab "Battle effects" | the decompiled modules (default) or the stub for every module. Applies to the next module load (a module is chosen when `fn_800A90AC` loads it) |
+| `PORT_EFFECT_STUB=b032,z061` | those modules fall back to the stub (bisecting) |
+| `PORT_TRACE_EFFECTS=1` (Developer tab "Effect modules"; `2` adds every tick) | one line per module load and unload, effect start (slot, module, `C` or `stub`, arguments, result) and end (entry calls), with the game frame: `[effects] f2582 start slot 3 b062 (b062) arg 0 b 0x2 c 0x400 -> 0` |
+| `PORT_FX_GALLERY=<dir>` | developer tool, `port_fx_gallery.c`: runs the modules one by one inside a battle (use the battle demo, `PORT_SEED=<n> PORT_TURBO=1 --frames 150000`), takes three shots each (12, 30 and 60 frames after the start) into `<dir>/<module>_<n>.png` and prints one `[fxgallery]` line per module. `PORT_FX_GALLERY_MODS=b012,z310`, `_FIRST=<n>`, `_ARGS=<b>,<c>` (hex target masks, bit `side * 8 + monster`, default `100,1`), `_ARG=<n>`, `_MAX=<frames>` |
+
+## Design
+
+**Which modules.** `port/tools/gen_effect_modules.py` runs at CMake configure time (so a module that becomes complete joins the build by itself
+when CMake reconfigures; the sources are configure dependencies). A module is complete when every `@text` marker of its source has a definition
+and `_prolog`, `_epilog` and `_unresolved` are defined (the same rule as `module_bodies.py --status`, checked against it on 2026-10-10: 104 and 104;
+it needs no disc). It writes into the build directory:
+
+* `effect/<m>.c`: a wrapper per module that defines `_prolog`, `_epilog` and `_unresolved` as `fxmod_<m>_prolog` and so on and includes
+  `src/effect/<m>.c` (the sources keep the retail names, `include/effect/effect.h`). The shared bodies are `static`; nothing else of the modules is
+  global (`llvm-nm` on the library: only the 312 entry points and constants of the pools). No module has a writable static (every object of the
+  library has an empty `.data` and `.bss`, checked with `llvm-readobj`), so the console's "a fresh image on every load" needs no copy: there is
+  nothing to reset.
+* `effect_modules_gen.c`: the table `{name, kind, id, prolog, epilog, entry, &work_size}` (`port/src/effect_modules.h`). The mapping is the one in
+  `effect_module.c`: kind 0 is `B_MODULE.MRG` (names `b<id>`), kind 1 is `Z_MODULE.MRG` (`z<id>`), kind 2 would be `E_` (no such file on the disc), `id` is
+  the slot number and the 3-digit part of the module name. `work_size` is `sizeof` of the struct that `_unresolved` takes.
+* `effect_layout_asserts.c`: compile-time asserts of the layout rules below (21 pool types with their console sizes, 4-byte texture pointers).
+
+**The loader** keeps `effect_module.c`'s whole state machine and API (it is a transcription: module entries FREE / LINKED / IDLE with eviction by priority,
+four slots, `EFFECT_CMD_*`, the published arguments of `fn_800A8684` / `fn_800A86A4`, delay, pause, `on_end`) and changes what a module is: a
+`PortEffectModule` from the table, or the stub. A module is "loaded" the moment it is requested (no `OSLink`, no read of the `.MRG`, no `.bss`
+block). The prolog runs for the first effect of a module and the epilog (`_epilog` releases the effect's light slots) when its last effect ended,
+as on the console. The work area of slot `j` is the console's `arena + 0x148000 + j * 0x8000` in size and alignment (32 bytes) but lives in the
+low 4 GB (below). The game never looks at the area. A module whose work struct would not fit 0x8000 bytes is refused (stub) with a message;
+the largest is b032 with 0x4128 bytes of 0x8000.
+
+## Layout: the effect structs keep the console layout
+
+**The problem (found with `port/tools/effect_views.py`).** The effect sources were laid out for 32-bit pointers. The work area of a module is seen
+through several struct types at once: the top-level work struct, "host" and "scratch" views made of the few fields a body uses and `u8 padN[]` fillers whose
+sizes are console offsets, and pool entries copied around. A pointer member (`GameTexBuf* tex`, about 750 of them) is 4 bytes there and 8 on x64,
+so two views that do not have the same pointers before a field put that field at different offsets, and one view then reads what the other wrote
+somewhere else. The tool lays the leaves of each cast pair over each other in the console layout (clang's record layouts for i686 and x86_64) and
+checks that they alias at the same byte on x64: **227 of 638 struct views disagreed, in 25 modules** (the grid, chain, beam, funnel, scr and rib
+families: b000, b001, b003, b008, b012, b032, b033, b034, b036, b038, b042, b043, b073, b092, b127, b133 to b135, b139, b146, b156, b170 to b173).
+
+**The fix: no pointer member is 8 bytes.** Every pointer member of an effect struct is 32 bits wide on the PC, so every view has the console's layout
+by construction (and so does every future module, and the literal offsets of the sources hold):
+
+* Texture pointers (the 750): `port/include/port_effect_prelude.h` is force-included before every effect translation unit (not before the game's).
+  After the game headers it does `typedef GameTexBuf __attribute__((address_space(271))) PortFxTexObj; #define GameTexBuf PortFxTexObj`, which is clang's
+  `__ptr32 __uptr`: `GameTexBuf*` is 4 bytes everywhere in the effect sources (members, parameters, locals), stored truncated and loaded
+  zero-extended. **The value is a handle, not an address**: a module gets a texture from `fn_8008FC84` (the asset's `TplDescriptor`) or `fn_8009786C` (a
+  render texture), keeps it, compares it with NULL, copies it and hands it back to the game, never looking inside (checked: no `->` on a texture in
+  `src/effect`). The prelude redirects those functions and the three that consume a texture (`fn_8009F914`, `fn_8009F7DC`, `fn_8009F260`) to
+  inline wrappers that translate with `port_fx_tex_handle` / `port_fx_tex_real` (`effect_host.c`: a table of up to 8192 game pointers, handle =
+  `0x100000 + 16 * index`, not an address that is mapped, so a module that did look inside would fault at once). A number that was never issued
+  becomes NULL, is counted (`port_fx_tex_bad_count`) and printed (the first 8). No source edits.
+* The other pointer members are `u8* table`, `FxHist* hist`, `FxTail2* tails` in `include/effect/lib/fxlib.h` (8 declarations, marked `FX_P32`:
+  `__ptr32 __uptr` under `TARGET_PC`, empty otherwise). They only ever point into the module's own work area (`w->noise`, `w->hist`; `gen_effect_modules.py`
+  checks at configure time that every store into such a member has the form `... = w->...` and fails the configure otherwise), so the work areas are in
+  the low 4 GB.
+
+**How "below 4 GB" is guaranteed, and what happens when it is not.**
+
+* The only real addresses stored in 32-bit members are inside the work areas. They come from one block of 0x40000 bytes that `effect_host.c` reserves at
+  a fixed address between 0x10000000 and 0x70000000 (`VirtualAlloc`, tried in 16 MB steps; the result is checked to end below 0x100000000). The block
+  holds the four slot areas (32-byte aligned, 0x8000 apart) and the self test's private area. If no such address can be had the process prints
+  `[effects] no memory below 4 GB: the decompiled effect modules are not used` and every module is the stub (it fails loudly and safely, it never
+  runs with truncated pointers). `fn_800A8BA8` checks the area again at every effect start and refuses the start (`work area ... is above 4 GB`) if it were not.
+* Texture buffers are not pointees at all: they are handles, so where the game allocates them does not matter (it is above 4 GB; Aurora's MEM1 is a
+  `calloc`).
+* What is not guarded: the compiler truncates a store into a `__ptr32` member without a diagnostic, so a new module that stores some other address
+  into such a member (a stack variable, a table in `.rodata`) would be wrong silently. The configure-time check above catches the forms that exist
+  (`= w->...` only); a new member type needs `FX_P32` and an entry in that check. `effect_layout_asserts.c` fails the build when a documented pool type
+  changes size, and `effect_views.py` (below) when a view disagrees or an effect struct differs between the 32-bit and the 64-bit layout.
+* Portability: `__ptr32` / `__uptr` and address space 271 are Microsoft extensions that clang accepts for x86 targets (here clang-cl) and GCC does not
+  have. A Linux or macOS build with GCC, or macOS on arm64 (no memory below 4 GB: the first 4 GB of a macOS process are reserved), needs another
+  route: either generate the declarations at build time (the member types as `u32` offsets from a base with accessors, about 750 + 8 declarations
+  rewritten by a script, handles for textures as now), or build the effect sources for a 32-bit-pointer data model. Nothing outside `port/` and the
+  eight `FX_P32` declarations depends on it.
+
+## Decomp-side edits (all small; GameCube objects unchanged except where stated)
+
+Checked by compiling every `src/effect/*.c` with the GameCube compiler (`mwcceppc` GC/1.3.2, the flags of `build.ninja`, the main checkout's tools read only,
+`gc_check.sh` in the worker tools) and comparing with the main checkout's objects: **213 of 233 objects are byte-identical**; the 20 that differ are exactly
+the modules that include the three bodies fixed below (none of them is a matched unit: a function that matches could not contain the bug). The decomp
+gate (`python configure.py && ninja`: `main.dol: OK`, `233 files OK`) was not run in this worktree (it has no `orig/` and no compilers; they are in the main
+checkout only), but the module REL files are rebuilt from the original objects of units that are not linked, so the C of those units is not part of it.
+
+| File | Change | Why |
+|---|---|---|
+| `include/effect/lib/fxlib.h` | `FX_P32` macro (`__ptr32 __uptr` under `TARGET_PC`, empty otherwise) on 8 pointer members | 32-bit pointer members on the PC; same text for CodeWarrior |
+| `src/effect/b119.c` | `void* tex[3]` is `GameTexBuf* tex[3]` with three casts at `fn_8008FC84` | b119's own struct held 8-byte texture pointers; same code on the console |
+| `src/effect/lib/prim/fx_blur_step.inc` | `fn_8009786C(3); fn_8009F260(NULL, 0, 1);` is `fn_8009F260(fn_8009786C(3), 0, 1);` | **real bug**: the original passes the result of `fn_8009786C` (still in r3) on to `fn_8009F260`; the C passed NULL. It crashed the host in the first battle of mission 1 (b081), and `equiv_check` had not flagged it. Same asm as before for the console, one `li r3, 0` less |
+| `src/effect/lib/funnel/fx_fn_update.inc` | `FxFnUpdScratch.pad10` 0x1000 -> 0x14D4 | the original frame has 0x14E4 bytes between the scratch (`addi r30, r1, 0x10c`) and the saved registers (`stwu r1, -0x1600`); the bodies it passes the scratch to write that far. A stack-cookie failure on the host (b000, b172, b173) |
+| `src/effect/lib/funnel/fx_beam_step.inc` | `FxBeamScratch.rest` 0x6390 -> 0x63B0 | same, frame `stwu -0x65c0`, scratch at r1 + 0x200, saved registers at 0x65B0 (b008, b133 to b135, b156); the halo view is 0x6398 bytes |
+
+`effect_views.py` lists, besides the views, every cast of a stack object to a bigger view (`OVERRUN RISK`); after the two fixes it reports only
+`fx_fn_update` for `FxFnScratch` (0x2088 bytes, of which only the first 0x1088 are fields: its tail is `pad1088[0x1000]` padding), which is harmless.
+
+## Self tests (`--selftest`)
+
+`port_selftest_effects.c` (all pass; the whole selftest: 0 failures, see the numbers below):
+
+* the module table: not empty, z310 in it, a lookup of a module that is not in C finds nothing, names match `(kind, id)` and archive letter, every entry has
+  its pointers, names and `(kind, id)` and entry points are unique, every work struct fits 0x8000 bytes on the host;
+* texture handles (NULL is 0, distinct, stable, translate back, a number never issued is NULL) and the work areas (all four below 4 GB, 32-byte aligned, 0x8000 apart);
+* a scripted effect through the loader (z310, the black fade): load, start in a slot, the create call clears `{phase, alpha}` in the slot's work area,
+  alpha rises by 8 per tick up to 0x80, then phase 1 and result 1, a pause request is taken and the paused slot still gets its entry call, the console's arena
+  area of the slot is untouched, stopping the slot runs `on_end` once, the module goes idle, linked again, idle, and is unloaded;
+* every module: with the battle's effect textures loaded (`Texture/4_battle/battle_effect.tpl`; without them the chain modules return early from their create
+  call and tick an unset area), a camera, and the prim buffer rewound like a frame start, each module is created, ticked 12 times (or until it ends) and stopped
+  in a private canary-filled work area in the low 4 GB: no crash, nothing written past the 0x8000 bytes, nothing passed to the game that is not a handle
+  it issued. 30 modules touch bytes after the end of their typed work struct (the sub-areas that follow it by design, for example the orb set after the
+  chain top); the highest byte any module touched is 0x4126 (b032).
+
+The existing effect test (the stub) forces the stub for the module it uses, so it keeps its meaning when b005 gets C.
+
+## Tools
+
+* `port/tools/gen_effect_modules.py` (configure time; `--list` prints the complete modules).
+* `port/tools/effect_views.py --build-dir <cmake build dir> [--modules b012 ...] [--jobs 8] [--out report.txt]`: the view check described above, the
+  stack-overrun check, and a layout comparison of every effect struct between i686 and x86_64 (`0 ... differ` is the goal; 104 modules take about 4 minutes
+  on 4 jobs). Run it after the decomp lane completes modules.
+* `PORT_FX_GALLERY` (above) and, in the worker tools folder, `seeds.sh` (battle demo over a range of seeds), `sheets.py` (contact sheets of the gallery shots),
+  `table.py` (the table below from the logs), `wavdiff.py` (two audio dumps second by second), `gc_check.sh` (the GameCube compile comparison).
+
+## Results
+
+| Test | Result |
+|---|---|
+| `--selftest` | 0 failures; the effect part is 36 checks (the whole selftest: 552 checks passed before this branch, 588 now, 0 failures, three runs in a row) |
+| Gallery (`PORT_FX_GALLERY`, battle demo seed 3 and 5, 150,000 frames) | all 104 modules started in a real battle and ended by themselves after 72 to 280 frames (z310 is a fade that never ends: stopped at 400); no crash, no stack-cookie failure; 6 were interrupted when the demo battle ended and re-run |
+| Battle demo seeds 1 to 12 (4,300 frames each, trace on) | no crash; 16 different C modules (b046, b167, b055, b067, b061, b050, b058, b103, b065, b076, b062, b056, b142, b113, b101, b098) and 8 stub modules started, 6 to 10 effect starts per run |
+| `playability_flows.py win` | passes: mission 1 won through its 10 battles into the map of mission 2, 33,742 frames, 65 effect starts from 11 C modules (b038, b039, b054, b061, b064, b066, b073, b081, b103, b144) and 11 stub starts. Before the `fx_blur_step` fix it crashed in the first battle (b081) |
+| Soak (`playability_flows.py soak --frames 40000 --chaos 0.3`, muted, unpaced) | 48,152 frames (29,179 in battles, 10,281 on the map), random input at chance 0.3: no crash, the game is still running; 75 effect starts, 58 of them from C modules (b144, b081, b038, b039, b103, b066, b054, b061, b064, b073) |
+| Hit sounds | the battle demo with `PORT_SEED=1`, `--audio-wav`, C effects against `PORT_EFFECTS=stub`: 29 against 2 sound voices started (`PORT_TRACE_SND=1`); the two dumps are identical in 122 of 143 seconds and the other 21 seconds (seconds 86 to 88, 92 to 97, 113 to 115, 131 to 136, 139 to 141: the attacks) have sound in the C run (rms 1,400 to 8,600) and silence in the stub run. So `fn_800A88F0`'s event and the cues it guards work |
+
+Screenshots: `%LOCALAPPDATA%/Temp/ps/reference/effects_review/` (game content, not committed): `gallery/<module>_<n>.png`, `sheets/sheet_NN.png` (6 modules
+per sheet, three shots each), `c1/` and `s1/` (the demo with C effects and with the stub at the same frames: the C run shows the white impact flash and
+the dust, the stub shows nothing).
+
+## Status per module
+
+"Gallery" is the number of game frames the module ran after its start in the battle gallery before it ended itself. "Play" is how often it started in the
+battle demos, the win flow and the soak (counts of the runs of 2026-10-10; 24 of the 104 modules were seen in play, "not seen" means that only the gallery
+has run it). "Picture" is by eye on the PC against what the module is meant to be (a contact sheet per six modules, no Dolphin): every module draws something
+that looks like an attack effect; the notes list the ones that need another look.
+
+| module | gallery: frames until it ended | seen in play (starts) | picture on PC | note |
+|---|---|---|---|---|
+| b000 | 181 | not seen | effect drawn |  |
+| b001 | 153 | not seen | effect drawn |  |
+| b003 | 233 | not seen | effect drawn |  |
+| b008 | 161 | not seen | effect drawn |  |
+| b012 | 177 | not seen | effect drawn |  |
+| b014 | 120 | not seen | effect drawn |  |
+| b018 | 166 | not seen | effect drawn | first shot: black band under the arena floor (camera at the floor's edge?) |
+| b020 | 119 | not seen | effect drawn |  |
+| b021 | 159 | not seen | effect drawn |  |
+| b024 | 124 | not seen | effect drawn |  |
+| b029 | 178 | not seen | effect drawn |  |
+| b030 | 139 | not seen | effect drawn |  |
+| b032 | 191 | not seen | effect drawn |  |
+| b033 | 193 | not seen | effect drawn |  |
+| b034 | 171 | not seen | effect drawn |  |
+| b036 | 174 | not seen | effect drawn |  |
+| b037 | 144 | not seen | effect drawn |  |
+| b038 | 146 | 16 | effect drawn |  |
+| b039 | 73 | 14 | effect drawn |  |
+| b041 | 150 | not seen | effect drawn |  |
+| b042 | 280 | not seen | effect drawn |  |
+| b043 | 226 | not seen | effect drawn |  |
+| b044 | 98 | not seen | effect drawn |  |
+| b046 | 133 | 9 | effect drawn |  |
+| b047 | 80 | not seen | effect drawn | black ground band in the later shots (camera low over the sand, ground not drawn below the horizon?) |
+| b049 | 80 | not seen | effect drawn | black ground band, as b047 |
+| b050 | 80 | 6 | effect drawn | black ground band, as b047 |
+| b051 | 80 | not seen | effect drawn |  |
+| b052 | 98 | not seen | effect drawn |  |
+| b054 | 82 | 16 | effect drawn |  |
+| b055 | 80 | 7 | effect drawn |  |
+| b056 | 78 | 2 | effect drawn |  |
+| b057 | 94 | not seen | effect drawn |  |
+| b058 | 75 | 8 | effect drawn |  |
+| b059 | 100 | not seen | effect drawn |  |
+| b060 | 128 | not seen | effect drawn |  |
+| b061 | 78 | 17 | effect drawn |  |
+| b062 | 80 | 4 | effect drawn |  |
+| b063 | 80 | not seen | effect drawn |  |
+| b064 | 90 | 5 | effect drawn |  |
+| b065 | 77 | 3 | effect drawn |  |
+| b066 | 76 | 13 | effect drawn |  |
+| b067 | 82 | 6 | effect drawn |  |
+| b068 | 80 | not seen | effect drawn |  |
+| b071 | 82 | not seen | effect drawn |  |
+| b072 | 78 | not seen | effect drawn |  |
+| b073 | 145 | 3 | effect drawn |  |
+| b074 | 130 | not seen | effect drawn |  |
+| b075 | 85 | not seen | effect drawn |  |
+| b076 | 90 | 2 | effect drawn |  |
+| b077 | 103 | not seen | effect drawn |  |
+| b080 | 140 | not seen | effect drawn | no visible change in the three shots (a screen-copy blur: needs a closer look) |
+| b081 | 110 | 15 | effect drawn | blur: the screen-copy path (it crashed on its first real run, fixed: fx_blur_step) |
+| b083 | 78 | not seen | effect drawn |  |
+| b086 | 92 | not seen | effect drawn |  |
+| b087 | 148 | not seen | effect drawn |  |
+| b089 | 118 | not seen | effect drawn |  |
+| b090 | 140 | not seen | effect drawn |  |
+| b092 | 211 | not seen | effect drawn |  |
+| b094 | 110 | not seen | effect drawn |  |
+| b095 | 90 | not seen | effect drawn |  |
+| b098 | 154 | 1 | effect drawn |  |
+| b101 | 147 | 1 | effect drawn |  |
+| b103 | 81 | 13 | effect drawn |  |
+| b104 | 140 | not seen | effect drawn |  |
+| b108 | 102 | not seen | effect drawn |  |
+| b109 | 76 | not seen | effect drawn |  |
+| b111 | 78 | not seen | effect drawn | black ground band and white sky strip (camera low); one shot shows the floor texture stretched |
+| b112 | 72 | not seen | effect drawn | black ground band, as b111 |
+| b113 | 75 | 1 | effect drawn | black ground band, as b111 |
+| b114 | 150 | not seen | effect drawn |  |
+| b116 | 219 | not seen | effect drawn |  |
+| b119 | 185 | not seen | effect drawn | hand-written NonMatching draft: ran (ticks 185), nothing visible in the three shots |
+| b121 | 118 | not seen | effect drawn |  |
+| b127 | 183 | not seen | effect drawn |  |
+| b131 | 90 | not seen | effect drawn |  |
+| b133 | 111 | not seen | effect drawn |  |
+| b134 | 101 | not seen | effect drawn |  |
+| b135 | 171 | not seen | effect drawn |  |
+| b139 | 200 | not seen | effect drawn |  |
+| b140 | 150 | not seen | effect drawn |  |
+| b142 | 154 | 1 | effect drawn |  |
+| b144 | 100 | 20 | effect drawn |  |
+| b145 | 150 | not seen | effect drawn |  |
+| b146 | 175 | not seen | effect drawn |  |
+| b148 | 88 | not seen | effect drawn | last shot an empty forest (the camera left the monsters) |
+| b153 | 171 | not seen | effect drawn |  |
+| b154 | 78 | not seen | effect drawn |  |
+| b155 | 100 | not seen | effect drawn |  |
+| b156 | 141 | not seen | effect drawn |  |
+| b158 | 136 | not seen | effect drawn |  |
+| b165 | 111 | not seen | effect drawn | last shot an empty beach (the camera left the monsters) |
+| b166 | 130 | not seen | effect drawn |  |
+| b167 | 131 | 12 | effect drawn |  |
+| b168 | 131 | not seen | effect drawn |  |
+| b169 | 131 | not seen | effect drawn |  |
+| b170 | 161 | not seen | effect drawn |  |
+| b171 | 161 | not seen | effect drawn |  |
+| b172 | 181 | not seen | effect drawn |  |
+| b173 | 181 | not seen | effect drawn |  |
+| b174 | 80 | not seen | effect drawn |  |
+| b175 | 121 | not seen | effect drawn |  |
+| b176 | 152 | not seen | effect drawn |  |
+| z310 | never ends (fade) | not seen | effect drawn | the black fade never ends by itself (as designed); shown at 400 frames |
+
+## What is not verified
+
+* **Dolphin**: nothing was compared against the console's picture. The Dolphin run needed for it opened its render window and a first-run statistics dialog on
+  the main monitor instead of monitor 2 (its `[Display]` position keys were ignored), so it was stopped after about 15 seconds and not tried again; the frames
+  from the earlier lighting comparison (`reference/dolphin_frames`) show no effects. The picture of each module was judged by eye on the PC only.
+* Timing of a hit against the animation (the effect's apply-at-once path is gone, so the hit now lands when the effect says; looked right in the shots, not measured).
+* The 129 modules that are not complete still run as the stub.
+* Modules with `arg` other than 0 (the gallery starts every module with variant 0 and the masks `0x100` / `0x1`); the battle demos and flows use the real ones.
+* A real mouse or a human at the keyboard: not relevant here; the runs were scripted.
+
+## Open problems for the decomp lane (module, function, symptom, suspected cause)
+
+1. **b047, b049, b050, b111, b112, b113 (and the first shot of b018)**: in the later shots the lower half of the picture is black below a pale horizon line, with
+   cloud puffs over it. Suspected: the effect moves the camera very low (a dash or charge) and the ground is back-face culled, which may be how it looks on the
+   console too (the same `fx_*` sprite bodies, the camera calls in `_unresolved`); compare with Dolphin before touching the C.
+2. **b080** (`fn_204_B78`, `fx_blur_step`, the screen-copy blur): no visible change in the three shots. The code path runs (it crashed before the fix). Check the draw with a
+   closer shot at the middle of the effect.
+3. **b119** (hand-written draft): runs 185 frames, nothing visible in the three shots.
+4. **b148, b165**: the third shot is an empty forest or beach (the camera left the monsters). Probably the effect's own camera move; unchecked.
+5. **Chain modules (b001, b003, b127)**: when `CH_INIT` fails because a texture is missing (the effect texture file is not loaded) the create call still
+   returns 0 and the orb area stays unset, so the first ticks read an uninitialised area. The console has the same code path; it never happens in a battle because the
+   file is loaded. Only the self test hit it.
+6. **`equiv_check` does not see an argument that the original takes from a result left in r3** (the `fx_blur_step` NULL). Worth a pass over the module bodies for
+   calls whose arguments are a literal NULL or 0 right after a call whose result is not used (the same grep found no other site in `src/effect` and `src/game`).
+7. Stack frames of the shared bodies that pass a stack scratch to bigger typed views: `effect_views.py` reports the views, but only a frame size from the asm
+   tells the real size (the two fixed above came from there). Any new body of that shape should be compared with its `stwu` and the `addi rN, r1, K` of the scratch.
+8. The effect texture file is loaded by the battle scene; a module started outside a battle (the gallery needs one) gets NULL textures.

@@ -95,6 +95,29 @@ def check_handles(src_root: Path):
     return bad
 
 
+def check_ptr32_stores(include_root: Path, src_root: Path):
+    """A pointer stored into a 32-bit pointer member (FX_P32 in fxlib.h) has to point into the module's work area (the port keeps
+    the work areas below 4 GB); anything else would be truncated without a diagnostic. The members are found in fxlib.h; every
+    store `x->member = rhs;` in the effect sources must have a right-hand side of the form `w->...` (a part of the work struct)."""
+    names = set()
+    for hdr in (include_root / "effect" / "lib").glob("*.h"):
+        for m in re.finditer(r"FX_P32\s+(\w+)\s*;", hdr.read_text(errors="replace")):
+            names.add(m.group(1))
+    bad = []
+    if not names:
+        return ["no FX_P32 members found in include/effect/lib: the check is stale"]
+    pat = re.compile(r"(?:\.|->)(" + "|".join(sorted(names)) + r")\s*=\s*([^;=]+);")
+    for p in sorted(src_root.rglob("*")):
+        if p.suffix not in (".c", ".inc"):
+            continue
+        for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+            for m in pat.finditer(line):
+                rhs = m.group(2).strip()
+                if not re.fullmatch(r"w->[A-Za-z_][\w\.\[\]]*", rhs):
+                    bad.append(f"{p}:{n}: {line.strip()}")
+    return bad
+
+
 def write_if_changed(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file() and path.read_text() == text:
@@ -136,6 +159,12 @@ def main() -> int:
     bad = check_handles(eff)
     if bad:
         sys.stderr.write("gen_effect_modules: a store into a prim link slot is not NULL (it would be truncated):\n")
+        sys.stderr.write("\n".join(bad[:20]) + "\n")
+        return 1
+
+    bad = check_ptr32_stores(inc, eff)
+    if bad:
+        sys.stderr.write("gen_effect_modules: a pointer stored into a 32-bit member does not point into the work area (it would be truncated):\n")
         sys.stderr.write("\n".join(bad[:20]) + "\n")
         return 1
 
