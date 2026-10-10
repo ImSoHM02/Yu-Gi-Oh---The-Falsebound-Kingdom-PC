@@ -197,14 +197,15 @@ add_custom_target(port_version
   BYPRODUCTS "${VERSION_DIR}/port_version.h"
   COMMENT "Writing port_version.h (git describe)")
 if (AURORA_LIBS)
-  add_library(port_menu STATIC src/port_menu.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp)
+  add_library(port_menu STATIC src/port_menu.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp)
   set_target_properties(port_menu PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
   target_include_directories(port_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${VERSION_DIR}")
   target_link_libraries(port_menu PUBLIC aurora::core)
   add_dependencies(port_menu port_version)
 endif ()
 
-add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_fifo_tap.cpp src/port_selftest_framegen.c)
+add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_fifo_tap.cpp src/port_selftest_framegen.c
+                            src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})

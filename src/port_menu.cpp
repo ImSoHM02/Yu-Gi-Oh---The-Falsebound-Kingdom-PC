@@ -30,6 +30,7 @@
 #include "port_display.h"
 #include "port_input.h"
 #include "port_menu_internal.hpp"
+#include "port_mods.h"
 #include "port_settings.h"
 
 extern "C" void AuroraGetRenderSize(uint32_t* width, uint32_t* height); /* dolphin/gx/GXAurora.h: the content framebuffer */
@@ -647,17 +648,6 @@ void draw_enhancements_tab()
     ImGui::BulletText("Cheats: coming later");
 }
 
-void draw_mods_tab()
-{
-    section("Mods");
-    ImGui::TextDisabled("No mods loaded.");
-    ImGui::Spacing();
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("The mod loader comes later: loose files that override the game's own files first, then data and script "
-                        "mods, then new monsters. Loaded mods will be listed here.");
-    ImGui::PopTextWrapPos();
-}
-
 /* ---- Help / About ---------------------------------------------------------------------------------------------- */
 
 void draw_help_tab()
@@ -729,7 +719,15 @@ void draw_bar()
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Mods")) {
-        ImGui::MenuItem("No mods loaded", nullptr, false, false);
+        PortModIndexInfo live;
+        char text[96];
+
+        if (port_mods_ui_installed(&live) && live.active_mods > 0) {
+            snprintf(text, sizeof(text), "%d mod(s) loaded", live.active_mods);
+        } else {
+            snprintf(text, sizeof(text), "No mods loaded");
+        }
+        ImGui::MenuItem(text, nullptr, false, false);
         ImGui::Separator();
         if (ImGui::MenuItem("Open page")) open_tab(TAB_MODS);
         ImGui::EndMenu();

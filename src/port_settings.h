@@ -29,7 +29,7 @@ typedef enum PortSettingKind {
     PORT_SETTING_INT,    /* min .. max */
     PORT_SETTING_FLOAT,  /* fmin .. fmax */
     PORT_SETTING_ENUM,   /* index into names (stored and written by name) */
-    PORT_SETTING_STRING, /* up to 255 characters */
+    PORT_SETTING_STRING, /* up to 1023 characters */
 } PortSettingKind;
 
 typedef enum PortSettingSource {

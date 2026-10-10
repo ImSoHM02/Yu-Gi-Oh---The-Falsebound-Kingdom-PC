@@ -31,6 +31,8 @@
  *                        runs use it so that they never touch a real save. Created if missing.
  *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or $PORT_SETTINGS).
  *   --mute               no audio output (same as PORT_AUDIO=0). The mixer still runs when a dump is requested.
+ *   --mods-dir <dir>     folder of mods instead of 'mods' next to the executable (mods.dir, PORT_MODS_DIR; port/docs/mods.md).
+ *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
  *                        stereo, 16 bit; valid at any point of the run, also with PORT_TURBO=1 and --mute).
  */
@@ -52,6 +54,7 @@
 #include "port_input.h"
 #include "port_loop.h"
 #include "port_menu.h"
+#include "port_mods.h"
 #include "port_settings.h"
 #include "win_console.h"
 
@@ -128,6 +131,7 @@ int main(int argc, char* argv[])
     port_audio_define_settings();
     port_input_define_settings();
     port_menu_define_settings();
+    port_mods_define_settings();
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {
             port_settings_set_path(argv[i + 1]);
@@ -135,6 +139,15 @@ int main(int argc, char* argv[])
     }
     port_settings_load();
     port_settings_apply_env();
+    {
+        const char* mods_env = getenv("PORT_MODS"); /* PORT_MODS=0: no mods for this run (the key's own variable is PORT_MODS_ENABLED) */
+
+        if (mods_env != NULL && strcmp(mods_env, "0") == 0) {
+            char err[200];
+
+            port_settings_set_text("mods.enabled", "false", PORT_SETTING_FROM_ENV, err, (int)sizeof(err));
+        }
+    }
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--disc") == 0 && i + 1 < argc) {
@@ -192,6 +205,12 @@ int main(int argc, char* argv[])
             }
         } else if (strcmp(argv[i], "--card-dir") == 0 && i + 1 < argc) {
             if (!set_cli("card.dir", argv[++i])) {
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--no-mods") == 0) {
+            set_cli("mods.enabled", "false");
+        } else if (strcmp(argv[i], "--mods-dir") == 0 && i + 1 < argc) {
+            if (!set_cli("mods.dir", argv[++i])) {
                 return 2;
             }
         } else if (strcmp(argv[i], "--hud-anchor") == 0 && i + 1 < argc) {
@@ -278,11 +297,13 @@ int main(int argc, char* argv[])
         aurora_shutdown();
         return 1;
     }
+    port_mods_init(opt.selftest); /* the overlay callbacks, and the mods folder unless this is the self test */
     /* On the console the boot ROM has set up the arena before main(); Aurora does it in OSInit. */
     OSInit();
 
     code = port_run_game(&opt);
     port_menu_shutdown();
+    port_mods_shutdown();
     if (!opt.selftest) {
         port_display_shutdown(); /* writes the settings file; the self test registers settings of its own and must not leave them in the player's file */
     }

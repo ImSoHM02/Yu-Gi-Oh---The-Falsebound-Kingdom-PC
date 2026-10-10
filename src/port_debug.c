@@ -24,6 +24,7 @@ static const PortDebugSwitch k_switches[PORT_DBG_COUNT] = {
     [PORT_DBG_TRACE_BATTLE] = { "PORT_TRACE_BATTLE", "Battle state", "one line whenever the battle state machine or a monster's HP changes", 0, 1 },
     [PORT_DBG_TRACE_MAP] = { "PORT_TRACE_MAP", "Map units, every N frames", "the units on the map every N game frames (0 = off)", 1, 600 },
     [PORT_DBG_TRACE_SND] = { "PORT_TRACE_SND", "Sound driver", "1: voice starts, reads and transfers; 2: also a state dump every 100 AX frames", 1, 2 },
+    [PORT_DBG_TRACE_MODS] = { "PORT_TRACE_MODS", "Mod file hits", "every read served from a mod: whole-file opens and record overlaps", 0, 1 },
 };
 
 static const PortDebugRestartSwitch k_restart[] = {
