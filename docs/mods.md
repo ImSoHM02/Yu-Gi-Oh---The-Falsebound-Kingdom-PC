@@ -10,6 +10,11 @@ Code: `port/src/port_mods.c` (scan, load order, hooks, the menu's back end), `po
 size rules, each row citing the decomp site), `port_mods_fs.c` (link resolution, the self test's helpers), `port_menu_mods.cpp` (the
 Mods tab), `port_selftest_mods.c`, the hook in `dvd_host.c`, `port/tools/make_test_mod.py`. No decomp source is edited.
 
+**Only install mods you trust.** A mod cannot run code, but the game reads its files the way it read the disc: its loaders
+trust what a file says (sizes, counts, offsets inside models, textures, scripts, sound packs and movies). A broken or crafted
+file can crash the game or corrupt its memory. The loader refuses what it can check cheaply (sizes against the game's buffers,
+record room, path escapes, effect code, and every frame of a replacement movie); it cannot check the inside of every format.
+
 ## Quick start (for modders)
 
     <folder of yugioh_fk.exe>/
@@ -56,7 +61,7 @@ game's buffer cannot take:
 | `sd_intr/SECTL.MRG` | the sound interface: the whole file, or one slot by range | the cue array, 256 slots of 0x100 bytes | at most 0x10000 bytes |
 | `Model/MONSTER.MRG`, `Model/SCENE.MRG`, `Texture/*.MRG` (the other six) | by range only: `index << 19` / the event script's offsets / the record's table position | each read has its own fixed size (below) | any size; the records inside are what matters |
 | `sd_intr/grp.pac`, `system.grp`, `sd_strm/str.pac` | the sound driver, by the offsets its own pack headers give | headers go to fixed arrays (0x300 and 0x160 bytes), banks to ARAM | any size, but a replacement must be self-consistent (the driver trusts the header) |
-| `Movie/fka_opmv.thp`, `fka_trial.thp` | the movie player, one frame at a time | the player sizes its 20 frame buffers from the file's own `max_buffer_size` (`thp.c:418`) | any size; not checked, but a header asking for more than the arena has (about 600 KB per frame) would overrun the heap: the original movies use 99 and 115 KB |
+| `Movie/fka_opmv.thp`, `fka_trial.thp` | the movie player, one frame at a time | the player sizes its 20 frame buffers from the file's own `max_buffer_size` (`thp.c:418`) | any size; checked at scan time (`port_mods_check_movie`): the header's planes, 20 frame buffers and 6 audio buffers must fit the arena behind the player (about 13 MB, so about 600 KB per frame; the original movies use 99 and 115 KB), and every frame must fit its buffer and the file, with no more audio samples than the header allows. The picture size inside each frame (Aurora's decoder) is not checked |
 | `effect/B_MODULE.MRG`, `Z_MODULE.MRG` | the effect module loader (the port stubs it) | n/a | **refused**: they are PowerPC code and mods are data only |
 | `opening.bnr` | nothing | n/a | accepted, never read |
 

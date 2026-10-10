@@ -22,6 +22,7 @@
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_misc.h>
 #include <aurora/dvd.h>
+#include <game/thp.h>
 
 #include "port_debug.h"
 #include "port_mods_fs.h"
@@ -362,6 +363,133 @@ static size_t peek_file(const char* path, void* buf, size_t n)
     return got;
 }
 
+/* ---- movie files ------------------------------------------------------------------------------------------------------
+ * The movie player (src/game/thp.c) trusts its file: it carves the three picture planes, 20 frame buffers and 6 audio buffers
+ * out of the game arena behind the MoviePlayer at MOVIE_ARENA_OFFSET with sizes from the file's header (thp.c:415-445), reads
+ * each frame with the size the previous frame names (thp.c:507-531) and decodes as many audio samples as the frame says
+ * (fn_800CB77C). A replacement movie is walked once here, at scan time: one whose buffers would not fit the arena, or whose
+ * frames or sample counts would write past those buffers, is refused. Aurora's THPVideoDecode takes the picture size from the
+ * frame's own data, which is not checked (port/docs/mods.md: only install mods you trust). */
+#define MODS_GAME_ARENA_SIZE 0xD38000u /* game_arena_reserve (src/game/sys_init.c) */
+
+static uint32_t rd_be32(const uint8_t* p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static int read_at(SDL_IOStream* io, uint64_t off, void* buf, size_t n)
+{
+    return SDL_SeekIO(io, (Sint64)off, SDL_IO_SEEK_SET) >= 0 && SDL_ReadIO(io, buf, n) == n;
+}
+
+static uint64_t round32(uint64_t v)
+{
+    return (v + 31) & ~(uint64_t)31;
+}
+
+int port_mods_check_movie(const char* path, uint64_t size, char* why, size_t why_size)
+{
+    SDL_IOStream* io = SDL_IOFromFile(path, "rb");
+    uint8_t hdr[0x30], comp[0x14], b[8 + 4 * 16];
+    uint32_t sizes[16];
+    uint32_t max_buf, max_audio, frames, ncomp, width = 0, height = 0, i, k;
+    uint64_t off, frame_size, need, room, hdr_len;
+    int has_audio = 0;
+    int ok = 0;
+
+    why[0] = '\0';
+    if (io == NULL) {
+        snprintf(why, why_size, "cannot be read");
+        return 0;
+    }
+    if (!read_at(io, 0, hdr, sizeof(hdr)) || memcmp(hdr, "THP\0", 4) != 0 || rd_be32(hdr + 4) != 0x10000) {
+        snprintf(why, why_size, "not a THP 1.0 movie (the player stops on it)");
+        goto out;
+    }
+    max_buf = rd_be32(hdr + 0x08);
+    max_audio = rd_be32(hdr + 0x0C);
+    frames = rd_be32(hdr + 0x14);
+    off = rd_be32(hdr + 0x20);
+    if (!read_at(io, off, comp, sizeof(comp))) {
+        snprintf(why, why_size, "the component table at 0x%llX is past the end", (unsigned long long)off);
+        goto out;
+    }
+    ncomp = rd_be32(comp);
+    if (ncomp == 0 || ncomp > 16) {
+        snprintf(why, why_size, "%u components (the player holds 1 to 16)", ncomp);
+        goto out;
+    }
+    off += sizeof(comp);
+    for (i = 0; i < ncomp; i++) {
+        uint8_t info[12];
+
+        if (comp[4 + i] == 0) {
+            if (!read_at(io, off, info, 8)) {
+                snprintf(why, why_size, "the video information is past the end");
+                goto out;
+            }
+            width = rd_be32(info);
+            height = rd_be32(info + 4);
+            off += 8;
+        } else if (comp[4 + i] == 1) {
+            has_audio = 1;
+            off += 12;
+        } else {
+            snprintf(why, why_size, "component %u has the unknown type %u", i, comp[4 + i]);
+            goto out;
+        }
+    }
+
+    /* the buffers the player carves, against the arena behind the player (thp.c:288 and 415-445) */
+    need = round32((uint64_t)width * height) + 2 * round32((uint64_t)width * height / 4) + MOVIE_READ_BUFS * round32(max_buf) +
+           (has_audio ? MOVIE_AUDIO_BUFS * round32((uint64_t)max_audio * 4) : 0);
+    room = MODS_GAME_ARENA_SIZE - MOVIE_ARENA_OFFSET - round32(sizeof(MoviePlayer));
+    if (width > 0x10000 || height > 0x10000 || need > room) {
+        snprintf(why, why_size, "%ux%u, frames up to %u bytes and %u audio samples need %llu bytes of buffers; the arena has %llu",
+                 width, height, max_buf, max_audio, (unsigned long long)need, (unsigned long long)room);
+        goto out;
+    }
+
+    /* every frame the player reads: its size is named by the previous one, its audio says how many samples it decodes */
+    if (frames > size / 8) {
+        snprintf(why, why_size, "%u frames do not fit a file of %llu bytes", frames, (unsigned long long)size);
+        goto out;
+    }
+    off = rd_be32(hdr + 0x28);
+    frame_size = rd_be32(hdr + 0x18);
+    hdr_len = 8 + 4 * (uint64_t)ncomp;
+    for (i = 0; i < frames; i++) {
+        uint64_t pos;
+
+        if (frame_size < hdr_len || frame_size > max_buf || off + frame_size > size || !read_at(io, off, b, (size_t)hdr_len)) {
+            snprintf(why, why_size, "frame %u (0x%llX bytes at 0x%llX) does not fit its buffer of %u bytes or the file", i,
+                     (unsigned long long)frame_size, (unsigned long long)off, max_buf);
+            goto out;
+        }
+        for (k = 0; k < ncomp; k++) {
+            sizes[k] = rd_be32(b + 8 + 4 * k);
+        }
+        pos = off + hdr_len;
+        for (k = 0; k < ncomp; k++) {
+            if (comp[4 + k] == 1 && has_audio) {
+                uint8_t ah[8];
+
+                if (pos + 80 > off + frame_size || !read_at(io, pos, ah, sizeof(ah)) || rd_be32(ah + 4) > max_audio) {
+                    snprintf(why, why_size, "frame %u: its audio does not fit the frame or has more than %u samples", i, max_audio);
+                    goto out;
+                }
+            }
+            pos += sizes[k];
+        }
+        off += frame_size;
+        frame_size = rd_be32(b);
+    }
+    ok = 1;
+out:
+    SDL_CloseIO(io);
+    return ok;
+}
+
 static void add_file(WalkCtx* c, const char* full, uint64_t size)
 {
     PortMod* m = c->mod;
@@ -507,6 +635,14 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
             }
         } else {
             mod_msg(m, 0, "files/%s: not a file the game reads (yet); it is added to the disc under that name", rel);
+        }
+        if (port_glob_match("movie/*.thp", key)) {
+            char why[256];
+
+            if (!port_mods_check_movie(full, size, why, sizeof(why))) {
+                mod_msg(m, 2, "files/%s: refused movie: %s", rel, why);
+                return;
+            }
         }
         copy_str(e.key, sizeof(e.key), key);
     }

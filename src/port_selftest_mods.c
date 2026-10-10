@@ -811,6 +811,122 @@ static void test_ui(void)
     port_mods_install(NULL);
 }
 
+/* ---- part 6: replacement movies --------------------------------------------------------------------------------------- */
+
+/* A synthetic THP 1.0 file: a 16 x 16 video component, optionally audio, `frames` frames of `frame_size` bytes whose audio
+ * says `samples` samples. Returns its size. */
+static size_t make_movie(uint8_t* f, uint32_t max_buf, uint32_t max_audio, int audio, uint32_t frames, uint32_t frame_size,
+                         uint32_t samples)
+{
+    uint32_t ncomp = audio ? 2 : 1;
+    uint32_t hdr_len = 8 + 4 * ncomp;
+    uint32_t i;
+    uint8_t* p;
+
+    memset(f, 0, 0x60 + (size_t)frames * frame_size);
+    memcpy(f, "THP\0", 4);
+    be32(f + 0x04, 0x10000);
+    be32(f + 0x08, max_buf);
+    be32(f + 0x0C, max_audio);
+    be32(f + 0x14, frames);
+    be32(f + 0x18, frame_size);
+    be32(f + 0x20, 0x30); /* component table */
+    be32(f + 0x28, 0x60); /* first frame */
+    be32(f + 0x30, ncomp);
+    memset(f + 0x34, 0xFF, 16);
+    f[0x34] = 0;
+    be32(f + 0x44, 16);
+    be32(f + 0x48, 16);
+    if (audio) {
+        f[0x35] = 1;
+        be32(f + 0x4C, 2);
+        be32(f + 0x50, 32000);
+        be32(f + 0x54, samples);
+    }
+    for (i = 0; i < frames; i++) {
+        p = f + 0x60 + (size_t)i * frame_size;
+        be32(p, frame_size);     /* the next frame's size */
+        be32(p + 8, 8);          /* video data */
+        if (audio) {
+            be32(p + 12, 80);    /* audio data: its header */
+            be32(p + hdr_len + 8 + 4, samples);
+        }
+    }
+    return 0x60 + (size_t)frames * frame_size;
+}
+
+static void test_movies(void)
+{
+    static uint8_t f[0x60 + 8 * 0x100];
+    char path[900];
+    char why[256];
+    size_t n;
+
+    snprintf(path, sizeof(path), "%s/movie.thp", g_tmp);
+
+    n = make_movie(f, 0x100, 0x100, 1, 4, 0x100, 0x80);
+    put_file("movie.thp", f, n);
+    check(port_mods_check_movie(path, n, why, sizeof(why)) == 1, "movie: a well-formed movie with audio is accepted");
+
+    n = make_movie(f, 0x100, 0x100, 0, 4, 0x100, 0);
+    put_file("movie.thp", f, n);
+    check(port_mods_check_movie(path, n, why, sizeof(why)) == 1, "movie: a well-formed movie without audio is accepted");
+
+    n = make_movie(f, 0x100000, 0x100, 1, 4, 0x100, 0x80);
+    put_file("movie.thp", f, n);
+    check(port_mods_check_movie(path, n, why, sizeof(why)) == 0 && strstr(why, "arena") != NULL,
+          "movie: 20 frame buffers of 1 MB do not fit the arena: refused");
+
+    n = make_movie(f, 0x80, 0x100, 1, 4, 0x100, 0x80);
+    put_file("movie.thp", f, n);
+    check(port_mods_check_movie(path, n, why, sizeof(why)) == 0 && strstr(why, "frame 0") != NULL,
+          "movie: a frame larger than the header's largest frame is refused");
+
+    n = make_movie(f, 0x100, 0x100, 1, 4, 0x100, 0x80);
+    put_file("movie.thp", f, n - 0x80);
+    check(port_mods_check_movie(path, n - 0x80, why, sizeof(why)) == 0 && strstr(why, "frame 3") != NULL,
+          "movie: a frame past the end of the file is refused");
+
+    n = make_movie(f, 0x100, 0x100, 1, 4, 0x100, 0x80);
+    be32(f + 0x60 + 0x100 + 0x100, 0x200); /* frame 2 names a frame 3 larger than the largest */
+    put_file("movie.thp", f, n);
+    check(port_mods_check_movie(path, n, why, sizeof(why)) == 0 && strstr(why, "frame 3") != NULL,
+          "movie: a frame size named by the previous frame is checked too");
+
+    n = make_movie(f, 0x100, 0x100, 1, 4, 0x100, 0x200);
+    put_file("movie.thp", f, n);
+    check(port_mods_check_movie(path, n, why, sizeof(why)) == 0 && strstr(why, "samples") != NULL,
+          "movie: audio with more samples than the header's buffers is refused");
+
+    n = make_movie(f, 0x100, 0x100, 1, 4, 0x100, 0x80);
+    be32(f + 0x30, 17);
+    put_file("movie.thp", f, n);
+    check(port_mods_check_movie(path, n, why, sizeof(why)) == 0, "movie: more than 16 components is refused");
+
+    n = make_movie(f, 0x100, 0x100, 1, 4, 0x100, 0x80);
+    f[0] = 'X';
+    put_file("movie.thp", f, n);
+    check(port_mods_check_movie(path, n, why, sizeof(why)) == 0, "movie: a file without the THP magic is refused");
+
+    /* the scan refuses a bad movie and keeps a good one */
+    {
+        PortModScan* scan;
+        int pos;
+
+        n = make_movie(f, 0x100000, 0x100, 1, 4, 0x100, 0x80);
+        put_file("movmods/badmovie/files/Movie/fka_opmv.thp", f, n);
+        n = make_movie(f, 0x100, 0x100, 1, 4, 0x100, 0x80);
+        put_file("movmods/goodmovie/files/Movie/fka_opmv.thp", f, n);
+        snprintf(path, sizeof(path), "%s/movmods", g_tmp);
+        scan = port_mods_scan(path);
+        pos = find_mod(scan, "badmovie");
+        check(pos >= 0 && has_message(scan, pos, 2, "refused movie"), "movie: the scan refuses a movie whose buffers do not fit");
+        pos = find_mod(scan, "goodmovie");
+        check(pos >= 0 && !has_message(scan, pos, 2, "refused movie"), "movie: the scan keeps a well-formed movie");
+        port_mods_scan_free(scan);
+    }
+}
+
 int port_selftest_mods(void)
 {
     char tmp[300];
@@ -831,6 +947,7 @@ int port_selftest_mods(void)
     test_scan_and_order();
     test_loader();
     test_ui();
+    test_movies();
     port_layouts_test_clear();
 
     port_fs_remove_tree(g_tmp);

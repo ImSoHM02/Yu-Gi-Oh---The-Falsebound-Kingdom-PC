@@ -124,6 +124,10 @@ const char* port_mods_live_record_mod(const char* game_path, uint32_t record);
  * component that ends in a dot or a space. */
 int port_mods_rel_path_ok(const char* rel);
 
+/* A replacement movie (a .thp file under Movie/) at scan time: 1 when the player's buffers fit the arena and every frame and
+ * its audio fit those buffers; 0 and the reason in `why` otherwise (the movie player trusts its file, see port_mods.c). */
+int port_mods_check_movie(const char* path, uint64_t size, char* why, size_t why_size);
+
 /* ---- the menu's view (port_menu_mods.cpp) -------------------------------------------------------------------------- */
 
 /* The scan the menu shows, in load order (including disabled mods). */
