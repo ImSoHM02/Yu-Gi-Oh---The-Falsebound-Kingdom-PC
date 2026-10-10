@@ -12,8 +12,8 @@ Mods tab), `port_selftest_mods.c`, the hook in `dvd_host.c`, `port/tools/make_te
 
 ## Quick start (for modders)
 
-    yugioh_fk.exe/                      (or the folder you pass with --mods-dir)
-      mods/
+    <folder of yugioh_fk.exe>/
+      mods/                             (or the folder you pass with --mods-dir)
         MyMod/
           mod.ini                       optional: name, author, version, description
           files/                        mirrors the disc
@@ -39,7 +39,7 @@ Mods tab), `port_selftest_mods.c`, the hook in `dvd_host.c`, `port/tools/make_te
 
 `files/<disc path>` replaces the disc's file of that name, **and its size can differ**: the game sees the loose file's length (the
 loader's `DVDFileInfo.length`, `DVDGetLength`), reads past the disc's old end come from the loose file, a shorter file ends sooner.
-A path the disc does not have adds a file (the game only asks for it if something names it; stage 3 uses this for loose-file loads).
+A path the disc does not have adds a file (the game only asks for it if something names it; the loose-file load modes of later stages can use this).
 
 The game reads some files into **fixed buffers** and sizes others from the file. The mod loader knows which (table below; the rules are
 in `port_mods_layouts.c`, `g_rules`, each with its decomp site) and **refuses**, with a message in the log and the Mods tab, a file the
@@ -172,17 +172,50 @@ lookup by path and a walk over the few records of that archive; with no mods ins
 
 * `port/tools/make_test_mod.py --disc <iso> --out <dir> modelswap --from 1 --to 184` writes `modelswap_1_over_184/` (a `mod.ini` and
   `files/Model/MONSTER.MRG/184.dat`: monster 1's model as monster 184's); `pictureswap`, `movie` (a 150 MB replacement for the 21 MB opening
-  movie), `texture` (a damaged `Texture/SYSTEM.MRG`), `all`, `list` (the disc's files). It reads the plain disc image; the output is game
-  content: never commit it.
+  movie), `texture` (a damaged `Texture/SYSTEM.MRG`), `all`, `list` (the disc's files). It reads the plain disc image (`--disc`) or a folder of
+  extracted files (`--files`, for example `orig/GYFEA4/files`; the output is identical); the output is game content: never commit it.
 * `yugioh_fk.exe --selftest --mute --card-dir <scratch> --disc <iso>` runs `port_selftest_mods.c` with synthetic files only (written to the
   system's temp folder and removed): path rules, the layouts against the disc, scan results, load order and conflicts, the bytes of reads
   that straddle records, size rules, a directory link, `--no-mods`, the menu's back end, and the game's own loader against the real disc
   with mods installed (a whole file converted to host order, a size change in both directions, a record of `Texture/MINIMAP.MRG`, an
   appended `SECTL.MRG` record, a new file, and the return to the disc's bytes). The user's own mods folder is not read during the self test.
 
-## Verification
+## Verification (2026-10-10)
 
-(see the end of this file, filled in with the runs of the task)
+Build: `<home>/AppData/Local/Temp/ps/fbks` (x64, clang-cl); the baseline for the comparisons is the same tree built before the
+mod loader. Every run used `PORT_WINDOW_POS=2080,100` (second monitor), a scratch `--card-dir` and no sound device (`--mute`).
+
+| Check | Result |
+|---|---|
+| `--selftest` (`port_selftest_mods.c`, synthetic files only) | 541 checks, **0 failures** (425 before this task, 116 new). Covers the path rules, the layout table against the disc (60 archive layouts, 1,152 records with room: every implied size is the disc file's length, the records tile each file), scan results and refusals, `mod.ini`, a real directory junction that leaves the mod's folder (refused), load order and conflicts in six orders, the bytes of reads over one record, part of one and several (the straddling cases), record zero fill, an appended record, the offset-table archive, `--no-mods`, the menu's back end, and the game's own loader against the real disc: a whole file converted to host float order, a smaller and a larger replacement, a read past the old end, a record of `Texture/MINIMAP.MRG`, an appended `SECTL.MRG` slot (entirely past the disc's end), a file the disc does not have, and the return to the disc's bytes after uninstalling |
+| No mods behave as before | **pixel-identical**: paced (30 Hz), `PORT_SEED=1`, the title at game frames 1000, 1200 and 1400, baseline exe against the new exe with an empty mods folder, with `--no-mods` and with `PORT_MODS=0`: 0 differing pixels in each of the 9 comparisons; three baseline runs agree with each other the same way. Unpaced (`PORT_TURBO=1`) runs of the title are not repeatable in either build (the baseline alone differs from run to run at frame 1000 in 3 of 9 runs, by one step of a fade, and at frames 1200 and 1300 by the blinking PUSH START or a fade step), so the identity was measured paced |
+| Model swap (title) | `Model/MONSTER.MRG/184.dat` = monster 185's model: the title's centre model (the blue-grey giant, id 184) is drawn as a second copy of the golden dragon on the left (id 185). `PORT_TRACE_MODS`: `Model/MONSTER.MRG record 184 <- ... bytes 0x5C00000..0x5C80000`. Shots: `01_*` in `%LOCALAPPDATA%/Temp/ps/reference/mods_review/` |
+| Model swap (battle) | the first story battle (`story_input.py --battle`) with six records (ids 39, 54, 64, 73, 81, 84, the monsters it loads) replaced by monster 4's model: every monster of both sides is drawn as that green dragon, the battle plays to its end. Shots `05_*` |
+| Picture swap | `Texture/PICTURE.MRG/001.tpl` = monster 3's picture: in the challenge Team Make Up the tile of monster 1 shows monster 3's picture; the other eleven tiles are unchanged (the ids of the tiles were found by blanking 88 picture records per run, eight runs: a bulk record override works too). Shot `02_*` |
+| Whole file, same size | `Texture/SYSTEM.MRG` with the texels of member 5 zeroed: the title's pictures are black. Shot `03_*` |
+| Whole file, 7x larger | `Movie/fka_opmv.thp` replaced by the 150,543,832-byte `fka_trial.thp` (the disc's file has 21,558,552): the opening movie shows the trailer's content (movie frame 435 of 3840), and the loader's requests (`PORT_TRACE_DVD`) reach offset 38,063,672, past the old end. Shot `04_*` |
+| The sound driver through the overlay | `sd_intr/grp.pac` and `sd_strm/str.pac` as whole-file overrides with the disc's own bytes (60 and 171 MB): the driver opened them 3 and 9 times through the overlay and the title's audio dump (`--audio-wav`, 1,300 frames, 5,545,644 bytes) has the same MD5 as two runs without the mod |
+| Mods tab | five mods with a conflict, a refused file of every kind and a disabled switch: `06_*` (rendered in a real run; the buttons were not clicked by a person) |
+| Soak | `playability_flows.py saveload` and `win` with the six-record battle model mod (`PORT_MODS_DIR`, `PORT_TRACE_MODS=1`): `saveload` passes all checks in both processes (mission 1 won, save, restart, LOAD GAME, mission 2's map); `win` runs 35,809 game frames (mission 1 won through all its battles, the map of mission 2), 13 mod records served, no crash or hang, 0 checks failed. (With the mod the run is shorter than the 40,516 frames of the playability note: the models' animation lengths set the battle timing, as they do in the original) |
+
+## Not verified, and known limits
+
+* A person using the Mods tab: it was rendered in a real run and its back end (enable, move, apply, conflicts) is covered by the self test,
+  but no one clicked the checkboxes, arrows, **Apply now** or **Open mods folder** (`SDL_OpenURL` on a `file://` URL would open a
+  file manager window).
+* **Apply now** during a running scene: the self test installs and removes sets between loader requests, which is the only moment the
+  button can run; nothing was applied in the middle of a battle or a model load by hand. Assets already in memory are not reloaded.
+* Other platforms: the link and `realpath` code, `SDL_EnumerateDirectory` and the file manager call were only built and run on
+  Windows. Non-ASCII mod folder names go through SDL's UTF-8 functions and the wide Windows API but were not run.
+* `make_test_mod.py` reads a plain `.iso`; a compressed image needs the files extracted first (the script does not use `nod`).
+* Appended `MONSTER.MRG` and `PICTURE.MRG` records (index 187 and up) are accepted and the length logic is the one the self test
+  runs on `SECTL.MRG`; no game code asks for them yet (the game's own bounds, stage 3).
+* A mod file that changes on disk after the scan is read as it is at that moment (a record is read each time it is needed, a whole file
+  when it is opened); the size seen by the game is the size at scan time.
+* The sound driver is not asked to convert anything for mods: `grp.pac`, `system.grp` and `str.pac` replacements are read by the same
+  driver code as the disc's files and must be in the disc's own (big-endian) format. The identity of its output was checked with the
+  disc's own bytes as the mod, not with changed sound data.
+* The settings value that holds the load order is 1,023 characters (about 70 mods with short names); more is cut off at 128 mods anyway.
 
 ## What stages 2 and 3 build on
 

@@ -4,14 +4,14 @@
 The mod loader (port/docs/mods.md) takes loose files; this script makes some out of the disc's own files so that the in-game
 proof can show them working: a monster's model record copied over another monster's, one picture over another, a whole file
 that is larger than the original, and a file edited in place. It reads the plain GameCube disc image (.iso) directly; a
-compressed image (rvz) is not supported, extract the files with the usual tools and use --files.
+compressed image (rvz) is not supported: extract its files with the usual tools and pass the folder as --files instead of --disc.
 
   make_test_mod.py --disc <iso> --out <mods dir> modelswap --from 1 --to 184
   make_test_mod.py --disc <iso> --out <mods dir> pictureswap --from 1 --to 2
   make_test_mod.py --disc <iso> --out <mods dir> movie            # fka_trial.thp over fka_opmv.thp (a 7x larger file)
   make_test_mod.py --disc <iso> --out <mods dir> texture          # Texture/SYSTEM.MRG with its title picture damaged
   make_test_mod.py --disc <iso> --out <mods dir> all
-  make_test_mod.py --disc <iso> list                              # the disc's files and the archives' record layouts
+  make_test_mod.py --disc <iso> list                              # the disc's files
 
 Record numbers are the table indices of port/docs/mods.md (the monster id for MONSTER.MRG and PICTURE.MRG).
 """
@@ -64,6 +64,46 @@ class Disc:
         self.f.seek(off + offset)
         return self.f.read(length)
 
+    def copy_to(self, path, dest):
+        _, off, size = self.find(path)
+        self.f.seek(off)
+        with open(dest, "wb") as o:
+            left = size
+            while left:
+                chunk = self.f.read(min(left, 1 << 22))
+                o.write(chunk)
+                left -= len(chunk)
+
+
+class Tree:
+    """The same interface over a folder of extracted disc files (orig/GYFEA4/files)."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.files = {}
+        for p in self.root.rglob("*"):
+            if p.is_file():
+                rel = p.relative_to(self.root).as_posix()
+                self.files[rel.lower()] = (rel, 0, p.stat().st_size)
+
+    def find(self, path):
+        return self.files[path.lower()]
+
+    def read(self, path, offset=0, length=None):
+        rel, _, size = self.find(path)
+        with open(self.root / rel, "rb") as f:
+            f.seek(offset)
+            return f.read(size - offset if length is None else length)
+
+    def copy_to(self, path, dest):
+        rel, _, _ = self.find(path)
+        with open(self.root / rel, "rb") as src, open(dest, "wb") as o:
+            while True:
+                chunk = src.read(1 << 22)
+                if not chunk:
+                    break
+                o.write(chunk)
+
 
 def write(out: Path, rel: str, data: bytes, quiet=False):
     p = out / rel
@@ -100,15 +140,8 @@ def cmd_movie(d: Disc, out: Path):
     mod_ini(mod, "Big movie", "The title's opening movie is fka_trial.thp: a replacement file seven times larger than the original.")
     p = mod / "files" / "Movie" / "fka_opmv.thp"
     p.parent.mkdir(parents=True, exist_ok=True)
-    _, off, size = d.find("Movie/fka_trial.thp")
-    d.f.seek(off)
-    with open(p, "wb") as o:
-        left = size
-        while left:
-            chunk = d.f.read(min(left, 1 << 22))
-            o.write(chunk)
-            left -= len(chunk)
-    print(f"  Movie/fka_opmv.thp: {size} bytes (the original has {d.find('Movie/fka_opmv.thp')[2]})")
+    d.copy_to("Movie/fka_trial.thp", p)
+    print(f"  Movie/fka_opmv.thp: {d.find('Movie/fka_trial.thp')[2]} bytes (the original has {d.find('Movie/fka_opmv.thp')[2]})")
 
 
 def cmd_texture(d: Disc, out: Path):
@@ -129,13 +162,16 @@ def cmd_list(d: Disc):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--disc", required=True)
+    ap.add_argument("--disc", help="the GameCube disc image (.iso)")
+    ap.add_argument("--files", help="a folder of extracted disc files instead of --disc")
     ap.add_argument("--out")
     ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list"])
     ap.add_argument("--from", dest="src", type=lambda s: int(s, 0), default=1)
     ap.add_argument("--to", dest="dst", type=lambda s: int(s, 0), default=0xB8)
     a = ap.parse_args()
-    d = Disc(a.disc)
+    if not a.disc and not a.files:
+        ap.error("--disc or --files is required")
+    d = Tree(a.files) if a.files else Disc(a.disc)
     if a.action == "list":
         cmd_list(d)
         return 0
