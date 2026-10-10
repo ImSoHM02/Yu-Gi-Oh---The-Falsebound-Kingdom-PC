@@ -120,14 +120,15 @@ the mapping above for that button. "Reset controls to defaults" resets the mouse
 * `--autoplay` lines: `MOUSE <x> <y>` (the view space), `MOUSEPM <x> <y>` (thousandths of the window), `MBTN <1|2|3> <0|1>`, `WHEEL <notches>`; the state line
   gained `pscr` (the pointer on the screen), `cam` (yaw, pitch, distance), `us0`, `us1`, `ns` (units and bases on the screen) and `title`.
   `port/tools/autoplay.py` has `mouse`, `mouse_pm`, `mbtn`, `click`, `wheel`.
-* `port/tools/mouse_flows.py map | menus | order [--aspect wide --window 1600x900]`: the flows below; `[check] PASS/FAIL` lines.
+* `port/tools/mouse_flows.py map | menus | order | capture [--aspect wide --window 1600x900]`: the flows below; `[check] PASS/FAIL` lines. (`capture`: with the settings menu open, an
+  injected click does not reach the game's pad; after it closes it does.)
 * These events go through Aurora's router from a synthetic mouse source (`create_source`, `inject`): the same layers, the same capture rules as a
   real mouse. A scripted or `--autoplay` run is **hermetic**: real mouse events are ignored (a person moving the mouse over a test window cannot change
   what the run does), only injected ones count, and the system pointer stays visible.
 
 ## Verification (2026-10-11)
 
-* `--selftest`: 693 checks, 0 failures (105 new, `port_selftest_mouse.c`): the window-to-view mapping at 4:3, wide and stretch at eleven window shapes (corners,
+* `--selftest`: 696 checks, 0 failures (108 new, 588 before, `port_selftest_mouse.c`): the window-to-view mapping at 4:3, wide and stretch at eleven window shapes (corners,
   bars, taller than 4:3, 21:9, round trips on a grid), the pointer boxes (pad and mouse, with the horizon), the click state machine (a click shorter than a tick, held,
   two clicks in a tick, the gate), injected events reaching the pad (A, B, a remapped button, the middle button, disabled, a button bound in the table, wheel and drag
   as trigger and C stick values after `PADClamp`, nothing outside the map), what the menu captures (a forced `WantCaptureMouse`: the held click is cancelled, clicks, wheel

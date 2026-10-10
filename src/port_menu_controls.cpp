@@ -316,7 +316,9 @@ void draw_controls_tab()
     }
 
     section("Mouse");
+    ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("The mouse places the map cursor, a click presses a pad button, the wheel zooms the map. A mouse button bound in the table below works on its own.");
+    ImGui::PopTextWrapPos();
     setting_bool("mouse.enabled");
     setting_enum("mouse.left");
     setting_enum("mouse.right");

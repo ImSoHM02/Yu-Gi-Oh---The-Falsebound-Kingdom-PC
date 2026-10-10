@@ -373,9 +373,50 @@ def flow_menus(args):
         g.quit()
 
 
+# ---- the settings menu has the mouse ------------------------------------------------------------------------------------------------
+
+def pad_buttons(s):
+    return int(s.get('pad', '0,0').split(',')[0], 16)
+
+
+def flow_capture(args):
+    """A click while the settings menu is open (the menu is opened and closed by --menu-script) never reaches the game; a click after it closes does."""
+    g = begin(['--menu-script', '40:open,140:close'] + args, 'capture')
+    try:
+        g.wait_until(lambda s: s.f >= 60, what='the menu to be open')
+        seen = 0
+        for _ in range(3):
+            g.click(1, hold=3)
+            seen |= pad_buttons(g.state)
+            g.hold('', 2)
+            seen |= pad_buttons(g.state)
+        s = g.hold('', 1)
+        # sample the pad word while the button is down
+        g.mbtn(1, True)
+        down = 0
+        for _ in range(6):
+            s = g.step('')
+            down |= pad_buttons(s)
+        g.mbtn(1, False)
+        g.step('')
+        check((down | seen) & 0x100 == 0, 'a click while the settings menu is open does not reach the game (pad word %x)' % (down | seen))
+        g.wait_until(lambda s: s.f >= 160, what='the menu to close')
+        g.mbtn(1, True)
+        down = 0
+        for _ in range(6):
+            s = g.step('')
+            down |= pad_buttons(s)
+        g.mbtn(1, False)
+        g.step('')
+        check(down & 0x100 != 0, 'and after the menu closes the click is A again (pad word %x)' % down)
+        print('[done] capture flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
-FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order}
+FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture}
 OUR_CASTLE = story_play.OUR_CASTLE
 
 
