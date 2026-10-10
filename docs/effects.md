@@ -97,8 +97,9 @@ by construction (and so does every future module, and the literal offsets of the
 Checked by compiling every `src/effect/*.c` with the GameCube compiler (`mwcceppc` GC/1.3.2, the flags of `build.ninja`, the main checkout's tools read only,
 `gc_check.sh` in the worker tools) and comparing with the main checkout's objects: **213 of 233 objects are byte-identical**; the 20 that differ are exactly
 the modules that include the three bodies fixed below (none of them is a matched unit: a function that matches could not contain the bug). The decomp
-gate (`python configure.py && ninja`: `main.dol: OK`, `233 files OK`) was not run in this worktree (it has no `orig/` and no compilers; they are in the main
-checkout only), but the module REL files are rebuilt from the original objects of units that are not linked, so the C of those units is not part of it.
+gate was run in the worktree (with copies, not junctions, of `orig/`, `build/compilers`, `build/tools`, `build/binutils` and `build/GYFEA4` from the main checkout):
+`rm -f build/GYFEA4/ok; python configure.py && ninja -j4` prints `233 files OK` and `build/GYFEA4/main.dol: OK`. The only tracked file it rewrote was
+`docs/progress/progress.svg` (the fuzzy-match figures moved with the three fixed bodies); it was not committed, the orchestrator's routine regenerates it.
 
 | File | Change | Why |
 |---|---|---|
