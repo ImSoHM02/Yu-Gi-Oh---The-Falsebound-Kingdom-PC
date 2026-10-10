@@ -438,6 +438,72 @@ static void test_capture(void)
     port_mouse_test_reset();
 }
 
+/* ---- mouse buttons in the Controls tab ----------------------------------------------------------------------------------------- */
+
+static void sdl_mouse_button(int button, bool down)
+{
+    SDL_Event e;
+
+    memset(&e, 0, sizeof(e));
+    e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+    e.button.timestamp = SDL_GetTicksNS();
+    e.button.windowID = SDL_GetWindowID(aurora_get_window());
+    e.button.button = (Uint8)button;
+    e.button.down = down;
+    e.button.x = 200.0f;
+    e.button.y = 200.0f;
+    SDL_PushEvent(&e);
+    aurora_update();
+}
+
+static void test_bindings(void)
+{
+    PADStatus st;
+    unsigned n0;
+
+    port_mouse_test_reset();
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+
+    /* rebinding: the next mouse button goes to the cell that waits, not to the game */
+    n0 = port_mouse_test_event_count();
+    port_menu_test_begin_capture(1, 1); /* slot 1 = B, keyboard cell */
+    sdl_mouse_button(3, true);
+    sdl_mouse_button(3, false);
+    check(port_mouse_test_event_count() == n0, "while a rebind waits, a mouse button goes to the rebind and not to the mouse layer");
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 0 && strcmp(port_settings_get_string("input.key.b"), "Mouse3") == 0,
+          "a mouse button can be captured in the Controls table (the right button: Mouse3)");
+
+    /* bound: the PAD layer presses B for it, and the mouse layer's own right = B mapping stays out of the way */
+    port_input_begin_frame(0);
+    sdl_mouse_button(3, true);
+    st = tick(950, 0, 0, 0);
+    check((st.button & PAD_BUTTON_B) != 0, "the bound button presses B through the PAD layer");
+    {
+        unsigned short b;
+        signed char cx, cy;
+        unsigned char tl, tr;
+
+        port_mouse_test_peek(&b, &cx, &cy, &tl, &tr);
+        check(b == 0, "and the mouse layer adds nothing of its own for it");
+    }
+    sdl_mouse_button(3, false);
+    st = tick(951, 0, 0, 0);
+    check((st.button & PAD_BUTTON_B) == 0, "released with it");
+
+    /* the unbound left button still is A through the mouse layer */
+    sdl_mouse_button(1, true);
+    st = tick(952, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) != 0, "the left button, not bound there, is still A (a real SDL event through Aurora's router)");
+    sdl_mouse_button(1, false);
+    tick(953, 0, 0, 0);
+
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    port_mouse_test_reset();
+}
+
 /* ---- the map pointer --------------------------------------------------------------------------------------------------------- */
 
 static void test_map_pointer(void)
@@ -660,6 +726,7 @@ int port_selftest_mouse(void)
     test_state_machine();
     test_pad();
     test_capture();
+    test_bindings();
     test_map_pointer();
     test_script();
     test_settings();
