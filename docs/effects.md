@@ -3,8 +3,8 @@
 The attacks, spells and hit flashes of a battle are code in 233 relocatable modules (`effect/B_MODULE.MRG`, `Z_MODULE.MRG`). The decomp
 rewrites them as C (`src/effect/<module>.c`, shared bodies in `src/effect/lib`, `docs/effect-lib.md`); the console loads one of them into the arena
 with `OSLink` and calls `prolog`, the effect entry and `epilog` through offsets in its REL header. On the PC the loader is
-`port/src/effect_module_host.c`, and **every module whose C is complete runs its own decompiled code** (104 of the 233 on 2026-10-10: the ones
-`tools/module_bodies.py --status` shows with `none 0`). The others keep the old stub: their entry reports "finished" at once, so the battle
+`port/src/effect_module_host.c`, and **every module whose C is complete runs its own decompiled code** (104 of the 233 on 2026-10-10, 111 after effect run 7 on
+2026-10-11: the ones `tools/module_bodies.py --status` shows with `none 0`; the 7 new ones are b006, b013, b143, b162, b163, b181 and b182). The others keep the old stub: their entry reports "finished" at once, so the battle
 applies the hit immediately without a picture and without the hit sounds (`fn_800A88F0` is what guards those, `audio.md`).
 
 Verified (everything below with the effects on, muted, `PORT_WINDOW_POS=2080,100`, a scratch card): all 104 modules start, tick and end in a
@@ -290,8 +290,9 @@ that looks like an attack effect; the notes list the ones that need another look
 5. **Chain modules (b001, b003, b127)**: when `CH_INIT` fails because a texture is missing (the effect texture file is not loaded) the create call still
    returns 0 and the orb area stays unset, so the first ticks read an uninitialised area. The console has the same code path; it never happens in a battle because the
    file is loaded. Only the self test hit it.
-6. **`equiv_check` does not see an argument that the original takes from a result left in r3** (the `fx_blur_step` NULL). Worth a pass over the module bodies for
+6. **Done (effect run 7, 2026-10-11, `run7/scan_r3.py`):** a scan of 2,718 call pairs found one more case in `fx_blur_step` (the model slot of
+   `fn_800AE52C` passed to `fn_80097990`, fixed); `docs/effect-lib.md`, "Findings of the seventh C run". Original text: **`equiv_check` does not see an argument that the original takes from a result left in r3** (the `fx_blur_step` NULL). Worth a pass over the module bodies for
    calls whose arguments are a literal NULL or 0 right after a call whose result is not used (the same grep found no other site in `src/effect` and `src/game`).
-7. Stack frames of the shared bodies that pass a stack scratch to bigger typed views: `effect_views.py` reports the views, but only a frame size from the asm
+7. **Done (effect run 7, `run7/scan_frames.py`):** no other scratch smaller than a view passed to it; 158 bodies keep the known 16-64 byte stack holes. Original text: Stack frames of the shared bodies that pass a stack scratch to bigger typed views: `effect_views.py` reports the views, but only a frame size from the asm
    tells the real size (the two fixed above came from there). Any new body of that shape should be compared with its `stwu` and the `addi rN, r1, K` of the scratch.
 8. The effect texture file is loaded by the battle scene; a module started outside a battle (the gallery needs one) gets NULL textures.
