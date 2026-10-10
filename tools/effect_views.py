@@ -180,12 +180,23 @@ def line_of(node, wrapper_src):
     return f"{Path(loc).name if loc else '?'}:{r.get('line', '?')}"
 
 
+def walk_fn(n, fn=None):
+    """Like walk, but yields (node, name of the enclosing function)."""
+    if n.get("kind") == "FunctionDecl":
+        fn = n.get("name")
+    yield n, fn
+    for c in n.get("inner", []) or []:
+        if isinstance(c, dict):
+            yield from walk_fn(c, fn)
+
+
 def collect_casts(objs):
-    """[(dst record, src record, kind, where)] for pointer casts between two different struct types at the same address."""
+    """[(dst record, src record, kind, where, enclosing function, is a stack object)] for pointer casts between two different
+    struct types at the same address."""
     out = []
     raw = []
     for o in objs:
-        for n in walk(o):
+        for n, fn in walk_fn(o):
             k = n.get("kind")
             if k not in ("CStyleCastExpr", "ImplicitCastExpr") or n.get("castKind") != "BitCast" or not n.get("inner"):
                 continue
@@ -198,8 +209,13 @@ def collect_casts(objs):
                 # the operand must be the address itself, not a pointer computed from it
                 if bk in ("DeclRefExpr", "MemberExpr", "ArraySubscriptExpr", "UnaryOperator", "CallExpr"):
                     simple = not (bk == "UnaryOperator" and b.get("opcode") not in ("&", "*"))
+                    local = False
+                    if bk == "UnaryOperator" and b.get("opcode") == "&" and b.get("inner"):
+                        ref = base_expr(b["inner"][0])
+                        decl = ref.get("referencedDecl", {}) if ref.get("kind") == "DeclRefExpr" else {}
+                        local = decl.get("kind") == "VarDecl" and decl.get("storageClass") != "static"
                     if simple:
-                        out.append((dst, src, k, bk))
+                        out.append((dst, src, k, bk, fn, local))
                 elif bk == "BinaryOperator":
                     raw.append((dst, src, "arith"))
             elif dst is None and src and n.get("type", {}).get("qualType", "").replace("const ", "") in ("u8 *", "char *", "unsigned char *"):
@@ -283,14 +299,22 @@ def run_module(mod, gen_dir, aurora, env, outdir):
                            capture_output=True, text=True, env=env, errors="replace")
         objs += decode_all(r.stdout)
     casts, raw = collect_casts(objs)
-    pairs = sorted({(d, s) for d, s, _, _ in casts})
+    pairs = sorted({(d, s) for d, s, _, _, _, _ in casts})
+    # a view that is bigger than the stack object it looks at reads and writes past it (the stack frame of the console
+    # had room, the C frame may not: check the size against the original's frame)
+    overruns = []
+    for d, s, _k, _w, fn, local in casts:
+        r_d, r_s = res["x64"].get(d), res["x64"].get(s)
+        if local and r_d and r_s and r_d.size > r_s.size:
+            overruns.append((fn, d, r_d.size, s, r_s.size))
+    overruns = sorted(set(overruns))
     findings = []
     for d, s in pairs:
         rep = check_pair(d, s, res["x86"], res["x64"])
         if rep:
             findings.append((d, s, rep))
     wide = layout_diffs(res["x86"], res["x64"], EFFECT_NAMES)
-    return mod, pairs, findings, sorted(set(raw)), wide
+    return mod, pairs, findings, sorted(set(raw)), wide, overruns
 
 
 def main():
@@ -308,9 +332,9 @@ def main():
     mods = args.modules or sorted(p.stem for p in (gen_dir / "effect").glob("*.c"))
     env = msvc_env("x64")
     lines = []
-    total_pairs = bad_pairs = total_wide = 0
+    total_pairs = bad_pairs = total_wide = total_over = 0
     with cf.ThreadPoolExecutor(max_workers=args.jobs) as ex:
-        for mod, pairs, findings, raw, wide in ex.map(lambda m: run_module(m, gen_dir, args.aurora, env, None), mods):
+        for mod, pairs, findings, raw, wide, overruns in ex.map(lambda m: run_module(m, gen_dir, args.aurora, env, None), mods):
             total_pairs += len(pairs)
             bad_pairs += len(findings)
             lines.append(f"== {mod}: {len(pairs)} struct views, {len(findings)} disagree, {len(raw)} raw casts")
@@ -322,15 +346,18 @@ def main():
                     lines.append(f"    ... {len(rep) - 12} more")
             for r in raw:
                 lines.append(f"  raw: {r}")
+            for fn, d, ds, s, ss in overruns:
+                lines.append(f"  OVERRUN RISK in {fn}: view {d} is 0x{ds:X} bytes but the stack object {s} it looks at is 0x{ss:X}")
+                total_over += 1
             for r in wide:
                 lines.append(f"  layout differs from the console: {r[0]}.{r[1]} (console 0x{r[2]:X}, x64 0x{r[3]:X})")
                 total_wide += 1
             print(lines[-1] if not findings else f"{mod}: {len(findings)} disagreeing views", flush=True)
-    lines.append(f"total: {total_pairs} views, {bad_pairs} disagree, {total_wide} effect structs whose x64 layout differs from the console's")
+    lines.append(f"total: {total_pairs} views, {bad_pairs} disagree, {total_wide} effect structs whose x64 layout differs from the console's, {total_over} views bigger than the stack object they look at")
     text = "\n".join(lines)
     if args.out:
         Path(args.out).write_text(text)
-    print(f"total: {total_pairs} views, {bad_pairs} disagree, {total_wide} effect structs whose x64 layout differs from the console's")
+    print(f"total: {total_pairs} views, {bad_pairs} disagree, {total_wide} effect structs whose x64 layout differs from the console's, {total_over} views bigger than the stack object they look at")
     return 0
 
 
