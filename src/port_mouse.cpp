@@ -468,34 +468,37 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
             buttons |= g.opt.pad_bit[i];
         }
     }
-    // The wheel: map camera distance, through the analog triggers. The game moves the camera by 0.1 * (R - L) per tick.
+    // The wheel: map camera distance, through the analog triggers. The game moves the camera by 0.1 * (R - L) per tick, after its
+    // PADClamp (HSD_PadRenewStatus) took 30 off a trigger and cut it at 180: a trigger of 30 + e is e. So at most 150 = 15 distance
+    // units a tick.
     if (c.zoom_active && g.opt.game.wheel_zoom) {
         g.zoom_budget += g.wheel * g.opt.game.zoom_step;
         g.wheel = 0.0f;
-        g.zoom_budget = std::clamp(g.zoom_budget, -400.0f, 400.0f);
-        const float take = std::clamp(g.zoom_budget, -25.0f, 25.0f); // 250 trigger units at most
-        const int units = (int)std::lround(take * 10.0f);
+        g.zoom_budget = std::clamp(g.zoom_budget, -700.0f, 700.0f);
+        const float take = std::clamp(g.zoom_budget, -15.0f, 15.0f);
+        const int e = (int)std::lround(take * 10.0f); // effective trigger units
 
-        g.zoom_budget -= (float)units * 0.1f;
-        if (units > 0) tl = units;      // wheel away = zoom in = L
-        else if (units < 0) tr = -units;
+        g.zoom_budget -= (float)e * 0.1f;
+        if (e > 0) tl = e + 30;      // wheel away = zoom in = L
+        else if (e < 0) tr = -e + 30;
     } else {
         g.wheel = 0.0f;
         g.zoom_budget = 0.0f;
     }
-    // A middle-button drag: the C stick turns (x, yaw 0.002 per unit) and tilts (y, pitch 0.0025 per unit) the map camera.
+    // A middle-button drag: the C stick turns (x, yaw 0.002 per unit) and tilts (y, pitch 0.0025 per unit) the map camera. PADClamp
+    // takes 23 off a C stick axis (a value of 23 + e is e, at most 104): 0.004 radians a pixel is e = 2 (yaw) and 1.6 (pitch) a pixel.
     if (c.rotate_active && g.opt.game.drag_rotate && g.btn[1].down) {
-        const float k = 3.0f * g.opt.game.rotate_speed;
+        const float k = 2.0f * g.opt.game.rotate_speed;
         const float ky = 1.6f * g.opt.game.rotate_speed;
-        const int sx = (int)std::clamp(std::lround(g.drag_dx * k), -127L, 127L);
-        const int sy = (int)std::clamp(std::lround(-g.drag_dy * ky), -127L, 127L);
+        const int ex = (int)std::clamp(std::lround(g.drag_dx * k), -104L, 104L);
+        const int ey = (int)std::clamp(std::lround(-g.drag_dy * ky), -104L, 104L);
 
-        g.drag_dx -= (float)sx / k;
-        g.drag_dy += (float)sy / ky;
-        g.drag_dx = std::clamp(g.drag_dx, -40.0f, 40.0f); // do not keep a long tail after a fast flick
-        g.drag_dy = std::clamp(g.drag_dy, -40.0f, 40.0f);
-        cx = sx;
-        cy = sy;
+        g.drag_dx -= (float)ex / k;
+        g.drag_dy += (float)ey / ky;
+        g.drag_dx = std::clamp(g.drag_dx, -60.0f, 60.0f); // do not keep a long tail after a fast flick
+        g.drag_dy = std::clamp(g.drag_dy, -60.0f, 60.0f);
+        cx = ex == 0 ? 0 : ex > 0 ? ex + 23 : ex - 23;
+        cy = ey == 0 ? 0 : ey > 0 ? ey + 23 : ey - 23;
     } else {
         g.drag_dx = g.drag_dy = 0.0f;
     }

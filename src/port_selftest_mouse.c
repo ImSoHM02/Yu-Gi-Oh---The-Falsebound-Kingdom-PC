@@ -290,17 +290,21 @@ static void test_pad(void)
     tick(f++, 0, 0, 0);
     port_input_reset_defaults();
 
-    /* the wheel: camera distance through the triggers, 0.1 per unit per tick; one notch is zoom_step = 40 distance units */
+    /* the wheel: camera distance through the triggers. The game takes 30 off a trigger (PADClamp) and moves the camera by 0.1 per
+       unit: a trigger of 180 is 15 distance units a tick, the most. One notch is zoom_step = 40 distance units. */
     port_mouse_inject_wheel(1.0f);
     st = tick(f++, 0, 1, 0);
-    check(st.triggerLeft == 250 && st.triggerRight == 0 && (st.button & PAD_TRIGGER_L) == 0, "wheel up zooms in: the left trigger (25 units a tick at most), no L button");
+    check(st.triggerLeft == 180 && st.triggerRight == 0 && (st.button & PAD_TRIGGER_L) == 0, "wheel up zooms in: the left trigger (15 units a tick at most), no L button");
     st = tick(f++, 0, 1, 0);
-    check(st.triggerLeft == 150, "the rest of the notch comes on the next tick (15 units)");
+    check(st.triggerLeft == 180, "the rest of the notch comes on the next ticks (40 = 15 + 15 + 10)");
+    st = tick(f++, 0, 1, 0);
+    check(st.triggerLeft == 130 && st.triggerRight == 0, "the last 10 units are a trigger of 130");
     st = tick(f++, 0, 1, 0);
     check(st.triggerLeft == 0 && st.triggerRight == 0, "and then nothing");
     port_mouse_inject_wheel(-1.0f);
     st = tick(f++, 0, 1, 0);
-    check(st.triggerRight == 250 && st.triggerLeft == 0, "wheel down zooms out: the right trigger");
+    check(st.triggerRight == 180 && st.triggerLeft == 0, "wheel down zooms out: the right trigger");
+    tick(f++, 0, 1, 0);
     tick(f++, 0, 1, 0);
     port_mouse_inject_wheel(2.0f);
     st = tick(f++, 0, 0, 0);
@@ -319,10 +323,11 @@ static void test_pad(void)
     tick(f++, 0, 0, 1);
     port_mouse_inject_move(310.0f, 305.0f);
     st = tick(f++, 0, 0, 1);
-    check(st.substickX == 30 && st.substickY == -8, "a drag of (10, 5) pixels is C stick (30, -8)");
+    /* PADClamp takes 23 off a C stick axis: 23 + e is e. A pixel is e = 2 for the yaw and 1.6 for the pitch (0.004 radians). */
+    check(st.substickX == 43 && st.substickY == -31, "a drag of (10, 5) pixels is C stick (43, -31): yaw 20, pitch -8 after PADClamp");
     st = tick(f++, 0, 0, 1);
     check(st.substickX == 0 && st.substickY == 0, "the drag is spent when the mouse stops");
-    port_mouse_inject_move(260.0f, 300.0f);
+    port_mouse_inject_move(110.0f, 300.0f);
     st = tick(f++, 0, 0, 1);
     check(st.substickX == -127, "a fast drag is limited to full travel of the stick");
     port_mouse_inject_button(2, 0);
@@ -540,7 +545,7 @@ static void test_script(void)
             check(v.present && v.moved, "script: the move at frame 2 reached the layer");
         }
         if (f == 6) {
-            check(st.triggerLeft == 250, "script: the wheel item at frame 6 zooms in");
+            check(st.triggerLeft == 180, "script: the wheel item at frame 6 zooms in");
         }
     }
     check(!a_frames[1] && a_frames[2] && a_frames[3] && !a_frames[4] && !a_frames[5], "script: M1/2 presses A for the hold of two frames");
