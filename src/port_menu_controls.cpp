@@ -21,6 +21,7 @@
 
 #include "port_input.h"
 #include "port_menu_internal.hpp"
+#include "port_mouse.h"
 #include "port_settings.h"
 
 namespace menu {
@@ -330,6 +331,21 @@ void draw_controls_tab()
     group_rows("Main stick", 12, 4);
     group_rows("C-stick", 16, 4);
 
+    section("Mouse");
+    ImGui::TextDisabled("The mouse places the map cursor, a click presses a pad button, the wheel zooms the map. A mouse button bound above works on its own.");
+    setting_bool("mouse.enabled");
+    setting_enum("mouse.left");
+    setting_enum("mouse.right");
+    setting_enum("mouse.middle");
+    setting_bool("mouse.hover_select");
+    setting_bool("mouse.edge_pan");
+    setting_float("mouse.edge_pan_speed", nullptr, "%.2f");
+    setting_bool("mouse.wheel_zoom");
+    setting_float("mouse.zoom_step", nullptr, "%.0f");
+    setting_bool("mouse.drag_rotate");
+    setting_float("mouse.rotate_speed", nullptr, "%.2f");
+    setting_enum("mouse.cursor");
+
     section("Gamepad");
     if (have_pad) {
         ImGui::TextDisabled("%s", port_input_controller_name());
@@ -344,11 +360,12 @@ void draw_controls_tab()
         ImGui::OpenPopup("Reset controls?");
     }
     if (ImGui::BeginPopupModal("Reset controls?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Every keyboard and gamepad binding and both deadzones go back to their defaults.");
+        ImGui::TextUnformatted("Every keyboard and gamepad binding, both deadzones and the mouse settings go back to their defaults.");
         ImGui::Spacing();
         if (ImGui::Button("Reset")) {
             controls_cancel_capture();
             port_input_reset_defaults();
+            port_mouse_reset_defaults();
             toast("Controls reset to their defaults");
             ImGui::CloseCurrentPopup();
         }

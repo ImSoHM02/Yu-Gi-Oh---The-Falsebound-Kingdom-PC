@@ -8,6 +8,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL_events.h>
@@ -562,6 +563,95 @@ static void test_script(void)
     port_mouse_test_reset();
 }
 
+/* ---- settings -------------------------------------------------------------------------------------------------------------------- */
+
+static int file_has_line(const char* path, const char* line)
+{
+    FILE* f = fopen(path, "r");
+    char buf[1100];
+    int found = 0;
+
+    if (f == NULL) {
+        return 0;
+    }
+    while (fgets(buf, sizeof(buf), f) != NULL) {
+        size_t n = strlen(buf);
+
+        while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) {
+            buf[--n] = '\0';
+        }
+        if (strcmp(buf, line) == 0) {
+            found = 1;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+static void test_settings(void)
+{
+    char tmp[600];
+    char orig[600];
+    char err[160];
+    PortMouseView v;
+    PortMouseOptions o;
+    const char* temp = getenv("TEMP");
+    PADStatus st;
+
+    snprintf(orig, sizeof(orig), "%s", port_settings_path());
+    snprintf(tmp, sizeof(tmp), "%s/fbk_selftest_mouse.ini", temp != NULL ? temp : ".");
+    remove(tmp);
+    port_settings_set_path(tmp);
+
+    port_mouse_reset_defaults();
+    check(port_settings_get_int("mouse.enabled") == 1 && strcmp(port_settings_get_enum_name("mouse.left"), "a") == 0 &&
+              strcmp(port_settings_get_enum_name("mouse.right"), "b") == 0 && strcmp(port_settings_get_enum_name("mouse.middle"), "none") == 0 &&
+              strcmp(port_settings_get_enum_name("mouse.cursor"), "show") == 0 && port_settings_get_int("mouse.hover_select") == 1 &&
+              port_settings_get_int("mouse.edge_pan") == 1 && port_settings_get_int("mouse.wheel_zoom") == 1 &&
+              port_settings_get_int("mouse.drag_rotate") == 1,
+          "defaults: the mouse is on, left = A, right = B, edge scrolling, wheel zoom, drag turn, pointer shown");
+
+    set("mouse.left", "start");
+    set("mouse.cursor", "auto");
+    port_settings_set_float("mouse.edge_pan_speed", 1.5f);
+    port_settings_set_int("mouse.hover_select", 0);
+    check(port_settings_save() && file_has_line(tmp, "mouse.left = start") && file_has_line(tmp, "mouse.cursor = auto") &&
+              file_has_line(tmp, "mouse.edge_pan_speed = 1.5") && file_has_line(tmp, "mouse.hover_select = false"),
+          "mouse settings are written to the settings file");
+    port_mouse_reset_defaults();
+    check(port_settings_load() && strcmp(port_settings_get_enum_name("mouse.left"), "start") == 0 &&
+              near(port_settings_get_float("mouse.edge_pan_speed"), 1.5f, 1e-4f) && port_settings_get_int("mouse.hover_select") == 0,
+          "and read back");
+    port_mouse_options(&o);
+    check(o.hover_select == 0 && near(o.edge_pan_speed, 1.5f, 1e-4f), "the game side sees the changed options (live, no restart)");
+
+    /* --no-mouse / PORT_MOUSE=0 force it off for the run without touching the file */
+    port_mouse_reset_defaults();
+    check(port_settings_save() && file_has_line(tmp, "mouse.enabled = true"), "(saved: enabled)");
+    check(port_settings_set_text("mouse.enabled", "false", PORT_SETTING_FROM_CLI, err, sizeof(err)) && port_settings_overridden("mouse.enabled") == 1,
+          "--no-mouse is a command-line override");
+    port_mouse_test_reset();
+    port_mouse_inject_move_permille(500, 500);
+    port_mouse_inject_button(1, 1);
+    st = tick(900, 0, 0, 0);
+    port_mouse_view(&v);
+    check(!v.enabled && (st.button & PAD_BUTTON_A) == 0, "with it the game ignores the mouse");
+    port_mouse_inject_button(1, 0);
+    check(port_settings_save() && file_has_line(tmp, "mouse.enabled = true") && !file_has_line(tmp, "mouse.enabled = false"),
+          "and the file keeps the saved value");
+    port_settings_set_int("mouse.enabled", 1);
+    port_mouse_inject_button(1, 1);
+    st = tick(901, 0, 0, 0);
+    check((st.button & PAD_BUTTON_A) != 0, "the user turning it on in the menu takes the override away");
+    port_mouse_inject_button(1, 0);
+    tick(902, 0, 0, 0);
+
+    port_mouse_reset_defaults();
+    port_mouse_test_reset();
+    port_settings_set_path(orig);
+    remove(tmp);
+}
+
 int port_selftest_mouse(void)
 {
     failures = 0;
@@ -572,5 +662,6 @@ int port_selftest_mouse(void)
     test_capture();
     test_map_pointer();
     test_script();
+    test_settings();
     return failures;
 }

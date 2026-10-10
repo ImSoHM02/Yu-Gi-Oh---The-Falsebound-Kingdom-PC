@@ -27,6 +27,9 @@ struct AuroraEvent;
 /* Registers the mouse settings (mouse.*). Call with the other define functions, before the settings file is read. */
 void port_mouse_define_settings(void);
 
+/* Every mouse.* setting back to its default (the Controls tab's reset). */
+void port_mouse_reset_defaults(void);
+
 /* After aurora_initialize: registers the input layer. */
 void port_mouse_init(void);
 void port_mouse_shutdown(void);

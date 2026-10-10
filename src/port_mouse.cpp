@@ -285,6 +285,13 @@ extern "C" void port_mouse_define_settings(void)
     }
 }
 
+extern "C" void port_mouse_reset_defaults(void)
+{
+    for (const PortSettingDef& d : kSettings) {
+        port_settings_reset(d.key);
+    }
+}
+
 extern "C" void port_mouse_init(void)
 {
     if (g.layer != aurora::input::kInvalidLayerId) {
