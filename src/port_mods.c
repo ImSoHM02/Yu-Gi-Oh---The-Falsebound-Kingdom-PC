@@ -475,7 +475,21 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
         copy_str(e.key, sizeof(e.key), parent);
     } else {
         const PortFileRule* rule = port_file_rule_find(key);
+        char prefix[160];
+        size_t pi;
 
+        /* a folder named like an archive holds its records directly; deeper, the path would need a folder where the disc has a file */
+        for (pi = 0; key[pi] != ' '; pi++) {
+            if (key[pi] == '/') {
+                memcpy(prefix, key, pi);
+                prefix[pi] = ' ';
+                if (port_layout_find(prefix) != NULL) {
+                    mod_msg(m, 2, "files/%s: inside the folder %s, which stands for the archive: its record files go directly in it", rel,
+                            prefix);
+                    return;
+                }
+            }
+        }
         if (rule != NULL) {
             if (rule->refuse) {
                 mod_msg(m, 2, "files/%s: %s", rel, rule->what);
@@ -858,7 +872,12 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
                     }
                 }
                 if (w != NULL) {
-                    add_conflict(idx, "%s: \"%s\" replaces \"%s\"", e->rel, idx->mod_name[i], idx->mod_name[w->mod]);
+                    if (w->mod == i) {
+                        add_conflict(idx, "%s: \"%s\" has two files of that name; the last in alphabetical order is used", e->rel,
+                                     idx->mod_name[i]);
+                    } else {
+                        add_conflict(idx, "%s: \"%s\" replaces \"%s\"", e->rel, idx->mod_name[i], idx->mod_name[w->mod]);
+                    }
                     idx->win[w->mod]--;
                     free(w->rel);
                     free(w->host);
@@ -899,7 +918,12 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
                         break;
                     }
                 }
-                if (r != NULL) {
+                if (r != NULL && r->mod == i) {
+                    add_conflict(idx, "%s record %u: \"%s\" has more than one file for it; the last in alphabetical order is used",
+                                 e->layout->path, e->index, idx->mod_name[i]);
+                    idx->win[r->mod]--;
+                    free(r->host);
+                } else if (r != NULL) {
                     add_conflict(idx, "%s record %u: \"%s\" replaces \"%s\"", e->layout->path, e->index, idx->mod_name[i],
                                  idx->mod_name[r->mod]);
                     idx->win[r->mod]--;

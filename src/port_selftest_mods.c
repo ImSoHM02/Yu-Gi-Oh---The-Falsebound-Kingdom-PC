@@ -244,10 +244,12 @@ static void write_mods(void)
     put_pattern("mods/alpha/files/selftest/arc.mrg/012.bin", 16, 0xAC);
     put_pattern("mods/alpha/files/selftest/arc.mrg/004.bin", 17, 0xA4);
     put_pattern("mods/alpha/files/selftest/arc.mrg/abc.bin", 4, 0xAB);
+    put_pattern("mods/alpha/files/selftest/arc.mrg/sub/001.bin", 4, 0xA1); /* deeper than the archive folder */
     put_pattern("mods/alpha/files/selftest/whole.bin", 40, 0x77);
 
     put_pattern("mods/beta/files/selftest/arc.mrg/002.bin", 16, 0xB0);
     put_pattern("mods/beta/files/selftest/arc.mrg/005.bin", 16, 0xB5);
+    put_pattern("mods/beta/files/selftest/arc.mrg/005.dat", 16, 0xB6); /* a second file for record 5: the later name wins */
 
     put_pattern("mods/gamma/files/selftest/arc.mrg", 100, 0xC0);
 
@@ -396,11 +398,12 @@ static void test_scan_and_order(void)
     port_mods_scan_get(scan, a, &m);
     check(strcmp(m.title, "Alpha Mod") == 0 && strcmp(m.author, "Tester") == 0 && strcmp(m.version, "1.2") == 0 && strcmp(m.description, "Changes things") == 0,
           "mod.ini: name, author, version and (quoted) description are read");
-    check(m.whole_files == 1 && m.records == 3 && m.refused == 3, "alpha: 1 whole file and 3 records accepted; refused: record 12 (past max), record 4 (17 bytes), abc.bin (not an index)");
-    check(has_message(scan, a, 2, "012.bin") && has_message(scan, a, 2, "004.bin") && has_message(scan, a, 2, "abc.bin"), "alpha: the refusals name their files");
+    check(m.whole_files == 1 && m.records == 3 && m.refused == 4, "alpha: 1 whole file and 3 records accepted; refused: record 12 (past max), record 4 (17 bytes), abc.bin (not an index), sub/001.bin (too deep)");
+    check(has_message(scan, a, 2, "012.bin") && has_message(scan, a, 2, "004.bin") && has_message(scan, a, 2, "abc.bin") && has_message(scan, a, 2, "sub/001.bin"), "alpha: the refusals name their files");
+    check(has_message(scan, a, 2, "stands for the archive"), "alpha: a file in a folder inside the archive's folder is refused (the path would need a folder where the disc has a file)");
     check(has_message(scan, a, 0, "appends record 9"), "alpha: a record past the disc's last one is noted as an append");
     port_mods_scan_get(scan, b, &m);
-    check(strcmp(m.title, "beta") == 0 && m.records == 2 && m.whole_files == 0, "beta: no mod.ini: the title is the folder name; two records");
+    check(strcmp(m.title, "beta") == 0 && m.records == 3 && m.whole_files == 0, "beta: no mod.ini: the title is the folder name; three record files (two of them for record 5)");
     port_mods_scan_get(scan, g, &m);
     check(m.whole_files == 1 && m.records == 0, "gamma: a file named like the archive is a whole-file override");
     port_mods_scan_get(scan, t, &m);
@@ -427,9 +430,11 @@ static void test_scan_and_order(void)
     /* load order: the later mod wins */
     idx = port_mods_resolve(scan, "alpha|beta", "gamma", 1);
     port_mods_index_info(idx, &info);
-    check(info.mods == 6 && info.active_mods == 5 && info.conflicts == 1, "order alpha|beta (gamma off): one conflict (record 2)");
+    check(info.mods == 6 && info.active_mods == 5 && info.conflicts == 2, "order alpha|beta (gamma off): two conflicts (record 2 between the mods, record 5 inside beta)");
     check(port_mods_index_conflict(idx, 0, text, sizeof(text)) && strstr(text, "record 2") != NULL && strstr(text, "\"beta\" replaces \"alpha\"") != NULL,
           "order alpha|beta: the conflict names the record and says beta replaces alpha");
+    check(port_mods_index_conflict(idx, 1, text, sizeof(text)) && strstr(text, "record 5") != NULL && strstr(text, "more than one file") != NULL,
+          "order alpha|beta: two files for one record in one mod are reported");
     port_mods_install(idx);
     check(port_mods_active() == 1, "install: the live set is active");
     check(strcmp(port_mods_live_record_mod("Selftest/Arc.MRG", 2), "beta") == 0 && strcmp(port_mods_live_record_mod("selftest/arc.mrg", 3), "alpha") == 0 &&
@@ -442,7 +447,7 @@ static void test_scan_and_order(void)
     check(port_mods_patch_read("selftest/arc.mrg", 0, buf, 0xA0) == 4, "patch: a read of the whole archive touches four records (2, 3, 5, 9)");
     check(bytes_are(buf + 32, 16, 0xB0), "patch: record 2 holds beta's bytes (the later mod)");
     check(bytes_are(buf + 48, 5, 0xA3) && zeros(buf + 53, 11), "patch: record 3 holds alpha's 5 bytes and zeros up to the end of the record");
-    check(bytes_are(buf + 80, 16, 0xB5) && bytes_are(buf + 144, 16, 0xA9), "patch: records 5 and 9 (appended, past the disc's 8) are in place");
+    check(bytes_are(buf + 80, 16, 0xB6) && bytes_are(buf + 144, 16, 0xA9), "patch: record 5 holds 005.dat (the later name of beta's two files), record 9 (appended, past the disc's 8) is in place");
     check(filled(buf, 32, 0xEE) && filled(buf + 64, 16, 0xEE) && filled(buf + 96, 48, 0xEE), "patch: the other records keep the disc's bytes");
 
     /* straddling reads */

@@ -86,6 +86,8 @@ void draw_mods_tab()
     }
     setting_bool("mods.enabled");
     ImGui::TextDisabled("Folder: %s", port_mods_ui_dir());
+    tooltip("Set with --mods-dir, PORT_MODS_DIR or mods.dir in yugioh_fk.ini; read when the game starts. Empty: a 'mods' folder next "
+            "to the executable.");
     if (ImGui::Button("Open mods folder")) {
         if (!port_mods_ui_open_folder()) {
             toast("Could not open the mods folder in the file manager");
@@ -223,7 +225,21 @@ void draw_mods_tab()
         ImGui::EndTable();
 
         if (selected_position < 0) {
-            g_selected.clear();
+            /* nothing (valid) selected: show the first mod with problems, else the first */
+            selected_position = 0;
+            for (int i = 0; i < count; i++) {
+                PortModUi m;
+
+                if (port_mods_ui_get(i, &m) && m.refused > 0) {
+                    selected_position = i;
+                    break;
+                }
+            }
+            PortModUi first;
+
+            if (port_mods_ui_get(selected_position, &first)) {
+                g_selected = first.name;
+            }
         }
         if (ImGui::SmallButton("Reset load order")) {
             port_mods_ui_reset_order();
