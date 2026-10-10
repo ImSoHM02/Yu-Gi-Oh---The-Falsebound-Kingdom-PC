@@ -66,9 +66,13 @@ No frustum culling exists in HSD (`cobj.c`, `jobj.c`, `pobj.c`: none). The game 
   (`unit_800060C8.c`, two calls). The CMake file compiles `unit_800060C8.c` with `fn_8002CD8C=port_on_screen_wide`, a copy of the
   function with the x limit divided by `a` (keep it in step with the original).
 
-Not changed, a limitation, not a visual bug: the map scene confines its cursor to a screen box of +-230 by (-150..50)
-(`unit_800060C8.c` `fn_80016058`, `screen_x`), and scrolls the camera when the cursor reaches the box, so the cursor never goes
-into the extra width. The map's mouse work (later) replaces that code path anyway. Also not changed: world-to-screen
+**The map cursor's box (changed 2026-10-11, `mouse.md`).** The map scene confines its pointer to a screen box of +-230 by (-150..50)
+(`unit_800060C8.c` `fn_80016058`, `screen_x`) and scrolls the camera when the pointer reaches the box, so on a widescreen display the pointer never
+went into the extra width. The four limits of `fn_80016058` are now variables of the port on PC (`MAP_PTR_X_MAX` and friends, a small `TARGET_PC` edit, the
+GameCube object unchanged byte for byte): the pad's box is the game's own on a 4:3 picture and `230 / a` (306.7 at 16:9) on a wider one, so the stick reaches
+the same share of the wider screen and the camera still scrolls at the box's edge; the mouse moves the pointer anywhere on the visible screen (view-space x
+from -320/a to 320/a), and scrolls the map from an edge band instead of the box (`mouse.md`). `a` is the factor above (`port_display_wide_factor`; the mouse mapping
+computes the same number from the window size). Also not changed: world-to-screen
 projections that place HUD markers and damage numbers (`unit_80026718.c` `fn_8002D188`, `effect.c` `fn_800B2ACC` callers): they compute HUD
 coordinates with focal length 633, which is exactly the centre mapping below, so a marker stays on its 3D object.
 

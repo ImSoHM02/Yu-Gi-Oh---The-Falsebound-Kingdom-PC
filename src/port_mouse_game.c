@@ -43,12 +43,31 @@ static int trace(void)
     return port_debug(PORT_DBG_TRACE_MOUSE);
 }
 
-/* The map scene is up and reads the pointer's movement this tick (fn_80016058 is called unless a window or an event owns the scene). */
+/* The map scene moves its pointer this tick: the situations in which fn_8001CFEC reads the main stick (the free cursor, and the
+ * choice of a destination in the base menu, phase 0xB), unless a window or an event owns the scene (fn_80016058 is not called).
+ * The mouse moves the pointer in exactly these, and in no menu where the pointer stands still. */
 static int pointer_ctx(void)
 {
     const MapScene* g = &g_map;
 
-    return g_sys.cur_scene == SCENE_MAP && g->mode == 0 && g->phase < 0xA && !TestBit(g->flags, 0);
+    return g_sys.cur_scene == SCENE_MAP && !TestBit(g->flags, 0) && ((g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB));
+}
+
+/* The title is showing its logo, the PUSH START prompt or the opening movie: they wait for START and nothing else, so a click is START there. */
+extern TitleState lbl_801D108C; /* unit_800CCF1C.c: not static under TARGET_PC */
+
+static int title_prompt_ctx(void)
+{
+    const TitleState* s = &lbl_801D108C;
+
+    return g_sys.cur_scene == SCENE_TITLE && (s->state <= 3 || s->movie_fullscreen || s->movie_playing);
+}
+
+/* The mouse places the pointer only while the pointer moves at all (the self test, which has no map scene, names the horizon and
+ * with it forces this). */
+static int map_pointer_active(void)
+{
+    return g_test_horizon > -1.0e8f || pointer_ctx();
 }
 
 /* The map camera is read from the analog triggers and the C stick this tick (fn_8001CFEC, end of the function). */
@@ -131,10 +150,10 @@ void port_map_pointer_begin(void)
     if (stick) {
         g_owns = 0;
         port_mouse_take_moved(); /* the stick wins this tick; the mouse takes the pointer back when it moves again */
-    } else if (v.enabled && v.present && v.moved) {
+    } else if (v.enabled && v.present && v.moved && map_pointer_active()) {
         g_owns = 1;
     }
-    if (g_owns && v.enabled && v.present) {
+    if (g_owns && v.enabled && v.present && map_pointer_active()) {
         port_map_box_mouse(v.a, o.edge_pan, horizon_y(), &box);
         g_port_map_x_max = box.x_max;
         g_port_map_x_min = -box.x_max;
@@ -166,7 +185,7 @@ int port_map_mouse_pointer(f32* screen_x, f32* screen_y, f32* prev_x, f32* prev_
     int took;
     int in_band;
 
-    if (!g_owns) {
+    if (!g_owns || !map_pointer_active()) {
         return 0;
     }
     port_mouse_view(&v);
@@ -217,6 +236,7 @@ void port_mouse_game_begin_tick(int game_frame)
     }
     ctx.zoom_active = camera_ctx();
     ctx.rotate_active = camera_ctx();
+    ctx.click_start = title_prompt_ctx();
     port_mouse_begin_frame(game_frame, &ctx);
 }
 
@@ -233,8 +253,6 @@ void port_mouse_game_begin_tick(int game_frame)
  * Everything else takes a click (A) and a right click (B) only: the world map menu of the hub, Team Make Up, the map's base and
  * command menus, the battle's command menu, dialogue windows.
  */
-extern TitleState lbl_801D108C; /* unit_800CCF1C.c: not static under TARGET_PC */
-
 static unsigned g_hover_serial;
 
 typedef struct MenuLayout {

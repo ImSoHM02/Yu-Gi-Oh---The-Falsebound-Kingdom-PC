@@ -130,6 +130,21 @@ def flow_map(args):
         s = g.wait(60)
         check(s.map_mode == 0, 'right click closes it (map mode %d)' % s.map_mode)
 
+        # 2b. the stick still moves the pointer, inside the game's own box (+-230 by -150..50 on a 4:3 picture; 230 / a on a wider one).
+        # (Before the edge scroll below: afterwards the camera stands at the map's edge, where the pointer's ground point is limited instead.)
+        g.mouse(0, 0)                      # a pointer that the mouse left outside the pad's box stays there when the stick is pushed
+        g.wait(3)
+        s = g.hold('LX=127', 20)
+        lim = 230.0 / 0.75 if 'wide' in args else 230.0
+        check(abs(pointer(s)[0] - lim) < 0.7, 'the stick pushes the pointer to the edge of its box and not past it: x = %.1f (box %.1f)' % (pointer(s)[0], lim))
+        s = g.hold('LX=-127', 30)
+        check(abs(pointer(s)[0] + lim) < 0.7, 'and to the other edge: x = %.1f' % pointer(s)[0])
+        s = g.hold('LY=127', 30)
+        check(abs(pointer(s)[1] - 50.0) < 0.7, 'the top of the box is y = 50: %.1f' % pointer(s)[1])
+        s = g.hold('LY=-127', 30)
+        check(abs(pointer(s)[1] + 150.0) < 0.7, 'the bottom y = -150: %.1f' % pointer(s)[1])
+        g.hold('', 10)
+
         # 3. the wheel: camera distance
         s = g.wait(10)
         d0 = cam(s)[2]
@@ -180,14 +195,87 @@ def flow_map(args):
         check(moved > 60, 'the pointer at the right edge scrolls the map: the ground under it moved %.0f units in 3 seconds' % moved)
         shot(g, 'map_05_edge_scroll.png')
         g.mouse(0, 0)
-        g.wait(10)
-        s = g.wait(30)
-        a = s.ptr
-        s = g.wait(30)
-        b = s.ptr
-        check(math.hypot(a[0] - b[0], a[1] - b[1]) < 3.0, 'back in the middle the map stays put')
+        samples = []
+        for _ in range(12):
+            s = g.wait(10)
+            samples.append(s.ptr)
+        a, b = samples[-3], samples[-1]
+        check(math.hypot(a[0] - b[0], a[1] - b[1]) < 3.0, 'back in the middle the map stays put (the ground under the pointer: %s)' % ' '.join('(%.0f,%.0f)' % p for p in samples[-6:]))
 
         print('[done] map flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
+# ---- an order given with the mouse ------------------------------------------------------------------------------------------------
+
+def flow_order(args):
+    """The castle, TEAM COMMAND, the first team and its destination with the mouse (the D-pad only to step to a menu slot): click the
+    castle (A), click TEAM COMMAND (A), click the team (A), point at the ground and click (A: the order), right click twice (B, B: the menu
+    closes and the team leaves), then click the marching unit (A: MOVE) and point it somewhere else (A: MOVE HERE)."""
+    g = begin(args, 'order')
+    try:
+        s = to_free_cursor(g)
+        shot(g, 'order_00_before.png')
+        idx, cx, cy = our_castle(s)
+        g.mouse(cx, cy)
+        s = g.wait(6)
+        check(hover(s)[0] == 2 and hover(s)[2] == 1, 'the pointer is on our castle: hover %s' % s.get('hover'))
+        g.click(1)
+        s = g.wait_until(lambda s: s.map_mode == 2, what='the base menu', max_frames=120)
+        g.wait(110)
+        shot(g, 'order_01_base_menu.png')
+        g.click(1)                                                   # TEAM COMMAND
+        s = g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team."', max_frames=200)
+        g.wait(20)
+        slot = g.state.ints('menu')[1]
+        for _ in range(slot):
+            g.press('LEFT', after=15)
+        shot(g, 'order_02_choose_team.png')
+        g.click(1)                                                   # the first team
+        s = g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 11, what='"Where should the team go?"', max_frames=200)
+        g.wait(20)
+        # the destination: a point of the ground on the screen, chosen with the mouse (the stick would steer the same pointer)
+        g.mouse(120, -90)
+        s = g.wait(4)
+        px, pz = s.ptr
+        check(abs(pointer(s)[0] - 120) < 0.6 and abs(pointer(s)[1] + 90) < 0.6, 'phase 11 "Where should the team go?": the mouse moves the pointer (%.1f, %.1f)' % pointer(s))
+        shot(g, 'order_03_destination.png')
+        g.click(1)                                                   # the order
+        s = g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team." again', max_frames=200)
+        dest = tuple(float(x) for x in s.get('dest').split(','))
+        check(abs(dest[0] - px) < 30 and abs(dest[1] - pz) < 30, 'the click ordered the team to the point under the pointer: dest (%.0f, %.0f), ground (%.0f, %.0f)' % (dest + (px, pz)))
+        g.wait(10)
+        g.click(3)
+        g.wait(30)
+        g.click(3)                                                   # B, B: the menu closes and the team leaves
+        s = g.wait_until(lambda s: s.map_mode == 0, what='the free cursor', max_frames=300)
+        g.wait(200)
+        s = g.state
+        fl, ux, uz, base = s.unit(0, 0)
+        check((fl & 1) != 0 and math.hypot(ux - OUR_CASTLE[0], uz - OUR_CASTLE[1]) > 40, 'the team left the castle: unit 0 at (%.0f, %.0f), flags %x' % (ux, uz, fl))
+        shot(g, 'order_04_marching.png')
+
+        # a unit that is out on the map: hover, click (MOVE), point, click (MOVE HERE)
+        us = pts(s, 'us0')
+        sx, sy = us[0]
+        g.mouse(sx, sy)
+        s = g.wait(8)
+        check(hover(s)[0] == 0 and hover(s)[1] == 0 and hover(s)[2] >= 1, 'the pointer on our marching unit hovers it: %s' % s.get('hover'))
+        shot(g, 'order_05_hover_unit.png')
+        g.click(1)
+        s = g.wait(20)
+        check(s.map_mode == 0 and s.map_phase == 1, 'left click on the unit selects it for a move (phase %d)' % s.map_phase)
+        g.mouse(-120, -60)
+        s = g.wait(4)
+        px, pz = s.ptr
+        g.click(1)
+        s = g.wait(30)
+        dest = tuple(float(x) for x in s.get('dest').split(','))
+        check(s.map_phase == 0 and abs(dest[0] - px) < 30 and abs(dest[1] - pz) < 30, 'a click on the ground orders it there: dest (%.0f, %.0f), ground (%.0f, %.0f)' % (dest + (px, pz)))
+        g.wait(120)
+        shot(g, 'order_06_redirected.png')
+        print('[done] order flow: %d failure(s)' % failures)
     finally:
         g.quit()
 
@@ -208,8 +296,11 @@ def flow_menus(args):
     g = begin(args, 'menus')
     try:
         g.wait_until(lambda s: s.f >= 400, what='the title screen')
-        g.press('START', after=40)
-        g.wait_until(lambda s: title_state(s)[0] == 4, what='the NEW GAME / LOAD GAME menu')
+        shot(g, 'menus_pre_push_start.png')
+        g.mouse(0, 0)
+        g.click(1, hold=2, after=40)                # PUSH START: on this screen a left click is START
+        s = g.wait_until(lambda s: title_state(s)[0] == 4, what='the NEW GAME / LOAD GAME menu', max_frames=600)
+        check(title_state(s)[0] == 4, 'a left click on the PUSH START screen starts the menu (step %d)' % title_state(s)[0])
         g.wait(40)
         shot(g, 'menus_00_title_menu.png')
 
@@ -284,7 +375,8 @@ def flow_menus(args):
 
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
-FLOWS = {'map': flow_map, 'menus': flow_menus}
+FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order}
+OUR_CASTLE = story_play.OUR_CASTLE
 
 
 def main():

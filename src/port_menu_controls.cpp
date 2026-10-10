@@ -315,6 +315,21 @@ void draw_controls_tab()
         setting_bool("menu.gamepad_open");
     }
 
+    section("Mouse");
+    ImGui::TextDisabled("The mouse places the map cursor, a click presses a pad button, the wheel zooms the map. A mouse button bound in the table below works on its own.");
+    setting_bool("mouse.enabled");
+    setting_enum("mouse.left");
+    setting_enum("mouse.right");
+    setting_enum("mouse.middle");
+    setting_bool("mouse.hover_select");
+    setting_bool("mouse.edge_pan");
+    setting_float("mouse.edge_pan_speed", nullptr, "%.2f");
+    setting_bool("mouse.wheel_zoom");
+    setting_float("mouse.zoom_step", nullptr, "%.0f");
+    setting_bool("mouse.drag_rotate");
+    setting_float("mouse.rotate_speed", nullptr, "%.2f");
+    setting_enum("mouse.cursor");
+
     section("Bindings");
     ImGui::TextDisabled("Keyboard and gamepad bind separately. The game reads port 1 only.");
     {
@@ -330,21 +345,6 @@ void draw_controls_tab()
     group_rows("D-pad", 8, 4);
     group_rows("Main stick", 12, 4);
     group_rows("C-stick", 16, 4);
-
-    section("Mouse");
-    ImGui::TextDisabled("The mouse places the map cursor, a click presses a pad button, the wheel zooms the map. A mouse button bound above works on its own.");
-    setting_bool("mouse.enabled");
-    setting_enum("mouse.left");
-    setting_enum("mouse.right");
-    setting_enum("mouse.middle");
-    setting_bool("mouse.hover_select");
-    setting_bool("mouse.edge_pan");
-    setting_float("mouse.edge_pan_speed", nullptr, "%.2f");
-    setting_bool("mouse.wheel_zoom");
-    setting_float("mouse.zoom_step", nullptr, "%.0f");
-    setting_bool("mouse.drag_rotate");
-    setting_float("mouse.rotate_speed", nullptr, "%.2f");
-    setting_enum("mouse.cursor");
 
     section("Gamepad");
     if (have_pad) {

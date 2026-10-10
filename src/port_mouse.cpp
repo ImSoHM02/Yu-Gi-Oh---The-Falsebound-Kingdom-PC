@@ -477,6 +477,9 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
 
         if (down && !g.opt.bound[i]) {
             buttons |= g.opt.pad_bit[i];
+            if (i == 0 && c.click_start) {
+                buttons |= kPadStart;
+            }
         }
     }
     // The wheel: map camera distance, through the analog triggers. The game moves the camera by 0.1 * (R - L) per tick, after its

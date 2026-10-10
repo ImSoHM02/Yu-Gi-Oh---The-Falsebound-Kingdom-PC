@@ -80,6 +80,7 @@ typedef struct PortMouseTickContext {
     int hold_press;        /* keep new presses back one tick (the map pointer was moved this tick and the game reads it next tick) */
     int zoom_active;       /* the wheel is turned into the analog triggers this tick (map camera) */
     int rotate_active;     /* a middle-button drag is turned into the C stick this tick (map camera) */
+    int click_start;       /* a left click also presses START (the title's PUSH START and the opening movie, which wait for START only) */
 } PortMouseTickContext;
 
 /* Called once per game tick, after the scripted input and before the game reads the pad. Takes this tick's snapshot: the buttons

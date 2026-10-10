@@ -270,6 +270,28 @@ static void test_pad(void)
     port_mouse_inject_button(1, 0);
     tick(f++, 0, 0, 0);
 
+    /* the title's PUSH START prompt and the opening movie wait for START only: a left click is START there (and A) */
+    {
+        PortMouseTickContext c = { 0, 0, 0, 1 };
+        PADStatus pads[PAD_CHANMAX];
+
+        port_mouse_inject_button(1, 1);
+        port_mouse_begin_frame(f++, &c);
+        port_PADRead(pads);
+        check((pads[PAD_CHAN0].button & PAD_BUTTON_START) != 0 && (pads[PAD_CHAN0].button & PAD_BUTTON_A) != 0,
+              "on the title's PUSH START prompt a left click is START as well as A");
+        port_mouse_inject_button(1, 0);
+        port_mouse_begin_frame(f++, &c);
+        port_mouse_inject_button(3, 1);
+        port_mouse_begin_frame(f++, &c);
+        port_PADRead(pads);
+        check((pads[PAD_CHAN0].button & PAD_BUTTON_START) == 0 && (pads[PAD_CHAN0].button & PAD_BUTTON_B) != 0, "a right click is not START");
+        port_mouse_inject_button(3, 0);
+        tick(f++, 0, 0, 0);
+        st = tick(f++, 0, 0, 0);
+        check((st.button & PAD_BUTTON_START) == 0, "and elsewhere no click is START");
+    }
+
     /* disabled */
     set("mouse.enabled", "false");
     port_mouse_inject_button(1, 1);

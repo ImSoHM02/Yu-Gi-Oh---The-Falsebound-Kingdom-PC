@@ -4,7 +4,9 @@ State (2026-10-09): the game reads pad port 0 from Aurora's PAD layer. The keybo
 settings (`input.key.*`, `input.pad.*`, `input.deadzone*`): the settings menu's Controls tab rebinds every GameCube input on the
 keyboard (and mouse buttons) and on a gamepad, and the bindings are saved in `yugioh_fk.ini` ("Bindings as settings" below).
 `--input-script` injects timed events at the PAD source for runs without a human. All of it sits below `PADRead`; no game state is
-touched above it. A mouse pointer for the game's own menus is later work.
+touched above it. **The mouse (2026-10-11, `mouse.md`)** is one more source for port 0: an Aurora input layer below the PAD layer, its clicks ORed into
+the pad that `port_PADRead` returns (left = A, right = B), its wheel and middle drag added as trigger and C-stick values, and the position handled by the game side (the map's
+pointer and menu hover, `port_mouse_game.c`).
 
 ## How the game reads the pad
 
@@ -89,6 +91,10 @@ input  = A | B | X | Y | Z | L | R | START | UP | DOWN | LEFT | RIGHT       (but
        | TL=n | TR=n                                                        (triggers, 0 to 255)
 ```
 
+Mouse items (2026-10-11, `mouse.md`) go in the same item: `MX=n` and `MY=n` (the pointer, in thousandths of the window, 0 to 1000; both are required together),
+`M1`, `M2`, `M3` (the left, middle and right button, down for the hold) and `MW=n` (wheel notches, positive away from the user = zoom in). They are injected through
+Aurora's input router from a synthetic mouse source at the item's first frame (the buttons are released at its end): `"120:MX=500+MY=500+M1/2,200:MW=2"`.
+
 `FRAME` is the game frame (the number of completed frames, as in `--shot`); the inputs are down for `HOLD` frames
 (default 4). Examples: `"400:START"`, `"120:START,180:A/10"`, `"300:UP+A"`, `"500:LY=100/30"`. Overlapping events are
 OR-ed for buttons; a later non-zero stick or trigger value wins. A script has at most 1024 events (it was 256 until the
@@ -113,6 +119,8 @@ is any process, in practice `port/tools/autoplay.py` (a Python class) and the he
 game -> controller, once per frame:  @S f=123 scene=6 stack=1 fade=0/0 started=1 mv=-1 story=0 mission=0 gold=1000 gd=79a0939d map=0,0 ptr=... u0=... hp0=... nodeown=...
 controller -> game, any number of:   SHOT <path>   screenshot of the frame that was presented last
                                      LOG <text>    printed as "[autoplay] <text>"
+                                     MOUSE <x> <y>   the mouse goes to a point of the view space (x -320..320 across the 4:3 picture, y 240 at the top;
+                                                     MOUSEPM x y in thousandths of the window), MBTN <1|2|3> <0|1> a button, WHEEL <notches> the wheel (mouse.md)
                                      QUIT          the game leaves its loop after this frame
                                      and exactly one line that ends the frame:   PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
 ```
@@ -138,6 +146,7 @@ reads stdin. The controller runs the game unpaced and muted (`autoplay.py` sets 
 
 ## Not verified
 
+* A real mouse by a human (see `mouse.md`, "What a person should check"): the mouse paths are verified with injected events and synthesised SDL events.
 * Real key presses and a real gamepad by a human (the key path is verified with synthesised SDL key events; the
   gamepad path is Aurora's).
 * The keyboard layout on a non-US keyboard: bindings are by scancode (physical key position), as Aurora's adapter does.
