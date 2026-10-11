@@ -228,12 +228,13 @@ def flow_order(args):
         s = g.wait_until(lambda s: s.map_mode == 2, what='the base menu', max_frames=120)
         g.wait(110)
         shot(g, 'order_01_base_menu.png')
+        w = mwin(g.state)
+        at(g, w[0] + 8 + 60, w[1] + 8 + 14, 8)                       # the pointer on TEAM COMMAND (a click on no command does nothing)
         g.click(1)                                                   # TEAM COMMAND
         s = g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team."', max_frames=200)
-        g.wait(20)
-        slot = g.state.ints('menu')[1]
-        for _ in range(slot):
-            g.press('LEFT', after=15)
+        g.wait(60)
+        w = mwin(g.state)
+        at(g, w[2] + 0xF + 30, w[3] + 0x62 + 22, 8)                  # the first unit of the list
         shot(g, 'order_02_choose_team.png')
         g.click(1)                                                   # the first team
         s = g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 11, what='"Where should the team go?"', max_frames=200)
@@ -484,6 +485,8 @@ def battle_by_mouse(g, max_frames=12000, log=None):
         phase = bat[0] if bat else -1
         if phase in (0x15, 0x16) and marks(s):
             side, mon, x, y, anchor = marks(s)[0]
+            if attacks == 1:
+                shot(g, 'chal_10_target_markers.png')
             if log:
                 log('target marker %s' % ((side, mon, x, y, anchor),))
             at(g, x, y, 2, anchor=anchor)
