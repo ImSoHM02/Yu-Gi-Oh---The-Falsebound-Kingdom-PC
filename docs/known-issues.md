@@ -12,25 +12,24 @@ race between the collector and the teardown, not tied to the HUD work.
 **Fix needed (port, small).** Stop and join the collector thread before the ring and its entries are freed; add a self test that
 toggles the recorder off while read-backs are in flight.
 
-## 2026-10-11: battle UI jitters back and forth in widescreen (user report)
+## 2026-10-11: battle UI jitters back and forth in widescreen (user report) - FIXED (merged 2026-10-11), to check on the user's screen
 
-**What happens.** In battles and similar screens, parts of the 2D interface constantly jump back and forth sideways. The
-user's settings: `display.aspect = wide`, `display.hud_anchor = edges`.
+**What happened.** In battles and menus, parts of the 2D interface constantly jumped back and forth sideways. The user's settings:
+`display.aspect = wide`, `display.hud_anchor = edges`, `graphics.fps = 144`.
 
-**Suspected cause.** The widescreen HUD rule (`port/docs/display.md`, `port/src/port_display_gx.c`) decides each pass whether a
-group of touching HUD prims is anchored left, centre or right, by its position on screen. HUD items that follow a 3D
-object can change group or side from one frame to the next: target markers, damage numbers and bars over monsters. They
-then jump between the anchored and the centred position. The mouse stage 2 worker saw one target marker anchored left in
-one frame and centred in the next (`port/docs/mouse.md`), and suggested forcing those draws to track the 3D projection
-around `fn_800B2ACC`.
+**Causes found** (details, numbers and the fixes in `display.md`, "Anchor changes"):
+1. **Frame generation (above 30 fps), the constant one.** The HUD pass sends one projection per anchor (left, centre, right); frame generation
+   paired projections by their order in the tick, and their number changes whenever a HUD item appears or moves, so the in-between frames
+   drew panels at blends between two anchors (battle panels 135-266 px away from their place, several times a second; seen in the user's
+   own title-menu recording too). Fixed: the HUD's projections are not interpolated (`port_display_hud_projection`, `make_interp`).
+2. **Target markers anchored like windows** (every rate): a marker crossing a third as the camera turned jumped away from its monster. Fixed:
+   markers follow the 3D view (`track`), through the existing `port_battle_marker_note` hook; no decomp edit.
+3. **One-frame merges** (every rate): map menu windows that touch for one frame while one of them opens were drawn in the middle for that
+   frame. Fixed: an anchor change is drawn only when the rule gives it two frames in a row (per group).
 
-**Checks.**
-- Does it stop with `display.hud_anchor = center`, or at `display.aspect = 4:3`?
-- A flight recorder capture (F10; the recorded frames include the HUD) would show which items jump.
-
-**Fix direction.**
-- Draws tied to 3D positions (markers, numbers, bars) follow the widened 3D projection instead of an edge anchor.
-- Anchor decisions are made sticky: per item identity, or with hysteresis, instead of fresh each frame by position.
+**Check on your screen.** A battle and the map's menus at 144 fps, 16:9: panels, skill names and prompts should stay put between ticks;
+target markers should sit on their monsters while the camera turns. `PORT_TRACE_HUD_ANCHOR=1` (Developer tab: "HUD anchor changes") prints any
+anchor change that is left.
 
 ## 2026-10-11: models flicker with frame generation (above 30 Hz): FIXED for identical models (title menu not explained)
 

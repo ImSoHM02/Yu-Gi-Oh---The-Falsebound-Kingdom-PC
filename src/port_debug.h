@@ -32,6 +32,7 @@ typedef enum PortDebugSwitchId {
     PORT_DBG_TRACE_MODS,      /* PORT_TRACE_MODS: every read served from a mod (port_mods.c) */
     PORT_DBG_TRACE_EFFECTS,   /* PORT_TRACE_EFFECTS=<n>: 1 module loads, effect starts and ends; 2 also every tick (integer switch) */
     PORT_DBG_TRACE_MOUSE,     /* PORT_TRACE_MOUSE: mouse events, the pad values they become and the map pointer they place (port_mouse*.c) */
+    PORT_DBG_TRACE_HUD_ANCHOR, /* PORT_TRACE_HUD_ANCHOR: every HUD group whose anchor differs from the same group's in the previous frame (port_display_gx.c) */
     PORT_DBG_COUNT
 } PortDebugSwitchId;
 

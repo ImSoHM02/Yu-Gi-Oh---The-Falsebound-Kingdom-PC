@@ -106,6 +106,8 @@ at the height's scale), and squares stay square.
    pieces, its text and icons, the pieces of the title logo. The cluster's box decides for all of them: centre in the left third
    (< -110, hysteresis to -80 for a window that already sits left) `left`, in the right third `right`, else `center`; a cluster wider
    than 540 units is `center`.
+   Exceptions (2026-10-11, "Anchor changes" below): a prim drawn over a 3D object (the battle's target markers) is `track` and in no group, and an anchor
+   change is drawn only when the rule gives it two frames in a row.
 4. **Per-screen overrides.** The card menu (scenes 1 and 2: the team editor puts 3D previews of monsters into its frames, placed
    for 4:3 by a camera the HUD cannot move) and the story and event scenes (5: portrait frame, text and picture belong together)
    are always `center`. `display.hud_anchor = center` makes every scene `center`.
@@ -115,6 +117,47 @@ battle HUD's panels are nine-slice frames, text and icons; a naive per-prim rule
 the clusters of the previous frame had the same problem while a window slides in).
 
 **The mouse asks where a window went (2026-10-11).** `port_display_hud_anchor_at(x0, y0, x1, y1)` (`port_display_gx.c`) returns the anchor the last drawn HUD pass gave to the cluster that overlaps a box (prim units: x -320..320 and y -240..240 down, the screen's centre is the origin; CENTER when nothing is anchored: 4:3, composed scenes, `hud_anchor = center`). The mouse's menu layouts (`mouse.md`, `port_mouse_ui.c`) use it to place the pointer in the screen units of the window it is over: a left or right anchored window is moved by `320 / a - 320` view units to the screen's edge. The clusters of the previous pass are kept for this.
+
+### Anchor changes (2026-10-11): why parts of the HUD jumped sideways, and what keeps them still
+
+The user saw parts of the 2D interface jitter sideways in battles and menus (16:9, `hud_anchor = edges`, `graphics.fps = 144`). Three causes were found and
+fixed; the first is the one that made it constant.
+
+1. **Frame generation interpolated between two anchors** (only above 30 frames per second). The HUD layer sends one orthographic projection per anchor
+   change in the HUD pass (left, centre and right differ only in the x translation, `+-(1 - a)`). Frame generation pairs a tick's projection writes with the
+   previous tick's by their order (`frame-rate.md`, "Pair"), and the number of anchor changes differs from tick to tick whenever a HUD item appears, goes or
+   crosses a third. Then the k-th projection of one tick (say the right anchor) was paired with the k-th of the tick before (the centre one) and the
+   in-between presents drew whole panels at blends between the two places: the battle panels slid 135 to 266 pixels (at 800 wide) towards the middle
+   and back, several times a second. Measured in a challenge battle at 144 fps with the flight recorder: 16 and 41 of about 560 in-between presents had the
+   panels somewhere else than at the end of their tick; the user's own recording of the title menus (`fbk64/flight/20261011_124750`, ticks 2258-2343) shows
+   the same pairs (`proj_pairs.py` below). **Fix:** the display layer records the projections it sends for the HUD pass (`port_display_hud_projection`, the
+   six XF parameters, a table of the 16 latest) and `make_interp` in `port_framegen.c` does not interpolate a pair when either side is one of them (the HUD
+   steps at 30 Hz by design, `frame-rate.md`). Other orthographic cameras (the battle's shadow cameras, which move each tick) are still interpolated. After:
+   0 and 0 presents with the panels displaced (the 5 left in the second recording are the worm's pink skin in the measured band, shift 0).
+2. **Target markers took an anchor** (at every rate). The battle's target markers (`fn_800B2ACC`, placed with focal length 633 over a monster: the centre
+   mapping of the widened 3D view) were grouped and anchored like windows, so a marker that crossed a third as the camera turned jumped 107 units away from its
+   monster (11 times in one challenge battle). **Fix:** the existing PC hook after the draw (`port_battle_marker_note`, `effect.c` `fn_800B3080`) calls
+   `port_hud_track_last_prim` with the marker's box; the deferred prim with exactly that box gets `PortHudPrim.track`, is drawn `track` (the centre mapping, not
+   clipped to the 4:3 area) and is kept out of the groups. No decomp file changed. The mouse maps markers with `track` too.
+3. **One-frame merges** (at every rate). In the map's menus a text window that opens or closes grows into its neighbours for one frame; the windows then form
+   one group wider than 540 units, the rule says centre, and every window on that side was drawn in the middle for that frame (3 such flip-backs in the mouse
+   flows, e.g. `menus2` frame 8067). **Fix ("one frame of patience", `port_display_hud_assign`):** each prim remembers where it was drawn; the prim of the next
+   frame is matched to the previous frame's prim whose box overlaps it most (intersection over union at least 30 percent, boxes grown by one unit so lines
+   count). A group whose matched prims mostly get an anchor that is new for them (neither where they were drawn nor what the rule proposed for them the frame
+   before) waits a frame: every prim is drawn where it was (a prim new on the screen goes with the nearest prim of its group that was there), so a merged group
+   falls apart into its old windows for that frame. If the rule says the same next frame, the group moves. A real change (a window slid across a third, a
+   new screen) is drawn one frame (33 ms) later; a prim with no match takes the rule at once; the memory is cleared when the scene changes. The hysteresis of
+   the rule (-110 / -80) now compares with the groups of the previous HUD pass instead of the previous deferred batch (the same while a pass is one batch).
+   A first version held prims one by one and tore sliding menu entries (some letters held, some not); the decision is per group for that reason.
+
+Measured in the seven mouse flows (map, menus, order, capture, hub, menus2, info) plus the challenge flow, 16:9, with `PORT_TRACE_HUD_ANCHOR=1`: anchor changes that
+went back within 3 frames on an overlapping box: 3 before, 0 after (`flipbacks.py`); what is left are single changes (a menu entry sliding across a third, a
+window opening). Steady layouts are unchanged: the title and the battle demo at 16:9, 4:3 and stretch (paced, `PORT_SEED=1`, frames 400-2700) and the map
+menu flow's screenshots are pixel-identical with the build before this work.
+
+Still possible: a group that changes its anchor and back with two or more frames in between (a window that slides across a third and returns) moves twice,
+as the rule says; a HUD item tied to a 3D object other than the target markers (none found in the first mission, the challenge battle or the map) would still
+be grouped. The title's menu entries jump to the edge they slide towards when they cross a third (`fn_800CD2D4`): that is the rule, unchanged.
 
 ### Deferral and barriers (how the groups are known in time)
 
@@ -194,7 +237,8 @@ greys it out) and `port_settings_env_name`; `MAX_SETTINGS` went from 96 to 192 (
 The corrections in this document (the widened projection, the render scissors, the HUD anchors, the deferred HUD batches) are all applied when the game submits
 its tick, so they are part of the GX command stream that frame generation holds back and replays: a replayed frame has the layout of the tick it replays (checked
 pixel for pixel at 16:9, `--aspect wide`, in the battle demo). They are therefore computed from the window size at the time of the tick: a window resized
-during an interval shows the old layout for up to 33 ms. `graphics.fps = display` turns VSync on (`port_display.c`, `read_settings`), and so does fullscreen: a fullscreen swapchain without VSync gets Aurora's
+during an interval shows the old layout for up to 33 ms. The projections of the HUD pass are not interpolated (see "Anchor changes", cause 1): pairing them by
+order joined different anchors. `graphics.fps = display` turns VSync on (`port_display.c`, `read_settings`), and so does fullscreen: a fullscreen swapchain without VSync gets Aurora's
 Mailbox present mode, and on Windows every present of that mode waited about 25 ms for a free frame, which held the game thread up and slowed the logic to 25.8 ticks per
 second (measured on the development machine's 59 Hz second monitor). With VSync a present costs 0.5 ms. How the presents are spaced for each display: "Pacing" in `frame-rate.md`.
 
@@ -203,16 +247,25 @@ second (measured on the development machine's 59 Hz second monitor). With VSync 
 | Switch | Effect |
 |---|---|
 | `PORT_TRACE_DISPLAY=1` | window, framebuffer and fullscreen on every resize with the display it is on; widescreen on/off; sub-viewports |
-| `PORT_TRACE_HUD=<frame>[-<last>]` | every prim of the traced frames with its box, texture, anchor, why, and the function that drew it (needs the PDB next to the exe) |
+| `PORT_TRACE_HUD=<frame>[-<last>]` | every prim of the traced frames with its box, texture, anchor, why, and the function that drew it (needs the PDB next to the exe); then each group with its box, members, the anchor it was drawn at and the rule's |
+| `PORT_TRACE_HUD_ANCHOR=1` | every group some of whose prims were drawn at another anchor than in the frame before, with its box, members and the function that drew its first prim; the exit summary counts changes and held prims always (`[port] HUD anchoring: ...`) |
 | `PORT_TRACE_HUD_FLUSH=1` | each deferred batch, with what flushed it |
 | `PORT_TRACE_BIGPRIMS=1` | every distinct screen-sized or very wide prim, once (how the fills and pictures were found) |
 | `PORT_DEFER_HUD=1` | defers the HUD pass in every mode (a test of the deferral) |
 
 The `PORT_TRACE_*` and `PORT_DEFER_HUD` switches are read through `port_debug.h` now and can be flipped while the game runs from the
-menu's Developer tab; their meaning is unchanged. (`PORT_TRACE_HUD=<frame>` has a button for "the next frame" as well.)
+menu's Developer tab; their meaning is unchanged. (`PORT_TRACE_HUD=<frame>` has a button for "the next frame" as well.) `PORT_TRACE_HUD_ANCHOR` is in the same list.
+
+Measurement scripts of the jitter work (outside the repository, `build/cw/worker_tools/hud_jitter/` of the main checkout): `proj_pairs.py <pairs.bin>` lists the
+projection pairs of a flight recording and counts HUD projections that frame generation interpolated across a change of the translation (0 since the fix: such
+pairs now show as status 1); `hud_shift.py <flight folder>` measures, for every in-between present, whether the battle panels are where the tick's last present has
+them (column profile of the panels' pink, best shift); `flipbacks.py <logs>` counts anchor changes that went back within N frames in `PORT_TRACE_HUD_ANCHOR` logs.
 
 `yugioh_fk.exe --selftest` has 45 more checks (settings store, the HUD rule on prim boxes that reproduce the battle HUD, composed
-scenes, Alt+Enter and START): 281 pass, 0 fail.
+scenes, Alt+Enter and START): 281 pass, 0 fail. The anchor stability work (2026-10-11) added 10 more, plus 2 that need a window wider than 4:3 (a target
+marker touching a panel, a marker sweeping across all thirds for 60 frames with no anchor change, an icon blinking at a window's edge, windows that touch for one
+frame, a window sliding into the middle, a window moving elsewhere, the HUD projections known to frame generation): 789 pass with an empty settings file, 790
+with a copy of the user's (windowed), 0 fail.
 
 ## Checks that were run
 

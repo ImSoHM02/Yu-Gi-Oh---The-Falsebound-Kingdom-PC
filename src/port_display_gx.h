@@ -58,6 +58,7 @@ typedef struct PortHudPrim {
     int tex_kind;         /* 0 none, 1 file texture, 2 EFB copy (the snapshot and the scratch targets) */
     int pos_mtx;          /* position matrix index (0 view, 1 identity, 2 flipped) */
     const void* caller;   /* return address of the draw call */
+    int track;            /* drawn over a 3D object (a battle target marker): follows the 3D view (TRACK), never in a group */
 } PortHudPrim;
 
 /* Called around fn_800A0C3C for every prim drawn at once in a pass (anchoring applies to the HUD pass; the others are traced). */
@@ -76,6 +77,12 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out);
  * (CENTER when nothing is anchored: 4:3, composed scenes, hud_anchor = center). For the mouse's menu layouts (port_mouse_ui.c). */
 PortAnchor port_display_hud_anchor_at(float x0, float y0, float x1, float y1);
 void port_display_hud_apply(PortAnchor anchor);
+/* 1 when the six XF projection parameters `p` (m00, m03, m11, m13, m22, m23) are an orthographic projection this layer sent for
+ * the HUD pass (one per anchor). Frame generation does not interpolate those (port_framegen.c, make_interp). */
+int port_display_hud_projection(const float* p);
+/* HUD passes that had anchored groups, the groups, the groups some of whose prims were drawn at another anchor than in the frame before,
+ * and the prims kept at their previous anchor for a frame (port_display_gx.c, "One frame of patience"). */
+void port_display_hud_stats(unsigned* passes, unsigned* clusters, unsigned* changes, unsigned* holds);
 
 /* Forces an anchor for what is drawn until _end (per-call-site override of the rule: gxstate.c's own full-screen quads). */
 void port_display_hud_force_begin(PortAnchor anchor);

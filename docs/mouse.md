@@ -291,9 +291,10 @@ worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; py
   which are accumulated), the scroll bar drag, and that a quick click right after moving does not get lost (a click waits while the cursor is travelling).
 * Whether a click on empty space doing nothing is what you want on the menus that have a layout (the rule is `PortUiResult.suppress`; the title keeps stage 1's
   "click is A").
-* Widescreen: prompts, markers and plates are placed by the anchor the HUD gave them; checked at 16:9 (1600x900) and 4:3 only. A target marker was seen anchored
-  left (`anchor 1`) in one frame and centred in the next as the camera moved (the cluster rule of `display.md` decides by position): the click follows what is
-  drawn, but if the marker looks displaced from its monster in wide, that is the HUD rule and not the mouse (it would be fixed by forcing `TRACK` around `fn_800B2ACC`).
+* Widescreen: prompts and plates are placed by the anchor the HUD gave them; checked at 16:9 (1600x900) and 4:3 only. The battle's target markers follow the
+  3D view since 2026-10-11 (`display.md`, "Anchor changes"): `port_battle_marker_note` marks the marker prim `fn_800B2ACC` just drew as `TRACK`, so it is never
+  anchored left or right, and the hit test maps markers with `TRACK` (no edge shift; the autoplay state line reports `anchor 4`). `port_display_hud_anchor_at` now
+  returns the anchor the window's prims were drawn at (which differs from the rule's for one frame while a change is held).
 * The middle click as Y (and how often a middle drag of under 6 pixels is meant as a click), the Z plate (ICON MODE), and that **a click on the A plate of a menu
   is not also an A at the pointer**.
 * High-DPI, real multi-button mice, and a gamepad and a mouse used together on the card menu.

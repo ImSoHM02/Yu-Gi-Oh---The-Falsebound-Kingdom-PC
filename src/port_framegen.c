@@ -37,6 +37,7 @@
 
 #include "port_debug.h"
 #include "port_display.h"
+#include "port_display_gx.h"
 #include "port_flight.h"
 #include "port_hud_barrier.h"
 #include "port_loop.h"
@@ -1050,6 +1051,13 @@ static int make_interp(Interp* it, int kind, const float* a, const float* b, int
         memcpy(&tb, &b[6], 4);
         if (ta != tb) {
             *jump = 1; /* a perspective camera against an orthographic one: not the same camera */
+            return 0;
+        }
+        if (port_display_hud_projection(a) || port_display_hud_projection(b)) {
+            /* The 2D HUD's camera is not interpolated (the HUD steps at 30 Hz by design). In widescreen the HUD layer sends one
+             * projection per anchor change (left, centre and right differ in the x translation) and their number changes whenever
+             * a HUD item appears, goes or crosses a third, so pairing by occurrence joined one anchor's projection to another's and
+             * the in-between presents slid whole panels sideways (port/docs/display.md, "Anchor changes"). */
             return 0;
         }
 
