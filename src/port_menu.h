@@ -48,6 +48,11 @@ void port_menu_frame_begin(int game_frame);
 void port_menu_frame_draw(int game_frame);
 void port_menu_frame_end(void);
 
+/* A message at the bottom of the screen, from code outside the menu (the flight recorder). Main thread only. */
+void port_menu_toast(const char* text);
+/* 1 while the Controls tab waits for a key to rebind: the key then belongs to the rebind. */
+int port_menu_capturing(void);
+
 /* The menu bar is up. While it is, and menu.block_input is on, the game does not see the pad (PADBlockInput). */
 int port_menu_is_open(void);
 void port_menu_set_open(int open);

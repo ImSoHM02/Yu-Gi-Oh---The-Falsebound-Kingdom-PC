@@ -236,14 +236,26 @@ if (AURORA_LIBS)
   target_include_directories(port_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${VERSION_DIR}")
   target_link_libraries(port_menu PUBLIC aurora::core)
   add_dependencies(port_menu port_version)
+
+  # The flight recorder (port/docs/flight-recorder.md): a ring of the last seconds of presented frames, read back from the GPU through
+  # Aurora's encoder-task extension point. It includes ONE Aurora-internal header (lib/webgpu/gpu.hpp, for the texture the picture is
+  # resolved into), so it is tied to this Aurora version. Like the menu it is its own library: C++20, no decomp prelude or header shims.
+  add_library(port_flight STATIC src/port_flight.cpp src/port_flight_save.cpp src/port_menu_flight.cpp)
+  set_target_properties(port_flight PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
+  target_include_directories(port_flight PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${PORT_AURORA_DIR}/lib")
+  target_link_libraries(port_flight PUBLIC aurora::core PRIVATE aurora::gx)
+  if (TARGET ZLIB::ZLIB)
+    target_link_libraries(port_flight PRIVATE ZLIB::ZLIB)
+    target_compile_definitions(port_flight PRIVATE PORT_FLIGHT_HAVE_ZLIB=1)
+  endif ()
 endif ()
 
 add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_fifo_tap.cpp src/port_selftest_framegen.c
                             src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
-                            src/port_mouse_game.c src/port_selftest_mouse.c)
+                            src/port_mouse_game.c src/port_selftest_mouse.c src/port_selftest_flight.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
-  target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS})
+  target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS} port_flight)
 endif ()
 if (WIN32)
   target_link_libraries(port_runtime PUBLIC winmm)

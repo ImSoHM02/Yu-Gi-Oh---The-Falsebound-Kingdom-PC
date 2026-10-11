@@ -675,6 +675,8 @@ void draw_help_tab()
     }
     ImGui::BulletText("%s: show or hide this menu (rebind it in Controls)", key);
     ImGui::BulletText("Alt+Enter or F11: fullscreen");
+    ImGui::BulletText("%s: save the flight recorder's last seconds of frames to a folder (Developer tab; off by default, it keeps frames in memory)",
+                      port_settings_get_string("dev.flight_key"));
     ImGui::BulletText("Gamepad: hold Back (Select) for one second to show or hide this menu");
     ImGui::BulletText("The game keeps running behind the menu; its pad input is paused while the menu is open");
     ImGui::BulletText("Right-click a setting to reset it to its default");

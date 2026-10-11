@@ -93,6 +93,7 @@ int toggle_scancode();
 void dev_frame_begin(int game_frame);
 void dev_frame_end();
 void dev_draw_overlay(); /* the frame-rate overlay if dev.overlay is on */
+void draw_flight_section(); /* the flight recorder's controls (port_menu_flight.cpp), drawn inside the Developer tab */
 void dev_request_screenshot();
 /* Once per drawn frame, before the menu is drawn: carries out a pending screenshot. */
 void dev_frame_hook(int game_frame);
