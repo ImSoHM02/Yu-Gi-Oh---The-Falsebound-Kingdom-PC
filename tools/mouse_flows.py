@@ -700,6 +700,31 @@ def flow_hub(args):
         check(hub_mode(s) == 1, 'a click on the SAVE plate opens the memory card screen')
         g.wait(60)
         shot(g, 'hub_04_save.png')
+        # the card dialogs: a click is A until a YES / NO is up (an existing save asks before it is overwritten)
+        for i in range(14):
+            sv = g.state.get('save', '')
+            if 'choice1' in sv or 'choice-1' in sv:
+                break
+            g.mouse(0, 100)
+            g.click(1, hold=2)
+            g.wait(100)
+        sv = g.state.get('save', '')
+        if 'choice1' in sv or 'choice-1' in sv:
+            shot(g, 'hub_05_yes_no.png')
+            at(g, 466, 266, 4)
+            check('choice-1' in g.state.get('save', ''), 'card dialog: the pointer over the right label selects NO (%s)' % g.state.get('save'))
+            at(g, 198, 266, 4)
+            check('choice1' in g.state.get('save', ''), 'and over the left label YES (%s)' % g.state.get('save'))
+            g.mouse(0, 200)
+            g.wait(2)
+            check('choice1' in g.state.get('save', ''), 'a pointer on neither leaves the choice (%s)' % g.state.get('save'))
+            at(g, 466, 266, 4)
+            g.click(1, hold=2)
+            g.wait(60)
+            check('choice' not in g.state.get('save', '') or 'choice0' in g.state.get('save', ''), 'a click on NO answers it (%s)' % g.state.get('save'))
+            shot(g, 'hub_06_after_no.png')
+        else:
+            print('[note] no YES / NO dialog came up (%s)' % sv)
         print('[done] hub flow: %d failure(s)' % failures)
     finally:
         g.quit()
@@ -756,6 +781,91 @@ def flow_menus2(args):
         g.quit()
 
 
+def mpanel(s):
+    """The map's button plates: [(icon, x, y, w)]."""
+    out = []
+    for item in s.get('mpanel', '').split(','):
+        if item:
+            f = [float(c) for c in item.split(':')]
+            out.append((int(f[0]), f[1], f[2], f[3]))
+    return out
+
+
+def flow_info(args):
+    """The map's button plates and the unit info window by mouse: a team marches out, its unit info is opened (Y, from the pad: the mouse has no Y
+    in the free cursor), then the monster tiles and skill rows are hovered and the plates clicked."""
+    g = begin(args, 'info')
+    try:
+        s = to_free_cursor(g)
+        idx, cx, cy = our_castle(s)
+        g.mouse(cx, cy)
+        g.wait(6)
+        g.click(1, hold=2)
+        g.wait_until(lambda s: s.map_mode == 2, what='the base menu', max_frames=120)
+        g.wait(120)
+        w = mwin(g.state)
+        at(g, w[0] + 8 + 60, w[1] + 8 + 14, 8)
+        g.click(1, hold=2)                                                       # TEAM COMMAND
+        g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team."', max_frames=200)
+        g.wait(60)
+        pl = mpanel(g.state)
+        check(len(pl) >= 2, 'the map\'s button plates are listed in the team list (%s)' % (pl,))
+        w = mwin(g.state)
+        at(g, w[2] + 0xF + 30, w[3] + 0x62 + 22, 8)
+        g.click(1, hold=2)                                                       # the first team
+        g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 11, what='"Where should the team go?"', max_frames=300)
+        g.wait(30)
+        g.mouse(120, -90)
+        g.wait(6)
+        g.click(1, hold=2)                                                       # the order
+        g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team." again', max_frames=200)
+        g.wait(20)
+        # the plates: RETURN (B) is a click
+        pl = mpanel(g.state)
+        b = [p for p in pl if p[0] == 1]
+        check(bool(b), 'a B plate (RETURN) is up in the team list')
+        if b:
+            at(g, b[0][1] + 40, b[0][2] + 16, 6)
+            g.click(1, hold=2)
+            s = g.wait(40)
+            check(s.map_mode == 2 and s.map_phase == 0, 'a click on the RETURN plate goes back to the commands (mode %d, phase %d)' % (s.map_mode, s.map_phase))
+        g.click(3, hold=2)
+        s = g.wait_until(lambda s: s.map_mode == 0, what='the free cursor', max_frames=300)
+        g.wait(200)
+        s = g.state
+        us = pts(s, 'us0')
+        sx, sy = us[0]
+        g.mouse(sx, sy)
+        g.wait(8)
+        g.press('Y', after=60)                                                  # unit info (the pad)
+        s = g.state
+        check(s.map_mode == 0 and s.map_phase == 0xA, 'the unit info window is up (mode %d, phase %x)' % (s.map_mode, s.map_phase))
+        g.press('Y', after=60)
+        s = g.state
+        check(s.map_phase == 0xB, 'the monster page of the unit info (phase %x)' % s.map_phase)
+        w = mwin(g.state)
+        shot(g, 'info_00_monsters.png')
+        for tile in (2, 0, 1):
+            at(g, w[5] + tile * 0x57 + 0xF + 38, w[6] + 0x14E + 38, 2)
+            s = g.wait(14)
+            check(s.ints('minfo')[0] == tile, 'unit info: the pointer over monster tile %d selects it (tip_mon %d)' % (tile, s.ints('minfo')[0]))
+        g.click(1, hold=2)                                                       # A: the monster's skills
+        s = g.wait(40)
+        check(s.map_phase in (0x15, 0xC), 'a click on a monster opens its skills (phase %x)' % s.map_phase)
+        w = mwin(g.state)
+        for row in (2, 1, 0):
+            at(g, w[5] + 8 + 100, w[6] + row * 0x1C + 0xF2 + 12, 2)
+            s = g.wait(14)
+            check(s.ints('minfo')[1] == row, 'unit info: the pointer over skill row %d selects it (tip_skill %d)' % (row, s.ints('minfo')[1]))
+        shot(g, 'info_01_skills.png')
+        g.click(3, hold=2)
+        s = g.wait(40)
+        check(s.map_phase == 0xB, 'a right click goes back to the monsters (phase %x)' % s.map_phase)
+        print('[done] info flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
 # ---- the settings menu has the mouse ------------------------------------------------------------------------------------------------
 
 def pad_buttons(s):
@@ -799,7 +909,7 @@ def flow_capture(args):
 
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
-FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge, 'hub': flow_hub, 'menus2': flow_menus2}
+FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge, 'hub': flow_hub, 'menus2': flow_menus2, 'info': flow_info}
 OUR_CASTLE = story_play.OUR_CASTLE
 
 

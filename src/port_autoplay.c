@@ -174,6 +174,17 @@ static void state_line(char* buf, size_t size, int frame)
         put(&p, end, " mwin=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)m->win_x, (int)m->win_y, (int)m->list_x, (int)m->list_y, (int)m->list_h, (int)m->info_x,
             (int)m->info_y, (int)m->unk8, (int)m->unkC47, (int)m->menu_mon);
         put(&p, end, " minfo=%d,%d,%d", (int)m->tip_mon, (int)m->tip_skill, (int)m->info_mon);
+        {
+            int icon;
+            float x, y, w;
+
+            put(&p, end, " mpanel=");
+            for (i = 0; i < 6; i++) {
+                if (port_mouse_ui_debug_map_panel(i, &icon, &x, &y, &w)) {
+                    put(&p, end, "%s%d:%.0f:%.0f:%.0f", p[-1] == '=' ? "" : ",", icon, x, y, w);
+                }
+            }
+        }
         put(&p, end, " nodes=%d units=%d,%d mask=%x script=%d,%d,%d,%d", (int)m->node_count, (int)m->player_units, (int)m->enemy_units,
             (unsigned)m->player_node_mask, (int)hs->mode, (int)hs->pc, (int)hs->sp, (int)hs->wait);
         for (side = 0; side < 2; side++) {

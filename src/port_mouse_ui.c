@@ -56,6 +56,8 @@
 
 extern BattleState lbl_801BF7E0; /* effect.c */
 #define g_hub lbl_80195DC8 /* unit_8002D674.c */
+extern HudPanel lbl_80190CF4[2]; /* unit_800060C8.c: the map's two button panels */
+extern u32 lbl_80190DA4;        /* the one that is shown */
 
 static int trace(void)
 {
@@ -520,210 +522,266 @@ static void ui_battle(const PortMouseView* v, PortUiResult* r)
     }
 }
 
-/* ---- the map scene's menus ---------------------------------------------------------------------------------------------------- */
-
-/*
- * The base menu (map mode 2) and the unit info window (mode 0, phases 0xB..0x16) move a HudFrame cursor to the selected item. A D-pad
- * step (fn_8001CFEC) changes the selection index, plays 0x9006, jumps the frame's "from" box to where it was (FRAME_SNAP) and raises the
- * input guard MapScene.unk8, which the HUD lowers when the cursor has arrived: the handler does nothing while unk8 != 0. The mouse does
- * the same steps for the item under the pointer. Item rectangles are the cursor's own target boxes (fn_80009414 and the info window's draw
- * code set cursor.jx..jh per phase from the windows' rectangles: win_* the command window, list_* the garrison list, info_* the unit info).
- *   mode 2  phase 0    the five commands (menu_kind) at win_x + 8, win_y + 8 + 28 k          0xA 0x1E 0x32  the garrison, 4 by 2 (menu_slot)
- *           0x14       the two choices (unkC47) under the list                              0x1F 0x33      the unit's three monsters (menu_mon)
- *           0x20       the three rows of the list (unkC47)                                  0x28           the shop's three rows (unkC47)
- *   mode 0  phase 0xB  the three monsters (tip_mon)  0xC 0x15 0x16  the three skill rows (tip_skill)  0xD  the three monsters (info_mon)
- */
-static void select_frame(u8* idx, int item, HudFrame* cur, const char* what)
-{
-    MapScene* g = &g_map;
-
-    if (*idx == (u8)item) {
-        return;
-    }
-    cursor_sound();
-    cur->flags |= 2; /* FRAME_SNAP: the cursor travels from where it was */
-    cur->ix = cur->jx;
-    cur->iy = cur->jy;
-    cur->iw = cur->jw;
-    cur->ih = cur->jh;
-    g->unk8++;
-    *idx = (u8)item;
-    if (trace()) {
-        printf("[mouse] frame %d: map %s item %d under the pointer\n", g_frame, what, item);
-    }
-}
-
-static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
-{
-    MapScene* g = &g_map;
-    Rect rc[8];
-    int n = 0, i;
-    u8* idx = NULL;
-    HudFrame* cur = NULL;
-    const char* what = "menu";
-
-    if (g->mode == 2) {
-        const MapNode* node = (const MapNode*)g_map_units[2][g->menu_base].data;
-
-        if (node == NULL) {
-            return;
-        }
-        cur = &g->cursor;
-        switch (g->phase) {
-        case 0:
-            if (node->owner != 0) {
-                return;
-            }
-            for (i = 0; i < 5; i++) {
-                const Rect t = { (float)(g->win_x + 8), (float)(g->win_y + i * 0x1C + 8), (float)0x78, 28.0f };
-
-                rc[n++] = t;
-            }
-            idx = &g->menu_kind;
-            what = "base command";
-            break;
-        case 0xA:
-        case 0x1E:
-        case 0x32:
-            for (i = 0; i < 8 && i < (int)node->garrison_count; i++) {
-                const Rect t = { (float)(g->list_x + i % 4 * 0x40 + 0xF), (float)(g->list_y + i / 4 * 0x30 + 0x62), 60.0f, 44.0f };
-
-                rc[n++] = t;
-            }
-            idx = &g->menu_slot;
-            what = "garrison unit";
-            break;
-        case 0x14:
-        case 0x1F:
-        case 0x33:
-            for (i = 0; i < (g->phase == 0x14 ? 2 : 3); i++) {
-                const Rect t = { (float)(g->list_x + i * 0x57 + 0xF), (float)(g->list_y + (g->list_h - 0x74)), 76.0f, 76.0f };
-
-                rc[n++] = t;
-            }
-            idx = g->phase == 0x14 ? &g->unkC47 : &g->menu_mon;
-            what = "list tile";
-            break;
-        case 0x20:
-            for (i = 0; i < 3; i++) {
-                const Rect t = { (float)(g->list_x + 8), (float)(g->list_y + i * 0x1C + 0xD6), (float)0x108, 28.0f };
-
-                rc[n++] = t;
-            }
-            idx = &g->unkC47;
-            what = "list row";
-            break;
-        case 0x28:
-            for (i = 0; i < 3; i++) {
-                Rect t = { (float)(g->win_x + 8), (float)(g->win_y + i * 0x1C + 0x45), (float)0x130, 28.0f };
-
-                if (node->shop[i].skill == 0xFF) {
-                    t.w = 0.0f; /* an empty shelf is not a target (the row numbers stay) */
-                }
-                rc[n++] = t;
-            }
-            idx = &g->unkC47;
-            what = "shop row";
-            break;
-        default:
-            return;
-        }
-    } else if (g->mode == 0) {
-        cur = &g->info_cursor;
-        switch (g->phase) {
-        case 0xB:
-        case 0xD:
-            for (i = 0; i < 3; i++) {
-                const Rect t = { (float)(g->info_x + i * 0x57 + 0xF), (float)(g->info_y + 0x14E), 76.0f, 76.0f };
-
-                rc[n++] = t;
-            }
-            idx = g->phase == 0xB ? &g->tip_mon : &g->info_mon;
-            what = "unit info monster";
-            break;
-        case 0xC:
-        case 0x15:
-        case 0x16:
-            for (i = 0; i < 3; i++) {
-                const Rect t = { (float)(g->info_x + 8), (float)(g->info_y + i * 0x1C + 0xF2), (float)0x108, 28.0f };
-
-                rc[n++] = t;
-            }
-            idx = &g->tip_skill;
-            what = "unit info skill";
-            break;
-        default:
-            return;
-        }
-    } else {
-        return;
-    }
-    r->known = 1;
-    if (g->unk8 != 0) {
-        r->hold = 1; /* the cursor is travelling: the handler ignores the pad until it arrives */
-    }
-    if (v->on_picture) {
-        for (i = 0; i < n; i++) {
-            if (rc[i].w > 0.0f && pointer_in(v, &rc[i])) {
-                if (apply && g->unk8 == 0) {
-                    select_frame(idx, i, cur, what);
-                }
-                return;
-            }
-        }
-    }
-    r->suppress = 1;
-}
-
-/* ---- the memory card dialogs (YES / NO) ------------------------------------------------------------------------------------- */
-
-/*
- * The save and load dialogs of the hub and the title (fn_800D3834, src/game/save.c) are one message window with two labels under the text,
- * 252 units down (plus half of what the message is taller than 96): the left one is choice 1, the right one choice -1, and the pad's
- * left and right set SaveCtx.choice (no sound). A means the highlighted label. While SaveCtx.choice is 0 there is no choice and a click is A
- * (the messages "PRESS THE A BUTTON ..."). The labels' centres are 198 - half_w and 466 + half_w (half_w: half of what the message is wider
- * than 504); the cursor frame is the label plus 8 on both sides, so a hit area of 240 units around each centre covers it.
- */
-static int ui_save_dialog(const PortMouseView* v, int apply, PortUiResult* r)
-{
-    SaveCtx* ctx = (SaveCtx*)fn_8002B7EC();
-    u16 buf[0x12C];
-    float tw = 0.0f, th = 0.0f, half_w = 0.0f, half_h = 0.0f;
-    Rect left, right;
-    int count;
-
-    if (ctx == NULL || (ctx->choice != 1 && ctx->choice != -1) || ctx->shown_message == 0) {
-        return 0;
-    }
-    count = fn_800911B8(0x12C, buf, ctx->shown_message);
-    fn_80091250(count, buf, &tw, &th, 24.0f, 24.0f, 0.0f);
-    if (th > 96.0f) {
-        half_h = (th - 96.0f) / 2.0f;
-    }
-    if (tw > 504.0f) {
-        half_w = (tw - 504.0f) / 2.0f;
-    }
-    left = (Rect){ 198.0f - half_w - 120.0f, 252.0f + half_h - 6.0f, 240.0f, 44.0f };
-    right = (Rect){ 466.0f + half_w - 120.0f, 252.0f + half_h - 6.0f, 240.0f, 44.0f };
-    r->known = 1;
-    if (v->on_picture) {
-        if (pointer_in(v, &left)) {
-            if (apply && ctx->choice != 1) {
-                ctx->choice = 1;
-            }
-            return 1;
-        }
-        if (pointer_in(v, &right)) {
-            if (apply && ctx->choice != -1) {
-                ctx->choice = -1;
-            }
-            return 1;
-        }
-    }
-    r->suppress = 1;
-    return 1;
-}
-
+/* ---- the map scene's menus ---------------------------------------------------------------------------------------------------- */
+
+/*
+ * The base menu (map mode 2) and the unit info window (mode 0, phases 0xB..0x16) move a HudFrame cursor to the selected item. A D-pad
+ * step (fn_8001CFEC) changes the selection index, plays 0x9006, jumps the frame's "from" box to where it was (FRAME_SNAP) and raises the
+ * input guard MapScene.unk8, which the HUD lowers when the cursor has arrived: the handler does nothing while unk8 != 0. The mouse does
+ * the same steps for the item under the pointer. Item rectangles are the cursor's own target boxes (fn_80009414 and the info window's draw
+ * code set cursor.jx..jh per phase from the windows' rectangles: win_* the command window, list_* the garrison list, info_* the unit info).
+ *   mode 2  phase 0    the five commands (menu_kind) at win_x + 8, win_y + 8 + 28 k          0xA 0x1E 0x32  the garrison, 4 by 2 (menu_slot)
+ *           0x14       the two choices (unkC47) under the list                              0x1F 0x33      the unit's three monsters (menu_mon)
+ *           0x20       the three rows of the list (unkC47)                                  0x28           the shop's three rows (unkC47)
+ *   mode 0  phase 0xB  the three monsters (tip_mon)  0xC 0x15 0x16  the three skill rows (tip_skill)  0xD  the three monsters (info_mon)
+ */
+static void select_frame(u8* idx, int item, HudFrame* cur, const char* what)
+{
+    MapScene* g = &g_map;
+
+    if (*idx == (u8)item) {
+        return;
+    }
+    cursor_sound();
+    cur->flags |= 2; /* FRAME_SNAP: the cursor travels from where it was */
+    cur->ix = cur->jx;
+    cur->iy = cur->jy;
+    cur->iw = cur->jw;
+    cur->ih = cur->jh;
+    g->unk8++;
+    *idx = (u8)item;
+    if (trace()) {
+        printf("[mouse] frame %d: map %s item %d under the pointer\n", g_frame, what, item);
+    }
+}
+
+/*
+ * The map's button plates (A ATTACK, B RETURN ...) are the rows of a HudPanel (fn_8002BBE4 / fn_8001B0B4, the same layout as the text
+ * block's rows: x, y + 32 row, 12 units a glyph + 56 wide, the icon is the button). A click on one presses its button. Not where the mouse
+ * is the map's pointer (the free cursor and the choice of a destination): there a click is A at the pointer, which is wherever the
+ * plate is on the ground.
+ */
+static const HudPanel* map_panel_prompt(const PortMouseView* v, unsigned* button)
+{
+    const HudPanel* p = &lbl_80190CF4[lbl_80190DA4 & 1];
+    float sx, sy;
+    int i;
+
+    if (!TestBit(p->flags, 0) || p->alpha < 0x70 || !v->on_picture) {
+        return NULL;
+    }
+    for (i = 0; i < 6; i++) {
+        Rect pr;
+
+        if (p->len[i] == 0 || prompt_button(p->icon[i]) == 0) {
+            continue;
+        }
+        pr = (Rect){ (float)p->x, (float)(p->y + i * 0x20), (float)(p->len[i] * 12 + 0x38), 32.0f };
+        pointer_screen(v, rect_anchor(&pr), &sx, &sy);
+        if (rect_has(&pr, sx, sy)) {
+            *button = prompt_button(p->icon[i]);
+            return p;
+        }
+    }
+    return NULL;
+}
+
+int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w)
+{
+    const HudPanel* p = &lbl_80190CF4[lbl_80190DA4 & 1];
+
+    if (row < 0 || row >= 6 || !TestBit(p->flags, 0) || p->len[row] == 0) {
+        return 0;
+    }
+    *icon = p->icon[row];
+    *x = (float)p->x;
+    *y = (float)(p->y + row * 0x20);
+    *w = (float)(p->len[row] * 12 + 0x38);
+    return 1;
+}
+
+static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
+{
+    MapScene* g = &g_map;
+    Rect rc[8];
+    int n = 0, i;
+    u8* idx = NULL;
+    HudFrame* cur = NULL;
+    const char* what = "menu";
+    unsigned plate_button = 0;
+
+    if (!((g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB)) && g->mode != 0x3E7 &&
+        map_panel_prompt(v, &plate_button) != NULL) {
+        r->known = 1;
+        r->prompt = 1;
+        r->click_bits = plate_button;
+        return;
+    }
+
+    if (g->mode == 2) {
+        const MapNode* node = (const MapNode*)g_map_units[2][g->menu_base].data;
+
+        if (node == NULL) {
+            return;
+        }
+        cur = &g->cursor;
+        switch (g->phase) {
+        case 0:
+            if (node->owner != 0) {
+                return;
+            }
+            for (i = 0; i < 5; i++) {
+                const Rect t = { (float)(g->win_x + 8), (float)(g->win_y + i * 0x1C + 8), (float)0x78, 28.0f };
+
+                rc[n++] = t;
+            }
+            idx = &g->menu_kind;
+            what = "base command";
+            break;
+        case 0xA:
+        case 0x1E:
+        case 0x32:
+            for (i = 0; i < 8 && i < (int)node->garrison_count; i++) {
+                const Rect t = { (float)(g->list_x + i % 4 * 0x40 + 0xF), (float)(g->list_y + i / 4 * 0x30 + 0x62), 60.0f, 44.0f };
+
+                rc[n++] = t;
+            }
+            idx = &g->menu_slot;
+            what = "garrison unit";
+            break;
+        case 0x14:
+        case 0x1F:
+        case 0x33:
+            for (i = 0; i < (g->phase == 0x14 ? 2 : 3); i++) {
+                const Rect t = { (float)(g->list_x + i * 0x57 + 0xF), (float)(g->list_y + (g->list_h - 0x74)), 76.0f, 76.0f };
+
+                rc[n++] = t;
+            }
+            idx = g->phase == 0x14 ? &g->unkC47 : &g->menu_mon;
+            what = "list tile";
+            break;
+        case 0x20:
+            for (i = 0; i < 3; i++) {
+                const Rect t = { (float)(g->list_x + 8), (float)(g->list_y + i * 0x1C + 0xD6), (float)0x108, 28.0f };
+
+                rc[n++] = t;
+            }
+            idx = &g->unkC47;
+            what = "list row";
+            break;
+        case 0x28:
+            for (i = 0; i < 3; i++) {
+                Rect t = { (float)(g->win_x + 8), (float)(g->win_y + i * 0x1C + 0x45), (float)0x130, 28.0f };
+
+                if (node->shop[i].skill == 0xFF) {
+                    t.w = 0.0f; /* an empty shelf is not a target (the row numbers stay) */
+                }
+                rc[n++] = t;
+            }
+            idx = &g->unkC47;
+            what = "shop row";
+            break;
+        default:
+            return;
+        }
+    } else if (g->mode == 0) {
+        cur = &g->info_cursor;
+        switch (g->phase) {
+        case 0xB:
+        case 0xD:
+            for (i = 0; i < 3; i++) {
+                const Rect t = { (float)(g->info_x + i * 0x57 + 0xF), (float)(g->info_y + 0x14E), 76.0f, 76.0f };
+
+                rc[n++] = t;
+            }
+            idx = g->phase == 0xB ? &g->tip_mon : &g->info_mon;
+            what = "unit info monster";
+            break;
+        case 0xC:
+        case 0x15:
+        case 0x16:
+            for (i = 0; i < 3; i++) {
+                const Rect t = { (float)(g->info_x + 8), (float)(g->info_y + i * 0x1C + 0xF2), (float)0x108, 28.0f };
+
+                rc[n++] = t;
+            }
+            idx = &g->tip_skill;
+            what = "unit info skill";
+            break;
+        default:
+            return;
+        }
+    } else {
+        return;
+    }
+    r->known = 1;
+    if (g->unk8 != 0) {
+        r->hold = 1; /* the cursor is travelling: the handler ignores the pad until it arrives */
+    }
+    if (v->on_picture) {
+        for (i = 0; i < n; i++) {
+            if (rc[i].w > 0.0f && pointer_in(v, &rc[i])) {
+                if (apply && g->unk8 == 0) {
+                    select_frame(idx, i, cur, what);
+                }
+                return;
+            }
+        }
+    }
+    r->suppress = 1;
+}
+
+/* ---- the memory card dialogs (YES / NO) ------------------------------------------------------------------------------------- */
+
+/*
+ * The save and load dialogs of the hub and the title (fn_800D3834, src/game/save.c) are one message window with two labels under the text,
+ * 252 units down (plus half of what the message is taller than 96): the left one is choice 1, the right one choice -1, and the pad's
+ * left and right set SaveCtx.choice (no sound). A means the highlighted label. While SaveCtx.choice is 0 there is no choice and a click is A
+ * (the messages "PRESS THE A BUTTON ..."). The labels' centres are 198 - half_w and 466 + half_w (half_w: half of what the message is wider
+ * than 504); the cursor frame is the label plus 8 on both sides, so a hit area of 240 units around each centre covers it.
+ */
+static int ui_save_dialog(const PortMouseView* v, int apply, PortUiResult* r)
+{
+    SaveCtx* ctx = (SaveCtx*)fn_8002B7EC();
+    u16 buf[0x12C];
+    float tw = 0.0f, th = 0.0f, half_w = 0.0f, half_h = 0.0f;
+    Rect left, right;
+    int count;
+
+    if (ctx == NULL || (ctx->choice != 1 && ctx->choice != -1) || ctx->shown_message == 0) {
+        return 0;
+    }
+    count = fn_800911B8(0x12C, buf, ctx->shown_message);
+    fn_80091250(count, buf, &tw, &th, 24.0f, 24.0f, 0.0f);
+    if (th > 96.0f) {
+        half_h = (th - 96.0f) / 2.0f;
+    }
+    if (tw > 504.0f) {
+        half_w = (tw - 504.0f) / 2.0f;
+    }
+    left = (Rect){ 198.0f - half_w - 120.0f, 252.0f + half_h - 6.0f, 240.0f, 44.0f };
+    right = (Rect){ 466.0f + half_w - 120.0f, 252.0f + half_h - 6.0f, 240.0f, 44.0f };
+    r->known = 1;
+    if (v->on_picture) {
+        if (pointer_in(v, &left)) {
+            if (apply && ctx->choice != 1) {
+                ctx->choice = 1;
+                cursor_sound(); /* the handler's SE_CURSOR */
+            }
+            return 1;
+        }
+        if (pointer_in(v, &right)) {
+            if (apply && ctx->choice != -1) {
+                ctx->choice = -1;
+                cursor_sound();
+            }
+            return 1;
+        }
+    }
+    r->suppress = 1;
+    return 1;
+}
+
 int port_mouse_ui_debug_prompt(int i, int* style, float* x, float* y, float* w, int* alpha, int* anchor)
 {
     if (i < 0 || i >= g_np_now_n) {
@@ -755,135 +813,135 @@ int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy,
     return 1;
 }
 
-/* ---- the hub: the world map's menu and the options window ----------------------------------------------------------------------- */
-
-/*
- * Scene 5 is the story's world map. Between the script's windows (a click is A there) it shows four button plates on the right, drawn at
- * fixed places by the hub's own code: A ASSEMBLE TEAM, Y CONFIG, Z SAVE, START START BATTLE. fn_8002E1C4 reads those buttons while the
- * script's menu flag is up and no window waits (fn_800A6DAC() & 2, not & 0x80, mode 0): a click on a plate presses its button.
- * The options window (mode 2, CONFIG) has four rows, opt_row: the sound type (STEREO / MONO, opt_stereo), the two volumes (bars, set through
- * fn_800CA5B4 and fn_800CA4F4 in steps of 1 of 127) and the subtitles (ON / OFF, opt_sub); the D-pad's left and right change the row's value
- * through the same calls. Here a click on a value sets it (a click on a slider's bar sets the volume where it points, and dragging goes on
- * doing so) and is not A: A closes the window and keeps the values, B closes it and puts the old ones back, and both are plates on the right.
- */
-static Rect hub_plate(int i)
-{
-    static const Rect plates[4] = { { 424.0f, 228.0f, 204.0f, 34.0f }, { 424.0f, 258.0f, 132.0f, 34.0f }, { 424.0f, 288.0f, 112.0f, 34.0f },
-                                    { 424.0f, 355.0f, 204.0f, 34.0f } };
-
-    return plates[i];
-}
-
-static Rect hub_opt_plate(int i)
-{
-    static const Rect plates[2] = { { 424.0f, 260.0f, 134.0f, 34.0f }, { 424.0f, 323.0f, 134.0f, 34.0f } };
-
-    return plates[i];
-}
-
-static int g_hub_drag; /* 0, or 1 + the row of the slider being dragged */
-
-static void hub_set_volume(int row, float px, const Rect* bar)
-{
-    float f = (px - (bar->x + 4.0f)) / 242.0f;
-    int v;
-
-    f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
-    v = (int)(f * 127.0f + 0.5f);
-    if (row == 1) {
-        if (fn_800CA574() != v) {
-            fn_800CA5B4(v);
-        }
-    } else if (fn_800CA4B4() != v) {
-        fn_800CA4F4(v);
-    }
-}
-
-static void ui_hub(const PortMouseView* v, int apply, int pressed, PortUiResult* r)
-{
-    HubScene* h = &g_hub;
-    float sx, sy;
-    int i;
-
-    pointer_screen(v, PORT_ANCHOR_CENTER, &sx, &sy);
-    if (h->mode == 2) {
-        static const unsigned plate_buttons[2] = { PAD_A, PAD_B };
-        const Rect bars[2] = { { (float)(h->opt_x + 0x19), (float)(h->opt_y + 0x7B), 250.0f, 28.0f },
-                               { (float)(h->opt_x + 0x19), (float)(h->opt_y + 0xC6), 250.0f, 28.0f } };
-        static const int band_top[5] = { 0x10, 0x58, 0xA6, 0xF1, 0x13C };
-        int row = -1;
-
-        r->known = 1;
-        if (!v->on_picture) {
-            r->suppress = 1;
-            return;
-        }
-        for (i = 0; i < 2; i++) {
-            const Rect pl = hub_opt_plate(i);
-
-            if (rect_has(&pl, sx, sy)) {
-                r->click_bits = plate_buttons[i];
-                r->prompt = 1;
-                return;
-            }
-        }
-        for (i = 0; i < 4; i++) {
-            if (sx >= (float)h->opt_x && sx < (float)(h->opt_x + h->opt_w) && sy >= (float)(h->opt_y + band_top[i]) &&
-                sy < (float)(h->opt_y + band_top[i + 1])) {
-                row = i;
-            }
-        }
-        if (!v->left) {
-            g_hub_drag = 0;
-        }
-        if (row >= 0) {
-            if (apply && h->opt_row != row) {
-                h->opt_row = (u8)row;
-                cursor_sound();
-            }
-            if (row == 1 || row == 2) {
-                const Rect* bar = &bars[row - 1];
-
-                if (rect_has(bar, sx, sy) && (pressed || v->left)) {
-                    g_hub_drag = row + 1;
-                }
-            }
-            if (g_hub_drag != 0) {
-                hub_set_volume(g_hub_drag - 1, sx, &bars[g_hub_drag - 2]);
-            } else if (pressed && v->left && (row == 0 || row == 3)) {
-                const int right = sx >= (float)(h->opt_x + h->opt_w / 2);
-
-                if (row == 0) {
-                    h->opt_stereo = (u8)right;
-                    fn_800CA674(1 - h->opt_stereo);
-                } else {
-                    h->opt_sub = (u8)right;
-                    fn_800A6D2C(h->opt_sub);
-                }
-            }
-        }
-        r->suppress = 1; /* what a click does here is set a value; A and B are the plates */
-        return;
-    }
-    if (h->mode == 0 && (fn_800A6DAC() & 2) && !(fn_800A6DAC() & 0x80) && !TestBit(h->info_flags, 0)) {
-        static const unsigned buttons[4] = { PAD_A, PAD_Y, PAD_Z, PAD_START };
-
-        r->known = 1;
-        if (v->on_picture) {
-            for (i = 0; i < 4; i++) {
-                const Rect pl = hub_plate(i);
-
-                if (rect_has(&pl, sx, sy)) {
-                    r->click_bits = buttons[i];
-                    r->prompt = 1;
-                    return;
-                }
-            }
-        }
-        r->suppress = 1;
-    }
-}
-
+/* ---- the hub: the world map's menu and the options window ----------------------------------------------------------------------- */
+
+/*
+ * Scene 5 is the story's world map. Between the script's windows (a click is A there) it shows four button plates on the right, drawn at
+ * fixed places by the hub's own code: A ASSEMBLE TEAM, Y CONFIG, Z SAVE, START START BATTLE. fn_8002E1C4 reads those buttons while the
+ * script's menu flag is up and no window waits (fn_800A6DAC() & 2, not & 0x80, mode 0): a click on a plate presses its button.
+ * The options window (mode 2, CONFIG) has four rows, opt_row: the sound type (STEREO / MONO, opt_stereo), the two volumes (bars, set through
+ * fn_800CA5B4 and fn_800CA4F4 in steps of 1 of 127) and the subtitles (ON / OFF, opt_sub); the D-pad's left and right change the row's value
+ * through the same calls. Here a click on a value sets it (a click on a slider's bar sets the volume where it points, and dragging goes on
+ * doing so) and is not A: A closes the window and keeps the values, B closes it and puts the old ones back, and both are plates on the right.
+ */
+static Rect hub_plate(int i)
+{
+    static const Rect plates[4] = { { 424.0f, 228.0f, 204.0f, 34.0f }, { 424.0f, 258.0f, 132.0f, 34.0f }, { 424.0f, 288.0f, 112.0f, 34.0f },
+                                    { 424.0f, 355.0f, 204.0f, 34.0f } };
+
+    return plates[i];
+}
+
+static Rect hub_opt_plate(int i)
+{
+    static const Rect plates[2] = { { 424.0f, 260.0f, 134.0f, 34.0f }, { 424.0f, 323.0f, 134.0f, 34.0f } };
+
+    return plates[i];
+}
+
+static int g_hub_drag; /* 0, or 1 + the row of the slider being dragged */
+
+static void hub_set_volume(int row, float px, const Rect* bar)
+{
+    float f = (px - (bar->x + 4.0f)) / 242.0f;
+    int v;
+
+    f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
+    v = (int)(f * 127.0f + 0.5f);
+    if (row == 1) {
+        if (fn_800CA574() != v) {
+            fn_800CA5B4(v);
+        }
+    } else if (fn_800CA4B4() != v) {
+        fn_800CA4F4(v);
+    }
+}
+
+static void ui_hub(const PortMouseView* v, int apply, int pressed, PortUiResult* r)
+{
+    HubScene* h = &g_hub;
+    float sx, sy;
+    int i;
+
+    pointer_screen(v, PORT_ANCHOR_CENTER, &sx, &sy);
+    if (h->mode == 2) {
+        static const unsigned plate_buttons[2] = { PAD_A, PAD_B };
+        const Rect bars[2] = { { (float)(h->opt_x + 0x19), (float)(h->opt_y + 0x7B), 250.0f, 28.0f },
+                               { (float)(h->opt_x + 0x19), (float)(h->opt_y + 0xC6), 250.0f, 28.0f } };
+        static const int band_top[5] = { 0x10, 0x58, 0xA6, 0xF1, 0x13C };
+        int row = -1;
+
+        r->known = 1;
+        if (!v->on_picture) {
+            r->suppress = 1;
+            return;
+        }
+        for (i = 0; i < 2; i++) {
+            const Rect pl = hub_opt_plate(i);
+
+            if (rect_has(&pl, sx, sy)) {
+                r->click_bits = plate_buttons[i];
+                r->prompt = 1;
+                return;
+            }
+        }
+        for (i = 0; i < 4; i++) {
+            if (sx >= (float)h->opt_x && sx < (float)(h->opt_x + h->opt_w) && sy >= (float)(h->opt_y + band_top[i]) &&
+                sy < (float)(h->opt_y + band_top[i + 1])) {
+                row = i;
+            }
+        }
+        if (!v->left) {
+            g_hub_drag = 0;
+        }
+        if (row >= 0) {
+            if (apply && h->opt_row != row) {
+                h->opt_row = (u8)row;
+                cursor_sound();
+            }
+            if (row == 1 || row == 2) {
+                const Rect* bar = &bars[row - 1];
+
+                if (rect_has(bar, sx, sy) && (pressed || v->left)) {
+                    g_hub_drag = row + 1;
+                }
+            }
+            if (g_hub_drag != 0) {
+                hub_set_volume(g_hub_drag - 1, sx, &bars[g_hub_drag - 2]);
+            } else if (pressed && v->left && (row == 0 || row == 3)) {
+                const int right = sx >= (float)(h->opt_x + h->opt_w / 2);
+
+                if (row == 0) {
+                    h->opt_stereo = (u8)right;
+                    fn_800CA674(1 - h->opt_stereo);
+                } else {
+                    h->opt_sub = (u8)right;
+                    fn_800A6D2C(h->opt_sub);
+                }
+            }
+        }
+        r->suppress = 1; /* what a click does here is set a value; A and B are the plates */
+        return;
+    }
+    if (h->mode == 0 && (fn_800A6DAC() & 2) && !(fn_800A6DAC() & 0x80) && !TestBit(h->info_flags, 0)) {
+        static const unsigned buttons[4] = { PAD_A, PAD_Y, PAD_Z, PAD_START };
+
+        r->known = 1;
+        if (v->on_picture) {
+            for (i = 0; i < 4; i++) {
+                const Rect pl = hub_plate(i);
+
+                if (rect_has(&pl, sx, sy)) {
+                    r->click_bits = buttons[i];
+                    r->prompt = 1;
+                    return;
+                }
+            }
+        }
+        r->suppress = 1;
+    }
+}
+
 /* ---- the entry point --------------------------------------------------------------------------------------------------------- */
 
 static unsigned g_serial, g_presses;

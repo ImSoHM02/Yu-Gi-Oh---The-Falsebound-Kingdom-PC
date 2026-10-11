@@ -88,6 +88,14 @@ PortAspect port_display_aspect(void)
     return g_d.aspect;
 }
 
+PortAspect port_display_test_set_aspect(PortAspect aspect)
+{
+    const PortAspect old = g_d.aspect;
+
+    g_d.aspect = aspect;
+    return old;
+}
+
 int port_display_vsync_active(void)
 {
     return g_d.vsync != 0;
