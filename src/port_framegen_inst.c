@@ -627,33 +627,33 @@ static void family(const CostCtx* x, const HG* m, int nm, FgMatchInfo* info)
         int W = g_window > 32 ? 32 : g_window;
 
         for (a = 0; a < nR; a++) {
-            int k = R[a], bid = -1, l = 0, h = nS;
+            int row = R[a], bid = -1, l = 0, h = nS;
             double c_id = 1e300, best_other = 1e300;
             int bo = -1;
 
             while (l < h) { /* S is ascending: the column of the draw order's partner, and the window around it */
                 int mid = (l + h) / 2;
 
-                if (S[mid] < k - W) {
+                if (S[mid] < row - W) {
                     l = mid + 1;
                 } else {
                     h = mid;
                 }
             }
-            for (b = l; b < nS && S[b] <= k + W; b++) {
+            for (b = l; b < nS && S[b] <= row + W; b++) {
                 double sc = 0.0;
 
                 for (f = 0; f < nm; f++) {
-                    sc += pair_cost(x, cb->list[cb->grp[m[f].g].first + k], pb->list[pb->grp[m[f].h].first + S[b]]);
+                    sc += pair_cost(x, cb->list[cb->grp[m[f].g].first + row], pb->list[pb->grp[m[f].h].first + S[b]]);
                 }
-                if (S[b] == k) {
+                if (S[b] == row) {
                     bid = b, c_id = sc;
                 } else if (sc < best_other) {
                     best_other = sc, bo = b;
                 }
             }
             for (f = 0; f < nm; f++) {
-                FgBlk* c = &cb->blk[cb->list[cb->grp[m[f].g].first + k]];
+                FgBlk* c = &cb->blk[cb->list[cb->grp[m[f].g].first + row]];
 
                 if (bid < 0) { /* no block of the draw order's place in the previous tick: a new one */
                     c->how = FG_HOW_NEW;

@@ -947,6 +947,55 @@ static void test_instances(void)
     }
 }
 
+/* Three identical models that stand still in the world while the camera dollies and turns, drawn in another order in the second tick, among 14 pieces of scenery
+ * (distinct draws) that give the camera estimate something to find. In view space every model moves by the camera's 14 units against 8 units between the models: judged
+ * as they are written the match is in doubt, after the camera's motion is taken out it is clear. */
+static void cam_models_scene(Buf* b, double yaw, double cx, double cz, const int* order)
+{
+    float m[12];
+    int i, oi;
+    double x, z;
+
+    im_begin(b);
+    for (i = 0; i < CAM_STATIC; i++) {
+        static_pos(i, &x, &z);
+        view_of(m, yaw, cx, cz, x, 0.0, z, 0.1 * i);
+        pos_mtx(b, i % 8, m);
+        draw(b, 100 * (i + 1), 3);
+    }
+    for (oi = 0; oi < 3; oi++) {
+        view_of(m, yaw, cx, cz, -8.0 + 8.0 * order[oi], 0.0, -40.0, 0.3);
+        pos_mtx(b, 2, m);
+        draw(b, 5000, 3);
+    }
+    drawdone(b);
+}
+
+static void test_instances_camera(void)
+{
+    Buf a = { { 0 }, 0 }, b = { { 0 }, 0 };
+    static int pair[IM_WRITES], status[IM_WRITES], how[IM_WRITES];
+    static const int perms[3][3] = { { 2, 0, 1 }, { 1, 0, 2 }, { 2, 1, 0 } };
+    int ord0[3] = { 0, 1, 2 }, k, n, ok = 1, found = 0;
+
+    for (k = 0; k < 3; k++) {
+        int oi, inv0[3] = { 0, 1, 2 };
+
+        cam_models_scene(&a, 0.0, 0.0, 0.0, ord0);
+        cam_models_scene(&b, 0.06, 2.0, -14.0, perms[k]);
+        n = port_framegen_test_instances(a.d, a.n, b.d, b.n, 1, pair, status, how, IM_WRITES);
+        ok &= n == CAM_STATIC + 3;
+        for (oi = 0; oi < 3; oi++) {
+            int mdl = perms[k][oi];
+
+            ok &= n > CAM_STATIC + oi && pair[CAM_STATIC + oi] == CAM_STATIC + inv0[mdl];
+            found += n > CAM_STATIC + oi && how[CAM_STATIC + oi] == PORT_FLIGHT_HOW_MOTION;
+        }
+    }
+    check(ok, "instances: three identical models standing still in the world while the camera dollies 14 units and turns, drawn in each of three other orders, are matched with their own partners (the match is made again once the camera's motion is known)");
+    check(found > 0, "instances: ...by motion (the draw order was not the right partner)");
+}
+
 int port_selftest_framegen(void)
 {
     failures = 0;
@@ -955,6 +1004,7 @@ int port_selftest_framegen(void)
     test_pairing();
     test_assign();
     test_instances();
+    test_instances_camera();
     test_copy_refs();
     test_camera();
     return failures;

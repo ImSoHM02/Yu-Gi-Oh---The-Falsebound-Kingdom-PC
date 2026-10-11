@@ -1547,7 +1547,6 @@ static void estimate_camera(Tick* cur, const Tick* prev)
 #define BST_JUMP 1
 #define BST_NOCAM 2
 
-
 static void ensure_blocks(Tick* t)
 {
     if (!t->blocks_ok) {

@@ -41,6 +41,7 @@ except ImportError:  # pragma: no cover
 
 STATUS = ["unpaired", "still", "lerp", "slerp", "camera-only", "REFUSED (jump)", "CUT", "tick not interpolated", "AMBIGUOUS (identical models)"]
 ST_AMBIGUOUS = 8
+USED_STATUS = (1, 2, 3, 4)  # paired and shown through the pairing: still, lerp, slerp, camera-only (refused, cut, ambiguous and unpaired writes are drawn as the tick has them)
 HOW = ["unique", "same", "draw order", "MOTION", "AMBIGUOUS", "new", "draw order (large group)"]
 HOW_NONE, HOW_SAME, HOW_ORDER, HOW_MOTION, HOW_AMBIGUOUS, HOW_NEW, HOW_WINDOW = range(7)
 KIND = ["pos", "nrm", "proj"]
@@ -208,10 +209,11 @@ def swap_analysis(mats, prev_mats=None):
     """Judges the pairing that was USED. Groups of position matrices with the same identity (the same draw: identical models) in one tick: the
     total motion the recorded pairing implies (each write against the previous-tick values it was paired with) against the best matching of the
     group to the previous tick writes with that identity (all of them, when the previous tick is given; otherwise the partners it used).
-    Writes that were not paired (ambiguous: drawn as this tick has them) are not judged. Returns a list of dicts."""
+    Only writes that were shown through the pairing are judged (status still, lerp, slerp, camera-only); refused, cut, ambiguous and unpaired writes are drawn as
+    the tick has them. Returns a list of dicts."""
     groups = defaultdict(list)
     for m in mats:
-        if m["kind"] == 0 and m["pair"] >= 0 and m["status"] != ST_AMBIGUOUS:
+        if m["kind"] == 0 and m["pair"] >= 0 and int(m["status"]) in USED_STATUS:
             groups[(int(m["ctx"]), int(m["slot"]))].append(m)
     prevgroups = defaultdict(list)
     if prev_mats is not None:

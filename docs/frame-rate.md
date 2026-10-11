@@ -197,9 +197,10 @@ example "3x 322ac9dd: the pairing by draw order moves the objects 125.447 in tot
    the block's number, its place among the identical blocks and the place of its partner in the previous tick, and the cost of the chosen match and of the best alternative.
    `flight_view.py` now judges the pairing that was used, not the draw order's.
 
-**Cost.** In the user's recording (2,347 matrix writes, three dragons of 41 meshes) preparing a tick's pairing takes 0.84 ms offline with the matching off and 0.94 ms
-with it (+0.1 ms: blocks and groups of both ticks, 41 cost matrices of 3 x 3, one assignment, the apply; about 4,100 sampled costs); the title (1,153 writes, all settled)
-0.24 ms either way. In the game the numbers are in the verification table below.
+**Cost.** In the user's recording (2,347 matrix writes, three dragons of 41 meshes) the pairing of a tick (everything `pair_ticks` does, plus building the recorded tick in the offline tool) takes 0.84 ms with the matching off and 0.94 ms
+with it (+0.1 ms: blocks and groups of both ticks, 41 cost matrices of 3 x 3, one assignment, the apply; about 4,100 sampled costs). In the game, in the battle demo at 144 presents per second (paced, 3,101 ticks,
+`--log-every` summary): the pairing with the interpolation set-up takes **0.90 ms on average with the matching and 0.84 ms without** (preparing the whole tick 1.38 and 1.31 ms, the walk 0.38 ms either way); the title (1,153 writes,
+all settled) 0.24 ms.
 
 **Verification** (all on the monitor-2 setup of `frame-rate.md`; recordings and review pictures stay outside the repository):
 
@@ -208,7 +209,13 @@ with it (+0.1 ms: blocks and groups of both ticks, 41 cost matrices of 3 x 3, on
 | The user's recording (a copy; `yugioh_fk --framegen-offline`, which runs the production `pair_ticks` on the recorded writes) | with the matching off the pairing is the recorded one to the last write (only tick 2806, which has no previous tick in the file, differs); with it, **exactly the 5 swapped ticks** (2819, 2842, 2843, 2846, 2879) pair differently (1,260 writes each: the three dragons' meshes, 410 blocks matched by MOTION in all), every other tick is identical, `flight_view.py` reports **0 swaps** and 0 refused jumps (was 5 and 156). Each swapped tick gets the viewer's best match |
 | The user's two title recordings | no swaps before or after; every block "same", the same pairing |
 | Live, three Blue-Eyes (CHALLENGE, `--autoplay` on the formation screen, paced, `PORT_DISPLAY_HZ=144`, 144 presents per second, three recordings of 3 s each) | old pairing (`PORT_FRAMEGEN_INST=0`): swaps in 3 ticks of each recording (every 30th tick), 1,548 / 1,287 / 1,548 writes refused, 12 / 21 / 12 frames flagged by the flicker measure (worst e 0.88 to 1.12); new: **0 swaps**, 0 refused, **0 flagged** (worst e 0.21), MOTION in exactly the ticks that swapped before |
-| `--selftest` | all pass (the 20 new checks: the assignment against brute force, two to five models in every order, a mesh with no information, close and meeting models, nothing changed, a teleport, a model that appears or goes away, two sets of models, 80 models, 300 random scenes) |
+| The 30 Hz path against the build of main (9b421a7e), battle demo (`PORT_SEED=1`, paced, 3,101 ticks, `dev.overlay` off), screenshots at ticks 900, 1800, 2700, 2800, 2900, 3000, 3100 | **0 of 2,073,600 pixels differ in all 7** (with the overlay on, the only differing pixels are the overlay's frame-time numbers) |
+| The same seed at 30 Hz (main and this build), 120 Hz (3.99 presents per tick) and 144 Hz (4.73), `PORT_TRACE_BATTLE=1` | the 37 battle state lines (phase, order, hit points, energy) are **identical** in all four runs |
+| Ticks per second | 3,101 ticks took 105.14 s on main at 30 Hz, 105.16 s on this build at 30 Hz and 105.18 s at 144 Hz (the same to 0.05 s, start-up and the 7 screenshots' 150 ms delays included; without screenshots 103.64 s at 144 Hz and 103.65 s at 120 Hz): **30 ticks per second** at 144 |
+| Audio | the WAV dump of a scripted title run (turbo, 1,500 ticks, 6,399,404 bytes) has the same SHA-1 (`10187d82e73faf7a8128cf2bbe7fd5a91c6e0e59`) on main at 30 Hz, this build at 30 Hz and at 120 Hz |
+| Live recordings of the title (tick 900) and two stretches of the battle demo (ticks 2750 and 3050) at 144, new and old pairing | no swaps in either; in the demo's stretches every block of identical models is matched by draw order (40,848 blocks, none by motion, none ambiguous: the draw order did not change); flicker-measure flags 2 / 43 / 12 (new) against 0 / 45 / 9 (old): the game's own effects and fades, not the pairing |
+| `--selftest` | all pass (801 checks, 779 on main plus the 22 new ones: the assignment against brute force, two to five models in every order, a mesh with no information, close and meeting models, nothing changed, a teleport, a model that appears or goes away, two sets of models, 80 models, 300 random scenes, and three models standing still while the camera dollies 14 units, matched again once the camera's motion is known: the two checks of that case fail with `PORT_FRAMEGEN_CAM=0`) |
+| `playability_flows.py win` at 144 Hz (unpaced, muted, MSAA off, scratch memory card) | passes: mission 1 won (10 battles), mission 2's map with 6 bases, 0 checks failed |
 | `python port/tools/test_flight_view.py` | the swap is reported on a version 1 recording (by draw order) and not on a version 2 recording (by motion); ambiguous blocks are reported and not judged |
 
 ## The camera's own motion (2026-10-09)
