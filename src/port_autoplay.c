@@ -33,6 +33,7 @@
 #include <game/game.h>
 #include <game/map.h>
 #include <game/save.h>
+#include <game/sound_if.h>
 #include <game/sys_init.h>
 #include <game/unit_8009C110.h>
 #include <game/unit_800060C8.h>
@@ -44,6 +45,7 @@
 
 #include "port_input.h"
 #include "port_mouse.h"
+#include "port_mouse_game.h"
 #include "port_screenshot.h"
 
 extern BattleState lbl_801BF7E0; /* effect.c */
@@ -139,6 +141,8 @@ static void state_line(char* buf, size_t size, int frame)
     }
     if (scene == 5) {
         put(&p, end, " hub=%d,%d,%d,%d,%d", (int)h->mode, (int)h->timer, (int)hs->mode, (int)hs->pc, (int)hs->wait);
+        /* the options window: row, stereo, subtitles, BGM and SE volume */
+        put(&p, end, " hubopt=%d,%d,%d,%d,%d", (int)h->opt_row, (int)h->opt_stereo, (int)h->opt_sub, fn_800CA574(), fn_800CA4B4());
         if (lbl_801D10B8.pc != NULL) {
             /* the event script player: running script, the window it waits on, and the command it stands at (group, command, argument) */
             const EvtState* ev = &lbl_801D10B8;
@@ -152,8 +156,10 @@ static void state_line(char* buf, size_t size, int frame)
         put(&p, end, " title=%d,%d,%d,%d,%d", (int)lbl_801D108C.state, (int)lbl_801D108C.sel[0], (int)lbl_801D108C.sel[1],
             (int)lbl_801D108C.sel[2], (int)lbl_801D108C.sel[3]);
     }
-    if (scene == 1) {
-        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A, (int)c->unk144B);
+    if (scene == 1 || scene == 2) {
+        /* mode, previous mode, slot, formation, grid column, grid row, first grid row, skill row, first skill, skill list row, challenge mode */
+        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A,
+            (int)c->unk144B, (int)c->unk1449, (int)c->unk144C, (int)c->unk144E, (int)c->unk1450, (int)c->unk1459_b6);
     }
     if (scene == 6) {
         const MapUnit* u;
@@ -164,6 +170,27 @@ static void state_line(char* buf, size_t size, int frame)
             (int)m->hover_count, (int)m->sel_player, (int)m->sel_enemy, (int)m->sel_node, m->pointer.pos.x, m->pointer.pos.z, m->pointer.dest.x,
             m->pointer.dest.z, (int)m->menu_base, (int)m->menu_slot, (int)m->menu_kind, (int)m->sel_count, (int)m->sel_side, (int)m->sel_unit);
         put(&p, end, " popup=%x,%x", (unsigned)m->popup[0].flags, (unsigned)m->popup[1].flags);
+        /* the windows the menus' item layouts hang on (mouse.md): command window, garrison list, unit info; and the cursor's input guard */
+        put(&p, end, " mwin=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)m->win_x, (int)m->win_y, (int)m->list_x, (int)m->list_y, (int)m->list_h, (int)m->info_x,
+            (int)m->info_y, (int)m->unk8, (int)m->unkC47, (int)m->menu_mon);
+        put(&p, end, " minfo=%d,%d,%d", (int)m->tip_mon, (int)m->tip_skill, (int)m->info_mon);
+        {
+            int aw, al, ai;
+
+            port_mouse_ui_debug_map_anchors(&aw, &al, &ai);
+            put(&p, end, " manch=%d,%d,%d", aw, al, ai);
+        }
+        {
+            int icon, anchor;
+            float x, y, w;
+
+            put(&p, end, " mpanel=");
+            for (i = 0; i < 6; i++) {
+                if (port_mouse_ui_debug_map_panel(i, &icon, &x, &y, &w, &anchor)) {
+                    put(&p, end, "%s%d:%.0f:%.0f:%.0f:%d", p[-1] == '=' ? "" : ",", icon, x, y, w, anchor);
+                }
+            }
+        }
         put(&p, end, " nodes=%d units=%d,%d mask=%x script=%d,%d,%d,%d", (int)m->node_count, (int)m->player_units, (int)m->enemy_units,
             (unsigned)m->player_node_mask, (int)hs->mode, (int)hs->pc, (int)hs->sp, (int)hs->wait);
         for (side = 0; side < 2; side++) {
@@ -233,6 +260,21 @@ static void state_line(char* buf, size_t size, int frame)
             for (i = 0; i < BATTLE_MONSTERS; i++) {
                 put(&p, end, "%s%d", (side == 0 && i == 0) ? "" : ",", (int)b->side[side].monster[i].energy);
             }
+        }
+    }
+    {
+        /* what the last drawn frame offered to click: button prompts (icon:x:y:w:alpha:anchor) and battle target markers (side:monster:x:y:anchor), screen units;
+           anchor 0 centre, 1 left, 2 right (display.md) */
+        int style, alpha, mside, mon, anchor;
+        float x, y, w;
+
+        put(&p, end, " prompts=");
+        for (i = 0; port_mouse_ui_debug_prompt(i, &style, &x, &y, &w, &alpha, &anchor); i++) {
+            put(&p, end, "%s%d:%.0f:%.0f:%.0f:%d:%d", i == 0 ? "" : ",", style, x, y, w, alpha, anchor);
+        }
+        put(&p, end, " marks=");
+        for (i = 0; port_mouse_ui_debug_marker(i, &mside, &mon, &x, &y, &anchor); i++) {
+            put(&p, end, "%s%d:%d:%.0f:%.0f:%d", i == 0 ? "" : ",", mside, mon, x, y, anchor);
         }
     }
     put(&p, end, "\n");

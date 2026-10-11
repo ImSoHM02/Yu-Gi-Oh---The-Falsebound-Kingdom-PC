@@ -317,6 +317,11 @@ static Cluster g_prev[MAX_CLUSTERS]; /* the clusters of the previous batch: only
 static int g_prev_n;
 static int g_hud_index; /* prims of the current HUD pass so far (trace) */
 
+/* The clusters (box in HUD units, anchor) of the HUD pass being drawn and of the one before it: the mouse asks where a window of
+ * the last drawn frame ended up (port_display_hud_anchor_at). */
+static Cluster g_pass_now[MAX_CLUSTERS], g_pass_last[MAX_CLUSTERS];
+static int g_pass_now_n, g_pass_last_n;
+
 typedef enum Kind {
     KIND_NORMAL,
     KIND_FILL,    /* covers the screen: stretches */
@@ -571,12 +576,40 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
         }
         memcpy(g_prev, next, sizeof(next[0]) * (size_t)next_n);
         g_prev_n = next_n;
+        for (i = 0; i < next_n && g_pass_now_n < MAX_CLUSTERS; i++) {
+            g_pass_now[g_pass_now_n++] = next[i];
+        }
     }
     if (trace_hud_frame()) {
         for (i = 0; i < n; i++) {
             trace_prim_line(&prims[i], out[i], why[i]);
         }
     }
+}
+
+/*
+ * Where the HUD placed a window of the last frame that was drawn: the anchor of the cluster that overlaps the box (prim units: x
+ * -320..320 and y -240..240 down, as prims have them) the most. Everything that is not in an anchored cluster is in the middle.
+ */
+PortAnchor port_display_hud_anchor_at(float x0, float y0, float x1, float y1)
+{
+    Box b = { x0, y0, x1, y1 };
+    float best = 0.0f;
+    PortAnchor anchor = PORT_ANCHOR_CENTER;
+    int i;
+
+    if (!G.active || !G.edges || scene_composed(G.scene)) {
+        return PORT_ANCHOR_CENTER;
+    }
+    for (i = 0; i < g_pass_last_n; i++) {
+        float o = overlap_area(&b, &g_pass_last[i].b);
+
+        if (o > best) {
+            best = o;
+            anchor = g_pass_last[i].anchor;
+        }
+    }
+    return anchor;
 }
 
 void port_display_hud_apply(PortAnchor anchor)
@@ -604,6 +637,9 @@ void port_display_set_pass(PortPass pass)
     G.pass = pass;
     if (pass == PORT_PASS_HUD) {
         g_hud_index = 0;
+        memcpy(g_pass_last, g_pass_now, sizeof(g_pass_now[0]) * (size_t)g_pass_now_n);
+        g_pass_last_n = g_pass_now_n;
+        g_pass_now_n = 0;
     }
     set_hud_mapping(PORT_ANCHOR_TRACK, 0);
 }

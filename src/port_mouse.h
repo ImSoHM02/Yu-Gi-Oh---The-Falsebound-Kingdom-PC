@@ -81,6 +81,8 @@ typedef struct PortMouseTickContext {
     int zoom_active;       /* the wheel is turned into the analog triggers this tick (map camera) */
     int rotate_active;     /* a middle-button drag is turned into the C stick this tick (map camera) */
     int click_start;       /* a left click also presses START (the title's PUSH START and the opening movie, which wait for START only) */
+    unsigned click_bits;   /* a left click presses these pad buttons instead of mouse.left (a menu's button prompt: the button it shows) */
+    int suppress_left;     /* a left click presses nothing this tick (a menu with an item layout, the pointer on no item) */
 } PortMouseTickContext;
 
 /* Called once per game tick, after the scripted input and before the game reads the pad. Takes this tick's snapshot: the buttons
@@ -101,12 +103,16 @@ typedef struct PortMouseView {
     float a;           /* the picture's share of the window width (1 when nothing is widened) */
     int moved;         /* the position changed (or a button went down) since port_mouse_take_moved() last returned it */
     unsigned serial;   /* counts every move and button press: a consumer that keeps the last value it saw misses none (the menus' hover) */
+    unsigned presses;  /* counts the left button's presses (down edges) */
     int left, right, middle; /* physical buttons down now */
     float win_w, win_h;
 } PortMouseView;
 void port_mouse_view(PortMouseView* out);
 /* Returns the "moved" flag and clears it. */
 int port_mouse_take_moved(void);
+/* Whole wheel notches turned since the last call (positive = away from the user = up), the fraction kept. The menus' wheel (lists and
+ * grids scroll): separate from the map camera's zoom budget, which only counts where the camera reads it. */
+int port_mouse_take_menu_wheel(void);
 
 /* Settings read by the game side. */
 typedef struct PortMouseOptions {

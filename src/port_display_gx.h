@@ -71,6 +71,10 @@ void port_display_hud_prim_end(void);
  */
 int port_display_hud_defer(void);
 void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out);
+/* The anchor the HUD gave the window that covers the box (prim units: x -320..320 and y -240..240 down, the centre of the screen is the
+ * origin) in the last frame that was drawn
+ * (CENTER when nothing is anchored: 4:3, composed scenes, hud_anchor = center). For the mouse's menu layouts (port_mouse_ui.c). */
+PortAnchor port_display_hud_anchor_at(float x0, float y0, float x1, float y1);
 void port_display_hud_apply(PortAnchor anchor);
 
 /* Forces an anchor for what is drawn until _end (per-call-site override of the rule: gxstate.c's own full-screen quads). */

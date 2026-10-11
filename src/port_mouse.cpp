@@ -58,8 +58,9 @@ const PortSettingDef kSettings[] = {
      "the pad button a left click presses (a button bound to Mouse 1 in the Controls table works on its own and replaces this)"},
     {"mouse.right", PORT_SETTING_ENUM, "Mouse", "Right button", 2, 0, nullptr, 0, 0, 0, 0, kButtonNames,
      "the pad button a right click presses"},
-    {"mouse.middle", PORT_SETTING_ENUM, "Mouse", "Middle button", 0, 0, nullptr, 0, 0, 0, 0, kButtonNames,
-     "the pad button a middle click presses (holding it and moving turns the map camera)"},
+    {"mouse.middle", PORT_SETTING_ENUM, "Mouse", "Middle button", 4, 0, nullptr, 0, 0, 0, 0, kButtonNames,
+     "the pad button a middle click presses (Y: the info of the unit under the pointer on the map, the info button of the menus); on the map "
+     "holding it and moving turns the camera instead, and a click that moved is not a press"},
     {"mouse.hover_select", PORT_SETTING_BOOL, "Mouse", "Menus follow the pointer", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
      "in menus that have an item layout the port knows, the item under the pointer is selected; a click then confirms it"},
     {"mouse.edge_pan", PORT_SETTING_BOOL, "Mouse", "Scroll the map at the screen edge", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
@@ -95,12 +96,16 @@ struct State {
     float wx = 0.0f, wy = 0.0f;
     bool moved = false;
     unsigned serial = 0; // counts moves and button presses: a consumer that compares it sees every one, whoever takes `moved`
+    unsigned presses = 0; // left button down edges
     // Buttons: left, middle, right.
     PortMouseButtonState btn[3] = {};
     // Wheel (notches, positive = away from the user) and drag (window units) waiting to be turned into pad values.
     float wheel = 0.0f;
+    float menu_wheel = 0.0f; // the same notches for the menus (lists scroll), taken by port_mouse_take_menu_wheel
     float zoom_budget = 0.0f; // camera distance units still to apply
     float drag_dx = 0.0f, drag_dy = 0.0f;
+    float mid_travel = 0.0f; // window units the pointer moved while the middle button was down: a click is a press, a drag turns the camera
+    int mid_clicks = 0;      // middle clicks (down and up without a drag) waiting to be shown
     // What the game sees this tick.
     unsigned short overlay_buttons = 0;
     signed char overlay_cx = 0, overlay_cy = 0;
@@ -153,7 +158,8 @@ void release_all()
     for (auto& b : g.btn) {
         b = {};
     }
-    g.wheel = g.zoom_budget = g.drag_dx = g.drag_dy = 0.0f;
+    g.wheel = g.zoom_budget = g.drag_dx = g.drag_dy = g.menu_wheel = 0.0f;
+    g.mid_clicks = 0;
 }
 
 int button_index(unsigned sdl_button)
@@ -192,6 +198,7 @@ EventResult on_event(const InputEvent& ev, void*)
             if (g.btn[1].down) {
                 g.drag_dx += p->delta.x;
                 g.drag_dy += p->delta.y;
+                g.mid_travel += std::fabs(p->delta.x) + std::fabs(p->delta.y);
             }
             g.wx = p->position.x;
             g.wy = p->position.y;
@@ -210,9 +217,12 @@ EventResult on_event(const InputEvent& ev, void*)
                 if (p->phase == Phase::Down) {
                     g.btn[i].down = 1;
                     g.btn[i].pending++;
+                    if (i == 0) g.presses++;
+                    if (i == 1) g.mid_travel = 0.0f;
                     g.moved = true; // a click places the pointer first (the game reads it a tick later)
                     g.serial++;
                 } else {
+                    if (i == 1 && g.btn[1].down && g.mid_travel < 6.0f) g.mid_clicks++;
                     g.btn[i].down = 0;
                 }
                 if (trace()) {
@@ -223,6 +233,7 @@ EventResult on_event(const InputEvent& ev, void*)
         }
     } else if (const auto* s = ev.payload.get_if<InputEvent::Scroll>()) {
         g.wheel += -s->delta.y; // Aurora: positive = toward the user; here positive = away (up)
+        g.menu_wheel = std::clamp(g.menu_wheel - s->delta.y, -64.0f, 64.0f);
         if (trace()) {
             std::printf("[mouse] wheel %.2f\n", -s->delta.y);
         }
@@ -469,14 +480,35 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
             b.pending = 0;
             b.shown = 0;
         }
-        g.wheel = g.zoom_budget = g.drag_dx = g.drag_dy = 0.0f;
+        g.wheel = g.zoom_budget = g.drag_dx = g.drag_dy = g.menu_wheel = 0.0f;
+        g.mid_clicks = 0;
         return;
     }
-    for (int i = 0; i < 3; i++) {
-        const int down = port_mouse_button_tick(&g.btn[i], c.hold_press);
+    // Where the middle button turns the map camera, a click that did not move is the button and a press that moved is the drag: the press
+    // happens when it is released (so that turning the camera over a unit does not open its info).
+    const bool mid_deferred = c.rotate_active && g.opt.game.drag_rotate && g.opt.pad_bit[1] != 0 && !g.opt.bound[1];
 
+    if (!mid_deferred) {
+        g.mid_clicks = 0;
+    }
+    for (int i = 0; i < 3; i++) {
+        int down = port_mouse_button_tick(&g.btn[i], c.hold_press);
+
+        if (i == 1 && mid_deferred) {
+            down = 0;
+            if (g.mid_clicks > 0 && !c.hold_press) {
+                buttons |= g.opt.pad_bit[1];
+                g.mid_clicks--;
+            }
+        }
         if (down && !g.opt.bound[i]) {
-            buttons |= g.opt.pad_bit[i];
+            if (i == 0 && c.suppress_left) {
+                // the pointer is on nothing a click could mean: the press is consumed
+            } else if (i == 0 && c.click_bits != 0) {
+                buttons |= c.click_bits;
+            } else {
+                buttons |= g.opt.pad_bit[i];
+            }
             if (i == 0 && c.click_start) {
                 buttons |= kPadStart;
             }
@@ -552,6 +584,7 @@ extern "C" void port_mouse_view(PortMouseView* out)
     out->win_h = h;
     out->moved = g.moved;
     out->serial = g.serial;
+    out->presses = g.presses;
     out->left = g.btn[0].down;
     out->middle = g.btn[1].down;
     out->right = g.btn[2].down;
@@ -565,6 +598,14 @@ extern "C" int port_mouse_take_moved(void)
 
     g.moved = false;
     return m;
+}
+
+extern "C" int port_mouse_take_menu_wheel(void)
+{
+    const int n = (int)g.menu_wheel; // truncates toward zero
+
+    g.menu_wheel -= (float)n;
+    return n;
 }
 
 extern "C" void port_mouse_options(PortMouseOptions* out)
@@ -635,6 +676,7 @@ extern "C" void port_mouse_test_reset(void)
     g.moved = false;
     g.wx = g.wy = 0.0f;
     g.serial = 0;
+    g.presses = 0;
     g.overlay_buttons = 0;
     g.overlay_cx = g.overlay_cy = 0;
     g.overlay_tl = g.overlay_tr = 0;

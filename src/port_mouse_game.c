@@ -35,6 +35,10 @@ f32 g_port_map_y_min = -150.0f;
 
 static int g_owns;          /* the mouse placed the pointer last and no stick push has taken it back */
 static int g_gate_ticks;    /* consecutive ticks the press gate has held a click back */
+static int g_ui_hold_ticks; /* the same for a menu that is busy (a page sliding, the cursor moving) */
+static unsigned g_latch_presses; /* a click means what it meant when the button went down (below) */
+static unsigned g_latch_bits;
+static int g_latch_suppress;
 static int g_frame;
 static float g_test_horizon = -1.0e9f; /* the self test has no map camera: it names the horizon */
 
@@ -221,10 +225,13 @@ void port_mouse_game_begin_tick(int game_frame)
 {
     PortMouseTickContext ctx;
     PortMouseView v;
+    PortUiResult ui;
 
     g_frame = game_frame;
     memset(&ctx, 0, sizeof(ctx));
+    port_mouse_ui_begin_tick(game_frame);
     port_mouse_view(&v);
+    port_mouse_ui_resolve(&v, &ui);
     /* A click right after the pointer moved: fn_80016058 places the pointer at the end of the tick and the hover (fn_800174AC) follows
      * in the same tick, but A is read at the start of the next one. So a press waits for the tick after the placement (at most two
      * ticks: the pointer function does not always run). */
@@ -234,6 +241,23 @@ void port_mouse_game_begin_tick(int game_frame)
     } else {
         g_gate_ticks = 0;
     }
+    /* Menus with a layout (port_mouse_ui.c): a click is the button of the prompt under the pointer, nothing when it is on no item, and it
+     * waits while the game is busy (it would be dropped). */
+    if (ui.hold && g_ui_hold_ticks < 30) {
+        ctx.hold_press = 1;
+        g_ui_hold_ticks++;
+    } else {
+        g_ui_hold_ticks = 0;
+    }
+    /* A click is what the pointer was on when the button went down: the screen under a held button may change (a click on CONFIG opens a window
+     * whose A plate is in the same place), and the second tick of the click must not become another button. */
+    if (v.presses != g_latch_presses) {
+        g_latch_presses = v.presses;
+        g_latch_bits = ui.click_bits;
+        g_latch_suppress = ui.known && ui.suppress && ui.click_bits == 0;
+    }
+    ctx.click_bits = g_latch_bits;
+    ctx.suppress_left = g_latch_suppress;
     ctx.zoom_active = camera_ctx();
     ctx.rotate_active = camera_ctx();
     ctx.click_start = title_prompt_ctx();
