@@ -197,8 +197,8 @@ example "3x 322ac9dd: the pairing by draw order moves the objects 125.447 in tot
    the block's number, its place among the identical blocks and the place of its partner in the previous tick, and the cost of the chosen match and of the best alternative.
    `flight_view.py` now judges the pairing that was used, not the draw order's.
 
-**Cost.** In the user's recording (2,347 matrix writes, three dragons of 41 meshes) the pairing of a tick (everything `pair_ticks` does, plus building the recorded tick in the offline tool) takes 0.84 ms with the matching off and 0.94 ms
-with it (+0.1 ms: blocks and groups of both ticks, 41 cost matrices of 3 x 3, one assignment, the apply; about 4,100 sampled costs). In the game, in the battle demo at 144 presents per second (paced, 3,101 ticks,
+**Cost.** In the user's recording (2,347 matrix writes, three dragons of 41 meshes) the pairing of a tick (everything `pair_ticks` does, plus building the recorded tick in the offline tool) takes 0.77 ms with the matching off and 0.85 ms
+with it (+0.08 ms, four alternating runs; +0.1 ms in the first, noisier ones: blocks and groups of both ticks, 41 cost matrices of 3 x 3, one assignment, the apply; about 4,100 sampled costs). In the game, in the battle demo at 144 presents per second (paced, 3,101 ticks,
 `--log-every` summary): the pairing with the interpolation set-up takes **0.90 ms on average with the matching and 0.84 ms without** (preparing the whole tick 1.38 and 1.31 ms, the walk 0.38 ms either way); the title (1,153 writes,
 all settled) 0.24 ms.
 
