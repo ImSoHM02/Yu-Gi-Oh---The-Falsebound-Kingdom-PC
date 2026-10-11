@@ -76,6 +76,9 @@ game's code runs in the same order and the same number of times, so the logic is
    ctx) earlier in the tick (two copies of one monster are told apart by their order). A projection takes the hash of the latest viewport
    instead of a draw. The same identity in the previous tick's stream is the same object's matrix one tick earlier. Drawing order does
    not matter, an object that is gone loses only its own pair, an object that appears simply has none.
+   **Models drawn from the same data (identical streams) are the exception: their identity does not tell them apart, and the occurrence
+   count is only their draw order. Since 2026-10-11 they are matched by how they moved ("Identical models" below), not by the order they
+   were drawn in.**
 4. **Interpolate** (`make_interp`, `eval_interp`). Position and normal matrices are split as `M3 = Q * S` (Gram-Schmidt on the columns, mirrored if
    the determinant is negative: `Q` a rotation, `S` whatever is left: scale, shear), `Q` is interpolated by quaternion slerp (shortest way), `S`
    and the translation linearly: the end points are reproduced exactly (a plain lerp of a rotation shrinks the model on the way: the midpoint of a 45
@@ -155,6 +158,65 @@ game's code runs in the same order and the same number of times, so the logic is
 Before the fix, fullscreen on this monitor ran the logic at 25.8 ticks per second. A few short runs (windowed 120, 144, 240, `display`; fullscreen 144 and `display`; the battle demo at 144) were made on the 144 Hz main
 monitor with an earlier build of the same pacing code: 120 to 144 presents per second, begin wait 0.03 ms, 0 to 8 frames left out, a steady 33.3 ms per tick (the whole-run means in
 those logs include the start-up second). The machine was shared with another game then too, so the display-clocked numbers above are the loaded-machine numbers.
+
+## Identical models (2026-10-11)
+
+**The bug.** Three Blue-Eyes White Dragons in a team (Team Make Up in CHALLENGE, `graphics.fps = 144`) flickered: wing sets jumped from one dragon
+to another for single frames. All three dragons are drawn from the same data, so every mesh of them gives the same (kind, slot, ctx) identity, and
+the third part of the identity, the occurrence count, is only the order the game drew them in. When the game drew the dragons in another order than in the previous tick
+(two of them swapped places in the draw order about once a second in the scripted run), the pairing joined each dragon's matrices to another
+dragon's, and the in-between frames blended the two (about 40 units apart at a distance of 125: every frame in between showed a blend).
+The flight recorder (`flight-recorder.md`) of the user's own run at 144 Hz showed it: 5 of 92 ticks had a swap (ticks 2819, 2842, 2843, 2846, 2879), for
+example "3x 322ac9dd: the pairing by draw order moves the objects 125.447 in total, but 15.178 if they were matched 1->0->2", and 156 matrix writes were refused as jumps.
+
+**The fix** (`port_framegen_inst.c`, pure code with its own self test and an offline tool; `pair_ticks` calls it):
+
+1. **Blocks and groups.** The matrix writes before one draw form a *block* (`MatRec.blk`, the walker's draw number). Blocks with the same draw hash and the same layout of
+   writes (kinds, slots, words) form a *group*: one per mesh, with as many blocks as there are models. A group with one block in both ticks is paired as it always was.
+2. **Families.** A new *round* starts when a group that has several blocks shows up again: round 0 is every mesh of the first dragon, round 1 of the second, and so on
+   (whatever else is drawn in between does not matter). Groups whose blocks were drawn in the same rounds (in both ticks) have the same signature and form a
+   *family*: they are the same set of models. A family is decided as a whole, so a dragon's wings and body move together, and a mesh that carries no information of its own
+   (no translation, the same in every model) follows the model the others decided.
+3. **Settled blocks.** A block whose values are bit for bit those of the block drawn at its place in the previous tick costs nothing and is taken out of the problem
+   (a still scene costs one comparison per block).
+4. **The match.** For the rest, the cost of "model i of this tick is model j of the previous one" is the motion of all their meshes added up (a sample of at most 12 writes
+   per block: the translation of a position matrix plus the change of its 3x3 part, the change of a normal matrix), and the assignment of minimum total cost is taken
+   (Hungarian algorithm, exact, up to 64 blocks; `fg_assign`, checked against trying every way in the self test). With the camera moving the costs are taken after the camera's
+   own motion has been removed (`cam_unapply`; the matching runs once before the camera estimate, so that the estimate sees plausible pairs, and again after it).
+   More blocks in one tick than the other (a model appeared or went away) is a rectangular assignment: the surplus block has no partner.
+5. **Safety, "never blend two different models".**
+   - *Ambiguous.* A block is not paired when another assignment is nearly as good for it. For two blocks that could swap partners both must find the other's partner within
+     1.5 times (plus 0.002 per sampled write) of their own: two models that meet at one place (either match costs the same) are ambiguous, two models that move 0.1 and are 6 apart are not.
+     A model that teleports does not make its neighbours ambiguous (they could never be taken for it). An ambiguous block is drawn with this tick's matrices (no interpolation, `why = 4`,
+     status AMBIGUOUS in the recording; its candidate is kept in `cand`).
+   - *Too far.* A block whose best partner it jumped from (a quarter or more of its position matrices exceed the jump limit of 35 percent of the distance) steps as a whole, like
+     a refused pair, instead of the few writes that exceed the limit (`bst` in `pair_ticks`). The jump flags are per block now (before: per draw hash, which refused the normal matrices of every model that shared the hash).
+   - *Large groups* (more than 64 blocks after the settled ones are taken out) are never re-paired: the draw order's partner stays if it is clearly the best of the blocks within 8 places of it,
+     and otherwise the block is not paired. A partner outside that window cannot be found this way; the jump limit is all that guards those. (No such group has been seen: scenery that does not move is settled.)
+6. **The recording** (pairs.bin version 2, `flight-recorder.md`) says for every write how its block was matched (`how`: unique, same, draw order, MOTION, AMBIGUOUS, new, large group),
+   the block's number, its place among the identical blocks and the place of its partner in the previous tick, and the cost of the chosen match and of the best alternative.
+   `flight_view.py` now judges the pairing that was used, not the draw order's.
+
+**Cost.** In the user's recording (2,347 matrix writes, three dragons of 41 meshes) the pairing of a tick (everything `pair_ticks` does, plus building the recorded tick in the offline tool) takes 0.77 ms with the matching off and 0.85 ms
+with it (+0.08 ms, four alternating runs; +0.1 ms in the first, noisier ones: blocks and groups of both ticks, 41 cost matrices of 3 x 3, one assignment, the apply; about 4,100 sampled costs). In the game, in the battle demo at 144 presents per second (paced, 3,101 ticks,
+`--log-every` summary): the pairing with the interpolation set-up takes **0.90 ms on average with the matching and 0.84 ms without** (preparing the whole tick 1.38 and 1.31 ms, the walk 0.38 ms either way); the title (1,153 writes,
+all settled) 0.24 ms.
+
+**Verification** (all on the monitor-2 setup of `frame-rate.md`; recordings and review pictures stay outside the repository):
+
+| Check | Result |
+|---|---|
+| The user's recording (a copy; `yugioh_fk --framegen-offline`, which runs the production `pair_ticks` on the recorded writes) | with the matching off the pairing is the recorded one to the last write (only tick 2806, which has no previous tick in the file, differs); with it, **exactly the 5 swapped ticks** (2819, 2842, 2843, 2846, 2879) pair differently (1,260 writes each: the three dragons' meshes, 410 blocks matched by MOTION in all), every other tick is identical, `flight_view.py` reports **0 swaps** and 0 refused jumps (was 5 and 156). Each swapped tick gets the viewer's best match |
+| The user's two title recordings | no swaps before or after; every block "same", the same pairing |
+| Live, three Blue-Eyes (CHALLENGE, `--autoplay` on the formation screen, paced, `PORT_DISPLAY_HZ=144`, 144 presents per second, three recordings of 3 s each) | old pairing (`PORT_FRAMEGEN_INST=0`): swaps in 3 ticks of each recording (every 30th tick), 1,548 / 1,287 / 1,548 writes refused, 12 / 21 / 12 frames flagged by the flicker measure (worst e 0.88 to 1.12); new: **0 swaps**, 0 refused, **0 flagged** (worst e 0.21), MOTION in exactly the ticks that swapped before |
+| The 30 Hz path against the build of main (9b421a7e), battle demo (`PORT_SEED=1`, paced, 3,101 ticks, `dev.overlay` off), screenshots at ticks 900, 1800, 2700, 2800, 2900, 3000, 3100 | **0 of 2,073,600 pixels differ in all 7** (with the overlay on, the only differing pixels are the overlay's frame-time numbers) |
+| The same seed at 30 Hz (main and this build), 120 Hz (3.99 presents per tick) and 144 Hz (4.73), `PORT_TRACE_BATTLE=1` | the 37 battle state lines (phase, order, hit points, energy) are **identical** in all four runs |
+| Ticks per second | 3,101 ticks took 105.14 s on main at 30 Hz, 105.16 s on this build at 30 Hz and 105.18 s at 144 Hz (the same to 0.05 s, start-up and the 7 screenshots' 150 ms delays included; without screenshots 103.64 s at 144 Hz and 103.65 s at 120 Hz): **30 ticks per second** at 144 |
+| Audio | the WAV dump of a scripted title run (turbo, 1,500 ticks, 6,399,404 bytes) has the same SHA-1 (`10187d82e73faf7a8128cf2bbe7fd5a91c6e0e59`) on main at 30 Hz, this build at 30 Hz and at 120 Hz |
+| Live recordings of the title (tick 900) and two stretches of the battle demo (ticks 2750 and 3050) at 144, new and old pairing | no swaps in either; in the demo's stretches every block of identical models is matched by draw order (40,848 blocks, none by motion, none ambiguous: the draw order did not change); flicker-measure flags 2 / 43 / 12 (new) against 0 / 45 / 9 (old): the game's own effects and fades, not the pairing |
+| `--selftest` | all pass (801 checks, 779 on main plus the 22 new ones: the assignment against brute force, two to five models in every order, a mesh with no information, close and meeting models, nothing changed, a teleport, a model that appears or goes away, two sets of models, 80 models, 300 random scenes, and three models standing still while the camera dollies 14 units, matched again once the camera's motion is known: the two checks of that case fail with `PORT_FRAMEGEN_CAM=0`) |
+| `playability_flows.py win` at 144 Hz (unpaced, muted, MSAA off, scratch memory card) | passes: mission 1 won (10 battles), mission 2's map with 6 bases, 0 checks failed |
+| `python port/tools/test_flight_view.py` | the swap is reported on a version 1 recording (by draw order) and not on a version 2 recording (by motion); ambiguous blocks are reported and not judged |
 
 ## The camera's own motion (2026-10-09)
 
@@ -274,6 +336,9 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_FRAMEGEN_DUMP_DIR=<dir>` with the shot list (`PORT_FRAMEGEN_SHOT_DIR` and `_SHOT_FRAMES` / `_FROM` / `_TO`) | the raw GX command stream of those ticks as `tNNNNN.bin` (game content: outside the repository). A parser of it (commands, matrix writes masked) shows exactly what Aurora received; two ticks with the same state differ only in matrices, lights and texture-matrix writes |
 | `PORT_FRAMEGEN_KILL_VS=<n>` | turns every draw whose vertex is `n` bytes into NOPs (a bisect: it found the shape-animation draws of `model-archives.md`, 26 bytes per vertex) |
 | `PORT_FRAMEGEN_JUMP_TRANS`, `_JUMP_ROT`, `_JUMP_SCALE` | the jump thresholds (0.35, 100 degrees, 4) |
+| `PORT_FRAMEGEN_INST=0` | pairs identical models by draw order only (the behaviour before 2026-10-11; for comparing recordings) |
+| `PORT_FRAMEGEN_INST_AMB=<rel>[,<abs>]` | when another match counts as nearly as good: the relative margin (default 0.5) and the tolerance per sampled write (0.002) |
+| `yugioh_fk.exe --framegen-offline <in pairs.bin> <out pairs.bin> [--no-inst] [--ticks]` | no window, no disc: re-pairs a flight recording's ticks with the code the game runs and writes the result as pairs.bin version 2 (put it next to the recording's presents.csv to look at it with `flight_view.py`); per-tick lines with `--ticks`, the time per tick at the end |
 | `PORT_FRAMEGEN_CAM=0\|1`, `_CAM_ROT`, `_CAM_TRANS` | the camera's motion on and off (the old per-matrix judgement), and the cut limits (30 degrees, 0.6 of the scene's distance) |
 | `PORT_FRAMEGEN_TRACE=3` | also the clusters of `(R, c)` the camera estimate finds in the sample (what stands still, what moves with the camera, what is far) |
 | the flight recorder (`flight-recorder.md`) | **a recorder for exactly what was presented**: the last N seconds of every presented frame (interpolated ones included) with the pairing of every tick (which write was paired with which, interpolated, stepped or refused, the draw order, the matrices of both ticks) and the timing of each present; F10 saves it, `port/tools/flight_view.py` measures flicker and reports pairing swaps of identical models. Developer tab, off by default |
@@ -288,7 +353,7 @@ launcher), `story_shots.py` (story script plus in-between screenshots, `--live` 
 
 ## Files
 
-`port/src/port_framegen.c/.h` (everything above), `port_fifo_tap.cpp` (the three Aurora functions), `port_selftest_framegen.c`,
+`port/src/port_framegen.c/.h` (everything above), `port_framegen_inst.c/.h` (blocks, groups, the matching of identical models), `port_framegen_offline.c` (`--framegen-offline`), `port_fifo_tap.cpp` (the three Aurora functions), `port_selftest_framegen.c`,
 `port_loop.c` (the tick calls, `port_loop_pump_events`, the summary), `sdk_vi.c` (the wait), `port/include/dolphin/gx.h` (`GXDrawDone` redirect),
 `port_display.c` (the display's refresh, VSync for `display` and for fullscreen), `port_menu.cpp` (the Enhancements tab), `port_screenshot.c` (`PORT_SHOT_DELAY_MS`),
 `gx3d_trace.c`, `compat.c`, `port_display_gx.c` and `port_gx3d.h` (trace additions), the flight recorder's hooks (`flight_publish_tick` and the call in `do_present`; `MatRec` gained `cand` and `why`, which only record what `pair_ticks` decided), `port_flight*.cpp`, `src/sysdolphin/baselib/pobj.c` (the shape-animation byte order, `#ifdef TARGET_PC`).
@@ -314,6 +379,8 @@ presents that never delay a tick); fast camera moves are interpolated through an
    the logic is unaffected (30.0). Next step: rerun `pace.py`-style fullscreen runs (`--log-every 30`, the final summary) on an idle GPU; if the spacing stays uneven, predict the next vblank from the end of the last blocked wait and gate on that instead of on the average cost.
 3. **Windowed VSync on a monitor whose refresh differs from the primary monitor's** is paced by the compositor: windowed `display` on the 59.94 Hz second monitor (the primary is 144 Hz) presented 88 frames per second, 2.9 per tick, unevenly (two thirds of them cannot be shown). A per-tick cap with a time-based alpha made it worse
    (two presents back to back, no blocking: nearly equal pictures); a cap needs alpha by index (`j / n`) in that regime. The default (VSync off, windowed) is not affected.
+3b. **Identical models, what is not covered** (2026-10-11): a group of more than 64 identical moving models whose draw order changes keeps the draw order's partner only where it is clearly the best of its window and is otherwise not interpolated
+   (never re-paired); the title menu's flicker that the user also reported has no pairing problem in the two recordings of it (no swap, nothing refused): it is not explained by this change.
 4. **The 2D HUD is stepped at 30 Hz and markers can lead the interpolated 3D unit** (design decision above; the optional 2D markers following 3D units were not started).
 5. **Tick preparation** (stream walk and pairing, 3.7 to 4 ms in the heaviest battle ticks) is dead time at the start of every tick; at 240 Hz it takes a fifth of the tick. Aurora evicts texture objects after 600 presented frames (5 seconds at 120 Hz): the re-uploads were not measured.
 6. `SCENE.MRG` records 1, 11 and 14 carry shape sets (like the arena 8 forest) but the scenes that load them were not seen; the fix applies to them as well but was not looked at on screen.

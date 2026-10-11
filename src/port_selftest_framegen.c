@@ -11,7 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "port_flight.h"
 #include "port_framegen.h"
+#include "port_framegen_inst.h"
 
 static int failures;
 
@@ -544,12 +546,465 @@ static void test_camera(void)
     check(found && t.cut == 1, "camera: ...and so has one that jumped more than half the distance of the scene");
 }
 
+/* ---- identical models ------------------------------------------------------------------------------------------------------ */
+
+#define IM_MAX 100
+#define IM_WRITES 2048
+
+/* Models drawn from the same data: `nm` models of `nparts` meshes each, drawn in `order`. Mesh p of model m sits at pos[m] + (0.5 p, 0, 0) and is turned
+ * by 0.2 p + `turn` about y; mesh `zero_part` has no translation at all (it does not tell the models apart by anything). `tag` makes the meshes of
+ * different sets of models different draws. */
+static void im_begin(Buf* b)
+{
+    b->n = 0;
+    setup_vertex_format(b);
+}
+
+static void im_add(Buf* b, int tag, int nm, int nparts, const double (*pos)[3], const int* order, int zero_part, double turn)
+{
+    int oi, p;
+
+    for (oi = 0; oi < nm; oi++) {
+        int m = order[oi];
+
+        for (p = 0; p < nparts; p++) {
+            float mt[12];
+
+            if (p == zero_part) {
+                make_mtx(mt, 0, 1, 0, 0.3, 1, 1, 1, 0, 0, 0);
+            } else {
+                make_mtx(mt, 0, 1, 0, 0.2 * p + turn, 1, 1, 1, pos[m][0] + 0.5 * p, pos[m][1], pos[m][2]);
+            }
+            pos_mtx(b, p % 8, mt);
+            draw(b, tag + 10 * p, 4);
+        }
+    }
+}
+
+typedef struct ImResult {
+    int n;                /* position writes of the second tick */
+    int correct, wrong, unpaired;
+    int how_motion, how_ambiguous, how_same, how_new, how_window;
+    int status_ambiguous;
+} ImResult;
+
+/* Judges the writes [base1, base1 + nm1 * nparts) of the second tick against the first tick's model order: write (oi, p) must be paired with the same mesh of the same model. */
+static void im_judge(int n, const int* pair, const int* status, const int* how, int nparts, int nm0, const int* ord0, int base0, int nm1, const int* ord1, int base1, ImResult* r)
+{
+    int inv0[IM_MAX], i, k;
+
+    for (i = 0; i < IM_MAX; i++) {
+        inv0[i] = -1;
+    }
+    for (i = 0; i < nm0; i++) {
+        inv0[ord0[i]] = i;
+    }
+    for (k = base1; k < base1 + nm1 * nparts && k < n; k++) {
+        int oi = (k - base1) / nparts, p = (k - base1) % nparts, model = ord1[oi];
+        int expect = inv0[model] >= 0 ? base0 + inv0[model] * nparts + p : -1;
+
+        if (pair[k] < 0) {
+            r->unpaired++;
+        } else if (pair[k] == expect) {
+            r->correct++;
+        } else {
+            r->wrong++;
+        }
+        r->how_motion += how[k] == PORT_FLIGHT_HOW_MOTION;
+        r->how_ambiguous += how[k] == PORT_FLIGHT_HOW_AMBIGUOUS;
+        r->how_same += how[k] == PORT_FLIGHT_HOW_SAME;
+        r->how_new += how[k] == PORT_FLIGHT_HOW_NEW;
+        r->how_window += how[k] == PORT_FLIGHT_HOW_WINDOW;
+        r->status_ambiguous += status[k] == PORT_FLIGHT_ST_AMBIGUOUS;
+    }
+    r->n = n;
+}
+
+static void im_pair(const Buf* a, const Buf* b, int inst, int nparts, int nm0, const int* ord0, int nm1, const int* ord1, ImResult* r)
+{
+    static int pair[IM_WRITES], status[IM_WRITES], how[IM_WRITES];
+    int n = port_framegen_test_instances(a->d, a->n, b->d, b->n, inst, pair, status, how, IM_WRITES);
+
+    memset(r, 0, sizeof(*r));
+    im_judge(n, pair, status, how, nparts, nm0, ord0, 0, nm1, ord1, 0, r);
+}
+
+static unsigned im_rand(unsigned* s)
+{
+    *s = *s * 1103515245u + 12345u;
+    return (*s >> 8) & 0xFFFFu;
+}
+
+static void im_shuffle(int* a, int n, unsigned* s)
+{
+    int i;
+
+    for (i = n - 1; i > 0; i--) {
+        int j = (int)(im_rand(s) % (unsigned)(i + 1)), t = a[i];
+
+        a[i] = a[j], a[j] = t;
+    }
+}
+
+/* The cheapest way to give each of the smaller side's items a distinct partner on the other side, by trying every way. */
+static double brute_assign(const double* C, int nc, int np)
+{
+    long total = 1, code;
+    double best = 1e300;
+    int m = nc < np ? nc : np, k;
+
+    for (k = 0; k < nc; k++) {
+        total *= (np + 1);
+    }
+    for (code = 0; code < total; code++) {
+        long c = code;
+        int cnt = 0, ok = 1;
+        unsigned char used[8] = { 0 };
+        double sum = 0.0;
+
+        for (k = 0; k < nc && ok; k++) {
+            int v = (int)(c % (np + 1));
+
+            c /= (np + 1);
+            if (v == 0) {
+                continue;
+            }
+            if (used[v - 1]) {
+                ok = 0;
+                break;
+            }
+            used[v - 1] = 1, cnt++;
+            sum += C[k * np + (v - 1)];
+        }
+        if (ok && cnt == m && sum < best) {
+            best = sum;
+        }
+    }
+    return best;
+}
+
+static void test_assign(void)
+{
+    unsigned seed = 777;
+    int trial, bad = 0, i;
+
+    for (trial = 0; trial < 400; trial++) {
+        int nc = 1 + (int)(im_rand(&seed) % 5), np = 1 + (int)(im_rand(&seed) % 5), partner[8], m = nc < np ? nc : np, cnt = 0;
+        double C[25], got;
+        unsigned char used[8] = { 0 };
+
+        for (i = 0; i < nc * np; i++) {
+            C[i] = (double)(im_rand(&seed) % 1000) / 10.0;
+        }
+        got = fg_assign(C, nc, np, partner);
+        for (i = 0; i < nc; i++) {
+            if (partner[i] >= 0) {
+                cnt++;
+                bad += used[partner[i]];
+                used[partner[i]] = 1;
+            }
+        }
+        bad += cnt != m;
+        bad += fabs(got - brute_assign(C, nc, np)) > 1e-9;
+    }
+    check(bad == 0, "instances: the assignment is the minimum-cost one (400 random matrices up to 5 x 5, rectangular too, against trying every way)");
+}
+
+static void test_instances(void)
+{
+    static const double base[5][3] = { { -24, 0, -100 }, { -12, 3, -102 }, { 0, -2, -98 }, { 13, 1, -101 }, { 25, 2, -99 } };
+    Buf a = { { 0 }, 0 }, b = { { 0 }, 0 };
+    ImResult r;
+    double p0[IM_MAX][3], p1[IM_MAX][3];
+    int ord0[IM_MAX], ord1[IM_MAX], i, k, perm_ok, perm_n;
+    unsigned seed = 4242;
+
+    /* two models, drawn in the other order in the second tick: the old pairing (by draw order) blends one with the other */
+    for (i = 0; i < 2; i++) {
+        p0[i][0] = (i == 0 ? -8.0 : 8.0), p0[i][1] = 0.0, p0[i][2] = -100.0;
+        p1[i][0] = p0[i][0] + (i == 0 ? 0.6 : -0.4), p1[i][1] = 0.1, p1[i][2] = p0[i][2];
+    }
+    ord0[0] = 0, ord0[1] = 1;
+    ord1[0] = 1, ord1[1] = 0;
+    im_begin(&a), im_add(&a, 1000, 2, 3, p0, ord0, -1, 0.0), drawdone(&a);
+    im_begin(&b), im_add(&b, 1000, 2, 3, p1, ord1, -1, 0.01), drawdone(&b);
+    im_pair(&a, &b, 0, 3, 2, ord0, 2, ord1, &r);
+    check(r.n == 6 && r.wrong == 6, "instances: without the matching, two models drawn in the other order are paired with each other (the flicker: every mesh blends with the other model's)");
+    im_pair(&a, &b, 1, 3, 2, ord0, 2, ord1, &r);
+    check(r.n == 6 && r.correct == 6 && r.wrong == 0 && r.how_motion == 6, "instances: two models drawn in the other order are matched by motion: every mesh with its own model (6 of 6)");
+    ord1[0] = 0, ord1[1] = 1;
+    im_begin(&b), im_add(&b, 1000, 2, 3, p1, ord1, -1, 0.01), drawdone(&b);
+    im_pair(&a, &b, 1, 3, 2, ord0, 2, ord1, &r);
+    check(r.correct == 6 && r.how_motion == 0, "instances: ...and in the same order they are paired by draw order (nothing to correct)");
+
+    /* three models, every order of the second tick against the first */
+    perm_ok = perm_n = 0;
+    for (i = 0; i < 3; i++) {
+        p0[i][0] = -12.0 + 12.0 * i, p0[i][1] = (double)i, p0[i][2] = -100.0 - i;
+        p1[i][0] = p0[i][0] + 0.3 + 0.1 * i, p1[i][1] = p0[i][1] - 0.2, p1[i][2] = p0[i][2] + 0.1;
+        ord0[i] = i;
+    }
+    im_begin(&a), im_add(&a, 3000, 3, 4, p0, ord0, -1, 0.0), drawdone(&a);
+    for (k = 0; k < 6; k++) {
+        static const int perms[6][3] = { { 0, 1, 2 }, { 0, 2, 1 }, { 1, 0, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 1, 0 } };
+
+        memcpy(ord1, perms[k], sizeof(int) * 3);
+        im_begin(&b), im_add(&b, 3000, 3, 4, p1, ord1, -1, 0.02), drawdone(&b);
+        im_pair(&a, &b, 1, 4, 3, ord0, 3, ord1, &r);
+        perm_n++;
+        perm_ok += r.n == 12 && r.correct == 12;
+    }
+    check(perm_ok == perm_n, "instances: three models of four meshes, drawn in each of the 6 possible orders, every mesh is paired with its own model");
+
+    /* five models, random orders and motions, two meshes each */
+    perm_ok = perm_n = 0;
+    for (k = 0; k < 40; k++) {
+        for (i = 0; i < 5; i++) {
+            p0[i][0] = base[i][0], p0[i][1] = base[i][1], p0[i][2] = base[i][2];
+            p1[i][0] = base[i][0] + ((int)(im_rand(&seed) % 200) - 100) / 100.0;
+            p1[i][1] = base[i][1] + ((int)(im_rand(&seed) % 200) - 100) / 200.0;
+            p1[i][2] = base[i][2] + ((int)(im_rand(&seed) % 200) - 100) / 100.0;
+            ord0[i] = i;
+            ord1[i] = i;
+        }
+        im_shuffle(ord0, 5, &seed);
+        im_shuffle(ord1, 5, &seed);
+        im_begin(&a), im_add(&a, 5000, 5, 2, p0, ord0, -1, 0.0), drawdone(&a);
+        im_begin(&b), im_add(&b, 5000, 5, 2, p1, ord1, -1, 0.03), drawdone(&b);
+        im_pair(&a, &b, 1, 2, 5, ord0, 5, ord1, &r);
+        perm_n++;
+        perm_ok += r.n == 10 && r.correct == 10;
+    }
+    check(perm_ok == perm_n, "instances: five models of two meshes, 40 random orders (both ticks) and random motions of up to a unit: all 400 meshes paired with their own model");
+
+    /* a mesh that carries no information (no translation, the same in every model): it follows the model the other meshes decided */
+    for (i = 0; i < 3; i++) {
+        ord0[i] = i;
+    }
+    ord1[0] = 2, ord1[1] = 0, ord1[2] = 1;
+    im_begin(&a), im_add(&a, 3000, 3, 3, p0, ord0, 1, 0.0), drawdone(&a);
+    im_begin(&b), im_add(&b, 3000, 3, 3, p1, ord1, 1, 0.02), drawdone(&b);
+    im_pair(&a, &b, 1, 3, 3, ord0, 3, ord1, &r);
+    check(r.n == 9 && r.correct == 9, "instances: a mesh with nothing to tell the models apart (no translation) is paired with the same model as the meshes that do (one decision per model)");
+
+    /* the models are close: still told apart when the motion is small against the distance, ambiguous when it is not */
+    for (i = 0; i < 2; i++) {
+        p0[i][0] = (i == 0 ? -3.0 : 3.0), p0[i][1] = 0.0, p0[i][2] = -100.0;
+        p1[i][0] = p0[i][0] + (i == 0 ? 0.1 : -0.1), p1[i][1] = 0.0, p1[i][2] = p0[i][2];
+    }
+    ord0[0] = 0, ord0[1] = 1;
+    ord1[0] = 1, ord1[1] = 0;
+    im_begin(&a), im_add(&a, 1000, 2, 2, p0, ord0, -1, 0.0), drawdone(&a);
+    im_begin(&b), im_add(&b, 1000, 2, 2, p1, ord1, -1, 0.0), drawdone(&b);
+    im_pair(&a, &b, 1, 2, 2, ord0, 2, ord1, &r);
+    check(r.n == 4 && r.correct == 4 && r.how_motion == 4, "instances: two models 6 units apart that move 0.1 and are drawn in the other order are still told apart");
+    for (i = 0; i < 2; i++) {
+        p0[i][0] = (i == 0 ? -1.0 : 1.0);
+        p1[i][0] = (i == 0 ? 0.0 : 0.0001); /* both arrive at the same place: either match costs the same */
+    }
+    ord1[0] = 0, ord1[1] = 1;
+    im_begin(&a), im_add(&a, 1000, 2, 2, p0, ord0, -1, 0.0), drawdone(&a);
+    im_begin(&b), im_add(&b, 1000, 2, 2, p1, ord1, -1, 0.0), drawdone(&b);
+    im_pair(&a, &b, 1, 2, 2, ord0, 2, ord1, &r);
+    check(r.n == 4 && r.wrong == 0 && r.correct == 0 && r.unpaired == 4 && r.how_ambiguous == 4 && r.status_ambiguous == 4,
+          "instances: two models that meet at one place (either match equally good) are ambiguous: not paired, drawn as the tick has them");
+    check(r.wrong == 0, "instances: ...and never blended with the wrong partner");
+
+    /* nothing changed at all: settled by draw order, no cost, not ambiguous even for models at the same place */
+    for (i = 0; i < 2; i++) {
+        p0[i][0] = 5.0, p0[i][1] = 0.0, p0[i][2] = -100.0;
+    }
+    ord1[0] = 0, ord1[1] = 1;
+    im_begin(&a), im_add(&a, 1000, 2, 2, p0, ord0, -1, 0.0), drawdone(&a);
+    im_begin(&b), im_add(&b, 1000, 2, 2, p0, ord1, -1, 0.0), drawdone(&b);
+    im_pair(&a, &b, 1, 2, 2, ord0, 2, ord1, &r);
+    check(r.n == 4 && r.correct == 4 && r.how_same == 4 && r.status_ambiguous == 0, "instances: models that did not change at all (even at one place) are settled by draw order, not ambiguous");
+
+    /* a model teleports: it is never blended with another, and the others are not affected */
+    for (i = 0; i < 3; i++) {
+        p0[i][0] = -30.0 + 30.0 * i, p0[i][1] = 0.0, p0[i][2] = -100.0;
+        p1[i][0] = p0[i][0] + 0.5, p1[i][1] = 0.0, p1[i][2] = p0[i][2];
+        ord0[i] = i;
+        ord1[i] = i;
+    }
+    p1[2][0] = 400.0; /* the third one jumps */
+    ord1[0] = 1, ord1[1] = 2, ord1[2] = 0;
+    im_begin(&a), im_add(&a, 1000, 3, 2, p0, ord0, -1, 0.0), drawdone(&a);
+    im_begin(&b), im_add(&b, 1000, 3, 2, p1, ord1, -1, 0.0), drawdone(&b);
+    im_pair(&a, &b, 1, 2, 3, ord0, 3, ord1, &r);
+    check(r.n == 6 && r.wrong == 0, "instances: a model that teleports (and a changed draw order) is never blended with another model");
+    check(r.correct >= 4, "instances: ...and the models that did not teleport keep their own partners");
+
+    /* a model appears / disappears */
+    for (i = 0; i < 3; i++) {
+        p0[i][0] = -20.0 + 20.0 * i, p0[i][1] = 0.0, p0[i][2] = -100.0;
+        p1[i][0] = p0[i][0] + 0.4, p1[i][1] = 0.0, p1[i][2] = p0[i][2];
+    }
+    ord0[0] = 0, ord0[1] = 1; /* two models, 0 and 1 */
+    ord1[0] = 2, ord1[1] = 0, ord1[2] = 1; /* three, the new one (2) drawn first */
+    im_begin(&a), im_add(&a, 1000, 2, 2, p0, ord0, -1, 0.0), drawdone(&a);
+    im_begin(&b), im_add(&b, 1000, 3, 2, p1, ord1, -1, 0.0), drawdone(&b);
+    im_pair(&a, &b, 1, 2, 2, ord0, 3, ord1, &r);
+    check(r.n == 6 && r.correct == 4 && r.unpaired == 2 && r.wrong == 0 && r.how_new == 2, "instances: a model that appears (drawn first) has no partner; the two that were there keep theirs");
+    ord0[0] = 0, ord0[1] = 1, ord0[2] = 2; /* three before ... */
+    ord1[0] = 0, ord1[1] = 2; /* ... two now, the middle one is gone */
+    im_begin(&a), im_add(&a, 1000, 3, 2, p0, ord0, -1, 0.0), drawdone(&a);
+    im_begin(&b), im_add(&b, 1000, 2, 2, p1, ord1, -1, 0.0), drawdone(&b);
+    im_pair(&a, &b, 1, 2, 3, ord0, 2, ord1, &r);
+    check(r.n == 4 && r.correct == 4, "instances: a model that goes away (the middle one) does not shift the others' partners");
+
+    /* two sets of models, each in its own order: told apart as two families */
+    {
+        double q0[IM_MAX][3], q1[IM_MAX][3];
+        int o0[IM_MAX], o1[IM_MAX], s0[IM_MAX], s1[IM_MAX];
+        static int pair[IM_WRITES], status[IM_WRITES], how[IM_WRITES];
+        ImResult ra, rb;
+        int n;
+
+        for (i = 0; i < 3; i++) {
+            p0[i][0] = -20.0 + 20.0 * i, p0[i][1] = 0.0, p0[i][2] = -100.0;
+            p1[i][0] = p0[i][0] + 0.5, p1[i][1] = 0.0, p1[i][2] = -100.0;
+            q0[i][0] = -15.0 + 15.0 * i, q0[i][1] = 20.0, q0[i][2] = -140.0;
+            q1[i][0] = q0[i][0] - 0.5, q1[i][1] = 20.0, q1[i][2] = -140.0;
+            o0[i] = i, s0[i] = i;
+        }
+        o1[0] = 2, o1[1] = 0, o1[2] = 1;
+        s1[0] = 1, s1[1] = 0, s1[2] = 2;
+        im_begin(&a), im_add(&a, 1000, 3, 2, p0, o0, -1, 0.0), im_add(&a, 7000, 3, 2, q0, s0, -1, 0.0), drawdone(&a);
+        im_begin(&b), im_add(&b, 1000, 3, 2, p1, o1, -1, 0.0), im_add(&b, 7000, 3, 2, q1, s1, -1, 0.0), drawdone(&b);
+        n = port_framegen_test_instances(a.d, a.n, b.d, b.n, 1, pair, status, how, IM_WRITES);
+        memset(&ra, 0, sizeof(ra)), memset(&rb, 0, sizeof(rb));
+        im_judge(n, pair, status, how, 2, 3, o0, 0, 3, o1, 0, &ra);
+        im_judge(n, pair, status, how, 2, 3, s0, 6, 3, s1, 6, &rb);
+        check(n == 12 && ra.correct == 6 && rb.correct == 6, "instances: two sets of three models, each drawn in its own new order, are matched separately (12 of 12)");
+    }
+
+    /* a large group (more than the assignment handles): the draw order is kept where it is clearly right and doubted, never changed, where it is not */
+    {
+        int n80 = 80;
+        double g0[IM_MAX][3], g1[IM_MAX][3];
+        int o0[IM_MAX], o1[IM_MAX];
+        int wrong_total = 0, c;
+
+        for (i = 0; i < n80; i++) {
+            g0[i][0] = 6.0 * i - 240.0, g0[i][1] = 0.0, g0[i][2] = -100.0;
+            g1[i][0] = g0[i][0] + 0.2 * (1 + (i % 3)), g1[i][1] = 0.0, g1[i][2] = -100.0; /* each moves a little, not all alike */
+            o0[i] = i;
+            o1[i] = i;
+        }
+        im_begin(&a), im_add(&a, 1000, n80, 1, g0, o0, -1, 0.0), drawdone(&a);
+        im_begin(&b), im_add(&b, 1000, n80, 1, g1, o1, -1, 0.0), drawdone(&b);
+        im_pair(&a, &b, 1, 1, n80, o0, n80, o1, &r);
+        check(r.n == n80 && r.correct == n80 && r.how_window == n80, "instances: a group of 80 identical models in the same draw order keeps its pairs (80 of 80, checked against the blocks around each)");
+        for (i = 0; i < n80; i++) {
+            o1[i] = (i / 4) * 4 + 3 - (i % 4); /* every four models drawn in the reverse order */
+        }
+        im_begin(&b), im_add(&b, 1000, n80, 1, g1, o1, -1, 0.0), drawdone(&b);
+        im_pair(&a, &b, 1, 1, n80, o0, n80, o1, &r);
+        check(r.n == n80 && r.wrong == 0 && r.how_ambiguous > n80 / 2, "instances: ...and when the order of the 80 changed (fours reversed) no block gets a wrong partner: the doubtful ones are left unpaired");
+        for (c = 0; c < 12; c++) {
+            for (i = 0; i < n80; i++) {
+                o1[i] = i;
+            }
+            im_shuffle(o1, n80, &seed);
+            im_begin(&b), im_add(&b, 1000, n80, 1, g1, o1, -1, 0.0), drawdone(&b);
+            im_pair(&a, &b, 1, 1, n80, o0, n80, o1, &r);
+            wrong_total += r.wrong;
+        }
+        check(wrong_total == 0, "instances: ...and 80 shuffled completely (12 shuffles) never get a wrong pair");
+    }
+
+    /* the property that matters, over many random scenes with models at all distances: never a wrong partner that is blended */
+    {
+        int bad = 0, total = 0, case_i;
+
+        for (case_i = 0; case_i < 300; case_i++) {
+            int nm = 2 + (int)(im_rand(&seed) % 5), nparts = 1 + (int)(im_rand(&seed) % 4);
+            double sep = 1.0 + (double)(im_rand(&seed) % 400) / 10.0, mv = (double)(im_rand(&seed) % 100) / 50.0;
+            double pp0[IM_MAX][3], pp1[IM_MAX][3];
+            int oa[IM_MAX], ob[IM_MAX];
+
+            for (i = 0; i < nm; i++) {
+                pp0[i][0] = sep * i, pp0[i][1] = (double)(im_rand(&seed) % 100) / 50.0, pp0[i][2] = -100.0 + (double)(im_rand(&seed) % 100) / 10.0;
+                pp1[i][0] = pp0[i][0] + mv * (((int)(im_rand(&seed) % 200) - 100) / 100.0);
+                pp1[i][1] = pp0[i][1] + mv * (((int)(im_rand(&seed) % 200) - 100) / 100.0);
+                pp1[i][2] = pp0[i][2] + mv * (((int)(im_rand(&seed) % 200) - 100) / 100.0);
+                oa[i] = ob[i] = i;
+            }
+            im_shuffle(oa, nm, &seed);
+            im_shuffle(ob, nm, &seed);
+            im_begin(&a), im_add(&a, 1000, nm, nparts, pp0, oa, -1, 0.0), drawdone(&a);
+            im_begin(&b), im_add(&b, 1000, nm, nparts, pp1, ob, -1, 0.02), drawdone(&b);
+            im_pair(&a, &b, 1, nparts, nm, oa, nm, ob, &r);
+            total++;
+            bad += r.wrong > 0;
+            if (sep > 12.0 * (mv + 0.1)) { /* clearly apart: every mesh must have found its model */
+                bad += r.correct != nm * nparts;
+            }
+        }
+        check(bad == 0, "instances: 300 random scenes (2 to 6 models of 1 to 4 meshes, spacing 1 to 41 units, motion up to 2): no wrong partner is ever blended, and models clearly apart are always right");
+        (void)total;
+    }
+}
+
+/* Three identical models that stand still in the world while the camera dollies and turns, drawn in another order in the second tick, among 14 pieces of scenery
+ * (distinct draws) that give the camera estimate something to find. In view space every model moves by the camera's 14 units against 8 units between the models: judged
+ * as they are written the match is in doubt, after the camera's motion is taken out it is clear. */
+static void cam_models_scene(Buf* b, double yaw, double cx, double cz, const int* order)
+{
+    float m[12];
+    int i, oi;
+    double x, z;
+
+    im_begin(b);
+    for (i = 0; i < CAM_STATIC; i++) {
+        static_pos(i, &x, &z);
+        view_of(m, yaw, cx, cz, x, 0.0, z, 0.1 * i);
+        pos_mtx(b, i % 8, m);
+        draw(b, 100 * (i + 1), 3);
+    }
+    for (oi = 0; oi < 3; oi++) {
+        view_of(m, yaw, cx, cz, -8.0 + 8.0 * order[oi], 0.0, -40.0, 0.3);
+        pos_mtx(b, 2, m);
+        draw(b, 5000, 3);
+    }
+    drawdone(b);
+}
+
+static void test_instances_camera(void)
+{
+    Buf a = { { 0 }, 0 }, b = { { 0 }, 0 };
+    static int pair[IM_WRITES], status[IM_WRITES], how[IM_WRITES];
+    static const int perms[3][3] = { { 2, 0, 1 }, { 1, 0, 2 }, { 2, 1, 0 } };
+    int ord0[3] = { 0, 1, 2 }, k, n, ok = 1, found = 0;
+
+    for (k = 0; k < 3; k++) {
+        int oi, inv0[3] = { 0, 1, 2 };
+
+        cam_models_scene(&a, 0.0, 0.0, 0.0, ord0);
+        cam_models_scene(&b, 0.06, 2.0, -14.0, perms[k]);
+        n = port_framegen_test_instances(a.d, a.n, b.d, b.n, 1, pair, status, how, IM_WRITES);
+        ok &= n == CAM_STATIC + 3;
+        for (oi = 0; oi < 3; oi++) {
+            int mdl = perms[k][oi];
+
+            ok &= n > CAM_STATIC + oi && pair[CAM_STATIC + oi] == CAM_STATIC + inv0[mdl];
+            found += n > CAM_STATIC + oi && how[CAM_STATIC + oi] == PORT_FLIGHT_HOW_MOTION;
+        }
+    }
+    check(ok, "instances: three identical models standing still in the world while the camera dollies 14 units and turns, drawn in each of three other orders, are matched with their own partners (the match is made again once the camera's motion is known)");
+    check(found > 0, "instances: ...by motion (the draw order was not the right partner)");
+}
+
 int port_selftest_framegen(void)
 {
     failures = 0;
     test_math();
     test_walk();
     test_pairing();
+    test_assign();
+    test_instances();
+    test_instances_camera();
     test_copy_refs();
     test_camera();
     return failures;

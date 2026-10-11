@@ -271,7 +271,7 @@ SaveResult write_recording(const SaveJob& job)
         std::vector<uint8_t> bin;
 
         bin.insert(bin.end(), { 'F', 'L', 'T', 'P' });
-        put<uint32_t>(bin, 1);
+        put<uint32_t>(bin, PORT_FLIGHT_PAIRS_VERSION);
         put<uint32_t>(bin, (uint32_t)sizeof(PortFlightTick));
         put<uint32_t>(bin, (uint32_t)sizeof(PortFlightMat));
         put<uint32_t>(bin, (uint32_t)job.ticks.size());

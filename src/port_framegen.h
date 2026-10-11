@@ -121,6 +121,20 @@ typedef struct PortFramegenCamTest {
 int port_framegen_test_camera(const uint8_t* prev, uint32_t pn, const uint8_t* cur, uint32_t cn, int camera, double alpha, int rec,
                               PortFramegenCamTest* out);
 
+/* The matching of identical models on small synthetic streams (port_selftest_framegen.c): walks both streams, pairs, and reports for the
+ * position matrix writes of the second stream, in stream order, the index (among the position writes of the first stream) of the one each was
+ * paired with (-1: none), the status (PORT_FLIGHT_ST_*) and how (PORT_FLIGHT_HOW_*). Returns the number of position writes, or -1 if a stream cannot be walked.
+ * `inst` 0 switches the matching off (the pairing by draw order of the first version). */
+int port_framegen_test_instances(const uint8_t* prev, uint32_t pn, const uint8_t* cur, uint32_t cn, int inst, int* pair, int* status, int* how, int max);
+
+/* Offline use of the pairing on recorded ticks (port_framegen_offline.c, `yugioh_fk --framegen-offline`): the matrix writes of consecutive ticks go in
+ * (kind, slot, ctx, occ, nwords, v, blk filled), the pairing the current code makes comes out as flight records (pair, a, status, how, ...). */
+struct PortFlightMat;
+struct PortFlightTick;
+void port_framegen_offline_reset(void);
+int port_framegen_offline_tick(const struct PortFlightMat* in, int n, int interp, struct PortFlightMat* out, struct PortFlightTick* st);
+int port_framegen_offline_main(int argc, char** argv);
+
 #ifdef __cplusplus
 }
 #endif
