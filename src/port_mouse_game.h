@@ -49,7 +49,9 @@ int port_mouse_ui_debug_prompt(int i, int* style, float* x, float* y, float* w, 
 int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy, int* anchor);
 
 /* The visible row of the map's button panel (row 0..5): icon, box in screen units. 0 for an unused row. */
-int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w);
+int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor);
+/* The HUD anchor (0 centre, 1 left, 2 right) of the map's command window, garrison list and unit info window in the last frame drawn. */
+void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info);
 
 /* The sideways shift of an anchored window in the view space (x -320/a..320/a): 0, or -/+ (320/a - 320) for the left/right edge. */
 float port_ui_anchor_shift(int anchor /* PortAnchor */, float picture_share);

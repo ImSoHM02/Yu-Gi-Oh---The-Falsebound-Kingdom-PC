@@ -16,6 +16,7 @@ Prints `[check] PASS/FAIL` lines (exit status 1 on a failure) and writes screens
 """
 import math
 import os
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -61,8 +62,13 @@ def shot(g, name):
 
 
 def begin(args, name):
+    """Starts the game for a flow with its own, empty memory card folder (a save made by one flow, the hub's SAVE for one, would put a card dialog in front
+    of the next flow's NEW GAME)."""
     os.makedirs(LOGS, exist_ok=True)
-    g = start(args, log_path=os.path.join(LOGS, name + '.log'))
+    card = os.environ.get('YUGIOH_CARD_DIR', 'fbkv_card') + '_' + name
+    shutil.rmtree(card, ignore_errors=True)
+    os.makedirs(card, exist_ok=True)
+    g = start(args, log_path=os.path.join(LOGS, name + '.log'), card=card)
     return g
 
 
@@ -216,6 +222,7 @@ def flow_order(args):
     """The castle, TEAM COMMAND, the first team and its destination with the mouse (the D-pad only to step to a menu slot): click the
     castle (A), click TEAM COMMAND (A), click the team (A), point at the ground and click (A: the order), right click twice (B, B: the menu
     closes and the team leaves), then click the marching unit (A: MOVE) and point it somewhere else (A: MOVE HERE)."""
+    wide_shift(args)
     g = begin(args, 'order')
     try:
         s = to_free_cursor(g)
@@ -229,12 +236,12 @@ def flow_order(args):
         g.wait(110)
         shot(g, 'order_01_base_menu.png')
         w = mwin(g.state)
-        at(g, w[0] + 8 + 60, w[1] + 8 + 14, 8)                       # the pointer on TEAM COMMAND (a click on no command does nothing)
+        at(g, w[0] + 8 + 60, w[1] + 8 + 14, 8, anchor=manch(g.state)[0])  # the pointer on TEAM COMMAND (a click on no command does nothing)
         g.click(1)                                                   # TEAM COMMAND
         s = g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team."', max_frames=200)
         g.wait(60)
         w = mwin(g.state)
-        at(g, w[2] + 0xF + 30, w[3] + 0x62 + 22, 8)                  # the first unit of the list
+        at(g, w[2] + 0xF + 30, w[3] + 0x62 + 22, 8, anchor=manch(g.state)[1])  # the first unit of the list
         shot(g, 'order_02_choose_team.png')
         g.click(1)                                                   # the first team
         s = g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 11, what='"Where should the team go?"', max_frames=200)
@@ -622,6 +629,19 @@ def hubopt(s):
     return tuple(v) if v else (-1,) * 5
 
 
+def manch(s):
+    """The HUD anchor of the map's command window, garrison list and unit info window (0 centre, 1 left, 2 right)."""
+    v = s.ints('manch')
+    return tuple(v) if v else (0, 0, 0)
+
+
+def wide_shift(args):
+    """--aspect wide --window WxH: how far a left or right anchored window is moved in the view space."""
+    if 'wide' in args and '--window' in args:
+        w, h = [float(v) for v in args[args.index('--window') + 1].split('x')]
+        WIDE_SHIFT[0] = 320.0 / min(1.0, (4.0 / 3.0) / (w / h)) - 320.0
+
+
 def mwin(s):
     """win_x, win_y, list_x, list_y, list_h, info_x, info_y, the input guard, list choice, list monster."""
     v = s.ints('mwin')
@@ -700,14 +720,24 @@ def flow_hub(args):
         check(hub_mode(s) == 1, 'a click on the SAVE plate opens the memory card screen')
         g.wait(60)
         shot(g, 'hub_04_save.png')
-        # the card dialogs: a click is A until a YES / NO is up (an existing save asks before it is overwritten)
-        for i in range(14):
+        # the card dialogs: a click is A until a YES / NO is up (an existing save asks before it is overwritten: the first save is made, then the
+        # SAVE plate is clicked again)
+        for attempt in range(2):
+            for i in range(14):
+                sv = g.state.get('save', '')
+                if 'choice1' in sv or 'choice-1' in sv:
+                    break
+                g.mouse(0, 100)
+                g.click(1, hold=2)
+                g.wait(100)
             sv = g.state.get('save', '')
-            if 'choice1' in sv or 'choice-1' in sv:
+            if 'choice1' in sv or 'choice-1' in sv or attempt == 1:
                 break
-            g.mouse(0, 100)
-            g.click(1, hold=2)
+            g.wait_until(lambda s: hub_mode(s) == 0, what='the world map after the first save', max_frames=600)
             g.wait(100)
+            click_plate(g, 424 + 50, 303)                                         # SAVE again
+            g.wait_until(lambda s: hub_mode(s) == 1, what='the save screen again', max_frames=300)
+            g.wait(60)
         sv = g.state.get('save', '')
         if 'choice1' in sv or 'choice-1' in sv:
             shot(g, 'hub_05_yes_no.png')
@@ -739,6 +769,7 @@ def click_plate(g, sx, sy):
 
 def flow_menus2(args):
     """The map's base menu by mouse: hover the commands, open the team list, hover its units, order a team, the unit info window."""
+    wide_shift(args)
     g = begin(args, 'menus2')
     try:
         s = to_free_cursor(g)
@@ -751,7 +782,7 @@ def flow_menus2(args):
         shot(g, 'menus2_00_base_menu.png')
         w = mwin(g.state)
         for k in (3, 1, 4, 0):
-            at(g, w[0] + 8 + 60, w[1] + 8 + 28 * k + 14, 2)
+            at(g, w[0] + 8 + 60, w[1] + 8 + 28 * k + 14, 2, anchor=manch(g.state)[0])
             s = g.wait(14)
             check(s.ints('menu')[2] == k, 'base menu: the pointer over command %d selects it (kind %d)' % (k, s.ints('menu')[2]))
         shot(g, 'menus2_01_hover_command.png')
@@ -762,7 +793,7 @@ def flow_menus2(args):
         w = mwin(g.state)
         n = len([x for x in g.state.ints('nodeown')])
         for slot in (1, 0):
-            at(g, w[2] + (slot % 4) * 0x40 + 0xF + 30, w[3] + (slot // 4) * 0x30 + 0x62 + 22, 2)
+            at(g, w[2] + (slot % 4) * 0x40 + 0xF + 30, w[3] + (slot // 4) * 0x30 + 0x62 + 22, 2, anchor=manch(g.state)[1])
             s = g.wait(14)
             check(s.ints('menu')[1] == slot, 'team list: the pointer over unit %d selects it (slot %d)' % (slot, s.ints('menu')[1]))
         shot(g, 'menus2_03_hover_unit.png')
@@ -782,18 +813,19 @@ def flow_menus2(args):
 
 
 def mpanel(s):
-    """The map's button plates: [(icon, x, y, w)]."""
+    """The map's button plates: [(icon, x, y, w, anchor)]."""
     out = []
     for item in s.get('mpanel', '').split(','):
         if item:
             f = [float(c) for c in item.split(':')]
-            out.append((int(f[0]), f[1], f[2], f[3]))
+            out.append((int(f[0]), f[1], f[2], f[3], int(f[4])))
     return out
 
 
 def flow_info(args):
     """The map's button plates and the unit info window by mouse: a team marches out, its unit info is opened (Y, from the pad: the mouse has no Y
     in the free cursor), then the monster tiles and skill rows are hovered and the plates clicked."""
+    wide_shift(args)
     g = begin(args, 'info')
     try:
         s = to_free_cursor(g)
@@ -804,14 +836,14 @@ def flow_info(args):
         g.wait_until(lambda s: s.map_mode == 2, what='the base menu', max_frames=120)
         g.wait(120)
         w = mwin(g.state)
-        at(g, w[0] + 8 + 60, w[1] + 8 + 14, 8)
+        at(g, w[0] + 8 + 60, w[1] + 8 + 14, 8, anchor=manch(g.state)[0])
         g.click(1, hold=2)                                                       # TEAM COMMAND
         g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team."', max_frames=200)
         g.wait(60)
         pl = mpanel(g.state)
         check(len(pl) >= 2, 'the map\'s button plates are listed in the team list (%s)' % (pl,))
         w = mwin(g.state)
-        at(g, w[2] + 0xF + 30, w[3] + 0x62 + 22, 8)
+        at(g, w[2] + 0xF + 30, w[3] + 0x62 + 22, 8, anchor=manch(g.state)[1])
         g.click(1, hold=2)                                                       # the first team
         g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 11, what='"Where should the team go?"', max_frames=300)
         g.wait(30)
@@ -825,7 +857,7 @@ def flow_info(args):
         b = [p for p in pl if p[0] == 1]
         check(bool(b), 'a B plate (RETURN) is up in the team list')
         if b:
-            at(g, b[0][1] + 40, b[0][2] + 16, 6)
+            at(g, b[0][1] + 40, b[0][2] + 16, 6, anchor=b[0][4])
             g.click(1, hold=2)
             s = g.wait(40)
             check(s.map_mode == 2 and s.map_phase == 0, 'a click on the RETURN plate goes back to the commands (mode %d, phase %d)' % (s.map_mode, s.map_phase))
@@ -849,7 +881,7 @@ def flow_info(args):
         w = mwin(g.state)
         shot(g, 'info_00_monsters.png')
         for tile in (2, 0, 1):
-            at(g, w[5] + tile * 0x57 + 0xF + 38, w[6] + 0x14E + 38, 2)
+            at(g, w[5] + tile * 0x57 + 0xF + 38, w[6] + 0x14E + 38, 2, anchor=manch(g.state)[2])
             s = g.wait(14)
             check(s.ints('minfo')[0] == tile, 'unit info: the pointer over monster tile %d selects it (tip_mon %d)' % (tile, s.ints('minfo')[0]))
         g.click(1, hold=2)                                                       # A: the monster's skills
@@ -857,7 +889,7 @@ def flow_info(args):
         check(s.map_phase in (0x15, 0xC), 'a click on a monster opens its skills (phase %x)' % s.map_phase)
         w = mwin(g.state)
         for row in (2, 1, 0):
-            at(g, w[5] + 8 + 100, w[6] + row * 0x1C + 0xF2 + 12, 2)
+            at(g, w[5] + 8 + 100, w[6] + row * 0x1C + 0xF2 + 12, 2, anchor=manch(g.state)[2])
             s = g.wait(14)
             check(s.ints('minfo')[1] == row, 'unit info: the pointer over skill row %d selects it (tip_skill %d)' % (row, s.ints('minfo')[1]))
         shot(g, 'info_01_skills.png')

@@ -90,7 +90,7 @@ the frame generation layer presents the tick several times, and each presented f
 | `effects.mode` | `effects.md` | c | `effect_module_host.c` (the Enhancements tab; applies to the next module load) |
 | `audio.master`, `audio.music`, `audio.sfx`, `audio.mute` | `audio.md`, "Volume" | 100 / 100 / 100 / off | `audio_out.cpp`, `snd_ax.cpp` |
 | `input.key.<slot>`, `input.pad.<slot>`, `input.deadzone`, `input.deadzone_c` | `input.md`, "Bindings as settings" | the default layout | `port_input.c` |
-| `mouse.enabled`, `mouse.cursor`, `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.hover_select`, `mouse.edge_pan`, `mouse.edge_pan_speed`, `mouse.wheel_zoom`, `mouse.zoom_step`, `mouse.drag_rotate`, `mouse.rotate_speed` | `mouse.md` | on, show, a, b, none, on, on, 1, on, 40, on, 1 | `port_mouse.cpp` (the Controls tab's Mouse section; `--no-mouse` / `PORT_MOUSE=0` for `mouse.enabled`) |
+| `mouse.enabled`, `mouse.cursor`, `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.hover_select`, `mouse.edge_pan`, `mouse.edge_pan_speed`, `mouse.wheel_zoom`, `mouse.zoom_step`, `mouse.drag_rotate`, `mouse.rotate_speed` | `mouse.md` | on, show, a, b, y, on, on, 1, on, 40, on, 1 | `port_mouse.cpp` (the Controls tab's Mouse section; `--no-mouse` / `PORT_MOUSE=0` for `mouse.enabled`) |
 | `card.dir` | memory card folder (below) | empty | `port_card.c` |
 | `mods.enabled`, `mods.dir`, `mods.order`, `mods.disabled` | the mod loader (`mods.md`); `mods.dir` is read at start | on / empty / empty / empty | `port_mods.c` (the Mods tab) |
 

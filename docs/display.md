@@ -114,6 +114,8 @@ Why groups and not single prims: the title logo is five overlapping prims whose 
 battle HUD's panels are nine-slice frames, text and icons; a naive per-prim rule tears them apart (the first version did, and
 the clusters of the previous frame had the same problem while a window slides in).
 
+**The mouse asks where a window went (2026-10-11).** `port_display_hud_anchor_at(x0, y0, x1, y1)` (`port_display_gx.c`) returns the anchor the last drawn HUD pass gave to the cluster that overlaps a box (prim units: x -320..320 and y -240..240 down, the screen's centre is the origin; CENTER when nothing is anchored: 4:3, composed scenes, `hud_anchor = center`). The mouse's menu layouts (`mouse.md`, `port_mouse_ui.c`) use it to place the pointer in the screen units of the window it is over: a left or right anchored window is moved by `320 / a - 320` view units to the screen's edge. The clusters of the previous pass are kept for this.
+
 ### Deferral and barriers (how the groups are known in time)
 
 Prims of the HUD pass are drawn the moment the game submits them, but a group is only complete when the pass is. So with

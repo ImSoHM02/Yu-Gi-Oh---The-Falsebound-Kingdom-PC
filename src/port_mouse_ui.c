@@ -586,7 +586,19 @@ static const HudPanel* map_panel_prompt(const PortMouseView* v, unsigned* button
     return NULL;
 }
 
-int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w)
+void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info)
+{
+    const MapScene* g = &g_map;
+    const Rect w = { (float)g->win_x, (float)g->win_y, (float)g->win_w, (float)g->win_h };
+    const Rect l = { (float)g->list_x, (float)g->list_y, (float)g->list_w, (float)g->list_h };
+    const Rect i = { (float)g->info_x, (float)g->info_y, (float)g->info_w, (float)g->info_h };
+
+    *win = (int)rect_anchor(&w);
+    *list = (int)rect_anchor(&l);
+    *info = (int)rect_anchor(&i);
+}
+
+int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor)
 {
     const HudPanel* p = &lbl_80190CF4[lbl_80190DA4 & 1];
 
@@ -597,6 +609,11 @@ int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float*
     *x = (float)p->x;
     *y = (float)(p->y + row * 0x20);
     *w = (float)(p->len[row] * 12 + 0x38);
+    {
+        const Rect r = { *x, *y, *w, 32.0f };
+
+        *anchor = (int)rect_anchor(&r);
+    }
     return 1;
 }
 

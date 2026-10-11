@@ -175,13 +175,19 @@ static void state_line(char* buf, size_t size, int frame)
             (int)m->info_y, (int)m->unk8, (int)m->unkC47, (int)m->menu_mon);
         put(&p, end, " minfo=%d,%d,%d", (int)m->tip_mon, (int)m->tip_skill, (int)m->info_mon);
         {
-            int icon;
+            int aw, al, ai;
+
+            port_mouse_ui_debug_map_anchors(&aw, &al, &ai);
+            put(&p, end, " manch=%d,%d,%d", aw, al, ai);
+        }
+        {
+            int icon, anchor;
             float x, y, w;
 
             put(&p, end, " mpanel=");
             for (i = 0; i < 6; i++) {
-                if (port_mouse_ui_debug_map_panel(i, &icon, &x, &y, &w)) {
-                    put(&p, end, "%s%d:%.0f:%.0f:%.0f", p[-1] == '=' ? "" : ",", icon, x, y, w);
+                if (port_mouse_ui_debug_map_panel(i, &icon, &x, &y, &w, &anchor)) {
+                    put(&p, end, "%s%d:%.0f:%.0f:%.0f:%d", p[-1] == '=' ? "" : ",", icon, x, y, w, anchor);
                 }
             }
         }
