@@ -65,6 +65,10 @@ int port_selftest_display(void);
 int port_selftest_framegen(void);
 /* The flight recorder: the ring and the writer without a GPU, then real frames through the GPU capture (port_selftest_flight.c). */
 int port_selftest_flight(void);
+/* The crash reporter: the report writer run as the filter runs it, folders, content, log ring (port_selftest_crash.c). */
+int port_selftest_crash(void);
+/* The EFB copy shim: depth-format copies are dropped with MSAA on (port_selftest_gxcopy.c). */
+int port_selftest_gxcopy(void);
 /* The input part (port_selftest_input.c) and the host audio part (port_selftest_snd.cpp). */
 int port_selftest_input(void);
 int port_selftest_mouse(void); /* port_selftest_mouse.c */

@@ -189,6 +189,13 @@ static void apply_policy(void)
 
 /* ---- start-up ----------------------------------------------------------------------------------------- */
 
+static unsigned g_msaa_samples = 1; /* what Aurora was asked for at start (the setting applies on the next start) */
+
+unsigned port_display_msaa_samples(void)
+{
+    return g_msaa_samples;
+}
+
 void port_display_configure_aurora(AuroraConfig* config)
 {
     int x = port_settings_get_int("window.x");
@@ -202,6 +209,7 @@ void port_display_configure_aurora(AuroraConfig* config)
     config->windowPosY = y;
     config->vsync = g_d.vsync != 0;
     config->msaa = 1u << port_settings_get_int("graphics.msaa"); /* off, 2x, 4x, 8x: read once, the swapchain is made with it */
+    g_msaa_samples = config->msaa;
     g_d.applied_width = g_d.width;
     g_d.applied_height = g_d.height;
     g_d.applied_fullscreen = g_d.fullscreen;

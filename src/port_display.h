@@ -33,6 +33,9 @@ void port_display_define_settings(void);
 /* Before aurora_initialize: window size, position and fullscreen from the settings go into the Aurora config. */
 void port_display_configure_aurora(AuroraConfig* config);
 
+/* The multisampling Aurora was started with: 1 (off), 2, 4 or 8. The setting changes only at the next start. */
+unsigned port_display_msaa_samples(void);
+
 /* After aurora_initialize: applies the viewport policy. */
 void port_display_init(void);
 

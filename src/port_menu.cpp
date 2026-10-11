@@ -4,6 +4,7 @@
  * See port_menu.h and port/docs/settings-menu.md.
  */
 #include "port_menu.h"
+#include "crash_handler.h"
 
 #include <algorithm>
 #include <cmath>
@@ -690,6 +691,13 @@ void draw_help_tab()
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     ImGui::TextDisabled("Settings file: %s", port_settings_path());
+    {
+        const char* crash_dir = port_crash_report_dir();
+
+        if (crash_dir != nullptr && crash_dir[0] != '\0') {
+            ImGui::TextDisabled("If the game crashes, a report is written to: %s", crash_dir);
+        }
+    }
 }
 
 /* ---- panel and bar ---------------------------------------------------------------------------------------------- */
@@ -1238,6 +1246,7 @@ extern "C" void port_menu_configure_aurora(AuroraConfig* config)
 
 extern "C" void port_menu_init(void)
 {
+    port_crash_set_version(PORT_VERSION_STRING); /* the crash report names the build */
     if (!g_ready) {
         return;
     }

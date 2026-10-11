@@ -47,6 +47,7 @@
 #include <game/unit_8002D674.h>
 #include <game/unit_800CFFBC.h>
 
+#include "crash_handler.h"
 #include "port_audio.h"
 #include "port_autoplay.h"
 #include "port_debug.h"
@@ -495,6 +496,7 @@ int port_run_game(const PortRunOptions* opt)
         }
         port_display_set_scene(g_sys.cur_scene);
         g_port_game_frame = game_frame;
+        port_crash_frame_note(game_frame, g_sys.cur_scene); /* the crash report's frame and scene (crash_handler.c) */
         port_display_begin_frame(game_frame); /* settings that changed since the last frame (fullscreen, window size, aspect mode) */
         if (port_loop_suspended()) {
             /* Window minimised or Aurora paused: the game does not advance. */
