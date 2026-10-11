@@ -23,6 +23,7 @@
 #include "port_hud_barrier.h"
 
 extern int port_gx3d_active; /* gx3d_trace.c */
+static int g_viewport_snap = 1; /* set from PORT_VIEWPORT_SNAP at the first frame: 0 turns the snapping of sub-viewports off (comparison) */
 void port_gx3d_log(const char* fmt, ...);
 
 /* port/include/dolphin/gx.h redirects these to the port_GX* functions below; here the real ones are needed. */
@@ -247,6 +248,43 @@ void port_GXSetProjection(f32 mtx[4][4], GXProjectionType type)
     }
 }
 
+/*
+ * A sub-viewport (the shadow map pass: 0 0 512 512, the model previews) is mapped by Aurora from the 640x480 logical frame to the
+ * framebuffer by a float scale, so at a framebuffer size whose scale is not exact, its edges fall between pixels. The viewport
+ * then ends part of a pixel before the scissor and the copy rectangle (which Aurora rounds outwards): the last pixel column and
+ * row of what the pass draws is never covered. For the shadow map that strip is the edge of the texture, which every receiver
+ * outside the map's frustum samples (clamp to edge): it stayed black (in shadow), and the scenery of the battle arenas beyond the
+ * map came out solid black at 1366x768, 853x480, 1706x960, 3413x1920 (4x internal resolution at 16:9) and so on
+ * (port/docs/lighting.md, "Shadow map edge"). The viewport is therefore widened to whole physical pixels before it goes to Aurora:
+ * the left and top edges down, the right and bottom edges up. A viewport that already lies on pixel borders (every size whose
+ * scale is exact: 1280x720, 1920x1080, a 4:3 window of 1280x960, ...) is passed on unchanged.
+ */
+void port_display_snap_viewport(int fb_w, int fb_h, f32* left, f32* top, f32* width, f32* height)
+{
+    float sx, sy, l, t, r, b;
+
+    if (fb_w <= 0 || fb_h <= 0) {
+        return;
+    }
+    sx = (float)fb_w / 640.0f;
+    sy = (float)fb_h / 480.0f;
+    l = floorf(*left * sx + 0.001f);
+    t = floorf(*top * sy + 0.001f);
+    r = ceilf((*left + *width) * sx - 0.001f);
+    b = ceilf((*top + *height) * sy - 0.001f);
+    *left = l / sx;
+    *top = t / sy;
+    *width = (r - l) / sx;
+    *height = (b - t) / sy;
+}
+
+static void snap_viewport(f32* left, f32* top, f32* width, f32* height)
+{
+    if (g_viewport_snap != 0) {
+        port_display_snap_viewport(G.fb_w, G.fb_h, left, top, width, height);
+    }
+}
+
 void port_GXSetViewport(f32 left, f32 top, f32 width, f32 height, f32 nearz, f32 farz)
 {
     int full = width >= 600.0f && left <= 20.0f;
@@ -268,6 +306,9 @@ void port_GXSetViewport(f32 left, f32 top, f32 width, f32 height, f32 nearz, f32
             printf("[display] sub-viewport %g %g %g %g (frame %d, pass %d, scene %d)\n", left, top, width, height, G.frame,
                    (int)G.pass, G.scene);
         }
+    }
+    if (!full) {
+        snap_viewport(&left, &top, &width, &height);
     }
     GXSetViewport(left, top, width, height, nearz, farz);
     if (full != G.vp_full) {
@@ -329,6 +370,11 @@ void port_display_gx_frame(int game_frame, int wide, int hud_edges)
     u32 w = 0, h = 0;
     int was_active = G.active;
 
+    if (g_viewport_snap == 1 && game_frame == 0) {
+        const char* v = getenv("PORT_VIEWPORT_SNAP");
+
+        g_viewport_snap = !(v != NULL && v[0] == '0');
+    }
     G.frame = game_frame;
     G.wide = wide;
     G.edges = hud_edges;

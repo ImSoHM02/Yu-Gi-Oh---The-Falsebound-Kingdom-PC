@@ -20,6 +20,7 @@
 
 
 extern int port_gx3d_force_nolight; /* experiment: PORT_GX3D_NOLIGHT=1 turns lighting off in every channel */
+extern int port_gx3d_force_nofog;   /* experiment: PORT_GX3D_NOFOG=1 turns fog off (every GXSetFog becomes GX_FOG_NONE) */
 extern int port_gx3d_active; /* 1 while the current game frame is inside the traced range */
 void port_gx3d_begin_frame(int game_frame);
 int port_gx3d_dl_skip(void); /* PORT_DL_RANGE (diagnostic): 1 = leave this display list out */
@@ -208,6 +209,7 @@ static inline void pgx_GXSetFog(GXFogType type, f32 start, f32 end, f32 nearz, f
     if (PGX_ON())
         port_gx3d_log("GXSetFog type %d start %g end %g near %g far %g  %02x %02x %02x %02x", (int)type, start, end,
                       nearz, farz, PGX_C(c));
+    if (port_gx3d_force_nofog) type = GX_FOG_NONE;
     GXSetFog(type, start, end, nearz, farz, c);
 }
 static inline void pgx_GXSetCullMode(GXCullMode m)

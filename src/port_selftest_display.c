@@ -5,6 +5,7 @@
  */
 #include "port_loop.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -353,9 +354,40 @@ static void test_hud_stability(void)
     port_display_gx_frame(0, 0, 1);
 }
 
+/* The sub-viewport snap (port_display_snap_viewport): the shadow map's 512x512 pass at framebuffer sizes where Aurora's scale is not exact. */
+static void test_viewport_snap(void)
+{
+    static const int sizes[][2] = { { 853, 480 }, { 1366, 768 }, { 1706, 960 }, { 3413, 1920 }, { 1280, 720 }, { 1920, 1080 }, { 2560, 1920 }, { 640, 480 }, { 1000, 562 } };
+    unsigned i;
+    int exact_unchanged = 1, covers = 1, whole = 1, small = 1, changed = 0;
+
+    for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        float sx = (float)sizes[i][0] / 640.0f, sy = (float)sizes[i][1] / 480.0f;
+        float l = 0, t = 0, w = 512, h = 512;
+        float r0 = (l + w) * sx, b0 = (t + h) * sy;
+        float r, b;
+
+        port_display_snap_viewport(sizes[i][0], sizes[i][1], &l, &t, &w, &h);
+        r = (l + w) * sx;
+        b = (t + h) * sy;
+        covers &= l <= 0.001f && t <= 0.001f && r >= r0 - 0.01f && b >= b0 - 0.01f; /* never smaller than the game's viewport */
+        whole &= fabsf(r - roundf(r)) < 0.01f && fabsf(b - roundf(b)) < 0.01f;       /* its edges lie on pixel borders */
+        small &= r - r0 < 1.01f && b - b0 < 1.01f;                                   /* and it grew by less than a pixel */
+        if (fabsf(r0 - roundf(r0)) < 0.001f && fabsf(b0 - roundf(b0)) < 0.001f) {
+            exact_unchanged &= fabsf(w - 512.0f) < 0.0001f && fabsf(h - 512.0f) < 0.0001f; /* exact sizes pass through */
+        } else {
+            changed++;
+        }
+    }
+    check(exact_unchanged, "viewport snap: a viewport that already lies on pixel borders (640x480, 1280x720, 1920x1080, 2560x1920) is unchanged");
+    check(changed == 5 && covers, "viewport snap: at 853x480, 1000x562, 1366x768, 1706x960 and 3413x1920 it grows, and never gets smaller than the game's viewport");
+    check(whole && small, "viewport snap: the snapped edges are whole pixels and it grew by less than one pixel");
+}
+
 int port_selftest_display(void)
 {
     failures = 0;
+    test_viewport_snap();
     test_settings();
     test_hud_rule();
     test_hud_stability();

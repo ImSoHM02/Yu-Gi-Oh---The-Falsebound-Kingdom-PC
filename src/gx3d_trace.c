@@ -21,6 +21,7 @@ typedef struct PortGXLightObj {
 
 int port_gx3d_active;
 int port_gx3d_force_nolight = -1;
+int port_gx3d_force_nofog = -1;
 
 static int range_first = -1;
 static int range_last = -1;
@@ -85,6 +86,11 @@ void port_gx3d_begin_frame(int game_frame)
         const char* v = getenv("PORT_GX3D_NOLIGHT");
 
         port_gx3d_force_nolight = v != NULL ? atoi(v) : 0; /* experiments, see port_gx3d.h */
+    }
+    if (port_gx3d_force_nofog < 0) {
+        const char* v = getenv("PORT_GX3D_NOFOG");
+
+        port_gx3d_force_nofog = v != NULL && v[0] != '0' && v[0] != '\0'; /* experiment: no fog at all, see port_gx3d.h */
     }
     if (!range_parsed) {
         parse_range();
