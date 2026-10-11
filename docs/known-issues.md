@@ -3,6 +3,15 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-11: flight recorder: crash in the collector thread at teardown (seen once)
+
+**What happened.** The HUD jitter worker saw one crash in the flight recorder's collector thread (`port/src/port_flight.cpp:250`): a write
+to an entry's pixels while the recorder was being torn down (self test with a copy of the user's settings, fullscreen). It looks like a
+race between the collector and the teardown, not tied to the HUD work.
+
+**Fix needed (port, small).** Stop and join the collector thread before the ring and its entries are freed; add a self test that
+toggles the recorder off while read-backs are in flight.
+
 ## 2026-10-11: battle UI jitters back and forth in widescreen (user report)
 
 **What happens.** In battles and similar screens, parts of the 2D interface constantly jump back and forth sideways. The
