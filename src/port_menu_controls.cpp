@@ -315,9 +315,9 @@ void draw_controls_tab()
         setting_bool("menu.gamepad_open");
     }
 
-    section("Mouse");
+    section("Mouse (experimental)");
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("The mouse places the map cursor, a click presses a pad button, the wheel zooms the map. A mouse button bound in the table below works on its own.");
+    ImGui::TextDisabled("EXPERIMENTAL, off by default: not every screen follows the mouse yet. The mouse places the map cursor, selects the menu item under the pointer, a click presses a pad button, the wheel zooms the map. A mouse button bound in the table below works on its own, even with this off.");
     ImGui::PopTextWrapPos();
     setting_bool("mouse.enabled");
     setting_enum("mouse.left");

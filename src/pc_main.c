@@ -35,7 +35,8 @@
  *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; port/docs/effects.md).
  *   --mods-dir <dir>     folder of mods instead of 'mods' next to the executable (mods.dir, PORT_MODS_DIR; port/docs/mods.md).
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
- *   --no-mouse           the game ignores the mouse (mouse.enabled=false, PORT_MOUSE=0; port/docs/mouse.md).
+ *   --mouse, --no-mouse  the experimental mouse on / off for the run (mouse.enabled, off by default; PORT_MOUSE=1 / 0;
+ *                        port/docs/mouse.md).
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
  *                        stereo, 16 bit; valid at any point of the run, also with PORT_TURBO=1 and --mute).
  */
@@ -158,12 +159,12 @@ int main(int argc, char* argv[])
         }
     }
     {
-        const char* mouse_env = getenv("PORT_MOUSE"); /* PORT_MOUSE=0: no mouse for this run (the key's own variable is PORT_MOUSE_ENABLED) */
+        const char* mouse_env = getenv("PORT_MOUSE"); /* PORT_MOUSE=0 / 1: no mouse / the (experimental) mouse for this run (the key's own variable is PORT_MOUSE_ENABLED) */
 
-        if (mouse_env != NULL && strcmp(mouse_env, "0") == 0) {
+        if (mouse_env != NULL && (strcmp(mouse_env, "0") == 0 || strcmp(mouse_env, "1") == 0)) {
             char err[200];
 
-            port_settings_set_text("mouse.enabled", "false", PORT_SETTING_FROM_ENV, err, (int)sizeof(err));
+            port_settings_set_text("mouse.enabled", mouse_env[0] == '1' ? "true" : "false", PORT_SETTING_FROM_ENV, err, (int)sizeof(err));
         }
     }
     {
@@ -240,6 +241,8 @@ int main(int argc, char* argv[])
             set_cli("mods.enabled", "false");
         } else if (strcmp(argv[i], "--no-mouse") == 0) {
             set_cli("mouse.enabled", "false");
+        } else if (strcmp(argv[i], "--mouse") == 0) {
+            set_cli("mouse.enabled", "true");
         } else if (strcmp(argv[i], "--mods-dir") == 0 && i + 1 < argc) {
             if (!set_cli("mods.dir", argv[++i])) {
                 return 2;

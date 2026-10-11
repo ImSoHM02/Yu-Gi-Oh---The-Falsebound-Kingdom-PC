@@ -1,5 +1,8 @@
 # Mouse support (stage 1 and stage 2, 2026-10-11)
 
+**EXPERIMENTAL, off by default (user decision 2026-10-11).** Turn it on in the Controls tab ("Mouse (experimental)"), or for one run with
+`--mouse` / `PORT_MOUSE=1`. Not every screen follows the mouse yet ("Not done" below). Mouse buttons bound in the Controls table work even with it off.
+
 Stage 1 is the device and the map scene; **stage 2 makes every menu, list, grid and selection follow the mouse, battles included** (the sections "Screen by screen", "Stage 2: how it works" and "Stage 2: the inventory", and the stage 2 parts of Verification, Decomp edits and Not done). The stage 1 text follows unchanged where it still holds.
 
 The game knows only the GameCube pad. The mouse is one more source for port 0 and for two things the pad cannot do (an absolute pointer
@@ -10,8 +13,8 @@ scripted run use. Test runs inject mouse events inside the game process; nothing
 What a player gets, on the map scene (where most of the game is played): the pointer follows the mouse anywhere on the screen, at 4:3
 and in widescreen; a left click is A (select, confirm, order), a right click is B (cancel, back); the wheel zooms the camera; holding the
 middle button and moving turns and tilts it; the pointer at the screen's edge scrolls the map. On the title menus the item under the
-pointer is selected and a click confirms it. Everywhere else a click is A and a right click is B. It is on by default, the keyboard
-and the gamepad keep working beside it (`--no-mouse` or `PORT_MOUSE=0` turns it off), and every part is a setting of the Controls tab.
+pointer is selected and a click confirms it. Everywhere else a click is A and a right click is B. It is experimental and off by default (`--mouse` or `PORT_MOUSE=1` turns it on for a run, `--no-mouse` or `PORT_MOUSE=0` off); the keyboard
+and the gamepad keep working beside it, and every part is a setting of the Controls tab.
 
 ## Design
 
@@ -177,7 +180,7 @@ All in the Controls tab (`Mouse` section, above the binding table), saved in `yu
 
 | Key | Values | Default |
 |---|---|---|
-| `mouse.enabled` | bool (`--no-mouse`, `PORT_MOUSE=0`) | on |
+| `mouse.enabled` | bool, experimental (`--mouse` / `PORT_MOUSE=1`, `--no-mouse` / `PORT_MOUSE=0`) | off |
 | `mouse.cursor` | `show`, `auto`, `hide`: the system pointer over the game | show |
 | `mouse.left`, `mouse.right`, `mouse.middle` | `none a b x y z l r start`: the pad button a click presses (a middle click is Y by default since stage 2: the info of the unit under the pointer on the map; there a middle press that moved is the camera drag) | a, b, y |
 | `mouse.hover_select` | menus select the item under the pointer | on |

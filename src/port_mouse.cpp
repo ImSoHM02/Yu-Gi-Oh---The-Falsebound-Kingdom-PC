@@ -50,8 +50,8 @@ constexpr unsigned kButtonBits[] = {0, kPadA, kPadB, kPadX, kPadY, kPadZ, kPadL,
 const char* const kCursorNames[] = {"show", "auto", "hide", nullptr};
 
 const PortSettingDef kSettings[] = {
-    {"mouse.enabled", PORT_SETTING_BOOL, "Mouse", "Use the mouse in the game", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
-     "the mouse places the map cursor, clicks press pad buttons and the wheel zooms the map (--no-mouse or PORT_MOUSE=0 turns it off for a run)"},
+    {"mouse.enabled", PORT_SETTING_BOOL, "Mouse", "Use the mouse in the game (experimental)", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
+     "EXPERIMENTAL, off by default (port/docs/mouse.md). The mouse places the map cursor, selects menu items under the pointer, clicks press pad buttons and the wheel zooms the map. Not every screen follows the mouse yet. --mouse or PORT_MOUSE=1 turns it on for a run, --no-mouse or PORT_MOUSE=0 off"},
     {"mouse.cursor", PORT_SETTING_ENUM, "Mouse", "System pointer", 0, 0, nullptr, 0, 0, 0, 0, kCursorNames,
      "show: always visible; auto: hidden after two seconds without moving; hide: never shown over the game (the menu always shows it)"},
     {"mouse.left", PORT_SETTING_ENUM, "Mouse", "Left button", 1, 0, nullptr, 0, 0, 0, 0, kButtonNames,

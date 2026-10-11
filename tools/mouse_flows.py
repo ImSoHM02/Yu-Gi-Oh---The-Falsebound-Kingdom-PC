@@ -68,7 +68,7 @@ def begin(args, name):
     card = os.environ.get('YUGIOH_CARD_DIR', 'fbkv_card') + '_' + name
     shutil.rmtree(card, ignore_errors=True)
     os.makedirs(card, exist_ok=True)
-    g = start(args, log_path=os.path.join(LOGS, name + '.log'), card=card)
+    g = start(['--mouse'] + list(args), log_path=os.path.join(LOGS, name + '.log'), card=card)  # the mouse is off by default (experimental)
     return g
 
 

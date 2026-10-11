@@ -86,6 +86,7 @@ static void isolate_settings(void)
         snprintf(s->s, sizeof(s->s), "%s", d->kind == PORT_SETTING_STRING ? port_settings_get_string(d->key) : "");
         port_settings_reset(d->key);
     }
+    port_settings_set_int("mouse.enabled", 1); /* off by default (experimental); the tests below use it on */
     g_saved_aspect = port_display_test_set_aspect(PORT_ASPECT_43);
 }
 
@@ -388,7 +389,7 @@ static void test_pad(void)
     check((st.button & PAD_BUTTON_A) == 0, "mouse.enabled = false: no click reaches the game");
     port_mouse_inject_button(1, 0);
     tick(f++, 0, 0, 0);
-    port_settings_reset("mouse.enabled");
+    port_settings_set_int("mouse.enabled", 1);
 
     /* a mouse button bound in the Controls table is the PAD layer's: this layer must not press a second button */
     before = port_settings_generation();
@@ -544,7 +545,7 @@ static void test_capture(void)
     set("mouse.enabled", "false");
     set("mouse.cursor", "hide");
     check(port_mouse_test_pointer_mode() == 1, "with the mouse off the pointer is never hidden");
-    port_settings_reset("mouse.enabled");
+    port_settings_set_int("mouse.enabled", 1);
     port_settings_reset("mouse.cursor");
     port_mouse_test_reset();
 }
@@ -1159,12 +1160,12 @@ static void test_settings(void)
     port_settings_set_path(tmp);
 
     port_mouse_reset_defaults();
-    check(port_settings_get_int("mouse.enabled") == 1 && strcmp(port_settings_get_enum_name("mouse.left"), "a") == 0 &&
+    check(port_settings_get_int("mouse.enabled") == 0 && strcmp(port_settings_get_enum_name("mouse.left"), "a") == 0 &&
               strcmp(port_settings_get_enum_name("mouse.right"), "b") == 0 && strcmp(port_settings_get_enum_name("mouse.middle"), "y") == 0 &&
               strcmp(port_settings_get_enum_name("mouse.cursor"), "show") == 0 && port_settings_get_int("mouse.hover_select") == 1 &&
               port_settings_get_int("mouse.edge_pan") == 1 && port_settings_get_int("mouse.wheel_zoom") == 1 &&
               port_settings_get_int("mouse.drag_rotate") == 1,
-          "defaults: the mouse is on, left = A, right = B, middle = Y, edge scrolling, wheel zoom, drag turn, pointer shown");
+          "defaults: the mouse is off (experimental), left = A, right = B, middle = Y, edge scrolling, wheel zoom, drag turn, pointer shown");
 
     set("mouse.left", "start");
     set("mouse.cursor", "auto");
@@ -1182,6 +1183,7 @@ static void test_settings(void)
 
     /* --no-mouse / PORT_MOUSE=0 force it off for the run without touching the file */
     port_mouse_reset_defaults();
+    port_settings_set_int("mouse.enabled", 1); /* the user turned it on */
     check(port_settings_save() && file_has_line(tmp, "mouse.enabled = true"), "(saved: enabled)");
     check(port_settings_set_text("mouse.enabled", "false", PORT_SETTING_FROM_CLI, err, sizeof(err)) && port_settings_overridden("mouse.enabled") == 1,
           "--no-mouse is a command-line override");
