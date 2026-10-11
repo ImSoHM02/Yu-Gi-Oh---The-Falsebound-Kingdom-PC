@@ -3,6 +3,19 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-11: models flicker with frame generation (above 30 Hz)
+
+**What happens (user report).** The models flicker with `graphics.fps = 144` on the user's 144 Hz monitor, but not at 30 Hz:
+- in Team Make Up, with three monsters in a team, only with some models (three Blue-Eyes White Dragons);
+- on the title menu, when the user waits there.
+
+**Suspected cause (not confirmed).** Frame generation (`port/docs/frame-rate.md`) pairs this tick's matrix writes with
+the previous tick's by stream identity. Identical models (or repeated identical sub-parts) give identical streams, so one
+instance can be blended with another's matrices.
+
+**Status.** A debugging worker was dispatched on 2026-10-11 and works on monitor 2 (59.94 Hz, or windowed `unlimited`).
+Workaround: `graphics.fps = 30`.
+
 ## 2026-10-11: Aurora aborts on a depth texture copy when MSAA is on
 
 **What happens.**
