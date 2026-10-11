@@ -17,9 +17,13 @@
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <dolphin/pad.h>
+#include <game/battle.h>
+#include <game/game.h>
 #include <game/unit_800060C8.h>
+#include <game/unit_800C204C.h>
 
 #include "port_display.h"
+#include "port_display_gx.h"
 #include "port_input.h"
 #include "port_menu.h"
 #include "port_mouse.h"
@@ -653,6 +657,185 @@ static void test_script(void)
 
 /* ---- settings -------------------------------------------------------------------------------------------------------------------- */
 
+/* ---- the menus' layouts (port_mouse_ui.c) ----------------------------------------------------------------------------------------- */
+
+extern BattleState lbl_801BF7E0; /* effect.c */
+
+/* A pointer at a point of the 640x480 screen (y down), as the game side sees it. Every call counts as a move (and `press` as a click). */
+static PortMouseView ui_view(float sx, float sy, int press)
+{
+    static unsigned serial = 100, presses = 100;
+    PortMouseView v;
+
+    memset(&v, 0, sizeof(v));
+    v.enabled = v.present = v.on_picture = 1;
+    v.x = sx - 320.0f;
+    v.y = 240.0f - sy;
+    v.a = 1.0f;
+    v.win_w = 640.0f;
+    v.win_h = 480.0f;
+    v.serial = ++serial;
+    if (press) {
+        v.presses = ++presses;
+        v.left = 1;
+        v.serial = ++serial;
+    } else {
+        v.presses = presses;
+    }
+    return v;
+}
+
+static void test_menus(void)
+{
+    CardMenu* m = &lbl_801BFC00;
+    BattleState* b = &lbl_801BF7E0;
+    const int saved_scene = g_sys.cur_scene;
+    PortUiResult r;
+    PortMouseView v;
+    float x, y, w, h;
+    int i;
+
+    /* the screen-units to prim-units shift of an anchored window in widescreen (x -320/a..320/a) */
+    check(near(port_ui_anchor_shift(PORT_ANCHOR_LEFT, 0.75f), -(320.0f / 0.75f - 320.0f), 1e-3f) &&
+              near(port_ui_anchor_shift(PORT_ANCHOR_RIGHT, 0.75f), 320.0f / 0.75f - 320.0f, 1e-3f) &&
+              port_ui_anchor_shift(PORT_ANCHOR_CENTER, 0.75f) == 0.0f && port_ui_anchor_shift(PORT_ANCHOR_LEFT, 1.0f) == 0.0f,
+          "menu layouts: a left or right anchored window moves 106.7 units at 16:9 and none in the middle or at 4:3");
+    check(port_display_hud_anchor_at(-300.0f, -200.0f, -200.0f, -100.0f) == PORT_ANCHOR_CENTER, "with nothing anchored every window is in the middle");
+
+    /* the card menu's rectangles are the ones its draw code uses (unit_800C204C.c: fn_800C551C, fn_800C4E98, fn_800C3DE4, fn_800C4250...) */
+    port_mouse_ui_test_card_rect(0, 0, &x, &y, &w, &h);
+    check(x == 304 && y == 184 && w == 72 && h == 56, "card menu: marshal tile 0 is (304, 184) 72 by 56");
+    port_mouse_ui_test_card_rect(0, 9, &x, &y, &w, &h);
+    check(x == 376 && y == 408, "card menu: marshal tile 9 is the second column's fifth row (376, 408)");
+    port_mouse_ui_test_card_rect(1, 2, &x, &y, &w, &h);
+    check(x == 203 && y == 346 && w == 80 && h == 80, "card menu: slot tile 2 is (203, 346) 80 by 80");
+    port_mouse_ui_test_card_rect(5, 4, &x, &y, &w, &h);
+    check(x == 116 && y == 200 && w == 80 && h == 80, "card menu: grid cell 4 (column 1, row 1) is (116, 200)");
+    port_mouse_ui_test_card_rect(2, 2, &x, &y, &w, &h);
+    check(x == 22 && y == 310 && w == 268 && h == 32, "card menu: trait row 2 is (22, 310) 268 by 32");
+    port_mouse_ui_test_card_rect(3, 1, &x, &y, &w, &h);
+    check(x == 317 && y == 168 && w == 254, "card menu: skill slot 1 of the right panel is (317, 168)");
+    port_mouse_ui_test_card_rect(4, 14, &x, &y, &w, &h);
+    check(x == 29 && y == 407 && w == 254, "card menu: skill list row 14 is (29, 407)");
+
+    /* mode 3, the formation: hover selects a slot, a click is A, the rest of the screen takes no click */
+    memset(m, 0, sizeof(*m));
+    m->mode[0] = 3;
+    m->unk1451 = 0x80;
+    g_sys.cur_scene = SCENE_CARD_MENU_B;
+    port_mouse_ui_begin_tick(1);
+    v = ui_view(243.0f, 386.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(m->sel == 2 && r.known && !r.suppress && r.click_bits == 0 && !r.hold, "card menu, formation: the pointer over slot 2 selects it and a click is A");
+    v = ui_view(320.0f, 200.0f, 1);
+    port_mouse_ui_resolve(&v, &r);
+    check(m->sel == 2 && r.known && r.suppress, "card menu, formation: a click on no item does nothing and keeps the selection");
+    v = ui_view(30.0f + 4.0f, 350.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(m->sel == 0, "card menu, formation: and slot 0 is selected from its corner");
+    m->unk1451 = 0x40;
+    v = ui_view(100.0f, 400.0f, 1);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.hold, "card menu: while a page is sliding in a click waits");
+    m->unk1451 = 0x80;
+    v = ui_view(100.0f, 400.0f, 1);
+    v.on_picture = 0;
+    port_mouse_ui_resolve(&v, &r);
+    check(r.known && r.suppress, "card menu: a pointer on the bars of a 4:3 picture is on nothing");
+
+    /* mode 4, the monster grid: hover, the wheel, the scroll bar */
+    m->mode[0] = 4;
+    m->unk1449 = 5;
+    v = ui_view(243.0f, 400.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(m->unk144A == 2 && m->unk144B == 3 && r.known && !r.suppress, "card menu, grid: column 2, row 3 is selected");
+    port_mouse_inject_wheel(-2.0f);
+    v = ui_view(243.0f, 400.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(m->unk1449 == 7, "card menu, grid: the wheel turned down two notches scrolls two rows (first row 7)");
+    port_mouse_inject_wheel(100.0f);
+    v = ui_view(243.0f, 400.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(m->unk1449 == 0, "card menu, grid: and stops at the first row");
+    port_mouse_inject_wheel(-64.0f);
+    v = ui_view(243.0f, 400.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    port_mouse_inject_wheel(-64.0f);
+    v = ui_view(243.0f, 400.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(m->unk1449 == 0x37, "card menu, grid: and at the last (0x37)");
+    v = ui_view(29.0f + 12.0f + 111.0f, 446.0f, 1);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.known && r.suppress && m->unk1449 >= 26 && m->unk1449 <= 29, "card menu, grid: a press in the middle of the scroll bar scrolls to the middle and is not A");
+    v = ui_view(29.0f + 12.0f, 446.0f, 1);
+    port_mouse_ui_resolve(&v, &r);
+    check(m->unk1449 == 0, "card menu, grid: and at its left end to the first row");
+    v = ui_view(100.0f, 446.0f, 0);
+    v.left = 0;
+    port_mouse_ui_resolve(&v, &r);
+    v = ui_view(116.0f + 40.0f, 120.0f + 40.0f, 1);
+    port_mouse_ui_resolve(&v, &r);
+    check(m->unk144A == 1 && m->unk144B == 0 && !r.suppress, "card menu, grid: a click on a cell selects it and is A");
+
+    /* the button prompts: a click is the button the row shows */
+    port_text_prompt_note(NULL, 0, 1, 464, 368, 100, 10, 1, 0x80);
+    port_text_prompt_note(NULL, 0, 0, 464, 336, 100, 0, 1, 0x80);
+    port_text_prompt_note(NULL, 0, 3, 464, 432, 100, 1, 1, 0x20);
+    port_mouse_ui_begin_tick(2);
+    v = ui_view(500.0f, 380.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.prompt && r.click_bits == 0x1000, "button prompts: a click on the row with the START icon presses START");
+    v = ui_view(500.0f, 350.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.prompt && r.click_bits == 0x0100, "button prompts: the row with the A icon presses A");
+    v = ui_view(500.0f, 444.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(!r.prompt && r.click_bits == 0, "button prompts: a row that is fading (alpha 0x20) is not clickable");
+    port_mouse_ui_begin_tick(3); /* the rows are the ones noted while the last frame was drawn: none now */
+    v = ui_view(500.0f, 380.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(!r.prompt, "button prompts: only the last drawn frame's rows count");
+
+    /* the battle: prompts and target markers */
+    g_sys.cur_scene = SCENE_BATTLE;
+    b->phase = 0x15;
+    port_battle_marker_note(0, 1, 100, -20); /* monster 1: prim units -> screen (420, 220) */
+    port_battle_marker_note(0, 2, -150, 40);
+    port_mouse_ui_begin_tick(4);
+    v = ui_view(425.0f, 230.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.known && r.prompt && r.click_bits == 0x0800, "battle, target selection: a click on monster 1's marker presses Y");
+    v = ui_view(170.0f + 20.0f, 280.0f + 10.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.prompt && r.click_bits == 0x0400, "battle, target selection: monster 2's marker presses X");
+    v = ui_view(320.0f, 60.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.known && r.suppress && r.click_bits == 0, "battle, target selection: a click away from every marker does nothing (it would pick slot 0)");
+    b->phase = 5;
+    port_text_prompt_note(NULL, 0, 0, 464, 128, 100, 4, 1, 0x80);
+    port_mouse_ui_begin_tick(5);
+    v = ui_view(500.0f, 140.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.known && r.click_bits == 0x0010, "battle, command menu: the row with the Z icon presses Z");
+    v = ui_view(100.0f, 100.0f, 1);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.known && r.suppress, "battle, command menu: a click elsewhere does nothing (it would be Attack)");
+    b->phase = 0x30;
+    v = ui_view(100.0f, 100.0f, 1);
+    port_mouse_ui_resolve(&v, &r);
+    check(!r.known && !r.suppress, "battle, while an attack plays: a click is A as before");
+
+    /* a scene without a layout: a click is A anywhere */
+    g_sys.cur_scene = SCENE_HUB;
+    v = ui_view(100.0f, 100.0f, 1);
+    port_mouse_ui_resolve(&v, &r);
+    check(!r.known && !r.suppress && r.click_bits == 0, "a scene without a layout takes a click as A");
+    port_mouse_ui_begin_tick(6);
+    g_sys.cur_scene = saved_scene;
+    (void)i;
+    memset(m, 0, sizeof(*m));
+}
+
 static int file_has_line(const char* path, const char* line)
 {
     FILE* f = fopen(path, "r");
@@ -750,6 +933,7 @@ int port_selftest_mouse(void)
     test_capture();
     test_bindings();
     test_map_pointer();
+    test_menus();
     test_script();
     test_settings();
     return failures;

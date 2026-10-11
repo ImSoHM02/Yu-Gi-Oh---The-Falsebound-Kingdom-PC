@@ -44,6 +44,7 @@
 
 #include "port_input.h"
 #include "port_mouse.h"
+#include "port_mouse_game.h"
 #include "port_screenshot.h"
 
 extern BattleState lbl_801BF7E0; /* effect.c */
@@ -152,8 +153,10 @@ static void state_line(char* buf, size_t size, int frame)
         put(&p, end, " title=%d,%d,%d,%d,%d", (int)lbl_801D108C.state, (int)lbl_801D108C.sel[0], (int)lbl_801D108C.sel[1],
             (int)lbl_801D108C.sel[2], (int)lbl_801D108C.sel[3]);
     }
-    if (scene == 1) {
-        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A, (int)c->unk144B);
+    if (scene == 1 || scene == 2) {
+        /* mode, previous mode, slot, formation, grid column, grid row, first grid row, skill row, first skill, skill list row, challenge mode */
+        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A,
+            (int)c->unk144B, (int)c->unk1449, (int)c->unk144C, (int)c->unk144E, (int)c->unk1450, (int)c->unk1459_b6);
     }
     if (scene == 6) {
         const MapUnit* u;
@@ -233,6 +236,20 @@ static void state_line(char* buf, size_t size, int frame)
             for (i = 0; i < BATTLE_MONSTERS; i++) {
                 put(&p, end, "%s%d", (side == 0 && i == 0) ? "" : ",", (int)b->side[side].monster[i].energy);
             }
+        }
+    }
+    {
+        /* what the last drawn frame offered to click: button prompts (icon:x:y:w:alpha) and battle target markers (side:monster:x:y), screen units */
+        int style, alpha, mside, mon;
+        float x, y, w;
+
+        put(&p, end, " prompts=");
+        for (i = 0; port_mouse_ui_debug_prompt(i, &style, &x, &y, &w, &alpha); i++) {
+            put(&p, end, "%s%d:%.0f:%.0f:%.0f:%d", i == 0 ? "" : ",", style, x, y, w, alpha);
+        }
+        put(&p, end, " marks=");
+        for (i = 0; port_mouse_ui_debug_marker(i, &mside, &mon, &x, &y); i++) {
+            put(&p, end, "%s%d:%d:%.0f:%.0f", i == 0 ? "" : ",", mside, mon, x, y);
         }
     }
     put(&p, end, "\n");
