@@ -76,6 +76,11 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out);
  * (CENTER when nothing is anchored: 4:3, composed scenes, hud_anchor = center). For the mouse's menu layouts (port_mouse_ui.c). */
 PortAnchor port_display_hud_anchor_at(float x0, float y0, float x1, float y1);
 void port_display_hud_apply(PortAnchor anchor);
+/* 1 when the six XF projection parameters `p` (m00, m03, m11, m13, m22, m23) are an orthographic projection this layer sent for
+ * the HUD pass (one per anchor). Frame generation does not interpolate those (port_framegen.c, make_interp). */
+int port_display_hud_projection(const float* p);
+/* HUD passes that had anchored groups, the groups, and the groups whose anchor differed from the overlapping group's of the pass before. */
+void port_display_hud_stats(unsigned* passes, unsigned* clusters, unsigned* changes);
 
 /* Forces an anchor for what is drawn until _end (per-call-site override of the rule: gxstate.c's own full-screen quads). */
 void port_display_hud_force_begin(PortAnchor anchor);

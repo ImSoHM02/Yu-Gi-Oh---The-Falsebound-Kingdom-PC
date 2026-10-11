@@ -26,6 +26,7 @@ static const PortDebugSwitch k_switches[PORT_DBG_COUNT] = {
     [PORT_DBG_TRACE_SND] = { "PORT_TRACE_SND", "Sound driver", "1: voice starts, reads and transfers; 2: also a state dump every 100 AX frames", 1, 2 },
     [PORT_DBG_TRACE_MODS] = { "PORT_TRACE_MODS", "Mod file hits", "every read served from a mod: whole-file opens and record overlaps", 0, 1 },
     [PORT_DBG_TRACE_EFFECTS] = { "PORT_TRACE_EFFECTS", "Effect modules", "1: module loads and unloads, effect starts and ends (kind, id, module name, C or stub, result); 2: also every tick", 1, 2 },
+    [PORT_DBG_TRACE_HUD_ANCHOR] = { "PORT_TRACE_HUD_ANCHOR", "HUD anchor changes", "each HUD group whose anchor (left, centre, right) changed from one frame to the next, with its box and members (widescreen)", 0, 1 },
     [PORT_DBG_TRACE_MOUSE] = { "PORT_TRACE_MOUSE", "Mouse", "mouse buttons and the wheel, the pad values they become each tick, and the map pointer and menu items the pointer selects", 0, 1 },
 };
 
