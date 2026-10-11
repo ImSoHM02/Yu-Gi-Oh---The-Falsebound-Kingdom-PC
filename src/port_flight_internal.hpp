@@ -20,7 +20,12 @@ enum EntryState : int {
     ES_FAILED = 2,  /* no pixels (no read-back buffer was free, the GPU task failed): the metadata is still there */
 };
 
-/* One presented frame. Entries are allocated once and recycled; they are never freed while a capture of theirs is pending. */
+/* One presented frame. Entries are allocated once and recycled. An entry is never recycled, reset or freed while `inflight` is not 0:
+ * the game thread sets it to 1 when it queues the capture (inside the ring lock that claimed the entry), and the LAST step that touches
+ * the entry clears it (Aurora's after-submit callback when no read-back was started, the map callback when the mapping failed, the
+ * collector thread once the pixels are copied). Every access to an entry from the render thread or the collector happens before that
+ * clear, which is what makes it safe to toggle the recorder off or change the frame size while read-backs are in flight, and to shut
+ * down (port/docs/flight-recorder.md, "Teardown"). */
 struct Entry {
     uint64_t seq = 0;          /* present number since the recorder was switched on */
     uint32_t tick = 0;
@@ -37,6 +42,7 @@ struct Entry {
     uint8_t* px = nullptr;     /* w * h * 3, rows top to bottom, R G B */
     std::atomic<int> state{ ES_PENDING };
     std::atomic<int> stage{ -1 }; /* read-back buffer of the capture, -1 none */
+    std::atomic<int> inflight{ 0 }; /* 1 from the moment the capture is queued until the last GPU-side or collector step is done with the entry */
     const char* failure = nullptr;
 };
 

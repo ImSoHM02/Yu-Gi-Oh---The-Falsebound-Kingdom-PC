@@ -186,6 +186,10 @@ int port_flight_selftest_ring(const char* dir, char* err, int errlen);
 /* The `index`-th frame of the ring (0 = oldest): returns 1 with its pixels (RGB, w x h) when they have arrived, 0 when pending, -1 past the end. */
 int port_flight_test_peek(int index, uint32_t* tick, int32_t* index_in_tick, float* alpha, int* w, int* h, const uint8_t** px);
 
+/* How many entries the ring holds: in the ring, on the free list, retired (dropped from the ring while a capture of theirs was in flight), with a capture
+ * in flight, and the memory they take. For the toggle self test. */
+void port_flight_test_counts(int* live, int* free_list, int* retired, int* inflight, double* total_mb);
+
 #ifdef __cplusplus
 }
 #endif

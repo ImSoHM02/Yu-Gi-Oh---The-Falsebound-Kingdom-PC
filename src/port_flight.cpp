@@ -94,12 +94,14 @@ char g_reason[160];
 
 std::deque<Entry*> g_live;           /* oldest first */
 std::vector<Entry*> g_free;          /* recycled entries of the current size */
-std::vector<Entry*> g_retired;       /* entries of an older size that still had a capture pending */
+std::vector<Entry*> g_retired;       /* entries dropped from the ring (a new frame size, the recorder switched off) that still have a capture in flight */
+std::atomic<int> g_retired_n{ 0 };   /* g_retired.size(), readable without the lock */
+std::atomic<bool> g_enabled{ false };/* g_cfg.enabled, for the saver thread */
 uint32_t g_w = 0, g_h = 0;
 size_t g_total_bytes = 0;            /* pixel memory of every entry alive (live + free + retired) */
 std::deque<TickBlock> g_ticks;
 uint64_t g_seq = 0;
-Entry* g_last = nullptr;             /* the entry of the present in progress (for port_flight_present_end) */
+std::atomic<Entry*> g_last{ nullptr };  /* the entry of the present in progress (for port_flight_present_end); cleared whenever the ring lets go of its entries */
 
 std::atomic<uint64_t> g_captured{ 0 }, g_dropped_no_buffer{ 0 }, g_dropped_other{ 0 };
 std::atomic<uint64_t> g_gpu_ns{ 0 }, g_gpu_n{ 0 };   /* render thread: time to record a capture */
@@ -256,6 +258,9 @@ void collector_main()
         s.buf.Unmap();
         s.e = nullptr;
         s.state.store(0, std::memory_order_release);
+        if (e != nullptr) {
+            e->inflight.store(0, std::memory_order_release); /* the last access to the entry */
+        }
     }
 }
 
@@ -431,6 +436,7 @@ void after_cb(const aurora::gfx::EncoderTaskCompletionContext&, const void* payl
 
     e->gpu_done_ns.store(port_clock_ns());
     if (k < 0) {
+        e->inflight.store(0, std::memory_order_release); /* no read-back was started: nothing else will touch the entry */
         return;
     }
     Stage& s = g_stage[(size_t)k];
@@ -445,6 +451,7 @@ void after_cb(const aurora::gfx::EncoderTaskCompletionContext&, const void* payl
                            fail_entry(e, "the read-back mapping failed");
                            st.e = nullptr;
                            st.state.store(0, std::memory_order_release);
+                           e->inflight.store(0, std::memory_order_release); /* the last access to the entry */
                            return;
                        }
                        st.state.store(3, std::memory_order_release);
@@ -464,11 +471,13 @@ void destroy_entry(Entry* e)
     delete e;
 }
 
-/* Entries of an old size go (or wait in g_retired until their capture is no longer pending). Call with g_mu held. */
+/* Entries of an old size, or all of them when the recorder is switched off, go; those with a capture in flight wait in g_retired
+ * until the last step of the capture is done with them (an entry the GPU side or the collector may still write to is never freed).
+ * Call with g_mu held. */
 void reset_ring_locked(uint32_t w, uint32_t h)
 {
     auto retire = [](Entry* e) {
-        if (e->state.load() == flight::ES_PENDING && e->stage.load() >= 0) {
+        if (e->inflight.load(std::memory_order_acquire) != 0) {
             g_retired.push_back(e);
         } else {
             g_total_bytes -= (size_t)e->w * e->h * 3;
@@ -476,6 +485,7 @@ void reset_ring_locked(uint32_t w, uint32_t h)
         }
     };
 
+    g_last = nullptr;
     for (Entry* e : g_live) {
         retire(e);
     }
@@ -484,6 +494,7 @@ void reset_ring_locked(uint32_t w, uint32_t h)
         retire(e);
     }
     g_free.clear();
+    g_retired_n.store((int)g_retired.size());
     g_w = w;
     g_h = h;
 }
@@ -493,7 +504,7 @@ void sweep_retired_locked()
     for (size_t i = 0; i < g_retired.size();) {
         Entry* e = g_retired[i];
 
-        if (e->state.load() != flight::ES_PENDING) {
+        if (e->inflight.load(std::memory_order_acquire) == 0) {
             g_total_bytes -= (size_t)e->w * e->h * 3;
             destroy_entry(e);
             g_retired[i] = g_retired.back();
@@ -502,6 +513,7 @@ void sweep_retired_locked()
             i++;
         }
     }
+    g_retired_n.store((int)g_retired.size());
 }
 
 /* Gives out a recycled or new entry for a frame of w x h, dropping the entries older than the horizon. Returns nullptr when the
@@ -520,8 +532,8 @@ Entry* claim_locked(uint32_t w, uint32_t h, uint64_t now)
         bool old = now - f->t_start_ns > horizon;
         bool over = g_free.empty() && g_total_bytes + bytes > kMaxRingBytes;
 
-        if (f->state.load() == flight::ES_PENDING && f->stage.load() >= 0) {
-            break; /* the pixels are on their way */
+        if (f->inflight.load(std::memory_order_acquire) != 0) {
+            break; /* a capture of this frame is still in flight: the entry stays where it is */
         }
         if (!old && !over) {
             break;
@@ -531,10 +543,15 @@ Entry* claim_locked(uint32_t w, uint32_t h, uint64_t now)
     }
     Entry* e;
 
-    if (!g_free.empty()) {
-        e = g_free.back();
-        g_free.pop_back();
-    } else {
+    e = nullptr;
+    for (size_t i = g_free.size(); i-- > 0;) { /* a recycled entry must have no capture in flight */
+        if (g_free[i]->inflight.load(std::memory_order_acquire) == 0) {
+            e = g_free[i];
+            g_free.erase(g_free.begin() + (std::ptrdiff_t)i);
+            break;
+        }
+    }
+    if (e == nullptr) {
         if (g_total_bytes + bytes > kMaxRingBytes) {
             return nullptr;
         }
@@ -570,6 +587,7 @@ void trim_ticks_locked()
 
 void clear_locked()
 {
+    g_last = nullptr;
     for (Entry* e : g_live) {
         g_free.push_back(e);
     }
@@ -590,6 +608,7 @@ void refresh_cfg()
 
     g_cfg.gen = gen;
     g_cfg.enabled = port_settings_get_int("dev.flight_enabled") != 0;
+    g_enabled.store(g_cfg.enabled);
     g_cfg.seconds = port_settings_get_int("dev.flight_seconds");
     g_cfg.scale = port_settings_get_int("dev.flight_scale");
     {
@@ -674,7 +693,13 @@ void saver_main(std::shared_ptr<flight::SaveJob> job)
         g_live.clear();
         g_ticks.clear();
         if (g_state.load() == PORT_FLIGHT_SAVING) {
-            g_state.store(g_cfg.enabled ? PORT_FLIGHT_RECORDING : PORT_FLIGHT_OFF);
+            const bool on = g_enabled.load();
+
+            g_state.store(on ? PORT_FLIGHT_RECORDING : PORT_FLIGHT_OFF);
+            if (!on) { /* switched off while the files were written: refresh_cfg left the ring alone, release it now */
+                clear_locked();
+                reset_ring_locked(0, 0);
+            }
         }
     }
     printf("[flight] %s\n", r.message.c_str());
@@ -712,17 +737,73 @@ extern "C" void port_flight_init(void)
     refresh_cfg();
 }
 
+namespace {
+
+/* Entries (in the ring, the free list or retired) with a capture in flight. Call with g_mu held. */
+int count_inflight_locked()
+{
+    int n = 0;
+
+    for (const Entry* e : g_live) {
+        n += e->inflight.load(std::memory_order_acquire) != 0;
+    }
+    for (const Entry* e : g_free) {
+        n += e->inflight.load(std::memory_order_acquire) != 0;
+    }
+    for (const Entry* e : g_retired) {
+        n += e->inflight.load(std::memory_order_acquire) != 0;
+    }
+    return n;
+}
+
+/* Waits (up to `timeout_ms`) until no capture is in flight, driving the GPU instance's events so that the pending read-back mappings
+ * complete; the collector thread keeps running meanwhile. Returns true when everything is done. */
+bool drain_captures(int timeout_ms)
+{
+    const uint64_t t0 = port_clock_ns();
+
+    for (;;) {
+        int n;
+
+        {
+            std::lock_guard<std::mutex> lk(g_mu);
+            n = count_inflight_locked();
+        }
+        if (n == 0) {
+            return true;
+        }
+        if (port_clock_ns() - t0 > (uint64_t)timeout_ms * 1000000ull) {
+            return false;
+        }
+        if (aurora::webgpu::g_instance) {
+            aurora::webgpu::g_instance.ProcessEvents();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+} // namespace
+
+/* Teardown (port/docs/flight-recorder.md, "Teardown"). Nothing that the render thread, a map callback or the collector can still write to
+ * is freed: the order is (1) no new captures, (2) the render thread has run every queued task and after-submit callback (synchronize),
+ * (3) every read-back has completed or failed and the collector has copied it (drain), (4) the collector is stopped and joined, and
+ * only then (5) the ring, the read-back buffers and the GPU objects are released. If a capture still has not finished after the wait
+ * (a lost device), the entries and buffers are leaked on purpose instead: the process is about to exit. */
 extern "C" void port_flight_shutdown(void)
 {
     if (!g_inited) {
         return;
     }
-    g_inited = false;
+    g_inited = false; /* port_flight_present_stream_end and the key handler stop queueing captures */
     if (g_saver.joinable()) {
         g_saver.join();
     }
     g_state.store(PORT_FLIGHT_OFF);
+    g_cfg = Config{}; /* a later port_flight_init reads the settings afresh and starts recording again if the setting is on */
+    g_enabled.store(false);
     aurora::gfx::synchronize(); /* the render thread has run every queued task and callback */
+    const bool clean = drain_captures(3000);
+
     {
         std::lock_guard<std::mutex> lk(g_cmu);
         g_cstop = true;
@@ -738,6 +819,10 @@ extern "C" void port_flight_shutdown(void)
     std::lock_guard<std::mutex> lk(g_mu);
     clear_locked();
     reset_ring_locked(0, 0);
+    if (!clean) {
+        printf("[flight] shutdown: %d capture(s) never completed; their memory is left to the process exit\n", count_inflight_locked());
+        return;
+    }
     for (Entry* e : g_free) {
         destroy_entry(e);
     }
@@ -746,12 +831,17 @@ extern "C" void port_flight_shutdown(void)
         destroy_entry(e);
     }
     g_retired.clear();
+    g_retired_n.store(0);
     g_total_bytes = 0;
     for (Stage& s : g_stage) {
         s.buf = nullptr;
         s.size = 0;
     }
     g_gpu = Gpu{};
+    {
+        std::lock_guard<std::mutex> ck(g_cmu); /* a fresh start for port_flight_init (the self test restarts the recorder) */
+        g_cqueue.clear();
+    }
 }
 
 extern "C" int port_flight_wants_meta(void)
@@ -785,6 +875,10 @@ extern "C" int port_flight_present_stream_end(const PortFlightPresent* p)
     poll_toast();
     if (g_state.load() != PORT_FLIGHT_RECORDING) {
         g_last = nullptr;
+        if (g_retired_n.load() != 0) { /* the recorder was switched off with captures in flight: free their entries as they finish */
+            std::lock_guard<std::mutex> lk(g_mu);
+            sweep_retired_locked();
+        }
         return 0;
     }
     t0 = port_clock_ns();
@@ -816,6 +910,8 @@ extern "C" int port_flight_present_stream_end(const PortFlightPresent* p)
         e = claim_locked(ow, oh, p->t_start_ns);
         seq = ++g_seq;
         if (e != nullptr) {
+            e->inflight.store(1, std::memory_order_release); /* from here until the last step of the capture, nobody may recycle or free it */
+            g_last = e;
             e->seq = seq;
             e->tick = p->tick;
             e->index_in_tick = p->index_in_tick;
@@ -835,9 +931,9 @@ extern "C" int port_flight_present_stream_end(const PortFlightPresent* p)
     }
     Payload pl{ e, ow, oh, seq };
 
-    g_last = e;
     if (!aurora::gfx::push_encoder_task(g_task, &pl, sizeof(pl))) {
         fail_entry(e, "Aurora could not queue the capture (no open render pass)");
+        e->inflight.store(0, std::memory_order_release); /* no task was queued: nothing will touch the entry */
         g_dropped_other++;
         return 0;
     }
@@ -848,9 +944,14 @@ extern "C" int port_flight_present_stream_end(const PortFlightPresent* p)
 
 extern "C" void port_flight_present_end(uint64_t total_ns)
 {
-    if (g_last != nullptr) {
-        g_last->total_ns = total_ns;
-        g_last = nullptr;
+    if (g_last.load() != nullptr) {
+        std::lock_guard<std::mutex> lk(g_mu); /* g_last is cleared whenever the ring lets go of its entries */
+        Entry* last = g_last.load();
+
+        if (last != nullptr) {
+            last->total_ns = total_ns;
+            g_last = nullptr;
+        }
     }
 }
 
@@ -1005,6 +1106,17 @@ extern "C" int port_flight_test_peek(int index, uint32_t* tick, int32_t* idx_in_
     *h = (int)e->h;
     *px = e->px;
     return e->state.load() == flight::ES_READY ? 1 : 0;
+}
+
+extern "C" void port_flight_test_counts(int* live, int* free_list, int* retired, int* inflight, double* total_mb)
+{
+    std::lock_guard<std::mutex> lk(g_mu);
+
+    *live = (int)g_live.size();
+    *free_list = (int)g_free.size();
+    *retired = (int)g_retired.size();
+    *inflight = count_inflight_locked();
+    *total_mb = (double)g_total_bytes / (1024.0 * 1024.0);
 }
 
 /* ---- self test: the ring without a GPU ---------------------------------------------------------------------------------- */
