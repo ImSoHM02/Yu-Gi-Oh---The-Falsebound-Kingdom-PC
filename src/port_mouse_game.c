@@ -36,6 +36,9 @@ f32 g_port_map_y_min = -150.0f;
 static int g_owns;          /* the mouse placed the pointer last and no stick push has taken it back */
 static int g_gate_ticks;    /* consecutive ticks the press gate has held a click back */
 static int g_ui_hold_ticks; /* the same for a menu that is busy (a page sliding, the cursor moving) */
+static unsigned g_latch_presses; /* a click means what it meant when the button went down (below) */
+static unsigned g_latch_bits;
+static int g_latch_suppress;
 static int g_frame;
 static float g_test_horizon = -1.0e9f; /* the self test has no map camera: it names the horizon */
 
@@ -246,8 +249,15 @@ void port_mouse_game_begin_tick(int game_frame)
     } else {
         g_ui_hold_ticks = 0;
     }
-    ctx.click_bits = ui.click_bits;
-    ctx.suppress_left = ui.known && ui.suppress && ui.click_bits == 0;
+    /* A click is what the pointer was on when the button went down: the screen under a held button may change (a click on CONFIG opens a window
+     * whose A plate is in the same place), and the second tick of the click must not become another button. */
+    if (v.presses != g_latch_presses) {
+        g_latch_presses = v.presses;
+        g_latch_bits = ui.click_bits;
+        g_latch_suppress = ui.known && ui.suppress && ui.click_bits == 0;
+    }
+    ctx.click_bits = g_latch_bits;
+    ctx.suppress_left = g_latch_suppress;
     ctx.zoom_active = camera_ctx();
     ctx.rotate_active = camera_ctx();
     ctx.click_start = title_prompt_ctx();

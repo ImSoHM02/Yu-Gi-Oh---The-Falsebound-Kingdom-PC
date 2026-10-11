@@ -724,7 +724,7 @@ static int ui_save_dialog(const PortMouseView* v, int apply, PortUiResult* r)
     return 1;
 }
 
-int port_mouse_ui_debug_prompt(int i, int* style, float* x, float* y, float* w, int* alpha)
+int port_mouse_ui_debug_prompt(int i, int* style, float* x, float* y, float* w, int* alpha, int* anchor)
 {
     if (i < 0 || i >= g_np_now_n) {
         return 0;
@@ -734,10 +734,11 @@ int port_mouse_ui_debug_prompt(int i, int* style, float* x, float* y, float* w, 
     *y = g_np_now[i].r.y;
     *w = g_np_now[i].r.w;
     *alpha = g_np_now[i].alpha;
+    *anchor = (int)rect_anchor(&g_np_now[i].r);
     return 1;
 }
 
-int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy)
+int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy, int* anchor)
 {
     if (i < 0 || i >= g_mk_now_n) {
         return 0;
@@ -745,6 +746,11 @@ int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy)
     *side = g_mk_now[i].side;
     *mon = g_mk_now[i].mon;
     *cx = g_mk_now[i].cx;
+    {
+        const Rect marker = { g_mk_now[i].cx - 32.0f, g_mk_now[i].cy - 32.0f, 64.0f, 64.0f };
+
+        *anchor = (int)rect_anchor(&marker);
+    }
     *cy = g_mk_now[i].cy;
     return 1;
 }

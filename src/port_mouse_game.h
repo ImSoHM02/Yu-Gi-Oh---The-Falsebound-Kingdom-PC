@@ -45,8 +45,8 @@ void port_mouse_ui_resolve(const struct PortMouseView* v, PortUiResult* r);
 
 /* What the last drawn frame offered to click (for --autoplay's state line, the flows and the tests): the button prompts (icon style, the box in
  * screen units, alpha) and the battle's target markers (side, monster, centre in screen units). Each returns 0 past the last one. */
-int port_mouse_ui_debug_prompt(int i, int* style, float* x, float* y, float* w, int* alpha);
-int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy);
+int port_mouse_ui_debug_prompt(int i, int* style, float* x, float* y, float* w, int* alpha, int* anchor);
+int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy, int* anchor);
 
 /* The sideways shift of an anchored window in the view space (x -320/a..320/a): 0, or -/+ (320/a - 320) for the left/right edge. */
 float port_ui_anchor_shift(int anchor /* PortAnchor */, float picture_share);

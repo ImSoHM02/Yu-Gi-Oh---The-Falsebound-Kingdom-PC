@@ -7,6 +7,8 @@ mouse or keyboard. Run it on the second monitor (PORT_WINDOW_POS=2080,100 is the
     python port/tools/mouse_flows.py map     [--aspect wide --window 1600x900]    the map scene: pointer, hover, click, wheel, drag, edge scroll
     python port/tools/mouse_flows.py menus   [...]                                title and map menus: hover and click
     python port/tools/mouse_flows.py order   [...]                                a team ordered out of the castle with the mouse
+    python port/tools/mouse_flows.py hub [...]                                    story: Team Make Up, the world map's plates, the options window, the save screen
+    python port/tools/mouse_flows.py menus2 [...]                                 the map's base menu: commands, the team list, back
     python port/tools/mouse_flows.py challenge [...]                              challenge mode from the title: marshal, team, monsters, the battle (stage 2)
 
 Prints `[check] PASS/FAIL` lines (exit status 1 on a failure) and writes screenshots to --shots (default
@@ -18,14 +20,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-os.environ.setdefault('YUGIOH_EXE', '<home>/AppData/Local/Temp/ps/fbku/yugioh_fk.exe')
-os.environ.setdefault('YUGIOH_CARD_DIR', '<home>/AppData/Local/Temp/ps/fbku_card')
+os.environ.setdefault('YUGIOH_EXE', '<home>/AppData/Local/Temp/ps/fbkv/yugioh_fk.exe')
+os.environ.setdefault('YUGIOH_CARD_DIR', '<home>/AppData/Local/Temp/ps/fbkv_card')
 
 import story_play  # noqa: E402
 from autoplay import start  # noqa: E402
 
 SHOTS = os.environ.get('MOUSE_SHOTS') or os.path.join(os.environ.get('LOCALAPPDATA', '.'), 'Temp', 'ps', 'reference', 'mouse2_review')
-LOGS = os.path.join(os.environ.get('LOCALAPPDATA', '.'), 'Temp', 'ps', 'fbku_logs')
+LOGS = os.path.join(os.environ.get('LOCALAPPDATA', '.'), 'Temp', 'ps', 'fbkv_logs')
 failures = 0
 
 
@@ -382,9 +384,14 @@ def card(s):
     return tuple(v) if v else (-1,) * 11
 
 
-def at(g, sx, sy, frames=2):
-    """The mouse goes to a point of the 640x480 screen (y down); `frames` frames pass."""
-    g.mouse(*to_screen(sx, sy))
+WIDE_SHIFT = [0.0]   # how far a left or right anchored window is moved in the view space: 320 / a - 320 (set by --aspect wide)
+
+
+def at(g, sx, sy, frames=2, anchor=0):
+    """The mouse goes to a point of the 640x480 screen (y down); `frames` frames pass. `anchor` (0 centre, 1 left, 2 right) is where the
+    HUD put the window the point belongs to (display.md): in a widescreen window it is moved to the screen's edge."""
+    x, y = to_screen(sx, sy)
+    g.mouse(x + (WIDE_SHIFT[0] if anchor == 2 else -WIDE_SHIFT[0] if anchor == 1 else 0.0), y)
     return g.wait(frames)
 
 
@@ -426,7 +433,7 @@ def prompts(s):
     for item in s.get('prompts', '').split(','):
         if item:
             f = [float(c) for c in item.split(':')]
-            out.append((int(f[0]), f[1], f[2], f[3], int(f[4])))
+            out.append((int(f[0]), f[1], f[2], f[3], int(f[4]), int(f[5])))
     return out
 
 
@@ -436,15 +443,15 @@ def marks(s):
     for item in s.get('marks', '').split(','):
         if item:
             f = [float(c) for c in item.split(':')]
-            out.append((int(f[0]), int(f[1]), f[2], f[3]))
+            out.append((int(f[0]), int(f[1]), f[2], f[3], int(f[4])))
     return out
 
 
 def click_prompt(g, icon, after=8):
     """Clicks the button prompt with this icon (the middle of its row). Returns False when none is offered."""
-    for (i, x, y, w, a) in prompts(g.state):
+    for (i, x, y, w, a, anchor) in prompts(g.state):
         if i == icon and a >= 0x70:
-            at(g, x + 40, y + 16, 2)
+            at(g, x + 40, y + 16, 2, anchor=anchor)
             g.click(1, hold=2)
             g.wait(after)
             return True
@@ -476,10 +483,10 @@ def battle_by_mouse(g, max_frames=12000, log=None):
         bat = s.ints('bat')
         phase = bat[0] if bat else -1
         if phase in (0x15, 0x16) and marks(s):
-            side, mon, x, y = marks(s)[0]
+            side, mon, x, y, anchor = marks(s)[0]
             if log:
-                log('target marker %s' % ((side, mon, x, y),))
-            at(g, x, y, 2)
+                log('target marker %s' % ((side, mon, x, y, anchor),))
+            at(g, x, y, 2, anchor=anchor)
             g.click(1, hold=2)
             g.wait(10)
             attacks += 1
@@ -496,6 +503,10 @@ def battle_by_mouse(g, max_frames=12000, log=None):
 
 
 def flow_challenge(args):
+    if 'wide' in args:
+        # --window WxH: a = (4/3) / (W / H); a left or right anchored window is moved by 320 / a - 320 units
+        w, h = [float(v) for v in args[args.index('--window') + 1].split('x')]
+        WIDE_SHIFT[0] = 320.0 / min(1.0, (4.0 / 3.0) / (w / h)) - 320.0
     g = begin(args, 'challenge')
     try:
         title_to_challenge(g)
@@ -595,6 +606,153 @@ def flow_challenge(args):
         g.quit()
 
 
+# ---- the story: Team Make Up, the world map's menu, the options window, the map's base menu ---------------------------------------------
+
+def hub_mode(s):
+    v = s.ints('hub')
+    return v[0] if v else -1
+
+
+def hubopt(s):
+    """The options window of the hub: row, stereo (0 stereo, 1 mono), subtitles, BGM volume, SE volume."""
+    v = s.ints('hubopt')
+    return tuple(v) if v else (-1,) * 5
+
+
+def mwin(s):
+    """win_x, win_y, list_x, list_y, list_h, info_x, info_y, the input guard, list choice, list monster."""
+    v = s.ints('mwin')
+    return tuple(v) if v else (0,) * 10
+
+
+def flow_hub(args):
+    g = begin(args, 'hub')
+    try:
+        story_play.boot_to_hub(g)
+        story_play.story_to_team_menu(g)
+        g.wait(80)
+        s = g.state
+        check(s.scene == 1 and card(s)[0] == 0, 'the story opens Team Make Up (scene %d, state %s)' % (s.scene, card(s)))
+        shot(g, 'hub_00_team_menu.png')
+        # the marshals of the story: 0, 8 and 9 exist at the start (tile 2 is empty and never selected)
+        at(g, 376 + 36, 408 + 28, 2)
+        s = g.wait(8)
+        check(card(s)[3] == 9, 'story Team Make Up: the pointer over the second column\'s fifth tile selects it (formation %d)' % card(s)[3])
+        at(g, 304 + 36, 184 + 56 * 2 + 28, 2)
+        s = g.wait(8)
+        check(card(s)[3] == 9, 'an empty tile is not selectable (formation %d)' % card(s)[3])
+        at(g, 304 + 36, 184 + 28, 2)
+        g.wait(8)
+        g.click(1, hold=2)
+        s = g.wait(30)
+        check(card(s)[0] == 3 and card(s)[3] == 0, 'a click on the first marshal opens his formation (mode %d)' % card(s)[0])
+        g.mouse(0, -200)
+        g.click(3, hold=2)
+        s = g.wait(40)
+        check(card(s)[0] == 0, 'a right click goes back (mode %d)' % card(s)[0])
+        g.click(3, hold=2)                                                       # B in the marshal list: leave Team Make Up
+        s = g.wait_until(lambda s: s.scene == 5 and hub_mode(s) == 0, what='the world map', max_frames=900)
+        g.wait(240)
+        shot(g, 'hub_01_world_map.png')
+
+        # the world map's four plates
+        check(click_plate(g, 424 + 60, 273), 'click CONFIG')
+        s = g.wait_until(lambda s: hub_mode(s) == 2, what='the options window', max_frames=300)
+        check(hub_mode(s) == 2, 'a click on the CONFIG plate opens the options window')
+        g.wait(60)
+        shot(g, 'hub_02_options.png')
+        ox, oy, ow = 110, 78, 300
+        at(g, ox + 150, oy + 0xA6 + 20, 2)
+        s = g.wait(4)
+        check(hubopt(s)[0] == 2, 'options: the pointer over the SE VOLUME row selects it (row %d)' % hubopt(s)[0])
+        mouse_click(g, ox + ow * 3 // 4, oy + 0x34 + 12, after=6)
+        s = g.state
+        check(hubopt(s)[0] == 0 and hubopt(s)[1] == 1, 'options: a click on MONO sets mono (row %d, stereo %d) and does not close the window' % (hubopt(s)[0], hubopt(s)[1]))
+        check(hub_mode(s) == 2, 'the window is still open (mode %d)' % hub_mode(s))
+        mouse_click(g, ox + ow // 4, oy + 0x34 + 12, after=6)
+        check(hubopt(g.state)[1] == 0, 'and a click on STEREO sets stereo again')
+        mouse_click(g, ox + 0x19 + 4 + 121, oy + 0x7B + 14, after=6)
+        v = hubopt(g.state)[3]
+        check(55 <= v <= 72, 'a click in the middle of the BGM bar sets the volume to about half (%d of 127)' % v)
+        at(g, ox + 0x19 + 4 + 60, oy + 0xC6 + 14, 2)
+        g.mbtn(1, True)
+        g.wait(3)
+        g.mouse(*to_screen(ox + 0x19 + 4 + 181, oy + 0xC6 + 14))
+        g.wait(3)
+        g.mbtn(1, False)
+        g.wait(4)
+        v = hubopt(g.state)[4]
+        check(80 <= v <= 105, 'dragging along the SE bar follows the pointer (%d of 127)' % v)
+        mouse_click(g, ox + ow * 3 // 4, oy + 0x115 + 12, after=6)
+        check(hubopt(g.state)[2] == 1, 'a click on OFF sets the subtitles off (%d)' % hubopt(g.state)[2])
+        shot(g, 'hub_03_options_set.png')
+        g.mouse(*to_screen(430 + 30, 277))
+        g.wait(2)
+        g.click(1, hold=2)                                                       # the A plate: ENTER
+        s = g.wait_until(lambda s: hub_mode(s) == 0, what='the world map again', max_frames=300)
+        check(hub_mode(s) == 0 and hubopt(s)[3] <= 72 and hubopt(s)[3] >= 55, 'the ENTER plate closes the window and keeps the values (BGM %d)' % hubopt(s)[3])
+        g.wait(120)
+        check(click_plate(g, 424 + 50, 303), 'click SAVE')
+        s = g.wait_until(lambda s: hub_mode(s) == 1, what='the save screen', max_frames=300)
+        check(hub_mode(s) == 1, 'a click on the SAVE plate opens the memory card screen')
+        g.wait(60)
+        shot(g, 'hub_04_save.png')
+        print('[done] hub flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
+def click_plate(g, sx, sy):
+    at(g, sx, sy, 3)
+    g.click(1, hold=2)
+    g.wait(8)
+    return True
+
+
+def flow_menus2(args):
+    """The map's base menu by mouse: hover the commands, open the team list, hover its units, order a team, the unit info window."""
+    g = begin(args, 'menus2')
+    try:
+        s = to_free_cursor(g)
+        idx, cx, cy = our_castle(s)
+        g.mouse(cx, cy)
+        g.wait(6)
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: s.map_mode == 2, what='the base menu', max_frames=120)
+        g.wait(120)
+        shot(g, 'menus2_00_base_menu.png')
+        w = mwin(g.state)
+        for k in (3, 1, 4, 0):
+            at(g, w[0] + 8 + 60, w[1] + 8 + 28 * k + 14, 2)
+            s = g.wait(14)
+            check(s.ints('menu')[2] == k, 'base menu: the pointer over command %d selects it (kind %d)' % (k, s.ints('menu')[2]))
+        shot(g, 'menus2_01_hover_command.png')
+        g.click(1, hold=2)                                                       # TEAM COMMAND
+        s = g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team."', max_frames=200)
+        g.wait(60)
+        shot(g, 'menus2_02_team_list.png')
+        w = mwin(g.state)
+        n = len([x for x in g.state.ints('nodeown')])
+        for slot in (1, 0):
+            at(g, w[2] + (slot % 4) * 0x40 + 0xF + 30, w[3] + (slot // 4) * 0x30 + 0x62 + 22, 2)
+            s = g.wait(14)
+            check(s.ints('menu')[1] == slot, 'team list: the pointer over unit %d selects it (slot %d)' % (slot, s.ints('menu')[1]))
+        shot(g, 'menus2_03_hover_unit.png')
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 11, what='"Where should the team go?"', max_frames=300)
+        check(s.map_phase == 11, 'a click on a unit of the list picks it: "Where should the team go?"')
+        g.click(3, hold=2)                                                       # B: back to the list
+        g.wait(30)
+        g.click(3, hold=2)                                                       # B: back to the commands
+        s = g.wait(40)
+        check(s.map_mode == 2 and s.map_phase == 0, 'two right clicks go back to the commands (mode %d, phase %d)' % (s.map_mode, s.map_phase))
+        g.click(3, hold=2)                                                       # B: close the menu
+        s = g.wait_until(lambda s: s.map_mode == 0, what='the free cursor', max_frames=300)
+        print('[done] menus2 flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
 # ---- the settings menu has the mouse ------------------------------------------------------------------------------------------------
 
 def pad_buttons(s):
@@ -638,7 +796,7 @@ def flow_capture(args):
 
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
-FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge}
+FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge, 'hub': flow_hub, 'menus2': flow_menus2}
 OUR_CASTLE = story_play.OUR_CASTLE
 
 
