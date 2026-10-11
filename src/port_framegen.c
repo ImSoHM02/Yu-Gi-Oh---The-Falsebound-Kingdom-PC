@@ -25,6 +25,7 @@
  * Nothing in the game's code sees any of this: it runs once per tick, in the same order, and waits for the same retraces.
  */
 #include "port_framegen.h"
+#include "port_framegen_inst.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -85,21 +86,6 @@ int port_framegen_wants_vsync(void)
 }
 
 /* ---- the stream walker -------------------------------------------------------------------------------------------------- */
-
-enum { KIND_POS, KIND_NRM, KIND_PROJ, KIND_COUNT };
-
-typedef struct MatRec {
-    uint32_t off;    /* offset of the first data word in the stream */
-    uint32_t ctx;    /* hash of the draw that follows the write (or of the viewport for a projection) */
-    uint16_t slot;   /* position / normal matrix index */
-    uint16_t occ;    /* how many writes with the same (kind, slot, ctx) came before in the tick */
-    uint8_t kind;
-    uint8_t nwords;  /* data words */
-    int32_t pair;    /* index of the same write in the previous tick, -1 */
-    int32_t cand;    /* the flight recorder's copy of `pair` as it was found, before a jump or a cut took it away */
-    uint8_t why;     /* flight recorder: why pair was taken away: 1 the motion looked like a jump, 2 the tick was a cut, 3 the tick was not interpolated */
-    float v[12];     /* the values as the game wrote them */
-} MatRec;
 
 typedef struct Interp {
     uint8_t mode;    /* 0 as written, 1 linear on nlerp words, 2 decomposed 3x4, 3 decomposed 3x3, 4 only the camera's motion (the previous pose in a[]) */
@@ -163,6 +149,9 @@ typedef struct Tick {
     int pairs, moving, jumps, cut;
     float mot_dt_max, mot_dt_avg, mot_rot_max; /* trace: how far the position matrices moved this tick */
     uint32_t n_indx;
+    FgBlocks fg;         /* blocks, groups and rounds of the matrix writes (identical models, port_framegen_inst.h) */
+    int blocks_ok;       /* fg is built for the current records */
+    FgMatchInfo minfo;   /* what the matching of identical models decided in this tick */
 } Tick;
 
 typedef struct Walker {
@@ -172,6 +161,7 @@ typedef struct Walker {
     uint32_t vcd_lo, vcd_hi;
     uint32_t vat_a[8], vat_b[8], vat_c[8];
     uint32_t vp_hash;
+    uint32_t draw_no;    /* number of the next draw (the blocks of matrix writes) */
     int pend_start;
     const char* fail;
     size_t fail_pos;
@@ -179,7 +169,7 @@ typedef struct Walker {
 
 static void read_params(void);
 static void strip_drawdone(void);
-static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tabsizep);
+static void pair_ticks(Tick* cur, Tick* prev, uint32_t** tabp, size_t* tabsizep);
 
 static uint32_t rd16(const uint8_t* p)
 {
@@ -417,6 +407,8 @@ static MatRec* tick_add_rec(Tick* t)
     memset(&t->mats[t->nmats], 0, sizeof(MatRec));
     t->mats[t->nmats].pair = -1;
     t->mats[t->nmats].cand = -1;
+    t->mats[t->nmats].blk = FG_NO_BLK;
+    t->mats[t->nmats].bi = -1;
     memset(&t->it[t->nmats], 0, sizeof(Interp));
     return &t->mats[t->nmats++];
 }
@@ -429,6 +421,7 @@ static void tick_free(Tick* t)
     free(t->paired);
     free(t->dd_off);
     free(t->refs);
+    fg_blocks_free(&t->fg);
     memset(t, 0, sizeof(*t));
 }
 
@@ -496,7 +489,9 @@ static void assign_ctx(Walker* w, Tick* t, uint32_t ctx)
         }
         r->ctx = ctx;
         r->occ = occ_next(r->kind, r->slot, ctx);
+        r->blk = w->draw_no;
     }
+    w->draw_no++;
     w->pend_start = t->nmats;
 }
 
@@ -663,6 +658,7 @@ static int walk_stream(Tick* t, const uint8_t* s, size_t n)
     t->ndd = 0;
     t->nrefs = 0;
     t->n_indx = 0;
+    t->blocks_ok = 0;
     g_occ_epoch++;
     while (pos < n && w.fail == NULL) {
         uint8_t cmd = s[pos];
@@ -973,6 +969,7 @@ static double g_jump_rot = 100.0;    /* a rotation larger than this many degrees
 static double g_cam_rot = 30.0;    /* a camera that turns more than this many degrees in one tick has cut */
 static double g_cam_trans = 0.6;   /* ... or moves more than this fraction of the distance of what stands still */
 static int g_cam_enabled = 1;
+static int g_inst_enabled = 1;       /* PORT_FRAMEGEN_INST=0 pairs identical models by draw order only (the behaviour before 2026-10-11) */
 static double g_jump_scale = 4.0;    /* a change of scale by more than this factor is a jump */
 static int g_params_read;
 
@@ -1001,6 +998,16 @@ static void read_params(void)
     }
     if ((v = getenv("PORT_FRAMEGEN_CAM_TRANS")) != NULL) {
         g_cam_trans = atof(v);
+    }
+    if ((v = getenv("PORT_FRAMEGEN_INST")) != NULL) {
+        g_inst_enabled = atoi(v) != 0;
+    }
+    if ((v = getenv("PORT_FRAMEGEN_INST_AMB")) != NULL) { /* "<relative>[,<absolute per sampled write>]": when another match counts as nearly as good */
+        double rel = -1.0, ab = -1.0;
+
+        if (sscanf(v, "%lf,%lf", &rel, &ab) >= 1) {
+            fg_set_params(rel, ab, 0);
+        }
     }
 }
 
@@ -1536,6 +1543,19 @@ static void estimate_camera(Tick* cur, const Tick* prev)
     }
 }
 
+/* Flags in a block's first status word (pair_ticks): one of its position matrices jumped / one moved with the camera instead of the world. */
+#define BST_JUMP 1
+#define BST_NOCAM 2
+
+
+static void ensure_blocks(Tick* t)
+{
+    if (!t->blocks_ok) {
+        fg_blocks_build(&t->fg, t->mats, t->nmats);
+        t->blocks_ok = 1;
+    }
+}
+
 /* Is b' (b taken back into the previous view space) the same as a up to what the camera estimate can resolve: a thing that stands still. */
 static int camera_only(const float* a, const float* bp, int nwords)
 {
@@ -1566,19 +1586,19 @@ static int camera_only(const float* a, const float* bp, int nwords)
 }
 
 /* Pairs the matrix writes of `cur` with those of `prev`. Fills cur->paired with the records that move. */
-static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tabsizep)
+static void pair_ticks(Tick* cur, Tick* prev, uint32_t** tabp, size_t* tabsizep)
 {
     int i, np = 0, pos_pairs = 0, pos_jumps = 0;
     uint32_t* tab;
     size_t tabsize;
     uint32_t mask;
-    uint32_t* jumped_ctx;
-    uint32_t* nocam_ctx;
-    int njc = 0, nnc = 0;
+    int32_t* bst; /* per block: flags and counts of the position matrices that were paired and that jumped (see BST_*) */
+    int use_inst, bi;
 
     cur->pairs = cur->moving = cur->jumps = cur->cut = 0;
     cur->npaired = 0;
     memset(&cur->cam, 0, sizeof(cur->cam));
+    memset(&cur->minfo, 0, sizeof(cur->minfo));
     if (prev == NULL || !prev->valid || prev->nmats == 0) {
         return;
     }
@@ -1622,6 +1642,15 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
         r->why = 0;
         cur->pairs += r->pair >= 0;
     }
+    /* models drawn from the same data (identical streams) are told apart by how they moved, not by the order they were drawn in: first by the
+     * values as written (the camera estimate wants plausible pairs; a block that is not clear keeps the draw order's partner for now) */
+    ensure_blocks(cur);
+    use_inst = g_inst_enabled;
+    if (use_inst) {
+        ensure_blocks(prev);
+        fg_match(&cur->fg, cur->mats, NULL, &prev->fg, prev->mats, &cur->minfo);
+        fg_apply(&cur->fg, cur->mats, &prev->fg, prev->mats, 0);
+    }
     /* the camera's own motion, then every object judged by its motion on top of it */
     if (g_cam_enabled) {
         estimate_camera(cur, prev);
@@ -1637,8 +1666,31 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
             return;
         }
     }
-    jumped_ctx = (uint32_t*)malloc((size_t)(cur->nmats + 1) * sizeof(uint32_t));
-    nocam_ctx = (uint32_t*)malloc((size_t)(cur->nmats + 1) * sizeof(uint32_t));
+    if (use_inst && cur->fg.handled > 0) {
+        /* with the camera moving, match again on the models' own motion (taken back into the previous view space); then a block that is not clear
+         * is left unpaired */
+        if (cur->cam.ok) {
+            float* cv = (float*)malloc((size_t)cur->nmats * 12 * sizeof(float));
+
+            if (cv != NULL) {
+                for (i = 0; i < cur->nmats; i++) {
+                    const MatRec* r = &cur->mats[i];
+
+                    if (r->bi >= 0 && r->kind != KIND_PROJ) {
+                        cam_unapply(&cur->cam, r->v, r->nwords, cv + 12 * (size_t)i);
+                    }
+                }
+                fg_match(&cur->fg, cur->mats, cv, &prev->fg, prev->mats, &cur->minfo);
+                free(cv);
+            }
+        }
+        fg_apply(&cur->fg, cur->mats, &prev->fg, prev->mats, 1);
+        cur->pairs = 0;
+        for (i = 0; i < cur->nmats; i++) {
+            cur->pairs += cur->mats[i].pair >= 0;
+        }
+    }
+    bst = (int32_t*)calloc((size_t)(cur->fg.nblk + 1) * 3, sizeof(int32_t));
     for (i = 0; i < cur->nmats; i++) {
         MatRec* r = &cur->mats[i];
 
@@ -1651,6 +1703,9 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
 
             if (r->kind == KIND_POS) {
                 pos_pairs++;
+                if (r->bi >= 0) {
+                    bst[3 * r->bi + 1]++;
+                }
             }
             if (r->kind == KIND_POS && cur->cam.ok) {
                 float bp[12];
@@ -1678,8 +1733,8 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
                 }
                 /* 2. it moves with the camera (a sky dome, something attached to the view): the old judgement, in view space */
                 ok = make_interp(&cur->it[i], KIND_POS, a, r->v, 12, &jump);
-                if (!jump) {
-                    nocam_ctx[nnc++] = r->ctx;
+                if (!jump && r->bi >= 0) {
+                    bst[3 * r->bi] |= BST_NOCAM;
                 }
             } else {
                 ok = make_interp(&cur->it[i], r->kind, a, r->v, r->nwords, &jump);
@@ -1688,7 +1743,10 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
                 cur->jumps++;
                 if (r->kind == KIND_POS) {
                     pos_jumps++;
-                    jumped_ctx[njc++] = r->ctx;
+                    if (r->bi >= 0) {
+                        bst[3 * r->bi] |= BST_JUMP;
+                        bst[3 * r->bi + 2]++;
+                    }
                 }
                 r->pair = -1;
                 r->why = 1;
@@ -1709,31 +1767,20 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
             cur->it[i].mode = 0;
         }
         cur->moving = 0;
-        free(jumped_ctx);
-        free(nocam_ctx);
+        free(bst);
         return;
     }
     /* normal matrices follow their draw's position matrix */
     for (i = 0; i < cur->nmats; i++) {
         MatRec* r = &cur->mats[i];
         const float* a;
-        int j, refused = 0, nocam = 0, jump = 0, ok;
+        int refused = 0, nocam = 0, jump = 0, ok;
 
         if (r->kind != KIND_NRM || r->pair < 0) {
             continue;
         }
-        for (j = 0; j < njc; j++) {
-            if (jumped_ctx[j] == r->ctx) {
-                refused = 1;
-                break;
-            }
-        }
-        for (j = 0; j < nnc; j++) {
-            if (nocam_ctx[j] == r->ctx) {
-                nocam = 1;
-                break;
-            }
-        }
+        refused = r->bi >= 0 && (bst[3 * r->bi] & BST_JUMP) != 0;
+        nocam = r->bi >= 0 && (bst[3 * r->bi] & BST_NOCAM) != 0;
         if (refused) {
             cur->jumps++;
             r->pair = -1;
@@ -1771,6 +1818,30 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
             cur->moving++;
         }
     }
+    /* identical models: a block that was matched with a partner it moved a teleport's distance from (a quarter of its position matrices or more
+     * jumped) was probably matched with the wrong model: all of it steps, it is not blended with anything */
+    if (use_inst) {
+        for (bi = 0; bi < cur->fg.nblk; bi++) {
+            const FgBlk* blk = &cur->fg.blk[bi];
+            int t;
+
+            if (!blk->handled || (bst[3 * bi] & BST_JUMP) == 0 || bst[3 * bi + 2] * 4 < bst[3 * bi + 1]) {
+                continue;
+            }
+            for (t = 0; t < blk->count; t++) {
+                int idx = cur->fg.rec[blk->rfirst + t];
+                MatRec* r = &cur->mats[idx];
+
+                if (r->pair >= 0) {
+                    cur->moving -= cur->it[idx].mode != 0;
+                    cur->it[idx].mode = 0;
+                    r->pair = -1;
+                    r->why = 1;
+                    cur->jumps++;
+                }
+            }
+        }
+    }
     for (i = 0; i < cur->nmats; i++) {
         if (cur->mats[i].pair >= 0 && cur->it[i].mode != 0) {
             cur->paired[np++] = i;
@@ -1794,8 +1865,7 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
         }
         cur->mot_dt_avg = n > 0 ? (float)(sum / n) : 0.0f;
     }
-    free(jumped_ctx);
-    free(nocam_ctx);
+    free(bst);
 }
 
 /* Appends to the stream the last write of every matrix slot whose last write is interpolated, unchanged, so that the matrix
@@ -2367,26 +2437,16 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
 static PortFlightMat* g_flight_mats;
 static int g_flight_cap;
 
-static void flight_publish_tick(Tick* t)
+/* The records of the flight recorder for a tick (also used by the offline tool, port_framegen_offline.c). */
+static void tick_to_flight(const Tick* t, const Tick* prev, int interp_ok, PortFlightMat* out)
 {
-    PortFlightTick ft;
     int i;
 
-    if (!port_flight_wants_meta()) {
-        return;
-    }
-    if (t->nmats > g_flight_cap) {
-        g_flight_cap = t->nmats + 1024;
-        g_flight_mats = (PortFlightMat*)realloc(g_flight_mats, (size_t)g_flight_cap * sizeof(PortFlightMat));
-        if (g_flight_mats == NULL) {
-            g_flight_cap = 0;
-            return;
-        }
-    }
     for (i = 0; i < t->nmats; i++) {
         const MatRec* r = &t->mats[i];
         const Interp* it = &t->it[i];
-        PortFlightMat* m = &g_flight_mats[i];
+        PortFlightMat* m = &out[i];
+        const FgBlk* blk = r->bi >= 0 && t->blocks_ok && r->bi < t->fg.nblk ? &t->fg.blk[r->bi] : NULL;
         int status;
 
         memset(m, 0, sizeof(*m));
@@ -2398,15 +2458,17 @@ static void flight_publish_tick(Tick* t)
         m->nwords = r->nwords;
         m->pair = r->cand;
         memcpy(m->v, r->v, sizeof(m->v));
-        if (r->cand >= 0 && g.prev != NULL && r->cand < g.prev->nmats) {
-            memcpy(m->a, g.prev->mats[r->cand].v, sizeof(m->a));
+        if (r->cand >= 0 && prev != NULL && r->cand < prev->nmats) {
+            memcpy(m->a, prev->mats[r->cand].v, sizeof(m->a));
         }
-        if (!g.interp_ok || r->why == 3) {
+        if (!interp_ok || r->why == 3) {
             status = PORT_FLIGHT_ST_NOINTERP;
         } else if (t->cut || r->why == 2) {
             status = PORT_FLIGHT_ST_CUT;
         } else if (r->why == 1) {
             status = PORT_FLIGHT_ST_REFUSED;
+        } else if (r->why == 4) {
+            status = PORT_FLIGHT_ST_AMBIGUOUS;
         } else if (r->cand < 0) {
             status = PORT_FLIGHT_ST_UNPAIRED;
         } else if (it->mode == 0) {
@@ -2422,7 +2484,40 @@ static void flight_publish_tick(Tick* t)
         m->mode = it->mode;
         m->motion = it->mode == 2 ? it->dt_rel : 0.0f;
         m->turn = it->mode == 2 ? it->rot_deg : 0.0f;
+        m->blk = r->blk;
+        m->inst = m->pinst = m->ninst = m->pninst = 0xFFFF;
+        if (blk != NULL) {
+            const MatRec* pr = r->cand >= 0 && prev != NULL && r->cand < prev->nmats ? &prev->mats[r->cand] : NULL;
+
+            m->inst = (uint16_t)blk->occ;
+            m->ninst = (uint16_t)t->fg.grp[blk->grp].n;
+            m->pninst = blk->pn;
+            if (pr != NULL && pr->bi >= 0 && prev->blocks_ok && pr->bi < prev->fg.nblk) {
+                m->pinst = (uint16_t)prev->fg.blk[pr->bi].occ;
+            }
+            m->how = blk->handled ? blk->how : (uint8_t)FG_HOW_NONE;
+            m->cost = blk->cost;
+            m->cost_alt = blk->alt;
+        }
     }
+}
+
+static void flight_publish_tick(Tick* t)
+{
+    PortFlightTick ft;
+
+    if (!port_flight_wants_meta()) {
+        return;
+    }
+    if (t->nmats > g_flight_cap) {
+        g_flight_cap = t->nmats + 1024;
+        g_flight_mats = (PortFlightMat*)realloc(g_flight_mats, (size_t)g_flight_cap * sizeof(PortFlightMat));
+        if (g_flight_mats == NULL) {
+            g_flight_cap = 0;
+            return;
+        }
+    }
+    tick_to_flight(t, g.prev, g.interp_ok, g_flight_mats);
     memset(&ft, 0, sizeof(ft));
     ft.tick = (uint32_t)g.game_frame;
     ft.scene = g.scene;
@@ -3060,4 +3155,120 @@ int port_framegen_test_camera(const uint8_t* prev, uint32_t pn, const uint8_t* c
     tick_free(&a);
     tick_free(&b);
     return 1;
+}
+
+/* ---- test hook: identical models (port_selftest_framegen.c) --------------------------------------------------------------- */
+
+int port_framegen_test_instances(const uint8_t* prev, uint32_t pn, const uint8_t* cur, uint32_t cn, int inst, int* pair, int* status, int* how, int max)
+{
+    Tick a, b;
+    uint32_t* tab;
+    size_t tabsize = 1024;
+    int ok, i, k = 0, saved = g_inst_enabled;
+    int* pos_index; /* record index -> index among the position writes of the first stream */
+    PortFlightMat* fm;
+
+    read_params();
+    memset(&a, 0, sizeof(a));
+    memset(&b, 0, sizeof(b));
+    ok = walk_stream(&a, prev, pn);
+    a.valid = ok;
+    ok = ok && walk_stream(&b, cur, cn);
+    if (!ok) {
+        tick_free(&a);
+        tick_free(&b);
+        return -1;
+    }
+    g_inst_enabled = inst;
+    tab = (uint32_t*)calloc(tabsize, sizeof(uint32_t));
+    pair_ticks(&b, &a, &tab, &tabsize);
+    free(tab);
+    g_inst_enabled = saved;
+    pos_index = (int*)malloc((size_t)(a.nmats + 1) * sizeof(int));
+    for (i = 0; i < a.nmats; i++) {
+        pos_index[i] = -1;
+        if (a.mats[i].kind == KIND_POS) {
+            pos_index[i] = k++;
+        }
+    }
+    fm = (PortFlightMat*)malloc((size_t)(b.nmats + 1) * sizeof(PortFlightMat));
+    tick_to_flight(&b, &a, 1, fm);
+    k = 0;
+    for (i = 0; i < b.nmats; i++) {
+        const MatRec* r = &b.mats[i];
+
+        if (r->kind != KIND_POS) {
+            continue;
+        }
+        if (k < max) {
+            pair[k] = r->pair >= 0 ? pos_index[r->pair] : -1;
+            status[k] = fm[i].status;
+            how[k] = fm[i].how;
+        }
+        k++;
+    }
+    free(fm);
+    free(pos_index);
+    tick_free(&a);
+    tick_free(&b);
+    return k;
+}
+
+/* ---- offline: recorded ticks pair again (port_framegen_offline.c) --------------------------------------------------------- */
+
+static Tick g_off[2];
+static int g_off_cur, g_off_have_prev;
+static uint32_t* g_off_tab;
+static size_t g_off_tabsize;
+
+void port_framegen_offline_reset(void)
+{
+    g_off_have_prev = 0;
+    g_off[0].valid = g_off[1].valid = 0;
+}
+
+int port_framegen_offline_tick(const PortFlightMat* in, int n, int interp, PortFlightMat* out, PortFlightTick* st)
+{
+    Tick* cur = &g_off[g_off_cur];
+    Tick* prev = &g_off[g_off_cur ^ 1];
+    int i, paired_run = 0;
+
+    read_params();
+    if (g_off_tab == NULL) {
+        g_off_tabsize = 1024;
+        g_off_tab = (uint32_t*)calloc(g_off_tabsize, sizeof(uint32_t));
+    }
+    cur->nmats = 0;
+    cur->blocks_ok = 0;
+    cur->stream_size = 0;
+    for (i = 0; i < n; i++) {
+        MatRec* r = tick_add_rec(cur);
+
+        r->kind = in[i].kind, r->slot = in[i].slot, r->ctx = in[i].ctx, r->occ = in[i].occ, r->nwords = in[i].nwords;
+        r->blk = in[i].kind == KIND_PROJ ? FG_NO_BLK : in[i].blk;
+        memcpy(r->v, in[i].v, sizeof(r->v));
+    }
+    cur->walk_ok = cur->valid = 1;
+    cur->pairs = cur->moving = cur->jumps = cur->cut = cur->npaired = 0;
+    memset(&cur->cam, 0, sizeof(cur->cam));
+    if (interp && g_off_have_prev && prev->valid) {
+        pair_ticks(cur, prev, &g_off_tab, &g_off_tabsize);
+        paired_run = 1;
+    } else {
+        for (i = 0; i < cur->nmats; i++) {
+            cur->mats[i].pair = -1;
+            cur->mats[i].why = 3;
+        }
+    }
+    ensure_blocks(cur);
+    tick_to_flight(cur, paired_run ? prev : NULL, interp, out);
+    memset(st, 0, sizeof(*st));
+    st->nmats = (uint32_t)cur->nmats;
+    st->flags = (interp ? PORT_FLIGHT_TF_INTERP : 0) | (cur->cut ? PORT_FLIGHT_TF_CUT : 0) | (cur->cam.ok ? PORT_FLIGHT_TF_CAMERA : 0) | PORT_FLIGHT_TF_WALKED;
+    st->pairs = cur->pairs, st->moving = cur->moving, st->jumps = cur->jumps;
+    st->cam_rot_deg = (float)cur->cam.rot_deg, st->cam_rel_trans = (float)cur->cam.rel_trans;
+    st->cam_inliers = cur->cam.inliers, st->cam_samples = cur->cam.samples;
+    g_off_cur ^= 1;
+    g_off_have_prev = 1;
+    return cur->minfo.ambiguous;
 }

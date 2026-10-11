@@ -117,8 +117,8 @@ static void test_ring_and_files(void)
         fread(hdr, 1, 20, f);
         fclose(f);
     }
-    check(f != NULL && memcmp(hdr, "FLTP", 4) == 0 && hdr[4] == 1 && hdr[8] == 56 && hdr[12] == 124 && (int)hdr[16] == ticks_rows - 1,
-          "pairs.bin has its header (version 1, 56-byte ticks, 124-byte matrix records, one block per tick)");
+    check(f != NULL && memcmp(hdr, "FLTP", 4) == 0 && hdr[4] == PORT_FLIGHT_PAIRS_VERSION && hdr[8] == 56 && hdr[12] == sizeof(PortFlightMat) && sizeof(PortFlightMat) == 146 && (int)hdr[16] == ticks_rows - 1,
+          "pairs.bin has its header (version 2, 56-byte ticks, 146-byte matrix records, one block per tick)");
     snprintf(path, sizeof(path), "%s/summary.txt", dir);
     check(file_size(path) > 100, "summary.txt is there");
     snprintf(path, sizeof(path), "%s_b/presents.csv", dir);

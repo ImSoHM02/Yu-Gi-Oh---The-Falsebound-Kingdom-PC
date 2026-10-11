@@ -127,6 +127,9 @@ int main(int argc, char* argv[])
 
     port_attach_console();
     setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc >= 2 && strcmp(argv[1], "--framegen-offline") == 0) {
+        return port_framegen_offline_main(argc - 2, argv + 2); /* re-pairs a flight recording, no window, no disc (port/docs/frame-rate.md) */
+    }
     port_install_crash_handler();
     opt.log_every = 60;
 

@@ -39,10 +39,17 @@ try:
 except ImportError:  # pragma: no cover
     sys.exit("flight_view.py needs numpy and Pillow: pip install numpy pillow")
 
-STATUS = ["unpaired", "still", "lerp", "slerp", "camera-only", "REFUSED (jump)", "CUT", "tick not interpolated"]
+STATUS = ["unpaired", "still", "lerp", "slerp", "camera-only", "REFUSED (jump)", "CUT", "tick not interpolated", "AMBIGUOUS (identical models)"]
+ST_AMBIGUOUS = 8
+HOW = ["unique", "same", "draw order", "MOTION", "AMBIGUOUS", "new", "draw order (large group)"]
+HOW_NONE, HOW_SAME, HOW_ORDER, HOW_MOTION, HOW_AMBIGUOUS, HOW_NEW, HOW_WINDOW = range(7)
 KIND = ["pos", "nrm", "proj"]
-MAT_DTYPE = np.dtype([("order", "<u4"), ("ctx", "<u4"), ("slot", "<u2"), ("occ", "<u2"), ("kind", "u1"), ("nwords", "u1"), ("status", "u1"),
-                      ("mode", "u1"), ("pair", "<i4"), ("motion", "<f4"), ("turn", "<f4"), ("v", "<f4", (12,)), ("a", "<f4", (12,))])
+_V1_FIELDS = [("order", "<u4"), ("ctx", "<u4"), ("slot", "<u2"), ("occ", "<u2"), ("kind", "u1"), ("nwords", "u1"), ("status", "u1"),
+              ("mode", "u1"), ("pair", "<i4"), ("motion", "<f4"), ("turn", "<f4"), ("v", "<f4", (12,)), ("a", "<f4", (12,))]
+MAT_DTYPE_V1 = np.dtype(_V1_FIELDS)
+# version 2 adds how models drawn from the same data were told apart (port_flight.h PortFlightMat)
+MAT_DTYPE = np.dtype(_V1_FIELDS + [("blk", "<u4"), ("inst", "<u2"), ("pinst", "<u2"), ("ninst", "<u2"), ("pninst", "<u2"), ("how", "u1"), ("pad", "u1"),
+                                   ("cost", "<f4"), ("cost_alt", "<f4")])
 TICK_FMT = "<IiIIIiiiffiiQ"  # tick scene nmats flags stream_bytes pairs moving jumps cam_rot cam_trans inliers samples t_ns
 TICK_KEYS = ["tick", "scene", "nmats", "flags", "stream_bytes", "pairs", "moving", "jumps", "cam_rot_deg", "cam_rel_trans", "cam_inliers",
              "cam_samples", "t_ns"]
@@ -72,7 +79,8 @@ def load_pairs(folder):
     if data[:4] != b"FLTP":
         sys.exit("pairs.bin: not a flight recorder file")
     version, tick_size, mat_size, nticks = struct.unpack_from("<IIII", data, 4)
-    if version != 1 or mat_size != MAT_DTYPE.itemsize or tick_size != struct.calcsize(TICK_FMT):
+    file_dtype = {1: MAT_DTYPE_V1, 2: MAT_DTYPE}.get(version)
+    if file_dtype is None or mat_size != file_dtype.itemsize or tick_size != struct.calcsize(TICK_FMT):
         sys.exit("pairs.bin: version %d, tick record %d bytes, matrix record %d bytes: this flight_view.py does not read it" % (version, tick_size, mat_size))
     off = 20
     out = {}
@@ -80,8 +88,17 @@ def load_pairs(folder):
         info = dict(zip(TICK_KEYS, struct.unpack_from(TICK_FMT, data, off)))
         off += tick_size
         n = info["nmats"]
-        mats = np.frombuffer(data, dtype=MAT_DTYPE, count=n, offset=off)
+        raw = np.frombuffer(data, dtype=file_dtype, count=n, offset=off)
         off += n * mat_size
+        if version == 1:  # a recording made before identical models were matched by motion: every pairing is by draw order
+            mats = np.zeros(n, dtype=MAT_DTYPE)
+            for name in file_dtype.names:
+                mats[name] = raw[name]
+            mats["blk"] = 0xFFFFFFFF
+            mats["inst"] = mats["pinst"] = mats["ninst"] = mats["pninst"] = 0xFFFF
+        else:
+            mats = raw
+        info["version"] = version
         out[info["tick"]] = (info, mats)
     return out
 
@@ -90,7 +107,8 @@ def load_frames(folder, presents, roi):
     """The frames inside `roi` (x0, y0, x1, y1 pixels), as uint8 arrays; None for a frame without pixels."""
     frames = []
     for p in presents:
-        if not p["file"]:
+        if not p["file"] or not os.path.exists(os.path.join(folder, p["file"])):
+            p["file"] = ""
             frames.append(None)
             continue
         im = Image.open(os.path.join(folder, p["file"])).convert("RGB")
@@ -163,44 +181,74 @@ def trans_prev(m):
     return np.array([m["a"][3], m["a"][7], m["a"][11]], dtype=np.float64)
 
 
-def swap_analysis(mats):
-    """Groups of position matrices with the same identity (the same draw: identical models) in one tick, and whether the pairing by
-    occurrence (draw order) matches the way the objects really moved. Returns a list of dicts."""
+def best_assignment(d):
+    """Minimum-cost assignment of the n rows of d (n x k, n <= k) to distinct columns. Returns (cost, columns)."""
+    n, k = d.shape
+    if k <= 7:
+        best, best_p = None, None
+        for p in itertools.permutations(range(k), n):
+            c = float(sum(d[i][p[i]] for i in range(n)))
+            if best is None or c < best - 1e-12:
+                best, best_p = c, p
+        return best, best_p
+    try:
+        from scipy.optimize import linear_sum_assignment
+        r, c = linear_sum_assignment(d)
+        return float(d[r, c].sum()), tuple(int(x) for x in c)
+    except Exception:  # noqa: BLE001
+        used, cols, total = set(), [], 0.0
+        for i in range(n):  # greedy: good enough to notice a swap
+            j = min((j for j in range(k) if j not in used), key=lambda j: d[i][j])
+            used.add(j), cols.append(j)
+            total += float(d[i][j])
+        return total, tuple(cols)
+
+
+def swap_analysis(mats, prev_mats=None):
+    """Judges the pairing that was USED. Groups of position matrices with the same identity (the same draw: identical models) in one tick: the
+    total motion the recorded pairing implies (each write against the previous-tick values it was paired with) against the best matching of the
+    group to the previous tick writes with that identity (all of them, when the previous tick is given; otherwise the partners it used).
+    Writes that were not paired (ambiguous: drawn as this tick has them) are not judged. Returns a list of dicts."""
     groups = defaultdict(list)
     for m in mats:
-        if m["kind"] == 0 and m["pair"] >= 0:
+        if m["kind"] == 0 and m["pair"] >= 0 and m["status"] != ST_AMBIGUOUS:
             groups[(int(m["ctx"]), int(m["slot"]))].append(m)
+    prevgroups = defaultdict(list)
+    if prev_mats is not None:
+        for m in prev_mats:
+            if m["kind"] == 0:
+                prevgroups[(int(m["ctx"]), int(m["slot"]))].append(m)
     out = []
-    for (ctx, slot), g in groups.items():
+    for key, g in groups.items():
         if len(g) < 2:
             continue
+        ctx, slot = key
         cur = np.array([trans(m) for m in g])
-        prv = np.array([trans_prev(m) for m in g])
+        used = np.array([trans_prev(m) for m in g])  # the values of the partner each write was paired with
+        cands = [trans(m) for m in prevgroups.get(key, [])]
+        cand = np.array(cands) if len(cands) >= len(g) else used
         n = len(g)
-        d = np.linalg.norm(cur[:, None, :] - prv[None, :, :], axis=2)  # d[i][j]: cur i against prev j
-        cost_occ = float(sum(d[i][i] for i in range(n)))
-        best, best_p = cost_occ, tuple(range(n))
-        if n <= 7:
-            for p in itertools.permutations(range(n)):
-                c = float(sum(d[i][p[i]] for i in range(n)))
-                if c < best - 1e-9:
-                    best, best_p = c, p
-        else:
-            try:
-                from scipy.optimize import linear_sum_assignment
-                r, c = linear_sum_assignment(d)
-                best, best_p = float(d[r, c].sum()), tuple(int(x) for x in c)
-            except Exception:
-                pass
+        d = np.linalg.norm(cur[:, None, :] - cand[None, :, :], axis=2)
+        cost_used = float(np.linalg.norm(cur - used, axis=1).sum())
+        best, best_p = best_assignment(d)
         spread = float(np.mean(np.linalg.norm(cur - cur.mean(axis=0), axis=1)))
-        out.append({"ctx": ctx, "slot": slot, "n": n, "cost_occ": cost_occ, "cost_best": best, "perm": best_p, "spread": spread,
-                    "swap": best < 0.7 * cost_occ and cost_occ - best > 1e-3, "orders": [int(m["order"]) for m in g]})
+        out.append({"ctx": ctx, "slot": slot, "n": n, "cost_occ": cost_used, "cost_best": best, "perm": best_p, "spread": spread,
+                    "swap": best < 0.7 * cost_used and cost_used - best > 1e-3, "orders": [int(m["order"]) for m in g]})
     out.sort(key=lambda x: -(x["cost_occ"] - x["cost_best"]))
     return out
 
 
 def order_signature(mats):
     return [int(m["ctx"]) for m in mats if m["kind"] == 0]
+
+
+def how_counts(mats):
+    """How the blocks of matrix writes (one per draw) were matched with the previous tick: {how: number of blocks}."""
+    seen = {}
+    for m in mats:
+        if m["kind"] != 2:
+            seen.setdefault(int(m["blk"]), int(m["how"]))
+    return Counter(seen.values())
 
 
 def describe_tick(info, mats, prev_block):
@@ -219,16 +267,22 @@ def describe_tick(info, mats, prev_block):
         if m["kind"] == 0:
             groups[int(m["ctx"])] += 1
     multi = sorted(((n, c) for c, n in groups.items() if n > 1), reverse=True)
+    v2 = info.get("version", 1) >= 2
     if multi:
-        lines.append("   draws that are drawn more than once with the same identity (identical models, told apart only by draw order): %s" %
-                     ", ".join("%dx %08x" % (n, c) for n, c in multi[:6]))
-    for s in swap_analysis(mats)[:4]:
+        lines.append("   draws that are drawn more than once with the same identity (identical models, told apart by %s): %s" %
+                     ("motion, then draw order" if v2 else "draw order only", ", ".join("%dx %08x" % (n, c) for n, c in multi[:6])))
+    if v2:
+        hc = how_counts(mats)
+        if any(h != HOW_NONE for h in hc):
+            lines.append("   blocks of identical models matched with the previous tick: " + ", ".join("%d %s" % (v, HOW[h]) for h, v in sorted(hc.items()) if h != HOW_NONE))
+    prev_mats = prev_block[1] if prev_block is not None else None
+    for s in swap_analysis(mats, prev_mats)[:4]:
         if s["swap"]:
-            lines.append("   >> PAIRING SWAP: %dx %08x (slot %d): pairing by draw order moves the objects %.3f in total, but %.3f if they were matched %s -- "
+            lines.append("   >> PAIRING SWAP: %dx %08x (slot %d): the pairing that was used moves the objects %.3f in total, but %.3f if they were matched %s -- "
                          "the draw order of identical models changed between ticks, so this tick's in-between frames blend one model's matrix with another's"
                          % (s["n"], s["ctx"], s["slot"], s["cost_occ"], s["cost_best"], "->".join("%d" % x for x in s["perm"])))
         else:
-            lines.append("   pairing of %dx %08x (slot %d): by draw order total motion %.3f (best possible %.3f): fine" % (s["n"], s["ctx"], s["slot"], s["cost_occ"], s["cost_best"]))
+            lines.append("   pairing of %dx %08x (slot %d): the pairing used moves the objects %.3f in total (best possible %.3f): fine" % (s["n"], s["ctx"], s["slot"], s["cost_occ"], s["cost_best"]))
     if prev_block is not None:
         a = order_signature(prev_block[1])
         b = order_signature(mats)
@@ -251,10 +305,10 @@ def dump_tick(pairs, tick, out_csv=None):
     for m in mats:
         t = trans(m)
         tp = trans_prev(m)
-        rows.append([int(m["order"]), KIND[m["kind"]], int(m["slot"]), "%08x" % m["ctx"], int(m["occ"]), STATUS[m["status"]], int(m["pair"]),
+        rows.append([int(m["order"]), KIND[m["kind"]], int(m["slot"]), "%08x" % m["ctx"], int(m["occ"]), STATUS[m["status"]], HOW[m["how"]] if info.get("version", 1) >= 2 and m["how"] < len(HOW) else "", int(m["pair"]),
                      "%.5f" % m["motion"], "%.2f" % m["turn"], "%.4f" % np.linalg.norm(t - tp) if m["pair"] >= 0 and m["kind"] == 0 else "",
                      "%.3f,%.3f,%.3f" % tuple(t) if m["kind"] == 0 else ""])
-    hdr = ["order", "kind", "slot", "ctx", "occ", "status", "pair_in_previous_tick", "motion", "turn_deg", "moved_view_space", "translation"]
+    hdr = ["order", "kind", "slot", "ctx", "occ", "status", "matched_by", "pair_in_previous_tick", "motion", "turn_deg", "moved_view_space", "translation"]
     if out_csv:
         with open(out_csv, "w", newline="") as f:
             w = csv.writer(f)
@@ -470,11 +524,21 @@ def main():
 
     # pairing problems over the whole recording, whether or not a frame was flagged
     swaps, order_changes, refused, cuts = [], [], 0, 0
+    by_how = Counter()
+    motion_ticks, ambiguous_ticks = [], []
     for k, t in enumerate(tick_order):
         info, mats = pairs[t]
-        for s in swap_analysis(mats):
+        prev_mats = pairs[tick_order[k - 1]][1] if k > 0 and tick_order[k - 1] == t - 1 else None
+        for s in swap_analysis(mats, prev_mats):
             if s["swap"]:
                 swaps.append((t, s))
+        if info["version"] >= 2:
+            hc = how_counts(mats)
+            by_how.update(hc)
+            if hc.get(HOW_MOTION, 0):
+                motion_ticks.append(t)
+            if hc.get(HOW_AMBIGUOUS, 0):
+                ambiguous_ticks.append(t)
         if k > 0 and tick_order[k - 1] == t - 1 and order_signature(pairs[tick_order[k - 1]][1]) != order_signature(mats):
             order_changes.append(t)
         refused += int(np.count_nonzero(mats["status"] == 5))
@@ -484,6 +548,13 @@ def main():
         rep.append("pairing over the whole recording (%d ticks):" % len(tick_order))
         rep.append("   ticks where identical models were paired with the wrong partner (a swap in draw order): %d%s" %
                    (len(set(t for t, _ in swaps)), (" -- ticks " + ", ".join(str(t) for t in sorted(set(t for t, _ in swaps))[:20])) if swaps else ""))
+        if any(info["version"] >= 2 for info, _ in pairs.values()):
+            rep.append("   how the blocks of identical models were matched (recording version 2): " +
+                       (", ".join("%d %s" % (v, HOW[h]) for h, v in sorted(by_how.items()) if h != HOW_NONE) or "none were drawn more than once") +
+                       ("; matched by motion because the draw order had changed in ticks " + ", ".join(str(t) for t in motion_ticks[:20]) if motion_ticks else "") +
+                       ("; ambiguous (drawn as the tick has them, not interpolated) in ticks " + ", ".join(str(t) for t in ambiguous_ticks[:20]) if ambiguous_ticks else ""))
+        else:
+            rep.append("   (recording version 1: made before identical models were matched by motion, every pairing is by draw order)")
         rep.append("   ticks whose draw order of the model blocks differs from the previous tick's: %d%s" %
                    (len(order_changes), (" -- ticks " + ", ".join(str(t) for t in order_changes[:20])) if order_changes else ""))
         rep.append("   matrix writes refused as jumps (stepped at 30 Hz): %d; ticks that were scene cuts: %d" % (refused, cuts))

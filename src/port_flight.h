@@ -52,10 +52,25 @@ enum {
     PORT_FLIGHT_ST_REFUSED = 5,  /* paired, but the motion looked like a jump (a teleport): the matrix steps at the tick */
     PORT_FLIGHT_ST_CUT = 6,      /* the tick was a scene cut (camera or most objects jumped): nothing interpolated */
     PORT_FLIGHT_ST_NOINTERP = 7, /* the tick was not interpolated at all (scene change, pause, first tick after a setting change, ...) */
+    PORT_FLIGHT_ST_AMBIGUOUS = 8,/* identical models that could not be told apart (another match was nearly as good): drawn as this tick has it, not interpolated */
 };
 
+/* How a model's block of matrix writes was matched with the previous tick's (PortFlightMat.how; port_framegen_inst.h FG_HOW_*). */
+enum {
+    PORT_FLIGHT_HOW_NONE = 0,      /* the only block with this identity in both ticks: paired by identity, nothing to tell apart */
+    PORT_FLIGHT_HOW_SAME = 1,      /* identical models: paired by draw order; the matrices did not change at all */
+    PORT_FLIGHT_HOW_ORDER = 2,     /* identical models: paired by draw order, which is also the best match by motion */
+    PORT_FLIGHT_HOW_MOTION = 3,    /* identical models: paired by motion (the draw order of the identical models had changed) */
+    PORT_FLIGHT_HOW_AMBIGUOUS = 4, /* identical models: two matches nearly as good: not paired */
+    PORT_FLIGHT_HOW_NEW = 5,       /* identical models: more of them than before, this one has no partner */
+    PORT_FLIGHT_HOW_WINDOW = 6,    /* a large group of identical models: the draw order's partner, checked against the blocks around its place */
+};
+
+/* pairs.bin version 1 had records of 124 bytes (up to and including `a`); version 2 adds the identical-models fields below. */
+#define PORT_FLIGHT_PAIRS_VERSION 2
+
 #pragma pack(push, 1)
-/* One matrix write of a tick's command stream, in stream order (= the order the game drew). 124 bytes; the layout is the file format of pairs.bin. */
+/* One matrix write of a tick's command stream, in stream order (= the order the game drew). 146 bytes; the layout is the file format of pairs.bin. */
 typedef struct PortFlightMat {
     uint32_t order;   /* index of the write in the tick (draw order) */
     uint32_t ctx;     /* identity: hash of the draw command that follows the write (command, vertex count, first vertex bytes); of the viewport for a projection */
@@ -70,6 +85,16 @@ typedef struct PortFlightMat {
     float turn;       /* the rotation it made, degrees */
     float v[12];      /* the values this tick */
     float a[12];      /* the values of the paired write in the previous tick (0 if there is none) */
+    /* version 2: how models drawn from the same data were told apart */
+    uint32_t blk;     /* the draw (block of writes) this write belongs to, in stream order; 0xFFFFFFFF for a projection */
+    uint16_t inst;    /* position of its block among the blocks with the same identity this tick (draw order) */
+    uint16_t pinst;   /* position of the block it was matched with among those of the previous tick (0xFFFF: none) */
+    uint16_t ninst;   /* blocks with this identity this tick */
+    uint16_t pninst;  /* ... in the previous tick */
+    uint8_t how;      /* PORT_FLIGHT_HOW_* */
+    uint8_t pad;
+    float cost;       /* motion of the chosen match, summed over all meshes of the same models (view-space units) */
+    float cost_alt;   /* cost of the best different match involving this block (-1: none) */
 } PortFlightMat;
 
 /* One game tick. 56 bytes. */
