@@ -3,6 +3,23 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-11: monster shadows stretch and jitter with frame generation (user report) - FIXED (2026-10-11), to check on the user's screen
+
+**What happened.** In the title's battle demo, with `graphics.fps = 144`, `graphics.interpolation = true`, `display.aspect = wide`, 4x internal resolution and MSAA 8x on a 144 Hz monitor, the monsters' shadows on the ground
+stretched (some) and jittered (some). The user thought they had seen it before the sub-viewport snap and the depth-copy drop of the same day; it is neither.
+
+**Cause** (`frame-rate.md`, "Shadows"). The shadow is a render-to-texture pass that frame generation interpolates (the casters' matrices and the shadow camera's projection), but the matrix the receivers read the map with
+(`tobj.c`, shadow texture matrix = shadow camera's projection x view x inverse of the camera's view) is in the texture matrix range that is not interpolated, so an in-between frame drew the map at one pose and read it with the matrix of the tick's end:
+the shadow was off by `(1 - alpha)` times a tick's change at the first present of each tick and snapped at the next tick (jitter), and its size followed the shadow camera's rectangle, which grows and shrinks with how far apart the monsters are (stretch;
+6.3 percent and 70 texels in one tick in the demo's lunge). Only frame generation with interpolation on: 30 fps and interpolation off are exact at every aspect, resolution and MSAA setting.
+
+**Fix.** The shadow receivers' texture matrices are marked where the game makes them (`tobj.c` compiled with one function redirected, `port_shadow_gx.c`) and interpolated with the shadow pass (`port_framegen.c`, `ShadowRec`); `PORT_FRAMEGEN_SHADOW=0` brings the old behaviour back.
+At alpha 0 the replay now reproduces the live frame's shadows (about 1,900 differing pixels per frame before, about 100 now in the quiet ticks; 2,700 and 4,700 before at two ticks of the story's first battle, 0 and 10 now), the evenness of the steps between presents inside and across ticks is 1.00 (was 1.53), the 30 Hz picture is pixel-identical, 856 self tests pass.
+
+**Check on your screen.** A battle with monsters moving (the demo's lunges, a real fight) at 144 fps: shadows should follow their monsters smoothly, keep their shape and not step at 30 Hz.
+Not covered: long thin shadows from a low sun (arena 1 by day, dusk arenas) are what the game draws at 30 Hz too (not compared with Dolphin); the soft-shadow blur of the game is off in the demo and battles (0 passes); effects' glows still step at 30 Hz.
+If a shadow still looks wrong, `PORT_FRAMEGEN_SHADOW=0` (the old behaviour) and the flight recorder (F10) show whether it is this.
+
 ## 2026-10-11: flight recorder: crash in the collector thread at teardown - FIXED (2026-10-11), to check on the user's screen
 
 **What happened.** One crash in the flight recorder's collector thread (`port_flight.cpp:250`, a `memcpy` into an entry's pixels) while the recorder was being torn down.

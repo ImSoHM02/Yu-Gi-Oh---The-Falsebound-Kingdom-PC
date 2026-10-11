@@ -137,7 +137,7 @@ fixed; the first is the one that made it constant.
    panels somewhere else than at the end of their tick; the user's own recording of the title menus (`fbk64/flight/20261011_124750`, ticks 2258-2343) shows
    the same pairs (`proj_pairs.py` below). **Fix:** the display layer records the projections it sends for the HUD pass (`port_display_hud_projection`, the
    six XF parameters, a table of the 16 latest) and `make_interp` in `port_framegen.c` does not interpolate a pair when either side is one of them (the HUD
-   steps at 30 Hz by design, `frame-rate.md`). Other orthographic cameras (the battle's shadow cameras, which move each tick) are still interpolated. After:
+   steps at 30 Hz by design, `frame-rate.md`). Other orthographic cameras (the battle's shadow cameras, which move each tick) are still interpolated, and since 2026-10-11 so are the texture matrices of the shadow receivers that read what those cameras render (`frame-rate.md`, "Shadows"). After:
    0 and 0 presents with the panels displaced (the 5 left in the second recording are the worm's pink skin in the measured band, shift 0).
 2. **Target markers took an anchor** (at every rate). The battle's target markers (`fn_800B2ACC`, placed with focal length 633 over a monster: the centre
    mapping of the widened 3D view) were grouped and anchored like windows, so a marker that crossed a third as the camera turned jumped 107 units away from its
