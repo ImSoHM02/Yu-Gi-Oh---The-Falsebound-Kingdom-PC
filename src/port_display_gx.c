@@ -43,7 +43,9 @@ typedef struct Box {
 
 typedef struct Cluster {
     Box b;
-    PortAnchor anchor;
+    PortAnchor anchor; /* what the rule decided for it */
+    PortAnchor shown;  /* where most of its prims were drawn (differs from `anchor` for a frame while a change is held) */
+    int changed;       /* some of its prims are drawn at another anchor than in the previous frame */
     int n; /* prims in it */
     const void* caller; /* the draw call of its first prim (trace) */
 } Cluster;
@@ -510,31 +512,70 @@ int port_display_hud_defer(void)
 }
 
 /*
- * Anchor changes: a group of this pass whose box overlaps a group of the previous pass that had another anchor (left, centre or
- * right) moved sideways on the screen by 320 / a - 320 units at once. Counted always (port_display_hud_stats), printed with
- * PORT_TRACE_HUD_ANCHOR. A window that slides across a third changes once, legitimately; an item that changes back and forth is the
- * jitter of port/docs/known-issues.md.
+ * One frame of patience. The rule decides from the boxes of one frame, so a frame in which two windows touch while one of them
+ * opens or closes (the map's menus: a text window growing into its neighbour), or an icon blinks at a window's edge, gives a group
+ * whose box is different for that frame only: it was drawn at another anchor for one frame and jumped back (measured in the map's
+ * menus). So each prim remembers where it was drawn: the prim of the previous HUD pass whose box matches it best (the HUD's prims stay
+ * where they are or move a little; their identity is their place). A prim keeps its previous anchor unless the rule gives the new
+ * one in two frames in a row; a prim that has no match (new on the screen) takes the rule's anchor at once. A real change (a window
+ * slid across a third, a screen changed) is therefore drawn one frame (33 ms) later, a change that lasts one frame is never drawn.
  */
-static unsigned g_stat_passes, g_stat_clusters, g_stat_changes;
+typedef struct PrimMemo {
+    Box b;
+    u8 shown;    /* the anchor it was drawn at */
+    u8 proposed; /* the anchor the rule gave it */
+} PrimMemo;
+
+static PrimMemo g_memo[2][MAX_REC]; /* [g_memo_cur] this pass, the other one the previous pass */
+static int g_memo_n[2];
+static int g_memo_cur;
+
+static Box grown(const Box* b)
+{
+    Box g = { b->x0 - 1.0f, b->y0 - 1.0f, b->x1 + 1.0f, b->y1 + 1.0f }; /* lines have no height */
+
+    return g;
+}
+
+static const PrimMemo* memo_match(const Box* box)
+{
+    const PrimMemo* prev = g_memo[g_memo_cur ^ 1];
+    const PrimMemo* best = NULL;
+    Box b = grown(box);
+    float area = (b.x1 - b.x0) * (b.y1 - b.y0), best_iou = 0.3f; /* at least 30 percent intersection over union */
+    int i;
+
+    for (i = 0; i < g_memo_n[g_memo_cur ^ 1]; i++) {
+        Box q = grown(&prev[i].b);
+        float o = overlap_area(&b, &q), iou;
+
+        if (o <= 0.0f) {
+            continue;
+        }
+        iou = o / (area + (q.x1 - q.x0) * (q.y1 - q.y0) - o);
+        if (iou > best_iou) {
+            best_iou = iou;
+            best = &prev[i];
+        }
+    }
+    return best;
+}
+
+/*
+ * Anchor changes: groups of which some prims are drawn at another anchor (left, centre or right) than in the previous frame: they moved
+ * sideways on the screen by 320 / a - 320 units at once. Counted always (port_display_hud_stats), printed with PORT_TRACE_HUD_ANCHOR. A
+ * window that slides across a third changes once, legitimately; an item that changes back and forth is the jitter of
+ * port/docs/known-issues.md. Holds are the prims kept at their previous anchor for a frame.
+ */
+static unsigned g_stat_passes, g_stat_clusters, g_stat_changes, g_stat_holds;
 
 static void note_anchor_changes(const Cluster* next, int next_n)
 {
-    int i, j;
+    int i;
 
     g_stat_clusters += (unsigned)next_n;
     for (i = 0; i < next_n; i++) {
-        const Cluster* best = NULL;
-        float best_o = 0.0f;
-
-        for (j = 0; j < g_pass_last_n; j++) {
-            float o = overlap_area(&next[i].b, &g_pass_last[j].b);
-
-            if (o > best_o) {
-                best_o = o;
-                best = &g_pass_last[j];
-            }
-        }
-        if (best == NULL || best->anchor == next[i].anchor) {
+        if (!next[i].changed) {
             continue;
         }
         g_stat_changes++;
@@ -542,25 +583,27 @@ static void note_anchor_changes(const Cluster* next, int next_n)
             char caller[96];
 
             port_symbol_name(next[i].caller, caller, (int)sizeof(caller));
-            printf("[hud-anchor] f%d scene %d: group (%.1f,%.1f)-(%.1f,%.1f) n%d %s, was (%.1f,%.1f)-(%.1f,%.1f) n%d %s; first prim from %s\n",
-                   G.frame, G.scene, next[i].b.x0, next[i].b.y0, next[i].b.x1, next[i].b.y1, next[i].n, anchor_name(next[i].anchor), best->b.x0,
-                   best->b.y0, best->b.x1, best->b.y1, best->n, anchor_name(best->anchor), caller);
+            printf("[hud-anchor] f%d scene %d: group (%.1f,%.1f)-(%.1f,%.1f) n%d drawn %s (rule %s), changed from the previous frame; first prim from %s\n",
+                   G.frame, G.scene, next[i].b.x0, next[i].b.y0, next[i].b.x1, next[i].b.y1, next[i].n, anchor_name(next[i].shown),
+                   anchor_name(next[i].anchor), caller);
         }
     }
     if (trace_hud_frame()) {
         for (i = 0; i < next_n; i++) {
-            printf("[hud] f%d group (%.1f,%.1f)-(%.1f,%.1f) w%.1f centre %.1f n%d -> %s\n", G.frame, next[i].b.x0, next[i].b.y0, next[i].b.x1,
-                   next[i].b.y1, next[i].b.x1 - next[i].b.x0, (next[i].b.x0 + next[i].b.x1) * 0.5f, next[i].n, anchor_name(next[i].anchor));
+            printf("[hud] f%d group (%.1f,%.1f)-(%.1f,%.1f) w%.1f centre %.1f n%d -> %s (rule %s)\n", G.frame, next[i].b.x0, next[i].b.y0,
+                   next[i].b.x1, next[i].b.y1, next[i].b.x1 - next[i].b.x0, (next[i].b.x0 + next[i].b.x1) * 0.5f, next[i].n,
+                   anchor_name(next[i].shown), anchor_name(next[i].anchor));
         }
     }
 }
 
 /* HUD passes with anchored groups, groups, and anchor changes from one pass to the next (for the exit summary and the self test). */
-void port_display_hud_stats(unsigned* passes, unsigned* clusters, unsigned* changes)
+void port_display_hud_stats(unsigned* passes, unsigned* clusters, unsigned* changes, unsigned* holds)
 {
     *passes = g_stat_passes;
     *clusters = g_stat_clusters;
     *changes = g_stat_changes;
+    *holds = g_stat_holds;
 }
 
 /* Anchors for the n prims of a batch (see the rule above). */
@@ -571,6 +614,7 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
     static Cluster next[MAX_CLUSTERS];
     static int box_of[MAX_REC]; /* batch index -> box index, or -1 */
     static const char* why[MAX_REC];
+    static int votes[MAX_CLUSTERS][3]; /* prims of a cluster drawn centre, left, right */
     int nbox = 0, next_n = 0, picture = 0;
     int i, j;
 
@@ -671,19 +715,47 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
                 }
             }
             next[i].anchor = anchor_rule(&next[i].b, previous);
+            next[i].changed = 0;
+            votes[i][0] = votes[i][1] = votes[i][2] = 0;
         }
         for (i = 0; i < n; i++) {
             if (box_of[i] >= 0) {
+                const Box* b = &g_box[box_of[i]];
                 int c = root_to_cluster[uf_find(box_of[i])];
+                const PrimMemo* was = memo_match(b);
+                PortAnchor rule, shown;
 
                 if (c >= 0) {
-                    out[i] = next[c].anchor;
+                    rule = next[c].anchor;
                     why[i] = "cluster";
                 } else {
-                    out[i] = anchor_rule(&g_box[box_of[i]], -1);
+                    rule = anchor_rule(b, -1);
                     why[i] = "too many clusters";
                 }
+                shown = rule;
+                if (was != NULL && rule != (PortAnchor)was->shown && rule != (PortAnchor)was->proposed) {
+                    shown = (PortAnchor)was->shown; /* the rule changed its mind this frame: wait for a second frame */
+                    why[i] = "held one frame";
+                    g_stat_holds++;
+                }
+                out[i] = shown;
+                if (c >= 0) {
+                    votes[c][shown == PORT_ANCHOR_LEFT ? 1 : (shown == PORT_ANCHOR_RIGHT ? 2 : 0)]++;
+                    next[c].changed |= was != NULL && shown != (PortAnchor)was->shown;
+                }
+                if (g_memo_n[g_memo_cur] < MAX_REC) {
+                    PrimMemo* m = &g_memo[g_memo_cur][g_memo_n[g_memo_cur]++];
+
+                    m->b = *b;
+                    m->shown = (u8)shown;
+                    m->proposed = (u8)rule;
+                }
             }
+        }
+        for (i = 0; i < next_n; i++) {
+            next[i].shown = votes[i][1] > votes[i][0] && votes[i][1] >= votes[i][2]
+                                ? PORT_ANCHOR_LEFT
+                                : (votes[i][2] > votes[i][0] && votes[i][2] > votes[i][1] ? PORT_ANCHOR_RIGHT : PORT_ANCHOR_CENTER);
         }
         note_anchor_changes(next, next_n);
         for (i = 0; i < next_n && g_pass_now_n < MAX_CLUSTERS; i++) {
@@ -716,7 +788,7 @@ PortAnchor port_display_hud_anchor_at(float x0, float y0, float x1, float y1)
 
         if (o > best) {
             best = o;
-            anchor = g_pass_last[i].anchor;
+            anchor = g_pass_last[i].shown;
         }
     }
     return anchor;
@@ -733,6 +805,9 @@ void port_display_hud_apply(PortAnchor anchor)
 
 void port_display_set_scene(int scene)
 {
+    if (scene != G.scene) {
+        g_memo_n[0] = g_memo_n[1] = 0; /* a new screen: nothing to keep */
+    }
     G.scene = scene;
 }
 
@@ -751,6 +826,8 @@ void port_display_set_pass(PortPass pass)
         memcpy(g_pass_last, g_pass_now, sizeof(g_pass_now[0]) * (size_t)g_pass_now_n);
         g_pass_last_n = g_pass_now_n;
         g_pass_now_n = 0;
+        g_memo_cur ^= 1;
+        g_memo_n[g_memo_cur] = 0;
     }
     set_hud_mapping(PORT_ANCHOR_TRACK, 0);
 }

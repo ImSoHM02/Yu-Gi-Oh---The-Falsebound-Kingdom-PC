@@ -80,8 +80,9 @@ void port_display_hud_apply(PortAnchor anchor);
 /* 1 when the six XF projection parameters `p` (m00, m03, m11, m13, m22, m23) are an orthographic projection this layer sent for
  * the HUD pass (one per anchor). Frame generation does not interpolate those (port_framegen.c, make_interp). */
 int port_display_hud_projection(const float* p);
-/* HUD passes that had anchored groups, the groups, and the groups whose anchor differed from the overlapping group's of the pass before. */
-void port_display_hud_stats(unsigned* passes, unsigned* clusters, unsigned* changes);
+/* HUD passes that had anchored groups, the groups, the groups some of whose prims were drawn at another anchor than in the frame before,
+ * and the prims kept at their previous anchor for a frame (port_display_gx.c, "One frame of patience"). */
+void port_display_hud_stats(unsigned* passes, unsigned* clusters, unsigned* changes, unsigned* holds);
 
 /* Forces an anchor for what is drawn until _end (per-call-site override of the rule: gxstate.c's own full-screen quads). */
 void port_display_hud_force_begin(PortAnchor anchor);

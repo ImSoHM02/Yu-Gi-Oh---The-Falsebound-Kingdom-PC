@@ -828,12 +828,12 @@ int port_run_game(const PortRunOptions* opt)
                prims, prims_bad);
     }
     {
-        unsigned hud_passes, hud_groups, hud_changes;
+        unsigned hud_passes, hud_groups, hud_changes, hud_holds;
 
-        port_display_hud_stats(&hud_passes, &hud_groups, &hud_changes);
+        port_display_hud_stats(&hud_passes, &hud_groups, &hud_changes, &hud_holds);
         if (hud_passes != 0) {
-            printf("[port] HUD anchoring: %u passes with anchored groups, %u groups, %u anchor changes from one frame to the next\n", hud_passes,
-                   hud_groups, hud_changes);
+            printf("[port] HUD anchoring: %u passes with anchored groups, %u groups, %u anchor changes from one frame to the next, %u prims held a frame\n",
+                   hud_passes, hud_groups, hud_changes, hud_holds);
         }
     }
     {

@@ -214,7 +214,7 @@ static void test_hud_stability(void)
 {
     PortHudPrim p[8];
     PortAnchor a[8];
-    unsigned passes, groups, changes0, changes1;
+    unsigned passes, groups, changes0, changes1, holds;
     int n, f, ok_marker = 1, ok_panels = 1, ok_blink = 1;
 
     port_display_gx_frame(0, 1, 1);
@@ -231,7 +231,7 @@ static void test_hud_stability(void)
 
     /* the marker sweeps across the screen as the camera turns: 60 frames from x -250 to +250 */
     port_display_set_pass(PORT_PASS_HUD);
-    port_display_hud_stats(&passes, &groups, &changes0);
+    port_display_hud_stats(&passes, &groups, &changes0, &holds);
     for (f = 0; f < 60; f++) {
         float x = -250.0f + (float)f * 500.0f / 59.0f;
 
@@ -246,7 +246,7 @@ static void test_hud_stability(void)
         ok_marker &= a[3] == PORT_ANCHOR_TRACK;
         ok_panels &= a[0] == PORT_ANCHOR_LEFT && a[1] == PORT_ANCHOR_CENTER && a[2] == PORT_ANCHOR_RIGHT;
     }
-    port_display_hud_stats(&passes, &groups, &changes1);
+    port_display_hud_stats(&passes, &groups, &changes1, &holds);
     check(ok_marker, "a target marker sweeping across all three thirds is TRACK in every frame");
     check(ok_panels, "the three panels keep left, centre and right while the marker passes over and between them");
     check(changes1 == changes0, "no group changed its anchor from one frame to the next during the sweep");
@@ -263,6 +263,63 @@ static void test_hud_stability(void)
         ok_blink &= a[0] == PORT_ANCHOR_LEFT;
     }
     check(ok_blink, "an icon blinking at a window's edge does not flip the window between left and centre");
+
+    /* the map's menus: a left window and a right window; for one frame a third window, opening, grows into both and the three make one
+     * group wider than 540 units (the rule says centre); then it is back to its size. Nobody may jump for that one frame. */
+    {
+        int ok_hold = 1, ok_after = 1;
+
+        port_display_hud_stats(&passes, &groups, &changes0, &holds);
+        for (f = 0; f < 6; f++) {
+            port_display_set_pass(PORT_PASS_HUD);
+            n = 0;
+            p[n++] = prim(-304, -224, 70, 224, 24, 24, 1); /* the big left window */
+            p[n++] = prim(106, 68, 234, 100, 24, 24, 1);   /* a small right window */
+            if (f == 3) {
+                p[n++] = prim(47, -152, 240, 80, 24, 24, 1); /* the opening window touching both */
+            } else {
+                p[n++] = prim(80, -152, 221, 20, 24, 24, 1); /* its normal size: right */
+            }
+            port_display_hud_assign(p, n, a);
+            if (f == 3) {
+                ok_hold &= a[0] == PORT_ANCHOR_LEFT && a[1] == PORT_ANCHOR_RIGHT && a[2] == PORT_ANCHOR_RIGHT;
+            } else if (f > 0) {
+                ok_after &= a[0] == PORT_ANCHOR_LEFT && a[1] == PORT_ANCHOR_RIGHT && a[2] == PORT_ANCHOR_RIGHT;
+            }
+        }
+        port_display_hud_stats(&passes, &groups, &changes1, &holds);
+        check(ok_hold, "windows that touch for one frame (one group, rule: centre) stay where they were in that frame");
+        check(ok_after && changes1 == changes0, "and no window changed its anchor from one frame to the next");
+    }
+
+    /* a real change: a window moves from the left third to the middle and stays: it follows one frame later */
+    {
+        PortAnchor seen[4];
+
+        for (f = 0; f < 4; f++) {
+            float x = f == 0 ? -250.0f : -40.0f;
+
+            port_display_set_pass(PORT_PASS_HUD);
+            p[0] = prim(x - 60, -20, x + 60, 20, 24, 24, 1);
+            port_display_hud_assign(p, 1, a);
+            seen[f] = a[0];
+        }
+        /* the window jumped (the box does not overlap its old place): it is a new prim on the screen and takes the rule at once */
+        check(seen[0] == PORT_ANCHOR_LEFT && seen[1] == PORT_ANCHOR_CENTER && seen[3] == PORT_ANCHOR_CENTER,
+              "a window that moves to another place takes its new anchor at once");
+        for (f = 0; f < 4; f++) {
+            port_display_set_pass(PORT_PASS_HUD);
+            if (f == 0) {
+                p[0] = prim(-250, -20, -50, 20, 24, 24, 1); /* centre -150: left */
+            } else {
+                p[0] = prim(-135, -20, 15, 20, 24, 24, 1); /* slid right, overlapping its old place: centre -60 is the middle */
+            }
+            port_display_hud_assign(p, 1, a);
+            seen[f] = a[0];
+        }
+        check(seen[0] == PORT_ANCHOR_LEFT && seen[1] == PORT_ANCHOR_LEFT && seen[2] == PORT_ANCHOR_CENTER && seen[3] == PORT_ANCHOR_CENTER,
+              "a window that slides into the middle and stays there is centred one frame later");
+    }
 
     /* frame generation leaves the HUD's projections alone (port_framegen.c make_interp): the display layer knows them by value */
     if (port_display_wide_factor() < 0.999f) {
