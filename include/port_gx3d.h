@@ -25,6 +25,7 @@ extern int port_gx3d_active; /* 1 while the current game frame is inside the tra
 void port_gx3d_begin_frame(int game_frame);
 int port_gx3d_dl_skip(void); /* PORT_DL_RANGE (diagnostic): 1 = leave this display list out */
 void port_gx3d_log(const char* fmt, ...);
+void port_texmtx_loaded(const f32* m, u32 id, int type); /* port_shadow_gx.c: called after every GXLoadTexMtxImm */
 /* Prints the decoded contents of a light object (Aurora's private layout, trace only). */
 void port_gx3d_log_lightobj(const char* what, const GXLightObj* obj, int id);
 
@@ -324,6 +325,7 @@ static inline void pgx_GXLoadTexMtxImm(f32 m[][4], u32 id, GXTexMtxType type)
                           m[1][0], m[1][1], m[1][2], m[1][3]);
     }
     GXLoadTexMtxImm(m, id, type);
+    port_texmtx_loaded(&m[0][0], id, (int)type); /* marks the shadow matrices for frame generation (port/src/port_shadow_gx.c) */
 }
 static inline void pgx_GXCopyTex(void* dest, GXBool clear)
 {

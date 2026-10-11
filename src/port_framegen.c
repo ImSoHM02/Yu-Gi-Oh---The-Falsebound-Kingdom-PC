@@ -131,8 +131,37 @@ typedef struct CamDelta {
     double rel_trans;
 } CamDelta;
 
+/*
+ * A shadow texture matrix: the matrix HSD loads for a receiver of a shadow map (tobj.c, TEX_COORD_SHADOW: the shadow camera's
+ * projection times its view, times the inverse of the current camera's view, so that it takes the receiver's view-space position to
+ * the shadow map's texture coordinates). It is an XF write in the post-transform texture matrix range (0x500..0x5FF) like the
+ * texture matrices of every UV scroll, so the stream does not tell it apart: the port marks it where the game computes it
+ * (port_shadow_gx.c, "notes" below) and the walker takes only the writes that carry a noted value.
+ *
+ * Why it is interpolated: the shadow map is rendered by a pass of the stream that is itself interpolated (the casters' model-view matrices
+ * and the shadow camera's projection are matrix writes), so an in-between frame draws the map as it looked between the two ticks, while
+ * the receivers looked it up with the matrix of the tick's end: the shadows slid and changed size against their monsters at every tick
+ * (port/docs/frame-rate.md, "Shadows"). The matrix is paired with the previous tick's like the others (kind, slot, draw that follows,
+ * occurrence) and interpolated linearly: it is the product of an orthographic or perspective projection, a view with a fixed rotation
+ * (the light's direction) and the inverse of the camera's view, each of which is linear in time over one tick up to second order terms
+ * (a fraction of a texel for what moves in a battle), and both end points are exact.
+ */
+typedef struct ShadowRec {
+    uint32_t off;    /* offset of the first data word in the stream */
+    uint32_t ctx;    /* hash of the draw that follows the write */
+    uint16_t slot;   /* XF address - 0x500 */
+    uint16_t occ;    /* how many writes with the same (slot, ctx) came before in the tick */
+    int32_t pair;    /* index of the same write in the previous tick, -1 */
+    uint8_t moving;  /* paired, different, and not a jump: interpolated at every present */
+    float v[12];     /* this tick's values as the game wrote them */
+    float a[12];     /* the previous tick's values (when paired) */
+} ShadowRec;
+
 typedef struct Tick {
     CamDelta cam;
+    ShadowRec* sh;
+    int nsh, shcap;
+    int nsh_moving;
     PtrRef* refs;
     int nrefs, refcap;
     uint8_t* data;       /* the commands, then the suffix that puts the matrix state right again */
@@ -164,6 +193,7 @@ typedef struct Walker {
     uint32_t vp_hash;
     uint32_t draw_no;    /* number of the next draw (the blocks of matrix writes) */
     int pend_start;
+    int sh_pend;         /* first shadow texture matrix write that waits for the draw that follows it */
     const char* fail;
     size_t fail_pos;
 } Walker;
@@ -414,6 +444,20 @@ static MatRec* tick_add_rec(Tick* t)
     return &t->mats[t->nmats++];
 }
 
+static ShadowRec* tick_add_shadow(Tick* t)
+{
+    ShadowRec* r;
+
+    if (t->nsh == t->shcap) {
+        t->shcap = t->shcap != 0 ? t->shcap * 2 : 64;
+        t->sh = (ShadowRec*)realloc(t->sh, (size_t)t->shcap * sizeof(ShadowRec));
+    }
+    r = &t->sh[t->nsh++];
+    memset(r, 0, sizeof(*r));
+    r->pair = -1;
+    return r;
+}
+
 static void tick_free(Tick* t)
 {
     free(t->data);
@@ -422,6 +466,7 @@ static void tick_free(Tick* t)
     free(t->paired);
     free(t->dd_off);
     free(t->refs);
+    free(t->sh);
     fg_blocks_free(&t->fg);
     memset(t, 0, sizeof(*t));
 }
@@ -477,11 +522,37 @@ static void walker_fail(Walker* w, const char* why, size_t pos)
     }
 }
 
+/* The values of the shadow texture matrices the game computed in this tick (port_framegen_note_shadow_mtx, called from the hook in
+ * port_shadow_gx.c where tobj.c loads one): the walker takes the post-transform texture matrix writes with exactly these values. */
+#define SHADOW_NOTES 64
+#define KIND_SHADOW 3 /* the occurrence counter's kind of a shadow texture matrix (KIND_POS, _NRM and _PROJ are 0, 1, 2) */
+static float g_shadow_notes[SHADOW_NOTES][12];
+static int g_shadow_nnotes;
+
+static int shadow_note_match(const float* v)
+{
+    int i;
+
+    for (i = 0; i < g_shadow_nnotes; i++) {
+        if (memcmp(g_shadow_notes[i], v, 12 * sizeof(float)) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Gives the matrix writes waiting for a draw the identity of that draw. */
 static void assign_ctx(Walker* w, Tick* t, uint32_t ctx)
 {
     int i;
 
+    for (i = w->sh_pend; i < t->nsh; i++) {
+        ShadowRec* s = &t->sh[i];
+
+        s->ctx = ctx;
+        s->occ = occ_next(KIND_SHADOW, s->slot, ctx);
+    }
+    w->sh_pend = t->nsh;
     for (i = w->pend_start; i < t->nmats; i++) {
         MatRec* r = &t->mats[i];
 
@@ -501,6 +572,25 @@ static void note_matrix(Walker* w, Tick* t, size_t pos, uint32_t addr, uint32_t 
     MatRec* r;
     uint32_t i;
 
+    if (addr >= 0x500 && addr < 0x600 && count == 12) {
+        /* a post-transform texture matrix: only the shadow matrices the game noted are of interest (UV transforms are not interpolated) */
+        float v[12];
+
+        if (g_shadow_nnotes == 0) {
+            return;
+        }
+        for (i = 0; i < 12; i++) {
+            v[i] = rdf(w->s + pos + 5 + 4 * i);
+        }
+        if (shadow_note_match(v)) {
+            ShadowRec* s = tick_add_shadow(t);
+
+            s->slot = (uint16_t)(addr - 0x500);
+            s->off = (uint32_t)(pos + 5);
+            memcpy(s->v, v, sizeof(v));
+        }
+        return;
+    }
     if (addr < 0x78 && count == 12 && addr % 12 == 0) {
         r = tick_add_rec(t);
         r->kind = KIND_POS;
@@ -656,6 +746,8 @@ static int walk_stream(Tick* t, const uint8_t* s, size_t n)
     w.s = s;
     w.n = n;
     t->nmats = 0;
+    t->nsh = 0;
+    t->nsh_moving = 0;
     t->ndd = 0;
     t->nrefs = 0;
     t->n_indx = 0;
@@ -971,6 +1063,7 @@ static double g_cam_rot = 30.0;    /* a camera that turns more than this many de
 static double g_cam_trans = 0.6;   /* ... or moves more than this fraction of the distance of what stands still */
 static int g_cam_enabled = 1;
 static int g_inst_enabled = 1;       /* PORT_FRAMEGEN_INST=0 pairs identical models by draw order only (the behaviour before 2026-10-11) */
+static int g_shadow_enabled = 1;     /* PORT_FRAMEGEN_SHADOW=0 leaves the shadow texture matrices at the tick's end value (the behaviour before 2026-10-11) */
 static double g_jump_scale = 4.0;    /* a change of scale by more than this factor is a jump */
 static int g_params_read;
 
@@ -1002,6 +1095,9 @@ static void read_params(void)
     }
     if ((v = getenv("PORT_FRAMEGEN_INST")) != NULL) {
         g_inst_enabled = atoi(v) != 0;
+    }
+    if ((v = getenv("PORT_FRAMEGEN_SHADOW")) != NULL) {
+        g_shadow_enabled = atoi(v) != 0; /* 0: the shadow texture matrices keep the tick's value in every present (the behaviour before 2026-10-11) */
     }
     if ((v = getenv("PORT_FRAMEGEN_INST_AMB")) != NULL) { /* "<relative>[,<absolute per sampled write>]": when another match counts as nearly as good */
         double rel = -1.0, ab = -1.0;
@@ -1877,6 +1973,164 @@ static void pair_ticks(Tick* cur, Tick* prev, uint32_t** tabp, size_t* tabsizep)
 
 /* Appends to the stream the last write of every matrix slot whose last write is interpolated, unchanged, so that the matrix
  * memory Aurora is left with after the replay is the one the live frame would leave. */
+/* ---- shadow texture matrices ----------------------------------------------------------------------------------------------- */
+
+/* Length of the linear part of the s or t row of a 3x4 texture matrix (the scale of the shadow map as the receiver sees it). */
+static double shadow_row_norm(const float* m, int row)
+{
+    double x = m[row * 4], y = m[row * 4 + 1], z = m[row * 4 + 2];
+
+    return sqrt(x * x + y * y + z * z);
+}
+
+/* The matrix at `alpha` (0 = the previous tick's, 1 = this tick's). */
+static void shadow_eval(const ShadowRec* r, double alpha, float* out)
+{
+    int k;
+
+    for (k = 0; k < 12; k++) {
+        out[k] = alpha >= 1.0 ? r->v[k] : alpha <= 0.0 ? r->a[k] : (float)((double)r->a[k] + ((double)r->v[k] - (double)r->a[k]) * alpha);
+    }
+}
+
+/* Writes the matrices that move into the tick's stream at `alpha` (1 writes the game's own values back). */
+static void shadow_patch(Tick* t, double alpha)
+{
+    int i, k;
+
+    for (i = 0; i < t->nsh; i++) {
+        const ShadowRec* r = &t->sh[i];
+        float out[12];
+
+        if (r->moving) {
+            shadow_eval(r, alpha, out);
+            for (k = 0; k < 12; k++) {
+                wrf(t->data + r->off + 4 * k, out[k]);
+            }
+        }
+    }
+}
+
+/*
+ * Pairs the tick's shadow texture matrices with the previous tick's and decides which of them move. A write is paired by what it is (its
+ * slot and the draw that follows it, as the matrices are); every write that carries the same value takes the partner of the first one that
+ * found one, so that the receivers of one shadow all move the same way (the draw that follows a write is not stable for every mesh: a mesh that
+ * is drawn in one tick only would otherwise keep the old matrix). A pair is not interpolated when it is identical, not finite, or when the
+ * shadow map's scale changed by more than a quarter in one tick (the shadow camera's projection is refused as a jump by the same rule, and a
+ * map drawn with the tick's projection must be read with the tick's matrix).
+ */
+static void pair_shadow(Tick* cur, const Tick* prev)
+{
+    int i, j, np = 0, nd = 0;
+    uint32_t mask = 0;
+    int32_t* tab = NULL;
+    int32_t dpair[32]; /* per distinct value of this tick (the first 32): the previous tick's write it takes its partner from, -1 none */
+    int dfirst[32];
+
+    cur->nsh_moving = 0;
+    for (i = 0; i < cur->nsh; i++) {
+        cur->sh[i].pair = -1;
+        cur->sh[i].moving = 0;
+    }
+    if (!g_shadow_enabled || cur->nsh == 0 || prev == NULL || !prev->valid || prev->nsh == 0) {
+        return;
+    }
+    mask = 64;
+    while (mask < (uint32_t)prev->nsh * 2) {
+        mask *= 2;
+    }
+    tab = (int32_t*)malloc(mask * sizeof(int32_t));
+    if (tab == NULL) {
+        return;
+    }
+    for (i = 0; i < (int)mask; i++) {
+        tab[i] = -1;
+    }
+    mask--;
+    for (i = 0; i < prev->nsh; i++) {
+        const ShadowRec* p = &prev->sh[i];
+        uint32_t k = (key_hash(KIND_SHADOW, p->slot, p->ctx) ^ (uint32_t)p->occ * 2654435761u) & mask;
+
+        while (tab[k] >= 0) {
+            k = (k + 1) & mask;
+        }
+        tab[k] = i;
+    }
+    for (i = 0; i < cur->nsh; i++) {
+        ShadowRec* r = &cur->sh[i];
+        uint32_t k = (key_hash(KIND_SHADOW, r->slot, r->ctx) ^ (uint32_t)r->occ * 2654435761u) & mask;
+
+        while (tab[k] >= 0) {
+            const ShadowRec* p = &prev->sh[tab[k]];
+
+            if (p->slot == r->slot && p->ctx == r->ctx && p->occ == r->occ) {
+                r->pair = tab[k];
+                break;
+            }
+            k = (k + 1) & mask;
+        }
+        np += r->pair >= 0;
+    }
+    free(tab);
+    if (np == 0) {
+        return;
+    }
+    /* one partner per distinct value */
+    for (i = 0; i < cur->nsh; i++) {
+        const ShadowRec* r = &cur->sh[i];
+        int d;
+
+        for (d = 0; d < nd; d++) {
+            if (memcmp(cur->sh[dfirst[d]].v, r->v, sizeof(r->v)) == 0) {
+                break;
+            }
+        }
+        if (d == nd) {
+            if (nd == 32) {
+                continue; /* more than 32 distinct matrices in a tick: the rest keeps its own pairing */
+            }
+            dfirst[nd] = i;
+            dpair[nd++] = -1;
+        }
+        if (dpair[d] < 0 && r->pair >= 0) {
+            dpair[d] = r->pair;
+        }
+    }
+    for (i = 0; i < cur->nsh; i++) {
+        ShadowRec* r = &cur->sh[i];
+        const ShadowRec* p;
+        int d, ok = 1;
+        double n0a, n1a, n0b, n1b;
+
+        for (d = 0; d < nd; d++) {
+            if (memcmp(cur->sh[dfirst[d]].v, r->v, sizeof(r->v)) == 0) {
+                r->pair = dpair[d];
+                break;
+            }
+        }
+        if (r->pair < 0) {
+            continue;
+        }
+        p = &prev->sh[r->pair];
+        memcpy(r->a, p->v, sizeof(r->a));
+        if (memcmp(r->a, r->v, sizeof(r->v)) == 0) {
+            continue; /* did not change */
+        }
+        for (j = 0; j < 12; j++) {
+            if (!(fabsf(r->a[j]) < 1e30f) || !(fabsf(r->v[j]) < 1e30f)) {
+                ok = 0;
+            }
+        }
+        n0a = shadow_row_norm(r->a, 0), n1a = shadow_row_norm(r->a, 1);
+        n0b = shadow_row_norm(r->v, 0), n1b = shadow_row_norm(r->v, 1);
+        if (ok && n0a > 0 && n1a > 0 && n0b > 0 && n1b > 0 && fabs(n0a - n0b) <= 0.25 * (n0a > n0b ? n0a : n0b) &&
+            fabs(n1a - n1b) <= 0.25 * (n1a > n1b ? n1a : n1b)) {
+            r->moving = 1;
+            cur->nsh_moving++;
+        }
+    }
+}
+
 static void build_suffix(Tick* t)
 {
     int last[KIND_COUNT][32];
@@ -1905,6 +2159,32 @@ static void build_suffix(Tick* t)
             }
             from = t->mats[idx].off - 5;
             len = 5 + (size_t)t->mats[idx].nwords * 4;
+            tick_reserve(t, t->size + len);
+            memcpy(t->data + t->size, t->data + from, len);
+            t->size += len;
+        }
+    }
+    {
+        /* the last shadow texture matrix of every slot, when the replay patched it */
+        int lastsh[256];
+
+        for (j = 0; j < 256; j++) {
+            lastsh[j] = -1;
+        }
+        for (i = 0; i < t->nsh; i++) {
+            if (t->sh[i].slot < 256) {
+                lastsh[t->sh[i].slot] = i;
+            }
+        }
+        for (j = 0; j < 256; j++) {
+            int idx = lastsh[j];
+            size_t from, len;
+
+            if (idx < 0 || !t->sh[idx].moving) {
+                continue;
+            }
+            from = t->sh[idx].off - 5;
+            len = 5 + 12 * 4;
             tick_reserve(t, t->size + len);
             memcpy(t->data + t->size, t->data + from, len);
             t->size += len;
@@ -1983,6 +2263,25 @@ typedef struct Framegen {
 } Framegen;
 
 static Framegen g;
+
+/* Called by the hook where tobj.c loads a shadow texture matrix (port_shadow_gx.c) right after the load: `m` are its 12 floats. Only a held tick
+ * keeps them (the walker takes the writes of the stream that carry one of these values). */
+void port_framegen_note_shadow_mtx(const float* m)
+{
+    int i;
+
+    if (!g.holding || !g_shadow_enabled) {
+        return;
+    }
+    for (i = 0; i < g_shadow_nnotes; i++) {
+        if (memcmp(g_shadow_notes[i], m, 12 * sizeof(float)) == 0) {
+            return;
+        }
+    }
+    if (g_shadow_nnotes < SHADOW_NOTES) {
+        memcpy(g_shadow_notes[g_shadow_nnotes++], m, 12 * sizeof(float));
+    }
+}
 
 static void read_env(void)
 {
@@ -2430,7 +2729,9 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
         g.cur->stream_size = 0;
         g.cur->size = 0;
         g.cur->nmats = 0;
+        g.cur->nsh = 0;
         g.cur->valid = 0;
+        g_shadow_nnotes = 0;
     } else {
         g.cur->size = g.cur->stream_size; /* the old suffix goes; the stream keeps growing */
     }
@@ -2606,6 +2907,9 @@ void port_framegen_tick_end(int allow_interp)
         uint64_t pp0 = port_clock_ns();
 
         pair_ticks(t, g.prev, &g.tab, &g.tabsize);
+        if (!t->cut) {
+            pair_shadow(t, g.prev);
+        }
         g.prep_pair_sum += (double)(port_clock_ns() - pp0) * 1e-6;
     } else {
         int i;
@@ -2640,6 +2944,15 @@ void port_framegen_tick_end(int allow_interp)
                t->mot_dt_avg, t->mot_dt_max, t->mot_rot_max, t->cam.ok ? "moved" : "still or not found", t->cam.inliers, t->cam.samples,
                t->cam.rot_deg, t->cam.rel_trans,
                t->cut ? ", CUT" : "", g.interp_ok ? "" : ", not interpolated", t->walk_ok ? "" : ", WALK FAILED");
+        if (t->nsh > 0 || g_shadow_nnotes > 0) {
+            int paired = 0, i;
+
+            for (i = 0; i < t->nsh; i++) {
+                paired += t->sh[i].pair >= 0;
+            }
+            printf("[framegen] tick %d shadow texture matrices: %d noted by the game, %d writes, %d paired, %d moving\n", g.game_frame,
+                   g_shadow_nnotes, t->nsh, paired, t->nsh_moving);
+        }
     }
 }
 
@@ -2651,7 +2964,7 @@ static void patch_stream(double alpha)
     CamEval ce;
     int i;
 
-    if (t->npaired == 0 && !g.patched) {
+    if (t->npaired == 0 && t->nsh_moving == 0 && !g.patched) {
         return;
     }
     if (alpha >= 1.0 - 1e-5 || !g.interp_ok) {
@@ -2664,10 +2977,13 @@ static void patch_stream(double alpha)
                     wrf(t->data + r->off + 4 * k, r->v[k]);
                 }
             }
+            shadow_patch(t, 1.0);
             g.patched = 0;
         }
         return;
     }
+    shadow_patch(t, alpha);
+    g.stats.patched += (uint64_t)t->nsh_moving;
     cam_eval_at(&t->cam, alpha, &ce);
     for (i = 0; i < t->npaired; i++) {
         int idx = t->paired[i];
@@ -3159,6 +3475,55 @@ int port_framegen_test_camera(const uint8_t* prev, uint32_t pn, const uint8_t* c
             break;
         }
     }
+    tick_free(&a);
+    tick_free(&b);
+    return 1;
+}
+
+/* ---- test hook: shadow texture matrices (port_selftest_framegen.c) --------------------------------------------------------- */
+
+int port_framegen_test_shadow(const uint8_t* prev, uint32_t pn, const float* notes_prev, int nprev, const uint8_t* cur, uint32_t cn,
+                              const float* notes_cur, int ncur, double alpha, int which, PortFramegenShadowTest* out)
+{
+    Tick a, b;
+    int ok, i, k, enabled = g_shadow_enabled;
+
+    read_params();
+    memset(&a, 0, sizeof(a));
+    memset(&b, 0, sizeof(b));
+    memset(out, 0, sizeof(*out));
+    g_shadow_nnotes = nprev < SHADOW_NOTES ? nprev : SHADOW_NOTES;
+    memcpy(g_shadow_notes, notes_prev, (size_t)g_shadow_nnotes * 12 * sizeof(float));
+    ok = walk_stream(&a, prev, pn);
+    a.valid = ok;
+    g_shadow_nnotes = ncur < SHADOW_NOTES ? ncur : SHADOW_NOTES;
+    memcpy(g_shadow_notes, notes_cur, (size_t)g_shadow_nnotes * 12 * sizeof(float));
+    ok = ok && walk_stream(&b, cur, cn);
+    g_shadow_nnotes = 0;
+    if (!ok) {
+        tick_free(&a);
+        tick_free(&b);
+        return 0;
+    }
+    b.data = (uint8_t*)malloc(cn);
+    memcpy(b.data, cur, cn);
+    b.cap = b.size = b.stream_size = cn;
+    pair_shadow(&b, &a);
+    out->writes = b.nsh;
+    out->prev_writes = a.nsh;
+    for (i = 0; i < b.nsh; i++) {
+        out->paired += b.sh[i].pair >= 0;
+        out->moving += b.sh[i].moving;
+    }
+    shadow_patch(&b, alpha);
+    if (which >= 0 && which < b.nsh) {
+        for (k = 0; k < 12; k++) {
+            out->at_alpha[k] = rdf(b.data + b.sh[which].off + 4 * k);
+        }
+    }
+    shadow_patch(&b, 1.0);
+    out->restored = memcmp(b.data, cur, cn) == 0;
+    g_shadow_enabled = enabled;
     tick_free(&a);
     tick_free(&b);
     return 1;

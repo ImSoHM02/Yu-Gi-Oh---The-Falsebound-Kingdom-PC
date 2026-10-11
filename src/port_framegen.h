@@ -59,6 +59,10 @@ void port_GXDrawDone(void);
 /* 1 while a tick is held back (the game is between port_framegen_tick_begin and port_framegen_tick_end). */
 int port_framegen_holding(void);
 
+/* The game has just loaded a shadow texture matrix (port_shadow_gx.c, called through the GXLoadTexMtxImm wrapper): `m` are its 12 floats. The
+ * walker takes the writes of the tick's stream that carry such a value and interpolates them with the shadow pass. */
+void port_framegen_note_shadow_mtx(const float* m);
+
 typedef struct PortFramegenStats {
     uint64_t ticks;        /* ticks held back and presented by this layer */
     uint64_t presents;     /* frames presented by it */
@@ -120,6 +124,17 @@ typedef struct PortFramegenCamTest {
  * motion) and the interpolated value of the `rec`-th position matrix of the second stream at `alpha`. Returns 0 if a stream cannot be walked. */
 int port_framegen_test_camera(const uint8_t* prev, uint32_t pn, const uint8_t* cur, uint32_t cn, int camera, double alpha, int rec,
                               PortFramegenCamTest* out);
+
+typedef struct PortFramegenShadowTest {
+    int writes, prev_writes; /* shadow texture matrix writes the walker took from the second / the first stream */
+    int paired, moving;      /* of the second stream's: paired with the first's, interpolated */
+    float at_alpha[12];      /* the `which`-th write of the second stream as a replay at `alpha` writes it */
+    int restored;            /* patching at alpha 1 gives the second stream back byte for byte */
+} PortFramegenShadowTest;
+/* Shadow texture matrices on small synthetic streams: `notes_*` are the values (12 floats each) the game "noted" as shadow matrices while it built each
+ * stream (port_framegen_note_shadow_mtx). Returns 0 if a stream cannot be walked. */
+int port_framegen_test_shadow(const uint8_t* prev, uint32_t pn, const float* notes_prev, int nprev, const uint8_t* cur, uint32_t cn,
+                              const float* notes_cur, int ncur, double alpha, int which, PortFramegenShadowTest* out);
 
 /* The matching of identical models on small synthetic streams (port_selftest_framegen.c): walks both streams, pairs, and reports for the
  * position matrix writes of the second stream, in stream order, the index (among the position writes of the first stream) of the one each was
