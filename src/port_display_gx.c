@@ -359,8 +359,6 @@ void port_display_gx_frame(int game_frame, int wide, int hud_edges)
  * too. Step 3 needs the whole pass in view, so on a widescreen display gxstate_host.c keeps the prims of the HUD pass and draws
  * them together (port_display_hud_defer, _assign, _apply; port_hud_barrier.h says what flushes them early).
  */
-static Cluster g_prev[MAX_CLUSTERS]; /* the clusters of the previous batch: only for a little hysteresis */
-static int g_prev_n;
 static int g_hud_index; /* prims of the current HUD pass so far (trace) */
 
 /* The clusters (box in HUD units, anchor) of the HUD pass being drawn and of the one before it: the mouse asks where a window of
@@ -583,7 +581,12 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
         Kind k = prim_kind(&prims[i], &why[i]);
 
         box_of[i] = -1;
-        if (k == KIND_FILL) {
+        if (prims[i].track) {
+            /* placed over a 3D object by the game's own projection (focal length 633: the centre mapping): it follows the widened 3D
+             * view, so it is not anchored and not grouped (it moves with the camera and would change its group's anchor) */
+            out[i] = PORT_ANCHOR_TRACK;
+            why[i] = "over a 3D object";
+        } else if (k == KIND_FILL) {
             out[i] = PORT_ANCHOR_STRETCH;
         } else if (k == KIND_PICTURE) {
             out[i] = PORT_ANCHOR_CENTER;
@@ -601,6 +604,9 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
         for (i = 0; i < n; i++) {
             if (box_of[i] >= 0) {
                 why[i] = !G.edges ? "hud centered" : "composed screen";
+            }
+            if (prims[i].track) {
+                out[i] = PORT_ANCHOR_CENTER; /* as everything else on a centred screen */
             }
         }
     } else {
@@ -656,12 +662,12 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
             int previous = -1;
             float best = 0.0f;
 
-            for (j = 0; j < g_prev_n; j++) {
-                float o = overlap_area(&next[i].b, &g_prev[j].b);
+            for (j = 0; j < g_pass_last_n; j++) { /* the same window in the previous frame: a little hysteresis */
+                float o = overlap_area(&next[i].b, &g_pass_last[j].b);
 
                 if (o > best) {
                     best = o;
-                    previous = (int)g_prev[j].anchor;
+                    previous = (int)g_pass_last[j].anchor;
                 }
             }
             next[i].anchor = anchor_rule(&next[i].b, previous);
@@ -680,8 +686,6 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
             }
         }
         note_anchor_changes(next, next_n);
-        memcpy(g_prev, next, sizeof(next[0]) * (size_t)next_n);
-        g_prev_n = next_n;
         for (i = 0; i < next_n && g_pass_now_n < MAX_CLUSTERS; i++) {
             g_pass_now[g_pass_now_n++] = next[i];
         }

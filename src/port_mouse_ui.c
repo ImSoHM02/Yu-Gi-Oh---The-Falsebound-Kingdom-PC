@@ -41,6 +41,7 @@
 
 #include "port_debug.h"
 #include "port_display_gx.h"
+#include "port_hud_barrier.h"
 #include "port_mouse.h"
 #include "port_mouse_game.h"
 
@@ -466,6 +467,9 @@ void port_battle_marker_note(s32 side, s32 mon, s32 x, s32 y)
 {
     Marker* m;
 
+    /* The marker fn_800B2ACC just drew (64 by 64 around the point the game projected with focal length 633: the centre mapping of
+     * the widened 3D view) follows its monster instead of taking a HUD anchor; the pointer maps it the same way (marker_anchor). */
+    port_hud_track_last_prim((float)(x - 0x20), (float)(y - 0x20), (float)(x + 0x20), (float)(y + 0x20));
     if (g_mk_now_n >= MAX_MARKERS) {
         return;
     }
@@ -501,10 +505,9 @@ static void ui_battle(const PortMouseView* v, PortUiResult* r)
 
         for (i = 0; i < g_mk_n; i++) {
             const Marker* m = &g_mk[i];
-            const Rect marker = { m->cx - 32.0f, m->cy - 32.0f, 64.0f, 64.0f };
             float sx, sy, d;
 
-            pointer_screen(v, rect_anchor(&marker), &sx, &sy);
+            pointer_screen(v, PORT_ANCHOR_TRACK, &sx, &sy); /* markers follow the 3D view (port_battle_marker_note) */
             d = fmaxf(fabsf(sx - m->cx), fabsf(sy - m->cy));
             if (d <= 56.0f && d < best) {
                 best = d;
@@ -825,11 +828,7 @@ int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy,
     *side = g_mk_now[i].side;
     *mon = g_mk_now[i].mon;
     *cx = g_mk_now[i].cx;
-    {
-        const Rect marker = { g_mk_now[i].cx - 32.0f, g_mk_now[i].cy - 32.0f, 64.0f, 64.0f };
-
-        *anchor = (int)rect_anchor(&marker);
-    }
+    *anchor = (int)PORT_ANCHOR_TRACK; /* markers follow the 3D view (port_battle_marker_note) */
     *cy = g_mk_now[i].cy;
     return 1;
 }

@@ -17,6 +17,9 @@ extern "C" {
 
 extern int port_hud_pending;       /* prims are waiting (port_display_gx.c) */
 void port_hud_flush_deferred(void); /* draws them (gxstate_host.c) */
+/* The prim waiting last is the one with this box (HUD units): it was drawn over a 3D object (a battle target marker), so it follows
+ * the 3D view instead of being anchored (PortHudPrim.track). Nothing happens when the last prim has another box or nothing waits. */
+void port_hud_track_last_prim(float x0, float y0, float x1, float y1);
 
 static inline void port_hud_barrier(void)
 {

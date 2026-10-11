@@ -364,6 +364,19 @@ void port_hud_flush_deferred(void)
     g_defer_used = 0;
 }
 
+void port_hud_track_last_prim(float x0, float y0, float x1, float y1)
+{
+    PortHudPrim* p;
+
+    if (g_defer_prim_count == 0) {
+        return;
+    }
+    p = &g_defer_info[g_defer_prim_count - 1];
+    if (p->x0 == x0 && p->y0 == y0 && p->x1 == x1 && p->y1 == y1) {
+        p->track = 1;
+    }
+}
+
 /* Batches drawn through the deferral and the prims in them (for the status line). */
 void port_hud_defer_stats(unsigned* flushes, unsigned* prims)
 {

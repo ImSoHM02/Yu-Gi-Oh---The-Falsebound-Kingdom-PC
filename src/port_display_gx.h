@@ -58,6 +58,7 @@ typedef struct PortHudPrim {
     int tex_kind;         /* 0 none, 1 file texture, 2 EFB copy (the snapshot and the scratch targets) */
     int pos_mtx;          /* position matrix index (0 view, 1 identity, 2 flipped) */
     const void* caller;   /* return address of the draw call */
+    int track;            /* drawn over a 3D object (a battle target marker): follows the 3D view (TRACK), never in a group */
 } PortHudPrim;
 
 /* Called around fn_800A0C3C for every prim drawn at once in a pass (anchoring applies to the HUD pass; the others are traced). */
