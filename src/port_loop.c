@@ -52,6 +52,7 @@
 #include "port_debug.h"
 #include "port_display.h"
 #include "port_display_gx.h"
+#include "port_flight.h"
 #include "port_framegen.h"
 #include "port_input.h"
 #include "port_menu.h"
@@ -403,6 +404,7 @@ int port_loop_pump_events(void)
     for (; event != NULL && event->type != AURORA_NONE; ++event) {
         port_display_handle_event(event); /* Alt+Enter / F11, window moves and resizes */
         port_menu_handle_event(event);    /* the menu's toggle key */
+        port_flight_handle_event(event);  /* the flight recorder's save key */
         port_mouse_handle_event(event);   /* the pointer leaving the window */
         switch (event->type) {
         case AURORA_EXIT:
@@ -470,6 +472,7 @@ int port_run_game(const PortRunOptions* opt)
         int disc;
         int paused;
         int held;               /* frame generation: this tick's GX commands are held back and presented by port_framegen.c */
+        uint64_t live_t0 = 0;   /* the live path's frame started (flight recorder timing) */
         int plain_frame = 1;    /* the tick is a normal game frame (not the pause or disc error screens): interpolation is allowed */
         u32 start_retrace;
         u32 elapsed;
@@ -503,6 +506,7 @@ int port_run_game(const PortRunOptions* opt)
          * is started by the presents (port_framegen.c). At 30 Hz the tick draws live exactly as it always did. */
         held = port_framegen_tick_begin(game_frame, g_sys.cur_scene, g_sys.min_retraces);
         if (!held) {
+            live_t0 = port_clock_ns();
             if (!aurora_begin_frame()) {
                 /* Window minimised or Aurora paused: the game does not advance. */
                 port_sleep_until_ns(port_clock_ns() + 8000000ull);
@@ -682,8 +686,21 @@ int port_run_game(const PortRunOptions* opt)
             port_framegen_present_first();
             port_framegen_wait_arm(1);
         } else {
+            {
+                /* The live 30 Hz path: the game's picture is complete in Aurora's frame; the flight recorder (off by default) takes its copy. */
+                PortFlightPresent fp;
+
+                memset(&fp, 0, sizeof(fp));
+                fp.tick = (uint32_t)game_frame;
+                fp.index_in_tick = -1;
+                fp.alpha = 1.0f;
+                fp.path = 0;
+                fp.t_start_ns = live_t0;
+                port_flight_present_stream_end(&fp);
+            }
             port_menu_frame_draw(game_frame); /* the ImGui menu: drawn by Aurora on the swapchain after the game's picture, outside the GX state */
             aurora_end_frame();
+            port_flight_present_end(port_clock_ns() - live_t0);
             port_menu_frame_end();
         }
         TRACE0("after end_frame");

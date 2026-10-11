@@ -54,6 +54,7 @@
 #include "port_card.h"
 #include "effect_modules.h"
 #include "port_display.h"
+#include "port_flight.h"
 #include "port_framegen.h"
 #include "port_input.h"
 #include "port_loop.h"
@@ -137,6 +138,7 @@ int main(int argc, char* argv[])
     port_input_define_settings();
     port_mouse_define_settings();
     port_menu_define_settings();
+    port_flight_define_settings();
     port_mods_define_settings();
     port_effects_define_settings();
     for (i = 1; i + 1 < argc; i++) {
@@ -325,6 +327,7 @@ int main(int argc, char* argv[])
     port_mouse_init(); /* the mouse layer, just below the PAD layer (mouse.md) */
     port_mouse_set_hermetic(input_script != NULL || port_autoplay_active()); /* a scripted run takes only injected mouse events */
     port_menu_init();
+    port_flight_init(); /* the flight recorder's GPU task (it records only when dev.flight_enabled is on) */
 
     if (disc == NULL || !aurora_dvd_open(disc)) {
         fprintf(stderr, "Cannot open the game disc image%s%s. Pass --disc <GYFEA4 image> or set YUGIOH_DISC.\n",
@@ -337,6 +340,7 @@ int main(int argc, char* argv[])
     OSInit();
 
     code = port_run_game(&opt);
+    port_flight_shutdown(); /* before the menu and Aurora: waits for the render thread */
     port_mouse_shutdown();
     port_menu_shutdown();
     port_mods_shutdown();

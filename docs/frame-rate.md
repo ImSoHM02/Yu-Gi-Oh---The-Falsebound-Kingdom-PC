@@ -276,6 +276,7 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_FRAMEGEN_JUMP_TRANS`, `_JUMP_ROT`, `_JUMP_SCALE` | the jump thresholds (0.35, 100 degrees, 4) |
 | `PORT_FRAMEGEN_CAM=0\|1`, `_CAM_ROT`, `_CAM_TRANS` | the camera's motion on and off (the old per-matrix judgement), and the cut limits (30 degrees, 0.6 of the scene's distance) |
 | `PORT_FRAMEGEN_TRACE=3` | also the clusters of `(R, c)` the camera estimate finds in the sample (what stands still, what moves with the camera, what is far) |
+| the flight recorder (`flight-recorder.md`) | **a recorder for exactly what was presented**: the last N seconds of every presented frame (interpolated ones included) with the pairing of every tick (which write was paired with which, interpolated, stepped or refused, the draw order, the matrices of both ticks) and the timing of each present; F10 saves it, `port/tools/flight_view.py` measures flicker and reports pairing swaps of identical models. Developer tab, off by default |
 | `PORT_DISPLAY_HZ=<hz>` | overrides the display's refresh for the cap and for `display` (tests: lifts the cap on a slower monitor) |
 | `PORT_TRACE_DISPLAY=1` | prints the refresh of the display the window is on when it changes |
 | `PORT_TRACE_GX3D=<first>-<last>`, `PORT_DL_RANGE=<first>-<last>` (with `PORT_DL_FRAME`) | the GX state trace of those game frames, with texture, array and display-list hashes; and a bisect that draws only those display lists of each frame (`lighting.md`, `model-archives.md`) |
@@ -290,7 +291,7 @@ launcher), `story_shots.py` (story script plus in-between screenshots, `--live` 
 `port/src/port_framegen.c/.h` (everything above), `port_fifo_tap.cpp` (the three Aurora functions), `port_selftest_framegen.c`,
 `port_loop.c` (the tick calls, `port_loop_pump_events`, the summary), `sdk_vi.c` (the wait), `port/include/dolphin/gx.h` (`GXDrawDone` redirect),
 `port_display.c` (the display's refresh, VSync for `display` and for fullscreen), `port_menu.cpp` (the Enhancements tab), `port_screenshot.c` (`PORT_SHOT_DELAY_MS`),
-`gx3d_trace.c`, `compat.c`, `port_display_gx.c` and `port_gx3d.h` (trace additions), `src/sysdolphin/baselib/pobj.c` (the shape-animation byte order, `#ifdef TARGET_PC`).
+`gx3d_trace.c`, `compat.c`, `port_display_gx.c` and `port_gx3d.h` (trace additions), the flight recorder's hooks (`flight_publish_tick` and the call in `do_present`; `MatRec` gained `cand` and `why`, which only record what `pair_ticks` decided), `port_flight*.cpp`, `src/sysdolphin/baselib/pobj.c` (the shape-animation byte order, `#ifdef TARGET_PC`).
 
 ## State and open points (2026-10-09)
 

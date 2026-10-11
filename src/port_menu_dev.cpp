@@ -219,6 +219,8 @@ void draw_developer_tab()
         }
     }
 
+    draw_flight_section();
+
     section("Trace switches (this session only, never saved)");
     ImGui::TextDisabled("Each switch is the PORT_* environment variable of the same name; a value set here lasts until the game exits.");
     for (int i = 0; i < PORT_DBG_COUNT; i++) {

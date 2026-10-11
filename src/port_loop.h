@@ -63,6 +63,8 @@ int port_selftest_tpl(void);
 int port_selftest_display(void);
 /* The frame generation part: interpolation math, command stream walk and pairing (port_selftest_framegen.c). */
 int port_selftest_framegen(void);
+/* The flight recorder: the ring and the writer without a GPU, then real frames through the GPU capture (port_selftest_flight.c). */
+int port_selftest_flight(void);
 /* The input part (port_selftest_input.c) and the host audio part (port_selftest_snd.cpp). */
 int port_selftest_input(void);
 int port_selftest_mouse(void); /* port_selftest_mouse.c */

@@ -36,6 +36,7 @@
 
 #include "port_debug.h"
 #include "port_display.h"
+#include "port_flight.h"
 #include "port_hud_barrier.h"
 #include "port_loop.h"
 #include "port_menu.h"
@@ -95,6 +96,8 @@ typedef struct MatRec {
     uint8_t kind;
     uint8_t nwords;  /* data words */
     int32_t pair;    /* index of the same write in the previous tick, -1 */
+    int32_t cand;    /* the flight recorder's copy of `pair` as it was found, before a jump or a cut took it away */
+    uint8_t why;     /* flight recorder: why pair was taken away: 1 the motion looked like a jump, 2 the tick was a cut, 3 the tick was not interpolated */
     float v[12];     /* the values as the game wrote them */
 } MatRec;
 
@@ -413,6 +416,7 @@ static MatRec* tick_add_rec(Tick* t)
     }
     memset(&t->mats[t->nmats], 0, sizeof(MatRec));
     t->mats[t->nmats].pair = -1;
+    t->mats[t->nmats].cand = -1;
     memset(&t->it[t->nmats], 0, sizeof(Interp));
     return &t->mats[t->nmats++];
 }
@@ -1614,6 +1618,8 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
             }
             k = (k + 1) & mask;
         }
+        r->cand = r->pair;
+        r->why = 0;
         cur->pairs += r->pair >= 0;
     }
     /* the camera's own motion, then every object judged by its motion on top of it */
@@ -1624,6 +1630,7 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
             cur->cut = 1;
             for (i = 0; i < cur->nmats; i++) {
                 cur->mats[i].pair = -1;
+                cur->mats[i].why = 2;
                 cur->it[i].mode = 0;
             }
             cur->moving = 0;
@@ -1684,6 +1691,7 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
                     jumped_ctx[njc++] = r->ctx;
                 }
                 r->pair = -1;
+                r->why = 1;
             } else if (ok) {
                 cur->moving++;
                 if (g_trace_level >= 2) {
@@ -1697,6 +1705,7 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
         cur->cut = 1;
         for (i = 0; i < cur->nmats; i++) {
             cur->mats[i].pair = -1;
+            cur->mats[i].why = 2;
             cur->it[i].mode = 0;
         }
         cur->moving = 0;
@@ -1728,6 +1737,7 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
         if (refused) {
             cur->jumps++;
             r->pair = -1;
+            r->why = 1;
             continue;
         }
         a = prev->mats[r->pair].v;
@@ -1756,6 +1766,7 @@ static void pair_ticks(Tick* cur, const Tick* prev, uint32_t** tabp, size_t* tab
         if (jump) {
             cur->jumps++;
             r->pair = -1;
+            r->why = 1;
         } else if (ok) {
             cur->moving++;
         }
@@ -2349,6 +2360,87 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
     return 1;
 }
 
+/*
+ * The flight recorder (port_flight.h): the tick's matrix writes with how they were paired with the previous tick's. Only built when the
+ * recorder is on. Reads the pairing's results; changes nothing in it.
+ */
+static PortFlightMat* g_flight_mats;
+static int g_flight_cap;
+
+static void flight_publish_tick(Tick* t)
+{
+    PortFlightTick ft;
+    int i;
+
+    if (!port_flight_wants_meta()) {
+        return;
+    }
+    if (t->nmats > g_flight_cap) {
+        g_flight_cap = t->nmats + 1024;
+        g_flight_mats = (PortFlightMat*)realloc(g_flight_mats, (size_t)g_flight_cap * sizeof(PortFlightMat));
+        if (g_flight_mats == NULL) {
+            g_flight_cap = 0;
+            return;
+        }
+    }
+    for (i = 0; i < t->nmats; i++) {
+        const MatRec* r = &t->mats[i];
+        const Interp* it = &t->it[i];
+        PortFlightMat* m = &g_flight_mats[i];
+        int status;
+
+        memset(m, 0, sizeof(*m));
+        m->order = (uint32_t)i;
+        m->ctx = r->ctx;
+        m->slot = r->slot;
+        m->occ = r->occ;
+        m->kind = r->kind;
+        m->nwords = r->nwords;
+        m->pair = r->cand;
+        memcpy(m->v, r->v, sizeof(m->v));
+        if (r->cand >= 0 && g.prev != NULL && r->cand < g.prev->nmats) {
+            memcpy(m->a, g.prev->mats[r->cand].v, sizeof(m->a));
+        }
+        if (!g.interp_ok || r->why == 3) {
+            status = PORT_FLIGHT_ST_NOINTERP;
+        } else if (t->cut || r->why == 2) {
+            status = PORT_FLIGHT_ST_CUT;
+        } else if (r->why == 1) {
+            status = PORT_FLIGHT_ST_REFUSED;
+        } else if (r->cand < 0) {
+            status = PORT_FLIGHT_ST_UNPAIRED;
+        } else if (it->mode == 0) {
+            status = PORT_FLIGHT_ST_STILL;
+        } else if (it->mode == 1) {
+            status = PORT_FLIGHT_ST_LERP;
+        } else if (it->mode == 4) {
+            status = PORT_FLIGHT_ST_CAMERA;
+        } else {
+            status = PORT_FLIGHT_ST_SLERP;
+        }
+        m->status = (uint8_t)status;
+        m->mode = it->mode;
+        m->motion = it->mode == 2 ? it->dt_rel : 0.0f;
+        m->turn = it->mode == 2 ? it->rot_deg : 0.0f;
+    }
+    memset(&ft, 0, sizeof(ft));
+    ft.tick = (uint32_t)g.game_frame;
+    ft.scene = g.scene;
+    ft.nmats = (uint32_t)t->nmats;
+    ft.flags = (g.interp_ok ? PORT_FLIGHT_TF_INTERP : 0) | (t->cut ? PORT_FLIGHT_TF_CUT : 0) | (t->cam.ok ? PORT_FLIGHT_TF_CAMERA : 0) |
+               (t->walk_ok ? PORT_FLIGHT_TF_WALKED : 0) | (g.carry ? PORT_FLIGHT_TF_CARRIED : 0);
+    ft.stream_bytes = (uint32_t)t->stream_size;
+    ft.pairs = t->pairs;
+    ft.moving = t->moving;
+    ft.jumps = t->jumps;
+    ft.cam_rot_deg = (float)t->cam.rot_deg;
+    ft.cam_rel_trans = (float)t->cam.rel_trans;
+    ft.cam_inliers = t->cam.inliers;
+    ft.cam_samples = t->cam.samples;
+    ft.t_ns = g.base_ns;
+    port_flight_tick(&ft, g_flight_mats);
+}
+
 void port_framegen_tick_end(int allow_interp)
 {
     Tick* t = g.cur;
@@ -2418,11 +2510,13 @@ void port_framegen_tick_end(int allow_interp)
 
         for (i = 0; i < t->nmats; i++) {
             t->mats[i].pair = -1;
+            t->mats[i].why = 3;
         }
     }
     strip_drawdone();
     build_suffix(t);
     t->valid = 1;
+    flight_publish_tick(t);
     g.patched = 0;
     g.can_present = 1;
     {
@@ -2618,10 +2712,25 @@ static int do_present(double alpha)
     tb = port_clock_ns();
     GXCallDisplayList(t->data, (u32)t->size);
     tc = port_clock_ns();
+    {
+        /* The game's picture is complete in Aurora's frame; the menu is not drawn yet: the flight recorder takes its copy here (it also
+         * queues nothing when it is off). The interpolation factor is the one the matrices were patched with. */
+        PortFlightPresent fp;
+
+        fp.tick = (uint32_t)g.game_frame;
+        fp.index_in_tick = g.presents_tick;
+        fp.alpha = (float)(g.fixed_alpha >= 0.0 ? g.fixed_alpha : alpha);
+        fp.interpolated = g.interp_ok;
+        fp.path = 1;
+        fp.t_start_ns = t0;
+        fp.begin_wait_ns = ta - t0;
+        port_flight_present_stream_end(&fp);
+    }
     port_menu_frame_draw(g.game_frame);
     td = port_clock_ns();
     aurora_end_frame();
     te = port_clock_ns();
+    port_flight_present_end(te - t0);
     port_menu_frame_end();
     g.sub_ms[0] += (double)(ta - t0) * 1e-6; /* aurora_begin_frame */
     g.sub_ms[1] += (double)(tb - ta) * 1e-6; /* the patch of the matrices and copy pointers */
