@@ -34,7 +34,7 @@ is done; shutdown synchronises the render thread and drains the read-backs befor
 target markers should sit on their monsters while the camera turns. `PORT_TRACE_HUD_ANCHOR=1` (Developer tab: "HUD anchor changes") prints any
 anchor change that is left.
 
-## 2026-10-11: models flicker with frame generation (above 30 Hz): FIXED for identical models (title menu not explained)
+## 2026-10-11: models flicker with frame generation (above 30 Hz): FIXED (title menu too, confirmed by the user)
 
 **What happened (user report).** The models flickered with `graphics.fps = 144` on the user's 144 Hz monitor, but not at 30 Hz:
 - in Team Make Up, with three monsters in a team, only with some models (three Blue-Eyes White Dragons): wing sets jumped between dragons for single frames;
@@ -55,9 +55,8 @@ or that moves further than the jump limit is not interpolated. `PORT_FRAMEGEN_IN
 - Live at 144 presents per second (monitor 2, windowed, `PORT_DISPLAY_HZ=144`), three Blue-Eyes in CHALLENGE's Team Make Up, three 3 s recordings each: old pairing 3 swaps per recording and 12 / 21 / 12 frames flagged by the
   flicker measure (worst difference from the neighbours' average 0.88 to 1.12 of 255); new pairing 0 swaps, 0 flagged (worst 0.21).
 
-**Not fixed / not explained.** The title menu: the two recordings the user made of it (`124730`, `124750`) show no pairing problem at all (no swaps, nothing refused, every block unchanged),
-so whatever flickers there is not this; the viewer's measure flags the logo's own 30 Hz shimmer on every tick, which is the game's animation. A recording of the flicker as the user sees it on the title, with
-the region (`--roi`) in view, is needed. Open also: more than 64 identical moving models whose draw order changes are not re-paired (they keep the draw order's partner where it is clearly right, otherwise they
+**Title menu: fixed too (the user, 2026-10-11).** The title-menu flicker is gone with the same build, although the user's two title recordings (`124730`, `124750`) showed no pairing swap;
+the viewer's measure flags only the logo's own 30 Hz shimmer there, which is the game's animation. Open: more than 64 identical moving models whose draw order changes are not re-paired (they keep the draw order's partner where it is clearly right, otherwise they
 are not interpolated).
 
 ## 2026-10-11: Aurora aborts on a depth texture copy when MSAA is on - FIXED (2026-10-11), to check on the user's screen
