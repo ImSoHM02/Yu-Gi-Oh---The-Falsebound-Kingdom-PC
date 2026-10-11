@@ -3,14 +3,17 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
-## 2026-10-11: flight recorder: crash in the collector thread at teardown (seen once)
+## 2026-10-11: flight recorder: crash in the collector thread at teardown - FIXED (2026-10-11), to check on the user's screen
 
-**What happened.** The HUD jitter worker saw one crash in the flight recorder's collector thread (`port/src/port_flight.cpp:250`): a write
-to an entry's pixels while the recorder was being torn down (self test with a copy of the user's settings, fullscreen). It looks like a
-race between the collector and the teardown, not tied to the HUD work.
+**What happened.** One crash in the flight recorder's collector thread (`port_flight.cpp:250`, a `memcpy` into an entry's pixels) while the recorder was being torn down.
 
-**Fix needed (port, small).** Stop and join the collector thread before the ring and its entries are freed; add a self test that
-toggles the recorder off while read-backs are in flight.
+**Cause and fix** (`flight-recorder.md`, "Teardown"). An entry whose capture was queued but whose render-thread task had not run yet looked free to the ring; switching the recorder off, a change of
+the frame size and the shutdown freed entries that the render thread, a map callback or the collector still wrote to. `Entry::inflight` now keeps an entry alive until the last step of its capture
+is done; shutdown synchronises the render thread and drains the read-backs before anything is freed. The new toggle self test crashed the old code three runs out of three (access violation in
+`collector_main`) and passes on the new one; 12 shutdowns with captures in flight, switching off during a save, and exit while recording are covered too.
+
+**Check on your screen.** Record, toggle the recorder off and on in the Developer tab many times (also while frame generation runs at 144 Hz), then quit while it records: no crash and no
+`crash/` report.
 
 ## 2026-10-11: battle UI jitters back and forth in widescreen (user report) - FIXED (merged 2026-10-11), to check on the user's screen
 
@@ -57,85 +60,38 @@ so whatever flickers there is not this; the viewer's measure flags the logo's ow
 the region (`--roi`) in view, is needed. Open also: more than 64 identical moving models whose draw order changes are not re-paired (they keep the draw order's partner where it is clearly right, otherwise they
 are not interpolated).
 
-## 2026-10-11: Aurora aborts on a depth texture copy when MSAA is on
+## 2026-10-11: Aurora aborts on a depth texture copy when MSAA is on - FIXED (2026-10-11), to check on the user's screen
 
-**What happens.**
-- With `graphics.msaa` at 2x or more (the user had 8x), the game dies in the title's battle demo when the battle effects
-  start.
-- The log ends with `[FATAL: aurora::gfx;Depth tex copies from multisampled EFB targets are not supported]`, raised in
-  Aurora's `lib/gfx/encoding.cpp:264` (`render`, on the render worker thread), which calls `abort`.
-- Reproduced with the user's settings on monitor 2: the game died at game frame 2127. The modules loaded just before were
-  b101, b098, b055, b113 and b067 (`PORT_TRACE_EFFECTS=1`), all in C except the stubs.
-- The same run with `--set graphics.msaa=off` played 150 s of the demo with 29 effect loads and starts and no crash.
-- Frame generation (`graphics.fps`) is not involved.
+**What happened.** With `graphics.msaa` 2x or more the battle demo died at game frame 2127 (`Depth tex copies from multisampled EFB targets are not supported`).
 
-**Cause.**
-- One of the effect modules (now running in C) copies the depth buffer into a texture (an EFB depth copy, used by the
-  console for screen effects).
-- Aurora cannot copy depth from a multisampled target, and treats it as fatal.
-- The effects tests ran with MSAA off, so they never hit it.
+**Cause and fix** (`effects.md`, "MSAA and depth copies"). The copy is not an effect module's: the game's model draw (`fn_8009927C` -> `fn_80098F84` -> `fn_8009F518(2, ...)`) copies the depth of a model
+drawn through the colour/blend capture pass into a `GX_TF_Z16` render texture. The shim `<dolphin/gx.h>` now sends `GXSetTexCopyDst`/`GXCopyTex` through `port_gx_copy.c`, which drops a
+depth-format copy while MSAA is on (logged once per caller). The player loses nothing today: Aurora's `GXSetZTexture` is an empty stub, so the saved depth is read by nothing (MSAA off with the copy
+forced off is pixel-identical to MSAA off over 28 paced frames of the demo, 90 copies dropped). The 7 "black lower half" modules do not use depth copies; the black half did not reproduce in
+arena 5. Upstream suggestion: `fixup/msaa_crash_fog/aurora_msaa_depth_copy.diff`.
 
-**Workaround.** Set MSAA off: F1, then Graphics, then MSAA off, then restart. Or set `graphics.msaa = off` in
-`yugioh_fk.ini`, or pass `--set graphics.msaa=off`. Another option is `--effects stub` (no effects).
+**Check on your screen.** MSAA 8x, the title's battle demo for a few minutes (it ran 150 s here with your settings, windowed, without an abort).
 
-**Fix needed (port).**
-1. Find which module issues the depth copy.
-2. Choose a fix:
-   - resolve the depth copy from sample 0 of the multisampled depth texture (an Aurora change: a small pass that reads
-     `texture_depth_multisampled_2d`);
-   - draw the effect's pass without MSAA;
-   - at the very least, skip the copy with a one-time warning instead of aborting.
+## 2026-10-11: crash reports are lost when the game is started from Explorer - FIXED (2026-10-11), to check on the user's screen
 
-**Also check.** Whether the modules that draw a black lower half under a pale sky (b047, b049, b050, b111, b112, b113,
-`port/docs/effects.md`) use the same depth copy; b113 was among the modules loaded here.
+Reports are now written to `crash/crash-<date>-<time>.txt` next to the exe (`%LOCALAPPDATA%\yugioh_fk\crash` when that folder cannot be written), as well as to stderr, with the stack
+(module+offset and symbols), the game frame and scene, the settings, the command line and the last 256 lines of Aurora's log; the process error mode keeps the Windows Error Reporting dialog off.
+`PORT_CRASH_TEST=av|thread|abort|stack|crt|div[@frame]` crashes on purpose (developer-only). Details: `crash-reports.md`. The Help tab names the folder (text only).
 
-## 2026-10-11: crash reports are lost when the game is started from Explorer
+**Check on your screen.** Start the game from Explorer, press F1, Help: the folder line. (To see a report: start with `PORT_CRASH_TEST=av` in the environment, which crashes at game frame 120.)
 
-**What happens.** `port/src/crash_handler.c` prints its report (exception, address, symbolised stack) to stderr only.
-The exe is a GUI-subsystem program, so when it is started from Explorer or a shortcut, stderr goes nowhere and a crash
-leaves no trace.
+## 2026-10-11: night castle arena: scenery beyond the parapet draws solid black - FIXED (2026-10-11), cause: not fog; to check on the user's screen
 
-**Workaround.** Start it from a Command Prompt with stderr redirected to a file, for example
-`yugioh_fk.exe --disc "<iso>" 2> crash.txt`.
+**Conclusion: another cause, named: the shadow map's unrendered edge strip** (`lighting.md`, cause 5). The arena is 6 (castle rooftop), time of day 2 (night): `PORT_SEED=15` shows it.
+The night fog is correct (Aurora's linear perspective fog is the GX formula; `PORT_GX3D_NOFOG=1` draws the same black with fog off). At your settings (wide, 4x, MSAA 8x) the framebuffer is 3413x1920;
+there `512 * 3413 / 640` is 2730.4, so the shadow-map pass's viewport (a float-mapped `0 0 512 512`) ended inside a pixel, the last pixel column and row of the map were never drawn, and every
+receiver outside the map's frustum (walls, trees, towers) sampled that edge: black. It happened at any framebuffer size whose scale is not exact (853x480, 1366x768, 1706x960, ...); 1280x720, 1920x1080
+and 3x worked. `port_GXSetViewport` now snaps sub-viewports to whole pixels; the exact sizes are pixel-identical to before. Upstream suggestion: `aurora_viewport_snap.diff`.
 
-**Fix needed (port, small).** Also write the report to a file: next to the exe, or in the card/user folder, for example
-`crash-<date>.txt`. The settings menu could offer "open last crash report".
-
-## 2026-10-11: night castle arena: scenery beyond the parapet draws solid black (unconfirmed)
-
-**What happens.**
-- The user's screenshot of the battle demo, on a castle rooftop at night with Harpie Ladies against a warrior team:
-  - the near parapet and the stone floor are lit and textured;
-  - the castle walls, towers and buildings beyond the parapet are solid black silhouettes against the starry sky;
-  - a lit window on the tower shows.
-- Settings in that shot: wide aspect, 4x internal resolution, 30 fps, MSAA 8x.
-
-**Unknown.**
-- This may be correct: night fog with a black fog colour (`fog.c`), with the sky drawn without fog.
-- Or it may be missing lighting or missing textures on that arena's scenery.
-- The Dolphin reference shots (`%LOCALAPPDATA%/Temp/ps/reference/dolphin_frames/`) only cover daytime arenas: the mountain
-  and the beach.
-
-**Lead from the game's data (2026-10-11).**
-- The arena table's fog (`ArenaDef.env[story]`, `scene_def.h`, read from the user's DOL) gives every night preset a fog
-  colour of near black or very dark navy.
-- Examples: arena 0 `(0,0,23)` from 0 to 5500, arena 2 `(0,0,13)` 0-6000, arena 6 `(7,5,23)` 0-5000, arena 16
-  `(0,0,23)` 0-6500.
-- So far scenery at night is meant to sink into a near-black fog.
-- The open question is only whether the PC fogs it too strongly. That would mean Aurora's fog range or fog type does not
-  follow the GX formula, or the night lights are missing.
-
-**Next step.**
-1. Find the arena and time of day: `PORT_SEED=<n>` prints mission, time of day and arena (`port/docs/lighting.md`).
-2. Draw the same frame with fog off (a port debug switch) to see whether the walls are lit and textured underneath.
-   - If they are, compare Aurora's fog value at the walls' depth with the GX formula for that fog type and range. This
-     is arithmetic and needs no emulator.
-   - If they are not, trace the night lights.
-3. To settle it, compare with the console. This needs Dolphin cleared for monitor 2 (`CLAUDE.md`) or another console
-   capture.
-4. If the console shows the walls, trace the scenery's fog and light state with `PORT_TRACE_GX3D`.
+**Check on your screen.** The battle demo on the castle rooftop at night with your settings (to force it: `PORT_SEED=15`): walls, trees and the tower beyond the parapet are dim but visible.
+Other arenas at those sizes were probably affected the same way where scenery lies outside the shadow map (not looked at one by one). Not compared with the console.
 
 **Not issues in the same shot.**
 - The two logos (top left and bottom right) are drawn by the console's battle demo too.
-- The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art (see the HD texture packs idea in
-  `port/docs/tool-ideas.md`).
+- The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art (see the HD texture packs idea in `port/docs/tool-ideas.md`).
+

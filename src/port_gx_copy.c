@@ -19,6 +19,7 @@
 
 #include "crash_handler.h"
 #include "port_display.h"
+#include "port_loop.h" /* g_port_game_frame */
 
 #undef GXSetTexCopyDst
 #undef GXCopyTex
@@ -81,6 +82,9 @@ void port_GXCopyTex(void* dest, GXBool clear)
         int seen = 0;
 
         s_skipped_total++;
+        if (s_skipped_total <= 6) {
+            printf("[gx] depth-format EFB copy #%u dropped at game frame %d\n", s_skipped_total, g_port_game_frame);
+        }
         for (i = 0; i < s_logged; i++) {
             seen |= s_seen_callers[i] == key;
         }

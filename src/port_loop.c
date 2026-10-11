@@ -777,6 +777,9 @@ int port_run_game(const PortRunOptions* opt)
 
         printf("[port] ran %d frames in %.2f s (%.2f frames/s), final scene %d, retrace count %u\n", game_frame, secs,
                secs > 0 ? game_frame / secs : 0.0, g_sys.cur_scene, (unsigned)VIGetRetraceCount());
+        if (port_gx_copy_skipped() != 0) {
+            printf("[port] depth-format EFB copies dropped: %u (MSAA on or PORT_SKIP_DEPTH_COPY; port/docs/effects.md)\n", port_gx_copy_skipped());
+        }
         port_framegen_stats(&fs);
         if (fs.ticks != 0) {
             printf("[port] frame generation: %llu frames presented for %llu ticks (%.2f per tick), %llu matrices interpolated, %llu streams not walked\n",

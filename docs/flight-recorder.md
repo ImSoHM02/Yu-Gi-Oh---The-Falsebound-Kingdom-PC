@@ -167,6 +167,34 @@ menu is drawn, aurora_end_frame()
   (zlib level 3 with the Sub filter, zlib from Aurora's own dependencies), and the ring starts again when the files are written.
 * **Menu**: `port_menu_flight.cpp` (the section of the Developer tab); the key is handled in `port_loop_pump_events` (`port_flight_handle_event`), also between frame generation presents.
 
+## Teardown (2026-10-11): entries are never freed while a capture is in flight
+
+**The bug.** A crash was seen once in the collector thread, at `port_flight.cpp:250` (`memcpy(e->px, ...)`), while the recorder was being torn down. An entry
+whose capture was queued but whose render-thread task had not run yet looked free to the ring (its state was `PENDING` but its read-back buffer `stage` was still -1,
+and the ring only protected entries that had a stage). Switching the recorder off in the Developer tab, a change of the frame size (window, scale) or the
+shutdown therefore freed entries that Aurora's render thread (`task_cb`, `after_cb`), a map callback (`fail_entry`) or the collector thread (`memcpy`) still wrote to; the
+recycling path (`claim_locked`) could also hand out an entry of the free list whose old capture was still running, and the shutdown destroyed the entries
+before the pending `MapAsync` callbacks had run (the log line `Buffer mapping Aborted: Buffer was destroyed before mapping was resolved` at exit). The new self test
+(80 on/off toggles with read-backs in flight) crashes the old code three runs out of three (access violation in `collector_main`, `memmove`).
+
+**The rule now.** `Entry::inflight` (`port_flight_internal.hpp`) is set to 1 by the game thread, inside the lock that claims the entry, when it queues the capture, and
+is cleared by **the last step that touches the entry**: Aurora's after-submit callback when no read-back was started, the map callback when the mapping failed, the
+collector once the pixels are copied (after `state` is set and the buffer unmapped), or the game thread when `push_encoder_task` refused. An entry with
+`inflight != 0` is never recycled (`claim_locked` skips it in the free list and stops evicting at it), never freed (`reset_ring_locked` moves it to `g_retired`; the
+sweep, run at the next present, frees it once `inflight` is 0, also while the recorder is off), and a save that was running when the recorder was switched off releases the ring
+itself when it ends. `g_last` (the entry of the present in progress) is cleared whenever the ring lets go of entries.
+
+**Shutdown** (`port_flight_shutdown`): no new captures (`g_inited` off, state off), `aurora::gfx::synchronize()` (every queued task and after-submit callback has run), then
+`drain_captures` (up to 3 s: drives `aurora::webgpu::g_instance.ProcessEvents()` until no entry has `inflight`, the collector still running), then the collector is
+stopped and joined, and only then are the ring, the read-back buffers and the GPU objects released. If a capture never completes (a lost device) the entries and buffers are
+leaked on purpose and a line says so: the process is exiting anyway. Shutdown also forgets the configuration, so `port_flight_init` after it starts recording again if the
+setting is on (the self test does this 12 times).
+
+Self tests added (`port_selftest_flight.c`, 5 checks): 80 toggles on/off with presents in between (and a frame size change in the middle of every fourth run), after which every
+capture finished, nothing is retired and the ring holds no memory; switching off while a save writes its files; 12 shutdowns with captures in flight, each followed by a
+restart, always off and empty afterwards; and the recorder records and delivers pixels again after the restarts. `yugioh_fk --set dev.flight_enabled=true --frames 150` (exit while
+recording) exits cleanly with status 0 and, unlike before, without the aborted-mapping warning.
+
 ## Verification
 
 * `--selftest`: 717 checks, 0 failures (696 on main plus 21): the ring evicts by age and recycles (300 fake frames at 200 per second keep one second and no more memory than that), the tick data is trimmed with
