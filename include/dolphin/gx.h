@@ -13,6 +13,8 @@
  *    Aurora's headers.
  *  - GXSetChanMatColor / GXSetChanAmbColor(GX_COLOR0 / GX_ALPHA0 ...): per-component semantics of the SDK
  *    (port_GXSetChanMatColor and port_GXSetChanAmbColor, port/src/gx_chan.c, port/docs/lighting.md).
+ *  - GXSetTexCopyDst / GXCopyTex: a copy of the EFB into a depth-format texture is dropped while multisampling is on, because
+ *    Aurora aborts on it (port_GXSetTexCopyDst and port_GXCopyTex, port/src/port_gx_copy.c, port/docs/effects.md).
  *  - GXDrawDone: the game ends every frame with it (HSD_VIGXSetDrawDone). With a frame rate above 30 the port holds the tick's
  *    commands back and presents them more than once, so port_GXDrawDone takes them instead of waiting for them
  *    (port/src/port_framegen.c, port/docs/frame-rate.md); at 30 Hz it is Aurora's GXDrawDone.
@@ -45,6 +47,11 @@ void port_GXSetScissor(u32 left, u32 top, u32 width, u32 height);
 void port_GXGetProjectionv(f32* p);
 void port_GXBegin(GXPrimitive type, GXVtxFmt fmt, u16 nverts); /* draw-order barrier of the HUD layer: port_hud_barrier.h */
 void port_GXDrawDone(void);                                   /* frame generation: port_framegen.h */
+void port_GXSetTexCopyDst(u16 width, u16 height, GXTexFmt fmt, GXBool mipmap); /* port_gx_copy.c */
+void port_GXCopyTex(void* dest, GXBool clear);
+unsigned port_gx_copy_skipped(void); /* depth copies dropped so far */
+int port_gx_copy_would_skip(GXTexFmt fmt);      /* 1 when a copy into a texture of this format is dropped (depth format with MSAA on) */
+void port_gx_copy_set_msaa_for_test(unsigned samples); /* self test: 0 = the real sample count */
 
 #ifdef __cplusplus
 }
@@ -60,6 +67,8 @@ void port_GXDrawDone(void);                                   /* frame generatio
 #define GXGetProjectionv port_GXGetProjectionv
 #define GXBegin port_GXBegin
 #define GXDrawDone port_GXDrawDone
+#define GXSetTexCopyDst port_GXSetTexCopyDst
+#define GXCopyTex port_GXCopyTex
 
 /* PORT_TRACE_GX3D: logging wrappers for the state calls of 3D drawing (port/include/port_gx3d.h, C only). */
 #include "port_gx3d.h"

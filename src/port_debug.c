@@ -36,6 +36,8 @@ static const PortDebugRestartSwitch k_restart[] = {
     { "PORT_AUDIO_WAV", "write the mixed sound to a WAV file" },
     { "PORT_AUDIO_RATE_CONTROL", "0: leave the output's frequency ratio at 1 (diagnostic)" },
     { "PORT_GX3D_NOLIGHT", "light experiments (see lighting.md)" },
+    { "PORT_GX3D_NOFOG", "1: no fog (every GXSetFog becomes GX_FOG_NONE; see lighting.md, night fog)" },
+    { "PORT_SKIP_DEPTH_COPY", "1: drop depth-format EFB copies with MSAA off too (see effects.md, MSAA)" },
     { "PORT_SEED", "fixed random state for the battle demo (with PORT_SEED_FRAME)" },
     { "PORT_TRACE_FRAME", "announce the phases of the first frame" },
     { "PORT_WINDOW_POS", "X,Y of the window at start" },

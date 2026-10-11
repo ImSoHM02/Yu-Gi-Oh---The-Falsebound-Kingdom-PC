@@ -301,10 +301,151 @@ static void test_gpu_capture(void)
     port_settings_reset("dev.flight_scale");
 }
 
+/* ---- teardown races: toggling and shutting down with read-backs in flight (port/docs/flight-recorder.md, "Teardown") -------------------- */
+
+/* Presents (without capturing) until nothing is retired and no capture is in flight any more, or `ms` have passed. */
+static int settle(uint32_t* tick, int ms)
+{
+    uint64_t t0 = port_clock_ns();
+    int live, fr, ret, infl;
+    double mb;
+
+    for (;;) {
+        port_flight_test_counts(&live, &fr, &ret, &infl, &mb);
+        if (ret == 0 && infl == 0) {
+            return 1;
+        }
+        if (port_clock_ns() - t0 > (uint64_t)ms * 1000000ull) {
+            return 0;
+        }
+        run_frame((*tick)++, 1); /* the recorder is off: the call only frees retired entries whose capture has finished */
+    }
+}
+
+static void test_toggle_storm(void)
+{
+    uint32_t tick = 200000;
+    int i, j, ran = 0, live, fr, ret, infl, settled;
+    double mb;
+    PortFlightStatus st;
+    uint64_t t0;
+
+    port_settings_set_int("dev.flight_seconds", 2);
+    port_settings_set_int("dev.flight_enabled", 0);
+    run_frame(tick++, 0);
+    run_frame(tick++, 0);
+    /* On, a few presents (their read-backs are still on their way), off again at once; the frame size changes in the middle of some
+     * runs, which drops the ring's entries too. Before the fix this freed entries that the render thread and the collector still wrote to. */
+    for (i = 0; i < 80; i++) {
+        port_settings_set_int("dev.flight_scale", i % 3);
+        port_settings_set_int("dev.flight_enabled", 1);
+        for (j = 0; j < 2 + i % 5; j++) {
+            ran += run_frame(tick++, 1);
+        }
+        if (i % 4 == 0) {
+            port_settings_set_int("dev.flight_scale", (i + 1) % 3);
+            ran += run_frame(tick++, 1);
+        }
+        port_settings_set_int("dev.flight_enabled", 0);
+        run_frame(tick++, 1);
+        if (i % 10 == 9) {
+            run_frame(tick++, 0);
+        }
+    }
+    if (ran == 0) {
+        printf("[selftest] flight recorder toggle storm skipped: Aurora presented no frame (no presentable window)\n");
+        return;
+    }
+    settled = settle(&tick, 5000);
+    port_flight_test_counts(&live, &fr, &ret, &infl, &mb);
+    port_flight_status(&st);
+    check(settled && ret == 0 && infl == 0, "after 80 on/off toggles with read-backs in flight, every capture finished and no entry is left retired");
+    check(live == 0 && fr == 0 && mb == 0.0 && st.state == PORT_FLIGHT_OFF, "and the recorder is off with its ring released (no frames, no memory held)");
+
+    /* switched off while a save is writing the files */
+    port_settings_set_int("dev.flight_scale", 2);
+    port_settings_set_int("dev.flight_enabled", 1);
+    for (i = 0; i < 8; i++) {
+        run_frame(tick++, 1);
+    }
+    t0 = port_clock_ns();
+    while (frames_ready() < 4 && port_clock_ns() - t0 < 3000000000ull) {
+        run_frame(tick++, 0);
+    }
+    {
+        char dir[300];
+        const char* tmp = getenv("TEMP") != NULL ? getenv("TEMP") : ".";
+
+        snprintf(dir, sizeof(dir), "%s/fbk_flight_selftest_toggle_save", tmp);
+        port_settings_set_string("dev.screenshot_dir", dir);
+    }
+    check(port_flight_save_now() == 1, "a save starts");
+    port_settings_set_int("dev.flight_enabled", 0);
+    t0 = port_clock_ns();
+    do {
+        run_frame(tick++, 1);
+        port_flight_status(&st);
+    } while (st.state == PORT_FLIGHT_SAVING && port_clock_ns() - t0 < 15000000000ull);
+    run_frame(tick++, 1);
+    settled = settle(&tick, 5000);
+    port_flight_test_counts(&live, &fr, &ret, &infl, &mb);
+    port_flight_status(&st);
+    check(settled && st.state == PORT_FLIGHT_OFF && live == 0 && fr == 0 && ret == 0 && mb == 0.0, "switched off while it saves: the save finishes, the recorder ends off and the ring is released");
+    port_settings_set_string("dev.screenshot_dir", "");
+    port_settings_reset("dev.flight_seconds");
+    port_settings_reset("dev.flight_scale");
+}
+
+/* The shutdown path (what the process runs when the window closes) with captures in flight, then a restart. */
+static void test_shutdown_in_flight(void)
+{
+    uint32_t tick = 300000;
+    int i, ran = 0;
+    PortFlightStatus st;
+    uint64_t t0;
+
+    for (i = 0; i < 12; i++) {
+        int j;
+
+        port_settings_set_int("dev.flight_enabled", 1);
+        for (j = 0; j < 3 + i % 3; j++) {
+            ran += run_frame(tick++, 1);
+        }
+        port_flight_shutdown(); /* the read-backs of the last frames are in flight */
+        port_flight_status(&st);
+        if (st.state != PORT_FLIGHT_OFF || st.frames != 0) {
+            check(0, "the shutdown leaves the recorder off and empty");
+            break;
+        }
+        port_flight_init(); /* a new task type, a new collector; the setting is still on, so it records again */
+    }
+    if (ran == 0) {
+        printf("[selftest] flight recorder shutdown test skipped: Aurora presented no frame (no presentable window)\n");
+        port_settings_set_int("dev.flight_enabled", 0);
+        return;
+    }
+    check(i == 12, "12 shutdowns with captures in flight, each followed by a restart: no crash, always off and empty after the shutdown");
+    for (i = 0; i < 6; i++) {
+        run_frame(tick++, 1);
+    }
+    t0 = port_clock_ns();
+    while (frames_ready() < 3 && port_clock_ns() - t0 < 3000000000ull) {
+        run_frame(tick++, 0);
+    }
+    port_flight_status(&st);
+    check(st.state == PORT_FLIGHT_RECORDING && st.frames_ready >= 3, "after the restarts the recorder records again and the pixels arrive");
+    port_settings_set_int("dev.flight_enabled", 0);
+    run_frame(tick++, 1);
+    run_frame(tick++, 1);
+    settle(&tick, 5000);
+}
+
 int port_selftest_flight(void)
 {
     failures = 0;
     test_ring_and_files();
     test_gpu_capture();
+    test_toggle_storm();
+    test_shutdown_in_flight();
     return failures;
 }

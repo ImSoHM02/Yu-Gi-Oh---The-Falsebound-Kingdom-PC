@@ -138,6 +138,45 @@ follows the console's semantics (all three map lights survive the pop, which is 
 No other game struct copies a pointer-bearing struct into a byte blob (grep of `*(Type*) ptr` copies and `u8 x[0x..]`
 members in `include/game`).
 
+### 5. A sub-viewport with fractional edges leaves the shadow map's edge unrendered (battle scenery solid black at some sizes) (2026-10-11)
+
+**Symptom (user report).** The battle demo on the castle rooftop at night (arena 6, time of day 2; `PORT_SEED=15` gives it): the near parapet and the stone floor lit and
+textured, the walls, trees and towers beyond solid black against the starry sky. The user's settings: wide, internal resolution 4x, MSAA 8x, 144 fps. The first suspicion was the night
+fog (the arena table's fog is near black: arena 6 night `(7,5,23)`, 0 to 5000), listed in `known-issues.md` as "unconfirmed".
+
+**Fog is not the cause (conclusion: correct night fog, not the black).** `PORT_GX3D_NOFOG=1` (new, a restart switch like `PORT_GX3D_NOLIGHT`: every `GXSetFog` becomes `GX_FOG_NONE`) draws the same frames
+with no fog, at the default settings and with the user's: the black scenery is the same with and without fog, and at the default settings (4:3, 1x, MSAA off) the same frames
+show the trees, wall and tower dim but visible. The fog the game sets for that arena is `GXSetFog type 2 (linear) start 0 end 5000 near 0.1 far 16384, colour 07 05 17`
+(`PORT_TRACE_GX3D=2600`); its effect at the walls' distance is a small blend towards a dark navy, which is what the picture shows at the default settings.
+**Aurora's fog follows the GX formula** (checked on paper, `lib/dolphin/gx/GXPixel.cpp` `GXSetFog` and `lib/gx/shader.cpp`): for a perspective linear fog it computes
+`a = far*near / ((far-near)*(end-start))`, `b = far/(far-near)`, `c = start/(end-start)` as the SDK does, and the shader's `fogBase = a / (b - z)`, `fogF = clamp(fogBase - c, 0, 1)`, `fogZ = fogF`
+(`z` the window depth) is, with `z = b*(1 - near/d)` for an eye distance `d`, exactly `(d - start) / (end - start)`; for this arena (0 to 5000) a wall 1500 units away is blended 30 % towards
+the fog colour (7, 5, 23), a tower at 3000 units 60 %. With the black strip fixed (below) the scenery shows, darkened that way.
+
+**Bisect.** One setting at a time (seed 15, frames 2600 and 3000, `fixup/msaa_crash_fog/seed_sweep.py`): MSAA 8x alone fine, internal resolution 4x alone at 4:3 fine, wide alone at 1280x720 fine,
+144 fps fine; **wide at a 16:9 framebuffer with internal resolution 1x, 2x or 4x broken, 3x fine** (framebuffers 853x480, 1706x960, 3413x1920 broken, 2560x1440 fine), and by window size
+(wide, default resolution) 1366x768 broken, 1280x720, 1600x900 and 1920x1080 fine. The traced GX streams of a fine and a broken run are identical, so the difference is inside Aurora.
+Dropping the shadow-map copy (the frame's first EFB copy, `GXSetTexCopySrc 0 0 512 512`, format 0x20, `fmt 32` in the trace) removed the black (and left banded garbage on the floor: the
+shadow texture unwritten): the black is the **shadow texture** sampled by the receivers (walls, trees, towers: the shadow map is a 512x512 orthographic pass, `GXSetViewport 0 0 512 512`,
+`GXSetScissor 0 0 512 512` then `2 2 508 508`, copied with `clear 1`), not lighting.
+
+**Cause.** Aurora maps a logical viewport to the framebuffer by a float scale (`map_logical_viewport`, no rounding) but rounds scissors and EFB copy rectangles outwards
+(`map_logical_scissor`). Where `512 * framebuffer width / 640` (or the height) is not a whole number (853: 682.4, 1366: 1092.8, 1706: 1364.8, 3413: 2730.4; the sizes that work give 1024,
+2048, 1280, 1536, 800 exactly) the viewport ends inside a pixel while the scissor and the copy rectangle include it, so the last pixel column and row of the shadow map are never drawn
+and keep what was in the EFB. That edge is what every receiver outside the map's frustum samples (clamp to edge), and it was in shadow: black.
+(That a strip a pixel wide gives black scenery rests on the experiments above: exact sizes fine, fractional sizes broken, whole-pixel viewport fixes it, the copy removed shows it is the
+texture; the texture itself was not dumped.)
+
+**Fix (port, `port_display_gx.c`).** `port_GXSetViewport` widens every viewport that is not the full 640x480 frame to whole pixels of the current framebuffer before handing it to Aurora
+(`port_display_snap_viewport`: left and top down, right and bottom up). A viewport already on pixel borders is unchanged, so the exact sizes (the default 4:3 window, 1280x720, 1920x1080)
+produce the same pictures as before: pixel-identical at the default 4:3 window and at wide 1280x720 and 1920x1080, frames 300, 1500, 2300, 2500 and 2600 of the battle demo (seed 15, paced). At
+the broken sizes the scenery is back (review sheets below). `PORT_VIEWPORT_SNAP=0` turns it off for a comparison. It applies to the model previews (Team Make Up) too, which are sub-viewports.
+The upstream fix is the same rounding in `map_logical_viewport` (`fixup/msaa_crash_fog/aurora_viewport_snap.diff`, 25 lines, not applied).
+
+Review sheets (game content, outside the repository): `<home>/AppData/Local/Temp/ps/fbkfix_review/`: `night_sweep1.png` and `night_a6_a7.png` (the night arenas), `a6_night_fog_onoff.png` (fog on and off at the default
+settings: no difference), `a6_night_user_settings.png` (the user's settings, fog on and off: black both), `a6_night_bisect.png` and `a6_night_bisect2.png` (one setting at a time), `a6_scales.png`, `a6_windows.png`
+(which sizes break), `a6_shadowcopy_exp.png` (shadow copy dropped), `a6_snap_fix.png` (before and after the fix at 1366x768 and 4x wide).
+
 ## What was not wrong
 
 Checked by tracing and by experiment, so that nobody looks there again: Aurora's light, spot and distance attenuation, its

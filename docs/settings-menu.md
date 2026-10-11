@@ -22,7 +22,7 @@ patch and no decomp edit.
 | **Enhancements** | frame rate (30, 60, 90, 120, 144, 165, 240, display, unlimited; the game's logic stays at 30 ticks per second and the frames in between are interpolated: `frame-rate.md`), interpolation on or off, a line with the frames per second being shown; battle effects (`effects.mode`: the decompiled effect modules or the stub, `effects.md`); cheats are a placeholder | frame rate live; cheats not built |
 | **Mods** | the mods of the mods folder in load order: a checkbox (enable), up and down arrows (order), the number of whole files and records, a count of refused files; the selected mod's `mod.ini` text (name, version, author, description) and its refusals and warnings (a file over its game buffer, a record over its room, a path that leaves the mod's folder); the conflicts between mods; **Open mods folder** (the system's file manager), **Rescan**, **Apply now**, **Reset load order**; a line with what is loaded this run. Order and enabled state are saved at once (`mods.order`, `mods.disabled`); **Apply now** installs them for files the game opens from then on (models and pictures already in memory stay until their scene is loaded again; a restart applies everything). Details in `mods.md` | live (apply now); mods folder read at start |
 | **Developer** | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
-| **Help** | version (`git describe` at build time), the keys, a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`), the settings file path | |
+| **Help** | version (`git describe` at build time), the keys, a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`), the settings file path, and the folder crash reports go to (text only, `crash-reports.md`) | |
 
 The menu bar has Settings (Graphics, Audio, Controls, Save settings now), Enhancements, Mods (says how many mods are loaded), Developer
 (overlay, Take screenshot) and Help; each opens or focuses the matching tab of the window. The window can be moved, resized and closed with its
@@ -154,7 +154,7 @@ game. "Reset controls to defaults" asks first.
   of `asset_host.c`, `dvd_host.c`, `gxstate_host.c`, `model_host.c`, `port_display.c`, `port_display_gx.c`, `port_loop.c`,
   `snd_host.cpp`). They are **not saved** (a trace left on in the file would flood a later run). Two buttons trace just the next
   game frame for `PORT_TRACE_GX3D` and `PORT_TRACE_HUD`. Switches read once at start (`PORT_TURBO`, `PORT_AUDIO`, `PORT_AUDIO_WAV`,
-  `PORT_AUDIO_RATE_CONTROL`, `PORT_GX3D_NOLIGHT`, `PORT_SEED`, `PORT_TRACE_FRAME`, `PORT_WINDOW_POS`) are listed under "Needs a
+  `PORT_AUDIO_RATE_CONTROL`, `PORT_GX3D_NOLIGHT`, `PORT_GX3D_NOFOG`, `PORT_SKIP_DEPTH_COPY`, `PORT_SEED`, `PORT_TRACE_FRAME`, `PORT_WINDOW_POS`) are listed under "Needs a
   restart" with their current value.
 
 ## Memory card isolation

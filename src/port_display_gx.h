@@ -88,6 +88,11 @@ void port_display_hud_stats(unsigned* passes, unsigned* clusters, unsigned* chan
 void port_display_hud_force_begin(PortAnchor anchor);
 void port_display_hud_force_end(void);
 
+/* Widens a viewport of the game's 640x480 frame to whole pixels of a fb_w x fb_h framebuffer (left and top down, right and bottom up),
+ * so that Aurora's float mapping leaves no unrendered strip at its edge (the shadow map's edge, port/docs/lighting.md). A viewport that
+ * already lies on pixel borders is left as it is. For sub-viewports; port_GXSetViewport applies it. */
+void port_display_snap_viewport(int fb_w, int fb_h, float* left, float* top, float* width, float* height);
+
 /* A draw that is not a prim (a model's display list) happened: traced in PORT_TRACE_HUD frames. */
 void port_display_note_draw(const char* what);
 

@@ -47,6 +47,7 @@
 #include <game/unit_8002D674.h>
 #include <game/unit_800CFFBC.h>
 
+#include "crash_handler.h"
 #include "port_audio.h"
 #include "port_autoplay.h"
 #include "port_debug.h"
@@ -495,6 +496,7 @@ int port_run_game(const PortRunOptions* opt)
         }
         port_display_set_scene(g_sys.cur_scene);
         g_port_game_frame = game_frame;
+        port_crash_frame_note(game_frame, g_sys.cur_scene); /* the crash report's frame and scene (crash_handler.c) */
         port_display_begin_frame(game_frame); /* settings that changed since the last frame (fullscreen, window size, aspect mode) */
         if (port_loop_suspended()) {
             /* Window minimised or Aurora paused: the game does not advance. */
@@ -775,6 +777,9 @@ int port_run_game(const PortRunOptions* opt)
 
         printf("[port] ran %d frames in %.2f s (%.2f frames/s), final scene %d, retrace count %u\n", game_frame, secs,
                secs > 0 ? game_frame / secs : 0.0, g_sys.cur_scene, (unsigned)VIGetRetraceCount());
+        if (port_gx_copy_skipped() != 0) {
+            printf("[port] depth-format EFB copies dropped: %u (MSAA on or PORT_SKIP_DEPTH_COPY; port/docs/effects.md)\n", port_gx_copy_skipped());
+        }
         port_framegen_stats(&fs);
         if (fs.ticks != 0) {
             printf("[port] frame generation: %llu frames presented for %llu ticks (%.2f per tick), %llu matrices interpolated, %llu streams not walked\n",

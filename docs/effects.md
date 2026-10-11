@@ -112,6 +112,39 @@ gate was run in the worktree (with copies, not junctions, of `orig/`, `build/com
 `effect_views.py` lists, besides the views, every cast of a stack object to a bigger view (`OVERRUN RISK`); after the two fixes it reports only
 `fx_fn_update` for `FxFnScratch` (0x2088 bytes, of which only the first 0x1088 are fields: its tail is `pad1088[0x1000]` padding), which is harmless.
 
+## MSAA and depth copies (2026-10-11): why `graphics.msaa` 2x or more killed the battle demo, and what drops now
+
+**Symptom.** With `graphics.msaa` at 2x, 4x or 8x the process died at game frame 2127 (the title's battle demo starting) with
+`[FATAL: aurora::gfx;Depth tex copies from multisampled EFB targets are not supported]` (Aurora `lib/gfx/encoding.cpp`, `Log.fatal`, on the render worker
+thread), then `abort`. MSAA off ran for hours.
+
+**Who asks for the depth copy: not an effect module.** The caller chain (`port_gx_copy.c` logs it) is `fn_8009F260 <- fn_8009F518 <- fn_80098F84 <- fn_8009927C`, i.e. the
+game's **model draw** (`model.c`): a model with a colour or blend effect (a fade, a transparency, a status colour: `blend_a != 0`, a colour other than 0x80808080, or a callback) is drawn
+through the *capture pass*, which first copies the frame into the render textures of slot 1 (colour, format 4) and slot 2 (**depth, format 0x13 = `GX_TF_Z16`**: `fn_8009F5F4` creates the three
+render textures 4, 0x13 and 5), draws the model, and composites. `fn_80098C28` later restores the depth from slot 2 by drawing a screen quad with `GXSetZTexture(GX_ZT_REPLACE, ...)`.
+The effect modules copy only slot 3 (the colour screen copy, `fx_blur_step`, `fn_800A0848(3, ...)`); none of the 7 "black lower half" modules (b018, b047, b049, b050, b111, b112, b113) calls
+any copy function except b111's colour copy (`fx_blur_step`), so **that black half is not a depth-copy problem** (the earlier gallery shots were taken with MSAA off). A new gallery run on
+2026-10-11 (MSAA off, 4:3, battle demo seed 5 = arena 5, dusk, `PORT_FX_GALLERY_MODS=b018,b047,b049,b050,b111,b112,b113`, sheet `fbkfix_review/black_half_modules.png`) did **not** reproduce a black lower half
+in b018, b047, b049, b050 or b113 (the ground is drawn under the effects). In b111 and b112 the lower half of the picture is a flat pale pink band under the cliff, with the cliff's pole standing in it:
+the camera of those two effects is low, at or below the ground plane of that arena, and what shows is the sky-coloured far side, not black. So the "black band" of the first review may have been this
+low camera in a darker arena (beach, forest). It is not the shadow-map edge strip of `lighting.md` cause 5 either (the gallery's framebuffer is an exact 1280x960). Left open for the decomp lane (camera of b111 and b112 against the console, `Open problems` below).
+
+**What the player loses by the fix: nothing visible today.** Aurora's `GXSetZTexture` is an empty stub (`lib/dolphin/gx/GXTev.cpp`, `// TODO`), so the saved depth is
+read by nothing: the restore quad draws at the far plane whatever slot 2 holds, with MSAA off and on. The proof: with `PORT_SKIP_DEPTH_COPY=1` (drop the depth copies with MSAA off too) the
+battle demo (seed 15, paced, frames 2160 to 2700 every 20th: 28 screenshots, 90 copies dropped, the first at game frame 2158) is pixel-identical to the same run without it (`pixcmp.py`). MSAA off against MSAA 8x with the copy dropped differs only by anti-aliasing (`fbkfix_review/msaa_off_vs_8x.png`). If Aurora ever implements Z textures, the depth copy matters and the multisampled
+variant below is then needed.
+
+**The port-side fix** (`port/src/port_gx_copy.c`): the shim `<dolphin/gx.h>` redirects `GXSetTexCopyDst` and `GXCopyTex` to `port_GXSetTexCopyDst` / `port_GXCopyTex`. A copy whose destination
+format is a depth format (`GX_TF_Z8/Z16/Z24X8`, `GX_CTF_Z4/Z8M/Z8L/Z16L`, Aurora's own list) while `graphics.msaa` is above off (the value Aurora was started with) is **not forwarded**; the first
+occurrence per caller is logged once (`[gx] depth-format EFB copy skipped (MSAA 2x; ...): dest ..., from fn_8009F260 <- ...`). Everything else, and every copy with MSAA off, goes through unchanged
+(the self test checks the predicate and the counter). `PORT_SKIP_DEPTH_COPY=1` forces the drop at any MSAA (Developer tab, restart switches). Verified: the battle demo with MSAA 2x and 8x
+runs past frame 2127 (seed 3 for 8,000 frames in turbo at 2x; 150 s paced with the user's settings at 8x, 4x internal resolution, wide, 144 fps), where the unfixed build aborted at once.
+
+**Upstream suggestion** (not applied; the port carries no Aurora patch): `build/cw/worker_tools/fixup/msaa_crash_fog/aurora_msaa_depth_copy.diff` (30 lines against `lib/gfx/encoding.cpp`) replaces the
+`Log.fatal` by a warning once and skips the copy, which is what the shim does. The real fix is a multisampled-depth variant of Aurora's depth conversion pipeline
+(`tex_copy_conv.cpp`: `texture_depth_multisampled_2d`, `textureLoad(depth, coord, 0)` reading sample 0, bound when `msaaSamples > 1`, as `snapshot_depth` already does for the depth snapshot); it
+only pays off together with an implementation of `GXSetZTexture`.
+
 ## Self tests (`--selftest`)
 
 `port_selftest_effects.c` (all pass; the whole selftest: 0 failures, see the numbers below):
@@ -169,7 +202,7 @@ that looks like an attack effect; the notes list the ones that need another look
 | b008 | 161 | not seen | effect drawn |  |
 | b012 | 177 | not seen | effect drawn |  |
 | b014 | 120 | not seen | effect drawn |  |
-| b018 | 166 | not seen | effect drawn | first shot: black band under the arena floor (camera at the floor's edge?) |
+| b018 | 166 | not seen | effect drawn | first shot: black band under the arena floor (camera at the floor's edge?) (2026-10-11: not a depth copy; see "MSAA and depth copies") |
 | b020 | 119 | not seen | effect drawn |  |
 | b021 | 159 | not seen | effect drawn |  |
 | b024 | 124 | not seen | effect drawn |  |
@@ -187,9 +220,9 @@ that looks like an attack effect; the notes list the ones that need another look
 | b043 | 226 | not seen | effect drawn |  |
 | b044 | 98 | not seen | effect drawn |  |
 | b046 | 133 | 9 | effect drawn |  |
-| b047 | 80 | not seen | effect drawn | black ground band in the later shots (camera low over the sand, ground not drawn below the horizon?) |
-| b049 | 80 | not seen | effect drawn | black ground band, as b047 |
-| b050 | 80 | 6 | effect drawn | black ground band, as b047 |
+| b047 | 80 | not seen | effect drawn | black ground band in the later shots (camera low over the sand, ground not drawn below the horizon?) (2026-10-11: not a depth copy; see "MSAA and depth copies") |
+| b049 | 80 | not seen | effect drawn | black ground band, as b047 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
+| b050 | 80 | 6 | effect drawn | black ground band, as b047 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
 | b051 | 80 | not seen | effect drawn |  |
 | b052 | 98 | not seen | effect drawn |  |
 | b054 | 82 | 16 | effect drawn |  |
@@ -230,9 +263,9 @@ that looks like an attack effect; the notes list the ones that need another look
 | b104 | 140 | not seen | effect drawn |  |
 | b108 | 102 | not seen | effect drawn |  |
 | b109 | 76 | not seen | effect drawn |  |
-| b111 | 78 | not seen | effect drawn | black ground band and white sky strip (camera low); one shot shows the floor texture stretched |
-| b112 | 72 | not seen | effect drawn | black ground band, as b111 |
-| b113 | 75 | 1 | effect drawn | black ground band, as b111 |
+| b111 | 78 | not seen | effect drawn | black ground band and white sky strip (camera low); one shot shows the floor texture stretched (2026-10-11: not a depth copy; see "MSAA and depth copies") |
+| b112 | 72 | not seen | effect drawn | black ground band, as b111 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
+| b113 | 75 | 1 | effect drawn | black ground band, as b111 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
 | b114 | 150 | not seen | effect drawn |  |
 | b116 | 219 | not seen | effect drawn |  |
 | b119 | 185 | not seen | effect drawn | hand-written NonMatching draft: ran (ticks 185), nothing visible in the three shots |

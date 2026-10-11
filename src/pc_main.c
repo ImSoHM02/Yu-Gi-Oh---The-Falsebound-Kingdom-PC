@@ -90,8 +90,11 @@ static void port_log(AuroraLogLevel level, const char* module, const char* messa
 {
     static const char* const names[] = { "DEBUG", "INFO", "WARNING", "ERROR", "FATAL" };
     FILE* out = level >= LOG_ERROR ? stderr : stdout;
+    char line[256];
 
     (void)len;
+    snprintf(line, sizeof(line), "[%s: %s;%s]", names[level], module, message);
+    port_crash_log_line(line); /* the crash report's recent log (crash_handler.c) */
     fprintf(out, "[%s: %s;%s]\n", names[level], module, message);
     if (level == LOG_FATAL) {
         fflush(out);

@@ -49,6 +49,11 @@ set it and sends Aurora a corrected one:
 * A viewport that is not full width is left alone (stretched like the rest, consistent with its EFB copy). The only one found
   in a run through the story, the battle demo and the menus is the shadow map's 512x512 render (`[display] sub-viewport` in
   `PORT_TRACE_DISPLAY=1` logs every other one). A render to a texture must not be corrected: the copy undoes Aurora's stretch.
+  **It is snapped to whole framebuffer pixels** (2026-10-11, `port_display_snap_viewport`): Aurora maps a viewport by a float scale but rounds scissors and copy rectangles outwards, so at
+  framebuffer sizes where `512 * width / 640` or `512 * height / 480` is not a whole number (853x480, 1366x768, 1706x960, 3413x1920 = 4x internal resolution at 16:9, ...) the
+  shadow map's last pixel column and row were never drawn and the battle scenery beyond the map came out black (`lighting.md`, cause 5). The viewport goes to Aurora widened to pixel
+  borders (left and top down, right and bottom up); one already on pixel borders is unchanged (the default 4:3 window, 1280x720, 1920x1080: pixel-identical to before).
+  `PORT_VIEWPORT_SNAP=0` turns it off. Self test: 3 checks.
 * The game reads its projection back in one place (`camera.c` `fn_80093180`, for the effect modules); `port_GXGetProjectionv`
   returns the matrix as the game set it, not the corrected one.
 * Quads of the 3D passes that cover the 4:3 view (+-8283 wide at the far plane: screen captures and dimming of the battle intro,
@@ -252,6 +257,7 @@ second (measured on the development machine's 59 Hz second monitor). With VSync 
 | `PORT_TRACE_HUD_FLUSH=1` | each deferred batch, with what flushed it |
 | `PORT_TRACE_BIGPRIMS=1` | every distinct screen-sized or very wide prim, once (how the fills and pictures were found) |
 | `PORT_DEFER_HUD=1` | defers the HUD pass in every mode (a test of the deferral) |
+| `PORT_VIEWPORT_SNAP=0` | no snapping of sub-viewports to whole pixels (the old behaviour, for comparison; `lighting.md` cause 5) |
 
 The `PORT_TRACE_*` and `PORT_DEFER_HUD` switches are read through `port_debug.h` now and can be flipped while the game runs from the
 menu's Developer tab; their meaning is unchanged. (`PORT_TRACE_HUD=<frame>` has a button for "the next frame" as well.) `PORT_TRACE_HUD_ANCHOR` is in the same list.
