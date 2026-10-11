@@ -1050,7 +1050,7 @@ static int make_interp(Interp* it, int kind, const float* a, const float* b, int
             /* The 2D HUD's camera is not interpolated (the HUD steps at 30 Hz by design). In widescreen the HUD layer sends one
              * projection per anchor change (left, centre and right differ in the x translation) and their number changes whenever
              * a HUD item appears, goes or crosses a third, so pairing by occurrence joined one anchor's projection to another's and
-             * the in-between presents slid whole panels sideways (port/docs/display.md, "Frame generation and the HUD anchors"). */
+             * the in-between presents slid whole panels sideways (port/docs/display.md, "Anchor changes"). */
             return 0;
         }
 

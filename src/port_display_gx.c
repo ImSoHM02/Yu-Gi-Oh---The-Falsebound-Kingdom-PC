@@ -516,9 +516,12 @@ int port_display_hud_defer(void)
  * opens or closes (the map's menus: a text window growing into its neighbour), or an icon blinks at a window's edge, gives a group
  * whose box is different for that frame only: it was drawn at another anchor for one frame and jumped back (measured in the map's
  * menus). So each prim remembers where it was drawn: the prim of the previous HUD pass whose box matches it best (the HUD's prims stay
- * where they are or move a little; their identity is their place). A prim keeps its previous anchor unless the rule gives the new
- * one in two frames in a row; a prim that has no match (new on the screen) takes the rule's anchor at once. A real change (a window
- * slid across a third, a screen changed) is therefore drawn one frame (33 ms) later, a change that lasts one frame is never drawn.
+ * where they are or move a little; their identity is their place). When the rule gives most of a group's remembered prims an anchor
+ * that is new for them (neither where they were drawn nor what the rule proposed for them the frame before), the group waits a frame:
+ * each prim is drawn where it was, a prim new on the screen goes with the nearest remembered prim of its group (so a merged group falls
+ * apart into its old windows, and a group that moves moves whole: deciding prim by prim tore sliding menu entries). A real change (a
+ * window slid across a third) is therefore drawn one frame (33 ms) later, a change that lasts one frame is never drawn; a group with no
+ * remembered prim (new on the screen) takes the rule at once.
  */
 typedef struct PrimMemo {
     Box b;
@@ -615,6 +618,8 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
     static int box_of[MAX_REC]; /* batch index -> box index, or -1 */
     static const char* why[MAX_REC];
     static int votes[MAX_CLUSTERS][3]; /* prims of a cluster drawn centre, left, right */
+    static int matched[MAX_CLUSTERS], accept[MAX_CLUSTERS]; /* prims of a cluster that were on the screen; those for which the rule's anchor is not new */
+    static const PrimMemo* was[MAX_REC];
     int nbox = 0, next_n = 0, picture = 0;
     int i, j;
 
@@ -717,12 +722,25 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
             next[i].anchor = anchor_rule(&next[i].b, previous);
             next[i].changed = 0;
             votes[i][0] = votes[i][1] = votes[i][2] = 0;
+            matched[i] = accept[i] = 0;
+        }
+        /* where each prim was drawn in the previous frame, and whether its group may take the rule's anchor now */
+        for (i = 0; i < n; i++) {
+            was[i] = NULL;
+            if (box_of[i] >= 0) {
+                int c = root_to_cluster[uf_find(box_of[i])];
+
+                was[i] = memo_match(&g_box[box_of[i]]);
+                if (c >= 0 && was[i] != NULL) {
+                    matched[c]++;
+                    accept[c] += next[c].anchor == (PortAnchor)was[i]->shown || next[c].anchor == (PortAnchor)was[i]->proposed;
+                }
+            }
         }
         for (i = 0; i < n; i++) {
             if (box_of[i] >= 0) {
                 const Box* b = &g_box[box_of[i]];
                 int c = root_to_cluster[uf_find(box_of[i])];
-                const PrimMemo* was = memo_match(b);
                 PortAnchor rule, shown;
 
                 if (c >= 0) {
@@ -733,15 +751,37 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
                     why[i] = "too many clusters";
                 }
                 shown = rule;
-                if (was != NULL && rule != (PortAnchor)was->shown && rule != (PortAnchor)was->proposed) {
-                    shown = (PortAnchor)was->shown; /* the rule changed its mind this frame: wait for a second frame */
-                    why[i] = "held one frame";
-                    g_stat_holds++;
+                if (c >= 0 && matched[c] > 0 && accept[c] * 2 < matched[c]) {
+                    /* the rule changed its mind for most of this group this frame: every prim stays where it was drawn (a prim new
+                     * on the screen goes with the nearest prim of its group that was there) and the group waits for a second frame */
+                    const PrimMemo* from = was[i];
+
+                    if (from == NULL) {
+                        float best = 1e30f;
+
+                        for (j = 0; j < n; j++) {
+                            if (was[j] != NULL && box_of[j] >= 0 && root_to_cluster[uf_find(box_of[j])] == c) {
+                                const Box* q = &g_box[box_of[j]];
+                                float dx = fmaxf(0.0f, fmaxf(q->x0 - b->x1, b->x0 - q->x1));
+                                float dy = fmaxf(0.0f, fmaxf(q->y0 - b->y1, b->y0 - q->y1));
+
+                                if (dx + dy < best) {
+                                    best = dx + dy;
+                                    from = was[j];
+                                }
+                            }
+                        }
+                    }
+                    if (from != NULL) {
+                        shown = (PortAnchor)from->shown;
+                        why[i] = "held one frame";
+                        g_stat_holds += shown != rule;
+                    }
                 }
                 out[i] = shown;
                 if (c >= 0) {
                     votes[c][shown == PORT_ANCHOR_LEFT ? 1 : (shown == PORT_ANCHOR_RIGHT ? 2 : 0)]++;
-                    next[c].changed |= was != NULL && shown != (PortAnchor)was->shown;
+                    next[c].changed |= was[i] != NULL && shown != (PortAnchor)was[i]->shown;
                 }
                 if (g_memo_n[g_memo_cur] < MAX_REC) {
                     PrimMemo* m = &g_memo[g_memo_cur][g_memo_n[g_memo_cur]++];
