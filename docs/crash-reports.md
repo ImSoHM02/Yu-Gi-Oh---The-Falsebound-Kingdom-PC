@@ -56,7 +56,7 @@ A crash that bypasses the filter (a fail-fast from a library) then ends the proc
 
 ## Verification (2026-10-11)
 
-* Self test (`port_selftest_crash.c`, 15 checks): the writer is run as the filter runs it for a made-up access violation (`port_crash_write_test_report`,
+* Self test (`port_selftest_crash.c`, 19 checks): the writer is run as the filter runs it for a made-up access violation (`port_crash_write_test_report`,
   same folder choice, naming, text) without crashing: the report has its header, the exception with its meaning and touched address, the game
   frame and scene, the settings, command line, thread, stack with module offsets and with symbols, the log lines in order, the saved path; a second
   report gets another name; with the first folder unwritable (a file in the way) the report goes to the next folder; with no folder it says so and

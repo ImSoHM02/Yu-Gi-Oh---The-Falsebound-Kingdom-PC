@@ -190,14 +190,14 @@ stopped and joined, and only then are the ring, the read-back buffers and the GP
 leaked on purpose and a line says so: the process is exiting anyway. Shutdown also forgets the configuration, so `port_flight_init` after it starts recording again if the
 setting is on (the self test does this 12 times).
 
-Self tests added (`port_selftest_flight.c`, 5 checks): 80 toggles on/off with presents in between (and a frame size change in the middle of every fourth run), after which every
+Self tests added (`port_selftest_flight.c`, 6 checks): 80 toggles on/off with presents in between (and a frame size change in the middle of every fourth run), after which every
 capture finished, nothing is retired and the ring holds no memory; switching off while a save writes its files; 12 shutdowns with captures in flight, each followed by a
 restart, always off and empty afterwards; and the recorder records and delivers pixels again after the restarts. `yugioh_fk --set dev.flight_enabled=true --frames 150` (exit while
-recording) exits cleanly with status 0 and, unlike before, without the aborted-mapping warning.
+recording) exits cleanly with status 0 and, unlike before, without the aborted-mapping warning (5 of 5 runs of the old build printed `Buffer mapping Aborted: Buffer was destroyed before mapping was resolved`, 0 of 5 of the new one; the same line also appears once at the end of `--selftest` in both, from Aurora's own staging buffer).
 
 ## Verification
 
-* `--selftest`: 717 checks, 0 failures (696 on main plus 21): the ring evicts by age and recycles (300 fake frames at 200 per second keep one second and no more memory than that), the tick data is trimmed with
+* `--selftest` (written 2026-10-11 at 717 checks, 0 failures; 843 with the later work, 0 failures) (696 on main plus 21): the ring evicts by age and recycles (300 fake frames at 200 per second keep one second and no more memory than that), the tick data is trimmed with
   the frames, the writer's files (a PNG of the right size, `presents.csv` and `ticks.csv` rows, the `pairs.bin` header, a frame without pixels listed and not written); then real frames through the GPU
   capture: the pixels of recorded frames are exactly the clear colour (10, 200, 90), which checks the channel order, the read-back and the sizes; frames in present order with the tick and position given; a GPU
   part that cannot be created (`PORT_FLIGHT_TEST_FAIL`) makes the recorder report itself unavailable with a reason while the frames go on presenting, Save now says no, and switching it off and on again recovers; Save now
