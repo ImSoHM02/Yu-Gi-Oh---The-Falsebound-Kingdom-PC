@@ -84,7 +84,8 @@ the frame generation layer presents the tick several times, and each presented f
 | `menu.block_input` | pause the game's pad while the menu is open | on | `port_input_set_blocked` |
 | `menu.gamepad_open` | hold Back for a second to toggle the menu | on | `port_menu.cpp` |
 | `dev.overlay` | frame-rate overlay | off | `port_menu_dev.cpp` |
-| `dev.screenshot_dir` | folder for Take screenshot (empty: `screenshots` next to the exe) | empty | `port_menu_dev.cpp` |
+| `dev.screenshot_dir` | folder for Take screenshot (empty: `screenshots` next to the exe); the flight recorder's `flight/` folder goes here too | empty | `port_menu_dev.cpp` |
+| `dev.flight_enabled`, `dev.flight_seconds`, `dev.flight_scale`, `dev.flight_key` | the flight recorder (`flight-recorder.md`): on or off, seconds kept (1 to 20), size of a recorded frame (full / half / quarter), the save key | off / 3 / half / F10 | `port_flight.cpp` (the Developer tab's Flight recorder section, `port_menu_flight.cpp`) |
 | `graphics.resolution`, `graphics.filter`, `graphics.vsync`, `graphics.msaa` | `display.md` | | `port_display.c` |
 | `graphics.fps`, `graphics.interpolation` | `frame-rate.md` | 30 / on | `port_framegen.c` (the menu's Enhancements tab) |
 | `effects.mode` | `effects.md` | c | `effect_module_host.c` (the Enhancements tab; applies to the next module load) |
@@ -141,6 +142,8 @@ game. "Reset controls to defaults" asks first.
   last 30 frames, the period between frame starts (it includes the pacing sleep: about 33 ms paced, much less unpaced), the frame's
   own work (`aurora_begin_frame` to the end of `aurora_end_frame`) and the worst work time of the last 120 frames, with a graph in the
   overlay. The overlay sits at the top right, below the bar when the menu is open.
+* **Flight recorder** (`port_menu_flight.cpp`, `flight-recorder.md`): a checkbox ("Flight recorder": keeps the last N seconds of every presented frame in memory, **off by default**), seconds to keep, size of a recorded frame, the
+  save key (F10), the state and what the ring holds (frames, seconds, memory, drops, cost), **Save now** and **Clear**, and the result of the last save with its folder. The key is also on the Help tab.
 * **Take screenshot** (also `--menu-script shot`): the menu, the overlay and the toasts step aside for four frames so they are not in the picture, then the
   window's client area is written as a PNG into `dev.screenshot_dir` (default `screenshots` next to the exe) as
   `yugioh_fk_YYYYMMDD_HHMMSS.png` (`port_screenshot_png`, the same PrintWindow capture as `--shot`: Windows only, the window must not

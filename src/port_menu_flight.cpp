@@ -2,6 +2,7 @@
  * The flight recorder's section of the Developer tab (port_flight.h, port/docs/flight-recorder.md), and the two C entry points the
  * recorder uses to talk to the menu (a toast; whether a rebind is waiting for the next key).
  */
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 
@@ -24,6 +25,26 @@ extern "C" int port_menu_capturing(void)
 
 namespace menu {
 
+namespace {
+
+/* A line of dim text that wraps at the window's edge (the menu's TextDisabled lines are cut off). */
+void dim_wrapped(const char* fmt, ...)
+{
+    char buf[700];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(buf);
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+}
+
+} // namespace
+
 void draw_flight_section()
 {
     PortFlightStatus st;
@@ -32,6 +53,7 @@ void draw_flight_section()
     port_flight_status(&st);
     section("Flight recorder");
     setting_bool("dev.flight_enabled");
+    dim_wrapped("Keeps the last N seconds of every presented frame in memory (N is \"Seconds to keep\"); the save key writes them to a folder.");
     setting_int("dev.flight_seconds", nullptr, "%d s");
     setting_enum("dev.flight_scale");
     {
@@ -56,10 +78,10 @@ void draw_flight_section()
         ImGui::TextColored(accent(), "%s", st.reason);
     }
     if (st.state == PORT_FLIGHT_RECORDING || st.state == PORT_FLIGHT_SAVING) {
-        ImGui::TextDisabled("%d frames held (%d with pixels), %.2f s, %.0f MB, %dx%d, %d ticks of pairing data", st.frames, st.frames_ready, st.seconds,
-                            st.ring_mb, st.width, st.height, st.ticks);
-        ImGui::TextDisabled("captured %llu, not captured: %llu without a free read-back buffer, %llu other; cost: %.2f ms on the game thread, %.2f ms on the render thread",
-                            (unsigned long long)st.captured, (unsigned long long)st.dropped_no_buffer, (unsigned long long)st.dropped_other, st.game_ms, st.gpu_ms);
+        dim_wrapped("%d frames held (%d with pixels), %.2f s, %.0f MB, %dx%d, %d ticks of pairing data", st.frames, st.frames_ready, st.seconds,
+                    st.ring_mb, st.width, st.height, st.ticks);
+        dim_wrapped("captured %llu; not captured: %llu without a free read-back buffer, %llu other; cost: %.2f ms on the game thread, %.2f ms on the render thread",
+                    (unsigned long long)st.captured, (unsigned long long)st.dropped_no_buffer, (unsigned long long)st.dropped_other, st.game_ms, st.gpu_ms);
     }
     {
         bool can_save = st.state == PORT_FLIGHT_RECORDING && st.frames > 0;
@@ -74,9 +96,10 @@ void draw_flight_section()
         }
         ImGui::EndDisabled();
     }
-    ImGui::TextDisabled("Keeps every presented frame of the last seconds in memory; the save key (or Save now) writes them, with how frame generation paired "
-                        "the matrices, to a new folder under flight/ next to the executable. Off by default: it needs memory (about 220 MB per second of "
-                        "half-size frames at 144 fps). View a folder with port/tools/flight_view.py.");
+    dim_wrapped("The save key (or Save now) writes the frames, with how frame generation paired the matrices, to a new folder under flight/ next to the "
+                "executable (or below the screenshot folder). The game keeps running while the files are written; no new frames are recorded until they are. "
+                "Off by default: it needs memory (about 215 MB per second of half-size frames at 144 fps; the ring stops at 2 GB). "
+                "Look at a folder with: python port/tools/flight_view.py <folder>");
     if (st.message[0] != '\0') {
         ImGui::TextColored(accent(), "%s", st.message);
     }

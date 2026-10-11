@@ -2720,7 +2720,7 @@ static int do_present(double alpha)
         fp.tick = (uint32_t)g.game_frame;
         fp.index_in_tick = g.presents_tick;
         fp.alpha = (float)(g.fixed_alpha >= 0.0 ? g.fixed_alpha : alpha);
-        fp.interpolated = g.interp_ok && t->npaired > 0;
+        fp.interpolated = g.interp_ok;
         fp.path = 1;
         fp.t_start_ns = t0;
         fp.begin_wait_ns = ta - t0;

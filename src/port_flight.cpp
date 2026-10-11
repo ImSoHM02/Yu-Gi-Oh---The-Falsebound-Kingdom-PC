@@ -63,7 +63,7 @@ namespace {
 const char* const k_scale_names[] = { "full", "half", "quarter", nullptr };
 
 const PortSettingDef k_settings[] = {
-    { "dev.flight_enabled", PORT_SETTING_BOOL, "Developer", "Flight recorder (keeps the last N seconds in memory)", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
+    { "dev.flight_enabled", PORT_SETTING_BOOL, "Developer", "Flight recorder", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
       "Keeps every frame that is presented for the last few seconds (and how the frame generation paired the matrices) in memory, so that a key press saves exactly what "
       "was on the screen. Off by default: it needs hundreds of megabytes (port/docs/flight-recorder.md)." },
     { "dev.flight_seconds", PORT_SETTING_INT, "Developer", "Seconds to keep", 3, 0, nullptr, 1, 20, 0, 0, nullptr,
@@ -269,7 +269,7 @@ bool ensure_gpu(const wgpu::Device& dev)
     g_gpu.tried = true;
     const char* test_fail = getenv("PORT_FLIGHT_TEST_FAIL");
 
-    if (test_fail != nullptr && test_fail[0] != ' ') { /* test hook: a device that cannot do it */
+    if (test_fail != nullptr && test_fail[0] != '\0') { /* test hook: a device that cannot do it */
         set_unavailable("test: the GPU part was forced to fail (PORT_FLIGHT_TEST_FAIL)");
         return false;
     }
@@ -633,7 +633,12 @@ std::string base_dir()
     const char* dir = port_settings_get_string("dev.screenshot_dir");
 
     if (dir != nullptr && dir[0] != '\0') {
-        return dir;
+        std::string d = dir;
+
+        if (d.back() != '/' && d.back() != '\\') {
+            d += '/';
+        }
+        return d;
     }
     const char* exe = SDL_GetBasePath();
 

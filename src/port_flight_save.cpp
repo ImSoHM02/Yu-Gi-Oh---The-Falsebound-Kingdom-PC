@@ -22,6 +22,7 @@
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_timer.h>
 
 #ifdef PORT_FLIGHT_HAVE_ZLIB
 #include <zlib.h>
@@ -198,6 +199,7 @@ std::string fmt(const char* f, ...)
 SaveResult write_recording(const SaveJob& job)
 {
     SaveResult res;
+    const uint64_t t_begin = SDL_GetTicksNS();
     const std::string frames_dir = job.dir + "/frames";
     const size_t n = job.frames.size();
     std::vector<int> has_px(n, 0);
@@ -329,7 +331,7 @@ SaveResult write_recording(const SaveJob& job)
     res.frames_without_pixels = (int)n - written.load();
     res.ok = failed.load() == 0;
     if (res.ok) {
-        res.message = fmt("Saved %d frames to %s", res.frames_written, job.dir.c_str());
+        res.message = fmt("Saved %d frames to %s in %.1f s", res.frames_written, job.dir.c_str(), (double)(SDL_GetTicksNS() - t_begin) * 1e-9);
         if (res.frames_without_pixels > 0) {
             res.message += fmt(" (%d without pixels)", res.frames_without_pixels);
         }
