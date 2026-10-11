@@ -316,13 +316,32 @@ static void test_pad(void)
 
     port_mouse_inject_button(2, 1);
     st = tick(f++, 0, 0, 0);
-    check((st.button & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X | PAD_BUTTON_Y)) == 0, "the middle button presses nothing by default");
-    set("mouse.middle", "y");
+    check((st.button & PAD_BUTTON_Y) != 0 && (st.button & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X)) == 0, "the middle button is Y by default (in a menu: at once)");
+    port_mouse_inject_button(2, 0);
+    tick(f++, 0, 0, 0);
+    set("mouse.middle", "none");
+    port_mouse_inject_button(2, 1);
     st = tick(f++, 0, 0, 0);
-    check((st.button & PAD_BUTTON_Y) != 0, "mouse.middle = y: it presses Y");
+    check((st.button & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X | PAD_BUTTON_Y)) == 0, "mouse.middle = none: it presses nothing");
     port_mouse_inject_button(2, 0);
     tick(f++, 0, 0, 0);
     port_settings_reset("mouse.middle");
+    /* on the map, where holding it turns the camera, a click without a drag is the press (at the release) and a drag is not */
+    port_mouse_inject_move(300.0f, 300.0f);
+    port_mouse_inject_button(2, 1);
+    st = tick(f++, 0, 1, 1);
+    check((st.button & PAD_BUTTON_Y) == 0, "on the map the middle button is not Y while it is held down");
+    port_mouse_inject_button(2, 0);
+    st = tick(f++, 0, 1, 1);
+    check((st.button & PAD_BUTTON_Y) != 0, "but a click that did not move presses Y when it is released");
+    st = tick(f++, 0, 1, 1);
+    check((st.button & PAD_BUTTON_Y) == 0, "for one tick");
+    port_mouse_inject_button(2, 1);
+    port_mouse_inject_move(340.0f, 310.0f);
+    tick(f++, 0, 1, 1);
+    port_mouse_inject_button(2, 0);
+    st = tick(f++, 0, 1, 1);
+    check((st.button & PAD_BUTTON_Y) == 0, "a press that moved was a drag: releasing it presses nothing");
 
     set("mouse.left", "x");
     port_mouse_inject_button(1, 1);
@@ -1033,6 +1052,8 @@ static void test_menus2(void)
     lbl_80190CF4[0].icon[2] = 0;
     lbl_80190CF4[0].len[4] = 6;
     lbl_80190CF4[0].icon[4] = 1;
+    lbl_80190CF4[0].len[3] = 6;
+    lbl_80190CF4[0].icon[3] = 4;
     g->unk8 = 0;
     g->mode = 0;
     g->phase = 0xA;
@@ -1043,13 +1064,17 @@ static void test_menus2(void)
     port_mouse_ui_resolve(&v, &r);
     check(r.prompt && r.click_bits == 0x0200, "map plates: the B plate (row 4) is B");
     g->phase = 0;
-    v = ui_view(470.0f, 244.0f + 4 * 32 + 10.0f, 0);
+    v = ui_view(470.0f, 244.0f + 2 * 32 + 10.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(!r.prompt && !r.known, "map plates: not in the free cursor, where the mouse places the pointer (a click is A at the pointer)");
+    check(!r.prompt && !r.known, "map plates: the A plate is not a click in the free cursor, where the mouse places the pointer (a click is A at the pointer)");
+    v = ui_view(470.0f, 244.0f + 3 * 32 + 10.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(r.prompt && r.click_bits == 0x0010, "map plates: but the Z plate (ICON MODE) is, there as well");
     g->mode = 2;
     g->phase = 0xB;
+    v = ui_view(470.0f, 244.0f + 2 * 32 + 10.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(!r.prompt, "map plates: nor while a destination is chosen");
+    check(!r.prompt, "map plates: nor is it while a destination is chosen");
     /* a click keeps its meaning while the button is held: START from a plate, then the same screen without the plate */
     {
         PADStatus pads[PAD_CHANMAX];
@@ -1135,11 +1160,11 @@ static void test_settings(void)
 
     port_mouse_reset_defaults();
     check(port_settings_get_int("mouse.enabled") == 1 && strcmp(port_settings_get_enum_name("mouse.left"), "a") == 0 &&
-              strcmp(port_settings_get_enum_name("mouse.right"), "b") == 0 && strcmp(port_settings_get_enum_name("mouse.middle"), "none") == 0 &&
+              strcmp(port_settings_get_enum_name("mouse.right"), "b") == 0 && strcmp(port_settings_get_enum_name("mouse.middle"), "y") == 0 &&
               strcmp(port_settings_get_enum_name("mouse.cursor"), "show") == 0 && port_settings_get_int("mouse.hover_select") == 1 &&
               port_settings_get_int("mouse.edge_pan") == 1 && port_settings_get_int("mouse.wheel_zoom") == 1 &&
               port_settings_get_int("mouse.drag_rotate") == 1,
-          "defaults: the mouse is on, left = A, right = B, edge scrolling, wheel zoom, drag turn, pointer shown");
+          "defaults: the mouse is on, left = A, right = B, middle = Y, edge scrolling, wheel zoom, drag turn, pointer shown");
 
     set("mouse.left", "start");
     set("mouse.cursor", "auto");

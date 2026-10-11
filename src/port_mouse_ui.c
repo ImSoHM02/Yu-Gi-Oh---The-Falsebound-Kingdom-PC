@@ -557,9 +557,9 @@ static void select_frame(u8* idx, int item, HudFrame* cur, const char* what)
 
 /*
  * The map's button plates (A ATTACK, B RETURN ...) are the rows of a HudPanel (fn_8002BBE4 / fn_8001B0B4, the same layout as the text
- * block's rows: x, y + 32 row, 12 units a glyph + 56 wide, the icon is the button). A click on one presses its button. Not where the mouse
- * is the map's pointer (the free cursor and the choice of a destination): there a click is A at the pointer, which is wherever the
- * plate is on the ground.
+ * block's rows: x, y + 32 row, 12 units a glyph + 56 wide, the icon is the button). A click on one presses its button. Where the mouse is the
+ * map's pointer (the free cursor and the choice of a destination) the A and Y plates are not clicks: A and Y act at the pointer, which would
+ * be on the plate; the others (Z ICON MODE, B) work.
  */
 static const HudPanel* map_panel_prompt(const PortMouseView* v, unsigned* button)
 {
@@ -610,12 +610,16 @@ static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
     const char* what = "menu";
     unsigned plate_button = 0;
 
-    if (!((g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB)) && g->mode != 0x3E7 &&
-        map_panel_prompt(v, &plate_button) != NULL) {
-        r->known = 1;
-        r->prompt = 1;
-        r->click_bits = plate_button;
-        return;
+    if (map_panel_prompt(v, &plate_button) != NULL) {
+        const int mouse_pointer = (g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB) || g->mode == 0x3E7;
+
+        /* where the mouse is the map's pointer, A and Y act at the pointer (which is on the plate): those plates are not clicks */
+        if (!mouse_pointer || (plate_button != PAD_A && plate_button != PAD_Y)) {
+            r->known = 1;
+            r->prompt = 1;
+            r->click_bits = plate_button;
+            return;
+        }
     }
 
     if (g->mode == 2) {

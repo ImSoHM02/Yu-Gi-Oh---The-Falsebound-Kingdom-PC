@@ -837,7 +837,10 @@ def flow_info(args):
         sx, sy = us[0]
         g.mouse(sx, sy)
         g.wait(8)
-        g.press('Y', after=60)                                                  # unit info (the pad)
+        g.mbtn(2, True)                                                         # a middle click is Y: the info of the unit under the pointer
+        g.wait(2)
+        g.mbtn(2, False)
+        g.wait(60)
         s = g.state
         check(s.map_mode == 0 and s.map_phase == 0xA, 'the unit info window is up (mode %d, phase %x)' % (s.map_mode, s.map_phase))
         g.press('Y', after=60)
