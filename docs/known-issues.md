@@ -3,6 +3,26 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-11: battle UI jitters back and forth in widescreen (user report)
+
+**What happens.** In battles and similar screens, parts of the 2D interface constantly jump back and forth sideways. The
+user's settings: `display.aspect = wide`, `display.hud_anchor = edges`.
+
+**Suspected cause.** The widescreen HUD rule (`port/docs/display.md`, `port/src/port_display_gx.c`) decides each pass whether a
+group of touching HUD prims is anchored left, centre or right, by its position on screen. HUD items that follow a 3D
+object can change group or side from one frame to the next: target markers, damage numbers and bars over monsters. They
+then jump between the anchored and the centred position. The mouse stage 2 worker saw one target marker anchored left in
+one frame and centred in the next (`port/docs/mouse.md`), and suggested forcing those draws to track the 3D projection
+around `fn_800B2ACC`.
+
+**Checks.**
+- Does it stop with `display.hud_anchor = center`, or at `display.aspect = 4:3`?
+- A flight recorder capture (F10; the recorded frames include the HUD) would show which items jump.
+
+**Fix direction.**
+- Draws tied to 3D positions (markers, numbers, bars) follow the widened 3D projection instead of an edge anchor.
+- Anchor decisions are made sticky: per item identity, or with hysteresis, instead of fresh each frame by position.
+
 ## 2026-10-11: models flicker with frame generation (above 30 Hz)
 
 **What happens (user report).** The models flicker with `graphics.fps = 144` on the user's 144 Hz monitor, but not at 30 Hz:
