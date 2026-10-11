@@ -115,6 +115,10 @@ set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/controller.c"
 # The map scene asks fn_8002CD8C whether a unit is in view before it draws its marker; the test knows only the 4:3 picture.
 # The redirected version (port/src/port_widescreen_game.c) widens its x limit on a widescreen display.
 set_source_files_properties("${DECOMP_ROOT}/src/game/unit_800060C8.c" PROPERTIES COMPILE_DEFINITIONS "fn_8002CD8C=port_on_screen_wide")
+# tobj.c asks for the inverse of the current camera's view only when it builds a shadow receiver's texture matrix (TEX_COORD_SHADOW).
+# The redirected version (port/src/port_shadow_gx.c) marks the load that follows as a shadow matrix, which frame generation interpolates
+# with the shadow pass (port/docs/frame-rate.md, "Shadows").
+set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/tobj.c" PROPERTIES COMPILE_DEFINITIONS "HSD_CObjGetInvViewingMtxPtrDirect=port_shadow_inv_view")
 
 # GfxPrim.next is a 32-bit handle on the PC (gxstate.h under TARGET_PC, port/docs/prim-handles.md). Every
 # store of NULL into a link slot (`q.hdr.next = NULL`) and the one texture pointer stored into a layer slot
@@ -250,7 +254,7 @@ if (AURORA_LIBS)
   endif ()
 endif ()
 
-add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_framegen_inst.c src/port_framegen_offline.c src/port_fifo_tap.cpp src/port_selftest_framegen.c
+add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_framegen_inst.c src/port_framegen_offline.c src/port_fifo_tap.cpp src/port_shadow_gx.c src/port_selftest_framegen.c
                             src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
                             src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_gxcopy.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)

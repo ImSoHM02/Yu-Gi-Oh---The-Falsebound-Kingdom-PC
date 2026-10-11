@@ -996,6 +996,179 @@ static void test_instances_camera(void)
     check(found > 0, "instances: ...by motion (the draw order was not the right partner)");
 }
 
+/* ---- shadow texture matrices ------------------------------------------------------------------------------------------ */
+
+/* a post-transform texture matrix write (XF 0x500 + word offset, 12 words) */
+static void tex_mtx(Buf* b, int off, const float m[12])
+{
+    int i;
+
+    put8(b, 0x10), put32(b, (uint32_t)(0x500 + off) | (11u << 16));
+    for (i = 0; i < 12; i++) {
+        putf(b, m[i]);
+    }
+}
+
+/* A tick that draws `n` receivers (draw tags tag0, tag0 + 100, ...), each preceded by a texture matrix write: `t[i]` for receiver i (NULL: none), and a UV
+ * transform write before the first draw that no one noted. */
+static void shadow_stream(Buf* b, int n, const float* const* t, int tag0, int with_uv)
+{
+    static const float uv[12] = { 2, 0, 0, 0.25f, 0, 2, 0, 0.5f, 0, 0, 1, 0 };
+    int i;
+
+    b->n = 0;
+    setup_vertex_format(b);
+    viewport(b);
+    for (i = 0; i < n; i++) {
+        if (i == 0 && with_uv) {
+            tex_mtx(b, 24, uv);
+        }
+        if (t[i] != NULL) {
+            tex_mtx(b, 12, t[i]);
+        }
+        draw(b, tag0 + 100 * i, 5);
+    }
+    drawdone(b);
+}
+
+/* the shadow matrix of a light at distance: scale `s` on the s and t rows, translation (tx, ty) */
+static void shadow_mtx(float m[12], double s, double tx, double ty)
+{
+    static const float base[12] = { -0.0044f, 0.00065f, -0.00435f, 0, 0.00414f, -0.00484f, -0.00491f, 0, 0, 0, 0, 1 };
+    int i;
+
+    for (i = 0; i < 12; i++) {
+        m[i] = base[i];
+    }
+    for (i = 0; i < 3; i++) {
+        m[i] = (float)(base[i] * s);
+        m[4 + i] = (float)(base[4 + i] * s);
+    }
+    m[3] = (float)tx;
+    m[7] = (float)ty;
+}
+
+static void test_shadow(void)
+{
+    Buf a = { { 0 }, 0 }, b = { { 0 }, 0 };
+    float t0[12], t1[12], u0[12], u1[12], big[12], nan_m[12], mid[12];
+    const float* ta[3];
+    const float* tb[3];
+    float notes_a[24], notes_b[24];
+    PortFramegenShadowTest r;
+    int ok, i;
+    double err;
+
+    shadow_mtx(t0, 1.0, -0.268, -0.1866);
+    shadow_mtx(t1, 1.06, -0.2685, -0.3);
+    shadow_mtx(u0, 1.0, 0.1, 0.2);
+    shadow_mtx(u1, 0.97, 0.12, 0.1);
+    shadow_mtx(big, 1.4, -0.2685, -0.3);
+    shadow_mtx(nan_m, 1.0, 0, 0);
+    nan_m[3] = 1e31f;
+    for (i = 0; i < 12; i++) {
+        mid[i] = 0.5f * (t0[i] + t1[i]);
+    }
+
+    /* one receiver: the matrix is found, paired, moves, and is the mean at alpha 0.5 */
+    ta[0] = t0, tb[0] = t1;
+    shadow_stream(&a, 1, ta, 100, 1);
+    shadow_stream(&b, 1, tb, 100, 1);
+    memcpy(notes_a, t0, sizeof(t0)), memcpy(notes_b, t1, sizeof(t1));
+    ok = port_framegen_test_shadow(a.d, a.n, notes_a, 1, b.d, b.n, notes_b, 1, 0.5, 0, &r);
+    check(ok && r.writes == 1 && r.prev_writes == 1 && r.paired == 1 && r.moving == 1,
+          "shadow: a noted texture matrix is found among the stream's texture matrix writes (the UV transform that no one noted is not), paired with the previous tick's, and moves");
+    err = 0;
+    for (i = 0; i < 12; i++) {
+        err = fmax(err, fabs((double)r.at_alpha[i] - (double)mid[i]));
+    }
+    check(ok && err < 1e-6, "shadow: at alpha 0.5 the matrix is the mean of the two ticks' matrices");
+    ok = port_framegen_test_shadow(a.d, a.n, notes_a, 1, b.d, b.n, notes_b, 1, 0.0, 0, &r);
+    err = 0;
+    for (i = 0; i < 12; i++) {
+        err = fmax(err, fabs((double)r.at_alpha[i] - (double)t0[i]));
+    }
+    check(ok && err == 0.0, "shadow: at alpha 0 the matrix is the previous tick's");
+    ok = port_framegen_test_shadow(a.d, a.n, notes_a, 1, b.d, b.n, notes_b, 1, 1.0, 0, &r);
+    check(ok && memcmp(r.at_alpha, t1, sizeof(t1)) == 0 && r.restored, "shadow: at alpha 1 it is this tick's matrix bit for bit, and patching back restores the stream");
+
+    /* the matrix is not noted: nothing is taken (UV transforms are never touched) */
+    ok = port_framegen_test_shadow(a.d, a.n, notes_a, 0, b.d, b.n, notes_b, 0, 0.5, 0, &r);
+    check(ok && r.writes == 0 && r.moving == 0, "shadow: without a note from the game no texture matrix write is taken");
+
+    /* three receivers with the same matrix, one of them drawn in this tick only (its draw has no partner): all move, with the same value */
+    {
+        Buf c = { { 0 }, 0 };
+        const float* tc[3] = { t1, t1, t1 };
+        const float* tp[2] = { t0, t0 };
+
+        shadow_stream(&a, 2, tp, 100, 0);
+        shadow_stream(&c, 3, tc, 100, 0);
+        ok = port_framegen_test_shadow(a.d, a.n, notes_a, 1, c.d, c.n, notes_b, 1, 0.5, 2, &r);
+        err = 0;
+        for (i = 0; i < 12; i++) {
+            err = fmax(err, fabs((double)r.at_alpha[i] - (double)mid[i]));
+        }
+        check(ok && r.writes == 3 && r.paired == 3 && r.moving == 3 && err < 1e-6,
+              "shadow: receivers that carry one matrix all move with it, also a mesh that has no partner of its own in the previous tick");
+    }
+
+    /* identical: nothing to interpolate; a jump in scale (+40 percent): refused; not finite: refused */
+    shadow_stream(&b, 1, ta, 100, 0);
+    ok = port_framegen_test_shadow(a.d, a.n, notes_a, 1, b.d, b.n, notes_a, 1, 0.5, 0, &r);
+    check(ok && r.paired == 1 && r.moving == 0, "shadow: a matrix that did not change is paired and left alone");
+    {
+        const float* tj[1] = { big };
+
+        shadow_stream(&b, 1, tj, 100, 0);
+        memcpy(notes_b, big, sizeof(big));
+        shadow_stream(&a, 1, ta, 100, 0);
+        ok = port_framegen_test_shadow(a.d, a.n, notes_a, 1, b.d, b.n, notes_b, 1, 0.5, 0, &r);
+        check(ok && r.paired == 1 && r.moving == 0, "shadow: a change of the shadow map's scale by 40 percent in one tick is a jump (the projection is refused by the same rule): not interpolated");
+        tj[0] = nan_m;
+        shadow_stream(&b, 1, tj, 100, 0);
+        memcpy(notes_b, nan_m, sizeof(nan_m));
+        ok = port_framegen_test_shadow(a.d, a.n, notes_a, 1, b.d, b.n, notes_b, 1, 0.5, 0, &r);
+        check(ok && r.moving == 0, "shadow: a matrix with a value far out of range is not interpolated");
+    }
+
+    /* two shadows (two lights), each paired with its own: both move, each to its own mean */
+    {
+        const float* t2a[2] = { t0, u0 };
+        const float* t2b[2] = { t1, u1 };
+        float mid2[12];
+
+        shadow_stream(&a, 2, t2a, 100, 0);
+        shadow_stream(&b, 2, t2b, 100, 0);
+        memcpy(notes_a, t0, sizeof(t0)), memcpy(notes_a + 12, u0, sizeof(u0));
+        memcpy(notes_b, t1, sizeof(t1)), memcpy(notes_b + 12, u1, sizeof(u1));
+        ok = port_framegen_test_shadow(a.d, a.n, notes_a, 2, b.d, b.n, notes_b, 2, 0.25, 1, &r);
+        for (i = 0; i < 12; i++) {
+            mid2[i] = 0.75f * u0[i] + 0.25f * u1[i];
+        }
+        err = 0;
+        for (i = 0; i < 12; i++) {
+            err = fmax(err, fabs((double)r.at_alpha[i] - (double)mid2[i]));
+        }
+        check(ok && r.writes == 2 && r.paired == 2 && r.moving == 2 && err < 1e-6, "shadow: two shadows each move to their own matrix (alpha 0.25 of the second one)");
+    }
+
+    /* no previous tick with shadows: nothing is paired */
+    {
+        Buf c = { { 0 }, 0 };
+
+        shadow_stream(&c, 1, ta, 100, 0);
+        c.n = 0;
+        setup_vertex_format(&c);
+        viewport(&c);
+        draw(&c, 100, 5);
+        drawdone(&c);
+        shadow_stream(&b, 1, tb, 100, 0);
+        ok = port_framegen_test_shadow(c.d, c.n, notes_a, 1, b.d, b.n, notes_b, 1, 0.5, 0, &r);
+        check(ok && r.writes == 1 && r.paired == 0 && r.moving == 0, "shadow: a tick whose previous tick had no shadow matrix is left alone");
+    }
+}
+
 int port_selftest_framegen(void)
 {
     failures = 0;
@@ -1007,5 +1180,6 @@ int port_selftest_framegen(void)
     test_instances_camera();
     test_copy_refs();
     test_camera();
+    test_shadow();
     return failures;
 }

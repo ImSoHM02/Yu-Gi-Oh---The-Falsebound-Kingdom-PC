@@ -84,7 +84,7 @@ game's code runs in the same order and the same number of times, so the logic is
    and the translation linearly: the end points are reproduced exactly (a plain lerp of a rotation shrinks the model on the way: the midpoint of a 45
    degree turn is 8 percent smaller, of a quarter turn 29 percent), scale and mirroring survive, and degenerate matrices (a hidden object scaled to nothing) fall back
    to a linear blend. Identical matrices (most of the world) are not touched, bit for bit. The projection's six parameters are interpolated
-   linearly. **Refused as jumps** (after the camera's own motion has been taken out, "The camera's own motion" below): a translation of more than 35 percent of the object's distance in one tick, a turn of more than 100 degrees, a
+   linearly. The texture matrices that shadow receivers read their shadow map with are interpolated linearly too, with the pass that renders the map ("Shadows" below). **Refused as jumps** (after the camera's own motion has been taken out, "The camera's own motion" below): a translation of more than 35 percent of the object's distance in one tick, a turn of more than 100 degrees, a
    change of scale by more than 4x, a projection whose scale moves by more than 25 percent or whose type changes. When more than 35 percent of at least six
    position pairs jump, or the camera itself turned more than 30 degrees or moved more than 0.6 of the scene's distance, the tick is a scene cut and none of it is interpolated. A scene change (`g_sys.cur_scene`), the pause and the
    disc error screens, the first tick after the setting changed, and a tick that follows a refused present are never interpolated.
@@ -218,6 +218,66 @@ all settled) 0.24 ms.
 | `playability_flows.py win` at 144 Hz (unpaced, muted, MSAA off, scratch memory card) | passes: mission 1 won (10 battles), mission 2's map with 6 bases, 0 checks failed |
 | `python port/tools/test_flight_view.py` | the swap is reported on a version 1 recording (by draw order) and not on a version 2 recording (by motion); ambiguous blocks are reported and not judged |
 
+## Shadows (2026-10-11)
+
+**The bug (user report).** In the title's battle demo at `graphics.fps = 144` (wide, 4x internal resolution, MSAA 8x, 144 Hz monitor) the monsters' shadows on the ground looked wrong: some
+stretched, some jittered against their monsters. Not seen at 30 fps.
+
+**Bisect** (how the settings were ruled in and out; the measure is "how many pixels of the replay of tick N at alpha 0 differ from the live frame it must reproduce": at alpha 0 a replay shows the previous tick's
+pose, which is exactly the live 30 Hz frame N, so anything that is not interpolated consistently shows; `a0matrix.py` in the scratch tools; battle demo `PORT_SEED=17`, 1280x720, MSAA off, turbo; ticks 2700, 2705, 2710, 2830, 2850; the build before this change):
+
+| Setting | Pixels differing (ticks 2700 / 2705 / 2710 / 2830 / 2850) | Symptom |
+|---|---|---|
+| `graphics.fps = 30` (no replay) | the live frame itself | **none**: shadows are exactly what the game draws, in every aspect |
+| `graphics.interpolation = false` at 120 Hz (`interp_off.py`) | all replays of a tick are pixel-identical to the live frame | **none**: the replay is not the cause either |
+| 120 Hz, interpolation on, `wide` | 1903 / 2380 / 931 / 2065 / 1925 | **both** (edges of every shadow differ) |
+| ... `4:3` | 1368 / 1838 / 739 / 1683 / 1242 | the same |
+| ... `stretch` | 1835 / 2401 / 1003 / 2370 / 1756 | the same |
+| ... `display.hud_anchor = center` | 1903 (tick 2700) | the same |
+| ... `PORT_FRAMEGEN_INST=0` / `PORT_FRAMEGEN_CAM=0` | identical to the line above | not involved |
+| ... 4x internal resolution, MSAA 8x (the user's) | more pixels (longer edges), same places | the same |
+| ... window 1366x768 with `PORT_VIEWPORT_SNAP=1` / `=0` (today's sub-viewport snap) | 2028 / 2694 / 1099 / 2332 / 2243 against 2150 / 2803 / 1170 / 2515 / 2379 | the same (the snap is not involved) |
+| depth-copy drop under MSAA | not involved: the shadow map's copy is a colour copy (`GX_CTF_R4`, format 32) | |
+
+So both symptoms need frame generation with interpolation on, at any aspect, resolution or MSAA setting: they are one bug.
+
+**Cause.** The shadow is a render-to-texture: `fn_800A2C40` (`light.c`) fits a shadow camera (orthographic for the sun, `HSD_ShadowSetViewingRect`: its rectangle covers the monsters' bounding spheres plus 16 units) to the monsters of the
+tick, renders them into a 512x512 pass (`HSD_ShadowStartRender`) and copies the picture into the shadow texture; `HSD_ShadowEndRender` then computes `tobj->mtx` = projection x view of the shadow camera, and for every receiver material
+`tobj.c` (`TObjSetupMtx`, `TEX_COORD_SHADOW`) loads `T = tobj->mtx x inverse(view of the current camera)` as a post-transform texture matrix (`GXLoadTexMtxImm`, XF 0x500..), so that the receiver's view-space position gives the shadow map's texture coordinates.
+Frame generation interpolated every position, normal and projection matrix of the stream, the shadow pass included (the casters' model-view matrices and the shadow camera's projection), but `T` is in the texture matrix range
+that is deliberately not interpolated (UV scrolls, environment maps), so an in-between frame **rendered the shadow map as it was between the two ticks and read it with the matrix of the tick's end**. The error is `(1 - alpha)` times what `T` changes in one tick: a shadow offset from its monster at the first present of each tick, sliding back to the right place at the last, and
+snapping again at the next tick (**jitter**: 30 Hz steps of the shadow against the smooth monster), and since `T` carries the size of the shadow camera's rectangle too, a shadow whose rectangle grows or shrinks as the monsters move apart or together is drawn at one scale and read at another
+(**stretch**). Measured in the demo (`PORT_TRACE_GX3D`): in a quiet tick `T` changes by 0.3 percent (1 to 2 texels of 512), in the lunge of ticks 2889 to 2890 the shadow scale changes by 6.3 percent and the translation by 0.14 of the whole map (70 texels), and the in-between frames of that tick showed the dragon's shadow as spiky fragments
+(`fbkshd_review/k4_2890.png`, `flight_tick2890.png` of the development machine).
+
+**Fix** (`port_framegen.c`, `port_shadow_gx.c`; no decomp source changed). The shadow matrices are interpolated with the pass that renders their map:
+1. **Marked where the game makes them.** The stream cannot tell a shadow matrix from a UV matrix, so `port/CMakeLists.txt` compiles `tobj.c` with `HSD_CObjGetInvViewingMtxPtrDirect` redirected to `port_shadow_inv_view` (the one place that function is used in `tobj.c` is the shadow case); it only sets a flag, and the
+   `GXLoadTexMtxImm` wrapper (`port_gx3d.h`) calls `port_texmtx_loaded` after every load, which gives the flagged matrix's values to `port_framegen_note_shadow_mtx`. A held tick keeps the values it was told (at most 64 distinct ones); the stream walker takes the XF writes of 12 words in 0x500..0x5FF
+   that carry exactly such a value as `ShadowRec`s (kept apart from the position, normal and projection records, so the pairing of identical models, the camera estimate and the flight recorder are untouched).
+2. **Paired** like the other matrices (slot, the draw that follows, occurrence), then one partner per distinct value: every write that carries the same value takes the partner of the first one that found one, so that all receivers of one shadow move together (a mesh drawn in one tick only has no partner of its own).
+3. **Interpolated linearly** (`shadow_eval`: all 12 words, end points exact). `T` is a product of the shadow camera's projection (linear in time over a tick, the same six parameters the pass's own projection write is lerped by), a view with a fixed rotation (the light's direction) and a translation that follows the monsters, and the inverse of the camera's view; each is linear over one tick up to
+   second-order terms, whose size is the product of two per-tick changes (a fraction of a texel in the demo), so a plain blend is what the pass's own interpolation implies. A pair is **refused** when it is identical, not finite, or when the scale of the s or t row changes by more than a quarter in one tick (the same rule that refuses the shadow camera's projection; a map drawn with the tick's projection must be read with the tick's matrix), and in ticks that are not interpolated at all (cut, scene change, pause).
+4. **Patched and restored** with the other matrices (`shadow_patch`), and the last write of each slot is repeated unpatched after the stream (`build_suffix`) so that Aurora's texture matrix memory is the live frame's. `PORT_FRAMEGEN_SHADOW=0` switches it off (the old behaviour); `PORT_FRAMEGEN_TRACE=1` prints "shadow texture matrices: n noted by the game, n writes, n paired, n moving" per tick.
+
+**Verification** (monitor 2, windowed, muted, scratch card; "base" is the build of `86335394`):
+
+| Check | Result |
+|---|---|
+| Replay at alpha 0 against the live frame it must reproduce, ticks 2700 / 2705 / 2710 / 2830 / 2850, wide | base 1903 / 2380 / 931 / 2065 / 1925 pixels, **now 126 / 89 / 36 / 0 / 19** (the rest is the sword's flame, an effect that is not interpolated); `4:3` 123 / 58 / 36 / 0 / 12, `stretch` 171 / 84 / 45 / 0 / 16; tick 2870: 7219 -> 2219 (an effect's glow) |
+| The same in the story run's first battle (the intro's camera dolly, `story_input.py --battle`), ticks 9400 / 9410 / 9420 / 9500 / 9600 | base 327 / 3324 / 7833 / 4708 / 2731, **now 13 / 2204 / 6663 / 10 / 0**; what is left at 9410 and 9420 is the HUD's "A" button sprite and bars |
+| Evenness: pixels changing between consecutive presents in the dark areas (K = 4, `steps.py`), steps across a tick boundary against steps inside a tick | quiet ticks 2700 to 2706: ratio 1.53 -> **1.00**; 2880 to 2886: 1.51 -> 1.25; the lunge 2889 to 2896: 2.48 -> 2.13 (the glows of the skill's effect step at 30 Hz by design); the story's first battle, intro dolly (ticks 9396 to 9412): 2.02 -> **1.13**, and 9500 to 9508: 1.38 -> **1.00** |
+| In-between frames in the lunge (K = 4, `k4sheet.py`) | base: fragmented, stretched shadows at alpha 0.25 and 0.5 of tick 2890; now one shadow that follows the monster. The same in the user's configuration (1920x1080, wide, 4x, MSAA 8x) and in a real-time 144 presents per second recording (`PORT_DISPLAY_HZ=144`, paced, flight recorder, ticks 2812 to 2902, `flight_sheet.py`) |
+| Flicker measure of those two recordings (`flight_view.py --roi 0,0.45,0.8,1`, 2.99 s, 405 to 414 frames) | median e 0.640 -> **0.535**, p90 of e/s 1.22 -> **1.04**, flagged frames 68 -> 58; the worst frames of both are the skill's flash at tick 2889 (e 26, not a matrix); no pairing swap, no walk failure |
+| The 30 Hz live path against the base build (`PORT_SEED=17`, paced, MSAA off, frames 2300, 2500, 2700, 2710) | `wide` and `4:3`: **pixel-identical** (0 pixels differ at threshold 0) |
+| A replay at alpha 1 against the live frame (ticks 2700, 2705, 2830, also at 4x with MSAA 8x), and with interpolation off | pixel-identical |
+| `playability_flows.py win` at 144 (`PORT_GRAPHICS_FPS=144`, turbo, scratch card) | passes: mission 1 won (10 battles), mission 2's map with 6 bases, 0 checks failed; a 144 Hz paced run of the battle demo (3,000 ticks, flight recorder on) and the counters runs above: no crash, 0 walk failures |
+| `--selftest` | 854 pass, 0 fail with default settings, 856 with a copy of the user's ini (845 plus the 11 new checks: a noted matrix is found and an unnoted UV matrix is not, pairing, alpha 0 / 0.5 / 1 and restoring the stream, receivers that share a matrix, a mesh without a partner, unchanged, a 40 percent scale jump, an out-of-range value, two shadows, no previous shadow) |
+| Counters (battle demo, seeds 17, 1 and 28, 3,150 ticks each, 9,360 ticks that were walked, K = 1, `PORT_FRAMEGEN_TRACE`) | identical before and after: 24,827,164 matrix writes, 24,774,342 paired, 20,213,653 moving, **1,842 refused as jumps**, **0 walk failures**, 0 cuts, 6 ticks not interpolated; new: 25,766 shadow matrix writes, 25,740 paired, 25,688 moving |
+
+**What is left.** Everything that is not a matrix write is still drawn at the tick's value: the game's soft-shadow blur quads (built from immediate vertices in shadow-view space, so they would sit at the tick's end; the demo and the battles run with 0 blur passes, `fn_800A363C(0)` in `unit_8009C110.c`),
+effects' own geometry, and the HUD. Long thin shadows in some arenas (arena 1 by day: a low sun, the shadow camera looks along the light, a pole's shadow runs 10 times its height) are what the game draws at 30 Hz too; they were **not compared with Dolphin** (the references have the rock and beach arenas by day only: `lighting.md`). Comparisons at 4x resolution with MSAA 8x are visual only:
+two runs of that configuration of the same build are not frame-identical (a monster's pose differs in places, so the alpha-0 comparison of the table cannot be made there: 4x alone and MSAA 8x alone are deterministic; not investigated).
+
 ## The camera's own motion (2026-10-09)
 
 Before, every position matrix was judged on its own: a translation of more than 35 percent of the object's own distance in one tick was a jump
@@ -274,9 +334,9 @@ stood still is no motion, and two cuts (75 degrees; a jump of more than half the
 | Interpolated | Not (stepped at 30 Hz, exactly as the original draws it) |
 |---|---|
 | position (model-view) matrices of every model, including joint animation of envelope (skinned) models | the 2D HUD: prims carry their positions in their vertices, so windows sliding in, the gauge needle, damage numbers and the cursor move at 30 Hz. A marker that is placed over a 3D unit is computed from the tick, so it can run ahead of the interpolated unit by up to a tick |
-| normal matrices (lighting follows the interpolated pose) | texture matrices (UV scroll, environment maps), lights, fog, colours and fades |
+| normal matrices (lighting follows the interpolated pose) | the other texture matrices (UV scroll, environment maps), lights, fog, colours and fades |
 | the camera: perspective projection parameters | geometry the game builds from immediate vertices each tick (trails, strips): its draw hash changes, so it has no pair |
-| the shadow-map camera and every other pass of the stream, since matrices are interpolated wherever they appear | the 2D camera and viewports |
+| the shadow-map camera and every other pass of the stream, since matrices are interpolated wherever they appear; the texture matrices of the shadow receivers, which read the map that pass renders ("Shadows" above) | the 2D camera and viewports |
 
 Why not 2D: the HUD's prims have no stable identity across ticks (the position is in the vertex data the identity is hashed from), and pairing
 them by texture and order would put text glyphs and windows at risk of swapping. It is the natural next step (pair by texture, vertex format and
@@ -337,6 +397,7 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_FRAMEGEN_KILL_VS=<n>` | turns every draw whose vertex is `n` bytes into NOPs (a bisect: it found the shape-animation draws of `model-archives.md`, 26 bytes per vertex) |
 | `PORT_FRAMEGEN_JUMP_TRANS`, `_JUMP_ROT`, `_JUMP_SCALE` | the jump thresholds (0.35, 100 degrees, 4) |
 | `PORT_FRAMEGEN_INST=0` | pairs identical models by draw order only (the behaviour before 2026-10-11; for comparing recordings) |
+| `PORT_FRAMEGEN_SHADOW=0` | the shadow receivers' texture matrices keep the tick's value in every present (the behaviour before 2026-10-11; for comparing: shadows slide and change size between ticks). `PORT_FRAMEGEN_TRACE=1` also prints the shadow matrices of each tick |
 | `PORT_FRAMEGEN_INST_AMB=<rel>[,<abs>]` | when another match counts as nearly as good: the relative margin (default 0.5) and the tolerance per sampled write (0.002) |
 | `yugioh_fk.exe --framegen-offline <in pairs.bin> <out pairs.bin> [--no-inst] [--ticks]` | no window, no disc: re-pairs a flight recording's ticks with the code the game runs and writes the result as pairs.bin version 2 (put it next to the recording's presents.csv to look at it with `flight_view.py`); per-tick lines with `--ticks`, the time per tick at the end |
 | `PORT_FRAMEGEN_CAM=0\|1`, `_CAM_ROT`, `_CAM_TRANS` | the camera's motion on and off (the old per-matrix judgement), and the cut limits (30 degrees, 0.6 of the scene's distance) |
@@ -353,7 +414,7 @@ launcher), `story_shots.py` (story script plus in-between screenshots, `--live` 
 
 ## Files
 
-`port/src/port_framegen.c/.h` (everything above), `port_framegen_inst.c/.h` (blocks, groups, the matching of identical models), `port_framegen_offline.c` (`--framegen-offline`), `port_fifo_tap.cpp` (the three Aurora functions), `port_selftest_framegen.c`,
+`port/src/port_framegen.c/.h` (everything above), `port_framegen_inst.c/.h` (blocks, groups, the matching of identical models), `port_framegen_offline.c` (`--framegen-offline`), `port_fifo_tap.cpp` (the three Aurora functions), `port_shadow_gx.c` (marks the shadow texture matrices; `tobj.c` is compiled with `HSD_CObjGetInvViewingMtxPtrDirect=port_shadow_inv_view`), `port_selftest_framegen.c`,
 `port_loop.c` (the tick calls, `port_loop_pump_events`, the summary), `sdk_vi.c` (the wait), `port/include/dolphin/gx.h` (`GXDrawDone` redirect),
 `port_display.c` (the display's refresh, VSync for `display` and for fullscreen), `port_menu.cpp` (the Enhancements tab), `port_screenshot.c` (`PORT_SHOT_DELAY_MS`),
 `gx3d_trace.c`, `compat.c`, `port_display_gx.c` and `port_gx3d.h` (trace additions), the flight recorder's hooks (`flight_publish_tick` and the call in `do_present`; `MatRec` gained `cand` and `why`, which only record what `pair_ticks` decided), `port_flight*.cpp`, `src/sysdolphin/baselib/pobj.c` (the shape-animation byte order, `#ifdef TARGET_PC`).
@@ -367,6 +428,9 @@ windowed and fullscreen. No Aurora source was changed; one decomp file changed (
 What the follow-up of this date changed: the "flickering floor" of the first hand-off was not a frame-generation problem and not lighting: shape-animated scenery was read in the wrong byte order
 (fixed, `model-archives.md`); fullscreen on the second monitor slowed the logic to 25.8 ticks per second because Aurora's Mailbox mode blocks every present there (fixed: VSync in fullscreen, a refresh cap,
 presents that never delay a tick); fast camera moves are interpolated through an estimate of the camera's own motion (refusals in the story scan 40,930 to 6,269).
+
+**2026-10-11, shadows:** the in-between frames drew the shadow map between the two ticks and read it with the matrix of the tick's end (shadows slid and changed size against their monsters at every tick); the receivers' texture
+matrices are interpolated with the shadow pass now ("Shadows" above). To check on screen: a battle at 144 fps with the monsters moving (the demo's lunges, a real fight): the shadows should follow their monsters smoothly and keep their shape between ticks.
 
 ### Open points
 
