@@ -3,18 +3,31 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
-## 2026-10-11: models flicker with frame generation (above 30 Hz)
+## 2026-10-11: models flicker with frame generation (above 30 Hz): FIXED for identical models (title menu not explained)
 
-**What happens (user report).** The models flicker with `graphics.fps = 144` on the user's 144 Hz monitor, but not at 30 Hz:
-- in Team Make Up, with three monsters in a team, only with some models (three Blue-Eyes White Dragons);
+**What happened (user report).** The models flickered with `graphics.fps = 144` on the user's 144 Hz monitor, but not at 30 Hz:
+- in Team Make Up, with three monsters in a team, only with some models (three Blue-Eyes White Dragons): wing sets jumped between dragons for single frames;
 - on the title menu, when the user waits there.
 
-**Suspected cause (not confirmed).** Frame generation (`port/docs/frame-rate.md`) pairs this tick's matrix writes with
-the previous tick's by stream identity. Identical models (or repeated identical sub-parts) give identical streams, so one
-instance can be blended with another's matrices.
+**Cause (confirmed by the user's own flight recording, `flight/20261011_124808`).** Frame generation (`port/docs/frame-rate.md`) paired this tick's matrix writes with
+the previous tick's by stream identity. Models drawn from the same data give identical streams, so they were told apart only by the order they were drawn in. The game
+draws the three dragons in an order that changes (two of them swap places in the draw order about once a second), and the in-between frames then blended one dragon's matrices with
+another's: 5 of the recording's 92 ticks had a pairing swap (2819, 2842, 2843, 2846, 2879) and 156 matrix writes were refused as jumps.
 
-**Status.** A debugging worker was dispatched on 2026-10-11 and works on monitor 2 (59.94 Hz, or windowed `unlimited`).
-Workaround: `graphics.fps = 30`.
+**Fix (2026-10-11, `frame-rate.md` "Identical models").** The matrix writes of a draw form a block, blocks of one mesh a group, groups drawn in the same rounds a family; a family is
+matched with the previous tick's by minimum total motion (Hungarian algorithm), consistently for all the meshes of the same models, and a match that is not clear (another one nearly as good)
+or that moves further than the jump limit is not interpolated. `PORT_FRAMEGEN_INST=0` brings the old pairing back.
+
+**Evidence.**
+- The user's recording re-paired offline with the production code (`yugioh_fk --framegen-offline`): only the 5 swapped ticks change, each pair gets the best partner (`1->0->2`),
+  `flight_view.py` reports 0 swaps and 0 refused jumps (was 5 and 156); nothing else differs.
+- Live at 144 presents per second (monitor 2, windowed, `PORT_DISPLAY_HZ=144`), three Blue-Eyes in CHALLENGE's Team Make Up, three 3 s recordings each: old pairing 3 swaps per recording and 12 / 21 / 12 frames flagged by the
+  flicker measure (worst difference from the neighbours' average 0.88 to 1.12 of 255); new pairing 0 swaps, 0 flagged (worst 0.21).
+
+**Not fixed / not explained.** The title menu: the two recordings the user made of it (`124730`, `124750`) show no pairing problem at all (no swaps, nothing refused, every block unchanged),
+so whatever flickers there is not this; the viewer's measure flags the logo's own 30 Hz shimmer on every tick, which is the game's animation. A recording of the flicker as the user sees it on the title, with
+the region (`--roi`) in view, is needed. Open also: more than 64 identical moving models whose draw order changes are not re-paired (they keep the draw order's partner where it is clearly right, otherwise they
+are not interpolated).
 
 ## 2026-10-11: Aurora aborts on a depth texture copy when MSAA is on
 

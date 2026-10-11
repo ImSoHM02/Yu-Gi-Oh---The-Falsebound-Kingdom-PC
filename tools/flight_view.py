@@ -550,7 +550,7 @@ def main():
                    (len(set(t for t, _ in swaps)), (" -- ticks " + ", ".join(str(t) for t in sorted(set(t for t, _ in swaps))[:20])) if swaps else ""))
         if any(info["version"] >= 2 for info, _ in pairs.values()):
             rep.append("   how the blocks of identical models were matched (recording version 2): " +
-                       (", ".join("%d %s" % (v, HOW[h]) for h, v in sorted(by_how.items()) if h != HOW_NONE) or "none were drawn more than once") +
+                       (", ".join("%d %s" % (v, HOW[h]) for h, v in sorted(by_how.items()) if h != HOW_NONE) or "no identical models were matched (none drawn more than once, or the matching was switched off)") +
                        ("; matched by motion because the draw order had changed in ticks " + ", ".join(str(t) for t in motion_ticks[:20]) if motion_ticks else "") +
                        ("; ambiguous (drawn as the tick has them, not interpolated) in ticks " + ", ".join(str(t) for t in ambiguous_ticks[:20]) if ambiguous_ticks else ""))
         else:

@@ -1,6 +1,7 @@
 # Flight recorder: save exactly what was on the screen (2026-10-11)
 
-State: built and smoke-tested, **off by default**. It keeps the last few seconds of every frame the game presented, together with how frame
+State: built and smoke-tested, **off by default**. (2026-10-11, later the same day: the flicker it was built for was found with it and fixed, `frame-rate.md`
+"Identical models"; `pairs.bin` is version 2 now and the viewer judges the pairing that was used.) It keeps the last few seconds of every frame the game presented, together with how frame
 generation paired the matrices of each game tick, and writes them to a folder when you press a key. It exists for bugs that are gone
 before a screenshot can be taken (the flicker with frame generation at 144 Hz): you see it, press **F10**, and get the frames you were shown plus the
 data that explains them.
@@ -61,16 +62,23 @@ game's own tick), `gap_ms` (since the previous present), `done_ms` (when Aurora'
 (paired with the previous tick), `moving`, `jumps` (refused as jumps), the camera's motion (`cam_rot_deg`, `cam_rel_trans`, `cam_inliers`, `cam_samples`), `t_ms`, `presents`
 (recorded presents of the tick). The live 30 Hz path has no pairing, so no ticks.
 
-**pairs.bin** (little endian): `FLTP`, `u32` version (1), `u32` tick record size (56), `u32` matrix record size (124), `u32` number of ticks; then per tick the 56-byte
+**pairs.bin** (little endian): `FLTP`, `u32` version (2; version 1 had 124-byte matrix records and is still read by the viewer), `u32` tick record size (56), `u32` matrix record size (146), `u32` number of ticks; then per tick the 56-byte
 tick record (`u32 tick, i32 scene, u32 nmats, u32 flags, u32 stream_bytes, i32 pairs, i32 moving, i32 jumps, f32 cam_rot_deg, f32 cam_rel_trans, i32 cam_inliers,
-i32 cam_samples, u64 t_ns`) and `nmats` matrix records of 124 bytes (`u32 order, u32 ctx, u16 slot, u16 occ, u8 kind, u8 nwords, u8 status, u8 mode, i32 pair,
-f32 motion, f32 turn, f32 v[12], f32 a[12]`), in the order the game drew them. `order` is the draw order, `ctx` the **identity** frame generation gave the write (a hash of
-the draw that follows it: models drawn from the same data have the same `ctx`), `occ` how many writes with the same (kind, slot, ctx) came before in the tick (the
-only thing that tells two identical models apart is their draw order), `pair` the index of the write of the previous tick it was paired with (its candidate;
+i32 cam_samples, u64 t_ns`) and `nmats` matrix records of 146 bytes (`u32 order, u32 ctx, u16 slot, u16 occ, u8 kind, u8 nwords, u8 status, u8 mode, i32 pair,
+f32 motion, f32 turn, f32 v[12], f32 a[12]`, and from version 2 `u32 blk, u16 inst, u16 pinst, u16 ninst, u16 pninst, u8 how, u8 pad, f32 cost, f32 cost_alt`), in the order the game drew them. `order` is the draw order, `ctx` the **identity** frame generation gave the write (a hash of
+the draw that follows it: models drawn from the same data have the same `ctx`), `occ` how many writes with the same (kind, slot, ctx) came before in the tick (the draw order alone no longer decides which of two identical models is which: see below), `pair` the index of the write of the previous tick it was paired with (its candidate;
 -1 if none), `v` this tick's values and `a` the paired write's values one tick before, `kind` 0 position matrix (12 words: 3x4, translation in 3, 7 and 11), 1 normal
 matrix (9), 2 projection (7). `status`: 0 unpaired (no write with that identity before), 1 still (paired, unchanged), 2 interpolated linearly (a projection), 3 interpolated
 as rotation, scale and translation, 4 moves with the camera only, 5 **refused as a jump** (paired, but the motion looked like a teleport: it steps at the tick), 6 the tick
-was a **scene cut**, 7 the tick was not interpolated at all (a scene change, the pause, the first tick after a setting changed).
+was a **scene cut**, 7 the tick was not interpolated at all (a scene change, the pause, the first tick after a setting changed),
+8 **ambiguous** (models drawn from the same data that could not be told apart: not paired, drawn as the tick has them; `pair` holds the best candidate).
+
+**Version 2 fields** (identical models, `frame-rate.md` "Identical models"): `blk` the draw (block of writes) the write belongs to (0xFFFFFFFF for a projection); `inst` the place of its block among the
+blocks of the same draw and layout this tick (the draw order), `pinst` the place of the block it was matched with among those of the previous tick (0xFFFF none), `ninst` / `pninst` how many blocks there are
+of this identity in this / the previous tick; `how` how the block was matched: 0 unique (the only block of its identity in both ticks: nothing to tell apart), 1 same (identical models, paired by draw order,
+the matrices did not change at all), 2 draw order (paired by draw order, which is also the best by motion), 3 **motion** (paired by motion: the draw order of the identical models had changed), 4 **ambiguous**,
+5 new (more blocks than before: no partner), 6 large group (the draw order's partner, checked against the blocks around it); `cost` the motion of the chosen match summed over all meshes of the same models and `cost_alt`
+the cost of the best different match involving this block (-1 none), in view-space units.
 
 ## Reading the report
 
@@ -80,10 +88,11 @@ It flags frames with `e` over 0.5 (of 255) and over four times the median, and `
 
 * the timing (spacing before the present, how long `aurora_begin_frame` waited): an uneven spacing is a different problem from a wrong picture;
 * the tick's pairing totals and the status of its matrices (how many were refused as jumps, whether it was a cut, whether the camera moved);
-* **`PAIRING SWAP`**: models drawn from the same data (the same `ctx`) are told apart only by their draw order. If the order changes from one tick to the next, the
-  pairing joins one model's matrix to another's: the in-between frames then blend the two (the leading hypothesis for identical models at nearly the same depth).
-  The report finds it from the matrices themselves: for each group of identical draws it compares the total motion the pairing by draw order implies with the best possible
-  matching, and says so when the best one is much smaller;
+* **`PAIRING SWAP`**: models drawn from the same data (the same `ctx`) once were told apart only by their draw order; if the order changed from one tick to the next, the
+  pairing joined one model's matrix to another's and the in-between frames blended the two (the Blue-Eyes flicker, fixed on 2026-10-11). The report judges the pairing that was **used**:
+  for each group of identical draws it compares the total motion the recorded pairing implies with the best possible matching of the group to the previous tick's writes (all of them, found by trying every way
+  or with scipy), and says so when the best one is much smaller. Writes that were not paired (ambiguous) are not judged. A recording made by this version shows "blocks of identical models matched with the previous tick: N draw order, M MOTION, K AMBIGUOUS" per tick
+  and over the whole recording, so that "paired by motion" can be told from "paired by draw order";
 * over the whole recording: the ticks with such swaps, the ticks whose draw order of the model blocks differs from the previous tick's, matrix writes refused as jumps and scene cuts.
 
 Caution: the measure sees any motion that is not smooth, including the game's own 30 Hz animations. The title's logo shimmer is flagged on every tick (`e` about 7, nothing refused, no swap):
@@ -180,11 +189,11 @@ menu is drawn, aurora_end_frame()
   something), use the **Save now** button or put another key in `dev.flight_key` (`--set dev.flight_key=F9`) and tell us.
 * High-DPI displays (the picture size follows the surface in pixels, which is what Aurora reports), non-Windows platforms (the code is plain Dawn and SDL; only built here), other GPU backends than the
   one in use (Aurora's Direct3D 12 on this machine), and a window resized while recording (a new ring starts; not looked at).
-* The flicker itself: this change builds the tool; it does not diagnose or fix the frame generator.
+* (Superseded: the flicker it was built for was diagnosed with it, and fixed, on 2026-10-11; `frame-rate.md`, "Identical models".)
 * The newest frame of a save may have no picture yet (its read-back had not completed; the summary says how many).
 
 ## Files
 
-`port/src/port_flight.h/.cpp` (ring, GPU capture, hotkey, status), `port_flight_save.cpp` (writer), `port_flight_internal.hpp`, `port_menu_flight.cpp` (Developer tab section, `port_menu_toast`,
+`port/src/port_framegen_offline.c` (`yugioh_fk --framegen-offline`: re-pairs a recording with the production code and writes a version 2 pairs.bin), `port/src/port_flight.h/.cpp` (ring, GPU capture, hotkey, status), `port_flight_save.cpp` (writer), `port_flight_internal.hpp`, `port_menu_flight.cpp` (Developer tab section, `port_menu_toast`,
 `port_menu_capturing`), `port_selftest_flight.c`, `port/tools/flight_view.py`, `port/tools/test_flight_view.py`; small edits in `port_framegen.c` (publish, two fields of `MatRec`), `port_loop.c` (live path hook,
 the key), `pc_main.c` (settings, init, shutdown), `port_menu.cpp/.h`, `port_menu_dev.cpp`, `port_menu_internal.hpp` (the section, two C entry points, the Help line), `CMakeLists.txt`.

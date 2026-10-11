@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Test of flight_view.py on a synthetic recording (no game, no GPU): a square that moves smoothly and pops back once, and three identical
-models whose draw order swaps between two ticks. Run: python port/tools/test_flight_view.py"""
+models whose draw order swaps between two ticks. The pairing is recorded the way the first version made it (by draw order, pairs.bin version 1:
+the swap must be reported), the way the matching of identical models makes it (by motion, version 2: no swap, reported as matched by motion) and
+as an ambiguous match (not paired: not judged). Run: python port/tools/test_flight_view.py"""
 import csv
 import os
 import struct
@@ -21,7 +23,7 @@ TICKS = list(range(100, 108))
 POP_FRAME = 9  # 0-based index of the frame that jumps back
 
 
-def make_recording(folder):
+def make_recording(folder, mode="draw_order"):
     os.makedirs(os.path.join(folder, "frames"))
     rows = []
     n = 0
@@ -45,13 +47,14 @@ def make_recording(folder):
         f.write("tick,scene,interp,cut,camera,walked,carried,stream_bytes,mats,pairs,moving,jumps,cam_rot_deg,cam_rel_trans,cam_inliers,cam_samples,t_ms,presents\n")
     # three identical models (same ctx), each moving 1 unit per tick along x; at tick 105 the draw order of the first two is swapped
     base = [np.array([0.0, 0.0, 10.0]), np.array([0.5, 0.0, 10.0]), np.array([1.0, 0.0, 10.0])]
-    blob = b"FLTP" + struct.pack("<IIII", 1, struct.calcsize(fv.TICK_FMT), fv.MAT_DTYPE.itemsize, len(TICKS))
+    dtype = fv.MAT_DTYPE_V1 if mode == "draw_order" else fv.MAT_DTYPE
+    blob = b"FLTP" + struct.pack("<IIII", 1 if mode == "draw_order" else 2, struct.calcsize(fv.TICK_FMT), dtype.itemsize, len(TICKS))
     for k, t in enumerate(TICKS):
         pos_now = [b + np.array([0.1 * k, 0, 0]) for b in base]
         pos_prev = [b + np.array([0.1 * (k - 1), 0, 0]) for b in base]
         if t == 105:
             pos_now = [pos_now[1], pos_now[0], pos_now[2]]  # drawn in a different order this tick
-        mats = np.zeros(4, dtype=fv.MAT_DTYPE)
+        mats = np.zeros(4, dtype=dtype)
         for i in range(3):
             m = mats[i]
             m["order"] = i
@@ -68,9 +71,25 @@ def make_recording(folder):
             v[3], v[7], v[11] = pos_now[i]
             a = v.copy()
             a[3], a[7], a[11] = pos_prev[i]
+            if t == 105 and mode != "draw_order":
+                # drawn in the other order: write 0 is model 1, write 1 is model 0. By motion each is paired with its own model's write of the
+                # previous tick; ambiguous: the best partner is recorded but the write is not used
+                partner = {0: 1, 1: 0, 2: 2}[i]
+                m["pair"] = partner
+                a[3], a[7], a[11] = pos_prev[partner]
+                m["how"] = 3 if mode == "motion" else 4
+                if mode == "ambiguous":
+                    m["status"] = 8
+            elif mode != "draw_order":
+                m["how"] = 2
+            if mode != "draw_order":
+                m["blk"] = i
+                m["inst"], m["pinst"], m["ninst"], m["pninst"] = i, m["pair"], 3, 3
             m["v"], m["a"] = v, a
         m = mats[3]
         m["order"], m["ctx"], m["kind"], m["nwords"], m["status"], m["pair"] = 3, 0xBEEF0002, 2, 7, 1, 0
+        if mode != "draw_order":
+            m["blk"] = 0xFFFFFFFF
         info = (t, 3, 4, 1 | 8, 1000, 4, 3, 0, 0.0, 0.0, 0, 0, 0)
         blob += struct.pack(fv.TICK_FMT, *info) + mats.tobytes()
     with open(os.path.join(folder, "pairs.bin"), "wb") as f:
@@ -100,6 +119,28 @@ class FlightViewTest(unittest.TestCase):
             r2 = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--tick", "105"], capture_output=True, text=True, timeout=60)
             self.assertEqual(r2.returncode, 0, r2.stderr)
             self.assertIn("PAIRING SWAP", r2.stdout)
+
+    def test_motion_pairing_is_not_a_swap(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_recording(d, "motion")
+            r = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--no-pictures"], capture_output=True, text=True, timeout=300)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            out = r.stdout
+            self.assertNotIn("PAIRING SWAP", out)
+            self.assertIn("(a swap in draw order): 0", out)
+            self.assertIn("matched by motion because the draw order had changed in ticks 105", out)
+            self.assertIn("recording version 2", out)
+
+    def test_ambiguous_match_is_not_judged_but_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_recording(d, "ambiguous")
+            r = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--no-pictures"], capture_output=True, text=True, timeout=300)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("PAIRING SWAP", r.stdout)
+            self.assertIn("ambiguous (drawn as the tick has them, not interpolated) in ticks 105", r.stdout)
+            r2 = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--tick", "105"], capture_output=True, text=True, timeout=60)
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertIn("AMBIGUOUS", r2.stdout)
 
     def test_roi_excludes_the_pop(self):
         with tempfile.TemporaryDirectory() as d:
