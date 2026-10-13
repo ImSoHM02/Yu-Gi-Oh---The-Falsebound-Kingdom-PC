@@ -356,19 +356,6 @@ static int entry_cmp(const void* a, const void* b)
     return strcmp(x->rel, y->rel);
 }
 
-/* The first bytes of a loose file, for the plausibility warnings. */
-static size_t peek_file(const char* path, void* buf, size_t n)
-{
-    SDL_IOStream* io = SDL_IOFromFile(path, "rb");
-    size_t got = 0;
-
-    if (io != NULL) {
-        got = SDL_ReadIO(io, buf, n);
-        SDL_CloseIO(io);
-    }
-    return got;
-}
-
 /* ---- movie files ------------------------------------------------------------------------------------------------------
  * The movie player (src/game/thp.c) trusts its file: it carves the three picture planes, 20 frame buffers and 6 audio buffers
  * out of the game arena behind the MoviePlayer at MOVIE_ARENA_OFFSET with sizes from the file's header (thp.c:415-445), reads

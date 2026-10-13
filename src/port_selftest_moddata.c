@@ -431,7 +431,7 @@ static void test_host_layout(void)
 static void test_text(void)
 {
     char buf[400], why[200];
-    uint16_t codes[300], codes2[300];
+    uint16_t codes[300];
     int n, plain = 0, msg, ref_msg = -1, ref_target = -1, i;
 
     port_text_init();
@@ -1461,8 +1461,7 @@ static void test_validation(void)
 
             port_mods_scan_get(scan, m, &ui);
             check(ui.records == 2 && ui.refused == 3, "validation: of five loose records (an empty file, a good and a bad texture, a good and a bad model) the two good ones are accepted");
-            check(has_message(scan, m, 2, "MINIMAP.MRG/001.tpl: the file is empty") && has_message(scan, m, 2, "MINIMAP.MRG/003.tpl: refused texture: image 0 is 8x0") ||
-                      has_message(scan, m, 2, "MINIMAP.MRG/003.tpl: refused texture"),
+            check(has_message(scan, m, 2, "MINIMAP.MRG/001.tpl: the file is empty") && has_message(scan, m, 2, "MINIMAP.MRG/003.tpl: refused texture"),
                   "validation: the refusal names the file, says what it is and why");
             check(has_message(scan, m, 2, "MONSTER.MRG/051.dat: refused model archive: the archive has no joint tree"), "validation: a model archive without a joint tree is refused with its file name");
         }

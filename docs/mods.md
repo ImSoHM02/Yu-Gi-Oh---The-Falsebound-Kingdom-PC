@@ -240,14 +240,15 @@ mod loader. Every run used `PORT_WINDOW_POS=2080,100` (second monitor), a scratc
 
 # Mods, stage 2: data tables, text and what the scan checks inside records
 
-State (2026-10-13): a mod can now change **the game's data tables** and **its text bank** by name, and the scan checks the inside of the
-**model and texture records** a mod provides. Mods stay data only: nothing in a mod is ever run. Stage 1 (whole files and archive records)
-is unchanged; a mod can have a `files/` folder, a `data/` folder, or both.
+State (2026-10-14): a mod can now change **the game's data tables**, **its text bank** and **its event scripts**, and the scan checks the inside
+of the **model and texture records** a mod provides. Mods stay data only: nothing in a mod is ever run (the event scripts are byte code the game's
+own player interprets, as the mission scripts of stage 1 are; the check below limits them to what the player's 21 commands can do). Stage 1 (whole files
+and archive records) is unchanged; a mod can have a `files/` folder, a `data/` folder, or both.
 
 Code: `port/src/port_toml.c` (the file reader), `port_data_tables.c` (the writable tables, the field tables, the resolver, the dump),
-`text_host.c` (the text bank), `port_mods_data.c` (scan, merge and install of a mod's data folder), `port_mods_validate.c` (record
-checks), `port_selftest_moddata.c`. **Decomp edits: none.** The port builds `card_tables.c` with its definitions renamed (CMake) and
-`text.c` through `text_host.c`.
+`text_host.c` (the text bank), `port_events.c` (the event scripts), `port_mods_data.c` (scan, merge and install of a mod's data folder),
+`port_mods_validate.c` (record checks), `port_selftest_moddata.c`. **Decomp edits: none.** The port builds `card_tables.c` with its definitions renamed
+(CMake), `unit_800CFFBC.c` with its two script symbols renamed, and `text.c` through `text_host.c`.
 
 ## Quick start
 
@@ -257,6 +258,7 @@ checks), `port_selftest_moddata.c`. **Decomp edits: none.** The port builds `car
         data/
           monsters.toml               any file name ending in .toml; read in alphabetical order
           text.toml
+          events.bin                  optional: a replacement block of the story's event scripts
 
 `monsters.toml`:
 
@@ -282,7 +284,7 @@ that was refused with its file and line. The **Mods** tab shows the same (a new 
 
 **Start from the game's own values:** `yugioh_fk --dump-data <dir>` (no disc, no window) writes every table and the text bank in this
 format: `monster.toml`, `marshal.toml`, `skill.toml`, `growth.toml`, `exp.toml`, `arena.toml`, `stage.toml`, ... and `text.toml` (every message
-that is plain ASCII, the others as comments). Copy a section into your mod and change what you want. The dump is game content (it holds the
+that is plain ASCII: all 4,787 are), and the event scripts as `events.bin` (the file image) and `events.txt` (a readable listing). Copy a section into your mod and change what you want. The dump is game content (it holds the
 retail values): keep it for your own use, do not share or commit it. Loading the dump as a mod changes nothing (the self test does exactly
 that for every table).
 
@@ -375,7 +377,7 @@ name the same message in different ways are a conflict. The dump's `text.toml` l
 **What a text can hold:** printable ASCII (letters, digits, punctuation, space) and `\n` for a line break, at most 250 characters, converted to the game's
 glyph codes by the game's own converter (`fn_80090D1C`), so it looks like the game's own ASCII text. Anything else is refused with the position of the
 character. A message can also be given as an **array of glyph codes** (`10 = [8193, 8194]`, each 0..0x3FFF: the 13 low bits pick the cell of the font
-texture, bit 0x2000 marks a half-width glyph), for characters the converter does not make (the font has katakana and hiragana). Messages 0 to 3 (the line
+texture, bit 0x2000 marks a half-width glyph), for characters the converter does not make. Messages 0 to 3 (the line
 break, the space, the base glyphs) cannot be replaced. The game cuts a text to the room its menu has (a name panel takes about 20 characters); longer
 text is clipped by the game, not by the port.
 
@@ -439,21 +441,84 @@ textures are what the game expects of that slot (a model without a skeleton the 
 and script files other than the size and header rules of stage 1. The converter's nesting limit (`DAT_MAX_DEPTH` in `dat_convert.c`) also protects the game's own load
 of such a file.
 
+## Event scripts
+
+The 51 story events (dialogue windows, portraits, fades, models, effects, sounds) are byte code in the DOL: a table of 52 big-endian `u16` offsets
+(entry `i + 1` starts script `i`; entry 0 is a start of its own) and 24,784 bytes of commands, one block in the retail file. `unit_800CFFBC.c`, the player,
+reads the block through two names the port redirects to writable copies (`port_events.c`). **`data/events.bin`** is a replacement block in the retail
+format, byte for byte: the 104-byte offset table, then the commands, all numbers big-endian, offsets counted from the start of the commands, at most 65,520 bytes
+of commands. `--dump-data` writes the retail block as `events.bin` (edit it with a hex editor or a tool) and a readable listing, `events.txt`.
+
+A command is an opcode byte (0 to 20) and a fixed number of operand bytes. The lengths come from the player's 21 handlers and were confirmed by walking all
+**5,909 commands of the 52 retail scripts** (every command decodes, every jump, call and mark target is a command start, every script ends with opcode 18):
+
+    op  name           operand bytes   what it does (provisional names, from the handlers)
+     0  model            4             kind, slot, id (u16): load or set up a model, effect or scene object
+     1  unload           2             kind, slot
+     2  sync             2             wait for something (a window, a fade, an animation, a delay): the only command that can make the script wait a frame
+     3  screen           4             a picture on one of the 10 screens
+     4  anim             4             slot, mode, direction, animation set
+     5  mask             3             slot, bit, on: show or hide a joint
+     6  scene            2
+     7  effect           8             start an effect: slot, kind, id, argument, two u16
+     8  talk             4             window, face, message id (u16, 0xFFFF = none): the dialogue text
+     9  window           9             window, flags, colour r g b, x and y (s16)
+    10  curtain          3             index, alpha, goal
+    11  curtain_color    4
+    12  screen_fade      3
+    13  sound            2             sound id (u16)
+    14  music            6             volume, mode, id (u16), time (u16)
+    15  jump             2             target (u16)
+    16  call             2             target (u16); the subroutine ends with return
+    17  return           0
+    18  end              0             the script is over
+    19  mark             2             target (u16): the place the script skips to
+    20  shadow           1
+
+**What the scan checks** (`port_events_check`), because the player trusts the bytes: the file holds the table and at least one command and no more than 16-bit offsets can
+address; the 52 starts and every target are inside the commands; every opcode is 0 to 20 (an opcode of 21 or more reads past the player's handler table); no command runs past
+the end; every start, jump, call and mark lands on a command start, and two decodes never overlap (a jump into the operands of a command is refused); **jumps and calls
+only go forward** (a loop could run forever without returning to the game: with forward-only jumps and calls every script ends, which the self test confirms by running every
+accepted block of 3,000 random mutations of the retail block); every script reaches an `end` (it cannot run off the commands). What is **not** checked: that the operands name
+things that exist (a model id, a sound id, a message id: the handlers guard their slot and window numbers, an unknown id is a missing sound or model, not a crash) and the story's
+logic. The retail scripts use no `jump` and three `call`s, all forward, so the rule costs retail nothing; a modder who wants a loop writes it out.
+
+A mod's `events.bin` replaces the whole block; if two mods have one, the later wins (one conflict line, key `events`). Message ids in `talk` commands index the text bank, so an event
+mod and a text mod work together (the `eventmod` test mod points every dialogue window at message 5 and renames message 5).
+
 ## Not done yet
 
-* **Event scripts** (the DOL-resident byte code of the story events, `lbl_8017AF80`/`lbl_8017AFE8`): not overridable. The dialogue text is, through `[text]`. The
-  scripts' structure is 21 commands with variable-length operands; a replacement needs a checker that walks them (the retail scripts are the test), see "Next".
 * **Missions, shops, start units and the battle setups** (`MissionDef`, `UnitSetup` in `card_data.c`): they are in the code unit and `const`; making them
   writable needs a guarded `#ifdef TARGET_PC` edit of the definitions (a small decomp change, listed for the user to decide).
 * **New monsters** (ids past 0xBA): stage 3. The id and the table sizes are fixed in the game's code.
 * **Effects**: a monster's attack effect is the module the table names (`fx_module`); a mod can point a monster at another monster's effect module, not add one (effects are code).
-* **Sound and models inside the text/tables are separate**: a mod that adds a model or sound uses the stage 1 files.
+* **New commands for the event player**: the 21 opcodes are what the game has (the player is decompiled code; a new command would be a decomp change).
 
 ## Example mod and the checks that were run
 
 `python port/tools/make_test_mod.py --out <mods dir> datamod` writes `datamod_whale/` (the files above); `datamod2` a second mod that sets monster 0's `base_hp` too
-and renames monster 2; `baddata` a mod with a data file of every kind of mistake (all refused, with file and line). Nothing from the disc is needed for them (the
-mod only names fields). `python port/tools/moddata_flows.py challenge --mods <dir> --out <shots>` plays the title into the challenge's monster grid with the pad and
+and renames monster 2; `baddata` a mod with a data file of every kind of mistake (all refused, with file and line). Nothing from the disc is needed for these three (the
+mod only names fields). With `--disc <iso>`: `badmodel` (a model archive cut off, one with a corrupt header, one with garbage tables, and textures with a wrong magic, width 0 and
+texels past the record: all refused at scan time, plus one good picture) and `eventmod` (the retail event block with every dialogue window pointed at message 5, which `text.toml`
+renames). `python port/tools/moddata_flows.py challenge --mods <dir> --out <shots>` plays the title into the challenge's monster grid with the pad and
 takes screenshots (`port/tools/compare_shots.py` compares two folders of them pixel by pixel).
 
-(Results of the 2026-10-13 task are in "Verification of stage 2" below.)
+## Verification of stage 2 (2026-10-13/14)
+
+Build: `<home>/AppData/Local/Temp/ps/fbkmods` (x64, clang-cl); every game run used `PORT_WINDOW_POS=2900,500`, `--windowed`, a scratch card, settings file and
+mods folder, and no sound device.
+
+| Check | Result |
+|---|---|
+| `--selftest` (`port_selftest_moddata.c` is new; `port_selftest_mods.c` was adapted: its records are now real archives and textures) | **1,037 PASS, 0 failures** (854 before); with a copy of the user's `yugioh_fk.ini` 1,039 PASS, 0 failures in 10 of 10 runs. Covers: the TOML reader (every supported form, every refused form, 3,900 mutated documents), every table member of the field engine (set, range, array, nested, card number, arenas, stages) and the refusals with their messages, the host-layout rebuild against the raw bytes of all 187 monsters and 61 skills, text overrides (check, converter, line breaks, raw glyph codes, hand-made reference nodes, 2,000 replacements, the aliases), **a dump of every table loaded back over a scrambled copy is byte for byte the original**, scan, merge, install and removal of six synthetic mods, the record validation (ten kinds of damaged TPL and ten of damaged HSD records, a joint chain deeper than the limit, whole-file archives) and **all 894 model and texture records of the disc pass it**, and the event scripts (the retail block, a dozen damaged copies, 3,000 mutations, the listing, mods with `events.bin`) |
+| No mods, frames at 30 Hz (paced, `PORT_SEED=1`, game frames 1000, 1200, 1400, 2600, 3400, 4200; 4:3 and wide 1600x900) | with `PORT_TABLE_FIX=0`: **pixel-identical to the build before this task in all 12 frames**. With the host-layout fix (the default, above): the title frames (1000, 1200, 1400, 3400) are identical, the battle demo's frames 2600 and 4200 differ (29,744 and 6,175 pixels at 4:3: the monsters' animation windows are now the right ones) |
+| A data mod applies in game | `datamod_whale` in the challenge's Team Make Up (`moddata_flows.py`): monster 0 is named **Mystic Whale** in the monster grid and the info page; its info page reads HP 5,233 / ATK 5,249 / DEF 4,150 against 2,812 / 5,039 / 4,550 without the mod: the differences are exactly the mod's base values (+2,421 hp = 4,321 - 1,900, +210 atk, -400 def). Shots: `%LOCALAPPDATA%/Temp/ps/fbkmods_review/flow/` |
+| An event mod applies in game | the story's first dialogue window shows the mod's text instead of the retail line (`story_base`/`story_event` in the same folder); with no mods the same frames are pixel-identical to the build before (paced) |
+| Broken records are refused at scan time | `badmodel` and `baddata`: 14 refusals in the log and the Mods tab, each with file, reason and (data) line; no crash. One damaged model made the converter fault; the scan's guard turned that into a refusal and closed its context |
+| Playability | `playability_flows.py win` with no mods: passes (mission 1 won, the map of mission 2); `saveload` with `datamod_whale` installed: passes (win, save, restart, LOAD GAME, mission 2) |
+| Mods tab | rendered with four mods (a Data column, refused counts, conflict count): `modstab_data.png` |
+
+Not verified: a person clicking in the Mods tab; **Apply now** with data mods in the middle of a battle or a menu (the self test installs between loader requests); the guard that
+turns a converter fault into a refusal on other platforms (it is Windows only: elsewhere a damaged archive that crashes the converter crashes the scan); event scripts beyond the first
+dialogue of the story and a modified `events.bin` that adds or moves commands (the check is exact on the retail scripts and on mutations of them); sound ids, model ids and message ids
+inside event commands (not range checked); that an effect module chosen through `fx_module` exists (an unknown module is a missing effect); mods with non-ASCII text.

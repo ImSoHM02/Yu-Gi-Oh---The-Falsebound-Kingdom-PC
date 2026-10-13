@@ -16,6 +16,7 @@ compressed image (rvz) is not supported: extract its files with the usual tools 
   make_test_mod.py --out <mods dir> datamod2                      # stage 2: a second data mod that conflicts with the first
   make_test_mod.py --out <mods dir> baddata                       # stage 2: data files with every kind of mistake (all refused)
   make_test_mod.py --disc <iso> --out <mods dir> badmodel         # stage 2: broken model and texture records (refused at scan time)
+  make_test_mod.py --disc <iso> --out <mods dir> eventmod         # stage 2: the story's event dialogue windows all show message 5 (events.bin)
 
 Record numbers are the table indices of port/docs/mods.md (the monster id for MONSTER.MRG and PICTURE.MRG).
 """
@@ -221,6 +222,57 @@ def cmd_baddata(out: Path):
     print(f"  {mod}")
 
 
+EVT_TABLE = 0x8017AF80      # 52 u16 offsets (lbl_8017AF80), the commands follow at 0x8017AFE8 (lbl_8017AFE8, 0x60D0 bytes)
+EVT_CODE = 0x8017AFE8
+EVT_CODE_SIZE = 0x60D0
+EVT_OPERANDS = [4, 2, 2, 4, 4, 3, 2, 8, 4, 9, 3, 4, 3, 2, 6, 2, 2, 0, 0, 2, 1]   # operand bytes of opcodes 0..20 (port/src/port_events.c)
+
+
+def read_dol_range(d, dol_bytes, addr, size):
+    """Bytes at a GameCube address of main.dol (read from the disc image, or from a main.dol file)."""
+    h = dol_bytes[:0x100]
+    offs = struct.unpack(">18I", h[0x00:0x48])
+    addrs = struct.unpack(">18I", h[0x48:0x90])
+    sizes = struct.unpack(">18I", h[0x90:0xD8])
+    for o, a, s in zip(offs, addrs, sizes):
+        if s and a <= addr and addr + size <= a + s:
+            return dol_bytes[o + addr - a:o + addr - a + size]
+    raise SystemExit(f"address 0x{addr:08X} is not in main.dol")
+
+
+def cmd_eventmod(d, out: Path, dol_path=None):
+    """data/events.bin: the retail event scripts with every dialogue window's message changed to message 5, and the text of message 5
+    replaced, so the story's first dialogue visibly says something else."""
+    if dol_path:
+        dol = Path(dol_path).read_bytes()
+    elif isinstance(d, Disc):
+        d.f.seek(d.dol)
+        dol = d.f.read(0x400000)
+    else:
+        dol = d.read("sys/main.dol")
+    table = read_dol_range(d, dol, EVT_TABLE, 104)
+    code = bytearray(read_dol_range(d, dol, EVT_CODE, EVT_CODE_SIZE))
+    starts = struct.unpack(">52H", table)
+    changed = 0
+    seen = set()
+    for s in starts:
+        pc = s
+        while pc not in seen:
+            seen.add(pc)
+            op = code[pc]
+            if op == 8 and struct.unpack(">H", code[pc + 3:pc + 5])[0] != 0xFFFF:
+                struct.pack_into(">H", code, pc + 3, 5)   # message 5
+                changed += 1
+            if op in (15, 18):
+                break
+            pc += 1 + EVT_OPERANDS[op]
+    mod = out / "eventmod"
+    mod_ini(mod, "Event mod", "Every dialogue window of the story's events shows message 5, which this mod's text file renames.")
+    write(mod / "data", "events.bin", table + bytes(code), quiet=True)
+    write(mod / "data", "text.toml", b'[text]\n5 = "EVENT MOD: THE STORY DIALOGUE IS REPLACED"\n', quiet=True)
+    print(f"  {mod}: {changed} talk commands changed")
+
+
 def cmd_badmodel(d: Disc, out: Path):
     """Damaged copies of real records: the scan refuses each of them with a message instead of the game failing when it loads one."""
     mod = out / "badmodel"
@@ -261,7 +313,7 @@ def main():
     ap.add_argument("--disc", help="the GameCube disc image (.iso)")
     ap.add_argument("--files", help="a folder of extracted disc files instead of --disc")
     ap.add_argument("--out")
-    ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list", "datamod", "datamod2", "baddata", "badmodel"])
+    ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list", "datamod", "datamod2", "baddata", "badmodel", "eventmod"])
     ap.add_argument("--from", dest="src", type=lambda s: int(s, 0), default=1)
     ap.add_argument("--to", dest="dst", type=lambda s: int(s, 0), default=0xB8)
     a = ap.parse_args()
@@ -289,6 +341,8 @@ def main():
         cmd_texture(d, out)
     if a.action == "badmodel":
         cmd_badmodel(d, out)
+    if a.action == "eventmod":
+        cmd_eventmod(d, out)
     return 0
 
 

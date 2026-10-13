@@ -1,8 +1,9 @@
 /*
  * Data mods, stage 2: the `data/` folder of a mod (port/docs/mods.md, "Stage 2"). Plain C.
  *
- *   mods/<ModName>/data/*.toml     typed edits to the game's data tables and text bank, one or more files (read in
- *                                  alphabetical order)
+ *   mods/<ModName>/data/<name>.toml   typed edits to the game's data tables and text bank, one or more files (read in
+ *                                     alphabetical order)
+ *   mods/<ModName>/data/events.bin    a replacement block of event scripts (port_events.h)
  *
  * A file is checked when the mod is scanned: syntax, table and member names, value types and ranges, text characters. What
  * passes becomes a list of resolved edits (port_data_tables.h); what does not is refused with its file and line. The edits of
