@@ -53,8 +53,8 @@ void draw_mod_details(int position)
         ImGui::PopTextWrapPos();
     }
     ImGui::TextDisabled("Folder: %s", m.path);
-    ImGui::TextDisabled("%d whole-file override(s) and %d record override(s) found; %d of its changes win over other mods.", m.whole_files,
-                        m.records, m.winning);
+    ImGui::TextDisabled("%d whole-file override(s), %d record override(s), %d table edit(s) and %d text edit(s) found; %d of its changes win over other mods.",
+                        m.whole_files, m.records, m.data_edits, m.text_edits, m.winning);
     if (m.messages > 0) {
         ImGui::Spacing();
         ImGui::PushTextWrapPos(0.0f);
@@ -102,8 +102,8 @@ void draw_mods_tab()
     tooltip("Reads the folder again for new, removed or changed mods. Apply to use what it finds.");
 
     if (have_live) {
-        ImGui::TextDisabled("Loaded this run: %d of %d mod(s), %d whole-file and %d record override(s), %d conflict(s).", live.active_mods,
-                            live.mods, live.whole_files, live.records, live.conflicts);
+        ImGui::TextDisabled("Loaded this run: %d of %d mod(s), %d whole-file and %d record override(s), %d table and %d text edit(s), %d conflict(s).",
+                            live.active_mods, live.mods, live.whole_files, live.records, live.data_edits, live.text_edits, live.conflicts);
     } else {
         ImGui::TextDisabled("No mods loaded this run.");
     }
@@ -135,13 +135,14 @@ void draw_mods_tab()
     if (count == 0) {
         ImGui::TextDisabled("No mods found. A mod is a folder in the mods folder with an optional mod.ini and a 'files' folder that "
                             "mirrors the disc (port/docs/mods.md).");
-    } else if (ImGui::BeginTable("mods", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
+    } else if (ImGui::BeginTable("mods", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("On", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 2.2f);
         ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 2.0f);
         ImGui::TableSetupColumn("Mod", ImGuiTableColumnFlags_WidthStretch, 3.0f);
         ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.5f);
         ImGui::TableSetupColumn("Files", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.2f);
         ImGui::TableSetupColumn("Records", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.2f);
+        ImGui::TableSetupColumn("Data", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.2f);
         ImGui::TableSetupColumn("Order", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.6f);
         ImGui::TableHeadersRow();
 
@@ -197,8 +198,10 @@ void draw_mods_tab()
             ImGui::Text("%d", m.whole_files);
             ImGui::TableSetColumnIndex(5);
             ImGui::Text("%d", m.records);
-
             ImGui::TableSetColumnIndex(6);
+            ImGui::Text("%d", m.data_edits + m.text_edits);
+
+            ImGui::TableSetColumnIndex(7);
             if (i == 0) {
                 ImGui::BeginDisabled();
             }

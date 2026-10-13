@@ -24,7 +24,9 @@
 #include <aurora/dvd.h>
 #include <game/thp.h>
 
+#include "port_data_tables.h"
 #include "port_debug.h"
+#include "port_mods_data.h"
 #include "port_mods_fs.h"
 #include "port_mods_layouts.h"
 #include "port_settings.h"
@@ -128,6 +130,8 @@ typedef struct PortMod {
     ModMsg msgs[MOD_MSG_MAX];
     int n_msgs;
     int whole, records, refused, warned;
+    PortModData* data;           /* the checked edits of data/*.toml, or NULL (stage 2) */
+    int data_fields, data_text;  /* how many of them (members of tables, text messages) */
 } PortMod;
 
 struct PortModScan {
@@ -176,6 +180,7 @@ struct PortModIndex {
     int enabled;
     int installed;
     unsigned scan_serial;
+    PortDataSet* data;       /* the merged data edits of the enabled mods */
 };
 
 /* ---- statistics ---------------------------------------------------------------------------------------------------- */
@@ -716,6 +721,11 @@ static SDL_EnumerationResult SDLCALL walk_cb(void* ud, const char* dirname, cons
     return SDL_ENUM_CONTINUE;
 }
 
+static void data_msg(void* user, int level, const char* text)
+{
+    mod_msg((PortMod*)user, level, "%s", text);
+}
+
 static void scan_mod(PortMod* m)
 {
     WalkCtx c;
@@ -730,9 +740,15 @@ static void scan_mod(PortMod* m)
     if (m->title[0] == '\0') {
         copy_str(m->title, sizeof(m->title), m->name);
     }
+    m->data = port_moddata_scan(m->path, data_msg, m);
+    if (m->data != NULL) {
+        port_moddata_counts(m->data, &m->data_fields, &m->data_text);
+    }
     snprintf(files, sizeof(files), "%s/files", m->path);
     if (!SDL_GetPathInfo(files, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
-        mod_msg(m, 1, "no files folder (%s): the mod has nothing to load", files);
+        if (m->data == NULL) {
+            mod_msg(m, 1, "no files or data folder (%s): the mod has nothing to load", m->path);
+        }
         return;
     }
     if (!port_fs_canonical(m->path, mod_canon, sizeof(mod_canon)) || !port_fs_canonical(files, files_canon, sizeof(files_canon))) {
@@ -859,6 +875,7 @@ void port_mods_scan_free(PortModScan* s)
             free(s->mods[i].entries[j].rel);
         }
         free(s->mods[i].entries);
+        port_moddata_free(s->mods[i].data);
     }
     free(s->mods);
     free(s);
@@ -919,6 +936,11 @@ static void add_conflict(PortModIndex* idx, const char* fmt, ...)
     va_end(ap);
     GROW(idx->conflicts, idx->n_conflicts, idx->cap_conflicts);
     idx->conflicts[idx->n_conflicts++] = xstrdup(text);
+}
+
+static void data_conflict(void* user, const char* line)
+{
+    add_conflict((PortModIndex*)user, "%s", line);
 }
 
 static IdxArchive* find_archive(PortModIndex* idx, const char* key)
@@ -1078,6 +1100,18 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
             }
         }
     }
+    /* data edits (stage 2): merged in load order, a later mod replaces an earlier one's edit of the same member or message */
+    idx->data = port_dataset_new();
+    for (i = 0; i < idx->n_mods; i++) {
+        const PortMod* m = &scan->mods[idx->mod_scan[i]];
+
+        if (idx->mod_enabled[i] && m->data != NULL) {
+            port_dataset_add_mod(idx->data, m->data, idx->mod_name[i], i, data_conflict, idx);
+        }
+    }
+    for (i = 0; i < idx->n_mods; i++) {
+        idx->win[i] += port_dataset_wins(idx->data, i);
+    }
     /* drop archives that ended with no record, sort the others, find the length they need */
     for (i = 0, k = 0; i < idx->n_arch; i++) {
         IdxArchive* a = &idx->arch[i];
@@ -1125,6 +1159,7 @@ void port_mods_index_free(PortModIndex* idx)
         free(idx->conflicts[i]);
     }
     free(idx->conflicts);
+    port_dataset_free(idx->data);
     free(idx->whole);
     free(idx->arch);
     free(idx->mod_name);
@@ -1148,6 +1183,7 @@ void port_mods_index_info(const PortModIndex* idx, PortModIndexInfo* out)
     for (i = 0; i < idx->n_arch; i++) {
         records += idx->arch[i].n;
     }
+    port_dataset_counts(idx->data, &out->data_edits, &out->text_edits);
     out->mods = idx->n_mods;
     out->active_mods = active;
     out->whole_files = idx->n_whole;
@@ -1409,6 +1445,7 @@ void port_mods_install(PortModIndex* idx)
     if (idx != NULL) {
         idx->installed = 1;
     }
+    port_dataset_install(idx != NULL ? idx->data : NULL); /* the tables and the text bank: originals plus the data edits */
 }
 
 /* ---- settings and start-up ----------------------------------------------------------------------------------------- */
@@ -1492,8 +1529,8 @@ static void log_summary(const PortModIndex* idx, const char* dir)
         printf("[mods] no mods in %s\n", dir);
         return;
     }
-    printf("[mods] %d mod(s) in %s: %d enabled; %d whole-file override(s), %d record override(s), %d conflict(s), %d refused\n",
-           info.mods, dir, info.active_mods, info.whole_files, info.records, info.conflicts, info.refused);
+    printf("[mods] %d mod(s) in %s: %d enabled; %d whole-file override(s), %d record override(s), %d data edit(s), %d text edit(s), %d conflict(s), %d refused\n",
+           info.mods, dir, info.active_mods, info.whole_files, info.records, info.data_edits, info.text_edits, info.conflicts, info.refused);
     for (i = 0; i < idx->n_conflicts; i++) {
         printf("[mods] conflict: %s\n", idx->conflicts[i]);
     }
@@ -1527,6 +1564,7 @@ static void apply_settings(void)
 void port_mods_init(int selftest)
 {
     port_debug(PORT_DBG_TRACE_MODS); /* the first read of a switch reads the environment: do it on this thread */
+    port_data_tables_init();        /* the writable copies of the game's tables and text bank, before anything reads them */
     register_callbacks();
     if (selftest) {
         printf("[mods] self test run: the mods folder is not read\n");
@@ -1581,6 +1619,8 @@ static void fill_ui(const PortMod* m, PortModUi* out)
     out->enabled = 1;
     out->whole_files = m->whole;
     out->records = m->records;
+    out->data_edits = m->data_fields;
+    out->text_edits = m->data_text;
     out->refused = m->refused;
     out->warnings = m->warned;
     out->messages = m->n_msgs;

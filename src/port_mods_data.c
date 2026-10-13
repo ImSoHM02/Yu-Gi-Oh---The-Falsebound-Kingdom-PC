@@ -1,0 +1,480 @@
+/*
+ * Data mods, stage 2: reading a mod's data folder, merging the mods' edits, installing them. See port_mods_data.h and
+ * port/docs/mods.md.
+ */
+#include "port_mods_data.h"
+
+#include <ctype.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL_filesystem.h>
+
+#include "port_data_tables.h"
+#include "port_mods_fs.h"
+#include "port_text.h"
+#include "port_toml.h"
+
+#define MAX_DATA_FILES 64
+#define MAX_FILE_BYTES (8u << 20)
+#define MAX_PROBLEMS_PER_FILE 8
+
+struct PortModData {
+    PortDataEditList edits;
+    int field_edits, text_edits;
+};
+
+static void* xalloc(size_t n)
+{
+    void* p = calloc(1, n > 0 ? n : 1);
+
+    if (p == NULL) {
+        fprintf(stderr, "[mods] out of memory\n");
+        abort();
+    }
+    return p;
+}
+
+static void note(PortModDataMsgFn msg, void* user, int level, const char* fmt, ...)
+{
+    char text[480];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    if (msg != NULL) {
+        msg(user, level, text);
+    }
+}
+
+/* ---- scanning a data folder ----------------------------------------------------------------------------------------- */
+
+typedef struct NameList {
+    char names[MAX_DATA_FILES][96];
+    int n;
+    int too_many;
+    int skipped;
+    char skipped_first[96];
+} NameList;
+
+static int ends_with_ci(const char* s, const char* suffix)
+{
+    size_t n = strlen(s), m = strlen(suffix), i;
+
+    if (n < m) {
+        return 0;
+    }
+    for (i = 0; i < m; i++) {
+        if (tolower((unsigned char)s[n - m + i]) != tolower((unsigned char)suffix[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static SDL_EnumerationResult SDLCALL list_cb(void* ud, const char* dirname, const char* fname)
+{
+    NameList* l = (NameList*)ud;
+    (void)dirname;
+
+    if (fname[0] == '.' || fname[0] == '_') {
+        return SDL_ENUM_CONTINUE;
+    }
+    if (!ends_with_ci(fname, ".toml")) {
+        if (l->skipped == 0) {
+            snprintf(l->skipped_first, sizeof(l->skipped_first), "%s", fname);
+        }
+        l->skipped++;
+        return SDL_ENUM_CONTINUE;
+    }
+    if (strlen(fname) >= sizeof(l->names[0])) {
+        l->skipped++;
+        return SDL_ENUM_CONTINUE;
+    }
+    if (l->n >= MAX_DATA_FILES) {
+        l->too_many = 1;
+        return SDL_ENUM_CONTINUE;
+    }
+    snprintf(l->names[l->n++], sizeof(l->names[0]), "%s", fname);
+    return SDL_ENUM_CONTINUE;
+}
+
+static int name_cmp(const void* a, const void* b)
+{
+    const char* x = (const char*)a;
+    const char* y = (const char*)b;
+
+    for (; *x != '\0' && *y != '\0'; x++, y++) {
+        int d = tolower((unsigned char)*x) - tolower((unsigned char)*y);
+
+        if (d != 0) {
+            return d;
+        }
+    }
+    return tolower((unsigned char)*x) - tolower((unsigned char)*y);
+}
+
+PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* user)
+{
+    char dir[700];
+    char mod_canon[700], dir_canon[700];
+    SDL_PathInfo info;
+    NameList* names;
+    PortModData* d;
+    int i;
+
+    snprintf(dir, sizeof(dir), "%s/data", mod_dir);
+    if (!SDL_GetPathInfo(dir, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
+        return NULL;
+    }
+    if (!port_fs_canonical(mod_dir, mod_canon, sizeof(mod_canon)) || !port_fs_canonical(dir, dir_canon, sizeof(dir_canon)) ||
+        !port_fs_within(mod_canon, dir_canon)) {
+        note(msg, user, 2, "data: the data folder is a link that leaves the mod's folder");
+        return NULL;
+    }
+    names = (NameList*)xalloc(sizeof(*names));
+    SDL_EnumerateDirectory(dir, list_cb, names);
+    qsort(names->names, (size_t)names->n, sizeof(names->names[0]), name_cmp);
+    if (names->too_many) {
+        note(msg, user, 1, "data: more than %d .toml files: the rest are ignored", MAX_DATA_FILES);
+    }
+    if (names->skipped > 0) {
+        note(msg, user, 0, "data: %d file(s) in the data folder are not .toml files and are ignored (for example %s)", names->skipped, names->skipped_first);
+    }
+    d = (PortModData*)xalloc(sizeof(*d));
+    for (i = 0; i < names->n; i++) {
+        char full[900], canon[900];
+        PortToml doc;
+        char err[320];
+        int e, problems = 0, accepted = 0;
+        int before;
+
+        snprintf(full, sizeof(full), "%s/%s", dir, names->names[i]);
+        if (!SDL_GetPathInfo(full, &info) || info.type != SDL_PATHTYPE_FILE) {
+            continue;
+        }
+        if (!port_fs_canonical(full, canon, sizeof(canon)) || !port_fs_within(dir_canon, canon)) {
+            note(msg, user, 2, "data/%s: a link that leaves the data folder", names->names[i]);
+            continue;
+        }
+        if (!port_toml_load_file(full, MAX_FILE_BYTES, &doc, err, sizeof(err))) {
+            note(msg, user, 2, "data/%s: %s", names->names[i], err);
+            continue;
+        }
+        before = d->edits.n;
+        for (e = 0; e < doc.n_entries; e++) {
+            const PortTomlEntry* en = &doc.entries[e];
+            int first, k;
+
+            if (en->key[0] == '\0') {
+                continue; /* a [table] header */
+            }
+            first = d->edits.n;
+            if (!port_data_resolve(en->table, en->key, &en->value, &d->edits, err, sizeof(err))) {
+                problems++;
+                if (problems <= MAX_PROBLEMS_PER_FILE) {
+                    note(msg, user, 2, "data/%s line %d: %s", names->names[i], en->line, err);
+                }
+                continue;
+            }
+            accepted++;
+            for (k = first; k < d->edits.n; k++) {
+                d->edits.v[k].line = en->line;
+                snprintf(d->edits.v[k].file, sizeof(d->edits.v[k].file), "%s", names->names[i]);
+            }
+        }
+        if (problems > MAX_PROBLEMS_PER_FILE) {
+            note(msg, user, 2, "data/%s: %d more problem(s) not listed", names->names[i], problems - MAX_PROBLEMS_PER_FILE);
+        }
+        if (accepted == 0 && problems == 0) {
+            note(msg, user, 1, "data/%s: the file sets nothing", names->names[i]);
+        }
+        port_toml_free(&doc);
+        (void)before;
+    }
+    free(names);
+    for (i = 0; i < d->edits.n; i++) {
+        if (d->edits.v[i].kind == PORT_EDIT_TEXT) {
+            d->text_edits++;
+        } else {
+            d->field_edits++;
+        }
+    }
+    return d;
+}
+
+void port_moddata_free(PortModData* d)
+{
+    if (d == NULL) {
+        return;
+    }
+    port_data_edits_free(&d->edits);
+    free(d);
+}
+
+void port_moddata_counts(const PortModData* d, int* field_edits, int* text_edits)
+{
+    *field_edits = d != NULL ? d->field_edits : 0;
+    *text_edits = d != NULL ? d->text_edits : 0;
+}
+
+/* ---- the merged set ------------------------------------------------------------------------------------------------- */
+
+typedef struct SetEdit {
+    PortDataEdit e;
+    int mod_pos;
+    char mod_name[96];
+    int live;
+} SetEdit;
+
+struct PortDataSet {
+    SetEdit* v;
+    int n, cap;
+    int* table; /* open-addressing hash of keys -> index into v, -1 = empty */
+    int table_size;
+    int live_count;
+};
+
+PortDataSet* port_dataset_new(void)
+{
+    PortDataSet* s = (PortDataSet*)xalloc(sizeof(*s));
+    int i;
+
+    s->table_size = 1024;
+    s->table = (int*)xalloc((size_t)s->table_size * sizeof(int));
+    for (i = 0; i < s->table_size; i++) {
+        s->table[i] = -1;
+    }
+    return s;
+}
+
+void port_dataset_free(PortDataSet* s)
+{
+    int i;
+
+    if (s == NULL) {
+        return;
+    }
+    for (i = 0; i < s->n; i++) {
+        free(s->v[i].e.text);
+        free(s->v[i].e.codes);
+    }
+    free(s->v);
+    free(s->table);
+    free(s);
+}
+
+static uint32_t hash_key(const char* k)
+{
+    uint32_t h = 2166136261u;
+
+    while (*k != '\0') {
+        h = (h ^ (unsigned char)*k++) * 16777619u;
+    }
+    return h;
+}
+
+static int* find_slot(PortDataSet* s, const char* key)
+{
+    uint32_t h = hash_key(key) & (uint32_t)(s->table_size - 1);
+
+    while (s->table[h] >= 0 && strcmp(s->v[s->table[h]].e.key, key) != 0) {
+        h = (h + 1) & (uint32_t)(s->table_size - 1);
+    }
+    return &s->table[h];
+}
+
+static void rehash(PortDataSet* s)
+{
+    int i, old = s->table_size;
+
+    free(s->table);
+    s->table_size = old * 2;
+    s->table = (int*)xalloc((size_t)s->table_size * sizeof(int));
+    for (i = 0; i < s->table_size; i++) {
+        s->table[i] = -1;
+    }
+    for (i = 0; i < s->n; i++) {
+        *find_slot(s, s->v[i].e.key) = i;
+    }
+}
+
+static void copy_edit(PortDataEdit* dst, const PortDataEdit* src)
+{
+    *dst = *src;
+    dst->text = NULL;
+    dst->codes = NULL;
+    if (src->text != NULL) {
+        size_t n = strlen(src->text) + 1;
+
+        dst->text = (char*)xalloc(n);
+        memcpy(dst->text, src->text, n);
+    }
+    if (src->codes != NULL) {
+        dst->codes = (uint16_t*)xalloc((size_t)src->n_codes * sizeof(uint16_t));
+        memcpy(dst->codes, src->codes, (size_t)src->n_codes * sizeof(uint16_t));
+    }
+}
+
+void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_name, int mod_pos, PortDataConflictFn conflict, void* user)
+{
+    int i;
+
+    if (d == NULL) {
+        return;
+    }
+    for (i = 0; i < d->edits.n; i++) {
+        const PortDataEdit* e = &d->edits.v[i];
+        int* slot;
+        SetEdit* se;
+
+        if (s->n * 2 >= s->table_size) {
+            rehash(s);
+        }
+        slot = find_slot(s, e->key);
+        if (*slot >= 0) {
+            SetEdit* old = &s->v[*slot];
+            char line[300];
+
+            if (old->mod_pos == mod_pos) {
+                snprintf(line, sizeof(line), "%s: \"%s\" sets it twice (%s line %d and %s line %d); the last is used", e->key, mod_name, old->e.file,
+                         old->e.line, e->file, e->line);
+            } else {
+                snprintf(line, sizeof(line), "%s: \"%s\" (%s line %d) replaces \"%s\"", e->key, mod_name, e->file, e->line, old->mod_name);
+            }
+            if (conflict != NULL) {
+                conflict(user, line);
+            }
+            free(old->e.text);
+            free(old->e.codes);
+            copy_edit(&old->e, e);
+            old->mod_pos = mod_pos;
+            snprintf(old->mod_name, sizeof(old->mod_name), "%s", mod_name);
+            continue;
+        }
+        if (s->n >= s->cap) {
+            s->cap = s->cap ? s->cap * 2 : 256;
+            s->v = (SetEdit*)realloc(s->v, (size_t)s->cap * sizeof(SetEdit));
+            if (s->v == NULL) {
+                abort();
+            }
+        }
+        se = &s->v[s->n];
+        memset(se, 0, sizeof(*se));
+        copy_edit(&se->e, e);
+        se->mod_pos = mod_pos;
+        snprintf(se->mod_name, sizeof(se->mod_name), "%s", mod_name);
+        *slot = s->n;
+        s->n++;
+    }
+}
+
+int port_dataset_wins(const PortDataSet* s, int mod_pos)
+{
+    int i, n = 0;
+
+    for (i = 0; s != NULL && i < s->n; i++) {
+        n += s->v[i].mod_pos == mod_pos;
+    }
+    return n;
+}
+
+void port_dataset_counts(const PortDataSet* s, int* field_edits, int* text_edits)
+{
+    int i;
+
+    *field_edits = 0;
+    *text_edits = 0;
+    for (i = 0; s != NULL && i < s->n; i++) {
+        if (s->v[i].e.kind == PORT_EDIT_TEXT) {
+            (*text_edits)++;
+        } else {
+            (*field_edits)++;
+        }
+    }
+}
+
+/* ---- installing ----------------------------------------------------------------------------------------------------- */
+
+static const PortDataSet* g_live;
+static const PortDataSet* g_retired[64];
+static int g_retired_count;
+
+void port_dataset_install(const PortDataSet* s)
+{
+    int i, text_failed = 0;
+
+    port_data_tables_init();
+    port_data_tables_reset();
+    port_text_reset();
+    for (i = 0; s != NULL && i < s->n; i++) {
+        const PortDataEdit* e = &s->v[i].e;
+
+        if (e->kind == PORT_EDIT_FIELD) {
+            port_data_apply_field(e);
+        } else if (!port_text_set((int)e->ivalue, e->text, e->codes, e->n_codes)) {
+            text_failed++;
+            printf("[mods] text %d (%s line %d) does not fit the text bank's spare room and is not applied\n", (int)e->ivalue, e->file, e->line);
+        }
+    }
+    /* the set the caller built stays alive with the index that owns it; remember it for the self test's key lookup */
+    if (g_live != NULL && g_live != s && g_retired_count < (int)(sizeof(g_retired) / sizeof(g_retired[0]))) {
+        g_retired[g_retired_count++] = g_live;
+    }
+    g_live = s;
+    (void)text_failed;
+}
+
+int port_dataset_live_has(const char* key)
+{
+    int i;
+
+    for (i = 0; g_live != NULL && i < g_live->n; i++) {
+        if (strcmp(g_live->v[i].e.key, key) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ---- dumping the tables as a starting point for a mod ----------------------------------------------------------------- */
+
+int port_moddata_dump_dir(const char* dir)
+{
+    char path[900];
+    FILE* f;
+    int i, files = 0;
+
+    port_data_tables_init();
+    SDL_CreateDirectory(dir);
+    for (i = 0; i < port_data_table_count(); i++) {
+        const char* name = port_data_table_name(i);
+
+        snprintf(path, sizeof(path), "%s/%s.toml", dir, name);
+        f = fopen(path, "wb");
+        if (f == NULL) {
+            fprintf(stderr, "cannot write %s\n", path);
+            return -1;
+        }
+        fprintf(f,
+                "# The game's %s table as it is in the retail game, in the format of a mod's data/*.toml.\n"
+                "# Game content: for your own use as the starting point of a mod; do not share or commit it.\n\n",
+                name);
+        port_data_dump(f, name);
+        fclose(f);
+        files++;
+    }
+    snprintf(path, sizeof(path), "%s/text.toml", dir);
+    f = fopen(path, "wb");
+    if (f == NULL) {
+        fprintf(stderr, "cannot write %s\n", path);
+        return -1;
+    }
+    port_text_dump(f);
+    fclose(f);
+    files++;
+    return files;
+}

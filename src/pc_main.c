@@ -34,6 +34,8 @@
  *   --effects c|stub     run the decompiled effect modules (default) or stub every effect (effects.mode, PORT_EFFECTS;
  *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; port/docs/effects.md).
  *   --mods-dir <dir>     folder of mods instead of 'mods' next to the executable (mods.dir, PORT_MODS_DIR; port/docs/mods.md).
+ *   --dump-data <dir>    write the game's data tables and text bank as TOML files in the format of a data mod (port/docs/mods.md,
+ *                        "Stage 2"), then exit. No disc, no window.
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
  *   --mouse, --no-mouse  the experimental mouse on / off for the run (mouse.enabled, off by default; PORT_MOUSE=1 / 0;
  *                        port/docs/mouse.md).
@@ -61,6 +63,7 @@
 #include "port_loop.h"
 #include "port_menu.h"
 #include "port_mods.h"
+#include "port_mods_data.h"
 #include "port_mouse.h"
 #include "port_settings.h"
 #include "win_console.h"
@@ -133,6 +136,14 @@ int main(int argc, char* argv[])
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc >= 2 && strcmp(argv[1], "--framegen-offline") == 0) {
         return port_framegen_offline_main(argc - 2, argv + 2); /* re-pairs a flight recording, no window, no disc (port/docs/frame-rate.md) */
+    }
+    for (i = 1; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--dump-data") == 0) {
+            int n = port_moddata_dump_dir(argv[i + 1]); /* the tables and the text bank, no disc and no window */
+
+            printf("[mods] wrote %d file(s) to %s\n", n, argv[i + 1]);
+            return n > 0 ? 0 : 1;
+        }
     }
     port_install_crash_handler();
     opt.log_every = 60;

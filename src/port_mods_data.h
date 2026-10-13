@@ -1,0 +1,63 @@
+/*
+ * Data mods, stage 2: the `data/` folder of a mod (port/docs/mods.md, "Stage 2"). Plain C.
+ *
+ *   mods/<ModName>/data/*.toml     typed edits to the game's data tables and text bank, one or more files (read in
+ *                                  alphabetical order)
+ *
+ * A file is checked when the mod is scanned: syntax, table and member names, value types and ranges, text characters. What
+ * passes becomes a list of resolved edits (port_data_tables.h); what does not is refused with its file and line. The edits of
+ * the enabled mods are merged in load order (a later mod wins where two change the same member, every such place is a
+ * conflict) into a data set, and installing a set puts the tables and the text bank back to the originals and applies it.
+ */
+#ifndef PORT_MODS_DATA_H
+#define PORT_MODS_DATA_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct PortModData PortModData;
+typedef struct PortDataSet PortDataSet;
+
+/* Receives the scan's notes (level 0), warnings (1) and refusals (2) for the mod's message list. */
+typedef void (*PortModDataMsgFn)(void* user, int level, const char* text);
+
+/* Reads `<mod_dir>/data`. NULL when the mod has no data folder. Never fails otherwise: problems go to `msg`. */
+PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* user);
+void port_moddata_free(PortModData* d);
+
+/* Edits that passed the checks, split into table members and text messages. */
+void port_moddata_counts(const PortModData* d, int* field_edits, int* text_edits);
+
+/* Builds a data set from checked edits (no files are read): the self test and tools use this to install edits directly. */
+PortDataSet* port_dataset_new(void);
+void port_dataset_free(PortDataSet* s);
+
+/* Adds one mod's edits at load-order position `mod_pos`. Where an edit has the same key as one already in the set, the new one
+ * replaces it; `conflict` gets one line for it (also when the same mod sets a member twice). */
+typedef void (*PortDataConflictFn)(void* user, const char* line);
+void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_name, int mod_pos, PortDataConflictFn conflict, void* user);
+
+/* Winning edits of mod position `mod_pos`. */
+int port_dataset_wins(const PortDataSet* s, int mod_pos);
+void port_dataset_counts(const PortDataSet* s, int* field_edits, int* text_edits);
+
+/* Makes `s` (NULL = the originals) the live data: tables and text bank back to the originals, then the set applied. Main thread.
+ * Objects the game already built from the old data (a roster, a loaded scene) keep what they copied. */
+void port_dataset_install(const PortDataSet* s);
+
+/* Writes every table and the text bank to <dir>/<table>.toml and <dir>/text.toml in the mod file format (the original game data, the
+ * starting point of a data mod). Returns the number of files, or -1. */
+int port_moddata_dump_dir(const char* dir);
+
+/* Does the live data hold an edit with this key ("monster.42.base_hp", "text.188")? For the self test. */
+int port_dataset_live_has(const char* key);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

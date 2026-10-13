@@ -1,0 +1,817 @@
+/*
+ * Self test of the data mods (stage 2): the TOML subset reader, the table field engine, the host-layout rebuild of the
+ * tables, the text bank overrides, the scan of a mod's data folder, the merge of several mods and a round trip of every table
+ * through the dump. Synthetic files only (a scratch folder in the system's temp directory, removed afterwards); the tables and
+ * the text bank are the game's own, and every test puts them back to the originals.
+ * Called from port_selftest.c (--selftest).
+ */
+#include "port_loop.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_iostream.h>
+#include <game/card.h>
+#include <game/scene_def.h>
+
+#include "port_data_tables.h"
+#include "port_mods.h"
+#include "port_mods_data.h"
+#include "port_mods_fs.h"
+#include "port_text.h"
+#include "port_toml.h"
+
+/* the writable tables (port_data_tables.c) and the originals (card_tables.c, renamed) */
+extern ArenaDef lbl_8015B230[ARENA_DEF_COUNT];
+extern StageTable lbl_80167170;
+extern MonsterDef lbl_80175540[MONSTER_COUNT];
+extern MarshalDef lbl_80177F9E[MARSHAL_COUNT];
+extern u16 lbl_801781D8[100];
+extern GrowthRec lbl_801782A0[12 * 20];
+extern u8 lbl_80178750[10][3];
+extern u16 lbl_8017876E[3][11][5];
+extern u8 lbl_801788B8[5];
+extern SkillDef lbl_801788BE[SKILL_COUNT];
+extern u16 lbl_80179092[0xBC];
+extern const MonsterDef port_rom_monsters[MONSTER_COUNT];
+extern const SkillDef port_rom_skills[SKILL_COUNT];
+
+static int failures;
+
+static void check(int ok, const char* what)
+{
+    printf("[selftest] %s: %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) {
+        failures++;
+    }
+}
+
+static char g_tmp[560];
+
+/* ---- helpers -------------------------------------------------------------------------------------------------------- */
+
+static int64_t geti(const char* path)
+{
+    int64_t v = -123456789;
+
+    if (!port_data_get_int(path, &v)) {
+        return -123456789;
+    }
+    return v;
+}
+
+/* Parses `text` as a data file and applies every entry straight to the tables and the text bank (no mod around it). Returns
+ * the number of entries that were refused; the first reason is copied to `err`. */
+static int apply_toml(const char* text, char* err, size_t err_size)
+{
+    PortToml doc;
+    PortDataEditList l = { 0 };
+    char e[300];
+    int i, refused = 0;
+
+    if (err != NULL) {
+        err[0] = '\0';
+    }
+    if (!port_toml_parse(text, strlen(text), &doc, e, sizeof(e))) {
+        if (err != NULL) {
+            snprintf(err, err_size, "%s", e);
+        }
+        return 1000;
+    }
+    for (i = 0; i < doc.n_entries; i++) {
+        const PortTomlEntry* en = &doc.entries[i];
+
+        if (en->key[0] == '\0') {
+            continue;
+        }
+        if (!port_data_resolve(en->table, en->key, &en->value, &l, e, sizeof(e))) {
+            if (refused == 0 && err != NULL) {
+                snprintf(err, err_size, "%s", e);
+            }
+            refused++;
+        }
+    }
+    for (i = 0; i < l.n; i++) {
+        if (l.v[i].kind == PORT_EDIT_FIELD) {
+            port_data_apply_field(&l.v[i]);
+        } else {
+            port_text_set((int)l.v[i].ivalue, l.v[i].text, l.v[i].codes, l.v[i].n_codes);
+        }
+    }
+    port_data_edits_free(&l);
+    port_toml_free(&doc);
+    return refused;
+}
+
+static int refused_with(const char* text, const char* needle)
+{
+    char err[300];
+    int r = apply_toml(text, err, sizeof(err));
+
+    port_data_tables_reset();
+    port_text_reset();
+    return r > 0 && strstr(err, needle) != NULL;
+}
+
+static void put_file(const char* rel, const char* text)
+{
+    char path[900];
+    char* slash;
+    SDL_IOStream* io;
+
+    snprintf(path, sizeof(path), "%s/%s", g_tmp, rel);
+    slash = strrchr(path, '/');
+    if (slash != NULL) {
+        *slash = '\0';
+        SDL_CreateDirectory(path);
+        *slash = '/';
+    }
+    io = SDL_IOFromFile(path, "wb");
+    if (io != NULL) {
+        SDL_WriteIO(io, text, strlen(text));
+        SDL_CloseIO(io);
+    }
+}
+
+static int toml_fails(const char* text, const char* needle)
+{
+    PortToml t;
+    char err[200];
+    int ok = port_toml_parse(text, strlen(text), &t, err, sizeof(err));
+
+    if (ok) {
+        port_toml_free(&t);
+        return 0;
+    }
+    return needle == NULL || strstr(err, needle) != NULL;
+}
+
+/* ---- the TOML reader ------------------------------------------------------------------------------------------------ */
+
+static void test_toml(void)
+{
+    static const char good[] =
+        "# a comment\n"
+        "top = 1\n"
+        "\n"
+        "[monster.42]   # trailing comment\n"
+        "base_hp = 1_200\n"
+        "hex = 0x1F\n"
+        "neg = -5\n"
+        "oct = 0o17\n"
+        "bin = 0b101\n"
+        "f = 2.5\n"
+        "e = 1e3\n"
+        "nf = -0.25\n"
+        "flag = true\n"
+        "s = \"a\\tb\\n\\u0041\\\"\"\n"
+        "lit = 'C:\\x'\n"
+        "arr = [1, 2,\n"
+        "   3, # inside\n"
+        "   4,\n"
+        "]\n"
+        "trait . 1 . kind = 3\n"
+        "[0x2A]\n";
+    PortToml t;
+    char err[200];
+    int i;
+    const PortTomlEntry* e;
+
+    check(port_toml_parse(good, sizeof(good) - 1, &t, err, sizeof(err)) == 1, "toml: a document with every supported form parses");
+    if (t.n_entries == 16) {
+        e = &t.entries[0];
+        check(strcmp(e->table, "") == 0 && strcmp(e->key, "top") == 0 && e->value.kind == PTOML_INT && e->value.i == 1 && e->line == 2,
+              "toml: a key before any header is in the root table, with its line number");
+        e = &t.entries[1];
+        check(strcmp(e->table, "monster.42") == 0 && e->key[0] == '\0', "toml: a [dotted.header] is an entry with an empty key");
+        for (i = 0; i < t.n_entries; i++) {
+            if (strcmp(t.entries[i].key, "base_hp") == 0) {
+                check(t.entries[i].value.kind == PTOML_INT && t.entries[i].value.i == 1200, "toml: 1_200 is the integer 1200");
+            } else if (strcmp(t.entries[i].key, "hex") == 0) {
+                check(t.entries[i].value.i == 31, "toml: 0x1F is 31");
+            } else if (strcmp(t.entries[i].key, "neg") == 0) {
+                check(t.entries[i].value.i == -5, "toml: a negative integer");
+            } else if (strcmp(t.entries[i].key, "oct") == 0) {
+                check(t.entries[i].value.i == 15, "toml: 0o17 is 15");
+            } else if (strcmp(t.entries[i].key, "bin") == 0) {
+                check(t.entries[i].value.i == 5, "toml: 0b101 is 5");
+            } else if (strcmp(t.entries[i].key, "f") == 0) {
+                check(t.entries[i].value.kind == PTOML_FLOAT && t.entries[i].value.f == 2.5, "toml: 2.5 is a float");
+            } else if (strcmp(t.entries[i].key, "e") == 0) {
+                check(t.entries[i].value.kind == PTOML_FLOAT && t.entries[i].value.f == 1000.0, "toml: 1e3 is a float");
+            } else if (strcmp(t.entries[i].key, "nf") == 0) {
+                check(t.entries[i].value.kind == PTOML_FLOAT && t.entries[i].value.f == -0.25, "toml: -0.25 is a float");
+            } else if (strcmp(t.entries[i].key, "flag") == 0) {
+                check(t.entries[i].value.kind == PTOML_BOOL && t.entries[i].value.i == 1, "toml: true is a boolean");
+            } else if (strcmp(t.entries[i].key, "s") == 0) {
+                check(t.entries[i].value.kind == PTOML_STR && strcmp(t.entries[i].value.s, "a\tb\nA\"") == 0, "toml: the escapes \\t \\n \\u0041 \\\" in a basic string");
+            } else if (strcmp(t.entries[i].key, "lit") == 0) {
+                check(t.entries[i].value.kind == PTOML_STR && strcmp(t.entries[i].value.s, "C:\\x") == 0, "toml: a 'literal string' keeps its backslash");
+            } else if (strcmp(t.entries[i].key, "arr") == 0) {
+                check(t.entries[i].value.kind == PTOML_ARRAY && t.entries[i].value.n_items == 4 && t.entries[i].value.items[3].i == 4 &&
+                          t.entries[i].line == 16,
+                      "toml: an array over several lines with a comment and a trailing comma");
+            } else if (strcmp(t.entries[i].key, "trait.1.kind") == 0) {
+                check(t.entries[i].value.i == 3, "toml: a dotted key with spaces around the dots");
+            }
+        }
+        check(strcmp(t.entries[t.n_entries - 1].table, "0x2A") == 0, "toml: a header made of a hex-looking bare key");
+    } else {
+        check(0, "toml: the document yields its entries");
+    }
+    port_toml_free(&t);
+
+    check(toml_fails("a = 1\na = 2\n", "twice") && toml_fails("a = 1\na = 2\n", "line 2"), "toml: a key set twice is an error that names the line");
+    check(toml_fails("[x]\n[x]\n", "defined twice"), "toml: a table defined twice is an error");
+    check(toml_fails("[[x]]\n", "arrays of tables"), "toml: arrays of tables are refused");
+    check(toml_fails("a = { b = 1 }\n", "inline tables"), "toml: inline tables are refused");
+    check(toml_fails("a = \"\"\"x\"\"\"\n", "multi-line"), "toml: multi-line strings are refused");
+    check(toml_fails("a = [[1], [2]]\n", "nested arrays"), "toml: nested arrays are refused");
+    check(toml_fails("a = 1979-05-27\n", NULL), "toml: dates are refused");
+    check(toml_fails("a = nan\n", "nan and inf") && toml_fails("a = inf\n", "nan and inf"), "toml: nan and inf are refused");
+    check(toml_fails("\"a\" = 1\n", "quoted keys"), "toml: quoted keys are refused");
+    check(toml_fails("a = \"x\n", "unterminated"), "toml: an unterminated string is an error");
+    check(toml_fails("a = [1, 2\n", "unterminated array"), "toml: an unterminated array is an error");
+    check(toml_fails("a = 1 2\n", "unexpected text"), "toml: text after a value is an error");
+    check(toml_fails("a 1\n", "expected '='"), "toml: a missing '=' is an error");
+    check(toml_fails("a = 0x\n", NULL) && toml_fails("a = 1_\n", "'_'") && toml_fails("a = 01\n", "leading zeros"), "toml: bad numbers are refused");
+    check(toml_fails("a = 99999999999999999999\n", "too large"), "toml: an integer past 64 bits is refused");
+    check(toml_fails("a = \"\\q\"\n", "unknown escape"), "toml: an unknown escape is refused");
+    check(toml_fails("a = \"\\u0000\"\n", "valid character"), "toml: \\u0000 is refused");
+    check(toml_fails("a = 1\n\n\nb = ?\n", "line 4"), "toml: the error names the line of the problem, after blank lines");
+    {
+        static const char bom[] = "\xEF\xBB\xBF" "a = 1\r\n[t]\r\nb = 2\r\n";
+
+        check(port_toml_parse(bom, sizeof(bom) - 1, &t, err, sizeof(err)) == 1 && t.n_entries == 3, "toml: a BOM and Windows line ends are fine");
+    }
+    port_toml_free(&t);
+}
+
+/* ---- the table engine ----------------------------------------------------------------------------------------------- */
+
+static void test_tables(void)
+{
+    char err[300];
+    int64_t before;
+    float f0;
+
+    port_data_tables_init();
+    port_data_tables_reset();
+
+    /* plain members and ranges */
+    before = geti("monster.5.base_hp");
+    check(before > 0, "tables: monster 5's base_hp can be read by its path");
+    check(apply_toml("[monster.5]\nbase_hp = 1234\nbase_atk = 4321\nsize_x = 65535\n", err, sizeof(err)) == 0 && geti("monster.5.base_hp") == 1234 &&
+              geti("monster.5.base_atk") == 4321 && geti("monster.5.size_x") == 65535,
+          "tables: u16 members are set by name");
+    port_data_tables_reset();
+    check(geti("monster.5.base_hp") == before, "tables: a reset puts the original value back");
+
+    /* bit-fields */
+    check(apply_toml("[monster.7]\ngrowth_class = 3\nslot_mask = 5\nenergy = 12\nspeed = 4\nfx_module = 2000\nfx_arg = 9\n", err, sizeof(err)) == 0 &&
+              lbl_80175540[7].growth_class == 3 && lbl_80175540[7].slot_mask == 5 && lbl_80175540[7].energy == 12 && lbl_80175540[7].speed == 4 &&
+              lbl_80175540[7].fxm.w.fx_module == 2000 && lbl_80175540[7].fxm.b.fx_arg == 9,
+          "tables: bit-fields are set through the compiler's own members (growth_class, slot_mask, energy, speed, fx_module, fx_arg)");
+    check(lbl_80175540[7].fxm.w.fx_module == 2000 && lbl_80175540[7].fxm.b.fx_arg == 9, "tables: fx_module and fx_arg do not disturb each other");
+    port_data_tables_reset();
+
+    /* arrays, nested members */
+    check(apply_toml("[monster.9]\naff = [11, 22, 33]\ntrait.1.kind = 3\ntrait.1.value = 1200\ntrait.2.req_level = 50\nfx.eff_val = 777\npas.value = 321\n"
+                     "anim_win = [1, 2, 3, 4]\n",
+                     err, sizeof(err)) == 0 &&
+              lbl_80175540[9].aff[0] == 11 && lbl_80175540[9].aff[2] == 33 && lbl_80175540[9].trait[1].kind == 3 && lbl_80175540[9].trait[1].value == 1200 &&
+              lbl_80175540[9].trait[2].req_level == 50 && lbl_80175540[9].fx.eff_val == 777 && lbl_80175540[9].pas.value == 321 &&
+              lbl_80175540[9].anim_win[0][0] == 1 && lbl_80175540[9].anim_win[1][1] == 4,
+          "tables: arrays (aff), nested members (trait.1.kind, fx.eff_val, pas.value) and a 2x2 array (anim_win) are set by name");
+    check(apply_toml("[monster.9]\naff.1 = 99\nanim_win.1 = [8, 9]\n", err, sizeof(err)) == 0 && lbl_80175540[9].aff[1] == 99 && lbl_80175540[9].anim_win[1][0] == 8,
+          "tables: one element of an array by index (aff.1 = 99), a row of a 2-D array (anim_win.1 = [8, 9])");
+    check(apply_toml("[monster.9.trait.0]\nkind = 7\n", err, sizeof(err)) == 0 && lbl_80175540[9].trait[0].kind == 7,
+          "tables: the member path may continue in the section name ([monster.9.trait.0])");
+    port_data_tables_reset();
+
+    /* card numbers (a member kept in another array) */
+    check(apply_toml("[monster.12]\ncard_number = 4242\n", err, sizeof(err)) == 0 && lbl_80179092[12] == 4242 && geti("monster.12.card_number") == 4242,
+          "tables: a monster's card number lives in the card number table and is set as monster.N.card_number");
+    port_data_tables_reset();
+
+    /* the other tables */
+    check(apply_toml("[marshal.2]\ngrowth_class = 4\nstat_a = 7\nability = 9\n[skill.3]\nprice = 321\nvalue = 77\nmax_uses = 5\n", err, sizeof(err)) == 0 &&
+              lbl_80177F9E[2].growth_class == 4 && lbl_80177F9E[2].stat_a == 7 && lbl_80177F9E[2].ability == 9 && lbl_801788BE[3].price == 321 &&
+              lbl_801788BE[3].value == 77 && lbl_801788BE[3].max_uses == 5,
+          "tables: marshals and skill cards");
+    check(apply_toml("[growth.3.5]\nmin = 9\nmax = 99\n[exp]\nlevel.5 = 777\n[marshal_growth.2]\nperiod = [4, 5, 6]\n[affinity.1.4]\nbonus = [1, 2, 3, 4, 5]\n"
+                     "[affinity_thresholds]\nvalue.2 = 33\n",
+                     err, sizeof(err)) == 0 &&
+              lbl_801782A0[3 * 20 + 5].min == 9 && lbl_801782A0[3 * 20 + 5].max == 99 && lbl_801781D8[4] == 777 && lbl_80178750[2][1] == 5 &&
+              lbl_8017876E[1][4][2] == 3 && lbl_801788B8[2] == 33,
+          "tables: growth rows (two ids), experience by level (level.5 is element 4), marshal growth, affinity bonuses, thresholds");
+    check(apply_toml("[exp]\nlevel = [1,2,3]\n", err, sizeof(err)) != 0 && strstr(err, "needs 100 values") != NULL, "tables: an array of the wrong length is refused with the expected count");
+    port_data_tables_reset();
+
+    /* arenas and stages: floats, colours, nested arrays of structs */
+    f0 = lbl_8015B230[2].env[1].fog_start;
+    check(apply_toml("[arena.2]\nenv.1.fog_start = 123.5\nenv.1.fog_color = [1, 2, 3, 255]\nenv.0.light.3.pos = [1.5, -2, 3.25]\nplace.4.model_id = 77\n"
+                     "place.4.rot_deg = [10, -20, 30]\ncam_pos_a.2.1 = [5.5, 6.5, 7.5]\ncursor_mask.1 = 0x155\ncam_max = 9.5\n",
+                     err, sizeof(err)) == 0 &&
+              lbl_8015B230[2].env[1].fog_start == 123.5f && lbl_8015B230[2].env[1].fog_color.g == 2 && lbl_8015B230[2].env[0].light[3].pos.y == -2.0f &&
+              lbl_8015B230[2].env[0].light[3].pos.z == 3.25f && lbl_8015B230[2].place[4].model_id == 77 && lbl_8015B230[2].place[4].rot_deg[1] == -20 &&
+              lbl_8015B230[2].cam_pos_a[2][1].y == 6.5f && lbl_8015B230[2].cursor_mask[1] == 0x155 && lbl_8015B230[2].cam_max == 9.5f,
+          "tables: arenas (floats, a colour, a light's vector, placements, the camera paths, masks)");
+    check(apply_toml("[stage.26]\nplace.19.model_id = 5\nenv.2.fog_end = 55.0\nenv.2.light.7.flags = 0x21\n", err, sizeof(err)) == 0 &&
+              lbl_80167170.stage[26].place[19].model_id == 5 && lbl_80167170.stage[26].env[2].fog_end == 55.0f && lbl_80167170.stage[26].env[2].light[7].flags == 0x21,
+          "tables: stages (the last placement and light of the last stage)");
+    port_data_tables_reset();
+    check(lbl_8015B230[2].env[1].fog_start == f0, "tables: a reset puts a float back");
+
+    /* what is refused, and how it says so */
+    check(refused_with("[monster.200]\nbase_hp = 1\n", "does not exist") && refused_with("[monster.200]\nbase_hp = 1\n", "187 entries"),
+          "tables: a monster id past the table is refused with the table's size");
+    check(refused_with("[monster.0xBB]\nbase_hp = 1\n", "does not exist"), "tables: id 0xBB (the 'none' marker) is not a monster of the table");
+    check(refused_with("[monster]\nbase_hp = 1\n", "not an id number") && refused_with("[monster]\nbase_hp = 1\n", "1 id(s)"),
+          "tables: a section without the id is refused and says how many ids the table takes");
+    check(refused_with("[monster.x]\nbase_hp = 1\n", "not an id number"), "tables: a section with a non-number id is refused");
+    check(refused_with("[monster.1]\nbase_hp = 70000\n", "out of range") && refused_with("[monster.1]\nbase_hp = -1\n", "out of range"), "tables: u16 range");
+    check(refused_with("[monster.1]\ngrowth_class = 12\n", "0 to 11"), "tables: growth_class beyond the 12 rows of the growth table is refused");
+    check(refused_with("[monster.1]\nenergy = 13\n", "out of range") && refused_with("[monster.1]\nspeed = 5\n", "out of range"), "tables: energy and speed ranges");
+    check(refused_with("[monster.1]\nfx_module = 4096\n", "out of range"), "tables: a 12-bit bit-field takes at most 4095");
+    check(refused_with("[monster.1]\nbase_hp = 1.5\n", "needs an integer") && refused_with("[monster.1]\nbase_hp = \"x\"\n", "needs an integer"), "tables: a float or a string for an integer member is refused");
+    check(refused_with("[monster.1]\nhp = 5\n", "no member \"hp\"") && refused_with("[monster.1]\nhp = 5\n", "base_hp"), "tables: an unknown member is refused and the real names are listed");
+    check(refused_with("[monster.1]\nbase_hp.3 = 5\n", "no member \"3\""), "tables: an index on a plain member is refused");
+    check(refused_with("[monster.1]\naff = 5\n", "array of 3") && refused_with("[monster.1]\naff.3 = 5\n", "out of range") &&
+              refused_with("[monster.1]\naff = [1, 2]\n", "needs 3 values"),
+          "tables: arrays need an index or the right number of values");
+    check(refused_with("[monster.1]\ntrait = 5\n", "needs an index"), "tables: a struct array without an index is refused");
+    check(refused_with("[monster.1]\ntrait.3.kind = 1\n", "out of range"), "tables: a struct array index past the end is refused");
+    check(apply_toml("[monster.1]\ntrait.1.kind = 255\n", err, sizeof(err)) == 0 && refused_with("[monster.1]\ntrait.1.kind = 256\n", "out of range"),
+          "tables: a trait kind is a byte");
+    check(refused_with("[arena.20]\ncam_max = 1\n", "does not exist") && refused_with("[stage.27]\nplace.0.model_id = 1\n", "does not exist"), "tables: arena 20 and stage 27 do not exist");
+    check(refused_with("[arena.1]\ncam_max = 1e39\n", "usable float") && refused_with("[arena.1]\ncam_max = \"x\"\n", "needs a number"), "tables: float checks");
+    check(refused_with("[widgets.1]\nx = 1\n", "unknown table") && refused_with("[widgets.1]\nx = 1\n", "monster"), "tables: an unknown table is refused and the real names are listed");
+    check(refused_with("x = 1\n", "outside any [table]"), "tables: a key before any section is refused");
+    check(refused_with("[growth.12.0]\nmin = 1\n", "does not exist") && refused_with("[growth.1]\nmin = 1\n", "2 id(s)"), "tables: two-level ids");
+    check(refused_with("[exp]\nlevel.0 = 1\n", "out of range") && refused_with("[exp]\nlevel.101 = 1\n", "out of range"), "tables: experience levels run from 1 to 100");
+    check(apply_toml("[monster.0xB6]\nspecial1_desc = \"x\"\n", err, sizeof(err)) == 0 && refused_with("[monster.0xB7]\nspecial1_desc = \"x\"\n", "ids 0..182"),
+          "tables: description texts exist for ids up to 0xB6 only");
+    port_data_tables_reset();
+    port_text_reset();
+}
+
+/* ---- host layout ---------------------------------------------------------------------------------------------------- */
+
+static uint16_t be16(const uint8_t* p)
+{
+    return (uint16_t)((p[0] << 8) | p[1]);
+}
+
+static void test_host_layout(void)
+{
+    int i, k;
+    int bad = 0, bad_skill = 0, none = 0;
+
+    port_data_tables_init();
+    port_data_tables_reset();
+    if (!port_data_tables_fix_enabled()) {
+        printf("[selftest] host layout: PORT_TABLE_FIX=0, the checks of the rebuild are skipped\n");
+        return;
+    }
+    /* The originals hold the console's bytes in these places (card_tables.c writes them through a union's byte view); the rebuilt table must read
+     * what a big-endian reader of those bytes reads. */
+    for (i = 0; i < MONSTER_COUNT; i++) {
+        const uint8_t* b = (const uint8_t*)&port_rom_monsters[i];
+        const MonsterDef* d = &lbl_80175540[i];
+        uint16_t v = be16(b + 0x0C);
+
+        if (d->fxm.w.fx_module != (v >> 4) || d->fxm.b.fx_arg != (v & 0xF)) {
+            bad++;
+        }
+        if (d->fx.eff_val != be16(b + 0x2A) || d->fx.eff_val2 != be16(b + 0x2C) || d->pas.value != be16(b + 0x24)) {
+            bad++;
+        }
+        for (k = 0; k < 4; k++) {
+            if (((const uint16_t*)&d->anim_win[0][0])[k] != be16(b + 0x1A + 2 * k)) {
+                bad++;
+            }
+        }
+        for (k = 0; k < 3; k++) {
+            if (d->trait[k].value != be16(b + 0x2E + 4 * k + 2) || d->trait[k].req_level != b[0x2E + 4 * k] || d->trait[k].kind != b[0x2E + 4 * k + 1]) {
+                bad++;
+            }
+        }
+        none += d->fxm.w.fx_module == 0xFFF;
+    }
+    check(bad == 0, "host layout: every monster's special-attack module, effect values, animation windows and trait values read as the console's big-endian bytes say");
+    check(none > 50, "host layout: most monsters have no special-attack module (fx_module 0xFFF = none), as on the console");
+    for (i = 0; i < SKILL_COUNT; i++) {
+        uint16_t v = port_rom_skills[i].fxm.unkC;
+
+        if (lbl_801788BE[i].fxm.w.fx_module != (v >> 4) || lbl_801788BE[i].fxm.b.fx_arg != (v & 0xF)) {
+            bad_skill++;
+        }
+    }
+    check(bad_skill == 0, "host layout: every skill card's effect module and argument are decoded from the 16-bit value the table holds");
+}
+
+/* ---- the text bank -------------------------------------------------------------------------------------------------- */
+
+static void test_text(void)
+{
+    char buf[400], why[200];
+    uint16_t codes[300], codes2[300];
+    int n, plain = 0, msg, ref_msg = -1, ref_target = -1, i;
+
+    port_text_init();
+    port_text_reset();
+    check(port_text_message_count() == 4791, "text: the bank has 4791 messages");
+    n = port_text_decode(183, buf, sizeof(buf), &plain);
+    check(n > 3 && plain, "text: message 183 (monster 0's name) decodes to plain ASCII through the game's own base glyphs");
+
+    check(port_text_check("Hello World. 0123 !\"#%&'()*+,-./:;<=>?@[\\]^_`{|}~", why, sizeof(why)) && port_text_check("two\nlines", why, sizeof(why)),
+          "text: ASCII and a line break pass the check");
+    check(!port_text_check("", why, sizeof(why)) && strstr(why, "empty") != NULL, "text: an empty text is refused");
+    check(!port_text_check("caf\xC3\xA9", why, sizeof(why)) && strstr(why, "outside ASCII") != NULL, "text: a non-ASCII character is refused with a reason");
+    check(!port_text_check("tab\there", why, sizeof(why)) && strstr(why, "control character") != NULL, "text: a control character is refused");
+    {
+        char longtext[300];
+
+        memset(longtext, 'x', 260);
+        longtext[260] = '\0';
+        check(!port_text_check(longtext, why, sizeof(why)) && strstr(why, "250") != NULL, "text: more than 250 characters is refused");
+    }
+
+    check(port_text_set(200, "Test Dragon", NULL, 0) == 1, "text: a message can be replaced");
+    n = port_text_decode(200, buf, sizeof(buf), &plain);
+    check(n == 11 && plain && strcmp(buf, "Test Dragon") == 0, "text: the replacement decodes to the same text");
+    n = port_text_codes(200, codes, 300);
+    check(n == 11, "text: the game's own decoder (fn_800911B8) expands the replacement to 11 glyph codes");
+    port_text_set(201, "Line one\nLine two", NULL, 0);
+    port_text_decode(201, buf, sizeof(buf), &plain);
+    check(strcmp(buf, "Line one\nLine two") == 0, "text: \\n becomes the game's newline glyph and comes back as \\n");
+    check(port_text_set(1, "x", NULL, 0) == 0 && port_text_set(3, "x", NULL, 0) == 0 && port_text_set(4791, "x", NULL, 0) == 0 && port_text_set(-1, "x", NULL, 0) == 0,
+          "text: messages 0..3 (control messages) and ids outside the bank cannot be replaced");
+    {
+        uint16_t raw[3] = { 0x2001, 0x2002, 0x2003 };
+
+        check(port_text_set(202, NULL, raw, 3) == 1 && port_text_codes(202, codes, 300) == 3 && codes[0] == 0x2001 && codes[2] == 0x2003,
+              "text: raw glyph codes can be given instead of a text");
+    }
+    /* many replacements fit; the spare room ends with a refusal, not a crash */
+    {
+        int fitted = 0;
+
+        for (i = 0; i < 2000; i++) {
+            if (port_text_set(300 + (i % 100), "A message of moderate length for the capacity test, repeated.", NULL, 0)) {
+                fitted++;
+            }
+        }
+        check(fitted == 2000, "text: 2000 replacements of 63 glyphs fit in the spare room");
+    }
+    port_text_reset();
+    n = port_text_decode(200, buf, sizeof(buf), &plain);
+    check(strcmp(buf, "Test Dragon") != 0, "text: a reset brings the original message back");
+
+    /* a message that quotes another message (a reference node; the retail bank has none, the decoder supports them) shows the replacement:
+     * build one by hand in the blob: message 211 = "expand 4 u16 of message 210 from its start" */
+    {
+        extern u32 port_msg_index[];
+        extern u16 port_msg_blob[];
+        uint16_t a[10], b2[10];
+        int na, nb;
+
+        port_text_set(210, "ABCDEFG", NULL, 0);
+        port_text_set(211, "placeholder", NULL, 0);
+        port_msg_blob[port_msg_index[211]] = 0x4000 | 4;
+        port_msg_blob[port_msg_index[211] + 1] = 0x8000 | 210;
+        na = port_text_codes(211, a, 10);
+        nb = port_text_codes(210, b2, 10);
+        check(na == 4 && nb == 7 && memcmp(a, b2, 4 * sizeof(uint16_t)) == 0, "text: a reference node expands the first 4 glyphs of the message it names");
+        port_text_set(210, "XYZW12345", NULL, 0);
+        na = port_text_codes(211, a, 10);
+        nb = port_text_codes(210, b2, 10);
+        check(na == 4 && nb == 9 && memcmp(a, b2, 4 * sizeof(uint16_t)) == 0, "text: and follows the message when it is replaced");
+        port_text_reset();
+        check(port_text_codes(211, a, 10) != 4 || memcmp(a, b2, 4 * sizeof(uint16_t)) != 0, "text: a reset also removes the hand-made reference");
+    }
+    (void)ref_msg;
+    (void)ref_target;
+    (void)msg;
+}
+
+/* ---- text edits through the field tables ------------------------------------------------------------------------------ */
+
+static void test_text_aliases(void)
+{
+    char err[300], buf[300];
+    int plain;
+
+    port_data_tables_reset();
+    port_text_reset();
+    check(apply_toml("[monster.5]\nname = \"Sea Titan\"\ntrait.1.name = \"Tidal\"\nspecial1_name = \"Wave\"\nspecial2_desc = \"A big wave.\\nIt hurts.\"\n"
+                     "[marshal.1]\nname = \"Captain Test\"\n[skill.2]\nname = \"Potion\"\n[text]\n10 = \"CUSTOM\"\n",
+                     err, sizeof(err)) == 0,
+          "text: names through the tables (monster.N.name, trait.N.name, special names and descriptions, marshal and skill names) and [text] ids");
+    port_text_decode(5 + 0xB7, buf, sizeof(buf), &plain);
+    check(strcmp(buf, "Sea Titan") == 0, "text: monster.5.name replaces message 0xB7 + 5");
+    port_text_decode(5 * 3 + 1 + 0x321, buf, sizeof(buf), &plain);
+    check(strcmp(buf, "Tidal") == 0, "text: monster.5.trait.1.name replaces message 5 * 3 + 1 + 0x321");
+    port_text_decode(5 + 0x1AB, buf, sizeof(buf), &plain);
+    check(strcmp(buf, "Wave") == 0, "text: monster.5.special1_name replaces message 5 + 0x1AB");
+    port_text_decode(5 + 0x747, buf, sizeof(buf), &plain);
+    check(strcmp(buf, "A big wave.\nIt hurts.") == 0, "text: monster.5.special2_desc replaces message 5 + 0x747, with its line break");
+    port_text_decode(1 + 0x172, buf, sizeof(buf), &plain);
+    check(strcmp(buf, "Captain Test") == 0, "text: marshal.1.name replaces message 0x172 + 1");
+    port_text_decode(2 + 0x552, buf, sizeof(buf), &plain);
+    check(strcmp(buf, "Potion") == 0, "text: skill.2.name replaces message 0x552 + 2");
+    port_text_decode(10, buf, sizeof(buf), &plain);
+    check(strcmp(buf, "CUSTOM") == 0, "text: [text] 10 replaces message 10");
+    check(refused_with("[text]\n2 = \"x\"\n", "control messages") && refused_with("[text]\n9999 = \"x\"\n", "does not exist") &&
+              refused_with("[text]\n10 = \"caf\xC3\xA9\"\n", "outside ASCII") && refused_with("[text]\n10 = 5\n", "needs a string") &&
+              refused_with("[text]\nname = \"x\"\n", "message ids") && refused_with("[text]\n10 = []\n", "1 to 255"),
+          "text: refusals ([text] ids 0..3, ids past the bank, non-ASCII, wrong type, a name instead of an id, empty glyph codes)");
+    check(apply_toml("[text]\n11 = [8193, 8194]\n", err, sizeof(err)) == 0 && port_text_decode(11, buf, sizeof(buf), &plain) > 0,
+          "text: [text] accepts raw glyph codes as an array");
+    port_data_tables_reset();
+    port_text_reset();
+}
+
+/* ---- dump round trip --------------------------------------------------------------------------------------------------- */
+
+static int g_rt_bad;
+
+typedef struct Snap {
+    void* base;
+    size_t size;
+    const char* name;
+    uint8_t* copy;
+} Snap;
+
+/* The padding members are not exposed as fields: put them back to the original zeros after a scrambled load. */
+static void clear_pads(void)
+{
+    int a, s, l, st;
+
+    for (a = 0; a < ARENA_DEF_COUNT; a++) {
+        lbl_8015B230[a].pad98A = 0;
+        for (s = 0; s < SCENE_STORIES; s++) {
+            memset(lbl_8015B230[a].env[s].pad5, 0, sizeof(lbl_8015B230[a].env[s].pad5));
+            for (l = 0; l < SCENE_LIGHTS; l++) {
+                memset(lbl_8015B230[a].env[s].light[l].pad5, 0, 3);
+            }
+        }
+    }
+    for (st = 0; st < STAGE_DEF_COUNT; st++) {
+        for (s = 0; s < SCENE_STORIES; s++) {
+            memset(lbl_80167170.stage[st].env[s].pad5, 0, sizeof(lbl_80167170.stage[st].env[s].pad5));
+            for (l = 0; l < SCENE_LIGHTS; l++) {
+                memset(lbl_80167170.stage[st].env[s].light[l].pad5, 0, 3);
+            }
+        }
+    }
+}
+
+static void test_roundtrip(void)
+{
+    Snap snaps[] = {
+        { lbl_8015B230, sizeof(ArenaDef) * ARENA_DEF_COUNT, "arena", NULL },
+        { &lbl_80167170, sizeof(StageDef) * STAGE_DEF_COUNT, "stage", NULL }, /* the 27 stages; the blank records behind them are not a table here */
+        { lbl_80175540, sizeof(MonsterDef) * MONSTER_COUNT, "monster", NULL },
+        { lbl_80177F9E, sizeof(MarshalDef) * MARSHAL_COUNT, "marshal", NULL },
+        { lbl_801781D8, sizeof(u16) * 100, "exp", NULL },
+        { lbl_801782A0, sizeof(GrowthRec) * 12 * 20, "growth", NULL },
+        { lbl_80178750, 30, "marshal_growth", NULL },
+        { lbl_8017876E, sizeof(u16) * 3 * 11 * 5, "affinity", NULL },
+        { lbl_801788B8, 5, "affinity_thresholds", NULL },
+        { lbl_801788BE, sizeof(SkillDef) * SKILL_COUNT, "skill", NULL },
+    };
+    int ti, i;
+    char err[300];
+    int total_sections = 0;
+
+    port_data_tables_init();
+    port_data_tables_reset();
+    for (i = 0; i < (int)(sizeof(snaps) / sizeof(snaps[0])); i++) {
+        snaps[i].copy = (uint8_t*)malloc(snaps[i].size);
+        memcpy(snaps[i].copy, snaps[i].base, snaps[i].size);
+    }
+    {
+        u16 cards[0xBC];
+
+        memcpy(cards, lbl_80179092, sizeof(cards));
+        for (ti = 0; ti < port_data_table_count(); ti++) {
+            const char* name = port_data_table_name(ti);
+            FILE* f = tmpfile();
+            long size;
+            char* text;
+            int sections, refused;
+
+            if (f == NULL) {
+                check(0, "roundtrip: no temporary file");
+                continue;
+            }
+            sections = port_data_dump(f, name);
+            total_sections += sections;
+            size = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            text = (char*)malloc((size_t)size + 1);
+            if (fread(text, 1, (size_t)size, f) != (size_t)size) {
+                size = 0;
+            }
+            text[size] = '\0';
+            fclose(f);
+            /* scramble the table, then load the dump: it must come back exactly */
+            for (i = 0; i < (int)(sizeof(snaps) / sizeof(snaps[0])); i++) {
+                if (strcmp(snaps[i].name, name) == 0) {
+                    memset(snaps[i].base, 0x5A, snaps[i].size);
+                }
+            }
+            if (strcmp(name, "monster") == 0) {
+                memset(lbl_80179092, 0x77, sizeof(cards));
+            }
+            refused = apply_toml(text, err, sizeof(err));
+            free(text);
+            clear_pads();
+            {
+                int same = 1;
+
+                for (i = 0; i < (int)(sizeof(snaps) / sizeof(snaps[0])); i++) {
+                    if (strcmp(snaps[i].name, name) == 0) {
+                        same = memcmp(snaps[i].base, snaps[i].copy, snaps[i].size) == 0;
+                    }
+                }
+                if (strcmp(name, "monster") == 0) {
+                    same = same && memcmp(lbl_80179092, cards, MONSTER_COUNT * sizeof(u16)) == 0;
+                }
+                if (!same || refused != 0) {
+                    printf("[selftest] roundtrip: table %s: %s (%d refused%s%s)\n", name, same ? "values equal" : "VALUES DIFFER", refused, refused ? ": " : "", refused ? err : "");
+                    g_rt_bad++;
+                }
+            }
+        }
+    }
+    check(g_rt_bad == 0 && total_sections > 600, "roundtrip: every table, dumped in the mod format and loaded back over a scrambled copy, is byte for byte the original");
+    for (i = 0; i < (int)(sizeof(snaps) / sizeof(snaps[0])); i++) {
+        free(snaps[i].copy);
+    }
+    port_data_tables_reset();
+}
+
+/* ---- scan, merge, install ----------------------------------------------------------------------------------------------- */
+
+static int find_mod(const PortModScan* scan, const char* name)
+{
+    int i, n = port_mods_scan_count(scan);
+    PortModUi ui;
+
+    for (i = 0; i < n; i++) {
+        if (port_mods_scan_get(scan, i, &ui) && strcmp(ui.name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int has_message(const PortModScan* scan, int pos, int level, const char* needle)
+{
+    int i, lv;
+    char text[500];
+
+    for (i = 0; port_mods_scan_message(scan, pos, i, &lv, text, sizeof(text)); i++) {
+        if (lv == level && strstr(text, needle) != NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void test_scan_and_merge(void)
+{
+    char path[640];
+    PortModScan* scan;
+    PortModIndex* idx;
+    PortModIndexInfo info;
+    PortModUi ui;
+    int a, b, c, d, e;
+    int64_t original_hp;
+    char text[400];
+    int plain;
+
+    port_data_tables_reset();
+    port_text_reset();
+    original_hp = geti("monster.5.base_hp");
+
+    put_file("dm/alpha/mod.ini", "name = Alpha\n");
+    put_file("dm/alpha/data/monsters.toml", "[monster.5]\nbase_hp = 111\nbase_atk = 222\nname = \"Alpha Name\"\n[monster.6]\nbase_hp = 66\n");
+    put_file("dm/alpha/data/text.toml", "[text]\n300 = \"alpha 300\"\n");
+    put_file("dm/beta/data/monsters.toml", "[monster.5]\nbase_hp = 333\n[monster.5]\nbase_atk = 5\n"); /* a table twice: a syntax error */
+    put_file("dm/beta/data/ok.toml", "[monster.5]\nbase_hp = 333\n[text]\n188 = \"Beta Name\"\n");
+    put_file("dm/gamma/data/bad.toml", "[monster.5]\nbase_hp = 99999\nbogus = 1\n[monster.500]\nbase_hp = 1\n[marshal.1]\nstat_a = 2\n");
+    put_file("dm/gamma/data/readme.txt", "not data\n");
+    put_file("dm/delta/files/y01.lsc.txt", "x");  /* a mod with files and no data */
+    put_file("dm/epsilon/data/e.toml", "# only a comment\n");
+    snprintf(path, sizeof(path), "%s/dm", g_tmp);
+    scan = port_mods_scan(path);
+    a = find_mod(scan, "alpha");
+    b = find_mod(scan, "beta");
+    c = find_mod(scan, "gamma");
+    d = find_mod(scan, "delta");
+    e = find_mod(scan, "epsilon");
+    check(a >= 0 && b >= 0 && c >= 0 && d >= 0 && e >= 0, "moddata scan: five synthetic mods found");
+    port_mods_scan_get(scan, a, &ui);
+    check(ui.data_edits == 3 && ui.text_edits == 2 && ui.refused == 0 && ui.warnings == 0, "moddata scan: alpha has 3 table edits and 2 text edits (name and [text]) and no problems");
+    check(!has_message(scan, a, 1, "nothing to load"), "moddata scan: a mod with only a data folder has no 'nothing to load' warning");
+    port_mods_scan_get(scan, b, &ui);
+    check(ui.data_edits == 1 && ui.text_edits == 1 && ui.refused == 1 && has_message(scan, b, 2, "data/monsters.toml") && has_message(scan, b, 2, "defined twice"),
+          "moddata scan: a file with a syntax error is refused as a whole with its name, the other file of the mod still loads");
+    port_mods_scan_get(scan, c, &ui);
+    check(ui.refused >= 3 && ui.data_edits == 1 && has_message(scan, c, 2, "data/bad.toml line 2") && has_message(scan, c, 2, "base_hp = 99999 is out of range") &&
+              has_message(scan, c, 2, "no member \"bogus\"") && has_message(scan, c, 2, "line 5") && has_message(scan, c, 2, "does not exist"),
+          "moddata scan: bad entries are refused one by one with file, line and reason; the good entry of the same file loads");
+    check(has_message(scan, c, 0, "not .toml"), "moddata scan: other files in the data folder are noted and ignored");
+    port_mods_scan_get(scan, d, &ui);
+    check(ui.data_edits == 0 && ui.text_edits == 0, "moddata scan: a mod without a data folder has no data edits");
+    port_mods_scan_get(scan, e, &ui);
+    check(ui.data_edits == 0 && has_message(scan, e, 1, "sets nothing"), "moddata scan: a data file that sets nothing is a warning");
+
+    /* merge: alpha then beta, beta wins */
+    idx = port_mods_resolve(scan, "alpha|beta|gamma|delta|epsilon", "", 1);
+    port_mods_index_info(idx, &info);
+    /* fields: monster.5.base_hp (beta over alpha), monster.5.base_atk, monster.6.base_hp, marshal.1.stat_a; texts: 188 (beta over alpha), 300 */
+    check(info.data_edits == 4 && info.text_edits == 2, "moddata merge: the counts of the winning edits are 4 table edits and 2 text edits");
+    check(info.conflicts == 2, "moddata merge: monster.5.base_hp and message 188 (alpha's monster.5.name against beta's [text] 188) are conflicts");
+    {
+        char line[300];
+        int i, found_hp = 0, found_text = 0;
+
+        for (i = 0; port_mods_index_conflict(idx, i, line, sizeof(line)); i++) {
+            if (strstr(line, "monster.5.base_hp") != NULL && strstr(line, "\"beta\"") != NULL && strstr(line, "replaces \"alpha\"") != NULL) {
+                found_hp = 1;
+            }
+            if (strstr(line, "text.188") != NULL && strstr(line, "\"beta\"") != NULL) {
+                found_text = 1;
+            }
+        }
+        check(found_hp && found_text, "moddata merge: the conflict lines name the member, the winner and the loser");
+    }
+    port_mods_install(idx);
+    check(geti("monster.5.base_hp") == 333 && geti("monster.5.base_atk") == 222 && geti("monster.6.base_hp") == 66,
+          "moddata install: the later mod wins where both set a member, the rest of both mods applies");
+    port_text_decode(188, text, sizeof(text), &plain);
+    check(strcmp(text, "Beta Name") == 0, "moddata install: the later mod's text wins");
+    port_text_decode(300, text, sizeof(text), &plain);
+    check(strcmp(text, "alpha 300") == 0, "moddata install: a text only one mod sets applies");
+    check(port_dataset_live_has("monster.5.base_hp") && port_dataset_live_has("text.188") && !port_dataset_live_has("monster.5.base_def"),
+          "moddata install: the live set lists its keys");
+
+    /* the other order */
+    idx = port_mods_resolve(scan, "beta|alpha|gamma|delta|epsilon", "", 1);
+    port_mods_install(idx);
+    check(geti("monster.5.base_hp") == 111, "moddata install: with the order reversed alpha wins");
+    port_text_decode(188, text, sizeof(text), &plain);
+    check(strcmp(text, "Alpha Name") == 0, "moddata install: and so does alpha's name for message 188");
+
+    /* disabling a mod removes its edits */
+    idx = port_mods_resolve(scan, "alpha|beta", "beta|alpha", 1);
+    port_mods_install(idx);
+    check(geti("monster.5.base_hp") == original_hp && geti("monster.6.base_hp") != 66, "moddata install: with both mods disabled the tables are the originals again");
+    port_text_decode(300, text, sizeof(text), &plain);
+    check(strcmp(text, "alpha 300") != 0, "moddata install: and the text bank is the original again");
+    idx = port_mods_resolve(scan, "alpha", "beta", 1);
+    port_mods_install(idx);
+    check(geti("monster.5.base_hp") == 111, "moddata install: only the enabled mods apply");
+    port_mods_install(NULL);
+    check(geti("monster.5.base_hp") == original_hp, "moddata install: installing nothing (no mods) puts the originals back");
+
+    port_mods_scan_free(scan);
+}
+
+int port_selftest_moddata(void)
+{
+    char tmp[300];
+
+    failures = 0;
+    g_rt_bad = 0;
+    if (!port_fs_temp_dir(tmp, sizeof(tmp))) {
+        check(0, "moddata: no temp folder");
+        return failures;
+    }
+    snprintf(g_tmp, sizeof(g_tmp), "%syugioh_fk_datatest_%u", tmp, (unsigned)(time(NULL) ^ (unsigned)clock()));
+    port_fs_remove_tree(g_tmp);
+    SDL_CreateDirectory(g_tmp);
+
+    test_toml();
+    test_tables();
+    test_host_layout();
+    test_text();
+    test_text_aliases();
+    test_roundtrip();
+    test_scan_and_merge();
+
+    port_data_tables_reset();
+    port_text_reset();
+    port_fs_remove_tree(g_tmp);
+    printf("[selftest] moddata: %d failure(s)\n", failures);
+    return failures;
+}
