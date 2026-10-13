@@ -12,6 +12,10 @@ compressed image (rvz) is not supported: extract its files with the usual tools 
   make_test_mod.py --disc <iso> --out <mods dir> texture          # Texture/SYSTEM.MRG with its title picture damaged
   make_test_mod.py --disc <iso> --out <mods dir> all
   make_test_mod.py --disc <iso> list                              # the disc's files
+  make_test_mod.py --out <mods dir> datamod                       # stage 2: monster 0 renamed and strengthened (no disc needed)
+  make_test_mod.py --out <mods dir> datamod2                      # stage 2: a second data mod that conflicts with the first
+  make_test_mod.py --out <mods dir> baddata                       # stage 2: data files with every kind of mistake (all refused)
+  make_test_mod.py --disc <iso> --out <mods dir> badmodel         # stage 2: broken model and texture records (refused at scan time)
 
 Record numbers are the table indices of port/docs/mods.md (the monster id for MONSTER.MRG and PICTURE.MRG).
 """
@@ -155,6 +159,68 @@ def cmd_texture(d: Disc, out: Path):
     write(mod / "files", "Texture/SYSTEM.MRG", bytes(data))
 
 
+DATAMOD_MONSTERS = """# Test data mod (make_test_mod.py): monsters 0 and 1 changed by name.
+[monster.0]
+base_hp = 4321
+base_atk = 3210
+base_def = 2100
+name = "Mystic Whale"
+special1_name = "Tidal Crash"
+trait.0.name = "Sea Lord"
+card_number = 4242
+
+[monster.1]
+base_hp = 9999
+growth_class = 5
+aff = [10, 20, 30]
+size_x = 400
+name = "Tiny Titan"
+"""
+
+DATAMOD_TEXT = """# Text overrides by message id: message 5 is the PREVIEW heading in the retail bank.
+[text]
+5 = "PREVIEW MOD"
+"""
+
+DATAMOD2_MONSTERS = """# A second data mod: sets monster 0's base_hp too (the later mod in the load order wins) and renames monster 2.
+[monster.0]
+base_hp = 7777
+
+[monster.2]
+name = "Second Mod Beast"
+"""
+
+BADDATA = {
+    "syntax.toml": "[monster.0]\nbase_hp = 100\nbase_hp = 200\n",
+    "values.toml": ("[monster.0]\nbase_hp = 70000\ngrowth_class = 12\nhp = 5\nname = \"café\"\n"
+                    "[monster.999]\nbase_hp = 1\n[widget.1]\nx = 1\n[exp]\nlevel = [1, 2, 3]\n"),
+    "notes.txt": "not a data file\n",
+}
+
+
+def cmd_datamod(out: Path):
+    mod = out / "datamod_whale"
+    mod_ini(mod, "Data mod: Mystic Whale", "Monster 0 renamed Mystic Whale with new stats, monster 1 renamed Tiny Titan; the PREVIEW heading says PREVIEW MOD.")
+    write(mod / "data", "monsters.toml", DATAMOD_MONSTERS.encode(), quiet=True)
+    write(mod / "data", "text.toml", DATAMOD_TEXT.encode(), quiet=True)
+    print(f"  {mod}")
+
+
+def cmd_datamod2(out: Path):
+    mod = out / "datamod_second"
+    mod_ini(mod, "Data mod: second", "Sets monster 0's base_hp to 7777 and renames monster 2; conflicts with datamod_whale.")
+    write(mod / "data", "monsters.toml", DATAMOD2_MONSTERS.encode(), quiet=True)
+    print(f"  {mod}")
+
+
+def cmd_baddata(out: Path):
+    mod = out / "baddata"
+    mod_ini(mod, "Bad data", "Data files with mistakes: every entry is refused with its file and line.")
+    for name, text in BADDATA.items():
+        write(mod / "data", name, text.encode("utf-8"), quiet=True)
+    print(f"  {mod}")
+
+
 def cmd_list(d: Disc):
     for p, off, size in sorted(d.files.values()):
         print(f"{size:12d}  {p}")
@@ -165,10 +231,15 @@ def main():
     ap.add_argument("--disc", help="the GameCube disc image (.iso)")
     ap.add_argument("--files", help="a folder of extracted disc files instead of --disc")
     ap.add_argument("--out")
-    ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list"])
+    ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list", "datamod", "datamod2", "baddata", "badmodel"])
     ap.add_argument("--from", dest="src", type=lambda s: int(s, 0), default=1)
     ap.add_argument("--to", dest="dst", type=lambda s: int(s, 0), default=0xB8)
     a = ap.parse_args()
+    if a.action in ("datamod", "datamod2", "baddata"):   # data mods need no disc
+        if not a.out:
+            ap.error("--out is required")
+        {"datamod": cmd_datamod, "datamod2": cmd_datamod2, "baddata": cmd_baddata}[a.action](Path(a.out))
+        return 0
     if not a.disc and not a.files:
         ap.error("--disc or --files is required")
     d = Tree(a.files) if a.files else Disc(a.disc)

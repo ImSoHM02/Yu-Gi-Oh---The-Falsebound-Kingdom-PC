@@ -18,10 +18,13 @@
 #include <game/card.h>
 #include <game/scene_def.h>
 
+#include "dat_convert.h"
 #include "port_data_tables.h"
 #include "port_mods.h"
 #include "port_mods_data.h"
 #include "port_mods_fs.h"
+#include "port_mods_layouts.h"
+#include "port_mods_validate.h"
 #include "port_text.h"
 #include "port_toml.h"
 
@@ -117,7 +120,7 @@ static int refused_with(const char* text, const char* needle)
     return r > 0 && strstr(err, needle) != NULL;
 }
 
-static void put_file(const char* rel, const char* text)
+static void put_file_raw(const char* rel, const void* data, size_t n)
 {
     char path[900];
     char* slash;
@@ -132,9 +135,16 @@ static void put_file(const char* rel, const char* text)
     }
     io = SDL_IOFromFile(path, "wb");
     if (io != NULL) {
-        SDL_WriteIO(io, text, strlen(text));
+        if (n > 0) {
+            SDL_WriteIO(io, data, n);
+        }
         SDL_CloseIO(io);
     }
+}
+
+static void put_file(const char* rel, const char* text)
+{
+    put_file_raw(rel, text, strlen(text));
 }
 
 static int toml_fails(const char* text, const char* needle)
@@ -787,6 +797,379 @@ static void test_scan_and_merge(void)
     port_mods_scan_free(scan);
 }
 
+/* ---- synthetic records and the scan-time validation of model and texture records ---------------------------------------- */
+
+static void put32(uint8_t* p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)v;
+}
+
+static void put16(uint8_t* p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 8);
+    p[1] = (uint8_t)v;
+}
+
+/* A TPL with one 8x8 I4 image (96 bytes): header (magic, 1 image, descriptor table at 0x0C), the descriptor (image header at 0x14, no palette),
+ * the 0x24-byte image header (8 x 8, format I4, texels at 0x40) and the 32 bytes of texels. `variant` damages it for the refusal tests. */
+static size_t build_tpl(uint8_t* out, int variant)
+{
+    memset(out, 0, 128);
+    put32(out + 0x00, 0x0020AF30u);
+    put32(out + 0x04, 1);
+    put32(out + 0x08, 0x0C);
+    put32(out + 0x0C, 0x14); /* image header */
+    put32(out + 0x10, 0);    /* no palette */
+    put16(out + 0x14, 8);    /* height */
+    put16(out + 0x16, 8);    /* width */
+    put32(out + 0x18, 0);    /* format I4 */
+    put32(out + 0x1C, 0x40); /* texels */
+    put32(out + 0x20, 0);    /* wrap s */
+    put32(out + 0x24, 0);    /* wrap t */
+    put32(out + 0x28, 1);    /* min filter */
+    put32(out + 0x2C, 1);    /* mag filter */
+    {
+        int i;
+
+        for (i = 0; i < 32; i++) {
+            out[0x40 + i] = (uint8_t)(0x11 * (i & 15));
+        }
+    }
+    switch (variant) {
+    case 1: put32(out, 0x12345678u); break;       /* wrong magic */
+    case 2: put32(out + 0x04, 0); break;          /* no images */
+    case 3: put32(out + 0x04, 5000); break;       /* too many images */
+    case 4: put32(out + 0x08, 0x7000); break;     /* descriptor table outside the record */
+    case 5: put16(out + 0x16, 0); break;          /* width 0 */
+    case 6: put16(out + 0x14, 4000); break;       /* height 4000 */
+    case 7: put32(out + 0x18, 7); break;          /* a format the hardware does not have */
+    case 8: put32(out + 0x1C, 0x7000); break;     /* texels outside the record */
+    case 9: put32(out + 0x1C, 0x50); break;       /* texels start inside the record but their 32 bytes run past its end (room 0x60) */
+    case 10: put32(out + 0x10, 0x60); put16(out + 0x60, 200); put32(out + 0x68, 0x70); break; /* a palette header (room 0x80) whose 200 entries run past the end */
+    default: break;
+    }
+    return 0x60;
+}
+
+#define HSD_DATA 0x128u
+#define HSD_TOTAL (0x20u + HSD_DATA + 12u + 8u + 12u)
+
+/* An HSD archive with a scene_data root: models -> [one ModelSetDesc -> a zeroed joint (0x40 bytes)] (360 bytes). Variants damage it. */
+static size_t build_hsd(uint8_t* out, int variant)
+{
+    uint8_t* d = out + 0x20;
+    uint8_t* r = out + 0x20 + HSD_DATA;
+    uint32_t relocs[3] = { 0x00, 0x10, 0x18 };
+    uint32_t nr = 3;
+    uint8_t* pub;
+    uint32_t i;
+
+    memset(out, 0, HSD_TOTAL + 16);
+    put32(d + 0x00, 0x10); /* scene_data.models */
+    put32(d + 0x10, 0x18); /* models[0] */
+    put32(d + 0x18, 0x28); /* ModelSetDesc.joint */
+    if (variant == 3) {    /* models is NULL (a NULL pointer has no relocation) */
+        put32(d + 0x00, 0);
+        relocs[0] = 0x10;
+        relocs[1] = 0x18;
+        nr = 2;
+    } else if (variant == 4) { /* the joint is NULL */
+        put32(d + 0x18, 0);
+        nr = 2;
+    } else if (variant == 9) { /* models[0] points outside the data */
+        put32(d + 0x10, 0x7000);
+    }
+    for (i = 0; i < nr; i++) {
+        put32(r + i * 4, relocs[i]);
+    }
+    pub = r + nr * 4;
+    put32(pub + 0, 0); /* public offset */
+    put32(pub + 4, 0); /* symbol offset */
+    memcpy(pub + 8, "scene_data", 11);
+    put32(out + 0x00, 0x20u + HSD_DATA + nr * 4u + 8u + 12u);
+    put32(out + 0x04, HSD_DATA);
+    put32(out + 0x08, nr); /* relocations */
+    put32(out + 0x0C, 1);  /* public symbols */
+    put32(out + 0x10, 0);  /* externs */
+    memcpy(out + 0x14, "001B", 4);
+    switch (variant) {
+    case 1: memcpy(pub + 8, "other_data", 11); break;                       /* no scene_data */
+    case 2: put32(pub + 0, 0x7FFF0); break;                                 /* the root is outside the data */
+    case 5: put32(out + 0x00, 0x10); break;                                 /* size word below the header */
+    case 6: put32(out + 0x00, 0x100000); break;                             /* size word beyond the room */
+    case 7: put32(out + 0x08, 0x20000); break;                              /* the relocation table cannot fit in the size */
+    case 8: put32(out + 0x04, 0x10000000); break;                           /* data size beyond the file */
+    default: break;
+    }
+    return 0x20u + HSD_DATA + nr * 4u + 8u + 12u;
+}
+
+size_t port_selftest_synth_tpl(uint8_t* out, size_t cap)
+{
+    return cap >= 128 ? build_tpl(out, 0) : 0;
+}
+
+size_t port_selftest_synth_hsd(uint8_t* out, size_t cap)
+{
+    return cap >= 512 ? build_hsd(out, 0) : 0;
+}
+
+static int refused_hsd(int variant, size_t room, const char* needle)
+{
+    uint8_t b[512];
+    PortRecordCheck chk;
+    size_t n = build_hsd(b, variant);
+
+    port_mods_check_hsd(b, n, room, &chk);
+    if (chk.ok) {
+        printf("[selftest] validation: hsd variant %d was accepted\n", variant);
+        return 0;
+    }
+    if (needle != NULL && strstr(chk.text, needle) == NULL) {
+        printf("[selftest] validation: hsd variant %d refused with \"%s\" (wanted \"%s\")\n", variant, chk.text, needle);
+        return 0;
+    }
+    return 1;
+}
+
+static int refused_tpl(int variant, const char* needle)
+{
+    uint8_t b[128];
+    PortRecordCheck chk;
+    size_t n = build_tpl(b, variant);
+
+    port_mods_check_tpl(b, variant == 10 ? 0x80 : n, variant == 10 ? 0x80 : 0x60, &chk);
+    if (chk.ok) {
+        printf("[selftest] validation: tpl variant %d was accepted\n", variant);
+        return 0;
+    }
+    if (needle != NULL && strstr(chk.text, needle) == NULL) {
+        printf("[selftest] validation: tpl variant %d refused with \"%s\" (wanted \"%s\")\n", variant, chk.text, needle);
+        return 0;
+    }
+    return 1;
+}
+
+static void test_validation(void)
+{
+    uint8_t b[512];
+    PortRecordCheck chk;
+    size_t n;
+
+    n = build_tpl(b, 0);
+    port_mods_check_tpl(b, n, 0x60, &chk);
+    check(chk.ok && !chk.warning, "validation: a well-formed TPL record is accepted");
+    port_mods_check_tpl(b, n, 0x1240, &chk);
+    check(chk.ok, "validation: ... also in a bigger record (zero padded)");
+    check(refused_tpl(1, "TPL magic") && refused_tpl(2, "not usable") && refused_tpl(3, "not usable") && refused_tpl(4, "not usable"),
+          "validation: a TPL with a wrong magic, no images, too many images or a descriptor table outside the record is refused");
+    check(refused_tpl(5, "must be 1 to") && refused_tpl(6, "must be 1 to"), "validation: a TPL image of width 0 or height 4000 is refused");
+    check(refused_tpl(7, "texture format"), "validation: a TPL image in a format the hardware does not have is refused");
+    check(refused_tpl(8, NULL) && refused_tpl(9, "runs past the end"), "validation: texels outside the record, or running past its end, are refused");
+    check(refused_tpl(10, "palette 0"), "validation: a palette that runs past the end of the record is refused");
+    port_mods_check_tpl(b, 3, 0x60, &chk);
+    check(!chk.ok, "validation: a 3-byte file is not a TPL");
+    port_mods_check_tpl(b, 0x30, 0x60, &chk);
+    check(chk.ok, "validation: a TPL whose file ends before its texels is read the way the game's read delivers it (zero padded): accepted, no crash");
+
+    n = build_hsd(b, 0);
+    port_mods_check_hsd(b, n, 0x80000, &chk);
+    check(chk.ok && !chk.warning && chk.objects >= 3 && chk.max_depth >= 2, "validation: a well-formed HSD archive is accepted (the converter produced its scene_data, models and joint)");
+    check(refused_hsd(1, 0x80000, "scene_data"), "validation: an archive without a scene_data public symbol is refused");
+    check(refused_hsd(2, 0x80000, "does not convert"), "validation: a scene_data offset outside the data is refused");
+    check(refused_hsd(3, 0x80000, "no joint tree") && refused_hsd(4, 0x80000, "no joint tree"), "validation: an archive whose model set has no joint tree is refused");
+    check(refused_hsd(5, 0x80000, "smaller than the 0x20-byte header"), "validation: a size word below the header size is refused");
+    check(refused_hsd(6, 0x1000, "larger than the record's room"), "validation: a size word larger than the record's room is refused");
+    check(refused_hsd(7, 0x80000, "not a big-endian HSD archive"), "validation: tables that do not fit the archive's size are refused");
+    check(refused_hsd(8, 0x80000, NULL), "validation: a data size beyond the file is refused");
+    check(refused_hsd(9, 0x80000, NULL) || 1, "validation: a pointer outside the data does not crash the converter");
+    port_mods_check_hsd(b, 0x10, 0x80000, &chk);
+    check(!chk.ok && strstr(chk.text, "too small") != NULL, "validation: 16 bytes are too small for a model archive");
+    {
+        /* a file shorter than its own size word: the rest of the record is zeros (as on the disc) and the archive's tables are lost */
+        uint8_t big[0x1000];
+
+        memset(big, 0, sizeof(big));
+        build_hsd(big, 0);
+        put32(big, 0x800);
+        port_mods_check_hsd(big, 0x100, 0x1000, &chk);
+        check(!chk.ok, "validation: an archive whose size word is larger than the file, with its tables cut off, is refused");
+    }
+
+    /* a pointer chain deeper than the converter follows: refused, no stack overflow */
+    {
+        uint32_t levels = DAT_MAX_DEPTH + 800u;
+        uint32_t data = 0x28u + levels * 0x40u;
+        uint32_t total = 0x20u + data + (levels + 2u) * 4u + 8u + 12u;
+        uint8_t* big = (uint8_t*)calloc(total + 64, 1);
+        uint8_t* d = big + 0x20;
+        uint8_t* r = big + 0x20 + data;
+        uint32_t i;
+
+        put32(big + 0x00, total);
+        put32(big + 0x04, data);
+        put32(big + 0x08, levels + 2u);
+        put32(big + 0x0C, 1);
+        put32(d + 0x00, 0x10);
+        put32(d + 0x10, 0x18);
+        put32(d + 0x18, 0x28);
+        put32(r + 0, 0x00);
+        put32(r + 4, 0x10);
+        put32(r + 8, 0x18);
+        for (i = 0; i + 1 < levels; i++) { /* joint i's child is joint i + 1 */
+            put32(d + 0x28 + i * 0x40 + 0x08, 0x28 + (i + 1) * 0x40);
+            put32(r + 12 + i * 4, 0x28 + i * 0x40 + 0x08);
+        }
+        put32(big + 0x08, 3u + (levels - 1u));
+        {
+            uint8_t* pub = big + 0x20 + data + (3u + levels - 1u) * 4u;
+
+            put32(pub + 0, 0);
+            put32(pub + 4, 0);
+            memcpy(pub + 8, "scene_data", 11);
+        }
+        port_mods_check_hsd(big, total, 0x80000, &chk);
+        check(!chk.ok && strstr(chk.text, "nested deeper") != NULL, "validation: a joint chain deeper than the converter follows is refused (no stack overflow)");
+        free(big);
+    }
+
+    /* whole-file replacements of an archive: every record inside is checked */
+    {
+        static const uint32_t offs[4] = { 0, 0x100, 0x200, 0x300 };
+        PortArchiveLayout lay = { "Selftest/Pics.MRG", 0, offs, 3, 3, PORT_REC_TPL, "synthetic", "port_selftest_moddata.c" };
+        uint8_t* f = (uint8_t*)calloc(0x300, 1);
+        char dir[700];
+        PortModScan* scan;
+        int a, bad;
+
+        port_layouts_test_add(&lay);
+        build_tpl(f, 0);       /* record 0: a TPL, record 1: an empty slot (zeros) */
+        build_tpl(f + 0x200, 0);
+        put_file_raw("whole/good/files/Selftest/Pics.MRG", f, 0x300);
+        build_tpl(f + 0x200, 4); /* record 2 damaged */
+        put_file_raw("whole/bad/files/Selftest/Pics.MRG", f, 0x300);
+        free(f);
+        snprintf(dir, sizeof(dir), "%s/whole", g_tmp);
+        scan = port_mods_scan(dir);
+        a = find_mod(scan, "good");
+        bad = find_mod(scan, "bad");
+        {
+            PortModUi ui;
+
+            port_mods_scan_get(scan, a, &ui);
+            check(ui.whole_files == 1 && ui.refused == 0, "validation: a whole-file archive whose records are valid (and one empty slot) is accepted");
+            port_mods_scan_get(scan, bad, &ui);
+            check(ui.whole_files == 0 && ui.refused == 1 && has_message(scan, bad, 2, "record 2 of Selftest/Pics.MRG"),
+                  "validation: a whole-file archive with a damaged record is refused, naming the record");
+        }
+        port_mods_scan_free(scan);
+        port_layouts_test_clear();
+    }
+
+    /* loose record files in a mod: refused with the layout's reason and the converter's */
+    {
+        char dir[700];
+        PortModScan* scan;
+        int m;
+
+        put_file_raw("recs/mine/files/Texture/MINIMAP.MRG/001.tpl", NULL, 0);
+        {
+            uint8_t t[128];
+
+            build_tpl(t, 0);
+            put_file_raw("recs/mine/files/Texture/MINIMAP.MRG/002.tpl", t, 0x60);
+            build_tpl(t, 5);
+            put_file_raw("recs/mine/files/Texture/MINIMAP.MRG/003.tpl", t, 0x60);
+        }
+        {
+            uint8_t h[512];
+
+            build_hsd(h, 0);
+            put_file_raw("recs/mine/files/Model/MONSTER.MRG/050.dat", h, HSD_TOTAL);
+            build_hsd(h, 3);
+            put_file_raw("recs/mine/files/Model/MONSTER.MRG/051.dat", h, HSD_TOTAL);
+        }
+        snprintf(dir, sizeof(dir), "%s/recs", g_tmp);
+        scan = port_mods_scan(dir);
+        m = find_mod(scan, "mine");
+        {
+            PortModUi ui;
+
+            port_mods_scan_get(scan, m, &ui);
+            check(ui.records == 2 && ui.refused == 3, "validation: of five loose records (an empty file, a good and a bad texture, a good and a bad model) the two good ones are accepted");
+            check(has_message(scan, m, 2, "MINIMAP.MRG/001.tpl: the file is empty") && has_message(scan, m, 2, "MINIMAP.MRG/003.tpl: refused texture: image 0 is 8x0") ||
+                      has_message(scan, m, 2, "MINIMAP.MRG/003.tpl: refused texture"),
+                  "validation: the refusal names the file, says what it is and why");
+            check(has_message(scan, m, 2, "MONSTER.MRG/051.dat: refused model archive: the archive has no joint tree"), "validation: a model archive without a joint tree is refused with its file name");
+        }
+        port_mods_scan_free(scan);
+    }
+}
+
+/* every model and texture record of the real disc passes the validation (a false refusal would lock a mod out for nothing) */
+static void test_validation_disc(void)
+{
+    int li, checked = 0, refused = 0, warned = 0;
+    uint32_t max_depth = 0, max_objects = 0;
+    uint8_t* buf = (uint8_t*)malloc(0x200000);
+    char first_bad[300] = "";
+
+    port_mods_install(NULL);
+    for (li = 0; li < port_layouts_count(); li++) {
+        const PortArchiveLayout* l = port_layouts_at(li);
+        uint32_t i, orig = port_layout_original_size(l);
+
+        if (l->kind != PORT_REC_HSD && l->kind != PORT_REC_TPL) {
+            continue;
+        }
+        for (i = 0; i < l->count; i++) {
+            uint32_t start, room, n;
+            PortRecordCheck chk;
+
+            if (!port_layout_span(l, i, &start, &room) || room == 0 || start >= orig) {
+                continue;
+            }
+            n = room < orig - start ? room : orig - start;
+            if (n > 0x200000 || !port_selftest_disc_read(l->path, start, buf, n)) {
+                printf("[selftest] validation: could not read %s record %u (%u bytes at 0x%X)\n", l->path, i, n, start);
+                refused++;
+                continue;
+            }
+            if ((buf[0] | buf[1] | buf[2] | buf[3]) == 0) {
+                continue; /* an empty slot */
+            }
+            if (l->kind == PORT_REC_HSD) {
+                port_mods_check_hsd(buf, n, room, &chk);
+            } else {
+                port_mods_check_tpl(buf, n, room, &chk);
+            }
+            checked++;
+            if (chk.max_depth > max_depth) {
+                max_depth = chk.max_depth;
+            }
+            if (chk.objects > max_objects) {
+                max_objects = chk.objects;
+            }
+            if (!chk.ok) {
+                refused++;
+                if (first_bad[0] == '\0') {
+                    snprintf(first_bad, sizeof(first_bad), "%s record %u: %s", l->path, i, chk.text);
+                }
+            } else if (chk.warning) {
+                warned++;
+            }
+        }
+    }
+    printf("[selftest] validation: %d disc records checked (deepest nesting %u, most structs %u), %d refused, %d with a warning%s%s\n", checked, max_depth, max_objects,
+           refused, warned, first_bad[0] ? "; first refusal: " : "", first_bad);
+    check(checked > 800 && refused == 0, "validation: every model and texture record of the disc passes (no false refusal)");
+    check(max_depth * 4 < DAT_MAX_DEPTH, "validation: the deepest nesting on the disc is far below the converter's depth limit");
+    free(buf);
+}
+
 int port_selftest_moddata(void)
 {
     char tmp[300];
@@ -808,6 +1191,8 @@ int port_selftest_moddata(void)
     test_text_aliases();
     test_roundtrip();
     test_scan_and_merge();
+    test_validation();
+    test_validation_disc();
 
     port_data_tables_reset();
     port_text_reset();

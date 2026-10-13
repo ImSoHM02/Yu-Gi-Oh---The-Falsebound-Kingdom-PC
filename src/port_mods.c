@@ -29,6 +29,7 @@
 #include "port_mods_data.h"
 #include "port_mods_fs.h"
 #include "port_mods_layouts.h"
+#include "port_mods_validate.h"
 #include "port_settings.h"
 
 #define MAX_MODS 128
@@ -495,6 +496,56 @@ out:
     return ok;
 }
 
+/* A whole file that replaces an archive (Texture/SYSTEM.MRG, Model/BATTLE03.MRG, ...): every model or texture record in it goes through
+ * the same checks as a loose record, so a damaged one is found at scan time. Records that start with a zero word are empty slots. Files
+ * over 64 MB (MONSTER.MRG is 93 MB) are not read at scan time. Returns 0 and the reason in `why` for the first record that fails. */
+static int check_archive_file(const char* full, uint64_t size, const PortArchiveLayout* l, char* why, size_t why_size)
+{
+    SDL_IOStream* io;
+    uint32_t i;
+    int ok = 1;
+
+    if (size > (64u << 20) || (l->kind != PORT_REC_HSD && l->kind != PORT_REC_TPL)) {
+        return 1;
+    }
+    io = SDL_IOFromFile(full, "rb");
+    if (io == NULL) {
+        return 1;
+    }
+    for (i = 0; i < l->count && ok; i++) {
+        uint32_t start, room;
+        uint8_t* buf;
+        size_t n;
+        PortRecordCheck chk;
+
+        if (!port_layout_span(l, i, &start, &room) || room == 0 || start >= size) {
+            continue;
+        }
+        n = (size_t)(size - start < room ? size - start : room);
+        buf = (uint8_t*)xrealloc(NULL, n + 16);
+        if (SDL_SeekIO(io, (Sint64)start, SDL_IO_SEEK_SET) < 0 || SDL_ReadIO(io, buf, n) != n) {
+            free(buf);
+            break;
+        }
+        if (n >= 4 && (buf[0] | buf[1] | buf[2] | buf[3]) == 0) {
+            free(buf); /* an empty slot */
+            continue;
+        }
+        if (l->kind == PORT_REC_HSD) {
+            port_mods_check_hsd(buf, n, room, &chk);
+        } else {
+            port_mods_check_tpl(buf, n, room, &chk);
+        }
+        free(buf);
+        if (!chk.ok) {
+            snprintf(why, why_size, "record %u of %s: %s", i, l->path, chk.text);
+            ok = 0;
+        }
+    }
+    SDL_CloseIO(io);
+    return ok;
+}
+
 static void add_file(WalkCtx* c, const char* full, uint64_t size)
 {
     PortMod* m = c->mod;
@@ -576,24 +627,35 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
                     (unsigned long long)size, index, layout->path, room, layout->source);
             return;
         }
-        {
-            uint8_t head[8];
-            size_t got = peek_file(full, head, sizeof(head));
+        if (layout->kind == PORT_REC_HSD || layout->kind == PORT_REC_TPL) {
+            /* the inside of the record: the port's own converters run on it as the game's read would deliver it, so a file they cannot
+             * convert is refused now instead of failing in the game (port_mods_validate.c) */
+            size_t n = 0;
+            void* bytes;
+            PortRecordCheck chk;
 
+            if (size == 0) {
+                mod_msg(m, 2, "files/%s: the file is empty", rel);
+                return;
+            }
+            bytes = SDL_LoadFile(full, &n);
+            if (bytes == NULL || n != (size_t)size) {
+                SDL_free(bytes);
+                mod_msg(m, 2, "files/%s: cannot read the file (or it changed while scanning)", rel);
+                return;
+            }
             if (layout->kind == PORT_REC_HSD) {
-                uint32_t word = got >= 4 ? ((uint32_t)head[0] << 24) | ((uint32_t)head[1] << 16) | ((uint32_t)head[2] << 8) | head[3] : 0;
-
-                if (size < 0x20) {
-                    mod_msg(m, 1, "files/%s: %llu bytes is too small for a model archive (the game ignores a record under 0x20 bytes)",
-                            rel, (unsigned long long)size);
-                } else if (word > size) {
-                    mod_msg(m, 1, "files/%s: the archive's size word 0x%X is larger than the file (%llu bytes): it will not parse", rel,
-                            word, (unsigned long long)size);
-                }
-            } else if (layout->kind == PORT_REC_TPL) {
-                if (got < 4 || head[0] != 0x00 || head[1] != 0x20 || head[2] != 0xAF || head[3] != 0x30) {
-                    mod_msg(m, 1, "files/%s: does not start with the TPL magic 0x0020AF30", rel);
-                }
+                port_mods_check_hsd((const uint8_t*)bytes, n, room, &chk);
+            } else {
+                port_mods_check_tpl((const uint8_t*)bytes, n, room, &chk);
+            }
+            SDL_free(bytes);
+            if (!chk.ok) {
+                mod_msg(m, 2, "files/%s: refused %s: %s", rel, layout->kind == PORT_REC_HSD ? "model archive" : "texture", chk.text);
+                return;
+            }
+            if (chk.warning) {
+                mod_msg(m, 1, "files/%s: %s", rel, chk.text);
             }
         }
         if (index >= layout->count) {
@@ -640,6 +702,15 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
             }
         } else {
             mod_msg(m, 0, "files/%s: not a file the game reads (yet); it is added to the disc under that name", rel);
+        }
+        {
+            const PortArchiveLayout* whole = port_layout_find(key);
+            char why[360];
+
+            if (whole != NULL && !check_archive_file(full, size, whole, why, sizeof(why))) {
+                mod_msg(m, 2, "files/%s: refused: %s", rel, why);
+                return;
+            }
         }
         if (port_glob_match("movie/*.thp", key)) {
             char why[256];
