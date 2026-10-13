@@ -10,7 +10,7 @@ The same rules, read as diffs, are the small `#ifdef TARGET_PC` guards that a
 decomp-side fix would need (see port/docs/spike-report.md).
 
 Usage: gen_pc_sources.py <out_dir>
-Writes <out_dir>/src/game/math.c, <out_dir>/src/sysdolphin/baselib/debug.c and
+Writes <out_dir>/src/game/math.c, <out_dir>/src/game/effect.c, <out_dir>/src/sysdolphin/baselib/debug.c and
 <out_dir>/include/sound/driver_state.h.
 """
 import re
@@ -21,9 +21,12 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 class Rule:
-    def __init__(self, pattern, repl, flags=re.S):
+    """An anchor and its replacement. `count` is the number of places the anchor must be found (all of them are replaced)."""
+
+    def __init__(self, pattern, repl, flags=re.S, count=1):
         self.pattern = re.compile(pattern, flags)
         self.repl = repl
+        self.count = count
 
 
 # ---------------------------------------------------------------------------
@@ -127,8 +130,42 @@ for _name, _gc, _host in SOUND_STATE_ROWS:
         )
     )
 
+# ---------------------------------------------------------------------------
+# src/game/effect.c: the cheats' battle switches (port/src/port_cheats.c, port/docs/cheats.md). Every place where the battle code
+# lowers a monster's hit points asks port_battle_hp_hook what to store. The hook returns its last argument unless a cheat is on:
+#   * five hits (fn_800B6E00, fn_800B6B3C, fn_800B6414, fn_800B5EF8, fn_800B4A40): `ts->stats.hp = EFFECT_MAX0(x);` with the
+#     BattleMonster `tm` of the target in scope; kind 0;
+#   * the damage over time of a status (fn_800B83E4): `as->stats.hp = EFFECT_MAX0(base);`, the BattleMonster is `m`; kind 1;
+#   * the hit points a skill takes from the user's other monsters (fn_800B44E4, sub effect 5): kind 2.
+# The hook sees the old and the new value, so the defeat logic that follows each store (`if (ts->stats.hp == 0)`) runs on whatever
+# the hook decided. Heals (stores that raise the points) and the forced defeat of a side (fn_800BAA78) are not hooked. A rule counts
+# its places, so a change in effect.c that moves one is noticed.
+# ---------------------------------------------------------------------------
+EFFECT_RULES = [
+    Rule(
+        r"(#include <sysdolphin/baselib/random\.h>\n)",
+        lambda m: m.group(1)
+        + "\n/* TARGET_PC (port/tools/gen_pc_sources.py): the cheats' battle switches, port/src/port_cheats.c. */\n"
+        + "int port_battle_hp_hook(const BattleMonster* target, int kind, int old_hp, int new_hp);\n",
+    ),
+    Rule(
+        r"ts->stats\.hp = (EFFECT_MAX0\(\w+\));",
+        r"ts->stats.hp = port_battle_hp_hook(tm, 0, ts->stats.hp, \g<1>);",
+        count=5,
+    ),
+    Rule(
+        r"as->stats\.hp = (EFFECT_MAX0\(base\));",
+        r"as->stats.hp = port_battle_hp_hook(m, 1, as->stats.hp, \g<1>);",
+    ),
+    Rule(
+        r"o->stats\.hp = (v & \(\(-v & ~v\) >> 31\));",
+        r"o->stats.hp = port_battle_hp_hook(&sd->monster[x], 2, o->stats.hp, \g<1>);",
+    ),
+]
+
 UNITS = {
     "src/game/math.c": MATH_RULES,
+    "src/game/effect.c": EFFECT_RULES,
     "src/sysdolphin/baselib/debug.c": DEBUG_RULES,
     "include/sound/driver_state.h": SOUND_STATE_RULES,
 }
@@ -139,9 +176,9 @@ def generate(out_dir: Path) -> list:
     for rel, rules in UNITS.items():
         text = (REPO / rel).read_text(encoding="utf-8")
         for i, rule in enumerate(rules):
-            new, n = rule.pattern.subn(rule.repl, text, count=1)
-            if n != 1:
-                raise SystemExit(f"{rel}: rule {i} ({rule.pattern.pattern[:50]!r}) found no anchor")
+            new, n = rule.pattern.subn(rule.repl, text, count=0 if rule.count != 1 else 1)
+            if n != rule.count:
+                raise SystemExit(f"{rel}: rule {i} ({rule.pattern.pattern[:50]!r}) found {n} anchor(s), expected {rule.count}")
             text = new
         dst = out_dir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)

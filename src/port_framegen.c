@@ -24,6 +24,7 @@
  *
  * Nothing in the game's code sees any of this: it runs once per tick, in the same order, and waits for the same retraces.
  */
+#include "port_fastfwd.h"
 #include "port_framegen.h"
 #include "port_framegen_inst.h"
 
@@ -2264,6 +2265,13 @@ typedef struct Framegen {
 
 static Framegen g;
 
+static int g_ff_mode; /* PortFfMode of the tick about to begin (port_framegen_set_ff) */
+
+void port_framegen_set_ff(int mode)
+{
+    g_ff_mode = mode;
+}
+
 /* Called by the hook where tobj.c loads a shadow texture matrix (port_shadow_gx.c) right after the load: `m` are its 12 floats. Only a held tick
  * keeps them (the walker takes the writes of the stream that carry one of these values). */
 void port_framegen_note_shadow_mtx(const float* m)
@@ -2687,7 +2695,9 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
     if (port_settings_generation() != g.settings_gen) {
         read_settings();
     }
-    g.active = g.hz != 30 || g.force;
+    /* Hold-to-fast-forward (port_fastfwd.h): a silent tick is always held back, so that its commands can be taken out and thrown away;
+     * the shown tick of a group is a live tick (no interpolation while the key is held), whatever the frame rate setting says. */
+    g.active = g_ff_mode == PORT_FF_SILENT || ((g.hz != 30 || g.force) && g_ff_mode != PORT_FF_PRESENT);
     if (!g.active) {
         g.holding = 0;
         g.cur->valid = 0; /* the next held-back tick has no neighbour to interpolate from */
@@ -2954,6 +2964,37 @@ void port_framegen_tick_end(int allow_interp)
                    g_shadow_nnotes, t->nsh, paired, t->nsh_moving);
         }
     }
+}
+
+/*
+ * End of a silent tick of hold-to-fast-forward (port_fastfwd.h): the tick's commands are taken out of Aurora's FIFO as at any held
+ * tick's end and thrown away, unwalked. Nothing in them is needed later: every tick of this game sets up the GX state it draws with
+ * (HSD invalidates its state caches at the end of each pass and tick, fn_800A1A78 and fn_8009E100), textures and models are named by
+ * pointer and version in the stream that uses them, and the copy images a later tick reads are rewritten by that tick (the copy
+ * images drawn one tick late, such as the battle intro's blur, step once per shown tick instead of once per tick while the key is held).
+ * The next tick, silent or shown, starts from a clean buffer.
+ */
+void port_framegen_tick_discard(void)
+{
+    Tick* t = g.cur;
+
+    if (!g.holding) {
+        return;
+    }
+    port_hud_barrier();
+    capture_append();
+    g.holding = 0;
+    t->stream_size = 0;
+    t->size = 0;
+    t->nmats = 0;
+    t->nsh = 0;
+    t->ndd = 0;
+    t->nrefs = 0;
+    t->valid = 0;
+    g.carry = 0;
+    g.can_present = 0;
+    g.wait_armed = 0;
+    g.patched = 0;
 }
 
 /* ---- presenting ---------------------------------------------------------------------------------------------------------- */
@@ -3292,6 +3333,26 @@ int port_framegen_present_first(void)
         }
     }
     return 1;
+}
+
+/*
+ * Presents the tick that was held back once, now, as it is (alpha 1), without the planning and waiting of port_framegen_present_first:
+ * a silent tick of hold-to-fast-forward that had to be shown after all (it asked for a snapshot of its picture, which the pause screen
+ * draws). Call after port_framegen_tick_end(0). Returns 0 when Aurora could not start a frame.
+ */
+int port_framegen_present_now(void)
+{
+    int ok;
+
+    if (!g.can_present) {
+        return 0;
+    }
+    ok = do_present(1.0);
+    g.carry = !ok;
+    if (!ok) {
+        g.fail_tick = 1;
+    }
+    return ok;
 }
 
 void port_framegen_wait_arm(int on)

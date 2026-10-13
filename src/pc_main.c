@@ -55,6 +55,7 @@
 #include "port_card.h"
 #include "effect_modules.h"
 #include "port_display.h"
+#include "port_fastfwd.h"
 #include "port_flight.h"
 #include "port_framegen.h"
 #include "port_input.h"
@@ -144,6 +145,7 @@ int main(int argc, char* argv[])
     port_audio_define_settings();
     port_input_define_settings();
     port_mouse_define_settings();
+    port_ff_define_settings();
     port_menu_define_settings();
     port_flight_define_settings();
     port_mods_define_settings();

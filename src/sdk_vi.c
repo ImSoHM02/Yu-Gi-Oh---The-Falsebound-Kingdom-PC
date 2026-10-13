@@ -11,6 +11,7 @@
 #include <dolphin/vi.h>
 
 #include "port_audio.h"
+#include "port_fastfwd.h"
 #include "port_framegen.h"
 #include "port_time.h"
 #include "port_vi.h"
@@ -84,9 +85,16 @@ static int turbo_enabled(void)
     return turbo;
 }
 
+/* The length of one virtual retrace in host time: 1/60 s, divided by the fast-forward speed while hold-to-fast-forward is on. */
+uint64_t port_vi_period_ns(void)
+{
+    return PORT_VI_PERIOD_NS / (uint64_t)port_ff_speed();
+}
+
 void VIWaitForRetrace(void)
 {
     uint64_t now;
+    uint64_t period;
 
     port_audio_retrace();
     if (turbo_enabled()) {
@@ -95,8 +103,11 @@ void VIWaitForRetrace(void)
         return;
     }
     now = port_clock_ns();
+    /* Hold-to-fast-forward (port_fastfwd.c): the clock runs ff.speed times faster, so a tick (two retraces) takes 1/speed of its 33 ms.
+     * The game counts retraces, not time, so nothing but the host time of a tick changes. */
+    period = port_vi_period_ns();
     if (next_retrace_ns == 0) {
-        next_retrace_ns = now + PORT_VI_PERIOD_NS;
+        next_retrace_ns = now + period;
     }
     if (now < next_retrace_ns) {
         /* The time the original game spent idle. With a frame rate above 30 the extra frames of the tick are presented in it
@@ -105,7 +116,7 @@ void VIWaitForRetrace(void)
     } else if (now - next_retrace_ns > PORT_VI_RESYNC_NS) {
         next_retrace_ns = now;
     }
-    next_retrace_ns += PORT_VI_PERIOD_NS;
+    next_retrace_ns += period;
     port_vi_retrace();
 }
 
