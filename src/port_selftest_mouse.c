@@ -1327,6 +1327,7 @@ static void test_stage3_screens(void)
     PortUiResult r;
     PortMouseView v;
     PADStatus pads[PAD_CHANMAX];
+    int i;
 
     memset(&lbl_80190CF4[0], 0, sizeof(lbl_80190CF4[0]));
     memset(&lbl_80190CF4[1], 0, sizeof(lbl_80190CF4[1]));
@@ -1415,6 +1416,26 @@ static void test_stage3_screens(void)
     port_mouse_ui_resolve(&v, &r);
     check(r.known && r.suppress, "unit list: a phase it does not know takes no click");
 
+    /* the HUD's anchors are those of the frame before: a pointer that moved while the cursor travelled is asked about again on the next ticks */
+    g->mode = 1;
+    g->phase = 0;
+    g->sel_step = 0x30;
+    g->sel_side = 0;
+    g->sel_unit = 1;
+    g->unk8 = 1;
+    v = ui_view(302.0f + 30.0f, 80.0f + 20.0f, 0);
+    port_mouse_ui_resolve(&v, &r);
+    check(g->sel_unit == 1, "retry: while the cursor travels the pointer over row 0 selects nothing");
+    g->unk8 = 0;
+    port_mouse_ui_resolve(&v, &r);
+    check(g->sel_unit == 0, "retry: and the same pointer, not moved, selects it on the next tick");
+    for (i = 0; i < 2; i++) {
+        port_mouse_ui_resolve(&v, &r); /* the rest of the three ticks */
+    }
+    g->sel_unit = 1;
+    port_mouse_ui_resolve(&v, &r);
+    check(g->sel_unit == 1, "retry: for three ticks only, so a D-pad step later is not taken back");
+
     /* the pause screen: a click anywhere is START */
     g->mode = 0;
     fn_8009D814(1);
@@ -1457,10 +1478,19 @@ static void test_stage3_screens(void)
     port_PADRead(pads);
     check((pads[PAD_CHAN0].button & (PAD_BUTTON_A | PAD_BUTTON_B)) == 0, "latch: a click on a plate that is fading in is held back");
     lbl_80190CF4[0].alpha = 0x80;
-    port_mouse_game_begin_tick(401);
-    port_PADRead(pads);
-    check((pads[PAD_CHAN0].button & PAD_BUTTON_B) != 0 && (pads[PAD_CHAN0].button & PAD_BUTTON_A) == 0,
-          "latch: and presses the plate's button (B), not A, when the plate is there");
+    {
+        int ticks, pressed_b = 0, pressed_a = 0;
+
+        /* the press then waits two more ticks (the HUD's anchors are those of the frame before) and is B when the game sees it */
+        for (ticks = 0; ticks < 5 && !pressed_b; ticks++) {
+            port_mouse_game_begin_tick(401 + ticks);
+            port_PADRead(pads);
+            pressed_b = (pads[PAD_CHAN0].button & PAD_BUTTON_B) != 0;
+            pressed_a |= (pads[PAD_CHAN0].button & PAD_BUTTON_A) != 0;
+        }
+        check(pressed_b && !pressed_a && ticks == 3,
+              "latch: and presses the plate's button (B), not A, two ticks after the plate is there (the HUD's anchors lag a frame)");
+    }
     port_mouse_inject_button(1, 0);
     port_mouse_game_begin_tick(402);
     port_mouse_test_reset();

@@ -233,10 +233,10 @@ static void state_line(char* buf, size_t size, int frame)
                 (int)m->stat_x, (int)m->stat_y, (int)m->stat_w, (int)m->stat_prog, (int)m->stat_mon, ta, ra, sa);
         }
         {
-            int aw, al, ai, au, ad;
+            int aw, al, ai, au, ad, at0;
 
-            port_mouse_ui_debug_map_anchors(&aw, &al, &ai, &au, &ad);
-            put(&p, end, " manch=%d,%d,%d,%d,%d", aw, al, ai, au, ad);
+            port_mouse_ui_debug_map_anchors(&aw, &al, &ai, &au, &ad, &at0);
+            put(&p, end, " manch=%d,%d,%d,%d,%d,%d", aw, al, ai, au, ad, at0);
         }
         {
             int icon, anchor, alpha;

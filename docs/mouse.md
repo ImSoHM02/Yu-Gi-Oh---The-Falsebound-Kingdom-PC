@@ -167,7 +167,8 @@ layout arithmetic around them). "Triggers" is what changing the selection does i
 | Map base menu, mode 2 phase 0 | `menu_kind` 0..4 | (win_x + 8, win_y + 8 + 28 k) 120 by 28 | sound, `FRAME_SNAP(cursor)`, `unk8++` | hover, A |
 | phases 0xA 0x1E 0x32 | `menu_slot` 0..7, count `garrison_count` | (list_x + 64 (i % 4) + 15, list_y + 98 + 48 (i / 4)) 60 by 44 | same | hover, A |
 | phases 0x14, 0x1F, 0x33 | `unkC47` (2) or `menu_mon` (3) | (list_x + 87 i + 15, list_y + list_h - 116) 76 by 76 | same | hover, A |
-| phase 0x20, 0x28 | `unkC47` 0..2 | list rows (list_x + 8, list_y + 214 + 28 i) 264 by 28; shop (win_x + 8, win_y + 69 + 28 i) 304 by 28 | same | hover, A |
+| phase 0x14 (the build window, EQUIPMENT), stage 3 | `menu_slot` 0..6: the facility shown; `unkC47`: the slot it is built in (the tiles above) | the arrows above and below the picture (win_x + 40, win_y + 33) and (win_x + 40, win_y + 143), 32 by 16 | sound, `FRAME_SNAP(cursor)`, `unk8++`, `menu_slot` wraps | **wheel (a facility a notch), the arrows press the D-pad's up and down** |
+| phase 0x20, 0x28 | `unkC47` 0..2 | list rows (list_x + 8, list_y + 214 + 28 i) 264 by 28; shop (win_x + 8, win_y + 69 + 28 i) 304 by 28 | same | hover, A (**reached in a game run in stage 3**: REPLENISH, HEALING, EQUIPMENT and TRADER all walked) |
 | Map unit info (mode 0, phases 0xB..0x16) | `tip_mon`, `tip_skill`, `info_mon` | monsters (info_x + 87 i + 15, info_y + 334) 76 by 76; skills (info_x + 8, info_y + 242 + 28 i) 264 by 28 | sound, `FRAME_SNAP(info_cursor)`, `unk8++` | hover, A |
 | Map button plates (`fn_8001B638`, `fn_8001B0B4`) | `lbl_80190CF4[lbl_80190DA4]`: x 426, y 244, six rows | (x, y + 32 row), 12 per glyph + 56 | the button | click |
 | Map unit list (Z, mode 1), "icon mode" | `sel_side`, `sel_unit`, the queue | tabs (378 + 48 i, 72) 48 by 48; rows (302, 80 + 48 i) 64 by 48; `sel_step` is 0 while it slides in | sound; left and right reset `sel_unit` | **stage 3: hover, A on a row, right click = Z** (below) |
@@ -175,9 +176,121 @@ layout arithmetic around them). "Triggers" is what changing the selection does i
 | Battle command menu (`fn_800BC070`, phase 5; skills 8; results 0x7D, 0x7E) | the buttons, not a selection | prompts at (464, 128 + 32 row) | the button | click = the row's button |
 | Battle target selection (phases 0x13..0x16) | `unk3F4` mask; A, Y, X pick slot 0, 1, 2 of the side; the D-pad moves the camera | the marker of each pickable monster, 64 by 64 at the projected point (hit radius 56) | the pick | click on the marker presses the slot's button |
 | Battle camera (`fn_800B9024`, `fn_800B8FF4`) | D-pad and stick | | | **stage 3: wheel and middle drag** (below) |
+| Battle info (Y; phases 0x7D, 0x7E) | `unk3F8` the monster tile, `unk3FD` the row, `unk3FC` the page | tiles (29 + 87 i, 346) 80 by 80; rows (22, 254 + 28 i) 268 by 32; page arrows (4, 370) and (282, 370), 26 by 28 | sound | **stage 3: hover, a tile click is A (CHECK), the arrows are L and R, the prompts work** |
 
 **Why prompts and markers instead of selection indices in the battle**: the battle has no cursor to move. The command menu reads the buttons directly
 (`pressed & entry.mask`) and a target is picked by the button of its slot, so the equivalent of the arrow keys' effect is the button itself.
+
+## Stage 3 (2026-10-14)
+
+Stage 2's "Not done" list, the inventory pass and what the pass found. The approach is unchanged (rectangle tables in 640x480 units placed through the HUD's anchors,
+hover writes the index the D-pad changes with its side effects, a click keeps its press-time meaning); what is new is below. **No decomp file was touched.**
+
+### The map's unit list (Z, "ICON MODE", map mode 1)
+
+`ui_map_list` in `port_mouse_ui.c`. The panel is three tabs, P (the player's units), E (the enemy's) and C (the bases), at (378 + 48 i, 72) 48 by 48, and the rows of the
+tab at (302, 80 + 48 i) 64 by 48, where 48 is `MapScene.sel_step` (0 while the rows slide in, with `unk8` raised; the click waits). Hover over a tab selects the side
+(`sel_unit` = 0, sound 0x9006, exactly what left and right do), over a row selects the unit (up and down); only rows that exist are targets (the player has two units,
+the enemy two, the bases four in mission 2). **A click on a row is A** (phase 0 and 1: move this unit, which asks for a destination in phase 2; phase 2: send the
+queue to this unit or base), **a click on a tab only selects it** (A on the player's tab would start a move), a click on nothing does nothing, and the plates at the
+right work as everywhere (A MOVE, Y ? MARSHALL, R FOCUS, Z 3D MODE, B CANCEL). The status window of Y (phase 0xA) leaves the list live and A does nothing there, so a click
+on a row only selects; in phase 0xB (the monsters of the unit) the list is frozen as the D-pad's is and the three monster tiles (stat_x + 87 i + 15, stat_y + stat_prog - 116)
+76 by 76 follow the pointer (`stat_mon`). **The list's "back" is Z, not B** (B does nothing in phase 0 and 1), so a right click in phase 0 and 1 presses Z
+(`PortUiResult.right_bits`, latched when the button goes down like the left click's meaning); in phase 2 and in the status window B is B. The middle click is Y and X1 is X
+(queues a unit, phase 1: the way to send several units together).
+
+### The pause screen, the side buttons and the right click
+
+The pause screen (START on the map: `src/game/main.c`, `fn_8009DB5C`) reads nothing but START, so **a left click anywhere on it is START** (`port_mouse_ui_resolve`
+answers `click_bits = START` while `fn_8009D7F4()` says paused). To pause with the mouse alone, `mouse.x2` (SDL's second side button, "Mouse 5" in the Controls table) is
+START by default, and `mouse.x1` is X. They are buttons 4 and 5 of the device layer (`PortMouseButtonState btn[5]`), bindable in the Controls table as `Mouse4` and
+`Mouse5` (the PAD layer's, and then this layer steps aside, as for the other three); the script items `M4` and `M5` and the autoplay `MBTN 4|5` inject them. A scripted
+`START` still pauses. The disc error screen has no input at all (and the PC drive never reports an error), so there is nothing to click there.
+
+### The battle camera
+
+`battle_camera_ctx` in `port_mouse_game.c` and the overlay in `port_mouse.cpp`. In the command menu and the skill list (phases 5 and 8, `fn_800BC070`) the D-pad steps a viewpoint
+through a grid of 10 by 3 (`BattleState.unk416[0..1]`, the cells an arena allows are `ArenaDef.cursor_mask`) and the main stick's Y changes the depth at that viewpoint by
+`4 * stick / 72` a tick (`fn_800B8FF4`, within the arena's `cam_min` and `cam_max` and never so close that a monster leaves the view). While a target is chosen (0x15, 0x16)
+left and right step the groups of pickable monsters. The mouse: **the wheel is the stick** (a notch is 24 depth units, at most 4 a tick, so six ticks; the overlay is added to
+port 0's main stick Y, `port_mouse_pad_overlay` gained the two stick arguments), **a middle drag is the D-pad** (a drag of a twentieth of the window's width, at least 32 pixels,
+is one step in the direction of the drag, the longer axis first, a tick of release between two presses so that each is an edge, the tail of a fast drag cut at two steps;
+vertical steps only in the command menu, horizontal ones also while a target is chosen). A middle click that did not move is still Y (INFO), pressed when the button is released
+(the same deferral as the map's drag). `mouse.battle_camera` turns all of it off. In a run the first notch took the camera from depth 160 to 140 (the arena's limit) and the
+drag stepped the viewpoint (2, 1) to (1, 1) and (1, 0); the target choice's sideways drag moved the target group.
+
+The battle's INFO (Y in the command menu: phases 0x7D and 0x7E, the Team Make Up detail window over the battle) follows the pointer: the three monster tiles (the card menu's slot
+tiles, `unk3F8`), the rows of the check page (the card menu's trait rows, `unk3FD`), a click on a tile is A (CHECK), the two orange page arrows at the ends of the row of
+tiles are L and R, and the prompts (A CHECK, Y FLIP, B RETURN) work as always.
+
+### The pad values the game reads (measured)
+
+The mouse cannot give the game a stick value directly: the game reads it after the pad library's clamp, which on the host is Aurora's `PADClamp` (the console's `PadClamp.c`
+cuts a value at the maximum; Aurora's takes `min` = 15 off, maps the rest, 0 to 112, **linearly onto 0 to max** and rounds down). The autoplay state line's `stk=` shows what
+the game reads. A raw stick axis of 15 + r gives r * 72 / 112 on the main stick and r * 59 / 112 on the C stick, so the raw value that comes out as e is
+`15 + ceil(e * 112 / max)` (max 72 and 59); the triggers are exact (raw - 30). Stage 1's compensation assumed "23 + e" for the C stick, which turned the camera at about 62
+percent of the documented 0.004 radians a pixel (measured: 0.0025); **fixed here** and checked by `mouse_flows.py map` (a 20 pixel drag turns the camera 0.080 radians). Two
+consequences: the cap of one tick's drag is e = 59 now (before: a raw 127 as well, but reached by a much faster drag), and anyone who tuned `mouse.rotate_speed` against
+stage 1 will find the camera 1.6 times faster at the same setting (0.004 instead of 0.0025 radians a pixel).
+
+### Plates that fade, and a click that waits
+
+The map's button plates are rows of two `HudPanel`s that swap whenever what the pointer is over changes (`fn_8001B638`: a hover change rebuilds the hidden panel, which then fades in
+over about eight ticks); a row both panels agree on is drawn at full alpha through the fade (flag `i + 20`). Stage 2 treated "alpha below 0x70" as not clickable, which was wrong
+for the plates that were solid and which lost a click made within a quarter of a second of moving: the effective alpha of a row is now `0x80` when its flag is set, and a
+click on a plate that is still fading in **waits** (`hold`) instead of being A at the map pointer. The click's meaning is now taken again while it waits (`g_latch_open` in
+`port_mouse_game_begin_tick`): a click that the game does not see yet means what is under the pointer when it does, instead of what was there when the button went down. The
+Z plate (ICON MODE) was not verified before; it is now (`unitlist` opens the list with it).
+
+### The card menu's shoulder buttons, the wheel and the previews
+
+* The monster grid's header row draws the L and R icons (42, 68) and (270, 68), 32 by 32, with the nine sort keys' icons between them (centres 72 + 21 i, 68, 21 by 21): a click on L
+  or R presses it, **a click on a key's icon selects that key directly** (`unk1446[0]`, `fn_800C76D0` sorts, sound 0x9006), the wheel scrolls the list over the header as well.
+* The detail window of the unit and formation views (modes 1, 2, 3, 5; also the battle's INFO) has three pages (`unk1443`) turned by L and R, marked by two small orange arrows at
+  the ends of the row of monster tiles, (15..25, 382..388) and (287..299, 382..389): a click in a 26 by 28 box around each is L and R.
+* A middle drag turns the 3D preview of the selected monster in modes 3 to 7 (the C stick: `unk143C` yaw, `unk1438` pitch), the middle click is still Y; the marshal list has no
+  preview and the middle button is Y at once there. `mouse.drag_rotate` governs this as well as the map.
+
+### The build window, REPLENISH and HEALING
+
+The base menu's commands are named TEAM COMMAND, EQUIPMENT, REPLENISH, TRADER and HEALING. EQUIPMENT (`menu_kind` 1, phase 0x14) is "What do you want to build?": the picture, name,
+price and text of one of seven facilities (`menu_slot`), with two orange arrows above and below the picture; up and down step the facility (wrapping, with the cursor's snap and the
+input guard), left and right pick which of the base's two facility slots it goes in (the two tiles at the bottom left, stage 2's layout), A asks (0x16) and A builds (0x1D).
+**The wheel steps the facility** (a notch, the direction of the D-pad: up for wheel up), and the two arrows press the D-pad's up and down (`click_bits`). The facility
+takes 3,600 ticks to build, after which REPLENISH (a facility 7, the supply unit: garrison 0x1E, the unit's monsters 0x1F, three item rows 0x20) and HEALING (a facility 4: 0x32,
+0x33) are enabled. Stage 2 wrote these layouts from the draw code; the `facility` and `facility2` flows now walk all four screens in a game run from the mission 2 save (hover over
+the tiles, the rows and the shop's rows, the wheel and the arrows, the build and the questions) and nothing had to change but the wheel and the arrows.
+
+### Inventory of every screen
+
+What each part of the game does with the mouse after stage 3. "Verified" names the flow that reaches it in a game run (`mouse_flows.py`, 4:3 and 16:9 both pass them).
+
+| Screen | Hover | Left click | Right, middle, wheel, side | Verified |
+|---|---|---|---|---|
+| Opening movie, logo, PUSH START | | START | | `menus` |
+| Title: NEW GAME / LOAD GAME, STORY / CHALLENGE, the five levels, the hero | the plate | A | right = B | `menus`, `challenge`, `mission1` |
+| Title, LOAD GAME: the card dialogs | the YES / NO label | A (the message pages) | | `m2save` (the load), `hub` (the dialogs) |
+| Hub: story windows | | A | | `mission1` |
+| Hub: world map plates, CONFIG, SAVE | the CONFIG rows and bars | the plate's button, a value, a bar | | `hub`, `m2save` |
+| Hub: mission start and ending movies | | none: the movie code reads no button (from the code; not run) | | |
+| Team Make Up and Marshal Select: marshals, formation, grid, skills, skill list, results | tile, cell, row | A, the prompt's button, **L and R icons, sort keys, page arrows** | wheel scrolls the grid and the list; **middle drag turns the preview**; middle = Y; right = B | `challenge`, `cards2`, `hub` |
+| Map: free cursor | the pointer, the unit or base under it | A | wheel zoom, middle drag turns, middle click = Y, X1 = X, **X2 = START (pause)** | `map`, `order`, `mission1` |
+| Map: the orders (base menu, the garrison, the destination, the plates) | the command, the unit | A | right = B | `menus2`, `order`, `mission1` |
+| **Map: unit list and its status window** | **tab, row, monster tile** | **a row is A, a tab selects** | **right = Z (phase 0, 1)**; middle = Y | **`unitlist`** |
+| Map: unit info (Y) | the monster, the skill row | A | right = B | `info` |
+| **Map: build window, trader, REPLENISH, HEALING** | tile, row, **wheel, arrows** | A | right = B | **`facility`, `facility2`** |
+| Map: confirmations, messages, results, popups | | A | | `facility`, `mission1` |
+| **Pause** | | **START** | **X2 = START** | **`pause`** |
+| Battle: command menu, skill list | | the prompt's button | **wheel zooms, middle drag steps the viewpoint**; middle click = Y | `challenge`, **`battlecam`**, `mission1` |
+| Battle: target choice | | a marker's button | **a sideways drag steps the view** | `challenge`, **`battlecam`** |
+| **Battle: INFO (0x7D, 0x7E)** | **tile, row** | **tile = A (CHECK), arrows = L and R** | right = B | **`battlecam`** |
+| Battle: result pages | | A | | `challenge`, `mission1` |
+| Disc error screens | | none (no input in the game; the PC drive never reports an error) | | |
+| The debug menu (scene -1, an editable table) and the debug movie player (scene 10) | | not reachable in a normal run | | |
+
+### Verification (stage 3, 2026-10-14)
+
+See "Verification (stage 3)" at the end.
 
 ## Settings
 
@@ -255,7 +368,7 @@ units are not linked yet, so the DOL hash alone would not have shown a change), 
 * The system pointer over the game (`mouse.cursor`: show, auto, hide), and that it is always back over the settings menu (F1).
 * The settings menu with the mouse (already unverified in `settings-menu.md`: ImGui's own backend), a click on its window not reaching the game, and a right click inside it.
 * High-DPI displays and a mouse that leaves the window while scrolling the map (the pointer stops being "present" when it leaves; the edge scroll stops).
-* A touchpad's two-finger scroll as the wheel, and mice with side buttons (buttons 4 and 5 are not used).
+* A touchpad's two-finger scroll as the wheel, and mice with side buttons (buttons 4 and 5 are the side buttons since stage 3: X and START by default).
 * Click-and-hold behaviour: a held left button is A held (the game reads A as a press edge in nearly every place).
 
 ## Verification (stage 2, 2026-10-11)
@@ -309,14 +422,57 @@ worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; py
   is not also an A at the pointer**.
 * High-DPI, real multi-button mice, and a gamepad and a mouse used together on the card menu.
 
-## Not done (after stage 2)
+## Verification (stage 3, 2026-10-14)
 
-* Map: the unit list (Z, mode 1: `sel_side`, `sel_unit`, the queue), icon mode, the L / R camera cycle, the CURSOR / CAMERA plates (X held), phases 0x16 0x1D 0x21
-  0x27 0x29 0x31 0x34 0x3B (confirmations are clicks = A), the shop's "item" counter windows; the hub's mission-start movie and ending.
-* Battle: the camera (the D-pad turns it through `fn_800B9024`, the stick Y zooms it: map the middle drag and the wheel as in the map), hovering a target marker
-  to show who would be hit, results pages beyond A.
-* Card menu: drag and drop of a monster into a slot (click, then click works), L / R sort keys and the detail page (no prompts for them), the 3D previews as
-  click targets, hover feedback on the button prompts.
-* The pause screen and the disc error screens.
-* Mouse buttons 4 and 5, a cursor drawn by the game, a context menu on right click.
-* Written from the draw code and covered by the self test only, not reached in a game run: the facility and shop screens (phases 0x14, 0x1F, 0x20, 0x28 and the same list for 0x1E, 0x32, 0x33).
+* `--selftest`: 1,278 checks, 0 failures (1,207 on main before this task; 71 new and the C stick's expectation changed: the side buttons, `right_bits`, the battle camera's zoom
+  and steps with the PADClamp mapping, the drag steps' timing, the middle click's deferral in the battle, the unit list's tabs, rows, tiles and phases, the pause screen, plates that
+  fade and the re-taken latch, the build window's wheel and arrows, the card menu's L, R, sort icons and arrows, the preview drag). The mouse tests still set every setting they
+  read, so a user's settings file cannot change them.
+* `mouse_flows.py`, every flow at 4:3 and at 16:9 (`--aspect wide --window 1600x900`), PASS counts in the table below (`run_all.py` in `build/cw/worker_tools/mouse3/` runs them all
+  and writes a summary): the stage 1 and 2 flows still pass (the card menu's `challenge` gained the arrows, the sort keys, the preview drag and the middle click; `map` gained the
+  0.004 radians a pixel check) and the new ones are
+  * `unitlist`: the Z plate opens the list; hover over the three tabs and the rows of the bases; a row past the last unit is not selectable; a click on a tab selects it and presses
+    nothing; a click on the map behind does nothing; a click on a player unit asks for the destination (phase 2) and the tabs and rows follow the pointer there; a right click cancels;
+    a middle click opens the status window, the list stays live, a click on a row there presses nothing; the Y plate, the three monster tiles by hover; right clicks go back out and
+    a right click in the list leaves it with Z.
+  * `battlecam`: a challenge battle to the command menu; a wheel notch is stick Y 72 as the game reads it (`stk=`); the depth moves 160 to 140 (the arena's limit), back, and stops at
+    240; a middle drag steps the viewpoint horizontally then vertically; INFO by middle click, the three tiles, the page arrows, A on a tile, the three rows, two right clicks back; a
+    sideways drag steps the target view.
+  * `pause`: X2 pauses (the state line says `paused=1`, the clock stands still), a right click does not end it, a left click anywhere does (and is not also A), X2 toggles.
+  * `mission1`: **story mission 1 won with the mouse alone from the power-on screen** (PUSH START, NEW GAME, STORY, the hero, the story's windows, Team Make Up, the world map's START
+    BATTLE plate, the map intro, both teams ordered to Makhad through the base menu with the pointer panning the map at the screen's edge, the battles with the command prompts and
+    target markers, the results, the capture, the story hub, to the Team Make Up of mission 2). `m2save` is the same followed by the world map's SAVE plate, which makes the save that
+    the flows below start from; it is also the first load of a game by mouse (`mouse_load_game`: PUSH START, LOAD GAME, the dialogs).
+  * `facility`: EQUIPMENT (the build window: the slot tiles, the wheel, the arrows, the confirmation, a facility built), TRADER (the three rows, the purchase question, a right click out);
+    `facility2`: both REPLENISH and HEALING facilities built, 4,200 ticks waited, then the garrison, the unit's monsters and the item rows of both walked; `cards2`: Team Make Up of the
+    story, the skill slots (mode 6) and the skill card list (mode 7).
+* No change without the mouse: the title at frame 400 with the mouse off is **pixel-identical** to the stage 2 reference screenshot (`ps/reference/mouse2_review/menus_pre_push_start.png`, 1280x960).
+  With `mouse.enabled` off `port_mouse_begin_frame` returns before it touches the overlay, and the ui resolver before it touches the game.
+* Screenshots: `%LOCALAPPDATA%/Temp/ps/m3/shots/` (game content, not committed): `ulist_*` (the unit list), `bcam_*` (the battle camera and INFO), `fac_*` and `fac2_*` (the build
+  window, the trader, REPLENISH, HEALING), `pause_00`, `m1_*`, `chal_02b_arrows`, `chal_04b_sorted`, `cards2_*`.
+
+## Decomp edits (stage 3: none)
+
+No file of `src/`, `include/`, `config/`, `configure.py` or `tools/` was touched, so the GameCube build is byte-identical by construction (`git diff` against the start shows only port files and
+`docs/game-engine.md`). The facts learned about the game (the unit list, the build window and the base menu's phases, the battle camera and INFO, the card menu's shoulder buttons, which scene
+can pause) are in `docs/game-engine.md` (3.5, 3.6, 3.8, 1.4). The port-side C hooks for the mouse from stages 1 and 2 (`unit_800060C8.c`, `unit_800CCF1C.c`, `unit_800A9AB8.c`, `effect.c`) are unchanged.
+
+## What a person should check with a real mouse (stage 3)
+
+* The battle camera: whether a notch of the wheel (24 depth units, one step of zoom in about a fifth of a second) and a middle drag of a twentieth of the window's width a step feel right,
+  and whether the drag's direction matches what you expect (a drag to the right is the D-pad's right).
+* The map camera's turn speed: it is 1.6 times faster than before (stage 1's compensation was wrong; see "The pad values the game reads"). `mouse.rotate_speed` rescales it.
+* Side buttons (SDL's X1 and X2: usually "back" and "forward" on the thumb): X for X1, START for X2. A mouse whose side buttons are used by a driver tool will not send them.
+* The unit list: right click as "back" (Z), a click on a tab, the middle click for the status window.
+* A click on a plate right after moving the pointer (it waits for the plate to fade in, a few ticks) and the wheel in the build window.
+* Whether every screen that you reach is covered by the inventory table; the flows cannot reach everything (the skill list of a battle, REPLENISH's purchase, HEALING's heal).
+
+## Not done (after stage 3)
+
+* Map: the L / R camera cycle of the free cursor (no plate shows it; `mouse.x1` or `mouse.x2` set to `l` or `r` reach it), the CURSOR / CAMERA labels are analog (the pointer, the middle drag).
+* Battle: hovering a target marker to show who would be hit, a second middle-click path for the L and R commands (the prompts work), the skill list (phase 8) only through its prompts.
+* Card menu: drag and drop of a monster into a slot (click, then click works), the 3D previews as click targets (they turn by middle drag), hover feedback on the button prompts and plates.
+* A cursor drawn by the game, a context menu on right click.
+* Written from the draw code and covered by the self test only, not reached in a game run: REPLENISH's item purchase (A on a row with items: the stock is empty at the start of mission 2) and
+  HEALING's heal (A on a damaged monster: nobody was hurt); the stories 2 and 3 and the other heroes (the flows play story 1); the hub's movies (no button is read while they play, from the code).
+* Real hardware: a real mouse, a touchpad, high-DPI scaling, the settings menu's clicks (ImGui's own backend).

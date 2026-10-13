@@ -38,6 +38,7 @@ f32 g_port_map_y_min = -150.0f;
 static int g_owns;          /* the mouse placed the pointer last and no stick push has taken it back */
 static int g_gate_ticks;    /* consecutive ticks the press gate has held a click back */
 static int g_ui_hold_ticks; /* the same for a menu that is busy (a page sliding, the cursor moving) */
+static int g_ui_hold_after;  /* ticks a press still waits after the menu was busy (the anchors of the frame before are stale) */
 static unsigned g_latch_presses; /* a click means what it meant when the button went down (below) */
 static unsigned g_latch_bits;
 static int g_latch_suppress;
@@ -284,8 +285,16 @@ void port_mouse_game_begin_tick(int game_frame)
     if (ui.hold && g_ui_hold_ticks < 30) {
         ctx.hold_press = 1;
         g_ui_hold_ticks++;
+        g_ui_hold_after = 2;
+    } else if (g_ui_hold_after > 0 && g_ui_hold_ticks < 30) {
+        /* The HUD's anchors come from the frame before (display.md): a window whose cursor was travelling is still described by the clusters of
+         * that frame for a tick or two after the game says it has arrived, and a click on it would find "no item". */
+        ctx.hold_press = 1;
+        g_ui_hold_ticks++;
+        g_ui_hold_after--;
     } else {
         g_ui_hold_ticks = 0;
+        g_ui_hold_after = 0;
     }
     /* A click is what the pointer was on when the button went down: the screen under a held button may change (a click on CONFIG opens a window
      * whose A plate is in the same place), and the second tick of the click must not become another button. */

@@ -721,9 +721,10 @@ static const HudPanel* map_panel_prompt(const PortMouseView* v, int mouse_is_poi
     return NULL;
 }
 
-void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info, int* arrow_up, int* arrow_down)
+void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info, int* arrow_up, int* arrow_down, int* tile0)
 {
     const MapScene* g = &g_map;
+    const Rect t0 = { (float)(g->list_x + 0xF), (float)(g->list_y + 0x62), 60.0f, 44.0f };
     const Rect w = { (float)g->win_x, (float)g->win_y, (float)g->win_w, (float)g->win_h };
     const Rect l = { (float)g->list_x, (float)g->list_y, (float)g->list_w, (float)g->list_h };
     const Rect i = { (float)g->info_x, (float)g->info_y, (float)g->info_w, (float)g->info_h };
@@ -735,6 +736,7 @@ void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info, int* arrow_
     *info = (int)rect_anchor(&i);
     *arrow_up = (int)rect_anchor(&up);
     *arrow_down = (int)rect_anchor(&down);
+    *tile0 = (int)rect_anchor(&t0);
 }
 
 int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor, int* alpha)
@@ -1030,6 +1032,14 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
             }
         }
     }
+    if (trace() && v->left) {
+        float px, py;
+
+        pointer_screen(v, n > 0 ? rect_anchor(&rc[0]) : PORT_ANCHOR_CENTER, &px, &py);
+        printf("[mouse] frame %d: no item of the map's menu (mode %d phase %x, %d items, first %.0f,%.0f %.0fx%.0f, anchor %d, pointer %.1f,%.1f, picture %d)\n", g_frame,
+               (int)g->mode, (int)g->phase, n, n > 0 ? rc[0].x : 0.0f, n > 0 ? rc[0].y : 0.0f, n > 0 ? rc[0].w : 0.0f, n > 0 ? rc[0].h : 0.0f,
+               n > 0 ? (int)rect_anchor(&rc[0]) : -1, px, py, v->on_picture);
+    }
     r->suppress = 1;
 }
 
@@ -1243,6 +1253,7 @@ static void ui_hub(const PortMouseView* v, int apply, int pressed, PortUiResult*
 /* ---- the entry point --------------------------------------------------------------------------------------------------------- */
 
 static unsigned g_serial, g_presses;
+static int g_apply_retry; /* ticks the selection is still asked for after the pointer moved (see port_mouse_ui_resolve) */
 
 void port_mouse_ui_begin_tick(int game_frame)
 {
@@ -1259,7 +1270,7 @@ void port_mouse_ui_begin_tick(int game_frame)
 void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
 {
     PortMouseOptions o;
-    int pressed, apply, wheel;
+    int pressed, apply, wheel, moved;
 
     memset(r, 0, sizeof(*r));
     wheel = port_mouse_take_menu_wheel();
@@ -1270,7 +1281,16 @@ void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
     pressed = v->presses != g_presses;
     g_presses = v->presses;
     /* the selection follows the pointer when it moved or a button went down (or the wheel turned); with hover off only a click selects */
-    apply = (v->serial != g_serial || wheel != 0) && (o.hover_select || pressed);
+    /* The anchors the hit tests use are those of the frame before: a pointer that moves while a window's cursor travels is tested against clusters
+     * that may be one tick stale, so the selection is asked for again on the next three ticks (it changes only when the item differs). */
+    moved = v->serial != g_serial;
+    if (moved) {
+        g_apply_retry = 3;
+    }
+    apply = (moved || wheel != 0 || (g_apply_retry > 0 && o.hover_select)) && (o.hover_select || pressed);
+    if (!moved && g_apply_retry > 0) {
+        g_apply_retry--;
+    }
     g_serial = v->serial;
     if (fn_8009D7F4() != 0) {
         /* The pause screen (START on the map): the main loop draws "PAUSE" over a snapshot and waits for START (src/game/main.c). A click
