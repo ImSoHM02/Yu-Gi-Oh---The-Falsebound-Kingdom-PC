@@ -1309,6 +1309,99 @@ def flow_facility(args):
         g.quit()
 
 
+def build_facility(g, facility_slot, tile):
+    """In the build window (phase 0x14): the wheel to the facility `facility_slot` (0..6), a click on slot tile `tile`, and A on the question and the message."""
+    w = mwin(g.state)
+    cur = menu(g.state)[1]
+    n = (facility_slot - cur) % 7
+    at(g, w[0] + 56, w[1] + 96, 2, anchor=manch(g.state)[0])
+    if n:
+        g.wheel(-n)
+        g.wait(14)
+    at(g, w[2] + tile * 0x57 + 0xF + 38, w[3] + w[4] - 0x74 + 38, 6, anchor=manch(g.state)[1])
+    g.click(1, hold=2)
+    g.wait_until(lambda s: s.map_phase == 0x16, what='the confirmation', max_frames=100)
+    g.wait(40)
+    g.mouse(0, 0)
+    g.click(1, hold=2)
+    g.wait_until(lambda s: s.map_phase == 0x1D, what='the message', max_frames=100)
+    g.wait(40)
+    g.click(1, hold=2)
+    g.wait_until(lambda s: s.map_phase == 0 and mwin(s)[7] == 0, what='the base menu again', max_frames=200)
+    g.wait(100)
+
+
+def flow_facility2(args):
+    """REPLENISH and HEALING (the base menu's commands 2 and 4, enabled once the facilities 7 and 4 are built): both are built from the mission 2 save
+    with the mouse, the free cursor waits until they are done, and their screens (the garrison, the unit's monsters, the rows, the questions) are walked."""
+    wide_shift(args)
+    g = begin(args, 'facility2', copy_from='m2save')
+    try:
+        mouse_load_to_map(g)
+        mouse_open_base_menu(g)
+        w = mwin(g.state)
+        at(g, w[0] + 8 + 60, w[1] + 8 + 28 * 1 + 14, 12, anchor=manch(g.state)[0])
+        g.click(1, hold=2)
+        g.wait_until(lambda s: s.map_phase == 0x14 and mwin(s)[7] == 0, what='the build window', max_frames=200)
+        g.wait(60)
+        build_facility(g, 6, 0)                                                  # facility 7 (REPLENISH) in the first slot
+        w = mwin(g.state)
+        at(g, w[0] + 8 + 60, w[1] + 8 + 28 * 1 + 14, 12, anchor=manch(g.state)[0])
+        g.click(1, hold=2)
+        g.wait_until(lambda s: s.map_phase == 0x14 and mwin(s)[7] == 0, what='the build window', max_frames=200)
+        g.wait(60)
+        build_facility(g, 3, 1)                                                  # facility 4 (HEALING) in the second one
+        shot(g, 'fac2_00_built.png')
+        g.mouse(0, -200)
+        g.click(3, hold=2)                                                       # B: close the menu
+        g.wait_until(lambda s: s.map_mode == 0, what='the free cursor', max_frames=300)
+        g.hold('', 4200)                                                         # the construction takes 3600 ticks
+        mouse_open_base_menu(g)
+        shot(g, 'fac2_01_menu.png')
+        for kind, name, first in ((2, 'REPLENISH', 0x1E), (4, 'HEALING', 0x32)):
+            g.wait(120)
+            w = mwin(g.state)
+            at(g, w[0] + 8 + 60, w[1] + 8 + 28 * kind + 14, 12, anchor=manch(g.state)[0])
+            g.click(1, hold=2)
+            s = g.wait_until(lambda s: s.map_phase == first and mwin(s)[7] == 0, what='%s: the garrison' % name, max_frames=200)
+            g.wait(60)
+            check(s.map_phase == first, '%s: a click on the command (enabled by the built facility) opens the garrison list (phase %x)' % (name, s.map_phase))
+            shot(g, 'fac2_%d_%s.png' % (kind, name))
+            # the garrison: click the first unit
+            w = mwin(g.state)
+            at(g, w[2] + 0xF + 30, w[3] + 0x62 + 22, 8, anchor=manch(g.state)[1])
+            g.click(1, hold=2)
+            s = g.wait_until(lambda s: s.map_phase == first + 1 and mwin(s)[7] == 0, what='%s: the unit\'s monsters' % name, max_frames=200)
+            g.wait(60)
+            check(s.map_phase == first + 1, '%s: a click on a unit shows its three monsters (phase %x)' % (name, s.map_phase))
+            shot(g, 'fac2_%d_%s_monsters.png' % (kind, name))
+            w = mwin(g.state)
+            for tile in (2, 0, 1):
+                at(g, w[2] + tile * 0x57 + 0xF + 38, w[3] + w[4] - 0x74 + 38, 2, anchor=manch(g.state)[1])
+                s = g.wait(14)
+                check(s.ints('mwin')[9] == tile, '%s: the pointer over monster tile %d selects it (%d)' % (name, tile, s.ints('mwin')[9]))
+            if kind == 2:
+                g.click(1, hold=2)
+                s = g.wait_until(lambda s: s.map_phase == 0x20 and mwin(s)[7] == 0, what='the rows', max_frames=200)
+                g.wait(60)
+                shot(g, 'fac2_%d_%s_rows.png' % (kind, name))
+                w = mwin(g.state)
+                for row in (2, 1, 0):
+                    at(g, w[2] + 8 + 100, w[3] + 0xD6 + row * 28 + 14, 2, anchor=manch(g.state)[1])
+                    s = g.wait(14)
+                    check(s.ints('mwin')[8] == row, 'REPLENISH: the pointer over item row %d selects it (%d)' % (row, s.ints('mwin')[8]))
+            # back out to the commands: right clicks
+            for _ in range(6):
+                if g.state.map_mode == 2 and g.state.map_phase == 0 and mwin(g.state)[7] == 0:
+                    break
+                g.click(3, hold=2)
+                g.wait(60)
+            check(g.state.map_mode == 2 and g.state.map_phase == 0, '%s: right clicks lead back to the commands (phase %x)' % (name, g.state.map_phase))
+        print('[done] facility2 flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
 def flow_cards2(args):
     """Team Make Up of the saved story game: a monster's info (mode 5, Y), the skill slots (mode 6, Z) and the skill card list (mode 7) by mouse."""
     wide_shift(args)
@@ -1819,7 +1912,7 @@ def flow_capture(args):
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
 FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge, 'hub': flow_hub, 'menus2': flow_menus2, 'info': flow_info,
-         'unitlist': flow_unitlist, 'battlecam': flow_battlecam, 'pause': flow_pause, 'mission1': flow_mission1, 'm2save': flow_m2save, 'facility': flow_facility, 'cards2': flow_cards2}
+         'unitlist': flow_unitlist, 'battlecam': flow_battlecam, 'pause': flow_pause, 'mission1': flow_mission1, 'm2save': flow_m2save, 'facility': flow_facility, 'facility2': flow_facility2, 'cards2': flow_cards2}
 OUR_CASTLE = story_play.OUR_CASTLE
 
 
