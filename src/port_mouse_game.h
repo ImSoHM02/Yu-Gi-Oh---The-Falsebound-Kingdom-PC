@@ -71,7 +71,8 @@ void port_map_box_mouse(float a, int edge_pan, float horizon, PortMapBox* b);
 /* Forgets the ownership and names the horizon (view-space y) the box uses instead of asking the map camera (-1e9: the real one). */
 void port_mouse_game_test_reset(float horizon);
 void port_mouse_game_test_state(int* owns, float* horizon);
-/* The rectangles of the card menu's layouts (kind: 0 marshal tile, 1 slot tile, 2 trait row, 3 skill slot, 4 skill list row, 5 grid cell). */
+/* The rectangles of the card menu's layouts (kind: 0 marshal tile, 1 slot tile, 2 trait row, 3 skill slot, 4 skill list row, 5 grid cell, 6 the grid
+ * header's L icon, 7 its R icon, 8 sort key icon, 9 and 10 the detail page arrows). */
 int port_mouse_ui_test_card_rect(int kind, int index, float* x, float* y, float* w, float* h);
 
 #endif

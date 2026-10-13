@@ -46,10 +46,23 @@ constexpr unsigned kPadZ = 0x0010, kPadR = 0x0020, kPadL = 0x0040, kPadA = 0x010
                    kPadStart = 0x1000;
 constexpr unsigned kPadLeft = 0x0001, kPadRight = 0x0002, kPadDown = 0x0004, kPadUp = 0x0008;
 
+// What the game reads from a stick axis is not what the PAD source says: Aurora's PADClamp (called on the host where the console's PadClamp
+// cut the value) takes `min` = 15 off, maps the rest, 0..112, linearly onto 0..max (72 for the main stick, 59 for the C stick) and rounds down
+// (measured through the autoplay state line's stk=, port/docs/mouse.md). The raw value that comes out as `e` is 15 + ceil(e * 112 / max).
+constexpr int kStickMin = 15, kStickMaxMain = 72, kStickMaxC = 59;
+
+int stick_raw(int e, int max)
+{
+    if (e == 0) {
+        return 0;
+    }
+    const int raw = kStickMin + (int)std::ceil((float)std::abs(e) * (float)(127 - kStickMin) / (float)max);
+
+    return e > 0 ? raw : -raw;
+}
+
 // The battle camera (effect.c fn_800BC070, phases 5 and 8): the main stick's Y moves the camera's depth by 4 * stick / 72 units a tick; the
-// D-pad steps it through a grid of viewpoints, one step for each press (an edge: a press is followed by a tick of release). The game sees a
-// stick axis after the pad library's clamp, which (measured with the autoplay state line's stk=, port/docs/mouse.md) maps a raw 15..127 onto
-// 0..72 linearly and rounds down: a raw value of 15 + ceil(e * 112 / 72) is e.
+// D-pad steps it through a grid of viewpoints, one step for each press (an edge: a press is followed by a tick of release).
 constexpr float kBattleZoomPerNotch = 24.0f; // camera depth units for one wheel notch
 constexpr float kBattleDepthPerTick = 4.0f;  // the most the game applies in a tick (stick 72)
 constexpr float kBattleStepShare = 0.05f;    // a drag of this share of the window's width is one camera step (at least 32 pixels)
@@ -575,31 +588,27 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
     if (c.battle_zoom_active && g.opt.game.battle_camera) {
         g.battle_zoom_budget = std::clamp(g.battle_zoom_budget + notches * kBattleZoomPerNotch, -400.0f, 400.0f);
         const float take = std::clamp(g.battle_zoom_budget, -kBattleDepthPerTick, kBattleDepthPerTick);
-        const int e = (int)std::lround(take * (72.0f / kBattleDepthPerTick)); // stick units after PADClamp, at most 72
+        const int e = (int)std::lround(take * ((float)kStickMaxMain / kBattleDepthPerTick)); // stick units as the game reads them, at most 72
 
-        g.battle_zoom_budget -= (float)e * (kBattleDepthPerTick / 72.0f);
-        if (e != 0) {
-            const int raw = 15 + (int)std::ceil((float)std::abs(e) * 112.0f / 72.0f);
-
-            sy = e > 0 ? raw : -raw;
-        }
+        g.battle_zoom_budget -= (float)e * (kBattleDepthPerTick / (float)kStickMaxMain);
+        sy = stick_raw(e, kStickMaxMain);
     } else {
         g.battle_zoom_budget = 0.0f;
     }
-    // A middle-button drag: the C stick turns (x, yaw 0.002 per unit) and tilts (y, pitch 0.0025 per unit) the map camera. PADClamp
-    // takes 23 off a C stick axis (a value of 23 + e is e, at most 104): 0.004 radians a pixel is e = 2 (yaw) and 1.6 (pitch) a pixel.
+    // A middle-button drag: the C stick turns (x, yaw 0.002 per unit) and tilts (y, pitch 0.0025 per unit) the map camera: 0.004 radians a
+    // pixel is e = 2 (yaw) and 1.6 (pitch) units a pixel, at most 59 (the C stick's full travel as the game reads it).
     if (map_drag && c.rotate_active && g.btn[1].down) {
         const float k = 2.0f * g.opt.game.rotate_speed;
         const float ky = 1.6f * g.opt.game.rotate_speed;
-        const int ex = (int)std::clamp(std::lround(g.drag_dx * k), -104L, 104L);
-        const int ey = (int)std::clamp(std::lround(-g.drag_dy * ky), -104L, 104L);
+        const int ex = (int)std::clamp(std::lround(g.drag_dx * k), -(long)kStickMaxC, (long)kStickMaxC);
+        const int ey = (int)std::clamp(std::lround(-g.drag_dy * ky), -(long)kStickMaxC, (long)kStickMaxC);
 
         g.drag_dx -= (float)ex / k;
         g.drag_dy += (float)ey / ky;
         g.drag_dx = std::clamp(g.drag_dx, -60.0f, 60.0f); // do not keep a long tail after a fast flick
         g.drag_dy = std::clamp(g.drag_dy, -60.0f, 60.0f);
-        cx = ex == 0 ? 0 : ex > 0 ? ex + 23 : ex - 23;
-        cy = ey == 0 ? 0 : ey > 0 ? ey + 23 : ey - 23;
+        cx = stick_raw(ex, kStickMaxC);
+        cy = stick_raw(ey, kStickMaxC);
     } else if (battle_drag && g.btn[1].down) {
         // The battle camera steps through a grid of viewpoints with the D-pad (an edge each): a drag of a twentieth of the window's width
         // is one step in the direction of the drag, then a tick of release, so a long drag steps again and again.

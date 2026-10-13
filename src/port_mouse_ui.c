@@ -268,6 +268,25 @@ static Rect card_grid_cell(int i)
     return r;
 }
 
+/*
+ * The shoulder buttons L and R (the card menu reads them as "rep & 0x60"): in the monster grid they step the sort key (unk1446[0], nine of them:
+ * fn_800C7604 sorts the list by it) and the header row draws them as icons, L at (42, 68) and R at (270, 68), 32 by 32, with the nine keys' icons
+ * between them (centres 72 + 21 i, 68, 21 by 21; fn_800C8664's draw code, unit_800C204C.c): a click on L or R presses it, a click on a key icon
+ * selects that key at once (what L and R reach in steps). In the unit and formation views (modes 1, 2, 3 and 5) they turn the detail window's
+ * page (unk1443, three pages), marked by two small orange arrows at the ends of the row of monster tiles (x 15 to 25 on the left, y about 385).
+ */
+static const Rect k_card_icon_l = { 26.0f, 52.0f, 32.0f, 32.0f };
+static const Rect k_card_icon_r = { 254.0f, 52.0f, 32.0f, 32.0f };
+static const Rect k_card_arrow_l = { 4.0f, 370.0f, 26.0f, 28.0f };
+static const Rect k_card_arrow_r = { 282.0f, 370.0f, 26.0f, 28.0f };
+
+static Rect card_sort_icon(int i)
+{
+    const Rect r = { 61.5f + 21.0f * (float)i, 57.5f, 21.0f, 21.0f };
+
+    return r;
+}
+
 /* The scroll bar under the grid and the skill list: x from 29 to 283 (the thumb is 24 wide), y about 440. */
 static const Rect k_card_scrollbar = { 25.0f, 432.0f, 262.0f, 28.0f };
 static int g_scroll_drag;
@@ -318,6 +337,42 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
     if (!v->on_picture) {
         r->suppress = 1;
         return;
+    }
+    if (mode == 4) {
+        if (wheel != 0 && apply) {
+            int row = (int)m->unk1449 - wheel;
+
+            row = row < 0 ? 0 : (row > 0x37 ? 0x37 : row);
+            if (row != m->unk1449) {
+                m->unk1449 = (u8)row;
+                cursor_sound();
+            }
+            wheel = 0; /* taken */
+        }
+        if (pointer_in(v, &k_card_icon_l) || pointer_in(v, &k_card_icon_r)) {
+            r->click_bits = pointer_in(v, &k_card_icon_l) ? PAD_L : PAD_R;
+            r->prompt = 1;
+            return;
+        }
+        i = hit_index(v, 9, card_sort_icon);
+        if (i >= 0) {
+            if (pressed && !r->hold && m->unk1446[0] != (u8)i) {
+                m->unk1446[0] = (u8)i;
+                fn_800C76D0();
+                cursor_sound();
+                if (trace()) {
+                    printf("[mouse] frame %d: monster list sorted by key %d\n", g_frame, i);
+                }
+            }
+            r->suppress = 1;
+            return;
+        }
+    } else if (mode == 1 || mode == 2 || mode == 3 || mode == 5) {
+        if (pointer_in(v, &k_card_arrow_l) || pointer_in(v, &k_card_arrow_r)) {
+            r->click_bits = pointer_in(v, &k_card_arrow_l) ? PAD_L : PAD_R;
+            r->prompt = 1;
+            return;
+        }
     }
     switch (mode) {
     case 0:
@@ -1163,6 +1218,11 @@ int port_mouse_ui_test_card_rect(int kind, int index, float* x, float* y, float*
     case 3: r = card_skill_slot(index); break;
     case 4: r = card_skill_row(index); break;
     case 5: r = card_grid_cell(index); break;
+    case 6: r = k_card_icon_l; break;
+    case 7: r = k_card_icon_r; break;
+    case 8: r = card_sort_icon(index); break;
+    case 9: r = k_card_arrow_l; break;
+    case 10: r = k_card_arrow_r; break;
     default: return 0;
     }
     *x = r.x;

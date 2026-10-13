@@ -188,6 +188,14 @@ def flow_map(args):
         s = g.wait(6)
         y2, p2, _ = cam(s)
         check(abs(p2 - p1) > 0.01, 'middle drag down tilts it: pitch %.3f -> %.3f' % (p1, p2))
+        if 'wide' not in args:
+            # the documented 0.004 radians a pixel (the game reads the C stick through Aurora's PADClamp: stage 3 measured the mapping): a move of 10 view
+            # units is 20 pixels in the 1280-wide 4:3 window
+            g.mouse(70, -40)
+            s = g.wait(6)
+            y3 = cam(s)[0]
+            check(abs(abs(y3 - y2) - 0.08) < 0.015, 'and by 0.004 radians a pixel: a drag of 20 pixels turns the camera %.3f (0.08)' % abs(y3 - y2))
+            y2 = y3
         g.mbtn(2, False)
         s = g.wait(10)
         check(cam(s)[0] == y2 or abs(cam(s)[0] - y2) < 0.01, 'releasing the middle button stops the turn')
@@ -541,6 +549,18 @@ def flow_challenge(args):
         g.wait(30)
         shot(g, 'chal_02_formation.png')
 
+        # 1b. the detail window's page: the orange arrows at the ends of the row of tiles are L and R
+        p0 = card(s)[12]
+        at(g, 295, 385, 2)
+        g.click(1, hold=2)
+        s = g.wait(10)
+        check(card(s)[12] == (p0 + 1) % 3 and card(s)[0] == 3, 'formation: a click on the right arrow (R) turns the detail page on (%d -> %d)' % (p0, card(s)[12]))
+        at(g, 17, 385, 2)
+        g.click(1, hold=2)
+        s = g.wait(10)
+        check(card(s)[12] == p0, 'and the left arrow (L) back (%d)' % card(s)[12])
+        shot(g, 'chal_02b_arrows.png')
+
         # 2. the three slots: hover selects, a click opens the monster grid
         for slot in (2, 0, 1):
             at(g, slot * 87 + 29 + 40, 346 + 40, 2)
@@ -560,6 +580,24 @@ def flow_challenge(args):
             at(g, c * 87 + 29 + 40, r * 80 + 120 + 40, 2)
             s = g.wait(8)
             check(card(s)[4] == c and card(s)[5] == r, 'monster grid: the pointer over column %d, row %d selects that cell (%d, %d)' % (c, r, card(s)[4], card(s)[5]))
+        # L and R: the sort key (the icons of the header row), and a key's own icon
+        k0 = card(s)[11]
+        at(g, 42, 68, 2)
+        g.click(1, hold=2)
+        s = g.wait(10)
+        check(card(s)[11] == (k0 - 1) % 9 and card(s)[0] == 4, 'monster grid: a click on the L icon steps the sort key back (%d -> %d)' % (k0, card(s)[11]))
+        at(g, 270, 68, 2)
+        g.click(1, hold=2)
+        s = g.wait(10)
+        check(card(s)[11] == k0, 'and the R icon forward (%d)' % card(s)[11])
+        at(g, 72 + 21 * 5, 68, 2)
+        g.click(1, hold=2)
+        s = g.wait(10)
+        check(card(s)[11] == 5 and card(s)[0] == 4, 'a click on a sort key\'s icon selects that key (key %d)' % card(s)[11])
+        shot(g, 'chal_04b_sorted.png')
+        at(g, 72 + 21 * 0, 68, 2)
+        g.click(1, hold=2)
+        g.wait(10)
         g.wheel(-3)
         s = g.wait(6)
         check(card(s)[6] == 3, 'the wheel scrolls the grid three rows (first row %d)' % card(s)[6])
@@ -924,18 +962,19 @@ def mouse_boot_to_map(g):
     g.wait(60)
     mouse_click(g, 495, 401, after=30)                                       # the hero
     n = 0
-    for _ in range(6000):
+    clicks = 0
+    for _ in range(30000):
         s = g.state
         if s.scene == 1:
             break
-        if n % 40 == 0:
-            if (n // 40) % 2 == 0:
+        if n % 30 == 0:
+            if clicks % 8 != 7:
                 g.mouse(0, 100)                                              # the story's windows: a click is A
             else:
                 g.mouse(*to_screen(526, 245))                                # the world map's menu, when it is up: the A plate (ASSEMBLE TEAM)
-            g.wait(3)
+            clicks += 1
             g.click(1, hold=2)
-            n += 5
+            n += 2
         else:
             g.step('')
         n += 1

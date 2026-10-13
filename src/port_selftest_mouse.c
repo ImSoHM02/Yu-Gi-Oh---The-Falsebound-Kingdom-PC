@@ -436,8 +436,9 @@ static void test_pad(void)
     tick(f++, 0, 0, 1);
     port_mouse_inject_move(310.0f, 305.0f);
     st = tick(f++, 0, 0, 1);
-    /* PADClamp takes 23 off a C stick axis: 23 + e is e. A pixel is e = 2 for the yaw and 1.6 for the pitch (0.004 radians). */
-    check(st.substickX == 43 && st.substickY == -31, "a drag of (10, 5) pixels is C stick (43, -31): yaw 20, pitch -8 after PADClamp");
+    /* The game reads a C stick axis after Aurora's PADClamp (15 off, 0..112 mapped linearly onto 0..59, rounded down): the raw value that comes
+       out as e is 15 + ceil(e * 112 / 59). A pixel is e = 2 for the yaw and 1.6 for the pitch (0.004 radians). */
+    check(st.substickX == 53 && st.substickY == -31, "a drag of (10, 5) pixels is C stick (53, -31): yaw 20, pitch -8 as the game reads it");
     st = tick(f++, 0, 0, 1);
     check(st.substickX == 0 && st.substickY == 0, "the drag is spent when the mouse stops");
     port_mouse_inject_move(110.0f, 300.0f);
