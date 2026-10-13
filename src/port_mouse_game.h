@@ -52,10 +52,13 @@ int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy,
 /* The visible row of the map's button panel (row 0..5): icon, box in screen units. 0 for an unused row. */
 int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor, int* alpha);
 /* The HUD anchor (0 centre, 1 left, 2 right) of the map's command window, garrison list and unit info window in the last frame drawn. */
-void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info);
+void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info, int* arrow_up, int* arrow_down);
 /* The map's unit list (Z): the row spacing now (0 while it slides in, 48 open), the rows of the shown tab, and the anchors of the tabs, the first row and the
  * status window. */
 void port_mouse_ui_debug_unit_list(int* sel_step, int* rows, int* tab_anchor, int* row_anchor, int* stat_anchor);
+
+/* The HUD anchors of the battle's info window: its first tile, first row, and the two page arrows. */
+void port_mouse_ui_debug_battle_info(int* tile, int* row, int* arrow_l, int* arrow_r);
 
 /* The sideways shift of an anchored window in the view space (x -320/a..320/a): 0, or -/+ (320/a - 320) for the left/right edge. */
 float port_ui_anchor_shift(int anchor /* PortAnchor */, float picture_share);

@@ -233,10 +233,10 @@ static void state_line(char* buf, size_t size, int frame)
                 (int)m->stat_x, (int)m->stat_y, (int)m->stat_w, (int)m->stat_prog, (int)m->stat_mon, ta, ra, sa);
         }
         {
-            int aw, al, ai;
+            int aw, al, ai, au, ad;
 
-            port_mouse_ui_debug_map_anchors(&aw, &al, &ai);
-            put(&p, end, " manch=%d,%d,%d", aw, al, ai);
+            port_mouse_ui_debug_map_anchors(&aw, &al, &ai, &au, &ad);
+            put(&p, end, " manch=%d,%d,%d,%d,%d", aw, al, ai, au, ad);
         }
         {
             int icon, anchor, alpha;
@@ -309,6 +309,12 @@ static void state_line(char* buf, size_t size, int frame)
         /* the camera's viewpoint (column, row, target group, target group) and its depth at that viewpoint (mouse.md, "Battle camera") */
         put(&p, end, " bcam=%d,%d,%d,%d,%.2f", (int)b->unk416[0], (int)b->unk416[1], (int)b->unk416[2], (int)b->unk416[3],
             b->cam[b->unk416[0] % 10][b->unk416[1] % 3]);
+        {
+            int at, ar, al, arr;
+
+            port_mouse_ui_debug_battle_info(&at, &ar, &al, &arr);
+            put(&p, end, " binfo=%d,%d,%d,%d", at, ar, al, arr);
+        }
         put(&p, end, " bhp=");
         for (side = 0; side < BATTLE_SIDES; side++) {
             for (i = 0; i < BATTLE_MONSTERS; i++) {

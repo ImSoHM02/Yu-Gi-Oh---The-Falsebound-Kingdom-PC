@@ -588,6 +588,18 @@ static void ui_battle_info(BattleState* b, const PortMouseView* v, int apply, Po
     r->suppress = 1;
 }
 
+/* The HUD anchors of the info window's first tile, first row, left arrow and right arrow in the last frame drawn (the autoplay state line). */
+void port_mouse_ui_debug_battle_info(int* tile, int* row, int* arrow_l, int* arrow_r)
+{
+    const Rect t = card_slot_tile(0);
+    const Rect rw = card_trait_row(0);
+
+    *tile = (int)rect_anchor(&t);
+    *row = (int)rect_anchor(&rw);
+    *arrow_l = (int)rect_anchor(&k_card_arrow_l);
+    *arrow_r = (int)rect_anchor(&k_card_arrow_r);
+}
+
 static void ui_battle(const PortMouseView* v, int apply, PortUiResult* r)
 {
     BattleState* b = &lbl_801BF7E0;
@@ -709,16 +721,20 @@ static const HudPanel* map_panel_prompt(const PortMouseView* v, int mouse_is_poi
     return NULL;
 }
 
-void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info)
+void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info, int* arrow_up, int* arrow_down)
 {
     const MapScene* g = &g_map;
     const Rect w = { (float)g->win_x, (float)g->win_y, (float)g->win_w, (float)g->win_h };
     const Rect l = { (float)g->list_x, (float)g->list_y, (float)g->list_w, (float)g->list_h };
     const Rect i = { (float)g->info_x, (float)g->info_y, (float)g->info_w, (float)g->info_h };
+    const Rect up = { (float)(g->win_x + 40), (float)(g->win_y + 33), 32.0f, 16.0f };
+    const Rect down = { (float)(g->win_x + 40), (float)(g->win_y + 143), 32.0f, 16.0f };
 
     *win = (int)rect_anchor(&w);
     *list = (int)rect_anchor(&l);
     *info = (int)rect_anchor(&i);
+    *arrow_up = (int)rect_anchor(&up);
+    *arrow_down = (int)rect_anchor(&down);
 }
 
 int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor, int* alpha)

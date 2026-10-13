@@ -1255,11 +1255,11 @@ def flow_facility(args):
         s = g.wait(14)
         check(menu(s)[1] == (slot0 + 1 - 2) % 7, 'and two notches up two back (%d)' % menu(s)[1])
         slot1 = menu(s)[1]
-        at(g, w[0] + 56, w[1] + 151, 6, anchor=manch(g.state)[0])
+        at(g, w[0] + 56, w[1] + 151, 6, anchor=manch(g.state)[4])
         g.click(1, hold=2)
         s = g.wait(20)
         check(menu(s)[1] == (slot1 + 1) % 7 and s.map_phase == 0x14, 'build window: a click on the arrow below shows the next one (%d -> %d)' % (slot1, menu(s)[1]))
-        at(g, w[0] + 56, w[1] + 41, 6, anchor=manch(g.state)[0])
+        at(g, w[0] + 56, w[1] + 41, 6, anchor=manch(g.state)[3])
         g.click(1, hold=2)
         s = g.wait(20)
         check(menu(s)[1] == slot1 and s.map_phase == 0x14, 'and the arrow above the previous one (%d)' % menu(s)[1])
@@ -1305,6 +1305,76 @@ def flow_facility(args):
         s = g.wait_until(lambda s: s.map_phase == 0 and mwin(s)[7] == 0, what='the base menu', max_frames=200)
         check(s.map_phase == 0, 'and out of the shop (phase %x)' % s.map_phase)
         print('[done] facility flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
+def flow_cards2(args):
+    """Team Make Up of the saved story game: a monster's info (mode 5, Y), the skill slots (mode 6, Z) and the skill card list (mode 7) by mouse."""
+    wide_shift(args)
+    g = begin(args, 'cards2', copy_from='m2save')
+    try:
+        mouse_load_game(g)
+        g.wait(200)
+        # the world map's A plate: ASSEMBLE TEAM
+        for _ in range(8):
+            if g.state.scene == 1:
+                break
+            click_plate(g, 424 + 60, 228 + 17)
+            g.wait(80)
+        s = g.state
+        check(s.scene == 1 and card(s)[0] == 0, 'the ASSEMBLE TEAM plate opens Team Make Up (scene %d, mode %d)' % (s.scene, card(s)[0]))
+        g.wait(60)
+        at(g, 304 + 36, 184 + 28, 2)
+        g.wait(8)
+        g.click(1, hold=2)
+        g.wait_until(lambda s: card(s)[0] == 3, what='the formation', max_frames=200)
+        g.wait(40)
+        # Z: ITEM -> mode 6, the slot's skills
+        shot(g, 'cards2_00_formation.png')
+        ok = click_prompt(g, 4)
+        s = g.wait(40)
+        print('[note] Z prompt clicked: %s, mode %d, prompts %s' % (ok, card(s)[0], prompts(s)))
+        if card(s)[0] == 6:
+            shot(g, 'cards2_01_skills.png')
+            for row in (2, 0, 1):
+                at(g, 317 + 100, 141 + 27 * row + 13, 2)
+                s = g.wait(8)
+                check(card(s)[7] == row, 'skill slots: the pointer over row %d selects it (row %d)' % (row, card(s)[7]))
+            g.click(1, hold=2)                                                   # A: the skill card list
+            s = g.wait_until(lambda s: card(s)[0] == 7, what='the skill card list', max_frames=100)
+            g.wait(40)
+            shot(g, 'cards2_02_list.png')
+            for row in (3, 0, 5):
+                at(g, 29 + 100, 29 + 27 * row + 13, 2)
+                s = g.wait(8)
+                check(card(s)[9] == row, 'skill card list: the pointer over row %d selects it (row %d)' % (row, card(s)[9]))
+            g.wheel(-2)
+            s = g.wait(8)
+            print('[note] the wheel in the skill list: first row %d' % card(s)[8])
+            g.click(3, hold=2)                                                   # B: back to the slots
+            s = g.wait_until(lambda s: card(s)[0] == 6, what='the slots', max_frames=100)
+            g.click(3, hold=2)                                                   # B: back to the formation
+            s = g.wait_until(lambda s: card(s)[0] == 3, what='the formation', max_frames=100)
+        # the grid and Y: a monster's info
+        at(g, 1 * 87 + 29 + 40, 346 + 40, 2)
+        g.wait(8)
+        g.click(1, hold=2)
+        g.wait_until(lambda s: card(s)[0] == 4, what='the grid', max_frames=100)
+        g.wait(40)
+        ok = click_prompt(g, 3)
+        s = g.wait(40)
+        print('[note] Y prompt clicked: %s, mode %d' % (ok, card(s)[0]))
+        if card(s)[0] == 5:
+            shot(g, 'cards2_03_info.png')
+            for row in (2, 1, 0):
+                at(g, 22 + 120, 254 + 28 * row + 16, 2)
+                s = g.wait(8)
+                check(card(s)[7] == row, 'monster info: the pointer over trait row %d selects it (row %d)' % (row, card(s)[7]))
+            g.click(3, hold=2)
+            s = g.wait_until(lambda s: card(s)[0] == 4, what='the grid', max_frames=100)
+            check(card(s)[0] == 4, 'a right click goes back to the grid')
+        print('[done] cards2 flow: %d failure(s)' % failures)
     finally:
         g.quit()
 
@@ -1428,6 +1498,7 @@ def flow_pause(args):
 def flow_battlecam(args):
     """The battle camera by mouse: in the command menu the wheel zooms (the main stick) and a middle drag steps the viewpoint (the D-pad); while a
     target is chosen a sideways drag steps the view; a click on a middle button that does not move is still Y."""
+    wide_shift(args)
     g = begin(args, 'battlecam')
     try:
         s = to_challenge_battle(g)
@@ -1497,26 +1568,26 @@ def flow_battlecam(args):
         shot(g, 'bcam_04_info.png')
         check(bphase(s) == 0x7D, 'battle: a middle click (Y: INFO) opens the monsters\' info (phase %x)' % bphase(s))
         for tile in (0, 2, 1):
-            at(g, tile * 87 + 29 + 40, 346 + 40, 2)
+            at(g, tile * 87 + 29 + 40, 346 + 40, 2, anchor=g.state.ints('binfo')[0])
             s = g.wait(14)
             check(s.ints('bat')[5] == tile, 'battle info: the pointer over monster tile %d selects it (%d)' % (tile, s.ints('bat')[5]))
         p0 = s.ints('bat')[8]
-        at(g, 295, 385, 2)
+        at(g, 295, 385, 2, anchor=g.state.ints('binfo')[3])
         g.click(1, hold=2)
         s = g.wait(14)
         check(s.ints('bat')[8] == (p0 + 1) % 3 and bphase(s) == 0x7D, 'battle info: the right arrow (R) turns the page (%d -> %d)' % (p0, s.ints('bat')[8]))
-        at(g, 17, 385, 2)
+        at(g, 17, 385, 2, anchor=g.state.ints('binfo')[2])
         g.click(1, hold=2)
         s = g.wait(14)
         check(s.ints('bat')[8] == p0, 'and the left arrow (L) back (%d)' % s.ints('bat')[8])
-        at(g, 1 * 87 + 29 + 40, 346 + 40, 2)
+        at(g, 1 * 87 + 29 + 40, 346 + 40, 2, anchor=g.state.ints('binfo')[0])
         g.wait(10)
         g.click(1, hold=2)                                                       # A: CHECK
         s = g.wait_until(lambda s: bphase(s) == 0x7E, what='the check page', max_frames=100)
         g.wait(40)
         shot(g, 'bcam_05_check.png')
         for row in (2, 1, 0):
-            at(g, 22 + 120, 254 + 28 * row + 16, 2)
+            at(g, 22 + 120, 254 + 28 * row + 16, 2, anchor=g.state.ints('binfo')[1])
             s = g.wait(14)
             check(s.ints('bat')[9] == row, 'battle info, check: the pointer over row %d selects it (%d)' % (row, s.ints('bat')[9]))
         g.click(3, hold=2)                                                       # B: back
@@ -1593,27 +1664,27 @@ def flow_unitlist(args):
         # the tabs: P, E, C
         for i in (1, 2, 0):
             x, y = tab(i)
-            at(g, x, y, 2, anchor=ta)
+            at(g, x, y, 2, anchor=mlist(g.state)[10])
             s = g.wait(4)
             check(selq(s)[1] == i and selq(s)[2] == 0, 'unit list: the pointer over tab %d selects it (side %d, unit %d)' % (i, selq(s)[1], selq(s)[2]))
         shot(g, 'ulist_01_tab.png')
         # the rows of the bases
         x, y = tab(2)
-        at(g, x, y, 2, anchor=ta)
+        at(g, x, y, 2, anchor=mlist(g.state)[10])
         g.wait(4)
         for i in (min(3, nn - 1), 0, 1):
             x, y = row(i)
-            at(g, x, y, 2, anchor=ra)
+            at(g, x, y, 2, anchor=mlist(g.state)[11])
             s = g.wait(4)
             check(selq(s)[1] == 2 and selq(s)[2] == i, 'unit list, bases: the pointer over row %d selects it (unit %d)' % (i, selq(s)[2]))
         # a row beyond the units is not selectable
         x, y = row(nn)
-        at(g, x, y, 2, anchor=ra)
+        at(g, x, y, 2, anchor=mlist(g.state)[11])
         s = g.wait(4)
         check(selq(s)[2] == 1, 'unit list: a row past the last unit is not selectable (unit %d)' % selq(s)[2])
         # a click on a tab selects it and presses nothing (the player's tab would start a move)
         x, y = tab(0)
-        at(g, x, y, 2, anchor=ta)
+        at(g, x, y, 2, anchor=mlist(g.state)[10])
         g.click(1, hold=2)
         s = g.wait(10)
         check(s.map_mode == 1 and s.map_phase == 0 and selq(s)[1] == 0, 'unit list: a click on the P tab only selects it (phase %d)' % s.map_phase)
@@ -1625,7 +1696,7 @@ def flow_unitlist(args):
         check(s.map_phase == 0, 'unit list: a click on the map behind does nothing (phase %d)' % s.map_phase)
         # a click on a player unit: where should it go? (A: the destination is chosen among the bases)
         x, y = row(0)
-        at(g, x, y, 2, anchor=ra)
+        at(g, x, y, 2, anchor=mlist(g.state)[11])
         g.click(1, hold=2)
         s = g.wait_until(lambda s: s.map_phase == 2, what='the destination choice', max_frames=100)
         s = g.wait(20)
@@ -1633,14 +1704,14 @@ def flow_unitlist(args):
         check(s.map_phase == 2 and selq(s)[1] == 2 and selq(s)[0] == 1, 'unit list: a click on a player unit asks for its destination (phase %d, side %d, queued %d)' % (s.map_phase, selq(s)[1], selq(s)[0]))
         # the tabs and rows work in the destination choice too
         x, y = tab(1)
-        at(g, x, y, 2, anchor=ta)
+        at(g, x, y, 2, anchor=mlist(g.state)[10])
         s = g.wait(4)
         check(selq(s)[1] == 1, 'unit list, destination: the pointer over the E tab selects the enemy units (side %d)' % selq(s)[1])
         x, y = tab(2)
-        at(g, x, y, 2, anchor=ta)
+        at(g, x, y, 2, anchor=mlist(g.state)[10])
         g.wait(4)
         x, y = row(1)
-        at(g, x, y, 2, anchor=ra)
+        at(g, x, y, 2, anchor=mlist(g.state)[11])
         s = g.wait(4)
         check(selq(s)[1] == 2 and selq(s)[2] == 1, 'and a base (unit %d)' % selq(s)[2])
         g.click(3, hold=2)                                                       # B: the destination choice is cancelled
@@ -1649,9 +1720,9 @@ def flow_unitlist(args):
 
         # the status window: the Y button (a middle click) on the selected unit
         x, y = tab(0)
-        at(g, x, y, 2, anchor=ta)
+        at(g, x, y, 2, anchor=mlist(g.state)[10])
         x, y = row(1)
-        at(g, x, y, 2, anchor=ra)
+        at(g, x, y, 2, anchor=mlist(g.state)[11])
         s = g.wait(4)
         check(selq(s)[1] == 0 and selq(s)[2] == 1, 'unit list: the pointer over the second player unit selects it (side %d, unit %d)' % (selq(s)[1], selq(s)[2]))
         g.mbtn(2, True)
@@ -1664,7 +1735,7 @@ def flow_unitlist(args):
         check(s.map_phase == 0xA, 'unit list: a middle click (Y) opens the unit\'s status window (phase %x)' % s.map_phase)
         # the list is still usable beside it: another unit, a click on a row presses nothing (A does nothing here)
         x, y = row(0)
-        at(g, x, y, 2, anchor=ra)
+        at(g, x, y, 2, anchor=mlist(g.state)[11])
         s = g.wait(4)
         check(selq(s)[2] == 0, 'unit list, status window: the pointer over unit 0 selects it (unit %d)' % selq(s)[2])
         g.click(1, hold=2)
@@ -1682,7 +1753,7 @@ def flow_unitlist(args):
         shot(g, 'ulist_04_monsters.png')
         sa = ml[12]
         for m in (2, 0, 1):
-            at(g, ml[5] + m * 87 + 15 + 38, ml[6] + ml[8] - 0x74 + 38, 2, anchor=sa)
+            at(g, ml[5] + m * 87 + 15 + 38, ml[6] + ml[8] - 0x74 + 38, 2, anchor=mlist(g.state)[12])
             s = g.wait(4)
             check(mlist(s)[9] == m, 'unit list, monsters: the pointer over monster tile %d selects it (stat_mon %d)' % (m, mlist(s)[9]))
         g.click(1, hold=2)
@@ -1748,7 +1819,7 @@ def flow_capture(args):
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
 FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge, 'hub': flow_hub, 'menus2': flow_menus2, 'info': flow_info,
-         'unitlist': flow_unitlist, 'battlecam': flow_battlecam, 'pause': flow_pause, 'mission1': flow_mission1, 'm2save': flow_m2save, 'facility': flow_facility}
+         'unitlist': flow_unitlist, 'battlecam': flow_battlecam, 'pause': flow_pause, 'mission1': flow_mission1, 'm2save': flow_m2save, 'facility': flow_facility, 'cards2': flow_cards2}
 OUR_CASTLE = story_play.OUR_CASTLE
 
 
