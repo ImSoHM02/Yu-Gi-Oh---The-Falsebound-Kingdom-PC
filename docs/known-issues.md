@@ -111,3 +111,13 @@ Other arenas at those sizes were probably affected the same way where scenery li
 - The two logos (top left and bottom right) are drawn by the console's battle demo too.
 - The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art (see the HD texture packs idea in `port/docs/tool-ideas.md`).
 
+## 2026-10-14: effect modules that save and restore the camera put it below the ground on PC (open, console comparison)
+
+**What happens.** `b111` and `b097` (started in the battle demo, arena 5 dusk) show, on PC, a close-up of the attacker followed by a camera **below the ground plane**: pale sky in the lower half of the picture, a dark
+horizon band, a tree trunk seen from underneath. On the console (Dolphin, same arena, same mission, the same module started at the same tick) the camera stays above the ground and the ground is drawn;
+the module's own picture (burst, dust trail, ring) is visible there. `b112` and `b138` look like the console on PC. The modules with the PC symptoms (`b047`, `b111`, `b148`, `b165`, here `b097`) are the ones that save the camera's
+eye and interest at init (`fn_800943E8`/`fn_80094298`) and write them back with a y offset at the end of a 10-tick shake (`fn_8009436C`/`fn_8009421C`): `b014`, `b047`, `b070`, `b097`, `b111`, `b127`, `b148`, `b165`, `b166`.
+**Not fixed, cause not proven**; details, evidence paths and the next step (print the camera pose at init, shake start and shake end) in `effects.md` "Console comparison". Not covered: `b049`, `b050`, `b113` on the console.
+
+**Not an issue (checked against the console):** the thin long shadows of staffs and spears on arena 1 by day are drawn by the console too; `b080` really is a faint glow (also on the console); `b097` and `b119`
+draw at tick 90 to 130 (the gallery shots at 12, 30 and 60 ticks miss it).

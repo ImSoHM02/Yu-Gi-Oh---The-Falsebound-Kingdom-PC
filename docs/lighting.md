@@ -276,3 +276,6 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
   the only caller of the camera push (`fn_80093F48`) is the event script draw, the title and intro frames of the story run are
   pixel-identical before and after the fix, and the Team Make Up menu sets its own lights (`unit_800C204C.c`) without the camera stack
   (not rerun on screen).
+* Long thin low-sun shadows (2026-10-14, Dolphin against PC, arena 1 by day with the same monsters, steered with `[OnFrame]` patches of the demo's random choices; `effects.md` "Console comparison"): the console draws thin
+  long shadow lines of staffs and spears as the PC does, and compact body shadows. One long wedge on PC (the purple mage at game frames 2490 and 2610) has no console picture at the same camera; probably the
+  shadow camera's rectangle following the monsters' spread, the game's own. Dusk arena 5 matched earlier. Not a PC bug as far as compared.
