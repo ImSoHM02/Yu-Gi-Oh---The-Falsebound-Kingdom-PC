@@ -74,6 +74,8 @@ typedef struct PortModUi {
     int enabled;
     int whole_files;        /* files the mod provides (accepted) */
     int records;            /* records the mod provides (accepted) */
+    int data_edits;         /* data edits (members of the game's tables) the mod provides (accepted, stage 2) */
+    int text_edits;         /* text messages the mod provides (accepted) */
     int refused;            /* files refused */
     int warnings;
     int winning;            /* entries (files and records) of this mod that win over other mods */
@@ -106,6 +108,8 @@ typedef struct PortModIndexInfo {
     int active_mods;     /* enabled mods */
     int whole_files;     /* whole-file overrides that win */
     int records;         /* record overrides that win */
+    int data_edits;      /* table member edits that win */
+    int text_edits;      /* text message edits that win */
     int conflicts;       /* places where two mods override the same file or record */
     int refused;         /* files refused while scanning (all mods, enabled or not) */
 } PortModIndexInfo;

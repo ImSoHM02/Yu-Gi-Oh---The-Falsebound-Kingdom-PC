@@ -19,6 +19,10 @@ int port_fs_canonical(const char* path, char* out, size_t size);
  * to the root is not inside it. */
 int port_fs_within(const char* root, const char* path);
 
+/* Runs fn(arg) and returns 1, or returns 0 when it raised a hardware exception (an access violation: Windows only; elsewhere
+ * the call is unguarded and always returns 1). The scan runs the archive and texture converters on untrusted files through it. */
+int port_fs_guarded_call(void (*fn)(void*), void* arg);
+
 /* Self test helpers: a directory link (a junction or symbolic link) at `link` pointing to the directory `target`; 1 on
  * success (it can need privileges); a scratch directory in the system's temp folder; removal of a tree. */
 int port_fs_make_dir_link(const char* link, const char* target);

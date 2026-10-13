@@ -24,9 +24,12 @@
 #include <aurora/dvd.h>
 #include <game/thp.h>
 
+#include "port_data_tables.h"
 #include "port_debug.h"
+#include "port_mods_data.h"
 #include "port_mods_fs.h"
 #include "port_mods_layouts.h"
+#include "port_mods_validate.h"
 #include "port_settings.h"
 
 #define MAX_MODS 128
@@ -128,6 +131,8 @@ typedef struct PortMod {
     ModMsg msgs[MOD_MSG_MAX];
     int n_msgs;
     int whole, records, refused, warned;
+    PortModData* data;           /* the checked edits of data/*.toml, or NULL (stage 2) */
+    int data_fields, data_text;  /* how many of them (members of tables, text messages) */
 } PortMod;
 
 struct PortModScan {
@@ -176,6 +181,7 @@ struct PortModIndex {
     int enabled;
     int installed;
     unsigned scan_serial;
+    PortDataSet* data;       /* the merged data edits of the enabled mods */
 };
 
 /* ---- statistics ---------------------------------------------------------------------------------------------------- */
@@ -350,19 +356,6 @@ static int entry_cmp(const void* a, const void* b)
     return strcmp(x->rel, y->rel);
 }
 
-/* The first bytes of a loose file, for the plausibility warnings. */
-static size_t peek_file(const char* path, void* buf, size_t n)
-{
-    SDL_IOStream* io = SDL_IOFromFile(path, "rb");
-    size_t got = 0;
-
-    if (io != NULL) {
-        got = SDL_ReadIO(io, buf, n);
-        SDL_CloseIO(io);
-    }
-    return got;
-}
-
 /* ---- movie files ------------------------------------------------------------------------------------------------------
  * The movie player (src/game/thp.c) trusts its file: it carves the three picture planes, 20 frame buffers and 6 audio buffers
  * out of the game arena behind the MoviePlayer at MOVIE_ARENA_OFFSET with sizes from the file's header (thp.c:415-445), reads
@@ -490,6 +483,56 @@ out:
     return ok;
 }
 
+/* A whole file that replaces an archive (Texture/SYSTEM.MRG, Model/BATTLE03.MRG, ...): every model or texture record in it goes through
+ * the same checks as a loose record, so a damaged one is found at scan time. Records that start with a zero word are empty slots. Files
+ * over 64 MB (MONSTER.MRG is 93 MB) are not read at scan time. Returns 0 and the reason in `why` for the first record that fails. */
+static int check_archive_file(const char* full, uint64_t size, const PortArchiveLayout* l, char* why, size_t why_size)
+{
+    SDL_IOStream* io;
+    uint32_t i;
+    int ok = 1;
+
+    if (size > (64u << 20) || (l->kind != PORT_REC_HSD && l->kind != PORT_REC_TPL)) {
+        return 1;
+    }
+    io = SDL_IOFromFile(full, "rb");
+    if (io == NULL) {
+        return 1;
+    }
+    for (i = 0; i < l->count && ok; i++) {
+        uint32_t start, room;
+        uint8_t* buf;
+        size_t n;
+        PortRecordCheck chk;
+
+        if (!port_layout_span(l, i, &start, &room) || room == 0 || start >= size) {
+            continue;
+        }
+        n = (size_t)(size - start < room ? size - start : room);
+        buf = (uint8_t*)xrealloc(NULL, n + 16);
+        if (SDL_SeekIO(io, (Sint64)start, SDL_IO_SEEK_SET) < 0 || SDL_ReadIO(io, buf, n) != n) {
+            free(buf);
+            break;
+        }
+        if (n >= 4 && (buf[0] | buf[1] | buf[2] | buf[3]) == 0) {
+            free(buf); /* an empty slot */
+            continue;
+        }
+        if (l->kind == PORT_REC_HSD) {
+            port_mods_check_hsd(buf, n, room, &chk);
+        } else {
+            port_mods_check_tpl(buf, n, room, &chk);
+        }
+        free(buf);
+        if (!chk.ok) {
+            snprintf(why, why_size, "record %u of %s: %s", i, l->path, chk.text);
+            ok = 0;
+        }
+    }
+    SDL_CloseIO(io);
+    return ok;
+}
+
 static void add_file(WalkCtx* c, const char* full, uint64_t size)
 {
     PortMod* m = c->mod;
@@ -571,24 +614,35 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
                     (unsigned long long)size, index, layout->path, room, layout->source);
             return;
         }
-        {
-            uint8_t head[8];
-            size_t got = peek_file(full, head, sizeof(head));
+        if (layout->kind == PORT_REC_HSD || layout->kind == PORT_REC_TPL) {
+            /* the inside of the record: the port's own converters run on it as the game's read would deliver it, so a file they cannot
+             * convert is refused now instead of failing in the game (port_mods_validate.c) */
+            size_t n = 0;
+            void* bytes;
+            PortRecordCheck chk;
 
+            if (size == 0) {
+                mod_msg(m, 2, "files/%s: the file is empty", rel);
+                return;
+            }
+            bytes = SDL_LoadFile(full, &n);
+            if (bytes == NULL || n != (size_t)size) {
+                SDL_free(bytes);
+                mod_msg(m, 2, "files/%s: cannot read the file (or it changed while scanning)", rel);
+                return;
+            }
             if (layout->kind == PORT_REC_HSD) {
-                uint32_t word = got >= 4 ? ((uint32_t)head[0] << 24) | ((uint32_t)head[1] << 16) | ((uint32_t)head[2] << 8) | head[3] : 0;
-
-                if (size < 0x20) {
-                    mod_msg(m, 1, "files/%s: %llu bytes is too small for a model archive (the game ignores a record under 0x20 bytes)",
-                            rel, (unsigned long long)size);
-                } else if (word > size) {
-                    mod_msg(m, 1, "files/%s: the archive's size word 0x%X is larger than the file (%llu bytes): it will not parse", rel,
-                            word, (unsigned long long)size);
-                }
-            } else if (layout->kind == PORT_REC_TPL) {
-                if (got < 4 || head[0] != 0x00 || head[1] != 0x20 || head[2] != 0xAF || head[3] != 0x30) {
-                    mod_msg(m, 1, "files/%s: does not start with the TPL magic 0x0020AF30", rel);
-                }
+                port_mods_check_hsd((const uint8_t*)bytes, n, room, &chk);
+            } else {
+                port_mods_check_tpl((const uint8_t*)bytes, n, room, &chk);
+            }
+            SDL_free(bytes);
+            if (!chk.ok) {
+                mod_msg(m, 2, "files/%s: refused %s: %s", rel, layout->kind == PORT_REC_HSD ? "model archive" : "texture", chk.text);
+                return;
+            }
+            if (chk.warning) {
+                mod_msg(m, 1, "files/%s: %s", rel, chk.text);
             }
         }
         if (index >= layout->count) {
@@ -635,6 +689,15 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
             }
         } else {
             mod_msg(m, 0, "files/%s: not a file the game reads (yet); it is added to the disc under that name", rel);
+        }
+        {
+            const PortArchiveLayout* whole = port_layout_find(key);
+            char why[360];
+
+            if (whole != NULL && !check_archive_file(full, size, whole, why, sizeof(why))) {
+                mod_msg(m, 2, "files/%s: refused: %s", rel, why);
+                return;
+            }
         }
         if (port_glob_match("movie/*.thp", key)) {
             char why[256];
@@ -716,6 +779,11 @@ static SDL_EnumerationResult SDLCALL walk_cb(void* ud, const char* dirname, cons
     return SDL_ENUM_CONTINUE;
 }
 
+static void data_msg(void* user, int level, const char* text)
+{
+    mod_msg((PortMod*)user, level, "%s", text);
+}
+
 static void scan_mod(PortMod* m)
 {
     WalkCtx c;
@@ -730,9 +798,15 @@ static void scan_mod(PortMod* m)
     if (m->title[0] == '\0') {
         copy_str(m->title, sizeof(m->title), m->name);
     }
+    m->data = port_moddata_scan(m->path, data_msg, m);
+    if (m->data != NULL) {
+        port_moddata_counts(m->data, &m->data_fields, &m->data_text);
+    }
     snprintf(files, sizeof(files), "%s/files", m->path);
     if (!SDL_GetPathInfo(files, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
-        mod_msg(m, 1, "no files folder (%s): the mod has nothing to load", files);
+        if (m->data == NULL) {
+            mod_msg(m, 1, "no files or data folder (%s): the mod has nothing to load", m->path);
+        }
         return;
     }
     if (!port_fs_canonical(m->path, mod_canon, sizeof(mod_canon)) || !port_fs_canonical(files, files_canon, sizeof(files_canon))) {
@@ -859,6 +933,7 @@ void port_mods_scan_free(PortModScan* s)
             free(s->mods[i].entries[j].rel);
         }
         free(s->mods[i].entries);
+        port_moddata_free(s->mods[i].data);
     }
     free(s->mods);
     free(s);
@@ -919,6 +994,11 @@ static void add_conflict(PortModIndex* idx, const char* fmt, ...)
     va_end(ap);
     GROW(idx->conflicts, idx->n_conflicts, idx->cap_conflicts);
     idx->conflicts[idx->n_conflicts++] = xstrdup(text);
+}
+
+static void data_conflict(void* user, const char* line)
+{
+    add_conflict((PortModIndex*)user, "%s", line);
 }
 
 static IdxArchive* find_archive(PortModIndex* idx, const char* key)
@@ -1078,6 +1158,18 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
             }
         }
     }
+    /* data edits (stage 2): merged in load order, a later mod replaces an earlier one's edit of the same member or message */
+    idx->data = port_dataset_new();
+    for (i = 0; i < idx->n_mods; i++) {
+        const PortMod* m = &scan->mods[idx->mod_scan[i]];
+
+        if (idx->mod_enabled[i] && m->data != NULL) {
+            port_dataset_add_mod(idx->data, m->data, idx->mod_name[i], i, data_conflict, idx);
+        }
+    }
+    for (i = 0; i < idx->n_mods; i++) {
+        idx->win[i] += port_dataset_wins(idx->data, i);
+    }
     /* drop archives that ended with no record, sort the others, find the length they need */
     for (i = 0, k = 0; i < idx->n_arch; i++) {
         IdxArchive* a = &idx->arch[i];
@@ -1125,6 +1217,7 @@ void port_mods_index_free(PortModIndex* idx)
         free(idx->conflicts[i]);
     }
     free(idx->conflicts);
+    port_dataset_free(idx->data);
     free(idx->whole);
     free(idx->arch);
     free(idx->mod_name);
@@ -1148,6 +1241,7 @@ void port_mods_index_info(const PortModIndex* idx, PortModIndexInfo* out)
     for (i = 0; i < idx->n_arch; i++) {
         records += idx->arch[i].n;
     }
+    port_dataset_counts(idx->data, &out->data_edits, &out->text_edits);
     out->mods = idx->n_mods;
     out->active_mods = active;
     out->whole_files = idx->n_whole;
@@ -1409,6 +1503,7 @@ void port_mods_install(PortModIndex* idx)
     if (idx != NULL) {
         idx->installed = 1;
     }
+    port_dataset_install(idx != NULL ? idx->data : NULL); /* the tables and the text bank: originals plus the data edits */
 }
 
 /* ---- settings and start-up ----------------------------------------------------------------------------------------- */
@@ -1492,8 +1587,8 @@ static void log_summary(const PortModIndex* idx, const char* dir)
         printf("[mods] no mods in %s\n", dir);
         return;
     }
-    printf("[mods] %d mod(s) in %s: %d enabled; %d whole-file override(s), %d record override(s), %d conflict(s), %d refused\n",
-           info.mods, dir, info.active_mods, info.whole_files, info.records, info.conflicts, info.refused);
+    printf("[mods] %d mod(s) in %s: %d enabled; %d whole-file override(s), %d record override(s), %d data edit(s), %d text edit(s), %d conflict(s), %d refused\n",
+           info.mods, dir, info.active_mods, info.whole_files, info.records, info.data_edits, info.text_edits, info.conflicts, info.refused);
     for (i = 0; i < idx->n_conflicts; i++) {
         printf("[mods] conflict: %s\n", idx->conflicts[i]);
     }
@@ -1527,6 +1622,7 @@ static void apply_settings(void)
 void port_mods_init(int selftest)
 {
     port_debug(PORT_DBG_TRACE_MODS); /* the first read of a switch reads the environment: do it on this thread */
+    port_data_tables_init();        /* the writable copies of the game's tables and text bank, before anything reads them */
     register_callbacks();
     if (selftest) {
         printf("[mods] self test run: the mods folder is not read\n");
@@ -1581,6 +1677,8 @@ static void fill_ui(const PortMod* m, PortModUi* out)
     out->enabled = 1;
     out->whole_files = m->whole;
     out->records = m->records;
+    out->data_edits = m->data_fields;
+    out->text_edits = m->data_text;
     out->refused = m->refused;
     out->warnings = m->warned;
     out->messages = m->n_msgs;

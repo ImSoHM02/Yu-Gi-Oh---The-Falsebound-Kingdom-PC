@@ -41,6 +41,10 @@ static void check(int ok, const char* what)
 
 static char g_tmp[560];
 
+/* valid synthetic records (port_selftest_moddata.c): a TPL texture (96 bytes) and an HSD model archive, for the mods whose records the scan now opens */
+static uint8_t g_tpl[128], g_hsd[512];
+static size_t g_tpl_n, g_hsd_n;
+
 /* ---- scratch files ------------------------------------------------------------------------------------------------- */
 
 static void put_file(const char* rel, const void* data, size_t n)
@@ -63,6 +67,16 @@ static void put_file(const char* rel, const void* data, size_t n)
         }
         SDL_CloseIO(io);
     }
+}
+
+/* a valid record padded with zeros to `total` bytes (the way the disc's records are) */
+static void put_padded(const char* rel, const uint8_t* rec, size_t n, size_t total)
+{
+    uint8_t* b = (uint8_t*)calloc(total, 1);
+
+    memcpy(b, rec, n);
+    put_file(rel, b, total);
+    free(b);
 }
 
 /* n bytes: seed, seed + 1, ... */
@@ -267,17 +281,16 @@ static void write_mods(void)
     put_pattern("mods/caps/files/icon/card_y.bin", 0x4001, 1);
     put_pattern("mods/caps/files/icon/card_s.bin", 0x4000, 1);
     put_pattern("mods/caps/files/Model/BATTLE00.MRG/008.dat", 0x40, 1);   /* an empty table slot */
-    put_pattern("mods/caps/files/Model/BATTLE00.MRG/000.dat", 0xC440, 1); /* exactly the room */
+    put_padded("mods/caps/files/Model/BATTLE00.MRG/000.dat", g_hsd, g_hsd_n, 0xC440); /* a model archive filling exactly the room */
     put_pattern("mods/caps/files/Model/BATTLE01.MRG/000.dat", 0x2A4C1, 1); /* one byte too many */
     put_pattern("mods/caps/files/Model/MONSTER.MRG/300.dat", 0x40, 1);    /* past the last record */
     put_pattern("mods/caps/files/Model/MONSTER.MRG/042.dat", 0x80001, 1); /* one byte too many */
+    put_file("mods/caps/files/Model/MONSTER.MRG/043.dat", g_hsd, g_hsd_n); /* a model archive */
     memset(buf, 0, sizeof(buf));
-    be32(buf, 0x100);
-    put_file("mods/caps/files/Model/MONSTER.MRG/043.dat", buf, 0x100); /* a plausible archive */
     be32(buf, 0x9999);
-    put_file("mods/caps/files/Model/MONSTER.MRG/044.dat", buf, 0x100); /* a size word larger than the file: a warning */
-    put_pattern("mods/caps/files/Texture/PICTURE.MRG/187.dat", 0x1240, 1);
-    put_pattern("mods/caps/files/Texture/PICTURE.MRG/188.dat", 0x1240, 1);
+    put_file("mods/caps/files/Model/MONSTER.MRG/044.dat", buf, 0x100); /* a size word larger than the file, no tables: refused (the inside of the record is checked) */
+    put_padded("mods/caps/files/Texture/PICTURE.MRG/187.dat", g_tpl, g_tpl_n, 0x1240);
+    put_padded("mods/caps/files/Texture/PICTURE.MRG/188.dat", g_tpl, g_tpl_n, 0x1240);
     put_pattern("mods/caps/files/Texture/PICTURE.MRG/256.dat", 0x1240, 1);
 
     /* folders that are not mods */
@@ -410,7 +423,8 @@ static void test_scan_and_order(void)
     check(m.records == 1 && m.refused == 1 && has_message(scan, t, 2, "no room"), "tabber: the offset table's empty slot (record 1) is refused, record 3 fits");
 
     port_mods_scan_get(scan, c, &m);
-    check(m.whole_files == 4 && m.records == 5 && m.refused == 10, "caps: 4 whole files and 5 records accepted, 10 refused (sizes, code module, no room, past the last record)");
+    check(m.whole_files == 4 && m.records == 4 && m.refused == 11 && m.warnings == 0,
+          "caps: 4 whole files and 4 records accepted, 11 refused (sizes, code module, no room, past the last record, a record that is not a model archive)");
     check(has_message(scan, c, 2, "y01.lsc") && has_message(scan, c, 2, "map000_map_000.dat") && has_message(scan, c, 2, "map002w.dat"),
           "caps: scripts, terrain and world map files must have the layout's exact size");
     check(has_message(scan, c, 2, "effect/B_MODULE.MRG") && has_message(scan, c, 2, "code"), "caps: the effect module archive is refused as code");
@@ -418,7 +432,7 @@ static void test_scan_and_order(void)
           "caps: the banner over its buffer, an empty table slot and a record over its room are refused");
     check(has_message(scan, c, 2, "MONSTER.MRG/300.dat") && has_message(scan, c, 2, "MONSTER.MRG/042.dat") && has_message(scan, c, 2, "PICTURE.MRG/256.dat"),
           "caps: MONSTER record 300 and PICTURE record 256 are past the last index; MONSTER record 42 with 0x80001 bytes is over its 0x80000");
-    check(has_message(scan, c, 1, "MONSTER.MRG/044.dat"), "caps: a model whose size word is larger than the file gets a warning");
+    check(has_message(scan, c, 2, "MONSTER.MRG/044.dat") && has_message(scan, c, 2, "refused model archive"), "caps: a model record that does not convert is refused, with the reason");
 
     port_mods_scan_get(scan, l, &m);
     if (m.whole_files == 1 && m.refused == 0) {
@@ -561,6 +575,14 @@ static int same_bytes(const void* a, const void* b, size_t n)
     return memcmp(a, b, n) == 0;
 }
 
+/* Bytes [offset, offset + size) of a file of the real disc, through the game's loader (the mods that are installed apply). 1 on success. */
+int port_selftest_disc_read(const char* path, uint32_t offset, void* dest, uint32_t size)
+{
+    Load l;
+
+    return load(path, 0x30000077, dest, (s32)size, (s32)offset, &l) && l.size == (s32)size;
+}
+
 static void test_loader(void)
 {
     char dir[700];
@@ -582,11 +604,11 @@ static void test_loader(void)
         be32(world_file + i * 4, bits);
     }
     put_file("real/mods/real1/files/MAP000W.DAT", world_file, sizeof(world_file));
-    put_pattern("real/mods/real1/files/Texture/MINIMAP.MRG/002.tpl", 100, 0xA5);
-    put_pattern("real/mods/real1/files/Texture/EFFECT.MRG", 300000, 0x11);
+    put_file("real/mods/real1/files/Texture/MINIMAP.MRG/002.tpl", g_tpl, g_tpl_n);
+    put_pattern("real/mods/real1/files/opening.bnr", 300000, 0x11);
     put_pattern("real/mods/real1/files/sd_intr/SECTL.MRG/250.bin", 0x40, 0x5A);
     put_pattern("real/mods/real1/files/selftest/new.bin", 123, 0x42);
-    put_pattern("real/mods/real2/files/Texture/EFFECT.MRG", 1000, 0x33);
+    put_pattern("real/mods/real2/files/opening.bnr", 1000, 0x33);
     snprintf(dir, sizeof(dir), "%s/real/mods", g_tmp);
     scan = port_mods_scan(dir);
     check(port_mods_scan_count(scan) == 2, "loader: two synthetic mods for the real disc");
@@ -601,13 +623,13 @@ static void test_loader(void)
         memcpy(world0, ld.dest, 1236);
         game_free(ld.dest);
         check(load("Texture/MINIMAP.MRG", 0x30000001, min0, 0x36C0, 0x1240, &ld), "loader: records 1..3 of MINIMAP.MRG from the disc");
-        check(load("Texture/EFFECT.MRG", 0x30000003, NULL, -1, 0, &ld), "loader: EFFECT.MRG from the disc");
+        check(load("opening.bnr", 0x30000003, NULL, -1, 0, &ld), "loader: opening.bnr from the disc");
         eff_len0 = ld.size;
         game_free(ld.dest);
-        check(eff_len0 == 212864, "loader: EFFECT.MRG has 212864 bytes on the disc");
+        check(eff_len0 == 6496, "loader: opening.bnr has 6496 bytes on the disc");
     }
 
-    /* mods installed: real1, then real2 (the later one; it shrinks EFFECT.MRG) */
+    /* mods installed: real1, then real2 (the later one; it shrinks opening.bnr) */
     idx = port_mods_resolve(scan, "real1|real2", "", 1);
     port_mods_stats(&st0);
     port_mods_install(idx);
@@ -634,19 +656,19 @@ static void test_loader(void)
         game_free(ld.dest);
     }
 
-    /* a size change: EFFECT.MRG is 1000 bytes (real1 gives 300000, real2 is later and wins) */
+    /* a size change: opening.bnr is 1000 bytes (real1 gives 300000, real2 is later and wins) */
     {
         Load ld;
 
-        check(port_mods_live_whole_size("Texture/EFFECT.MRG") == 1000, "whole file: the later mod's EFFECT.MRG wins (1000 bytes)");
-        check(load("Texture/EFFECT.MRG", 0x30000003, NULL, -1, 0, &ld) && ld.size == 1000 && bytes_are((uint8_t*)ld.dest, 1000, 0x33),
+        check(port_mods_live_whole_size("opening.bnr") == 1000, "whole file: the later mod's opening.bnr wins (1000 bytes)");
+        check(load("opening.bnr", 0x30000003, NULL, -1, 0, &ld) && ld.size == 1000 && bytes_are((uint8_t*)ld.dest, 1000, 0x33),
               "whole file: a smaller replacement - the game sees 1000 bytes and reads the mod's content");
         game_free(ld.dest);
         {
             uint8_t part[64];
 
             memset(part, 0xEE, sizeof(part));
-            check(load("Texture/EFFECT.MRG", 0x30000004, part, 64, 960, &ld) && ld.size == 64 && bytes_are(part, 40, (uint8_t)(0x33 + 960)) && zeros(part + 40, 24),
+            check(load("opening.bnr", 0x30000004, part, 64, 960, &ld) && ld.size == 64 && bytes_are(part, 40, (uint8_t)(0x33 + 960)) && zeros(part + 40, 24),
                   "whole file: a read that runs past the new end is cut at the new length and zero filled");
         }
     }
@@ -658,12 +680,12 @@ static void test_loader(void)
         uint8_t* big;
         uint8_t part[200];
 
-        check(load("Texture/EFFECT.MRG", 0x30000003, NULL, -1, 0, &ld) && ld.size == 300000, "whole file: a larger replacement - the game sees 300000 bytes (the disc's file has 212864)");
+        check(load("opening.bnr", 0x30000003, NULL, -1, 0, &ld) && ld.size == 300000, "whole file: a larger replacement - the game sees 300000 bytes (the disc's file has 6496)");
         big = (uint8_t*)ld.dest;
         check(bytes_are(big, 256, 0x11) && big[299999] == (uint8_t)(0x11 + 299999), "whole file: the first and the last byte of the larger file are the mod's");
         game_free(ld.dest);
         memset(part, 0xEE, sizeof(part));
-        check(load("Texture/EFFECT.MRG", 0x30000004, part, 200, 250000, &ld) && ld.size == 200 && bytes_are(part, 200, (uint8_t)(0x11 + 250000)),
+        check(load("opening.bnr", 0x30000004, part, 200, 250000, &ld) && ld.size == 200 && bytes_are(part, 200, (uint8_t)(0x11 + 250000)),
               "whole file: a read at offset 250000, past the end of the disc's file, is served from the mod");
     }
 
@@ -674,16 +696,16 @@ static void test_loader(void)
         min = (uint8_t*)malloc(0x36C0);
         rec = (uint8_t*)malloc(0x1240);
         check(load("Texture/MINIMAP.MRG", 0x30000002, rec, 0x1240, 2 * 0x1240, &ld), "record: record 2 of MINIMAP.MRG is read through the loader");
-        check(bytes_are(rec, 100, 0xA5) && zeros(rec + 100, 0x1240 - 100), "record: the mod's 100 bytes, then zeros up to the end of the 0x1240-byte record");
+        check(memcmp(rec, g_tpl, g_tpl_n) == 0 && zeros(rec + g_tpl_n, 0x1240 - g_tpl_n), "record: the mod's bytes, then zeros up to the end of the 0x1240-byte record");
         check(load("Texture/MINIMAP.MRG", 0x30000001, min, 0x36C0, 0x1240, &ld), "record: records 1 to 3 in one read");
-        check(same_bytes(min, min0, 0x1240) && bytes_are(min + 0x1240, 100, 0xA5) && zeros(min + 0x1240 + 100, 0x1240 - 100) &&
+        check(same_bytes(min, min0, 0x1240) && memcmp(min + 0x1240, g_tpl, g_tpl_n) == 0 && zeros(min + 0x1240 + g_tpl_n, 0x1240 - g_tpl_n) &&
                   same_bytes(min + 0x2480, min0 + 0x2480, 0x1240),
               "record: a read over three records - the disc's record 1, the mod's record 2, the disc's record 3");
         {
             uint8_t* part = (uint8_t*)malloc(0x2480);
 
             check(load("Texture/MINIMAP.MRG", 0x30000005, part, 0x2480, 0x1240 + 0x1200, &ld), "record: a read that starts in the tail of record 1 and ends inside record 3");
-            check(same_bytes(part, min0 + 0x1200, 0x40) && bytes_are(part + 0x40, 100, 0xA5) && zeros(part + 0x40 + 100, 0x1240 - 100) &&
+            check(same_bytes(part, min0 + 0x1200, 0x40) && memcmp(part + 0x40, g_tpl, g_tpl_n) == 0 && zeros(part + 0x40 + g_tpl_n, 0x1240 - g_tpl_n) &&
                       same_bytes(part + 0x40 + 0x1240, min0 + 0x2480, 0x2480 - 0x40 - 0x1240),
                   "record: the straddling read has the disc's bytes before and after record 2 and the mod's inside it");
             free(part);
@@ -733,7 +755,7 @@ static void test_loader(void)
         game_free(ld.dest);
         check(same_bytes(world, world0, 1236), "uninstall: MAP000W.DAT is the disc's again, byte for byte");
         check(load("Texture/MINIMAP.MRG", 0x30000001, min, 0x36C0, 0x1240, &ld) && same_bytes(min, min0, 0x36C0), "uninstall: MINIMAP.MRG records 1..3 are the disc's again");
-        check(load("Texture/EFFECT.MRG", 0x30000003, NULL, -1, 0, &ld) && ld.size == 212864, "uninstall: EFFECT.MRG has the disc's length again");
+        check(load("opening.bnr", 0x30000003, NULL, -1, 0, &ld) && ld.size == 6496, "uninstall: opening.bnr has the disc's length again");
         game_free(ld.dest);
         check(load("sd_intr/SECTL.MRG", 0x20000001, NULL, -1, 0, &ld) && ld.size == 0xF800, "uninstall: SECTL.MRG has the disc's length again");
         game_free(ld.dest);
@@ -932,6 +954,8 @@ int port_selftest_mods(void)
     char tmp[300];
 
     failures = 0;
+    g_tpl_n = port_selftest_synth_tpl(g_tpl, sizeof(g_tpl));
+    g_hsd_n = port_selftest_synth_hsd(g_hsd, sizeof(g_hsd));
     if (!port_fs_temp_dir(tmp, sizeof(tmp))) {
         check(0, "mods: no temp folder");
         return failures;

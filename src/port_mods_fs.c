@@ -285,3 +285,23 @@ void port_fs_remove_tree(const char* path)
     rmdir(path);
 }
 #endif
+
+/* ---- guarded call ------------------------------------------------------------------------------------------------- */
+
+#ifdef _WIN32
+int port_fs_guarded_call(void (*fn)(void*), void* arg)
+{
+    __try {
+        fn(arg);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return 1;
+}
+#else
+int port_fs_guarded_call(void (*fn)(void*), void* arg)
+{
+    fn(arg); /* no guard on this platform: a damaged file that the converter cannot handle is not caught */
+    return 1;
+}
+#endif

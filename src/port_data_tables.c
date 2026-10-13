@@ -1,0 +1,1187 @@
+/*
+ * The game's static data tables, writable on the host, and the typed edits that data mods make to them
+ * (port_data_tables.h, port/docs/mods.md "Stage 2").
+ *
+ * Contents:
+ *   - the writable tables the game reads (`lbl_80175540` and the others), copies of card_tables.c's originals, which the
+ *     port builds under `port_rom_*` names (port/CMakeLists.txt);
+ *   - "Host layout": the rebuild of the members that card_tables.c fills with the console's byte order;
+ *   - the field tables: one row per member of MonsterDef, MarshalDef, SkillDef, GrowthRec, ArenaDef and StageDef, named like
+ *     the decomp's members, with the type and the range a value must have;
+ *   - the resolver (section + key + value -> checked edits), the writer, and the dump.
+ *
+ * A name in a mod file is a path through these tables: `[monster.42]` selects element 42, `trait.1.kind` descends into
+ * member trait, element 1, member kind. A member that is an array takes an index (`aff.1 = 5`) or a whole array
+ * (`aff = [1, 2, 3]`).
+ */
+#include "port_data_tables.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <game/card.h>
+#include <game/scene_def.h>
+
+#include "port_events.h"
+#include "port_text.h"
+
+/* ---- the originals (card_tables.c, definitions renamed) and the writable copies ------------------------------------------ */
+
+extern const ArenaDef port_rom_arenas[ARENA_DEF_COUNT];
+extern const StageTable port_rom_stages;
+extern const MonsterDef port_rom_monsters[MONSTER_COUNT];
+extern const MarshalDef port_rom_marshals[MARSHAL_COUNT];
+extern const u16 port_rom_exp[100];
+extern const GrowthRec port_rom_growth[12 * 20];
+extern const u8 port_rom_marshal_growth[10][3];
+extern const u16 port_rom_affinity[3][11][5];
+extern const u8 port_rom_affinity_thresholds[5];
+extern const SkillDef port_rom_skills[SKILL_COUNT];
+extern const char* const port_rom_skill_names[SKILL_COUNT];
+extern const u16 port_rom_card_numbers[0xBC];
+
+ArenaDef lbl_8015B230[ARENA_DEF_COUNT];
+StageTable lbl_80167170;
+MonsterDef lbl_80175540[MONSTER_COUNT];
+MarshalDef lbl_80177F9E[MARSHAL_COUNT];
+u16 lbl_801781D8[100];
+GrowthRec lbl_801782A0[12 * 20];
+u8 lbl_80178750[10][3];
+u16 lbl_8017876E[3][11][5];
+u8 lbl_801788B8[5];
+SkillDef lbl_801788BE[SKILL_COUNT];
+const char* lbl_80178C14[SKILL_COUNT];
+u16 lbl_80179092[0xBC];
+
+static int g_tables_ready;
+static int g_fix_enabled = 1;
+
+int port_data_tables_fix_enabled(void)
+{
+    return g_fix_enabled;
+}
+
+/*
+ * Host layout. card_tables.c writes most members by name, which gives them the host's byte and bit order. A few it writes
+ * as the console's bytes, through the first member of a union: the 12-bit effect module of a monster's special attack
+ * (MonsterDef.fxm: two bytes, big-endian, module in the top 12 bits), the 16-bit values inside MonsterDef's 20-byte block
+ * (anim_win, pas.value, fx.eff_val, fx.eff_val2) and the trait values (the bytes of the union's first member b.unk2,
+ * b.unk3), and SkillDef.fxm (a 16-bit number whose top 12 bits are the module). On the console that reads right (big-endian,
+ * bit-fields from the top); on the host every one of them read byte-swapped or from the wrong bits (monster 0: fx_module 0xFF
+ * where the console has 0xFFF = none, an attack bonus of 45060 where the console has 1200). This rebuilds them once per
+ * reset, from the originals, in the host's order. PORT_TABLE_FIX=0 skips it (to compare against the old behaviour).
+ */
+static void swap16_at(uint8_t* p)
+{
+    uint8_t t = p[0];
+
+    p[0] = p[1];
+    p[1] = t;
+}
+
+static void fix_monster(MonsterDef* d)
+{
+    uint8_t* b = (uint8_t*)d;
+    uint16_t v = (uint16_t)((b[0x0C] << 8) | b[0x0D]);
+    int i;
+
+    d->fxm.w.fx_module = (uint16_t)(v >> 4);
+    d->fxm.w.unkC_lo = (uint16_t)(v & 0xF);
+    for (i = 0; i < 4; i++) {
+        swap16_at(b + 0x1A + 2 * i); /* anim_win[2][2] */
+    }
+    swap16_at(b + 0x24); /* pas.value */
+    swap16_at(b + 0x2A); /* fx.eff_val */
+    swap16_at(b + 0x2C); /* fx.eff_val2 */
+    for (i = 0; i < 3; i++) {
+        swap16_at(b + 0x2E + 4 * i + 2); /* trait[i].value */
+    }
+}
+
+static void fix_skill(SkillDef* d)
+{
+    uint16_t v = d->fxm.unkC;
+
+    d->fxm.w.fx_module = (uint16_t)(v >> 4);
+    d->fxm.w.unkC_lo = (uint16_t)(v & 0xF);
+}
+
+void port_data_tables_reset(void)
+{
+    int i;
+
+    memcpy(lbl_8015B230, port_rom_arenas, sizeof(lbl_8015B230));
+    memcpy(&lbl_80167170, &port_rom_stages, sizeof(lbl_80167170));
+    memcpy(lbl_80175540, port_rom_monsters, sizeof(lbl_80175540));
+    memcpy(lbl_80177F9E, port_rom_marshals, sizeof(lbl_80177F9E));
+    memcpy(lbl_801781D8, port_rom_exp, sizeof(lbl_801781D8));
+    memcpy(lbl_801782A0, port_rom_growth, sizeof(lbl_801782A0));
+    memcpy(lbl_80178750, port_rom_marshal_growth, sizeof(lbl_80178750));
+    memcpy(lbl_8017876E, port_rom_affinity, sizeof(lbl_8017876E));
+    memcpy(lbl_801788B8, port_rom_affinity_thresholds, sizeof(lbl_801788B8));
+    memcpy(lbl_801788BE, port_rom_skills, sizeof(lbl_801788BE));
+    for (i = 0; i < SKILL_COUNT; i++) {
+        lbl_80178C14[i] = port_rom_skill_names[i];
+    }
+    memcpy(lbl_80179092, port_rom_card_numbers, sizeof(lbl_80179092));
+    if (g_fix_enabled) {
+        for (i = 0; i < MONSTER_COUNT; i++) {
+            fix_monster(&lbl_80175540[i]);
+        }
+        for (i = 0; i < SKILL_COUNT; i++) {
+            fix_skill(&lbl_801788BE[i]);
+        }
+    }
+}
+
+void port_data_tables_init(void)
+{
+    const char* fix;
+
+    if (g_tables_ready) {
+        return;
+    }
+    fix = getenv("PORT_TABLE_FIX");
+    if (fix != NULL && strcmp(fix, "0") == 0) {
+        g_fix_enabled = 0;
+        printf("[mods] PORT_TABLE_FIX=0: the monster and skill tables keep the console byte order of card_tables.c (the old behaviour)\n");
+    }
+    port_data_tables_reset();
+    port_text_init();
+    port_events_init();
+    g_tables_ready = 1;
+}
+
+/* ---- field tables --------------------------------------------------------------------------------------------------- */
+
+typedef enum FieldKind {
+    FK_U8,
+    FK_S8,
+    FK_U16,
+    FK_S16,
+    FK_U32,
+    FK_S32,
+    FK_F32,
+    FK_BITS,   /* a bit-field of the struct: read and written through get/set */
+    FK_TEXT,   /* a message of the text bank, computed from the element id */
+    FK_STRUCT, /* a member that is itself a struct (or an array of them) */
+} FieldKind;
+
+typedef struct StructDef StructDef;
+
+typedef struct PortDataField {
+    const char* name;
+    uint8_t kind;
+    uint8_t ndims;     /* array dimensions of the member, 0 = a single value */
+    uint8_t bits;      /* FK_BITS: width */
+    uint8_t has_range; /* min/max below apply (they only narrow the type's own range) */
+    uint16_t dims[3];
+    uint32_t strides[3]; /* bytes between elements, per dimension */
+    uint32_t offset;     /* from the struct (or from `ext_base`) */
+    int first;           /* index of the first array element (1 for experience levels) */
+    int64_t min, max;
+    const StructDef* sub;
+    uint32_t (*get)(const void* st);
+    void (*set)(void* st, uint32_t v);
+    const void* ext_base; /* the member lives in another array indexed by the element id (the card number) */
+    uint32_t ext_stride;
+    uint16_t text_base;   /* FK_TEXT: message id = text_base + id * text_mul + first array index */
+    uint16_t text_mul;
+    uint16_t id_max;      /* FK_TEXT: the message exists for element ids up to this one only (0 = the whole table) */
+} PortDataField;
+
+struct StructDef {
+    const PortDataField* fields;
+    int n;
+};
+
+typedef struct TableDef {
+    const char* name;
+    void* base;
+    uint32_t elem_size; /* bytes of one element of the last dimension */
+    int ndim;           /* ids in the section name: 0 (a single block), 1 or 2 */
+    int dims[2];
+    const StructDef* sd;
+    const char* what;   /* for messages */
+} TableDef;
+
+/* bit-field access */
+#define BITS_FN(T, id, member)                                                                                         \
+    static uint32_t get_##T##_##id(const void* p)                                                                      \
+    {                                                                                                                  \
+        return (uint32_t)((const T*)p)->member;                                                                        \
+    }                                                                                                                  \
+    static void set_##T##_##id(void* p, uint32_t v)                                                                    \
+    {                                                                                                                  \
+        ((T*)p)->member = v;                                                                                           \
+    }
+
+BITS_FN(MonsterDef, unk0_hi, unk0_hi)
+BITS_FN(MonsterDef, growth_class, growth_class)
+BITS_FN(MonsterDef, slot_mask, slot_mask)
+BITS_FN(MonsterDef, energy, energy)
+BITS_FN(MonsterDef, move_kind, move_kind)
+BITS_FN(MonsterDef, speed, speed)
+BITS_FN(MonsterDef, fx_module, fxm.w.fx_module)
+BITS_FN(MonsterDef, fx_arg, fxm.b.fx_arg)
+BITS_FN(MarshalDef, growth_class, growth_class)
+BITS_FN(MarshalDef, stat_a, stat_a)
+BITS_FN(MarshalDef, stat_b, stat_b)
+BITS_FN(MarshalDef, stat_c, stat_c)
+BITS_FN(SkillDef, category, category)
+BITS_FN(SkillDef, target_mode, target_mode)
+BITS_FN(SkillDef, start_stock, start_stock)
+BITS_FN(SkillDef, price, price)
+BITS_FN(SkillDef, refill_price, refill_price)
+BITS_FN(SkillDef, max_uses, max_uses)
+BITS_FN(SkillDef, fx_module, fxm.w.fx_module)
+BITS_FN(SkillDef, fx_arg, fxm.b.fx_arg)
+
+#define NR .has_range = 0
+#define RANGE(lo, hi) .has_range = 1, .min = (lo), .max = (hi)
+
+#define F_SCALAR(K, T, n, m, r) { .name = n, .kind = K, .offset = (uint32_t)offsetof(T, m), r }
+#define F_ARRAY(K, T, n, m, esz, cnt, r) { .name = n, .kind = K, .offset = (uint32_t)offsetof(T, m), .ndims = 1, .dims = { cnt }, .strides = { esz }, r }
+#define F_ARRAY2(K, T, n, m, esz, c0, s0, c1, r) \
+    { .name = n, .kind = K, .offset = (uint32_t)offsetof(T, m), .ndims = 2, .dims = { c0, c1 }, .strides = { s0, esz }, r }
+/* a member of a nested struct, with its offset counted from the start of that struct (`base` is its name in T) */
+#define F_REL(K, T, n, m, base, r) { .name = n, .kind = K, .offset = (uint32_t)(offsetof(T, m) - offsetof(T, base)), r }
+#define F_SUB(n, T, m, sd_) { .name = n, .kind = FK_STRUCT, .offset = (uint32_t)offsetof(T, m), .sub = sd_, NR }
+#define F_BITS(T, n, id, nbits, r) { .name = n, .kind = FK_BITS, .bits = nbits, .get = get_##T##_##id, .set = set_##T##_##id, r }
+#define F_STRUCT(n, T, m, sd_, cnt, r) \
+    { .name = n, .kind = FK_STRUCT, .offset = (uint32_t)offsetof(T, m), .ndims = 1, .dims = { cnt }, .strides = { (uint32_t)sizeof(((T*)0)->m[0]) }, .sub = sd_, r }
+#define F_TEXT(n, base, mul, idmax) { .name = n, .kind = FK_TEXT, .text_base = base, .text_mul = mul, .id_max = idmax, NR }
+
+#define K_U8 FK_U8
+#define K_S8 FK_S8
+#define K_U16 FK_U16
+#define K_S16 FK_S16
+#define K_U32 FK_U32
+#define K_S32 FK_S32
+#define K_F32 FK_F32
+
+#define SD(a) { a, (int)(sizeof(a) / sizeof((a)[0])) }
+
+/* -- scenery: placements, lights, environments (scene_def.h) -- */
+
+static const PortDataField k_placement_fields[] = {
+    F_SCALAR(K_U16, ModelPlacement, "model_id", model_id, NR),
+    F_ARRAY(K_S16, ModelPlacement, "pos", pos, 2, 3, NR),
+    F_ARRAY(K_S16, ModelPlacement, "rot_deg", rot_deg, 2, 3, NR),
+    F_SCALAR(K_U8, ModelPlacement, "flags_e", flags_e, NR),
+    F_SCALAR(K_U8, ModelPlacement, "flags_f", flags_f, NR),
+    F_ARRAY(K_U32, ModelPlacement, "joint_mask", joint_mask, 4, 3, NR),
+};
+static const StructDef k_placement_sd = SD(k_placement_fields);
+
+static const PortDataField k_light_fields[] = {
+    F_SCALAR(K_U8, SceneLight, "flags", flags, NR),
+    F_ARRAY(K_U8, SceneLight, "color", color, 1, 4, NR),
+    F_ARRAY(K_F32, SceneLight, "pos", pos, 4, 3, NR),
+    F_ARRAY(K_F32, SceneLight, "interest", interest, 4, 3, NR),
+    F_ARRAY(K_U32, SceneLight, "desc", desc, 4, 6, NR),
+};
+static const StructDef k_light_sd = SD(k_light_fields);
+
+static const PortDataField k_env_fields[] = {
+    F_SCALAR(K_U8, SceneEnv, "fog_type", fog_type, NR),
+    F_ARRAY(K_U8, SceneEnv, "fog_color", fog_color, 1, 4, NR),
+    F_SCALAR(K_F32, SceneEnv, "fog_start", fog_start, NR),
+    F_SCALAR(K_F32, SceneEnv, "fog_end", fog_end, NR),
+    F_STRUCT("light", SceneEnv, light, &k_light_sd, SCENE_LIGHTS, NR),
+};
+static const StructDef k_env_sd = SD(k_env_fields);
+
+static const PortDataField k_stage_fields[] = {
+    F_STRUCT("place", StageDef, place, &k_placement_sd, MODEL_PLACEMENTS, NR),
+    F_STRUCT("env", StageDef, env, &k_env_sd, SCENE_STORIES, NR),
+};
+static const StructDef k_stage_sd = SD(k_stage_fields);
+
+static const PortDataField k_arena_fields[] = {
+    F_STRUCT("place", ArenaDef, place, &k_placement_sd, MODEL_PLACEMENTS, NR),
+    F_STRUCT("env", ArenaDef, env, &k_env_sd, SCENE_STORIES, NR),
+    /* Vec cam_pos_a[10][3]: [cursor position][row] then x, y, z */
+    { .name = "cam_pos_a", .kind = FK_F32, .offset = (uint32_t)offsetof(ArenaDef, cam_pos_a), .ndims = 3, .dims = { 10, 3, 3 },
+      .strides = { 36, 12, 4 }, NR },
+    F_ARRAY2(K_F32, ArenaDef, "cam_pos_b", cam_pos_b, 4, 5, 12, 3, NR),
+    F_ARRAY2(K_F32, ArenaDef, "cam_pos_c", cam_pos_c, 4, 5, 12, 3, NR),
+    F_ARRAY(K_U16, ArenaDef, "cursor_mask", cursor_mask, 2, 3, NR),
+    F_SCALAR(K_U16, ArenaDef, "cursor_mask_b", cursor_mask_b, NR),
+    F_SCALAR(K_U16, ArenaDef, "cursor_mask_c", cursor_mask_c, NR),
+    F_SCALAR(K_F32, ArenaDef, "cam_max", cam_max, NR),
+};
+static const StructDef k_arena_sd = SD(k_arena_fields);
+
+/* -- monsters, marshals, skill cards (card.h) -- */
+
+static const PortDataField k_trait_fields[] = {
+    F_REL(K_U8, MonsterDef, "req_level", trait[0].req_level, trait, RANGE(0, MAX_LEVEL)),
+    F_REL(K_U8, MonsterDef, "kind", trait[0].kind, trait, NR),
+    F_REL(K_U16, MonsterDef, "value", trait[0].value, trait, NR),
+    F_TEXT("name", 0x321, 3, 0),
+};
+static const StructDef k_trait_sd = SD(k_trait_fields);
+
+static const PortDataField k_pas_fields[] = {
+    F_REL(K_U8, MonsterDef, "req_level", pas.req_level, pas, RANGE(0, MAX_LEVEL)),
+    F_REL(K_U8, MonsterDef, "kind", pas.kind, pas, NR),
+    F_REL(K_U16, MonsterDef, "value", pas.value, pas, NR),
+};
+static const StructDef k_pas_sd = SD(k_pas_fields);
+
+static const PortDataField k_fx_fields[] = {
+    F_REL(K_U8, MonsterDef, "req_level", fx.req_level, fx, RANGE(0, MAX_LEVEL)),
+    F_REL(K_U8, MonsterDef, "target_kind", fx.target_kind, fx, NR),
+    F_REL(K_U8, MonsterDef, "target_mode", fx.target_mode, fx, NR),
+    F_REL(K_U8, MonsterDef, "eff_up", fx.eff_up, fx, NR),
+    F_REL(K_U16, MonsterDef, "eff_val", fx.eff_val, fx, NR),
+    F_REL(K_U16, MonsterDef, "eff_val2", fx.eff_val2, fx, NR),
+};
+static const StructDef k_fx_sd = SD(k_fx_fields);
+
+static const PortDataField k_monster_fields[] = {
+    F_BITS(MonsterDef, "unk0_hi", unk0_hi, 4, NR),
+    F_BITS(MonsterDef, "growth_class", growth_class, 4, RANGE(0, 11)),
+    F_BITS(MonsterDef, "slot_mask", slot_mask, 4, NR),
+    F_BITS(MonsterDef, "energy", energy, 4, RANGE(0, 12)),
+    F_BITS(MonsterDef, "move_kind", move_kind, 4, NR),
+    F_BITS(MonsterDef, "speed", speed, 4, RANGE(0, 4)),
+    F_SCALAR(K_U8, MonsterDef, "size_class", size_class, NR),
+    F_SCALAR(K_U8, MonsterDef, "unk4", unk4, NR),
+    F_SCALAR(K_U8, MonsterDef, "unk5", unk5, NR),
+    F_ARRAY(K_U8, MonsterDef, "aff", aff, 1, 3, NR),
+    F_SCALAR(K_U8, MonsterDef, "unk9", unk9, NR),
+    F_SCALAR(K_U8, MonsterDef, "unkA", unkA, NR),
+    F_SCALAR(K_U8, MonsterDef, "unkB", unkB, NR),
+    F_BITS(MonsterDef, "fx_module", fx_module, 12, NR),
+    F_BITS(MonsterDef, "fx_arg", fx_arg, 4, NR),
+    F_SCALAR(K_U16, MonsterDef, "base_hp", base_hp, NR),
+    F_SCALAR(K_U16, MonsterDef, "base_atk", base_atk, NR),
+    F_SCALAR(K_U16, MonsterDef, "base_def", base_def, NR),
+    F_SCALAR(K_U16, MonsterDef, "size_x", size_x, NR),
+    F_SCALAR(K_U16, MonsterDef, "size_y", size_y, NR),
+    F_SCALAR(K_U16, MonsterDef, "size_z", size_z, NR),
+    F_ARRAY2(K_U16, MonsterDef, "anim_win", anim_win, 2, 2, 4, 2, NR),
+    F_SUB("pas", MonsterDef, pas, &k_pas_sd),
+    F_SUB("fx", MonsterDef, fx, &k_fx_sd),
+    { .name = "trait", .kind = FK_STRUCT, .offset = (uint32_t)offsetof(MonsterDef, trait), .ndims = 1, .dims = { 3 },
+      .strides = { (uint32_t)sizeof(((MonsterDef*)0)->trait[0]) }, .sub = &k_trait_sd, NR },
+    { .name = "card_number", .kind = FK_U16, .ext_base = lbl_80179092, .ext_stride = 2, RANGE(0, 9999) },
+    F_TEXT("name", 0xB7, 1, 0),
+    F_TEXT("special1_name", 0x1AB, 1, 0),
+    F_TEXT("special1_desc", 0x690, 1, 0xB6),
+    F_TEXT("special2_name", 0x266, 1, 0),
+    F_TEXT("special2_desc", 0x747, 1, 0xB6),
+};
+static const StructDef k_monster_sd = SD(k_monster_fields);
+
+static const PortDataField k_marshal_fields[] = {
+    F_BITS(MarshalDef, "growth_class", growth_class, 4, RANGE(0, 9)),
+    F_BITS(MarshalDef, "stat_a", stat_a, 4, RANGE(0, 10)),
+    F_BITS(MarshalDef, "stat_b", stat_b, 4, RANGE(0, 10)),
+    F_BITS(MarshalDef, "stat_c", stat_c, 4, RANGE(0, 10)),
+    F_ARRAY(K_U8, MarshalDef, "aff", aff, 1, 3, NR),
+    F_SCALAR(K_U8, MarshalDef, "unk5", unk5, NR),
+    F_SCALAR(K_U8, MarshalDef, "ability_level", ability_level, NR),
+    F_SCALAR(K_U8, MarshalDef, "ability", ability, NR),
+    F_ARRAY(K_U8, MarshalDef, "unk8", unk8, 1, 2, NR),
+    F_TEXT("name", 0x172, 1, 0),
+};
+static const StructDef k_marshal_sd = SD(k_marshal_fields);
+
+static const PortDataField k_skill_fields[] = {
+    F_SCALAR(K_U8, SkillDef, "unk0", unk0, NR),
+    F_BITS(SkillDef, "category", category, 4, NR),
+    F_BITS(SkillDef, "target_mode", target_mode, 4, NR),
+    F_SCALAR(K_U8, SkillDef, "effect", effect, NR),
+    F_SCALAR(K_U8, SkillDef, "sub_effect", sub_effect, NR),
+    F_SCALAR(K_U16, SkillDef, "value", value, NR),
+    F_SCALAR(K_U16, SkillDef, "value2", value2, NR),
+    F_BITS(SkillDef, "start_stock", start_stock, 1, NR),
+    F_BITS(SkillDef, "price", price, 15, NR),
+    F_BITS(SkillDef, "refill_price", refill_price, 13, NR),
+    F_BITS(SkillDef, "max_uses", max_uses, 3, NR),
+    F_BITS(SkillDef, "fx_module", fx_module, 12, NR),
+    F_BITS(SkillDef, "fx_arg", fx_arg, 4, NR),
+    F_TEXT("name", 0x552, 1, 0),
+};
+static const StructDef k_skill_sd = SD(k_skill_fields);
+
+/* -- growth and level tables -- */
+
+static const PortDataField k_growth_fields[] = {
+    F_SCALAR(K_U8, GrowthRec, "min", min, NR),
+    F_SCALAR(K_U8, GrowthRec, "max", max, NR),
+    F_SCALAR(K_U8, GrowthRec, "hp", hp, NR),
+    F_SCALAR(K_U8, GrowthRec, "unk3", unk3, NR),
+    F_SCALAR(K_U8, GrowthRec, "energy", energy, NR),
+};
+static const StructDef k_growth_sd = SD(k_growth_fields);
+
+typedef struct ExpTable {
+    u16 level[100];
+} ExpTable;
+static const PortDataField k_exp_fields[] = {
+    { .name = "level", .kind = FK_U16, .ndims = 1, .dims = { 100 }, .strides = { 2 }, .first = 1, NR },
+};
+static const StructDef k_exp_sd = SD(k_exp_fields);
+
+static const PortDataField k_marshal_growth_fields[] = {
+    { .name = "period", .kind = FK_U8, .ndims = 1, .dims = { 3 }, .strides = { 1 }, NR },
+};
+static const StructDef k_marshal_growth_sd = SD(k_marshal_growth_fields);
+
+static const PortDataField k_affinity_fields[] = {
+    { .name = "bonus", .kind = FK_U16, .ndims = 1, .dims = { 5 }, .strides = { 2 }, NR },
+};
+static const StructDef k_affinity_sd = SD(k_affinity_fields);
+
+static const PortDataField k_affinity_thresholds_fields[] = {
+    { .name = "value", .kind = FK_U8, .ndims = 1, .dims = { 5 }, .strides = { 1 }, NR },
+};
+static const StructDef k_affinity_thresholds_sd = SD(k_affinity_thresholds_fields);
+
+static const TableDef k_tables[] = {
+    { "monster", lbl_80175540, sizeof(MonsterDef), 1, { MONSTER_COUNT, 0 }, &k_monster_sd, "monster (ids 0..0xBA)" },
+    { "marshal", lbl_80177F9E, sizeof(MarshalDef), 1, { MARSHAL_COUNT, 0 }, &k_marshal_sd, "marshal" },
+    { "skill", lbl_801788BE, sizeof(SkillDef), 1, { SKILL_COUNT, 0 }, &k_skill_sd, "skill card" },
+    { "growth", lbl_801782A0, sizeof(GrowthRec), 2, { 12, 20 }, &k_growth_sd, "growth row (class 0..11, level group 0..19)" },
+    { "exp", lbl_801781D8, sizeof(ExpTable), 0, { 0, 0 }, &k_exp_sd, "experience table" },
+    { "marshal_growth", lbl_80178750, 3, 1, { 10, 0 }, &k_marshal_growth_sd, "marshal growth class" },
+    { "affinity", lbl_8017876E, 10, 2, { 3, 11 }, &k_affinity_sd, "affinity bonus row (stat 0..2, value 0..10)" },
+    { "affinity_thresholds", lbl_801788B8, 5, 0, { 0, 0 }, &k_affinity_thresholds_sd, "affinity thresholds" },
+    { "arena", lbl_8015B230, sizeof(ArenaDef), 1, { ARENA_DEF_COUNT, 0 }, &k_arena_sd, "arena" },
+    { "stage", &lbl_80167170, sizeof(StageDef), 1, { STAGE_DEF_COUNT, 0 }, &k_stage_sd, "stage" },
+};
+#define N_TABLES ((int)(sizeof(k_tables) / sizeof(k_tables[0])))
+
+int port_data_table_count(void)
+{
+    return N_TABLES;
+}
+
+const char* port_data_table_name(int index)
+{
+    return index >= 0 && index < N_TABLES ? k_tables[index].name : NULL;
+}
+
+/* ---- reading and writing leaves ------------------------------------------------------------------------------------- */
+
+static int64_t kind_min(int kind)
+{
+    switch (kind) {
+    case FK_S8: return -128;
+    case FK_S16: return -32768;
+    case FK_S32: return INT32_MIN;
+    default: return 0;
+    }
+}
+
+static int64_t kind_max(int kind)
+{
+    switch (kind) {
+    case FK_U8: return 0xFF;
+    case FK_S8: return 127;
+    case FK_U16: return 0xFFFF;
+    case FK_S16: return 32767;
+    case FK_U32: return 0xFFFFFFFFll;
+    case FK_S32: return INT32_MAX;
+    default: return 0;
+    }
+}
+
+static void read_leaf(const PortDataField* f, const void* p, int64_t* iv, double* fv)
+{
+    switch (f->kind) {
+    case FK_U8: *iv = *(const uint8_t*)p; break;
+    case FK_S8: *iv = *(const int8_t*)p; break;
+    case FK_U16: *iv = *(const uint16_t*)p; break;
+    case FK_S16: *iv = *(const int16_t*)p; break;
+    case FK_U32: *iv = *(const uint32_t*)p; break;
+    case FK_S32: *iv = *(const int32_t*)p; break;
+    case FK_F32: *fv = *(const float*)p; break;
+    case FK_BITS: *iv = f->get(p); break;
+    default: break;
+    }
+}
+
+static void write_leaf(const PortDataField* f, void* p, int64_t iv, double fv)
+{
+    switch (f->kind) {
+    case FK_U8: *(uint8_t*)p = (uint8_t)iv; break;
+    case FK_S8: *(int8_t*)p = (int8_t)iv; break;
+    case FK_U16: *(uint16_t*)p = (uint16_t)iv; break;
+    case FK_S16: *(int16_t*)p = (int16_t)iv; break;
+    case FK_U32: *(uint32_t*)p = (uint32_t)iv; break;
+    case FK_S32: *(int32_t*)p = (int32_t)iv; break;
+    case FK_F32: *(float*)p = (float)fv; break;
+    case FK_BITS: f->set(p, (uint32_t)iv); break;
+    default: break;
+    }
+}
+
+void port_data_apply_field(const PortDataEdit* e)
+{
+    if (e->kind == PORT_EDIT_FIELD && e->field != NULL && e->target != NULL) {
+        write_leaf(e->field, e->target, e->ivalue, e->fvalue);
+    }
+}
+
+/* ---- edit lists ----------------------------------------------------------------------------------------------------- */
+
+void port_data_edits_free(PortDataEditList* l)
+{
+    int i;
+
+    for (i = 0; i < l->n; i++) {
+        free(l->v[i].text);
+        free(l->v[i].codes);
+        free(l->v[i].blob);
+    }
+    free(l->v);
+    memset(l, 0, sizeof(*l));
+}
+
+static PortDataEdit* edit_new(PortDataEditList* l)
+{
+    PortDataEdit* e;
+
+    if (l->n >= l->cap) {
+        l->cap = l->cap ? l->cap * 2 : 32;
+        l->v = (PortDataEdit*)realloc(l->v, (size_t)l->cap * sizeof(PortDataEdit));
+        if (l->v == NULL) {
+            abort();
+        }
+    }
+    e = &l->v[l->n++];
+    memset(e, 0, sizeof(*e));
+    return e;
+}
+
+/* ---- the resolver --------------------------------------------------------------------------------------------------- */
+
+typedef struct Walk {
+    const TableDef* table;
+    int id[2];
+    PortDataEditList* out;
+    char canon[112];
+    int idx[3]; /* array indexes consumed on the way down, for text ids */
+    int n_idx;
+    char* err;
+    size_t err_size;
+} Walk;
+
+static int werr(Walk* w, const char* fmt, ...)
+{
+    va_list ap;
+
+    if (w->err != NULL && w->err_size > 0 && w->err[0] == '\0') {
+        va_start(ap, fmt);
+        vsnprintf(w->err, w->err_size, fmt, ap);
+        va_end(ap);
+    }
+    return 0;
+}
+
+static int parse_index(const char* s, long* out)
+{
+    char* end;
+    long v;
+
+    if (s[0] == '\0' || !(isdigit((unsigned char)s[0]))) {
+        return 0;
+    }
+    v = strtol(s, &end, 0);
+    if (*end != '\0' || v < 0 || v > 0xFFFFFF) {
+        return 0;
+    }
+    *out = v;
+    return 1;
+}
+
+static int split_path(char* path, char** seg, int max)
+{
+    int n = 0;
+    char* p = path;
+
+    while (n < max) {
+        char* dot = strchr(p, '.');
+
+        seg[n++] = p;
+        if (dot == NULL) {
+            break;
+        }
+        *dot = '\0';
+        p = dot + 1;
+    }
+    return n;
+}
+
+static const PortDataField* find_field(const StructDef* sd, const char* name)
+{
+    int i;
+
+    for (i = 0; i < sd->n; i++) {
+        if (strcmp(sd->fields[i].name, name) == 0) {
+            return &sd->fields[i];
+        }
+    }
+    return NULL;
+}
+
+static void list_fields(const StructDef* sd, char* out, size_t n)
+{
+    size_t len = 0;
+    int i;
+
+    out[0] = '\0';
+    for (i = 0; i < sd->n && len + 24 < n; i++) {
+        len += (size_t)snprintf(out + len, n - len, "%s%s", i ? ", " : "", sd->fields[i].name);
+    }
+}
+
+/* Checks `item` as a value of field f and fills iv / fv. */
+static int check_value(Walk* w, const PortDataField* f, const PortTomlValue* item, int64_t* iv, double* fv)
+{
+    if (f->kind == FK_F32) {
+        double d;
+
+        if (item->kind == PTOML_INT) {
+            d = (double)item->i;
+        } else if (item->kind == PTOML_FLOAT) {
+            d = item->f;
+        } else {
+            return werr(w, "%s.%s needs a number", w->canon, f->name);
+        }
+        if (!isfinite(d) || fabs(d) > 3.0e38) {
+            return werr(w, "%s: %g is not a usable float value", w->canon, d);
+        }
+        *fv = d;
+        return 1;
+    } else {
+        int64_t lo, hi;
+
+        if (item->kind != PTOML_INT) {
+            return werr(w, "%s needs an integer", w->canon);
+        }
+        if (f->kind == FK_BITS) {
+            lo = 0;
+            hi = (1ll << f->bits) - 1;
+        } else {
+            lo = kind_min(f->kind);
+            hi = kind_max(f->kind);
+        }
+        if (f->has_range) {
+            if (f->min > lo) {
+                lo = f->min;
+            }
+            if (f->max < hi) {
+                hi = f->max;
+            }
+        }
+        if (item->i < lo || item->i > hi) {
+            return werr(w, "%s = %lld is out of range (%lld to %lld)", w->canon, (long long)item->i, (long long)lo, (long long)hi);
+        }
+        *iv = item->i;
+        return 1;
+    }
+}
+
+static void canon_append(Walk* w, const char* fmt, ...)
+{
+    size_t len = strlen(w->canon);
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(w->canon + len, sizeof(w->canon) - len, fmt, ap);
+    va_end(ap);
+}
+
+static char* dup_str(const char* s)
+{
+    size_t n = strlen(s) + 1;
+    char* d = (char*)malloc(n);
+
+    if (d == NULL) {
+        abort();
+    }
+    memcpy(d, s, n);
+    return d;
+}
+
+/* A text edit for message `msg` with value v (a string, or an array of glyph codes). `what` names the member in messages. */
+static int add_text_edit(Walk* w, int msg, const PortTomlValue* v, const char* what, const PortDataField* f, int wide)
+{
+    PortDataEdit* e;
+    char why[160];
+    int i;
+
+    if (v->kind == PTOML_STR) {
+        if (!port_text_check(v->s, why, sizeof(why))) {
+            return werr(w, "%s: %s", what, why);
+        }
+    } else if (v->kind == PTOML_ARRAY) {
+        if (v->n_items == 0 || v->n_items > 255) {
+            return werr(w, "%s: glyph codes: 1 to 255 values expected", what);
+        }
+        for (i = 0; i < v->n_items; i++) {
+            if (v->items[i].kind != PTOML_INT || v->items[i].i < 0 || v->items[i].i > 0x3FFF) {
+                return werr(w, "%s: glyph codes are integers from 0 to 0x3FFF", what);
+            }
+        }
+    } else {
+        return werr(w, "%s needs a string (or an array of glyph codes)", what);
+    }
+    e = edit_new(w->out);
+    e->kind = PORT_EDIT_TEXT;
+    e->field = f;
+    e->ivalue = msg;
+    e->wide = wide;
+    if (v->kind == PTOML_STR) {
+        e->text = dup_str(v->s);
+    } else {
+        e->n_codes = v->n_items;
+        e->codes = (uint16_t*)malloc((size_t)v->n_items * sizeof(uint16_t));
+        if (e->codes == NULL) {
+            abort();
+        }
+        for (i = 0; i < v->n_items; i++) {
+            e->codes[i] = (uint16_t)v->items[i].i;
+        }
+    }
+    snprintf(e->key, sizeof(e->key), "text.%d", msg);
+    return 1;
+}
+
+static int text_edit(Walk* w, const PortDataField* f, const PortTomlValue* v)
+{
+    int msg = f->text_base + w->id[0] * f->text_mul + (w->n_idx > 0 ? w->idx[0] : 0);
+    char what[140];
+    int total = port_text_message_count();
+
+    snprintf(what, sizeof(what), "%s", w->canon);
+    if (f->id_max != 0 && w->id[0] > f->id_max) {
+        return werr(w, "%s exists for ids 0..%d only (the game's text blocks end there)", what, f->id_max);
+    }
+    if (msg < 4 || msg >= total) {
+        return werr(w, "%s: message %d is outside the text bank (4..%d)", what, msg, total - 1);
+    }
+    return add_text_edit(w, msg, v, what, f, 0);
+}
+
+static int walk(Walk* w, const StructDef* sd, uint8_t* base, char* const* seg, int nseg, const PortTomlValue* v)
+{
+    const PortDataField* f;
+    char names[400];
+    size_t canon_len = strlen(w->canon);
+    int n_idx0 = w->n_idx;
+    uint8_t* p;
+    int d, consumed = 0, used = 1;
+    int ok = 0;
+
+    if (nseg <= 0) {
+        return werr(w, "%s: a member name is missing", w->canon);
+    }
+    f = find_field(sd, seg[0]);
+    if (f == NULL) {
+        list_fields(sd, names, sizeof(names));
+        return werr(w, "%s has no member \"%s\" (members: %s)", w->canon, seg[0], names);
+    }
+    canon_append(w, ".%s", f->name);
+    if (f->ext_base != NULL) {
+        p = (uint8_t*)f->ext_base + (size_t)w->id[0] * f->ext_stride + f->offset;
+    } else {
+        p = base + f->offset;
+    }
+    for (d = 0; d < f->ndims; d++) {
+        long idx;
+
+        if (used < nseg && parse_index(seg[used], &idx)) {
+            if (idx < f->first || idx >= f->first + f->dims[d]) {
+                werr(w, "%s: index %ld is out of range (%d to %d)", w->canon, idx, f->first, f->first + f->dims[d] - 1);
+                goto done;
+            }
+            p += (size_t)(idx - f->first) * f->strides[d];
+            canon_append(w, ".%ld", idx);
+            if (w->n_idx < 3) {
+                w->idx[w->n_idx++] = (int)(idx - f->first);
+            }
+            used++;
+            consumed++;
+        } else {
+            break;
+        }
+    }
+    {
+        int rd = f->ndims - consumed; /* array dimensions left for an array value */
+
+        if (f->kind == FK_STRUCT) {
+            if (rd > 0) {
+                werr(w, "%s needs an index (0 to %d) before the member name", w->canon, f->dims[consumed] - 1);
+                goto done;
+            }
+            ok = walk(w, f->sub, p, seg + used, nseg - used, v);
+            goto done;
+        }
+        if (nseg - used > 0) {
+            werr(w, "%s has no member \"%s\"", w->canon, seg[used]);
+            goto done;
+        }
+        if (f->kind == FK_TEXT) {
+            if (rd > 0) {
+                werr(w, "%s needs an index", w->canon);
+                goto done;
+            }
+            ok = text_edit(w, f, v);
+            goto done;
+        }
+        if (rd == 0) {
+            PortDataEdit* e;
+            int64_t iv = 0;
+            double fv = 0;
+
+            if (v->kind == PTOML_ARRAY) {
+                werr(w, "%s is a single value, not an array", w->canon);
+                goto done;
+            }
+            if (!check_value(w, f, v, &iv, &fv)) {
+                goto done;
+            }
+            e = edit_new(w->out);
+            e->kind = PORT_EDIT_FIELD;
+            e->field = f;
+            e->target = f->kind == FK_BITS ? (void*)base : (void*)p;
+            e->ivalue = iv;
+            e->fvalue = fv;
+            snprintf(e->key, sizeof(e->key), "%s", w->canon);
+            ok = 1;
+        } else {
+            /* an array value for the dimensions that are left (row-major) */
+            int total = 1, i;
+            int counts[3];
+            uint32_t offs[3];
+
+            for (i = 0; i < rd; i++) {
+                counts[i] = f->dims[consumed + i];
+                offs[i] = f->strides[consumed + i];
+                total *= counts[i];
+            }
+            if (v->kind != PTOML_ARRAY) {
+                werr(w, "%s is an array of %d values: set one element (%s.%d = ...) or give an array [...]", w->canon, total, w->canon, f->first);
+                goto done;
+            }
+            if (v->n_items != total) {
+                werr(w, "%s needs %d values, the array has %d", w->canon, total, v->n_items);
+                goto done;
+            }
+            ok = 1;
+            for (i = 0; i < total && ok; i++) {
+                PortDataEdit* e;
+                int64_t iv = 0;
+                double fv = 0;
+                int rem = i, dd;
+                uint8_t* q = p;
+                size_t klen = strlen(w->canon);
+                int idxs[3];
+
+                for (dd = rd - 1; dd >= 0; dd--) {
+                    idxs[dd] = rem % counts[dd];
+                    rem /= counts[dd];
+                }
+                for (dd = 0; dd < rd; dd++) {
+                    q += (size_t)idxs[dd] * offs[dd];
+                    canon_append(w, ".%d", idxs[dd] + f->first);
+                }
+                if (!check_value(w, f, &v->items[i], &iv, &fv)) {
+                    ok = 0;
+                } else {
+                    e = edit_new(w->out);
+                    e->kind = PORT_EDIT_FIELD;
+                    e->field = f;
+                    e->target = (void*)q;
+                    e->ivalue = iv;
+                    e->fvalue = fv;
+                    snprintf(e->key, sizeof(e->key), "%s", w->canon);
+                }
+                w->canon[klen] = '\0';
+            }
+        }
+    }
+done:
+    w->canon[canon_len] = '\0';
+    w->n_idx = n_idx0;
+    return ok;
+}
+
+static int parse_id_segment(Walk* w, const TableDef* t, const char* s, int dim, int* out)
+{
+    long v;
+
+    if (!parse_index(s, &v)) {
+        return werr(w, "[%s...]: \"%s\" is not an id number (decimal or 0x..); this table is selected by %d id(s) in the section name, for example [%s.%s]",
+                    t->name, s, t->ndim, t->name, t->ndim == 2 ? "1.2" : "1");
+    }
+    if (v >= t->dims[dim]) {
+        return werr(w, "%s %ld does not exist: the %s table has %d entries (0 to %d)", t->name, v, t->name, t->dims[dim], t->dims[dim] - 1);
+    }
+    *out = (int)v;
+    return 1;
+}
+
+int port_data_resolve(const char* section, const char* key, const PortTomlValue* value, PortDataEditList* out, char* err, size_t err_size)
+{
+    char buf[400];
+    char* seg[20];
+    int nseg, i, used;
+    const TableDef* t = NULL;
+    Walk w;
+    int before = out->n;
+
+    if (err != NULL && err_size > 0) {
+        err[0] = '\0';
+    }
+    snprintf(buf, sizeof(buf), "%s%s%s", section, section[0] != '\0' && key[0] != '\0' ? "." : "", key);
+    nseg = split_path(buf, seg, 20);
+    if (nseg == 0 || seg[0][0] == '\0') {
+        snprintf(err, err_size, "an entry outside any [table]");
+        return 0;
+    }
+    memset(&w, 0, sizeof(w));
+    w.out = out;
+    w.err = err;
+    w.err_size = err_size;
+    if (section[0] == '\0') {
+        snprintf(err, err_size, "\"%s\" is outside any [table] section", key);
+        return 0;
+    }
+    if (strcmp(seg[0], "text") == 0) {
+        long id;
+        char what[48];
+        int wide = strcmp(section, "text.wide") == 0;
+
+        if ((strcmp(section, "text") != 0 && !wide) || key[0] == '\0' || strchr(key, '.') != NULL || !parse_index(key, &id)) {
+            snprintf(err, err_size, "[text] and [text.wide] hold message ids as keys (183 = \"...\"), got \"%s.%s\"", section, key);
+            return 0;
+        }
+        if (id < 4 || id >= port_text_message_count()) {
+            snprintf(err, err_size, "text message %ld does not exist (4 to %d; 0 to 3 are the game's own control messages)", id, port_text_message_count() - 1);
+            return 0;
+        }
+        snprintf(what, sizeof(what), "text %ld", id);
+        return add_text_edit(&w, (int)id, value, what, NULL, wide);
+    }
+    for (i = 0; i < N_TABLES; i++) {
+        if (strcmp(k_tables[i].name, seg[0]) == 0) {
+            t = &k_tables[i];
+            break;
+        }
+    }
+    if (t == NULL) {
+        char names[200];
+        size_t len = 0;
+
+        names[0] = '\0';
+        for (i = 0; i < N_TABLES && len + 24 < sizeof(names); i++) {
+            len += (size_t)snprintf(names + len, sizeof(names) - len, "%s%s", i ? ", " : "", k_tables[i].name);
+        }
+        snprintf(err, err_size, "unknown table \"%s\" (tables: %s, text)", seg[0], names);
+        return 0;
+    }
+    w.table = t;
+    used = 1;
+    for (i = 0; i < t->ndim; i++) {
+        if (used >= nseg) {
+            snprintf(err, err_size, "[%s] needs %d id(s) in the section name, for example [%s.%d]", t->name, t->ndim, t->name, i);
+            return 0;
+        }
+        if (!parse_id_segment(&w, t, seg[used], i, &w.id[i])) {
+            return 0;
+        }
+        used++;
+    }
+    snprintf(w.canon, sizeof(w.canon), "%s", t->name);
+    for (i = 0; i < t->ndim; i++) {
+        canon_append(&w, ".%d", w.id[i]);
+    }
+    {
+        uint8_t* base = (uint8_t*)t->base;
+
+        if (t->ndim == 1) {
+            base += (size_t)w.id[0] * t->elem_size;
+        } else if (t->ndim == 2) {
+            base += ((size_t)w.id[0] * t->dims[1] + (size_t)w.id[1]) * t->elem_size;
+        }
+        if (!walk(&w, t->sd, base, seg + used, nseg - used, value)) {
+            out->n = before; /* nothing partial */
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int port_data_get_int(const char* path, int64_t* value)
+{
+    char whole[400];
+    char err[160];
+    PortDataEditList l = { 0 };
+    PortTomlValue zero;
+    char* dot;
+    int ok = 0;
+
+    snprintf(whole, sizeof(whole), "%s", path);
+    dot = strrchr(whole, '.');
+    if (dot == NULL) {
+        return 0;
+    }
+    *dot = '\0';
+    /* resolved with the value 0, which every member accepts; nothing is written */
+    memset(&zero, 0, sizeof(zero));
+    zero.kind = PTOML_INT;
+    if (port_data_resolve(whole, dot + 1, &zero, &l, err, sizeof(err)) && l.n == 1 && l.v[0].kind == PORT_EDIT_FIELD) {
+        double fv = 0;
+
+        *value = 0;
+        read_leaf(l.v[0].field, l.v[0].target, value, &fv);
+        ok = 1;
+    }
+    port_data_edits_free(&l);
+    return ok;
+}
+
+/* ---- dump ----------------------------------------------------------------------------------------------------------- */
+
+static void dump_leaf_values(FILE* f, const PortDataField* fd, const uint8_t* p, const void* st, int count, uint32_t stride)
+{
+    int i;
+
+    for (i = 0; i < count; i++) {
+        int64_t iv = 0;
+        double fv = 0;
+
+        read_leaf(fd, fd->kind == FK_BITS ? st : p + (size_t)i * stride, &iv, &fv);
+        if (i) {
+            fputs(", ", f);
+        }
+        if (fd->kind == FK_F32) {
+            char tmp[40];
+
+            snprintf(tmp, sizeof(tmp), "%.9g", fv);
+            fputs(tmp, f);
+            if (strchr(tmp, '.') == NULL && strchr(tmp, 'e') == NULL && strchr(tmp, 'n') == NULL) {
+                fputs(".0", f);
+            }
+        } else if (fd->kind == FK_S8 || fd->kind == FK_S16 || fd->kind == FK_S32) {
+            fprintf(f, "%lld", (long long)iv);
+        } else {
+            fprintf(f, "%lld", (long long)iv);
+        }
+    }
+}
+
+static void dump_struct(FILE* f, const StructDef* sd, const uint8_t* base, const char* prefix, int id0)
+{
+    int i;
+
+    for (i = 0; i < sd->n; i++) {
+        const PortDataField* fd = &sd->fields[i];
+        const uint8_t* p;
+
+        if (fd->kind == FK_TEXT) {
+            continue;
+        }
+        if (fd->ext_base != NULL) {
+            p = (const uint8_t*)fd->ext_base + (size_t)id0 * fd->ext_stride + fd->offset;
+        } else {
+            p = base + fd->offset;
+        }
+        if (fd->kind == FK_STRUCT && fd->ndims == 0) {
+            char sub[120];
+
+            snprintf(sub, sizeof(sub), "%s%s.", prefix, fd->name);
+            dump_struct(f, fd->sub, p, sub, id0);
+        } else if (fd->kind == FK_STRUCT) {
+            int a;
+
+            for (a = 0; a < fd->dims[0]; a++) {
+                char sub[120];
+
+                snprintf(sub, sizeof(sub), "%s%s.%d.", prefix, fd->name, a);
+                dump_struct(f, fd->sub, p + (size_t)a * fd->strides[0], sub, id0);
+            }
+        } else if (fd->ndims == 0) {
+            fprintf(f, "%s%s = ", prefix, fd->name);
+            dump_leaf_values(f, fd, p, base, 1, 0);
+            fputc('\n', f);
+        } else {
+            /* the last dimension is written as an array, the outer ones as indexes */
+            int n_outer = fd->ndims - 1;
+            int c0 = n_outer >= 1 ? fd->dims[0] : 1;
+            int c1 = n_outer >= 2 ? fd->dims[1] : 1;
+            int a, b;
+            int last = fd->ndims - 1;
+
+            for (a = 0; a < c0; a++) {
+                for (b = 0; b < c1; b++) {
+                    const uint8_t* q = p;
+
+                    fprintf(f, "%s%s", prefix, fd->name);
+                    if (n_outer >= 1) {
+                        q += (size_t)a * fd->strides[0];
+                        fprintf(f, ".%d", a + fd->first);
+                    }
+                    if (n_outer >= 2) {
+                        q += (size_t)b * fd->strides[1];
+                        fprintf(f, ".%d", b + fd->first);
+                    }
+                    fputs(" = [", f);
+                    dump_leaf_values(f, fd, q, base, fd->dims[last], fd->strides[last]);
+                    fputs("]\n", f);
+                }
+            }
+        }
+    }
+}
+
+int port_data_dump(FILE* f, const char* only)
+{
+    int sections = 0;
+    int ti;
+
+    for (ti = 0; ti < N_TABLES; ti++) {
+        const TableDef* t = &k_tables[ti];
+        int a, b;
+
+        if (only != NULL && strcmp(only, t->name) != 0) {
+            continue;
+        }
+        if (t->ndim == 0) {
+            fprintf(f, "[%s]\n", t->name);
+            dump_struct(f, t->sd, (const uint8_t*)t->base, "", 0);
+            fputc('\n', f);
+            sections++;
+            continue;
+        }
+        for (a = 0; a < t->dims[0]; a++) {
+            for (b = 0; b < (t->ndim == 2 ? t->dims[1] : 1); b++) {
+                const uint8_t* base = (const uint8_t*)t->base;
+
+                if (t->ndim == 1) {
+                    base += (size_t)a * t->elem_size;
+                    fprintf(f, "[%s.%d]\n", t->name, a);
+                } else {
+                    base += ((size_t)a * t->dims[1] + (size_t)b) * t->elem_size;
+                    fprintf(f, "[%s.%d.%d]\n", t->name, a, b);
+                }
+                dump_struct(f, t->sd, base, "", a);
+                fputc('\n', f);
+                sections++;
+            }
+        }
+    }
+    return sections;
+}

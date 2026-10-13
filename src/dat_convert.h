@@ -25,6 +25,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The converter recurses once per level of structs reached through pointers; a pointer chain deeper than this is not followed
+ * (DatStats.too_deep), so a crafted archive cannot overflow the stack. The deepest archive of the disc nests 55 levels (port_selftest_moddata.c checks all 894 model and texture records). */
+#define DAT_MAX_DEPTH 512
+
 typedef enum DatKind {
     DK_U8, DK_S8, DK_U16, DK_S16, DK_U32, DK_S32, DK_F32,
     DK_PTR,
@@ -81,6 +85,8 @@ typedef struct DatStats {
     uint32_t blobs;
     uint64_t blob_bytes_known;
     uint32_t extents;          /* blobs whose length is "up to the next thing in the archive" (vertex arrays), see dat_blob_extent */
+    uint32_t max_depth;        /* deepest nesting of structs reached through pointers (the converter recurses once per level) */
+    uint32_t too_deep;         /* pointers not followed because the nesting passed DAT_MAX_DEPTH (a crafted or damaged archive) */
 } DatStats;
 
 typedef struct DatCtx DatCtx;
@@ -108,6 +114,10 @@ DatCtx* dat_open_flat(uint8_t* file, size_t file_size);
 DatCtx* dat_open_flat_ex(uint8_t* file, size_t file_size, uint32_t base, void* arena, size_t arena_size);
 int dat_arena_overflowed(const DatCtx* ctx);
 void dat_close(DatCtx* ctx);
+/* The newest open context, and closing all those opened since: for a caller that ran the converter behind an exception guard (the mod
+ * scan, port_mods_validate.c) and must not leave the context of an aborted conversion in the list that dat_blob_extent searches. */
+void* dat_live_mark(void);
+void dat_close_since(void* mark);
 
 /*
  * Frees the bookkeeping of the conversion (per-word type and address maps, memo, relocation table, ranges: about four

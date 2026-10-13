@@ -75,6 +75,7 @@ struct DatCtx {
     size_t next, cext;
     int ext_sorted;
     int trimmed;              /* dat_trim has freed the work tables */
+    uint32_t depth;           /* current nesting of convert_obj / convert_array */
     struct DatCtx* live_next; /* contexts that are open, for dat_blob_extent */
 };
 
@@ -173,6 +174,17 @@ DatCtx* dat_open(uint8_t* file, size_t file_size, int in_place)
     c->live_next = g_live;
     g_live = c;
     return c;
+}
+
+void* dat_live_mark(void) { return g_live; }
+
+/* Closes every context opened after `mark` (a dat_live_mark value taken before): used when a conversion was cut short by an exception and
+ * its context was never closed, so that no stale context stays in the list of open archives (dat_blob_extent). */
+void dat_close_since(void* mark)
+{
+    while (g_live && g_live != (DatCtx*)mark) {
+        dat_close(g_live);
+    }
 }
 
 DatCtx* dat_open_flat(uint8_t* file, size_t file_size)
@@ -454,15 +466,19 @@ static void* convert_array(DatCtx* c, const DatType* t, uint32_t tgt, int n)
     n_own = n;
     n += n_tail;
     if (n <= 0 || tgt + (uint64_t)n * t->file_size > c->data_size) return NULL;
+    if (c->depth >= DAT_MAX_DEPTH) { c->st.too_deep++; return NULL; }
     out = c->in_place ? (void*)(c->data + tgt) : arena_alloc(c, (size_t)n * t->host_size);
     memo_put(c, tgt, 2, t, out);
     if (c->narrs == c->carrs) { c->carrs = c->carrs ? c->carrs * 2 : 64; c->arrs = (ArrRec*)realloc(c->arrs, c->carrs * sizeof(ArrRec)); }
     c->arrs[c->narrs].start = tgt; c->arrs[c->narrs].n = (uint32_t)n; c->arrs[c->narrs].type = t; c->arrs[c->narrs].dst = out; c->narrs++;
     range_add(c, tgt, (uint32_t)n * t->file_size, t);
+    c->depth++;
+    if (c->depth > c->st.max_depth) c->st.max_depth = c->depth;
     for (i = 0; i < n_own; i++) {
         convert_fields(c, t, tgt + i * t->file_size, (uint8_t*)out + (size_t)i * t->host_size);
         c->st.objects++;
     }
+    c->depth--;
     if (tail && !c->in_place) memcpy((uint8_t*)out + (size_t)n_own * t->host_size, tail->dst, (size_t)n_tail * t->host_size);
     return out;
 }
@@ -585,13 +601,17 @@ static void* convert_obj(DatCtx* c, const DatType* t, uint32_t off)
         c->st.reached_twice_as_different_type++;
         if (c->in_place) return c->data + off;   /* cannot convert twice in place */
     }
+    if (c->depth >= DAT_MAX_DEPTH) { c->st.too_deep++; return NULL; }
     c->typeat[off / 4] = t;
     dst = c->in_place ? c->data + off : (uint8_t*)arena_alloc(c, t->host_size);
     memo_put(c, off, 1, t, dst);
     c->hostat[off / 4] = dst;
     range_add(c, off, t->file_size, t);
     c->st.objects++;
+    c->depth++;
+    if (c->depth > c->st.max_depth) c->st.max_depth = c->depth;
     convert_fields(c, t, off, dst);
+    c->depth--;
     return dst;
 }
 

@@ -51,6 +51,7 @@
 #include "port_audio.h"
 #include "port_autoplay.h"
 #include "port_cheats.h"
+#include "port_data_tables.h"
 #include "port_debug.h"
 #include "port_display.h"
 #include "port_fastfwd.h"
@@ -75,7 +76,7 @@
 
 /* PORT_TRACE_EVT=1: the event script player's position and window texts whenever they change (a bad message id
  * or a script that goes wrong shows up as the last line before a crash). */
-extern u8 lbl_8017AFE8[];
+extern u8 port_evt_code[]; /* the event script commands the player reads (port_events.c) */
 
 static int trace_evt(void)
 {
@@ -98,7 +99,7 @@ static void trace_event_script(int frame)
     }
     last_pc = g->pc;
     printf("[evt] frame %d script %u pc %s0x%X opcode %02X  window texts:", frame, (unsigned)g->script,
-           g->pc != NULL ? "+" : "", g->pc != NULL ? (unsigned)(g->pc - lbl_8017AFE8) : 0u,
+           g->pc != NULL ? "+" : "", g->pc != NULL ? (unsigned)(g->pc - port_evt_code) : 0u,
            g->pc != NULL ? (unsigned)*g->pc : 0u);
     for (i = 0; i < EVT_WINDOW_COUNT; i++) {
         last_text[i] = g->win[i].text;
@@ -445,6 +446,7 @@ int port_run_game(const PortRunOptions* opt)
     uint64_t t_last_log;
     uint64_t last_presents = 0;
 
+    port_data_tables_init(); /* the writable tables and text bank the game reads (a no-op after port_mods_init); before game_init */
     skip_prim_flush = opt->skip_prim_flush;
     skip_text = opt->skip_text;
     port_thp_host_init(); /* the movie player's thread runs on the main thread (sdk_os.c) */

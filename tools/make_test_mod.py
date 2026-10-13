@@ -12,6 +12,11 @@ compressed image (rvz) is not supported: extract its files with the usual tools 
   make_test_mod.py --disc <iso> --out <mods dir> texture          # Texture/SYSTEM.MRG with its title picture damaged
   make_test_mod.py --disc <iso> --out <mods dir> all
   make_test_mod.py --disc <iso> list                              # the disc's files
+  make_test_mod.py --out <mods dir> datamod                       # stage 2: monster 0 renamed and strengthened (no disc needed)
+  make_test_mod.py --out <mods dir> datamod2                      # stage 2: a second data mod that conflicts with the first
+  make_test_mod.py --out <mods dir> baddata                       # stage 2: data files with every kind of mistake (all refused)
+  make_test_mod.py --disc <iso> --out <mods dir> badmodel         # stage 2: broken model and texture records (refused at scan time)
+  make_test_mod.py --disc <iso> --out <mods dir> eventmod         # stage 2: the story's event dialogue windows all show message 5 (events.bin)
 
 Record numbers are the table indices of port/docs/mods.md (the monster id for MONSTER.MRG and PICTURE.MRG).
 """
@@ -155,6 +160,149 @@ def cmd_texture(d: Disc, out: Path):
     write(mod / "files", "Texture/SYSTEM.MRG", bytes(data))
 
 
+DATAMOD_MONSTERS = """# Test data mod (make_test_mod.py): monsters 0 and 1 changed by name.
+[monster.0]
+base_hp = 4321
+base_atk = 3210
+base_def = 2100
+name = "Mystic Whale"
+special1_name = "Tidal Crash"
+trait.0.name = "Sea Lord"
+card_number = 4242
+
+[monster.1]
+base_hp = 9999
+growth_class = 5
+aff = [10, 20, 30]
+size_x = 400
+name = "Tiny Titan"
+"""
+
+DATAMOD_TEXT = """# Text overrides by message id: message 5 is the PREVIEW heading in the retail bank.
+[text]
+5 = "PREVIEW MOD"
+"""
+
+DATAMOD2_MONSTERS = """# A second data mod: sets monster 0's base_hp too (the later mod in the load order wins) and renames monster 2.
+[monster.0]
+base_hp = 7777
+
+[monster.2]
+name = "Second Mod Beast"
+"""
+
+BADDATA = {
+    "syntax.toml": "[monster.0]\nbase_hp = 100\nbase_hp = 200\n",
+    "values.toml": ("[monster.0]\nbase_hp = 70000\ngrowth_class = 12\nhp = 5\nname = \"café\"\n"
+                    "[monster.999]\nbase_hp = 1\n[widget.1]\nx = 1\n[exp]\nlevel = [1, 2, 3]\n"),
+    "notes.txt": "not a data file\n",
+}
+
+
+def cmd_datamod(out: Path):
+    mod = out / "datamod_whale"
+    mod_ini(mod, "Data mod: Mystic Whale", "Monster 0 renamed Mystic Whale with new stats, monster 1 renamed Tiny Titan; the PREVIEW heading says PREVIEW MOD.")
+    write(mod / "data", "monsters.toml", DATAMOD_MONSTERS.encode(), quiet=True)
+    write(mod / "data", "text.toml", DATAMOD_TEXT.encode(), quiet=True)
+    print(f"  {mod}")
+
+
+def cmd_datamod2(out: Path):
+    mod = out / "datamod_second"
+    mod_ini(mod, "Data mod: second", "Sets monster 0's base_hp to 7777 and renames monster 2; conflicts with datamod_whale.")
+    write(mod / "data", "monsters.toml", DATAMOD2_MONSTERS.encode(), quiet=True)
+    print(f"  {mod}")
+
+
+def cmd_baddata(out: Path):
+    mod = out / "baddata"
+    mod_ini(mod, "Bad data", "Data files with mistakes: every entry is refused with its file and line.")
+    for name, text in BADDATA.items():
+        write(mod / "data", name, text.encode("utf-8"), quiet=True)
+    print(f"  {mod}")
+
+
+EVT_TABLE = 0x8017AF80      # 52 u16 offsets (lbl_8017AF80), the commands follow at 0x8017AFE8 (lbl_8017AFE8, 0x60D0 bytes)
+EVT_CODE = 0x8017AFE8
+EVT_CODE_SIZE = 0x60D0
+EVT_OPERANDS = [4, 2, 2, 4, 4, 3, 2, 8, 4, 9, 3, 4, 3, 2, 6, 2, 2, 0, 0, 2, 1]   # operand bytes of opcodes 0..20 (port/src/port_events.c)
+
+
+def read_dol_range(d, dol_bytes, addr, size):
+    """Bytes at a GameCube address of main.dol (read from the disc image, or from a main.dol file)."""
+    h = dol_bytes[:0x100]
+    offs = struct.unpack(">18I", h[0x00:0x48])
+    addrs = struct.unpack(">18I", h[0x48:0x90])
+    sizes = struct.unpack(">18I", h[0x90:0xD8])
+    for o, a, s in zip(offs, addrs, sizes):
+        if s and a <= addr and addr + size <= a + s:
+            return dol_bytes[o + addr - a:o + addr - a + size]
+    raise SystemExit(f"address 0x{addr:08X} is not in main.dol")
+
+
+def cmd_eventmod(d, out: Path, dol_path=None):
+    """data/events.bin: the retail event scripts with every dialogue window's message changed to message 5, and the text of message 5
+    replaced, so the story's first dialogue visibly says something else."""
+    if dol_path:
+        dol = Path(dol_path).read_bytes()
+    elif isinstance(d, Disc):
+        d.f.seek(d.dol)
+        dol = d.f.read(0x400000)
+    else:
+        dol = d.read("sys/main.dol")
+    table = read_dol_range(d, dol, EVT_TABLE, 104)
+    code = bytearray(read_dol_range(d, dol, EVT_CODE, EVT_CODE_SIZE))
+    starts = struct.unpack(">52H", table)
+    changed = 0
+    seen = set()
+    for s in starts:
+        pc = s
+        while pc not in seen:
+            seen.add(pc)
+            op = code[pc]
+            if op == 8 and struct.unpack(">H", code[pc + 3:pc + 5])[0] != 0xFFFF:
+                struct.pack_into(">H", code, pc + 3, 5)   # message 5
+                changed += 1
+            if op in (15, 18):
+                break
+            pc += 1 + EVT_OPERANDS[op]
+    mod = out / "eventmod"
+    mod_ini(mod, "Event mod", "Every dialogue window of the story's events shows message 5, which this mod's text file renames.")
+    write(mod / "data", "events.bin", table + bytes(code), quiet=True)
+    write(mod / "data", "text.toml", b'[text]\n5 = "EVENT MOD: THE STORY DIALOGUE IS REPLACED"\n', quiet=True)
+    print(f"  {mod}: {changed} talk commands changed")
+
+
+def cmd_badmodel(d: Disc, out: Path):
+    """Damaged copies of real records: the scan refuses each of them with a message instead of the game failing when it loads one."""
+    mod = out / "badmodel"
+    mod_ini(mod, "Bad model records", "Damaged model and texture records (cut off, corrupt header, wrong magic, width 0): all refused when the mods are scanned.")
+    rec = d.read("Model/MONSTER.MRG", 4 << 19, 0x80000)
+    size = struct.unpack(">I", rec[:4])[0]
+    write(mod / "files", "Model/MONSTER.MRG/050.dat", rec[:0x2000])                      # cut off: the tables at the end are missing
+    bad = bytearray(rec[:size])
+    struct.pack_into(">I", bad, 8, 0x20000)                                              # a relocation count the archive cannot hold
+    write(mod / "files", "Model/MONSTER.MRG/051.dat", bytes(bad))
+    bad = bytearray(rec[:size])
+    bad[0x20:0x40] = bytes(range(32))                                                    # garbage where the scene's first words are
+    for i in range(size - 0x400, size):                                                  # and in the symbol table at the end
+        bad[i] = (i * 37) & 0xFF
+    write(mod / "files", "Model/MONSTER.MRG/052.dat", bytes(bad))
+    pic = bytearray(d.read("Texture/PICTURE.MRG", 3 * 0x1240, 0x1240))
+    tbl = struct.unpack(">I", pic[8:12])[0]
+    img = struct.unpack(">I", pic[tbl:tbl + 4])[0]
+    ok = bytes(pic)
+    pic[0:4] = b"\x12\x34\x56\x78"
+    write(mod / "files", "Texture/PICTURE.MRG/050.tpl", bytes(pic))                    # wrong magic
+    pic = bytearray(ok)
+    struct.pack_into(">H", pic, img + 2, 0)                                              # width 0
+    write(mod / "files", "Texture/PICTURE.MRG/051.tpl", bytes(pic))
+    pic = bytearray(ok)
+    struct.pack_into(">I", pic, img + 8, 0x1200)                                         # texels at 0x1200: the picture's 0x1240-byte record cannot hold them
+    write(mod / "files", "Texture/PICTURE.MRG/052.tpl", bytes(pic))
+    write(mod / "files", "Texture/PICTURE.MRG/053.tpl", ok)                              # one good one: monster 3's picture as monster 53's (accepted)
+
+
 def cmd_list(d: Disc):
     for p, off, size in sorted(d.files.values()):
         print(f"{size:12d}  {p}")
@@ -165,10 +313,15 @@ def main():
     ap.add_argument("--disc", help="the GameCube disc image (.iso)")
     ap.add_argument("--files", help="a folder of extracted disc files instead of --disc")
     ap.add_argument("--out")
-    ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list"])
+    ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list", "datamod", "datamod2", "baddata", "badmodel", "eventmod"])
     ap.add_argument("--from", dest="src", type=lambda s: int(s, 0), default=1)
     ap.add_argument("--to", dest="dst", type=lambda s: int(s, 0), default=0xB8)
     a = ap.parse_args()
+    if a.action in ("datamod", "datamod2", "baddata"):   # data mods need no disc
+        if not a.out:
+            ap.error("--out is required")
+        {"datamod": cmd_datamod, "datamod2": cmd_datamod2, "baddata": cmd_baddata}[a.action](Path(a.out))
+        return 0
     if not a.disc and not a.files:
         ap.error("--disc or --files is required")
     d = Tree(a.files) if a.files else Disc(a.disc)
@@ -186,6 +339,10 @@ def main():
         cmd_movie(d, out)
     if a.action in ("texture", "all"):
         cmd_texture(d, out)
+    if a.action == "badmodel":
+        cmd_badmodel(d, out)
+    if a.action == "eventmod":
+        cmd_eventmod(d, out)
     return 0
 
 
