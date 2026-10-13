@@ -329,3 +329,29 @@ that looks like an attack effect; the notes list the ones that need another look
 7. **Done (effect run 7, `run7/scan_frames.py`):** no other scratch smaller than a view passed to it; 158 bodies keep the known 16-64 byte stack holes. Original text: Stack frames of the shared bodies that pass a stack scratch to bigger typed views: `effect_views.py` reports the views, but only a frame size from the asm
    tells the real size (the two fixed above came from there). Any new body of that shape should be compared with its `stwu` and the `addi rN, r1, K` of the scratch.
 8. The effect texture file is loaded by the battle scene; a module started outside a battle (the gallery needs one) gets NULL textures.
+
+## Console comparison (2026-10-13, partial)
+
+Tools: `build/cw/worker_tools/dolphin_ref/` (main checkout, gitignored): `mkpatch.py` builds a Dolphin `GameSettings/GYFEA4.ini` of `[OnFrame]` RAM patches
+that steer the idle title's battle demo without input, `dolrun.py` runs one Dolphin through a byte-identical copy of the cleared `launch.ps1` whose
+`template/` got the frame-dump settings (`[Movie] DumpFrames`, `GFX.ini` `DumpFramesAsImages`, `FrameDumpsResolutionType = 2`) and keeps every 3rd 640x480 dump
+(one dump = one game frame, about 26 dumps per second of wall time), `cmpdir.py` diffs two dump folders, `pcpair.py` diffs a PC gallery shot against a
+PC control shot of the same game frame, `sheet.py` makes contact sheets.
+
+Steering patches (`fn_800CE854`, title state 21; each `lwz rN, X(r1)` of the four `HSD_Rand` results replaced by `li rN, value`):
+`0x800CFA44` mission, `0x800CFAE0` army slot, `0x800CFB30` arena (`debug_var[3]`), `0x800CFB70` time of day. With mission 0, slot 0, arena 5, time 1 the console
+plays the same dusk arena as PC `PORT_SEED=5` (arena and time of day match; the mission differs, which only changes the monsters). Dolphin is fully
+deterministic with these patches: two runs are pixel-identical over 3,400 dump frames, so a run with an effect against a run without one shows exactly where
+the effect starts. The effect itself was to be started by a code cave at `0x80001900` entered through `fn_8009D9A4` (an empty `blr` that `main` calls every
+frame) that calls `fn_800A90AC`/`fn_800A8D74` like `port_fx_gallery.c`. In two runs no effect showed (diff against the control run 0.00 over all frames); the cause
+is not found yet (the first cave had an `addi r0, r0, 1` that assembles as `li r0, 1`, fixed; the second run still showed nothing).
+
+What is established:
+* **Long thin shadows (question 3):** the console draws them too. Dusk arena 5 on Dolphin shows long stretched shadows of the monsters along the ground, as PC
+  does (`fbkref_review/t1_battle.png`). Arena 1 by day was not run.
+* **b080 on PC (question 1, PC side):** the gallery shots against a control run of the same frames (`fbkref_review/pc_b080_vs_ctl.png`) differ by a blue-yellow
+  glow around the attacker's body and feet (about 21,000 pixels over 8 levels in shots 1 and 2): b080 draws a faint aura, it is not "nothing". Whether the
+  console's aura is stronger is not known.
+* Not done: b097 and b119 on the console, b111, b112, b138 (question 2), arena 1 by day. The work was stopped on the rule "a guard move stops the work": in the
+  fourth Dolphin run the render window first appeared at the default place on monitor 1 for about 0.3 s (guard move at 1,318 ms) although the template's
+  `Qt.ini` was in place (the three earlier runs had no move).
