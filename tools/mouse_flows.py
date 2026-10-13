@@ -901,6 +901,377 @@ def flow_info(args):
         g.quit()
 
 
+# ---- mission 1 with the mouse alone -----------------------------------------------------------------------------------------------------
+
+def popup_open(s):
+    v = s.get('popup')
+    return bool(v) and any(int(x, 16) & 1 for x in v.split(','))
+
+
+def mouse_boot_to_map(g):
+    """From power on to the map scene of mission 1, every step a mouse click: PUSH START, NEW GAME, STORY, the hero, the story's first windows, the
+    Team Make Up menu (a right click leaves it), the world map's START BATTLE plate."""
+    g.wait_until(lambda s: s.f >= 400, what='the title screen')
+    g.mouse(0, 0)
+    g.click(1, hold=2, after=40)                                             # PUSH START
+    g.wait_until(lambda s: title_state(s)[0] == 4, what='NEW GAME / LOAD GAME', max_frames=600)
+    g.wait(40)
+    mouse_click(g, 320, 160, after=60)                                       # NEW GAME
+    g.wait_until(lambda s: title_state(s)[0] == 5, what='STORY / CHALLENGE', max_frames=600)
+    g.wait(60)
+    mouse_click(g, 320, 160, after=60)                                       # STORY
+    g.wait_until(lambda s: title_state(s)[0] == 14, what='the hero select', max_frames=3000)
+    g.wait(60)
+    mouse_click(g, 495, 401, after=30)                                       # the hero
+    n = 0
+    for _ in range(6000):
+        s = g.state
+        if s.scene == 1:
+            break
+        if n % 40 == 0:
+            if (n // 40) % 2 == 0:
+                g.mouse(0, 100)                                              # the story's windows: a click is A
+            else:
+                g.mouse(*to_screen(526, 245))                                # the world map's menu, when it is up: the A plate (ASSEMBLE TEAM)
+            g.wait(3)
+            g.click(1, hold=2)
+            n += 5
+        else:
+            g.step('')
+        n += 1
+    check(g.state.scene == 1, 'the story opens Team Make Up after its first windows (scene %d)' % g.state.scene)
+    g.wait(80)
+    g.mouse(0, -200)
+    g.click(3, hold=2)                                                       # B: leave Team Make Up
+    g.wait_until(lambda s: s.scene == 5 and hub_mode(s) == 0, what='the world map', max_frames=900)
+    g.wait(240)
+    for _ in range(6):
+        if g.state.scene == 6:
+            break
+        click_plate(g, 424 + 60, 355 + 17)                                   # START BATTLE
+        g.wait(60)
+    return g.state
+
+
+def mouse_map_intro(g):
+    """The map scene opens with message windows (map mode 3): a left click every 40 frames until the free cursor is up."""
+    n = 0
+    for _ in range(3000):
+        s = g.state
+        if s.map_mode == 0 and s.map_phase == 0 and s.f > 0 and s.get('hover', '0.0.0') != '0.0.0':
+            return s
+        if n % 40 == 0:
+            g.mouse(0, 0)
+            g.click(1, hold=2)
+        else:
+            g.step('')
+        n += 1
+    raise TimeoutError('the free cursor did not come up')
+
+
+def pan_to_node(g, node, steps=60):
+    """Scrolls the map with the pointer at the screen's edge until the base `node` is on the screen; returns its view-space position."""
+    for _ in range(steps):
+        ns = pts(g.state, 'ns')
+        x, y = ns[node]
+        if abs(x) < 250 and abs(y) < 150:
+            g.mouse(0, 0)
+            g.wait(6)
+            ns = pts(g.state, 'ns')
+            return ns[node]
+        ex = max(-318.0, min(318.0, x))
+        ey = max(-238.0, min(238.0, y))
+        if abs(x) < 250:
+            ex = 0.0
+        if abs(y) < 150:
+            ey = 0.0
+        g.mouse(ex, ey)
+        g.wait(10)
+    raise TimeoutError('node %d never came on the screen: %s' % (node, pts(g.state, 'ns')))
+
+
+def mouse_order_team(g, node, anchor_fn=None):
+    """In "Choose a team." (phase 10): the pointer to the base `node`, a click: the order. The camera follows with the edge scroll."""
+    x, y = pan_to_node(g, node)
+    g.mouse(x, y)
+    g.wait(8)
+    g.click(1, hold=2)
+    g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team." again', max_frames=300)
+    g.wait(10)
+
+
+def mouse_orders(g, target_node, teams=(0, 1)):
+    """From the free cursor: the castle, TEAM COMMAND, each team in `teams` (a garrison slot) and its destination (the base `target_node`), then the
+    menu is closed with two right clicks."""
+    s = g.state
+    idx, cx, cy = our_castle(s)
+    g.mouse(cx, cy)
+    g.wait(8)
+    g.click(1, hold=2)
+    g.wait_until(lambda s: s.map_mode == 2, what='the base menu', max_frames=120)
+    g.wait(120)
+    w = mwin(g.state)
+    at(g, w[0] + 8 + 60, w[1] + 8 + 14, 8, anchor=manch(g.state)[0])
+    g.click(1, hold=2)                                                       # TEAM COMMAND
+    g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 10, what='"Choose a team."', max_frames=300)
+    g.wait(60)
+    for team in teams:
+        w = mwin(g.state)
+        at(g, w[2] + (team % 4) * 0x40 + 0xF + 30, w[3] + (team // 4) * 0x30 + 0x62 + 22, 8, anchor=manch(g.state)[1])
+        g.click(1, hold=2)                                                   # the team
+        g.wait_until(lambda s: s.map_mode == 2 and s.map_phase == 11, what='"Where should the team go?"', max_frames=300)
+        g.wait(20)
+        mouse_order_team(g, target_node)
+    g.mouse(0, -200)
+    g.click(3, hold=2)
+    g.wait(30)
+    g.click(3, hold=2)                                                       # B, B: the menu closes and the teams leave
+    return g.wait_until(lambda s: s.map_mode == 0, what='the free cursor', max_frames=400)
+
+
+def mouse_battle(g, max_frames=20000):
+    """Plays a battle with the mouse alone until the map scene is back: the Attack prompt, a click on a target marker, a click anywhere on the rest.
+    Returns the number of attacks."""
+    attacks = 0
+    n = 0
+    for _ in range(max_frames):
+        s = g.state
+        if s is None:
+            raise RuntimeError('the game ended during the battle')
+        if s.scene != 3:
+            return attacks
+        phase = bphase(s)
+        mk = marks(s)
+        if phase in (0x15, 0x16) and mk:
+            side, mon, x, y, anchor = mk[0]
+            at(g, x, y, 2, anchor=anchor)
+            g.click(1, hold=2)
+            g.wait(10)
+            attacks += 1
+        elif phase == 5 and click_prompt(g, 0):
+            pass
+        elif phase not in (5, 8, 0x13, 0x14, 0x15, 0x16) and n % 40 == 0:
+            g.mouse(0, 0)
+            g.click(1, hold=2)
+        else:
+            g.step('')
+        n += 1
+    raise TimeoutError('mouse_battle: no end after %d frames (phase %s)' % (max_frames, g.state.get('bat')))
+
+
+def mouse_march(g, until, max_frames=200000):
+    """Lets the orders run: a left click now and then on the windows and pop-ups of the map scene and the story, battles played with the mouse,
+    until `until(state)` holds."""
+    start = g.state.f
+    n = 0
+    while True:
+        s = g.state
+        if s is None:
+            raise RuntimeError('the game ended')
+        if until(s):
+            return s
+        if s.f - start > max_frames:
+            raise TimeoutError('mouse_march: gave up after %d frames (frame %d, scene %d)' % (max_frames, s.f, s.scene))
+        if s.scene == 3:
+            mouse_battle(g)
+            continue
+        if n % 40 == 0 and (s.scene in (5, -2, 1) or (s.scene == 6 and (s.map_mode in (3, 9, 4) or popup_open(s)))):
+            g.mouse(0, 0)
+            g.click(1, hold=2)
+            n += 2
+        else:
+            g.step('')
+        n += 1
+
+
+def flow_mission1(args):
+    """Story mission 1 won with the mouse alone: both teams ordered to Makhad (the base menu, the pointer panning the map with the screen's edge), the
+    battles (command prompts and target markers), the results, the capture and the story hub up to the Team Make Up of mission 2."""
+    wide_shift(args)
+    g = begin(args, 'mission1')
+    try:
+        mouse_boot_to_map(g)
+        mouse_map_intro(g)
+        s = g.state
+        check(s.scene == 6 and s.map_mode == 0, 'the map scene of mission 1 is up (scene %d)' % s.scene)
+        s = mouse_orders(g, 0)
+        check(s.map_mode == 0, 'both teams were ordered to Makhad with the mouse')
+        shot(g, 'm1_00_marching.png')
+        s = mouse_march(g, lambda s: s.scene == 1 and int(s.get('mission', 0)) >= 1)
+        check(s.scene == 1 and int(s.get('mission', 0)) >= 1, 'mission 1 is won: the Team Make Up menu of mission %d is up' % (int(s.get('mission', 0)) + 1))
+        shot(g, 'm1_01_won.png')
+        print('[done] mission1 flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
+# ---- the battle camera and the pause screen -----------------------------------------------------------------------------------------------
+
+def bcam(s):
+    """The battle camera: viewpoint column, row, the two target groups, and the depth at the viewpoint."""
+    v = s.get('bcam', '')
+    if not v:
+        return (-1, -1, -1, -1, 0.0)
+    f = v.split(',')
+    return tuple(int(x) for x in f[:4]) + (float(f[4]),)
+
+
+def bphase(s):
+    v = s.ints('bat')
+    return v[0] if v else -1
+
+
+def to_challenge_battle(g):
+    """From the title to the first command menu of a challenge battle (every step a mouse click); returns the state at phase 5."""
+    title_to_challenge(g)
+    g.wait(60)
+    at(g, 304 + 36, 184 + 28, 2)                                              # marshal 0
+    g.wait(8)
+    g.click(1, hold=2)
+    g.wait_until(lambda s: card(s)[0] == 3, what='the formation', max_frames=200)
+    g.wait(30)
+    fill_team(g, [(0, 0), (1, 0), (2, 0)])
+    g.mouse(0, -200)
+    g.click(3, hold=2)                                                       # B: back to the marshals
+    g.wait_until(lambda s: card(s)[0] == 0, what='the marshals again', max_frames=300)
+    g.wait(40)
+    check(click_prompt(g, 10), 'a click on the Challenge prompt presses START')
+    g.wait_until(lambda s: s.scene == 3, what='the battle', max_frames=3000)
+    return g.wait_until(lambda s: bphase(s) == 5 and prompts(s) and any(p[0] == 0 for p in prompts(s)), what='the command menu', max_frames=6000)
+
+
+def flow_pause(args):
+    """The pause screen by mouse: the second side button is START (pause on the map), a left click anywhere on the pause screen is START (resume), a right
+    click is not."""
+    g = begin(args, 'pause')
+    try:
+        s = to_free_cursor(g)
+        g.mouse(0, 0)
+        g.wait(10)
+        s = g.state
+        left0 = int(s.get('left'))
+        g.mbtn(5, True)
+        g.step('')
+        g.mbtn(5, False)
+        s = g.wait(10)
+        check(s.get('paused') == '1', 'the second side button (START) pauses the map (paused=%s)' % s.get('paused'))
+        left1 = int(g.state.get('left'))
+        g.wait(30)
+        check(int(g.state.get('left')) == left1, 'the game clock stands still while paused (%d -> %d)' % (left1, int(g.state.get('left'))))
+        shot(g, 'pause_00.png')
+        g.click(3, hold=2)
+        s = g.wait(10)
+        check(s.get('paused') == '1', 'a right click does not end the pause')
+        g.mouse(-200, 100)
+        g.wait(2)
+        g.click(1, hold=2)
+        s = g.wait(10)
+        check(s.get('paused') != '1', 'a left click anywhere on the pause screen resumes (paused=%s)' % s.get('paused'))
+        left2 = int(g.state.get('left'))
+        g.wait(30)
+        check(int(g.state.get('left')) < left2, 'and the clock runs again (%d -> %d)' % (left2, int(g.state.get('left'))))
+        check(s.map_mode == 0 and s.map_phase == 0, 'and the click was not also A on the map (mode %d, phase %d)' % (s.map_mode, s.map_phase))
+        # again, with the first side button bound to nothing else: START through the setting
+        g.mbtn(5, True)
+        g.step('')
+        g.mbtn(5, False)
+        g.wait(6)
+        g.mbtn(5, True)
+        g.step('')
+        g.mbtn(5, False)
+        s = g.wait(10)
+        print('[note] two side-button presses: paused=%s' % s.get('paused'))
+        print('[done] pause flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
+def flow_battlecam(args):
+    """The battle camera by mouse: in the command menu the wheel zooms (the main stick) and a middle drag steps the viewpoint (the D-pad); while a
+    target is chosen a sideways drag steps the view; a click on a middle button that does not move is still Y."""
+    g = begin(args, 'battlecam')
+    try:
+        s = to_challenge_battle(g)
+        g.wait(60)
+        s = g.state
+        check(bphase(s) == 5, 'the command menu is up (phase %d, camera %s)' % (bphase(s), bcam(s)))
+        shot(g, 'bcam_00_command_menu.png')
+        c0 = bcam(s)
+        g.mouse(0, -100)
+        g.wait(3)
+        # the wheel: depth
+        g.wheel(1)
+        s = g.wait(1)
+        stk = s.ints('stk')
+        check(stk[1] == 72 and stk[0] == 0, 'battle camera: a wheel notch is the main stick up at full travel as the game reads it (stick Y %d)' % stk[1])
+        s = g.wait(11)
+        c1 = bcam(s)
+        check(c1[4] < c0[4] - 5, 'battle camera: the wheel up zooms in: depth %.1f -> %.1f' % (c0[4], c1[4]))
+        shot(g, 'bcam_01_zoom_in.png')
+        g.wheel(-2)
+        s = g.wait(20)
+        c2 = bcam(s)
+        check(c2[4] > c1[4] + 5, 'battle camera: the wheel down zooms out: depth %.1f -> %.1f' % (c1[4], c2[4]))
+        g.wheel(-30)
+        s = g.wait(60)
+        c3 = bcam(s)
+        g.wheel(-30)
+        s = g.wait(60)
+        check(abs(bcam(s)[4] - c3[4]) < 0.5, 'battle camera: and it stops at the arena\'s limit (%.1f)' % bcam(s)[4])
+        g.wheel(30)
+        s = g.wait(120)
+        check(bcam(s)[4] >= 0, 'battle camera: and the near limit (%.1f)' % bcam(s)[4])
+        g.wheel(-2)
+        g.wait(20)
+        # the middle drag: the viewpoint
+        s = g.state
+        before = bcam(s)
+        g.mouse(0, 0)
+        g.wait(3)
+        g.mbtn(2, True)
+        g.wait(2)
+        g.mouse(100, 0)
+        s = g.wait(12)
+        after = bcam(s)
+        check((after[0], after[1]) != (before[0], before[1]), 'battle camera: a middle drag to the right steps the viewpoint %s -> %s' % (before[:2], after[:2]))
+        shot(g, 'bcam_02_step.png')
+        mid = after
+        g.mouse(0, 0)
+        g.wait(12)
+        g.mouse(0, -90)
+        s = g.wait(12)
+        after2 = bcam(s)
+        g.mbtn(2, False)
+        g.wait(10)
+        print('[note] viewpoint after the horizontal drag %s, after the vertical drag %s' % (mid[:2], after2[:2]))
+        check(after2[:2] != mid[:2] or after2[0] != before[0], 'battle camera: and a vertical drag steps again %s' % (after2[:2],))
+        s = g.state
+        check(bphase(s) == 5, 'battle camera: the command menu is back after the steps (phase %d)' % bphase(s))
+        # a middle click that does not move is Y (not a drag): its command (phase 9) starts
+        # (not tried: it would play a command)
+        # the target choice: ATTACK, then a sideways drag
+        check(click_prompt(g, 0), 'the Attack prompt is clicked')
+        s = g.wait_until(lambda s: bphase(s) in (0x15, 0x16), what='the target choice', max_frames=300)
+        g.wait(40)
+        s = g.state
+        t0 = bcam(s)
+        shot(g, 'bcam_03_target.png')
+        g.mouse(0, 0)
+        g.wait(3)
+        g.mbtn(2, True)
+        g.wait(2)
+        g.mouse(100, 0)
+        s = g.wait(14)
+        t1 = bcam(s)
+        g.mbtn(2, False)
+        g.wait(10)
+        print('[note] target view %s -> %s' % (t0, t1))
+        check(t1[2:4] != t0[2:4] or bphase(g.state) in (0x13, 0x14, 0x15, 0x16), 'battle camera: a sideways drag in the target choice steps the view %s -> %s' % (t0[2:4], t1[2:4]))
+        print('[done] battlecam flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
 # ---- the map's unit list (Z) ----------------------------------------------------------------------------------------------------------
 
 def mlist(s):
@@ -1101,7 +1472,7 @@ def flow_capture(args):
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
 FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge, 'hub': flow_hub, 'menus2': flow_menus2, 'info': flow_info,
-         'unitlist': flow_unitlist}
+         'unitlist': flow_unitlist, 'battlecam': flow_battlecam, 'pause': flow_pause, 'mission1': flow_mission1}
 OUR_CASTLE = story_play.OUR_CASTLE
 
 

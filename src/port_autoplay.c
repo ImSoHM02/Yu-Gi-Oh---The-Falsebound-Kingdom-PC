@@ -175,6 +175,9 @@ static void state_line(char* buf, size_t size, int frame)
     /* what the game's pad layer holds for port 0: the copy's buttons, trigger edges and error, whether it is connected, the raw queue fill */
     put(&p, end, " pad=%x,%x,e%d,c%d,q%d", (unsigned)HSD_PadCopyStatus[0].button, (unsigned)HSD_PadCopyStatus[0].trigger,
         (int)HSD_PadCopyStatus[0].err, (int)HSD_PadCopyStatus[0].connected, (int)HSD_PadLibData.qcount);
+    /* the analog values the game reads after the pad library's clamp (the mouse's wheel and drag are made to come out right here): stick, C stick, triggers */
+    put(&p, end, " stk=%d,%d,%d,%d,%d,%d", (int)HSD_PadCopyStatus[0].stickX, (int)HSD_PadCopyStatus[0].stickY, (int)HSD_PadCopyStatus[0].subStickX,
+        (int)HSD_PadCopyStatus[0].subStickY, (int)HSD_PadCopyStatus[0].analogL, (int)HSD_PadCopyStatus[0].analogR);
     if (scene == 5 || scene == 8) {
         const SaveCtx* sc = (const SaveCtx*)fn_8002B7EC();
 

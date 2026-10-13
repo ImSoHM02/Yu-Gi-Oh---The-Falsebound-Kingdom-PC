@@ -46,9 +46,10 @@ constexpr unsigned kPadZ = 0x0010, kPadR = 0x0020, kPadL = 0x0040, kPadA = 0x010
                    kPadStart = 0x1000;
 constexpr unsigned kPadLeft = 0x0001, kPadRight = 0x0002, kPadDown = 0x0004, kPadUp = 0x0008;
 
-// The battle camera (effect.c fn_800BC070, phases 5 and 8): the main stick's Y moves the camera's depth by 4 * stick / 72 units a tick
-// (after PADClamp, which takes 15 off a stick axis and cuts it at 72: a raw value of 15 + e is e); the D-pad steps it through a grid of
-// viewpoints, one step for each press (an edge: a press is followed by a tick of release).
+// The battle camera (effect.c fn_800BC070, phases 5 and 8): the main stick's Y moves the camera's depth by 4 * stick / 72 units a tick; the
+// D-pad steps it through a grid of viewpoints, one step for each press (an edge: a press is followed by a tick of release). The game sees a
+// stick axis after the pad library's clamp, which (measured with the autoplay state line's stk=, port/docs/mouse.md) maps a raw 15..127 onto
+// 0..72 linearly and rounds down: a raw value of 15 + ceil(e * 112 / 72) is e.
 constexpr float kBattleZoomPerNotch = 24.0f; // camera depth units for one wheel notch
 constexpr float kBattleDepthPerTick = 4.0f;  // the most the game applies in a tick (stick 72)
 constexpr float kBattleStepShare = 0.05f;    // a drag of this share of the window's width is one camera step (at least 32 pixels)
@@ -577,7 +578,11 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
         const int e = (int)std::lround(take * (72.0f / kBattleDepthPerTick)); // stick units after PADClamp, at most 72
 
         g.battle_zoom_budget -= (float)e * (kBattleDepthPerTick / 72.0f);
-        sy = e == 0 ? 0 : e > 0 ? e + 15 : e - 15;
+        if (e != 0) {
+            const int raw = 15 + (int)std::ceil((float)std::abs(e) * 112.0f / 72.0f);
+
+            sy = e > 0 ? raw : -raw;
+        }
     } else {
         g.battle_zoom_budget = 0.0f;
     }
