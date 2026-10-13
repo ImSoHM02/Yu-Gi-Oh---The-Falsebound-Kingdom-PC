@@ -315,10 +315,10 @@ that looks like an attack effect; the notes list the ones that need another look
 
 1. **b047, b049, b050, b111, b112, b113 (and the first shot of b018)**: in the later shots the lower half of the picture is black below a pale horizon line, with
    cloud puffs over it. Suspected: the effect moves the camera very low (a dash or charge) and the ground is back-face culled, which may be how it looks on the
-   console too (the same `fx_*` sprite bodies, the camera calls in `_unresolved`); compare with Dolphin before touching the C.
+   console too (the same `fx_*` sprite bodies, the camera calls in `_unresolved`); compare with Dolphin before touching the C. **Console comparison (2026-10-13/14, "Console comparison" below): b111 and b097 on the console keep the camera above the ground; on PC they put it below the ground (camera shake save and restore, suspected); b112 and b138 are fine.**
 2. **b080** (`fn_204_B78`, `fx_blur_step`, the screen-copy blur): no visible change in the three shots. The code path runs (it crashed before the fix). Check the draw with a
-   closer shot at the middle of the effect.
-3. **b119** (hand-written draft): runs 185 frames, nothing visible in the three shots.
+   closer shot at the middle of the effect. **Done (2026-10-14): it draws a glow like the console's, see "Console comparison".**
+3. **b119** (hand-written draft): runs 185 frames, nothing visible in the three shots. **(2026-10-14: it draws a white-blue puff at tick 90 to 140 on both console and PC.)**
 4. **b148, b165**: the third shot is an empty forest or beach (the camera left the monsters). Probably the effect's own camera move; unchecked.
 5. **Chain modules (b001, b003, b127)**: when `CH_INIT` fails because a texture is missing (the effect texture file is not loaded) the create call still
    returns 0 and the orb area stays unset, so the first ticks read an uninitialised area. The console has the same code path; it never happens in a battle because the
@@ -330,28 +330,64 @@ that looks like an attack effect; the notes list the ones that need another look
    tells the real size (the two fixed above came from there). Any new body of that shape should be compared with its `stwu` and the `addi rN, r1, K` of the scratch.
 8. The effect texture file is loaded by the battle scene; a module started outside a battle (the gallery needs one) gets NULL textures.
 
-## Console comparison (2026-10-13, partial)
+## Console comparison (2026-10-13/14)
 
-Tools: `build/cw/worker_tools/dolphin_ref/` (main checkout, gitignored): `mkpatch.py` builds a Dolphin `GameSettings/GYFEA4.ini` of `[OnFrame]` RAM patches
-that steer the idle title's battle demo without input, `dolrun.py` runs one Dolphin through a byte-identical copy of the cleared `launch.ps1` whose
-`template/` got the frame-dump settings (`[Movie] DumpFrames`, `GFX.ini` `DumpFramesAsImages`, `FrameDumpsResolutionType = 2`) and keeps every 3rd 640x480 dump
-(one dump = one game frame, about 26 dumps per second of wall time), `cmpdir.py` diffs two dump folders, `pcpair.py` diffs a PC gallery shot against a
-PC control shot of the same game frame, `sheet.py` makes contact sheets.
+Dolphin against the PC port on the title's battle demo, with the effect started on both sides at the same point. Evidence (game content, never committed) in
+`%LOCALAPPDATA%/Temp/ps/fbkref_review/` (`dol_burst_all.png`, `dol_b111_b112_b138.png`, `dol_b111_m1b.png`, `dol_b080_rows2.png`, `b080_glow.png`,
+`pc_burst_b097_b119.png`, `pc_b111_zoom.png`, `pc_b097_zoom.png`, `dol_a1s1_zoom.png`, `pc_a1_zoom.png`, `dol_a1_slots.png`); raw frames in `ps/fbkref_dol_out/` (console) and
+`ps/fbkref_pc/` (PC). Tools (main checkout, gitignored): `build/cw/worker_tools/dolphin_ref/` (`mkpatch.py`, `dolrun.py`, `pcrun.py`, `seedscan.sh`, `rows.py`,
+`medsheet.py`, `sharp.py`, `dpair.py`, `cmpdir.py`, `pcdiff.py`, `chain.sh`, `chain_slots.sh`).
 
-Steering patches (`fn_800CE854`, title state 21; each `lwz rN, X(r1)` of the four `HSD_Rand` results replaced by `li rN, value`):
-`0x800CFA44` mission, `0x800CFAE0` army slot, `0x800CFB30` arena (`debug_var[3]`), `0x800CFB70` time of day. With mission 0, slot 0, arena 5, time 1 the console
-plays the same dusk arena as PC `PORT_SEED=5` (arena and time of day match; the mission differs, which only changes the monsters). Dolphin is fully
-deterministic with these patches: two runs are pixel-identical over 3,400 dump frames, so a run with an effect against a run without one shows exactly where
-the effect starts. The effect itself was to be started by a code cave at `0x80001900` entered through `fn_8009D9A4` (an empty `blr` that `main` calls every
-frame) that calls `fn_800A90AC`/`fn_800A8D74` like `port_fx_gallery.c`. In two runs no effect showed (diff against the control run 0.00 over all frames); the cause
-is not found yet (the first cave had an `addi r0, r0, 1` that assembles as `li r0, 1`, fixed; the second run still showed nothing).
+### Steering the console (recipe that works)
 
-What is established:
-* **Long thin shadows (question 3):** the console draws them too. Dusk arena 5 on Dolphin shows long stretched shadows of the monsters along the ground, as PC
-  does (`fbkref_review/t1_battle.png`). Arena 1 by day was not run.
-* **b080 on PC (question 1, PC side):** the gallery shots against a control run of the same frames (`fbkref_review/pc_b080_vs_ctl.png`) differ by a blue-yellow
-  glow around the attacker's body and feet (about 21,000 pixels over 8 levels in shots 1 and 2): b080 draws a faint aura, it is not "nothing". Whether the
-  console's aura is stronger is not known.
-* Not done: b097 and b119 on the console, b111, b112, b138 (question 2), arena 1 by day. The work was stopped on the rule "a guard move stops the work": in the
-  fourth Dolphin run the render window first appeared at the default place on monitor 1 for about 0.3 s (guard move at 1,318 ms) although the template's
-  `Qt.ini` was in place (the three earlier runs had no move).
+`mkpatch.py` writes a Dolphin `GameSettings/GYFEA4.ini` of `[OnFrame]` RAM patches; `dolrun.py` puts it into a copy of the guarded launcher's `template/` (frame dumps on,
+every 3rd 640x480 dump kept; one dump is one game frame, about 20 dumps per second of wall time, so a run that must reach dump 2700 needs 150 s or more).
+
+* **Demo steering** (`fn_800CE854`, each `lwz rN, X(r1)` of the four `HSD_Rand` results replaced by `li rN, value`): `0x800CFA44` mission, `0x800CFAE0` army slot,
+  `0x800CFB30` arena, `0x800CFB70` time of day. Two runs with the same patches are pixel-identical for the first 2,300 battle dumps; the battle starts at about dump 2200.
+  PC `PORT_SEED=5` is arena 5, dusk, mission 1; PC seed 13 is arena 1, day, mission 0, army slot 1 (the console's slot 1 shows the same monsters; the port does not print the slot).
+  `seedscan.sh FROM TO` lists seed, arena, mission and time of day of the PC demo (seed 13 = arena 1 day, 7 = arena 8 day, 3 = arena 1 night, 4 = arena 2 day).
+* **Starting a module** (`--effect KIND:ID --effect-after N`, kind 0 = `bNNN`, 1 = `zNNN`): a code cave at `0x80001900` with its variables at `0x80002F00`, entered
+  from `fn_800BA268`, a leaf `void` function the battle calls every tick (its first instruction, `lis r3, 0x801C`, is re-executed at the end of the cave). Two things made the
+  first attempts fail and are the lessons. (1) The hook must be in code that has **never run before the patch is applied**: Dolphin's `[OnFrame]` patch is installed on the first frame, and a function
+  that already ran (the empty `fn_8009D9A4` that `main` calls every frame) keeps its stale JIT block, so the cave never ran. (2) The console loads a module **asynchronously**
+  (`fn_800A90AC` only queues the DVD read; the PC reads synchronously), so the create call (`fn_800A8D74`) must come a few ticks later, when `fn_800A9504(kind, id)` returns a module:
+  phase A calls `fn_800A87E4(-1,-1)` (nothing running) and `fn_800A90AC(kind, id, 1, 0)`; phase B (6 ticks later, polling) calls `fn_800A8D74(kind, id, arg, 0x100, 1)`, the same masks as
+  `port_fx_gallery.c`. `--effect-after 60` starts it 60 battle ticks in (dump 2373 on the arena-5 demo).
+* While a module runs, the demo's script waits (the battle checks `fn_800A87E4`), so runs with an effect leave the control run's timeline at the start. Runs of **different modules
+  share the same battle state**, so one run against the others (or a per-pixel median of several: `medsheet.py`) isolates the module's own drawing; this is how the
+  module-specific bursts below were told from the battle's own orange hit cloud, which appears in every run.
+* 14 Dolphin launches in this session, 4 guard moves (the render window appeared at 632,254 on monitor 1 for about 0.25 s and was moved to monitor 2 by the guard); no stop by the guard, no leftovers.
+
+### Verdicts
+
+1. **b080, b097, b119 draw on the console, and on PC too.** The earlier PC verdict "b097 and b119 show nothing" came from the gallery's shots at 12, 30 and 60 ticks: the visible
+   part of these modules is at about tick 90 to 130.
+   * **b080** (screen-copy glow): console and PC both show a faint glow around the attacker and a bluish haze on the floor from the first ticks on (mean brightness +2 to +3 on the console, +1.5 on PC;
+     `b080_glow.png` shows the same rim light and floor haze on both, no change of sharpness on either), then a white starburst and an orange cloud at tick 93 to 130 (PC: a flash with a violet streak at tick 101). Same.
+   * **b119** (hand-written draft): at tick 90 to 140 the console shows a puffy white-blue explosion at the target; the PC shows the same kind of picture at the same ticks (`pc_burst_b097_b119.png`).
+     The draft draws what the console draws; exact shape and timing not measured.
+   * **b097**: the console shows a large white flash (tick 99), then a white sphere with a ring (tick 105) and a flat expanding ring with an orange cloud (tick 117 to 130). On PC the frames at those ticks
+     show the attacker's close-up from a camera below the ground (see 2); the flash and ring are not in view, so the module itself is probably drawn but hidden by the camera problem.
+2. **b111 and b097 differ on the PC; b112 and b138 do not.** On the console all of b111, b112 and b138 draw a module-specific burst with a dust trail (b111 white burst, b112 gold burst, b138 a beam of sparks and a
+   burst) and **the camera stays above the ground with the ground drawn** (`dol_b111_m1b.png`, mission 1 like PC seed 5: a low wide ground-level camera, olive terrain in the lower 60 percent
+   of the picture). On PC, b111 (and b097) show a close-up of the attacker from tick 27 on and then a camera **below the ground plane**: pale sky in the lower half, a dark band for the horizon, a tree
+   trunk seen from underneath, the ground back-face culled (`pc_b111_zoom.png`). b112 and b138 on PC look like the console (no black half).
+   * **Correlation:** the modules that read and restore the camera with the shake helpers `fn_800943E8`/`fn_80094298` (save eye and interest at init) and `fn_8009436C`/`fn_8009421C` (write them back with a y
+     offset at the end of a 10-tick shake) are b014, b047, b070, b097, b111, b127, b148, b165, b166 (`grep -l fn_800943E8 src/effect`), and they are the modules with the PC symptoms (b047 and b111 black half;
+     b148 and b165 "camera left the monsters"; b097 here). b112 and b138 are not in the list. b049, b050, b113 (black half in earlier runs) are not in it either; they may have another camera path and were not run on the console.
+   * **Suspected cause, not proven:** the saved eye or interest is wrong or stale on PC (`fn_800944B4(-1)` picks the camera by `g_cam_stack_depth`, `g_cur_model_cam` and `g_cur_cam_slot`, and the effect step runs inside
+     the draw pass from the end of `fn_8009C110`'s function, `fn_800A8D9C(-1, -1)`), so the write-back at the end of the shake puts the battle camera at a bad pose, and the battle keeps it until its next cut. Next step for the decomp lane: print
+     `fn_800944B4(-1)`, the saved eye and the camera's eye on PC at init, at shake start and at shake end for b111, and compare with the console camera at the same moment.
+3. **Arena 1 by day, long thin shadows: the game's own look, with one open detail.** The console draws thin long shadows of staffs and spears (lines several body lengths long: `dol_a1s1_zoom.png`, a
+   thin line running left from the robot's shadow at dump 2403 and 2439) and compact shadows for bodies (dragon, mantis, robot). The PC shows the same (`pc_a1_zoom.png`: short body shadows at 2370, the same thin lines at 2490).
+   The one PC shot with a long **wedge** (a black band about three body heights long from the purple mage towards the upper left at game frames 2490 and 2610, high wide camera, the mage far from the dragon and the mantis)
+   has no console picture at the same camera; the console's high wide shot (dump 2439) has the monsters in a different spread and its shadows are shorter. Likely the shadow camera's rectangle growing with
+   the monsters' spread (`frame-rate.md` "Shadows"), which is the game's own; not proven. The dusk long shadows (arena 5) match (earlier worker).
+4. **Side findings.** The console's battle demo waits while any effect runs, so effect runs always look slower than the control. The orange hit cloud in every console run is the battle's own (the
+   hit the demo plays when its script resumes), not a module. PC gallery runs are not repeatable at pixel level (3,000 to 4,000 pixels differ between two runs before the effect starts).
+
+## What the comparison did not cover
+
+Only b080, b097, b111, b112, b119, b138 on the console, one arena and time of day each; shapes and timings were compared by eye and by brightness and sharpness traces, not pixel by pixel (the two
+sides have different clocks and the frames do not line up). The other modules of the black-half list (b047, b049, b050, b113) and b148 and b165 were not run on the console.
