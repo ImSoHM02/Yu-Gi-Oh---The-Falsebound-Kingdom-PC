@@ -38,11 +38,17 @@ int port_text_check(const char* utf8, char* why, size_t why_size);
  * (the blob's spare room is used up, or the text is refused). */
 int port_text_set(int msg, const char* utf8, const uint16_t* codes, int n_codes);
 
+/* The same with the glyph set to use for a text: wide = 0 the game's half-width ASCII glyphs (what names and dialogue use), wide = 1 the full-width
+ * ASCII glyphs (24 pixels a letter, used by 39 messages of the retail bank, mostly headings). */
+int port_text_set_ex(int msg, const char* utf8, const uint16_t* codes, int n_codes, int wide);
+
 /* Message `msg` as text, glyphs that are not ASCII written as \u{NNNN} (the glyph code in hex). Returns the number of characters (or
  * -1 for a bad id); `plain` (when not NULL) is set to 1 when every glyph was plain ASCII. For tools and the self test. */
 int port_text_decode(int msg, char* out, size_t out_size, int* plain);
 
-/* Writes every message that decodes to plain ASCII as `id = "text"` (TOML), the others as a comment. Returns the number written. */
+/* Writes the bank in the mod format: `[text]` has `id = "text"` for the messages that the converter reproduces exactly with the half-width glyphs and
+ * `id = [glyph codes]` (with the decoded text as a comment) for the few it does not; `[text.wide]` has the messages that are all full-width glyphs.
+ * Loading the output as a mod changes no message. Returns the number of messages written. */
 int port_text_dump(FILE* f);
 
 /* The glyph codes the game would draw for message `msg`, as fn_800911B8 expands them. Returns the count. */

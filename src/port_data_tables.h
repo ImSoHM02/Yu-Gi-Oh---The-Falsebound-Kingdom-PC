@@ -45,6 +45,7 @@ typedef struct PortDataEdit {
     char* text;        /* PORT_EDIT_TEXT: UTF-8 text, NULL when `codes` is used */
     uint16_t* codes;   /* PORT_EDIT_TEXT: raw glyph codes instead of text */
     int n_codes;
+    int wide;          /* PORT_EDIT_TEXT: the text is converted with the full-width glyph set ([text.wide]) */
     uint8_t* blob;     /* PORT_EDIT_EVENTS: the file's bytes */
     size_t blob_size;
     char key[112];

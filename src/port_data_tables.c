@@ -715,7 +715,7 @@ static char* dup_str(const char* s)
 }
 
 /* A text edit for message `msg` with value v (a string, or an array of glyph codes). `what` names the member in messages. */
-static int add_text_edit(Walk* w, int msg, const PortTomlValue* v, const char* what, const PortDataField* f)
+static int add_text_edit(Walk* w, int msg, const PortTomlValue* v, const char* what, const PortDataField* f, int wide)
 {
     PortDataEdit* e;
     char why[160];
@@ -741,6 +741,7 @@ static int add_text_edit(Walk* w, int msg, const PortTomlValue* v, const char* w
     e->kind = PORT_EDIT_TEXT;
     e->field = f;
     e->ivalue = msg;
+    e->wide = wide;
     if (v->kind == PTOML_STR) {
         e->text = dup_str(v->s);
     } else {
@@ -770,7 +771,7 @@ static int text_edit(Walk* w, const PortDataField* f, const PortTomlValue* v)
     if (msg < 4 || msg >= total) {
         return werr(w, "%s: message %d is outside the text bank (4..%d)", what, msg, total - 1);
     }
-    return add_text_edit(w, msg, v, what, f);
+    return add_text_edit(w, msg, v, what, f, 0);
 }
 
 static int walk(Walk* w, const StructDef* sd, uint8_t* base, char* const* seg, int nseg, const PortTomlValue* v)
@@ -961,9 +962,10 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
     if (strcmp(seg[0], "text") == 0) {
         long id;
         char what[48];
+        int wide = strcmp(section, "text.wide") == 0;
 
-        if (strchr(section, '.') != NULL || key[0] == '\0' || strchr(key, '.') != NULL || !parse_index(key, &id)) {
-            snprintf(err, err_size, "[text] holds message ids as keys (183 = \"...\"), got \"%s.%s\"", section, key);
+        if ((strcmp(section, "text") != 0 && !wide) || key[0] == '\0' || strchr(key, '.') != NULL || !parse_index(key, &id)) {
+            snprintf(err, err_size, "[text] and [text.wide] hold message ids as keys (183 = \"...\"), got \"%s.%s\"", section, key);
             return 0;
         }
         if (id < 4 || id >= port_text_message_count()) {
@@ -971,7 +973,7 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
             return 0;
         }
         snprintf(what, sizeof(what), "text %ld", id);
-        return add_text_edit(&w, (int)id, value, what, NULL);
+        return add_text_edit(&w, (int)id, value, what, NULL, wide);
     }
     for (i = 0; i < N_TABLES; i++) {
         if (strcmp(k_tables[i].name, seg[0]) == 0) {

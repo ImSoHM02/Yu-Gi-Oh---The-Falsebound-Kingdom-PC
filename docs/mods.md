@@ -284,7 +284,7 @@ that was refused with its file and line. The **Mods** tab shows the same (a new 
 
 **Start from the game's own values:** `yugioh_fk --dump-data <dir>` (no disc, no window) writes every table and the text bank in this
 format: `monster.toml`, `marshal.toml`, `skill.toml`, `growth.toml`, `exp.toml`, `arena.toml`, `stage.toml`, ... and `text.toml` (every message
-that is plain ASCII: all 4,787 are), and the event scripts as `events.bin` (the file image) and `events.txt` (a readable listing). Copy a section into your mod and change what you want. The dump is game content (it holds the
+that is plain ASCII: all 4,787 are, 4,748 as half-width strings and 39 headings in `[text.wide]`), and the event scripts as `events.bin` (the file image) and `events.txt` (a readable listing). Copy a section into your mod and change what you want. The dump is game content (it holds the
 retail values): keep it for your own use, do not share or commit it. Loading the dump as a mod changes nothing (the self test does exactly
 that for every table).
 
@@ -373,6 +373,14 @@ and the monster, marshal and skill members `name`, `trait.N.name`, `special1_nam
 (`monster.N.name` is message `0xB7 + N`, `trait.I.name` is `N * 3 + I + 0x321`, `special1_name`/`special2_name` are `N + 0x1AB`/`N + 0x266`, the descriptions
 `N + 0x690`/`N + 0x747` for ids up to 0xB6, `marshal.N.name` is `0x172 + N`, `skill.N.name` is `0x552 + N`). Both ways give the same key, so two mods that
 name the same message in different ways are a conflict. The dump's `text.toml` lists the messages.
+
+**Half-width and full-width.** The game has two glyph sets for the ASCII characters: the half-width one that names and dialogue use (12 pixels a letter) and a
+full-width one (24 pixels a letter) that 39 headings use (`CHALLENGE`, `TEAM-EDIT`, ...). `[text]` converts with the half-width set; **`[text.wide]`** takes the same
+`id = "text"` entries and converts them with the full-width set. The dump writes each message in the section that reproduces its glyph codes exactly (a message the
+converter could not reproduce would be written as an array of glyph codes with the decoded text in a comment; there is none in the retail bank), so **loading the
+whole dump as a mod changes no message**: the self test applies it over a scrambled bank and compares the glyph codes of all 4,791 messages, and a real run with the
+dump of every table, the whole text bank and the event block as one mod (45,543 table edits, 4,787 text edits, an event block) is pixel-identical to the same frames
+without it.
 
 **What a text can hold:** printable ASCII (letters, digits, punctuation, space) and `\n` for a line break, at most 250 characters, converted to the game's
 glyph codes by the game's own converter (`fn_80090D1C`), so it looks like the game's own ASCII text. Anything else is refused with the position of the
@@ -510,12 +518,13 @@ mods folder, and no sound device.
 
 | Check | Result |
 |---|---|
-| `--selftest` (`port_selftest_moddata.c` is new; `port_selftest_mods.c` was adapted: its records are now real archives and textures) | **1,037 PASS, 0 failures** (854 before); with a copy of the user's `yugioh_fk.ini` 1,039 PASS, 0 failures in 10 of 10 runs. Covers: the TOML reader (every supported form, every refused form, 3,900 mutated documents), every table member of the field engine (set, range, array, nested, card number, arenas, stages) and the refusals with their messages, the host-layout rebuild against the raw bytes of all 187 monsters and 61 skills, text overrides (check, converter, line breaks, raw glyph codes, hand-made reference nodes, 2,000 replacements, the aliases), **a dump of every table loaded back over a scrambled copy is byte for byte the original**, scan, merge, install and removal of six synthetic mods, the record validation (ten kinds of damaged TPL and ten of damaged HSD records, a joint chain deeper than the limit, whole-file archives) and **all 894 model and texture records of the disc pass it**, and the event scripts (the retail block, a dozen damaged copies, 3,000 mutations, the listing, mods with `events.bin`) |
+| `--selftest` (`port_selftest_moddata.c` is new; `port_selftest_mods.c` was adapted: its records are now real archives and textures) | **1,044 PASS, 0 failures** (854 before); with a copy of the user's `yugioh_fk.ini` 1,046 PASS, 0 failures in 10 of 10 runs (before the last tests were added). Covers: the TOML reader (every supported form, every refused form, 3,900 mutated documents), every table member of the field engine (set, range, array, nested, card number, arenas, stages) and the refusals with their messages, the host-layout rebuild against the raw bytes of all 187 monsters and 61 skills, text overrides (check, converter, line breaks, raw glyph codes, hand-made reference nodes, 2,000 replacements, the aliases), **a dump of every table loaded back over a scrambled copy is byte for byte the original**, scan, merge, install and removal of six synthetic mods, the record validation (ten kinds of damaged TPL and ten of damaged HSD records, a joint chain deeper than the limit, whole-file archives) and **all 894 model and texture records of the disc pass it**, and the event scripts (the retail block, a dozen damaged copies, 3,000 mutations, the listing, mods with `events.bin`) |
 | No mods, frames at 30 Hz (paced, `PORT_SEED=1`, game frames 1000, 1200, 1400, 2600, 3400, 4200; 4:3 and wide 1600x900) | with `PORT_TABLE_FIX=0`: **pixel-identical to the build before this task in all 12 frames**. With the host-layout fix (the default, above): the title frames (1000, 1200, 1400, 3400) are identical, the battle demo's frames 2600 and 4200 differ (29,744 and 6,175 pixels at 4:3: the monsters' animation windows are now the right ones) |
 | A data mod applies in game | `datamod_whale` in the challenge's Team Make Up (`moddata_flows.py`): monster 0 is named **Mystic Whale** in the monster grid and the info page; its info page reads HP 5,233 / ATK 5,249 / DEF 4,150 against 2,812 / 5,039 / 4,550 without the mod: the differences are exactly the mod's base values (+2,421 hp = 4,321 - 1,900, +210 atk, -400 def). Shots: `%LOCALAPPDATA%/Temp/ps/fbkmods_review/flow/` |
 | An event mod applies in game | the story's first dialogue window shows the mod's text instead of the retail line (`story_base`/`story_event` in the same folder); with no mods the same frames are pixel-identical to the build before (paced) |
 | Broken records are refused at scan time | `badmodel` and `baddata`: 14 refusals in the log and the Mods tab, each with file, reason and (data) line; no crash. One damaged model made the converter fault; the scan's guard turned that into a refusal and closed its context |
 | Playability | `playability_flows.py win` with no mods: passes (mission 1 won, the map of mission 2); `saveload` with `datamod_whale` installed: passes (win, save, restart, LOAD GAME, mission 2) |
+| The whole dump as a mod | `--dump-data` output of every table, the text bank and `events.bin` as `data/` of one mod: 45,543 table edits, 4,787 text edits and an event block, 0 refused; title frame 1400 and battle demo frame 2600 (fix on, paced, `PORT_SEED=1`) are pixel-identical to the same frames without the mod |
 | Mods tab | rendered with four mods (a Data column, refused counts, conflict count): `modstab_data.png` |
 
 Not verified: a person clicking in the Mods tab; **Apply now** with data mods in the middle of a battle or a menu (the self test installs between loader requests); the guard that

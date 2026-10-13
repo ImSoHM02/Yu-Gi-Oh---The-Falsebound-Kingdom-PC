@@ -103,7 +103,7 @@ static int apply_toml(const char* text, char* err, size_t err_size)
         if (l.v[i].kind == PORT_EDIT_FIELD) {
             port_data_apply_field(&l.v[i]);
         } else {
-            port_text_set((int)l.v[i].ivalue, l.v[i].text, l.v[i].codes, l.v[i].n_codes);
+            port_text_set_ex((int)l.v[i].ivalue, l.v[i].text, l.v[i].codes, l.v[i].n_codes, l.v[i].wide);
         }
     }
     port_data_edits_free(&l);
@@ -545,6 +545,74 @@ static void test_text_aliases(void)
     check(apply_toml("[text]\n11 = [8193, 8194]\n", err, sizeof(err)) == 0 && port_text_decode(11, buf, sizeof(buf), &plain) > 0,
           "text: [text] accepts raw glyph codes as an array");
     port_data_tables_reset();
+    port_text_reset();
+}
+
+/* ---- the text bank as a mod --------------------------------------------------------------------------------------------- */
+
+static void test_text_dump(void)
+{
+    static uint16_t before[4791][200];
+    static int nbefore[4791];
+    uint16_t now[400];
+    int msg, diff = 0, count = port_text_message_count();
+    char err[300];
+    FILE* f = tmpfile();
+    long size;
+    char* text;
+    int n_wide = 0, plain;
+    char tmp[300];
+    uint16_t a[40], b[40];
+    int na, nb;
+
+    port_text_init();
+    port_text_reset();
+    for (msg = 0; msg < count; msg++) {
+        nbefore[msg] = port_text_codes(msg, before[msg], 199);
+    }
+    if (f == NULL) {
+        check(0, "text dump: no temporary file");
+        return;
+    }
+    port_text_dump(f);
+    size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    text = (char*)malloc((size_t)size + 1);
+    if (fread(text, 1, (size_t)size, f) != (size_t)size) {
+        size = 0;
+    }
+    text[size] = '\0';
+    fclose(f);
+    n_wide = strstr(text, "[text.wide]") != NULL;
+    /* scramble the bank with other texts, load the dump over it: every message must come back with exactly its glyph codes */
+    for (msg = 4; msg < count; msg += 7) {
+        port_text_set(msg, "scrambled", NULL, 0);
+    }
+    check(apply_toml(text, err, sizeof(err)) == 0, "text dump: the dump of the whole bank loads as a mod without a refusal");
+    for (msg = 0; msg < count; msg++) {
+        int n = port_text_codes(msg, now, 399);
+
+        if (n != nbefore[msg] || memcmp(now, before[msg], (size_t)n * sizeof(uint16_t)) != 0) {
+            diff++;
+            if (diff <= 3) {
+                printf("[selftest] text dump: message %d differs after the round trip\n", msg);
+            }
+        }
+    }
+    check(diff == 0, "text dump: after loading the dump every one of the 4,791 messages has exactly its original glyph codes");
+    check(n_wide == 1, "text dump: the dump has a [text.wide] section (for the messages made of full-width glyphs)");
+    free(text);
+    port_text_reset();
+
+    /* [text.wide]: the same letters in the full-width glyph set */
+    check(apply_toml("[text]\n200 = \"AB\"\n[text.wide]\n201 = \"AB\"\n", err, sizeof(err)) == 0, "text wide: [text.wide] takes message ids like [text]");
+    na = port_text_codes(200, a, 40);
+    nb = port_text_codes(201, b, 40);
+    check(na == 2 && nb == 2 && a[0] != b[0] && ((a[0] & 0x2000) != 0) && ((b[0] & 0x2000) == 0),
+          "text wide: the full-width glyphs are different cells without the half-width bit");
+    port_text_decode(201, tmp, sizeof(tmp), &plain);
+    check(strcmp(tmp, "AB") == 0 && plain, "text wide: and read back as the same ASCII letters");
+    check(refused_with("[text.foo]\n10 = \"x\"\n", "[text.wide]"), "text wide: any other [text.x] section is refused");
     port_text_reset();
 }
 
@@ -1549,6 +1617,7 @@ int port_selftest_moddata(void)
     test_host_layout();
     test_text();
     test_text_aliases();
+    test_text_dump();
     test_roundtrip();
     test_fuzz();
     test_scan_and_merge();

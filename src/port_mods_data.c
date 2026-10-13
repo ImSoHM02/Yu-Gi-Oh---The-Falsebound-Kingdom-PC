@@ -489,7 +489,7 @@ void port_dataset_install(const PortDataSet* s)
             if (!port_events_set(e->blob, e->blob_size)) {
                 printf("[mods] %s does not pass the event script check and is not applied\n", e->file);
             }
-        } else if (!port_text_set((int)e->ivalue, e->text, e->codes, e->n_codes)) {
+        } else if (!port_text_set_ex((int)e->ivalue, e->text, e->codes, e->n_codes, e->wide)) {
             text_failed++;
             printf("[mods] text %d (%s line %d) does not fit the text bank's spare room and is not applied\n", (int)e->ivalue, e->file, e->line);
         }

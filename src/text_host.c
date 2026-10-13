@@ -94,7 +94,7 @@ int port_text_check(const char* s, char* why, size_t why_size)
 }
 
 /* ASCII text to glyph codes, with the game's own converter; '\n' becomes the newline glyph. */
-static int text_to_codes(const char* s, uint16_t* out, int max)
+static int text_to_codes(const char* s, uint16_t* out, int max, int style)
 {
     u16 nl = (u16)(port_msg_blob[port_msg_index[0]] & 0x1FFF); /* TextState.newline_code */
     int n = 0;
@@ -111,7 +111,7 @@ static int text_to_codes(const char* s, uint16_t* out, int max)
         memcpy(seg, line, len);
         seg[len] = '\0';
         if (len > 0 && n < max) {
-            n += fn_80090D1C(max - n, out + n, 0, "%s", seg);
+            n += fn_80090D1C(max - n, out + n, style, "%s", seg);
         }
         if (e == NULL) {
             break;
@@ -126,6 +126,11 @@ static int text_to_codes(const char* s, uint16_t* out, int max)
 
 int port_text_set(int msg, const char* utf8, const uint16_t* codes, int n_codes)
 {
+    return port_text_set_ex(msg, utf8, codes, n_codes, 0);
+}
+
+int port_text_set_ex(int msg, const char* utf8, const uint16_t* codes, int n_codes, int wide)
+{
     uint16_t tmp[300];
     int n, i;
 
@@ -139,7 +144,7 @@ int port_text_set(int msg, const char* utf8, const uint16_t* codes, int n_codes)
         if (!port_text_check(utf8, why, sizeof(why))) {
             return 0;
         }
-        n = text_to_codes(utf8, tmp, 256);
+        n = text_to_codes(utf8, tmp, 256, wide != 0);
         codes = tmp;
     } else {
         n = n_codes;
@@ -202,37 +207,80 @@ int port_text_decode(int msg, char* out, size_t out_size, int* plain)
     return (int)len;
 }
 
+/* Does `text` (as plain ASCII) convert to exactly the glyph codes `orig[0..n)` with the given glyph set? */
+static int reproduces(const char* text, const uint16_t* orig, int n, int style)
+{
+    uint16_t codes[400];
+    int m = text_to_codes(text, codes, 399, style);
+
+    return m == n && memcmp(codes, orig, (size_t)n * sizeof(uint16_t)) == 0;
+}
+
+static void put_ascii(FILE* f, const char* text)
+{
+    const char* p;
+
+    fputc('"', f);
+    for (p = text; *p != '\0'; p++) {
+        if (*p == '"' || *p == '\\') {
+            fputc('\\', f);
+            fputc(*p, f);
+        } else if (*p == '\n') {
+            fputs("\\n", f);
+        } else {
+            fputc(*p, f);
+        }
+    }
+    fputc('"', f);
+}
+
 int port_text_dump(FILE* f)
 {
-    int msg, written = 0;
+    int msg, written = 0, pass, raw = 0, wide_n = 0;
     char text[2400];
+    uint16_t orig[400];
     int plain;
 
     port_text_init();
-    fputs("# Text bank of the game: message id = text. Messages with glyphs outside ASCII are listed as comments.\n[text]\n", f);
-    for (msg = 4; msg < PORT_MSG_COUNT; msg++) {
-        const char* p;
+    fputs("# Text bank of the game: message id = text. Half-width ASCII text is a string; a message the converter cannot reproduce exactly is given as\n"
+          "# its glyph codes; messages made of full-width glyphs are in [text.wide].\n[text]\n", f);
+    for (pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            fputs("\n[text.wide]\n", f);
+        }
+        for (msg = 4; msg < PORT_MSG_COUNT; msg++) {
+            int n = fn_800911B8(399, orig, msg);
 
-        if (port_text_decode(msg, text, sizeof(text), &plain) < 0) {
-            continue;
-        }
-        if (!plain) {
-            fprintf(f, "# %d = %s\n", msg, text);
-            continue;
-        }
-        fprintf(f, "%d = \"", msg);
-        for (p = text; *p != '\0'; p++) {
-            if (*p == '"' || *p == '\\') {
-                fputc('\\', f);
-                fputc(*p, f);
-            } else if (*p == '\n') {
-                fputs("\\n", f);
-            } else {
-                fputc(*p, f);
+            if (n <= 0 || port_text_decode(msg, text, sizeof(text), &plain) < 0) {
+                continue;
+            }
+            if (pass == 0) {
+                if (plain && reproduces(text, orig, n, 0)) {
+                    fprintf(f, "%d = ", msg);
+                    put_ascii(f, text);
+                    fputc('\n', f);
+                } else if (plain && reproduces(text, orig, n, 1)) {
+                    continue; /* in [text.wide] */
+                } else {
+                    int i;
+
+                    fprintf(f, "# %d: %s\n%d = [", msg, plain ? "not reproduced exactly by the converter; the glyph codes" : "has glyphs outside ASCII", msg);
+                    for (i = 0; i < n; i++) {
+                        fprintf(f, "%s%u", i ? ", " : "", (unsigned)(orig[i] & 0x3FFF));
+                    }
+                    fputs("]\n", f);
+                    raw++;
+                }
+                written++;
+            } else if (plain && !reproduces(text, orig, n, 0) && reproduces(text, orig, n, 1)) {
+                fprintf(f, "%d = ", msg);
+                put_ascii(f, text);
+                fputc('\n', f);
+                wide_n++;
+                written++;
             }
         }
-        fputs("\"\n", f);
-        written++;
     }
+    fprintf(f, "\n# %d messages as glyph codes, %d full-width\n", raw, wide_n);
     return written;
 }
