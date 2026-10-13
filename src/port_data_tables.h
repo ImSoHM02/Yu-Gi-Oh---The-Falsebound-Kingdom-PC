@@ -62,17 +62,12 @@ void port_data_edits_free(PortDataEditList* l);
 
 /* ---- the tables --------------------------------------------------------------------------------------------------- */
 
-/* Copies the originals into the writable tables the first time it is called (and applies the host-layout rebuild, below);
+/* Copies the originals into the writable tables the first time it is called (they hold real host values: card_tables.c is typed);
  * later calls do nothing. Call before the game reads any table. */
 void port_data_tables_init(void);
 
 /* Puts every table back to the original contents. */
 void port_data_tables_reset(void);
-
-/* The host-layout rebuild of card_tables.c is on unless PORT_TABLE_FIX=0 (A/B comparison). The decomp writes some members of
- * MonsterDef and SkillDef as the console's big-endian bytes (the special-attack effect module, the effect and passive values,
- * the trait values); on the host they would read byte-swapped. See port_data_tables.c, "Host layout". */
-int port_data_tables_fix_enabled(void);
 
 /* ---- checking and applying edits -------------------------------------------------------------------------------- */
 

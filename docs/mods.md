@@ -419,15 +419,17 @@ data mod:
 A save made while a data mod is active is a normal save: nothing in it names the mod, and loading it without the mod simply uses the retail values again. There is no
 check for it; a modder who changes `exp` or `growth` should say so in the mod's description.
 
-## The host layout fix (a bug found on the way)
+## The table byte-order bug (found on the way, fixed in the decomp)
 
-`card_tables.c` writes most members of `MonsterDef` by name but a few as **the console's big-endian bytes** through a union: the 12-bit special-attack module of
+`card_tables.c` used to write most members of `MonsterDef` by name but a few as **the console's big-endian bytes** through a union: the 12-bit special-attack module of
 `MonsterDef` and `SkillDef`, the 16-bit values inside the monster's 20-byte block (`anim_win`, `pas.value`, `fx.eff_val`, `fx.eff_val2`) and the three trait
 values. On the console they read right; on the PC they read byte-swapped or from the wrong bits: monster 0's `fx_module` was 0xFF where the console has 0xFFF = none (120
-of the 187 monsters, and a wrong module for most of the others), a trait value of 1,200 was 45,060, a special attack's value 500 was 62,465. `port_data_tables.c` ("Host layout")
-rebuilds those members once from the original bytes when the tables are copied, which is also what makes a mod's `fx.eff_val = 500` mean 500. **This changes what the
-game does with no mods installed** (special attacks start the module the console starts, trait bonuses and animation windows are the right ones: the battle demo's
-monsters move differently at some frames). `PORT_TABLE_FIX=0` keeps the old behaviour for a comparison run (the self test checks the rebuild against the raw bytes).
+of the 187 monsters, and a wrong module for most of the others), a trait value of 1,200 was 45,060, a special attack's value 500 was 62,465. Until 2026-10-14 `port_data_tables.c`
+rebuilt those members at start ("host layout", switch `PORT_TABLE_FIX`). **The decomp now types them** (`include/game/card.h`: the 20-byte block is `anim_win`, `pas` and `fx` in
+sequence, a trait is `{req_level, kind, u16 value}`, the module halfword is written through `fxm.w`; `card_tables.c` holds real values), so the rebuild and `PORT_TABLE_FIX` are
+gone and the writable copies are used as they are (a mod's `fx.eff_val = 500` means 500). The game behaves as it did with the rebuild on: special attacks start the module the console
+starts, trait bonuses and animation windows are the right ones. The self test compares every member of every monster, marshal and skill card, and the plain tables, with the bytes
+of the user's `main.dol` ("table values", below).
 
 ## What the scan checks inside a record
 
@@ -518,7 +520,7 @@ mods folder, and no sound device.
 
 | Check | Result |
 |---|---|
-| `--selftest` (`port_selftest_moddata.c` is new; `port_selftest_mods.c` was adapted: its records are now real archives and textures) | **1,044 PASS, 0 failures** (854 before); with a copy of the user's `yugioh_fk.ini` 1,046 PASS, 0 failures in 10 of 10 runs (before the last tests were added). Covers: the TOML reader (every supported form, every refused form, 3,900 mutated documents), every table member of the field engine (set, range, array, nested, card number, arenas, stages) and the refusals with their messages, the host-layout rebuild against the raw bytes of all 187 monsters and 61 skills, text overrides (check, converter, line breaks, raw glyph codes, hand-made reference nodes, 2,000 replacements, the aliases), **a dump of every table loaded back over a scrambled copy is byte for byte the original**, scan, merge, install and removal of six synthetic mods, the record validation (ten kinds of damaged TPL and ten of damaged HSD records, a joint chain deeper than the limit, whole-file archives) and **all 894 model and texture records of the disc pass it**, and the event scripts (the retail block, a dozen damaged copies, 3,000 mutations, the listing, mods with `events.bin`) |
+| `--selftest` (`port_selftest_moddata.c` is new; `port_selftest_mods.c` was adapted: its records are now real archives and textures) | **1,044 PASS, 0 failures** (854 before); with a copy of the user's `yugioh_fk.ini` 1,046 PASS, 0 failures in 10 of 10 runs (before the last tests were added). Covers: the TOML reader (every supported form, every refused form, 3,900 mutated documents), every table member of the field engine (set, range, array, nested, card number, arenas, stages) and the refusals with their messages, the table values (since 2026-10-14: every member of all 187 monsters, 57 marshals and 61 skill cards and the plain tables against the bytes of the user's `main.dol`, 8,632 members; `PORT_SELFTEST_DOL` or `orig/GYFEA4/sys/main.dol` of the source tree), text overrides (check, converter, line breaks, raw glyph codes, hand-made reference nodes, 2,000 replacements, the aliases), **a dump of every table loaded back over a scrambled copy is byte for byte the original**, scan, merge, install and removal of six synthetic mods, the record validation (ten kinds of damaged TPL and ten of damaged HSD records, a joint chain deeper than the limit, whole-file archives) and **all 894 model and texture records of the disc pass it**, and the event scripts (the retail block, a dozen damaged copies, 3,000 mutations, the listing, mods with `events.bin`) |
 | No mods, frames at 30 Hz (paced, `PORT_SEED=1`, game frames 1000, 1200, 1400, 2600, 3400, 4200; 4:3 and wide 1600x900) | with `PORT_TABLE_FIX=0`: **pixel-identical to the build before this task in all 12 frames**. With the host-layout fix (the default, above): the title frames (1000, 1200, 1400, 3400) are identical, the battle demo's frames 2600 and 4200 differ (29,744 and 6,175 pixels at 4:3: the monsters' animation windows are now the right ones) |
 | A data mod applies in game | `datamod_whale` in the challenge's Team Make Up (`moddata_flows.py`): monster 0 is named **Mystic Whale** in the monster grid and the info page; its info page reads HP 5,233 / ATK 5,249 / DEF 4,150 against 2,812 / 5,039 / 4,550 without the mod: the differences are exactly the mod's base values (+2,421 hp = 4,321 - 1,900, +210 atk, -400 def). Shots: `%LOCALAPPDATA%/Temp/ps/fbkmods_review/flow/` |
 | An event mod applies in game | the story's first dialogue window shows the mod's text instead of the retail line (`story_base`/`story_event` in the same folder); with no mods the same frames are pixel-identical to the build before (paced) |
@@ -526,6 +528,8 @@ mods folder, and no sound device.
 | Playability | `playability_flows.py win` with no mods: passes (mission 1 won, the map of mission 2); `saveload` with `datamod_whale` installed: passes (win, save, restart, LOAD GAME, mission 2) |
 | The whole dump as a mod | `--dump-data` output of every table, the text bank and `events.bin` as `data/` of one mod: 45,543 table edits, 4,787 text edits and an event block, 0 refused; title frame 1400 and battle demo frame 2600 (fix on, paced, `PORT_SEED=1`) are pixel-identical to the same frames without the mod |
 | Mods tab | rendered with four mods (a Data column, refused counts, conflict count): `modstab_data.png` |
+
+(The `PORT_TABLE_FIX=0` comparison in the row above is historical: the rebuild and the switch are gone since the decomp types those members. Checked when it went: `--dump-data` of every table, before (rebuild on) and after, is byte for byte identical in all 13 files, and the self test passes with 1,212 PASS.)
 
 Not verified: a person clicking in the Mods tab; **Apply now** with data mods in the middle of a battle or a menu (the self test installs between loader requests); the guard that
 turns a converter fault into a refusal on other platforms (it is Windows only: elsewhere a damaged archive that crashes the converter crashes the scan); event scripts beyond the first

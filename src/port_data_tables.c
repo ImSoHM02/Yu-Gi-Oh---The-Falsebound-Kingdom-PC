@@ -5,7 +5,6 @@
  * Contents:
  *   - the writable tables the game reads (`lbl_80175540` and the others), copies of card_tables.c's originals, which the
  *     port builds under `port_rom_*` names (port/CMakeLists.txt);
- *   - "Host layout": the rebuild of the members that card_tables.c fills with the console's byte order;
  *   - the field tables: one row per member of MonsterDef, MarshalDef, SkillDef, GrowthRec, ArenaDef and StageDef, named like
  *     the decomp's members, with the type and the range a value must have;
  *   - the resolver (section + key + value -> checked edits), the writer, and the dump.
@@ -58,58 +57,14 @@ const char* lbl_80178C14[SKILL_COUNT];
 u16 lbl_80179092[0xBC];
 
 static int g_tables_ready;
-static int g_fix_enabled = 1;
-
-int port_data_tables_fix_enabled(void)
-{
-    return g_fix_enabled;
-}
 
 /*
- * Host layout. card_tables.c writes most members by name, which gives them the host's byte and bit order. A few it writes
- * as the console's bytes, through the first member of a union: the 12-bit effect module of a monster's special attack
- * (MonsterDef.fxm: two bytes, big-endian, module in the top 12 bits), the 16-bit values inside MonsterDef's 20-byte block
- * (anim_win, pas.value, fx.eff_val, fx.eff_val2) and the trait values (the bytes of the union's first member b.unk2,
- * b.unk3), and SkillDef.fxm (a 16-bit number whose top 12 bits are the module). On the console that reads right (big-endian,
- * bit-fields from the top); on the host every one of them read byte-swapped or from the wrong bits (monster 0: fx_module 0xFF
- * where the console has 0xFFF = none, an attack bonus of 45060 where the console has 1200). This rebuilds them once per
- * reset, from the originals, in the host's order. PORT_TABLE_FIX=0 skips it (to compare against the old behaviour).
+ * (History: card_tables.c used to write the special-attack module, the 20-byte attack block and the trait values of
+ * MonsterDef, and the module of SkillDef, as the console's big-endian bytes through a union, so on the host they read
+ * byte-swapped; a "host layout" rebuild here fixed them at start, switchable with PORT_TABLE_FIX. The decomp now types
+ * those members and writes real values, so the copies below are used as they are and PORT_TABLE_FIX is gone. The self
+ * test compares every member against the bytes of the user's main.dol: port_selftest_moddata.c "table values".)
  */
-static void swap16_at(uint8_t* p)
-{
-    uint8_t t = p[0];
-
-    p[0] = p[1];
-    p[1] = t;
-}
-
-static void fix_monster(MonsterDef* d)
-{
-    uint8_t* b = (uint8_t*)d;
-    uint16_t v = (uint16_t)((b[0x0C] << 8) | b[0x0D]);
-    int i;
-
-    d->fxm.w.fx_module = (uint16_t)(v >> 4);
-    d->fxm.w.unkC_lo = (uint16_t)(v & 0xF);
-    for (i = 0; i < 4; i++) {
-        swap16_at(b + 0x1A + 2 * i); /* anim_win[2][2] */
-    }
-    swap16_at(b + 0x24); /* pas.value */
-    swap16_at(b + 0x2A); /* fx.eff_val */
-    swap16_at(b + 0x2C); /* fx.eff_val2 */
-    for (i = 0; i < 3; i++) {
-        swap16_at(b + 0x2E + 4 * i + 2); /* trait[i].value */
-    }
-}
-
-static void fix_skill(SkillDef* d)
-{
-    uint16_t v = d->fxm.unkC;
-
-    d->fxm.w.fx_module = (uint16_t)(v >> 4);
-    d->fxm.w.unkC_lo = (uint16_t)(v & 0xF);
-}
-
 void port_data_tables_reset(void)
 {
     int i;
@@ -128,27 +83,12 @@ void port_data_tables_reset(void)
         lbl_80178C14[i] = port_rom_skill_names[i];
     }
     memcpy(lbl_80179092, port_rom_card_numbers, sizeof(lbl_80179092));
-    if (g_fix_enabled) {
-        for (i = 0; i < MONSTER_COUNT; i++) {
-            fix_monster(&lbl_80175540[i]);
-        }
-        for (i = 0; i < SKILL_COUNT; i++) {
-            fix_skill(&lbl_801788BE[i]);
-        }
-    }
 }
 
 void port_data_tables_init(void)
 {
-    const char* fix;
-
     if (g_tables_ready) {
         return;
-    }
-    fix = getenv("PORT_TABLE_FIX");
-    if (fix != NULL && strcmp(fix, "0") == 0) {
-        g_fix_enabled = 0;
-        printf("[mods] PORT_TABLE_FIX=0: the monster and skill tables keep the console byte order of card_tables.c (the old behaviour)\n");
     }
     port_data_tables_reset();
     port_text_init();

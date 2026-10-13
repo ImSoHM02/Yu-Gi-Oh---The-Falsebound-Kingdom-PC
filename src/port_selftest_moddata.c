@@ -1,7 +1,7 @@
 /*
- * Self test of the data mods (stage 2): the TOML subset reader, the table field engine, the host-layout rebuild of the
- * tables, the text bank overrides, the scan of a mod's data folder, the merge of several mods and a round trip of every table
- * through the dump. Synthetic files only (a scratch folder in the system's temp directory, removed afterwards); the tables and
+ * Self test of the data mods (stage 2): the TOML subset reader, the table field engine, the values of the tables against the
+ * bytes of main.dol, the text bank overrides, the scan of a mod's data folder, the merge of several mods and a round trip of
+ * every table through the dump. Synthetic files only (a scratch folder in the system's temp directory, removed afterwards); the tables and
  * the text bank are the game's own, and every test puts them back to the originals.
  * Called from port_selftest.c (--selftest).
  */
@@ -41,8 +41,6 @@ extern u16 lbl_8017876E[3][11][5];
 extern u8 lbl_801788B8[5];
 extern SkillDef lbl_801788BE[SKILL_COUNT];
 extern u16 lbl_80179092[0xBC];
-extern const MonsterDef port_rom_monsters[MONSTER_COUNT];
-extern const SkillDef port_rom_skills[SKILL_COUNT];
 
 static int failures;
 
@@ -378,52 +376,238 @@ static uint16_t be16(const uint8_t* p)
     return (uint16_t)((p[0] << 8) | p[1]);
 }
 
-static void test_host_layout(void)
+/*
+ * Table values. card_tables.c is typed (real values for every member, the same source for the console and the host), so the
+ * tables the game reads must hold exactly what the console reads from the bytes of main.dol. The user's main.dol is
+ * read here (PORT_SELFTEST_DOL, or orig/GYFEA4/sys/main.dol of the source tree this file was compiled from) and every
+ * member of every MonsterDef, MarshalDef and SkillDef, and the plain tables, is compared with the big-endian bytes (bit-fields
+ * from the top of their byte or halfword, as CodeWarrior allocates them). Without a DOL only the invariants are checked.
+ */
+static uint8_t* g_dol;
+static size_t g_dol_size;
+
+static void dol_load(void)
 {
-    int i, k;
-    int bad = 0, bad_skill = 0, none = 0;
+    static const char tail[] = "port/src/port_selftest_moddata.c";
+    const char* env = getenv("PORT_SELFTEST_DOL");
+    char path[1100];
+    size_t n;
+    FILE* f;
+
+    if (env != NULL && env[0] != '\0') {
+        snprintf(path, sizeof(path), "%s", env);
+    } else {
+        const char* file = __FILE__;
+        size_t fl = strlen(file), tl = sizeof(tail) - 1;
+
+        if (fl < tl || fl - tl + 32 > sizeof(path)) {
+            return;
+        }
+        memcpy(path, file, fl - tl);
+        snprintf(path + fl - tl, sizeof(path) - (fl - tl), "orig/GYFEA4/sys/main.dol");
+    }
+    f = fopen(path, "rb");
+    if (f == NULL) {
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    n = (size_t)ftell(f);
+    fseek(f, 0, SEEK_SET);
+    g_dol = (uint8_t*)malloc(n);
+    if (g_dol != NULL && fread(g_dol, 1, n, f) != n) {
+        free(g_dol);
+        g_dol = NULL;
+    }
+    g_dol_size = g_dol != NULL ? n : 0;
+    fclose(f);
+}
+
+static uint32_t be32(const uint8_t* p);
+
+/* The bytes of main.dol at a GameCube address (n bytes), or NULL when no section holds them. */
+static const uint8_t* dol_at(uint32_t addr, uint32_t n)
+{
+    int s;
+
+    if (g_dol == NULL || g_dol_size < 0xE0) {
+        return NULL;
+    }
+    for (s = 0; s < 18; s++) {
+        uint32_t off = be32(g_dol + 4 * s), a = be32(g_dol + 0x48 + 4 * s), sz = be32(g_dol + 0x90 + 4 * s);
+
+        if (sz != 0 && addr >= a && addr + n <= a + sz && (size_t)off + (addr - a) + n <= g_dol_size) {
+            return g_dol + off + (addr - a);
+        }
+    }
+    return NULL;
+}
+
+static uint32_t be32(const uint8_t* p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static int g_tv_members;
+
+#define TV(cond)                                                                                                       \
+    do {                                                                                                               \
+        g_tv_members++;                                                                                                \
+        if (!(cond)) {                                                                                                 \
+            bad++;                                                                                                     \
+        }                                                                                                              \
+    } while (0)
+
+static int table_bad_monster(const MonsterDef* d, const uint8_t* b)
+{
+    int bad = 0, k;
+
+    TV(d->unk0_hi == (b[0] >> 4));
+    TV(d->growth_class == (b[0] & 0xF));
+    TV(d->slot_mask == (b[1] >> 4));
+    TV(d->energy == (b[1] & 0xF));
+    TV(d->move_kind == (b[2] >> 4));
+    TV(d->speed == (b[2] & 0xF));
+    TV(d->size_class == b[3]);
+    TV(d->unk4 == b[4]);
+    TV(d->unk5 == b[5]);
+    TV(d->aff[0] == b[6] && d->aff[1] == b[7] && d->aff[2] == b[8]);
+    TV(d->unk9 == b[9]);
+    TV(d->unkA == b[10]);
+    TV(d->unkB == b[11]);
+    TV(d->fxm.w.fx_module == (be16(b + 0x0C) >> 4));
+    TV(d->fxm.w.unkC_lo == (b[0x0D] & 0xF));
+    TV(d->fxm.b.fx_arg == (b[0x0D] & 0xF)); /* the byte view of the argument reads the same bits */
+    TV(d->base_hp == be16(b + 0x0E));
+    TV(d->base_atk == be16(b + 0x10));
+    TV(d->base_def == be16(b + 0x12));
+    TV(d->size_x == be16(b + 0x14) && d->size_y == be16(b + 0x16) && d->size_z == be16(b + 0x18));
+    for (k = 0; k < 4; k++) {
+        TV(d->anim_win[k >> 1][k & 1] == be16(b + 0x1A + 2 * k));
+    }
+    TV(d->pas.req_level == b[0x22] && d->pas.kind == b[0x23] && d->pas.value == be16(b + 0x24));
+    TV(d->fx.req_level == b[0x26] && d->fx.target_kind == b[0x27] && d->fx.target_mode == b[0x28] && d->fx.eff_up == b[0x29]);
+    TV(d->fx.eff_val == be16(b + 0x2A) && d->fx.eff_val2 == be16(b + 0x2C));
+    for (k = 0; k < 3; k++) {
+        TV(d->trait[k].req_level == b[0x2E + 4 * k] && d->trait[k].kind == b[0x2E + 4 * k + 1]);
+        TV(d->trait[k].value == be16(b + 0x2E + 4 * k + 2));
+    }
+    return bad;
+}
+
+static int table_bad_marshal(const MarshalDef* d, const uint8_t* b)
+{
+    int bad = 0;
+
+    TV(d->growth_class == (b[0] >> 4) && d->stat_a == (b[0] & 0xF));
+    TV(d->stat_b == (b[1] >> 4) && d->stat_c == (b[1] & 0xF));
+    TV(d->aff[0] == b[2] && d->aff[1] == b[3] && d->aff[2] == b[4]);
+    TV(d->unk5 == b[5] && d->ability_level == b[6] && d->ability == b[7]);
+    TV(d->unk8[0] == b[8] && d->unk8[1] == b[9]);
+    return bad;
+}
+
+static int table_bad_skill(const SkillDef* d, const uint8_t* b)
+{
+    int bad = 0;
+
+    TV(d->unk0 == b[0]);
+    TV(d->category == (b[1] >> 4) && d->target_mode == (b[1] & 0xF));
+    TV(d->effect == b[2] && d->sub_effect == b[3]);
+    TV(d->value == be16(b + 4) && d->value2 == be16(b + 6));
+    TV(d->start_stock == (be16(b + 8) >> 15) && d->price == (be16(b + 8) & 0x7FFF));
+    TV(d->refill_price == (be16(b + 0x0A) >> 3) && d->max_uses == (be16(b + 0x0A) & 7));
+    TV(d->fxm.w.fx_module == (be16(b + 0x0C) >> 4));
+    TV(d->fxm.w.unkC_lo == (b[0x0D] & 0xF) && d->fxm.b.fx_arg == (b[0x0D] & 0xF));
+    return bad;
+}
+
+static int table_bad_u16(const u16* t, const uint8_t* b, int n)
+{
+    int bad = 0, i;
+
+    for (i = 0; i < n; i++) {
+        TV(t[i] == be16(b + 2 * i));
+    }
+    return bad;
+}
+
+static int table_bad_u8(const u8* t, const uint8_t* b, int n)
+{
+    int bad = 0, i;
+
+    for (i = 0; i < n; i++) {
+        TV(t[i] == b[i]);
+    }
+    return bad;
+}
+
+static void test_table_values(void)
+{
+    int i;
+    int none = 0, arg_alias_bad = 0, bad_m = 0, bad_mar = 0, bad_s = 0, bad_p = 0;
+    const uint8_t* raw;
 
     port_data_tables_init();
     port_data_tables_reset();
-    if (!port_data_tables_fix_enabled()) {
-        printf("[selftest] host layout: PORT_TABLE_FIX=0, the checks of the rebuild are skipped\n");
+    g_tv_members = 0;
+    dol_load();
+    for (i = 0; i < MONSTER_COUNT; i++) {
+        none += lbl_80175540[i].fxm.w.fx_module == 0xFFF;
+        arg_alias_bad += lbl_80175540[i].fxm.b.fx_arg != lbl_80175540[i].fxm.w.unkC_lo;
+    }
+    for (i = 0; i < SKILL_COUNT; i++) {
+        arg_alias_bad += lbl_801788BE[i].fxm.b.fx_arg != lbl_801788BE[i].fxm.w.unkC_lo;
+    }
+    check(none > 50, "table values: most monsters have no special-attack module (fx_module 0xFFF = none), as on the console");
+    check(arg_alias_bad == 0, "table values: the byte view of the module argument (b.fx_arg) reads the same bits as the halfword view (w.unkC_lo)");
+    {
+        int k, found = 0;
+
+        for (i = 0; i < MONSTER_COUNT; i++) {
+            for (k = 0; k < 3; k++) {
+                found += lbl_80175540[i].trait[k].kind == 3 && lbl_80175540[i].trait[k].value == 1200;
+            }
+        }
+        check(lbl_80175540[0].fxm.w.fx_module == 0xFFF && found > 0,
+              "table values: monster 0 has no module (0xFFF, was 0xFF byte-swapped) and some trait is a +1200 attack bonus (was 45,060)");
+    }
+    if (g_dol == NULL || dol_at(0x80175540, MONSTER_COUNT * 0x3A) == NULL) {
+        printf("[selftest] table values: no main.dol found (set PORT_SELFTEST_DOL): the member-by-member comparison is skipped\n");
+        free(g_dol);
+        g_dol = NULL;
         return;
     }
-    /* The originals hold the console's bytes in these places (card_tables.c writes them through a union's byte view); the rebuilt table must read
-     * what a big-endian reader of those bytes reads. */
+    raw = dol_at(0x80175540, MONSTER_COUNT * 0x3A);
     for (i = 0; i < MONSTER_COUNT; i++) {
-        const uint8_t* b = (const uint8_t*)&port_rom_monsters[i];
-        const MonsterDef* d = &lbl_80175540[i];
-        uint16_t v = be16(b + 0x0C);
-
-        if (d->fxm.w.fx_module != (v >> 4) || d->fxm.b.fx_arg != (v & 0xF)) {
-            bad++;
-        }
-        if (d->fx.eff_val != be16(b + 0x2A) || d->fx.eff_val2 != be16(b + 0x2C) || d->pas.value != be16(b + 0x24)) {
-            bad++;
-        }
-        for (k = 0; k < 4; k++) {
-            if (((const uint16_t*)&d->anim_win[0][0])[k] != be16(b + 0x1A + 2 * k)) {
-                bad++;
-            }
-        }
-        for (k = 0; k < 3; k++) {
-            if (d->trait[k].value != be16(b + 0x2E + 4 * k + 2) || d->trait[k].req_level != b[0x2E + 4 * k] || d->trait[k].kind != b[0x2E + 4 * k + 1]) {
-                bad++;
-            }
-        }
-        none += d->fxm.w.fx_module == 0xFFF;
+        bad_m += table_bad_monster(&lbl_80175540[i], raw + 0x3A * i);
     }
-    check(bad == 0, "host layout: every monster's special-attack module, effect values, animation windows and trait values read as the console's big-endian bytes say");
-    check(none > 50, "host layout: most monsters have no special-attack module (fx_module 0xFFF = none), as on the console");
-    for (i = 0; i < SKILL_COUNT; i++) {
-        uint16_t v = port_rom_skills[i].fxm.unkC;
-
-        if (lbl_801788BE[i].fxm.w.fx_module != (v >> 4) || lbl_801788BE[i].fxm.b.fx_arg != (v & 0xF)) {
-            bad_skill++;
-        }
+    check(bad_m == 0, "table values: every member of all 187 monsters reads what the console reads from the bytes of main.dol");
+    raw = dol_at(0x80177F9E, MARSHAL_COUNT * 0xA);
+    for (i = 0; raw != NULL && i < MARSHAL_COUNT; i++) {
+        bad_mar += table_bad_marshal(&lbl_80177F9E[i], raw + 0xA * i);
     }
-    check(bad_skill == 0, "host layout: every skill card's effect module and argument are decoded from the 16-bit value the table holds");
+    check(raw != NULL && bad_mar == 0, "table values: every member of all 57 marshals reads what the console reads from main.dol");
+    raw = dol_at(0x801788BE, SKILL_COUNT * 0xE);
+    for (i = 0; raw != NULL && i < SKILL_COUNT; i++) {
+        bad_s += table_bad_skill(&lbl_801788BE[i], raw + 0xE * i);
+    }
+    check(raw != NULL && bad_s == 0, "table values: every member of all 61 skill cards reads what the console reads from main.dol");
+    raw = dol_at(0x801781D8, 200);
+    bad_p += raw == NULL ? 1 : table_bad_u16(lbl_801781D8, raw, 100);
+    raw = dol_at(0x8017876E, 330);
+    bad_p += raw == NULL ? 1 : table_bad_u16(&lbl_8017876E[0][0][0], raw, 165);
+    raw = dol_at(0x80179092, 2 * 0xBC);
+    bad_p += raw == NULL ? 1 : table_bad_u16(lbl_80179092, raw, 0xBC);
+    raw = dol_at(0x801782A0, 5 * 240);
+    bad_p += raw == NULL ? 1 : table_bad_u8((const u8*)lbl_801782A0, raw, 5 * 240);
+    raw = dol_at(0x80178750, 30);
+    bad_p += raw == NULL ? 1 : table_bad_u8(&lbl_80178750[0][0], raw, 30);
+    raw = dol_at(0x801788B8, 5);
+    bad_p += raw == NULL ? 1 : table_bad_u8(lbl_801788B8, raw, 5);
+    check(bad_p == 0, "table values: experience, growth, marshal growth, affinity bonuses and thresholds and the card numbers equal main.dol's");
+    printf("[selftest] table values: %d members compared with main.dol\n", g_tv_members);
+    free(g_dol);
+    g_dol = NULL;
 }
 
 /* ---- the text bank -------------------------------------------------------------------------------------------------- */
@@ -1614,7 +1798,7 @@ int port_selftest_moddata(void)
 
     test_toml();
     test_tables();
-    test_host_layout();
+    test_table_values();
     test_text();
     test_text_aliases();
     test_text_dump();
