@@ -3,6 +3,18 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-14: the REPLENISH garrison screen's windows jump between the edges and the middle in widescreen (found by the mouse flows) - OPEN
+
+**What happens.** In the base menu's REPLENISH command (a facility 7 built in the base, mission 2 onwards; phase 0x1E "Choose a team." and probably 0x32, HEALING), with `display.aspect = wide` and `display.hud_anchor = edges`,
+the left window (the base and its garrison tiles) and the right window (the supply unit's message) are drawn flush to the screen edges for about 12 frames and **in the middle for about 7, about every 20 frames**. The pointer-free
+picture jumps visibly; the mouse's hit tests follow the last drawn frame, so a click that arrives on a frame after a flip lands where the other state draws the window ("no item", nothing happens). 4:3 and stretch are not affected.
+
+**What is known.** `PORT_TRACE_HUD_ANCHOR=1` shows two groups (left n434, right n107, boxes (-307,-224)-(70,224) and (-16,-152)-(304,4)) merging into one group of 541 prims drawn centre (box (-309,-224)-(304,224)) every 20 frames and
+splitting again 7 frames later: the same prims, the merged box 2 units wider on the left, so something pulses by a couple of units (the selection cursor's hatched frame or a blinking arrow) and bridges the two chains of touching prims.
+The boxes of the two windows overlap by 86 units all the time, so the grouping works on touching prims, not boxes (`port_display_gx.c`). Not fixed here (display module, not the mouse); the mouse flow `facility2` waits for a settled anchor
+(`settled_at`) before placing the pointer. A fix would hold a group's merge for more than a frame (the same hysteresis the anchors already have) or keep the two windows apart once they were split. Reproduce:
+`python build/cw/worker_tools/mouse3/dbg_flick2.py` after `mouse_flows.py m2save` (screenshots of 30 frames, the anchors per frame).
+
 ## 2026-10-11: monster shadows stretch and jitter with frame generation (user report) - FIXED (2026-10-11), to check on the user's screen
 
 **What happened.** In the title's battle demo, with `graphics.fps = 144`, `graphics.interpolation = true`, `display.aspect = wide`, 4x internal resolution and MSAA 8x on a 144 Hz monitor, the monsters' shadows on the ground

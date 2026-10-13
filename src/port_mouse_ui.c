@@ -1254,6 +1254,25 @@ static void ui_hub(const PortMouseView* v, int apply, int pressed, PortUiResult*
 
 static unsigned g_serial, g_presses;
 static int g_apply_retry; /* ticks the selection is still asked for after the pointer moved (see port_mouse_ui_resolve) */
+static unsigned g_retry_screen;
+
+/* Which page of which screen is up: the retry above ends when it changes. */
+static unsigned screen_key(void)
+{
+    switch (g_sys.cur_scene) {
+    case SCENE_CARD_MENU_A:
+    case SCENE_CARD_MENU_B:
+        return 0x100u | lbl_801BFC00.mode[0];
+    case SCENE_MAP:
+        return 0x200u | ((unsigned)g_map.mode << 12) | ((unsigned)g_map.phase & 0xFFFu);
+    case SCENE_BATTLE:
+        return 0x300u | ((unsigned)lbl_801BF7E0.phase << 12);
+    case SCENE_HUB:
+        return 0x400u | (unsigned)g_hub.mode;
+    default:
+        return (unsigned)g_sys.cur_scene;
+    }
+}
 
 void port_mouse_ui_begin_tick(int game_frame)
 {
@@ -1286,6 +1305,10 @@ void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
     moved = v->serial != g_serial;
     if (moved) {
         g_apply_retry = 3;
+        g_retry_screen = screen_key(); /* only on the screen the pointer moved on: a page change in between is not a place to select */
+    }
+    if (g_apply_retry > 0 && screen_key() != g_retry_screen) {
+        g_apply_retry = 0;
     }
     apply = (moved || wheel != 0 || (g_apply_retry > 0 && o.hover_select)) && (o.hover_select || pressed);
     if (!moved && g_apply_retry > 0) {

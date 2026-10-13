@@ -242,6 +242,14 @@ click on a plate that is still fading in **waits** (`hold`) instead of being A a
 `port_mouse_game_begin_tick`): a click that the game does not see yet means what is under the pointer when it does, instead of what was there when the button went down. The
 Z plate (ICON MODE) was not verified before; it is now (`unitlist` opens the list with it).
 
+The widescreen flows found one more timing problem of the same family: **the anchors a hit test uses are those of the frame before** (`port_display_hud_anchor_at` reads the last drawn HUD pass), so a
+pointer that moves while a window's selection cursor travels, or a click that arrives one tick after the game says the cursor has arrived, is tested against clusters that may still be the travelling
+frame's (the cursor's frame touches several windows and merges their groups, which are then drawn in the middle for those frames). Two small rules cover it: **a press that waited for a busy menu waits two
+more ticks** (`g_ui_hold_after`), and **the selection under a pointer that moved is asked for again on the next three ticks, while the same page of the same screen is up** (`g_apply_retry`,
+`screen_key`; it changes only when the item differs, a D-pad step made four ticks later is not taken back, and a page change in between ends it: a first version without that condition selected
+the marshal under a resting pointer after a right click had gone back to the marshal list, and the challenge flow then started with the wrong marshal). Both are invisible at 4:3, where every anchor is the middle. A screen whose HUD itself flips between the edge and the middle (the REPLENISH garrison list in widescreen:
+`known-issues.md`) still loses a click that lands in a flip; there the flows place the pointer only on a settled anchor (`settled_at`).
+
 ### The card menu's shoulder buttons, the wheel and the previews
 
 * The monster grid's header row draws the L and R icons (42, 68) and (270, 68), 32 by 32, with the nine sort keys' icons between them (centres 72 + 21 i, 68, 21 by 21): a click on L
@@ -475,4 +483,5 @@ can pause) are in `docs/game-engine.md` (3.5, 3.6, 3.8, 1.4). The port-side C ho
 * A cursor drawn by the game, a context menu on right click.
 * Written from the draw code and covered by the self test only, not reached in a game run: REPLENISH's item purchase (A on a row with items: the stock is empty at the start of mission 2) and
   HEALING's heal (A on a damaged monster: nobody was hurt); the stories 2 and 3 and the other heroes (the flows play story 1); the hub's movies (no button is read while they play, from the code).
+* Widescreen: the REPLENISH (and probably HEALING) garrison screen flips between edge and centre anchors every ~20 frames (the HUD itself; `known-issues.md`), so clicks there can be lost in a flip.
 * Real hardware: a real mouse, a touchpad, high-DPI scaling, the settings menu's clicks (ImGui's own backend).
