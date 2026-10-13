@@ -61,12 +61,14 @@ def shot(g, name):
     g.shot(os.path.join(SHOTS, name).replace('\\', '/'))
 
 
-def begin(args, name):
+def begin(args, name, copy_from=None):
     """Starts the game for a flow with its own, empty memory card folder (a save made by one flow, the hub's SAVE for one, would put a card dialog in front
-    of the next flow's NEW GAME)."""
+    of the next flow's NEW GAME). `copy_from` is the card folder of another flow (a save to start from: the m2save flow's)."""
     os.makedirs(LOGS, exist_ok=True)
     card = os.environ.get('YUGIOH_CARD_DIR', 'fbkv_card') + '_' + name
     shutil.rmtree(card, ignore_errors=True)
+    if copy_from:
+        shutil.copytree(os.environ.get('YUGIOH_CARD_DIR', 'fbkv_card') + '_' + copy_from, card)
     os.makedirs(card, exist_ok=True)
     g = start(['--mouse'] + list(args), log_path=os.path.join(LOGS, name + '.log'), card=card)  # the mouse is off by default (experimental)
     return g
@@ -541,6 +543,17 @@ def flow_challenge(args):
             s = g.wait(8)
             check(card(s)[3] == tile, 'marshal select: the pointer over tile %d selects it (formation %d)' % (tile, card(s)[3]))
         shot(g, 'chal_01_hover_marshal.png')
+        # a middle click is Y (INFO): the unit view; a right click goes back
+        at(g, 304 + 36, 184 + 56 * 0 + 28, 2)
+        g.wait(8)
+        g.mbtn(2, True)
+        g.step('')
+        g.mbtn(2, False)
+        s = g.wait(24)
+        check(card(s)[0] == 1, 'a middle click (Y) on the marshals opens the unit view (mode %d)' % card(s)[0])
+        g.click(3, hold=2)
+        s = g.wait(40)
+        check(card(s)[0] == 0, 'and a right click goes back (mode %d)' % card(s)[0])
         at(g, 304 + 36, 184 + 56 * 2 + 28, 2)   # tile 2
         g.wait(8)
         g.click(1, hold=2)
@@ -560,6 +573,18 @@ def flow_challenge(args):
         s = g.wait(10)
         check(card(s)[12] == p0, 'and the left arrow (L) back (%d)' % card(s)[12])
         shot(g, 'chal_02b_arrows.png')
+        # a middle drag turns the 3D preview (the C stick), a middle click without a drag is still Y
+        g.mouse(0, 0)
+        g.wait(4)
+        pit0, yaw0 = card(g.state)[13], card(g.state)[14]
+        g.mbtn(2, True)
+        g.wait(3)
+        g.mouse(15, -8)
+        s = g.wait(5)
+        g.mbtn(2, False)
+        g.wait(5)
+        pit1, yaw1 = card(g.state)[13], card(g.state)[14]
+        check(yaw1 != yaw0 and pit1 != pit0, 'formation: a middle drag turns and tilts the 3D preview (yaw %d -> %d, pitch %d -> %d)' % (yaw0, yaw1, pit0, pit1))
 
         # 2. the three slots: hover selects, a click opens the monster grid
         for slot in (2, 0, 1):
@@ -1123,11 +1148,177 @@ def mouse_march(g, until, max_frames=200000):
         n += 1
 
 
-def flow_mission1(args):
+def mouse_save(g):
+    """At the world map's menu: the SAVE plate and clicks on the card screen's messages until the menu is back (an empty card: no overwrite question)."""
+    click_plate(g, 424 + 50, 288 + 17)
+    g.wait_until(lambda s: hub_mode(s) == 1, what='the save screen', max_frames=300)
+    for _ in range(30):
+        s = g.state
+        sv = s.get('save', '')
+        if 'choice1' in sv or 'choice-1' in sv:
+            at(g, 198, 266, 4)                                                # YES
+        else:
+            g.mouse(0, 100)
+        g.click(1, hold=2)
+        g.wait(100)
+        if hub_mode(g.state) == 0:
+            break
+    return g.state
+
+
+def mouse_load_game(g):
+    """At the title: PUSH START, LOAD GAME, then clicks on the card dialogs until the game is loaded (the hub or the card menu is up)."""
+    g.wait_until(lambda s: s.f >= 400, what='the title screen')
+    g.mouse(0, 0)
+    g.click(1, hold=2, after=40)
+    g.wait_until(lambda s: title_state(s)[0] == 4, what='NEW GAME / LOAD GAME', max_frames=600)
+    g.wait(40)
+    mouse_click(g, 320, 320, after=60)                                       # LOAD GAME
+    for _ in range(60):
+        s = g.state
+        if s.scene in (5, 1, 2):
+            break
+        sv = s.get('save', '')
+        if 'choice1' in sv or 'choice-1' in sv:
+            at(g, 198, 266, 4)                                                # YES
+        else:
+            g.mouse(0, 100)
+        g.click(1, hold=2)
+        g.wait(80)
+    return g.state
+
+
+def mouse_load_to_map(g):
+    """From the title to the free cursor of the map scene of the saved mission (the m2save flow's card): LOAD GAME, the world map's START BATTLE plate."""
+    mouse_load_game(g)
+    g.wait(200)
+    for _ in range(12):
+        if g.state.scene == 6:
+            break
+        if g.state.scene == 5 and hub_mode(g.state) == 0:
+            click_plate(g, 424 + 60, 355 + 17)
+            g.wait(60)
+        else:
+            g.mouse(0, 100)
+            g.click(1, hold=2)
+            g.wait(60)
+    return mouse_map_intro(g)
+
+
+def mouse_open_base_menu(g):
+    """The castle of ours: the pointer on it, a click: the base menu (map mode 2, phase 0), slid in."""
+    idx, cx, cy = our_castle(g.state)
+    g.mouse(cx, cy)
+    g.wait(8)
+    g.click(1, hold=2)
+    g.wait_until(lambda s: s.map_mode == 2, what='the base menu', max_frames=120)
+    g.wait(120)
+    return g.state
+
+
+def menu(s):
+    """menu_base, menu_slot, menu_kind."""
+    v = s.ints('menu')
+    return tuple(v) if v else (0, 0, 0)
+
+
+def flow_facility(args):
+    """The base menu's EQUIPMENT (the facility to build: the wheel and the arrows choose it, the two tiles pick the slot, a click builds) and TRADER (the
+    shop's rows) by mouse, from the mission 2 save (run m2save first)."""
+    wide_shift(args)
+    g = begin(args, 'facility', copy_from='m2save')
+    try:
+        mouse_load_to_map(g)
+        mouse_open_base_menu(g)
+        w = mwin(g.state)
+        # EQUIPMENT: the facilities
+        at(g, w[0] + 8 + 60, w[1] + 8 + 28 * 1 + 14, 12, anchor=manch(g.state)[0])
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: s.map_phase == 0x14 and mwin(s)[7] == 0, what='the build window', max_frames=200)
+        g.wait(60)
+        shot(g, 'fac_00_build.png')
+        w = mwin(g.state)
+        check(s.map_phase == 0x14, 'EQUIPMENT: a click on the command opens "What do you want to build?" (phase %x)' % s.map_phase)
+        # the two slot tiles
+        for tile in (1, 0):
+            at(g, w[2] + tile * 0x57 + 0xF + 38, w[2 + 1] + w[4] - 0x74 + 38, 2, anchor=manch(g.state)[1])
+            s = g.wait(14)
+            check(mwin(s)[8] == tile, 'build window: the pointer over slot tile %d selects it (slot %d)' % (tile, mwin(s)[8]))
+        # the facility: the wheel and the arrows
+        slot0 = menu(g.state)[1]
+        at(g, w[0] + 56, w[1] + 96, 2, anchor=manch(g.state)[0])
+        g.wheel(-1)
+        s = g.wait(14)
+        check(menu(s)[1] == (slot0 + 1) % 7, 'build window: a wheel notch down shows the next facility (%d -> %d)' % (slot0, menu(s)[1]))
+        shot(g, 'fac_01_next.png')
+        g.wheel(2)
+        s = g.wait(14)
+        check(menu(s)[1] == (slot0 + 1 - 2) % 7, 'and two notches up two back (%d)' % menu(s)[1])
+        slot1 = menu(s)[1]
+        at(g, w[0] + 56, w[1] + 151, 6, anchor=manch(g.state)[0])
+        g.click(1, hold=2)
+        s = g.wait(20)
+        check(menu(s)[1] == (slot1 + 1) % 7 and s.map_phase == 0x14, 'build window: a click on the arrow below shows the next one (%d -> %d)' % (slot1, menu(s)[1]))
+        at(g, w[0] + 56, w[1] + 41, 6, anchor=manch(g.state)[0])
+        g.click(1, hold=2)
+        s = g.wait(20)
+        check(menu(s)[1] == slot1 and s.map_phase == 0x14, 'and the arrow above the previous one (%d)' % menu(s)[1])
+        # build it: a click on the slot tile (A), the question, A, the message, A
+        gold0 = int(g.state.get('gold'))
+        at(g, w[2] + 0 * 0x57 + 0xF + 38, w[3] + w[4] - 0x74 + 38, 6, anchor=manch(g.state)[1])
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: s.map_phase == 0x16, what='the confirmation', max_frames=100)
+        g.wait(40)
+        shot(g, 'fac_02_confirm.png')
+        check(s.map_phase == 0x16, 'build window: a click on a slot tile asks to confirm (phase %x)' % s.map_phase)
+        g.mouse(0, 0)
+        g.click(1, hold=2)                                                       # A: build
+        s = g.wait_until(lambda s: s.map_phase == 0x1D, what='the message', max_frames=100)
+        g.wait(40)
+        g.click(1, hold=2)                                                       # A: back to the base menu
+        s = g.wait_until(lambda s: s.map_phase == 0 and mwin(s)[7] == 0, what='the base menu again', max_frames=200)
+        g.wait(100)
+        check(s.map_mode == 2 and s.map_phase == 0, 'two clicks later the base menu is back (mode %d, phase %x)' % (s.map_mode, s.map_phase))
+        # TRADER: the shop
+        w = mwin(g.state)
+        at(g, w[0] + 8 + 60, w[1] + 8 + 28 * 3 + 14, 12, anchor=manch(g.state)[0])
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: s.map_phase == 0x28 and mwin(s)[7] == 0, what='the shop', max_frames=200)
+        g.wait(60)
+        shot(g, 'fac_03_shop.png')
+        w = mwin(g.state)
+        for row in (2, 1, 0):
+            at(g, w[0] + 8 + 100, w[1] + 0x45 + row * 28 + 14, 2, anchor=manch(g.state)[0])
+            s = g.wait(14)
+            check(mwin(s)[8] == row, 'shop: the pointer over row %d selects it (row %d)' % (row, mwin(s)[8]))
+        at(g, w[0] + 8 + 100, w[1] + 0x45 + 1 * 28 + 14, 2, anchor=manch(g.state)[0])
+        g.wait(14)
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: s.map_phase == 0x29, what='the purchase question', max_frames=100)
+        g.wait(40)
+        shot(g, 'fac_04_buy.png')
+        check(s.map_phase == 0x29, 'shop: a click on a row asks to confirm the purchase (phase %x)' % s.map_phase)
+        g.click(3, hold=2)                                                       # B: not now
+        s = g.wait_until(lambda s: s.map_phase == 0x28 and mwin(s)[7] == 0, what='the shop again', max_frames=100)
+        check(s.map_phase == 0x28, 'a right click backs out of the purchase (phase %x)' % s.map_phase)
+        g.click(3, hold=2)
+        s = g.wait_until(lambda s: s.map_phase == 0 and mwin(s)[7] == 0, what='the base menu', max_frames=200)
+        check(s.map_phase == 0, 'and out of the shop (phase %x)' % s.map_phase)
+        print('[done] facility flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
+def flow_m2save(args):
+    """Mission 1 won by mouse and the game saved at the world map (the card folder is kept for the flows that start from mission 2)."""
+    flow_mission1(args, keep=True)
+
+
+def flow_mission1(args, keep=False):
     """Story mission 1 won with the mouse alone: both teams ordered to Makhad (the base menu, the pointer panning the map with the screen's edge), the
     battles (command prompts and target markers), the results, the capture and the story hub up to the Team Make Up of mission 2."""
     wide_shift(args)
-    g = begin(args, 'mission1')
+    g = begin(args, 'm2save' if keep else 'mission1')
     try:
         mouse_boot_to_map(g)
         mouse_map_intro(g)
@@ -1139,6 +1330,15 @@ def flow_mission1(args):
         s = mouse_march(g, lambda s: s.scene == 1 and int(s.get('mission', 0)) >= 1)
         check(s.scene == 1 and int(s.get('mission', 0)) >= 1, 'mission 1 is won: the Team Make Up menu of mission %d is up' % (int(s.get('mission', 0)) + 1))
         shot(g, 'm1_01_won.png')
+        if keep:
+            # Team Make Up (a right click leaves it), the world map's SAVE plate: the save is the start of the mission 2 flows
+            g.wait(80)
+            g.mouse(0, -200)
+            g.click(3, hold=2)
+            g.wait_until(lambda s: s.scene == 5 and hub_mode(s) == 0, what='the world map', max_frames=900)
+            g.wait(240)
+            s = mouse_save(g)
+            check(hub_mode(s) == 0, 'the game is saved at the world map of mission 2 with the mouse (hub mode %d)' % hub_mode(s))
         print('[done] mission1 flow: %d failure(s)' % failures)
     finally:
         g.quit()
@@ -1511,7 +1711,7 @@ def flow_capture(args):
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
 FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge, 'hub': flow_hub, 'menus2': flow_menus2, 'info': flow_info,
-         'unitlist': flow_unitlist, 'battlecam': flow_battlecam, 'pause': flow_pause, 'mission1': flow_mission1}
+         'unitlist': flow_unitlist, 'battlecam': flow_battlecam, 'pause': flow_pause, 'mission1': flow_mission1, 'm2save': flow_m2save, 'facility': flow_facility}
 OUR_CASTLE = story_play.OUR_CASTLE
 
 

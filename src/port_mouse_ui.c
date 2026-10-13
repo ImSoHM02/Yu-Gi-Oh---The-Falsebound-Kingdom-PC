@@ -47,6 +47,8 @@
 #include "port_mouse_game.h"
 
 /* PADButton bits */
+#define PAD_DOWN 0x0004
+#define PAD_UP 0x0008
 #define PAD_Z 0x0010
 #define PAD_R 0x0020
 #define PAD_L 0x0040
@@ -788,7 +790,7 @@ void port_mouse_ui_debug_unit_list(int* sel_step, int* rows, int* tab_anchor, in
     *stat_anchor = (int)rect_anchor(&stat);
 }
 
-static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
+static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r)
 {
     MapScene* g = &g_map;
     Rect rc[8];
@@ -922,6 +924,36 @@ static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
     r->known = 1;
     if (g->unk8 != 0) {
         r->hold = 1; /* the cursor is travelling: the handler ignores the pad until it arrives */
+    }
+    if (g->mode == 2 && g->phase == 0x14 && v->on_picture) {
+        /*
+         * "What do you want to build?": up and down (the D-pad) step through the seven facilities of the picture (menu_slot, wrapping), the two
+         * orange arrows above and below the picture (96 by 96 at win_x + 8, win_y + 48) are those two buttons, and the wheel is a step a notch;
+         * left and right pick the garrison's facility slot (the two tiles below, unkC47: the tiles are the layout above).
+         */
+        const Rect up = { (float)(g->win_x + 40), (float)(g->win_y + 33), 32.0f, 16.0f };
+        const Rect down = { (float)(g->win_x + 40), (float)(g->win_y + 143), 32.0f, 16.0f };
+
+        if (pointer_in(v, &up) || pointer_in(v, &down)) {
+            r->click_bits = pointer_in(v, &up) ? PAD_UP : PAD_DOWN;
+            r->prompt = 1;
+            return;
+        }
+        if (wheel != 0 && apply && g->unk8 == 0) {
+            int t = (((int)g->menu_slot - wheel) % 7 + 7) % 7;
+
+            cursor_sound();
+            cur->flags |= 2; /* FRAME_SNAP, as the D-pad's step does */
+            cur->ix = cur->jx;
+            cur->iy = cur->jy;
+            cur->iw = cur->jw;
+            cur->ih = cur->jh;
+            g->unk8++;
+            g->menu_slot = (u8)t;
+            if (trace()) {
+                printf("[mouse] frame %d: facility %d under the wheel\n", g_frame, t);
+            }
+        }
     }
     if (v->on_picture) {
         for (i = 0; i < n; i++) {
@@ -1195,7 +1227,7 @@ void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
         ui_battle(v, r);
         break;
     case SCENE_MAP:
-        ui_map(v, apply, r);
+        ui_map(v, apply, wheel, r);
         break;
     case SCENE_HUB:
         ui_hub(v, apply, pressed, r);

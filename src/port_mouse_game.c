@@ -21,6 +21,7 @@
 #include <game/sound_if.h>
 #include <game/sys_init.h>
 #include <game/unit_800060C8.h>
+#include <game/unit_800C204C.h>
 #include <game/unit_800CCF1C.h>
 
 #include "port_debug.h"
@@ -88,6 +89,17 @@ static int camera_ctx(void)
         return 0;
     }
     return (g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB) || g->mode == 0x3E7;
+}
+
+/* The card menu turns the 3D preview of the selected monster with the C stick in its modes 3 to 7 (fn_800C8664: unk143C yaw, unk1438 pitch), once the
+ * menu has slid in. A middle drag is that stick (the middle click is Y, as on the map). */
+extern CardMenu lbl_801BFC00;
+
+static int card_preview_ctx(void)
+{
+    const CardMenu* m = &lbl_801BFC00;
+
+    return (g_sys.cur_scene == SCENE_CARD_MENU_A || g_sys.cur_scene == SCENE_CARD_MENU_B) && m->mode[0] >= 3 && m->mode[0] < 8 && m->unk1451 >= 0x80;
 }
 
 /* The battle camera (effect.c fn_800BC070): in the command menu (phase 5) and the skill list (8) the main stick's Y moves the camera in and out
@@ -310,7 +322,7 @@ void port_mouse_game_begin_tick(int game_frame)
     }
     ctx.right_bits = g_latch_right_bits;
     ctx.zoom_active = camera_ctx();
-    ctx.rotate_active = camera_ctx();
+    ctx.rotate_active = camera_ctx() || card_preview_ctx();
     ctx.click_start = title_prompt_ctx();
     battle_camera_ctx(&ctx);
     port_mouse_begin_frame(game_frame, &ctx);

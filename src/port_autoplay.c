@@ -206,9 +206,9 @@ static void state_line(char* buf, size_t size, int frame)
     if (scene == 1 || scene == 2) {
         /* mode, previous mode, slot, formation, grid column, grid row, first grid row, skill row, first skill, skill list row, challenge mode,
            the monster list's sort key, the detail window's page */
-        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A,
+        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A,
             (int)c->unk144B, (int)c->unk1449, (int)c->unk144C, (int)c->unk144E, (int)c->unk1450, (int)c->unk1459_b6, (int)c->unk1446[0],
-            (int)c->unk1443);
+            (int)c->unk1443, (int)c->unk1438, (int)c->unk143C);
     }
     if (scene == 6) {
         const MapUnit* u;

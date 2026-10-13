@@ -1466,6 +1466,134 @@ static void test_stage3_screens(void)
     port_mouse_test_reset();
     port_mouse_game_test_reset(-1.0e9f);
 
+    /* the build window ("What do you want to build?", the base menu's EQUIPMENT): the arrows above and below the picture are D-pad up and down, the
+       wheel steps the facility (seven, wrapping) with the cursor's snap and the input guard, as the D-pad's step does */
+    {
+        static MapNode node;
+        MapNode* saved_node = (MapNode*)g_map_units[2][0].data;
+
+        memset(&node, 0, sizeof(node));
+        g_map_units[2][0].data = &node;
+        memset(&lbl_80190CF4[0], 0, sizeof(lbl_80190CF4[0]));
+        g->mode = 2;
+        g->phase = 0x14;
+        g->menu_base = 0;
+        g->win_x = 304;
+        g->win_y = 88;
+        g->list_x = 16;
+        g->list_y = 16;
+        g->list_h = 448;
+        g->unk8 = 0;
+        g->menu_slot = 3;
+        g->unkC47 = 0;
+        g->cursor.flags = 0;
+        port_mouse_ui_begin_tick(22);
+        v = ui_view(304.0f + 56.0f, 88.0f + 41.0f, 0);
+        port_mouse_ui_resolve(&v, &r);
+        check(r.known && r.prompt && r.click_bits == 0x0008, "build window: the arrow above the picture presses D-pad up");
+        v = ui_view(304.0f + 56.0f, 88.0f + 151.0f, 0);
+        port_mouse_ui_resolve(&v, &r);
+        check(r.prompt && r.click_bits == 0x0004, "build window: and the one below D-pad down");
+        port_mouse_inject_wheel(-1.0f);
+        v = ui_view(304.0f + 56.0f, 88.0f + 96.0f, 0);
+        port_mouse_ui_resolve(&v, &r);
+        check(g->menu_slot == 4 && g->unk8 == 1 && (g->cursor.flags & 2), "build window: a wheel notch down shows the next facility, snaps the cursor and raises the input guard");
+        g->unk8 = 0;
+        port_mouse_inject_wheel(2.0f);
+        v = ui_view(304.0f + 56.0f, 88.0f + 96.0f, 0);
+        port_mouse_ui_resolve(&v, &r);
+        check(g->menu_slot == 2, "build window: two notches up go two back");
+        g->unk8 = 0;
+        g->menu_slot = 6;
+        port_mouse_inject_wheel(-1.0f);
+        v = ui_view(304.0f + 56.0f, 88.0f + 96.0f, 0);
+        port_mouse_ui_resolve(&v, &r);
+        check(g->menu_slot == 0, "build window: the facilities wrap round (6 to 0)");
+        g->unk8 = 0;
+        v = ui_view(16.0f + 87 + 15 + 38, 16.0f + 448 - 0x74 + 38, 0);
+        port_mouse_ui_resolve(&v, &r);
+        check(g->unkC47 == 1 && r.known && !r.suppress, "build window: the pointer over the second slot tile selects it and a click there is A");
+        g_map_units[2][0].data = saved_node;
+    }
+
+    /* the card menu's shoulder buttons: L and R icons of the grid's header, the sort keys' icons, the detail page's arrows; a middle drag turns the
+       3D preview */
+    {
+        CardMenu* m = &lbl_801BFC00;
+        CardMenu saved_card = *m;
+        float x, y, w, h;
+
+        g_sys.cur_scene = SCENE_CARD_MENU_B;
+        memset(m, 0, sizeof(*m));
+        m->unk1451 = 0x80;
+        m->mode[0] = 4;
+        m->unk1446[0] = 0;
+        port_mouse_ui_begin_tick(23);
+        port_mouse_ui_test_card_rect(6, 0, &x, &y, &w, &h);
+        v = ui_view(x + 5.0f, y + 5.0f, 1);
+        port_mouse_ui_resolve(&v, &r);
+        check(r.known && r.prompt && r.click_bits == 0x0040, "card menu, grid: a click on the header's L icon presses L");
+        port_mouse_ui_test_card_rect(7, 0, &x, &y, &w, &h);
+        v = ui_view(x + 5.0f, y + 5.0f, 1);
+        port_mouse_ui_resolve(&v, &r);
+        check(r.prompt && r.click_bits == 0x0020, "card menu, grid: and the R icon R");
+        port_mouse_ui_test_card_rect(8, 5, &x, &y, &w, &h);
+        v = ui_view(x + 5.0f, y + 5.0f, 1);
+        port_mouse_ui_resolve(&v, &r);
+        check(m->unk1446[0] == 5 && r.known && r.suppress && r.click_bits == 0, "card menu, grid: a click on a sort key's icon selects the key (5) and presses nothing");
+        port_mouse_inject_wheel(-2.0f);
+        v = ui_view(x + 5.0f, y + 5.0f, 0);
+        m->unk1449 = 3;
+        port_mouse_ui_resolve(&v, &r);
+        check(m->unk1449 == 5, "card menu, grid: the wheel scrolls the list over the header too");
+        m->mode[0] = 3;
+        port_mouse_ui_test_card_rect(9, 0, &x, &y, &w, &h);
+        v = ui_view(x + 12.0f, y + 12.0f, 1);
+        port_mouse_ui_resolve(&v, &r);
+        check(r.prompt && r.click_bits == 0x0040, "card menu, formation: the left orange arrow is L (the detail page)");
+        port_mouse_ui_test_card_rect(10, 0, &x, &y, &w, &h);
+        v = ui_view(x + 12.0f, y + 12.0f, 1);
+        port_mouse_ui_resolve(&v, &r);
+        check(r.prompt && r.click_bits == 0x0020, "card menu, formation: and the right one R");
+        m->mode[0] = 0;
+        port_mouse_ui_test_card_rect(9, 0, &x, &y, &w, &h);
+        v = ui_view(x + 12.0f, y + 12.0f, 1);
+        port_mouse_ui_resolve(&v, &r);
+        check(r.click_bits == 0, "card menu, marshal list: there are no arrows (L and R do nothing there)");
+        /* the preview turns with a middle drag in the modes 3 to 7 (not in the marshal list), the middle click stays Y */
+        {
+            PADStatus pads[PAD_CHANMAX];
+
+            port_mouse_test_reset();
+            port_mouse_game_test_reset(-1.0e9f);
+            port_mouse_set_blocked(0);
+            m->mode[0] = 3;
+            port_mouse_inject_move(300.0f, 300.0f);
+            port_mouse_inject_button(2, 1);
+            port_mouse_game_begin_tick(500);
+            port_PADRead(pads);
+            port_mouse_inject_move(310.0f, 300.0f);
+            port_mouse_game_begin_tick(501);
+            port_PADRead(pads);
+            check(pads[PAD_CHAN0].substickX == 53 && (pads[PAD_CHAN0].button & PAD_BUTTON_Y) == 0, "card menu, formation: a middle drag of 10 pixels is the C stick (turns the 3D preview)");
+            port_mouse_inject_button(2, 0);
+            port_mouse_game_begin_tick(502);
+            port_PADRead(pads);
+            check((pads[PAD_CHAN0].button & PAD_BUTTON_Y) == 0, "(and a drag is not a Y press when the button is released)");
+            port_mouse_game_begin_tick(503);
+            m->mode[0] = 0;
+            port_mouse_inject_button(2, 1);
+            port_mouse_game_begin_tick(504);
+            port_PADRead(pads);
+            check((pads[PAD_CHAN0].button & PAD_BUTTON_Y) != 0, "in the marshal list the middle button is Y at once (no preview to turn)");
+            port_mouse_inject_button(2, 0);
+            port_mouse_game_begin_tick(505);
+            port_mouse_test_reset();
+            port_mouse_game_test_reset(-1.0e9f);
+        }
+        *m = saved_card;
+    }
+
     *g = saved_map;
     lbl_80190CF4[0] = saved_panel[0];
     lbl_80190CF4[1] = saved_panel[1];

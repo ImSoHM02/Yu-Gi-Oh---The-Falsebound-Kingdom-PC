@@ -94,8 +94,8 @@ const PortSettingDef kSettings[] = {
      "the wheel moves the map camera in and out (the game's L and R triggers)"},
     {"mouse.zoom_step", PORT_SETTING_FLOAT, "Mouse", "Zoom per wheel notch", 0, 40.0f, nullptr, 0, 0, 10.0f, 120.0f, nullptr,
      "map camera distance per notch (the camera's range is 100 to 700, it starts at 300)"},
-    {"mouse.drag_rotate", PORT_SETTING_BOOL, "Mouse", "Middle drag turns the map camera", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
-     "holding the middle button and moving turns and tilts the camera (the C stick)"},
+    {"mouse.drag_rotate", PORT_SETTING_BOOL, "Mouse", "Middle drag turns the map camera and the monster previews", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
+     "holding the middle button and moving turns and tilts the map camera and the 3D monster in Team Make Up (the C stick)"},
     {"mouse.rotate_speed", PORT_SETTING_FLOAT, "Mouse", "Camera turn speed", 0, 1.0f, nullptr, 0, 0, 0.25f, 3.0f, nullptr, nullptr},
     {"mouse.battle_camera", PORT_SETTING_BOOL, "Mouse", "Wheel and middle drag move the battle camera", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
      "in a battle's command menu the wheel zooms the camera (the main stick) and holding the middle button and dragging steps it to the next "
