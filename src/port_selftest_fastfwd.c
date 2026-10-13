@@ -63,6 +63,10 @@ static void test_settings(void)
 {
     const PortSettingDef* d;
 
+    port_settings_reset("ff.speed"); /* a settings file of the user's may hold other values: the test looks at the defaults */
+    port_settings_reset("ff.key");
+    port_settings_reset("ff.pad");
+    port_settings_reset("ff.indicator");
     check(port_settings_get_int("ff.speed") == 4, "ff.speed defaults to 4");
     d = port_settings_find("ff.speed");
     check(d != NULL && d->min == PORT_FF_SPEED_MIN && d->max == PORT_FF_SPEED_MAX && d->min == 2 && d->max == 8, "ff.speed is 2 to 8");
@@ -202,6 +206,49 @@ static void test_keys(void)
     port_ff_test_reset();
 }
 
+/* A real SDL key event through Aurora's input layers, as the main loop gets one (the capture of a rebind sits above every other layer). */
+static void push_key(SDL_Scancode sc, int down)
+{
+    SDL_Event e;
+
+    memset(&e, 0, sizeof(e));
+    e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.timestamp = SDL_GetTicksNS();
+    e.key.scancode = sc;
+    e.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
+    e.key.down = down != 0;
+    SDL_PushEvent(&e);
+    aurora_update();
+}
+
+/* The Controls tab's click-to-capture of the fast-forward key (the same capture as the other bindings). */
+static void test_capture(void)
+{
+    port_settings_reset("ff.key");
+    port_settings_reset("ff.pad");
+    port_menu_test_begin_capture(-3, 1);
+    check(port_menu_test_capturing() == 1, "the rebind of the fast-forward key starts");
+    push_key(SDL_SCANCODE_F9, 1);
+    push_key(SDL_SCANCODE_F9, 0);
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 0 && strcmp(port_settings_get_string("ff.key"), "F9") == 0 && port_ff_test_scancode() == (int)SDL_SCANCODE_F9,
+          "the captured key is ff.key");
+
+    port_menu_test_begin_capture(-3, 1);
+    push_key(SDL_SCANCODE_ESCAPE, 1);
+    push_key(SDL_SCANCODE_ESCAPE, 0);
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 0 && strcmp(port_settings_get_string("ff.key"), "F9") == 0, "Esc cancels it and keeps the old key");
+
+    port_menu_test_begin_capture(-3, 0); /* the gamepad cell: a key is the wrong kind of input */
+    push_key(SDL_SCANCODE_G, 1);
+    push_key(SDL_SCANCODE_G, 0);
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 1 && port_settings_get_string("ff.pad")[0] == '\0', "a key does not satisfy the gamepad rebind: it keeps waiting");
+    port_menu_test_cancel_capture();
+    port_settings_reset("ff.key");
+}
+
 /* A virtual gamepad for the optional gamepad button (the same SDL polling as the menu's Back shortcut). */
 static void test_gamepad(void)
 {
@@ -228,6 +275,15 @@ static void test_gamepad(void)
         return;
     }
     port_ff_test_reset();
+    /* the click-to-capture of the button: the next gamepad button pressed is ff.pad */
+    port_menu_test_begin_capture(-3, 0);
+    SDL_SetJoystickVirtualButton(joy, (int)SDL_GAMEPAD_BUTTON_RIGHT_STICK, true);
+    aurora_update();
+    SDL_SetJoystickVirtualButton(joy, (int)SDL_GAMEPAD_BUTTON_RIGHT_STICK, false);
+    aurora_update();
+    port_menu_test_pump();
+    check(port_menu_test_capturing() == 0 && strcmp(port_settings_get_string("ff.pad"), "rightstick") == 0, "the rebind captures the gamepad button: ff.pad = rightstick");
+    port_settings_reset("ff.pad");
     SDL_SetJoystickVirtualButton(joy, (int)SDL_GAMEPAD_BUTTON_RIGHT_STICK, true);
     aurora_update();
     check(tick(0, 0) == PORT_FF_OFF, "no gamepad button bound: holding the right stick click does nothing");
@@ -271,7 +327,9 @@ static void test_framegen(void)
 {
     int held;
     uint32_t bytes;
+    int saved_fps = port_settings_get_int("graphics.fps"); /* the user's own setting is put back at the end */
 
+    port_settings_set_int("graphics.fps", 0); /* the entry "30" (port_framegen.c) */
     port_ff_test_reset();
     port_framegen_set_ff(PORT_FF_OFF);
     held = port_framegen_tick_begin(0, 8, 2);
@@ -307,10 +365,11 @@ static void test_framegen(void)
     held = port_framegen_tick_begin(5, 8, 2);
     check(held == 1, "... and a silent one is held for the discard");
     port_framegen_tick_discard();
-    port_settings_reset("graphics.fps");
+    port_settings_set_int("graphics.fps", 0);
     port_framegen_set_ff(PORT_FF_OFF);
     held = port_framegen_tick_begin(6, 8, 2);
     check(held == 0, "back to 30 fps: live again");
+    port_settings_set_int("graphics.fps", saved_fps);
 }
 
 int port_selftest_fastfwd(void)
@@ -319,6 +378,7 @@ int port_selftest_fastfwd(void)
     test_settings();
     test_groups();
     test_keys();
+    test_capture();
     test_gamepad();
     test_clock_and_audio();
     test_framegen();

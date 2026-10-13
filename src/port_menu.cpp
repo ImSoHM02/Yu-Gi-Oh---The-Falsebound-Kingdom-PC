@@ -1262,6 +1262,9 @@ int port_menu_set_script(const char* text, char* err, int errlen)
             if (strcmp(slot, "menu") == 0) {
                 it.a = kMenuKeySlot;
             }
+            if (strcmp(slot, "ff") == 0) {
+                it.a = kFastForwardSlot; /* the fast-forward key (kb) or gamepad button (pad) */
+            }
             for (int i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
                 if (strcmp(port_input_slot(i)->id, slot) == 0) {
                     it.a = i;

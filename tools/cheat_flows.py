@@ -62,8 +62,13 @@ def cheat_field(s):
     return dict(enabled=int(p[0]), invincible=int(p[1]), onehit=int(p[2]), blocked=int(p[3]), one_hits=int(p[4]), actions=int(p[5]))
 
 
+def at_least(lv, n, first=0):
+    """Every monster of the teams in `lv` that exists (and, with first=0, every marshal) is at level n or more."""
+    return bool(lv) and all(x >= n for v in lv.values() for x in v[first:] if x > 0)
+
+
 def levels(s):
-    """{slot: (l0, l1, l2)} from the lv= field."""
+    """{team: (marshal, monster, monster, monster)} levels from the lv= field (0 = no monster)."""
     v = s.get('lv')
     out = {}
     if v:
@@ -187,10 +192,12 @@ def flow_progress(args, chk):
     print('[flow] end   ', out['end'])
     chk.check(out['before'][0] == '1000' or out['before'][0] is not None, 'mission 1 starts with gold %s' % out['before'][0])
     chk.check(out['after'][0] == '5000', 'gold_set: the game reports 5000')
-    chk.check(all(min(v) >= 30 for v in out['after'][1].values() if any(v)), 'monsters:all:30: every monster of the built teams is level 30 or more (%s)' % out['after'][1])
+    chk.check(not at_least(out['before'][1], 30), 'before the cheat the teams are below level 30 (%s)' % out['before'][1])
+    chk.check(at_least(out['after'][1], 30, first=1), 'monsters:all:30: every monster of the teams is level 30 or more (%s)' % out['after'][1])
+    chk.check(out['after'][1][0][0] == 30, "marshals:all:30: the first team's marshal is level 30 (the marshals the story has not unlocked are left alone)")
     chk.check(int(out['end'][3]) >= 1, 'mission 1 was won with the cheats on (mission = %s)' % out['end'][3])
     chk.check(int(out['end'][0]) >= 5000, 'the gold survived the mission (%s)' % out['end'][0])
-    chk.check(all(min(v) >= 30 for v in out['end'][1].values() if any(v)), 'the levels survived the battles (%s)' % out['end'][1])
+    chk.check(at_least(out['end'][1], 30, first=1) and out['end'][1][0][0] >= 30, 'the levels survived the battles and the results (%s)' % out['end'][1])
 
 
 # ---- fast forward ----------------------------------------------------------------------------------------------------------------
@@ -239,6 +246,55 @@ def flow_ff(args, chk):
         chk.check(False, 'the run printed its fast-forward summary')
 
 
+def flow_ffpause(args, chk):
+    """The pause screen (START on the map) opened while fast forward is held: it must show the picture of that moment, fast forward must not act
+    while it is up and must work again after it. The same run without fast forward gives the picture to compare with."""
+    shots = args.shots or SCRATCH
+    out = {}
+
+    def make_script(tag, ff):
+        def script(g):
+            boot_to_map(g)
+            map_intro(g)
+            if ff:
+                g.pending.append('FF 1')
+            g.wait(40)
+            out[tag, 'ff_before'] = g.state.get('ff')
+            g.press('START', hold=4)
+            g.wait(30)
+            out[tag, 'paused'] = g.state.get('paused')
+            out[tag, 'ff_paused'] = g.state.get('ff')
+            g.shot('%s/ffpause_%s_paused.png' % (shots, tag))
+            g.wait(3)
+            g.press('START', hold=4)
+            g.wait(30)
+            out[tag, 'paused_after'] = g.state.get('paused')
+            out[tag, 'ff_after'] = g.state.get('ff')
+            g.shot('%s/ffpause_%s_after.png' % (shots, tag))
+            g.wait(3)
+        return script
+    for tag, ff in (('plain', False), ('ff', True)):
+        run(make_script(tag, ff), args=base_args('ffpause_' + tag, ['--set', 'ff.speed=%d' % args.speed, '--frames', '40000']),
+            log_path='%s/ffpause_%s.log' % (SCRATCH, tag), card=fresh(args.card), movie='none')
+    print('[flow]', {k: v for k, v in out.items()})
+    chk.check(out['ff', 'ff_before'] == str(args.speed), 'on the map with the key held: fast forward at speed %d' % args.speed)
+    chk.check(out['ff', 'paused'] == '1' and out['plain', 'paused'] == '1', 'START opens the pause screen (with and without fast forward)')
+    chk.check(out['ff', 'ff_paused'] is None, 'fast forward does not act on the pause screen')
+    chk.check(out['ff', 'paused_after'] is None and out['ff', 'ff_after'] == str(args.speed), 'START closes it, and fast forward (key still held) is on again')
+    try:
+        from PIL import Image, ImageChops
+        for which in ('paused', 'after'):
+            a = Image.open('%s/ffpause_plain_%s.png' % (shots, which)).convert('RGB')
+            b = Image.open('%s/ffpause_ff_%s.png' % (shots, which)).convert('RGB')
+            diff = ImageChops.difference(a, b)
+            n = sum(1 for px in diff.getdata() if max(px) > 8)
+            print('[flow] pause screens (%s): %d of %d pixels differ by more than 8' % (which, n, a.size[0] * a.size[1]))
+            if which == 'paused':
+                chk.check(n < 0.02 * a.size[0] * a.size[1], 'the pause screen opened under fast forward shows the same picture as without it (%d pixels differ)' % n)
+    except ImportError:
+        print('[flow] PIL is not installed: compare the two pause screenshots by eye')
+
+
 def state_key(s):
     """The game state at a frame, from the numbers the state line carries (not the host-time ones)."""
     keys = ('scene', 'bat', 'bhp', 'ben', 'gd', 'u0', 'u1', 'hp0', 'hub', 'title', 'map')
@@ -280,59 +336,136 @@ def wav_frames(path):
     return (size - 44) // 4, h
 
 
+def flow_ffgen(args, chk):
+    """Fast forward with frame generation (graphics.fps = 120, four presents per tick in an unpaced run): while the key is held nothing is interpolated or
+    repeated: the silent ticks are dropped and the shown tick of a group is presented once, live; outside the held stretch the layer presents four frames
+    per tick as before."""
+    speed = args.speed
+
+    def script(g):
+        g.wait_until(lambda s: s.f >= 500, what='the title')
+        g.wait_until(lambda s: s.f >= 600, what='tick 600')
+        g.pending.append('FF 1')
+        g.wait_until(lambda s: s.f >= 800, what='tick 800')
+        g.pending.append('FF 0')
+        g.wait_until(lambda s: s.f >= 1000, what='tick 1000')
+    log = '%s/ffgen.log' % SCRATCH
+    run(script, args=base_args('ffgen', ['--set', 'ff.speed=%d' % speed, '--set', 'graphics.fps=120', '--set', 'graphics.interpolation=true', '--frames', '1010']),
+        log_path=log, card=fresh(args.card), movie='none')
+    text = open(log, encoding='utf-8', errors='replace').read()
+    m = re.search(r'fast forward: (\d+) times, (\d+) ticks run silently, (\d+) groups shown \((\d+) ticks\), (\d+) silent ticks shown after all', text)
+    g = re.search(r'frame generation: (\d+) frames presented for (\d+) ticks \(([\d.]+) per tick\)', text)
+    n = re.search(r'ran (\d+) frames', text)
+    print('[flow]', m.group(0) if m else None, '|', g.group(0) if g else None, '|', n.group(0) if n else None)
+    chk.check(bool(m and g and n), 'the run printed its fast-forward and frame generation summaries')
+    if not (m and g and n):
+        return
+    silent, groups, forced = int(m.group(2)), int(m.group(3)), int(m.group(5))
+    presents, held, total = int(g.group(1)), int(g.group(2)), int(n.group(1))
+    chk.check(silent == groups * (speed - 1) or abs(silent - groups * (speed - 1)) < speed, '%d silent ticks, %d shown: %d per shown frame' % (silent, groups, speed - 1))
+    chk.check(held == total - silent - groups - forced, 'frame generation held back only the ordinary ticks: %d of %d (%d silent, %d shown live)' % (held, total, silent, groups))
+    chk.check(presents == 4 * held, 'four frames per ordinary tick as before (%d presents for %d ticks); none for the fast-forwarded ones' % (presents, held))
+
+
+def flow_menushots(args, chk):
+    """Screenshots of the Cheats tab (off, on, after the actions), the Controls tab's fast-forward section, the Enhancements tab and the indicator, over the
+    map of mission 1. The map scene is reached at the same frame in every run (unpaced, fixed inputs), so the menu script's frames are fixed."""
+    shots = args.shots or SCRATCH
+    ms = '7720:open,7720:tab=cheats,7800:tab=controls,7840:tab=enhancements,7900:close'
+
+    def script(g):
+        boot_to_map(g)
+        map_intro(g)
+        chk.check(g.state.f < 7720, 'the map scene is up before the menu opens (frame %d)' % g.state.f)
+        g.wait_until(lambda s: s.f >= 7735, what='the Cheats tab')
+        g.shot(shots + '/menu_cheats_off.png')
+        g.wait(1)
+        cheat(g, 'on')
+        g.wait(8)
+        g.shot(shots + '/menu_cheats_on.png')
+        g.wait(1)
+        cheat(g, 'gold_set:5000', 'monsters:all:30')
+        g.wait(12)
+        g.shot(shots + '/menu_cheats_after.png')
+        g.wait_until(lambda s: s.f >= 7805, what='the Controls tab')
+        g.shot(shots + '/menu_controls_ff.png')
+        g.wait_until(lambda s: s.f >= 7845, what='the Enhancements tab')
+        g.shot(shots + '/menu_enhancements.png')
+        g.wait(1)
+        g.pending.append('FF 1')
+        g.wait(12)
+        g.shot(shots + '/menu_ff_indicator_menu.png')
+        g.wait_until(lambda s: s.f >= 7905, what='the menu closed')
+        g.shot(shots + '/menu_ff_indicator.png')
+        g.wait(2)
+    run(script, args=base_args('menushots', ['--menu-script', ms, '--frames', '8100', '--set', 'ff.speed=4']), log_path='%s/menushots.log' % SCRATCH,
+        card=fresh(args.card), movie='none')
+
+
 def flow_ffaudio(args, chk):
-    """The sound driver keeps its place while the mixer is off: the audio after a fast-forwarded stretch is the audio of a run that did not skip,
-    at the same game time; the fast-forwarded stretch is missing from the dump (nothing is mixed)."""
+    """The sound driver keeps its place while the mixer is off: on the map scene (its music plays on), the audio after a fast-forwarded stretch is the
+    audio of a run that did not skip, at the same game time; the fast-forwarded stretch is missing from the dump (nothing is mixed)."""
     import numpy as np
     wavs = {}
+    marks = {}
+    ff_ticks = 240
 
     def make_script(tag, ff):
         def script(g):
-            g.wait_until(lambda s: s.f >= 420, what='the title')
-            while g.state is not None and g.state.f < 900:
-                if ff and g.state.f == 500:
-                    g.pending.append('FF 1')
-                if ff and g.state.f == 700:
-                    g.pending.append('FF 0')
-                g.step('')
+            boot_to_map(g)
+            map_intro(g)
+            g.wait(120)
+            marks[tag, 'on'] = g.state.f
+            if ff:
+                g.pending.append('FF 1')
+            g.wait(ff_ticks)
+            marks[tag, 'off'] = g.state.f
+            if ff:
+                g.pending.append('FF 0')
+            g.wait(400)
+            marks[tag, 'end'] = g.state.f
             g.say('done')
         return script
     for tag, ff in (('plain', False), ('ff', True)):
         wav = '%s/ffaudio_%s.wav' % (SCRATCH, tag)
         if os.path.exists(wav):
             os.remove(wav)
-        run(make_script(tag, ff), args=base_args('ffaudio_' + tag, ['--set', 'ff.speed=%d' % args.speed, '--audio-wav', wav, '--frames', '910']),
-            log_path='%s/ffaudio_%s.log' % (SCRATCH, tag), card=fresh(args.card), movie='none', env_extra={'PORT_SEED': '1'})
+        run(make_script(tag, ff), args=base_args('ffaudio_' + tag, ['--set', 'ff.speed=%d' % args.speed, '--audio-wav', wav]),
+            log_path='%s/ffaudio_%s.log' % (SCRATCH, tag), card=fresh(args.card), movie='none')
         wavs[tag] = wav
     npl, _ = wav_frames(wavs['plain'])
     nff, _ = wav_frames(wavs['ff'])
-    per_tick = 32000 // 30
-    print('[flow] dump lengths: plain %d frames, fast-forwarded %d frames (%.2f s less); 200 ticks fast-forwarded' % (npl, nff, (npl - nff) / 32000.0))
+    per_tick = 32000.0 / 30.0
+    print('[flow] marks %s' % marks)
+    print('[flow] dump lengths: plain %d frames, fast-forwarded %d frames (%.2f s less); %d ticks fast-forwarded (%.2f s)' % (npl, nff, (npl - nff) / 32000.0, ff_ticks, ff_ticks / 30.0))
     chk.check(npl > 0 and nff > 0, 'both runs wrote a dump')
-    chk.check(abs((npl - nff) - 200 * per_tick) < 4 * per_tick, 'the dump of the fast-forwarded run lacks the mixing of the 200 ticks (%.2f s of %.2f s expected)' % ((npl - nff) / 32000.0, 200 / 30.0))
-    a = np.fromfile(wavs['plain'], dtype='<i2', offset=44)
-    b = np.fromfile(wavs['ff'], dtype='<i2', offset=44)
-    n_pre = min(len(a), len(b))
-    pre = 200 * 2 * per_tick  # the first stretch is before the key (tick 500 of 420.. is mixed identically): compare 3 s before it
-    # before the key: identical
-    cut = (500 - 420) * 2 * per_tick
-    chk.check(np.array_equal(a[:cut], b[:cut]), 'before the key the dump is bit for bit the plain run\'s (%d samples)' % cut)
-    # after the key: the plain run's samples from tick 700 on equal the fast-forwarded run's samples from the cut on (up to the first frames: ADPCM history)
-    ta = a[(700 - 420) * 2 * per_tick:]
-    tb = b[cut:]
-    m = min(len(ta), len(tb)) - 2 * per_tick
-    if m > 0:
-        skip = 2 * 2 * per_tick
-        x = ta[skip:m].astype(np.float64)
-        y = tb[skip:m].astype(np.float64)
-        corr = float(np.dot(x, y) / (np.linalg.norm(x) * np.linalg.norm(y) + 1e-9))
-        print('[flow] after the release the dump correlates with the plain run\'s at the same game time: %.5f' % corr)
-        chk.check(corr > 0.99, 'after the release the music is where it would have been (correlation %.5f)' % corr)
+    chk.check(abs((npl - nff) - ff_ticks * per_tick) < 4 * per_tick, 'the dump of the fast-forwarded run lacks the mixing of the %d ticks (%.2f s of %.2f s expected)' % (ff_ticks, (npl - nff) / 32000.0, ff_ticks / 30.0))
+    a = np.fromfile(wavs['plain'], dtype='<i2', offset=44).reshape(-1, 2)
+    b = np.fromfile(wavs['ff'], dtype='<i2', offset=44).reshape(-1, 2)
+    start = npl - marks['plain', 'end'] * per_tick       # where in the dump game tick 0 would be
+    cut = int(start + marks['ff', 'on'] * per_tick)
+    chk.check(np.array_equal(a[:cut - 2 * 1067], b[:cut - 2 * 1067]), 'before the key the dump is bit for bit the plain run\'s (%d sample frames)' % (cut - 2 * 1067))
+    # Both runs end at the same game tick, so the fast-forwarded dump's sample i is the plain dump's sample i + (the missing samples): everything the
+    # driver mixes after the release must be the same sound at the same game time, if its state was kept exactly.
+    off = npl - nff
+    post_a = a[cut + off:]
+    post_b = b[cut:]
+    n = min(len(post_a), len(post_b))
+    diff = np.nonzero(np.any(post_a[:n] != post_b[:n], axis=1))[0]
+    first = int(diff[0]) if len(diff) else -1
+    tail = n - 12 * 32000
+    last = int(diff[-1]) if len(diff) else -1
+    worst = int(np.max(np.abs(post_a[:n].astype(np.int32) - post_b[:n].astype(np.int32)))) if n else 0
+    print('[flow] after the release (%d sample frames): %d differ (the first at %d, the last at %d = %.1f ms after the cut; the largest difference %d of 32768); rms %.0f' % (
+        n, len(diff), first, last, last / 32.0, worst, np.sqrt(np.mean(post_b[:n].astype(np.float64) ** 2))))
+    chk.check(n > 10 * 32000 and np.sqrt(np.mean(post_b[:n].astype(np.float64) ** 2)) > 500, 'there is music to compare after the release (%.1f s)' % (n / 32000.0))
+    chk.check(len(diff) < 2000 and last < 4000, 'after the release the sound is the plain run\'s at the same game time, but for the first %.0f ms (the ADPCM decoder resumes without its history)' % (last / 32.0))
+    chk.check(np.array_equal(post_a[last + 1:n], post_b[last + 1:n]), 'everything after that is bit for bit the same (%.1f s)' % ((n - last - 1) / 32000.0))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('flow', choices=['battle', 'progress', 'ff', 'ffstate', 'ffaudio'])
+    ap.add_argument('flow', choices=['battle', 'progress', 'ff', 'ffpause', 'ffgen', 'ffstate', 'ffaudio', 'menushots'])
     ap.add_argument('--mode', choices=sorted(MODES), default='both')
     ap.add_argument('--speed', type=int, default=4)
     ap.add_argument('--card', default=SCRATCH + '/card_flows', help='scratch memory card folder; deleted first (never your own card)')
@@ -344,7 +477,7 @@ def main():
         os.makedirs(args.shots, exist_ok=True)
     os.makedirs(SCRATCH, exist_ok=True)
     chk = Checks()
-    {'battle': flow_battle, 'progress': flow_progress, 'ff': flow_ff, 'ffstate': flow_ffstate, 'ffaudio': flow_ffaudio}[args.flow](args, chk)
+    {'battle': flow_battle, 'progress': flow_progress, 'ff': flow_ff, 'ffpause': flow_ffpause, 'ffgen': flow_ffgen, 'menushots': flow_menushots, 'ffstate': flow_ffstate, 'ffaudio': flow_ffaudio}[args.flow](args, chk)
     print('%d check(s) failed' % chk.failed)
     sys.exit(1 if chk.failed else 0)
 

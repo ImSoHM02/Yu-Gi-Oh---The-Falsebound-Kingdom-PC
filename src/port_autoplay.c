@@ -146,20 +146,29 @@ static void state_line(char* buf, size_t size, int frame)
         if (port_ff_active()) {
             put(&p, end, " ff=%d", port_ff_speed());
         }
+        if (fn_8009D7F4() != 0) {
+            put(&p, end, " paused=1"); /* the pause screen is up (SYSFLAG_PAUSED) */
+        }
     }
-    /* the level of the monsters of the player's built units, slot by slot: "slot:l0/l1/l2" (0 = no monster) */
+    /* the levels of the player's ten teams, read from the roster and the marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
     {
         int k;
+        int j;
         int any = 0;
 
-        for (k = 0; k < ARMY_SLOTS; k++) {
-            const ArmySlot* as = &lbl_801BCA80.player.slot[k];
+        for (k = 0; k < MARSHAL_SLOTS; k++) {
+            const Formation* f = fn_800A6A88(SIDE_PLAYER, k);
+            const MarshalRec* mr = fn_800A6BF0(SIDE_PLAYER, k);
 
-            if (as->marshal_def == NULL) {
+            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT) {
                 continue;
             }
-            put(&p, end, "%s%d:%d/%d/%d", any ? "," : " lv=", k, as->monster[0].roster != NULL ? (int)as->monster[0].stats.level : 0,
-                as->monster[1].roster != NULL ? (int)as->monster[1].stats.level : 0, as->monster[2].roster != NULL ? (int)as->monster[2].stats.level : 0);
+            put(&p, end, "%s%d:%d", any ? "," : " lv=", k, fn_800A54A8(mr->exp));
+            for (j = 0; j < ARMY_MONSTERS; j++) {
+                const MonsterRoster* r = f->monster[j] < ROSTER_COUNT ? fn_800A6C94(SIDE_PLAYER, f->monster[j]) : NULL;
+
+                put(&p, end, "/%d", r != NULL ? fn_800A54A8(r->exp) : 0);
+            }
             any = 1;
         }
     }
@@ -434,16 +443,13 @@ void port_autoplay_frame(int game_frame)
             char* op = s + 6;
             size_t n = strlen(op);
 
-            while (n > 0 && (op[n - 1] == '
-' || op[n - 1] == '' || op[n - 1] == ' ')) {
-                op[--n] = ' ';
+            while (n > 0 && (op[n - 1] == '\n' || op[n - 1] == '\r' || op[n - 1] == ' ')) {
+                op[--n] = '\0';
             }
             if (port_menu_cheat_op(op, err, (int)sizeof(err)) != 0) {
-                printf("[autoplay] %s
-", err);
+                printf("[autoplay] %s\n", err);
             } else {
-                printf("[autoplay] cheat %s: %s
-", op, port_cheats_message());
+                printf("[autoplay] cheat %s: %s\n", op, port_cheats_message());
             }
         } else if (_strnicmp(s, "FF ", 3) == 0) {
             port_ff_test_force(s[3] == '1' ? 1 : (s[3] == '0' ? 0 : -1));

@@ -16,6 +16,8 @@
 #include <game/marshal.h>
 #include <game/unit_800060C8.h>
 
+#include "port_menu.h"
+
 extern BattleState lbl_801BF7E0;
 extern u32* HSD_RandSeedPtr;
 
@@ -336,6 +338,60 @@ static void test_hook(void)
     check(port_cheats_invincible() == 0 && port_cheats_one_hit() == 0, "... a switch is not remembered across the master switch");
 }
 
+/* The ops of --menu-script's cheat=<op> and --autoplay's CHEAT line (port_menu_cheat_op), which are what the flows drive. */
+static void test_script_ops(void)
+{
+    char err[200];
+    int ids[3];
+    int outsider = -1;
+    int i;
+    MarshalRec* rec0;
+    MarshalRec* rec1;
+
+    if (!setup_game(ids)) {
+        check(0, "script ops: a new game could be set up");
+        return;
+    }
+    for (i = 0; i < ROSTER_COUNT && outsider < 0; i++) {
+        if (i != ids[0] && i != ids[1] && i != ids[2] && fn_800A7814(SIDE_PLAYER, i)) {
+            outsider = i;
+        }
+    }
+    rec0 = fn_800A6BF0(SIDE_PLAYER, 0);
+    rec1 = fn_800A6BF0(SIDE_PLAYER, 1);
+    g_sys.cur_scene = SCENE_HUB;
+    port_cheats_set_enabled(0);
+    err[0] = '\0';
+    check(port_menu_cheat_op("gold_set:1234", err, sizeof(err)) == 0 && fn_800A7040() == 1000, "script: gold_set with the master switch off changes nothing");
+    check(port_menu_cheat_op("on", err, sizeof(err)) == 0 && port_cheats_enabled() == 1, "script: on");
+    check(port_menu_cheat_op("gold_set:1234", err, sizeof(err)) == 0 && fn_800A7040() == 1234, "script: gold_set:1234");
+    check(port_menu_cheat_op("gold_add:66", err, sizeof(err)) == 0 && fn_800A7040() == 1300, "script: gold_add:66");
+    {
+        char op[40];
+
+        snprintf(op, sizeof(op), "monster:%d:40", ids[0]);
+        check(port_menu_cheat_op(op, err, sizeof(err)) == 0 && level_of_monster(ids[0]) == 40 && level_of_monster(ids[1]) == 5, "script: monster:ID:40 raises that monster only");
+    }
+    check(port_menu_cheat_op("monsters:teams:50", err, sizeof(err)) == 0 && level_of_monster(ids[1]) == 50 && level_of_monster(ids[2]) == 50 &&
+              level_of_monster(ids[0]) == 50 && level_of_monster(outsider) == 5,
+          "script: monsters:teams:50 raises the team's monsters and not the others");
+    check(port_menu_cheat_op("monsters:all:60", err, sizeof(err)) == 0 && level_of_monster(outsider) == 60 && fn_800A54A8(rec0->exp) == 5,
+          "script: monsters:all:60 raises every monster and leaves the marshals alone");
+    check(port_menu_cheat_op("marshal:0:45", err, sizeof(err)) == 0 && fn_800A54A8(rec0->exp) == 45 && fn_800A54A8(rec1->exp) == 5 && level_of_monster(outsider) == 60,
+          "script: marshal:0:45 raises team 0's marshal only");
+    check(port_menu_cheat_op("marshals:all:55", err, sizeof(err)) == 0 && fn_800A54A8(rec0->exp) == 55 && fn_800A54A8(rec1->exp) == 55,
+          "script: marshals:all:55 raises every marshal");
+    check(port_menu_cheat_op("invincible:1", err, sizeof(err)) == 0 && port_cheats_invincible() == 1 && port_cheats_one_hit() == 0, "script: invincible:1");
+    check(port_menu_cheat_op("onehit:1", err, sizeof(err)) == 0 && port_cheats_one_hit() == 1, "script: onehit:1");
+    check(port_menu_cheat_op("onehit:0", err, sizeof(err)) == 0 && port_cheats_one_hit() == 0 && port_cheats_invincible() == 1, "script: onehit:0");
+    check(port_menu_cheat_op("off", err, sizeof(err)) == 0 && port_cheats_enabled() == 0 && port_cheats_invincible() == 0, "script: off");
+    err[0] = '\0';
+    check(port_menu_cheat_op("frobnicate:1", err, sizeof(err)) == -1 && strstr(err, "unknown cheat") != NULL, "script: an unknown op is refused with a message");
+    check(port_menu_set_script("3:cheat=gold_set:5,9:cheat=on,12:cheat=monsters:all:99", err, sizeof(err)) == 0, "--menu-script accepts cheat=... items");
+    check(port_menu_set_script("3:cheat=nonsense", err, sizeof(err)) == -1 && strstr(err, "unknown cheat") != NULL, "--menu-script refuses an unknown cheat op when it is read");
+    port_menu_set_script("", err, sizeof(err));
+}
+
 int port_selftest_cheats(void)
 {
     int ids[3];
@@ -354,6 +410,7 @@ int port_selftest_cheats(void)
     test_marshals();
     test_names();
     test_hook();
+    test_script_ops();
     restore_state();
     check(port_cheats_enabled() == 0, "the cheats are off again after the test, and the game's data is put back");
     return failures;

@@ -342,6 +342,10 @@ Why not 2D: the HUD's prims have no stable identity across ticks (the position i
 them by texture and order would put text glyphs and windows at risk of swapping. It is the natural next step (pair by texture, vertex format and
 order, interpolate vertex positions that moved by less than a limit); it was left out of this change and is listed under open points.
 
+## Hold-to-fast-forward (2026-10-13)
+
+While the fast-forward key is held (`fast-forward.md`) this layer is bypassed: the silent ticks of a group are held back whatever the rate is and their commands are dropped (`port_framegen_tick_discard`), and the shown tick is a live tick, presented once and not interpolated (`port_framegen_set_ff`). After the release the first held-back tick has no previous tick to pair with, so it is shown as it is and interpolation resumes with the next one. Checked at 120 fps in an unpaced run: 801 ordinary ticks, 3,204 presents, none for the fast-forwarded ticks.
+
 ## Verification
 
 All runs: `PORT_WINDOW_POS=2080,100` (the 59.94 Hz second monitor), `--mute`, `--card-dir` a scratch folder, the build of this branch, 1280x960 window unless said.

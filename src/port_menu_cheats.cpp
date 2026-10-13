@@ -311,7 +311,7 @@ int cheats_script_op(const char* text, bool run, char* err, int errlen)
         if (run) {
             PortCheatsScope scope = strcmp(p[1], "all") == 0 ? PORT_CHEATS_ALL : PORT_CHEATS_TEAMS;
 
-            if (op[3] == 'n') {
+            if (op[1] == 'o') {
                 port_cheats_monster_level(scope, 0, atoi(p[2]));
             } else {
                 port_cheats_marshal_level(PORT_CHEATS_ALL, 0, atoi(p[2]));
@@ -323,7 +323,7 @@ int cheats_script_op(const char* text, bool run, char* err, int errlen)
     }
     if ((strcmp(op, "monster") == 0 || strcmp(op, "marshal") == 0) && n == 3) {
         if (run) {
-            if (op[3] == 'n') {
+            if (op[1] == 'o') {
                 port_cheats_monster_level(PORT_CHEATS_ONE, atoi(p[1]), atoi(p[2]));
             } else {
                 port_cheats_marshal_level(PORT_CHEATS_ONE, atoi(p[1]), atoi(p[2]));

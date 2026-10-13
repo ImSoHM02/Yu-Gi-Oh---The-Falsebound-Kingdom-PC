@@ -676,8 +676,10 @@ int port_run_game(const PortRunOptions* opt)
                 port_display_set_pass(PORT_PASS_NONE);
             }
             /* Capture the finished frame for the pause / disc error screens. */
-            snapshot_req = fn_8009D874() || fn_8009D834();
-            if (snapshot_req) {
+            /* fn_8009D874 (SYSFLAG_STEP) is set from boot on and keeps a snapshot of every frame; fn_8009D834 is the request of the moment (the
+             * pause screen was just opened, or a disc error): only that one needs this very tick to be shown when the tick is a silent one. */
+            snapshot_req = fn_8009D834();
+            if (fn_8009D874() || snapshot_req) {
                 snapshot_valid = fn_8009F6DC(0, 1);
                 fn_8009D854(0);
             } else {

@@ -57,11 +57,14 @@ previous frame) integrates once per shown tick, not once per tick, while the key
 
 ### A silent tick that is shown after all
 
-The pause screen draws a copy of the last picture (`snapshot_valid`, `fn_8009F6DC`), which a tick asks for by setting a flag
-(`fn_8009D874` / `fn_8009D834`) that is checked at the end of the normal-frame branch. If a silent tick asks, the loop does not
-discard its commands: it presents the tick once as it is (`port_framegen_tick_end(0)`, `port_framegen_present_now`), which also takes
-the copy, and the group ends there. The pause and disc-error screens themselves (and the tick right after the one that asked) are
-never fast-forwarded.
+The pause screen draws a copy of the last picture (`snapshot_valid`, `fn_8009F6DC`: a GX copy of the frame into a texture). The loop takes that copy
+after every tick in most scenes (`SYSFLAG_STEP`, `fn_8009D874`, is set from boot on; it is the "keep a snapshot of every frame" flag), but the
+copy only matters for the tick in which the pause screen is opened: the map scene sets the pause flag and `fn_8009D854(1)` (`SYSFLAG_DISC_ERROR`, `fn_8009D834`,
+the request of the moment) when START is pressed, and a disc error raises the same flag. If a silent tick ends with that request up, the loop does
+not discard its commands: it presents the tick once as it is (`port_framegen_tick_end(0)`, `port_framegen_present_now`), which also runs the copy,
+and the group ends there. The pause screen then shows the picture of the tick that opened it, as without fast forward (checked: 0 of 1,228,800 pixels differ,
+`cheat_flows.py ffpause`). Only `fn_8009D834` counts: the standing `SYSFLAG_STEP` is on in nearly every scene and would make every silent tick a shown one.
+The pause and disc-error screens themselves are never fast-forwarded.
 
 ### Where it does not act
 
@@ -93,4 +96,28 @@ the last group cleared it), so the first held-back tick is shown as it is and in
 
 ## Verification
 
-See "Verification" at the end of this file for the numbers.
+All on the PC build of this task (`port/tools/cheat_flows.py`, unpaced autoplay runs unless it says paced; the numbers are from the 2026-10-13 runs).
+
+* `--selftest` (`port_selftest_fastfwd.c`, 66 checks): the settings and their clamps, the group logic for speeds 2, 4 and 8 (which ticks are silent, which one is shown,
+  a speed changed in the middle of a group, a release in the middle of a group, a press again, a blocked tick, a silent tick shown after all), key events (the
+  backtick, repeats, another key, a rebind, an empty `ff.key`, the window losing the focus, Aurora's pause, a text field being typed in, a rebind waiting for a key),
+  the click-to-capture of the key and of the gamepad button (a key, Esc, the wrong kind of input), an SDL virtual gamepad for `ff.pad` (bound, unbound, another button, an unknown name), the retrace period (1/60 s, a quarter of it at speed 4), the audio switch,
+  and the frame generation layer's part (a silent tick is held at 30 fps and its commands are dropped, the shown tick is live at 60 fps).
+* Speed, paced (`cheat_flows.py ff`): 60 ticks take 2.00 s normally; fast-forwarded, 120 ticks take 1.96 s at x2 (61 ticks/s), 0.96 s at x4 (125 ticks/s), 0.46 s at
+  x8 (263 ticks/s); 60 ticks after the release take 2.00 s again. The run's summary: x8: 107 silent ticks for 15 shown frames (7 per shown frame); x2: 1 per shown frame.
+* The logic is untouched (`ffstate`): the idle title's battle demo (`PORT_SEED=1`), with fast forward held for ticks 1600 to 1790 and without it, has the identical
+  game state (scene, battle phase, the six monsters' hit points and energy, the save CRC) at ticks 1500, 1800, 2000 and 2099.
+* The pause screen (`ffpause`): START on the map with the key held opens the pause screen with the identical picture (0 pixels differ from the run without
+  fast forward), fast forward is off on it and on again after START closes it.
+* Frame generation (`ffgen`, 120 fps, unpaced: four presents per tick): over 1,001 ticks with 200 of them fast-forwarded (x4), the layer held back 801 ordinary ticks
+  and presented 3,204 frames (4.00 per tick); the 150 silent ticks and 50 shown ones add none.
+* Sound (`ffaudio`, the map of mission 1, x4, 240 ticks fast-forwarded, WAV dumps of a run with and without): the dump of the fast-forwarded run is exactly 8.00 s
+  shorter, is bit for bit the same as the plain run's up to the key (8.35 million sample frames), and after the release it is bit for bit the same as the plain run's
+  at the same game time for 13.3 s, apart from the first 19 ms, which are faded in (the decoder resumes without its history).
+* The idle title, 4:3 and wide, with fast forward unused: the screenshots at ticks 400, 1200, 1760 and 1800 (paced, `PORT_SEED=1`, 30 Hz) are pixel-identical to the
+  build before this task (8 of 8).
+* `playability_flows.py win` passes.
+
+Not verified: a real keyboard and a real gamepad button held by a person (the key goes through SDL events and the button through SDL's gamepad state, both exercised
+with synthetic events and an SDL virtual gamepad); the sound on a real device (the dumps are what the mixer produces; the device is silent while the key is held by
+construction); high refresh monitors with VSync on (the shown frames are 30 a second whatever the display does; fullscreen forces VSync, see `frame-rate.md`).

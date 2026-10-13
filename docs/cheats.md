@@ -62,11 +62,33 @@ GameCube build are untouched. Unit side: the hook finds the side from the `Battl
 
 ## Self test and flows
 
-`--selftest` (`port_selftest_cheats.c`, runs on the live process's GameData and restores it): the off state changes nothing (the whole
-`PlayerData` is byte for byte the same, gold unchanged, the hook is the identity); gold set, add, clamps, the map counter, the refusals
-by scene; monster levels (one, teams, all, never lowered, unowned monsters untouched, derived stats equal to a fresh `fn_800A5CFC` of the
-roster, current hit points kept, experience copy in step, a slot that was never built untouched, the cap of 9999); marshal levels (a locked
-marshal untouched); the names of every owned monster and marshal decode from the game's text bank; the hook's decision table for both
-switches, the counters and the master switch.
+`--selftest` (`port_selftest_cheats.c`, 98 checks; it runs on the live process's GameData, battle state, map gold counter and random number state and puts them all back): the off
+state changes nothing (the whole `PlayerData` is byte for byte the same, gold unchanged, the hook is the identity); gold set, add, clamps, the map counter, the refusals by scene
+(battle, title, scene change); monster levels (one, teams, all, never lowered, a level above 99 asks for 99, a monster the player does not have refused and untouched, derived
+stats equal to a fresh `fn_800A5CFC` of the roster, current hit points kept, the experience copy in step, a slot that was never built untouched, the cap of 9999);
+marshal levels (a locked marshal untouched); the names of every owned monster and of the marshals decode from the game's text bank ("Blue-Eyes White Dragon (Azrael)",
+"Shadow Specter", "Yugi"); the ops of `--menu-script`'s `cheat=` and `--autoplay`'s `CHEAT` line; the hook's decision table for both switches (every kind, both sides, a record that
+is not in the battle state), the counters, and the master switch.
 
-`python port/tools/cheat_flows.py` plays a real first battle on the PC with cheats on (see the file).
+`python port/tools/cheat_flows.py battle --mode off|onehit|invincible|both` plays mission 1's first battle on the PC with the switches set through `--autoplay`'s `CHEAT` line and
+reads the six monsters' hit points of every frame from the state line (2026-10-13 runs):
+
+| Mode | Frames | Own side | Enemy wolf | Counters |
+|---|---|---|---|---|
+| off (control) | 2,493 | ends at 351 (of 480) on the third monster | 750 down in steps | none |
+| onehit | 763 | loses points as usual | 750 straight to 0 in one frame, never an intermediate value | 1 first-hit defeat |
+| invincible | 2,507 | 800 / 800 / 480 at the end, never a frame below the start | steps down as usual | 1 loss undone |
+| both | 783 | never a frame below the start | 750 straight to 0 | 1 and 1 |
+
+`python port/tools/cheat_flows.py progress` sets gold 5000, every monster to level 30, every unlocked marshal to level 30 and both battle switches on the mission's map, wins mission 1
+and checks that nothing was lost on the way: before the cheats the ten teams' monsters are level 1; after `monsters:all:30` (10 monsters) and `marshals:all:30` (3 unlocked marshals) every
+monster is 30; after the mission (7 first-hit defeats, 2 losses undone) the levels are still 30 (the experience copy is kept in step; by the code (`fn_800BA594`) a stale one would have been written back over the roster at the first
+result window) and the gold is 6,758 (5,000 plus the mission's prize). The Team Make Up menu shows Lv. 30 for the marshal and the three monsters (screenshots in
+`%LOCALAPPDATA%/Temp/ps/fbkcheat_review/`, game content: not in the repository).
+
+The marshals' levels of the other seven teams stayed (12, 2, 14, ...): those marshals are not unlocked in the first mission of the story, and the action leaves marshals that are not
+unlocked alone (`marshals:all` is "every unlocked marshal"; `marshal:SLOT:LEVEL` is the way to raise one on purpose).
+
+What was not done: a person clicking the buttons (the tab was driven with `--autoplay`'s `CHEAT` line and `--menu-script`, and looked at in screenshots: the page renders, the lists are filled,
+the buttons carry the level of the slider); the cheats in the hub and the card menus (the actions are scene-independent code that the self test covers with the scene faked; the flows ran on the
+map); and an effect on a real second player (the arena battles of the challenge mode have the player on side 0 too, but none was played).

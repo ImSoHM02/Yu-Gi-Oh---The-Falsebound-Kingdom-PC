@@ -6,7 +6,7 @@ gamepad's Back (Select) button for one second does the same. The game keeps runn
 central store (`port_settings.h`, `display.md` "Settings"), applied live by the module that owns it and saved in `yugioh_fk.ini`.
 
 Code: `port/src/port_menu.cpp` (frame integration, theme, widgets, Graphics / Audio / Enhancements / Help),
-`port_menu_controls.cpp` (Controls and the rebinding capture), `port_menu_mods.cpp` (Mods), `port_menu_dev.cpp` (Developer, overlay, screenshot),
+`port_menu_controls.cpp` (Controls, the rebinding capture and the fast-forward key and button), `port_menu_cheats.cpp` (Cheats and the `cheat=` script ops), `port_menu_mods.cpp` (Mods), `port_menu_dev.cpp` (Developer, overlay, screenshot),
 `port_menu_internal.hpp` (shared pieces and the "how to add an option" notes), `port_menu.h` (the C API the rest of the port
 calls); `port_debug.c/.h` (the trace switches), `port_card.c/.h` (the memory card folder), `port_input.c` (bindings),
 `port_selftest_menu.c`. The menu is its own static library (`port_menu`, C++20, no decomp prelude or header shims); no Aurora
@@ -18,13 +18,14 @@ patch and no decomp edit.
 |---|---|---|
 | **Settings > Graphics** | aspect ratio (4:3 / wide / stretch), HUD in widescreen (edges / center), fullscreen (borderless; Alt+Enter and F11 too), window size (presets from 640x480 to 2560x1440 and an exact width x height applied with Enter), remember window size and position; internal resolution (window, 1x to 4x of 640x480), scaling filter (bilinear / area), VSync (always on in fullscreen and with the frame rate `display`), anti-aliasing (off / 2x / 4x / 8x MSAA, needs a restart); the size of this menu (60 to 250 percent of the automatic size); a line with the window, the render size and the backend | all live except MSAA; all checked |
 | **Settings > Audio** | master volume, mute, music volume, sound-effect volume | live; split by the driver's own voice flags (`audio.md`, "Volume") |
-| **Settings > Controls** | the menu key; pause the pad while the menu is open; open the menu from the gamepad; a table of every GameCube input (A B X Y Z L R START, D-pad, main stick and C-stick directions) with its keyboard / mouse binding and its gamepad binding, click one and press the key, button or stick movement to rebind (Esc cancels, right-click clears); main and C-stick deadzones; reset to defaults | live; saved |
-| **Enhancements** | frame rate (30, 60, 90, 120, 144, 165, 240, display, unlimited; the game's logic stays at 30 ticks per second and the frames in between are interpolated: `frame-rate.md`), interpolation on or off, a line with the frames per second being shown; battle effects (`effects.mode`: the decompiled effect modules or the stub, `effects.md`); cheats are a placeholder | frame rate live; cheats not built |
+| **Settings > Controls** | the menu key; pause the pad while the menu is open; open the menu from the gamepad; **Fast forward (hold)**: the speed (2x to 8x), the key (default the backtick; Tab is the Z button) and an optional gamepad button, both click-to-capture, and whether to show the indicator (`fast-forward.md`); a table of every GameCube input (A B X Y Z L R START, D-pad, main stick and C-stick directions) with its keyboard / mouse binding and its gamepad binding, click one and press the key, button or stick movement to rebind (Esc cancels, right-click clears); main and C-stick deadzones; reset to defaults | live; saved |
+| **Enhancements** | frame rate (30, 60, 90, 120, 144, 165, 240, display, unlimited; the game's logic stays at 30 ticks per second and the frames in between are interpolated: `frame-rate.md`), interpolation on or off, a line with the frames per second being shown; battle effects (`effects.mode`: the decompiled effect modules or the stub, `effects.md`); a paragraph about fast forward (its settings are in Controls) | frame rate live |
+| **Cheats** | the master switch "Enable cheats" (this run only, off at every start, nothing on the tab is saved in the settings file); gold (set, add, maximum); monster levels (all owned monsters, the teams' monsters, or one from a list with names, levels and stats); marshal levels (all unlocked, or one); invincible (the player's monsters never lose hit points) and one-hit wins (the first hit defeats an enemy monster) for battles; counters of what they did; the tab says that gold and levels are written into the game and saved with it. Details, the hook and the verification in `cheats.md` | live (the actions run when the button is pressed) |
 | **Mods** | the mods of the mods folder in load order: a checkbox (enable), up and down arrows (order), the number of whole files and records, a count of refused files; the selected mod's `mod.ini` text (name, version, author, description) and its refusals and warnings (a file over its game buffer, a record over its room, a path that leaves the mod's folder); the conflicts between mods; **Open mods folder** (the system's file manager), **Rescan**, **Apply now**, **Reset load order**; a line with what is loaded this run. Order and enabled state are saved at once (`mods.order`, `mods.disabled`); **Apply now** installs them for files the game opens from then on (models and pictures already in memory stay until their scene is loaded again; a restart applies everything). Details in `mods.md` | live (apply now); mods folder read at start |
 | **Developer** | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
 | **Help** | version (`git describe` at build time), the keys, a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`), the settings file path, and the folder crash reports go to (text only, `crash-reports.md`) | |
 
-The menu bar has Settings (Graphics, Audio, Controls, Save settings now), Enhancements, Mods (says how many mods are loaded), Developer
+The menu bar has Settings (Graphics, Audio, Controls, Save settings now), Enhancements, Cheats (the master switch and the page), Mods (says how many mods are loaded), Developer
 (overlay, Take screenshot) and Help; each opens or focuses the matching tab of the window. The window can be moved, resized and closed with its
 X (the bar stays). A frame-rate overlay (`dev.overlay`) stays up when the menu is closed.
 
@@ -88,6 +89,7 @@ the frame generation layer presents the tick several times, and each presented f
 | `dev.flight_enabled`, `dev.flight_seconds`, `dev.flight_scale`, `dev.flight_key` | the flight recorder (`flight-recorder.md`): on or off, seconds kept (1 to 20), size of a recorded frame (full / half / quarter), the save key | off / 3 / half / F10 | `port_flight.cpp` (the Developer tab's Flight recorder section, `port_menu_flight.cpp`) |
 | `graphics.resolution`, `graphics.filter`, `graphics.vsync`, `graphics.msaa` | `display.md` | | `port_display.c` |
 | `graphics.fps`, `graphics.interpolation` | `frame-rate.md` | 30 / on | `port_framegen.c` (the menu's Enhancements tab) |
+| `ff.speed`, `ff.key`, `ff.pad`, `ff.indicator` | hold-to-fast-forward (`fast-forward.md`): ticks per shown frame while held, the key (an SDL key name), the gamepad button (an SDL button name), the indicator | 4 / `` ` `` / none / on | `port_fastfwd.c` (the Controls tab's "Fast forward (hold)" section) |
 | `effects.mode` | `effects.md` | c | `effect_module_host.c` (the Enhancements tab; applies to the next module load) |
 | `audio.master`, `audio.music`, `audio.sfx`, `audio.mute` | `audio.md`, "Volume" | 100 / 100 / 100 / off | `audio_out.cpp`, `snd_ax.cpp` |
 | `input.key.<slot>`, `input.pad.<slot>`, `input.deadzone`, `input.deadzone_c` | `input.md`, "Bindings as settings" | the default layout | `port_input.c` |
@@ -181,6 +183,7 @@ silently fell back to the default location (found by running it), so it is not u
 | `capture=<slot>:kb\|pad` | start a rebind (`a`, `start`, `dpad_up`, `lstick_left`, ... or `menu` for the menu key); the next key (or gamepad input) completes it |
 | `cancel`, `toast=<text>`, `shot` | cancel a rebind, show a toast, take a screenshot as the menu item does |
 | `vpad=attach\|detach\|down:<button>\|up:<button>` | a virtual SDL gamepad (SDL button names such as `back`, `a`, `dpdown`) |
+| `cheat=<op>` | the Cheats tab without the mouse: `on`, `off`, `invincible:0\|1`, `onehit:0\|1`, `gold_set:N`, `gold_add:N`, `monsters:all\|teams:LEVEL`, `monster:ID:LEVEL`, `marshals:all:LEVEL`, `marshal:SLOT:LEVEL` (the same ops are `--autoplay`'s `CHEAT <op>` line; `cheats.md`) |
 
 There is **no scripted mouse for the menu**. (The game's own mouse input has one since 2026-10-11: `--input-script` items `MX MY M1 M2 M3 MW` and the `--autoplay` lines `MOUSE`, `MBTN`, `WHEEL`
 inject events into Aurora's router from a synthetic mouse source; they drive the mouse layer of the game, `mouse.md`, but ImGui still takes its pointer from the real mouse, so they
@@ -210,6 +213,10 @@ from the person using the machine, so widgets are driven with the keyboard navig
 * Volume: dumps of the title audio (`audio.md`, "Volume").
 * A 14,000-frame story run that opens and closes the menu every 11 frames (tabs cycled, keyboard navigation inside), and a
   38,500-frame story run with 30,000 frames of random pad input and the menu closed: see the report.
+
+## Added with the Cheats tab and fast forward (2026-10-13)
+
+`--selftest` went from 854 to 1,018 checks, 0 failures (1,020 with a copy of the user's settings file): 66 for fast forward (`port_selftest_fastfwd.c`) and 98 for the cheats (`port_selftest_cheats.c`), among them the `cheat=` script ops and the new tab names. The tab was looked at in screenshots over the map scene (Cheats off, on and after the actions, the Controls tab's fast-forward section, the Enhancements paragraph and the indicator; `%LOCALAPPDATA%/Temp/ps/fbkcheat_review/`, game content). Not verified by a person: clicks on the tab's buttons and sliders, the click on the key and button cells (the capture itself is tested: `capture=ff:kb|pad` in `--menu-script`, and the self test presses a key and a virtual gamepad button).
 
 ## Not verified
 

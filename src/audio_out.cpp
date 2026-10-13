@@ -77,6 +77,8 @@ uint32_t g_pending_frames;
 bool g_mixing;
 bool g_force_mixing; /* the self test runs the mixer without a listener */
 bool g_fast_forward; /* hold-to-fast-forward is on (port_fastfwd.c): nothing is mixed or output, the voices only advance */
+constexpr int kFastForwardRamp = 640; /* sample frames (20 ms at 32 kHz) of fade-in after a fast-forward */
+int g_ff_ramp;                        /* sample frames of the fade-in still to go */
 
 /* AX mix statistics */
 uint64_t g_ax_frames;
@@ -465,6 +467,7 @@ extern "C" void port_audio_set_fastforward(int on)
     }
     port_audio_flush(); /* what the last retrace produced goes out before the switch */
     g_fast_forward = want;
+    g_ff_ramp = want ? 0 : kFastForwardRamp;
     if (!want && g_ax != nullptr) {
         if (g_ax->stream != nullptr) {
             SDL_ClearAudioStream(g_ax->stream);
@@ -634,6 +637,16 @@ extern "C" void port_audio_ai_output(const int16_t* frames, uint32_t count)
             float v = (float)frames[i ^ 1] * master;
 
             out[i] = (int16_t)lrintf(v < -32768.0f ? -32768.0f : v > 32767.0f ? 32767.0f : v);
+        }
+    }
+    if (g_ff_ramp > 0) {
+        /* The first sound after a fast-forward: the voices were advanced without decoding, so the ADPCM decoder resumes without its history and the
+         * first milliseconds are off. A short fade-in (20 ms) hides that instead of a click. */
+        for (uint32_t i = 0; i < count && g_ff_ramp > 0; i++, g_ff_ramp--) {
+            const float gain = (float)(kFastForwardRamp - g_ff_ramp) / (float)kFastForwardRamp;
+
+            out[i * 2] = (int16_t)lrintf((float)out[i * 2] * gain);
+            out[i * 2 + 1] = (int16_t)lrintf((float)out[i * 2 + 1] * gain);
         }
     }
     g_pending_frames += count;
