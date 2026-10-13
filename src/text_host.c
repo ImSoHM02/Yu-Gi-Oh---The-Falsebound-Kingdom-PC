@@ -36,7 +36,10 @@ u16 port_msg_blob[PORT_BLOB_COUNT + PORT_BLOB_EXTRA];
 static int g_blob_used = PORT_BLOB_COUNT;
 static int g_ready;
 
-#define lbl_800ECAA0 port_msg_index
+/* text.c declares the index `extern const u32 lbl_800ECAA0[]` (the matched form); reach the writable copy through a
+ * pointer to a const array so that declaration stays compatible. */
+const u32 (*port_msg_index_ro)[] = (const u32 (*)[])port_msg_index;
+#define lbl_800ECAA0 (*port_msg_index_ro)
 #define lbl_800F157C port_msg_blob
 #include "../../src/game/text.c"
 #undef lbl_800ECAA0
