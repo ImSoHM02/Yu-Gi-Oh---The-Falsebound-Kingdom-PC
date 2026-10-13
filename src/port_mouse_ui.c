@@ -544,17 +544,66 @@ static unsigned target_button(int mon)
     return mon == 0 ? PAD_A : (mon == 1 ? PAD_Y : (mon == 2 ? PAD_X : 0));
 }
 
-static void ui_battle(const PortMouseView* v, PortUiResult* r)
+/*
+ * The battle's INFO (Y in the command menu): the monster detail window of Team Make Up (fn_800293D0, on the left) over the battle. Phase 0x7D shows
+ * the three monsters of a side in the tiles at the bottom (A CHECK, Y FLIP the side, B RETURN; left and right pick the tile, unk3F8) and phase 0x7E
+ * the window's rows (up and down pick one, unk3FD; B goes back). Shoulder buttons turn the window's page (unk3FC), marked by the small orange arrows
+ * at the ends of the row of tiles (as in the card menu). The tiles and rows are the card menu's (card_slot_tile, card_trait_row).
+ */
+static void ui_battle_info(BattleState* b, const PortMouseView* v, int apply, PortUiResult* r)
 {
-    const BattleState* b = &lbl_801BF7E0;
+    int i;
+
+    r->known = 1;
+    if (fn_800A9F10(-1) != 0) {
+        r->hold = 1; /* the selection frame is sliding: the handler ignores the pad until it stops */
+    }
+    if (!v->on_picture) {
+        r->suppress = 1;
+        return;
+    }
+    if (pointer_in(v, &k_card_arrow_l) || pointer_in(v, &k_card_arrow_r)) {
+        r->click_bits = pointer_in(v, &k_card_arrow_l) ? PAD_L : PAD_R;
+        r->prompt = 1;
+        return;
+    }
+    if (b->phase == 0x7D) {
+        i = hit_index(v, 3, card_slot_tile);
+        if (i >= 0) {
+            if (apply && !r->hold && b->unk3F8 != i) {
+                b->unk3F8 = i;
+                cursor_sound();
+                if (trace()) {
+                    printf("[mouse] frame %d: battle info monster %d under the pointer\n", g_frame, i);
+                }
+            }
+            return; /* a click on a tile is A: CHECK */
+        }
+    } else {
+        i = hit_index(v, 3, card_trait_row);
+        if (i >= 0 && apply && !r->hold) {
+            select_u8(&b->unk3FD, i, "battle info row");
+        }
+    }
+    r->suppress = 1;
+}
+
+static void ui_battle(const PortMouseView* v, int apply, PortUiResult* r)
+{
+    BattleState* b = &lbl_801BF7E0;
     const int phase = b->phase;
     const Prompt* pr = prompt_at(v);
     const int choosing = phase == 5 || phase == 8 || (phase >= 0x13 && phase <= 0x16);
 
     r->known = choosing;
     if (pr != NULL) {
+        r->known = 1;
         r->click_bits = prompt_button(pr->style);
         r->prompt = 1;
+        return;
+    }
+    if (phase == 0x7D || phase == 0x7E) {
+        ui_battle_info(b, v, apply, r);
         return;
     }
     if (phase >= 0x13 && phase <= 0x16 && v->on_picture) {
@@ -1224,7 +1273,7 @@ void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
         ui_card_menu(v, apply, pressed, wheel, r);
         break;
     case SCENE_BATTLE:
-        ui_battle(v, r);
+        ui_battle(v, apply, r);
         break;
     case SCENE_MAP:
         ui_map(v, apply, wheel, r);

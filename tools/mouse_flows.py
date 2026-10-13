@@ -1486,8 +1486,45 @@ def flow_battlecam(args):
         check(after2[:2] != mid[:2] or after2[0] != before[0], 'battle camera: and a vertical drag steps again %s' % (after2[:2],))
         s = g.state
         check(bphase(s) == 5, 'battle camera: the command menu is back after the steps (phase %d)' % bphase(s))
-        # a middle click that does not move is Y (not a drag): its command (phase 9) starts
-        # (not tried: it would play a command)
+        # INFO: a middle click that does not move is Y; the detail window's tiles, arrows and rows follow the pointer
+        g.mouse(0, 0)
+        g.wait(4)
+        g.mbtn(2, True)
+        g.step('')
+        g.mbtn(2, False)
+        s = g.wait_until(lambda s: bphase(s) == 0x7D, what='the info window', max_frames=100)
+        g.wait(40)
+        shot(g, 'bcam_04_info.png')
+        check(bphase(s) == 0x7D, 'battle: a middle click (Y: INFO) opens the monsters\' info (phase %x)' % bphase(s))
+        for tile in (0, 2, 1):
+            at(g, tile * 87 + 29 + 40, 346 + 40, 2)
+            s = g.wait(14)
+            check(s.ints('bat')[5] == tile, 'battle info: the pointer over monster tile %d selects it (%d)' % (tile, s.ints('bat')[5]))
+        p0 = s.ints('bat')[8]
+        at(g, 295, 385, 2)
+        g.click(1, hold=2)
+        s = g.wait(14)
+        check(s.ints('bat')[8] == (p0 + 1) % 3 and bphase(s) == 0x7D, 'battle info: the right arrow (R) turns the page (%d -> %d)' % (p0, s.ints('bat')[8]))
+        at(g, 17, 385, 2)
+        g.click(1, hold=2)
+        s = g.wait(14)
+        check(s.ints('bat')[8] == p0, 'and the left arrow (L) back (%d)' % s.ints('bat')[8])
+        at(g, 1 * 87 + 29 + 40, 346 + 40, 2)
+        g.wait(10)
+        g.click(1, hold=2)                                                       # A: CHECK
+        s = g.wait_until(lambda s: bphase(s) == 0x7E, what='the check page', max_frames=100)
+        g.wait(40)
+        shot(g, 'bcam_05_check.png')
+        for row in (2, 1, 0):
+            at(g, 22 + 120, 254 + 28 * row + 16, 2)
+            s = g.wait(14)
+            check(s.ints('bat')[9] == row, 'battle info, check: the pointer over row %d selects it (%d)' % (row, s.ints('bat')[9]))
+        g.click(3, hold=2)                                                       # B: back
+        s = g.wait_until(lambda s: bphase(s) == 0x7D, what='back to the tiles', max_frames=100)
+        g.click(3, hold=2)                                                       # B: back to the command menu
+        s = g.wait_until(lambda s: bphase(s) == 5, what='the command menu', max_frames=200)
+        g.wait(60)
+        check(bphase(g.state) == 5, 'two right clicks are back in the command menu (phase %x)' % bphase(g.state))
         # the target choice: ATTACK, then a sideways drag
         check(click_prompt(g, 0), 'the Attack prompt is clicked')
         s = g.wait_until(lambda s: bphase(s) in (0x15, 0x16), what='the target choice', max_frames=300)

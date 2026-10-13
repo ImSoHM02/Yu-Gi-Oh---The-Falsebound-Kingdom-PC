@@ -303,8 +303,9 @@ static void state_line(char* buf, size_t size, int frame)
         }
     }
     if (scene == 3) {
-        put(&p, end, " bat=%d,%d,%d,%d,%d,%d,%d,%d", (int)b->phase, (int)b->order_head, (int)b->order_pos, (int)b->acting, (int)b->unk3F4,
-            (int)b->unk3F8, (int)b->banner, (int)b->skill_slot);
+        /* phase, order head and position, the acting monster, side and monster of the info window, banner, skill slot, and the info window's page and row */
+        put(&p, end, " bat=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)b->phase, (int)b->order_head, (int)b->order_pos, (int)b->acting, (int)b->unk3F4,
+            (int)b->unk3F8, (int)b->banner, (int)b->skill_slot, (int)b->unk3FC, (int)b->unk3FD);
         /* the camera's viewpoint (column, row, target group, target group) and its depth at that viewpoint (mouse.md, "Battle camera") */
         put(&p, end, " bcam=%d,%d,%d,%d,%.2f", (int)b->unk416[0], (int)b->unk416[1], (int)b->unk416[2], (int)b->unk416[3],
             b->cam[b->unk416[0] % 10][b->unk416[1] % 3]);
