@@ -760,7 +760,7 @@ static int text_edit(Walk* w, const PortDataField* f, const PortTomlValue* v)
     char what[140];
     int total = port_text_message_count();
 
-    snprintf(what, sizeof(what), "%s.%s", w->canon, f->name);
+    snprintf(what, sizeof(what), "%s", w->canon);
     if (f->id_max != 0 && w->id[0] > f->id_max) {
         return werr(w, "%s exists for ids 0..%d only (the game's text blocks end there)", what, f->id_max);
     }

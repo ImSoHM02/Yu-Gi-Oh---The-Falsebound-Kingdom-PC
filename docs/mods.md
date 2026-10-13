@@ -3,8 +3,9 @@
 State (2026-10-10): a modder drops folders into `mods/` next to `yugioh_fk.exe`. The game then uses their files instead of the
 disc's, with no change to the disc image: whole files (any file the game reads, within the limits of its buffers) and single
 records inside the big `.MRG` archives (a monster's model, a card picture, a scenery model, a texture, a sound cue slot). Stage 1 is
-data only: nothing a mod contains is ever run. Stage 2 (data and script mods) and stage 3 (new monsters, `docs/new-monsters.md`)
-build on the record layer and the layout table described here ("What stages 2 and 3 build on").
+data only: nothing a mod contains is ever run. **Stage 2** (the game's data tables, the text bank, and the checks of what is inside
+a model or texture record) is described at the end of this file ("Mods, stage 2"); stage 3 (new monsters, `docs/new-monsters.md`) builds on
+the record layer, the layout table and the data tables.
 
 Code: `port/src/port_mods.c` (scan, load order, hooks, the menu's back end), `port_mods_layouts.c` (the table of archive layouts and
 size rules, each row citing the decomp site), `port_mods_fs.c` (link resolution, the self test's helpers), `port_menu_mods.cpp` (the
@@ -225,13 +226,234 @@ mod loader. Every run used `PORT_WINDOW_POS=2080,100` (second monitor), a scratc
 ## What stages 2 and 3 build on
 
 * **The layout table is the foundation.** Every archive with a regular layout is described once, with its source; stage 2's data mods (the
-  game's tables in `.data` made data-driven on PC: the scenery offset tables, the card number table, monster definitions) change what the
-  layouts read, and the records and the index rules follow because the layouts point at the same arrays.
+  monster, marshal, skill, growth, arena and stage tables and the card number table, as writable copies) change what the game reads, and
+  the records and the index rules follow because the layouts point at the same arrays. (The scenery offset tables of the layouts are not
+  editable yet.)
 * **New monsters** (`docs/new-monsters.md`): a monster's record index is its id, so a new monster `n` is `MONSTER.MRG/<n>.dat`,
   `PICTURE.MRG/<n>.tpl` and (with the audio backend) `SECTL.MRG/<n>.bin`, all appendable up to the indices above; what remains is the game's
   own bounds, ids and tables (the 110 lines of groundwork in that document) and the card-number table. The loader side needs nothing more.
 * **Script and event mods.** Mission scripts (`*.lsc`) and the map and world files are already whole-file overrides, converted at load by
-  their layouts (the exact sizes above). The event scripts and the text bank live in the DOL, not in files: stage 2 needs the port to
-  extract them (it already does, `extract_dol_data.py`) and to let a mod replace them.
+  their layouts (the exact sizes above). The text bank became overridable in stage 2 (below); the event scripts, also DOL data, are the
+  open part (see "Not done yet" in stage 2).
 * **Loose-file loads.** The game has a load mode that reads loose `m%03d.dat` / `p%03d.tpl` / `sys%03d.tpl` files instead of the archives
   (`lbl_8018AD90`, `asset_path.c`, `model.c`). A mod can already add such files as whole files; using them is a decomp-side switch.
+
+# Mods, stage 2: data tables, text and what the scan checks inside records
+
+State (2026-10-13): a mod can now change **the game's data tables** and **its text bank** by name, and the scan checks the inside of the
+**model and texture records** a mod provides. Mods stay data only: nothing in a mod is ever run. Stage 1 (whole files and archive records)
+is unchanged; a mod can have a `files/` folder, a `data/` folder, or both.
+
+Code: `port/src/port_toml.c` (the file reader), `port_data_tables.c` (the writable tables, the field tables, the resolver, the dump),
+`text_host.c` (the text bank), `port_mods_data.c` (scan, merge and install of a mod's data folder), `port_mods_validate.c` (record
+checks), `port_selftest_moddata.c`. **Decomp edits: none.** The port builds `card_tables.c` with its definitions renamed (CMake) and
+`text.c` through `text_host.c`.
+
+## Quick start
+
+    mods/
+      MyMod/
+        mod.ini                       optional, as in stage 1
+        data/
+          monsters.toml               any file name ending in .toml; read in alphabetical order
+          text.toml
+
+`monsters.toml`:
+
+    # Mystic Whale: monster 0 renamed and stronger
+    [monster.0]
+    base_hp = 4321
+    base_atk = 3210
+    name = "Mystic Whale"
+    special1_name = "Tidal Crash"
+    trait.0.name = "Sea Lord"
+
+    [monster.1]
+    base_hp = 9999
+    aff = [10, 20, 30]
+
+`text.toml`:
+
+    [text]
+    5 = "PREVIEW MOD"        # message 5 of the game's text bank
+
+The log says `[mods] 1 mod(s) in <folder>: 1 enabled; ..., 10 data edit(s), 5 text edit(s), 0 conflict(s), 0 refused`, and names every entry
+that was refused with its file and line. The **Mods** tab shows the same (a new **Data** column and the messages of the selected mod).
+
+**Start from the game's own values:** `yugioh_fk --dump-data <dir>` (no disc, no window) writes every table and the text bank in this
+format: `monster.toml`, `marshal.toml`, `skill.toml`, `growth.toml`, `exp.toml`, `arena.toml`, `stage.toml`, ... and `text.toml` (every message
+that is plain ASCII, the others as comments). Copy a section into your mod and change what you want. The dump is game content (it holds the
+retail values): keep it for your own use, do not share or commit it. Loading the dump as a mod changes nothing (the self test does exactly
+that for every table).
+
+## The file format
+
+A TOML subset (the files also load in any TOML 1.0 reader; the port's reader is small and refuses what it does not support, naming the line):
+
+* comments (`#`), `[table.header]` sections, `key = value` lines, dotted keys (`trait.1.kind = 3`);
+* integers (`1200`, `1_200`, `0x4B0`, `0o17`, `0b101`, `-5`), floats (`2.5`, `1e3`), `true`/`false`, `"strings"` (the TOML escapes: `\n`, `\t`,
+  `\\`, `\"`, `\uXXXX`) and `'literal strings'`, arrays of those on one or several lines;
+* **not supported** (refused with a message): arrays of tables (`[[x]]`), inline tables (`{ ... }`), multi-line strings (use `\n`), dates, quoted
+  keys, nested arrays, `nan`/`inf`. A key set twice in a table, or a table defined twice, is an error, as in TOML.
+* A file is read as UTF-8 and must be at most 8 MB; at most 64 files per mod are read; a folder or file that is a link leaving the mod's folder is
+  refused.
+
+A section names a table and its element: `[monster.42]`, `[growth.3.5]` (two ids), `[exp]` (no id). The keys name a member by the **member names of
+the decomp's types** (`include/game/card.h`, `scene_def.h`): `base_hp`, `trait.1.kind`, `env.1.fog_color`. A member that is an array takes an index
+(`aff.1 = 5`) or the whole array (`aff = [1, 2, 3]`); a member that is a struct is entered by name (`fx.eff_val`, `place.4.model_id`). The section
+name may carry part of the path: `[monster.9.trait.0]` + `kind = 7` is `[monster.9]` + `trait.0.kind = 7`. Numbers in ids and indexes are decimal or `0x..`.
+
+Every entry is **checked when the mod is scanned** (not when the game reads it): the table and the element exist, the member exists (the message lists
+the real names), the value has the member's type (an integer for an integer member: `1.5` is refused), is inside its range (the type's, or a narrower one
+where the game's tables need it, below), and an array has the right length. A refused entry is not applied; the mod's other entries are. A file that does
+not parse is refused as a whole. Nothing of this needs the game to run.
+
+## The tables
+
+| Table | Ids | Element | Notes |
+|---|---|---|---|
+| `monster` | 0..186 (0xBA) | `MonsterDef` | `card.h`; also `card_number` (the card number table) and the names (text) |
+| `marshal` | 0..56 (0x38) | `MarshalDef` | |
+| `skill` | 0..60 (0x3C) | `SkillDef` | skill (magic and item) cards |
+| `growth` | class 0..11, group 0..19 | `GrowthRec` | the monsters' level-up table (`growth_class` picks the row; a group is 5 levels) |
+| `exp` | none | `level.1` .. `level.100` | experience needed for each level (`exp.level.5 = 200`); level n is element n - 1 of the game's table |
+| `marshal_growth` | 0..9 | `period = [a, b, c]` | marshal stat growth periods |
+| `affinity` | stat 0..2, value 0..10 | `bonus = [..5 values..]` | affinity bonuses |
+| `affinity_thresholds` | none | `value` (5) | affinity difference thresholds |
+| `arena` | 0..19 | `ArenaDef` | scenery placements, fog, lights of three stories, battle camera paths |
+| `stage` | 0..26 | `StageDef` | the same for the map stages (the three blank records behind them are not a table) |
+| `text` | message ids | a string | the text bank (below) |
+
+Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out):
+
+| Member | Range | Meaning |
+|---|---|---|
+| `unk0_hi` | 0..15 | icon index minus 0xB, drawn in the status window |
+| `growth_class` | 0..11 | row of the level-up table |
+| `slot_mask` | 0..15 | bit n set: usable in unit slot n; the challenge mode owns the monsters with bit 2 set |
+| `energy` | 0..12 | initial energy |
+| `move_kind`, `speed` | 0..15, 0..4 | movement kind, map speed class |
+| `size_class`, `unk4`, `unk5`, `unk9`, `unkA`, `unkB` | byte | map unit radius (high nibble), ... |
+| `aff` | 3 bytes | initial affinity values, compared with the marshal's |
+| `fx_module` (12 bit), `fx_arg` (4 bit) | 0..4095, 0..15 | the special attack's effect module (0xFFF = none) and its argument |
+| `base_hp`, `base_atk`, `base_def` | 0..65535 | initial hp, attack and defence of a new roster monster (then levelled by the growth table) |
+| `size_x`, `size_y`, `size_z` | 0..65535 | model size in tenths of a unit |
+| `anim_win.0`, `.1` | 2 x u16 | battle: two windows of animation frames |
+| `pas.req_level`, `pas.kind`, `pas.value` | 0..99, byte, u16 | passive ability |
+| `fx.req_level`, `.target_kind`, `.target_mode`, `.eff_up`, `.eff_val`, `.eff_val2` | | the special attack's gate, targets and values |
+| `trait.0` .. `trait.2` with `req_level` (0..99), `kind`, `value` | | the three traits |
+| `card_number` | 0..9999 | the monster's card number (below) |
+| `name`, `trait.N.name`, `special1_name`, `special1_desc`, `special2_name`, `special2_desc` | text | the monster's texts (below) |
+
+`marshal`: `growth_class` (0..9), `stat_a`, `stat_b`, `stat_c` (0..10), `aff`, `unk5`, `ability_level`, `ability`, `unk8`, `name`. `skill`: `unk0`,
+`category`, `target_mode`, `effect`, `sub_effect`, `value`, `value2`, `start_stock` (1 bit), `price` (15 bits), `refill_price` (13), `max_uses` (3),
+`fx_module`, `fx_arg`, `name`. `arena`/`stage`: `place.N` (20 placements: `model_id`, `pos`, `rot_deg`, `flags_e`, `flags_f`, `joint_mask`), `env.N` (3 stories:
+`fog_type`, `fog_color` = [r, g, b, a], `fog_start`, `fog_end`, `light.N` (8 lights: `flags`, `color`, `pos`, `interest`, `desc`)), and for arenas `cam_pos_a.i.j`
+(x, y, z), `cam_pos_b.i`, `cam_pos_c.i`, `cursor_mask`, `cursor_mask_b`, `cursor_mask_c`, `cam_max`. The exact list for a table is what `--dump-data` writes.
+
+**The card number.** A monster's model and picture are found through its card number: the game turns the card number back into the first table position that
+holds it and uses that as the record index of `MONSTER.MRG` and `PICTURE.MRG` (stage 1, "The record index and the monster id"). Setting a **new, unused**
+card number changes nothing visible. Setting monster A's card number to **monster B's** makes A draw B's model and picture (B must come first in the table,
+or A's lookup finds A itself): a way to reuse a model without touching the archives. Two monsters with one card number is otherwise harmless.
+
+**Ids that do not exist** (a monster 187 or more, a stage 27, a skill 61) are refused: the tables have a fixed size, new monsters are stage 3
+(`docs/new-monsters.md`).
+
+## Text
+
+The text bank holds 4,791 messages (menus, names, battle texts, dialogue). `[text]` + `<message id> = "text"` replaces one:
+
+    [text]
+    183 = "Mystic Whale"
+    5 = "PREVIEW MOD"
+
+and the monster, marshal and skill members `name`, `trait.N.name`, `special1_name`, ... set the messages the game's formulas give them
+(`monster.N.name` is message `0xB7 + N`, `trait.I.name` is `N * 3 + I + 0x321`, `special1_name`/`special2_name` are `N + 0x1AB`/`N + 0x266`, the descriptions
+`N + 0x690`/`N + 0x747` for ids up to 0xB6, `marshal.N.name` is `0x172 + N`, `skill.N.name` is `0x552 + N`). Both ways give the same key, so two mods that
+name the same message in different ways are a conflict. The dump's `text.toml` lists the messages.
+
+**What a text can hold:** printable ASCII (letters, digits, punctuation, space) and `\n` for a line break, at most 250 characters, converted to the game's
+glyph codes by the game's own converter (`fn_80090D1C`), so it looks like the game's own ASCII text. Anything else is refused with the position of the
+character. A message can also be given as an **array of glyph codes** (`10 = [8193, 8194]`, each 0..0x3FFF: the 13 low bits pick the cell of the font
+texture, bit 0x2000 marks a half-width glyph), for characters the converter does not make (the font has katakana and hiragana). Messages 0 to 3 (the line
+break, the space, the base glyphs) cannot be replaced. The game cuts a text to the room its menu has (a name panel takes about 20 characters); longer
+text is clipped by the game, not by the port.
+
+**How it is done (no re-encoding).** The text bank is two tables in the DOL (message starts, glyph codes). `text_host.c` builds the game's `text.c` with both
+redirected to writable copies, and a replacement appends the new run of glyph codes to the copy and points the message at it: the game's decoder, the
+messages that quote other messages, and every menu read the new text, nothing else moves. The copy has room for 524,288 glyphs of replacements (a mod set that
+needs more refuses the rest with a message). Messages that are not replaced are the DOL's.
+
+## Load order and conflicts
+
+As in stage 1: the later mod in the order wins, every place is logged and listed in the Mods tab. The key of a table edit is the member
+(`monster.5.base_hp`), of a text edit the message (`text.188`). A mod that sets the same member twice (two files, or a member and an alias) is reported too, and the last
+entry is used. A mod's data folder is read in alphabetical order of the file names; the entries of one file in file order.
+
+The edits are applied when the mods are installed: at start (before the game reads any table: the tables are copies made at start-up), and again by **Apply now** in
+the Mods tab. An install first puts every table and message back to the original and then applies the winners, so removing a mod or disabling it restores the
+originals. **Apply now only changes the tables**: what the game has already built from them stays (a roster built at New Game, a monster loaded into a
+battle, a menu list already drawn). A restart applies everything.
+
+## Saves
+
+Data mods change **how stored values are read and what is created**, never the save's layout (the tables' sizes are fixed, a save holds ids and values). With a
+data mod:
+
+* new monsters and marshals get the mod's base values; monsters already in a save keep the stats they have (the roster stores the levelled values);
+* a changed `exp` table changes the **level** of every monster and marshal (the save keeps experience, the level is computed from the table); a changed `growth`
+  or `growth_class` changes how they level from now on;
+* `slot_mask`, `energy`, the special attack and the traits are read from the table at every use, so a save plays by the mod's rules as soon as it is loaded;
+* names and texts are never stored.
+
+A save made while a data mod is active is a normal save: nothing in it names the mod, and loading it without the mod simply uses the retail values again. There is no
+check for it; a modder who changes `exp` or `growth` should say so in the mod's description.
+
+## The host layout fix (a bug found on the way)
+
+`card_tables.c` writes most members of `MonsterDef` by name but a few as **the console's big-endian bytes** through a union: the 12-bit special-attack module of
+`MonsterDef` and `SkillDef`, the 16-bit values inside the monster's 20-byte block (`anim_win`, `pas.value`, `fx.eff_val`, `fx.eff_val2`) and the three trait
+values. On the console they read right; on the PC they read byte-swapped or from the wrong bits: monster 0's `fx_module` was 0xFF where the console has 0xFFF = none (120
+of the 187 monsters, and a wrong module for most of the others), a trait value of 1,200 was 45,060, a special attack's value 500 was 62,465. `port_data_tables.c` ("Host layout")
+rebuilds those members once from the original bytes when the tables are copied, which is also what makes a mod's `fx.eff_val = 500` mean 500. **This changes what the
+game does with no mods installed** (special attacks start the module the console starts, trait bonuses and animation windows are the right ones: the battle demo's
+monsters move differently at some frames). `PORT_TABLE_FIX=0` keeps the old behaviour for a comparison run (the self test checks the rebuild against the raw bytes).
+
+## What the scan checks inside a record
+
+Stage 1 only checked sizes and names. The inside of a model or texture record is the first place the port's converters touch it, so the scan now runs them on
+every `Model/*.MRG` record (an HSD archive) and `Texture/*.MRG` record (a TPL texture) a mod provides, exactly as the game's read would deliver the record (the file
+zero padded to the record's room), on a copy, behind a guard that turns an access violation inside the converter into a refusal (Windows). It refuses, with the reason
+and the file in the log and the Mods tab:
+
+| Record | Refused when |
+|---|---|
+| model archive | the size word is below 0x20 or beyond the record's room; the header's tables do not fit the size; the converter rejects the header; no public symbol `scene_data`; `scene_data` does not convert (an offset outside the data); structs nested deeper than 512 levels; the model set has no joint tree (`scene_data.models[0].joint`) |
+| texture | not the TPL magic `0x0020AF30`; no or more than 4096 images; the descriptor table outside the record; an image of width or height 0 or over 1024, or in a format the hardware does not have; texels (from `GXGetTexBufferSize`) or a palette running past the end of the record |
+| any | an empty file; a file that cannot be read |
+
+Only a warning: the converter found pointer fields its descriptors do not know (an archive from another exporter). A **whole-file** override of an archive that has a
+layout (`Texture/SYSTEM.MRG`, `Model/BATTLE03.MRG`, ...) is checked record by record (files up to 64 MB; `MONSTER.MRG` is 93 MB and is not read at scan time). All 894
+model and texture records of the retail disc pass these checks (the self test runs them). What is **not** checked: that a model's animations, materials and
+textures are what the game expects of that slot (a model without a skeleton the battle code looks for can still misbehave in game), and the inside of sound, movie
+and script files other than the size and header rules of stage 1. The converter's nesting limit (`DAT_MAX_DEPTH` in `dat_convert.c`) also protects the game's own load
+of such a file.
+
+## Not done yet
+
+* **Event scripts** (the DOL-resident byte code of the story events, `lbl_8017AF80`/`lbl_8017AFE8`): not overridable. The dialogue text is, through `[text]`. The
+  scripts' structure is 21 commands with variable-length operands; a replacement needs a checker that walks them (the retail scripts are the test), see "Next".
+* **Missions, shops, start units and the battle setups** (`MissionDef`, `UnitSetup` in `card_data.c`): they are in the code unit and `const`; making them
+  writable needs a guarded `#ifdef TARGET_PC` edit of the definitions (a small decomp change, listed for the user to decide).
+* **New monsters** (ids past 0xBA): stage 3. The id and the table sizes are fixed in the game's code.
+* **Effects**: a monster's attack effect is the module the table names (`fx_module`); a mod can point a monster at another monster's effect module, not add one (effects are code).
+* **Sound and models inside the text/tables are separate**: a mod that adds a model or sound uses the stage 1 files.
+
+## Example mod and the checks that were run
+
+`python port/tools/make_test_mod.py --out <mods dir> datamod` writes `datamod_whale/` (the files above); `datamod2` a second mod that sets monster 0's `base_hp` too
+and renames monster 2; `baddata` a mod with a data file of every kind of mistake (all refused, with file and line). Nothing from the disc is needed for them (the
+mod only names fields). `python port/tools/moddata_flows.py challenge --mods <dir> --out <shots>` plays the title into the challenge's monster grid with the pad and
+takes screenshots (`port/tools/compare_shots.py` compares two folders of them pixel by pixel).
+
+(Results of the 2026-10-13 task are in "Verification of stage 2" below.)

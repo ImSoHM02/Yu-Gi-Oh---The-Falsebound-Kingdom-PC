@@ -176,6 +176,17 @@ DatCtx* dat_open(uint8_t* file, size_t file_size, int in_place)
     return c;
 }
 
+void* dat_live_mark(void) { return g_live; }
+
+/* Closes every context opened after `mark` (a dat_live_mark value taken before): used when a conversion was cut short by an exception and
+ * its context was never closed, so that no stale context stays in the list of open archives (dat_blob_extent). */
+void dat_close_since(void* mark)
+{
+    while (g_live && g_live != (DatCtx*)mark) {
+        dat_close(g_live);
+    }
+}
+
 DatCtx* dat_open_flat(uint8_t* file, size_t file_size)
 {
     return dat_open_flat_ex(file, file_size, 0, NULL, 0);

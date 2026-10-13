@@ -114,6 +114,10 @@ DatCtx* dat_open_flat(uint8_t* file, size_t file_size);
 DatCtx* dat_open_flat_ex(uint8_t* file, size_t file_size, uint32_t base, void* arena, size_t arena_size);
 int dat_arena_overflowed(const DatCtx* ctx);
 void dat_close(DatCtx* ctx);
+/* The newest open context, and closing all those opened since: for a caller that ran the converter behind an exception guard (the mod
+ * scan, port_mods_validate.c) and must not leave the context of an aborted conversion in the list that dat_blob_extent searches. */
+void* dat_live_mark(void);
+void dat_close_since(void* mark);
 
 /*
  * Frees the bookkeeping of the conversion (per-word type and address maps, memo, relocation table, ranges: about four

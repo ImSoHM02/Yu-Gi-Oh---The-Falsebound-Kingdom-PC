@@ -116,6 +116,7 @@ static void hsd_work(void* arg)
 void port_mods_check_hsd(const uint8_t* data, size_t len, size_t room, PortRecordCheck* out)
 {
     HsdJob job;
+    void* mark;
 
     memset(out, 0, sizeof(*out));
     out->ok = 1;
@@ -134,7 +135,9 @@ void port_mods_check_hsd(const uint8_t* data, size_t len, size_t room, PortRecor
     memcpy(job.buf, data, len);
     job.room = room;
     job.out = out;
+    mark = dat_live_mark();
     if (!port_fs_guarded_call(hsd_work, &job)) {
+        dat_close_since(mark); /* the aborted conversion left its context open */
         refuse(out, "the archive converter crashed on this file (damaged pointer or offset tables)");
     }
     free(job.buf);
@@ -209,6 +212,7 @@ void port_mods_check_tpl(const uint8_t* data, size_t len, size_t room, PortRecor
     TplJob job;
     size_t need;
     void* arena_raw;
+    void* mark;
 
     memset(out, 0, sizeof(*out));
     out->ok = 1;
@@ -241,7 +245,9 @@ void port_mods_check_tpl(const uint8_t* data, size_t len, size_t room, PortRecor
     job.arena = (void*)(((uintptr_t)arena_raw + 15u) & ~(uintptr_t)15u);
     job.room = room;
     job.out = out;
+    mark = dat_live_mark();
     if (!port_fs_guarded_call(tpl_work, &job)) {
+        dat_close_since(mark);
         refuse(out, "the texture converter crashed on this file (damaged header)");
     }
     free(arena_raw);

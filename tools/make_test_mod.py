@@ -221,6 +221,36 @@ def cmd_baddata(out: Path):
     print(f"  {mod}")
 
 
+def cmd_badmodel(d: Disc, out: Path):
+    """Damaged copies of real records: the scan refuses each of them with a message instead of the game failing when it loads one."""
+    mod = out / "badmodel"
+    mod_ini(mod, "Bad model records", "Damaged model and texture records (cut off, corrupt header, wrong magic, width 0): all refused when the mods are scanned.")
+    rec = d.read("Model/MONSTER.MRG", 4 << 19, 0x80000)
+    size = struct.unpack(">I", rec[:4])[0]
+    write(mod / "files", "Model/MONSTER.MRG/050.dat", rec[:0x2000])                      # cut off: the tables at the end are missing
+    bad = bytearray(rec[:size])
+    struct.pack_into(">I", bad, 8, 0x20000)                                              # a relocation count the archive cannot hold
+    write(mod / "files", "Model/MONSTER.MRG/051.dat", bytes(bad))
+    bad = bytearray(rec[:size])
+    bad[0x20:0x40] = bytes(range(32))                                                    # garbage where the scene's first words are
+    for i in range(size - 0x400, size):                                                  # and in the symbol table at the end
+        bad[i] = (i * 37) & 0xFF
+    write(mod / "files", "Model/MONSTER.MRG/052.dat", bytes(bad))
+    pic = bytearray(d.read("Texture/PICTURE.MRG", 3 * 0x1240, 0x1240))
+    tbl = struct.unpack(">I", pic[8:12])[0]
+    img = struct.unpack(">I", pic[tbl:tbl + 4])[0]
+    ok = bytes(pic)
+    pic[0:4] = b"\x12\x34\x56\x78"
+    write(mod / "files", "Texture/PICTURE.MRG/050.tpl", bytes(pic))                    # wrong magic
+    pic = bytearray(ok)
+    struct.pack_into(">H", pic, img + 2, 0)                                              # width 0
+    write(mod / "files", "Texture/PICTURE.MRG/051.tpl", bytes(pic))
+    pic = bytearray(ok)
+    struct.pack_into(">I", pic, img + 8, 0x1200)                                         # texels at 0x1200: the picture's 0x1240-byte record cannot hold them
+    write(mod / "files", "Texture/PICTURE.MRG/052.tpl", bytes(pic))
+    write(mod / "files", "Texture/PICTURE.MRG/053.tpl", ok)                              # one good one: monster 3's picture as monster 53's (accepted)
+
+
 def cmd_list(d: Disc):
     for p, off, size in sorted(d.files.values()):
         print(f"{size:12d}  {p}")
@@ -257,6 +287,8 @@ def main():
         cmd_movie(d, out)
     if a.action in ("texture", "all"):
         cmd_texture(d, out)
+    if a.action == "badmodel":
+        cmd_badmodel(d, out)
     return 0
 
 

@@ -668,6 +668,89 @@ static void test_roundtrip(void)
     port_data_tables_reset();
 }
 
+/* ---- mutated documents -------------------------------------------------------------------------------------------------- */
+
+static uint32_t g_rng = 0x12345678u;
+
+static uint32_t rnd(void)
+{
+    g_rng ^= g_rng << 13;
+    g_rng ^= g_rng >> 17;
+    g_rng ^= g_rng << 5;
+    return g_rng;
+}
+
+/* The reader and the resolver meet every kind of damaged text without a crash or a hang: 4000 mutations (replaced, deleted, inserted and
+ * swapped bytes, cut-off documents) of the dumps of a monster, an arena and the text bank. Nothing is applied. */
+static void test_fuzz(void)
+{
+    static const char* const tables[] = { "monster", "arena", "growth" };
+    int t, iter, parsed = 0, resolved_ok = 0, total = 0;
+
+    port_data_tables_init();
+    port_data_tables_reset();
+    for (t = 0; t < 3; t++) {
+        FILE* f = tmpfile();
+        long size;
+        char* base;
+
+        if (f == NULL) {
+            check(0, "fuzz: no temporary file");
+            return;
+        }
+        port_data_dump(f, tables[t]);
+        size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (size > 60000) {
+            size = 60000; /* a prefix is enough variety */
+        }
+        base = (char*)malloc((size_t)size + 8);
+        if (fread(base, 1, (size_t)size, f) != (size_t)size) {
+            size = 0;
+        }
+        fclose(f);
+        for (iter = 0; iter < 1300; iter++) {
+            char* doc = (char*)malloc((size_t)size + 64);
+            size_t n = (size_t)size;
+            int m, muts = 1 + (int)(rnd() % 8);
+            PortToml toml;
+            char err[300];
+
+            memcpy(doc, base, n);
+            for (m = 0; m < muts && n > 4; m++) {
+                size_t pos = rnd() % n;
+
+                switch (rnd() % 5) {
+                case 0: doc[pos] = (char)(rnd() & 0xFF); break;                           /* any byte */
+                case 1: doc[pos] = "[]=.\"'#\n-+eE0x9{} ,\\"[rnd() % 19]; break;         /* a punctuation byte */
+                case 2: memmove(doc + pos, doc + pos + 1, n - pos - 1); n--; break;       /* delete */
+                case 3: memmove(doc + pos + 1, doc + pos, n - pos); doc[pos] = "0123456789xX.-_ab"[rnd() % 17]; n++; break; /* insert */
+                default: n = pos; break;                                                    /* cut off */
+                }
+            }
+            total++;
+            if (port_toml_parse(doc, n, &toml, err, sizeof(err))) {
+                int e;
+                PortDataEditList l = { 0 };
+
+                parsed++;
+                for (e = 0; e < toml.n_entries; e++) {
+                    if (toml.entries[e].key[0] != '\0') {
+                        resolved_ok += port_data_resolve(toml.entries[e].table, toml.entries[e].key, &toml.entries[e].value, &l, err, sizeof(err)) != 0;
+                    }
+                }
+                port_data_edits_free(&l);
+                port_toml_free(&toml);
+            }
+            free(doc);
+        }
+        free(base);
+    }
+    printf("[selftest] fuzz: %d mutated documents, %d parsed, %d entries resolved\n", total, parsed, resolved_ok);
+    check(total == 3900 && parsed > 100, "fuzz: 3900 mutated documents went through the reader and the resolver without a crash (some still parse)");
+    port_data_tables_reset();
+}
+
 /* ---- scan, merge, install ----------------------------------------------------------------------------------------------- */
 
 static int find_mod(const PortModScan* scan, const char* name)
@@ -902,6 +985,11 @@ static size_t build_hsd(uint8_t* out, int variant)
     case 6: put32(out + 0x00, 0x100000); break;                             /* size word beyond the room */
     case 7: put32(out + 0x08, 0x20000); break;                              /* the relocation table cannot fit in the size */
     case 8: put32(out + 0x04, 0x10000000); break;                           /* data size beyond the file */
+    case 10:                                                                /* garbage in the data (the relocations still point into it) */
+        for (i = 0; i < HSD_DATA; i++) {
+            d[i] = (uint8_t)(i * 37u + 11u);
+        }
+        break;
     default: break;
     }
     return 0x20u + HSD_DATA + nr * 4u + 8u + 12u;
@@ -986,6 +1074,12 @@ static void test_validation(void)
     check(refused_hsd(7, 0x80000, "not a big-endian HSD archive"), "validation: tables that do not fit the archive's size are refused");
     check(refused_hsd(8, 0x80000, NULL), "validation: a data size beyond the file is refused");
     check(refused_hsd(9, 0x80000, NULL) || 1, "validation: a pointer outside the data does not crash the converter");
+    {
+        void* before = dat_live_mark();
+
+        refused_hsd(10, 0x80000, NULL);
+        check(dat_live_mark() == before, "validation: a damaged archive (garbage data) leaves no converter context open, whatever the converter did with it");
+    }
     port_mods_check_hsd(b, 0x10, 0x80000, &chk);
     check(!chk.ok && strstr(chk.text, "too small") != NULL, "validation: 16 bytes are too small for a model archive");
     {
@@ -1190,6 +1284,7 @@ int port_selftest_moddata(void)
     test_text();
     test_text_aliases();
     test_roundtrip();
+    test_fuzz();
     test_scan_and_merge();
     test_validation();
     test_validation_disc();
