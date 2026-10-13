@@ -11,8 +11,10 @@
 #include <string.h>
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_iostream.h>
 
 #include "port_data_tables.h"
+#include "port_events.h"
 #include "port_mods_fs.h"
 #include "port_text.h"
 #include "port_toml.h"
@@ -58,6 +60,7 @@ typedef struct NameList {
     int too_many;
     int skipped;
     char skipped_first[96];
+    char events[96]; /* events.bin, when the folder has one */
 } NameList;
 
 static int ends_with_ci(const char* s, const char* suffix)
@@ -81,6 +84,10 @@ static SDL_EnumerationResult SDLCALL list_cb(void* ud, const char* dirname, cons
     (void)dirname;
 
     if (fname[0] == '.' || fname[0] == '_') {
+        return SDL_ENUM_CONTINUE;
+    }
+    if (ends_with_ci(fname, "events.bin") && strlen(fname) == 10) {
+        snprintf(l->events, sizeof(l->events), "%s", fname);
         return SDL_ENUM_CONTINUE;
     }
     if (!ends_with_ci(fname, ".toml")) {
@@ -115,6 +122,58 @@ static int name_cmp(const void* a, const void* b)
         }
     }
     return tolower((unsigned char)*x) - tolower((unsigned char)*y);
+}
+
+/* data/events.bin: a replacement block of event scripts, checked by the player's own rules (port_events_check). */
+static void scan_events(const char* dir, const char* dir_canon, const char* name, PortModData* d, PortModDataMsgFn msg, void* user)
+{
+    char full[900], canon[900], why[320];
+    SDL_PathInfo info;
+    size_t n = 0;
+    void* bytes;
+    PortEventsInfo ei;
+    PortDataEdit* e;
+
+    snprintf(full, sizeof(full), "%s/%s", dir, name);
+    if (!SDL_GetPathInfo(full, &info) || info.type != SDL_PATHTYPE_FILE) {
+        return;
+    }
+    if (!port_fs_canonical(full, canon, sizeof(canon)) || !port_fs_within(dir_canon, canon)) {
+        note(msg, user, 2, "data/%s: a link that leaves the data folder", name);
+        return;
+    }
+    if (info.size > PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX) {
+        note(msg, user, 2, "data/%s: %llu bytes; the offset table and the commands take at most %d", name, (unsigned long long)info.size,
+             PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+        return;
+    }
+    bytes = SDL_LoadFile(full, &n);
+    if (bytes == NULL) {
+        note(msg, user, 2, "data/%s: cannot read the file", name);
+        return;
+    }
+    if (!port_events_check((const uint8_t*)bytes, n, &ei, why, sizeof(why))) {
+        note(msg, user, 2, "data/%s: refused event scripts: %s", name, why);
+        SDL_free(bytes);
+        return;
+    }
+    if (d->edits.n >= d->edits.cap) {
+        d->edits.cap = d->edits.cap ? d->edits.cap * 2 : 32;
+        d->edits.v = (PortDataEdit*)realloc(d->edits.v, (size_t)d->edits.cap * sizeof(PortDataEdit));
+        if (d->edits.v == NULL) {
+            abort();
+        }
+    }
+    e = &d->edits.v[d->edits.n++];
+    memset(e, 0, sizeof(*e));
+    e->kind = PORT_EDIT_EVENTS;
+    snprintf(e->key, sizeof(e->key), "events");
+    snprintf(e->file, sizeof(e->file), "%s", name);
+    e->blob = (uint8_t*)xalloc(n);
+    memcpy(e->blob, bytes, n);
+    e->blob_size = n;
+    SDL_free(bytes);
+    note(msg, user, 0, "data/%s: %u commands, %u bytes of commands, %u call(s)", name, (unsigned)ei.commands, (unsigned)ei.code_bytes, (unsigned)ei.calls);
 }
 
 PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* user)
@@ -195,12 +254,15 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
         port_toml_free(&doc);
         (void)before;
     }
+    if (names->events[0] != '\0') {
+        scan_events(dir, dir_canon, names->events, d, msg, user);
+    }
     free(names);
     for (i = 0; i < d->edits.n; i++) {
         if (d->edits.v[i].kind == PORT_EDIT_TEXT) {
             d->text_edits++;
         } else {
-            d->field_edits++;
+            d->field_edits++; /* a table member, or the event script block (one edit) */
         }
     }
     return d;
@@ -261,6 +323,7 @@ void port_dataset_free(PortDataSet* s)
     for (i = 0; i < s->n; i++) {
         free(s->v[i].e.text);
         free(s->v[i].e.codes);
+        free(s->v[i].e.blob);
     }
     free(s->v);
     free(s->table);
@@ -317,6 +380,11 @@ static void copy_edit(PortDataEdit* dst, const PortDataEdit* src)
         dst->codes = (uint16_t*)xalloc((size_t)src->n_codes * sizeof(uint16_t));
         memcpy(dst->codes, src->codes, (size_t)src->n_codes * sizeof(uint16_t));
     }
+    dst->blob = NULL;
+    if (src->blob != NULL) {
+        dst->blob = (uint8_t*)xalloc(src->blob_size);
+        memcpy(dst->blob, src->blob, src->blob_size);
+    }
 }
 
 void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_name, int mod_pos, PortDataConflictFn conflict, void* user)
@@ -350,6 +418,7 @@ void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_
             }
             free(old->e.text);
             free(old->e.codes);
+            free(old->e.blob);
             copy_edit(&old->e, e);
             old->mod_pos = mod_pos;
             snprintf(old->mod_name, sizeof(old->mod_name), "%s", mod_name);
@@ -410,11 +479,16 @@ void port_dataset_install(const PortDataSet* s)
     port_data_tables_init();
     port_data_tables_reset();
     port_text_reset();
+    port_events_reset();
     for (i = 0; s != NULL && i < s->n; i++) {
         const PortDataEdit* e = &s->v[i].e;
 
         if (e->kind == PORT_EDIT_FIELD) {
             port_data_apply_field(e);
+        } else if (e->kind == PORT_EDIT_EVENTS) {
+            if (!port_events_set(e->blob, e->blob_size)) {
+                printf("[mods] %s does not pass the event script check and is not applied\n", e->file);
+            }
         } else if (!port_text_set((int)e->ivalue, e->text, e->codes, e->n_codes)) {
             text_failed++;
             printf("[mods] text %d (%s line %d) does not fit the text bank's spare room and is not applied\n", (int)e->ivalue, e->file, e->line);
@@ -476,5 +550,28 @@ int port_moddata_dump_dir(const char* dir)
     port_text_dump(f);
     fclose(f);
     files++;
+    {
+        uint8_t* blob = (uint8_t*)xalloc(PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+        size_t n = port_events_original(blob, PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+
+        snprintf(path, sizeof(path), "%s/events.bin", dir);
+        f = fopen(path, "wb");
+        if (f == NULL || n == 0) {
+            fprintf(stderr, "cannot write %s\n", path);
+            free(blob);
+            return -1;
+        }
+        fwrite(blob, 1, n, f);
+        fclose(f);
+        files++;
+        snprintf(path, sizeof(path), "%s/events.txt", dir);
+        f = fopen(path, "wb");
+        if (f != NULL) {
+            port_events_listing(f, blob, n);
+            fclose(f);
+            files++;
+        }
+        free(blob);
+    }
     return files;
 }

@@ -128,6 +128,11 @@ set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/tobj.c" PROPE
 set_source_files_properties("${DECOMP_ROOT}/src/game/card_tables.c" PROPERTIES COMPILE_DEFINITIONS
   "lbl_8015B230=port_rom_arenas;lbl_80167170=port_rom_stages;lbl_80175540=port_rom_monsters;lbl_80177F9E=port_rom_marshals;lbl_801781D8=port_rom_exp;lbl_801782A0=port_rom_growth;lbl_80178750=port_rom_marshal_growth;lbl_8017876E=port_rom_affinity;lbl_801788B8=port_rom_affinity_thresholds;lbl_801788BE=port_rom_skills;lbl_80178C14=port_rom_skill_names;lbl_80179092=port_rom_card_numbers")
 
+# The event script player (unit_800CFFBC.c) reads its commands and their offset table through the two DOL symbols below; the port
+# defines them as writable copies (src/port_events.c) so that a mod can provide a replacement block (port/docs/mods.md).
+set_source_files_properties("${DECOMP_ROOT}/src/game/unit_800CFFBC.c" PROPERTIES COMPILE_DEFINITIONS
+  "lbl_8017AFE8=port_evt_code;lbl_8017AF80=port_evt_offsets")
+
 # GfxPrim.next is a 32-bit handle on the PC (gxstate.h under TARGET_PC, port/docs/prim-handles.md). Every
 # store of NULL into a link slot (`q.hdr.next = NULL`) and the one texture pointer stored into a layer slot
 # (`q.layer.tex`, unit_800CCF1C.c) has a guarded TARGET_PC form in the decomp source, so no file needs
@@ -263,7 +268,7 @@ if (AURORA_LIBS)
 endif ()
 
 add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_framegen_inst.c src/port_framegen_offline.c src/port_fifo_tap.cpp src/port_shadow_gx.c src/port_selftest_framegen.c
-                            src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_toml.c src/port_mods_validate.c src/port_data_tables.c src/text_host.c src/port_mods_data.c src/port_selftest_moddata.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
+                            src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_toml.c src/port_mods_validate.c src/port_events.c src/port_data_tables.c src/text_host.c src/port_mods_data.c src/port_selftest_moddata.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
                             src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_gxcopy.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)

@@ -26,6 +26,7 @@
 #include <game/card.h>
 #include <game/scene_def.h>
 
+#include "port_events.h"
 #include "port_text.h"
 
 /* ---- the originals (card_tables.c, definitions renamed) and the writable copies ------------------------------------------ */
@@ -151,6 +152,7 @@ void port_data_tables_init(void)
     }
     port_data_tables_reset();
     port_text_init();
+    port_events_init();
     g_tables_ready = 1;
 }
 
@@ -539,6 +541,7 @@ void port_data_edits_free(PortDataEditList* l)
     for (i = 0; i < l->n; i++) {
         free(l->v[i].text);
         free(l->v[i].codes);
+        free(l->v[i].blob);
     }
     free(l->v);
     memset(l, 0, sizeof(*l));

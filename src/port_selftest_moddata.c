@@ -20,6 +20,7 @@
 
 #include "dat_convert.h"
 #include "port_data_tables.h"
+#include "port_events.h"
 #include "port_mods.h"
 #include "port_mods_data.h"
 #include "port_mods_fs.h"
@@ -751,6 +752,272 @@ static void test_fuzz(void)
     port_data_tables_reset();
 }
 
+/* ---- event scripts -------------------------------------------------------------------------------------------------------- */
+
+/* Runs every script of a block that passed the check, the way the player does (jumps and calls forward only, calls nest to 8, `return` at
+ * depth 0 goes on), and returns the most commands any script needed, or -1 when one did not end in `step_cap` commands. */
+static long run_scripts(const uint8_t* blob, size_t size)
+{
+    static const uint8_t operands[21] = { 4, 2, 2, 4, 4, 3, 2, 8, 4, 9, 3, 4, 3, 2, 6, 2, 2, 0, 0, 2, 1 };
+    const uint8_t* code = blob + PORT_EVT_TABLE_BYTES;
+    size_t n = size - PORT_EVT_TABLE_BYTES;
+    long worst = 0;
+    int s;
+
+    for (s = 0; s < PORT_EVT_TABLE_ENTRIES; s++) {
+        uint32_t pc = ((uint32_t)blob[s * 2] << 8) | blob[s * 2 + 1];
+        uint32_t stack[8];
+        int depth = 0;
+        long steps = 0;
+
+        for (;;) {
+            unsigned op;
+
+            if (pc >= n || steps++ > 100000) {
+                return -1;
+            }
+            op = code[pc];
+            if (op >= 21) {
+                return -1;
+            }
+            if (op == 18) {
+                break;
+            } else if (op == 15) {
+                pc = ((uint32_t)code[pc + 1] << 8) | code[pc + 2];
+            } else if (op == 16) {
+                if (depth < 8) {
+                    stack[depth++] = pc + 3;
+                    pc = ((uint32_t)code[pc + 1] << 8) | code[pc + 2];
+                } else {
+                    pc += 3;
+                }
+            } else if (op == 17) {
+                pc = depth > 0 ? stack[--depth] : pc + 1;
+            } else {
+                pc += 1u + operands[op];
+            }
+        }
+        if (steps > worst) {
+            worst = steps;
+        }
+    }
+    return worst;
+}
+
+static int events_refused(const uint8_t* blob, size_t size, const char* needle)
+{
+    char why[320];
+
+    if (port_events_check(blob, size, NULL, why, sizeof(why))) {
+        printf("[selftest] events: a block that should be refused was accepted (wanted \"%s\")\n", needle);
+        return 0;
+    }
+    if (needle != NULL && strstr(why, needle) == NULL) {
+        printf("[selftest] events: refused with \"%s\" (wanted \"%s\")\n", why, needle);
+        return 0;
+    }
+    return 1;
+}
+
+static void test_events(void)
+{
+    uint8_t* orig = (uint8_t*)malloc(PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+    uint8_t* b = (uint8_t*)malloc(PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+    uint8_t* cur = (uint8_t*)malloc(PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+    size_t n = port_events_original(orig, PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+    PortEventsInfo info;
+    char why[320];
+    size_t first13 = 0, first8 = 0, code_n = n - PORT_EVT_TABLE_BYTES;
+    const uint8_t* code = orig + PORT_EVT_TABLE_BYTES;
+
+    port_data_tables_init();
+    port_dataset_install(NULL);
+    check(n == PORT_EVT_TABLE_BYTES + 0x60D0, "events: the retail block is the 104-byte offset table and 0x60D0 bytes of commands");
+    check(port_events_check(orig, n, &info, why, sizeof(why)) && info.commands == 5909 && info.calls == 3 && info.code_bytes == 0x60D0,
+          "events: the retail block passes the check: 5,909 commands reached from the 52 starts, 3 calls");
+    {
+        long worst = run_scripts(orig, n);
+
+        check(worst > 100 && worst < 5000, "events: all 52 retail scripts, run with the player's rules, end (the longest takes a few hundred commands)");
+    }
+    n = port_events_current(cur, PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+    check(n == PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX && memcmp(cur, orig, PORT_EVT_TABLE_BYTES + 0x60D0) == 0, "events: the copies the player reads start as the DOL's block");
+    n = port_events_original(orig, PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+
+    {
+        /* the first sound command (opcode 13) and talk command (opcode 8) of the retail scripts, found by walking each script's commands */
+        static const uint8_t operands[21] = { 4, 2, 2, 4, 4, 3, 2, 8, 4, 9, 3, 4, 3, 2, 6, 2, 2, 0, 0, 2, 1 };
+        int s;
+
+        for (s = 0; s < PORT_EVT_TABLE_ENTRIES && (first13 == 0 || first8 == 0); s++) {
+            size_t pc = ((size_t)orig[s * 2] << 8) | orig[s * 2 + 1];
+
+            while (pc < code_n && code[pc] != 18 && code[pc] != 15) {
+                if (code[pc] == 13 && first13 == 0) {
+                    first13 = pc;
+                }
+                if (code[pc] == 8 && first8 == 0) {
+                    first8 = pc;
+                }
+                pc += 1u + operands[code[pc]];
+            }
+        }
+    }
+    check(first13 != 0 && first8 != 0, "events: a sound command and a talk command were found in script 0 (for the damaged copies below)");
+
+    check(events_refused(orig, 50, "104 bytes"), "events: a file shorter than the offset table is refused");
+    check(events_refused(orig, PORT_EVT_TABLE_BYTES, "at least one command"), "events: a table with no commands is refused");
+    memcpy(b, orig, n);
+    b[PORT_EVT_TABLE_BYTES + 0] = 21;
+    check(events_refused(b, n, "opcode 21"), "events: an opcode of 21 or more (past the player's handler table) is refused");
+    memcpy(b, orig, n);
+    b[PORT_EVT_TABLE_BYTES + first13] = 15; /* a jump to itself: backwards */
+    b[PORT_EVT_TABLE_BYTES + first13 + 1] = (uint8_t)(first13 >> 8);
+    b[PORT_EVT_TABLE_BYTES + first13 + 2] = (uint8_t)first13;
+    check(events_refused(b, n, "backwards"), "events: a jump that goes back (a loop that could never return to the game) is refused");
+    memcpy(b, orig, n);
+    b[PORT_EVT_TABLE_BYTES + first13] = 16; /* a call back to the start of the script */
+    b[PORT_EVT_TABLE_BYTES + first13 + 1] = 0;
+    b[PORT_EVT_TABLE_BYTES + first13 + 2] = 4;
+    check(events_refused(b, n, "backwards"), "events: a call that goes back is refused");
+    memcpy(b, orig, n);
+    b[PORT_EVT_TABLE_BYTES + first13] = 15; /* a forward jump into the operands of its own command */
+    b[PORT_EVT_TABLE_BYTES + first13 + 1] = (uint8_t)((first13 + 1) >> 8);
+    b[PORT_EVT_TABLE_BYTES + first13 + 2] = (uint8_t)(first13 + 1);
+    check(events_refused(b, n, "middle of another command"), "events: a jump into the middle of a command is refused");
+    memcpy(b, orig, n);
+    b[PORT_EVT_TABLE_BYTES + first13] = 15; /* a forward jump past the end of the commands */
+    b[PORT_EVT_TABLE_BYTES + first13 + 1] = 0xFF;
+    b[PORT_EVT_TABLE_BYTES + first13 + 2] = 0xF0;
+    check(events_refused(b, n, "past the end"), "events: a jump past the end of the commands is refused");
+    memcpy(b, orig, n);
+    b[2] = 0xFF;
+    b[3] = 0xF0; /* script 0 starts past the end */
+    check(events_refused(b, n, "past the end"), "events: a script start past the end is refused");
+    memcpy(b, orig, n);
+    b[1] = 1; /* the first start moves one byte into its own command, where it overlaps the commands decoded from script 0's start */
+    check(events_refused(b, n, "another command"), "events: two starts that decode the same bytes as different commands are refused");
+    check(events_refused(orig, n - 6, NULL), "events: a block cut short (the last script loses its end) is refused");
+    check(events_refused(orig, PORT_EVT_TABLE_BYTES + 0x60D0 + 0x20000, "bytes of commands"), "events: more commands than 16-bit offsets can address are refused");
+
+    /* mutations: whatever passes the check ends when it runs (no hang), whatever does not is refused with a reason */
+    {
+        int iter, accepted = 0, bad_run = 0, total = 0;
+        uint8_t* m = (uint8_t*)malloc(PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+
+        for (iter = 0; iter < 3000; iter++) {
+            int k, muts = 1 + (int)(rnd() % 6);
+
+            memcpy(m, orig, n);
+            for (k = 0; k < muts; k++) {
+                size_t pos = rnd() % n;
+
+                switch (rnd() % 3) {
+                case 0: m[pos] = (uint8_t)rnd(); break;
+                case 1: m[pos] = (uint8_t)(m[pos] ^ (1u << (rnd() % 8))); break;
+                default: m[pos] = (uint8_t)(rnd() % 22); break; /* an opcode-like value */
+                }
+            }
+            total++;
+            if (port_events_check(m, n, NULL, why, sizeof(why))) {
+                accepted++;
+                if (run_scripts(m, n) < 0) {
+                    bad_run++;
+                }
+            } else if (why[0] == '\0') {
+                bad_run++; /* a refusal with no reason */
+            }
+        }
+        free(m);
+        printf("[selftest] events: %d mutated blocks, %d accepted (all of them ran to their end: %d did not)\n", total, accepted, bad_run);
+        check(bad_run == 0 && accepted > 100 && accepted < total, "events: of 3000 mutated blocks some pass and some do not; every one that passes ends when run, every refusal has a reason");
+    }
+
+    /* the listing */
+    {
+        FILE* f = tmpfile();
+        int cmds;
+        long size;
+        char* text;
+
+        cmds = port_events_listing(f, orig, n);
+        size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        text = (char*)malloc((size_t)size + 1);
+        if (fread(text, 1, (size_t)size, f) != (size_t)size) {
+            size = 0;
+        }
+        text[size] = '\0';
+        fclose(f);
+        check(cmds > 5000 && strstr(text, "script 50 (table entry 51)") != NULL && strstr(text, "subroutine at") != NULL && strstr(text, " talk ") != NULL,
+              "events: the listing names every script, the subroutines and the commands");
+        free(text);
+    }
+
+    /* a mod with an events.bin: scanned, merged, installed, removed */
+    {
+        char dir[700];
+        PortModScan* scan;
+        PortModIndex* idx;
+        PortModUi ui;
+        int a, bad, w2;
+        uint8_t* mod1 = (uint8_t*)malloc(n);
+        uint8_t* mod2 = (uint8_t*)malloc(n);
+
+        memcpy(mod1, orig, n);
+        mod1[PORT_EVT_TABLE_BYTES + first8 + 3] = 0x12; /* the talk command's message id: 0x1234 (4660) */
+        mod1[PORT_EVT_TABLE_BYTES + first8 + 4] = 0x34;
+        memcpy(mod2, orig, n);
+        mod2[PORT_EVT_TABLE_BYTES + first8 + 3] = 0x00;
+        mod2[PORT_EVT_TABLE_BYTES + first8 + 4] = 0x0A; /* message 10 */
+        put_file_raw("ev/first/data/events.bin", mod1, n);
+        put_file_raw("ev/second/data/events.bin", mod2, n);
+        memcpy(b, orig, n);
+        b[PORT_EVT_TABLE_BYTES + 0] = 99;
+        put_file_raw("ev/broken/data/events.bin", b, n);
+        put_file_raw("ev/tiny/data/events.bin", orig, 30);
+        snprintf(dir, sizeof(dir), "%s/ev", g_tmp);
+        scan = port_mods_scan(dir);
+        a = find_mod(scan, "first");
+        bad = find_mod(scan, "broken");
+        port_mods_scan_get(scan, a, &ui);
+        check(ui.data_edits == 1 && ui.refused == 0, "events scan: a data folder with an events.bin that passes is one data edit");
+        check(has_message(scan, a, 0, "5909 commands"), "events scan: the note says how many commands it holds");
+        port_mods_scan_get(scan, bad, &ui);
+        check(ui.data_edits == 0 && ui.refused == 1 && has_message(scan, bad, 2, "refused event scripts: opcode 99"), "events scan: a block with a bad opcode is refused with the reason");
+        check(has_message(scan, find_mod(scan, "tiny"), 2, "104 bytes"), "events scan: a file shorter than the offset table is refused");
+
+        idx = port_mods_resolve(scan, "first|second|broken|tiny", "", 1);
+        port_mods_install(idx);
+        n = port_events_current(cur, PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+        check(cur[PORT_EVT_TABLE_BYTES + first8 + 4] == 0x0A && cur[PORT_EVT_TABLE_BYTES + first8 + 3] == 0x00, "events install: the later mod's block is what the player reads");
+        idx = port_mods_resolve(scan, "second|first|broken|tiny", "", 1);
+        {
+            PortModIndexInfo inf;
+
+            port_mods_index_info(idx, &inf);
+            check(inf.conflicts == 1, "events merge: two mods with an events.bin are a conflict");
+        }
+        port_mods_install(idx);
+        n = port_events_current(cur, PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+        check(cur[PORT_EVT_TABLE_BYTES + first8 + 3] == 0x12 && cur[PORT_EVT_TABLE_BYTES + first8 + 4] == 0x34, "events install: with the order reversed the other block wins");
+        w2 = port_dataset_live_has("events");
+        check(w2 == 1, "events install: the live set holds the key \"events\"");
+        idx = port_mods_resolve(scan, "first", "first|second|broken|tiny", 1);
+        port_mods_install(idx);
+        n = port_events_current(cur, PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+        check(memcmp(cur, orig, PORT_EVT_TABLE_BYTES + 0x60D0) == 0, "events install: with the mod disabled the player reads the DOL's block again");
+        port_mods_install(NULL);
+        port_mods_scan_free(scan);
+        free(mod1);
+        free(mod2);
+    }
+    free(orig);
+    free(b);
+    free(cur);
+    port_dataset_install(NULL);
+}
+
 /* ---- scan, merge, install ----------------------------------------------------------------------------------------------- */
 
 static int find_mod(const PortModScan* scan, const char* name)
@@ -1288,6 +1555,7 @@ int port_selftest_moddata(void)
     test_scan_and_merge();
     test_validation();
     test_validation_disc();
+    test_events();
 
     port_data_tables_reset();
     port_text_reset();

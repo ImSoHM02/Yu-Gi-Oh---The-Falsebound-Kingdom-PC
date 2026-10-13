@@ -31,6 +31,7 @@ struct PortDataField;
 typedef enum PortDataEditKind {
     PORT_EDIT_FIELD, /* a member of a table element */
     PORT_EDIT_TEXT,  /* a message of the text bank, by id */
+    PORT_EDIT_EVENTS, /* a replacement block of event scripts (data/events.bin, port_events.h) */
 } PortDataEditKind;
 
 /* One checked, resolved change. For PORT_EDIT_FIELD `target` points into the writable table; the key names the member
@@ -44,6 +45,8 @@ typedef struct PortDataEdit {
     char* text;        /* PORT_EDIT_TEXT: UTF-8 text, NULL when `codes` is used */
     uint16_t* codes;   /* PORT_EDIT_TEXT: raw glyph codes instead of text */
     int n_codes;
+    uint8_t* blob;     /* PORT_EDIT_EVENTS: the file's bytes */
+    size_t blob_size;
     char key[112];
     int line;          /* line in the source file */
     char file[48];     /* source file name inside the mod's data folder */

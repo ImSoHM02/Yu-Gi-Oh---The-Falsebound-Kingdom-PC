@@ -110,6 +110,7 @@ static void test_keyboard(void)
     PADStatus st;
     size_t i;
 
+    aurora_update(); /* drain what the tests before queued (window events): the first key must not meet them */
     st = read_pad();
     check(st.err == PAD_ERR_NONE, "port 0 reads as a connected pad with no key down");
     for (i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++) {
