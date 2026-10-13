@@ -14,6 +14,8 @@
 #include <game/sys_init.h>
 
 #include "effect_modules.h"
+#include "port_cheats.h"
+#include "port_fastfwd.h"
 #include "port_menu.h"
 
 static int failures;
@@ -228,6 +230,8 @@ int port_selftest(void)
     failures += port_selftest_input(); /* port_selftest_input.c */
     failures += port_selftest_mouse(); /* port_selftest_mouse.c */
     failures += port_selftest_menu();  /* port_selftest_menu.c */
+    failures += port_selftest_fastfwd(); /* port_selftest_fastfwd.c */
+    failures += port_selftest_cheats();  /* port_selftest_cheats.c */
     failures += port_selftest_snd();   /* port_selftest_snd.cpp (last: it runs the sound driver forward in time) */
     printf("[selftest] %d failure(s)\n", failures);
     return failures;

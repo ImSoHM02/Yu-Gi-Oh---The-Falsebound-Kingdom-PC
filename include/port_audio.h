@@ -115,6 +115,10 @@ void port_audio_ax_open(void);
 void port_audio_ax_close(void);
 int port_audio_mixing(void);
 void port_audio_test_mixing(int on);                              /* self test: run the mixer with no device and no dump */
+/* Hold-to-fast-forward (port_fastfwd.c): while on, port_audio_mixing() answers 0 (the voices advance by arithmetic, the AX frame is
+ * silence, nothing reaches the device or a dump) and the AI output is dropped; turning it off makes the next output prebuffer again. */
+void port_audio_set_fastforward(int on);
+int port_audio_fastforward(void);
 /* One AX frame as the SDK leaves it for the AI: float samples at 16-bit scale in, 160 interleaved stereo int16 (host order)
  * out, clipped here. Not output yet: the AI plays what it was programmed with (port_audio_ai_output). */
 void port_audio_ax_frame(const float* left, const float* right, int16_t* out);

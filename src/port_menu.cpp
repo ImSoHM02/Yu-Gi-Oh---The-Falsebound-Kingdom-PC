@@ -27,8 +27,10 @@
 #include <imgui.h>
 
 #include "../include/port_audio.h" /* not on this library's include path: port/include also holds the decomp's header shims */
+#include "port_cheats.h"
 #include "port_debug.h"
 #include "port_display.h"
+#include "port_fastfwd.h"
 #include "port_input.h"
 #include "port_menu_internal.hpp"
 #include "port_mods.h"
@@ -45,8 +47,8 @@ extern "C" void AuroraGetRenderSize(uint32_t* width, uint32_t* height); /* dolph
 
 namespace menu {
 
-const char* const kTabNames[TAB_COUNT] = { "Graphics", "Audio", "Controls", "Enhancements", "Mods", "Developer", "Help" };
-const char* const kTabIds[TAB_COUNT] = { "graphics", "audio", "controls", "enhancements", "mods", "developer", "help" };
+const char* const kTabNames[TAB_COUNT] = { "Graphics", "Audio", "Controls", "Enhancements", "Cheats", "Mods", "Developer", "Help" };
+const char* const kTabIds[TAB_COUNT] = { "graphics", "audio", "controls", "enhancements", "cheats", "mods", "developer", "help" };
 
 namespace {
 
@@ -653,8 +655,23 @@ void draw_enhancements_tab()
                         "when a battle loads an effect, so it applies from the next effect on. See port/docs/effects.md.");
     ImGui::PopTextWrapPos();
 
+    section("Fast forward");
+    {
+        const char* key = port_settings_get_string("ff.key");
+        const char* pad = port_settings_get_string("ff.pad");
+
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextWrapped("Hold %s%s%s to run the game %dx faster: the game's own ticks run %d times as fast, only the last of every %d is drawn, "
+                           "and the sound is off while it runs. Let go and it is back at the normal speed at once. It does not act during "
+                           "movies or on the pause screen; frame generation is off while it is held. The key, the gamepad button and the speed "
+                           "are in the Controls tab.",
+                           key[0] != '\0' ? key : "(no key bound)", pad[0] != '\0' ? " or the gamepad's " : "", pad[0] != '\0' ? pad : "",
+                           port_settings_get_int("ff.speed"), port_settings_get_int("ff.speed"), port_settings_get_int("ff.speed"));
+        ImGui::PopTextWrapPos();
+    }
+
     section("Cheats");
-    ImGui::BulletText("Cheats: coming later");
+    ImGui::BulletText("Gold, monster and marshal levels, an invincible side and one-hit wins: see the Cheats tab (all off by default).");
 }
 
 /* ---- Help / About ---------------------------------------------------------------------------------------------- */
@@ -731,9 +748,19 @@ void draw_bar()
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Enhancements")) {
-        ImGui::MenuItem("Coming later", nullptr, false, false);
+        ImGui::MenuItem("Frame rate, battle effects, fast forward", nullptr, false, false);
         ImGui::Separator();
         if (ImGui::MenuItem("Open page")) open_tab(TAB_ENHANCEMENTS);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Cheats")) {
+        bool on = port_cheats_enabled() != 0;
+
+        if (ImGui::MenuItem("Enable cheats (this run only)", nullptr, on)) {
+            port_cheats_set_enabled(!on);
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Open page")) open_tab(TAB_CHEATS);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Mods")) {
@@ -807,6 +834,7 @@ void draw_panel()
                     case TAB_AUDIO: draw_audio_tab(); break;
                     case TAB_CONTROLS: draw_controls_tab(); break;
                     case TAB_ENHANCEMENTS: draw_enhancements_tab(); break;
+                    case TAB_CHEATS: draw_cheats_tab(); break;
                     case TAB_MODS: draw_mods_tab(); break;
                     case TAB_DEVELOPER: draw_developer_tab(); break;
                     default: draw_help_tab(); break;
@@ -820,6 +848,27 @@ void draw_panel()
         g_shared.request_tab = -1;
     }
     ImGui::End();
+}
+
+/* "FAST FORWARD x4" in the top left corner of the picture while hold-to-fast-forward is on (ff.indicator). It is drawn on the frames
+ * that are shown, so it is on the screen for as long as the key is held and gone with the first normal frame after it. */
+void draw_ff_indicator()
+{
+    if (!port_ff_active() || port_settings_get_int("ff.indicator") == 0 || dev_hide_menu_for_shot()) {
+        return;
+    }
+    float s = ui_scale();
+    char text[48];
+
+    snprintf(text, sizeof(text), ">> FAST FORWARD x%d", port_ff_speed());
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImVec2 ts = ImGui::CalcTextSize(text);
+    float top = g_shared.open ? ImGui::GetFrameHeight() + 8.0f * s : 10.0f * s;
+    ImVec2 p0(12.0f * s, top);
+    ImVec2 p1(p0.x + ts.x + 16.0f * s, p0.y + ts.y + 8.0f * s);
+
+    dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 150), 4.0f * s);
+    dl->AddText(ImVec2(p0.x + 8.0f * s, p0.y + 4.0f * s), ImGui::GetColorU32(g_accent), text);
 }
 
 void draw_toasts()
@@ -998,7 +1047,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT };
 
 struct ScriptItem {
     int frame;
@@ -1086,6 +1135,14 @@ void run_script(int frame)
         case OP_CANCEL: controls_cancel_capture(); break;
         case OP_TOAST: toast("%s", it.text); break;
         case OP_SHOT: dev_request_screenshot(); break;
+        case OP_CHEAT: {
+            char err[200] = "";
+
+            if (cheats_script_op(it.text, true, err, (int)sizeof(err)) != 0) {
+                printf("%s\n", err);
+            }
+            break;
+        }
         }
     }
 }
@@ -1141,7 +1198,7 @@ int port_menu_set_script(const char* text, char* err, int errlen)
                 }
             }
             if (it.a < 0) {
-                snprintf(err, (size_t)errlen, "menu script: unknown tab '%s' (graphics audio controls enhancements mods developer help)", arg);
+                snprintf(err, (size_t)errlen, "menu script: unknown tab '%s' (graphics audio controls enhancements cheats mods developer help)", arg);
                 return -1;
             }
         } else if (strcmp(op, "vpad") == 0) {
@@ -1205,6 +1262,9 @@ int port_menu_set_script(const char* text, char* err, int errlen)
             if (strcmp(slot, "menu") == 0) {
                 it.a = kMenuKeySlot;
             }
+            if (strcmp(slot, "ff") == 0) {
+                it.a = kFastForwardSlot; /* the fast-forward key (kb) or gamepad button (pad) */
+            }
             for (int i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
                 if (strcmp(port_input_slot(i)->id, slot) == 0) {
                     it.a = i;
@@ -1221,6 +1281,14 @@ int port_menu_set_script(const char* text, char* err, int errlen)
             snprintf(it.text, sizeof(it.text), "%s", arg);
         } else if (strcmp(op, "shot") == 0) {
             it.op = OP_SHOT;
+        } else if (strcmp(op, "cheat") == 0) {
+            /* The cheats' own op text is "name" or "name:arg:arg": the item separator is a comma and the first colon already split off the frame, so
+             * the rest (colons included) is in `arg` up to the first '=' (there is none in a cheat op). */
+            it.op = OP_CHEAT;
+            snprintf(it.text, sizeof(it.text), "%s", arg);
+            if (cheats_script_op(it.text, false, err, errlen) != 0) {
+                return -1;
+            }
         } else {
             snprintf(err, (size_t)errlen, "menu script: unknown op '%s'", op);
             return -1;
@@ -1263,6 +1331,11 @@ extern "C" void port_menu_init(void)
 extern "C" int port_menu_is_open(void)
 {
     return g_shared.open ? 1 : 0;
+}
+
+extern "C" int port_menu_text_input_wanted(void)
+{
+    return g_ready && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput ? 1 : 0;
 }
 
 extern "C" void port_menu_set_open(int open)
@@ -1352,6 +1425,7 @@ extern "C" void port_menu_frame_draw(int game_frame)
         draw_panel();
     }
     dev_draw_overlay();
+    draw_ff_indicator();
     draw_toasts();
 }
 

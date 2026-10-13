@@ -56,18 +56,20 @@ file(GLOB GAME_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/game/*.c")
 file(GLOB HSD_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/sysdolphin/baselib/*.c")
 
 # math.c and debug.c use CodeWarrior inline asm / MSL internals; the generator
-# writes patched copies (rules in tools/gen_pc_sources.py, no decomp edits).
+# writes patched copies (rules in tools/gen_pc_sources.py, no decomp edits). effect.c gets the cheats' battle hook at the
+# eight places where it lowers a monster's hit points (port/docs/cheats.md).
 set(GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
-set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c"
+set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/effect.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c"
             "${GEN_DIR}/include/sound/driver_state.h")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_command(
   OUTPUT ${GEN_OUT}
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py" "${GEN_DIR}"
-  DEPENDS "${DECOMP_ROOT}/src/game/math.c" "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
+  DEPENDS "${DECOMP_ROOT}/src/game/math.c" "${DECOMP_ROOT}/src/game/effect.c" "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
           "${DECOMP_ROOT}/include/sound/driver_state.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py"
-  COMMENT "Generating PC copies of math.c, debug.c and the sound driver state header")
+  COMMENT "Generating PC copies of math.c, effect.c, debug.c and the sound driver state header")
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
+list(FILTER GAME_SRC EXCLUDE REGEX "/effect\\.c$")
 list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
 # Units the port replaces (see port_runtime below): dvd_host.c includes the decomp's dvd_file.c itself with
 # its one asynchronous SDK call redirected, asset_host.c includes asset_path.c with two calls redirected so that
@@ -102,7 +104,7 @@ else ()
     -Wno-implicit-function-declaration)
 endif ()
 
-add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
+add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/effect.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
 set_target_properties(decomp_game PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_link_libraries(decomp_game PUBLIC decomp_env)
 # main.c is `void main(void)` with the frame loop inside; the port supplies its own
@@ -235,7 +237,7 @@ add_custom_target(port_version
   BYPRODUCTS "${VERSION_DIR}/port_version.h"
   COMMENT "Writing port_version.h (git describe)")
 if (AURORA_LIBS)
-  add_library(port_menu STATIC src/port_menu.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp src/port_mouse.cpp)
+  add_library(port_menu STATIC src/port_menu.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp src/port_menu_cheats.cpp src/port_mouse.cpp)
   set_target_properties(port_menu PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
   target_include_directories(port_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${VERSION_DIR}")
   target_link_libraries(port_menu PUBLIC aurora::core)
@@ -256,7 +258,8 @@ endif ()
 
 add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_framegen_inst.c src/port_framegen_offline.c src/port_fifo_tap.cpp src/port_shadow_gx.c src/port_selftest_framegen.c
                             src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
-                            src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_gxcopy.c)
+                            src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_gxcopy.c
+                            src/port_fastfwd.c src/port_cheats.c src/port_selftest_fastfwd.c src/port_selftest_cheats.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_runtime PUBLIC ${AURORA_LIBS} port_flight)

@@ -27,6 +27,7 @@ enum Tab {
     TAB_AUDIO,
     TAB_CONTROLS,
     TAB_ENHANCEMENTS,
+    TAB_CHEATS,
     TAB_MODS,
     TAB_DEVELOPER,
     TAB_HELP,
@@ -69,6 +70,7 @@ ImVec4 accent();
 void draw_graphics_tab();     /* port_menu.cpp */
 void draw_audio_tab();        /* port_menu.cpp */
 void draw_enhancements_tab(); /* port_menu.cpp */
+void draw_cheats_tab();       /* port_menu_cheats.cpp */
 void draw_mods_tab();         /* port_menu_mods.cpp */
 void draw_help_tab();         /* port_menu.cpp */
 void draw_controls_tab();     /* port_menu_controls.cpp */
@@ -87,6 +89,14 @@ bool controls_capturing();
 void controls_frame();
 /* The scancode of the menu's toggle key (setting menu.toggle_key), 0 (SDL_SCANCODE_UNKNOWN) if none. */
 int toggle_scancode();
+/* The fast-forward key and gamepad button are rebound with the same capture (port_fastfwd.c, settings ff.key and ff.pad). */
+constexpr int kFastForwardSlot = -3;
+
+/* ---- cheats (port_menu_cheats.cpp) ---------------------------------------------------------------------------------- */
+
+/* One op of --menu-script's cheat=<op> (see port_menu_cheats.cpp for the list). With run false only the text is checked. Returns 0, or
+ * -1 with a message in err. */
+int cheats_script_op(const char* text, bool run, char* err, int errlen);
 
 /* ---- developer (port_menu_dev.cpp) ---------------------------------------------------------------------------- */
 

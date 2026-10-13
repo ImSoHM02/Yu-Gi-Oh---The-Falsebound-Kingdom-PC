@@ -38,6 +38,8 @@ only bound when that file did not define a keyboard). The defaults:
 | Main stick up, left, down, right | W, A, S, D (full deflection) |
 | C-stick up, left, down, right | I, J, K, L (full deflection) |
 
+Hold-to-fast-forward is one more keyboard input that is not a GameCube one: the backtick key by default (`ff.key`; Tab was taken by Z), and an optional gamepad button (`ff.pad`, none by default), both rebound in the Controls tab's "Fast forward (hold)" section (`fast-forward.md`). A key that is also bound as a game input does both; the tab warns.
+
 L and R are digital on the keyboard: Aurora reads a pressed L or R button as a full analog press (180), which is what the
 game's analog reads see. Opposite keys on one axis cancel. A connected gamepad (SDL) still works: Aurora gives it its own
 default mapping and the keyboard is an additional source for port 0. The layout follows the one in Aurora's own pad
@@ -121,9 +123,13 @@ controller -> game, any number of:   SHOT <path>   screenshot of the frame that 
                                      LOG <text>    printed as "[autoplay] <text>"
                                      MOUSE <x> <y>   the mouse goes to a point of the view space (x -320..320 across the 4:3 picture, y 240 at the top;
                                                      MOUSEPM x y in thousandths of the window), MBTN <1|2|3> <0|1> a button, WHEEL <notches> the wheel (mouse.md)
+                                     CHEAT <op>    a cheat action, the text of --menu-script's cheat=<op> (on, gold_set:5000, monsters:all:99, ...; cheats.md)
+                                     FF <0|1|auto> hold-to-fast-forward forced down / up, or back to the real key and button (fast-forward.md)
                                      QUIT          the game leaves its loop after this frame
                                      and exactly one line that ends the frame:   PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
 ```
+
+Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen.
 
 The state line has numbers only: `f` frame, `scene` (`g_sys.cur_scene`, -2 = a change in progress), `stack`, `fade`, `mv` movie frame, `story`, `mission`, `gold`,
 `gd` (CRC-32 of the part of `GameData` that a save holds, so that a load can be compared), `pad=buttons,trigger edges,e<err>,c<connected>,q<queue>`

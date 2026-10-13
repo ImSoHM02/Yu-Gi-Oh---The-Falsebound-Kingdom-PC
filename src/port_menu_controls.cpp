@@ -93,6 +93,9 @@ bool accepts(const aurora::binding::PhysicalInput& in)
     if (g_cap.slot == kMenuKeySlot) {
         return in.control.is<PhysicalInput::Key>();
     }
+    if (g_cap.slot == kFastForwardSlot) { /* the fast-forward key (a key) or button (a gamepad button) */
+        return g_cap.keyboard ? in.control.is<PhysicalInput::Key>() : in.control.is<PhysicalInput::GamepadButton>();
+    }
     const PortInputSlot* s = port_input_slot(g_cap.slot);
 
     if (g_cap.keyboard) {
@@ -135,6 +138,20 @@ void apply(const aurora::binding::PhysicalInput& in)
         toast("Menu key: %s", name);
         return;
     }
+    if (g_cap.slot == kFastForwardSlot) {
+        port_settings_set_string(g_cap.keyboard ? "ff.key" : "ff.pad", name);
+        if (g_cap.keyboard) {
+            for (int i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
+                const char* v = port_settings_get_string(port_input_slot(i)->key_setting);
+
+                if (v[0] != '\0' && strcmp(v, name) == 0) {
+                    toast("%s is also bound to %s in the game", name, port_input_slot(i)->label);
+                }
+            }
+        }
+        toast("Fast forward %s: %s", g_cap.keyboard ? "key" : "button", name);
+        return;
+    }
     swapped = port_input_assign(g_cap.slot, g_cap.keyboard ? 0 : 1, name);
     if (swapped != nullptr) {
         toast("%s: %s (it was on %s, which now has the old binding)", port_input_slot(g_cap.slot)->label, name, swapped);
@@ -152,7 +169,7 @@ bool controls_capturing()
 
 void controls_begin_capture(int slot, bool keyboard)
 {
-    if (slot != kMenuKeySlot && (slot < 0 || slot >= PORT_INPUT_SLOT_COUNT)) {
+    if (slot != kMenuKeySlot && slot != kFastForwardSlot && (slot < 0 || slot >= PORT_INPUT_SLOT_COUNT)) {
         return;
     }
     g_cap.active = true;
@@ -252,6 +269,52 @@ void binding_button(int slot, bool keyboard, float width)
                        "to the controller's default.");
 }
 
+/* The fast-forward key or gamepad button (settings ff.key and ff.pad): the same click-then-press as the bindings. */
+void ff_binding_button(bool keyboard, float width)
+{
+    const char* key = keyboard ? "ff.key" : "ff.pad";
+    const char* value = port_settings_get_string(key);
+    bool waiting = g_cap.active && g_cap.slot == kFastForwardSlot && g_cap.keyboard == keyboard;
+    bool forced = port_settings_overridden(key) != 0;
+    char text[96];
+    char pad_buf[48];
+    char id[64];
+
+    if (waiting) {
+        snprintf(text, sizeof(text), keyboard ? "press a key..." : "press a button...");
+    } else if (value[0] == '\0') {
+        snprintf(text, sizeof(text), "none");
+    } else {
+        snprintf(text, sizeof(text), "%s", keyboard ? value : pretty_pad(value, pad_buf, sizeof(pad_buf)));
+    }
+    snprintf(id, sizeof(id), "%s##ff_%s", text, keyboard ? "kb" : "pad");
+    if (forced) {
+        ImGui::BeginDisabled();
+    }
+    if (waiting) {
+        ImGui::PushStyleColor(ImGuiCol_Button, accent());
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1.0f));
+    }
+    if (ImGui::Button(id, ImVec2(width, 0))) {
+        controls_cancel_capture();
+        if (!waiting) {
+            controls_begin_capture(kFastForwardSlot, keyboard);
+        }
+    }
+    if (waiting) {
+        ImGui::PopStyleColor(2);
+    }
+    if (forced) {
+        ImGui::EndDisabled();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !forced && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+        controls_cancel_capture();
+        port_settings_set_string(key, "");
+    }
+    tooltip(keyboard ? "Click, then press the key to hold for fast forward (Esc cancels). Right-click clears it."
+                     : "Click, then press the gamepad button to hold for fast forward (Esc cancels). Right-click clears it. A button that is also a game input does both.");
+}
+
 float label_width()
 {
     return ImGui::GetFontSize() * 8.0f;
@@ -314,6 +377,21 @@ void draw_controls_tab()
         setting_bool("menu.block_input");
         setting_bool("menu.gamepad_open");
     }
+
+    section("Fast forward (hold)");
+    setting_int("ff.speed", nullptr, "%dx");
+    {
+        float w = ImGui::GetFontSize() * 9.0f;
+
+        row_label("Keyboard key");
+        ff_binding_button(true, w);
+        row_label("Gamepad button");
+        ff_binding_button(false, w);
+    }
+    setting_bool("ff.indicator");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("While the key or button is held the game runs that many of its own ticks in the time of one, and only the last of them is drawn; the sound is off meanwhile. It does nothing during movies or on the pause screen.");
+    ImGui::PopTextWrapPos();
 
     section("Mouse (experimental)");
     ImGui::PushTextWrapPos(0.0f);

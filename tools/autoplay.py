@@ -235,6 +235,15 @@ class Game:
             self.proc.wait(timeout=60)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+        # what the game printed after the last state line (its summary lines) goes to the log too
+        while True:
+            try:
+                line = self.q.get(timeout=1.0)
+            except queue.Empty:
+                break
+            if line is None:
+                break
+            self.log.write(line)
         self.log.flush()
 
 

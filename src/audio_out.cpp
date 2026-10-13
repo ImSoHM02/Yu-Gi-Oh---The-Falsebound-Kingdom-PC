@@ -76,6 +76,9 @@ int16_t g_pending[kPendingFrames * 2];
 uint32_t g_pending_frames;
 bool g_mixing;
 bool g_force_mixing; /* the self test runs the mixer without a listener */
+bool g_fast_forward; /* hold-to-fast-forward is on (port_fastfwd.c): nothing is mixed or output, the voices only advance */
+constexpr int kFastForwardRamp = 640; /* sample frames (20 ms at 32 kHz) of fade-in after a fast-forward */
+int g_ff_ramp;                        /* sample frames of the fade-in still to go */
 
 /* AX mix statistics */
 uint64_t g_ax_frames;
@@ -441,7 +444,41 @@ extern "C" void port_audio_ax_close(void)
 
 extern "C" int port_audio_mixing(void)
 {
+    if (g_fast_forward && !g_force_mixing) {
+        return 0; /* fast forward: the voices advance by arithmetic (snd_dsp.h: advance_timing), the AX frame is silence */
+    }
     return g_mixing || g_force_mixing;
+}
+
+/*
+ * Hold-to-fast-forward (port_fastfwd.c, port/docs/fast-forward.md). The sound driver keeps running on the virtual retrace clock,
+ * which now goes N times faster than the host's, so mixing at that rate could not be played (the device takes one second of
+ * sound per second). Instead nothing is mixed while the key is held: port_ax_step takes its arithmetic-only path, so the driver
+ * sees exactly the state it would, and the output goes quiet. What was already queued at the device plays out (40 ms). When the
+ * key is released the queue is emptied of that leftover and the next put prebuffers again, as after an underrun, but quietly (the
+ * log does not count it as one).
+ */
+extern "C" void port_audio_set_fastforward(int on)
+{
+    const bool want = on != 0;
+
+    if (want == g_fast_forward) {
+        return;
+    }
+    port_audio_flush(); /* what the last retrace produced goes out before the switch */
+    g_fast_forward = want;
+    g_ff_ramp = want ? 0 : kFastForwardRamp;
+    if (!want && g_ax != nullptr) {
+        if (g_ax->stream != nullptr) {
+            SDL_ClearAudioStream(g_ax->stream);
+        }
+        g_ax->started = false;
+    }
+}
+
+extern "C" int port_audio_fastforward(void)
+{
+    return g_fast_forward ? 1 : 0;
 }
 
 extern "C" void port_audio_test_mixing(int on)
@@ -570,6 +607,9 @@ extern "C" void port_audio_ai_output(const int16_t* frames, uint32_t count)
     if (g_force_mixing) { /* the self test's own frames are never output */
         return;
     }
+    if (g_fast_forward) {
+        return; /* fast forward: the AI would play silence N times faster than the device can take it */
+    }
     if (g_ax == nullptr) {
         port_audio_ax_open(); /* a movie before the sound driver's AXInit: the AI has the output to itself */
         if (g_ax == nullptr) {
@@ -597,6 +637,16 @@ extern "C" void port_audio_ai_output(const int16_t* frames, uint32_t count)
             float v = (float)frames[i ^ 1] * master;
 
             out[i] = (int16_t)lrintf(v < -32768.0f ? -32768.0f : v > 32767.0f ? 32767.0f : v);
+        }
+    }
+    if (g_ff_ramp > 0) {
+        /* The first sound after a fast-forward: the voices were advanced without decoding, so the ADPCM decoder resumes without its history and the
+         * first milliseconds are off. A short fade-in (20 ms) hides that instead of a click. */
+        for (uint32_t i = 0; i < count && g_ff_ramp > 0; i++, g_ff_ramp--) {
+            const float gain = (float)(kFastForwardRamp - g_ff_ramp) / (float)kFastForwardRamp;
+
+            out[i * 2] = (int16_t)lrintf((float)out[i * 2] * gain);
+            out[i * 2 + 1] = (int16_t)lrintf((float)out[i * 2 + 1] * gain);
         }
     }
     g_pending_frames += count;

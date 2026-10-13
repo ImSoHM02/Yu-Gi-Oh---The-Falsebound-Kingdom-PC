@@ -50,8 +50,10 @@
 #include "crash_handler.h"
 #include "port_audio.h"
 #include "port_autoplay.h"
+#include "port_cheats.h"
 #include "port_debug.h"
 #include "port_display.h"
+#include "port_fastfwd.h"
 #include "port_display_gx.h"
 #include "port_flight.h"
 #include "port_framegen.h"
@@ -406,6 +408,7 @@ int port_loop_pump_events(void)
         port_display_handle_event(event); /* Alt+Enter / F11, window moves and resizes */
         port_menu_handle_event(event);    /* the menu's toggle key */
         port_flight_handle_event(event);  /* the flight recorder's save key */
+        port_ff_handle_event(event);      /* the fast-forward key (port_fastfwd.c) */
         port_mouse_handle_event(event);   /* the pointer leaving the window */
         switch (event->type) {
         case AURORA_EXIT:
@@ -473,6 +476,9 @@ int port_run_game(const PortRunOptions* opt)
         int disc;
         int paused;
         int held;               /* frame generation: this tick's GX commands are held back and presented by port_framegen.c */
+        PortFfMode ff_mode;     /* hold-to-fast-forward: an ordinary tick, a silent one (run, not shown) or the shown one of a group */
+        int ff_shown = 0;       /* a silent tick had to be shown after all */
+        int snapshot_req = 0;   /* the tick asked for a snapshot of its picture (the pause and disc error screens draw it) */
         uint64_t live_t0 = 0;   /* the live path's frame started (flight recorder timing) */
         int plain_frame = 1;    /* the tick is a normal game frame (not the pause or disc error screens): interpolation is allowed */
         u32 start_retrace;
@@ -504,6 +510,10 @@ int port_run_game(const PortRunOptions* opt)
             port_vi_resync();
             continue;
         }
+        /* Hold-to-fast-forward (port_fastfwd.h): while the key is down, only the last tick of each group of ff.speed is shown. Not while
+         * a movie plays (its sound and picture are timed by the host) or on the pause and disc error screens. */
+        ff_mode = port_ff_tick_begin((lbl_801D1078[0] != 0 && fn_800CB738() >= 0) || disc_error || fn_8009D7F4() != 0);
+        port_framegen_set_ff((int)ff_mode);
         /* A frame rate above 30: the tick's commands are held back and presented later, in more than one frame; Aurora's frame
          * is started by the presents (port_framegen.c). At 30 Hz the tick draws live exactly as it always did. */
         held = port_framegen_tick_begin(game_frame, g_sys.cur_scene, g_sys.min_retraces);
@@ -666,7 +676,10 @@ int port_run_game(const PortRunOptions* opt)
                 port_display_set_pass(PORT_PASS_NONE);
             }
             /* Capture the finished frame for the pause / disc error screens. */
-            if (fn_8009D874() || fn_8009D834()) {
+            /* fn_8009D874 (SYSFLAG_STEP) is set from boot on and keeps a snapshot of every frame; fn_8009D834 is the request of the moment (the
+             * pause screen was just opened, or a disc error): only that one needs this very tick to be shown when the tick is a silent one. */
+            snapshot_req = fn_8009D834();
+            if (fn_8009D874() || snapshot_req) {
                 snapshot_valid = fn_8009F6DC(0, 1);
                 fn_8009D854(0);
             } else {
@@ -681,7 +694,17 @@ int port_run_game(const PortRunOptions* opt)
         fn_8009E100();
         gx_sync(game_frame, "XFB copy");
         TRACE0("before end_frame");
-        if (held) {
+        if (held && ff_mode == PORT_FF_SILENT) {
+            /* Fast forward, a tick that is not shown: its commands are taken out of Aurora's buffer and dropped. A tick that asked for a
+             * snapshot of its picture is shown after all (the pause screen draws that copy), which ends the group. */
+            if (snapshot_req) {
+                port_framegen_tick_end(0);
+                port_framegen_present_now();
+                ff_shown = 1;
+            } else {
+                port_framegen_tick_discard();
+            }
+        } else if (held) {
             /* Frame generation: the tick's commands are complete. Present the first frame of the tick now; the game's retrace
              * waits below present the others (their time is the time the original spent idle). */
             port_framegen_tick_end(plain_frame);
@@ -706,6 +729,7 @@ int port_run_game(const PortRunOptions* opt)
             port_menu_frame_end();
         }
         TRACE0("after end_frame");
+        port_ff_tick_end(ff_mode, ff_mode == PORT_FF_SILENT ? ff_shown : 1);
         fn_8009D99C();
         elapsed = fn_8009E094(start_retrace);
         port_framegen_wait_arm(0);
@@ -777,6 +801,25 @@ int port_run_game(const PortRunOptions* opt)
 
         printf("[port] ran %d frames in %.2f s (%.2f frames/s), final scene %d, retrace count %u\n", game_frame, secs,
                secs > 0 ? game_frame / secs : 0.0, g_sys.cur_scene, (unsigned)VIGetRetraceCount());
+        {
+            PortFfStats ff;
+
+            port_ff_stats(&ff);
+            if (ff.activations != 0 || ff.blocked_ticks != 0) {
+                printf("[port] fast forward: %llu times, %llu ticks run silently, %llu groups shown (%llu ticks), %llu silent ticks shown after all, key held on %llu ticks the game did not allow\n",
+                       (unsigned long long)ff.activations, (unsigned long long)ff.ticks_silent, (unsigned long long)ff.groups,
+                       (unsigned long long)ff.ticks_presented, (unsigned long long)ff.forced_shown, (unsigned long long)ff.blocked_ticks);
+            }
+        }
+        {
+            PortCheatsStats cs;
+
+            port_cheats_stats(&cs);
+            if (cs.actions != 0 || cs.blocked != 0 || cs.one_hits != 0) {
+                printf("[port] cheats: %llu gold/level actions, %llu hit point losses of the player's monsters undone, %llu enemy monsters defeated by a first hit\n",
+                       cs.actions, cs.blocked, cs.one_hits);
+            }
+        }
         if (port_gx_copy_skipped() != 0) {
             printf("[port] depth-format EFB copies dropped: %u (MSAA on or PORT_SKIP_DEPTH_COPY; port/docs/effects.md)\n", port_gx_copy_skipped());
         }

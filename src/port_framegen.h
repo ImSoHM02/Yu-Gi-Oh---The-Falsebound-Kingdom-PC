@@ -45,6 +45,17 @@ void port_framegen_tick_end(int allow_interp);
 /* Presents the tick's first frame now (the one that always happens). Returns 0 when Aurora could not start a frame. */
 int port_framegen_present_first(void);
 
+/*
+ * Hold-to-fast-forward (port_fastfwd.h). port_framegen_set_ff(mode) is called with the tick's PortFfMode right before
+ * port_framegen_tick_begin: a PORT_FF_SILENT tick is held back whatever the frame rate setting is (so that its commands can be
+ * taken out of Aurora), a PORT_FF_PRESENT tick is live and not interpolated even above 30 fps. The silent tick ends with
+ * port_framegen_tick_discard (its commands are taken out and thrown away), or, when it has to be shown after all, with
+ * port_framegen_tick_end(0) and port_framegen_present_now (one present as it is, no planning or waiting).
+ */
+void port_framegen_set_ff(int mode);
+void port_framegen_tick_discard(void);
+int port_framegen_present_now(void);
+
 /* Between port_framegen_tick_end and the next tick, the game's retrace waits (VIWaitForRetrace) present frames. */
 void port_framegen_wait_arm(int on);
 

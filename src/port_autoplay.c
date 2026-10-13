@@ -12,6 +12,8 @@
  *                                                LOG <text>    printed as "[autoplay] <text>"
  *                                                MOUSE <x> <y>  the mouse moves to a point of the view space (mouse.md; also MOUSEPM x y in
  *                                                               thousandths of the window, MBTN <1|2|3> <0|1>, WHEEL <notches>)
+ *                                                CHEAT <op>    a cheat action as --menu-script's cheat=<op> (cheats.md: on, gold_set:N, monsters:all:99, ...)
+ *                                                FF <0|1|auto>  forces hold-to-fast-forward down / up, or back to the real key (fast-forward.md)
  *                                                QUIT          the game leaves its loop after this frame
  *                                                and then exactly one line that ends the frame:
  *                                                PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
@@ -43,7 +45,10 @@
 #include <game/unit_8002D674.h>
 #include <sysdolphin/baselib/controller.h>
 
+#include "port_cheats.h"
+#include "port_fastfwd.h"
 #include "port_input.h"
+#include "port_menu.h"
 #include "port_mouse.h"
 #include "port_mouse_game.h"
 #include "port_screenshot.h"
@@ -128,6 +133,45 @@ static void state_line(char* buf, size_t size, int frame)
         (int)g_sys.fade_level, (int)g_sys.started, fn_800CB738());
     put(&p, end, " story=%d mission=%d gold=%u gd=%08x", (int)lbl_801BCA80.story, (int)lbl_801BCA80.mission, (unsigned)lbl_801BCA80.gold,
         game_data_crc());
+    /* the cheats (cheats.md), only once they have been switched on: enabled, invincible, one-hit, hit point losses undone, first-hit defeats,
+     * actions; and hold-to-fast-forward while it is on: the ticks per group */
+    {
+        PortCheatsStats cs;
+
+        port_cheats_stats(&cs);
+        if (port_cheats_enabled() || cs.actions != 0 || cs.blocked != 0 || cs.one_hits != 0) {
+            put(&p, end, " cheat=%d,%d,%d,%llu,%llu,%llu", port_cheats_enabled(), port_cheats_invincible(), port_cheats_one_hit(), cs.blocked,
+                cs.one_hits, cs.actions);
+        }
+        if (port_ff_active()) {
+            put(&p, end, " ff=%d", port_ff_speed());
+        }
+        if (fn_8009D7F4() != 0) {
+            put(&p, end, " paused=1"); /* the pause screen is up (SYSFLAG_PAUSED) */
+        }
+    }
+    /* the levels of the player's ten teams, read from the roster and the marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
+    {
+        int k;
+        int j;
+        int any = 0;
+
+        for (k = 0; k < MARSHAL_SLOTS; k++) {
+            const Formation* f = fn_800A6A88(SIDE_PLAYER, k);
+            const MarshalRec* mr = fn_800A6BF0(SIDE_PLAYER, k);
+
+            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT) {
+                continue;
+            }
+            put(&p, end, "%s%d:%d", any ? "," : " lv=", k, fn_800A54A8(mr->exp));
+            for (j = 0; j < ARMY_MONSTERS; j++) {
+                const MonsterRoster* r = f->monster[j] < ROSTER_COUNT ? fn_800A6C94(SIDE_PLAYER, f->monster[j]) : NULL;
+
+                put(&p, end, "/%d", r != NULL ? fn_800A54A8(r->exp) : 0);
+            }
+            any = 1;
+        }
+    }
     /* what the game's pad layer holds for port 0: the copy's buttons, trigger edges and error, whether it is connected, the raw queue fill */
     put(&p, end, " pad=%x,%x,e%d,c%d,q%d", (unsigned)HSD_PadCopyStatus[0].button, (unsigned)HSD_PadCopyStatus[0].trigger,
         (int)HSD_PadCopyStatus[0].err, (int)HSD_PadCopyStatus[0].connected, (int)HSD_PadLibData.qcount);
@@ -394,6 +438,21 @@ void port_autoplay_frame(int game_frame)
             if (strchr(s, '\n') == NULL) {
                 printf("\n");
             }
+        } else if (_strnicmp(s, "CHEAT ", 6) == 0) {
+            char err[200] = "";
+            char* op = s + 6;
+            size_t n = strlen(op);
+
+            while (n > 0 && (op[n - 1] == '\n' || op[n - 1] == '\r' || op[n - 1] == ' ')) {
+                op[--n] = '\0';
+            }
+            if (port_menu_cheat_op(op, err, (int)sizeof(err)) != 0) {
+                printf("[autoplay] %s\n", err);
+            } else {
+                printf("[autoplay] cheat %s: %s\n", op, port_cheats_message());
+            }
+        } else if (_strnicmp(s, "FF ", 3) == 0) {
+            port_ff_test_force(s[3] == '1' ? 1 : (s[3] == '0' ? 0 : -1));
         } else if (_strnicmp(s, "QUIT", 4) == 0) {
             g_quit = 1;
             port_input_set_virtual(0, 0, 0, 0, 0, 0, 0);

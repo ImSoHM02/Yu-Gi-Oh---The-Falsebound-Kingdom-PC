@@ -35,7 +35,9 @@ void port_menu_init(void);
  * panel=0|1, key=<scancode name>[:up|:down] (a synthetic key press and release two frames later, or just one of them: arrows and
  * Enter drive the widgets through ImGui's keyboard navigation; there is no scripted mouse, see settings-menu.md), capture=<slot>:<kb|pad> (the slot id
  * of a binding such as a, start, lstick_up, or menu for the menu key), cancel, toast=<text>, shot (the menu's Take screenshot),
- * vpad=attach|detach|down:<button>|up:<button> (a virtual SDL gamepad for runs without hardware; buttons by SDL name: back, a, dpdown).
+ * vpad=attach|detach|down:<button>|up:<button> (a virtual SDL gamepad for runs without hardware; buttons by SDL name: back, a, dpdown),
+ * cheat=<op> (the Cheats tab without the mouse: on, off, invincible:0|1, onehit:0|1, gold_set:N, gold_add:N, monsters:all|teams:LEVEL,
+ * monster:ID:LEVEL, marshals:all:LEVEL, marshal:SLOT:LEVEL; port/docs/cheats.md).
  * Returns 0, or -1 with a message in err. */
 int port_menu_set_script(const char* text, char* err, int errlen);
 
@@ -52,6 +54,10 @@ void port_menu_frame_end(void);
 void port_menu_toast(const char* text);
 /* 1 while the Controls tab waits for a key to rebind: the key then belongs to the rebind. */
 int port_menu_capturing(void);
+/* One cheat action as --menu-script's cheat=<op> (port/docs/cheats.md), for --autoplay's CHEAT line. Returns 0, or -1 with a message in err. */
+int port_menu_cheat_op(const char* text, char* err, int errlen);
+/* 1 while a text field of the menu has the keyboard (ImGui's WantTextInput): keys are being typed, not pressed for the game. */
+int port_menu_text_input_wanted(void);
 
 /* The menu bar is up. While it is, and menu.block_input is on, the game does not see the pad (PADBlockInput). */
 int port_menu_is_open(void);

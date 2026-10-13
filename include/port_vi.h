@@ -21,6 +21,9 @@ void port_vi_retrace(void);
 /* Restarts the retrace clock at the next VIWaitForRetrace (after a pause); the retrace count is kept. */
 void port_vi_resync(void);
 
+/* The host time of one virtual retrace in nanoseconds: 1/60 s, or that divided by the speed while hold-to-fast-forward is on. */
+unsigned long long port_vi_period_ns(void);
+
 #ifdef __cplusplus
 }
 #endif
