@@ -29,6 +29,7 @@
  * passed to the entry functions as on the console.
  */
 #include <dolphin/os.h>
+#include <game/camera.h>
 #include <game/dvd_file.h>
 #include <game/effect_module.h>
 #include <game/sys_init.h>
@@ -158,11 +159,31 @@ static u8* slot_work_area(int j)
 
 int g_port_effects_force_stub; /* test hook (effect_modules.h): every module loaded now is the stub */
 
+/*
+ * PORT_FX_FORCE_B=<n> (test hook): every kind-0 module (a monster's basic attack) runs the code of module b<n>, started by the
+ * battle's own code in its own context (arguments, camera state, timing), whatever monster attacks. The loader's bookkeeping
+ * still goes by the requested (kind, id). Used to look at one module in a natural battle instead of through the gallery.
+ */
+static int force_b_id(void)
+{
+    static int id = -2;
+
+    if (id == -2) {
+        const char* v = getenv("PORT_FX_FORCE_B");
+
+        id = (v != NULL && v[0] != '\0') ? atoi(v) : -1;
+    }
+    return id;
+}
+
 /* The code behind module (kind, id): its decompiled module, or the stub. */
 static const PortEffectModule* port_effect_module_code(int kind, int id)
 {
     const PortEffectModule* m;
 
+    if (kind == 0 && force_b_id() >= 0) {
+        id = force_b_id();
+    }
     if (g_port_effects_force_stub || port_settings_get_int("effects.mode") != 0 || !port_effect_low_memory_ok()) {
         return &stub_module;
     }
@@ -415,6 +436,21 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
             fprintf(stderr, "[effects] work area %p of slot %d is above 4 GB: effect %s not started\n", (void*)work, j, code->name);
             return -1;
         }
+        if (code != &stub_module && g_port_game_frame > 0 && g_cur_cam_slot != CAM_SLOT_3D && g_cam_stack_depth == 0) {
+            /*
+             * The game starts an effect inside the scene's update, where main.c has selected the 3D camera. A start with the HUD
+             * camera selected (the top or the end of a frame) makes the camera-shake modules (b014, b047, b053, b070, b097, b111,
+             * b148, b160, b165, b166) save the HUD camera's pose and later put it on the 3D camera: the battle then looks from below
+             * the ground. Nothing in the game does this; it is how the first gallery harness went wrong (port/docs/effects.md, "Camera shake modules").
+             */
+            static int warned;
+
+            if (!warned) {
+                warned = 1;
+                fprintf(stderr, "[effects] warning: %s started with camera slot %d selected, not the 3D camera (slot 0)\n", code->name,
+                        (int)g_cur_cam_slot);
+            }
+        }
         fn_800A86B4(arg_b);
         fn_800A8694(arg_c);
         result = code->entry(work, arg);
@@ -432,8 +468,9 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
         s->on_end = on_end;
         s->user = user;
         if (EFFECT_TRACE(1)) {
-            FX_PRINT("start slot %d %s (%s) arg %d b 0x%X c 0x%X -> %d\n", j, module_label(kind, id), code->name, arg,
-                   (unsigned)arg_b, (unsigned)arg_c, result);
+            FX_PRINT("start slot %d %s (%s) arg %d b 0x%X c 0x%X -> %d (camera slot %d, stack %d, model camera %d)\n", j,
+                   module_label(kind, id), code->name, arg, (unsigned)arg_b, (unsigned)arg_c, result, (int)g_cur_cam_slot,
+                   (int)g_cam_stack_depth, (int)g_cur_model_cam);
         }
         if (result == EFFECT_RESULT_DONE) {
             fn_800A8A7C(j);
