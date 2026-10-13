@@ -711,7 +711,8 @@ static void test_script(void)
     check(port_input_set_script("2:MX=500+MY=500+M1/2,6:MW=2", err, sizeof(err)) == 0 && port_input_script_events() == 2,
           "a script with mouse items parses (MX MY in thousandths of the window, M1 M2 M3, MW notches)");
     check(port_input_set_script("5:MX=300", err, sizeof(err)) == -1, "MX without MY is refused");
-    check(port_input_set_script("5:M4", err, sizeof(err)) == -1, "an unknown mouse button is refused");
+    check(port_input_set_script("5:M6", err, sizeof(err)) == -1, "an unknown mouse button is refused");
+    check(port_input_set_script("5:M4+M5", err, sizeof(err)) == 0, "M4 and M5 are the side buttons");
 
     port_mouse_test_reset();
     port_input_set_script("2:MX=250+MY=750+M1/2,6:MW=1", err, sizeof(err));

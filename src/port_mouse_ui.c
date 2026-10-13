@@ -37,6 +37,7 @@
 #include <game/unit_800060C8.h>
 #include <game/unit_800A9AB8.h>
 #include <game/unit_8002D674.h>
+#include <game/unit_8009C110.h>
 #include <game/unit_800C204C.h>
 
 #include "port_debug.h"
@@ -564,24 +565,37 @@ static void select_frame(u8* idx, int item, HudFrame* cur, const char* what)
  * map's pointer (the free cursor and the choice of a destination) the A and Y plates are not clicks: A and Y act at the pointer, which would
  * be on the plate; the others (Z ICON MODE, B) work.
  */
-static const HudPanel* map_panel_prompt(const PortMouseView* v, unsigned* button)
+/* The alpha a row of the visible panel is drawn with: a row that both panels agree on (flag i + 20) stays solid while the panel itself fades in
+ * (fn_8001B638, fn_8001B0B4). */
+static int map_panel_row_alpha(const HudPanel* p, int i)
+{
+    return TestBit(p->flags, i + 0x14) ? 0x80 : (int)p->alpha;
+}
+
+/* `*fading` is set when the pointer is on a plate that is still fading in (a hover change rebuilds the panel): the click waits for it. */
+static const HudPanel* map_panel_prompt(const PortMouseView* v, int mouse_is_pointer, unsigned* button, int* fading)
 {
     const HudPanel* p = &lbl_80190CF4[lbl_80190DA4 & 1];
     float sx, sy;
     int i;
 
-    if (!TestBit(p->flags, 0) || p->alpha < 0x70 || !v->on_picture) {
+    *fading = 0;
+    if (!TestBit(p->flags, 0) || !v->on_picture) {
         return NULL;
     }
     for (i = 0; i < 6; i++) {
         Rect pr;
 
-        if (p->len[i] == 0 || prompt_button(p->icon[i]) == 0) {
+        if (p->len[i] == 0 || prompt_button(p->icon[i]) == 0 || (mouse_is_pointer && (prompt_button(p->icon[i]) == PAD_A || prompt_button(p->icon[i]) == PAD_Y))) {
             continue;
         }
         pr = (Rect){ (float)p->x, (float)(p->y + i * 0x20), (float)(p->len[i] * 12 + 0x38), 32.0f };
         pointer_screen(v, rect_anchor(&pr), &sx, &sy);
         if (rect_has(&pr, sx, sy)) {
+            if (map_panel_row_alpha(p, i) < 0x70) {
+                *fading = 1;
+                return NULL;
+            }
             *button = prompt_button(p->icon[i]);
             return p;
         }
@@ -601,13 +615,14 @@ void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info)
     *info = (int)rect_anchor(&i);
 }
 
-int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor)
+int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor, int* alpha)
 {
     const HudPanel* p = &lbl_80190CF4[lbl_80190DA4 & 1];
 
     if (row < 0 || row >= 6 || !TestBit(p->flags, 0) || p->len[row] == 0) {
         return 0;
     }
+    *alpha = map_panel_row_alpha(p, row);
     *icon = p->icon[row];
     *x = (float)p->x;
     *y = (float)(p->y + row * 0x20);
@@ -620,6 +635,104 @@ int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float*
     return 1;
 }
 
+/*
+ * The unit list (Z, "ICON MODE": map mode 1, fn_8000F808 draws it). Three tabs (P: the player's units, E: the enemy's, C: the bases) in a row at
+ * the top and one icon for each unit of the tab below them, 48 units apart (sel_step, which grows from 0 when the list slides in):
+ *   tabs   (0x17A + 48 i, 72) 48 by 48         left and right set sel_side (and sel_unit = 0), sound 0x9006
+ *   rows   (302, 80 + 48 i) 64 by 48            up and down set sel_unit, sound 0x9006
+ * Phases: 0 and 1 the list (1: units are queued with X), 2 choosing the destination of the queue (A sends it), 0xA the status window of the
+ * selected unit or base (the list stays usable), 0xB the three monsters of the unit (left and right set stat_mon, no sound change other
+ * than 0x9006; the list is frozen). A means something in phases 0, 1 and 2 only, so a click on a row is A there and a selection elsewhere;
+ * a click on a tab only selects it (A on the player's units would start a move). The D-pad handlers do nothing while MapScene.unk8 != 0.
+ */
+static Rect unit_tab(int i)
+{
+    const Rect r = { (float)(0x17A + i * g_map.sel_step), 72.0f, 48.0f, 48.0f };
+
+    return r;
+}
+
+static Rect unit_row(int i)
+{
+    const Rect r = { 302.0f, (float)(0x50 + i * g_map.sel_step), 64.0f, 48.0f };
+
+    return r;
+}
+
+static Rect unit_stat_tile(int i)
+{
+    const Rect r = { (float)(g_map.stat_x + i * 0x57 + 0xF), (float)(g_map.stat_y + g_map.stat_prog - 0x74), 76.0f, 76.0f };
+
+    return r;
+}
+
+static void ui_map_list(const PortMouseView* v, int apply, PortUiResult* r)
+{
+    MapScene* g = &g_map;
+    const int phase = g->phase;
+    const int rows = g->sel_side == 0 ? g->player_units : (g->sel_side == 1 ? g->enemy_units : g->node_count);
+    int i;
+
+    r->known = 1;
+    if (g->unk8 != 0 || g->sel_step != 0x30) {
+        r->hold = 1; /* the list is sliding in or the cursor is travelling: the handlers ignore the pad until it stops */
+    }
+    if (!v->on_picture || g->unk8 != 0 || g->sel_step != 0x30) {
+        r->suppress = 1;
+        return;
+    }
+    if (phase == 0xB) {
+        i = hit_index(v, 3, unit_stat_tile);
+        if (i >= 0 && apply) {
+            select_u8(&g->stat_mon, i, "unit list monster");
+        }
+        r->suppress = 1;
+        return;
+    }
+    if (phase != 0 && phase != 1 && phase != 2 && phase != 0xA) {
+        r->suppress = 1;
+        return;
+    }
+    i = hit_index(v, 3, unit_tab);
+    if (i >= 0) {
+        if (apply && g->sel_side != i) {
+            g->sel_unit = 0;
+            g->sel_side = (u8)i;
+            cursor_sound();
+            if (trace()) {
+                printf("[mouse] frame %d: unit list tab %d under the pointer\n", g_frame, i);
+            }
+        }
+        r->suppress = 1; /* a click on a tab selects it and presses nothing */
+        return;
+    }
+    i = hit_index(v, rows < 8 ? rows : 8, unit_row);
+    if (i >= 0) {
+        if (apply) {
+            select_u8(&g->sel_unit, i, "unit list row");
+        }
+        if (phase == 0xA) {
+            r->suppress = 1; /* the status window is open: A does nothing there */
+        }
+        return;
+    }
+    r->suppress = 1;
+}
+
+void port_mouse_ui_debug_unit_list(int* sel_step, int* rows, int* tab_anchor, int* row_anchor, int* stat_anchor)
+{
+    const MapScene* g = &g_map;
+    const Rect tab = { (float)0x17A, 72.0f, 144.0f, 48.0f };
+    const Rect row = { 302.0f, 80.0f, 64.0f, 48.0f };
+    const Rect stat = { (float)g->stat_x, (float)g->stat_y, (float)g->stat_w, (float)g->stat_prog };
+
+    *sel_step = g->sel_step;
+    *rows = g->sel_side == 0 ? g->player_units : (g->sel_side == 1 ? g->enemy_units : g->node_count);
+    *tab_anchor = (int)rect_anchor(&tab);
+    *row_anchor = (int)rect_anchor(&row);
+    *stat_anchor = (int)rect_anchor(&stat);
+}
+
 static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
 {
     MapScene* g = &g_map;
@@ -629,19 +742,32 @@ static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
     HudFrame* cur = NULL;
     const char* what = "menu";
     unsigned plate_button = 0;
+    int plate_fading = 0;
+    const HudPanel* plate;
 
-    if (map_panel_prompt(v, &plate_button) != NULL) {
-        const int mouse_pointer = (g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB) || g->mode == 0x3E7;
-
-        /* where the mouse is the map's pointer, A and Y act at the pointer (which is on the plate): those plates are not clicks */
-        if (!mouse_pointer || (plate_button != PAD_A && plate_button != PAD_Y)) {
-            r->known = 1;
-            r->prompt = 1;
-            r->click_bits = plate_button;
-            return;
-        }
+    if (g->mode == 1 && (g->phase == 0 || g->phase == 1)) {
+        r->right_bits = PAD_Z; /* the unit list's "back" is Z (3D MODE): B does nothing in the list, so a right click leaves it */
+    }
+    /* where the mouse is the map's pointer (the free cursor, the choice of a destination), A and Y act at the pointer, which would be on the plate:
+     * those plates are not clicks */
+    plate = map_panel_prompt(v, (g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB) || g->mode == 0x3E7, &plate_button, &plate_fading);
+    if (plate == NULL && plate_fading) {
+        r->known = 1;
+        r->suppress = 1;
+        r->hold = 1; /* the plate under the pointer is fading in: the click waits and then presses its button */
+        return;
+    }
+    if (plate != NULL) {
+        r->known = 1;
+        r->prompt = 1;
+        r->click_bits = plate_button;
+        return;
     }
 
+    if (g->mode == 1) {
+        ui_map_list(v, apply, r);
+        return;
+    }
     if (g->mode == 2) {
         const MapNode* node = (const MapNode*)g_map_units[2][g->menu_base].data;
 
@@ -994,6 +1120,14 @@ void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
     /* the selection follows the pointer when it moved or a button went down (or the wheel turned); with hover off only a click selects */
     apply = (v->serial != g_serial || wheel != 0) && (o.hover_select || pressed);
     g_serial = v->serial;
+    if (fn_8009D7F4() != 0) {
+        /* The pause screen (START on the map): the main loop draws "PAUSE" over a snapshot and waits for START (src/game/main.c). A click
+         * anywhere is that START. */
+        r->known = 1;
+        r->prompt = 1;
+        r->click_bits = PAD_START;
+        return;
+    }
     if ((g_sys.cur_scene == SCENE_HUB || g_sys.cur_scene == SCENE_TITLE) && ui_save_dialog(v, apply, r)) {
         return;
     }

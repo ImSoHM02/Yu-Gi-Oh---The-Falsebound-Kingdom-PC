@@ -14,6 +14,7 @@
 
 #include <dolphin/mtx.h>
 #include <dolphin/types.h>
+#include <game/battle.h>
 #include <game/card_data.h>
 #include <game/game.h>
 #include <game/math.h>
@@ -39,6 +40,10 @@ static int g_ui_hold_ticks; /* the same for a menu that is busy (a page sliding,
 static unsigned g_latch_presses; /* a click means what it meant when the button went down (below) */
 static unsigned g_latch_bits;
 static int g_latch_suppress;
+static unsigned g_latch_right_presses;
+static unsigned g_latch_right_bits;
+static int g_latch_open;       /* a press is waiting for the game (held back): its meaning is taken again until the game sees it */
+static int g_latch_right_open;
 static int g_frame;
 static float g_test_horizon = -1.0e9f; /* the self test has no map camera: it names the horizon */
 
@@ -83,6 +88,27 @@ static int camera_ctx(void)
         return 0;
     }
     return (g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB) || g->mode == 0x3E7;
+}
+
+/* The battle camera (effect.c fn_800BC070): in the command menu (phase 5) and the skill list (8) the main stick's Y moves the camera in and out
+ * and the D-pad steps it to the next viewpoint of a grid; while a target is chosen (phases 0x13 to 0x16) left and right step the view. */
+extern BattleState lbl_801BF7E0;
+
+static void battle_camera_ctx(PortMouseTickContext* ctx)
+{
+    int phase;
+
+    if (g_sys.cur_scene != SCENE_BATTLE) {
+        return;
+    }
+    phase = lbl_801BF7E0.phase;
+    if (phase == 5 || phase == 8) {
+        ctx->battle_zoom_active = 1;
+        ctx->battle_steps_h = 1;
+        ctx->battle_steps_v = 1;
+    } else if (phase >= 0x13 && phase <= 0x16) {
+        ctx->battle_steps_h = 1;
+    }
 }
 
 /*
@@ -253,14 +279,40 @@ void port_mouse_game_begin_tick(int game_frame)
      * whose A plate is in the same place), and the second tick of the click must not become another button. */
     if (v.presses != g_latch_presses) {
         g_latch_presses = v.presses;
+        g_latch_open = 1;
+    }
+    if (g_latch_open) {
+        /* The press that waits for the game (a page sliding, a plate fading in) takes the meaning it has when the game finally sees it: the item
+         * under the pointer is the selected one by then. */
         g_latch_bits = ui.click_bits;
         g_latch_suppress = ui.known && ui.suppress && ui.click_bits == 0;
+        g_latch_open = ctx.hold_press;
+        if (trace() && !g_latch_open) {
+            printf("[mouse] frame %d: a click on %s (screen %.0f, %.0f) ", game_frame, ui.known ? "a screen with a layout" : "a screen without one",
+                   320.0f + v.x, 240.0f - v.y);
+            if (ui.click_bits != 0) {
+                printf("presses the buttons %04X\n", ui.click_bits);
+            } else {
+                printf("%s\n", g_latch_suppress ? "is on no item: it presses nothing" : "is A");
+            }
+        }
     }
     ctx.click_bits = g_latch_bits;
     ctx.suppress_left = g_latch_suppress;
+    /* The same for the right button: what a right click means is decided when the game sees it. */
+    if (v.right_presses != g_latch_right_presses) {
+        g_latch_right_presses = v.right_presses;
+        g_latch_right_open = 1;
+    }
+    if (g_latch_right_open) {
+        g_latch_right_bits = ui.right_bits;
+        g_latch_right_open = ctx.hold_press;
+    }
+    ctx.right_bits = g_latch_right_bits;
     ctx.zoom_active = camera_ctx();
     ctx.rotate_active = camera_ctx();
     ctx.click_start = title_prompt_ctx();
+    battle_camera_ctx(&ctx);
     port_mouse_begin_frame(game_frame, &ctx);
 }
 

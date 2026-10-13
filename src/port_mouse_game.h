@@ -27,6 +27,7 @@ typedef struct PortUiResult {
     unsigned click_bits; /* the left click presses these buttons instead of A (a button prompt) */
     int prompt;          /* the pointer is on a button prompt */
     int hold;            /* the game is busy (a page is sliding, the cursor is moving): new presses wait */
+    unsigned right_bits; /* the right click presses these buttons instead of B (the map's unit list is left with Z) */
 } PortUiResult;
 
 /* Called by the draw code under TARGET_PC (src/game/unit_800A9AB8.c fn_800AA4FC, src/game/effect.c fn_800B3080); the decomp files declare them
@@ -49,9 +50,12 @@ int port_mouse_ui_debug_prompt(int i, int* style, float* x, float* y, float* w, 
 int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy, int* anchor);
 
 /* The visible row of the map's button panel (row 0..5): icon, box in screen units. 0 for an unused row. */
-int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor);
+int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor, int* alpha);
 /* The HUD anchor (0 centre, 1 left, 2 right) of the map's command window, garrison list and unit info window in the last frame drawn. */
 void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info);
+/* The map's unit list (Z): the row spacing now (0 while it slides in, 48 open), the rows of the shown tab, and the anchors of the tabs, the first row and the
+ * status window. */
+void port_mouse_ui_debug_unit_list(int* sel_step, int* rows, int* tab_anchor, int* row_anchor, int* stat_anchor);
 
 /* The sideways shift of an anchored window in the view space (x -320/a..320/a): 0, or -/+ (320/a - 320) for the left/right edge. */
 float port_ui_anchor_shift(int anchor /* PortAnchor */, float picture_share);

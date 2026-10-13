@@ -53,8 +53,8 @@ u32 port_PADRead(PADStatus* status)
     if (status[0].err == PAD_ERR_NONE) {
         /* The mouse, as one more source for port 0: clicks as buttons, the wheel and a middle drag as triggers and the C stick
          * (port_mouse.h). It is added after the read because it is made once per game tick, not by Aurora's PAD layer. */
-        port_mouse_pad_overlay(&status[0].button, &status[0].substickX, &status[0].substickY, &status[0].triggerLeft,
-                               &status[0].triggerRight);
+        port_mouse_pad_overlay(&status[0].button, &status[0].stickX, &status[0].stickY, &status[0].substickX, &status[0].substickY,
+                               &status[0].triggerLeft, &status[0].triggerRight);
     }
     return r;
 }
@@ -517,7 +517,7 @@ typedef struct ScriptEvent {
     u16 buttons;
     s8 stick_x, stick_y, substick_x, substick_y;
     u8 trigger_left, trigger_right;
-    /* The mouse (port_mouse.h): position in thousandths of the window, buttons 1 = left, 2 = middle, 4 = right, wheel notches. */
+    /* The mouse (port_mouse.h): position in thousandths of the window, buttons (bit 0 left, 1 middle, 2 right, 3 and 4 the side buttons), wheel notches. */
     int has_mx, has_my, mx, my;
     unsigned mouse_buttons;
     int wheel;
@@ -565,8 +565,8 @@ static int parse_input(ScriptEvent* ev, const char* tok, char* err, int errlen)
     }
     name[n] = '\0';
     if (eq == NULL) {
-        if (name[0] == 'M' && name[1] >= '1' && name[1] <= '3' && name[2] == '\0') {
-            ev->mouse_buttons |= 1u << (name[1] - '1'); /* M1 left, M2 middle, M3 right */
+        if (name[0] == 'M' && name[1] >= '1' && name[1] <= '5' && name[2] == '\0') {
+            ev->mouse_buttons |= 1u << (name[1] - '1'); /* M1 left, M2 middle, M3 right, M4 and M5 the side buttons */
             return 0;
         }
         for (i = 0; i < sizeof(button_names) / sizeof(button_names[0]); i++) {
@@ -712,12 +712,12 @@ void port_input_begin_frame(int game_frame)
         if (game_frame == ev->start) {
             if (ev->has_mx) port_mouse_inject_move_permille(ev->mx, ev->my);
             if (ev->wheel != 0) port_mouse_inject_wheel((float)ev->wheel);
-            for (int b = 0; b < 3; b++) {
+            for (int b = 0; b < 5; b++) {
                 if ((ev->mouse_buttons & (1u << b)) != 0) port_mouse_inject_button(b + 1, 1);
             }
         }
         if (game_frame == ev->end) {
-            for (int b = 0; b < 3; b++) {
+            for (int b = 0; b < 5; b++) {
                 if ((ev->mouse_buttons & (1u << b)) != 0) port_mouse_inject_button(b + 1, 0);
             }
         }

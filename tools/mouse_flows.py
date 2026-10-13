@@ -28,7 +28,7 @@ import story_play  # noqa: E402
 from autoplay import start  # noqa: E402
 
 SHOTS = os.environ.get('MOUSE_SHOTS') or os.path.join(os.environ.get('LOCALAPPDATA', '.'), 'Temp', 'ps', 'reference', 'mouse2_review')
-LOGS = os.path.join(os.environ.get('LOCALAPPDATA', '.'), 'Temp', 'ps', 'fbkv_logs')
+LOGS = os.environ.get('MOUSE_LOGS') or os.path.join(os.environ.get('LOCALAPPDATA', '.'), 'Temp', 'ps', 'fbkv_logs')
 failures = 0
 
 
@@ -901,6 +901,162 @@ def flow_info(args):
         g.quit()
 
 
+# ---- the map's unit list (Z) ----------------------------------------------------------------------------------------------------------
+
+def mlist(s):
+    """The unit list: row step (48 open), rows of the tab, player units, enemy units, bases, status window x, y, width, progress, its monster, then the HUD
+    anchors of the tabs, the rows and the status window."""
+    v = s.ints('mlist')
+    return tuple(v) if v else (0,) * 13
+
+
+def selq(s):
+    """sel_count (units queued), sel_side (0 player, 1 enemy, 2 bases), sel_unit."""
+    v = s.ints('selq')
+    return tuple(v) if v else (0, 0, 0)
+
+
+def flow_unitlist(args):
+    """The map's unit list (Z, "ICON MODE") by mouse: the Z plate opens it, the tabs and rows follow the pointer, a click on a unit asks where to send
+    it, a click on a base sends it, the status window and its monsters, and the right click leaves the list."""
+    wide_shift(args)
+    g = begin(args, 'unitlist')
+    try:
+        s = to_free_cursor(g)
+        # the Z plate: ICON MODE
+        pl = [p for p in mpanel(s) if p[0] == 4]
+        check(bool(pl), 'the free cursor offers the Z plate (ICON MODE): %s' % (mpanel(s),))
+        at(g, pl[0][1] + 40, pl[0][2] + 16, 6, anchor=pl[0][4])
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: s.map_mode == 1 and mlist(s)[0] == 48 and mwin(s)[7] == 0, what='the unit list', max_frames=200)
+        g.wait(10)
+        s = g.state
+        shot(g, 'ulist_00_open.png')
+        ml = mlist(s)
+        check(s.map_mode == 1 and s.map_phase == 0, 'a click on the Z plate opens the unit list (mode %d, phase %d)' % (s.map_mode, s.map_phase))
+        pu, eu, nn = ml[2], ml[3], ml[4]
+        ta, ra, sa = ml[10], ml[11], ml[12]
+
+        def tab(i):
+            return 0x17A + 48 * i + 24, 72 + 24
+
+        def row(i):
+            return 302 + 32, 80 + 48 * i + 24
+
+        # the tabs: P, E, C
+        for i in (1, 2, 0):
+            x, y = tab(i)
+            at(g, x, y, 2, anchor=ta)
+            s = g.wait(4)
+            check(selq(s)[1] == i and selq(s)[2] == 0, 'unit list: the pointer over tab %d selects it (side %d, unit %d)' % (i, selq(s)[1], selq(s)[2]))
+        shot(g, 'ulist_01_tab.png')
+        # the rows of the bases
+        x, y = tab(2)
+        at(g, x, y, 2, anchor=ta)
+        g.wait(4)
+        for i in (min(3, nn - 1), 0, 1):
+            x, y = row(i)
+            at(g, x, y, 2, anchor=ra)
+            s = g.wait(4)
+            check(selq(s)[1] == 2 and selq(s)[2] == i, 'unit list, bases: the pointer over row %d selects it (unit %d)' % (i, selq(s)[2]))
+        # a row beyond the units is not selectable
+        x, y = row(nn)
+        at(g, x, y, 2, anchor=ra)
+        s = g.wait(4)
+        check(selq(s)[2] == 1, 'unit list: a row past the last unit is not selectable (unit %d)' % selq(s)[2])
+        # a click on a tab selects it and presses nothing (the player's tab would start a move)
+        x, y = tab(0)
+        at(g, x, y, 2, anchor=ta)
+        g.click(1, hold=2)
+        s = g.wait(10)
+        check(s.map_mode == 1 and s.map_phase == 0 and selq(s)[1] == 0, 'unit list: a click on the P tab only selects it (phase %d)' % s.map_phase)
+        # a click on a click-less spot does nothing
+        g.mouse(*to_screen(120, 300))
+        g.wait(2)
+        g.click(1, hold=2)
+        s = g.wait(10)
+        check(s.map_phase == 0, 'unit list: a click on the map behind does nothing (phase %d)' % s.map_phase)
+        # a click on a player unit: where should it go? (A: the destination is chosen among the bases)
+        x, y = row(0)
+        at(g, x, y, 2, anchor=ra)
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: s.map_phase == 2, what='the destination choice', max_frames=100)
+        s = g.wait(20)
+        shot(g, 'ulist_02_destination.png')
+        check(s.map_phase == 2 and selq(s)[1] == 2 and selq(s)[0] == 1, 'unit list: a click on a player unit asks for its destination (phase %d, side %d, queued %d)' % (s.map_phase, selq(s)[1], selq(s)[0]))
+        # the tabs and rows work in the destination choice too
+        x, y = tab(1)
+        at(g, x, y, 2, anchor=ta)
+        s = g.wait(4)
+        check(selq(s)[1] == 1, 'unit list, destination: the pointer over the E tab selects the enemy units (side %d)' % selq(s)[1])
+        x, y = tab(2)
+        at(g, x, y, 2, anchor=ta)
+        g.wait(4)
+        x, y = row(1)
+        at(g, x, y, 2, anchor=ra)
+        s = g.wait(4)
+        check(selq(s)[1] == 2 and selq(s)[2] == 1, 'and a base (unit %d)' % selq(s)[2])
+        g.click(3, hold=2)                                                       # B: the destination choice is cancelled
+        s = g.wait(40)
+        check(s.map_phase == 0 and s.map_mode == 1, 'unit list: a right click cancels the destination choice (phase %d)' % s.map_phase)
+
+        # the status window: the Y button (a middle click) on the selected unit
+        x, y = tab(0)
+        at(g, x, y, 2, anchor=ta)
+        x, y = row(1)
+        at(g, x, y, 2, anchor=ra)
+        s = g.wait(4)
+        check(selq(s)[1] == 0 and selq(s)[2] == 1, 'unit list: the pointer over the second player unit selects it (side %d, unit %d)' % (selq(s)[1], selq(s)[2]))
+        g.mbtn(2, True)
+        g.wait(2)
+        g.mbtn(2, False)
+        s = g.wait_until(lambda s: s.map_phase == 0xA and mlist(s)[8] >= 440 and mwin(s)[7] == 0, what='the status window', max_frames=200)
+        g.wait(10)
+        s = g.state
+        shot(g, 'ulist_03_status.png')
+        check(s.map_phase == 0xA, 'unit list: a middle click (Y) opens the unit\'s status window (phase %x)' % s.map_phase)
+        # the list is still usable beside it: another unit, a click on a row presses nothing (A does nothing here)
+        x, y = row(0)
+        at(g, x, y, 2, anchor=ra)
+        s = g.wait(4)
+        check(selq(s)[2] == 0, 'unit list, status window: the pointer over unit 0 selects it (unit %d)' % selq(s)[2])
+        g.click(1, hold=2)
+        s = g.wait(20)
+        check(s.map_phase == 0xA, 'and a click on a unit there presses nothing (phase %x)' % s.map_phase)
+        # Y again (the Y plate): the three monsters
+        pl = [p for p in mpanel(g.state) if p[0] == 3]
+        check(bool(pl), 'the Y plate is offered in the status window: %s' % (mpanel(g.state),))
+        at(g, pl[0][1] + 40, pl[0][2] + 16, 12, anchor=pl[0][4])
+        g.click(1, hold=2)
+        s = g.wait_until(lambda s: s.map_phase == 0xB and mwin(s)[7] == 0, what='the monster page', max_frames=100)
+        g.wait(10)
+        s = g.state
+        ml = mlist(s)
+        shot(g, 'ulist_04_monsters.png')
+        sa = ml[12]
+        for m in (2, 0, 1):
+            at(g, ml[5] + m * 87 + 15 + 38, ml[6] + ml[8] - 0x74 + 38, 2, anchor=sa)
+            s = g.wait(4)
+            check(mlist(s)[9] == m, 'unit list, monsters: the pointer over monster tile %d selects it (stat_mon %d)' % (m, mlist(s)[9]))
+        g.click(1, hold=2)
+        s = g.wait(20)
+        check(s.map_phase == 0xB, 'a click on a monster tile presses nothing (phase %x)' % s.map_phase)
+        g.click(3, hold=2)                                                       # B: back to the status window
+        s = g.wait(30)
+        check(s.map_phase == 0xA, 'a right click goes back to the status window (phase %x)' % s.map_phase)
+        g.click(3, hold=2)                                                       # B: the status window closes
+        s = g.wait_until(lambda s: s.map_phase == 0 and mwin(s)[7] == 0 and mlist(s)[8] <= 170, what='the list again', max_frames=200)
+        check(s.map_mode == 1 and s.map_phase == 0, 'and another closes it (mode %d, phase %d)' % (s.map_mode, s.map_phase))
+        g.wait(20)
+        # a right click in the list is Z: back to the free cursor
+        g.click(3, hold=2)
+        s = g.wait_until(lambda s: s.map_mode == 0 and mwin(s)[7] == 0, what='the free cursor', max_frames=200)
+        check(s.map_mode == 0 and s.map_phase == 0, 'unit list: a right click in the list leaves it (Z: mode %d, phase %d)' % (s.map_mode, s.map_phase))
+        print('[done] unitlist flow: %d failure(s)' % failures)
+    finally:
+        g.quit()
+
+
 # ---- the settings menu has the mouse ------------------------------------------------------------------------------------------------
 
 def pad_buttons(s):
@@ -944,7 +1100,8 @@ def flow_capture(args):
 
 # ---- main ----------------------------------------------------------------------------------------------------------------------
 
-FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge, 'hub': flow_hub, 'menus2': flow_menus2, 'info': flow_info}
+FLOWS = {'map': flow_map, 'menus': flow_menus, 'order': flow_order, 'capture': flow_capture, 'challenge': flow_challenge, 'hub': flow_hub, 'menus2': flow_menus2, 'info': flow_info,
+         'unitlist': flow_unitlist}
 OUR_CASTLE = story_play.OUR_CASTLE
 
 

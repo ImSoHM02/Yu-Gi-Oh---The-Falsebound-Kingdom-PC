@@ -44,6 +44,15 @@ using aurora::input::PointerMode;
 // PADButton bits (dolphin/pad.h); the port's menu library does not see the decomp's headers.
 constexpr unsigned kPadZ = 0x0010, kPadR = 0x0020, kPadL = 0x0040, kPadA = 0x0100, kPadB = 0x0200, kPadX = 0x0400, kPadY = 0x0800,
                    kPadStart = 0x1000;
+constexpr unsigned kPadLeft = 0x0001, kPadRight = 0x0002, kPadDown = 0x0004, kPadUp = 0x0008;
+
+// The battle camera (effect.c fn_800BC070, phases 5 and 8): the main stick's Y moves the camera's depth by 4 * stick / 72 units a tick
+// (after PADClamp, which takes 15 off a stick axis and cuts it at 72: a raw value of 15 + e is e); the D-pad steps it through a grid of
+// viewpoints, one step for each press (an edge: a press is followed by a tick of release).
+constexpr float kBattleZoomPerNotch = 24.0f; // camera depth units for one wheel notch
+constexpr float kBattleDepthPerTick = 4.0f;  // the most the game applies in a tick (stick 72)
+constexpr float kBattleStepShare = 0.05f;    // a drag of this share of the window's width is one camera step (at least 32 pixels)
+constexpr int kButtons = 5;                  // left, middle, right, side 1 (SDL's X1), side 2 (X2)
 
 const char* const kButtonNames[] = {"none", "a", "b", "x", "y", "z", "l", "r", "start", nullptr};
 constexpr unsigned kButtonBits[] = {0, kPadA, kPadB, kPadX, kPadY, kPadZ, kPadL, kPadR, kPadStart};
@@ -74,14 +83,22 @@ const PortSettingDef kSettings[] = {
     {"mouse.drag_rotate", PORT_SETTING_BOOL, "Mouse", "Middle drag turns the map camera", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
      "holding the middle button and moving turns and tilts the camera (the C stick)"},
     {"mouse.rotate_speed", PORT_SETTING_FLOAT, "Mouse", "Camera turn speed", 0, 1.0f, nullptr, 0, 0, 0.25f, 3.0f, nullptr, nullptr},
+    {"mouse.battle_camera", PORT_SETTING_BOOL, "Mouse", "Wheel and middle drag move the battle camera", 1, 0, nullptr, 0, 0, 0, 0, nullptr,
+     "in a battle's command menu the wheel zooms the camera (the main stick) and holding the middle button and dragging steps it to the next "
+     "viewpoint (the D-pad); while a target is chosen a sideways drag steps the view"},
+    {"mouse.x1", PORT_SETTING_ENUM, "Mouse", "Side button 1 (back)", 3, 0, nullptr, 0, 0, 0, 0, kButtonNames,
+     "the pad button the first side button presses (X: queue a unit in the map's unit list, mark an item in a shop). A button bound to Mouse4 "
+     "in the Controls table replaces this"},
+    {"mouse.x2", PORT_SETTING_ENUM, "Mouse", "Side button 2 (forward)", 8, 0, nullptr, 0, 0, 0, 0, kButtonNames,
+     "the pad button the second side button presses (START: pause on the map). A button bound to Mouse5 in the Controls table replaces this"},
 };
 
 struct Options {
     unsigned generation = ~0u;
     bool enabled = true;
     int cursor = 0;
-    unsigned pad_bit[3] = {kPadA, kPadB, 0};
-    bool bound[3] = {false, false, false}; // mouse button n is bound to a pad slot in the Controls table: the PAD layer handles it
+    unsigned pad_bit[kButtons] = {kPadA, 0, kPadB, kPadX, kPadStart}; // left, middle, right, side 1, side 2 (the settings override these)
+    bool bound[kButtons] = {}; // mouse button n is bound to a pad slot in the Controls table: the PAD layer handles it
     PortMouseOptions game{};
 };
 
@@ -97,17 +114,21 @@ struct State {
     bool moved = false;
     unsigned serial = 0; // counts moves and button presses: a consumer that compares it sees every one, whoever takes `moved`
     unsigned presses = 0; // left button down edges
-    // Buttons: left, middle, right.
-    PortMouseButtonState btn[3] = {};
+    unsigned right_presses = 0; // right button down edges
+    // Buttons: left, middle, right, side 1, side 2.
+    PortMouseButtonState btn[kButtons] = {};
     // Wheel (notches, positive = away from the user) and drag (window units) waiting to be turned into pad values.
     float wheel = 0.0f;
     float menu_wheel = 0.0f; // the same notches for the menus (lists scroll), taken by port_mouse_take_menu_wheel
     float zoom_budget = 0.0f; // camera distance units still to apply
+    float battle_zoom_budget = 0.0f; // the battle camera's depth units still to apply
+    int step_gap = 0;         // ticks of release the battle camera's D-pad needs before the next step
     float drag_dx = 0.0f, drag_dy = 0.0f;
     float mid_travel = 0.0f; // window units the pointer moved while the middle button was down: a click is a press, a drag turns the camera
     int mid_clicks = 0;      // middle clicks (down and up without a drag) waiting to be shown
     // What the game sees this tick.
     unsigned short overlay_buttons = 0;
+    signed char overlay_sx = 0, overlay_sy = 0;
     signed char overlay_cx = 0, overlay_cy = 0;
     unsigned char overlay_tl = 0, overlay_tr = 0;
     unsigned events_seen = 0;
@@ -133,7 +154,11 @@ void read_options()
     o.pad_bit[0] = kButtonBits[port_settings_get_int("mouse.left")];
     o.pad_bit[2] = kButtonBits[port_settings_get_int("mouse.right")];
     o.pad_bit[1] = kButtonBits[port_settings_get_int("mouse.middle")];
-    o.bound[0] = o.bound[1] = o.bound[2] = false;
+    o.pad_bit[3] = kButtonBits[port_settings_get_int("mouse.x1")];
+    o.pad_bit[4] = kButtonBits[port_settings_get_int("mouse.x2")];
+    for (bool& b : o.bound) {
+        b = false;
+    }
     // A pad slot bound to a mouse button (Controls tab, "Mouse 1" is the left button, 2 the middle, 3 the right) belongs to the PAD
     // layer, which sees the same events: this layer must not press a second button for it.
     for (int i = 0; i < PORT_INPUT_SLOT_COUNT; i++) {
@@ -143,6 +168,8 @@ void read_options()
         if (v != nullptr && port_stricmp(v, "Mouse1") == 0) o.bound[0] = true;
         if (v != nullptr && port_stricmp(v, "Mouse2") == 0) o.bound[1] = true;
         if (v != nullptr && port_stricmp(v, "Mouse3") == 0) o.bound[2] = true;
+        if (v != nullptr && port_stricmp(v, "Mouse4") == 0) o.bound[3] = true;
+        if (v != nullptr && port_stricmp(v, "Mouse5") == 0) o.bound[4] = true;
     }
     o.game.hover_select = port_settings_get_int("mouse.hover_select");
     o.game.edge_pan = port_settings_get_int("mouse.edge_pan");
@@ -151,6 +178,7 @@ void read_options()
     o.game.zoom_step = port_settings_get_float("mouse.zoom_step");
     o.game.drag_rotate = port_settings_get_int("mouse.drag_rotate");
     o.game.rotate_speed = port_settings_get_float("mouse.rotate_speed");
+    o.game.battle_camera = port_settings_get_int("mouse.battle_camera");
 }
 
 void release_all()
@@ -158,7 +186,8 @@ void release_all()
     for (auto& b : g.btn) {
         b = {};
     }
-    g.wheel = g.zoom_budget = g.drag_dx = g.drag_dy = g.menu_wheel = 0.0f;
+    g.wheel = g.zoom_budget = g.battle_zoom_budget = g.drag_dx = g.drag_dy = g.menu_wheel = 0.0f;
+    g.step_gap = 0;
     g.mid_clicks = 0;
 }
 
@@ -168,6 +197,8 @@ int button_index(unsigned sdl_button)
     case SDL_BUTTON_LEFT: return 0;
     case SDL_BUTTON_MIDDLE: return 1;
     case SDL_BUTTON_RIGHT: return 2;
+    case SDL_BUTTON_X1: return 3;
+    case SDL_BUTTON_X2: return 4;
     default: return -1;
     }
 }
@@ -218,6 +249,7 @@ EventResult on_event(const InputEvent& ev, void*)
                     g.btn[i].down = 1;
                     g.btn[i].pending++;
                     if (i == 0) g.presses++;
+                    if (i == 2) g.right_presses++;
                     if (i == 1) g.mid_travel = 0.0f;
                     g.moved = true; // a click places the pointer first (the game reads it a tick later)
                     g.serial++;
@@ -469,10 +501,11 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
     PortMouseTickContext none = {};
     const PortMouseTickContext& c = ctx != nullptr ? *ctx : none;
     unsigned buttons = 0;
-    int cx = 0, cy = 0, tl = 0, tr = 0;
+    int cx = 0, cy = 0, sy = 0, tl = 0, tr = 0;
 
     read_options();
     g.overlay_buttons = 0;
+    g.overlay_sx = g.overlay_sy = 0;
     g.overlay_cx = g.overlay_cy = 0;
     g.overlay_tl = g.overlay_tr = 0;
     if (!g.opt.enabled || g.blocked) {
@@ -480,18 +513,21 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
             b.pending = 0;
             b.shown = 0;
         }
-        g.wheel = g.zoom_budget = g.drag_dx = g.drag_dy = g.menu_wheel = 0.0f;
+        g.wheel = g.zoom_budget = g.battle_zoom_budget = g.drag_dx = g.drag_dy = g.menu_wheel = 0.0f;
+        g.step_gap = 0;
         g.mid_clicks = 0;
         return;
     }
-    // Where the middle button turns the map camera, a click that did not move is the button and a press that moved is the drag: the press
-    // happens when it is released (so that turning the camera over a unit does not open its info).
-    const bool mid_deferred = c.rotate_active && g.opt.game.drag_rotate && g.opt.pad_bit[1] != 0 && !g.opt.bound[1];
+    // Where the middle button turns the map camera (or steps the battle camera), a click that did not move is the button and a press that
+    // moved is the drag: the press happens when it is released (so that turning the camera over a unit does not open its info).
+    const bool battle_drag = (c.battle_steps_h || c.battle_steps_v) && g.opt.game.battle_camera;
+    const bool map_drag = c.rotate_active && g.opt.game.drag_rotate;
+    const bool mid_deferred = (map_drag || battle_drag) && g.opt.pad_bit[1] != 0 && !g.opt.bound[1];
 
     if (!mid_deferred) {
         g.mid_clicks = 0;
     }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < kButtons; i++) {
         int down = port_mouse_button_tick(&g.btn[i], c.hold_press);
 
         if (i == 1 && mid_deferred) {
@@ -506,6 +542,8 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
                 // the pointer is on nothing a click could mean: the press is consumed
             } else if (i == 0 && c.click_bits != 0) {
                 buttons |= c.click_bits;
+            } else if (i == 2 && c.right_bits != 0) {
+                buttons |= c.right_bits;
             } else {
                 buttons |= g.opt.pad_bit[i];
             }
@@ -517,9 +555,11 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
     // The wheel: map camera distance, through the analog triggers. The game moves the camera by 0.1 * (R - L) per tick, after its
     // PADClamp (HSD_PadRenewStatus) took 30 off a trigger and cut it at 180: a trigger of 30 + e is e. So at most 150 = 15 distance
     // units a tick.
+    const float notches = g.wheel;
+
+    g.wheel = 0.0f;
     if (c.zoom_active && g.opt.game.wheel_zoom) {
-        g.zoom_budget += g.wheel * g.opt.game.zoom_step;
-        g.wheel = 0.0f;
+        g.zoom_budget += notches * g.opt.game.zoom_step;
         g.zoom_budget = std::clamp(g.zoom_budget, -700.0f, 700.0f);
         const float take = std::clamp(g.zoom_budget, -15.0f, 15.0f);
         const int e = (int)std::lround(take * 10.0f); // effective trigger units
@@ -528,12 +568,22 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
         if (e > 0) tl = e + 30;      // wheel away = zoom in = L
         else if (e < 0) tr = -e + 30;
     } else {
-        g.wheel = 0.0f;
         g.zoom_budget = 0.0f;
+    }
+    // The battle camera's zoom: the main stick's Y, 4 * stick / 72 depth units a tick; the wheel away (zoom in) is stick up.
+    if (c.battle_zoom_active && g.opt.game.battle_camera) {
+        g.battle_zoom_budget = std::clamp(g.battle_zoom_budget + notches * kBattleZoomPerNotch, -400.0f, 400.0f);
+        const float take = std::clamp(g.battle_zoom_budget, -kBattleDepthPerTick, kBattleDepthPerTick);
+        const int e = (int)std::lround(take * (72.0f / kBattleDepthPerTick)); // stick units after PADClamp, at most 72
+
+        g.battle_zoom_budget -= (float)e * (kBattleDepthPerTick / 72.0f);
+        sy = e == 0 ? 0 : e > 0 ? e + 15 : e - 15;
+    } else {
+        g.battle_zoom_budget = 0.0f;
     }
     // A middle-button drag: the C stick turns (x, yaw 0.002 per unit) and tilts (y, pitch 0.0025 per unit) the map camera. PADClamp
     // takes 23 off a C stick axis (a value of 23 + e is e, at most 104): 0.004 radians a pixel is e = 2 (yaw) and 1.6 (pitch) a pixel.
-    if (c.rotate_active && g.opt.game.drag_rotate && g.btn[1].down) {
+    if (map_drag && c.rotate_active && g.btn[1].down) {
         const float k = 2.0f * g.opt.game.rotate_speed;
         const float ky = 1.6f * g.opt.game.rotate_speed;
         const int ex = (int)std::clamp(std::lround(g.drag_dx * k), -104L, 104L);
@@ -545,24 +595,54 @@ extern "C" void port_mouse_begin_frame(int game_frame, const PortMouseTickContex
         g.drag_dy = std::clamp(g.drag_dy, -60.0f, 60.0f);
         cx = ex == 0 ? 0 : ex > 0 ? ex + 23 : ex - 23;
         cy = ey == 0 ? 0 : ey > 0 ? ey + 23 : ey - 23;
+    } else if (battle_drag && g.btn[1].down) {
+        // The battle camera steps through a grid of viewpoints with the D-pad (an edge each): a drag of a twentieth of the window's width
+        // is one step in the direction of the drag, then a tick of release, so a long drag steps again and again.
+        float ww = 0.0f, wh = 0.0f;
+
+        window_w_h(&ww, &wh);
+        const float step_px = std::max(32.0f, kBattleStepShare * ww);
+
+        if (g.step_gap > 0) {
+            g.step_gap--;
+        } else {
+            const float ax = c.battle_steps_h ? std::fabs(g.drag_dx) : 0.0f;
+            const float ay = c.battle_steps_v ? std::fabs(g.drag_dy) : 0.0f;
+
+            if (ax >= step_px && ax >= ay) {
+                buttons |= g.drag_dx > 0.0f ? kPadRight : kPadLeft;
+                g.drag_dx += g.drag_dx > 0.0f ? -step_px : step_px;
+                g.step_gap = 1;
+            } else if (ay >= step_px) {
+                buttons |= g.drag_dy > 0.0f ? kPadDown : kPadUp; // window y grows downwards
+                g.drag_dy += g.drag_dy > 0.0f ? -step_px : step_px;
+                g.step_gap = 1;
+            }
+        }
+        g.drag_dx = std::clamp(g.drag_dx, -2.0f * step_px, 2.0f * step_px); // no long tail after a fast flick
+        g.drag_dy = std::clamp(g.drag_dy, -2.0f * step_px, 2.0f * step_px);
     } else {
         g.drag_dx = g.drag_dy = 0.0f;
+        g.step_gap = 0;
     }
     g.overlay_buttons = (unsigned short)buttons;
+    g.overlay_sy = (signed char)sy;
     g.overlay_cx = (signed char)cx;
     g.overlay_cy = (signed char)cy;
     g.overlay_tl = (unsigned char)tl;
     g.overlay_tr = (unsigned char)tr;
-    if (trace() && (buttons != 0 || cx != 0 || cy != 0 || tl != 0 || tr != 0)) {
-        std::printf("[mouse] frame %d: pad buttons %04X c-stick %d,%d triggers %d,%d%s\n", game_frame, buttons, cx, cy, tl, tr,
+    if (trace() && (buttons != 0 || cx != 0 || cy != 0 || sy != 0 || tl != 0 || tr != 0)) {
+        std::printf("[mouse] frame %d: pad buttons %04X stick y %d c-stick %d,%d triggers %d,%d%s\n", game_frame, buttons, sy, cx, cy, tl, tr,
                     c.hold_press ? " (new presses held back one tick)" : "");
     }
 }
 
-extern "C" void port_mouse_pad_overlay(unsigned short* buttons, signed char* cstick_x, signed char* cstick_y, unsigned char* trigger_l,
-                                        unsigned char* trigger_r)
+extern "C" void port_mouse_pad_overlay(unsigned short* buttons, signed char* stick_x, signed char* stick_y, signed char* cstick_x,
+                                        signed char* cstick_y, unsigned char* trigger_l, unsigned char* trigger_r)
 {
+    (void)stick_x; // the mouse has no use for the main stick's X
     *buttons |= g.overlay_buttons;
+    if (std::abs((int)g.overlay_sy) > std::abs((int)*stick_y)) *stick_y = g.overlay_sy;
     if (std::abs((int)g.overlay_cx) > std::abs((int)*cstick_x)) *cstick_x = g.overlay_cx;
     if (std::abs((int)g.overlay_cy) > std::abs((int)*cstick_y)) *cstick_y = g.overlay_cy;
     if (g.overlay_tl > *trigger_l) *trigger_l = g.overlay_tl;
@@ -585,6 +665,7 @@ extern "C" void port_mouse_view(PortMouseView* out)
     out->moved = g.moved;
     out->serial = g.serial;
     out->presses = g.presses;
+    out->right_presses = g.right_presses;
     out->left = g.btn[0].down;
     out->middle = g.btn[1].down;
     out->right = g.btn[2].down;
@@ -677,7 +758,9 @@ extern "C" void port_mouse_test_reset(void)
     g.wx = g.wy = 0.0f;
     g.serial = 0;
     g.presses = 0;
+    g.right_presses = 0;
     g.overlay_buttons = 0;
+    g.overlay_sx = g.overlay_sy = 0;
     g.overlay_cx = g.overlay_cy = 0;
     g.overlay_tl = g.overlay_tr = 0;
     g.opt.generation = ~0u;
@@ -696,6 +779,12 @@ extern "C" void port_mouse_test_peek(unsigned short* buttons, signed char* cx, s
     *cy = g.overlay_cy;
     *tl = g.overlay_tl;
     *tr = g.overlay_tr;
+}
+
+extern "C" void port_mouse_test_peek_stick(signed char* sx, signed char* sy)
+{
+    *sx = g.overlay_sx;
+    *sy = g.overlay_sy;
 }
 
 extern "C" void port_mouse_test_reconcile(void)
