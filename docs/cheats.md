@@ -86,6 +86,8 @@ monster is 30; after the mission (7 first-hit defeats, 2 losses undone) the leve
 result window) and the gold is 6,758 (5,000 plus the mission's prize). The Team Make Up menu shows Lv. 30 for the marshal and the three monsters (screenshots in
 `%LOCALAPPDATA%/Temp/ps/fbkcheat_review/`, game content: not in the repository).
 
+The same soak as for fast forward (`cheat_flows.py ffsoak`, see `fast-forward.md`) used the cheats at random along the way (gold set and added, monsters and marshals raised, both battle switches on and off, the master switch on and off, in every scene it passed through, battles included): the refusals came back with their reasons, the actions that ran changed what they said, 6 enemy monsters fell to a first hit, and the game ran on.
+
 The marshals' levels of the other seven teams stayed (12, 2, 14, ...): those marshals are not unlocked in the first mission of the story, and the action leaves marshals that are not
 unlocked alone (`marshals:all` is "every unlocked marshal"; `marshal:SLOT:LEVEL` is the way to raise one on purpose).
 

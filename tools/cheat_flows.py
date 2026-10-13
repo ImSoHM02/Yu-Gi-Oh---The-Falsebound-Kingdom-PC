@@ -402,6 +402,63 @@ def flow_menushots(args, chk):
         card=fresh(args.card), movie='none')
 
 
+def flow_ffsoak(args, chk):
+    """Random pad input (buttons and sticks, START included: the pause screen) through story mode's first mission and on, with fast forward flipped on and off at
+    random and cheats switched on and off and used at random: the game must keep running, and the fast-forward and cheat counters must make sense."""
+    import random
+    rng = random.Random(args.seed)
+    buttons = ['A', 'B', 'X', 'Y', 'Z', 'L', 'R', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT']
+    ops = ['on', 'gold_set:777', 'gold_add:1000', 'monsters:all:50', 'monsters:teams:20', 'marshals:all:40', 'invincible:1', 'invincible:0', 'onehit:1', 'onehit:0', 'off']
+    seen = {'scenes': {}, 'ff_ticks': 0, 'speeds': set()}
+
+    def script(g):
+        boot_to_map(g)
+        map_intro(g)
+        order_from_base(g, OUR_CASTLE, MAKHAD, teams=(0, 1))
+        start = g.state.f
+        n = 0
+        pad = ''
+        pad_until = 0
+        ff_on = False
+        while g.state is not None and g.state.f - start < args.frames:
+            s = g.state
+            seen['scenes'][s.scene] = seen['scenes'].get(s.scene, 0) + 1
+            if s.get('ff'):
+                seen['ff_ticks'] += 1
+                seen['speeds'].add(s.get('ff'))
+            if n % 200 == 0 and rng.random() < 0.5:
+                ff_on = not ff_on
+                g.pending.append('FF %d' % (1 if ff_on else 0))
+            if n % 1500 == 0:
+                cheat(g, rng.choice(ops))
+            if n >= pad_until:
+                if rng.random() < args.chaos:
+                    if rng.random() < 0.5:
+                        pad = rng.choice(buttons)
+                    else:
+                        pad = 'LX=%d LY=%d' % (rng.choice([-100, -50, 0, 50, 100]), rng.choice([-100, -50, 0, 50, 100]))
+                    pad_until = n + rng.choice([4, 4, 8, 20])
+                else:
+                    pad = ''
+                    if (n % 40) < 4 and (s.scene in (5, -2, 1, 3) or (s.scene == 6 and (s.map_mode in (3, 9, 4) or popup_active(s)))):
+                        pad = 'A'
+                    pad_until = n + 1
+            g.step(pad)
+            n += 1
+        s = g.state
+        print('[ffsoak] %d frames, scenes %s, %d ticks with fast forward on (speeds %s); last: %s' % (g.frames, seen['scenes'], seen['ff_ticks'], sorted(seen['speeds']), s.raw[:160] if s else 'the game ended'))
+        chk.check(s is not None, 'the game is still running after %d frames with random fast forward, cheats and input' % args.frames)
+        chk.check(seen['ff_ticks'] > 1000, 'fast forward was on for a good part of the run (%d ticks)' % seen['ff_ticks'])
+        g.wait(5)
+    run(script, args=base_args('ffsoak', ['--set', 'ff.speed=%d' % args.speed, '--frames', str(args.frames + 60000)]), log_path='%s/ffsoak.log' % SCRATCH,
+        card=fresh(args.card), movie='none')
+    text = open('%s/ffsoak.log' % SCRATCH, encoding='utf-8', errors='replace').read()
+    for line in text.splitlines():
+        if line.startswith('[port] fast forward') or line.startswith('[port] cheats') or line.startswith('[port] ran'):
+            print(line)
+    chk.check('crash' not in text.lower().split('[port] ran')[-1][:200] and '[port] ran' in text, 'the run ended normally (no crash report)')
+
+
 def flow_ffaudio(args, chk):
     """The sound driver keeps its place while the mixer is off: on the map scene (its music plays on), the audio after a fast-forwarded stretch is the
     audio of a run that did not skip, at the same game time; the fast-forwarded stretch is missing from the dump (nothing is mixed)."""
@@ -465,19 +522,22 @@ def flow_ffaudio(args, chk):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('flow', choices=['battle', 'progress', 'ff', 'ffpause', 'ffgen', 'ffstate', 'ffaudio', 'menushots'])
+    ap.add_argument('flow', choices=['battle', 'progress', 'ff', 'ffpause', 'ffgen', 'ffstate', 'ffaudio', 'menushots', 'ffsoak'])
     ap.add_argument('--mode', choices=sorted(MODES), default='both')
     ap.add_argument('--speed', type=int, default=4)
     ap.add_argument('--card', default=SCRATCH + '/card_flows', help='scratch memory card folder; deleted first (never your own card)')
     ap.add_argument('--shots', default='')
     ap.add_argument('--log', default='')
     ap.add_argument('--max-frames', type=int, default=200000)
+    ap.add_argument('--frames', type=int, default=40000, help='ffsoak: game frames')
+    ap.add_argument('--chaos', type=float, default=0.3, help='ffsoak: chance per input slot of a random button or stick')
+    ap.add_argument('--seed', type=int, default=20261013)
     args = ap.parse_args()
     if args.shots:
         os.makedirs(args.shots, exist_ok=True)
     os.makedirs(SCRATCH, exist_ok=True)
     chk = Checks()
-    {'battle': flow_battle, 'progress': flow_progress, 'ff': flow_ff, 'ffpause': flow_ffpause, 'ffgen': flow_ffgen, 'menushots': flow_menushots, 'ffstate': flow_ffstate, 'ffaudio': flow_ffaudio}[args.flow](args, chk)
+    {'battle': flow_battle, 'progress': flow_progress, 'ff': flow_ff, 'ffpause': flow_ffpause, 'ffgen': flow_ffgen, 'menushots': flow_menushots, 'ffsoak': flow_ffsoak, 'ffstate': flow_ffstate, 'ffaudio': flow_ffaudio}[args.flow](args, chk)
     print('%d check(s) failed' % chk.failed)
     sys.exit(1 if chk.failed else 0)
 

@@ -116,6 +116,7 @@ All on the PC build of this task (`port/tools/cheat_flows.py`, unpaced autoplay 
   at the same game time for 13.3 s, apart from the first 19 ms, which are faded in (the decoder resumes without its history).
 * The idle title, 4:3 and wide, with fast forward unused: the screenshots at ticks 400, 1200, 1760 and 1800 (paced, `PORT_SEED=1`, 30 Hz) are pixel-identical to the
   build before this task (8 of 8).
+* A soak (`cheat_flows.py ffsoak --speed 6 --frames 40000`, unpaced, mission 1's orders given, then random pad input with START in it, fast forward flipped at random every 200 ticks, cheats switched on and off and used at random every 1,500 ticks): 48,152 frames through the map, the battles, the results and the team menu, 54 activations of fast forward, 12,475 silent ticks and 2,473 shown ones, 9 silent ticks shown after all (a pause request), 3,048 ticks with the key held but not allowed (the pause screen), the game still running at the end, no crash report (123 s, 390 frames/s).
 * `playability_flows.py win` passes.
 
 Not verified: a real keyboard and a real gamepad button held by a person (the key goes through SDL events and the button through SDL's gamepad state, both exercised
