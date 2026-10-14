@@ -74,9 +74,15 @@ def analyse(path: Path, src: Path, inc: Path):
 
 def work_type(body: str):
     """The struct that the module's `_unresolved` takes as its first parameter (None when it is a void*)."""
-    m = re.search(r"\b_unresolved\s*\(\s*(?:const\s+)?(?:struct\s+)?([A-Za-z_]\w*)\s*\*", body)
-    if m and m.group(1) not in ("void", "u8", "char"):
+    m = re.search(r"\b_unresolved\s*\(\s*(?:const\s+)?(?:struct\s+)?([A-Za-z_]\w*)\s*\*\s*([A-Za-z_]\w*)", body)
+    if not m:
+        return None
+    if m.group(1) not in ("void", "u8", "char"):
         return m.group(1)
+    # A byte-pointer parameter (kept for matching, e.g. b059/b143): the work type is the one it is cast to.
+    c = re.search(r"\(\s*(?:struct\s+)?([A-Za-z_]\w*)\s*\*\s*\)\s*" + re.escape(m.group(2)) + r"\b", body[m.end():])
+    if c and c.group(1) not in ("void", "u8", "char", "s8", "u16", "s16", "u32", "s32"):
+        return c.group(1)
     return None
 
 
