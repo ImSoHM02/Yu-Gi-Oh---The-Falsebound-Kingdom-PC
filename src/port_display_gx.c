@@ -77,6 +77,7 @@ static struct {
     int scene;
     int frame;
     int forced;        /* a port_display_hud_force_begin is open */
+    int cursor;        /* inside the game's selection-cursor draw (port_display_hud_cursor_begin) */
     int defer_all;     /* PORT_DEFER_HUD=1: defer the prims of the HUD pass even when nothing is anchored (a test of the deferral) */
 } G = { .anchor = PORT_ANCHOR_TRACK };
 
@@ -495,6 +496,7 @@ static const char* anchor_name(PortAnchor a)
 static int g_parent[MAX_REC];
 static Box g_box[MAX_REC];
 static const void* g_box_caller[MAX_REC];
+static u8 g_box_cursor[MAX_REC]; /* the box is a piece of the selection cursor */
 
 static int uf_find(int i)
 {
@@ -510,6 +512,38 @@ static int cmp_x0(const void* pa, const void* pb)
     float a = g_box[*(const int*)pa].x0, b = g_box[*(const int*)pb].x0;
 
     return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+/*
+ * A piece of the selection cursor (box c) belongs to the window it is on: the one whose prims it overlaps most (when it overlaps none,
+ * the nearest one within the touch margin). It is attached to that window's group and never joins two groups to each other: its
+ * pieces pulse between 16 and 18 units for 7 frames of every 20 and stick out of their window, so in some layouts one comes within
+ * the margin of the window next to its own for a few frames (the REPLENISH and HEALING screens), and as a bridge it made the two
+ * windows one group, wider than 540 units, that was drawn in the middle for those frames.
+ */
+static void attach_cursor(int c, int nbox)
+{
+    int best = -1, j;
+    float best_area = -1.0f, best_gap = 0.0f;
+
+    for (j = 0; j < nbox; j++) {
+        float area, gap;
+
+        if (g_box_cursor[j] || !boxes_touch(&g_box[c], &g_box[j], 2.0f)) {
+            continue;
+        }
+        area = overlap_area(&g_box[c], &g_box[j]);
+        gap = fmaxf(0.0f, fmaxf(g_box[j].x0 - g_box[c].x1, g_box[c].x0 - g_box[j].x1)) +
+              fmaxf(0.0f, fmaxf(g_box[j].y0 - g_box[c].y1, g_box[c].y0 - g_box[j].y1));
+        if (area > best_area || (area == best_area && gap < best_gap)) {
+            best_area = area;
+            best_gap = gap;
+            best = j;
+        }
+    }
+    if (best >= 0) {
+        g_parent[c] = uf_find(best);
+    }
 }
 
 static int g_trace_hud_first = -2, g_trace_hud_last = -2; /* PORT_TRACE_HUD=<frame>[-<last>], or the menu's button */
@@ -692,6 +726,7 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
             g_box[nbox].x0 = prims[i].x0, g_box[nbox].y0 = prims[i].y0;
             g_box[nbox].x1 = prims[i].x1, g_box[nbox].y1 = prims[i].y1;
             g_box_caller[nbox] = prims[i].caller;
+            g_box_cursor[nbox] = prims[i].cursor != 0;
             nbox++;
         }
     }
@@ -719,7 +754,7 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
                 if (b->x0 > a->x1 + 2.0f) {
                     break; /* sorted by x0: nothing further to the right can touch a */
                 }
-                if (boxes_touch(a, b, 2.0f)) {
+                if (!g_box_cursor[order[i]] && !g_box_cursor[order[j]] && boxes_touch(a, b, 2.0f)) {
                     int ra = uf_find(order[i]), rb = uf_find(order[j]);
 
                     if (ra != rb) {
@@ -729,29 +764,41 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
             }
         }
         for (i = 0; i < nbox; i++) {
-            root_to_cluster[i] = -1;
+            if (g_box_cursor[i]) {
+                attach_cursor(i, nbox);
+            }
         }
         for (i = 0; i < nbox; i++) {
-            int r = uf_find(i);
-            Cluster* c;
+            root_to_cluster[i] = -1;
+        }
+        for (j = 0; j < 2; j++) { /* the windows' own prims first, then the pieces of the cursor (they do not change a window's box) */
+            for (i = 0; i < nbox; i++) {
+                int r = uf_find(i);
+                Cluster* c;
 
-            if (root_to_cluster[r] < 0) {
-                if (next_n >= MAX_CLUSTERS) {
+                if (g_box_cursor[i] != j) {
                     continue;
                 }
-                root_to_cluster[r] = next_n;
-                next[next_n].b = g_box[i];
-                next[next_n].n = 1;
-                next[next_n].caller = g_box_caller[i];
-                next_n++;
-                continue;
+                if (root_to_cluster[r] < 0) {
+                    if (next_n >= MAX_CLUSTERS) {
+                        continue;
+                    }
+                    root_to_cluster[r] = next_n;
+                    next[next_n].b = g_box[i];
+                    next[next_n].n = 1;
+                    next[next_n].caller = g_box_caller[i];
+                    next_n++;
+                    continue;
+                }
+                c = &next[root_to_cluster[r]];
+                c->n++;
+                if (j == 0) {
+                    c->b.x0 = fminf(c->b.x0, g_box[i].x0);
+                    c->b.y0 = fminf(c->b.y0, g_box[i].y0);
+                    c->b.x1 = fmaxf(c->b.x1, g_box[i].x1);
+                    c->b.y1 = fmaxf(c->b.y1, g_box[i].y1);
+                }
             }
-            c = &next[root_to_cluster[r]];
-            c->n++;
-            c->b.x0 = fminf(c->b.x0, g_box[i].x0);
-            c->b.y0 = fminf(c->b.y0, g_box[i].y0);
-            c->b.x1 = fmaxf(c->b.x1, g_box[i].x1);
-            c->b.y1 = fmaxf(c->b.y1, g_box[i].y1);
         }
         for (i = 0; i < next_n; i++) {
             int previous = -1;
@@ -791,7 +838,7 @@ void port_display_hud_assign(const PortHudPrim* prims, int n, PortAnchor* out)
 
                 if (c >= 0) {
                     rule = next[c].anchor;
-                    why[i] = "cluster";
+                    why[i] = prims[i].cursor ? "cluster (cursor)" : "cluster";
                 } else {
                     rule = anchor_rule(b, -1);
                     why[i] = "too many clusters";
@@ -993,6 +1040,24 @@ void port_display_hud_force_begin(PortAnchor anchor)
     if (G.active) {
         set_hud_mapping(anchor, anchor == PORT_ANCHOR_CENTER);
     }
+}
+
+/* The game's selection-cursor draw is open (port_widescreen_game.c wraps fn_80026D88): the prims submitted meanwhile are its pieces. */
+void port_display_hud_cursor_begin(void)
+{
+    G.cursor++;
+}
+
+void port_display_hud_cursor_end(void)
+{
+    if (G.cursor > 0) {
+        G.cursor--;
+    }
+}
+
+int port_display_hud_cursor_active(void)
+{
+    return G.cursor > 0;
 }
 
 void port_display_hud_force_end(void)

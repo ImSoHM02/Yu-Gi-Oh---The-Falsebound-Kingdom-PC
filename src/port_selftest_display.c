@@ -354,6 +354,108 @@ static void test_hud_stability(void)
     port_display_gx_frame(0, 0, 1);
 }
 
+/*
+ * The selection cursor (port/docs/display.md, "Anchor changes", cause 4). The base menu's REPLENISH and HEALING screens have a window at the
+ * left edge (the garrison) and one at the right (the supply unit's message) 8 units apart. The cursor's pieces belong to the left window,
+ * stick out of it, and pulse from 16 to 18 units for 7 frames of every 20 (unit_80026718.c fn_80026D88: size 0x10, 0x12 when the frame
+ * counter modulo 20 is above 12). At 18 the piece next to the right window came within the 2 units of the touch margin, so for those 7 frames
+ * the two windows were one group (wider than 540 units: the middle) and everything on the screen jumped, every 20 frames.
+ */
+static PortHudPrim cursor_piece(float x0, float y0, float x1, float y1)
+{
+    PortHudPrim p = prim(x0, y0, x1, y1, 256, 256, 1);
+
+    p.cursor = 1;
+    return p;
+}
+
+static void test_hud_cursor(void)
+{
+    PortHudPrim p[4];
+    PortAnchor a[4];
+    unsigned passes, groups, changes0, changes1, holds;
+    int n, f, pass, ok_anchor, ok_piece, flips_unmarked = 0;
+
+    port_display_gx_frame(0, 1, 1);
+    port_display_set_pass(PORT_PASS_NONE);
+
+    /* the garrison screen: 100 frames, five pulses; then the same with the pieces not marked as the cursor's (what happened before) */
+    for (pass = 0; pass < 2; pass++) {
+        port_display_set_scene(pass == 0 ? 6 : 7); /* a new screen: nothing is remembered */
+        port_display_set_pass(PORT_PASS_HUD);
+        port_display_hud_stats(&passes, &groups, &changes0, &holds);
+        ok_anchor = ok_piece = 1;
+        for (f = 0; f < 100; f++) {
+            int size = f % 20 > 12 ? 18 : 16;
+
+            port_display_set_pass(PORT_PASS_HUD);
+            n = 0;
+            p[n++] = prim(-304, -224, -24, 224, 24, 24, 1); /* 0: the left window (centre -164: left) */
+            p[n++] = prim(-16, -152, 304, 4, 24, 24, 1);    /* 1: the right window (centre 144: right) */
+            p[n++] = cursor_piece(-35, -80 - size / 2, -35 + size, -80 + size / 2); /* 2: the cursor's right piece: -19 or -17 at its right edge */
+            p[2].cursor = pass == 0;
+            port_display_hud_assign(p, n, a);
+            if (pass == 0) {
+                ok_anchor &= a[0] == PORT_ANCHOR_LEFT && a[1] == PORT_ANCHOR_RIGHT;
+                ok_piece &= a[2] == PORT_ANCHOR_LEFT;
+            } else {
+                flips_unmarked += a[0] != PORT_ANCHOR_LEFT || a[1] != PORT_ANCHOR_RIGHT;
+            }
+        }
+        port_display_hud_stats(&passes, &groups, &changes1, &holds);
+        if (pass == 0) {
+            check(ok_anchor, "garrison screen: the left and right windows keep their edges while the cursor's piece pulses next to the right window");
+            check(ok_piece && changes1 == changes0, "and the piece stays with its own window, no group changes its anchor in 100 frames");
+        }
+    }
+    check(flips_unmarked > 0, "(the same piece not marked as the cursor's does join the windows for some frames: the test reproduces the flip)");
+
+    /* the piece touches the right window and overlaps the left one: it goes with the left; touching only: with the one it touches */
+    port_display_set_scene(6);
+    port_display_set_pass(PORT_PASS_HUD);
+    n = 0;
+    p[n++] = prim(-304, -224, -24, 224, 24, 24, 1);
+    p[n++] = prim(-16, -152, 304, 4, 24, 24, 1);
+    p[n++] = cursor_piece(-35, -90, -17, -72);
+    port_display_hud_assign(p, n, a);
+    check(a[2] == a[0] && a[0] == PORT_ANCHOR_LEFT && a[1] == PORT_ANCHOR_RIGHT, "a cursor piece goes with the window it overlaps, not with the one it touches");
+    port_display_set_pass(PORT_PASS_HUD);
+    n = 0;
+    p[n++] = prim(-16, -152, 304, 4, 24, 24, 1);
+    p[n++] = cursor_piece(-35, -90, -17, -72);
+    port_display_hud_assign(p, n, a);
+    check(a[1] == a[0] && a[0] == PORT_ANCHOR_RIGHT, "and with the nearest one it touches when it overlaps none");
+
+    /* the cursor does not move its window's box: a window just inside the middle third stays there when a piece sticks out on the left */
+    for (pass = 0; pass < 2; pass++) {
+        port_display_set_scene(pass == 0 ? 6 : 7);
+        ok_anchor = 1;
+        for (f = 0; f < 10; f++) {
+            port_display_set_pass(PORT_PASS_HUD);
+            n = 0;
+            p[n++] = prim(-210, -40, -1, 40, 24, 24, 1);    /* centre -105.5: the middle (the left third starts at -110) */
+            p[n++] = cursor_piece(-232, -10, -208, 14);     /* sticks out 22 units to the left; with it the box's centre is -116.5 */
+            p[1].cursor = pass == 0;
+            port_display_hud_assign(p, n, a);
+            ok_anchor &= pass == 0 ? (a[0] == PORT_ANCHOR_CENTER && a[1] == PORT_ANCHOR_CENTER) : (a[0] == a[1]);
+        }
+        if (pass == 0) {
+            check(ok_anchor, "a cursor piece sticking out of a window does not change the window's anchor");
+        }
+    }
+
+    /* a piece that touches nothing is a group of its own */
+    port_display_set_scene(6);
+    port_display_set_pass(PORT_PASS_HUD);
+    p[0] = cursor_piece(-300, -10, -282, 8);
+    port_display_hud_assign(p, 1, a);
+    check(a[0] == PORT_ANCHOR_LEFT, "a cursor piece with no window near it is anchored by its own place");
+
+    port_display_set_pass(PORT_PASS_NONE);
+    port_display_set_scene(0);
+    port_display_gx_frame(0, 0, 1);
+}
+
 /* The sub-viewport snap (port_display_snap_viewport): the shadow map's 512x512 pass at framebuffer sizes where Aurora's scale is not exact. */
 static void test_viewport_snap(void)
 {
@@ -391,5 +493,6 @@ int port_selftest_display(void)
     test_settings();
     test_hud_rule();
     test_hud_stability();
+    test_hud_cursor();
     return failures;
 }

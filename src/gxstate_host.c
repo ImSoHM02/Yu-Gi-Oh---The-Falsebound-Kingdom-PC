@@ -175,6 +175,7 @@ static void prim_hud_info(const GfxPrim* prim, PortHudPrim* out, const void* cal
     out->textured = tm;
     out->pos_mtx = (int)((flags >> 4) & 7);
     out->caller = caller;
+    out->cursor = port_display_hud_cursor_active();
     if (type == 7) {
         if (tm) {
             const GfxQuadPrim* r = (const GfxQuadPrim*)prim;
