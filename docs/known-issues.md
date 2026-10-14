@@ -3,6 +3,18 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-14: Blue-Eyes White Dragon's beam is split: the effect around the beam does not aim at the target (user report) - FIXED (2026-10-14), to check on the user's screen
+
+**What happened.** In Blue-Eyes White Dragon's basic attack (b000, b172, b173: the funnel) the purple beam went to the target but the translucent effect around it went off level, not at the target. The user suspected other effects of the same fault.
+
+**Cause and fix** (`effects.md`, "The aim of the effects"). `fx_sqrtf` in the effect library called the CodeWarrior intrinsic `__frsqrte` without a prototype; clang took it for `int __frsqrte()` and the square root came back as infinity, so the pitch
+of every aimed effect (`atan2(len, dy)`) was +-90 degrees whatever the height difference, and the splines that normalise by a length were NaN. `fxlib.h` now declares the intrinsic (GameCube objects unchanged, byte for byte), the module sources are
+compiled with implicit declarations as errors, and the self test checks the root and the aim (it fails without the fix). 109 of the 126 modules in C used the root (list in `effects.md`): the funnel (b000 b162 b163 b172 b173 b181 b182), the beam, wave, swirl, scrmesh,
+streams, rib and rite families, the tails and beam steps of about 60 modules, the spline trails and bolts, the tubes and cones. Not the presentation: 30 fps and 144 fps with frame generation, 4:3 and wide show the same.
+
+**Check on your screen.** Let Blue-Eyes White Dragon attack a monster at another height (a flying target, or from the hill of an arena): the band around the beam should follow the beam to the target. Attacks with trails or a second layer around a beam
+(the tails, spline and wave families; b074 and b086 looked different in the before and after sheets) may look different now, as the console draws them. Not compared with Dolphin at a pitched geometry (see `effects.md`).
+
 ## 2026-10-14: the REPLENISH garrison screen's windows jump between the edges and the middle in widescreen (found by the mouse flows) - FIXED (2026-10-14), to check on the user's screen
 
 **What happened.** In the base menu's REPLENISH and HEALING commands, with `display.aspect = wide` and `display.hud_anchor = edges`, the garrison window and the supply unit's window were drawn at the screen edges for about

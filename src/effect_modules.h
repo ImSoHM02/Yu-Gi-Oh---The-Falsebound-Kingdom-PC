@@ -40,6 +40,12 @@ unsigned port_fx_tex_handle(const void* real);
 void* port_fx_tex_real(unsigned handle);
 unsigned port_fx_tex_bad_count(void);
 
+/* Probes of the effect library's helpers, compiled with the effect flags (effect_probe_gen.c, written by gen_effect_modules.py): the
+ * numbers the host build gives must be the console's. fx_sqrtf is the square root with the frsqrte refinement; fx_beam_aim sets the two
+ * angles (32768 = pi) that aim an effect from point a at point b, from the pitch of the line (needs the root) and its heading. */
+float port_fx_probe_sqrtf(float x);
+void port_fx_probe_aim(const float a[3], const float b[3], int* rx, int* ry);
+
 /* Test hook (port_selftest.c): while set, every module that is loaded is the stub, whatever the settings say. */
 extern int g_port_effects_force_stub;
 
