@@ -14,6 +14,7 @@
 
 #include <game/camera.h>
 #include <game/math.h>
+#include <game/unit_80026718.h>
 
 #include "port_display_gx.h"
 
@@ -66,4 +67,19 @@ int port_on_screen_wide(Vec* center, f32 radius)
         }
     }
     return 0;
+}
+
+/*
+ * The selection cursor (fn_80026D88 in unit_80026718.c: two square pieces just outside the selected rectangle, 16 units, 18 for 7 frames
+ * of every 20). port/CMakeLists.txt compiles unit_80026718.c with the definition renamed to port_hud_cursor_orig; this is the function
+ * every caller reaches. The display layer needs to know which prims are the cursor's: they stick out of their window and must never
+ * make two windows one group (port/docs/display.md, "Anchor changes", cause 4).
+ */
+void port_hud_cursor_orig(int mode, int x, int y, int w, int h, u8 alpha);
+
+void fn_80026D88(int mode, int x, int y, int w, int h, u8 alpha)
+{
+    port_display_hud_cursor_begin();
+    port_hud_cursor_orig(mode, x, y, w, h, alpha);
+    port_display_hud_cursor_end();
 }

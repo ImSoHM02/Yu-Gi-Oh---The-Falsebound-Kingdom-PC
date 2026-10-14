@@ -1332,20 +1332,6 @@ def build_facility(g, facility_slot, tile):
     g.wait(100)
 
 
-def settled_at(g, sx, sy, frames, idx):
-    """Like at(), but only when the HUD's anchor of the window `idx` (manch) has been stable and not centre for two frames: on some wide-screen
-    screens (the REPLENISH garrison list: two windows whose groups merge for a few frames about every 20) the HUD itself flips between the edge and the
-    middle, and a pointer placed for one state is not where the other draws the window (docs: mouse.md, "Not done")."""
-    prev = None
-    for _ in range(200):
-        a = manch(g.state)[idx]
-        if a != 0 and prev == a:
-            break
-        prev = a
-        g.step('')
-    return at(g, sx, sy, frames, anchor=manch(g.state)[idx])
-
-
 def flow_facility2(args):
     """REPLENISH and HEALING (the base menu's commands 2 and 4, enabled once the facilities 7 and 4 are built): both are built from the mission 2 save
     with the mouse, the free cursor waits until they are done, and their screens (the garrison, the unit's monsters, the rows, the questions) are walked."""
@@ -1355,13 +1341,13 @@ def flow_facility2(args):
         mouse_load_to_map(g)
         mouse_open_base_menu(g)
         w = mwin(g.state)
-        settled_at(g, w[0] + 8 + 60, w[1] + 8 + 28 * 1 + 14, 12, 0)
+        at(g, w[0] + 8 + 60, w[1] + 8 + 28 * 1 + 14, 12, anchor=manch(g.state)[0])
         g.click(1, hold=2)
         g.wait_until(lambda s: s.map_phase == 0x14 and mwin(s)[7] == 0, what='the build window', max_frames=200)
         g.wait(60)
         build_facility(g, 6, 0)                                                  # facility 7 (REPLENISH) in the first slot
         w = mwin(g.state)
-        settled_at(g, w[0] + 8 + 60, w[1] + 8 + 28 * 1 + 14, 12, 0)
+        at(g, w[0] + 8 + 60, w[1] + 8 + 28 * 1 + 14, 12, anchor=manch(g.state)[0])
         g.click(1, hold=2)
         g.wait_until(lambda s: s.map_phase == 0x14 and mwin(s)[7] == 0, what='the build window', max_frames=200)
         g.wait(60)
@@ -1376,15 +1362,23 @@ def flow_facility2(args):
         for kind, name, first in ((2, 'REPLENISH', 0x1E), (4, 'HEALING', 0x32)):
             g.wait(120)
             w = mwin(g.state)
-            settled_at(g, w[0] + 8 + 60, w[1] + 8 + 28 * kind + 14, 12, 0)
+            at(g, w[0] + 8 + 60, w[1] + 8 + 28 * kind + 14, 12, anchor=manch(g.state)[0])
             g.click(1, hold=2)
             s = g.wait_until(lambda s: s.map_phase == first and mwin(s)[7] == 0, what='%s: the garrison' % name, max_frames=200)
             g.wait(60)
             check(s.map_phase == first, '%s: a click on the command (enabled by the built facility) opens the garrison list (phase %x)' % (name, s.map_phase))
             shot(g, 'fac2_%d_%s.png' % (kind, name))
+            # the HUD keeps both windows where they are: the cursor's pulse (7 frames of every 20) used to make the garrison and the supply unit's window one group, drawn
+            # in the middle for those frames (display.md, "Anchor changes", cause 4); 45 frames cover two pulses
+            seen = set()
+            for _ in range(45):
+                g.step('')
+                seen.add(manch(g.state)[:3])
+            check(len(seen) == 1 and ('wide' not in args or all(a != 0 for a in next(iter(seen)))),
+                  '%s: the windows keep their anchors for 45 frames, at the screen edges in a wide window (%s)' % (name, sorted(seen)))
             # the garrison: click the first unit
             w = mwin(g.state)
-            settled_at(g, w[2] + 0xF + 30, w[3] + 0x62 + 22, 8, 1)
+            at(g, w[2] + 0xF + 30, w[3] + 0x62 + 22, 8, anchor=manch(g.state)[1])
             g.click(1, hold=2)
             s = g.wait_until(lambda s: s.map_phase == first + 1 and mwin(s)[7] == 0, what='%s: the unit\'s monsters' % name, max_frames=200)
             g.wait(60)
@@ -1392,7 +1386,7 @@ def flow_facility2(args):
             shot(g, 'fac2_%d_%s_monsters.png' % (kind, name))
             w = mwin(g.state)
             for tile in (2, 0, 1):
-                settled_at(g, w[2] + tile * 0x57 + 0xF + 38, w[3] + w[4] - 0x74 + 38, 2, 1)
+                at(g, w[2] + tile * 0x57 + 0xF + 38, w[3] + w[4] - 0x74 + 38, 2, anchor=manch(g.state)[1])
                 s = g.wait(14)
                 check(s.ints('mwin')[9] == tile, '%s: the pointer over monster tile %d selects it (%d)' % (name, tile, s.ints('mwin')[9]))
             if kind == 2:
@@ -1402,7 +1396,7 @@ def flow_facility2(args):
                 shot(g, 'fac2_%d_%s_rows.png' % (kind, name))
                 w = mwin(g.state)
                 for row in (2, 1, 0):
-                    settled_at(g, w[2] + 8 + 100, w[3] + 0xD6 + row * 28 + 14, 2, 1)
+                    at(g, w[2] + 8 + 100, w[3] + 0xD6 + row * 28 + 14, 2, anchor=manch(g.state)[1])
                     s = g.wait(14)
                     check(s.ints('mwin')[8] == row, 'REPLENISH: the pointer over item row %d selects it (%d)' % (row, s.ints('mwin')[8]))
             # back out to the commands: right clicks

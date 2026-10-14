@@ -112,7 +112,8 @@ at the height's scale), and squares stay square.
    (< -110, hysteresis to -80 for a window that already sits left) `left`, in the right third `right`, else `center`; a cluster wider
    than 540 units is `center`.
    Exceptions (2026-10-11, "Anchor changes" below): a prim drawn over a 3D object (the battle's target markers) is `track` and in no group, and an anchor
-   change is drawn only when the rule gives it two frames in a row.
+   change is drawn only when the rule gives it two frames in a row. A piece of the selection cursor (2026-10-14) goes with the window it is on, adds nothing to
+   that window's box and never joins two windows.
 4. **Per-screen overrides.** The card menu (scenes 1 and 2: the team editor puts 3D previews of monsters into its frames, placed
    for 4:3 by a camera the HUD cannot move) and the story and event scenes (5: portrait frame, text and picture belong together)
    are always `center`. `display.hud_anchor = center` makes every scene `center`.
@@ -126,7 +127,7 @@ the clusters of the previous frame had the same problem while a window slides in
 ### Anchor changes (2026-10-11): why parts of the HUD jumped sideways, and what keeps them still
 
 The user saw parts of the 2D interface jitter sideways in battles and menus (16:9, `hud_anchor = edges`, `graphics.fps = 144`). Three causes were found and
-fixed; the first is the one that made it constant.
+fixed; the first is the one that made it constant. A fourth, found later in the garrison screens, is below.
 
 1. **Frame generation interpolated between two anchors** (only above 30 frames per second). The HUD layer sends one orthographic projection per anchor
    change in the HUD pass (left, centre and right differ only in the x translation, `+-(1 - a)`). Frame generation pairs a tick's projection writes with the
@@ -154,6 +155,31 @@ fixed; the first is the one that made it constant.
    new screen) is drawn one frame (33 ms) later; a prim with no match takes the rule at once; the memory is cleared when the scene changes. The hysteresis of
    the rule (-110 / -80) now compares with the groups of the previous HUD pass instead of the previous deferred batch (the same while a pass is one batch).
    A first version held prims one by one and tore sliding menu entries (some letters held, some not); the decision is per group for that reason.
+
+4. **The selection cursor bridged two windows** (at every rate; the map's REPLENISH and HEALING garrison screens; found by the mouse flows, fixed 2026-10-14). The
+   garrison screen has a window at the left edge (the base and its tiles, box (-307,-224)-(70,224)) and one at the right (the supply unit's message, (-16,-152)-(304,4)),
+   8 units apart. The tile cursor (`fn_80026D88`) draws two square pieces just outside the selected rectangle, 16 units, or 18 on the frames where the frame counter
+   modulo 20 is above 12 (7 of every 20; `docs/game-engine.md`, 2.4). The right piece reaches x = -19 at 16 and -17 at 18, and the right window's frame starts at -16: at
+   18 it came within the 2 units of touch margin. The two windows became one group of 541 prims, 613 units wide (more than 540: `center`), so for those 7 frames (and one more
+   for the frame of patience, which holds a group for one frame only) everything on the screen, windows, text, tiles and the unit's picture, was drawn in the middle and
+   then at the edges again, every 20 frames. `PORT_TRACE_HUD=<frame>-<last>` showed it: the prim lists of two frames differ only in the pieces' boxes (`fn_80026D88`
+   callers, 16 -> 18 units); `PORT_TRACE_HUD_ANCHOR` showed the merged group. The mouse's hit tests follow the last drawn frame, so a click right after a flip landed on
+   the other state's window (the `facility2` flow had to wait for a settled anchor, `settled_at`, which is gone now).
+   **Fix:** the display layer knows which prims are the cursor's. `port/CMakeLists.txt` compiles `unit_80026718.c` with the definition renamed to
+   `port_hud_cursor_orig`, and the one function every caller reaches, `fn_80026D88` in `port_widescreen_game.c`, brackets the original with
+   `port_display_hud_cursor_begin/_end`; the prims submitted in between carry `PortHudPrim.cursor` (set in `gxstate_host.c`, `prim_hud_info`). `port_display_hud_assign`
+   keeps those boxes out of the touch sweep, then attaches each to the window it overlaps most (the nearest one within the margin when it overlaps none, a group of its own
+   when it touches nothing: `attach_cursor`), so a piece never joins two windows, and leaves it out of its window's box (the pulse moved the box's edge by 2 units and the
+   box's centre feeds the thirds rule). No decomp source changed. A first version gave every window an identity and joined two established windows only after 12 frames of
+   contact: it fixed this screen but changed 484 passes elsewhere (the title menu's letters and sliding words, the map's sliding windows, battle panels: they re-touch while
+   they animate and tore for 12 frames), so it was dropped; the cursor is the one decoration known to pulse into a neighbour.
+   Measured with 60 consecutive captures per screen (16:9, 1600x900; contact sheets in `%LOCALAPPDATA%/Temp/ps/reference/hudflip_review/`, not in the repository): before,
+   the garrison windows stood at the edges in 36 frames, in the middle in 21 and in the one-frame hold in 3 (the `manch` state of the autoplay line), and 6 of the 59 changes
+   between captures moved more than 5 percent of the pixels (up to 41 percent); after, all 60 frames at the edges and no change above 0.1 percent, for REPLENISH and for HEALING.
+   Nothing else moved: a hash of every prim's anchor in every HUD pass of 13 mouse flows (title, hub, map and its base menu, unit list, pause, info, build window, trader,
+   Team Make Up, challenge mode with its battle, battle camera and INFO; 27,686 passes at 16:9 outside `facility2`) is identical with and without the fix; in
+   `facility2` the passes differ only from the first frame of the REPLENISH list on. 4:3 and `stretch` do not run the grouping at all (the deferral is off), so they cannot change; the flows' 4:3 screenshots
+   differ from run to run by capture timing even with one build.
 
 Measured in the seven mouse flows (map, menus, order, capture, hub, menus2, info) plus the challenge flow, 16:9, with `PORT_TRACE_HUD_ANCHOR=1`: anchor changes that
 went back within 3 frames on an overlapping box: 3 before, 0 after (`flipbacks.py`); what is left are single changes (a menu entry sliding across a third, a
@@ -272,6 +298,9 @@ scenes, Alt+Enter and START): 281 pass, 0 fail. The anchor stability work (2026-
 marker touching a panel, a marker sweeping across all thirds for 60 frames with no anchor change, an icon blinking at a window's edge, windows that touch for one
 frame, a window sliding into the middle, a window moving elsewhere, the HUD projections known to frame generation): 789 pass with an empty settings file, 790
 with a copy of the user's (windowed), 0 fail.
+The cursor fix (2026-10-14) added 7 (`test_hud_cursor`: the garrison screen's pulse over 100 frames, the same pulse without the cursor mark reproducing the flip, a piece goes
+with the window it overlaps and with the nearest one it touches, a piece sticking out of a window does not move the window's anchor, a lone piece): 1,292 pass with an empty settings file
+(1,285 before), 0 fail.
 
 ## Checks that were run
 
@@ -310,6 +339,6 @@ with a copy of the user's (windowed), 0 fail.
 ## Files
 
 `port/src/port_settings.c/.h` (store), `port_display.c/.h` (window, modes, events, script), `port_display_gx.c/.h` (projection
-hook, HUD rule), `port_widescreen_game.c` (culling), `port/include/port_hud_barrier.h`, `gxstate_host.c` (deferral),
+hook, HUD rule), `port_widescreen_game.c` (culling, the selection-cursor bracket), `port/include/port_hud_barrier.h`, `gxstate_host.c` (deferral),
 `port/include/dolphin/gx.h` and `port_gx3d.h` (shims, barriers), `port_selftest_display.c`, `port_input.c` (`port_PADRead`,
 scripted pad), `crash_handler.c` (`port_symbol_name`, `port_stack_addresses`).

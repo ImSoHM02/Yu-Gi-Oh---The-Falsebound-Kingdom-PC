@@ -59,7 +59,15 @@ typedef struct PortHudPrim {
     int pos_mtx;          /* position matrix index (0 view, 1 identity, 2 flipped) */
     const void* caller;   /* return address of the draw call */
     int track;            /* drawn over a 3D object (a battle target marker): follows the 3D view (TRACK), never in a group */
+    int cursor;           /* a piece of the selection cursor (fn_80026D88): it joins the window it is on and never joins two windows */
 } PortHudPrim;
+
+/* Brackets around the game's selection-cursor draw (port_widescreen_game.c): the prims submitted in between are pieces of the cursor.
+ * Its pieces pulse (16 or 18 units, 7 frames of 20) and stick out of their window, so they may touch a neighbouring window for a few
+ * frames: they must not make two windows one group (display.md, "Anchor changes", cause 4). */
+void port_display_hud_cursor_begin(void);
+void port_display_hud_cursor_end(void);
+int port_display_hud_cursor_active(void);
 
 /* Called around fn_800A0C3C for every prim drawn at once in a pass (anchoring applies to the HUD pass; the others are traced). */
 void port_display_hud_prim_begin(const PortHudPrim* prim);

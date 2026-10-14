@@ -118,6 +118,9 @@ set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/controller.c"
 # The map scene asks fn_8002CD8C whether a unit is in view before it draws its marker; the test knows only the 4:3 picture.
 # The redirected version (port/src/port_widescreen_game.c) widens its x limit on a widescreen display.
 set_source_files_properties("${DECOMP_ROOT}/src/game/unit_800060C8.c" PROPERTIES COMPILE_DEFINITIONS "fn_8002CD8C=port_on_screen_wide")
+# The selection cursor (fn_80026D88) is drawn by the wrapper in port/src/port_widescreen_game.c, which tells the display layer that the
+# prims it submits are the cursor's (they must not join two HUD windows into one group; port/docs/display.md, "Anchor changes").
+set_source_files_properties("${DECOMP_ROOT}/src/game/unit_80026718.c" PROPERTIES COMPILE_DEFINITIONS "fn_80026D88=port_hud_cursor_orig")
 # tobj.c asks for the inverse of the current camera's view only when it builds a shadow receiver's texture matrix (TEX_COORD_SHADOW).
 # The redirected version (port/src/port_shadow_gx.c) marks the load that follows as a shadow matrix, which frame generation interpolates
 # with the shadow pass (port/docs/frame-rate.md, "Shadows").
