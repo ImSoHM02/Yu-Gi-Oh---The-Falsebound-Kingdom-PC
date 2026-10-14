@@ -217,6 +217,20 @@ if (MSVC)
 else ()
   target_compile_options(decomp_effects PRIVATE -Wno-int-conversion "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/include/port_effect_prelude.h\"")
 endif ()
+# A call to a function with no prototype is an error in the effect modules (port rule 1). decomp_env silences the warning for the rest of
+# the decomp, but in an effect body an implicit `int __frsqrte()` made fx_sqrtf return infinity on the host and every effect that aims
+# from it (the funnel and beam families, the tails, the bolts) pointed level instead of at its target (port/docs/effects.md, "The
+# aim of the effects"). The source-file option comes after decomp_env's -Wno-implicit-function-declaration, so it wins. (Only the module
+# wrappers: effect_layout_asserts.c includes fxlib.h without the game declarations and never emits the inline bodies.)
+set(EFFECT_MODULE_WRAPPERS ${PORT_EFFECT_WRAPPERS})
+list(FILTER EFFECT_MODULE_WRAPPERS EXCLUDE REGEX "effect_layout_asserts\\.c$")
+if (MSVC)
+  set_source_files_properties(${EFFECT_MODULE_WRAPPERS}
+                              PROPERTIES COMPILE_OPTIONS "/clang:-Werror=implicit-function-declaration")
+else ()
+  set_source_files_properties(${EFFECT_MODULE_WRAPPERS}
+                              PROPERTIES COMPILE_OPTIONS "-Werror=implicit-function-declaration")
+endif ()
 
 # ---------------------------------------------------------------------------
 # Port-side glue and tests

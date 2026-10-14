@@ -8,6 +8,8 @@
  *   PORT_FX_GALLERY_ARGS=<b>,<c> the two target masks passed as arg_b and arg_c (hex; bit side * 8 + monster; default 100,1)
  *   PORT_FX_GALLERY_ARG=<n>      the creation argument (the effect variant, default 0)
  *   PORT_FX_GALLERY_MAX=<n>      most game frames one module may run (default 400)
+ *   PORT_FX_GALLERY_AFTER=<n>    game frames the battle scene must have run before the first start (default 240; 66 starts at the
+ *                                same battle tick as the console comparison's code cave, `--effect-after 60`)
  *   PORT_FX_GALLERY_HUDCAM=1     start the module with the HUD camera selected, as the gallery did until 2026-10-14 (shows the
  *                                camera-shake modules' "camera below the ground": a harness mistake, effects.md "Camera shake modules")
  *
@@ -36,7 +38,7 @@ static const char* gallery_dir;
 static int next_module; /* index into the list */
 static int list_count;
 static const PortEffectModule* list[256];
-static int arg_b = 0x100, arg_c = 0x1, arg_create, max_frames = 400;
+static int arg_b = 0x100, arg_c = 0x1, arg_create, max_frames = 400, start_after = 240;
 static int scene3_since = -1;
 
 static int running_slot = -1;
@@ -80,6 +82,9 @@ static void gallery_init(void)
     if ((v = getenv("PORT_FX_GALLERY_MAX")) != NULL) {
         max_frames = atoi(v);
     }
+    if ((v = getenv("PORT_FX_GALLERY_AFTER")) != NULL) {
+        start_after = atoi(v);
+    }
     printf("[fxgallery] %d modules, first %d, masks b=%X c=%X, create argument %d, into %s\n", list_count, next_module, arg_b, arg_c,
            arg_create, gallery_dir);
 }
@@ -115,7 +120,7 @@ void port_fx_gallery_frame(int frame, int scene)
         }
         return;
     }
-    if (next_module >= list_count || frame - scene3_since < 240 || fn_800A87E4(-1, -1) != 0) {
+    if (next_module >= list_count || frame - scene3_since < start_after || fn_800A87E4(-1, -1) != 0) {
         return;
     }
     {
