@@ -19,6 +19,7 @@ extern "C" {
 extern "C" {
 #include <game/sound_if.h>
 #include <sound/driver.h>
+int fn_800DC138(int lo, int hi); /* sound/unit_800DAF34.cpp: random number in [lo, hi] */
 BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio);
 }
 
@@ -810,6 +811,21 @@ void test_dsp_timing_equivalence()
           "the timing-only path and the audio path move 400 random voices (ADPCM, PCM16, PCM8, loops, ratios 0.06 to 4, ramps) identically, frame by frame");
 }
 
+/* The driver's random range (fn_800DC138, sound/unit_800DAF34.cpp) takes the remainder of the next random number by
+ * (hi - lo) + 1, which is zero for hi = lo - 1. On the console the Gekko's divw does not trap there (the remainder is the
+ * dividend, so the result is lo + the raw number); the PC build goes through GAME_MOD (include/game/gdiv.h, port_selftest_div.c)
+ * and must return the same instead of crashing. */
+void test_random_range()
+{
+    int a = fn_800DC138(5, 4);       /* divisor 0 */
+    int b = fn_800DC138(0, 9);       /* ordinary range */
+    int c = fn_800DC138(7, 7);       /* divisor 1 */
+    int d = fn_800DC138(-4, -5);     /* divisor 0, negative low end */
+    check(a >= 5 && a <= 5 + 0x7FFF, "the driver's random range with hi = lo - 1 (divisor 0): lo + the raw number, no trap");
+    check(b >= 0 && b <= 9 && c == 7, "and ordinary ranges still stay inside [lo, hi]");
+    check(d >= -4 && d <= -4 + 0x7FFF, "a zero divisor with a negative low end");
+}
+
 } // namespace
 
 extern "C" int port_selftest_snd(void)
@@ -837,5 +853,6 @@ extern "C" int port_selftest_snd(void)
     test_driver();
     test_shutdown_restart(); /* the title jingle's streams play until here; the next test wants a quiet driver */
     test_battle_banks();
+    test_random_range();
     return failures;
 }

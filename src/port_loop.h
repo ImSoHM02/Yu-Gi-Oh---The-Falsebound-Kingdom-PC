@@ -82,6 +82,8 @@ int port_selftest_files(void);
 int port_selftest_tables(void);
 /* The camera stack's light save and restore (port_selftest_lights.c); returns the failure count. */
 int port_selftest_lights(void);
+/* The guarded integer divisions (GAME_DIV / FX_DIV against divw's results for a zero divisor; port_selftest_div.c); returns the failure count. */
+int port_selftest_div(void);
 /* The mod loader: rules, synthetic mods, load order, record patches and the game's loader against the disc (port_selftest_mods.c). */
 int port_selftest_mods(void);
 /* Data mods (stage 2): the TOML reader, the table field engine, text overrides, scan, merge and the dump round trip (port_selftest_moddata.c). */
