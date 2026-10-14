@@ -3,6 +3,7 @@
  * build generated, the size of every module's work struct against the 0x8000-byte slot, a scripted effect through
  * the loader (z310, the black fade), and a start / tick / stop of every module in a private, canary-filled work area.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -392,6 +393,59 @@ static void test_tex_handles(void)
     check(port_fx_tex_real(ha + 1) == NULL && port_fx_tex_real(0x7FFFFFF0u) == NULL, "texture handles: a number that was never issued is NULL");
 }
 
+/* ---- the library's square root and aim (2026-10-14) ------------------------------------------------------------------- */
+
+/*
+ * fx_sqrtf calls the CodeWarrior intrinsic __frsqrte. Until 2026-10-14 fxlib.h had no prototype for it, clang assumed `int __frsqrte()`,
+ * read the result from the wrong register and fx_sqrtf returned infinity: every effect that aims at its target through the angle
+ * atan2(sqrt(dx*dx + dz*dz), dy) got a pitch of exactly 90 degrees (the funnel's mesh and the beam families' outer shells went level
+ * while their guide line went to the target), and the splines that normalise by a length were NaN. The compile now refuses implicit
+ * declarations in the module sources (CMakeLists.txt); this checks the numbers.
+ */
+static void test_library_sqrt_and_aim(void)
+{
+    static const float tests[][6] = {
+        /* a (x y z), b (x y z): level, pitched down, pitched up, steep, straight up, diagonal */
+        { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 100.0f },
+        { 0.0f, 0.0f, 0.0f, 0.0f, -10.0f, 100.0f },
+        { 5.0f, 2.0f, -3.0f, -40.0f, 30.0f, -90.0f },
+        { 0.0f, 0.0f, 0.0f, 3.0f, -60.0f, 4.0f },
+        { 1.0f, 1.0f, 1.0f, 1.0f, 50.0f, 1.0f },
+        { -12.0f, 8.0f, 20.0f, 33.0f, -5.0f, -41.0f },
+    };
+    const double pi = 3.14159265358979323846;
+    int ok_sqrt, ok_aim = 1, i, pitched = 0;
+    float r25 = port_fx_probe_sqrtf(25.0f), r2 = port_fx_probe_sqrtf(2.0f), r1e6 = port_fx_probe_sqrtf(1.0e6f);
+    float r0 = port_fx_probe_sqrtf(0.0f), rneg = port_fx_probe_sqrtf(-4.0f);
+
+    ok_sqrt = fabs(r25 - 5.0) < 1e-4 && fabs(r2 - 1.4142135623730951) < 1e-5 && fabs(r1e6 - 1000.0) < 1e-2 && r0 == 0.0f &&
+              rneg == -4.0f;
+    if (!ok_sqrt) {
+        printf("[selftest]   fx_sqrtf(25) = %g, (2) = %.7g, (1e6) = %g, (0) = %g, (-4) = %g\n", r25, r2, r1e6, r0, rneg);
+    }
+    check(ok_sqrt, "effect library: fx_sqrtf is the square root (it returned infinity while __frsqrte had no prototype)");
+    for (i = 0; i < (int)(sizeof(tests) / sizeof(tests[0])); i++) {
+        const float* t = tests[i];
+        double dx = (double)t[3] - t[0], dy = (double)t[4] - t[1], dz = (double)t[5] - t[2];
+        double len = sqrt(dx * dx + dz * dz);
+        int rx = -1, ry = -1, ex, ey;
+
+        /* fx_atan2(y, x) is atan2 with x == 0 answered as +-pi/2: pitch = atan2(len, dy), heading = atan2(dx, dz) */
+        ex = (int)(32768.0 * (dy == 0.0 ? pi / 2 : atan2(len, dy)) / pi);
+        ey = (int)(32768.0 * (dz == 0.0 ? (dx >= 0.0 ? pi / 2 : -pi / 2) : atan2(dx, dz)) / pi);
+        port_fx_probe_aim(t, t + 3, &rx, &ry);
+        if (abs(rx - ex) > 2 || abs(ry - ey) > 2) {
+            ok_aim = 0;
+            printf("[selftest]   aim case %d: rx %d (expected %d), ry %d (expected %d)\n", i, rx, ex, ry, ey);
+        }
+        if (dy != 0.0 && rx != 16384) {
+            pitched++;
+        }
+    }
+    check(ok_aim && pitched == 5,
+          "effect library: fx_beam_aim gives the pitch and heading of a line (a pitched line no longer comes out level)");
+}
+
 /* ---- the game's side of the work area -------------------------------------------------------------------------------- */
 
 static void test_work_areas(void)
@@ -423,6 +477,7 @@ int port_selftest_effects(void)
     test_table();
     test_tex_handles();
     test_work_areas();
+    test_library_sqrt_and_aim();
     test_loader_fade();
     test_every_module();
     return failures;

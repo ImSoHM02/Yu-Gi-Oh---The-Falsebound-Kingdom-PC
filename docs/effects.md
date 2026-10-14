@@ -19,7 +19,7 @@ verified").
 | `--effects c\|stub`, `PORT_EFFECTS=c\|stub`, `--set effects.mode=stub`, Enhancements tab "Battle effects" | the decompiled modules (default) or the stub for every module. Applies to the next module load (a module is chosen when `fn_800A90AC` loads it) |
 | `PORT_EFFECT_STUB=b032,z061` | those modules fall back to the stub (bisecting) |
 | `PORT_TRACE_EFFECTS=1` (Developer tab "Effect modules"; `2` adds every tick) | one line per module load and unload, effect start (slot, module, `C` or `stub`, arguments, result, and the camera state the start saw) and end (entry calls), with the game frame: `[effects] f2582 start slot 3 b062 (b062) arg 0 b 0x2 c 0x400 -> 0 (camera slot 0, stack 0, model camera -1)`. A module that starts with another camera than the 3D one selected prints one `warning` line (see "Camera shake modules") |
-| `PORT_FX_GALLERY=<dir>` | developer tool, `port_fx_gallery.c`: runs the modules one by one inside a battle (use the battle demo, `PORT_SEED=<n> PORT_TURBO=1 --frames 150000`), takes three shots each (12, 30 and 60 frames after the start) into `<dir>/<module>_<n>.png` and prints one `[fxgallery]` line per module. `PORT_FX_GALLERY_MODS=b012,z310`, `_FIRST=<n>`, `_ARGS=<b>,<c>` (hex target masks, bit `side * 8 + monster`, default `100,1`), `_ARG=<n>`, `_MAX=<frames>`, `_HUDCAM=1` (start the module with the HUD camera selected, the way the gallery did until 2026-10-14: reproduces the "camera below the ground" of the camera-shake modules) |
+| `PORT_FX_GALLERY=<dir>` | developer tool, `port_fx_gallery.c`: runs the modules one by one inside a battle (use the battle demo, `PORT_SEED=<n> PORT_TURBO=1 --frames 150000`), takes three shots each (12, 30 and 60 frames after the start) into `<dir>/<module>_<n>.png` and prints one `[fxgallery]` line per module. `PORT_FX_GALLERY_MODS=b012,z310`, `_FIRST=<n>`, `_ARGS=<b>,<c>` (hex target masks, bit `side * 8 + monster`, default `100,1`), `_ARG=<n>`, `_MAX=<frames>`, `_AFTER=<n>` (game frames the battle scene runs before the first start, default 240), `_HUDCAM=1` (start the module with the HUD camera selected, the way the gallery did until 2026-10-14: reproduces the "camera below the ground" of the camera-shake modules) |
 | `PORT_FX_FORCE_B=<n>` | developer tool (`effect_module_host.c`): every monster's basic attack (kind 0) runs the code of module `b<n>`, started by the battle's own code in its own context (target masks, camera, timing). The way to look at one module in a natural battle: `PORT_SEED=5 PORT_FX_FORCE_B=111`, first attack at game frame 2300 |
 
 ## Design
@@ -427,3 +427,49 @@ the battle waits for the effect it started, so a natural attack does not move th
 selected, ticks it in the 3D pass and requires that the 3D camera got the HUD camera's pose (so the check can fail). b160 is not in the run to the end: with no battle behind it `fx_cbolts_step`'s `(rand() >> 4) % n` has
 `n == 0` (both ends of a bolt at the same point: `fn_800ACE40` finds no handle) and traps on the host, where the console's `divw` by zero does not trap. It does not happen with valid handles (the gallery ran b160 in a battle),
 but it is a divide that would crash the PC build if a bolt's ends ever coincided.
+
+## The aim of the effects (2026-10-14): `fx_sqrtf` returned infinity (user report: Blue-Eyes White Dragon's beam)
+
+**Report.** Blue-Eyes White Dragon's beam attack was split in two: the main beam in the middle aimed at the target, but the effect around the beam went off in a straight line. Blue-Eyes White Dragon is monsters 0, 172 and 173
+(text 183 + id: "Blue-Eyes White Dragon (Azrael)", "(Ibris)", "(Djibril)"; base 3000/2500); their basic attack is the funnel modules **b000, b172 and b173** (one source, `src/effect/lib/funnel/`, the three differ in nothing but the name:
+`fx_fn_update` and `fx_fn_update2`).
+
+**What the funnel is.** `fx_fn_update` builds the effect's aim from the two attachment points (`pitch rx = atan2(sqrt(dx*dx + dz*dz), dy)`, `heading ry = atan2(dx, dz)`, `docs/game-engine.md` 3.7 "Aim") and keeps the matrix of the effect, which is
+used by the mesh band (`fx_fnband_draw`) and the two ring fans (`fx_rings2_draw`); the guide line (`fx_funnel_line` / `fx_fnline_draw`: the purple beam), the helices and the lattice are world-space points. So the beam went to the target
+while the mesh around it, drawn through the aim matrix, did not.
+
+**Cause.** `fx_sqrtf` (`include/effect/lib/fxlib.h`, the refined `sqrtf` of the original) calls the CodeWarrior intrinsic `__frsqrte`, which the effect library never declared (`src/game/math.c` declares it for itself). The effect build
+ignores implicit declarations (`decomp_env`, `/clang:-Wno-implicit-function-declaration`), so clang assumed `int __frsqrte()`: the argument went in a register the callee does not read as a double argument and the result was taken from eax. `fx_sqrtf` returned
+infinity (`-inf` in a later build: it is whatever the register holds), `len` was infinite, and `atan2(len, dy)` gave exactly +-pi/2: **the pitch of every aim was +-90 degrees, whatever the height difference of the two monsters** (the heading is
+independent of the root and was right). The splines that normalise by a length (`fx_spline3`) got `inf / inf = NaN`. The error is there at 30 fps and at 144 with frame generation, in 4:3 and in wide: it is the effect's own numbers (checked: `PORT_FX_FORCE_B=0`
+at `--aspect wide --fps 120` shows the same thing in the in-between frames, sheet 06).
+
+**How it was found.** A temporary trace in `fx_fn_update` (not kept) printed `d (1.069 -5.668 -121.025) len inf at2 1.57080` for a real b000 start. The original asm (`build/GYFEA4/b000/asm/effect/b000.s` 0x2334: `frsqrte`, three Newton steps, then `bl atan2`) shows the console
+does take the pitch. With a debug hook that raised the target by 60 units the symptom was exact: the beam line went diagonally to the target and the mesh band stayed level next to it (sheet 01, rows "all_before" and "all_after"; sheet 05 shows each part alone).
+In the demo's own geometry (joint 0 of each monster, near the ground: the pitch is 0.6 to 6.5 degrees off level over ten target pairs of arena 1) the difference is small (sheets 02 to 04); it grows with the height difference of the two joints, which a big or flying monster has.
+
+**Fix** (commit `03970188` and the next). (1) `fxlib.h`: `extern f64 __frsqrte(f64 x);` (the GameCube objects are byte-identical: all 486 `.o` files of `ninja`, the 233 modules included, compared with a build without the line; `233 files OK`, `main.dol: OK`,
+objdiff report unchanged). (2) The module wrappers compile with `-Werror=implicit-function-declaration` (`port/CMakeLists.txt`, a source-file option that comes after `decomp_env`'s `-Wno-...`), so a body that calls a function without a prototype fails to build instead of
+returning garbage: a scan of all 126 modules with that warning found `__frsqrte` (in `fxlib.h`) and nothing else; `src/game` and `src/sysdolphin` have no implicit declaration either (`compile_survey.py --warn implicit-function-declaration`).
+`effect_layout_asserts.c` is excluded (it includes `fxlib.h` without the game declarations and never emits the inline bodies). (3) Self test (`port_selftest_effects.c`, `test_library_sqrt_and_aim`, 2 checks) on a generated probe unit
+(`effect_probe_gen.c`, `gen_effect_modules.py`: `port_fx_probe_sqrtf`, `port_fx_probe_aim`, compiled with the effect flags): `fx_sqrtf` of 25, 2, 1e6, 0 and -4, and `fx_beam_aim` for six lines (level, pitched down, pitched up, steep, straight up, diagonal) against
+`atan2` in double. **It fails on the build without the fix** (`fx_sqrtf(25) = -inf`, `rx = -16384` for every line) and passes with it. Self test: 1,298 PASS (1,296 before).
+
+**Modules affected.** 109 of the 126 modules in C instantiate `fx_sqrtf` (their objects reference `__frsqrte`; `llvm-nm`): b000 b008 b014 b018 b020 b021 b024 b029 b030 b032 b034 b036 b037 b039 b041 b044 b046 b047 b049 b050 b051 b052 b053 b054 b055 b056 b057 b058 b059 b060
+b061 b062 b063 b064 b065 b066 b067 b068 b069 b070 b071 b072 b073 b074 b075 b076 b077 b080 b081 b083 b086 b087 b089 b090 b092 b094 b095 b097 b098 b099 b100 b101 b103 b104 b108 b109 b111 b112 b113 b114 b116 b118 b121 b131 b133 b134 b135 b138 b140 b142 b143 b144 b145 b146 b148 b153
+b154 b155 b156 b158 b160 b162 b163 b165 b166 b167 b168 b169 b170 b171 b172 b173 b174 b175 b176 b181 b182 z098 z162. By body: the funnel (`fx_fn_update`: b000 b162 b163 b172 b173 b181 b182), `fx_beam_step` (b008 b133-b135 b156), `fx_wave_update` (b018 b020 b021 b024 b029 b030 b098 b101 b153 b158),
+`fx_swirl_update`, `fx_scrmesh_step`, `fx_streams_update`, `fx_rib_step`, `fx_rite_update` (aim through `fx_beam_aim`); `fx_beams_step`/`fx_beams2_step` (about 60 modules: the pitch of each beam), `fx_tails_step`, `fx_tails2_step`, `fx_tailgen_step` (the pitch of every tail segment), `fx_motes256_step`, `fx_tubes_step`,
+`fx_prisms_step`, `fx_cones_step`; `fx_spline3` (NaN: the trails and bolts that use a spline were not drawn or drawn at garbage points: b074 and b086 in sheet `gal_ba_3` show streaks that were missing before); and the module bodies
+with their own `fx_sqrtf` call (b041 b053 b059 b076 b090 b103 b104 b108 b109 b112 b131 b138 b144 b145 b148 b167-b169 b176 z098). The other 17 modules in C never take a root.
+
+**Verification.** All on the monitor-2 setup (`PORT_WINDOW_POS=2080,100`, windowed, muted, a scratch card and settings, own build dir): the funnel before and after at seeds 4 and 13 and for ten target pairs; the 21-module family gallery before and after (`gal_ba_1` to `_5`); the whole table
+(126 modules, 378 shots) before and after plus a second run of the fixed build as the noise floor: **the gallery cannot tell the difference by pixels** (two runs of one build differ in 2,000 to 150,000 pixels per shot, the effects use `rand` and the battle's timing moves), so the family sheets
+are by eye; the self test above is the exact check. Not compared with Dolphin where it matters: see below.
+
+**Console.** One Dolphin run (`dolphin_userdir/launch.ps1`, the code cave of `build/cw/worker_tools/dolphin_ref/` started b000 at the battle's tick 60 in arena 1, mission 0, slot 1; no guard move, no leftover) shows the funnel's model shells around the attacker and the starburst of the helices at the target
+(sheets 07 and 08), the same parts the PC draws. The camera of that run looks along the beam from behind the attacker and the two monsters stand at the same height, so the console picture cannot show a pitch error, and the demo's camera and team order differ from the PC's for the same steering,
+so no frame pairs up. What fixes the console's behaviour is its asm: `frsqrte` then `atan2(len, dy)`. A same-geometry console shot of a pitched beam would need a RAM patch of the module's `p2`, which was not tried.
+
+**Tools** (main checkout, gitignored: `build/cw/worker_tools/beam/`): `camrun.py` / `camrun2.py` (a demo run with the gallery or `PORT_FX_FORCE_B`, aspect and frame rate), `grid.py`, `pair.py`, `gal_pairs.py` (sheets), `gal_diff.py` (pixel noise floor), `impl_scan.py` (implicit declarations in every module),
+`uses_frsqrte.py` (modules that reference `__frsqrte`), `sqrt_users.py`, `cmp_objs.py` (GameCube objects of two build trees), `selftest.py`. New: `PORT_FX_GALLERY_AFTER=<n>` (when the gallery starts its first module; 66 is the console cave's tick 60).
+Review sheets: `%LOCALAPPDATA%/Temp/ps/fbkbeam_review/` (game content, not committed).
