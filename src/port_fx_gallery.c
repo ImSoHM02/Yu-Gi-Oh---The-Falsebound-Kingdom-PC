@@ -8,6 +8,8 @@
  *   PORT_FX_GALLERY_ARGS=<b>,<c> the two target masks passed as arg_b and arg_c (hex; bit side * 8 + monster; default 100,1)
  *   PORT_FX_GALLERY_ARG=<n>      the creation argument (the effect variant, default 0)
  *   PORT_FX_GALLERY_MAX=<n>      most game frames one module may run (default 400)
+ *   PORT_FX_GALLERY_HUDCAM=1     start the module with the HUD camera selected, as the gallery did until 2026-10-14 (shows the
+ *                                camera-shake modules' "camera below the ground": a harness mistake, effects.md "Camera shake modules")
  *
  * It waits for a battle (scene 3) that has run for a while, runs each module when no effect is running, takes shots 12, 30 and
  * 60 frames after the start and prints one line per module: how it started, how many entry calls it took to finish and why.
@@ -18,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <game/camera.h>
 #include <game/effect_module.h>
 #include <game/sys_init.h>
 
@@ -118,10 +121,26 @@ void port_fx_gallery_frame(int frame, int scene)
     {
         const PortEffectModule* m = list[next_module];
         int slot;
+        int prev_cam = g_cur_cam_slot;
 
         running_index = next_module++;
+        /*
+         * A module starts inside the scene's update, where main.c has just selected the 3D camera (fn_80094460(0)) and the
+         * game's camera helpers with slot -1 ("the camera in use") reach the battle camera. This hook runs at the top of the
+         * frame, where the HUD camera (slot 1) is still selected from the last frame's 2D pass: the camera-shake modules
+         * (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166) read their eye and interest to restore them later
+         * (fn_800943E8 / fn_80094298), would save the HUD camera's pose, and put it on the 3D camera when the shake ends
+         * (the camera below the ground that the first gallery runs showed; port/docs/effects.md, "Camera shake modules").
+         * PORT_FX_GALLERY_HUDCAM=1 starts them the old way, to see that failure again (the loader prints a warning).
+         */
+        if (getenv("PORT_FX_GALLERY_HUDCAM") == NULL) {
+            fn_80094460(CAM_SLOT_3D);
+        }
         fn_800A90AC(m->kind, m->id, 1, 0);
         slot = fn_800A8D74(m->kind, m->id, arg_create, arg_b, arg_c);
+        if (prev_cam >= 0) {
+            fn_80094460(prev_cam);
+        }
         start_frame = frame;
         pending_shots = 0;
         if (slot < 0) {

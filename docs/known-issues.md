@@ -111,13 +111,16 @@ Other arenas at those sizes were probably affected the same way where scenery li
 - The two logos (top left and bottom right) are drawn by the console's battle demo too.
 - The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art (see the HD texture packs idea in `port/docs/tool-ideas.md`).
 
-## 2026-10-14: effect modules that save and restore the camera put it below the ground on PC (open, console comparison)
+## 2026-10-14: effect modules that save and restore the camera put it below the ground on PC - NOT A GAME BUG: the gallery's mistake, FIXED in the tool
 
-**What happens.** `b111` and `b097` (started in the battle demo, arena 5 dusk) show, on PC, a close-up of the attacker followed by a camera **below the ground plane**: pale sky in the lower half of the picture, a dark
-horizon band, a tree trunk seen from underneath. On the console (Dolphin, same arena, same mission, the same module started at the same tick) the camera stays above the ground and the ground is drawn;
-the module's own picture (burst, dust trail, ring) is visible there. `b112` and `b138` look like the console on PC. The modules with the PC symptoms (`b047`, `b111`, `b148`, `b165`, here `b097`) are the ones that save the camera's
-eye and interest at init (`fn_800943E8`/`fn_80094298`) and write them back with a y offset at the end of a 10-tick shake (`fn_8009436C`/`fn_8009421C`): `b014`, `b047`, `b070`, `b097`, `b111`, `b127`, `b148`, `b165`, `b166`.
-**Not fixed, cause not proven**; details, evidence paths and the next step (print the camera pose at init, shake start and shake end) in `effects.md` "Console comparison". Not covered: `b049`, `b050`, `b113` on the console.
+**What it looked like.** In the effect gallery `b111`, `b097`, `b047`, `b148`, `b165` (and the modules run after them: `b049`, `b050`, `b112`, `b113`, `b138`, the first shot of `b018`) ended with a camera below the ground
+plane (pale sky in the lower half, a dark horizon band, the camera "left the monsters"). On the console the same effects keep the camera above the ground.
+
+**Cause (`effects.md`, "Camera shake modules").** Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166) save the camera in use when they start and put it back when their shake ends. The gallery started
+them at the top of a frame, where the HUD camera is still the selected one, so they saved the HUD camera's pose and later wrote it onto the 3D camera; the next modules inherited it. The game starts effects inside the scene's update,
+where the 3D camera is selected: the 46 effect starts of the game's own code in one gallery run and the 76 of the mission-1 win flow all saw the 3D camera, and 17 modules forced into natural battles
+(`PORT_FX_FORCE_B`) keep the camera above the ground. **No play-through is affected**; the gallery now selects the 3D camera for its starts (`PORT_FX_GALLERY_HUDCAM=1` brings the old picture back), the loader warns when an effect
+starts with another camera, and the self test checks the restore.
 
 **Not an issue (checked against the console):** the thin long shadows of staffs and spears on arena 1 by day are drawn by the console too; `b080` really is a faint glow (also on the console); `b097` and `b119`
 draw at tick 90 to 130 (the gallery shots at 12, 30 and 60 ticks miss it).

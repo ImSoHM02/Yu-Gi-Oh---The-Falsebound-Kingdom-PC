@@ -185,6 +185,130 @@ static int highest_touched(const unsigned char* buf, unsigned end)
     return -1;
 }
 
+/* ---- the camera: what a module does to it -------------------------------------------------------------------------- */
+
+typedef struct CamPose {
+    Vec eye[CAM_SLOT_COUNT];
+    Vec interest[CAM_SLOT_COUNT];
+} CamPose;
+
+static void cam_pose_read(CamPose* p)
+{
+    int s;
+
+    for (s = 0; s < CAM_SLOT_COUNT; s++) {
+        HSD_CObj* c = fn_800944B4(s);
+
+        if (c != NULL) {
+            HSD_CObjGetEyePosition(c, &p->eye[s]);
+            HSD_CObjGetInterest(c, &p->interest[s]);
+        }
+    }
+}
+
+static int cam_pose_same(const CamPose* a, const CamPose* b, int s)
+{
+    return a->eye[s].x == b->eye[s].x && a->eye[s].y == b->eye[s].y && a->eye[s].z == b->eye[s].z &&
+           a->interest[s].x == b->interest[s].x && a->interest[s].y == b->interest[s].y && a->interest[s].z == b->interest[s].z;
+}
+
+/*
+ * Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `fn_800943E8(-1, ...)` in src/effect) read the camera in
+ * use when they start (fn_800943E8 and fn_80094298 with slot -1: the HSD current camera, or the model camera, or the selected
+ * slot), shake it for a while and write the pose back when the shake ends. Inside a scene's update the selected slot is 0, the 3D
+ * camera, as main.c selects it before the update; with the HUD camera (slot 1) selected they would save the HUD camera's pose and
+ * put it on the 3D camera (the camera "below the ground" of the first gallery runs). With the 3D camera selected, a finished
+ * module must leave both cameras as it found them.
+ *
+ * b160 is left out of the run to the end: its bolts take their end points from battle handles (fn_800ACE40), which do not exist
+ * here, so both ends coincide and `(rand() >> 4) % n` in fx_cbolts_step divides by zero (the console does not trap on that).
+ */
+static const char* const shake_modules[] = { "b014", "b047", "b053", "b070", "b097", "b111", "b148", "b165", "b166", NULL };
+
+static void test_camera_restore(unsigned char* area)
+{
+    int i, t;
+    int changed3d = 0, changedhud = 0, shaken = 0, missing = 0;
+    s32 prev_slot = g_cur_cam_slot;
+
+    for (i = 0; shake_modules[i] != NULL; i++) {
+        const PortEffectModule* m = port_effect_find(0, atoi(shake_modules[i] + 1));
+        CamPose before, after;
+        int result;
+
+        if (m == NULL) {
+            missing++; /* a module in the list that is not in C (yet) */
+            continue;
+        }
+        memset(area, CANARY, WORK_BYTES + GUARD_BYTES);
+        rewind_prim_buffer();
+        fn_80094460(CAM_SLOT_3D);
+        cam_pose_read(&before);
+        fn_800A86B4(0);
+        fn_800A8694(0);
+        m->prolog();
+        result = m->entry(area, 0);
+        for (t = 0; t < 400 && result != EFFECT_RESULT_DONE; t++) {
+            rewind_prim_buffer();
+            result = m->entry(area, EFFECT_CMD_TICK);
+        }
+        if (result != EFFECT_RESULT_DONE) {
+            m->entry(area, EFFECT_CMD_STOP);
+            m->entry(area, EFFECT_CMD_TICK);
+        }
+        m->epilog();
+        cam_pose_read(&after);
+        if (!cam_pose_same(&before, &after, CAM_SLOT_3D)) {
+            changed3d++;
+            printf("[selftest]   %s left the 3D camera moved (eye %.2f %.2f %.2f -> %.2f %.2f %.2f)\n", m->name, before.eye[0].x,
+                   before.eye[0].y, before.eye[0].z, after.eye[0].x, after.eye[0].y, after.eye[0].z);
+        }
+        if (!cam_pose_same(&before, &after, CAM_SLOT_HUD)) {
+            changedhud++;
+            printf("[selftest]   %s changed the HUD camera\n", m->name);
+        }
+        shaken++;
+    }
+    printf("[selftest] camera: %d camera-shake modules run to their end with the 3D camera selected (%d of the list not in C)\n", shaken,
+           missing);
+    check(shaken > 0, "camera: the camera-shake modules are in the table");
+    check(changedhud == 0, "camera: no module changes the HUD camera");
+    check(changed3d == 0, "camera: every module that shakes the camera puts the 3D camera's pose back");
+
+    /* The mistake the first gallery made: b111 created with the HUD camera selected, ticked in the 3D pass. It saves the HUD
+     * camera's pose and puts it on the 3D camera. This is what the check above is for (and why the gallery now selects slot 0). */
+    {
+        const PortEffectModule* m = port_effect_find(0, 111);
+
+        if (m != NULL) {
+            CamPose before, after;
+            int result;
+
+            memset(area, CANARY, WORK_BYTES + GUARD_BYTES);
+            rewind_prim_buffer();
+            fn_80094460(CAM_SLOT_3D);
+            cam_pose_read(&before);
+            fn_80094460(CAM_SLOT_HUD);
+            fn_800A86B4(0);
+            fn_800A8694(0);
+            m->prolog();
+            result = m->entry(area, 0);
+            fn_80094460(CAM_SLOT_3D);
+            for (t = 0; t < 400 && result != EFFECT_RESULT_DONE; t++) {
+                rewind_prim_buffer();
+                result = m->entry(area, EFFECT_CMD_TICK);
+            }
+            m->epilog();
+            cam_pose_read(&after);
+            check(!cam_pose_same(&before, &after, CAM_SLOT_3D) && after.eye[CAM_SLOT_3D].z == before.eye[CAM_SLOT_HUD].z,
+                  "camera: a shake module created with the HUD camera selected puts the HUD camera's pose on the 3D camera (the old gallery's mistake)");
+            HSD_CObjSetEyePosition(fn_800944B4(CAM_SLOT_3D), &before.eye[CAM_SLOT_3D]);
+            HSD_CObjSetInterest(fn_800944B4(CAM_SLOT_3D), &before.interest[CAM_SLOT_3D]);
+        }
+    }
+    g_cur_cam_slot = prev_slot; /* the selftest runs before the first frame, which selects its own camera */
+}
+
 static void test_every_module(void)
 {
     int i, t;
@@ -241,6 +365,7 @@ static void test_every_module(void)
             beyond_struct++; /* the sub-areas that follow the typed part, e.g. FxOrbSet after FxChainTop: by design */
         }
     }
+    test_camera_restore(area);
     if (saved_camera != NULL) {
         HSD_CObjSetCurrent(saved_camera);
     }

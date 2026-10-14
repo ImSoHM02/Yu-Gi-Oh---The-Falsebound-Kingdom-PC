@@ -18,8 +18,9 @@ verified").
 |---|---|
 | `--effects c\|stub`, `PORT_EFFECTS=c\|stub`, `--set effects.mode=stub`, Enhancements tab "Battle effects" | the decompiled modules (default) or the stub for every module. Applies to the next module load (a module is chosen when `fn_800A90AC` loads it) |
 | `PORT_EFFECT_STUB=b032,z061` | those modules fall back to the stub (bisecting) |
-| `PORT_TRACE_EFFECTS=1` (Developer tab "Effect modules"; `2` adds every tick) | one line per module load and unload, effect start (slot, module, `C` or `stub`, arguments, result) and end (entry calls), with the game frame: `[effects] f2582 start slot 3 b062 (b062) arg 0 b 0x2 c 0x400 -> 0` |
-| `PORT_FX_GALLERY=<dir>` | developer tool, `port_fx_gallery.c`: runs the modules one by one inside a battle (use the battle demo, `PORT_SEED=<n> PORT_TURBO=1 --frames 150000`), takes three shots each (12, 30 and 60 frames after the start) into `<dir>/<module>_<n>.png` and prints one `[fxgallery]` line per module. `PORT_FX_GALLERY_MODS=b012,z310`, `_FIRST=<n>`, `_ARGS=<b>,<c>` (hex target masks, bit `side * 8 + monster`, default `100,1`), `_ARG=<n>`, `_MAX=<frames>` |
+| `PORT_TRACE_EFFECTS=1` (Developer tab "Effect modules"; `2` adds every tick) | one line per module load and unload, effect start (slot, module, `C` or `stub`, arguments, result, and the camera state the start saw) and end (entry calls), with the game frame: `[effects] f2582 start slot 3 b062 (b062) arg 0 b 0x2 c 0x400 -> 0 (camera slot 0, stack 0, model camera -1)`. A module that starts with another camera than the 3D one selected prints one `warning` line (see "Camera shake modules") |
+| `PORT_FX_GALLERY=<dir>` | developer tool, `port_fx_gallery.c`: runs the modules one by one inside a battle (use the battle demo, `PORT_SEED=<n> PORT_TURBO=1 --frames 150000`), takes three shots each (12, 30 and 60 frames after the start) into `<dir>/<module>_<n>.png` and prints one `[fxgallery]` line per module. `PORT_FX_GALLERY_MODS=b012,z310`, `_FIRST=<n>`, `_ARGS=<b>,<c>` (hex target masks, bit `side * 8 + monster`, default `100,1`), `_ARG=<n>`, `_MAX=<frames>`, `_HUDCAM=1` (start the module with the HUD camera selected, the way the gallery did until 2026-10-14: reproduces the "camera below the ground" of the camera-shake modules) |
+| `PORT_FX_FORCE_B=<n>` | developer tool (`effect_module_host.c`): every monster's basic attack (kind 0) runs the code of module `b<n>`, started by the battle's own code in its own context (target masks, camera, timing). The way to look at one module in a natural battle: `PORT_SEED=5 PORT_FX_FORCE_B=111`, first attack at game frame 2300 |
 
 ## Design
 
@@ -127,7 +128,7 @@ any copy function except b111's colour copy (`fx_blur_step`), so **that black ha
 2026-10-11 (MSAA off, 4:3, battle demo seed 5 = arena 5, dusk, `PORT_FX_GALLERY_MODS=b018,b047,b049,b050,b111,b112,b113`, sheet `fbkfix_review/black_half_modules.png`) did **not** reproduce a black lower half
 in b018, b047, b049, b050 or b113 (the ground is drawn under the effects). In b111 and b112 the lower half of the picture is a flat pale pink band under the cliff, with the cliff's pole standing in it:
 the camera of those two effects is low, at or below the ground plane of that arena, and what shows is the sky-coloured far side, not black. So the "black band" of the first review may have been this
-low camera in a darker arena (beach, forest). It is not the shadow-map edge strip of `lighting.md` cause 5 either (the gallery's framebuffer is an exact 1280x960). Left open for the decomp lane (camera of b111 and b112 against the console, `Open problems` below).
+low camera in a darker arena (beach, forest). It is not the shadow-map edge strip of `lighting.md` cause 5 either (the gallery's framebuffer is an exact 1280x960). **Resolved 2026-10-14: that low camera was the gallery's own mistake, not the modules' ("Camera shake modules" below).**
 
 **What the player loses by the fix: nothing visible today.** Aurora's `GXSetZTexture` is an empty stub (`lib/dolphin/gx/GXTev.cpp`, `// TODO`), so the saved depth is
 read by nothing: the restore quad draws at the far plane whatever slot 2 holds, with MSAA off and on. The proof: with `PORT_SKIP_DEPTH_COPY=1` (drop the depth copies with MSAA off too) the
@@ -159,7 +160,9 @@ only pays off together with an implementation of `GXSetZTexture`.
   call and tick an unset area), a camera, and the prim buffer rewound like a frame start, each module is created, ticked 12 times (or until it ends) and stopped
   in a private canary-filled work area in the low 4 GB: no crash, nothing written past the 0x8000 bytes, nothing passed to the game that is not a handle
   it issued. 30 modules touch bytes after the end of their typed work struct (the sub-areas that follow it by design, for example the orb set after the
-  chain top); the highest byte any module touched is 0x4126 (b032).
+  chain top); the highest byte any module touched is 0x4126 (b032);
+* the camera (2026-10-14, "Camera shake modules"): the nine camera-shake modules that are in C run to their end with the 3D camera selected (`fn_80094460(0)`, as the scene's update has it) and neither the 3D nor the
+  HUD camera's eye and interest may differ afterwards; a negative check starts b111 with the HUD camera selected and ticks it in the 3D pass, which must put the HUD camera's pose on the 3D camera (4 checks).
 
 The existing effect test (the stub) forces the stub for the module it uses, so it keeps its meaning when b005 gets C.
 
@@ -263,9 +266,9 @@ that looks like an attack effect; the notes list the ones that need another look
 | b104 | 140 | not seen | effect drawn |  |
 | b108 | 102 | not seen | effect drawn |  |
 | b109 | 76 | not seen | effect drawn |  |
-| b111 | 78 | not seen | effect drawn | black ground band and white sky strip (camera low); one shot shows the floor texture stretched (2026-10-11: not a depth copy; see "MSAA and depth copies") |
-| b112 | 72 | not seen | effect drawn | black ground band, as b111 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
-| b113 | 75 | 1 | effect drawn | black ground band, as b111 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
+| b111 | 78 | not seen | effect drawn | (2026-10-14: the black ground band and sky strip of the first gallery were the camera-shake harness mistake, "Camera shake modules"; started with the 3D camera selected it is the console's picture) |
+| b112 | 72 | not seen | effect drawn | (2026-10-14: the band of the first gallery was the camera b111 left behind, "Camera shake modules"; b112 does not move the camera itself) |
+| b113 | 75 | 1 | effect drawn | (2026-10-14: as b112, the camera of the module before it in the gallery) |
 | b114 | 150 | not seen | effect drawn |  |
 | b116 | 219 | not seen | effect drawn |  |
 | b119 | 185 | not seen | effect drawn | hand-written NonMatching draft: ran (ticks 185), nothing visible in the three shots |
@@ -281,13 +284,13 @@ that looks like an attack effect; the notes list the ones that need another look
 | b144 | 100 | 20 | effect drawn |  |
 | b145 | 150 | not seen | effect drawn |  |
 | b146 | 175 | not seen | effect drawn |  |
-| b148 | 88 | not seen | effect drawn | last shot an empty forest (the camera left the monsters) |
+| b148 | 88 | not seen | effect drawn | (2026-10-14: the camera was the HUD camera's pose, "Camera shake modules"; fixed) |
 | b153 | 171 | not seen | effect drawn |  |
 | b154 | 78 | not seen | effect drawn |  |
 | b155 | 100 | not seen | effect drawn |  |
 | b156 | 141 | not seen | effect drawn |  |
 | b158 | 136 | not seen | effect drawn |  |
-| b165 | 111 | not seen | effect drawn | last shot an empty beach (the camera left the monsters) |
+| b165 | 111 | not seen | effect drawn | (2026-10-14: as b148, fixed) |
 | b166 | 130 | not seen | effect drawn |  |
 | b167 | 131 | 12 | effect drawn |  |
 | b168 | 131 | not seen | effect drawn |  |
@@ -315,11 +318,11 @@ that looks like an attack effect; the notes list the ones that need another look
 
 1. **b047, b049, b050, b111, b112, b113 (and the first shot of b018)**: in the later shots the lower half of the picture is black below a pale horizon line, with
    cloud puffs over it. Suspected: the effect moves the camera very low (a dash or charge) and the ground is back-face culled, which may be how it looks on the
-   console too (the same `fx_*` sprite bodies, the camera calls in `_unresolved`); compare with Dolphin before touching the C. **Console comparison (2026-10-13/14, "Console comparison" below): b111 and b097 on the console keep the camera above the ground; on PC they put it below the ground (camera shake save and restore, suspected); b112 and b138 are fine.**
+   console too (the same `fx_*` sprite bodies, the camera calls in `_unresolved`); compare with Dolphin before touching the C. **Resolved (2026-10-14): not a module bug. The gallery started the modules with the HUD camera selected; the camera-shake modules saved its pose and put it on the 3D camera, and the modules after them in the gallery inherited that camera. Started inside the scene's update (as the battle does) every module keeps the camera above the ground, "Camera shake modules".**
 2. **b080** (`fn_204_B78`, `fx_blur_step`, the screen-copy blur): no visible change in the three shots. The code path runs (it crashed before the fix). Check the draw with a
    closer shot at the middle of the effect. **Done (2026-10-14): it draws a glow like the console's, see "Console comparison".**
 3. **b119** (hand-written draft): runs 185 frames, nothing visible in the three shots. **(2026-10-14: it draws a white-blue puff at tick 90 to 140 on both console and PC.)**
-4. **b148, b165**: the third shot is an empty forest or beach (the camera left the monsters). Probably the effect's own camera move; unchecked.
+4. **b148, b165**: the third shot is an empty forest or beach (the camera left the monsters). **Resolved (2026-10-14): the same gallery mistake as item 1, "Camera shake modules".**
 5. **Chain modules (b001, b003, b127)**: when `CH_INIT` fails because a texture is missing (the effect texture file is not loaded) the create call still
    returns 0 and the orb area stays unset, so the first ticks read an uninitialised area. The console has the same code path; it never happens in a battle because the
    file is loaded. Only the self test hit it.
@@ -369,14 +372,14 @@ every 3rd 640x480 dump kept; one dump is one game frame, about 20 dumps per seco
      The draft draws what the console draws; exact shape and timing not measured.
    * **b097**: the console shows a large white flash (tick 99), then a white sphere with a ring (tick 105) and a flat expanding ring with an orange cloud (tick 117 to 130). On PC the frames at those ticks
      show the attacker's close-up from a camera below the ground (see 2); the flash and ring are not in view, so the module itself is probably drawn but hidden by the camera problem.
-2. **b111 and b097 differ on the PC; b112 and b138 do not.** On the console all of b111, b112 and b138 draw a module-specific burst with a dust trail (b111 white burst, b112 gold burst, b138 a beam of sparks and a
+2. **b111 and b097 differ on the PC; b112 and b138 do not. (Resolved 2026-10-14: the PC gallery started the modules with the wrong camera selected, see "Camera shake modules" below; in a natural battle b111 matches this console picture.)** On the console all of b111, b112 and b138 draw a module-specific burst with a dust trail (b111 white burst, b112 gold burst, b138 a beam of sparks and a
    burst) and **the camera stays above the ground with the ground drawn** (`dol_b111_m1b.png`, mission 1 like PC seed 5: a low wide ground-level camera, olive terrain in the lower 60 percent
    of the picture). On PC, b111 (and b097) show a close-up of the attacker from tick 27 on and then a camera **below the ground plane**: pale sky in the lower half, a dark band for the horizon, a tree
    trunk seen from underneath, the ground back-face culled (`pc_b111_zoom.png`). b112 and b138 on PC look like the console (no black half).
    * **Correlation:** the modules that read and restore the camera with the shake helpers `fn_800943E8`/`fn_80094298` (save eye and interest at init) and `fn_8009436C`/`fn_8009421C` (write them back with a y
      offset at the end of a 10-tick shake) are b014, b047, b070, b097, b111, b127, b148, b165, b166 (`grep -l fn_800943E8 src/effect`), and they are the modules with the PC symptoms (b047 and b111 black half;
      b148 and b165 "camera left the monsters"; b097 here). b112 and b138 are not in the list. b049, b050, b113 (black half in earlier runs) are not in it either; they may have another camera path and were not run on the console.
-   * **Suspected cause, not proven:** the saved eye or interest is wrong or stale on PC (`fn_800944B4(-1)` picks the camera by `g_cam_stack_depth`, `g_cur_model_cam` and `g_cur_cam_slot`, and the effect step runs inside
+   * **Suspected cause (confirmed 2026-10-14, but in the harness, not the module; see below):** the saved eye or interest is wrong or stale on PC (`fn_800944B4(-1)` picks the camera by `g_cam_stack_depth`, `g_cur_model_cam` and `g_cur_cam_slot`, and the effect step runs inside
      the draw pass from the end of `fn_8009C110`'s function, `fn_800A8D9C(-1, -1)`), so the write-back at the end of the shake puts the battle camera at a bad pose, and the battle keeps it until its next cut. Next step for the decomp lane: print
      `fn_800944B4(-1)`, the saved eye and the camera's eye on PC at init, at shake start and at shake end for b111, and compare with the console camera at the same moment.
 3. **Arena 1 by day, long thin shadows: the game's own look, with one open detail.** The console draws thin long shadows of staffs and spears (lines several body lengths long: `dol_a1s1_zoom.png`, a
@@ -391,3 +394,36 @@ every 3rd 640x480 dump kept; one dump is one game frame, about 20 dumps per seco
 
 Only b080, b097, b111, b112, b119, b138 on the console, one arena and time of day each; shapes and timings were compared by eye and by brightness and sharpness traces, not pixel by pixel (the two
 sides have different clocks and the frames do not line up). The other modules of the black-half list (b047, b049, b050, b113) and b148 and b165 were not run on the console.
+
+## Camera shake modules (2026-10-14): the "camera below the ground" was the gallery's mistake
+
+**Cause.** Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `fn_800943E8(-1, &w->shake.eye)` in `src/effect`; b127 does the same through its chain init but with slot 0, so it is not exposed)
+save the camera's eye and interest in their create call, shake the camera for a number of ticks from some frame on and write the saved pose back when the shake ends (`fn_8009436C`/`fn_8009421C` with slot -1). With slot -1
+the game's helper `fn_800944B4(-1)` picks "the camera in use": the HSD current camera while a camera is pushed, else the model camera while one plays, else `g_cur_cam_slot`. The game starts an effect inside the scene's
+update (`fn_8009C268`, inside main.c's `if (fn_80094460(0))`), where `g_cur_cam_slot` is 0, the 3D camera. The gallery (`port_fx_gallery.c`) started modules from the top of `port_run_game`'s frame, where the last frame's 2D
+pass has left slot 1, the HUD camera, selected. So the camera-shake modules saved the HUD camera's pose (eye (0, 0, 0.1), interest (0, 0, 16384): the origin of the arena at ground level, looking along +z), and the write-back,
+which runs in the 3D pass (slot 0 current), put that pose on the 3D camera, with the shake's y offsets in between. The battle keeps a camera until its next cut, so **every module run after one of these in the gallery inherited
+the broken camera**: that explains the black or pale lower half of b049, b050, b112, b113, b138 (none of them is in the list), the first shot of b018, and the camera that "left the monsters" (b148, b165). The recovered C is
+right: b097's asm calls `fn_800943E8` at 0x18C in the `cmd >= 0` branch exactly as the C does, and the saved pose (`FxCamShake`, two `Vec`) has no pointers, so no 64-bit layout problem is involved.
+
+**Evidence** (trace lines from a temporary `PORT_TRACE_CAM` print in `camera.c`, not committed). Gallery, seed 5, before the fix, b111 at game frame 3278: `GET eye slot -1 cobj S1 ... (stack 0, model -1, sel 1) vec (0.00 0.00 0.10)`,
+`GET interest ... vec (0.00 0.00 16384.00)`, then at the shake `SET eye slot -1 cobj S0 ... vec (0.00 -8.40 0.10)`. After the fix (3D camera selected at the start) the saved pose of the same modules is the battle camera's
+(-52.6 38.9 149.2 / 0 15 0) and the last write-back equals it to 0.000 (b014, b047, b097, b111, b165, b166; the traces of b070 and b148 were checked by hand). Every effect start made by the game's own code (46 in one 30,000-frame gallery run
+that sat in battles, and all 76 of the mission-1 win flow of `playability_flows.py win`, event scripts included) saw camera slot 0, stack depth 0 and no model camera.
+
+**Natural check.** `PORT_FX_FORCE_B=<n>` (see "Using it") makes every monster's basic attack run module b`<n>` through the battle's own start path. Seed 5, 17 modules (b014, b018, b047, b049, b050, b053, b070, b097, b111,
+b112, b113, b127, b138, b148, b160, b165, b166), game frames 2296 to 2488: the camera stays above the ground with the ground drawn, the effect is visible, and the battle's own camera move takes over afterwards. b111's picture
+(white burst with purple rays, a dust trail at the target, sparks) is the console's of `dol_b111_m1b.png` (a different arena and time of day: the console run was a code-cave start in arena 5 at dusk, the PC run the natural
+attack in arena 1). The before/after sheets of the gallery (`PORT_FX_GALLERY_HUDCAM=1` against the default) and the natural rows are in `%LOCALAPPDATA%/Temp/ps/fbkcam_run/` (`ba1.png`, `ba2.png`, `ba3.png`, `nat1.png`,
+`nat2.png`; game content, not committed).
+
+**What the modules do to the camera (code facts).** The saved pose is the camera's at the module's *start*. If the battle moves the camera during the effect (its own timed moves, `fn_800B9698` -> `fn_80093C50`), the end of
+the shake puts the camera back at the start pose (seen with b097 while a natural attack overlapped it in the gallery: the eye jumped back from (-120.9, 78.0, 83.8) to (-52.6, 38.9, 149.2)). The console runs the same code;
+the battle waits for the effect it started, so a natural attack does not move the camera meanwhile. Compared with the console only for b111.
+
+**Fixes (port side only, no decomp file touched).** (1) The gallery selects the 3D camera for the start call (`fn_80094460(CAM_SLOT_3D)`, then puts the previous slot back). (2) `fn_800A8BA8` prints the camera state in the
+`PORT_TRACE_EFFECTS` start line and warns once when an effect starts with another camera than the 3D one selected (not while a camera is pushed: the event script's draw pushes one). (3) Self test
+(`port_selftest_effects.c`, `test_camera_restore`): the nine listed modules run to their end with the 3D camera selected and neither camera's pose may differ afterwards; a negative check starts b111 with the HUD camera
+selected, ticks it in the 3D pass and requires that the 3D camera got the HUD camera's pose (so the check can fail). b160 is not in the run to the end: with no battle behind it `fx_cbolts_step`'s `(rand() >> 4) % n` has
+`n == 0` (both ends of a bolt at the same point: `fn_800ACE40` finds no handle) and traps on the host, where the console's `divw` by zero does not trap. It does not happen with valid handles (the gallery ran b160 in a battle),
+but it is a divide that would crash the PC build if a bolt's ends ever coincided.
