@@ -27,6 +27,7 @@ typedef struct PortUiResult {
     unsigned click_bits; /* the left click presses these buttons instead of A (a button prompt) */
     int prompt;          /* the pointer is on a button prompt */
     int hold;            /* the game is busy (a page is sliding, the cursor is moving): new presses wait */
+    unsigned right_bits; /* the right click presses these buttons instead of B (the map's unit list is left with Z) */
 } PortUiResult;
 
 /* Called by the draw code under TARGET_PC (src/game/unit_800A9AB8.c fn_800AA4FC, src/game/effect.c fn_800B3080); the decomp files declare them
@@ -49,9 +50,15 @@ int port_mouse_ui_debug_prompt(int i, int* style, float* x, float* y, float* w, 
 int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy, int* anchor);
 
 /* The visible row of the map's button panel (row 0..5): icon, box in screen units. 0 for an unused row. */
-int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor);
+int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor, int* alpha);
 /* The HUD anchor (0 centre, 1 left, 2 right) of the map's command window, garrison list and unit info window in the last frame drawn. */
-void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info);
+void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info, int* arrow_up, int* arrow_down, int* tile0);
+/* The map's unit list (Z): the row spacing now (0 while it slides in, 48 open), the rows of the shown tab, and the anchors of the tabs, the first row and the
+ * status window. */
+void port_mouse_ui_debug_unit_list(int* sel_step, int* rows, int* tab_anchor, int* row_anchor, int* stat_anchor);
+
+/* The HUD anchors of the battle's info window: its first tile, first row, and the two page arrows. */
+void port_mouse_ui_debug_battle_info(int* tile, int* row, int* arrow_l, int* arrow_r);
 
 /* The sideways shift of an anchored window in the view space (x -320/a..320/a): 0, or -/+ (320/a - 320) for the left/right edge. */
 float port_ui_anchor_shift(int anchor /* PortAnchor */, float picture_share);
@@ -67,7 +74,8 @@ void port_map_box_mouse(float a, int edge_pan, float horizon, PortMapBox* b);
 /* Forgets the ownership and names the horizon (view-space y) the box uses instead of asking the map camera (-1e9: the real one). */
 void port_mouse_game_test_reset(float horizon);
 void port_mouse_game_test_state(int* owns, float* horizon);
-/* The rectangles of the card menu's layouts (kind: 0 marshal tile, 1 slot tile, 2 trait row, 3 skill slot, 4 skill list row, 5 grid cell). */
+/* The rectangles of the card menu's layouts (kind: 0 marshal tile, 1 slot tile, 2 trait row, 3 skill slot, 4 skill list row, 5 grid cell, 6 the grid
+ * header's L icon, 7 its R icon, 8 sort key icon, 9 and 10 the detail page arrows). */
 int port_mouse_ui_test_card_rect(int kind, int index, float* x, float* y, float* w, float* h);
 
 #endif

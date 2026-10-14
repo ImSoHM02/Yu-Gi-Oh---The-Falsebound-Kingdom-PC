@@ -37,6 +37,7 @@
 #include <game/unit_800060C8.h>
 #include <game/unit_800A9AB8.h>
 #include <game/unit_8002D674.h>
+#include <game/unit_8009C110.h>
 #include <game/unit_800C204C.h>
 
 #include "port_debug.h"
@@ -46,6 +47,8 @@
 #include "port_mouse_game.h"
 
 /* PADButton bits */
+#define PAD_DOWN 0x0004
+#define PAD_UP 0x0008
 #define PAD_Z 0x0010
 #define PAD_R 0x0020
 #define PAD_L 0x0040
@@ -267,6 +270,25 @@ static Rect card_grid_cell(int i)
     return r;
 }
 
+/*
+ * The shoulder buttons L and R (the card menu reads them as "rep & 0x60"): in the monster grid they step the sort key (unk1446[0], nine of them:
+ * fn_800C7604 sorts the list by it) and the header row draws them as icons, L at (42, 68) and R at (270, 68), 32 by 32, with the nine keys' icons
+ * between them (centres 72 + 21 i, 68, 21 by 21; fn_800C8664's draw code, unit_800C204C.c): a click on L or R presses it, a click on a key icon
+ * selects that key at once (what L and R reach in steps). In the unit and formation views (modes 1, 2, 3 and 5) they turn the detail window's
+ * page (unk1443, three pages), marked by two small orange arrows at the ends of the row of monster tiles (x 15 to 25 on the left, y about 385).
+ */
+static const Rect k_card_icon_l = { 26.0f, 52.0f, 32.0f, 32.0f };
+static const Rect k_card_icon_r = { 254.0f, 52.0f, 32.0f, 32.0f };
+static const Rect k_card_arrow_l = { 4.0f, 370.0f, 26.0f, 28.0f };
+static const Rect k_card_arrow_r = { 282.0f, 370.0f, 26.0f, 28.0f };
+
+static Rect card_sort_icon(int i)
+{
+    const Rect r = { 61.5f + 21.0f * (float)i, 57.5f, 21.0f, 21.0f };
+
+    return r;
+}
+
 /* The scroll bar under the grid and the skill list: x from 29 to 283 (the thumb is 24 wide), y about 440. */
 static const Rect k_card_scrollbar = { 25.0f, 432.0f, 262.0f, 28.0f };
 static int g_scroll_drag;
@@ -317,6 +339,42 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
     if (!v->on_picture) {
         r->suppress = 1;
         return;
+    }
+    if (mode == 4) {
+        if (wheel != 0 && apply) {
+            int row = (int)m->unk1449 - wheel;
+
+            row = row < 0 ? 0 : (row > 0x37 ? 0x37 : row);
+            if (row != m->unk1449) {
+                m->unk1449 = (u8)row;
+                cursor_sound();
+            }
+            wheel = 0; /* taken */
+        }
+        if (pointer_in(v, &k_card_icon_l) || pointer_in(v, &k_card_icon_r)) {
+            r->click_bits = pointer_in(v, &k_card_icon_l) ? PAD_L : PAD_R;
+            r->prompt = 1;
+            return;
+        }
+        i = hit_index(v, 9, card_sort_icon);
+        if (i >= 0) {
+            if (pressed && !r->hold && m->unk1446[0] != (u8)i) {
+                m->unk1446[0] = (u8)i;
+                fn_800C76D0();
+                cursor_sound();
+                if (trace()) {
+                    printf("[mouse] frame %d: monster list sorted by key %d\n", g_frame, i);
+                }
+            }
+            r->suppress = 1;
+            return;
+        }
+    } else if (mode == 1 || mode == 2 || mode == 3 || mode == 5) {
+        if (pointer_in(v, &k_card_arrow_l) || pointer_in(v, &k_card_arrow_r)) {
+            r->click_bits = pointer_in(v, &k_card_arrow_l) ? PAD_L : PAD_R;
+            r->prompt = 1;
+            return;
+        }
     }
     switch (mode) {
     case 0:
@@ -486,17 +544,78 @@ static unsigned target_button(int mon)
     return mon == 0 ? PAD_A : (mon == 1 ? PAD_Y : (mon == 2 ? PAD_X : 0));
 }
 
-static void ui_battle(const PortMouseView* v, PortUiResult* r)
+/*
+ * The battle's INFO (Y in the command menu): the monster detail window of Team Make Up (fn_800293D0, on the left) over the battle. Phase 0x7D shows
+ * the three monsters of a side in the tiles at the bottom (A CHECK, Y FLIP the side, B RETURN; left and right pick the tile, unk3F8) and phase 0x7E
+ * the window's rows (up and down pick one, unk3FD; B goes back). Shoulder buttons turn the window's page (unk3FC), marked by the small orange arrows
+ * at the ends of the row of tiles (as in the card menu). The tiles and rows are the card menu's (card_slot_tile, card_trait_row).
+ */
+static void ui_battle_info(BattleState* b, const PortMouseView* v, int apply, PortUiResult* r)
 {
-    const BattleState* b = &lbl_801BF7E0;
+    int i;
+
+    r->known = 1;
+    if (fn_800A9F10(-1) != 0) {
+        r->hold = 1; /* the selection frame is sliding: the handler ignores the pad until it stops */
+    }
+    if (!v->on_picture) {
+        r->suppress = 1;
+        return;
+    }
+    if (pointer_in(v, &k_card_arrow_l) || pointer_in(v, &k_card_arrow_r)) {
+        r->click_bits = pointer_in(v, &k_card_arrow_l) ? PAD_L : PAD_R;
+        r->prompt = 1;
+        return;
+    }
+    if (b->phase == 0x7D) {
+        i = hit_index(v, 3, card_slot_tile);
+        if (i >= 0) {
+            if (apply && !r->hold && b->unk3F8 != i) {
+                b->unk3F8 = i;
+                cursor_sound();
+                if (trace()) {
+                    printf("[mouse] frame %d: battle info monster %d under the pointer\n", g_frame, i);
+                }
+            }
+            return; /* a click on a tile is A: CHECK */
+        }
+    } else {
+        i = hit_index(v, 3, card_trait_row);
+        if (i >= 0 && apply && !r->hold) {
+            select_u8(&b->unk3FD, i, "battle info row");
+        }
+    }
+    r->suppress = 1;
+}
+
+/* The HUD anchors of the info window's first tile, first row, left arrow and right arrow in the last frame drawn (the autoplay state line). */
+void port_mouse_ui_debug_battle_info(int* tile, int* row, int* arrow_l, int* arrow_r)
+{
+    const Rect t = card_slot_tile(0);
+    const Rect rw = card_trait_row(0);
+
+    *tile = (int)rect_anchor(&t);
+    *row = (int)rect_anchor(&rw);
+    *arrow_l = (int)rect_anchor(&k_card_arrow_l);
+    *arrow_r = (int)rect_anchor(&k_card_arrow_r);
+}
+
+static void ui_battle(const PortMouseView* v, int apply, PortUiResult* r)
+{
+    BattleState* b = &lbl_801BF7E0;
     const int phase = b->phase;
     const Prompt* pr = prompt_at(v);
     const int choosing = phase == 5 || phase == 8 || (phase >= 0x13 && phase <= 0x16);
 
     r->known = choosing;
     if (pr != NULL) {
+        r->known = 1;
         r->click_bits = prompt_button(pr->style);
         r->prompt = 1;
+        return;
+    }
+    if (phase == 0x7D || phase == 0x7E) {
+        ui_battle_info(b, v, apply, r);
         return;
     }
     if (phase >= 0x13 && phase <= 0x16 && v->on_picture) {
@@ -564,24 +683,37 @@ static void select_frame(u8* idx, int item, HudFrame* cur, const char* what)
  * map's pointer (the free cursor and the choice of a destination) the A and Y plates are not clicks: A and Y act at the pointer, which would
  * be on the plate; the others (Z ICON MODE, B) work.
  */
-static const HudPanel* map_panel_prompt(const PortMouseView* v, unsigned* button)
+/* The alpha a row of the visible panel is drawn with: a row that both panels agree on (flag i + 20) stays solid while the panel itself fades in
+ * (fn_8001B638, fn_8001B0B4). */
+static int map_panel_row_alpha(const HudPanel* p, int i)
+{
+    return TestBit(p->flags, i + 0x14) ? 0x80 : (int)p->alpha;
+}
+
+/* `*fading` is set when the pointer is on a plate that is still fading in (a hover change rebuilds the panel): the click waits for it. */
+static const HudPanel* map_panel_prompt(const PortMouseView* v, int mouse_is_pointer, unsigned* button, int* fading)
 {
     const HudPanel* p = &lbl_80190CF4[lbl_80190DA4 & 1];
     float sx, sy;
     int i;
 
-    if (!TestBit(p->flags, 0) || p->alpha < 0x70 || !v->on_picture) {
+    *fading = 0;
+    if (!TestBit(p->flags, 0) || !v->on_picture) {
         return NULL;
     }
     for (i = 0; i < 6; i++) {
         Rect pr;
 
-        if (p->len[i] == 0 || prompt_button(p->icon[i]) == 0) {
+        if (p->len[i] == 0 || prompt_button(p->icon[i]) == 0 || (mouse_is_pointer && (prompt_button(p->icon[i]) == PAD_A || prompt_button(p->icon[i]) == PAD_Y))) {
             continue;
         }
         pr = (Rect){ (float)p->x, (float)(p->y + i * 0x20), (float)(p->len[i] * 12 + 0x38), 32.0f };
         pointer_screen(v, rect_anchor(&pr), &sx, &sy);
         if (rect_has(&pr, sx, sy)) {
+            if (map_panel_row_alpha(p, i) < 0x70) {
+                *fading = 1;
+                return NULL;
+            }
             *button = prompt_button(p->icon[i]);
             return p;
         }
@@ -589,25 +721,32 @@ static const HudPanel* map_panel_prompt(const PortMouseView* v, unsigned* button
     return NULL;
 }
 
-void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info)
+void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info, int* arrow_up, int* arrow_down, int* tile0)
 {
     const MapScene* g = &g_map;
+    const Rect t0 = { (float)(g->list_x + 0xF), (float)(g->list_y + 0x62), 60.0f, 44.0f };
     const Rect w = { (float)g->win_x, (float)g->win_y, (float)g->win_w, (float)g->win_h };
     const Rect l = { (float)g->list_x, (float)g->list_y, (float)g->list_w, (float)g->list_h };
     const Rect i = { (float)g->info_x, (float)g->info_y, (float)g->info_w, (float)g->info_h };
+    const Rect up = { (float)(g->win_x + 40), (float)(g->win_y + 33), 32.0f, 16.0f };
+    const Rect down = { (float)(g->win_x + 40), (float)(g->win_y + 143), 32.0f, 16.0f };
 
     *win = (int)rect_anchor(&w);
     *list = (int)rect_anchor(&l);
     *info = (int)rect_anchor(&i);
+    *arrow_up = (int)rect_anchor(&up);
+    *arrow_down = (int)rect_anchor(&down);
+    *tile0 = (int)rect_anchor(&t0);
 }
 
-int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor)
+int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor, int* alpha)
 {
     const HudPanel* p = &lbl_80190CF4[lbl_80190DA4 & 1];
 
     if (row < 0 || row >= 6 || !TestBit(p->flags, 0) || p->len[row] == 0) {
         return 0;
     }
+    *alpha = map_panel_row_alpha(p, row);
     *icon = p->icon[row];
     *x = (float)p->x;
     *y = (float)(p->y + row * 0x20);
@@ -620,7 +759,105 @@ int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float*
     return 1;
 }
 
-static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
+/*
+ * The unit list (Z, "ICON MODE": map mode 1, fn_8000F808 draws it). Three tabs (P: the player's units, E: the enemy's, C: the bases) in a row at
+ * the top and one icon for each unit of the tab below them, 48 units apart (sel_step, which grows from 0 when the list slides in):
+ *   tabs   (0x17A + 48 i, 72) 48 by 48         left and right set sel_side (and sel_unit = 0), sound 0x9006
+ *   rows   (302, 80 + 48 i) 64 by 48            up and down set sel_unit, sound 0x9006
+ * Phases: 0 and 1 the list (1: units are queued with X), 2 choosing the destination of the queue (A sends it), 0xA the status window of the
+ * selected unit or base (the list stays usable), 0xB the three monsters of the unit (left and right set stat_mon, no sound change other
+ * than 0x9006; the list is frozen). A means something in phases 0, 1 and 2 only, so a click on a row is A there and a selection elsewhere;
+ * a click on a tab only selects it (A on the player's units would start a move). The D-pad handlers do nothing while MapScene.unk8 != 0.
+ */
+static Rect unit_tab(int i)
+{
+    const Rect r = { (float)(0x17A + i * g_map.sel_step), 72.0f, 48.0f, 48.0f };
+
+    return r;
+}
+
+static Rect unit_row(int i)
+{
+    const Rect r = { 302.0f, (float)(0x50 + i * g_map.sel_step), 64.0f, 48.0f };
+
+    return r;
+}
+
+static Rect unit_stat_tile(int i)
+{
+    const Rect r = { (float)(g_map.stat_x + i * 0x57 + 0xF), (float)(g_map.stat_y + g_map.stat_prog - 0x74), 76.0f, 76.0f };
+
+    return r;
+}
+
+static void ui_map_list(const PortMouseView* v, int apply, PortUiResult* r)
+{
+    MapScene* g = &g_map;
+    const int phase = g->phase;
+    const int rows = g->sel_side == 0 ? g->player_units : (g->sel_side == 1 ? g->enemy_units : g->node_count);
+    int i;
+
+    r->known = 1;
+    if (g->unk8 != 0 || g->sel_step != 0x30) {
+        r->hold = 1; /* the list is sliding in or the cursor is travelling: the handlers ignore the pad until it stops */
+    }
+    if (!v->on_picture || g->unk8 != 0 || g->sel_step != 0x30) {
+        r->suppress = 1;
+        return;
+    }
+    if (phase == 0xB) {
+        i = hit_index(v, 3, unit_stat_tile);
+        if (i >= 0 && apply) {
+            select_u8(&g->stat_mon, i, "unit list monster");
+        }
+        r->suppress = 1;
+        return;
+    }
+    if (phase != 0 && phase != 1 && phase != 2 && phase != 0xA) {
+        r->suppress = 1;
+        return;
+    }
+    i = hit_index(v, 3, unit_tab);
+    if (i >= 0) {
+        if (apply && g->sel_side != i) {
+            g->sel_unit = 0;
+            g->sel_side = (u8)i;
+            cursor_sound();
+            if (trace()) {
+                printf("[mouse] frame %d: unit list tab %d under the pointer\n", g_frame, i);
+            }
+        }
+        r->suppress = 1; /* a click on a tab selects it and presses nothing */
+        return;
+    }
+    i = hit_index(v, rows < 8 ? rows : 8, unit_row);
+    if (i >= 0) {
+        if (apply) {
+            select_u8(&g->sel_unit, i, "unit list row");
+        }
+        if (phase == 0xA) {
+            r->suppress = 1; /* the status window is open: A does nothing there */
+        }
+        return;
+    }
+    r->suppress = 1;
+}
+
+void port_mouse_ui_debug_unit_list(int* sel_step, int* rows, int* tab_anchor, int* row_anchor, int* stat_anchor)
+{
+    const MapScene* g = &g_map;
+    const Rect tab = { (float)0x17A, 72.0f, 144.0f, 48.0f };
+    const Rect row = { 302.0f, 80.0f, 64.0f, 48.0f };
+    const Rect stat = { (float)g->stat_x, (float)g->stat_y, (float)g->stat_w, (float)g->stat_prog };
+
+    *sel_step = g->sel_step;
+    *rows = g->sel_side == 0 ? g->player_units : (g->sel_side == 1 ? g->enemy_units : g->node_count);
+    *tab_anchor = (int)rect_anchor(&tab);
+    *row_anchor = (int)rect_anchor(&row);
+    *stat_anchor = (int)rect_anchor(&stat);
+}
+
+static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r)
 {
     MapScene* g = &g_map;
     Rect rc[8];
@@ -629,19 +866,32 @@ static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
     HudFrame* cur = NULL;
     const char* what = "menu";
     unsigned plate_button = 0;
+    int plate_fading = 0;
+    const HudPanel* plate;
 
-    if (map_panel_prompt(v, &plate_button) != NULL) {
-        const int mouse_pointer = (g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB) || g->mode == 0x3E7;
-
-        /* where the mouse is the map's pointer, A and Y act at the pointer (which is on the plate): those plates are not clicks */
-        if (!mouse_pointer || (plate_button != PAD_A && plate_button != PAD_Y)) {
-            r->known = 1;
-            r->prompt = 1;
-            r->click_bits = plate_button;
-            return;
-        }
+    if (g->mode == 1 && (g->phase == 0 || g->phase == 1)) {
+        r->right_bits = PAD_Z; /* the unit list's "back" is Z (3D MODE): B does nothing in the list, so a right click leaves it */
+    }
+    /* where the mouse is the map's pointer (the free cursor, the choice of a destination), A and Y act at the pointer, which would be on the plate:
+     * those plates are not clicks */
+    plate = map_panel_prompt(v, (g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB) || g->mode == 0x3E7, &plate_button, &plate_fading);
+    if (plate == NULL && plate_fading) {
+        r->known = 1;
+        r->suppress = 1;
+        r->hold = 1; /* the plate under the pointer is fading in: the click waits and then presses its button */
+        return;
+    }
+    if (plate != NULL) {
+        r->known = 1;
+        r->prompt = 1;
+        r->click_bits = plate_button;
+        return;
     }
 
+    if (g->mode == 1) {
+        ui_map_list(v, apply, r);
+        return;
+    }
     if (g->mode == 2) {
         const MapNode* node = (const MapNode*)g_map_units[2][g->menu_base].data;
 
@@ -742,6 +992,36 @@ static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
     if (g->unk8 != 0) {
         r->hold = 1; /* the cursor is travelling: the handler ignores the pad until it arrives */
     }
+    if (g->mode == 2 && g->phase == 0x14 && v->on_picture) {
+        /*
+         * "What do you want to build?": up and down (the D-pad) step through the seven facilities of the picture (menu_slot, wrapping), the two
+         * orange arrows above and below the picture (96 by 96 at win_x + 8, win_y + 48) are those two buttons, and the wheel is a step a notch;
+         * left and right pick the garrison's facility slot (the two tiles below, unkC47: the tiles are the layout above).
+         */
+        const Rect up = { (float)(g->win_x + 40), (float)(g->win_y + 33), 32.0f, 16.0f };
+        const Rect down = { (float)(g->win_x + 40), (float)(g->win_y + 143), 32.0f, 16.0f };
+
+        if (pointer_in(v, &up) || pointer_in(v, &down)) {
+            r->click_bits = pointer_in(v, &up) ? PAD_UP : PAD_DOWN;
+            r->prompt = 1;
+            return;
+        }
+        if (wheel != 0 && apply && g->unk8 == 0) {
+            int t = (((int)g->menu_slot - wheel) % 7 + 7) % 7;
+
+            cursor_sound();
+            cur->flags |= 2; /* FRAME_SNAP, as the D-pad's step does */
+            cur->ix = cur->jx;
+            cur->iy = cur->jy;
+            cur->iw = cur->jw;
+            cur->ih = cur->jh;
+            g->unk8++;
+            g->menu_slot = (u8)t;
+            if (trace()) {
+                printf("[mouse] frame %d: facility %d under the wheel\n", g_frame, t);
+            }
+        }
+    }
     if (v->on_picture) {
         for (i = 0; i < n; i++) {
             if (rc[i].w > 0.0f && pointer_in(v, &rc[i])) {
@@ -751,6 +1031,14 @@ static void ui_map(const PortMouseView* v, int apply, PortUiResult* r)
                 return;
             }
         }
+    }
+    if (trace() && v->left) {
+        float px, py;
+
+        pointer_screen(v, n > 0 ? rect_anchor(&rc[0]) : PORT_ANCHOR_CENTER, &px, &py);
+        printf("[mouse] frame %d: no item of the map's menu (mode %d phase %x, %d items, first %.0f,%.0f %.0fx%.0f, anchor %d, pointer %.1f,%.1f, picture %d)\n", g_frame,
+               (int)g->mode, (int)g->phase, n, n > 0 ? rc[0].x : 0.0f, n > 0 ? rc[0].y : 0.0f, n > 0 ? rc[0].w : 0.0f, n > 0 ? rc[0].h : 0.0f,
+               n > 0 ? (int)rect_anchor(&rc[0]) : -1, px, py, v->on_picture);
     }
     r->suppress = 1;
 }
@@ -965,6 +1253,26 @@ static void ui_hub(const PortMouseView* v, int apply, int pressed, PortUiResult*
 /* ---- the entry point --------------------------------------------------------------------------------------------------------- */
 
 static unsigned g_serial, g_presses;
+static int g_apply_retry; /* ticks the selection is still asked for after the pointer moved (see port_mouse_ui_resolve) */
+static unsigned g_retry_screen;
+
+/* Which page of which screen is up: the retry above ends when it changes. */
+static unsigned screen_key(void)
+{
+    switch (g_sys.cur_scene) {
+    case SCENE_CARD_MENU_A:
+    case SCENE_CARD_MENU_B:
+        return 0x100u | lbl_801BFC00.mode[0];
+    case SCENE_MAP:
+        return 0x200u | ((unsigned)g_map.mode << 12) | ((unsigned)g_map.phase & 0xFFFu);
+    case SCENE_BATTLE:
+        return 0x300u | ((unsigned)lbl_801BF7E0.phase << 12);
+    case SCENE_HUB:
+        return 0x400u | (unsigned)g_hub.mode;
+    default:
+        return (unsigned)g_sys.cur_scene;
+    }
+}
 
 void port_mouse_ui_begin_tick(int game_frame)
 {
@@ -981,7 +1289,7 @@ void port_mouse_ui_begin_tick(int game_frame)
 void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
 {
     PortMouseOptions o;
-    int pressed, apply, wheel;
+    int pressed, apply, wheel, moved;
 
     memset(r, 0, sizeof(*r));
     wheel = port_mouse_take_menu_wheel();
@@ -992,8 +1300,29 @@ void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
     pressed = v->presses != g_presses;
     g_presses = v->presses;
     /* the selection follows the pointer when it moved or a button went down (or the wheel turned); with hover off only a click selects */
-    apply = (v->serial != g_serial || wheel != 0) && (o.hover_select || pressed);
+    /* The anchors the hit tests use are those of the frame before: a pointer that moves while a window's cursor travels is tested against clusters
+     * that may be one tick stale, so the selection is asked for again on the next three ticks (it changes only when the item differs). */
+    moved = v->serial != g_serial;
+    if (moved) {
+        g_apply_retry = 3;
+        g_retry_screen = screen_key(); /* only on the screen the pointer moved on: a page change in between is not a place to select */
+    }
+    if (g_apply_retry > 0 && screen_key() != g_retry_screen) {
+        g_apply_retry = 0;
+    }
+    apply = (moved || wheel != 0 || (g_apply_retry > 0 && o.hover_select)) && (o.hover_select || pressed);
+    if (!moved && g_apply_retry > 0) {
+        g_apply_retry--;
+    }
     g_serial = v->serial;
+    if (fn_8009D7F4() != 0) {
+        /* The pause screen (START on the map): the main loop draws "PAUSE" over a snapshot and waits for START (src/game/main.c). A click
+         * anywhere is that START. */
+        r->known = 1;
+        r->prompt = 1;
+        r->click_bits = PAD_START;
+        return;
+    }
     if ((g_sys.cur_scene == SCENE_HUB || g_sys.cur_scene == SCENE_TITLE) && ui_save_dialog(v, apply, r)) {
         return;
     }
@@ -1003,10 +1332,10 @@ void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
         ui_card_menu(v, apply, pressed, wheel, r);
         break;
     case SCENE_BATTLE:
-        ui_battle(v, r);
+        ui_battle(v, apply, r);
         break;
     case SCENE_MAP:
-        ui_map(v, apply, r);
+        ui_map(v, apply, wheel, r);
         break;
     case SCENE_HUB:
         ui_hub(v, apply, pressed, r);
@@ -1029,6 +1358,11 @@ int port_mouse_ui_test_card_rect(int kind, int index, float* x, float* y, float*
     case 3: r = card_skill_slot(index); break;
     case 4: r = card_skill_row(index); break;
     case 5: r = card_grid_cell(index); break;
+    case 6: r = k_card_icon_l; break;
+    case 7: r = k_card_icon_r; break;
+    case 8: r = card_sort_icon(index); break;
+    case 9: r = k_card_arrow_l; break;
+    case 10: r = k_card_arrow_r; break;
     default: return 0;
     }
     *x = r.x;

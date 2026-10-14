@@ -395,12 +395,14 @@ void draw_controls_tab()
 
     section("Mouse (experimental)");
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("EXPERIMENTAL, off by default: not every screen follows the mouse yet. The mouse places the map cursor, selects the menu item under the pointer, a click presses a pad button, the wheel zooms the map. A mouse button bound in the table below works on its own, even with this off.");
+    ImGui::TextDisabled("EXPERIMENTAL, off by default. The mouse places the map cursor, selects the menu item under the pointer, a click presses a pad button, the wheel zooms the map and a battle's camera, a middle drag turns the map camera or steps the battle camera. A mouse button bound in the table below works on its own, even with this off.");
     ImGui::PopTextWrapPos();
     setting_bool("mouse.enabled");
     setting_enum("mouse.left");
     setting_enum("mouse.right");
     setting_enum("mouse.middle");
+    setting_enum("mouse.x1");
+    setting_enum("mouse.x2");
     setting_bool("mouse.hover_select");
     setting_bool("mouse.edge_pan");
     setting_float("mouse.edge_pan_speed", nullptr, "%.2f");
@@ -408,6 +410,7 @@ void draw_controls_tab()
     setting_float("mouse.zoom_step", nullptr, "%.0f");
     setting_bool("mouse.drag_rotate");
     setting_float("mouse.rotate_speed", nullptr, "%.2f");
+    setting_bool("mouse.battle_camera");
     setting_enum("mouse.cursor");
 
     section("Bindings");

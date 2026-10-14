@@ -175,6 +175,9 @@ static void state_line(char* buf, size_t size, int frame)
     /* what the game's pad layer holds for port 0: the copy's buttons, trigger edges and error, whether it is connected, the raw queue fill */
     put(&p, end, " pad=%x,%x,e%d,c%d,q%d", (unsigned)HSD_PadCopyStatus[0].button, (unsigned)HSD_PadCopyStatus[0].trigger,
         (int)HSD_PadCopyStatus[0].err, (int)HSD_PadCopyStatus[0].connected, (int)HSD_PadLibData.qcount);
+    /* the analog values the game reads after the pad library's clamp (the mouse's wheel and drag are made to come out right here): stick, C stick, triggers */
+    put(&p, end, " stk=%d,%d,%d,%d,%d,%d", (int)HSD_PadCopyStatus[0].stickX, (int)HSD_PadCopyStatus[0].stickY, (int)HSD_PadCopyStatus[0].subStickX,
+        (int)HSD_PadCopyStatus[0].subStickY, (int)HSD_PadCopyStatus[0].analogL, (int)HSD_PadCopyStatus[0].analogR);
     if (scene == 5 || scene == 8) {
         const SaveCtx* sc = (const SaveCtx*)fn_8002B7EC();
 
@@ -201,9 +204,11 @@ static void state_line(char* buf, size_t size, int frame)
             (int)lbl_801D108C.sel[2], (int)lbl_801D108C.sel[3]);
     }
     if (scene == 1 || scene == 2) {
-        /* mode, previous mode, slot, formation, grid column, grid row, first grid row, skill row, first skill, skill list row, challenge mode */
-        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A,
-            (int)c->unk144B, (int)c->unk1449, (int)c->unk144C, (int)c->unk144E, (int)c->unk1450, (int)c->unk1459_b6);
+        /* mode, previous mode, slot, formation, grid column, grid row, first grid row, skill row, first skill, skill list row, challenge mode,
+           the monster list's sort key, the detail window's page */
+        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A,
+            (int)c->unk144B, (int)c->unk1449, (int)c->unk144C, (int)c->unk144E, (int)c->unk1450, (int)c->unk1459_b6, (int)c->unk1446[0],
+            (int)c->unk1443, (int)c->unk1438, (int)c->unk143C);
     }
     if (scene == 6) {
         const MapUnit* u;
@@ -219,19 +224,28 @@ static void state_line(char* buf, size_t size, int frame)
             (int)m->info_y, (int)m->unk8, (int)m->unkC47, (int)m->menu_mon);
         put(&p, end, " minfo=%d,%d,%d", (int)m->tip_mon, (int)m->tip_skill, (int)m->info_mon);
         {
-            int aw, al, ai;
+            /* the unit list (Z): the row spacing, the rows of the tab, the units listed per tab (player, enemy, bases), the status window's rectangle
+               (x, y, width, progress), its monster, and the HUD anchors of the tabs, the rows and the status window (mouse.md) */
+            int sstep, rows, ta, ra, sa;
 
-            port_mouse_ui_debug_map_anchors(&aw, &al, &ai);
-            put(&p, end, " manch=%d,%d,%d", aw, al, ai);
+            port_mouse_ui_debug_unit_list(&sstep, &rows, &ta, &ra, &sa);
+            put(&p, end, " mlist=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", sstep, rows, (int)m->player_units, (int)m->enemy_units, (int)m->node_count,
+                (int)m->stat_x, (int)m->stat_y, (int)m->stat_w, (int)m->stat_prog, (int)m->stat_mon, ta, ra, sa);
         }
         {
-            int icon, anchor;
+            int aw, al, ai, au, ad, at0;
+
+            port_mouse_ui_debug_map_anchors(&aw, &al, &ai, &au, &ad, &at0);
+            put(&p, end, " manch=%d,%d,%d,%d,%d,%d", aw, al, ai, au, ad, at0);
+        }
+        {
+            int icon, anchor, alpha;
             float x, y, w;
 
             put(&p, end, " mpanel=");
             for (i = 0; i < 6; i++) {
-                if (port_mouse_ui_debug_map_panel(i, &icon, &x, &y, &w, &anchor)) {
-                    put(&p, end, "%s%d:%.0f:%.0f:%.0f:%d", p[-1] == '=' ? "" : ",", icon, x, y, w, anchor);
+                if (port_mouse_ui_debug_map_panel(i, &icon, &x, &y, &w, &anchor, &alpha)) {
+                    put(&p, end, "%s%d:%.0f:%.0f:%.0f:%d:%d", p[-1] == '=' ? "" : ",", icon, x, y, w, anchor, alpha);
                 }
             }
         }
@@ -289,8 +303,18 @@ static void state_line(char* buf, size_t size, int frame)
         }
     }
     if (scene == 3) {
-        put(&p, end, " bat=%d,%d,%d,%d,%d,%d,%d,%d", (int)b->phase, (int)b->order_head, (int)b->order_pos, (int)b->acting, (int)b->unk3F4,
-            (int)b->unk3F8, (int)b->banner, (int)b->skill_slot);
+        /* phase, order head and position, the acting monster, side and monster of the info window, banner, skill slot, and the info window's page and row */
+        put(&p, end, " bat=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)b->phase, (int)b->order_head, (int)b->order_pos, (int)b->acting, (int)b->unk3F4,
+            (int)b->unk3F8, (int)b->banner, (int)b->skill_slot, (int)b->unk3FC, (int)b->unk3FD);
+        /* the camera's viewpoint (column, row, target group, target group) and its depth at that viewpoint (mouse.md, "Battle camera") */
+        put(&p, end, " bcam=%d,%d,%d,%d,%.2f", (int)b->unk416[0], (int)b->unk416[1], (int)b->unk416[2], (int)b->unk416[3],
+            b->cam[b->unk416[0] % 10][b->unk416[1] % 3]);
+        {
+            int at, ar, al, arr;
+
+            port_mouse_ui_debug_battle_info(&at, &ar, &al, &arr);
+            put(&p, end, " binfo=%d,%d,%d,%d", at, ar, al, arr);
+        }
         put(&p, end, " bhp=");
         for (side = 0; side < BATTLE_SIDES; side++) {
             for (i = 0; i < BATTLE_MONSTERS; i++) {
@@ -417,10 +441,10 @@ void port_autoplay_frame(int game_frame)
                 port_mouse_inject_move_permille(x, y);
             }
         } else if (_strnicmp(s, "MBTN ", 5) == 0) {
-            /* MBTN <1 left | 2 middle | 3 right> <0 up | 1 down> */
+            /* MBTN <1 left | 2 middle | 3 right | 4 and 5 the side buttons> <0 up | 1 down> */
             int b = 0, down = 0;
 
-            if (sscanf(s + 5, "%d %d", &b, &down) == 2 && b >= 1 && b <= 3) {
+            if (sscanf(s + 5, "%d %d", &b, &down) == 2 && b >= 1 && b <= 5) {
                 port_mouse_inject_button(b, down);
             }
         } else if (_strnicmp(s, "WHEEL ", 6) == 0) {

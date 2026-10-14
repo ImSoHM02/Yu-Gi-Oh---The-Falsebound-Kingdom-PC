@@ -93,7 +93,7 @@ the frame generation layer presents the tick several times, and each presented f
 | `effects.mode` | `effects.md` | c | `effect_module_host.c` (the Enhancements tab; applies to the next module load) |
 | `audio.master`, `audio.music`, `audio.sfx`, `audio.mute` | `audio.md`, "Volume" | 100 / 100 / 100 / off | `audio_out.cpp`, `snd_ax.cpp` |
 | `input.key.<slot>`, `input.pad.<slot>`, `input.deadzone`, `input.deadzone_c` | `input.md`, "Bindings as settings" | the default layout | `port_input.c` |
-| `mouse.enabled`, `mouse.cursor`, `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.hover_select`, `mouse.edge_pan`, `mouse.edge_pan_speed`, `mouse.wheel_zoom`, `mouse.zoom_step`, `mouse.drag_rotate`, `mouse.rotate_speed` | `mouse.md` | off (experimental), show, a, b, y, on, on, 1, on, 40, on, 1 | `port_mouse.cpp` (the Controls tab's "Mouse (experimental)" section; `--mouse` / `PORT_MOUSE=1` and `--no-mouse` / `PORT_MOUSE=0` for `mouse.enabled`) |
+| `mouse.enabled`, `mouse.cursor`, `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.x1`, `mouse.x2`, `mouse.hover_select`, `mouse.edge_pan`, `mouse.edge_pan_speed`, `mouse.wheel_zoom`, `mouse.zoom_step`, `mouse.drag_rotate`, `mouse.rotate_speed`, `mouse.battle_camera` | `mouse.md` | off (experimental), show, a, b, y, x, start, on, on, 1, on, 40, on, 1, on | `port_mouse.cpp` (the Controls tab's "Mouse (experimental)" section; `--mouse` / `PORT_MOUSE=1` and `--no-mouse` / `PORT_MOUSE=0` for `mouse.enabled`) |
 | `card.dir` | memory card folder (below) | empty | `port_card.c` |
 | `mods.enabled`, `mods.dir`, `mods.order`, `mods.disabled` | the mod loader (`mods.md`); `mods.dir` is read at start | on / empty / empty / empty | `port_mods.c` (the Mods tab) |
 
@@ -123,10 +123,11 @@ file at exit (its own test settings had been landing in it).
 
 ## Controls tab
 
-The tab has four parts since 2026-10-11: the menu key, a **Mouse** section (twelve `mouse.*` settings: on or off, which pad button each mouse button presses, whether menus
-follow the pointer, edge scrolling and its speed, wheel zoom and its step, the middle-drag camera turn and its speed, and the system pointer's visibility; `mouse.md`), the
+The tab has four parts since 2026-10-11: the menu key, a **Mouse** section (fifteen `mouse.*` settings since stage 3: on or off, which pad button each mouse button presses (left,
+right, middle and the two side buttons), whether menus follow the pointer, edge scrolling and its speed, wheel zoom and its step, the middle-drag camera turn and its speed, the
+battle camera on the wheel and the middle drag, and the system pointer's visibility; `mouse.md`), the
 binding table and the gamepad deadzones. "Reset controls to defaults" resets the mouse settings too (`port_mouse_reset_defaults`). The tab's keyboard cells already accepted
-a mouse button (Aurora's `capture_next`), saved as `Mouse1` to `Mouse3` and shown as "Mouse 1" (left), "Mouse 2" (middle), "Mouse 3" (right); a button bound there is the PAD
+a mouse button (Aurora's `capture_next`), saved as `Mouse1` to `Mouse5` and shown as "Mouse 1" (left), "Mouse 2" (middle), "Mouse 3" (right), "Mouse 4" and "Mouse 5" (the side buttons); a button bound there is the PAD
 layer's and the mouse section's own mapping for that button steps aside. The menu has the mouse first: a click on it never reaches the game (the router's ImGui layer is
 above the mouse layer; `mouse.md`, "Design"; `--selftest` forces `WantCaptureMouse` through `port_menu_test_force_capture_mouse` and checks that clicks, wheel and moves stop).
 `PORT_TRACE_MOUSE` is in the Developer tab's list of trace switches.

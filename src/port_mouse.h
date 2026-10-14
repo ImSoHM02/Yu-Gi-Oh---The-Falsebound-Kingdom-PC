@@ -83,6 +83,11 @@ typedef struct PortMouseTickContext {
     int click_start;       /* a left click also presses START (the title's PUSH START and the opening movie, which wait for START only) */
     unsigned click_bits;   /* a left click presses these pad buttons instead of mouse.left (a menu's button prompt: the button it shows) */
     int suppress_left;     /* a left click presses nothing this tick (a menu with an item layout, the pointer on no item) */
+    /* stage 3 */
+    unsigned right_bits;   /* a right click presses these pad buttons instead of mouse.right (the unit list's "back" is Z, not B) */
+    int battle_zoom_active; /* the wheel is turned into the main stick's Y this tick (the battle camera's depth, phases 5 and 8) */
+    int battle_steps_h;     /* a middle-button drag steps the battle camera sideways: D-pad left and right (command menu and target choice) */
+    int battle_steps_v;     /* ... and up and down (command menu only) */
 } PortMouseTickContext;
 
 /* Called once per game tick, after the scripted input and before the game reads the pad. Takes this tick's snapshot: the buttons
@@ -90,9 +95,9 @@ typedef struct PortMouseTickContext {
 void port_mouse_begin_frame(int game_frame, const PortMouseTickContext* ctx);
 
 /* The pad status port 0 returns this tick, with the mouse added (called by port_PADRead after the real read). The buttons are
- * OR-ed in; the triggers and the C stick take the larger magnitude. */
-void port_mouse_pad_overlay(unsigned short* buttons, signed char* cstick_x, signed char* cstick_y, unsigned char* trigger_l,
-                            unsigned char* trigger_r);
+ * OR-ed in; the sticks and the triggers take the larger magnitude. */
+void port_mouse_pad_overlay(unsigned short* buttons, signed char* stick_x, signed char* stick_y, signed char* cstick_x,
+                            signed char* cstick_y, unsigned char* trigger_l, unsigned char* trigger_r);
 
 /* The mouse's state as the game side needs it. All positions are in the game's view space (above). */
 typedef struct PortMouseView {
@@ -104,6 +109,7 @@ typedef struct PortMouseView {
     int moved;         /* the position changed (or a button went down) since port_mouse_take_moved() last returned it */
     unsigned serial;   /* counts every move and button press: a consumer that keeps the last value it saw misses none (the menus' hover) */
     unsigned presses;  /* counts the left button's presses (down edges) */
+    unsigned right_presses; /* counts the right button's presses */
     int left, right, middle; /* physical buttons down now */
     float win_w, win_h;
 } PortMouseView;
@@ -123,6 +129,7 @@ typedef struct PortMouseOptions {
     float zoom_step;         /* map camera distance units per wheel notch */
     int drag_rotate;
     float rotate_speed;
+    int battle_camera;       /* the wheel and a middle drag move the battle camera (stage 3) */
 } PortMouseOptions;
 void port_mouse_options(PortMouseOptions* out);
 
@@ -148,6 +155,8 @@ void port_mouse_test_reset(void);
 unsigned port_mouse_test_event_count(void);
 /* The overlay the next port_mouse_pad_overlay would add, without consuming anything. */
 void port_mouse_test_peek(unsigned short* buttons, signed char* cx, signed char* cy, unsigned char* tl, unsigned char* tr);
+/* The main stick part of that overlay (the battle camera's zoom). */
+void port_mouse_test_peek_stick(signed char* sx, signed char* sy);
 /* The Aurora pointer mode the layer asks for: 0 none, 1 visible, 2 auto-hide, 3 hidden. */
 int port_mouse_test_pointer_mode(void);
 /* Makes the router re-evaluate which layer captures the mouse (it does so after events; a test that changes ImGui's flag asks). */
