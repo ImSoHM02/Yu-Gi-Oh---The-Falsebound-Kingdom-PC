@@ -120,7 +120,10 @@ wrong).
 `fn_800DFC90` queues an event with `s->f3C = (s->f3C + 1) % s->f30` and a stream's `f30` (its number of ARAM pieces)
 is only set when its header is parsed, after the first ("start") event. On the PowerPC that is a division by zero that
 does not trap and that the parse overwrites; on x64 it traps. `AXInit` (which `fn_800E2790` calls after clearing the
-state) seeds `stream[i].f30 = 1` through `port_snd_on_ax_init()`. No other division in the driver can see a zero divisor.
+state) seeds `stream[i].f30 = 1` through `port_snd_on_ax_init()`. Since 2026-10-15 the decomp also writes the driver's divisions whose divisor
+can be zero as `GAME_DIV`/`GAME_MOD`/`GAME_DIVU`/`GAME_MODU` (`include/game/gdiv.h`, which give the console's result under `TARGET_PC`; sites in
+`docs/game-engine.md` 7.1, "Division sites"), so this seed is no longer the only protection; the random range `fn_800DC138(lo, lo - 1)` is the
+other driver site that can see a zero divisor (`port_selftest_snd.cpp`, `test_random_range`).
 
 ## Verification
 

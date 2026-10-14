@@ -85,6 +85,19 @@ build directory and is never committed. Currently: `lbl_800ECAA0` (u32), `lbl_80
 * Aurora is configured with `AURORA_ENABLE_THP=ON` now (`thp.c` calls `THPInit`, `THPVideoDecode`,
   `THPAudioDecode`).
 
+## Integer division by a value that can be 0
+
+The console's `divw`/`divwu` do not trap on a zero divisor (quotient 0, or -1 for a negative signed dividend; the remainder is then the
+dividend); x64 `idiv`/`div` trap, which would crash the PC build where the original silently carries on. The decomp writes every game-code,
+sound-driver and HSD division whose divisor is not provably non-zero through `GAME_DIV`/`GAME_MOD`/`GAME_DIVU`/`GAME_MODU`
+(`include/game/gdiv.h`; the effect library's `FX_DIV`/`FX_MOD` in `include/effect/lib/fxdiv.h` use the same helpers). They are the plain
+operators on CodeWarrior and the console's results under `TARGET_PC`, so the port needs nothing special: no shim, no `-fsanitize` switch.
+The list of sites with their verdicts (guarded in the original, proven non-zero, or wrapped) is `docs/game-engine.md` 7.1, "Division sites".
+`port_selftest_div.c` checks the four macros and `FX_DIV`/`FX_MOD` against `divw`'s definition over a grid with 0, -1 and the extremes;
+`port_selftest_snd.cpp` calls the sound driver's random range with a zero divisor. The SDK and MSL objects (48 `divw`/`divwu`) are not covered:
+the port replaces the SDK layer with Aurora, and the MSL ones divide by constants from tables. New decomp code that divides by a variable
+should use the macros (the compiled object shows a `divw` there: `build/cw/worker_tools/effect_modules/run12/divscan.py`).
+
 ## Not verified
 
 The executable was never started. The link was verified with the two region A symbols defined by a scratch object
