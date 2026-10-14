@@ -432,13 +432,15 @@ worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; py
 
 ## Verification (stage 3, 2026-10-14)
 
-* `--selftest`: 1,278 checks, 0 failures (1,207 on main before this task; 71 new and the C stick's expectation changed: the side buttons, `right_bits`, the battle camera's zoom
+* `--selftest`: 1,281 checks, 0 failures (1,208 on main before this task, so 73 new, and the C stick's expectation changed): the side buttons, `right_bits`, the battle camera's zoom
   and steps with the PADClamp mapping, the drag steps' timing, the middle click's deferral in the battle, the unit list's tabs, rows, tiles and phases, the pause screen, plates that
-  fade and the re-taken latch, the build window's wheel and arrows, the card menu's L, R, sort icons and arrows, the preview drag). The mouse tests still set every setting they
-  read, so a user's settings file cannot change them.
-* `mouse_flows.py`, every flow at 4:3 and at 16:9 (`--aspect wide --window 1600x900`), PASS counts in the table below (`run_all.py` in `build/cw/worker_tools/mouse3/` runs them all
-  and writes a summary): the stage 1 and 2 flows still pass (the card menu's `challenge` gained the arrows, the sort keys, the preview drag and the middle click; `map` gained the
-  0.004 radians a pixel check) and the new ones are
+  fade and the re-taken latch (and its two extra ticks), the selection retry, the build window's wheel and arrows, the card menu's L, R, sort icons and arrows, the preview drag. The
+  mouse tests still set every setting they read: the run with a copy of the user's own `yugioh_fk.ini` gives 1,283 / 0 (two checks of other modules count more with it) and the copy
+  is byte-identical afterwards.
+* `mouse_flows.py`, every flow at 4:3 and at 16:9 (`--aspect wide --window 1600x900`; `run_all.py` in `build/cw/worker_tools/mouse3/` runs them all and writes a summary), 0 failures
+  in each, PASS counts (4:3 / 16:9): `map` 24 / 25, `menus` 14 / 14, `order` 7 / 7, `capture` 2, `challenge` 31 / 31, `hub` 21 / 21, `menus2` 8 / 8, `info` 13 / 13, `unitlist` 27 / 27,
+  `battlecam` 22 / 22, `pause` 6 / 6, `facility` 15 / 15, `facility2` 15 / 15, `cards2` 7 / 7, plus the long `mission1` and `m2save` (4:3 and 16:9). The stage 1 and 2 flows still pass
+  (the card menu's `challenge` gained the arrows, the sort keys, the preview drag and the middle click; `map` gained the 0.004 radians a pixel check) and the new ones are
   * `unitlist`: the Z plate opens the list; hover over the three tabs and the rows of the bases; a row past the last unit is not selectable; a click on a tab selects it and presses
     nothing; a click on the map behind does nothing; a click on a player unit asks for the destination (phase 2) and the tabs and rows follow the pointer there; a right click cancels;
     a middle click opens the status window, the list stays live, a click on a row there presses nothing; the Y plate, the three monster tiles by hover; right clicks go back out and

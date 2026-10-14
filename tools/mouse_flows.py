@@ -1035,17 +1035,18 @@ def mouse_map_intro(g):
 
 def pan_to_node(g, node, steps=60):
     """Scrolls the map with the pointer at the screen's edge until the base `node` is on the screen; returns its view-space position."""
+    hx = 320.0 + WIDE_SHIFT[0]                      # half the width of the screen in view units (wider than 4:3 at 16:9)
     for _ in range(steps):
         ns = pts(g.state, 'ns')
         x, y = ns[node]
-        if abs(x) < 250 and abs(y) < 150:
+        if abs(x) < hx - 70 and abs(y) < 150:
             g.mouse(0, 0)
             g.wait(6)
             ns = pts(g.state, 'ns')
             return ns[node]
-        ex = max(-318.0, min(318.0, x))
+        ex = max(-(hx - 2), min(hx - 2, x))
         ey = max(-238.0, min(238.0, y))
-        if abs(x) < 250:
+        if abs(x) < hx - 70:
             ex = 0.0
         if abs(y) < 150:
             ey = 0.0
