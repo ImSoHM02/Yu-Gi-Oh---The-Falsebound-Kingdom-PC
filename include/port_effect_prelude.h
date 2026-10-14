@@ -67,10 +67,21 @@ static __inline void port_fx_tex_copy(GameTexBuf* tex, u8 clear, u8 sync)
     fn_8009F260((PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), clear, sync);
 }
 
+/*
+ * fn_80097990 (draw a model slot into a screen copy) returns the texture it drew into, a real pointer. fx_flare_draw keeps
+ * it in `w->tex` (a 32-bit GameTexBuf*): the value must be a handle, or the upper half of the pointer is lost and the
+ * prim built from it names garbage (the self test died with "unsupported primitive type 192" in Aurora's FIFO).
+ */
+static __inline void* port_fx_model_tex(s32 slot, s32 flag)
+{
+    return (void*)(uintptr_t)port_fx_tex_handle(fn_80097990(slot, flag));
+}
+
 #define fn_8008FC84 port_fx_tex_lookup
 #define fn_8009786C port_fx_slot_tex
 #define fn_8009F914 port_fx_tex_bind
 #define fn_8009F7DC port_fx_tex_bind_ex
 #define fn_8009F260 port_fx_tex_copy
+#define fn_80097990 port_fx_model_tex
 
 #endif

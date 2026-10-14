@@ -36,6 +36,8 @@ static void set_test_camera(void)
     }
 }
 
+void port_fifo_discard(void); /* port_fifo_tap.cpp */
+
 static void rewind_prim_buffer(void)
 {
     fn_8008F7AC(game_arena_base, game_arena_base + 0xC0000);
@@ -346,6 +348,7 @@ static void test_every_module(void)
             m->entry(area, EFFECT_CMD_TICK);
         }
         m->epilog();
+        port_fifo_discard(); /* immediate GX the module issued (screen copies) is not published: no frame is active */
         ran++;
         if (port_fx_tex_bad_count() != bad_before) {
             bad_tex++;

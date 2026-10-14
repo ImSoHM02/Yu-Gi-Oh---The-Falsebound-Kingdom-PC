@@ -427,3 +427,15 @@ the battle waits for the effect it started, so a natural attack does not move th
 selected, ticks it in the 3D pass and requires that the 3D camera got the HUD camera's pose (so the check can fail). b160 is not in the run to the end: with no battle behind it `fx_cbolts_step`'s `(rand() >> 4) % n` has
 `n == 0` (both ends of a bolt at the same point: `fn_800ACE40` finds no handle) and traps on the host, where the console's `divw` by zero does not trap. It does not happen with valid handles (the gallery ran b160 in a battle),
 but it is a divide that would crash the PC build if a bolt's ends ever coincided.
+
+## Immediate GX in the module self test (2026-10-14, effect run 12)
+
+The flare modules (b035, b048, b096, b151: `fx_flare_draw`) grab the screen into texture slot 3 unconditionally (`fx_quad_texture` mode 4: `fn_8009F260`,
+colour/alpha/Z state changes, `fn_8009FE20`'s full-screen prim, which `fn_800A0C3C` draws at once). Those are GX writes into Aurora's FIFO, not queued prims. In a
+battle they run inside the frame; `test_every_module` runs the modules before the first frame, so the commands piled up and Aurora's FIFO thread died at the
+first real frame (`Ignoring nested GX_CMD_CALL_DL`, `FATAL: unsupported primitive type 192`; found by skipping modules: every module with `fx_flare_draw` failed, b082 did
+not). The test now calls `port_fifo_discard()` after each module (nothing is published before the first frame, so Aurora allows it). The module bodies are fine in a
+real battle (gallery: b035, b048, b082, b096, b151 start and end, no crash).
+
+`fn_80097990` (draw a model slot into a screen copy) returns the texture it drew into; `fx_flare_draw` stores it in a 32-bit `GameTexBuf*` member, so the prelude
+redirects it (`port_fx_model_tex`) to hand out a texture handle like `fn_8008FC84` and `fn_8009786C` do. Without it the upper half of the pointer was lost.
