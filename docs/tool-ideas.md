@@ -66,7 +66,7 @@ the disc image (checked: `GYFEA4`, retail `main.dol`; background loading, recent
 - **Import**: glTF/glb onto a donor monster (searchable list), options, the importer's messages and refusals in the tab, original/imported
   preview, Save .dat, Add to patch, Show in Model Viewer.
 - **Patch** (fk_isotool built in, both on `isotool/fk_iso.c`): the disc's file table, a pending list (imports, files or records replaced by
-  hand; reorder, remove), patched ISO (never the source, free-space check, `.partial` then rename), PC-port mod folder, `.fkp` patch files,
+  hand; reorder, remove), patched ISO (never the source, free-space check, `.partial` then rename), PC-port mod folder (shown disabled, "Not available yet", user decision 2026-10-15), `.fkp` patch files,
   applying `.fkp` to the list or straight to an output, verify.
 
 The tab framework (`port/toolkit/tk_tab.h`: a tab is one `*_tab.cpp` file and one `TK_REGISTER_TAB` line; context for the disc,
