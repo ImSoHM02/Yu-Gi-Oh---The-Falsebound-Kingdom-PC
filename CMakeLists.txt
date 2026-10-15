@@ -371,9 +371,9 @@ if (AURORA_LIBS)
 endif ()
 
 # ---------------------------------------------------------------------------
-# fk_modelview: model viewer and extractor, a separate program in its own repository (port/modelview/README.md), ignored by this
+# fk_modelview (model viewer, extractor, importer) and fk_isotool (disc patcher): separate programs in their own repository (port/modelview/README.md), ignored by this
 # repository. When it is checked out at port/modelview it builds as part of this project; without it nothing changes.
 # ---------------------------------------------------------------------------
-if (AURORA_LIBS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/modelview/CMakeLists.txt")
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/modelview/CMakeLists.txt")
   add_subdirectory(modelview)
 endif ()
