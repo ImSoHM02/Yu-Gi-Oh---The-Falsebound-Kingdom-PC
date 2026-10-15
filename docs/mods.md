@@ -4,8 +4,8 @@ State (2026-10-10): a modder drops folders into `mods/` next to `yugioh_fk.exe`.
 disc's, with no change to the disc image: whole files (any file the game reads, within the limits of its buffers) and single
 records inside the big `.MRG` archives (a monster's model, a card picture, a scenery model, a texture, a sound cue slot). Stage 1 is
 data only: nothing a mod contains is ever run. **Stage 2** (the game's data tables, the text bank, and the checks of what is inside
-a model or texture record) is described at the end of this file ("Mods, stage 2"); stage 3 (new monsters, `docs/new-monsters.md`) builds on
-the record layer, the layout table and the data tables.
+a model or texture record) is described further down ("Mods, stage 2"); **stage 3** (new monsters, 2026-10-16) at the end ("Mods,
+stage 3"); it builds on the record layer, the layout table and the data tables.
 
 Code: `port/src/port_mods.c` (scan, load order, hooks, the menu's back end), `port_mods_layouts.c` (the table of archive layouts and
 size rules, each row citing the decomp site), `port_mods_fs.c` (link resolution, the self test's helpers), `port_menu_mods.cpp` (the
@@ -110,7 +110,7 @@ port/tools/make_test_mod.py` takes ids and does the copying.
 **Appending records.** `MONSTER.MRG` (up to index 254), `PICTURE.MRG` (255) and `SECTL.MRG` (255) accept record indices past the disc's last one:
 the file the game sees is as long as the highest appended record needs (`DVDFileInfo.length` grows; the bytes between are zeros; reads of
 the appended part never touch the disc). The game's own range checks (`index >= 0xBB` in `fn_8009B414` and so on) keep it from asking for
-such records until stage 3 widens them; the self test reads appended `SECTL.MRG` records through the game's own loader.
+such records for retail ids; new monsters (stage 3) read theirs at their ids; the self test reads appended `SECTL.MRG` records through the game's own loader.
 
 ## Conversion: how a mod's bytes become host data
 
@@ -215,7 +215,7 @@ mod loader. Every run used `PORT_WINDOW_POS=2080,100` (second monitor), a scratc
   Windows. Non-ASCII mod folder names go through SDL's UTF-8 functions and the wide Windows API but were not run.
 * `make_test_mod.py` reads a plain `.iso`; a compressed image needs the files extracted first (the script does not use `nod`).
 * Appended `MONSTER.MRG` and `PICTURE.MRG` records (index 187 and up) are accepted and the length logic is the one the self test
-  runs on `SECTL.MRG`; no game code asks for them yet (the game's own bounds, stage 3).
+  runs on `SECTL.MRG`; since stage 3 new monsters with their own model or picture read them (their ids).
 * A mod file that changes on disk after the scan is read as it is at that moment (a record is read each time it is needed, a whole file
   when it is opened); the size seen by the game is the size at scan time.
 * The sound driver is not asked to convert anything for mods: `grp.pac`, `system.grp` and `str.pac` replacements are read by the same
@@ -358,7 +358,8 @@ holds it and uses that as the record index of `MONSTER.MRG` and `PICTURE.MRG` (s
 card number changes nothing visible. Setting monster A's card number to **monster B's** makes A draw B's model and picture (B must come first in the table,
 or A's lookup finds A itself): a way to reuse a model without touching the archives. Two monsters with one card number is otherwise harmless.
 
-**Ids that do not exist** (a monster 187 or more, a stage 27, a skill 61) are refused: the tables have a fixed size, new monsters are stage 3
+**Ids that do not exist** (a monster 187 or more, a stage 27, a skill 61) are refused: the tables have a fixed size; new monsters are added
+with `[new_monster.<key>]` (stage 3)
 (`docs/new-monsters.md`).
 
 ## Text
@@ -500,7 +501,7 @@ mod and a text mod work together (the `eventmod` test mod points every dialogue 
 
 * **Missions, shops, start units and the battle setups** (`MissionDef`, `UnitSetup` in `card_data.c`): they are in the code unit and `const`; making them
   writable needs a guarded `#ifdef TARGET_PC` edit of the definitions (a small decomp change, listed for the user to decide).
-* **New monsters** (ids past 0xBA): stage 3. The id and the table sizes are fixed in the game's code.
+* **New monsters** (ids past 0xBA): done in stage 3 (below).
 * **Effects**: a monster's attack effect is the module the table names (`fx_module`); a mod can point a monster at another monster's effect module, not add one (effects are code).
 * **New commands for the event player**: the 21 opcodes are what the game has (the player is decompiled code; a new command would be a decomp change).
 
@@ -535,3 +536,166 @@ Not verified: a person clicking in the Mods tab; **Apply now** with data mods in
 turns a converter fault into a refusal on other platforms (it is Windows only: elsewhere a damaged archive that crashes the converter crashes the scan); event scripts beyond the first
 dialogue of the story and a modified `events.bin` that adds or moves commands (the check is exact on the retail scripts and on mutations of them); sound ids, model ids and message ids
 inside event commands (not range checked); that an effect module chosen through `fx_module` exists (an unknown module is a missing effect); mods with non-ASCII text.
+
+
+# Mods, stage 3: new monsters
+
+State (2026-10-16): a data mod can **add monsters** to the game without replacing any: up to 68 of them, at ids 0xBB..0xFE (187..254).
+A new monster starts as a copy of an existing monster (its **donor**) and borrows the donor's model, picture, sounds and basic-attack
+effect; the mod changes its stats and gives it its own name and texts, and may give it its own model and picture. It shows up in the
+card menu's monster grid (with the rest, sorted the same way), can be put into formations, shows in the 3D preview with its own stats,
+fights battles, is saved, and comes back after a load even when the mods change. A script can give it to the player (opcode 35).
+
+What made room for the ids is decomp groundwork (`docs/new-monsters.md`, user decisions of 2026-10-08 and 2026-10-16): on the PC build
+`MONSTER_NONE` (the empty formation slot) is 0xFF instead of 0xBB, ids stay 8-bit, and every place the game tests, loops over or stores
+a monster id goes through the `MON_*` macros of `include/game/card.h`, which are the original constants and expressions on the GameCube
+build (byte-identical objects) and ask this layer on the PC.
+
+Code: `port/src/port_monsters.c` (the table of defined ids, the hooks the game calls, the save hooks), the `[new_monster.<key>]`
+entries in `port_data_tables.c`, the id plan and install in `port_mods_data.c`, the own records in `port_mods.c` (`add_monster_record`),
+the picture registration in `asset_host.c`, the texts after the bank in `text_host.c`, `port_selftest_monsters.c`. Tools:
+`port/tools/make_test_mod.py newmonster` / `newmonster_first`, `port/tools/newmon_flows.py`.
+
+## Quick start
+
+    mods/
+      MyMonsters/
+        data/
+          monsters.toml
+        monsters/                     optional: own art, any folder inside the mod
+          drake/model.dat
+          drake/picture.tpl
+
+`monsters.toml`:
+
+    # Fire Drake: a copy of Red-Eyes B. Dragon (monster 6) with its own stats and texts
+    [new_monster.mymonsters_fire_drake]
+    donor = 6
+    base_hp = 4321
+    base_atk = 3210
+    base_def = 2109
+    unkA = 200                        # the number shown in its grid cell (the default sort key)
+    name = "Fire Drake"
+    trait.0.name = "Drake Scale"
+    special1_name = "Drake Blast"
+    special1_desc = "Burns one enemy.\nThe flames last two turns."
+    # optional
+    # id = 0xC0                       # a fixed id, for scripts that give the monster
+    # model = "monsters/drake/model.dat"
+    # picture = "monsters/drake/picture.tpl"
+
+The log says `[mods] new monster 187 (0xBB) "mymonsters_fire_drake" from "MyMonsters": donor 6, card number 81, hp 4321 atk 3210 def 2109`.
+In challenge mode every monster whose `slot_mask` has bit 2 set (most of them, and so a copy of such a donor) is owned from the start;
+in a story the monster is owned once a script gives it (below).
+
+## The entries
+
+The section `[new_monster.<key>]` names a monster by its **key**: 1 to 47 characters of letters, digits, `_` and `-`. The key is what a
+save stores, so keep it stable and unique: start it with your mod's name. Every key needs one `donor`; the rest is optional.
+
+| Entry | Value | Meaning |
+|---|---|---|
+| `donor` | 0..176 (a roster monster) | The monster the new one starts as: its `MonsterDef` (every member below), its card number (so its model and picture), its eight texts, and its sound bank, sound cues and basic-attack effect module |
+| `id` | 187..254 (0xBB..0xFE) | A fixed id. Without it the monster gets the lowest free id (below); use it when a script must name the monster |
+| `model` | a path inside the mod's folder | Its own model: an HSD archive of at most 0x80000 bytes, the format of a `Model/MONSTER.MRG` record (stage 1). It is checked when the mod is scanned like such a record |
+| `picture` | a path inside the mod's folder | Its own card picture: a TPL of at most 0x1240 bytes, a `Texture/PICTURE.MRG` record (a 96x96 CMPR image) |
+| any member of `[monster.N]` | as in stage 2 | `base_hp`, `growth_class`, `slot_mask`, `aff`, `size_x`, `trait.1.kind`, `fx.eff_val`, `fx_module`, `card_number`, ... (the stage 2 table of monster members) |
+| `name`, `trait.N.name`, `special1_name`, `special1_desc`, `special2_name`, `special2_desc` | text | Its texts (the stage 2 text rules: ASCII and `\n`, at most 250 characters, or an array of glyph codes). The two descriptions exist for every new monster |
+
+Everything is checked when the mod is scanned, with the file and line of a refused entry: a key that is not a key, a donor that is not a
+roster monster, an id outside 187..254, an unknown member or a value out of range (stage 2), a model or picture path that is empty,
+absolute, leaves the mod's folder (`..`, a link) or does not exist, a file larger than its record or one that the record checks of stage 2
+refuse. A refused entry is not used; the key's other entries are.
+
+**Ids.** The ids are decided once for the installed set of mods: first the keys with a fixed `id` (in load order), then the others at the
+lowest free id, in load order (the order of the mods, then the order of their files and entries). A fixed id that another key already
+holds, and a key that no mod gives a donor, are not added (a line in the log and the Mods tab's conflicts). So with the same mods in the
+same order every monster has the same id from run to run; when the mods change, ids can change, and saves find each monster by its key
+(below).
+
+**Several mods.** A later mod can change a member of an earlier mod's monster (`[new_monster.<their key>]` + `base_atk = ...`): the usual
+stage 2 rule, the later mod wins and the conflict is listed. A later mod can also give a different `donor` (the definition is then the
+later donor's, with every member edit on top).
+
+**What it borrows and what it does not.**
+
+| | Where it comes from |
+|---|---|
+| stats, growth, traits, special attack, size, energy, icon, affinity, sort numbers (`unkA`, `unkB`) | its own `MonsterDef` (the donor's, changed by the mod) |
+| model | the donor's (through the donor's card number); with `model`, its own, as record `id` of `Model/MONSTER.MRG`, and it then gets a card number of its own, 9000 + (id - 187), unless the mod sets `card_number` |
+| card picture | the donor's; with `picture`, its own, as record `id + 1` of `Texture/PICTURE.MRG` (record 187 is the blank picture) |
+| sound bank, sound cues | the donor's (the battle intro waits for every monster's bank, so a monster needs one that exists) |
+| basic-attack effect | the donor's B module (the effects are code; a new one is decompiled C, not a mod) |
+| special-attack effect | `fx_module` of its own definition (the donor's unless changed): any of the game's Z modules |
+| texts | eight messages after the retail text bank (4,791 + 8 per id), first the donor's texts, replaced by the mod's |
+
+Note: the size of a monster in the 3D preview and on the map comes from `size_x/y/z` of its own definition, but the model's
+animations, joints and attachment points are the model's: a donor's basic-attack module run on another model plays the donor's
+effect at the joints of the other model, which may look odd. Give a monster with its own model a donor whose model is built the same
+way, or expect the attack effect to be placed differently.
+
+**In the game.** The monster grid of the card menu lists every roster monster that exists (177 retail plus the new ones), sorted by the
+current sort key, so it may scroll one or more rows further than before; the last row can have empty cells. Battles, the map, the unit
+info windows, the ranking and the popups ("... has joined your army!") use the monster's texts and definition.
+
+## Giving a monster through a script
+
+Opcode 35 of the mission scripts gives a monster (`b4` = 0) by its 16-bit id `w2`, at level `b5`; `b6` nonzero shows the popup. A mod
+replaces a mission script as a whole file (stage 1, `files/y01.lsc`, exactly 0x4130 bytes). Give the monster a fixed `id` so the script's
+number stays right when other mods add monsters. `make_test_mod.py --disc <iso> --out <mods> newmonster --script` writes such a test:
+Yugi's first script gives monster 187 at the start of the story (it replaces the story start's first "remove monster" command, which
+does nothing in a new game).
+
+## Saves
+
+PC saves are PC-native (user decision 2026-10-08). With stage 3 the save format is **version 2**: the roster has a record for every id up
+to 254, and a table of the new monsters' keys (an 8-byte hash per id) is part of the saved data. The file is still three blocks
+(24,640 bytes on Aurora's card). On a load:
+
+* the same mods: nothing changes;
+* a monster whose key now has another id (mods added, removed or reordered): its roster record, its formation slots and its ranking
+  entries move to the new id;
+* a monster whose mod is not installed: it leaves the roster, the formations (the slot is empty) and the rankings, and the rest of
+  the save loads;
+* a monster that is installed but was not in the save: it gets the record a new game would give it (not owned);
+* a **version 1** save (made by a PC build before stage 3): converted (the roster moves into the larger layout, the empty formation slots
+  0xBB become 0xFF), and from then on saved as version 2. A version 2 save cannot be loaded by an older build (it refuses it with the
+  game's own message for a damaged save).
+
+The log says what happened: `[save] new monsters: 1 moved to their current ids, 0 removed (their mod is not installed), 1 given a new
+record`, `[save] a version 1 save (an earlier PC build) was converted to version 2`. The checksum of the original game covers the data,
+so a damaged file is still refused as before.
+
+## Not done, and limits
+
+* **Own sounds and effects** (step 8 of `docs/new-monsters.md`): a new monster's voice and hit sounds are the donor's bank and cues; a
+  new bank would need the sound driver's bank table (192 entries, 189 used) to grow. Its basic-attack effect is the donor's REL module.
+* **Event scripts** (`unit_800CFFBC.c`) load a monster's module and bank by id for a cut-scene model: they are not redirected to the
+  donor, so an event mod that shows a new monster's model gets no module or bank for it (nothing in the retail events does).
+* **Battle combinations and fusion rules** (`effect.c` `battle_combo_*`, `lbl_8017A9E8`) name retail ids; new monsters take part in
+  none. Missions' enemy armies and start units (`card_data_missions.inc`) cannot name new monsters (those tables are `const` code-unit
+  data, stage 2 "Not done yet"); opcode 41 (an enemy squad) can.
+* **More than 68 new monsters** needs 16-bit ids (`docs/new-monsters.md` 7.4; not planned).
+* **Ids are per set of mods**: a script that names a monster by number needs a fixed `id`; two mods that fix the same id cannot both add
+  their monster (the later one is refused).
+* **The loose-file load mode** (`m%03d.dat`, `p%03d.tpl`; not used by the retail game or the port) reads a new monster's files by its
+  card number and is not covered.
+* The model's animation sets: the game picks sets 0..8 and falls back for 3 and 4 by `slot_mask` (stage 2 table); a model without the
+  sets the battle uses can misbehave. `--dump-data` does not list new monsters (only the retail tables).
+
+## Verification (2026-10-16)
+
+Build `<scratch>/fbknew` (x64, clang-cl). Every run: `PORT_WINDOW_POS=2900,500`, `--windowed`, muted, a scratch card folder and settings
+file, scratch mods folders under `<scratch>/newmon/` (test mods made by `make_test_mod.py`, never committed).
+
+| Check | Result |
+|---|---|
+| `--selftest` | **1,371 PASS, 0 failures** (1,307 before; `port_selftest_monsters.c` adds 64: the id tests on PC, the getters and card numbers with and without mods, the scan's refusals, the id plan in two orders, the definition copy and the mods' changes, the texts after the bank, the art donor, the own records through the record layer, the save hooks for the same mods, a moved monster, a missing mod, a damaged file, an unknown version and a version 1 file) |
+| No mod: the challenge's Team Make Up, paced (`newmon_flows.py grid --paced`, 8 frames: marshal select, formation, grid, grid moved and far down, a monster picked, two detail pages) | **pixel-identical** to the build before stage 3 |
+| No mod: the battle demo, paced, `PORT_SEED=1`, game frames 1000..4200 (7 frames) | **pixel-identical** |
+| No mod: a save of the build before stage 3 (version 1) loaded by both builds, paced (load message, Team Make Up, formation) | **pixel-identical**; the new build logs the conversion |
+| Challenge mode with a new monster (`newmon_flows.py challenge`, mod `newmonster`) | the grid lists 178 monsters; **Test Drake** sits next to its donor (sort number 8) with Red-Eyes B. Dragon's picture and its name in the header; it goes into a formation (`fmon 187,255,255`), the 3D preview shows the donor's model with the drake's name and stats (level 80 in this challenge: HP 5,162 from its base 4,321), and the challenge battle fields it (`bid 187:5162`) through its whole course: 136 phase changes, command and target phases, no hang at the intro (the donor's sound bank) |
+| The same with its own model and picture (`newmonster --own-art`: monster 4's records as the drake's files) | grid cell with the own picture at the end of the list (sort number 200, 60 rows with an incomplete last row), the own model in the preview and in the battle; log: `card number 9000 ... own model, own picture`, 2 record overrides |
+| A script gives it (`newmonster --script`) and a save | story mode: the drake is owned at the first Team Make Up, goes into formation 0 (`187,81,84`), saved |
+| That save loaded with the same mod / with a mod that loads first / with no mods | formation `187,81,84` / `188,81,84` and `1 moved` / `255,81,84` and `1 removed`; no crash |
+| `playability_flows.py saveload` and `emptycard` (no mods) | pass: mission 1 won (gold 2,873, the map of mission 2 with bases 1,1,0,1,1,1 as in the playability reference), saved as version 2, LOAD GAME in a new process restores the data (GameData CRC equal), mission 2 plays; no card, an empty card, a corrupt payload, a cut file and a wrong version each give the game's own message |
