@@ -371,9 +371,9 @@ if (AURORA_LIBS)
 endif ()
 
 # ---------------------------------------------------------------------------
-# fk_modelview (model viewer, extractor, importer) and fk_isotool (disc patcher): separate programs in their own repository (port/modelview/README.md), ignored by this
-# repository. When it is checked out at port/modelview it builds as part of this project; without it nothing changes.
+# The Falsebound Kingdom Toolkit (viewer, extractor, importer, disc patcher; fk_isotool is its command-line twin): separate programs in
+# their own repository (port/toolkit/README.md), ignored by this repository. When it is checked out at port/toolkit it builds as part of this project; without it nothing changes.
 # ---------------------------------------------------------------------------
-if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/modelview/CMakeLists.txt")
-  add_subdirectory(modelview)
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/toolkit/CMakeLists.txt")
+  add_subdirectory(toolkit)
 endif ()

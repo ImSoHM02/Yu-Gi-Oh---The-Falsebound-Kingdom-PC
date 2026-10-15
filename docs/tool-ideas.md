@@ -22,8 +22,8 @@ the game reads each one.
 | Text dump (and insert) | Every name, dialogue line and menu string | **Done 2026-10-13:** `--dump-data` writes `text.toml` (all 4,787 messages are plain ASCII) and a mod's `[text]` section replaces messages (the bank is not compressed: glyph codes, no encoder needed) | Small |
 | Mission script disassembler and assembler | The 56 mission scripts as readable text, and back | `port/src/script_layout.c`, the per-command layout table checked against all 57,243 commands (`port/tools/check_script_layout.py`); command meanings partly known from `fn_8002066C`/`fn_8002E738`. The 51 event scripts in the DOL are similar | Medium; pairs with mods stage 2. The 51 event scripts have a listing and a checked replacement since 2026-10-14 (`events.txt`, `events.bin`, `port/docs/mods.md`); the mission scripts have not |
 | Sound and music to WAV | Sound effects, voices, streamed music | The decompiled sound driver (`src/sound/`), the ADPCM decoder and mixer `port/src/snd_mix.cpp` (`port/docs/audio.md`, `sound-host.md`) | Medium |
-| Model exporter | Monsters and arenas to glTF/OBJ for Blender | **Stage 1 done 2026-10-15 as `fk_modelview --export-all`** (`port/modelview/README.md`, its own repository): all 187 monsters, 24 event scenes and 390 scenery pieces to glTF 2.0 with textures, skeleton, skin weights and baked animation clips; checked against the game's own renderer. Stage 2: morph targets, arenas as whole scenes, camera and light animations | Medium to large |
-| Model importer | Blender to game: needed for truly new monsters | **Stage 1 done 2026-10-15** (`port/modelview/IMPORT.md`): `fk_modelview --import` puts a glTF mesh on a donor monster's skeleton and animations (skinned and rigid donors, new textures), `fk_isotool` writes a patched copy of the disc, a PC mod folder and shareable `.fkp` patches; checked on PC and in Dolphin. Stage 2: new skeletons and animations, scenery, new monster ids | Large (the hard one) |
+| Model exporter | Monsters and arenas to glTF/OBJ for Blender | **Stage 1 done 2026-10-15 as `fk_modelview --export-all`** (`port/toolkit/README.md`, its own repository): all 187 monsters, 24 event scenes and 390 scenery pieces to glTF 2.0 with textures, skeleton, skin weights and baked animation clips; checked against the game's own renderer. Stage 2: morph targets, arenas as whole scenes, camera and light animations | Medium to large |
+| Model importer | Blender to game: needed for truly new monsters | **Stage 1 done 2026-10-15** (`port/toolkit/IMPORT.md`): `fk_modelview --import` puts a glTF mesh on a donor monster's skeleton and animations (skinned and rigid donors, new textures), `fk_isotool` writes a patched copy of the disc, a PC mod folder and shareable `.fkp` patches; checked on PC and in Dolphin. Stage 2: new skeletons and animations, scenery, new monster ids | Large (the hard one) |
 | Movies | THP | ffmpeg already decodes THP | Nothing to build |
 
 Suggested order: unpacker, PNG textures, data tables and text dump as one small task; the script tools with mods stage 2;
@@ -59,7 +59,7 @@ the model exporter; the importer last, with the new-monsters work.
 ## In-game developer tools (Developer tab)
 
 - **Model and animation viewer.**
-  - **Stage 1 done 2026-10-15 as a separate program, `fk_modelview`** (`port/modelview/README.md`, its own repository): browses every monster (by id and name), event scene,
+  - **Stage 1 done 2026-10-15 as a separate program, `fk_modelview`** (`port/toolkit/README.md`, its own repository): browses every monster (by id and name), event scene,
     arena and stage piece and texture file, draws them with the game's HSD library, plays their animation sets and exports glTF and PNG.
   - It settled the four unused God display models: 0xB1..0xB3 are appearance cut-scene animations of Obelisk, Slifer and Ra, 0xB7 is Ra's golden sphere
     opening (`docs/game-engine.md` 4.2).
@@ -87,7 +87,7 @@ the model exporter; the importer last, with the new-monsters work.
 
 For value per cost:
 
-1. **The model viewer.** Stage 1 done 2026-10-15 (`port/modelview/README.md`, its own repository); it also built the model knowledge the exporter needs.
+1. **The model viewer.** Stage 1 done 2026-10-15 (`port/toolkit/README.md`, its own repository); it also built the model knowledge the exporter needs.
 2. **HD texture packs.** Players notice them most.
 3. **The mod checker.** Mods are already live.
 
