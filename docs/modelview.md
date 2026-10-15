@@ -26,6 +26,8 @@ state); the viewer never touches a memory card. The disc is checked: game id `GY
 | `--select <sel>` | open an entry at start (`monster:0x1C`, `2:603`, `5:28` for picture 28...) |
 | `--export-all <dir>` | export every monster to glTF + PNG, then exit (a small window is open while it runs: HSD needs the renderer's memory) |
 | `--export-ids a,b` / `--export-groups g,g` | restrict `--export-all` to ids / export other groups (1, 2, 3) |
+| `--export-dir <dir>` (alias `--out`) | the panel's export folder for this run; not remembered unless the user changes it in the panel |
+| `--test-ui <a,..>` | test hook: runs panel actions (`model`, `modeltex`, `tpl`, `allmonsters`, `alltextures`, `browse`) without clicks and exits; `MV_TEST_PICK=<folder>` (or `cancel`) answers the folder picker like the dialog would, from another thread |
 | `--no-anim`, `--fps N` | without animations / baked at N samples per second of game time (default 30) |
 | `--export-textures <dir>` | every TPL file of the disc and every model's textures as PNG |
 | `--screenshot <png> --select S` | draw the entry once and save the window as PNG, then exit; `--screenshot-dir <dir> --shot-ids a,b,..` one PNG per monster |
@@ -52,6 +54,15 @@ has not updated yet is one flat colour and is repeated up to six times.
   measures them), plays one at 30 frames per second with a speed slider or scrubs it, and shows the rest pose of the file. What a set *means* is up to the
   game (`model.c`: set 0 is the idle loop; sets 3 and 4 fall back to 1 and 0 when `MonsterDef.slot_mask` bits 1 and 0 are clear; sets 5 and 6 end in 4); the
   viewer does not name them. Camera and light animations of an archive are not played.
+* **Export folder.** The panel has an "Export folder" field (editable), a "Browse..." button and an "Open folder" button. Browse opens the native Windows folder
+  picker (`SDL_ShowOpenFolderDialog` through Aurora's SDL, parented to the viewer window). The dialog answers asynchronously: the callback only stores the answer under a mutex
+  and the main loop takes it, so nothing touches the viewer from the dialog's thread. The buttons "glTF (this model)", "Textures (this model)", "Images of this texture file",
+  "All monsters (glTF)" and "All textures (PNG)" write into that folder and nowhere else; with no folder chosen yet they open the picker first and run when a folder
+  comes back (cancelling exports nothing and says so). A folder that cannot be created or written (the viewer creates it, then writes and deletes a probe file) is refused
+  with the system's reason, and so is a folder name the exporter cannot write (it opens files with the system code page). The result stays in the panel: folder, file or image
+  count, failures (the first three for a batch). The last folder that worked is remembered in `fk_modelview.ini` in the viewer's user dir (`--user-dir`, else Aurora's per-user
+  folder of this program), one line `export_dir=<folder>`; `--export-dir` overrides it for a run without changing the file. Batch buttons run one archive per frame with progress in
+  the panel (all monsters: 187 glTF sets; all textures: 8,227 PNGs). The CLI exports keep their explicit paths.
 * **Texture files.** A TPL entry shows its images (any GX format, I4 to CMPR, C4/C8 palettes) in the window and exports them.
 
 Environment: `MV_DEBUG=1` prints the camera and viewport of the first frames.
@@ -98,6 +109,10 @@ descriptors, with HSD's own matrices where the descriptor is not enough:
   10 members `0xB1-0xBA` of `PICTURE.MRG` are not TPL files (the model-only God entries have no picture) and are skipped. A texture file shows in the viewer as the
   game's picture (a monster card picture was looked at: right colours and orientation); the model textures were looked at in a few exports (`monster_000_tex0.png`).
 * The test tools (venv, projection, overlay, texture correlation, contact sheets) are scratch scripts, not committed.
+* **Export folder UI (2026-10-15).** Tested through `--test-ui` and `MV_TEST_PICK` (the native dialog was not opened: it cannot be scripted, and the real click is left to the
+  user): an export with `--export-dir` (34 files for one monster), an export with no folder where the picker hook answers from another thread (export ran in the picked folder,
+  `fk_modelview.ini` written, next run used it without flags), a cancelled picker (nothing exported, message shown), a folder under a file and a folder on a missing drive (both
+  refused with the reason), and the two batch buttons from the panel (3 monsters with `--export-ids`; all 8,227 textures, 10 skipped).
 * The game port is unaffected: `yugioh_fk.exe` was built from the same tree and its self test passes (0 failures).
 
 Not compared: the viewer against the game's own Team Make Up previews running on PC (the port was not built for this task; the title models `0xB8-0xBA` match the colours and

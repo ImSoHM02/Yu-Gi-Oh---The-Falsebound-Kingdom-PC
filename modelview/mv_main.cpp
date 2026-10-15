@@ -17,8 +17,24 @@
 #include <aurora/imgui.h>
 #include <aurora/main.h> /* `#define main aurora_main` */
 
+#include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_video.h>
+
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdarg>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -53,7 +69,7 @@ struct Options {
     float shot_yaw = 0.55f, shot_pitch = 0.18f;
     int shot_set = -1;
     float shot_frame = 0;
-    std::string export_ids, info_ids, export_groups;
+    std::string export_ids, info_ids, export_groups, test_ui;
 };
 
 struct App {
@@ -79,9 +95,196 @@ struct App {
     bool follow = false; /* the camera follows the posed model */
     char export_msg[400] = "";
     float panel_w = 360.0f;
+    /* export folder (docs: port/docs/modelview.md, "Export folder") */
+    std::string user_path, settings_file;
+    bool dir_cli = false, dir_changed = false; /* --export-dir was given / the user picked or typed a folder this run */
+    int pending = 0, job_req = 0;              /* Act waiting for the folder picker / a batch job to start (Act::None = 0) */
+    bool job_running = false;
 };
 
 uint64_t g_tick_ns;
+
+enum Act { ACT_NONE = 0, ACT_MODEL, ACT_MODEL_TEX, ACT_TPL_IMAGES, ACT_ALL_MONSTERS, ACT_ALL_TEXTURES };
+
+/* Every GUI export shows its result in the panel and on stdout. */
+void set_msg(App& a, const std::string& text)
+{
+    std::snprintf(a.export_msg, sizeof(a.export_msg), "%s", text.c_str());
+    std::printf("[export] %s\n", a.export_msg);
+}
+
+std::vector<std::string> g_job_errors; /* the first failures of the running batch job (shown in the panel) */
+
+void report_fail(const char* fmt, ...)
+{
+    char line[400];
+    va_list ap;
+
+    va_start(ap, fmt);
+    std::vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    std::printf("%s", line);
+    if (g_job_errors.size() < 3 && std::strncmp(line, "FAIL", 4) == 0) {
+        std::string s = line;
+
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) {
+            s.pop_back();
+        }
+        g_job_errors.push_back(s);
+    }
+}
+
+/* ---- export folder: picker, checks, settings ------------------------------------------------------------------------------------- */
+
+/* SDL_ShowOpenFolderDialog answers from another thread (or the dialog's own): the callback only stores the answer, the main loop takes it. */
+struct PickResult {
+    std::mutex m;
+    bool ready = false, ok = false;
+    std::string path, error;
+} g_pick;
+bool g_pick_open = false; /* main thread: a dialog (or the test hook) is waiting for its answer */
+
+void SDLCALL on_folder_picked(void*, const char* const* list, int)
+{
+    std::lock_guard<std::mutex> lock(g_pick.m);
+
+    g_pick.ready = true;
+    g_pick.ok = false;
+    g_pick.path.clear();
+    g_pick.error.clear();
+    if (list == nullptr) {
+        g_pick.error = SDL_GetError();
+    } else if (list[0] != nullptr) {
+        g_pick.ok = true;
+        g_pick.path = list[0];
+    } /* an empty list: the user cancelled */
+}
+
+void browse_folder(App& a)
+{
+    if (g_pick_open) {
+        return;
+    }
+    g_pick_open = true;
+    if (const char* t = std::getenv("MV_TEST_PICK")) {
+        /* Test hook (the native dialog cannot be driven by a script): MV_TEST_PICK=<folder> answers like the dialog would, from another thread;
+         * MV_TEST_PICK=cancel answers like a cancelled dialog. */
+        std::string path = t;
+
+        std::thread([path]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            const char* list[2] = { path.c_str(), nullptr };
+            const char* none[1] = { nullptr };
+
+            on_folder_picked(nullptr, path == "cancel" ? none : list, 0);
+        }).detach();
+        return;
+    }
+    SDL_ShowOpenFolderDialog(on_folder_picked, nullptr, aurora_get_window(), a.out_dir[0] != '\0' ? a.out_dir : nullptr, false);
+}
+
+/* The exporter writes with fopen and a narrow path, which on Windows is the ANSI code page: a UTF-8 folder name goes through it, and a name it
+ * cannot hold is refused instead of exporting somewhere else. */
+bool to_native_path(const std::string& utf8, std::string& out, std::string& why)
+{
+#ifdef _WIN32
+    int wn = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(), -1, nullptr, 0);
+    std::wstring w;
+
+    if (wn <= 0) {
+        out = utf8; /* not valid UTF-8: typed or already native, use it as it is */
+        return true;
+    }
+    w.resize((size_t)wn);
+    MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, w.data(), wn);
+    BOOL used_default = FALSE;
+    int an = WideCharToMultiByte(CP_ACP, 0, w.c_str(), -1, nullptr, 0, nullptr, &used_default);
+
+    out.assign((size_t)(an > 0 ? an : 1), '\0');
+    WideCharToMultiByte(CP_ACP, 0, w.c_str(), -1, out.data(), an, nullptr, &used_default);
+    out.resize(std::strlen(out.c_str()));
+    if (used_default) {
+        why = "the folder name has characters the exporter cannot write (it uses the system code page); choose a folder with a plain name";
+        return false;
+    }
+    return true;
+#else
+    (void)why;
+    out = utf8;
+    return true;
+#endif
+}
+
+/* Creates the folder if needed and proves that a file can be written in it. */
+bool check_folder(const std::string& dir, std::string& why)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+
+    if (dir.empty()) {
+        why = "no folder chosen";
+        return false;
+    }
+    fs::create_directories(dir, ec);
+    if (ec) {
+        why = "cannot create the folder \"" + dir + "\": " + ec.message();
+        return false;
+    }
+    if (!fs::is_directory(dir, ec)) {
+        why = "\"" + dir + "\" is not a folder";
+        return false;
+    }
+    fs::path probe = fs::path(dir) / ".fk_modelview_write_test";
+    {
+        std::ofstream f(probe, std::ios::binary);
+
+        if (!f || !(f << "x") || !f.flush()) {
+            why = "cannot write into the folder \"" + dir + "\" (no permission, read-only or full)";
+            return false;
+        }
+    }
+    fs::remove(probe, ec);
+    return true;
+}
+
+/* The viewer's own settings file, in its user dir (Aurora's user path: --user-dir, or the per-user folder of this program), never next to the
+ * game's yugioh_fk.ini. One line: export_dir=<folder>. */
+void load_settings(App& a)
+{
+    std::ifstream f(a.settings_file);
+    std::string line;
+
+    while (f && std::getline(f, line)) {
+        if (line.rfind("export_dir=", 0) == 0) {
+            std::snprintf(a.out_dir, sizeof(a.out_dir), "%s", line.c_str() + 11);
+        }
+    }
+}
+
+void save_settings(App& a)
+{
+    if (a.settings_file.empty()) {
+        return;
+    }
+    std::ofstream f(a.settings_file, std::ios::trunc);
+
+    f << "# fk_modelview settings (this program only)\nexport_dir=" << a.out_dir << "\n";
+    if (!f) {
+        std::printf("[export] cannot write the settings file %s\n", a.settings_file.c_str());
+    }
+}
+
+void open_folder(const char* dir)
+{
+#ifdef _WIN32
+    ShellExecuteA(nullptr, "open", dir, nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    (void)dir;
+#endif
+}
+
+/* ---- the single-model exports (the batch jobs run in main's loop) ------------------------------------------------------------------ */
+
 
 void reset_camera(App& a)
 {
@@ -209,23 +412,163 @@ ImTextureID tpl_texture(App& a, int i)
 
 void export_selected(App& a, const char* dir)
 {
-    if (a.model == nullptr) {
-        return;
-    }
     char base[64];
     MvExportOptions o{};
     MvExportStats st{};
     char err[200] = "";
     const MvEntry* e = mv_model_entry(a.model);
+    char msg[500];
 
     entry_base(*e, base, sizeof(base));
     o.animations = a.export_anim;
     o.bake_fps = a.opt.fps;
     if (mv_export_gltf(a.model, dir, base, &o, &st, err, sizeof(err)) == 0) {
-        std::snprintf(a.export_msg, sizeof(a.export_msg), "Wrote %s/%s.gltf: %d nodes, %d meshes, %d triangles, %d textures, %d animation clips", dir, base,
-                      st.nodes, st.meshes, st.tris, st.textures, st.anim_clips);
+        std::snprintf(msg, sizeof(msg), "Exported %s to %s: %d files (%s.gltf, %s.bin, %d textures); %d nodes, %d triangles, %d animation clips", e->label, dir,
+                      2 + st.textures, base, base, st.textures, st.nodes, st.tris, st.anim_clips);
     } else {
-        std::snprintf(a.export_msg, sizeof(a.export_msg), "Export failed: %s", err);
+        std::snprintf(msg, sizeof(msg), "Export of %s to %s failed: %s", e->label, dir, err);
+    }
+    set_msg(a, msg);
+}
+
+void export_model_textures(App& a, const char* dir)
+{
+    char base[64], msg[500];
+    const MvEntry* e = mv_model_entry(a.model);
+    int want = mv_model_info(a.model)->textures;
+
+    entry_base(*e, base, sizeof(base));
+    int n = mv_export_textures(a.model, dir, base);
+    if (n == want) {
+        std::snprintf(msg, sizeof(msg), "Exported %d texture(s) of %s to %s", n, e->label, dir);
+    } else {
+        std::snprintf(msg, sizeof(msg), "Exported %d of %d texture(s) of %s to %s; %d could not be decoded or written", n, want, e->label, dir, want - n);
+    }
+    set_msg(a, msg);
+}
+
+void export_tpl_images(App& a, const char* dir)
+{
+    const MvEntry* e = &a.cat->e[a.selected];
+    const char* slash = std::strrchr(e->path, '/');
+    std::string stem = slash != nullptr ? slash + 1 : e->path;
+    int ok = 0, bad = 0;
+    char msg[500];
+
+    stem = stem.substr(0, stem.find('.'));
+    std::transform(stem.begin(), stem.end(), stem.begin(), ::tolower);
+    for (int k = 0; k < mv_tpl_count(a.tpl); k++) {
+        MvImage im;
+        char p[700];
+
+        std::snprintf(p, sizeof(p), "%s/%s_%03d_%d.png", dir, stem.c_str(), e->id, k);
+        if (mv_tpl_image(a.tpl, k, &im)) {
+            if (mv_png_write(p, im.rgba, im.w, im.h)) {
+                ok++;
+            } else {
+                bad++;
+            }
+            mv_image_free(&im);
+        } else {
+            bad++;
+        }
+    }
+    if (bad == 0) {
+        std::snprintf(msg, sizeof(msg), "Exported %d image(s) of %s to %s", ok, e->label, dir);
+    } else {
+        std::snprintf(msg, sizeof(msg), "Exported %d image(s) of %s to %s; %d failed", ok, e->label, dir, bad);
+    }
+    set_msg(a, msg);
+}
+
+/* What the panel's export buttons do. With no folder yet, the picker opens first and the action runs when a folder comes back. A folder that cannot be
+ * created or written is refused with the reason. Batch jobs are started by main's loop (a.job_req). */
+void request_action(App& a, int act)
+{
+    std::string why, native;
+
+    if (a.out_dir[0] == '\0') {
+        a.pending = act;
+        set_msg(a, "Choose an export folder first; the export runs when you have picked one.");
+        browse_folder(a);
+        return;
+    }
+    if (!to_native_path(a.out_dir, native, why) || !check_folder(native, why)) {
+        while (!why.empty() && why.back() == '.') {
+            why.pop_back(); /* system messages end with a full stop */
+        }
+        set_msg(a, "Export refused: " + why + ".");
+        return;
+    }
+    std::snprintf(a.out_dir, sizeof(a.out_dir), "%s", native.c_str());
+    if (a.dir_changed) {
+        save_settings(a); /* a folder that works is the one to remember */
+        a.dir_changed = false;
+    }
+    switch (act) {
+    case ACT_MODEL:
+        if (a.model != nullptr) {
+            export_selected(a, native.c_str());
+        }
+        break;
+    case ACT_MODEL_TEX:
+        if (a.model != nullptr) {
+            export_model_textures(a, native.c_str());
+        }
+        break;
+    case ACT_TPL_IMAGES:
+        if (a.tpl != nullptr) {
+            export_tpl_images(a, native.c_str());
+        }
+        break;
+    default:
+        a.job_req = act;
+        break;
+    }
+}
+
+/* The answer of the folder dialog, taken on the main thread. */
+void poll_folder_pick(App& a)
+{
+    bool ready, ok;
+    std::string path, error;
+
+    {
+        std::lock_guard<std::mutex> lock(g_pick.m);
+
+        ready = g_pick.ready;
+        ok = g_pick.ok;
+        path = g_pick.path;
+        error = g_pick.error;
+        g_pick.ready = false;
+    }
+    if (!ready) {
+        return;
+    }
+    g_pick_open = false;
+    int act = a.pending;
+
+    a.pending = ACT_NONE;
+    if (!ok) {
+        set_msg(a, error.empty() ? "No folder chosen: nothing was exported." : "The folder dialog failed: " + error);
+        return;
+    }
+    std::string native, why;
+
+    if (!to_native_path(path, native, why)) {
+        set_msg(a, "Folder refused: " + why + ".");
+        return;
+    }
+    std::snprintf(a.out_dir, sizeof(a.out_dir), "%s", native.c_str());
+    a.dir_changed = true;
+    if (act != ACT_NONE) {
+        request_action(a, act);
+    } else if (check_folder(native, why)) {
+        save_settings(a);
+        a.dir_changed = false;
+        set_msg(a, "Export folder: " + native);
+    } else {
+        set_msg(a, "Folder refused: " + why + ".");
     }
 }
 
@@ -326,28 +669,6 @@ void draw_ui(App& a)
             ImGui::SetNextItemWidth(-1);
             ImGui::SliderFloat("##frame", &a.frame, 0.0f, (float)lens[a.anim_set], "frame %.1f");
         }
-
-        ImGui::SeparatorText("Export");
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##out", "export folder", a.out_dir, sizeof(a.out_dir));
-        ImGui::Checkbox("with animations (baked at 30 samples/s)", &a.export_anim);
-        ImGui::BeginDisabled(a.out_dir[0] == '\0');
-        if (ImGui::Button("glTF")) {
-            export_selected(a, a.out_dir);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Textures (PNG)")) {
-            char base[64];
-            const MvEntry* e = mv_model_entry(a.model);
-
-            entry_base(*e, base, sizeof(base));
-            int n = mv_export_textures(a.model, a.out_dir, base);
-            std::snprintf(a.export_msg, sizeof(a.export_msg), "Wrote %d texture(s) to %s", n, a.out_dir);
-        }
-        ImGui::EndDisabled();
-        if (a.export_msg[0] != '\0') {
-            ImGui::TextWrapped("%s", a.export_msg);
-        }
     }
     if (a.tpl != nullptr) {
         int n = mv_tpl_count(a.tpl);
@@ -358,10 +679,47 @@ void draw_ui(App& a)
             ImGui::SetNextItemWidth(-1);
             ImGui::SliderInt("##img", &a.tpl_image, 0, n - 1, "image %d");
         }
-        ImGui::BeginDisabled(a.out_dir[0] == '\0');
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##outt", "export folder", a.out_dir, sizeof(a.out_dir));
-        ImGui::EndDisabled();
+    }
+
+    ImGui::SeparatorText("Export");
+    ImGui::TextUnformatted("Export folder");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputTextWithHint("##out", "no folder chosen yet (Browse...)", a.out_dir, sizeof(a.out_dir))) {
+        a.dir_changed = true;
+    }
+    if (ImGui::Button("Browse...")) {
+        browse_folder(a);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(a.out_dir[0] == '\0');
+    if (ImGui::Button("Open folder")) {
+        open_folder(a.out_dir);
+    }
+    ImGui::EndDisabled();
+    ImGui::Checkbox("with animations (baked at 30 samples/s)", &a.export_anim);
+    ImGui::BeginDisabled(a.job_running);
+    if (a.model != nullptr) {
+        if (ImGui::Button("glTF (this model)")) {
+            request_action(a, ACT_MODEL);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Textures (this model)")) {
+            request_action(a, ACT_MODEL_TEX);
+        }
+    }
+    if (a.tpl != nullptr && ImGui::Button("Images of this texture file (PNG)")) {
+        request_action(a, ACT_TPL_IMAGES);
+    }
+    if (ImGui::Button("All monsters (glTF)")) {
+        request_action(a, ACT_ALL_MONSTERS);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("All textures (PNG)")) {
+        request_action(a, ACT_ALL_TEXTURES);
+    }
+    ImGui::EndDisabled();
+    if (a.export_msg[0] != '\0') {
+        ImGui::TextWrapped("%s", a.export_msg);
     }
 
     ImGui::SeparatorText("View");
@@ -563,7 +921,8 @@ int main(int argc, char* argv[])
         };
 
         if (s == "--disc") next(o.disc);
-        else if (s == "--out") next(o.out_dir);
+        else if (s == "--out" || s == "--export-dir") next(o.out_dir);
+        else if (s == "--test-ui") next(o.test_ui);
         else if (s == "--user-dir") next(o.user_dir);
         else if (s == "--screenshot") next(o.screenshot);
         else if (s == "--screenshot-dir") next(o.shot_dir);
@@ -594,6 +953,8 @@ int main(int argc, char* argv[])
                         "  --text <id>                  print a message of the text bank\n"
                         "  --info <sel,sel,..>          print what model archives hold (no window); sel = monster id, or group:id (1 scenes, 2 arena pieces id = arena*100+piece, 3 stage pieces)\n"
                         "  --select <monster:ID>        open an entry at start (ID may be 0x..)\n"
+                        "  --export-dir <dir>           the export folder of the panel for this run (otherwise the last one used, kept in the user dir)\n"
+                        "  --test-ui <a,..>             test hook: run panel actions (model,modeltex,tpl,allmonsters,alltextures,browse) without clicks, then exit\n"
                         "  --export-all <dir>           export every monster to glTF (+ PNG textures), then exit\n"
                         "  --export-ids <a,b,..>        with --export-all: only these ids\n"
                         "  --export-groups <g,g,..>     with --export-all: catalogue groups to export (0 monsters, 1 event scenes, 2 arena scenery, 3 stage scenery; default 0)\n"
@@ -700,7 +1061,7 @@ int main(int argc, char* argv[])
         mv_mkdir(o.user_dir.c_str());
         config.userPath = o.user_dir.c_str();
     }
-    aurora_initialize(argc, argv, &config);
+    AuroraInfo init_info = aurora_initialize(argc, argv, &config);
     if (!aurora_dvd_open(o.disc.c_str())) { /* HSD_InitComponent calls DVDInit, which needs a disc open */
         std::fprintf(stderr, "fk_modelview: Aurora cannot open the disc\n");
         aurora_shutdown();
@@ -726,7 +1087,15 @@ int main(int argc, char* argv[])
     a.view.dist = 300.0f;
     a.view.pitch = 0.18f;
     a.view.yaw = 0.55f;
-    std::snprintf(a.out_dir, sizeof(a.out_dir), "%s", o.out_dir.c_str());
+    if (init_info.userPath != nullptr && init_info.userPath[0] != '\0') {
+        a.user_path = init_info.userPath;
+        a.settings_file = a.user_path + ((a.user_path.back() == '/' || a.user_path.back() == '\\') ? "" : "/") + "fk_modelview.ini";
+        load_settings(a);
+    }
+    if (!o.out_dir.empty()) {
+        std::snprintf(a.out_dir, sizeof(a.out_dir), "%s", o.out_dir.c_str()); /* the flag wins over the remembered folder for this run */
+        a.dir_cli = true;
+    }
     a.export_anim = o.anim;
     a.follow = o.follow;
 
@@ -737,6 +1106,10 @@ int main(int argc, char* argv[])
     int shot_wait = 0, shot_tries = 0;
     int ok = 0, failed = 0, skipped = 0;
     std::string job_dir;
+    bool job_gui = false; /* started from the panel (or the test hook): the window stays, the result goes to the panel */
+    std::vector<int> test_acts;
+    size_t test_pos = 0;
+    int test_wait = 20;
 
     if (!o.export_all.empty()) {
         job = Job::ExportAll;
@@ -819,10 +1192,66 @@ int main(int argc, char* argv[])
         frame_no++;
         AuroraWindowSize ws = aurora_get_window_size();
         ImGuiIO& io = ImGui::GetIO();
-        const bool clean = job != Job::None && !o.shot_ui;
+        const bool clean = job != Job::None && !job_gui && !o.shot_ui;
         float sx = io.DisplaySize.x > 0 ? (float)ws.fb_width / io.DisplaySize.x : 1.0f;
         float sy = io.DisplaySize.y > 0 ? (float)ws.fb_height / io.DisplaySize.y : 1.0f;
         float panel = clean ? 0.0f : a.panel_w;
+
+        /* folder dialog answer, panel-started batch jobs, test hook */
+        poll_folder_pick(a);
+        if (a.job_req != ACT_NONE && job == Job::None) {
+            std::vector<int> ids = o.export_ids.empty() ? std::vector<int>() : parse_ids(o.export_ids);
+
+            job = a.job_req == ACT_ALL_MONSTERS ? Job::ExportAll : Job::ExportTextures;
+            job_dir = a.out_dir;
+            job_items.clear();
+            job_pos = 0;
+            ok = failed = skipped = 0;
+            g_job_errors.clear();
+            for (int i = 0; i < a.cat->n; i++) {
+                const MvEntry& en = a.cat->e[i];
+
+                if (job == Job::ExportAll) {
+                    if (en.group == 0 && (ids.empty() || std::find(ids.begin(), ids.end(), en.id) != ids.end())) {
+                        job_items.push_back(i);
+                    }
+                } else {
+                    job_items.push_back(i);
+                }
+            }
+            job_gui = true;
+            a.job_req = ACT_NONE;
+        }
+        a.job_running = job_gui && job != Job::None;
+        if (!o.test_ui.empty() && test_acts.empty() && test_pos == 0) {
+            size_t p = 0;
+
+            while (p < o.test_ui.size()) {
+                size_t q = o.test_ui.find(',', p);
+                std::string t = o.test_ui.substr(p, q == std::string::npos ? std::string::npos : q - p);
+
+                test_acts.push_back(t == "model" ? ACT_MODEL : t == "modeltex" ? ACT_MODEL_TEX : t == "tpl" ? ACT_TPL_IMAGES : t == "allmonsters" ? ACT_ALL_MONSTERS :
+                                    t == "alltextures" ? ACT_ALL_TEXTURES : -1);
+                p = q == std::string::npos ? o.test_ui.size() : q + 1;
+            }
+        }
+        if (!o.test_ui.empty() && !a.job_running && !g_pick_open && a.pending == ACT_NONE && a.job_req == ACT_NONE) {
+            if (test_wait > 0) {
+                test_wait--;
+            } else if (test_pos < test_acts.size()) {
+                int act = test_acts[test_pos++];
+
+                std::printf("[test-ui] action %d\n", act);
+                if (act < 0) {
+                    browse_folder(a);
+                } else {
+                    request_action(a, act);
+                }
+                test_wait = 20;
+            } else {
+                exiting = true; /* everything ran and no dialog or job is pending */
+            }
+        }
 
         /* jobs */
         if (job == Job::ExportAll || job == Job::ExportTextures) {
@@ -836,13 +1265,13 @@ int main(int argc, char* argv[])
 
                     entry_base(e, base, sizeof(base));
                     if (m == nullptr) {
-                        std::printf("FAIL load %s: %s\n", e.label, err2);
+                        report_fail("FAIL load %s: %s\n", e.label, err2);
                         failed++;
                     } else {
                         MvExportOptions eo{};
                         MvExportStats st{};
 
-                        eo.animations = o.anim;
+                        eo.animations = a.export_anim;
                         eo.bake_fps = o.fps;
                         if (mv_export_gltf(m, job_dir.c_str(), base, &eo, &st, err2, sizeof(err2)) == 0) {
                             std::printf("OK   %s: %d nodes, %d prims, %d tris, %d tex, %d skinned, %d clips, pose offset %.2f, %d IK/scaled%s%s\n", e.label, st.nodes, st.prims, st.tris,
@@ -850,7 +1279,7 @@ int main(int argc, char* argv[])
                                         st.right_matrix_prims ? " [non-root envelope]" : "");
                             ok++;
                         } else {
-                            std::printf("FAIL export %s: %s\n", e.label, err2);
+                            report_fail("FAIL export %s: %s\n", e.label, err2);
                             failed++;
                         }
                         mv_model_free(m);
@@ -874,16 +1303,16 @@ int main(int argc, char* argv[])
                                 }
                                 mv_image_free(&im);
                             } else {
-                                std::printf("FAIL %s image %d: cannot decode\n", e.label, k);
+                                report_fail("FAIL %s image %d: cannot decode\n", e.label, k);
                                 failed++;
                             }
                         }
                         mv_tpl_free(t);
                     } else if (std::strstr(err2, "not a TPL") != nullptr) {
-                        std::printf("SKIP %s: %s (no picture in this member)\n", e.label, err2);
+                        report_fail("SKIP %s: %s (no picture in this member)\n", e.label, err2);
                         skipped++;
                     } else {
-                        std::printf("FAIL %s: %s\n", e.label, err2);
+                        report_fail("FAIL %s: %s\n", e.label, err2);
                         failed++;
                     }
                 } else {
@@ -896,22 +1325,39 @@ int main(int argc, char* argv[])
 
                         ok += got;
                         if (got != want) {
-                            std::printf("FAIL %s: %d of %d textures decoded\n", e.label, got, want);
+                            report_fail("FAIL %s: %d of %d textures decoded\n", e.label, got, want);
                             failed += want - got;
                         }
                         mv_model_free(m);
                     } else {
-                        std::printf("FAIL %s: %s\n", e.label, err2);
+                        report_fail("FAIL %s: %s\n", e.label, err2);
                         failed++;
                     }
                 }
                 if (job_pos % 20 == 0) {
                     std::printf("... %zu of %zu\n", job_pos, job_items.size());
                 }
+                if (job_gui) {
+                    std::snprintf(a.export_msg, sizeof(a.export_msg), "Exporting %zu of %zu to %s ...", job_pos, job_items.size(), job_dir.c_str());
+                }
             } else {
                 std::printf("%s: %d ok, %d failed, %d skipped\n", job == Job::ExportAll ? "export" : "textures", ok, failed, skipped);
-                exit_code = failed != 0 ? 1 : 0;
-                exiting = true;
+                if (job_gui) {
+                    std::string m = std::string(job == Job::ExportAll ? "Exported " : "Exported textures: ") + std::to_string(ok) +
+                                    (job == Job::ExportAll ? " monster(s)" : " image(s)") + " to " + job_dir + (failed != 0 ? "; " + std::to_string(failed) + " failed" : "") +
+                                    (skipped != 0 ? "; " + std::to_string(skipped) + " skipped (no picture)" : "") + ".";
+                    for (const std::string& er : g_job_errors) {
+                        m += "\n" + er;
+                    }
+                    set_msg(a, m);
+                    job = Job::None;
+                    job_gui = false;
+                    job_items.clear();
+                    job_pos = 0;
+                } else {
+                    exit_code = failed != 0 ? 1 : 0;
+                    exiting = true;
+                }
             }
         } else if (job == Job::Screenshots) {
             if (shot_wait == 0 && job_pos < job_items.size()) {
@@ -948,7 +1394,7 @@ int main(int argc, char* argv[])
                                     a.view.target[2], a.view.dist, a.view.yaw, a.view.pitch, a.view.fov_deg, a.view.vp_w, a.view.vp_h);
                         ok++;
                     } else {
-                        std::printf("FAIL screenshot %s\n", e.label);
+                        report_fail("FAIL screenshot %s\n", e.label);
                         failed++;
                     }
                     shot_tries = 0;
@@ -1004,7 +1450,7 @@ int main(int argc, char* argv[])
         a.view.vp_y = 0;
         a.view.vp_w = (int)ws.fb_width - a.view.vp_x;
         a.view.vp_h = (int)ws.fb_height;
-        if (job != Job::None && job != Job::Screenshots) {
+        if (job != Job::None && job != Job::Screenshots && !job_gui) {
             ImGui::SetNextWindowPos(ImVec2(10, 10));
             ImGui::Begin("##job", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
             ImGui::Text("%s: %zu of %zu (%d ok, %d failed)", job == Job::ExportAll ? "Exporting monsters" : "Exporting textures", job_pos, job_items.size(), ok, failed);
