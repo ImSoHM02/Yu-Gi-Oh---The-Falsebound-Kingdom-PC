@@ -637,6 +637,7 @@ typedef struct Imp {
     int n_om, cap_om;
     int* gmat_om;      /* glTF material -> OutMat */
     int owner;         /* node that gets the DObjs */
+    int rigid;         /* the donor has no skeleton root: every triangle hangs off one joint as a rigid PObj */
     int owner_set;
     float (*bind)[16]; /* per donor node: the HSD bind world (inverse of the file's inverse bind matrix, else the rest world) */
     int* img_block;    /* glTF image -> ImageDesc block made for it (-1) */
@@ -1571,6 +1572,16 @@ static int template_attrs(Imp* m, AwRef tmpl, VAttr* out)
         }
         n = n > 0 ? j : 0;
     }
+    if (m->rigid) { /* rigid PObjs: the joint's matrix only, no matrix indices */
+        int i, j;
+
+        for (i = 0, j = 0; i < n; i++) {
+            if (out[i].attr >= 9) {
+                out[j++] = out[i];
+            }
+        }
+        return j;
+    }
     if (out[0].attr != 0) { /* envelope PObjs need PNMTXIDX */
         memmove(out + 1, out, (size_t)n * sizeof(VAttr));
         out[0].attr = 0;
@@ -1828,7 +1839,7 @@ static int write_outmat(Imp* m, OutMat* o, int* last)
     VAttr va[26];
     int nva = template_attrs(m, o->tmpl_pobj, va);
     int first = -1, prev = -1, start = 0, k;
-    int pobj_flags = POBJ_ENV | (o->cull_back ? (POBJ_CULLBACK_F | 2) : 0);
+    int pobj_flags = (m->rigid ? 0 : POBJ_ENV) | (o->cull_back ? (POBJ_CULLBACK_F | 2) : 0);
     int rec = 0, use[N_POOLS] = { 0 };
 
     for (k = 0; k < nva; k++) {
@@ -2011,16 +2022,21 @@ static int write_outmat(Imp* m, OutMat* o, int* last)
             }
             b_dl = ha_new_block(a, dl.d, (uint32_t)dl.n, 32);
             free(dl.d);
-            b_list = ha_new_block(a, NULL, (uint32_t)(n_envs + 1) * 4, 4);
-            for (k = 0; k < n_envs; k++) {
-                ha_set_ptr(a, b_list, (uint32_t)k * 4, envelope_block(m, envs[k]), 0);
+            b_list = -1;
+            if (!m->rigid) {
+                b_list = ha_new_block(a, NULL, (uint32_t)(n_envs + 1) * 4, 4);
+                for (k = 0; k < n_envs; k++) {
+                    ha_set_ptr(a, b_list, (uint32_t)k * 4, envelope_block(m, envs[k]), 0);
+                }
             }
             b_pobj = ha_new_block(a, NULL, PD_SIZE, 4);
             ha_set_ptr(a, b_pobj, PD_VERTS, b_vd, 0);
             ha_put_u16(a, b_pobj, PD_FLAGS, (uint16_t)pobj_flags);
             ha_put_u16(a, b_pobj, PD_NDISPLAY, (uint16_t)(dl.n / 32));
             ha_set_ptr(a, b_pobj, PD_DISPLAY, b_dl, 0);
-            ha_set_ptr(a, b_pobj, PD_U, b_list, 0);
+            if (b_list >= 0) {
+                ha_set_ptr(a, b_pobj, PD_U, b_list, 0);
+            }
             if (pobj_prev < 0) {
                 int b_dobj = ha_new_block(a, NULL, DD_SIZE, 4);
 
@@ -2048,6 +2064,89 @@ static int write_outmat(Imp* m, OutMat* o, int* last)
     }
     *last = prev;
     return first;
+}
+
+/* sets the draw-pass bits a joint with DObjs needs, and the matching ROOT_* bits on it and its parents */
+static void flag_joint(Imp* m, int node, uint32_t add_flags)
+{
+    AwRef oj = m->w.nodes[node].joint;
+    int p;
+
+    ha_put_u32(m->a, oj.b, oj.o + JD_FLAGS, aw_u32(m->a, aw_add(oj, JD_FLAGS)) | add_flags | ((add_flags >> 18) & 7u) << 28);
+    for (p = m->w.nodes[node].parent; p >= 0; p = m->w.nodes[p].parent) {
+        AwRef pj = m->w.nodes[p].joint;
+
+        ha_put_u32(m->a, pj.b, pj.o + JD_FLAGS, aw_u32(m->a, aw_add(pj, JD_FLAGS)) | ((add_flags >> 18) & 7u) << 28);
+    }
+}
+
+/* A donor that is not skinned: the triangles of each joint become rigid PObjs in DObjs on that joint. */
+static int write_rigid(Imp* m, uint32_t* add_flags)
+{
+    int* last = (int*)malloc(((size_t)m->w.n_nodes + 1) * sizeof(int));
+    uint32_t* jf = (uint32_t*)calloc((size_t)m->w.n_nodes + 1, sizeof(uint32_t));
+    int i, t, ok = 1;
+
+    for (i = 0; i < m->w.n_nodes; i++) {
+        last[i] = -1;
+    }
+    for (i = 0; i < m->n_om && ok; i++) {
+        OutMat* o = &m->om[i];
+        int* tri_node = (int*)malloc(((size_t)o->n_c / 3 + 1) * sizeof(int));
+        int j;
+
+        for (t = 0; t + 2 < o->n_c; t += 3) {
+            const Env* e0 = &m->env[o->c[t].env];
+            const Env* e1 = &m->env[o->c[t + 1].env];
+            const Env* e2 = &m->env[o->c[t + 2].env];
+
+            if (e0->n != 1 || e1->n != 1 || e2->n != 1 || e0->node[0] != e1->node[0] || e0->node[0] != e2->node[0]) {
+                ok = fail(m, "the donor is not skinned, so a triangle cannot bend between joints (joint_%d, joint_%d, joint_%d, material %s): bind each "
+                             "part to one bone at weight 1 or pick a skinned donor",
+                          e0->node[0], e1->node[0], e2->node[0], o->name);
+                break;
+            }
+            tri_node[t / 3] = e0->node[0];
+        }
+        for (j = 0; j < m->w.n_nodes && ok; j++) {
+            OutMat sub = *o;
+            int f, l = -1;
+
+            sub.c = (Corner*)malloc(((size_t)o->n_c + 1) * sizeof(Corner));
+            sub.n_c = 0;
+            for (t = 0; t + 2 < o->n_c; t += 3) {
+                if (tri_node[t / 3] == j) {
+                    memcpy(sub.c + sub.n_c, o->c + t, 3 * sizeof(Corner));
+                    sub.n_c += 3;
+                }
+            }
+            if (sub.n_c > 0) {
+                f = write_outmat(m, &sub, &l);
+                if (f < 0) {
+                    ok = 0;
+                } else {
+                    if (last[j] < 0) {
+                        ha_set_ptr(m->a, m->w.nodes[j].joint.b, m->w.nodes[j].joint.o + JD_DOBJ, f, 0);
+                    } else {
+                        ha_set_ptr(m->a, last[j], DD_NEXT, f, 0);
+                    }
+                    last[j] = l;
+                    jf[j] |= o->joint_flags & J_DRAW_BITS;
+                }
+            }
+            free(sub.c);
+        }
+        free(tri_node);
+    }
+    for (i = 0; i < m->w.n_nodes && ok; i++) {
+        if (last[i] >= 0) {
+            flag_joint(m, i, jf[i]);
+            *add_flags |= jf[i];
+        }
+    }
+    free(last);
+    free(jf);
+    return ok;
 }
 
 /* ---- material animations of replaced joints --------------------------------------------------------------------------- */
@@ -2132,8 +2231,10 @@ uint8_t* mv_import_gltf(MvModel* donor, const char* gltf_path, const MvImportOpt
         }
     }
     if (m.owner < 0) {
-        fail(&m, "the donor has no skeleton root joint (JOBJ_SKELETON_ROOT): it is not a skinned model and cannot take a skinned import");
-        goto done;
+        /* not a skinned model: every triangle is drawn rigidly by one joint (the game's own pieces-on-joints models) */
+        m.rigid = 1;
+        m.owner = 0;
+        logf_(rep, "the donor is not skinned (no skeleton root): each triangle must follow a single joint at weight 1");
     }
     m.owner_set = m.w.nodes[m.owner].set;
     /* bind world of every joint: inverse of the file's inverse bind matrix, else the rest world */
@@ -2222,6 +2323,14 @@ uint8_t* mv_import_gltf(MvModel* donor, const char* gltf_path, const MvImportOpt
                 cut++;
             }
         }
+        if (m.rigid) {
+            if (!write_rigid(&m, &add_flags)) {
+                goto done;
+            }
+            group_end(&m);
+            logf_(rep, "removed the meshes of %d joints; %d DObjs, %d PObjs as rigid pieces on their joints", cut, rep->dobjs, rep->pobjs);
+            goto anims;
+        }
         for (i = 0; i < m.n_om; i++) {
             OutMat* o = &m.om[i];
             int l = -1, f;
@@ -2261,6 +2370,7 @@ uint8_t* mv_import_gltf(MvModel* donor, const char* gltf_path, const MvImportOpt
         }
         logf_(rep, "removed the meshes of %d joints; %d DObjs, %d PObjs, %d envelopes on joint_%d", cut, rep->dobjs, rep->pobjs, rep->envelopes, m.owner);
     }
+anims:
     /* material and shape animations of the replaced joints apply by DObj order: detach them */
     if (!opt->keep_matanim) {
         AwRef set = m.w.sets[m.owner_set];
