@@ -110,11 +110,13 @@ MvCatalog* mv_catalog_build(MvDisc* d)
     table_members(d, &a, g_scene, "Model/SCENE.MRG", ADDR_SCENE_TABLE, 24, MV_KIND_MODEL, "Event scene model", 0);
     for (k = 0; k < 20; k++) {
         snprintf(path, sizeof(path), "Model/BATTLE%02d.MRG", k);
-        table_members(d, &a, g_battle, path, mv_dol_u32(d, ADDR_BATTLE_TABLES + 4u * (uint32_t)k), 20, MV_KIND_MODEL, path + 6, k * 100);
+        snprintf(label, sizeof(label), "Arena %02d piece", k);
+        table_members(d, &a, g_battle, path, mv_dol_u32(d, ADDR_BATTLE_TABLES + 4u * (uint32_t)k), 20, MV_KIND_MODEL, label, k * 100);
     }
     for (k = 0; k < 30; k++) {
         snprintf(path, sizeof(path), "Model/LOCAL%02d.MRG", k);
-        table_members(d, &a, g_local, path, mv_dol_u32(d, ADDR_LOCAL_TABLES + 4u * (uint32_t)k), 20, MV_KIND_MODEL, path + 6, k * 100);
+        snprintf(label, sizeof(label), "Stage %02d piece", k);
+        table_members(d, &a, g_local, path, mv_dol_u32(d, ADDR_LOCAL_TABLES + 4u * (uint32_t)k), 20, MV_KIND_MODEL, label, k * 100);
     }
 
     table_members(d, &a, g_sys, "Texture/SYSTEM.MRG", ADDR_SYSTEM_TABLE, 7, MV_KIND_TPL, "System texture", 0);

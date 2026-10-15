@@ -533,7 +533,7 @@ bool png_uniform(const char* path)
             return false;
         }
         for (size_t i = 0; i < raw.size(); i++) {
-            if (i % row != 0 && raw[i] != raw[1 + (i - 1) % 3]) {
+            if (i % row != 0 && raw[i] != raw[1 + (i % row - 1) % 3]) {
                 return false;
             }
         }
@@ -592,7 +592,7 @@ int main(int argc, char* argv[])
             std::printf("fk_modelview --disc <iso> [--window-pos X,Y] [--window WxH] [--user-dir D] [--out D]\n"
                         "  --list                       print the catalogue\n"
                         "  --text <id>                  print a message of the text bank\n"
-                        "  --info <id,id,..>            print what the monster archives hold (no window)\n"
+                        "  --info <sel,sel,..>          print what model archives hold (no window); sel = monster id, or group:id (1 scenes, 2 arena pieces id = arena*100+piece, 3 stage pieces)\n"
                         "  --select <monster:ID>        open an entry at start (ID may be 0x..)\n"
                         "  --export-all <dir>           export every monster to glTF (+ PNG textures), then exit\n"
                         "  --export-ids <a,b,..>        with --export-all: only these ids\n"
@@ -641,12 +641,22 @@ int main(int argc, char* argv[])
     }
 
     if (!o.info_ids.empty()) { /* no window: what a model archive holds (the rest pose is the file's, without the game's IK solve) */
-        for (int id : parse_ids(o.info_ids)) {
-            int e = find_entry(a.cat, "monster:" + std::to_string(id));
+        std::vector<std::string> sels;
+        for (size_t p = 0; p < o.info_ids.size();) {
+            size_t q = o.info_ids.find(',', p);
+
+            if (q == std::string::npos) {
+                q = o.info_ids.size();
+            }
+            sels.push_back(o.info_ids.substr(p, q - p));
+            p = q + 1;
+        }
+        for (const std::string& sel : sels) {
+            int e = find_entry(a.cat, sel);
             char err2[200] = "";
 
             if (e < 0) {
-                std::printf("%d: no such monster record\n", id);
+                std::printf("%s: no such entry\n", sel.c_str());
                 continue;
             }
             MvModel* m = mv_model_load(a.disc, &a.cat->e[e], err2, sizeof(err2));
@@ -667,7 +677,7 @@ int main(int argc, char* argv[])
                     std::printf(" %d:%d", i, lens[i]);
                 }
             }
-            std::printf("\n");
+            std::printf("\n  rest-pose bounds: %.1f %.1f %.1f .. %.1f %.1f %.1f\n", in->bmin[0], in->bmin[1], in->bmin[2], in->bmax[0], in->bmax[1], in->bmax[2]);
             mv_model_free(m);
         }
         return 0;
