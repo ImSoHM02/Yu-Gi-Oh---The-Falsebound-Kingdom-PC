@@ -184,11 +184,123 @@ def flow_grid(a):
     return failures
 
 
+def start_run(a, tag, mods, card_dir, fresh_card):
+    os.makedirs(a.out, exist_ok=True)
+    if fresh_card:
+        shutil.rmtree(card_dir, ignore_errors=True)
+        os.makedirs(card_dir, exist_ok=True)
+    ini = os.path.join(a.out, tag + '.ini')
+    if os.path.exists(ini):
+        os.remove(ini)
+    args = ['--windowed', '--settings', ini] + (['--mods-dir', mods] if mods else ['--no-mods']) + a.extra
+    env = {'PORT_WINDOW_POS': '2900,500'}
+    if a.paced:
+        env['PORT_TURBO'] = '0'
+    log_path = os.path.join(a.out, tag + '.log')
+    return start(args, log_path=log_path, env_extra=env, card=card_dir, exe=a.exe), log_path
+
+
+def grid_pick(g, a, want_id, tag):
+    """In the card menu's formation (mode 3): A opens the grid; the cursor walks to `want_id` and A puts it into the slot. True when found."""
+    g.press('A', after=60)
+    s = g.wait_until(lambda s: card(s)[0] == 4, what='the monster grid', max_frames=600)
+    g.wait(30)
+    n, under, pos = grid(s)
+    if pos < 0:
+        return False
+    s = to_cell(g, pos)
+    if grid(s)[1] != want_id:
+        return False
+    shot(g, a, tag + '_grid.png')
+    g.press('A', after=60)
+    g.wait_until(lambda s: card(s)[0] == 3, what='back in the formation', max_frames=600)
+    g.wait(60)
+    return True
+
+
+def flow_save(a):
+    """Story mode, Yugi: new game, the first Team Make Up; with --pick, the new monster (--id) that the mod's y01.lsc gave goes into the
+    first formation; then the world map menu's SAVE. The card folder is --card (kept for flow_load)."""
+    from story_play import boot_to_hub, story_to_team_menu, hub_menu_ready, save_game
+    g, log_path = start_run(a, a.tag, a.mods, a.card, True)
+    try:
+        boot_to_hub(g)
+        story_to_team_menu(g)
+        g.wait(90)
+        shot(g, a, 'team_menu.png')
+        if a.pick:
+            g.press('A', after=60)                               # the first marshal's formation
+            g.wait_until(lambda s: card(s)[0] == 3, what='the formation', max_frames=600)
+            g.wait(40)
+            check(grid_pick(g, a, a.id, 'pick'), 'the new monster %d is in the story grid (the script gave it) and goes into the formation' % a.id)
+            check(a.id in fmon(g.state), 'the first formation holds it (fmon %s)' % (fmon(g.state),))
+            shot(g, a, 'formation.png')
+            g.press('B', after=60)
+            g.wait_until(lambda s: card(s)[0] == 0, what='the marshals', max_frames=600)
+        print('[info] before the save: fmon=%s gold=%s' % (g.state.get('fmon'), g.state.get('gold')))
+        hub_menu_ready(g)
+        save_game(g)
+        g.wait(30)
+    finally:
+        if not g.finished:
+            g.quit()
+    path = os.path.join(a.card, 'USA', 'Card A', 'A4-GYFE-Yu_Gi_Oh_FK.gci')
+    size = os.path.getsize(path) if os.path.exists(path) else -1
+    check(size == 24640, 'the card holds the save (%d bytes)' % size)
+    log = open(log_path, encoding='utf-8', errors='replace').read()
+    check('CRASH' not in log and 'ABORT' not in log, 'no crash in the log')
+    return failures
+
+
+def flow_load(a):
+    """LOAD GAME from a copy of --card, the world map menu, ASSEMBLE TEAM, the first formation: prints its monsters and the save lines of
+    the log, takes screenshots."""
+    from story_play import load_game_from_title
+    card_dir = a.card + '_load_' + a.tag
+    shutil.rmtree(card_dir, ignore_errors=True)
+    shutil.copytree(a.card, card_dir)
+    g, log_path = start_run(a, a.tag, a.mods, card_dir, False)
+    try:
+        g.wait_until(lambda s: s.f >= 400, what='the title')
+        s = load_game_from_title(g)
+        shot(g, a, 'load_msg.png')
+        print('[info] after LOAD GAME: %s' % [x for x in s.raw.split() if x.startswith('save=')])
+        g.press('A', after=200)
+        g.press_until(lambda s: s.scene == 5 and s.get('hub', '').startswith('0,'), 'A', every=60, max_frames=3000, what='the world map menu')
+        g.wait(60)
+        g.press('A')
+        g.wait_until(lambda s: s.scene == 1, max_frames=3000, what='the Team Make Up menu after the load')
+        g.wait(120)
+        shot(g, a, 'team_menu.png')
+        g.press('A', after=60)
+        g.wait_until(lambda s: card(s)[0] == 3, what='the formation', max_frames=600)
+        g.wait(90)
+        shot(g, a, 'formation.png')
+        print('[info] after the load: fmon=%s gold=%s grid=%s' % (g.state.get('fmon'), g.state.get('gold'), g.state.get('grid')))
+        if a.expect_fmon is not None:
+            want = tuple(int(x) for x in a.expect_fmon.split(','))
+            check(fmon(g.state) == want, 'the first formation after the load is %s (expected %s)' % (fmon(g.state), want))
+    finally:
+        if not g.finished:
+            g.quit()
+    log = open(log_path, encoding='utf-8', errors='replace').read()
+    for line in log.splitlines():
+        if line.startswith('[save]') or 'new monster' in line:
+            print('[log] ' + line)
+    if a.expect_log:
+        check(a.expect_log in log, 'the log says "%s"' % a.expect_log)
+    check('CRASH' not in log and 'ABORT' not in log, 'no crash in the log')
+    return failures
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('flow', choices=['challenge', 'grid'])
+    ap.add_argument('flow', choices=['challenge', 'grid', 'save', 'load'])
+    ap.add_argument('--pick', action='store_true', help='save: put the new monster (--id) into the first formation before saving')
+    ap.add_argument('--expect-fmon', help='load: the first formation (three ids) after the load, for example 187,255,255')
+    ap.add_argument('--expect-log', help='load: a text the log must contain')
     ap.add_argument('--paced', action='store_true', help='run paced at 30 Hz (PORT_TURBO=0): repeatable frames for comparisons')
-    ap.add_argument('--mods', required=True)
+    ap.add_argument('--mods', required=True, help="the mods folder ('-' = --no-mods)")
     ap.add_argument('--out', required=True)
     ap.add_argument('--tag', default='newmon')
     ap.add_argument('--id', type=int, default=0xBB, help='the id the new monster gets (the first free one: 187)')
@@ -198,7 +310,9 @@ def main():
     ap.add_argument('--ini', default='<scratch>/newmon/flow.ini')
     ap.add_argument('extra', nargs='*', help='extra game arguments (after --)')
     a = ap.parse_args()
-    {'challenge': flow_challenge, 'grid': flow_grid}[a.flow](a)
+    if a.mods == '-':
+        a.mods = None
+    {'challenge': flow_challenge, 'grid': flow_grid, 'save': flow_save, 'load': flow_load}[a.flow](a)
     print('[done] %d failure(s)' % failures)
     return 1 if failures else 0
 
