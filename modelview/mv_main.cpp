@@ -48,7 +48,7 @@ void log_cb(AuroraLogLevel level, const char* module, const char* message, unsig
 struct Options {
     std::string disc, out_dir, user_dir, screenshot, shot_dir, select, shot_ids, export_all, export_textures_dir, dump_text;
     int win_x = -1, win_y = -1, win_w = 1280, win_h = 720;
-    bool list = false, verify = true, anim = true, shot_ui = false, export_ids_set = false;
+    bool list = false, verify = true, anim = true, shot_ui = false, export_ids_set = false, shot_grid = true;
     int fps = 30;
     float shot_yaw = 0.55f, shot_pitch = 0.18f;
     int shot_set = -1;
@@ -489,6 +489,7 @@ int main(int argc, char* argv[])
         else if (s == "--no-verify") o.verify = false;
         else if (s == "--no-anim") o.anim = false;
         else if (s == "--shot-ui") o.shot_ui = true;
+        else if (s == "--shot-no-grid") o.shot_grid = false;
         else if (s == "--fps" && i + 1 < argc) o.fps = std::max(1, std::atoi(argv[++i]));
         else if (s == "--shot-yaw" && i + 1 < argc) o.shot_yaw = (float)std::atof(argv[++i]);
         else if (s == "--shot-pitch" && i + 1 < argc) o.shot_pitch = (float)std::atof(argv[++i]);
@@ -577,7 +578,7 @@ int main(int argc, char* argv[])
     }
     a.view.fov_deg = 40.0f;
     a.view.lighting = 1;
-    a.view.grid = 1;
+    a.view.grid = o.shot_grid ? 1 : 0;
     a.view.show_xlu = 1;
     a.view.light_ambient = 0.55f;
     a.view.light_diffuse = 0.75f;
@@ -704,8 +705,8 @@ int main(int argc, char* argv[])
                         eo.animations = o.anim;
                         eo.bake_fps = o.fps;
                         if (mv_export_gltf(m, job_dir.c_str(), base, &eo, &st, err2, sizeof(err2)) == 0) {
-                            std::printf("OK   %s: %d nodes, %d prims, %d tris, %d tex, %d skinned, %d clips, bind error %.4f%s%s\n", e.label, st.nodes, st.prims, st.tris,
-                                        st.textures, st.skinned_prims, st.anim_clips, st.skin_bind_error, st.shape_prims_skipped ? " [shape anims skipped]" : "",
+                            std::printf("OK   %s: %d nodes, %d prims, %d tris, %d tex, %d skinned, %d clips, bind error %.4f, world error %.5f%s%s\n", e.label, st.nodes, st.prims, st.tris,
+                                        st.textures, st.skinned_prims, st.anim_clips, st.skin_bind_error, st.world_error, st.shape_prims_skipped ? " [shape anims skipped]" : "",
                                         st.right_matrix_prims ? " [non-root envelope]" : "");
                             ok++;
                         } else {
@@ -782,6 +783,8 @@ int main(int argc, char* argv[])
                 }
                 if (port_screenshot_png(p)) {
                     std::printf("OK   %s -> %s\n", e.label, p);
+                    std::printf("camera target %.4f %.4f %.4f dist %.4f yaw %.4f pitch %.4f fov %.2f viewport %dx%d\n", a.view.target[0], a.view.target[1], a.view.target[2],
+                                a.view.dist, a.view.yaw, a.view.pitch, a.view.fov_deg, a.view.vp_w, a.view.vp_h);
                     ok++;
                 } else {
                     std::printf("FAIL screenshot %s\n", e.label);

@@ -187,18 +187,7 @@ static void mul44(const float* a, const float* b, float* r)
 
 static void ibm_of(const MvNode* n, float* out)
 {
-    int r, c;
-
-    if (n->has_ibm) {
-        for (c = 0; c < 4; c++) {
-            for (r = 0; r < 3; r++) {
-                out[c * 4 + r] = n->ibm[r * 4 + c];
-            }
-            out[c * 4 + 3] = c == 3 ? 1.0f : 0.0f;
-        }
-    } else {
-        invert_affine(n->world, out);
-    }
+    memcpy(out, n->ibm4, 16 * sizeof(float));
 }
 
 /* ---- textures ------------------------------------------------------------------------------------------------------- */
@@ -658,6 +647,11 @@ int mv_export_gltf(MvModel* m, const char* dir, const char* base, const MvExport
         }
     }
     stat.nodes = n;
+    {
+        int wn;
+
+        stat.world_error = mv_model_check_world(m, &wn);
+    }
     stat.dropped_weights = sc->dropped_weights;
     stat.shape_prims_skipped = sc->n_shape_pobjs;
     stat.unsupported_prims = sc->n_unsupported;

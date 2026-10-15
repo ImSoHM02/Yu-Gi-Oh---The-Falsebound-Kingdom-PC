@@ -436,43 +436,103 @@ void mv_model_pose(MvModel* m, int set, float frame)
     HSD_JObjAnimAll(m->root);
 }
 
-/* ---- baking for export ------------------------------------------------------------------------------------------------ */
+/* ---- check of the exporter's rest-pose world matrices against HSD's own ---------------------------------------------------- */
 
-static void sample_tree(const HSD_JObj* j, float* out, int* idx, int n_nodes)
+static void check_tree(const HSD_JObj* j, const MvScene* sc, int* idx, float* worst, int* worst_node, int dup_root)
 {
-    for (; j != NULL; j = j->next) {
-        float* o = out + (size_t)*idx * 10;
-        float e[3], cx, sx, cy, sy, cz, sz;
+    for (; j != NULL; j = dup_root ? NULL : j->next) {
+        int i = *idx, r, c;
 
-        if (*idx >= n_nodes) {
+        if (i >= sc->n_nodes) {
             return;
         }
-        o[0] = j->translate.x;
-        o[1] = j->translate.y;
-        o[2] = j->translate.z;
-        if (j->flags & JOBJ_USE_QUATERNION) {
-            o[3] = j->rotate.x;
-            o[4] = j->rotate.y;
-            o[5] = j->rotate.z;
-            o[6] = j->rotate.w;
-        } else {
-            e[0] = j->rotate.x * 0.5f;
-            e[1] = j->rotate.y * 0.5f;
-            e[2] = j->rotate.z * 0.5f;
-            cx = cosf(e[0]); sx = sinf(e[0]);
-            cy = cosf(e[1]); sy = sinf(e[1]);
-            cz = cosf(e[2]); sz = sinf(e[2]);
-            o[6] = cz * cy * cx + sz * sy * sx;
-            o[3] = cz * cy * sx - sz * sy * cx;
-            o[4] = cz * sy * cx + sz * cy * sx;
-            o[5] = sz * cy * cx - cz * sy * sx;
+        if (!sc->nodes[i].dup) {
+            HSD_JObjSetupMatrix((HSD_JObj*)j);
+            for (r = 0; r < 3; r++) {
+                for (c = 0; c < 4; c++) {
+                    float d = fabsf(j->mtx[r][c] - sc->nodes[i].world[c * 4 + r]);
+
+                    if (d > *worst) {
+                        *worst = d;
+                        *worst_node = i;
+                    }
+                }
+            }
         }
-        o[7] = j->scale.x;
-        o[8] = j->scale.y;
-        o[9] = j->scale.z;
         (*idx)++;
-        if (!(j->flags & JOBJ_INSTANCE)) {
-            sample_tree(j->child, out, idx, n_nodes);
+        if (j->flags & JOBJ_INSTANCE) {
+            if (*idx < sc->n_nodes && sc->nodes[*idx].dup_root && sc->nodes[*idx].parent == i) {
+                check_tree(j->child, sc, idx, worst, worst_node, 1);
+            }
+        } else {
+            check_tree(j->child, sc, idx, worst, worst_node, 0);
+        }
+    }
+}
+
+float mv_model_check_world(MvModel* m, int* worst_node)
+{
+    int idx = 0;
+    float worst = 0;
+
+    *worst_node = -1;
+    if (m->root == NULL && !mv_model_build(m)) {
+        return -1.0f;
+    }
+    check_tree(m->root->child, m->sc, &idx, &worst, worst_node, 0);
+    return worst;
+}
+
+/* ---- baking for export ------------------------------------------------------------------------------------------------ */
+
+static void sample_tree(const HSD_JObj* j, float* out, int* idx, const MvScene* sc, int dup_root)
+{
+    for (; j != NULL; j = dup_root ? NULL : j->next) {
+        float* o;
+        float e[3], cx, sx, cy, sy, cz, sz;
+        int self = *idx;
+
+        if (self >= sc->n_nodes) {
+            return;
+        }
+        o = out + (size_t)self * 10;
+        if (dup_root) { /* the copy of an instance's tree takes the instance's place (mv_scene.c) */
+            o[0] = o[1] = o[2] = 0.0f;
+            o[3] = o[4] = o[5] = 0.0f;
+            o[6] = 1.0f;
+            o[7] = o[8] = o[9] = 1.0f;
+        } else {
+            o[0] = j->translate.x;
+            o[1] = j->translate.y;
+            o[2] = j->translate.z;
+            if (j->flags & JOBJ_USE_QUATERNION) {
+                o[3] = j->rotate.x;
+                o[4] = j->rotate.y;
+                o[5] = j->rotate.z;
+                o[6] = j->rotate.w;
+            } else {
+                e[0] = j->rotate.x * 0.5f;
+                e[1] = j->rotate.y * 0.5f;
+                e[2] = j->rotate.z * 0.5f;
+                cx = cosf(e[0]); sx = sinf(e[0]);
+                cy = cosf(e[1]); sy = sinf(e[1]);
+                cz = cosf(e[2]); sz = sinf(e[2]);
+                o[6] = cz * cy * cx + sz * sy * sx;
+                o[3] = cz * cy * sx - sz * sy * cx;
+                o[4] = cz * sy * cx + sz * cy * sx;
+                o[5] = sz * cy * cx - cz * sy * sx;
+            }
+            o[7] = j->scale.x;
+            o[8] = j->scale.y;
+            o[9] = j->scale.z;
+        }
+        (*idx)++;
+        if (j->flags & JOBJ_INSTANCE) {
+            if (*idx < sc->n_nodes && sc->nodes[*idx].dup_root && sc->nodes[*idx].parent == self) {
+                sample_tree(j->child, out, idx, sc, 1);
+            }
+        } else {
+            sample_tree(j->child, out, idx, sc, 0);
         }
     }
 }
@@ -514,7 +574,7 @@ MvAnimClip* mv_model_bake(MvModel* m, int fps, int* n_clips)
             if (m->cur_set != set) {
                 break;
             }
-            sample_tree(m->root->child, c->trs + (size_t)s * (size_t)nodes * 10, &idx, nodes);
+            sample_tree(m->root->child, c->trs + (size_t)s * (size_t)nodes * 10, &idx, m->sc, 0);
         }
         /* keep quaternions on one side of the sphere from sample to sample (glTF interpolates linearly in the sign it is given) */
         for (i = 0; i < nodes; i++) {

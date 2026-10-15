@@ -85,6 +85,29 @@ static void local_matrix(const float s[3], const float e[3], const float t[3], f
     m[15] = 1.0f;
 }
 
+static void invert_affine(const float* m, float* r) /* column-major 4x4, affine */
+{
+    float a = m[0], b = m[4], c = m[8], d = m[1], e = m[5], f = m[9], g = m[2], h = m[6], i = m[10];
+    float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    float id = fabsf(det) > 1e-20f ? 1.0f / det : 0.0f;
+    float t[3] = { m[12], m[13], m[14] };
+
+    r[0] = (e * i - f * h) * id;
+    r[4] = (c * h - b * i) * id;
+    r[8] = (b * f - c * e) * id;
+    r[1] = (f * g - d * i) * id;
+    r[5] = (a * i - c * g) * id;
+    r[9] = (c * d - a * f) * id;
+    r[2] = (d * h - e * g) * id;
+    r[6] = (b * g - a * h) * id;
+    r[10] = (a * e - b * d) * id;
+    r[3] = r[7] = r[11] = 0.0f;
+    r[12] = -(r[0] * t[0] + r[4] * t[1] + r[8] * t[2]);
+    r[13] = -(r[1] * t[0] + r[5] * t[1] + r[9] * t[2]);
+    r[14] = -(r[2] * t[0] + r[6] * t[1] + r[10] * t[2]);
+    r[15] = 1.0f;
+}
+
 static void euler_to_quat(const float e[3], float q[4])
 {
     float cx = cosf(e[0] * 0.5f), sx = sinf(e[0] * 0.5f);
@@ -112,11 +135,11 @@ static uint32_t rd32(const uint8_t* p)
 
 /* ---- nodes -------------------------------------------------------------------------------------------------------- */
 
-static void visit_joint(Build* b, const HSD_Joint* j, int parent, int set)
+static void visit_joint(Build* b, const HSD_Joint* j, int parent, int set, int depth, int dup_root)
 {
     MvScene* sc = b->sc;
     MvNode* n;
-    int idx;
+    int idx, inst;
     float e[3], local[16];
     const HSD_Joint* c;
 
@@ -130,6 +153,8 @@ static void visit_joint(Build* b, const HSD_Joint* j, int parent, int set)
     n->flags = j->flags;
     n->hidden = (j->flags & JOBJ_HIDDEN) != 0;
     n->instance = (j->flags & JOBJ_INSTANCE) != 0;
+    n->dup = depth > 0;
+    n->dup_root = dup_root;
     e[0] = j->rotation.x;
     e[1] = j->rotation.y;
     e[2] = j->rotation.z;
@@ -139,6 +164,13 @@ static void visit_joint(Build* b, const HSD_Joint* j, int parent, int set)
     n->t[0] = j->position.x;
     n->t[1] = j->position.y;
     n->t[2] = j->position.z;
+    if (dup_root) {
+        /* the root of the tree an instance joint shows takes the instance's place: HSD draws it with
+         * instance.mtx * inverse(root.mtx) * (the tree's own matrices) (jobj.c JObjMakeInstanceMtx), so its own local transform drops out */
+        e[0] = e[1] = e[2] = 0.0f;
+        n->s[0] = n->s[1] = n->s[2] = 1.0f;
+        n->t[0] = n->t[1] = n->t[2] = 0.0f;
+    }
     euler_to_quat(e, n->q);
     local_matrix(n->s, e, n->t, local);
     if (parent >= 0) {
@@ -156,10 +188,14 @@ static void visit_joint(Build* b, const HSD_Joint* j, int parent, int set)
             }
         }
     }
-    if (!n->instance) {
+    inst = (j->flags & JOBJ_INSTANCE) != 0;
+    if (!inst) {
         for (c = j->child; c != NULL; c = c->next) {
-            visit_joint(b, c, idx, set);
+            visit_joint(b, c, idx, set, depth, 0);
         }
+    } else if (j->child != NULL && !(j->flags & JOBJ_HIDDEN) && depth < 8 && sc->n_nodes < 20000) {
+        /* an instance joint shows another joint tree of the same archive: it gets a copy of it as its only child */
+        visit_joint(b, j->child, idx, set, depth + 1, 1);
     }
 }
 
@@ -168,7 +204,7 @@ static int node_of_joint(const MvScene* sc, const HSD_Joint* j)
     int i;
 
     for (i = 0; i < sc->n_nodes; i++) {
-        if (sc->nodes[i].joint == j) {
+        if (sc->nodes[i].joint == j && !sc->nodes[i].dup) {
             return i;
         }
     }
@@ -447,6 +483,7 @@ typedef struct VertexSet {
     uint16_t* joints;
     float* weights;
     int* slot;          /* matrix slot of the vertex (PNMTXIDX / 3) */
+    uint8_t* fix;       /* 1 = HSD skins this vertex with the joint's own matrix only (weight 1, no inverse bind): see rigid_fix */
     uint32_t* hash;     /* open addressing: vertex index + 1 */
     uint32_t hash_cap;
     uint8_t* keys;      /* the raw vertex records, rec_size bytes each */
@@ -471,6 +508,7 @@ static void vs_grow(VertexSet* v, int rec_size)
     v->uv = (float*)realloc(v->uv, (size_t)v->cap * 2 * sizeof(float));
     v->col = (uint8_t*)realloc(v->col, (size_t)v->cap * 4);
     v->slot = (int*)realloc(v->slot, (size_t)v->cap * sizeof(int));
+    v->fix = (uint8_t*)realloc(v->fix, (size_t)v->cap);
     v->keys = (uint8_t*)realloc(v->keys, (size_t)v->cap * (size_t)rec_size);
 }
 
@@ -660,6 +698,7 @@ static int decode_pobj(Build* b, const HSD_PObjDesc* po, int node, int material,
                     }
                 }
                 vs.slot[id] = 0;
+                vs.fix[id] = 0;
                 if (at[GX_VA_PNMTXIDX].type == GX_DIRECT) {
                     vs.slot[id] = dl[offs[GX_VA_PNMTXIDX]] / 3;
                 }
@@ -679,6 +718,7 @@ static int decode_pobj(Build* b, const HSD_PObjDesc* po, int node, int material,
                         EnvEnt list[16];
 
                         e = env_lists[s];
+                        vs.fix[id] = e[0].joint != NULL && e[0].weight >= 1.0f - 1.1920929e-7f && (sc->nodes[node].flags & JOBJ_SKELETON_ROOT);
                         for (c = 0; e[c].joint != NULL && cnt_e < 16; c++) {
                             list[cnt_e].node = node_of_joint(sc, e[c].joint);
                             list[cnt_e].w = e[c].weight;
@@ -761,9 +801,31 @@ static int decode_pobj(Build* b, const HSD_PObjDesc* po, int node, int material,
     }
     free(seq);
     (void)i;
+    /* HSD skins a vertex whose first envelope has weight 1 with the joint's own matrix (no inverse bind matrix) when the DObj sits on
+     * the skeleton root (pobj.c SetupEnvelopeModelMtx); glTF skins every vertex with jointWorld * inverseBind. Such vertices are moved
+     * into the space the inverse bind matrix expects: p' = inverse(IBM) * p. */
+    if (env_lists != NULL) {
+        uint32_t v;
+
+        for (v = 0; v < vs.n; v++) {
+            if (vs.fix[v] && vs.weights[(size_t)v * 4] > 0.0f) {
+                const MvNode* jn = &sc->nodes[vs.joints[(size_t)v * 4]];
+                float inv[16], *p = vs.pos + (size_t)v * 3, *nr = vs.nrm + (size_t)v * 3;
+                float x = p[0], y = p[1], z = p[2], nx = nr[0], ny = nr[1], nz = nr[2];
+
+                invert_affine(jn->ibm4, inv); /* inverse(IBM) */
+                p[0] = inv[0] * x + inv[4] * y + inv[8] * z + inv[12];
+                p[1] = inv[1] * x + inv[5] * y + inv[9] * z + inv[13];
+                p[2] = inv[2] * x + inv[6] * y + inv[10] * z + inv[14];
+                nr[0] = inv[0] * nx + inv[4] * ny + inv[8] * nz;
+                nr[1] = inv[1] * nx + inv[5] * ny + inv[9] * nz;
+                nr[2] = inv[2] * nx + inv[6] * ny + inv[10] * nz;
+            }
+        }
+    }
     if (n_tri == 0 || vs.n == 0) {
         free(tri);
-        free(vs.pos); free(vs.nrm); free(vs.uv); free(vs.col); free(vs.slot); free(vs.keys); free(vs.hash); free(vs.joints); free(vs.weights);
+        free(vs.pos); free(vs.nrm); free(vs.uv); free(vs.col); free(vs.slot); free(vs.fix); free(vs.keys); free(vs.hash); free(vs.joints); free(vs.weights);
         return 0;
     }
     memset(out, 0, sizeof(*out));
@@ -794,6 +856,7 @@ static int decode_pobj(Build* b, const HSD_PObjDesc* po, int node, int material,
         free(vs.weights);
     }
     free(vs.slot);
+    free(vs.fix);
     free(vs.keys);
     free(vs.hash);
     return 1;
@@ -872,7 +935,30 @@ static void walk_dobjs(Build* b)
                     sc->right_matrix_prims++;
                 }
                 for (v = 0; v < p.nv; v++) {
-                    grow_bounds(sc, p.pos + v * 3, p.skinned ? NULL : n->world);
+                    if (p.skinned) {
+                        float acc[3] = { 0, 0, 0 }, wsum = 0;
+                        int k;
+
+                        for (k = 0; k < 4; k++) {
+                            float w = p.weights[v * 4 + k];
+                            float sm[16], q[3];
+                            const float* pp = p.pos + v * 3;
+                            int ax;
+
+                            if (w <= 0.0f) {
+                                continue;
+                            }
+                            mul44(sc->nodes[p.joints[v * 4 + k]].world, sc->nodes[p.joints[v * 4 + k]].ibm4, sm);
+                            for (ax = 0; ax < 3; ax++) {
+                                q[ax] = sm[ax] * pp[0] + sm[4 + ax] * pp[1] + sm[8 + ax] * pp[2] + sm[12 + ax];
+                                acc[ax] += w * q[ax];
+                            }
+                            wsum += w;
+                        }
+                        grow_bounds(sc, wsum > 0 ? acc : p.pos + v * 3, NULL);
+                    } else {
+                        grow_bounds(sc, p.pos + v * 3, n->world);
+                    }
                 }
                 add_prim_to_scene(b, &p);
             }
@@ -897,9 +983,24 @@ MvScene* mv_scene_build(const SceneData* sd)
             sc->set_first_node = (int*)realloc(sc->set_first_node, (size_t)(i + 1) * sizeof(int));
             sc->set_first_node[i] = sc->n_nodes;
             for (j = sd->models[i]->joint; j != NULL; j = j->next) {
-                visit_joint(&b, j, -1, i);
+                visit_joint(&b, j, -1, i, 0, 0);
             }
             sc->n_sets = i + 1;
+        }
+    }
+    for (i = 0; i < sc->n_nodes; i++) {
+        MvNode* n = &sc->nodes[i];
+        int r, c;
+
+        if (n->has_ibm) {
+            for (c = 0; c < 4; c++) {
+                for (r = 0; r < 3; r++) {
+                    n->ibm4[c * 4 + r] = n->ibm[r * 4 + c];
+                }
+                n->ibm4[c * 4 + 3] = c == 3 ? 1.0f : 0.0f;
+            }
+        } else {
+            invert_affine(n->world, n->ibm4);
         }
     }
     walk_dobjs(&b);

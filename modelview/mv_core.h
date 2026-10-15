@@ -131,6 +131,7 @@ typedef struct MvExportStats {
     int skinned_prims, shape_prims_skipped, unsupported_prims;
     int dropped_weights;      /* envelopes with more than four joints */
     float skin_bind_error;    /* max |jointWorld * inverseBind - I| of the joints a vertex uses, in the rest pose */
+    float world_error;        /* max difference between the exporter's rest-pose joint matrices and HSD's own (should be ~0) */
     int bind_pose_mismatch;   /* skinned primitives whose joints are not at their bind pose in the file's rest pose */
     int right_matrix_prims;   /* envelope pobjs under a non-root skeleton node (their extra matrix is not exported) */
     int anim_clips;           /* animation clips written */

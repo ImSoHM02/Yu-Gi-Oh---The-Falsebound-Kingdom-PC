@@ -25,8 +25,11 @@ typedef struct MvNode {
     int has_ibm;
     float ibm[12];    /* HSD_Joint.mtx (3x4 row-major): the inverse bind matrix of envelope models */
     float world[16];  /* rest-pose world matrix, column-major 4x4 */
+    float ibm4[16];   /* the inverse bind matrix glTF gets (column-major 4x4): the file's, or inverse(world) for joints without one */
     int hidden;       /* JOBJ_HIDDEN in the file */
-    int instance;     /* JOBJ_INSTANCE: its child pointer is another tree, not followed */
+    int instance;     /* JOBJ_INSTANCE: its child pointer is another tree; the exporter gives it a copy of that tree as its only child */
+    int dup;          /* the node belongs to such a copy */
+    int dup_root;     /* ... and is the copy's root (it takes the instance's place: identity local transform) */
 } MvNode;
 
 typedef struct MvTexture {
