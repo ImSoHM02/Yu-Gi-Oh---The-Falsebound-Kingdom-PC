@@ -648,12 +648,30 @@ void mv_model_draw(MvModel* m, const MvView* v)
 {
     Vec3 lp;
 
+    static int dbg_frames;
+    int dbg = dbg_frames < 3 && getenv("MV_DEBUG") != NULL;
+
     if (!setup_camera(v)) {
+        if (dbg) printf("[mv] setup_camera failed (gfx %d, vp %dx%d)\n", g_gfx_ready, v->vp_w, v->vp_h);
         return;
     }
     mv_draw_clear(v);
     if (!HSD_CObjSetCurrent(g_cobj)) {
+        if (dbg) printf("[mv] HSD_CObjSetCurrent failed\n");
         return;
+    }
+    if (dbg) {
+        Vec3 e, t;
+        Scissor sc;
+        HSD_RectF32 vf;
+
+        HSD_CObjGetScissor(g_cobj, &sc);
+        HSD_CObjGetViewportf(g_cobj, &vf);
+        printf("[mv] cobj scissor l%u r%u t%u b%u viewport x %.1f..%.1f y %.1f..%.1f\n", sc.left, sc.right, sc.top, sc.bottom, vf.xmin, vf.xmax, vf.ymin, vf.ymax);
+        orbit_eye(v, &e, &t);
+        printf("[mv] frame %d: vp %d,%d %dx%d eye %.1f %.1f %.1f target %.1f %.1f %.1f dist %.1f root %p\n", dbg_frames, v->vp_x, v->vp_y, v->vp_w, v->vp_h,
+               e.x, e.y, e.z, t.x, t.y, t.z, v->dist, m != NULL ? (void*)m->root : NULL);
+        dbg_frames++;
     }
     /* lights: the sun follows the camera (or stays), the ambient light is what is not lit */
     {

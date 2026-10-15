@@ -195,9 +195,11 @@ void VISetBlack(BOOL black)
     (void)black;
 }
 
+/* HSD's camera uses GXSetViewportJitter(..., VIGetNextField()) for the interlaced render mode; field 0 moves the viewport up by half a
+ * pixel (top = -0.5 for a full-screen camera), which Aurora's native viewport does not accept (nothing is drawn). 1 = no shift. */
 u32 VIGetNextField(void)
 {
-    return 0;
+    return 1;
 }
 
 /* ---- HSD_Synth_804D6018 (port/src/hsd_glue.c) and HSD_JObjSetupMatrix ---------------------------------------------------- */
