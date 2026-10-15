@@ -80,9 +80,20 @@ def work_type(body: str):
     if m.group(1) not in ("void", "u8", "char"):
         return m.group(1)
     # A byte-pointer parameter (kept for matching, e.g. b059/b143): the work type is the one it is cast to.
-    c = re.search(r"\(\s*(?:struct\s+)?([A-Za-z_]\w*)\s*\*\s*\)\s*" + re.escape(m.group(2)) + r"\b", body[m.end():])
-    if c and c.group(1) not in ("void", "u8", "char", "s8", "u16", "s16", "u32", "s32"):
+    rest = body[m.end():]
+    plain = ("void", "u8", "char", "s8", "u16", "s16", "u32", "s32")
+    c = re.search(r"\(\s*(?:struct\s+)?([A-Za-z_]\w*)\s*\*\s*\)\s*" + re.escape(m.group(2)) + r"\b", rest)
+    if c and c.group(1) not in plain:
         return c.group(1)
+    # A void* parameter copied into a typed local without a cast (b131): `T* w = arg;` or `w = arg;` with `T* w;` declared.
+    d = re.search(r"(?:struct\s+)?([A-Za-z_]\w*)\s*\*\s*[A-Za-z_]\w*\s*=\s*" + re.escape(m.group(2)) + r"\s*;", rest)
+    if d and d.group(1) not in plain:
+        return d.group(1)
+    a = re.search(r"\b([A-Za-z_]\w*)\s*=\s*" + re.escape(m.group(2)) + r"\s*;", rest)
+    if a:
+        t = re.search(r"(?:struct\s+)?([A-Za-z_]\w*)\s*\*\s*" + re.escape(a.group(1)) + r"\s*[;,=]", rest)
+        if t and t.group(1) not in plain:
+            return t.group(1)
     return None
 
 
