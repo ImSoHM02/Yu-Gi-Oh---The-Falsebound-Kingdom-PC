@@ -643,6 +643,11 @@ typedef struct Imp {
     Pool pool[5];      /* the vertex arrays being filled (positions, normals, uv0, uv1, colours) */
     int group_blk[5];
     int group_open;
+    struct {
+        MvImage im;
+        int block;
+    } cache[64];       /* images encoded so far, by pixels */
+    int n_cache;
     char* err;
     int err_size;
 } Imp;
@@ -898,19 +903,35 @@ static int is_pow2(int v)
 }
 
 /* builds ImageDesc + texels for glTF image `img` in the style of the donor's ImageDesc `tmpl` (format family, mip levels) */
-static int make_image(Imp* m, int img, AwRef tmpl, const MvImage* im)
+static int make_image(Imp* m, int img, AwRef tmpl, AwRef tobj, const MvImage* im)
 {
     HaArc* a = m->a;
     int fmt, levels = 1, alpha = mv_image_alpha_kind(im), dfmt = (int)aw_u32(a, aw_add(tmpl, ID_FMT));
     int maxl = 1, b_img, b_data;
     size_t n;
     uint8_t* tex;
+    int clamp_s = aw_u32(a, aw_add(tobj, 0x34)) == 0, clamp_t = aw_u32(a, aw_add(tobj, 0x38)) == 0; /* GX_CLAMP */
 
     if (m->img_block[img] >= 0) {
         return m->img_block[img];
     }
-    if (!is_pow2(im->w) || !is_pow2(im->h) || im->w > 1024 || im->h > 1024) {
-        return fail(m, "texture image %d is %dx%d: the GameCube needs power-of-two sizes up to 1024 (resize it)", img, im->w, im->h), -1;
+    {
+        /* the same pixels under another image index (exports repeat an image the archive shares between descriptors) */
+        int k;
+
+        for (k = 0; k < m->n_cache; k++) {
+            const MvImage* c = &m->cache[k].im;
+
+            if (c->w == im->w && c->h == im->h && memcmp(c->rgba, im->rgba, (size_t)im->w * (size_t)im->h * 4) == 0) {
+                m->img_block[img] = m->cache[k].block;
+                return m->cache[k].block;
+            }
+        }
+    }
+    /* GX samples any size up to 1024 with clamping; repeat and mirror (and mipmaps) need powers of two */
+    if (im->w > 1024 || im->h > 1024 || (!is_pow2(im->w) && !clamp_s) || (!is_pow2(im->h) && !clamp_t)) {
+        return fail(m, "texture image %d is %dx%d: the material repeats it, so the GameCube needs power-of-two sizes up to 1024 (resize it)", img, im->w,
+                    im->h), -1;
     }
     if (m->opt != NULL && m->opt->tex_format >= 0) {
         fmt = m->opt->tex_format;
@@ -936,6 +957,9 @@ static int make_image(Imp* m, int img, AwRef tmpl, const MvImage* im)
     if (levels > maxl) {
         levels = maxl;
     }
+    if (!is_pow2(im->w) || !is_pow2(im->h)) {
+        levels = 1;
+    }
     if (levels < 1) {
         levels = 1;
     }
@@ -956,6 +980,14 @@ static int make_image(Imp* m, int img, AwRef tmpl, const MvImage* im)
         ha_put_f32(a, b_img, ID_MINLOD, 0.0f);
     }
     m->img_block[img] = b_img;
+    if (m->n_cache < 64) {
+        MvImage* c = &m->cache[m->n_cache].im;
+
+        *c = *im;
+        c->rgba = (uint8_t*)malloc((size_t)im->w * (size_t)im->h * 4);
+        memcpy(c->rgba, im->rgba, (size_t)im->w * (size_t)im->h * 4);
+        m->cache[m->n_cache++].block = b_img;
+    }
     m->rep->textures_new++;
     logf_(m->rep, "image %d: %dx%d encoded as %s, %d level(s), %u bytes", img, im->w, im->h, fmt == MV_TF_CMPR ? "CMPR" : (fmt == MV_TF_RGB5A3 ? "RGB5A3" : "RGBA8"),
           levels, (unsigned)n);
@@ -1055,7 +1087,7 @@ static int resolve_material(Imp* m, OutMat* o, int gmat)
 
                 ha_set_ptr(a, prev, prev_at, b_t, 0);
                 if (!done && (blend & 0xF) == 0 && (blend & (0xFu << 16)) != 0 && !aw_null(idesc)) {
-                    int b_img = make_image(m, img, idesc, &im);
+                    int b_img = make_image(m, img, idesc, t, &im);
 
                     if (b_img < 0) {
                         mv_image_free(&im);
@@ -2285,6 +2317,9 @@ done:
         free(m.om[i].c);
     }
     free(m.om);
+    for (i = 0; i < m.n_cache; i++) {
+        mv_image_free(&m.cache[i].im);
+    }
     free(m.env);
     free(m.gmat_om);
     free(m.img_block);
