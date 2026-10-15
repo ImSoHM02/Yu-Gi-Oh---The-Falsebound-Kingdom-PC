@@ -22,7 +22,7 @@ the game reads each one.
 | Text dump (and insert) | Every name, dialogue line and menu string | **Done 2026-10-13:** `--dump-data` writes `text.toml` (all 4,787 messages are plain ASCII) and a mod's `[text]` section replaces messages (the bank is not compressed: glyph codes, no encoder needed) | Small |
 | Mission script disassembler and assembler | The 56 mission scripts as readable text, and back | `port/src/script_layout.c`, the per-command layout table checked against all 57,243 commands (`port/tools/check_script_layout.py`); command meanings partly known from `fn_8002066C`/`fn_8002E738`. The 51 event scripts in the DOL are similar | Medium; pairs with mods stage 2. The 51 event scripts have a listing and a checked replacement since 2026-10-14 (`events.txt`, `events.bin`, `port/docs/mods.md`); the mission scripts have not |
 | Sound and music to WAV | Sound effects, voices, streamed music | The decompiled sound driver (`src/sound/`), the ADPCM decoder and mixer `port/src/snd_mix.cpp` (`port/docs/audio.md`, `sound-host.md`) | Medium |
-| Model exporter | Monsters and arenas to glTF/OBJ for Blender | HSD archives (the HAL sysdolphin library, as in Melee), converted at load by `port/src/dat_convert.c` (`port/docs/model-archives.md`); meshes, textures and skeletons are straightforward, animations more work | Medium to large |
+| Model exporter | Monsters and arenas to glTF/OBJ for Blender | **Stage 1 done 2026-10-15 as `fk_modelview --export-all`** (`port/docs/modelview.md`): all 187 monsters, 24 event scenes and 390 scenery pieces to glTF 2.0 with textures, skeleton, skin weights and baked animation clips; checked against the game's own renderer. Stage 2: morph targets, arenas as whole scenes, camera and light animations | Medium to large |
 | Model importer | Blender to game: needed for truly new monsters | Melee community tools (HSDRawViewer) may help, but this game uses another revision of the library; see `docs/new-monsters.md` | Large (the hard one) |
 | Movies | THP | ffmpeg already decodes THP | Nothing to build |
 
@@ -59,10 +59,13 @@ the model exporter; the importer last, with the new-monsters work.
 ## In-game developer tools (Developer tab)
 
 - **Model and animation viewer.**
-  - Browses every monster, arena and animation.
-  - Would also settle the four unused God display models 0xB1..0xB3 and 0xB7: `docs/new-monsters.md` says seeing them
-    needs a model viewer.
-  - Builds the model knowledge the exporter needs.
+  - **Stage 1 done 2026-10-15 as a separate program, `fk_modelview`** (`port/docs/modelview.md`): browses every monster (by id and name), event scene,
+    arena and stage piece and texture file, draws them with the game's HSD library, plays their animation sets and exports glTF and PNG.
+  - It settled the four unused God display models: 0xB1..0xB3 are appearance cut-scene animations of Obelisk, Slifer and Ra, 0xB7 is Ra's golden sphere
+    opening (`docs/game-engine.md` 4.2).
+  - Stage 2 (not done): morph targets, material and texture animations, camera and light animations in glTF; arenas and stages placed as whole scenes with
+    the game's `ModelPlacement` lists; one index file for a batch export of everything; wireframe and normals views; per-scene lighting presets; naming the
+    animation sets; a model importer (glTF to HSD archive) for new monsters. The viewer inside `yugioh_fk.exe` (a Developer-tab panel) is still open.
 - **Effect gallery panel.** The `PORT_FX_GALLERY` tool (`port/src/port_fx_gallery.c`, `port/docs/effects.md`) as a menu
   panel: pick any of the 233 effects and play it.
 - **Debug panels.** A free camera, a warp to any mission, spawning monsters, a unit inspector, and stepping through a
@@ -84,7 +87,7 @@ the model exporter; the importer last, with the new-monsters work.
 
 For value per cost:
 
-1. **The model viewer.** It also builds the model knowledge the exporter needs.
+1. **The model viewer.** Stage 1 done 2026-10-15 (`port/docs/modelview.md`); it also built the model knowledge the exporter needs.
 2. **HD texture packs.** Players notice them most.
 3. **The mod checker.** Mods are already live.
 

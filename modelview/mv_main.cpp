@@ -735,7 +735,7 @@ int main(int argc, char* argv[])
     std::vector<int> job_items;
     size_t job_pos = 0;
     int shot_wait = 0, shot_tries = 0;
-    int ok = 0, failed = 0;
+    int ok = 0, failed = 0, skipped = 0;
     std::string job_dir;
 
     if (!o.export_all.empty()) {
@@ -874,11 +874,16 @@ int main(int argc, char* argv[])
                                 }
                                 mv_image_free(&im);
                             } else {
+                                std::printf("FAIL %s image %d: cannot decode\n", e.label, k);
                                 failed++;
                             }
                         }
                         mv_tpl_free(t);
+                    } else if (std::strstr(err2, "not a TPL") != nullptr) {
+                        std::printf("SKIP %s: %s (no picture in this member)\n", e.label, err2);
+                        skipped++;
                     } else {
+                        std::printf("FAIL %s: %s\n", e.label, err2);
                         failed++;
                     }
                 } else {
@@ -887,9 +892,16 @@ int main(int argc, char* argv[])
                     if (m != nullptr) {
                         entry_base(e, base, sizeof(base));
                         std::string sub = job_dir + "/model_textures";
-                        ok += mv_export_textures(m, sub.c_str(), base);
+                        int want = mv_model_info(m)->textures, got = mv_export_textures(m, sub.c_str(), base);
+
+                        ok += got;
+                        if (got != want) {
+                            std::printf("FAIL %s: %d of %d textures decoded\n", e.label, got, want);
+                            failed += want - got;
+                        }
                         mv_model_free(m);
                     } else {
+                        std::printf("FAIL %s: %s\n", e.label, err2);
                         failed++;
                     }
                 }
@@ -897,7 +909,7 @@ int main(int argc, char* argv[])
                     std::printf("... %zu of %zu\n", job_pos, job_items.size());
                 }
             } else {
-                std::printf("%s: %d ok, %d failed\n", job == Job::ExportAll ? "export" : "textures", ok, failed);
+                std::printf("%s: %d ok, %d failed, %d skipped\n", job == Job::ExportAll ? "export" : "textures", ok, failed, skipped);
                 exit_code = failed != 0 ? 1 : 0;
                 exiting = true;
             }
