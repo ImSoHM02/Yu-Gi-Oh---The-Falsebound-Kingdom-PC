@@ -41,6 +41,12 @@ enum {
     PORT_MON_TEXT_SPECIAL2_DESC = 7,
 };
 
+/* The basic-attack module table behind MON_FX_B (card.h): one byte per id, PORT_FX_B_DONOR = the art donor's module. */
+#define PORT_FX_B_DONOR 0xFF
+#define PORT_FX_B_MAX 0xBA /* the highest value a mod may set (B_MODULE.MRG has slots 0..182; 183..186 hold no module) */
+extern unsigned char port_mon_fx_b_table[0x100];
+int port_mon_fx_b(int id);
+
 /* The retail message a text of retail monster `id` has (the game's formulas), -1 when the game has none for that id. */
 int port_mon_retail_msg(int id, int which);
 

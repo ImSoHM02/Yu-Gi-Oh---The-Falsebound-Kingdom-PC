@@ -33,6 +33,8 @@ typedef enum PortDataEditKind {
     PORT_EDIT_TEXT,  /* a message of the text bank, by id */
     PORT_EDIT_EVENTS, /* a replacement block of event scripts (data/events.bin, port_events.h) */
     PORT_EDIT_NEWMON, /* an attribute of a new monster (mods stage 3): its donor, id, model or picture file (`mon_attr`) */
+    PORT_EDIT_SKIN,   /* an attribute of an effect skin (mods stage 3b, port_fx_skin.h): `skin`, `skin_attr`, `skin_index` */
+    PORT_EDIT_SKINREF, /* a monster's skin (mods stage 3b): monster `ivalue` (or new monster `mon_key`) uses skin `text` ("" = none) */
 } PortDataEditKind;
 
 /* Attributes of a new monster (PORT_EDIT_NEWMON). */
@@ -64,6 +66,12 @@ typedef struct PortDataEdit {
     char mon_key[48];
     int mon_attr;
     int mon_text;
+    /* Effect skins (mods stage 3b): the skin's name, which attribute (PORT_SKIN_ATTR_*) and the texture number. A texture's `text` is the
+     * picture's host path and `blob` its pixels as a GX RGBA8 texture (encoded when the mod is scanned), `ivalue` = width << 16 | height;
+     * a tint's `ivalue` = r << 24 | g << 16 | b << 8 | a; a hue's `fvalue` the degrees; a flag's `ivalue` 0 or 1. */
+    char skin[48];
+    int skin_attr;
+    int skin_index;
     int line;          /* line in the source file */
     char file[48];     /* source file name inside the mod's data folder */
 } PortDataEdit;

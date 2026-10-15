@@ -26,6 +26,7 @@
 #include <game/scene_def.h>
 
 #include "port_events.h"
+#include "port_fx_skin.h"
 #include "port_monsters.h"
 #include "port_text.h"
 
@@ -145,6 +146,8 @@ typedef struct PortDataField {
     uint16_t text_base;   /* FK_TEXT: message id = text_base + id * text_mul + first array index */
     uint16_t text_mul;
     uint16_t id_max;      /* FK_TEXT: the message exists for element ids up to this one only (0 = the whole table) */
+    int (*valid)(int64_t v); /* integer members: a further check of the value (the range is checked first) */
+    const char* valid_what;  /* what `valid` accepts, for the message */
 } PortDataField;
 
 struct StructDef {
@@ -193,6 +196,43 @@ BITS_FN(SkillDef, refill_price, refill_price)
 BITS_FN(SkillDef, max_uses, max_uses)
 BITS_FN(SkillDef, fx_module, fxm.w.fx_module)
 BITS_FN(SkillDef, fx_arg, fxm.b.fx_arg)
+
+/*
+ * The slots of effect/Z_MODULE.MRG that hold a module (the special attacks and the skill cards; docs/rel-module-table.md): 50 of its 311
+ * slots. A special attack or a card that names another slot would load nothing on the console (the read of an empty slot) and runs the
+ * "finished at once" stub on the PC, so a mod may only name these, or 0xFFF (no effect).
+ */
+static const uint16_t k_z_modules[] = { 8,   9,   10,  20,  30,  34,  37,  39,  42,  47,  48,  61,  64,  68,  69,  71,  75,
+                                        88,  94,  97,  98,  110, 111, 121, 132, 149, 150, 151, 154, 162, 163, 164, 168, 171,
+                                        175, 180, 181, 182, 257, 261, 267, 269, 270, 271, 273, 276, 278, 298, 299, 310 };
+
+static int valid_z_module(int64_t v)
+{
+    size_t i;
+
+    if (v == 0xFFF) {
+        return 1;
+    }
+    for (i = 0; i < sizeof(k_z_modules) / sizeof(k_z_modules[0]); i++) {
+        if (k_z_modules[i] == v) {
+            return 1;
+        }
+    }
+    /* a value the retail tables use stays usable, so a dump loads back unchanged: skill card 50 names slot 306, which holds no module */
+    for (i = 0; i < MONSTER_COUNT; i++) {
+        if (port_rom_monsters[i].fxm.w.fx_module == v) {
+            return 1;
+        }
+    }
+    for (i = 0; i < SKILL_COUNT; i++) {
+        if (port_rom_skills[i].fxm.w.fx_module == v) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+#define Z_MODULE_WHAT "a special-attack module (one of the 50 slots of Z_MODULE.MRG that hold one: 8, 9, 10, 20, 30, ..., 299, 310; port/docs/mods.md) or 4095 (none)"
 
 #define NR .has_range = 0
 #define RANGE(lo, hi) .has_range = 1, .min = (lo), .max = (hi)
@@ -311,7 +351,8 @@ static const PortDataField k_monster_fields[] = {
     F_SCALAR(K_U8, MonsterDef, "unk9", unk9, NR),
     F_SCALAR(K_U8, MonsterDef, "unkA", unkA, NR),
     F_SCALAR(K_U8, MonsterDef, "unkB", unkB, NR),
-    F_BITS(MonsterDef, "fx_module", fx_module, 12, NR),
+    { .name = "fx_module", .kind = FK_BITS, .bits = 12, .get = get_MonsterDef_fx_module, .set = set_MonsterDef_fx_module, NR, .valid = valid_z_module,
+      .valid_what = Z_MODULE_WHAT },
     F_BITS(MonsterDef, "fx_arg", fx_arg, 4, NR),
     F_SCALAR(K_U16, MonsterDef, "base_hp", base_hp, NR),
     F_SCALAR(K_U16, MonsterDef, "base_atk", base_atk, NR),
@@ -325,6 +366,8 @@ static const PortDataField k_monster_fields[] = {
     { .name = "trait", .kind = FK_STRUCT, .offset = (uint32_t)offsetof(MonsterDef, trait), .ndims = 1, .dims = { 3 },
       .strides = { (uint32_t)sizeof(((MonsterDef*)0)->trait[0]) }, .sub = &k_trait_sd, NR },
     { .name = "card_number", .kind = FK_U16, .ext_base = lbl_80179092, .ext_stride = 2, RANGE(0, 9999) },
+    /* mods stage 3b: the basic attack's effect module (B_MODULE.MRG slot; port_monsters.c, MON_FX_B in card.h) */
+    { .name = "basic_effect", .kind = FK_U8, .ext_base = port_mon_fx_b_table, .ext_stride = 1, RANGE(0, PORT_FX_B_MAX) },
     F_TEXT("name", 0xB7, 1, 0),
     F_TEXT("special1_name", 0x1AB, 1, 0),
     F_TEXT("special1_desc", 0x690, 1, 0xB6),
@@ -359,7 +402,8 @@ static const PortDataField k_skill_fields[] = {
     F_BITS(SkillDef, "price", price, 15, NR),
     F_BITS(SkillDef, "refill_price", refill_price, 13, NR),
     F_BITS(SkillDef, "max_uses", max_uses, 3, NR),
-    F_BITS(SkillDef, "fx_module", fx_module, 12, NR),
+    { .name = "fx_module", .kind = FK_BITS, .bits = 12, .get = get_SkillDef_fx_module, .set = set_SkillDef_fx_module, NR, .valid = valid_z_module,
+      .valid_what = Z_MODULE_WHAT },
     F_BITS(SkillDef, "fx_arg", fx_arg, 4, NR),
     F_TEXT("name", 0x552, 1, 0),
 };
@@ -495,8 +539,9 @@ void port_data_apply_newmon_field(const PortDataEdit* e, int id)
     }
     if (t >= s0 && t < s0 + sizeof(g_newmon_scratch)) {
         write_leaf(e->field, (uint8_t*)&lbl_80175540[id] + (t - s0), e->ivalue, e->fvalue);
-    } else if (t == (uint8_t*)&lbl_80179092[0]) {
-        write_leaf(e->field, &lbl_80179092[id], e->ivalue, e->fvalue);
+    } else if (e->field->ext_base != NULL && t == (const uint8_t*)e->field->ext_base + e->field->offset) {
+        /* resolved against element 0 of the member's own table (card_number, basic_effect): moved onto the id */
+        write_leaf(e->field, (uint8_t*)e->field->ext_base + (size_t)id * e->field->ext_stride + e->field->offset, e->ivalue, e->fvalue);
     }
 }
 
@@ -655,6 +700,9 @@ static int check_value(Walk* w, const PortDataField* f, const PortTomlValue* ite
         }
         if (item->i < lo || item->i > hi) {
             return werr(w, "%s = %lld is out of range (%lld to %lld)", w->canon, (long long)item->i, (long long)lo, (long long)hi);
+        }
+        if (f->valid != NULL && !f->valid(item->i)) {
+            return werr(w, "%s = %lld is not %s", w->canon, (long long)item->i, f->valid_what != NULL ? f->valid_what : "a usable value");
         }
         *iv = item->i;
         return 1;
@@ -998,6 +1046,146 @@ static int resolve_new_monster(Walk* w, char** seg, int nseg, const PortTomlValu
     return 1;
 }
 
+/*
+ * Effect skins (mods stage 3b, port_fx_skin.h): `[effect_skin.<name>]` with `texture.<n> = "<picture.png>"` (n = an image of the battle
+ * effect texture set, 0..65), `tint = [r, g, b]` or `[r, g, b, a]` (0..255, 255 = unchanged), `hue = <degrees>` (-180..180),
+ * `tint_screen`, `basic`, `special` (true/false). Checked here for form; the pictures are read and checked when the mod is scanned
+ * (port_mods_data.c).
+ */
+static int skin_name_ok(const char* name, char* why, size_t why_size)
+{
+    size_t i, n = strlen(name);
+
+    if (n == 0 || n >= PORT_FX_SKIN_NAME_MAX) {
+        snprintf(why, why_size, "a skin name has 1 to %d characters", PORT_FX_SKIN_NAME_MAX - 1);
+        return 0;
+    }
+    for (i = 0; i < n; i++) {
+        char c = name[i];
+
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            snprintf(why, why_size, "a skin name is made of letters, digits, '_' and '-' (\"%s\" has '%c')", name, c);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int resolve_effect_skin(char** seg, int nseg, const PortTomlValue* v, PortDataEditList* out, char* err, size_t err_size)
+{
+    char why[160];
+    PortDataEdit* e;
+    int attr = -1, index = 0;
+    int64_t iv = 0;
+    double fv = 0.0;
+
+    if (nseg < 2 || !skin_name_ok(seg[1], why, sizeof(why))) {
+        snprintf(err, err_size, "[effect_skin.<name>]: %s", nseg < 2 ? "the name of the skin is missing (for example [effect_skin.blue_flame])" : why);
+        return 0;
+    }
+    if (nseg < 3) {
+        snprintf(err, err_size, "effect_skin.%s: a member name is missing (texture.<n>, tint, hue, tint_screen, basic, special)", seg[1]);
+        return 0;
+    }
+    if (strcmp(seg[2], "texture") == 0) {
+        long n;
+
+        if (nseg != 4 || !parse_index(seg[3], &n) || n < 0 || n >= PORT_FX_SKIN_TEX_COUNT) {
+            snprintf(err, err_size, "effect_skin.%s.texture needs the number of the image it replaces, 0 to %d (texture.45 = \"beam.png\")", seg[1],
+                     PORT_FX_SKIN_TEX_COUNT - 1);
+            return 0;
+        }
+        if (v->kind != PTOML_STR || v->s[0] == '\0') {
+            snprintf(err, err_size, "effect_skin.%s.texture.%ld needs a file name (a PNG inside the mod's folder)", seg[1], n);
+            return 0;
+        }
+        attr = PORT_SKIN_ATTR_TEXTURE;
+        index = (int)n;
+    } else if (nseg != 3) {
+        snprintf(err, err_size, "effect_skin.%s.%s has no members", seg[1], seg[2]);
+        return 0;
+    } else if (strcmp(seg[2], "tint") == 0) {
+        int i;
+
+        if (v->kind != PTOML_ARRAY || (v->n_items != 3 && v->n_items != 4)) {
+            snprintf(err, err_size, "effect_skin.%s.tint needs [r, g, b] or [r, g, b, a] (0 to 255 each; 255 leaves a channel as it is)", seg[1]);
+            return 0;
+        }
+        iv = 0;
+        for (i = 0; i < 4; i++) {
+            int64_t c = 255;
+
+            if (i < v->n_items) {
+                if (v->items[i].kind != PTOML_INT || v->items[i].i < 0 || v->items[i].i > 255) {
+                    snprintf(err, err_size, "effect_skin.%s.tint: value %d must be an integer from 0 to 255", seg[1], i + 1);
+                    return 0;
+                }
+                c = v->items[i].i;
+            }
+            iv = (iv << 8) | c;
+        }
+        attr = PORT_SKIN_ATTR_TINT;
+    } else if (strcmp(seg[2], "hue") == 0) {
+        fv = v->kind == PTOML_INT ? (double)v->i : v->kind == PTOML_FLOAT ? v->f : 1e9;
+        if (!(fv >= -180.0 && fv <= 180.0)) {
+            snprintf(err, err_size, "effect_skin.%s.hue needs a number of degrees from -180 to 180", seg[1]);
+            return 0;
+        }
+        attr = PORT_SKIN_ATTR_HUE;
+    } else if (strcmp(seg[2], "tint_screen") == 0 || strcmp(seg[2], "basic") == 0 || strcmp(seg[2], "special") == 0) {
+        if (v->kind != PTOML_BOOL) {
+            snprintf(err, err_size, "effect_skin.%s.%s needs true or false", seg[1], seg[2]);
+            return 0;
+        }
+        attr = strcmp(seg[2], "tint_screen") == 0 ? PORT_SKIN_ATTR_TINT_SCREEN : strcmp(seg[2], "basic") == 0 ? PORT_SKIN_ATTR_BASIC : PORT_SKIN_ATTR_SPECIAL;
+        iv = v->i;
+    } else {
+        snprintf(err, err_size, "effect_skin.%s has no member \"%s\" (members: texture.<n>, tint, hue, tint_screen, basic, special)", seg[1], seg[2]);
+        return 0;
+    }
+    e = edit_new(out);
+    e->kind = PORT_EDIT_SKIN;
+    e->skin_attr = attr;
+    e->skin_index = index;
+    e->ivalue = iv;
+    e->fvalue = fv;
+    if (attr == PORT_SKIN_ATTR_TEXTURE) {
+        e->text = dup_str(v->s);
+    }
+    snprintf(e->skin, sizeof(e->skin), "%s", seg[1]);
+    if (attr == PORT_SKIN_ATTR_TEXTURE) {
+        snprintf(e->key, sizeof(e->key), "effect_skin.%s.texture.%d", seg[1], index);
+    } else {
+        snprintf(e->key, sizeof(e->key), "effect_skin.%s.%s", seg[1], seg[2]);
+    }
+    return 1;
+}
+
+/* `effect_skin = "<name>"` in [monster.N] or [new_monster.<key>]: the monster's attack effects use that skin ("" = none). */
+static int resolve_skin_ref(const char* owner, int id, const char* mon_key, const PortTomlValue* v, PortDataEditList* out, char* err, size_t err_size)
+{
+    char why[160];
+    PortDataEdit* e;
+
+    if (v->kind != PTOML_STR) {
+        snprintf(err, err_size, "%s.effect_skin needs the name of an [effect_skin.<name>] section, or \"\" for none", owner);
+        return 0;
+    }
+    if (v->s[0] != '\0' && !skin_name_ok(v->s, why, sizeof(why))) {
+        snprintf(err, err_size, "%s.effect_skin: \"%s\" is not a skin name: %s", owner, v->s, why);
+        return 0;
+    }
+    e = edit_new(out);
+    e->kind = PORT_EDIT_SKINREF;
+    e->ivalue = id;
+    e->text = dup_str(v->s);
+    if (mon_key != NULL) {
+        snprintf(e->mon_key, sizeof(e->mon_key), "%s", mon_key);
+    }
+    snprintf(e->key, sizeof(e->key), "%s.effect_skin", owner);
+    return 1;
+}
+
 int port_data_resolve(const char* section, const char* key, const PortTomlValue* value, PortDataEditList* out, char* err, size_t err_size)
 {
     char buf[400];
@@ -1025,7 +1213,16 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
         return 0;
     }
     if (strcmp(seg[0], "new_monster") == 0) {
+        if (nseg == 3 && strcmp(seg[2], "effect_skin") == 0 && port_monsters_key_ok(seg[1], NULL, 0)) {
+            char owner[80];
+
+            snprintf(owner, sizeof(owner), "new_monster.%s", seg[1]);
+            return resolve_skin_ref(owner, -1, seg[1], value, out, err, err_size);
+        }
         return resolve_new_monster(&w, seg, nseg, value, out, err, err_size, before);
+    }
+    if (strcmp(seg[0], "effect_skin") == 0) {
+        return resolve_effect_skin(seg, nseg, value, out, err, err_size);
     }
     if (strcmp(seg[0], "text") == 0) {
         long id;
@@ -1071,6 +1268,12 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
             return 0;
         }
         used++;
+    }
+    if (strcmp(t->name, "monster") == 0 && nseg == used + 1 && strcmp(seg[used], "effect_skin") == 0) {
+        char owner[40];
+
+        snprintf(owner, sizeof(owner), "monster.%d", w.id[0]);
+        return resolve_skin_ref(owner, w.id[0], NULL, value, out, err, err_size);
     }
     snprintf(w.canon, sizeof(w.canon), "%s", t->name);
     for (i = 0; i < t->ndim; i++) {

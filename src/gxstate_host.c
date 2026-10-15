@@ -84,6 +84,7 @@ s32 fn_8009F6DC_decomp(u8 clear, u8 sync);
 #include "port_debug.h"
 #include "port_display_gx.h"
 #include "port_hud_barrier.h"
+#include "port_fx_skin.h"
 
 /*
  * PORT_TRACE_PRIM=1 (diagnostic): every prim that leaves through fn_800A0C3C is described first (its flag word, size,
@@ -404,8 +405,17 @@ static int defer_command(int kind, intptr_t a, intptr_t b)
 void fn_800A0C3C(GfxPrim* prim)
 {
     PortHudPrim hud;
+    u8 tinted[HUD_PRIM_MAX] __attribute__((aligned(16)));
     int in_pass = port_display_pass() != PORT_PASS_NONE && (prim->flags & 0xF) != 0xF; /* every pass is traced; the HUD pass is anchored */
 
+    if (port_fx_skin_tint_active() && (prim->flags & 0xF) <= 7) {
+        /* an effect with a tinted skin draws a prim at once (port_fx_skin.h): a tinted copy is drawn, the caller's prim stays as it is */
+        size_t size = prim_copy_size(prim);
+
+        memcpy(tinted, prim, size);
+        port_fx_skin_tint_prim(tinted);
+        prim = (GfxPrim*)tinted;
+    }
     if (in_pass) {
         prim_hud_info(prim, &hud, __builtin_return_address(0));
         if (port_display_hud_defer()) {
@@ -447,16 +457,36 @@ void fn_800A0C3C(GfxPrim* prim)
     }
 }
 
+/*
+ * While an effect with a tinted skin runs (port_fx_skin.h), the copy a prim gets in the prim buffer is tinted, never the caller's prim:
+ * the effect code reuses its stack prim for the next one (only positions change), so tinting the original would tint twice.
+ */
 u8* fn_800A0A5C(u8* cursor, GfxPrim* prim, GfxOT* ot, u32 prio)
 {
+    u8* next;
+
     prim_check(prim);
-    return fn_800A0A5C_decomp(cursor, prim, ot, prio);
+    next = fn_800A0A5C_decomp(cursor, prim, ot, prio);
+    if (next != cursor && port_fx_skin_tint_active()) {
+        port_fx_skin_tint_prim(cursor);
+    }
+    return next;
 }
 
 void fn_800A0BE4(GfxPrim* prim, GfxOT* ot, u32 prio)
 {
+    u8* before;
+
     prim_check(prim);
+    if (!port_fx_skin_tint_active()) {
+        fn_800A0BE4_decomp(prim, ot, prio);
+        return;
+    }
+    before = fn_8008F79C();
     fn_800A0BE4_decomp(prim, ot, prio);
+    if (fn_8008F79C() != before) {
+        port_fx_skin_tint_prim(before);
+    }
 }
 
 /*

@@ -19,6 +19,7 @@
 #include "port_mods_fs.h"
 #include "port_mods_validate.h"
 #include "port_monsters.h"
+#include "port_fx_skin.h"
 #include "port_text.h"
 #include "port_toml.h"
 
@@ -237,6 +238,62 @@ static int check_newmon_file(const char* mod_canon, const char* mod_dir, PortDat
     return 1;
 }
 
+/*
+ * A picture of an effect skin (`texture.<n> = "..."`, mods stage 3b): a PNG inside the mod's folder, at most PORT_FX_SKIN_FILE_MAX bytes,
+ * width and height powers of two from 4 to 1024. It is decoded and encoded as the GX texture now, so a bad file is refused with its line
+ * and installing the set reads nothing. Returns 1 (the edit's blob holds the texture, ivalue = width << 16 | height, text the host path)
+ * or 0 (a refusal went to msg).
+ */
+static int check_skin_picture(const char* mod_canon, const char* mod_dir, PortDataEdit* e, PortModDataMsgFn msg, void* user)
+{
+    char full[900], canon[900], err[200];
+    SDL_PathInfo info;
+    size_t n = 0;
+    void* bytes;
+    uint8_t* gx = NULL;
+    size_t gx_size = 0;
+    int w = 0, h = 0, ok;
+
+    if (!port_mods_rel_path_ok(e->text)) {
+        note(msg, user, 2, "data/%s line %d: %s: \"%s\" is not a usable path inside the mod's folder", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    snprintf(full, sizeof(full), "%s/%s", mod_dir, e->text);
+    if (!SDL_GetPathInfo(full, &info) || info.type != SDL_PATHTYPE_FILE) {
+        note(msg, user, 2, "data/%s line %d: %s: the file %s does not exist", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    if (!port_fs_canonical(full, canon, sizeof(canon)) || !port_fs_within(mod_canon, canon)) {
+        note(msg, user, 2, "data/%s line %d: %s: %s is a link that leaves the mod's folder", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    if (info.size == 0 || info.size > PORT_FX_SKIN_FILE_MAX) {
+        note(msg, user, 2, "data/%s line %d: %s: %s has %llu bytes; a skin picture may have 1 to %u", e->file, e->line, e->key, e->text,
+             (unsigned long long)info.size, (unsigned)PORT_FX_SKIN_FILE_MAX);
+        return 0;
+    }
+    bytes = SDL_LoadFile(full, &n);
+    if (bytes == NULL) {
+        note(msg, user, 2, "data/%s line %d: %s: cannot read %s", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    ok = port_fx_skin_encode_png(bytes, n, &gx, &gx_size, &w, &h, err, sizeof(err));
+    SDL_free(bytes);
+    if (!ok) {
+        note(msg, user, 2, "data/%s line %d: %s: refused %s: %s", e->file, e->line, e->key, e->text, err);
+        return 0;
+    }
+    free(e->text);
+    e->text = (char*)xalloc(strlen(canon) + 1);
+    memcpy(e->text, canon, strlen(canon) + 1);
+    e->blob = (uint8_t*)xalloc(gx_size);
+    memcpy(e->blob, gx, gx_size);
+    e->blob_size = gx_size;
+    e->ivalue = ((int64_t)w << 16) | h;
+    free(gx);
+    return 1;
+}
+
 PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* user)
 {
     char dir[700];
@@ -308,6 +365,14 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
                 (d->edits.v[first].mon_attr == PORT_NEWMON_ATTR_MODEL || d->edits.v[first].mon_attr == PORT_NEWMON_ATTR_PICTURE) &&
                 !check_newmon_file(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
                 free(d->edits.v[first].text);
+                d->edits.n = first;
+                problems++;
+                continue;
+            }
+            if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_SKIN && d->edits.v[first].skin_attr == PORT_SKIN_ATTR_TEXTURE &&
+                !check_skin_picture(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
+                free(d->edits.v[first].text);
+                free(d->edits.v[first].blob);
                 d->edits.n = first;
                 problems++;
                 continue;
@@ -701,6 +766,67 @@ static void define_new_monsters(const PortDataSet* s)
     }
 }
 
+/*
+ * Effect skins (mods stage 3b): the set's `[effect_skin.<name>]` attributes define the skins (a later mod's attribute replaced an earlier
+ * one when the set was built, as for any member), then every `effect_skin = "..."` gives a monster its skin. A name no mod defines is
+ * said in the log and leaves the monster without one.
+ */
+static void install_skins(const PortDataSet* s)
+{
+    int i;
+
+    port_fx_skins_reset();
+    for (i = 0; s != NULL && i < s->n; i++) {
+        const PortDataEdit* e = &s->v[i].e;
+        int k;
+
+        if (e->kind != PORT_EDIT_SKIN) {
+            continue;
+        }
+        k = port_fx_skin_define(e->skin, s->v[i].mod_name);
+        if (k < 0) {
+            printf("[mods] effect_skin.%s (\"%s\"): more than %d skins; this one is not added\n", e->skin, s->v[i].mod_name, PORT_FX_SKIN_MAX);
+            continue;
+        }
+        switch (e->skin_attr) {
+        case PORT_SKIN_ATTR_TEXTURE:
+            port_fx_skin_set_texture(k, e->skin_index, e->blob, e->blob_size, (int)(e->ivalue >> 16), (int)(e->ivalue & 0xFFFF));
+            break;
+        case PORT_SKIN_ATTR_TINT:
+            port_fx_skin_set_tint(k, (int)((e->ivalue >> 24) & 0xFF), (int)((e->ivalue >> 16) & 0xFF), (int)((e->ivalue >> 8) & 0xFF),
+                                  (int)(e->ivalue & 0xFF));
+            break;
+        case PORT_SKIN_ATTR_HUE:
+            port_fx_skin_set_hue(k, e->fvalue);
+            break;
+        default:
+            port_fx_skin_set_flag(k, e->skin_attr, (int)e->ivalue);
+            break;
+        }
+    }
+    for (i = 0; s != NULL && i < s->n; i++) {
+        const PortDataEdit* e = &s->v[i].e;
+        int id, k = -1;
+
+        if (e->kind != PORT_EDIT_SKINREF) {
+            continue;
+        }
+        id = e->mon_key[0] != '\0' ? port_monsters_find(e->mon_key) : (int)e->ivalue;
+        if (id < 0) {
+            continue; /* a new monster that was not added (said above) */
+        }
+        if (e->text != NULL && e->text[0] != '\0') {
+            k = port_fx_skin_find(e->text);
+            if (k < 0) {
+                printf("[mods] %s = \"%s\" (\"%s\", %s line %d): no mod defines [effect_skin.%s]; the monster keeps its own effects\n", e->key, e->text,
+                       s->v[i].mod_name, e->file, e->line, e->text);
+            }
+        }
+        port_fx_skin_assign(id, k);
+    }
+    port_fx_skins_log();
+}
+
 void port_dataset_install(const PortDataSet* s)
 {
     int i, text_failed = 0;
@@ -716,8 +842,8 @@ void port_dataset_install(const PortDataSet* s)
         if (e->mon_key[0] != '\0') {
             int id = port_monsters_find(e->mon_key);
 
-            if (id < 0 || e->kind == PORT_EDIT_NEWMON) {
-                continue; /* not added (said above), or an attribute already used by define_new_monsters */
+            if (id < 0 || e->kind == PORT_EDIT_NEWMON || e->kind == PORT_EDIT_SKINREF) {
+                continue; /* not added (said above), an attribute already used by define_new_monsters, or a skin (install_skins) */
             }
             if (e->kind == PORT_EDIT_FIELD) {
                 port_data_apply_newmon_field(e, id);
@@ -726,6 +852,9 @@ void port_dataset_install(const PortDataSet* s)
                 printf("[mods] %s (%s line %d) does not fit the text bank's spare room and is not applied\n", e->key, e->file, e->line);
             }
             continue;
+        }
+        if (e->kind == PORT_EDIT_SKIN || e->kind == PORT_EDIT_SKINREF) {
+            continue; /* install_skins */
         }
         if (e->kind == PORT_EDIT_FIELD) {
             port_data_apply_field(e);
@@ -744,6 +873,7 @@ void port_dataset_install(const PortDataSet* s)
     }
     g_live = s;
     (void)text_failed;
+    install_skins(s);
     port_monsters_log();
     port_monsters_sanitize_game(); /* Apply now: no formation keeps an id that lost its definition */
 }

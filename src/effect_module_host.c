@@ -39,6 +39,7 @@
 
 #include "effect_modules.h"
 #include "port_debug.h"
+#include "port_fx_skin.h"
 #include "port_loop.h"
 #include "port_settings.h"
 
@@ -117,6 +118,15 @@ static int forced_stub(const char* name)
 #define FX_PRINT(fmt, ...) printf("[effects] f%d " fmt, g_port_game_frame, __VA_ARGS__) /* f<n>: the game frame it happened in */
 
 static const char kind_letter[] = "bze";
+
+/* ", monster 12" (and whether the module runs on a model it was not made for); only for traces. */
+static const char* port_fx_monster_note(int monster, int foreign)
+{
+    static char buf[64];
+
+    snprintf(buf, sizeof(buf), ", monster %d%s", monster, foreign ? " (module made for another model)" : "");
+    return buf;
+}
 
 /* "b012" for (0, 12); only for traces. */
 static const char* module_label(int kind, int id)
@@ -398,6 +408,7 @@ int fn_800A8A7C(int slot)
         module_code[m - g->modules]->epilog();
         m->state = EFFECT_MODULE_IDLE;
     }
+    port_fx_skin_slot_clear(slot);
     OSRestoreInterrupts(level);
     return 1;
 }
@@ -410,6 +421,7 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
     const PortEffectModule* code;
     int j;
     int result;
+    int skin = -1, skin_monster = -1, skin_foreign = 0;
 
     if (kind < 0 || kind >= EFFECT_KIND_COUNT) {
         return -1;
@@ -453,7 +465,11 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
         }
         fn_800A86B4(arg_b);
         fn_800A8694(arg_c);
+        /* effect skins (mods stage 3b): the monster that started the effect, and its skin, current while its module runs */
+        skin = port_fx_skin_effect_start(j, kind, id, &skin_monster, &skin_foreign);
+        port_fx_skin_enter(j);
         result = code->entry(work, arg);
+        port_fx_skin_leave();
         s->state = EFFECT_SLOT_RUNNING;
         s->kind = kind;
         s->id = id;
@@ -468,9 +484,11 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
         s->on_end = on_end;
         s->user = user;
         if (EFFECT_TRACE(1)) {
-            FX_PRINT("start slot %d %s (%s) arg %d b 0x%X c 0x%X -> %d (camera slot %d, stack %d, model camera %d)\n", j,
+            FX_PRINT("start slot %d %s (%s) arg %d b 0x%X c 0x%X -> %d (camera slot %d, stack %d, model camera %d)%s%s%s\n", j,
                    module_label(kind, id), code->name, arg, (unsigned)arg_b, (unsigned)arg_c, result, (int)g_cur_cam_slot,
-                   (int)g_cam_stack_depth, (int)g_cur_model_cam);
+                   (int)g_cam_stack_depth, (int)g_cur_model_cam,
+                   skin_monster >= 0 ? port_fx_monster_note(skin_monster, skin_foreign) : "", skin >= 0 ? ", skin " : "",
+                   skin >= 0 ? port_fx_skin_name(skin) : "");
         }
         if (result == EFFECT_RESULT_DONE) {
             fn_800A8A7C(j);
@@ -514,7 +532,9 @@ void fn_800A8D9C(int kind, int id)
                     }
                     fn_800A86B4(s->arg_b);
                     fn_800A8694(s->arg_c);
+                    port_fx_skin_enter(j);
                     s->result = module_code[m - g->modules]->entry(work, cmd);
+                    port_fx_skin_leave();
                     s->count++;
                     if (EFFECT_TRACE(2)) {
                         FX_PRINT("tick slot %d %s cmd %d -> %d (call %u)\n", j, module_label(s->kind, s->id), cmd,

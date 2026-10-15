@@ -117,6 +117,31 @@ int port_mon_art(int id)
     return m != NULL ? m->donor : id;
 }
 
+/*
+ * The basic-attack effect module of each monster (mods stage 3b, `basic_effect`; port/docs/mods.md). Retail ids start as themselves (the
+ * console's rule: monster n's basic attack is B_MODULE.MRG slot n); PORT_FX_B_DONOR (every new id) means "the module of the art donor",
+ * so a new monster follows its donor, including a module a mod gave the donor. port_data_tables.c writes the table (`basic_effect` of
+ * `[monster.N]` and `[new_monster.<key>]`).
+ */
+u8 port_mon_fx_b_table[0x100];
+
+int port_mon_fx_b(int id)
+{
+    int art;
+
+    if ((unsigned)id >= 0x100u) {
+        return id;
+    }
+    if (port_mon_fx_b_table[id] != PORT_FX_B_DONOR) {
+        return port_mon_fx_b_table[id];
+    }
+    art = port_mon_art(id);
+    if (art != id && (unsigned)art < 0x100u && port_mon_fx_b_table[art] != PORT_FX_B_DONOR) {
+        return port_mon_fx_b_table[art];
+    }
+    return art;
+}
+
 int port_mon_picture(int sub, int index)
 {
     const NewMon* m = mon(sub);
@@ -174,6 +199,9 @@ void port_monsters_reset(void)
 
     memset(g_mon, 0, sizeof(g_mon));
     g_count = 0;
+    for (id = 0; id < 0x100; id++) {
+        port_mon_fx_b_table[id] = id < MONSTER_COUNT ? (u8)id : PORT_FX_B_DONOR;
+    }
     for (id = PORT_NEWMON_FIRST; id <= PORT_NEWMON_LAST; id++) {
         port_mon_flags[id] = 0;
         memset(&lbl_80175540[id], 0, sizeof(MonsterDef));

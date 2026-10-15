@@ -281,11 +281,11 @@ static void test_tables(void)
     check(geti("monster.5.base_hp") == before, "tables: a reset puts the original value back");
 
     /* bit-fields */
-    check(apply_toml("[monster.7]\ngrowth_class = 3\nslot_mask = 5\nenergy = 12\nspeed = 4\nfx_module = 2000\nfx_arg = 9\n", err, sizeof(err)) == 0 &&
+    check(apply_toml("[monster.7]\ngrowth_class = 3\nslot_mask = 5\nenergy = 12\nspeed = 4\nfx_module = 298\nfx_arg = 9\n", err, sizeof(err)) == 0 &&
               lbl_80175540[7].growth_class == 3 && lbl_80175540[7].slot_mask == 5 && lbl_80175540[7].energy == 12 && lbl_80175540[7].speed == 4 &&
-              lbl_80175540[7].fxm.w.fx_module == 2000 && lbl_80175540[7].fxm.b.fx_arg == 9,
+              lbl_80175540[7].fxm.w.fx_module == 298 && lbl_80175540[7].fxm.b.fx_arg == 9,
           "tables: bit-fields are set through the compiler's own members (growth_class, slot_mask, energy, speed, fx_module, fx_arg)");
-    check(lbl_80175540[7].fxm.w.fx_module == 2000 && lbl_80175540[7].fxm.b.fx_arg == 9, "tables: fx_module and fx_arg do not disturb each other");
+    check(lbl_80175540[7].fxm.w.fx_module == 298 && lbl_80175540[7].fxm.b.fx_arg == 9, "tables: fx_module and fx_arg do not disturb each other");
     port_data_tables_reset();
 
     /* arrays, nested members */

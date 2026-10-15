@@ -26,7 +26,9 @@
 
 #include <game/asset_path.h> /* TplDescriptor, fn_8008FC84 */
 #include <game/gxstate.h>    /* GameTexBuf, fn_8009F914, fn_8009F7DC, fn_8009F260 */
-#include <game/model.h>      /* fn_8009786C */
+#include <game/model.h>      /* fn_8009786C, fn_80095844 */
+#include <game/effect.h>     /* fn_800ACDB8 */
+#include <effect/imports.h>  /* fn_800ACE40, fn_800ACEB0 */
 
 /* The struct as the effect code sees it: pointers to it are 32 bits wide. */
 typedef GameTexBuf PortGameTexBuf;
@@ -37,6 +39,13 @@ typedef GameTexBuf __attribute__((address_space(271))) PortFxTexObj;
 unsigned port_fx_tex_handle(const void* real);
 void* port_fx_tex_real(unsigned handle);
 
+/* Effect skins (port_fx_skin.h, mods stage 3b): the texture of the running effect's skin, its tint, and the notes on what a module asks
+ * of the models. Outside a skinned effect the first two pass everything through unchanged. */
+const void* port_fx_skin_texture(int kind, int sub, int index, const void* orig);
+void port_fx_skin_tint_rgba(unsigned char* rgba);
+void port_fx_note_joint(int index, int joint, int ok);
+void port_fx_note_point(int index, int ok);
+
 /*
  * The game functions that take or return a texture and that the modules call. A texture an effect holds is a handle:
  * the lookups return one (fn_8008FC84 as a fake TplDescriptor* because fx_sprites_step keeps it in one), and the calls
@@ -44,7 +53,7 @@ void* port_fx_tex_real(unsigned handle);
  */
 static __inline TplDescriptor* port_fx_tex_lookup(u8 kind, u8 sub, int index)
 {
-    return (TplDescriptor*)(uintptr_t)port_fx_tex_handle(fn_8008FC84(kind, sub, index));
+    return (TplDescriptor*)(uintptr_t)port_fx_tex_handle(port_fx_skin_texture(kind, sub, index, fn_8008FC84(kind, sub, index)));
 }
 
 static __inline GameTexBuf* port_fx_slot_tex(s32 index)
@@ -77,11 +86,64 @@ static __inline void* port_fx_model_tex(s32 slot, s32 flag)
     return (void*)(uintptr_t)port_fx_tex_handle(fn_80097990(slot, flag));
 }
 
+/*
+ * What a module asks of the models (port/docs/effects.md, "What a module asks of the models"): the joint it gives an attachment point
+ * (fn_800ACEB0 through a battle handle, fn_80095844 on a model slot) and the points it reads back (fn_800ACE40). The game's own
+ * functions already refuse a joint the model does not have (fn_80095694 checks the joint count; the point then reads as missing), so
+ * nothing here changes the result: the wrappers only note it, so that a module run on another model (a mod's basic_effect, a new
+ * monster) says which point it did not get.
+ */
+static __inline s32 port_fx_attach_point(s32 handle, s32 index, Vec* out)
+{
+    s32 r = fn_800ACE40(handle, index, out);
+
+    port_fx_note_point(index, r != 0);
+    return r;
+}
+
+static __inline s32 port_fx_attach_joint(s32 handle, s32 index, s32 value)
+{
+    s32 r = fn_800ACEB0(handle, index, value);
+
+    port_fx_note_joint(index, value, r != 0);
+    return r;
+}
+
+static __inline s32 port_fx_slot_joint(s32 slot, s32 index, s32 value)
+{
+    s32 r = fn_80095844(slot, index, value);
+
+    port_fx_note_joint(index, value, r != 0);
+    return r;
+}
+
+/* The afterimage of a target model (fn_800ACDB8 -> fn_80097550) fades between two colours: a skin's tint applies to them. */
+static __inline s32 port_fx_afterimage(s32 mask, u16 life, s32 blend, GXColor* color_from, GXColor* color_to, u8* part_mask, s32 flag)
+{
+    GXColor from, to;
+
+    if (color_from != NULL) {
+        from = *color_from;
+        port_fx_skin_tint_rgba(&from.r);
+        color_from = &from;
+    }
+    if (color_to != NULL) {
+        to = *color_to;
+        port_fx_skin_tint_rgba(&to.r);
+        color_to = &to;
+    }
+    return fn_800ACDB8(mask, life, blend, color_from, color_to, part_mask, flag);
+}
+
 #define fn_8008FC84 port_fx_tex_lookup
 #define fn_8009786C port_fx_slot_tex
 #define fn_8009F914 port_fx_tex_bind
 #define fn_8009F7DC port_fx_tex_bind_ex
 #define fn_8009F260 port_fx_tex_copy
 #define fn_80097990 port_fx_model_tex
+#define fn_800ACE40 port_fx_attach_point
+#define fn_800ACEB0 port_fx_attach_joint
+#define fn_80095844 port_fx_slot_joint
+#define fn_800ACDB8 port_fx_afterimage
 
 #endif
