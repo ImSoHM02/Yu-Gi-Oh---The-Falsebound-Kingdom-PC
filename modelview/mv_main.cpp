@@ -43,6 +43,8 @@
 
 #include "mv_core.h"
 #include "mv_import.h"
+#include "mv_arcwalk.h"
+#include "mv_hsdarc.h"
 #include "port_screenshot.h"
 
 extern "C" void port_attach_console(void); /* src/win_console.c (its header has no extern "C") */
@@ -72,6 +74,11 @@ struct Options {
     float shot_frame = 0;
     std::string export_ids, info_ids, export_groups, test_ui;
     std::string roundtrip, roundtrip_groups; /* archive writer round trip (mv_arctest.c) */
+    std::string arcdump;                     /* --arcdump: the raw structure of an archive (mv_arcwalk.c) */
+    std::string import_gltf, import_donor, import_out; /* --import (mv_import.c, port/modelview/IMPORT.md) */
+    std::vector<std::string> overrides;      /* --override id=file.dat */
+    int tex_format = -1;
+    bool keep_matanim = false;
 };
 
 struct App {
@@ -948,6 +955,16 @@ int main(int argc, char* argv[])
         else if (s == "--text" && i + 1 < argc) o.dump_text = argv[++i];
         else if (s == "--info" && i + 1 < argc) o.info_ids = argv[++i];
         else if (s == "--roundtrip" && i + 1 < argc) o.roundtrip = argv[++i];
+        else if (s == "--arcdump" && i + 1 < argc) o.arcdump = argv[++i];
+        else if (s == "--import" && i + 1 < argc) o.import_gltf = argv[++i];
+        else if (s == "--donor" && i + 1 < argc) o.import_donor = argv[++i];
+        else if (s == "--import-out" && i + 1 < argc) o.import_out = argv[++i];
+        else if (s == "--override" && i + 1 < argc) o.overrides.push_back(argv[++i]);
+        else if (s == "--keep-matanim") o.keep_matanim = true;
+        else if (s == "--tex-format" && i + 1 < argc) {
+            std::string f = argv[++i];
+            o.tex_format = f == "cmpr" ? 14 : f == "rgb5a3" ? 5 : f == "rgba8" ? 6 : -1;
+        }
         else if (s == "--roundtrip-groups" && i + 1 < argc) o.roundtrip_groups = argv[++i];
         else if (s == "--window-pos" && i + 1 < argc) std::sscanf(argv[++i], "%d,%d", &o.win_x, &o.win_y);
         else if (s == "--window" && i + 1 < argc) std::sscanf(argv[++i], "%dx%d", &o.win_w, &o.win_h);
@@ -969,6 +986,11 @@ int main(int argc, char* argv[])
                         "  --shot-yaw/--shot-pitch/--shot-set/--shot-frame, --shot-ui   camera, pose and panel for screenshots\n"
                         "  --roundtrip <ids|all>        archive writer test: write each model archive back (original layout: byte compare; every block\n"
                         "                               moved: relocations and the decoded model compared), no window; --roundtrip-groups g,g (default 0)\n"
+                        "  --import <file.gltf|.glb> --donor <monster id> --import-out <file.dat>\n"
+                        "                               import a model onto the donor's skeleton and animations (port/modelview/IMPORT.md); with\n"
+                        "                               --screenshot the result is drawn; --tex-format cmpr|rgb5a3|rgba8, --keep-matanim\n"
+                        "  --override <id>=<file.dat>   show this archive for monster <id> instead of the disc's (repeatable)\n"
+                        "  --arcdump <sel>              print the joints, DObjs, PObjs and vertex formats of an archive\n"
                         "  --no-verify                  accept a disc that is not the USA GYFEA4\n");
             return 0;
         }
@@ -1004,6 +1026,31 @@ int main(int argc, char* argv[])
             std::printf("%4d  [%s]  %s  (%s +0x%X, %u bytes)\n", i, a.cat->group_name[a.cat->e[i].group], a.cat->e[i].label, a.cat->e[i].path,
                         (unsigned)a.cat->e[i].offset, (unsigned)a.cat->e[i].size);
         }
+        return 0;
+    }
+
+    if (!o.arcdump.empty()) { /* no window: joints, DObjs, PObjs and vertex formats of an archive as the importer sees them */
+        int e = find_entry(a.cat, o.arcdump);
+        char err2[200] = "";
+        MvModel* m = e >= 0 ? mv_model_load(a.disc, &a.cat->e[e], err2, sizeof(err2)) : nullptr;
+
+        if (m == nullptr) {
+            std::printf("%s: cannot load %s\n", o.arcdump.c_str(), err2);
+            return 1;
+        }
+        size_t rn = 0;
+        const uint8_t* raw = mv_model_raw(m, &rn);
+        HaArc* arc = ha_parse(raw, rn, err2, sizeof(err2));
+        AwModel wm;
+
+        if (arc == nullptr || !aw_walk(arc, &wm, err2, sizeof(err2))) {
+            std::printf("cannot walk: %s\n", err2);
+            return 1;
+        }
+        aw_dump(&wm, stdout);
+        aw_free(&wm);
+        ha_free(arc);
+        mv_model_free(m);
         return 0;
     }
 
@@ -1111,6 +1158,89 @@ int main(int argc, char* argv[])
         std::fprintf(stderr, "fk_modelview: the HSD library did not start\n");
         aurora_shutdown();
         return 1;
+    }
+    for (const std::string& ov : o.overrides) { /* --override id=file.dat */
+        size_t eq = ov.find('=');
+        int e = eq == std::string::npos ? -1 : find_entry(a.cat, "monster:" + ov.substr(0, eq));
+        std::ifstream in(eq == std::string::npos ? std::string() : ov.substr(eq + 1), std::ios::binary);
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+        if (e < 0 || bytes.empty()) {
+            std::fprintf(stderr, "fk_modelview: --override %s: no such monster or file\n", ov.c_str());
+            aurora_shutdown();
+            return 1;
+        }
+        mv_model_set_override(a.cat->e[e].path, a.cat->e[e].offset, bytes.data(), bytes.size());
+    }
+    if (!o.import_gltf.empty()) { /* import: needs HSD up (the donor's rest pose comes from the game's own joint tree) */
+        int e = find_entry(a.cat, "monster:" + (o.import_donor.empty() ? std::string("0") : o.import_donor));
+        char err2[400] = "";
+        MvModel* donor = e >= 0 ? mv_model_load(a.disc, &a.cat->e[e], err2, sizeof(err2)) : nullptr;
+        MvImportOptions io{};
+        MvImportReport rep{};
+        size_t n = 0;
+
+        if (donor == nullptr) {
+            std::fprintf(stderr, "fk_modelview: donor %s: %s\n", o.import_donor.c_str(), e < 0 ? "no such monster" : err2);
+            aurora_shutdown();
+            return 1;
+        }
+        io.tex_format = o.tex_format;
+        io.keep_matanim = o.keep_matanim ? 1 : 0;
+        io.pos_s16 = -1;
+        io.size_cap = 0x80000;
+        uint8_t* arc = mv_import_gltf(donor, o.import_gltf.c_str(), &io, &n, &rep, err2, sizeof(err2));
+        std::printf("%s", rep.log);
+        if (arc == nullptr) {
+            std::fprintf(stderr, "fk_modelview: import failed: %s\n", err2);
+            mv_model_free(donor);
+            aurora_shutdown();
+            return 1;
+        }
+        std::printf("import: %d meshes, %d primitives, %d vertices, %d triangles -> %d DObjs, %d PObjs, %d envelopes; materials %d reused, %d new; "
+                    "textures %d reused, %d new; %d blocks dropped; archive %u -> %u bytes (record 0x80000)\n",
+                    rep.meshes, rep.prims, rep.verts, rep.tris, rep.dobjs, rep.pobjs, rep.envelopes, rep.materials_reused, rep.materials_new,
+                    rep.textures_reused, rep.textures_new, rep.dropped_blocks, (unsigned)rep.old_size, (unsigned)rep.new_size);
+        /* check: the converter must accept the result */
+        {
+            MvModel* chk = mv_model_load_bytes(&a.cat->e[e], arc, n, err2, sizeof(err2));
+
+            if (chk == nullptr) {
+                std::fprintf(stderr, "fk_modelview: the imported archive does not load: %s\n", err2);
+                free(arc);
+                mv_model_free(donor);
+                aurora_shutdown();
+                return 1;
+            }
+            const MvModelInfo* in = mv_model_info(chk);
+            std::printf("loads: %d joints, %d DObjs, %d PObjs (%d envelope), %d textures\n", in->joints, in->dobjs, in->pobjs, in->envelope_pobjs, in->textures);
+            mv_model_free(chk);
+        }
+        if (!o.import_out.empty()) {
+            FILE* f = std::fopen(o.import_out.c_str(), "wb");
+
+            if (f == nullptr || std::fwrite(arc, 1, n, f) != n) {
+                std::fprintf(stderr, "fk_modelview: cannot write %s\n", o.import_out.c_str());
+                if (f != nullptr) {
+                    std::fclose(f);
+                }
+                free(arc);
+                aurora_shutdown();
+                return 1;
+            }
+            std::fclose(f);
+            std::printf("wrote %s\n", o.import_out.c_str());
+        }
+        mv_model_set_override(a.cat->e[e].path, a.cat->e[e].offset, arc, n);
+        free(arc);
+        mv_model_free(donor);
+        if (o.screenshot.empty() && o.shot_dir.empty() && o.export_all.empty()) {
+            aurora_shutdown();
+            return 0;
+        }
+        if (o.select.empty()) {
+            o.select = "monster:" + o.import_donor;
+        }
     }
     a.view.fov_deg = 40.0f;
     a.view.lighting = 1;

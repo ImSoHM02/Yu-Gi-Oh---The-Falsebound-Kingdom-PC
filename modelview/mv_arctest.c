@@ -5,6 +5,7 @@
  * See port/docs/model-import.md "Round trip".
  */
 #include "mv_import.h"
+#include "mv_arcwalk.h"
 #include "mv_hsdarc.h"
 #include "mv_model_priv.h"
 
@@ -132,6 +133,14 @@ int mv_roundtrip_entry(MvDisc* disc, const MvEntry* e, MvRoundtrip* r)
         return 0;
     }
     r->blocks = arc->nb;
+    {
+        AwModel wm;
+        char e3[200];
+
+        if (aw_walk(arc, &wm, e3, sizeof(e3))) { /* glues display lists and texels that a pointer into them splits */
+            aw_free(&wm);
+        }
+    }
     {
         int k;
 
