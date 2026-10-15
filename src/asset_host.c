@@ -45,6 +45,9 @@
 #include "port_debug.h"
 #include "tpl_convert.h"
 
+#include <game/card.h>
+#include <game/card_data.h>
+
 /* The font table (text.c, extern u8 lbl_80148EBC[]): defined by the generated dol_data_gen.c. Address and length
  * must equal the entry in tools/dol_data.toml. */
 extern u8 lbl_80148EBC[];
@@ -184,7 +187,12 @@ static void port_tpl_loaded(DvdRequest* req, int ok)
     }
 }
 
-/* Host version of fn_80090654: the DvdRequestCallback of the PICTURE.MRG archive (178 members of 0x1240 bytes). */
+/*
+ * Host version of fn_80090654: the DvdRequestCallback of the PICTURE.MRG archive (178 members of 0x1240 bytes). Besides the
+ * original's subs (0..0xB0 from members 0..0xB0, the blank 0xB1 from member 0xBB) it registers the new monsters of mods (mods
+ * stage 3): sub = the id, member = the record the game's own picture lookup gives it (the donor's, or its own record after the
+ * blank one, which the whole-file read includes because the mod loader makes the file that long).
+ */
 static void port_picture_loaded(DvdRequest* req, int ok)
 {
     u8 kind = (u8)(uintptr_t)req->user;
@@ -193,23 +201,40 @@ static void port_picture_loaded(DvdRequest* req, int ok)
     if (ok != 0) {
         switch (kind) {
         case 0: {
-            uint8_t* members[0xB2];
+            uint8_t* members[0xB2 + (MONSTER_CAP - MONSTER_COUNT)];
+            u8 subs[0xB2 + (MONSTER_CAP - MONSTER_COUNT)];
+            int n = 0;
             size_t total = 0;
             size_t used = 0;
             TplAside* a;
 
             for (i = 0; i < 0xB1; i++) {
-                members[i] = (uint8_t*)req->dest + i * 0x1240;
+                subs[n] = (u8)i;
+                members[n++] = (uint8_t*)req->dest + i * 0x1240;
             }
-            members[0xB1] = (uint8_t*)req->dest + 0xD54C0;
-            for (i = 0; i < 0xB2; i++) {
+            subs[n] = 0xB1;
+            members[n++] = (uint8_t*)req->dest + 0xD54C0;
+            for (i = MONSTER_COUNT; i < MONSTER_CAP; i++) {
+                int rec;
+
+                if (!MON_IS_ROSTER(i)) {
+                    continue;
+                }
+                rec = port_mon_picture(fn_800A55C0(fn_800A5580(i)));
+                if (rec < 0 || (s32)((rec + 1) * 0x1240) > req->size) {
+                    continue;
+                }
+                subs[n] = (u8)i;
+                members[n++] = (uint8_t*)req->dest + rec * 0x1240;
+            }
+            for (i = 0; i < n; i++) {
                 total += port_tpl_struct_bytes(members[i], 0x1240, 0);
             }
             a = total != 0 ? aside_alloc(total) : NULL;
             if (a == NULL) {
                 break;
             }
-            for (i = 0; i < 0xB2; i++) {
+            for (i = 0; i < n; i++) {
                 size_t need = port_tpl_struct_bytes(members[i], 0x1240, 0);
                 TplPalette* tpl;
 
@@ -219,7 +244,7 @@ static void port_picture_loaded(DvdRequest* req, int ok)
                 tpl = port_tpl_convert(members[i], 0x1240, 0, a->mem + used, need);
                 used += need;
                 if (tpl != NULL) {
-                    fn_80090AA8(1, i, NULL, tpl);
+                    fn_80090AA8(1, subs[i], NULL, tpl);
                 }
             }
             break;

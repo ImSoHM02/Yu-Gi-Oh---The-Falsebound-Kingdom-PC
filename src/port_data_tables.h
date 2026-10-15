@@ -32,7 +32,16 @@ typedef enum PortDataEditKind {
     PORT_EDIT_FIELD, /* a member of a table element */
     PORT_EDIT_TEXT,  /* a message of the text bank, by id */
     PORT_EDIT_EVENTS, /* a replacement block of event scripts (data/events.bin, port_events.h) */
+    PORT_EDIT_NEWMON, /* an attribute of a new monster (mods stage 3): its donor, id, model or picture file (`mon_attr`) */
 } PortDataEditKind;
+
+/* Attributes of a new monster (PORT_EDIT_NEWMON). */
+enum {
+    PORT_NEWMON_ATTR_DONOR, /* ivalue: the donor id (required) */
+    PORT_NEWMON_ATTR_ID,    /* ivalue: the id wanted (0xBB..0xFE) */
+    PORT_NEWMON_ATTR_MODEL, /* text: host path of the model record (an HSD archive) */
+    PORT_NEWMON_ATTR_PICTURE, /* text: host path of the picture record (a 96x96 TPL) */
+};
 
 /* One checked, resolved change. For PORT_EDIT_FIELD `target` points into the writable table; the key names the member
  * ("monster.42.trait.1.kind") and is what decides whether two mods change the same thing. */
@@ -49,6 +58,12 @@ typedef struct PortDataEdit {
     uint8_t* blob;     /* PORT_EDIT_EVENTS: the file's bytes */
     size_t blob_size;
     char key[112];
+    /* New monsters (mods stage 3): the key of the monster this edit belongs to, "" for the retail tables. A field edit's target then
+     * points into a scratch MonsterDef (or card number 0) and is moved onto the monster's id when the set is installed; a text edit's
+     * ivalue is unused and mon_text says which of the monster's texts it is (PORT_MON_TEXT_*). */
+    char mon_key[48];
+    int mon_attr;
+    int mon_text;
     int line;          /* line in the source file */
     char file[48];     /* source file name inside the mod's data folder */
 } PortDataEdit;
@@ -83,6 +98,9 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
 
 /* Writes one edit to the tables (field edits) . Text edits go to port_text_set (text_host.c); the caller routes them. */
 void port_data_apply_field(const PortDataEdit* e);
+
+/* The same for a field edit of new monster `id` (an edit with mon_key set): its target is moved from the scratch onto the id. */
+void port_data_apply_newmon_field(const PortDataEdit* e, int id);
 
 /* ---- dumping ---------------------------------------------------------------------------------------------------- */
 

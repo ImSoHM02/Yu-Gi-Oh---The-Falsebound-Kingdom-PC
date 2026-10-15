@@ -32,7 +32,7 @@
 /* the writable tables (port_data_tables.c) and the originals (card_tables.c, renamed) */
 extern ArenaDef lbl_8015B230[ARENA_DEF_COUNT];
 extern StageTable lbl_80167170;
-extern MonsterDef lbl_80175540[MONSTER_COUNT];
+extern MonsterDef lbl_80175540[MONSTER_CAP];
 extern MarshalDef lbl_80177F9E[MARSHAL_COUNT];
 extern u16 lbl_801781D8[100];
 extern GrowthRec lbl_801782A0[12 * 20];
@@ -40,7 +40,7 @@ extern u8 lbl_80178750[10][3];
 extern u16 lbl_8017876E[3][11][5];
 extern u8 lbl_801788B8[5];
 extern SkillDef lbl_801788BE[SKILL_COUNT];
-extern u16 lbl_80179092[0xBC];
+extern u16 lbl_80179092[MONSTER_CAP + 1];
 
 static int failures;
 
@@ -597,7 +597,8 @@ static void test_table_values(void)
     raw = dol_at(0x8017876E, 330);
     bad_p += raw == NULL ? 1 : table_bad_u16(&lbl_8017876E[0][0][0], raw, 165);
     raw = dol_at(0x80179092, 2 * 0xBC);
-    bad_p += raw == NULL ? 1 : table_bad_u16(lbl_80179092, raw, 0xBC);
+    /* PC layout: the retail monsters' card numbers, then the blank card (the console's entry 0xBB) at MONSTER_NONE (port_data_tables.c) */
+    bad_p += raw == NULL ? 1 : table_bad_u16(lbl_80179092, raw, MONSTER_COUNT) + table_bad_u16(&lbl_80179092[MONSTER_NONE], raw + 2 * MONSTER_COUNT, 1);
     raw = dol_at(0x801782A0, 5 * 240);
     bad_p += raw == NULL ? 1 : table_bad_u8((const u8*)lbl_801782A0, raw, 5 * 240);
     raw = dol_at(0x80178750, 30);
@@ -645,7 +646,7 @@ static void test_text(void)
     port_text_set(201, "Line one\nLine two", NULL, 0);
     port_text_decode(201, buf, sizeof(buf), &plain);
     check(strcmp(buf, "Line one\nLine two") == 0, "text: \\n becomes the game's newline glyph and comes back as \\n");
-    check(port_text_set(1, "x", NULL, 0) == 0 && port_text_set(3, "x", NULL, 0) == 0 && port_text_set(4791, "x", NULL, 0) == 0 && port_text_set(-1, "x", NULL, 0) == 0,
+    check(port_text_set(1, "x", NULL, 0) == 0 && port_text_set(3, "x", NULL, 0) == 0 && port_text_set(port_text_total_count(), "x", NULL, 0) == 0 && port_text_set(-1, "x", NULL, 0) == 0,
           "text: messages 0..3 (control messages) and ids outside the bank cannot be replaced");
     {
         uint16_t raw[3] = { 0x2001, 0x2002, 0x2003 };
@@ -891,7 +892,7 @@ static void test_roundtrip(void)
                 }
             }
             if (strcmp(name, "monster") == 0) {
-                memset(lbl_80179092, 0x77, sizeof(cards));
+                memset(lbl_80179092, 0x77, MONSTER_COUNT * sizeof(u16));
             }
             refused = apply_toml(text, err, sizeof(err));
             free(text);

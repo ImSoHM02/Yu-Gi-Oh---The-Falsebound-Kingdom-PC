@@ -16,6 +16,7 @@
 #include "port_data_tables.h"
 #include "port_events.h"
 #include "port_mods_fs.h"
+#include "port_monsters.h"
 #include "port_text.h"
 #include "port_toml.h"
 
@@ -472,6 +473,55 @@ static const PortDataSet* g_live;
 static const PortDataSet* g_retired[64];
 static int g_retired_count;
 
+/*
+ * New monsters (mods stage 3): every key that has a donor gets an id, in the order of the set (the load order of the mods, then
+ * the order of their files and entries); a fixed `id` is taken first. A key with members but no donor in any mod is refused.
+ */
+static void define_new_monsters(const PortDataSet* s)
+{
+    int pass, i, j;
+
+    for (pass = 0; pass < 2 && s != NULL; pass++) {
+        for (i = 0; i < s->n; i++) {
+            const PortDataEdit* e = &s->v[i].e;
+            int want = -1;
+            char why[200];
+
+            if (e->kind != PORT_EDIT_NEWMON || e->mon_attr != PORT_NEWMON_ATTR_DONOR || port_monsters_find(e->mon_key) >= 0) {
+                continue;
+            }
+            for (j = 0; j < s->n; j++) {
+                const PortDataEdit* f = &s->v[j].e;
+
+                if (f->kind == PORT_EDIT_NEWMON && f->mon_attr == PORT_NEWMON_ATTR_ID && strcmp(f->mon_key, e->mon_key) == 0) {
+                    want = (int)f->ivalue;
+                }
+            }
+            if ((pass == 0) != (want >= 0)) {
+                continue; /* fixed ids first, so an automatic one never takes an id a mod asked for */
+            }
+            if (port_monsters_define(e->mon_key, (int)e->ivalue, want, s->v[i].mod_name, why, sizeof(why)) < 0) {
+                printf("[mods] %s (%s line %d, \"%s\"): %s; the monster is not added\n", e->key, e->file, e->line, s->v[i].mod_name, why);
+            }
+        }
+    }
+    for (i = 0; s != NULL && i < s->n; i++) {
+        const PortDataEdit* e = &s->v[i].e;
+
+        if (e->mon_key[0] != '\0' && port_monsters_find(e->mon_key) < 0 && !(e->kind == PORT_EDIT_NEWMON && e->mon_attr == PORT_NEWMON_ATTR_DONOR)) {
+            for (j = 0; j < i; j++) {
+                if (strcmp(s->v[j].e.mon_key, e->mon_key) == 0) {
+                    break;
+                }
+            }
+            if (j == i) {
+                printf("[mods] new_monster.%s (%s line %d, \"%s\"): no mod gives it a donor, so it is not added and its entries are ignored\n", e->mon_key,
+                       e->file, e->line, s->v[i].mod_name);
+            }
+        }
+    }
+}
+
 void port_dataset_install(const PortDataSet* s)
 {
     int i, text_failed = 0;
@@ -480,9 +530,24 @@ void port_dataset_install(const PortDataSet* s)
     port_data_tables_reset();
     port_text_reset();
     port_events_reset();
+    define_new_monsters(s);
     for (i = 0; s != NULL && i < s->n; i++) {
         const PortDataEdit* e = &s->v[i].e;
 
+        if (e->mon_key[0] != '\0') {
+            int id = port_monsters_find(e->mon_key);
+
+            if (id < 0 || e->kind == PORT_EDIT_NEWMON) {
+                continue; /* not added (said above), or an attribute already used by define_new_monsters */
+            }
+            if (e->kind == PORT_EDIT_FIELD) {
+                port_data_apply_newmon_field(e, id);
+            } else if (e->kind == PORT_EDIT_TEXT &&
+                       !port_text_set_ex(port_monsters_text_msg(id, e->mon_text), e->text, e->codes, e->n_codes, e->wide)) {
+                printf("[mods] %s (%s line %d) does not fit the text bank's spare room and is not applied\n", e->key, e->file, e->line);
+            }
+            continue;
+        }
         if (e->kind == PORT_EDIT_FIELD) {
             port_data_apply_field(e);
         } else if (e->kind == PORT_EDIT_EVENTS) {
@@ -500,6 +565,7 @@ void port_dataset_install(const PortDataSet* s)
     }
     g_live = s;
     (void)text_failed;
+    port_monsters_log();
 }
 
 int port_dataset_live_has(const char* key)

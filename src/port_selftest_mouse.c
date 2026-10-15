@@ -831,8 +831,9 @@ static void test_menus(void)
     port_mouse_ui_resolve(&v, &r);
     check(r.known && r.suppress, "card menu: a pointer on the bars of a 4:3 picture is on nothing");
 
-    /* mode 4, the monster grid: hover, the wheel, the scroll bar */
+    /* mode 4, the monster grid: hover, the wheel, the scroll bar (the retail list of 0xB1 monsters: 59 rows, the last first row 0x37) */
     m->mode[0] = 4;
+    m->list_count = ROSTER_COUNT;
     m->unk1449 = 5;
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
@@ -1555,6 +1556,7 @@ static void test_stage3_screens(void)
 
         g_sys.cur_scene = SCENE_CARD_MENU_B;
         memset(m, 0, sizeof(*m));
+        m->list_count = ROSTER_COUNT; /* the retail grid (unit_800C204C.h CARD_GRID_LAST) */
         m->unk1451 = 0x80;
         m->mode[0] = 4;
         m->unk1446[0] = 0;
