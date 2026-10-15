@@ -15,7 +15,9 @@
 
 #include "port_data_tables.h"
 #include "port_events.h"
+#include "port_mods.h"
 #include "port_mods_fs.h"
+#include "port_mods_validate.h"
 #include "port_monsters.h"
 #include "port_text.h"
 #include "port_toml.h"
@@ -177,6 +179,64 @@ static void scan_events(const char* dir, const char* dir_canon, const char* name
     note(msg, user, 0, "data/%s: %u commands, %u bytes of commands, %u call(s)", name, (unsigned)ei.commands, (unsigned)ei.code_bytes, (unsigned)ei.calls);
 }
 
+/*
+ * A new monster's own model or picture (`model = "..."`, `picture = "..."`): a path inside the mod's folder, checked like a record of
+ * Model/MONSTER.MRG (an HSD archive of at most 0x80000 bytes, the record's room) or Texture/PICTURE.MRG (a TPL of at most 0x1240 bytes).
+ * Returns 1 and puts the host path into the edit's text and the size into ivalue, or 0 (a refusal went to msg).
+ */
+static int check_newmon_file(const char* mod_canon, const char* mod_dir, PortDataEdit* e, PortModDataMsgFn msg, void* user)
+{
+    const int model = e->mon_attr == PORT_NEWMON_ATTR_MODEL;
+    const size_t room = model ? 0x80000u : 0x1240u;
+    char full[900], canon[900];
+    SDL_PathInfo info;
+    PortRecordCheck chk;
+    size_t n = 0;
+    void* bytes;
+
+    if (!port_mods_rel_path_ok(e->text)) {
+        note(msg, user, 2, "data/%s line %d: %s: \"%s\" is not a usable path inside the mod's folder", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    snprintf(full, sizeof(full), "%s/%s", mod_dir, e->text);
+    if (!SDL_GetPathInfo(full, &info) || info.type != SDL_PATHTYPE_FILE) {
+        note(msg, user, 2, "data/%s line %d: %s: the file %s does not exist", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    if (!port_fs_canonical(full, canon, sizeof(canon)) || !port_fs_within(mod_canon, canon)) {
+        note(msg, user, 2, "data/%s line %d: %s: %s is a link that leaves the mod's folder", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    if (info.size == 0 || info.size > room) {
+        note(msg, user, 2, "data/%s line %d: %s: %s has %llu bytes; a %s record holds 1 to %u", e->file, e->line, e->key, e->text,
+             (unsigned long long)info.size, model ? "Model/MONSTER.MRG" : "Texture/PICTURE.MRG", (unsigned)room);
+        return 0;
+    }
+    bytes = SDL_LoadFile(full, &n);
+    if (bytes == NULL) {
+        note(msg, user, 2, "data/%s line %d: %s: cannot read %s", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    if (model) {
+        port_mods_check_hsd((const uint8_t*)bytes, n, room, &chk);
+    } else {
+        port_mods_check_tpl((const uint8_t*)bytes, n, room, &chk);
+    }
+    SDL_free(bytes);
+    if (!chk.ok) {
+        note(msg, user, 2, "data/%s line %d: %s: refused %s: %s", e->file, e->line, e->key, e->text, chk.text);
+        return 0;
+    }
+    if (chk.warning) {
+        note(msg, user, 1, "data/%s line %d: %s: %s: %s", e->file, e->line, e->key, e->text, chk.text);
+    }
+    free(e->text);
+    e->text = (char*)xalloc(strlen(canon) + 1);
+    memcpy(e->text, canon, strlen(canon) + 1);
+    e->ivalue = (int64_t)n;
+    return 1;
+}
+
 PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* user)
 {
     char dir[700];
@@ -240,11 +300,19 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
                 }
                 continue;
             }
-            accepted++;
             for (k = first; k < d->edits.n; k++) {
                 d->edits.v[k].line = en->line;
                 snprintf(d->edits.v[k].file, sizeof(d->edits.v[k].file), "%s", names->names[i]);
             }
+            if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_NEWMON &&
+                (d->edits.v[first].mon_attr == PORT_NEWMON_ATTR_MODEL || d->edits.v[first].mon_attr == PORT_NEWMON_ATTR_PICTURE) &&
+                !check_newmon_file(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
+                free(d->edits.v[first].text);
+                d->edits.n = first;
+                problems++;
+                continue;
+            }
+            accepted++;
         }
         if (problems > MAX_PROBLEMS_PER_FILE) {
             note(msg, user, 2, "data/%s: %d more problem(s) not listed", names->names[i], problems - MAX_PROBLEMS_PER_FILE);
@@ -299,6 +367,9 @@ struct PortDataSet {
     int* table; /* open-addressing hash of keys -> index into v, -1 = empty */
     int table_size;
     int live_count;
+    int planned;  /* the new monsters' ids are decided (port_dataset_plan_monsters) */
+    int n_mons;
+    PortNewMonPlan mons[PORT_NEWMON_MAX];
 };
 
 PortDataSet* port_dataset_new(void)
@@ -467,6 +538,130 @@ void port_dataset_counts(const PortDataSet* s, int* field_edits, int* text_edits
     }
 }
 
+/* ---- new monsters: the ids of the set ------------------------------------------------------------------------------- */
+
+static const SetEdit* newmon_attr(const PortDataSet* s, const char* key, int attr)
+{
+    int i;
+
+    for (i = 0; i < s->n; i++) {
+        if (s->v[i].e.kind == PORT_EDIT_NEWMON && s->v[i].e.mon_attr == attr && strcmp(s->v[i].e.mon_key, key) == 0) {
+            return &s->v[i];
+        }
+    }
+    return NULL;
+}
+
+int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user)
+{
+    unsigned char taken[PORT_NEWMON_MAX];
+    char line[400];
+    int pass, i, j;
+
+    if (s == NULL) {
+        return 0;
+    }
+    if (s->planned) {
+        return s->n_mons;
+    }
+    s->planned = 1;
+    s->n_mons = 0;
+    memset(taken, 0, sizeof(taken));
+    for (pass = 0; pass < 2; pass++) {
+        for (i = 0; i < s->n; i++) {
+            const SetEdit* d = &s->v[i];
+            const SetEdit* fixed;
+            const SetEdit* a;
+            PortNewMonPlan* p;
+            int id = -1;
+
+            if (d->e.kind != PORT_EDIT_NEWMON || d->e.mon_attr != PORT_NEWMON_ATTR_DONOR) {
+                continue;
+            }
+            fixed = newmon_attr(s, d->e.mon_key, PORT_NEWMON_ATTR_ID);
+            if ((pass == 0) != (fixed != NULL)) {
+                continue; /* fixed ids first, so an automatic one never takes an id a mod asked for */
+            }
+            if (fixed != NULL) {
+                id = (int)fixed->e.ivalue;
+                if (taken[id - PORT_NEWMON_FIRST]) {
+                    snprintf(line, sizeof(line), "new_monster.%s (\"%s\"): id %d is taken by another new monster; this one is not added", d->e.mon_key,
+                             d->mod_name, id);
+                    if (msg != NULL) {
+                        msg(user, line);
+                    }
+                    continue;
+                }
+            } else {
+                for (j = 0; j < PORT_NEWMON_MAX && taken[j]; j++) {
+                }
+                if (j == PORT_NEWMON_MAX) {
+                    snprintf(line, sizeof(line), "new_monster.%s (\"%s\"): all %d ids of new monsters are taken; this one is not added", d->e.mon_key,
+                             d->mod_name, PORT_NEWMON_MAX);
+                    if (msg != NULL) {
+                        msg(user, line);
+                    }
+                    continue;
+                }
+                id = PORT_NEWMON_FIRST + j;
+            }
+            taken[id - PORT_NEWMON_FIRST] = 1;
+            p = &s->mons[s->n_mons++];
+            memset(p, 0, sizeof(*p));
+            snprintf(p->key, sizeof(p->key), "%s", d->e.mon_key);
+            p->id = id;
+            p->donor = (int)d->e.ivalue;
+            p->mod_pos = d->mod_pos;
+            snprintf(p->mod_name, sizeof(p->mod_name), "%s", d->mod_name);
+            if ((a = newmon_attr(s, d->e.mon_key, PORT_NEWMON_ATTR_MODEL)) != NULL) {
+                p->model = a->e.text;
+                p->model_size = (uint64_t)a->e.ivalue;
+            }
+            if ((a = newmon_attr(s, d->e.mon_key, PORT_NEWMON_ATTR_PICTURE)) != NULL) {
+                p->picture = a->e.text;
+                p->picture_size = (uint64_t)a->e.ivalue;
+            }
+        }
+    }
+    /* entries of keys that no mod gives a donor */
+    for (i = 0; i < s->n; i++) {
+        const PortDataEdit* e = &s->v[i].e;
+
+        if (e->mon_key[0] == '\0' || newmon_attr(s, e->mon_key, PORT_NEWMON_ATTR_DONOR) != NULL) {
+            continue;
+        }
+        for (j = 0; j < i; j++) {
+            if (strcmp(s->v[j].e.mon_key, e->mon_key) == 0) {
+                break;
+            }
+        }
+        if (j == i) {
+            snprintf(line, sizeof(line), "new_monster.%s (\"%s\", %s line %d): no mod gives it a donor, so it is not added and its entries are ignored",
+                     e->mon_key, s->v[i].mod_name, e->file, e->line);
+            if (msg != NULL) {
+                msg(user, line);
+            }
+        }
+    }
+    return s->n_mons;
+}
+
+int port_dataset_monster_count(const PortDataSet* s)
+{
+    return s != NULL ? s->n_mons : 0;
+}
+
+const PortNewMonPlan* port_dataset_monster(const PortDataSet* s, int i)
+{
+    return s != NULL && i >= 0 && i < s->n_mons ? &s->mons[i] : NULL;
+}
+
+static void print_line(void* user, const char* line)
+{
+    (void)user;
+    printf("[mods] %s\n", line);
+}
+
 /* ---- installing ----------------------------------------------------------------------------------------------------- */
 
 static const PortDataSet* g_live;
@@ -474,50 +669,34 @@ static const PortDataSet* g_retired[64];
 static int g_retired_count;
 
 /*
- * New monsters (mods stage 3): every key that has a donor gets an id, in the order of the set (the load order of the mods, then
- * the order of their files and entries); a fixed `id` is taken first. A key with members but no donor in any mod is refused.
+ * New monsters (mods stage 3): defined at the ids the set's plan gives them (port_dataset_plan_monsters, normally made when the mods
+ * were resolved, so the mod loader already serves their own model and picture records at those ids). A monster with its own model gets
+ * a card number of its own (9000 + its slot; a `card_number` entry of the mod replaces it), so the game's card-number lookup finds its id
+ * and loads its record; without one it keeps the donor's card number and so the donor's model.
  */
 static void define_new_monsters(const PortDataSet* s)
 {
-    int pass, i, j;
+    int i;
 
-    for (pass = 0; pass < 2 && s != NULL; pass++) {
-        for (i = 0; i < s->n; i++) {
-            const PortDataEdit* e = &s->v[i].e;
-            int want = -1;
-            char why[200];
-
-            if (e->kind != PORT_EDIT_NEWMON || e->mon_attr != PORT_NEWMON_ATTR_DONOR || port_monsters_find(e->mon_key) >= 0) {
-                continue;
-            }
-            for (j = 0; j < s->n; j++) {
-                const PortDataEdit* f = &s->v[j].e;
-
-                if (f->kind == PORT_EDIT_NEWMON && f->mon_attr == PORT_NEWMON_ATTR_ID && strcmp(f->mon_key, e->mon_key) == 0) {
-                    want = (int)f->ivalue;
-                }
-            }
-            if ((pass == 0) != (want >= 0)) {
-                continue; /* fixed ids first, so an automatic one never takes an id a mod asked for */
-            }
-            if (port_monsters_define(e->mon_key, (int)e->ivalue, want, s->v[i].mod_name, why, sizeof(why)) < 0) {
-                printf("[mods] %s (%s line %d, \"%s\"): %s; the monster is not added\n", e->key, e->file, e->line, s->v[i].mod_name, why);
-            }
-        }
+    if (s == NULL) {
+        return;
     }
-    for (i = 0; s != NULL && i < s->n; i++) {
-        const PortDataEdit* e = &s->v[i].e;
+    port_dataset_plan_monsters((PortDataSet*)s, print_line, NULL); /* a no-op when the resolve already planned the set */
+    for (i = 0; i < s->n_mons; i++) {
+        const PortNewMonPlan* p = &s->mons[i];
+        char why[200];
+        int id = port_monsters_define(p->key, p->donor, p->id, p->mod_name, why, sizeof(why));
 
-        if (e->mon_key[0] != '\0' && port_monsters_find(e->mon_key) < 0 && !(e->kind == PORT_EDIT_NEWMON && e->mon_attr == PORT_NEWMON_ATTR_DONOR)) {
-            for (j = 0; j < i; j++) {
-                if (strcmp(s->v[j].e.mon_key, e->mon_key) == 0) {
-                    break;
-                }
-            }
-            if (j == i) {
-                printf("[mods] new_monster.%s (%s line %d, \"%s\"): no mod gives it a donor, so it is not added and its entries are ignored\n", e->mon_key,
-                       e->file, e->line, s->v[i].mod_name);
-            }
+        if (id < 0) {
+            printf("[mods] new_monster.%s (\"%s\"): %s; the monster is not added\n", p->key, p->mod_name, why);
+            continue;
+        }
+        if (p->model != NULL) {
+            port_monsters_set_model_own(id, 1);
+            port_monsters_set_card(id, 9000 + (id - PORT_NEWMON_FIRST));
+        }
+        if (p->picture != NULL) {
+            port_monsters_set_picture_own(id, 1);
         }
     }
 }

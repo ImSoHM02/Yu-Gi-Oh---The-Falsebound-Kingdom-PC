@@ -142,9 +142,52 @@ def flow_challenge(a):
     return failures
 
 
+def flow_grid(a):
+    """No mod needed: the same screens as the challenge flow up to the monster grid, the grid scrolled and moved, the formation with the
+    monster picked and its detail pages. Run it with two builds (paced: --paced) and compare the folders with compare_shots.py."""
+    os.makedirs(a.out, exist_ok=True)
+    card_dir = a.card + '_' + a.tag
+    shutil.rmtree(card_dir, ignore_errors=True)
+    os.makedirs(card_dir, exist_ok=True)
+    if os.path.exists(a.ini):
+        os.remove(a.ini)
+    args = ['--windowed', '--settings', a.ini, '--mods-dir', a.mods] + a.extra
+    log_path = os.path.join(a.out, a.tag + '.log')
+    env = {'PORT_WINDOW_POS': '2900,500'}
+    if a.paced:
+        env['PORT_TURBO'] = '0'
+    g = start(args, log_path=log_path, env_extra=env, card=card_dir, exe=a.exe)
+    try:
+        s = to_challenge_grid(g, a.out, a.tag)
+        check(card(s)[0] == 4, 'the monster grid of the challenge is open (state %s)' % (card(s),))
+        for i in range(7):
+            g.press('DOWN', after=8)
+        g.press('RIGHT', after=30)
+        shot(g, a, '04_grid_moved.png')
+        for i in range(30):
+            g.press('DOWN', after=6)
+        g.wait(30)
+        shot(g, a, '05_grid_far.png')
+        g.press('A', after=60)
+        g.wait_until(lambda s: card(s)[0] == 3, what='back in the formation', max_frames=600)
+        g.wait(90)
+        shot(g, a, '06_formation.png')
+        g.press('R', after=40)
+        shot(g, a, '07_detail2.png')
+        g.press('R', after=40)
+        shot(g, a, '08_detail3.png')
+    finally:
+        if not g.finished:
+            g.quit()
+    log = open(log_path, encoding='utf-8', errors='replace').read()
+    check('CRASH' not in log and 'ABORT' not in log, 'no crash in the log')
+    return failures
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('flow', choices=['challenge'])
+    ap.add_argument('flow', choices=['challenge', 'grid'])
+    ap.add_argument('--paced', action='store_true', help='run paced at 30 Hz (PORT_TURBO=0): repeatable frames for comparisons')
     ap.add_argument('--mods', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--tag', default='newmon')
@@ -155,7 +198,7 @@ def main():
     ap.add_argument('--ini', default='<scratch>/newmon/flow.ini')
     ap.add_argument('extra', nargs='*', help='extra game arguments (after --)')
     a = ap.parse_args()
-    flow_challenge(a)
+    {'challenge': flow_challenge, 'grid': flow_grid}[a.flow](a)
     print('[done] %d failure(s)' % failures)
     return 1 if failures else 0
 

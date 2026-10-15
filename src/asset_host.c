@@ -220,7 +220,7 @@ static void port_picture_loaded(DvdRequest* req, int ok)
                 if (!MON_IS_ROSTER(i)) {
                     continue;
                 }
-                rec = port_mon_picture(fn_800A55C0(fn_800A5580(i)));
+                rec = port_mon_picture(i, fn_800A55C0(fn_800A5580(i)));
                 if (rec < 0 || (s32)((rec + 1) * 0x1240) > req->size) {
                     continue;
                 }

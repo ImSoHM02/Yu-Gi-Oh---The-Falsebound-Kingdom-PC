@@ -117,10 +117,13 @@ int port_mon_art(int id)
     return m != NULL ? m->donor : id;
 }
 
-int port_mon_picture(int index)
+int port_mon_picture(int sub, int index)
 {
-    const NewMon* m;
+    const NewMon* m = mon(sub);
 
+    if (m != NULL && m->picture_own) {
+        return sub + 1; /* records 0xBC..0xFF follow the blank one */
+    }
     if (index >= 0 && index < MONSTER_COUNT) {
         return index;
     }
@@ -131,7 +134,7 @@ int port_mon_picture(int index)
     if (m == NULL) {
         return -1;
     }
-    return m->picture_own ? index + 1 : m->donor; /* records 0xBC..0xFF follow the blank one */
+    return m->picture_own ? index + 1 : m->donor;
 }
 
 /* ---- definitions ---------------------------------------------------------------------------------------------------- */
