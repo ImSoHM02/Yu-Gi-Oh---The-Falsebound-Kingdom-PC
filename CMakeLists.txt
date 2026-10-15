@@ -395,3 +395,7 @@ if (AURORA_LIBS)
   endif ()
   aurora_copy_runtime_dlls(fk_modelview)
 endif ()
+
+# --- model import: fk_isotool (disc patcher, port/modelview/IMPORT.md); plain C, no Aurora ---------------------------------
+add_executable(fk_isotool modelview/isotool/fk_isotool.c)
+# --- end model import ---------------------------------------------------------------------------------------------------------
