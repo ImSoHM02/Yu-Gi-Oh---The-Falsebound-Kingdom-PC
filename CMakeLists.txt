@@ -379,6 +379,7 @@ if (AURORA_LIBS)
   add_library(mv_core STATIC
     modelview/mv_disc.c modelview/mv_catalog.c modelview/mv_scene.c modelview/mv_model.c modelview/mv_export.c
     modelview/mv_texdec.c modelview/mv_tpl.c modelview/mv_glue.c
+    modelview/mv_hsdarc.c modelview/mv_arctest.c
     src/gx_chan.c src/sdk_gx.c src/sdk_os.c)
   target_link_libraries(mv_core PUBLIC decomp_env port_dat ${AURORA_LIBS})
   target_include_directories(mv_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/modelview")

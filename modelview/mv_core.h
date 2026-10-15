@@ -53,6 +53,12 @@ typedef struct MvModel MvModel;
 /* Reads a model entry, converts it to host layout (the same converter the port uses at load) and keeps it. The returned
  * model owns the archive's bytes and the converted structs. NULL and a message in `err` on failure. */
 MvModel* mv_model_load(MvDisc* disc, const MvEntry* entry, char* err, int err_size);
+/* The same from an archive image in memory (an imported model, a written test archive). The bytes are copied. */
+MvModel* mv_model_load_bytes(const MvEntry* entry, const uint8_t* bytes, size_t n, char* err, int err_size);
+/* From now on, mv_model_load of the entry at (path, offset) uses these bytes instead of the disc's (copied); NULL removes it. */
+void mv_model_set_override(const char* path, uint32_t offset, const uint8_t* data, size_t size);
+/* The archive bytes a model was loaded from (big-endian, the header's file size). */
+const uint8_t* mv_model_raw(const MvModel* m, size_t* size);
 void mv_model_free(MvModel* m);
 const MvEntry* mv_model_entry(const MvModel* m);
 

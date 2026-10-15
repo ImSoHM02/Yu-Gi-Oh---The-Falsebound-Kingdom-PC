@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "mv_core.h"
+#include "mv_import.h"
 #include "port_screenshot.h"
 
 extern "C" void port_attach_console(void); /* src/win_console.c (its header has no extern "C") */
@@ -70,6 +71,7 @@ struct Options {
     int shot_set = -1;
     float shot_frame = 0;
     std::string export_ids, info_ids, export_groups, test_ui;
+    std::string roundtrip, roundtrip_groups; /* archive writer round trip (mv_arctest.c) */
 };
 
 struct App {
@@ -945,6 +947,8 @@ int main(int argc, char* argv[])
         else if (s == "--shot-frame" && i + 1 < argc) o.shot_frame = (float)std::atof(argv[++i]);
         else if (s == "--text" && i + 1 < argc) o.dump_text = argv[++i];
         else if (s == "--info" && i + 1 < argc) o.info_ids = argv[++i];
+        else if (s == "--roundtrip" && i + 1 < argc) o.roundtrip = argv[++i];
+        else if (s == "--roundtrip-groups" && i + 1 < argc) o.roundtrip_groups = argv[++i];
         else if (s == "--window-pos" && i + 1 < argc) std::sscanf(argv[++i], "%d,%d", &o.win_x, &o.win_y);
         else if (s == "--window" && i + 1 < argc) std::sscanf(argv[++i], "%dx%d", &o.win_w, &o.win_h);
         else if (s == "--help" || s == "-h") {
@@ -963,6 +967,8 @@ int main(int argc, char* argv[])
                         "  --screenshot <png> --select S   draw the entry once and save the window as PNG, then exit\n"
                         "  --screenshot-dir <dir> --shot-ids a,b,..   one PNG per monster id\n"
                         "  --shot-yaw/--shot-pitch/--shot-set/--shot-frame, --shot-ui   camera, pose and panel for screenshots\n"
+                        "  --roundtrip <ids|all>        archive writer test: write each model archive back (original layout: byte compare; every block\n"
+                        "                               moved: relocations and the decoded model compared), no window; --roundtrip-groups g,g (default 0)\n"
                         "  --no-verify                  accept a disc that is not the USA GYFEA4\n");
             return 0;
         }
@@ -999,6 +1005,40 @@ int main(int argc, char* argv[])
                         (unsigned)a.cat->e[i].offset, (unsigned)a.cat->e[i].size);
         }
         return 0;
+    }
+
+    if (!o.roundtrip.empty()) { /* no window: the archive writer's round trip (port/docs/model-import.md) */
+        std::vector<int> ids = o.roundtrip == "all" ? std::vector<int>() : parse_ids(o.roundtrip);
+        std::vector<int> groups = o.roundtrip_groups.empty() ? std::vector<int>{ 0 } : parse_ids(o.roundtrip_groups);
+        int n = 0, ident = 0, moved = 0, equiv = 0, fail = 0;
+
+        for (int i = 0; i < a.cat->n; i++) {
+            const MvEntry& en = a.cat->e[i];
+            MvRoundtrip r;
+
+            if (en.kind != MV_KIND_MODEL || std::find(groups.begin(), groups.end(), en.group) == groups.end() ||
+                (!ids.empty() && std::find(ids.begin(), ids.end(), en.id) == ids.end())) {
+                continue;
+            }
+            n++;
+            if (!mv_roundtrip_entry(a.disc, &en, &r)) {
+                std::printf("%-40s FAILED: %s\n", en.label, r.msg);
+                fail++;
+                continue;
+            }
+            ident += r.identical;
+            moved += r.moved_relocs_ok;
+            equiv += r.moved_equivalent;
+            std::printf("%-40s %7u bytes %5d blocks %5d pointers  original layout: %s%s  moved: relocations %s, model %s%s%s\n", en.label,
+                        (unsigned)r.file_size, r.blocks, r.pointers, r.identical ? "identical" : "DIFFERS", r.tail_zero ? "" : " (record tail not zero)",
+                        r.moved_relocs_ok ? "ok" : "BAD", r.moved_equivalent ? "same" : "DIFFERS", r.msg[0] ? ": " : "", r.msg);
+            if (!r.identical) {
+                std::printf("    first difference at 0x%X (written %u bytes)\n", (unsigned)r.first_diff, (unsigned)r.written_size);
+            }
+        }
+        std::printf("round trip: %d archives, %d byte-identical, %d moved with correct relocations, %d decode the same, %d failed\n", n, ident, moved, equiv,
+                    fail);
+        return (ident == n && equiv == n) ? 0 : 1;
     }
 
     if (!o.info_ids.empty()) { /* no window: what a model archive holds (the rest pose is the file's, without the game's IK solve) */

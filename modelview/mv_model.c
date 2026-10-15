@@ -150,26 +150,92 @@ static void set_err(char* err, int n, const char* what)
     }
 }
 
+/* Replacement archives (--override, the importer's preview): entry (path, offset) -> bytes used instead of the disc's. */
+typedef struct Override {
+    char path[40];
+    uint32_t offset;
+    uint8_t* data;
+    size_t size;
+} Override;
+static Override g_over[64];
+static int g_n_over;
+
+void mv_model_set_override(const char* path, uint32_t offset, const uint8_t* data, size_t size)
+{
+    int i;
+
+    for (i = 0; i < g_n_over; i++) {
+        if (strcmp(g_over[i].path, path) == 0 && g_over[i].offset == offset) {
+            break;
+        }
+    }
+    if (i == g_n_over) {
+        if (data == NULL || g_n_over == 64) {
+            return;
+        }
+        g_n_over++;
+        snprintf(g_over[i].path, sizeof(g_over[i].path), "%s", path);
+        g_over[i].offset = offset;
+        g_over[i].data = NULL;
+    }
+    free(g_over[i].data);
+    g_over[i].data = NULL;
+    if (data == NULL) {
+        g_over[i] = g_over[--g_n_over];
+        return;
+    }
+    g_over[i].data = (uint8_t*)malloc(size);
+    memcpy(g_over[i].data, data, size);
+    g_over[i].size = size;
+}
+
 MvModel* mv_model_load(MvDisc* disc, const MvEntry* e, char* err, int err_size)
 {
-    MvModel* m;
-    uint32_t fsize, data_size, nb_reloc, nb_public, nb_extern;
-    uint64_t tables;
-    uint32_t root;
+    uint8_t* raw;
     int64_t got;
-    const DatStats* st;
-    char msg[200];
+    int i;
 
     if (e->kind != MV_KIND_MODEL) {
         set_err(err, err_size, "not a model entry");
         return NULL;
     }
-    m = (MvModel*)calloc(1, sizeof(*m));
-    m->entry = *e;
-    m->raw = (uint8_t*)calloc(1, (size_t)e->size + 64);
-    got = mv_disc_read(disc, e->path, e->offset, m->raw, e->size);
+    for (i = 0; i < g_n_over; i++) {
+        if (strcmp(g_over[i].path, e->path) == 0 && g_over[i].offset == e->offset) {
+            return mv_model_load_bytes(e, g_over[i].data, g_over[i].size, err, err_size);
+        }
+    }
+    raw = (uint8_t*)calloc(1, (size_t)e->size + 64);
+    got = mv_disc_read(disc, e->path, e->offset, raw, e->size);
     if (got < 0x20) {
         set_err(err, err_size, "cannot read the archive from the disc");
+        free(raw);
+        return NULL;
+    }
+    {
+        MvModel* m = mv_model_load_bytes(e, raw, (size_t)got, err, err_size);
+
+        free(raw);
+        return m;
+    }
+}
+
+MvModel* mv_model_load_bytes(const MvEntry* e, const uint8_t* bytes, size_t n, char* err, int err_size)
+{
+    MvModel* m;
+    uint32_t fsize, data_size, nb_reloc, nb_public, nb_extern;
+    uint64_t tables;
+    uint32_t root;
+    int64_t got = (int64_t)n;
+    const DatStats* st;
+    char msg[200];
+    size_t cap = n > e->size ? n : e->size;
+
+    m = (MvModel*)calloc(1, sizeof(*m));
+    m->entry = *e;
+    m->raw = (uint8_t*)calloc(1, cap + 64);
+    memcpy(m->raw, bytes, n);
+    if (got < 0x20) {
+        set_err(err, err_size, "the archive is too short");
         goto fail;
     }
     fsize = be32(m->raw);
@@ -178,7 +244,7 @@ MvModel* mv_model_load(MvDisc* disc, const MvEntry* e, char* err, int err_size)
     nb_public = be32(m->raw + 12);
     nb_extern = be32(m->raw + 16);
     tables = 0x20ull + data_size + (uint64_t)nb_reloc * 4 + (uint64_t)nb_public * 8 + (uint64_t)nb_extern * 8;
-    if (fsize < 0x20 || fsize > e->size || fsize > (uint64_t)got || tables > fsize) {
+    if (fsize < 0x20 || fsize > cap || fsize > (uint64_t)got || tables > fsize) {
         snprintf(msg, sizeof(msg), "not an HSD archive (header says %u bytes, the slot has %u)", (unsigned)fsize, (unsigned)e->size);
         set_err(err, err_size, msg);
         goto fail;
@@ -714,4 +780,12 @@ void mv_model_draw(MvModel* m, const MvView* v)
     HSD_LObjDeleteCurrentAll(NULL);
     HSD_LObjSetupInit(HSD_CObjGetCurrent());
     HSD_CObjEndCurrent();
+}
+
+const uint8_t* mv_model_raw(const MvModel* m, size_t* size)
+{
+    if (size != NULL) {
+        *size = m->raw_size;
+    }
+    return m->raw;
 }
