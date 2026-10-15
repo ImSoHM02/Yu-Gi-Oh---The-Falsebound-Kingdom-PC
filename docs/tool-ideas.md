@@ -7,7 +7,7 @@ Melee-specific HSD tools).
 Every tool follows the repo rules:
 - it reads the user's own disc image (or DOL) and writes its output outside the repo;
 - extracted content is never committed (like `port/tools/make_test_mod.py`);
-- tools that open windows follow the second-monitor rule in `CLAUDE.md`.
+- tools that open windows during automated test runs keep them on the second monitor.
 
 Most of the format knowledge already exists, because the port had to convert every file at load and the decomp shows how
 the game reads each one.
@@ -98,7 +98,7 @@ packs. Every tab is driven by the `--test-ui` hooks and `TK_TEST_PICK_<ID>` dial
 - **Console-against-PC state comparison.**
   - Runs the same input in Dolphin and on PC and compares game memory (battle state, unit stats) frame by frame.
   - It is the strongest check that non-matching C behaves like the original, stronger than `tools/equiv_check.py`.
-  - Blocked until Dolphin can be kept on the second monitor (the Dolphin rule in `CLAUDE.md`).
+  - Blocked until Dolphin can be kept on the second monitor (the second-monitor rule for test runs).
 - **Screenshot regression tests.** Fixed-seed frames (`PORT_SEED`, paced 30 Hz) compared automatically on every port
   change. Every port review so far did this by hand.
 

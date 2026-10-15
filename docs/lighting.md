@@ -79,7 +79,7 @@ A grep of every initialised scalar array in `src/game` (not a proof) for the sam
 struct: the model offset tables of model.c (`u32[21]`), `gxstate.c`, `asset_path.c`, `thp.c` and the event tables are read at the
 type they are declared with; `card_tables.c`'s other tables are typed structs (`MonsterDef`, `SkillDef`...) whose initialisers give
 the right host layout. These two were the only u32 blobs read through overlays that the grep found; the placeholder data sweep of
-the decomp side (CLAUDE.md, next tasks) should look for more.
+the decomp side should look for more.
 
 ### 3. `tev.c` compares and copies `GXColor` through `u32` masks (stale red in the channel cache)
 
