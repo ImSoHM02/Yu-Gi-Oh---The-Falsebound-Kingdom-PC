@@ -97,8 +97,9 @@ texture transforms, more than one model set, PObj order for the game's PObj mask
 `mv_hsdarc.c` reads an archive as blocks: a block starts at offset 0, at every public symbol and at every address a relocated pointer
 holds, and runs to the next start, so it carries the padding and unreferenced bytes that follow it. Pointer slots are kept as (target
 block, offset). Written in the original order, nothing moves; the relocation table is rebuilt in ascending order, the public/extern
-tables and the string table from the names. Display lists and texels a pointer splits (shape animations index into display lists) are
-glued so they move and drop together.
+tables and the string table from the names. Display lists, vertex descriptor lists and texels are glued, so a pointer into their
+middle (arena 8 piece 3, the shape-animated forest, points into a PObj's vertex descriptor list) never separates them; reads walk
+across such splits.
 
 `fk_modelview --disc <iso> --roundtrip all [--roundtrip-groups 0,1,2,3]` (no window):
 
