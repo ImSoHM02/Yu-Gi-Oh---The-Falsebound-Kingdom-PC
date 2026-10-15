@@ -21,6 +21,8 @@ compressed image (rvz) is not supported: extract its files with the usual tools 
   make_test_mod.py --disc <iso> --out <mods dir> newmonster --script   # ... and y01.lsc gives it at the start of Yugi's story
   make_test_mod.py --disc <iso> --out <mods dir> newmonster --own-art  # ... with its own model and picture (copies of monster 4's records)
   make_test_mod.py --out <mods dir> newmonster_first              # stage 3: a mod that loads first and defines another monster (its ids shift)
+  make_test_mod.py --disc <iso> --out <mods dir> fxskin           # stage 3b: effect skins (see cmd_fxskin; --monster N picks the monster, default 67)
+  make_test_mod.py --disc <iso> --out <mods dir> fxskin --texture 45 --png <file>   # ... or just write battle effect texture 45 as a PNG
 
 Record numbers are the table indices of port/docs/mods.md (the monster id for MONSTER.MRG and PICTURE.MRG).
 """
@@ -28,6 +30,7 @@ import argparse
 import os
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 
@@ -357,6 +360,157 @@ def cmd_newmonster_first(out: Path):
     print(f"  {mod}")
 
 
+# ---- effect skins (stage 3b) -------------------------------------------------------------------------------------------------------
+
+def _rgb565(c):
+    return ((c >> 11) & 31) * 255 // 31, ((c >> 5) & 63) * 255 // 63, (c & 31) * 255 // 31
+
+
+def decode_tpl_image(tpl: bytes, index: int):
+    """One image of a TPL as (width, height, RGBA bytes). Handles the formats of the battle effect set: CMPR (14), IA8 (3), IA4 (2)."""
+    count, table = struct.unpack(">II", tpl[4:12])
+    assert 0 <= index < count, f"the TPL has {count} images"
+    img_off, _ = struct.unpack(">II", tpl[table + 8 * index:table + 8 * index + 8])
+    h, w, fmt, data = struct.unpack(">HHII", tpl[img_off:img_off + 12])
+    px = bytearray(w * h * 4)
+
+    def put(x, y, r, g, b, a):
+        if x < w and y < h:
+            o = (y * w + x) * 4
+            px[o:o + 4] = bytes((r, g, b, a))
+
+    if fmt == 14:   # CMPR: 8x8 tiles of four 4x4 DXT1 blocks, big-endian colours, 2-bit indices high bits first
+        pos = data
+        for ty in range(0, h, 8):
+            for tx in range(0, w, 8):
+                for sb in range(4):
+                    c0, c1, bits = struct.unpack(">HHI", tpl[pos:pos + 8])
+                    pos += 8
+                    a0, a1 = _rgb565(c0), _rgb565(c1)
+                    if c0 > c1:
+                        pal = [a0 + (255,), a1 + (255,), tuple((2 * x + y) // 3 for x, y in zip(a0, a1)) + (255,),
+                               tuple((x + 2 * y) // 3 for x, y in zip(a0, a1)) + (255,)]
+                    else:
+                        pal = [a0 + (255,), a1 + (255,), tuple((x + y) // 2 for x, y in zip(a0, a1)) + (255,), (0, 0, 0, 0)]
+                    bx, by = tx + (sb & 1) * 4, ty + (sb >> 1) * 4
+                    for i in range(16):
+                        put(bx + i % 4, by + i // 4, *pal[(bits >> (30 - 2 * i)) & 3])
+    elif fmt == 3:  # IA8: 4x4 tiles of (alpha, intensity) byte pairs
+        pos = data
+        for ty in range(0, h, 4):
+            for tx in range(0, w, 4):
+                for i in range(16):
+                    a, v = tpl[pos], tpl[pos + 1]
+                    pos += 2
+                    put(tx + i % 4, ty + i // 4, v, v, v, a)
+    elif fmt == 2:  # IA4: 8x4 tiles of one byte each, alpha in the high nibble
+        pos = data
+        for ty in range(0, h, 4):
+            for tx in range(0, w, 8):
+                for i in range(32):
+                    b = tpl[pos]
+                    pos += 1
+                    v, a = (b & 15) * 17, (b >> 4) * 17
+                    put(tx + i % 8, ty + i // 8, v, v, v, a)
+    else:
+        raise SystemExit(f"texture format {fmt} is not handled here")
+    return w, h, bytes(px)
+
+
+def png_bytes(w, h, rgba: bytes) -> bytes:
+    raw = b"".join(b"\0" + rgba[y * w * 4:(y + 1) * w * 4] for y in range(h))
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
+
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+
+def effect_texture(d, index):
+    return decode_tpl_image(d.read("Texture/EFFECT.MRG"), index)
+
+
+def recolour_green_stripes(w, h, rgba):
+    """The test picture: the texture's brightness as green, with dark diagonal stripes, so the replacement is unmistakable."""
+    out = bytearray(rgba)
+    for y in range(h):
+        for x in range(w):
+            o = (y * w + x) * 4
+            r, g, b, a = rgba[o:o + 4]
+            v = max(r, g, b)
+            if ((x + y) // 6) % 2:
+                v = v // 3
+            out[o:o + 4] = bytes((v // 5, v, v // 3, a))
+    return bytes(out)
+
+
+FXSKIN_TOML = """# Effect skins (mods stage 3b, port/docs/mods.md "Mods, stage 3b: effect skins"): monster {mon} attacks with Blue-Eyes White Dragon's
+# funnel (module b172) in a green skin: texture 45 of the battle effect set is replaced and every colour is tinted.
+[effect_skin.fxskintest_green]
+texture.45 = "skins/green/beam45.png"
+tint = [90, 255, 140]
+hue = 0
+
+[monster.{mon}]
+basic_effect = 172
+effect_skin = "fxskintest_green"
+"""
+
+FXSKIN_MODULE_ONLY_TOML = """# Monster {mon} attacks with Blue-Eyes White Dragon's funnel (module b172), with no skin (the reference for FxSkinTest).
+[monster.{mon}]
+basic_effect = 172
+"""
+
+FXSKIN_NOOP_TOML = """# A skin and a module choice for monsters that are not in the battle demo of PORT_SEED=5: nothing it draws may change.
+[effect_skin.fxskinnoop_red]
+texture.45 = "skins/red/beam45.png"
+tint = [255, 60, 60]
+[monster.150]
+effect_skin = "fxskinnoop_red"
+basic_effect = 3
+"""
+
+FXSKIN_NEWMON_TOML = """# The stage 3 test monster (a copy of Red-Eyes B. Dragon) attacking with Blue-Eyes White Dragon's funnel in the green skin. Install with
+# NewMonTest (make_test_mod.py newmonster); the entries name its key.
+[new_monster.newmontest_drake]
+basic_effect = 172
+effect_skin = "fxskinnewmon_green"
+
+[effect_skin.fxskinnewmon_green]
+texture.45 = "skins/green/beam45.png"
+tint = [90, 255, 140]
+"""
+
+
+def cmd_fxskin(d, out: Path, mon: int, texture=None, png=None):
+    if texture is not None:
+        w, h, rgba = effect_texture(d, texture)
+        Path(png).write_bytes(png_bytes(w, h, rgba))
+        print(f"  {png}: battle effect texture {texture}, {w}x{h}")
+        return
+    w, h, rgba = effect_texture(d, 45)
+    green = png_bytes(w, h, recolour_green_stripes(w, h, rgba))
+    mod = out / "FxSkinTest"
+    mod_ini(mod, "Effect skin test", f"Monster {mon} attacks with module b172 in a green skin (texture 45 replaced, colours tinted).")
+    write(mod / "data", "skins.toml", FXSKIN_TOML.format(mon=mon).encode(), quiet=True)
+    write(mod, "skins/green/beam45.png", green, quiet=True)
+    mod = out / "FxModuleOnly"
+    mod_ini(mod, "Effect module only", f"Monster {mon} attacks with module b172, no skin.")
+    write(mod / "data", "module.toml", FXSKIN_MODULE_ONLY_TOML.format(mon=mon).encode(), quiet=True)
+    mod = out / "FxSkinNoop"
+    mod_ini(mod, "Effect skin, unused", "A skin and a module choice for a monster that is not in the test battle.")
+    write(mod / "data", "skins.toml", FXSKIN_NOOP_TOML.encode(), quiet=True)
+    red = bytearray(rgba)
+    for i in range(0, len(red), 4):
+        red[i + 1] = red[i + 2] = 0
+    write(mod, "skins/red/beam45.png", png_bytes(w, h, bytes(red)), quiet=True)
+    mod = out / "FxSkinNewMon"
+    mod_ini(mod, "Effect skin for the test drake", "The stage 3 test monster attacks with module b172 in a green skin (needs NewMonTest).")
+    write(mod / "data", "skins.toml", FXSKIN_NEWMON_TOML.encode(), quiet=True)
+    write(mod, "skins/green/beam45.png", green, quiet=True)
+    print(f"  {out / 'FxSkinTest'}, {out / 'FxModuleOnly'}, {out / 'FxSkinNoop'}, {out / 'FxSkinNewMon'} (monster {mon})")
+
+
 def cmd_list(d: Disc):
     for p, off, size in sorted(d.files.values()):
         print(f"{size:12d}  {p}")
@@ -368,9 +522,13 @@ def main():
     ap.add_argument("--files", help="a folder of extracted disc files instead of --disc")
     ap.add_argument("--out")
     ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list", "datamod", "datamod2", "baddata", "badmodel", "eventmod",
-                                       "newmonster", "newmonster_first"])
+                                       "newmonster", "newmonster_first", "fxskin"])
     ap.add_argument("--script", action="store_true", help="newmonster: y01.lsc gives the new monster at the start of Yugi's story (needs --disc)")
     ap.add_argument("--own-art", action="store_true", help="newmonster: its own model and picture (copies of monster 4's; needs --disc)")
+    ap.add_argument("--monster", type=lambda s: int(s, 0), default=67, help="fxskin: the monster that gets the module and the skin (67 attacks first in the "
+                    "battle demo of PORT_SEED=5)")
+    ap.add_argument("--texture", type=int, help="fxskin: only write battle effect texture N as a PNG (to --png)")
+    ap.add_argument("--png", help="fxskin --texture: the PNG file to write")
     ap.add_argument("--from", dest="src", type=lambda s: int(s, 0), default=1)
     ap.add_argument("--to", dest="dst", type=lambda s: int(s, 0), default=0xB8)
     a = ap.parse_args()
@@ -410,6 +568,8 @@ def main():
         cmd_eventmod(d, out)
     if a.action == "newmonster":
         cmd_newmonster(d, out, a.script, a.own_art)
+    if a.action == "fxskin":
+        cmd_fxskin(d, out, a.monster, a.texture, a.png)
     return 0
 
 

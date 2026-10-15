@@ -4,8 +4,9 @@ State (2026-10-10): a modder drops folders into `mods/` next to `yugioh_fk.exe`.
 disc's, with no change to the disc image: whole files (any file the game reads, within the limits of its buffers) and single
 records inside the big `.MRG` archives (a monster's model, a card picture, a scenery model, a texture, a sound cue slot). Stage 1 is
 data only: nothing a mod contains is ever run. **Stage 2** (the game's data tables, the text bank, and the checks of what is inside
-a model or texture record) is described further down ("Mods, stage 2"); **stage 3** (new monsters, 2026-10-16) at the end ("Mods,
-stage 3"); it builds on the record layer, the layout table and the data tables.
+a model or texture record) is described further down ("Mods, stage 2"); **stage 3** (new monsters, 2026-10-16) after it ("Mods,
+stage 3"); it builds on the record layer, the layout table and the data tables. **Stage 3b** (effect skins and the choice of a monster's
+attack effect, 2026-10-16) is at the end ("Mods, stage 3b: effect skins").
 
 Code: `port/src/port_mods.c` (scan, load order, hooks, the menu's back end), `port_mods_layouts.c` (the table of archive layouts and
 size rules, each row citing the decomp site), `port_mods_fs.c` (link resolution, the self test's helpers), `port_menu_mods.cpp` (the
@@ -625,8 +626,8 @@ later donor's, with every member edit on top).
 | model | the donor's (through the donor's card number); with `model`, its own, as record `id` of `Model/MONSTER.MRG`, and it then gets a card number of its own, 9000 + (id - 187), unless the mod sets `card_number` |
 | card picture | the donor's; with `picture`, its own, as record `id + 1` of `Texture/PICTURE.MRG` (record 187 is the blank picture) |
 | sound bank, sound cues | the donor's (the battle intro waits for every monster's bank, so a monster needs one that exists) |
-| basic-attack effect | the donor's B module (the effects are code; a new one is decompiled C, not a mod) |
-| special-attack effect | `fx_module` of its own definition (the donor's unless changed): any of the game's Z modules |
+| basic-attack effect | the donor's B module, or the one `basic_effect` names (stage 3b); its look can change with an effect skin (stage 3b). The effects are code: a new one is decompiled C, not a mod |
+| special-attack effect | `fx_module` of its own definition (the donor's unless changed): one of the 50 Z modules (stage 3b checks the number) |
 | texts | eight messages after the retail text bank (4,791 + 8 per id), first the donor's texts, replaced by the mod's |
 
 Note: the size of a monster in the 3D preview and on the map comes from `size_x/y/z` of its own definition, but the model's
@@ -673,7 +674,8 @@ so a damaged file is still refused as before.
 ## Not done, and limits
 
 * **Own sounds and effects** (step 8 of `docs/new-monsters.md`): a new monster's voice and hit sounds are the donor's bank and cues; a
-  new bank would need the sound driver's bank table (192 entries, 189 used) to grow. Its basic-attack effect is the donor's REL module.
+  new bank would need the sound driver's bank table (192 entries, 189 used) to grow. Its basic-attack effect is the donor's module or any
+  other the mod names, with a skin of its own (stage 3b); a new effect is code and is not a mod.
 * **Event scripts** (`unit_800CFFBC.c`) load a monster's module and bank by id for a cut-scene model: they are not redirected to the
   donor, so an event mod that shows a new monster's model gets no module or bank for it (nothing in the retail events does).
 * **Battle combinations and fusion rules** (`effect.c` `battle_combo_*`, `lbl_8017A9E8`) name retail ids; new monsters take part in
@@ -703,3 +705,134 @@ file, scratch mods folders under `<scratch>/newmon/` (test mods made by `make_te
 | A script gives it (`newmonster --script`) and a save | story mode: the drake is owned at the first Team Make Up, goes into formation 0 (`187,81,84`), saved |
 | That save loaded with the same mod / with a mod that loads first / with no mods | formation `187,81,84` / `188,81,84` and `1 moved` / `255,81,84` and `1 removed`; no crash |
 | `playability_flows.py saveload` and `emptycard` (no mods) | pass: mission 1 won (gold 2,873, the map of mission 2 with bases 1,1,0,1,1,1 as in the playability reference), saved as version 2, LOAD GAME in a new process restores the data (GameData CRC equal), mission 2 plays; no card, an empty card, a corrupt payload, a cut file and a wrong version each give the game's own message |
+
+# Mods, stage 3b: effect skins
+
+State (2026-10-16): a mod can choose **which effect a monster's basic attack plays** (any of the game's 183 basic-attack modules) and
+can give a monster an **effect skin**: pictures of its own for the textures the effect draws with, and a colour tint, while that
+monster's attack effects run. Both work for retail monsters and for new monsters (stage 3). Mods stay data only: the effects are the
+game's own (decompiled) code, a skin only changes what they draw with; `effect/B_MODULE.MRG` and `Z_MODULE.MRG` stay refused.
+
+Code: `port/src/port_fx_skin.c` (skins, which monster an effect belongs to, the texture remap, the tint), `port_png.c` (PNG reading
+through the libpng that Aurora already builds), the `[effect_skin.*]` and `effect_skin` entries and `basic_effect` in
+`port_data_tables.c`, picture checks and install in `port_mods_data.c`, the hooks in `effect_module_host.c` (around every call of a
+module), `port/include/port_effect_prelude.h` (texture lookup, afterimage colours, notes on attachment points) and `gxstate_host.c`
+(prims), `port_selftest_fxskin.c`. Tool: `port/tools/make_test_mod.py fxskin`. One decomp edit: `MON_FX_B` (below).
+
+## Quick start
+
+    mods/
+      GreenDragon/
+        data/
+          skins.toml
+        skins/
+          green/beam45.png
+
+`skins.toml`:
+
+    # Mountain Warrior (monster 67) attacks with Blue-Eyes White Dragon's beam, in green
+    [effect_skin.greendragon_green]
+    texture.45 = "skins/green/beam45.png"   # battle effect texture 45 (the glow sprites) replaced while the effect runs
+    tint = [90, 255, 140]                   # multiply red, green, blue (0..255, 255 = unchanged); a 4th value multiplies alpha
+    # hue = 120                             # rotate the hue of the drawn colours by degrees (-180..180)
+    # tint_screen = false                   # leave the prims that draw a copy of the screen untinted (default: tint them too)
+    # basic = true                          # the skin applies to the basic attack (default true)
+    # special = true                        # ... and to the special attack (default true)
+
+    [monster.67]
+    basic_effect = 172                      # the basic attack plays module b172 (Blue-Eyes White Dragon's funnel)
+    effect_skin = "greendragon_green"
+
+A new monster takes the same two entries in its own section:
+
+    [new_monster.mymod_drake]
+    donor = 6
+    basic_effect = 172
+    effect_skin = "greendragon_green"
+
+The log says `[mods] effect skin "greendragon_green" ("GreenDragon"): 1 texture(s), tint 90 255 140 255, hue 0; used by 1 monster(s): 67`.
+With the Developer tab's "Effect modules" trace (`PORT_TRACE_EFFECTS=1`) every effect start names its monster and skin
+(`... start slot 3 b172 (b172) ... monster 67 (module made for another model), skin greendragon_green`) and every module lists the
+battle effect textures it uses once (`b172 uses battle effect texture 45 (replaced by the skin)`): that is how to find the numbers to
+replace. Blue-Eyes White Dragon's funnel (b000, b172, b173) uses textures 1, 2, 36, 37, 40, 45 and 49.
+
+## The entries
+
+**`basic_effect = <n>`** in `[monster.N]` or `[new_monster.<key>]`: the monster's basic attack plays module `b<n>` of
+`effect/B_MODULE.MRG` (0..182; on the console monster *n*'s basic attack is always module *n*). 183..186 are accepted (the dump writes them
+for the four model-only monsters) but hold no module. Without the entry a retail monster keeps its own module and a new monster uses its
+donor's (also when a mod changed the donor's). On the PC a module that is not decompiled yet plays nothing and the hit lands at once
+(`port/docs/effects.md`); `--dump-data` lists every monster's `basic_effect`.
+
+**`fx_module = <n>`** (stage 2, unchanged meaning): the special attack's module, `z<n>` of `effect/Z_MODULE.MRG`. Stage 3b checks the
+number: only the 50 slots that hold a module (8, 9, 10, 20, 30, 34, 37, 39, 42, 47, 48, 61, 64, 68, 69, 71, 75, 88, 94, 97, 98, 110,
+111, 121, 132, 149, 150, 151, 154, 162, 163, 164, 168, 171, 175, 180, 181, 182, 257, 261, 267, 269, 270, 271, 273, 276, 278, 298, 299,
+310), 4095 (no special attack) or a value the retail tables use (skill card 50, Electro-Whip, names slot 306, which is empty on the disc)
+are accepted. The same check applies to `[skill.N] fx_module`. A new monster takes `fx_module` like any member.
+
+**`[effect_skin.<name>]`**: a skin, named like a new monster's key (1 to 47 letters, digits, `_`, `-`; start it with your mod's name).
+
+| Entry | Value | Meaning |
+|---|---|---|
+| `texture.<n>` | a PNG inside the mod's folder | replaces image *n* (0..65) of the battle effect texture set (`Texture/EFFECT.MRG`, the only textures the effect modules use) while an effect with the skin runs. Width and height are powers of two from 4 to 1024 (they need not match the original's: the effects address textures from 0 to 1); any PNG colour type, the alpha channel is used. The replaced texture's wrap modes are kept |
+| `tint` | `[r, g, b]` or `[r, g, b, a]`, 0..255 | multiplies every colour the effect draws (vertex colours of its prims, the colours of a target model's afterimage); 255 leaves a channel as it is |
+| `hue` | degrees, -180..180 | rotates the hue of those colours (before the tint). Colours that are grey (white glows) have no hue to rotate: give them a tint, or a texture of your own |
+| `tint_screen` | `true` / `false` (default `true`) | whether the prims that draw a copy of the screen (screen flashes, distortion bands) are tinted too |
+| `basic`, `special` | `true` / `false` (default `true`) | whether the skin applies to the monster's basic attack and to its special attack |
+
+**`effect_skin = "<name>"`** in `[monster.N]` or `[new_monster.<key>]`: the monster's attack effects use the skin; `""` takes a skin away (a
+later mod can do that). Several monsters can share a skin. A name that no installed mod defines is said in the log and leaves the monster
+without a skin. A new monster does not inherit its donor's skin.
+
+Everything is checked when the mod is scanned, with the file and line of a refused entry: the skin name, a texture number outside 0..65 or
+missing, a path that is empty, absolute, leaves the mod's folder or does not exist, a file larger than 8 MB, a file that is not a PNG or
+does not decode, sides that are not powers of two from 4 to 1024, a tint that is not three or four integers 0..255, a hue outside
+-180..180, a flag that is not `true` or `false`, a `basic_effect` past 186, an `fx_module` that names no module. The pictures are
+decoded at scan time, so installing the mods reads nothing.
+
+**Several mods.** As everywhere: a later mod's entry replaces an earlier one's for the same member (`effect_skin.<name>.tint`,
+`effect_skin.<name>.texture.45`, `monster.67.effect_skin`), and the Mods tab lists the conflict. So a later mod can change one texture of
+an earlier mod's skin, or point a monster at its own skin.
+
+## What a skin changes, and what it does not
+
+* **Which effects.** An effect is the monster's when the battle starts it for that monster's attack: the acting monster's basic attack
+  (kind 0, its `basic_effect` module) or special attack (kind 1, its `fx_module`). The port finds the monster from the battle's acting
+  monster (`BattleState.acting_latch`) and the module that starts (`port_fx_skin_effect_start`). Skill cards start their own module:
+  they get no skin, unless the card's module happens to be the acting monster's special attack module too. Keying skills by the card
+  would be cheap (the card in use is `BattleState.skill_slot` of the acting monster), but nothing asks for it yet.
+* **Textures.** Only the battle effect set (`fn_8008FC84(4, 0, n)`): the effect prelude's texture lookup asks the skin while the module
+  runs. A texture the effect fetched once at its start is the skin's for the whole effect, as it should be. Render textures (screen
+  copies, model captures) are not textures of the set.
+* **Colours.** Every prim the module submits while it runs (its start call and every tick) is tinted **in its copy in the prim buffer**,
+  never in the module's own record (which the effect code reuses for the next prim); a prim it draws at once (`fn_800A0C3C`) is drawn
+  from a tinted copy. So other effects, the HUD and the models are never touched, and the skin ends with the effect. The colour of a
+  target model's afterimage (`fn_800ACDB8`, b057 and b061) is tinted too. The full-screen pass that the blur and flare families draw after a
+  screen grab (`fn_8009FE20`: black with alpha 0, a clear) is left alone; tinting black changes nothing. What a texture itself looks like changes only with a picture of your own:
+  the tint multiplies the vertex colour, and the game's TEV stages multiply that with the texture.
+* **Not changed:** model flashes made through HSD (the monsters' own materials), lights the effect adds to the scene (their colour comes
+  from module data), sounds, timing, damage. A size scale of the effect is not offered: the modules place most of what they draw in world
+  space (orbs, helices, guide lines) and only some parts through the aim matrix (`fn_800A27F8`), so scaling the matrix would pull those parts
+  away from the rest; a scale that is right would need every world-space point moved around the source, which no single hook sees.
+
+**A module on another model.** A basic-attack module was made for one monster's model: it gives attachment points the joint numbers of
+that model (`fn_800ACEB0`) and reads them back (`fn_800ACE40`). On another model a joint may not exist; the game's own functions already
+refuse it (the point then reads as missing and the module keeps its last position, as on the console), so nothing crashes, but the effect
+may start from the wrong place. The trace says which point a module did not get (`b172 asks for attachment point 0 (joint 1) and gets
+none ...`); a module can also ask before the model's update has filled the point in (b172 does at its first tick), so one such line at
+an effect's start is normal. Choose a donor or a
+`basic_effect` whose model is built like the monster's.
+
+## For an effect composer
+
+The skin layer is the place a later effect composer (timeline effects from the effect library) plugs into: `port_fx_skin_define` /
+`_set_texture` / `_set_tint` / `_set_hue` / `_set_flag` define a skin from code, `port_fx_skin_assign` gives it to a monster,
+`port_fx_skin_effect_start` and `port_fx_skin_enter/_leave` mark the calls of an effect, and `port_fx_skin_current` says what is current.
+
+## Making a test skin
+
+`make_test_mod.py --disc <iso> --out <mods dir> fxskin [--monster N]` writes four mods from the user's disc (never commit the output):
+`FxSkinTest` (monster N, default 67, attacks with b172 in a green skin: texture 45 recoloured green with stripes, tint `[90, 255, 140]`),
+`FxModuleOnly` (the same module, no skin), `FxSkinNoop` (a red skin and a module choice for monster 150, which is not in the battle
+demo) and `FxSkinNewMon` (the stage 3 test drake with b172 and the green skin; install it with `newmonster`). `fxskin --texture 45 --png
+out.png` writes one texture of the set as a PNG to start a picture from (the decoder handles the set's CMPR, IA8 and IA4 images).

@@ -498,11 +498,19 @@ const char* port_fx_current_module(void)
     return g_cur_slot >= 0 ? g_slot[g_cur_slot].module : "";
 }
 
+static int note_seen(const char* module, int what, int index, int joint, int ok);
+
 const void* port_fx_skin_texture(int kind, int sub, int index, const void* orig)
 {
     const TplDescriptor* o = (const TplDescriptor*)orig;
     SkinTex* t;
 
+    if (g_cur_slot >= 0 && kind == ASSET_EFFECT && sub == 0 && port_debug(PORT_DBG_TRACE_EFFECTS) >= 1 &&
+        !note_seen(port_fx_current_module(), 2, index, 0, 1)) {
+        /* which battle effect textures a module uses: the numbers a skin's texture.<n> replaces */
+        printf("[effects] f%d %s uses battle effect texture %d%s\n", g_port_game_frame, port_fx_current_module(), index,
+               g_cur_skin >= 0 && index >= 0 && index < PORT_FX_SKIN_TEX_COUNT && g_skins[g_cur_skin].tex[index] != NULL ? " (replaced by the skin)" : "");
+    }
     if (g_cur_skin < 0 || kind != ASSET_EFFECT || sub != 0 || index < 0 || index >= PORT_FX_SKIN_TEX_COUNT) {
         return orig;
     }
@@ -725,8 +733,8 @@ void port_fx_note_point(int index, int ok)
         joint = g_last_joint[g_cur_slot][index];
     }
     if (notes_wanted() && !note_seen(port_fx_current_module(), 1, index, joint, ok)) {
-        printf("[effects] f%d %s asks for attachment point %d (joint %d) of a model that does not have it (monster %d%s): the module gets no point\n",
+        printf("[effects] f%d %s asks for attachment point %d (joint %d) and gets none: the target has no model or no such joint (effect of monster %d%s)\n",
                g_port_game_frame, port_fx_current_module(), index, joint, g_slot[g_cur_slot].monster,
-               g_slot[g_cur_slot].foreign ? ", a module chosen for another model" : "");
+               g_slot[g_cur_slot].foreign ? ", a module made for another model" : "");
     }
 }

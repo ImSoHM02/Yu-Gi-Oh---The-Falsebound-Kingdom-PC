@@ -485,3 +485,26 @@ so no frame pairs up. What fixes the console's behaviour is its asm: `frsqrte` t
 **Tools** (main checkout, gitignored: `build/cw/worker_tools/beam/`): `camrun.py` / `camrun2.py` (a demo run with the gallery or `PORT_FX_FORCE_B`, aspect and frame rate), `grid.py`, `pair.py`, `gal_pairs.py` (sheets), `gal_diff.py` (pixel noise floor), `impl_scan.py` (implicit declarations in every module),
 `uses_frsqrte.py` (modules that reference `__frsqrte`), `sqrt_users.py`, `cmp_objs.py` (GameCube objects of two build trees), `selftest.py`. New: `PORT_FX_GALLERY_AFTER=<n>` (when the gallery starts its first module; 66 is the console cave's tick 60).
 Review sheets: `%LOCALAPPDATA%/Temp/ps/fbkbeam_review/` (game content, not committed).
+
+## Effect skins and what a module asks of the models (2026-10-16, mods stage 3b)
+
+Mods can now choose a monster's basic-attack module (`basic_effect`) and give its attack effects a skin (textures of the battle effect
+set replaced, colours tinted): `port/docs/mods.md`, "Mods, stage 3b". The pieces on this side:
+
+* `fn_800A8BA8` asks `port_fx_skin_effect_start` which battle monster the effect is for (the acting monster whose basic-attack or
+  special-attack module is the one starting) and makes the slot's skin current around the start call and every tick
+  (`port_fx_skin_enter`/`_leave`); `fn_800A8A7C` forgets it. The `PORT_TRACE_EFFECTS` start line names the monster and the skin.
+* The prelude's texture lookup (`port_fx_tex_lookup`) passes the game's descriptor through `port_fx_skin_texture`, which answers the
+  skin's picture (a host-layout `TplDescriptor` over a GX RGBA8 image) for a replaced image; the handle table treats it like any other
+  texture. Outside a skinned effect it returns the game's descriptor, so nothing changes.
+* `gxstate_host.c` tints the copy of every prim the module submits (`fn_800A0BE4`, `fn_800A0A5C`) and draws an immediate prim
+  (`fn_800A0C3C`) from a tinted copy, while a tinted skin is current.
+* The prelude also wraps `fn_800ACE40` (read an attachment point), `fn_800ACEB0` and `fn_80095844` (give a point a joint) and
+  `fn_800ACDB8` (a target model's afterimage, whose two colours a skin tints). The first three only note what happened: with
+  `PORT_TRACE_EFFECTS=1`, or whenever the module runs on a model it was not made for (a `basic_effect` choice, a new monster), one line per
+  module, point and joint: `b067 sets attachment point 0 to joint 86 of monster 67`, `b172 asks for attachment point 0 (joint 1) and gets
+  none: ...`. The game's own functions already refuse a joint the model lacks (`fn_80095694` checks `joint_count`; the point stays
+  missing), so a module on a foreign model cannot crash through them. With the trace on, every module also lists the battle effect
+  textures it uses (`b172 uses battle effect texture 45`).
+
+Self test: `port_selftest_fxskin.c` (pictures, the format and its refusals, install, keying, remap, tint through `fn_800A0BE4`).
