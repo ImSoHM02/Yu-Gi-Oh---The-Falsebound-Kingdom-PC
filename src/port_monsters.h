@@ -81,6 +81,11 @@ uint64_t port_monsters_key_hash(const char* key);
 /* One line per defined new monster, for the log. */
 void port_monsters_log(void);
 
+/* After the set of new monsters changed while the game runs (the Mods tab's Apply now): the formations and rankings of the live game
+ * data that name a new id nobody defines any more are emptied, as a load does (port_save_image_in), so no army slot is built for a
+ * monster without a definition. Returns the number of entries emptied. */
+int port_monsters_sanitize_game(void);
+
 #ifdef __cplusplus
 }
 #endif

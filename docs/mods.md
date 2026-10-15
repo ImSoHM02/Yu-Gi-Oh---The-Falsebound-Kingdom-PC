@@ -634,6 +634,10 @@ animations, joints and attachment points are the model's: a donor's basic-attack
 effect at the joints of the other model, which may look odd. Give a monster with its own model a donor whose model is built the same
 way, or expect the attack effect to be placed differently.
 
+**Apply now** (the Mods tab) defines the new monsters of the new set at once; formation slots and ranking entries of the running game
+that name a new monster no installed mod defines any more are emptied (a log line says how many), as a load does. A menu that is open
+keeps the list it built; restarting is the safe way to add or remove monster mods.
+
 **In the game.** The monster grid of the card menu lists every roster monster that exists (177 retail plus the new ones), sorted by the
 current sort key, so it may scroll one or more rows further than before; the last row can have empty cells. Battles, the map, the unit
 info windows, the ranking and the popups ("... has joined your army!") use the monster's texts and definition.
@@ -690,7 +694,7 @@ file, scratch mods folders under `<scratch>/newmon/` (test mods made by `make_te
 
 | Check | Result |
 |---|---|
-| `--selftest` | **1,371 PASS, 0 failures** (1,307 before; `port_selftest_monsters.c` adds 64: the id tests on PC, the getters and card numbers with and without mods, the scan's refusals, the id plan in two orders, the definition copy and the mods' changes, the texts after the bank, the art donor, the own records through the record layer, the save hooks for the same mods, a moved monster, a missing mod, a damaged file, an unknown version and a version 1 file) |
+| `--selftest` | **1,372 PASS, 0 failures** (1,374 with a copy of the user's `yugioh_fk.ini`; 1,307 before; `port_selftest_monsters.c` adds 65: the id tests on PC, the getters and card numbers with and without mods, the scan's refusals, the id plan in two orders, the definition copy and the mods' changes, the texts after the bank, the art donor, the own records through the record layer, the save hooks for the same mods, a moved monster, a missing mod, a damaged file, an unknown version and a version 1 file, and the emptying of live formation slots after Apply now) |
 | No mod: the challenge's Team Make Up, paced (`newmon_flows.py grid --paced`, 8 frames: marshal select, formation, grid, grid moved and far down, a monster picked, two detail pages) | **pixel-identical** to the build before stage 3 |
 | No mod: the battle demo, paced, `PORT_SEED=1`, game frames 1000..4200 (7 frames) | **pixel-identical** |
 | No mod: a save of the build before stage 3 (version 1) loaded by both builds, paced (load message, Team Make Up, formation) | **pixel-identical**; the new build logs the conversion |

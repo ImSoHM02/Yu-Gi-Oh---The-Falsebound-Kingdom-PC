@@ -320,9 +320,25 @@ static void test_mods(void)
     check(port_monsters_find("artful") == 0xBB && port_monsters_find("drake") == 0xBC && port_monsters_find("fixed") == 0xF0,
           "plan: with zart first its monster gets 0xBB and the drake the next id; the fixed id stays");
     check(port_mods_virtual_length("Model/MONSTER.MRG", 187 * 0x80000) == 0xBC * 0x80000, "own art: the record follows the monster to its new id");
-    /* a disabled mod's monsters are gone */
-    idx = port_mods_resolve(scan, "drake|later|bad|zart", "drake|bad|zart", 1);
-    port_mods_install(idx);
+    /* a disabled mod's monsters are gone, and the live formations that named them are emptied (Apply now) */
+    {
+        extern GameData lbl_801BCA80;
+        Formation keep = lbl_801BCA80.player.formation[9];
+        u8 rank_keep = lbl_801BCA80.ranking[4].monster[2].id;
+        int drake_now = port_monsters_find("drake");
+
+        lbl_801BCA80.player.formation[9].monster[0] = 7;
+        lbl_801BCA80.player.formation[9].monster[1] = (u8)drake_now;
+        lbl_801BCA80.player.formation[9].monster[2] = MONSTER_NONE;
+        lbl_801BCA80.ranking[4].monster[2].id = (u8)drake_now;
+        idx = port_mods_resolve(scan, "drake|later|bad|zart", "drake|bad|zart", 1);
+        port_mods_install(idx);
+        check(lbl_801BCA80.player.formation[9].monster[0] == 7 && lbl_801BCA80.player.formation[9].monster[1] == MONSTER_NONE &&
+                  lbl_801BCA80.player.formation[9].monster[2] == MONSTER_NONE && lbl_801BCA80.ranking[4].monster[2].id == 0xFF,
+              "install: a formation slot and a ranking entry of the live game that named a monster no mod defines any more are emptied");
+        lbl_801BCA80.player.formation[9] = keep;
+        lbl_801BCA80.ranking[4].monster[2].id = rank_keep;
+    }
     check(port_monsters_count() == 0 && port_monsters_find("drake") < 0 && roster_count() == ROSTER_COUNT && fn_800A58D4(0xBB) == NULL &&
               fn_800A5580(0xBB) == 9999,
           "install: with the defining mods disabled no new monster is left, and the tables are the retail ones again");

@@ -333,6 +333,41 @@ void port_monsters_log(void)
     }
 }
 
+/* ---- the live game data -------------------------------------------------------------------------------------------- */
+
+extern GameData lbl_801BCA80;
+
+int port_monsters_sanitize_game(void)
+{
+    GameData* g = &lbl_801BCA80;
+    int f, k, n = 0;
+
+    for (f = 0; f < MARSHAL_SLOTS; f++) {
+        for (k = 0; k < ARMY_MONSTERS; k++) {
+            if (is_new_id(g->player.formation[f].monster[k]) && mon(g->player.formation[f].monster[k]) == NULL) {
+                g->player.formation[f].monster[k] = MONSTER_NONE;
+                n++;
+            }
+            if (is_new_id(g->opponent.formation[f].monster[k]) && mon(g->opponent.formation[f].monster[k]) == NULL) {
+                g->opponent.formation[f].monster[k] = MONSTER_NONE;
+                n++;
+            }
+        }
+    }
+    for (f = 0; f < RANK_ENTRIES; f++) {
+        for (k = 0; k < ARMY_MONSTERS; k++) {
+            if (is_new_id(g->ranking[f].monster[k].id) && mon(g->ranking[f].monster[k].id) == NULL) {
+                g->ranking[f].monster[k].id = 0xFF;
+                n++;
+            }
+        }
+    }
+    if (n > 0) {
+        printf("[mods] %d formation or ranking entr%s named a new monster that no installed mod defines; emptied\n", n, n == 1 ? "y" : "ies");
+    }
+    return n;
+}
+
 /* ---- saves (src/game/save.c, PC save version 2) --------------------------------------------------------------------- */
 
 /*

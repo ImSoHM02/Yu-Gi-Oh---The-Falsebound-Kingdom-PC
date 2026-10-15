@@ -745,6 +745,7 @@ void port_dataset_install(const PortDataSet* s)
     g_live = s;
     (void)text_failed;
     port_monsters_log();
+    port_monsters_sanitize_game(); /* Apply now: no formation keeps an id that lost its definition */
 }
 
 int port_dataset_live_has(const char* key)
