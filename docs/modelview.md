@@ -32,6 +32,10 @@ state); the viewer never touches a memory card. The disc is checked: game id `GY
 | `--export-textures <dir>` | every TPL file of the disc and every model's textures as PNG |
 | `--screenshot <png> --select S` | draw the entry once and save the window as PNG, then exit; `--screenshot-dir <dir> --shot-ids a,b,..` one PNG per monster |
 | `--shot-yaw/--shot-pitch/--shot-set/--shot-frame/--shot-no-grid/--shot-ui/--follow` | camera, pose, grid, panel and follow-the-pose camera for screenshots |
+| `--import <gltf> --donor <id> --import-out <dat>` | model import onto a donor's skeleton and animations (`port/modelview/IMPORT.md`); `--tex-format`, `--keep-matanim`; with `--screenshot` the result is drawn |
+| `--override <id>=<file.dat>` | show this archive for monster `<id>` instead of the disc's (repeatable) |
+| `--roundtrip <ids\|all>`, `--roundtrip-groups g,g` | archive writer test: write back byte for byte, and with every block moved (no window) |
+| `--arcdump <sel>` | joints, DObjs, PObjs, vertex formats and envelopes of an archive as the importer sees them |
 
 The screenshot is the window as the compositor shows it (PrintWindow, the same capture as `yugioh_fk --shot`); a capture the compositor
 has not updated yet is one flat colour and is repeated up to six times.
@@ -151,5 +155,6 @@ animation each. Nothing in the game starts them (`docs/new-monsters.md`); the vi
 * A batch "export everything" (monsters, scenes, scenery, textures, pictures) with an index file (names, ids, card numbers, animation lengths).
 * Wireframe and normals views; per-scene lighting presets taken from the game's tables; a mask editor for the 256-bit PObj visibility mask the game uses to hide parts.
 * Name the animation sets once their uses are catalogued (the cue tables `docs/game-engine.md` 6.4 give the `anim` id of each cue).
-* Model importer (glTF back into an HSD archive) for new monsters (`docs/new-monsters.md`); the exporter's node/mesh/material layout is what an importer would invert.
+* Model importer: **stage 1 done 2026-10-15** (`port/modelview/IMPORT.md`: import onto a donor, the archive writer, the disc patcher `fk_isotool`).
+  The exporter could write an image once when several descriptors share texel data (the title Obelisk exports seven identical PNGs).
 * A Dear ImGui "texture atlas" mode that shows the UV layout over a model's textures; HD texture packs by texture hash (`port/docs/tool-ideas.md`).

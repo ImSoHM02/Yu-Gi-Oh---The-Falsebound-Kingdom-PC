@@ -767,7 +767,26 @@ static int write_patched(Disc* d, Job* j, const char* out_path)
 
     memcpy(fst, d->fst, d->fst_size);
     /* free area: after the system files (boot, bi2, apploader, main.dol, FST), before the lowest file */
-    free_lo = (uint64_t)d->fst_off + d->fst_size;
+    free_lo = (uint64_t)d->fst_off + be32(d->boot + 0x42C); /* the FST's maximum size */
+    {
+        /* never below the end of main.dol (its sections from the header) */
+        uint8_t hdr[0x100];
+        uint64_t dol_end = d->dol_off;
+        int k;
+
+        if (disc_read(d, d->dol_off, hdr, sizeof(hdr))) {
+            for (k = 0; k < 18; k++) {
+                uint64_t e = (uint64_t)d->dol_off + be32(hdr + k * 4) + be32(hdr + 0x90 + k * 4);
+
+                if (e > dol_end) {
+                    dol_end = e;
+                }
+            }
+        }
+        if (dol_end > free_lo) {
+            free_lo = dol_end;
+        }
+    }
     for (i = 0; i < d->n_files; i++) {
         if (d->files[i].off < free_hi) {
             free_hi = d->files[i].off;
