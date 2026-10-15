@@ -832,7 +832,31 @@ The skin layer is the place a later effect composer (timeline effects from the e
 ## Making a test skin
 
 `make_test_mod.py --disc <iso> --out <mods dir> fxskin [--monster N]` writes four mods from the user's disc (never commit the output):
-`FxSkinTest` (monster N, default 67, attacks with b172 in a green skin: texture 45 recoloured green with stripes, tint `[90, 255, 140]`),
+`FxSkinTest` (monster N, default 54, Celtic Guardian, which attacks at game frame 1980 of the battle demo with `PORT_SEED=5` and `--movie-file none`, attacks with b172 in a green skin: texture 45 recoloured green with stripes, tint `[90, 255, 140]`),
 `FxModuleOnly` (the same module, no skin), `FxSkinNoop` (a red skin and a module choice for monster 150, which is not in the battle
 demo) and `FxSkinNewMon` (the stage 3 test drake with b172 and the green skin; install it with `newmonster`). `fxskin --texture 45 --png
 out.png` writes one texture of the set as a PNG to start a picture from (the decoder handles the set's CMPR, IA8 and IA4 images).
+
+## Verification (2026-10-16)
+
+Build `<scratch>/fbkfx` (x64, clang-cl). Every run windowed and muted on the second monitor (`PORT_WINDOW_POS=2080,100`), with a scratch card
+folder and settings file under `<scratch>/fxskin/`; test mods made by `make_test_mod.py fxskin` and `newmonster` (never committed).
+
+| Check | Result |
+|---|---|
+| `--selftest` | **1,412 PASS, 0 failures** (the stage 3 base had 1,372; `port_selftest_fxskin.c` adds the pictures (RGBA8 tiles, PNG round trip, refusals), the format and every refusal listed above, install (skins, references, a missing skin, `basic_effect` for retail and new monsters, a new monster following its donor's changed module), keying (outside a battle, the acting monster's basic and special attack, `special = false`, nobody acting, a new monster), the texture remap and the tint (rectangle, per-vertex prim, screen copy, command, through `fn_800A0BE4`, alpha)). The stage 2 bit-field test now sets `fx_module = 298` (it set 2000, which no longer passes the module check) |
+| GameCube build | `233 files OK`, `main.dol: OK`; all 486 objects byte-identical to the build before the lane |
+| No mods: battle demo `PORT_SEED=5`, `--movie-file none`, paced, 11 shots from game frame 1000 to 2400 (the first attack of monster 54 at 1980) | **pixel-identical** to the build before the lane (same PNG files) |
+| A mod with a skin and a module choice for a monster that is not in that battle (`FxSkinNoop`) | **pixel-identical** |
+| `[monster.54] basic_effect = 172` (`FxModuleOnly`) | monster 54 (Celtic Guardian) attacks with Blue-Eyes White Dragon's funnel instead of its own b054: the motes and glow around it, the blue burst on the target, the shell and the beam |
+| The same with the green skin (`FxSkinTest`) | the motes draw the green striped texture 45, the glows, the burst ring and the shell are tinted; the trace says `b172 uses battle effect texture 45 (replaced by the skin)` and the start line names the monster and the skin |
+| Challenge mode, the stage 3 test drake (`NewMonTest` + `FxSkinNewMon`: `basic_effect = 172` and the skin) | the drake fights in the challenge's first battle; both of its basic attacks start b172 with `monster 187 (module made for another model), skin fxskinnewmon_green`; the funnel plays on the Red-Eyes model with green motes and tinted glows (the model shells the funnel draws are tinted too); no attachment point missing |
+
+Review pictures (game content, not committed): `%LOCALAPPDATA%/Temp/ps/reference/effect_skin_review/` (`sheet_demo_seed5_base_module_skin.png`:
+five frames, columns own module / b172 / b172 with the skin; two crops; `frames_seed5/` all runs; `challenge/` the drake's two attacks).
+
+**Not verified:** clicks in the Mods tab (the skins show as data edits there; no new UI), Apply now while a skinned effect runs (the slot's
+skin is decided at the effect's start, so a running effect keeps the old one; a skin's pictures are never freed, so nothing dangles), frame
+generation above 30 fps with a skin (the tint is in the prim colours, so the replayed stream carries it; not looked at), skill cards
+(unskinned by design), every one of the 183 modules on a foreign model (only b172 on Celtic Guardian and on the Red-Eyes model), a
+Linux/macOS build (`port_png` needs Aurora's PNG target; without it pictures are refused with "this build reads no PNG files").

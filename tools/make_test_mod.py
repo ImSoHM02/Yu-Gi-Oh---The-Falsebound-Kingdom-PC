@@ -21,7 +21,7 @@ compressed image (rvz) is not supported: extract its files with the usual tools 
   make_test_mod.py --disc <iso> --out <mods dir> newmonster --script   # ... and y01.lsc gives it at the start of Yugi's story
   make_test_mod.py --disc <iso> --out <mods dir> newmonster --own-art  # ... with its own model and picture (copies of monster 4's records)
   make_test_mod.py --out <mods dir> newmonster_first              # stage 3: a mod that loads first and defines another monster (its ids shift)
-  make_test_mod.py --disc <iso> --out <mods dir> fxskin           # stage 3b: effect skins (see cmd_fxskin; --monster N picks the monster, default 67)
+  make_test_mod.py --disc <iso> --out <mods dir> fxskin           # stage 3b: effect skins (see cmd_fxskin; --monster N picks the monster, default 54)
   make_test_mod.py --disc <iso> --out <mods dir> fxskin --texture 45 --png <file>   # ... or just write battle effect texture 45 as a PNG
 
 Record numbers are the table indices of port/docs/mods.md (the monster id for MONSTER.MRG and PICTURE.MRG).
@@ -525,8 +525,8 @@ def main():
                                        "newmonster", "newmonster_first", "fxskin"])
     ap.add_argument("--script", action="store_true", help="newmonster: y01.lsc gives the new monster at the start of Yugi's story (needs --disc)")
     ap.add_argument("--own-art", action="store_true", help="newmonster: its own model and picture (copies of monster 4's; needs --disc)")
-    ap.add_argument("--monster", type=lambda s: int(s, 0), default=67, help="fxskin: the monster that gets the module and the skin (67 attacks first in the "
-                    "battle demo of PORT_SEED=5)")
+    ap.add_argument("--monster", type=lambda s: int(s, 0), default=54, help="fxskin: the monster that gets the module and the skin (54, Celtic Guardian, attacks at game frame 1980 in the "
+                    "battle demo of PORT_SEED=5 with --movie-file none)")
     ap.add_argument("--texture", type=int, help="fxskin: only write battle effect texture N as a PNG (to --png)")
     ap.add_argument("--png", help="fxskin --texture: the PNG file to write")
     ap.add_argument("--from", dest="src", type=lambda s: int(s, 0), default=1)
