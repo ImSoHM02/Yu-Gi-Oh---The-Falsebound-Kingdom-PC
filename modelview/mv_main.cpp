@@ -48,12 +48,12 @@ void log_cb(AuroraLogLevel level, const char* module, const char* message, unsig
 struct Options {
     std::string disc, out_dir, user_dir, screenshot, shot_dir, select, shot_ids, export_all, export_textures_dir, dump_text;
     int win_x = -1, win_y = -1, win_w = 1280, win_h = 720;
-    bool list = false, verify = true, anim = true, shot_ui = false, export_ids_set = false, shot_grid = true;
+    bool list = false, verify = true, anim = true, shot_ui = false, export_ids_set = false, shot_grid = true, follow = false;
     int fps = 30;
     float shot_yaw = 0.55f, shot_pitch = 0.18f;
     int shot_set = -1;
     float shot_frame = 0;
-    std::string export_ids;
+    std::string export_ids, info_ids, export_groups;
 };
 
 struct App {
@@ -76,6 +76,7 @@ struct App {
     std::vector<MvImage> tpl_imgs;
     char out_dir[512] = "";
     bool export_anim = true;
+    bool follow = false; /* the camera follows the posed model */
     char export_msg[400] = "";
     float panel_w = 360.0f;
 };
@@ -104,6 +105,25 @@ void reset_camera(App& a)
     a.view.dist = r * 2.6f;
     a.view.yaw = a.opt.shot_yaw;
     a.view.pitch = a.opt.shot_pitch;
+}
+
+/* File name stem of an exported entry: monster_042, scene_07, battle06_03, local12_00. */
+void entry_base(const MvEntry& e, char* base, size_t n)
+{
+    switch (e.group) {
+    case 0:
+        std::snprintf(base, n, "monster_%03d", e.id);
+        break;
+    case 1:
+        std::snprintf(base, n, "scene_%02d", e.id);
+        break;
+    case 2:
+        std::snprintf(base, n, "battle%02d_%02d", e.id / 100, e.id % 100);
+        break;
+    default:
+        std::snprintf(base, n, "local%02d_%02d", e.id / 100, e.id % 100);
+        break;
+    }
 }
 
 void free_tpl_view(App& a)
@@ -198,7 +218,7 @@ void export_selected(App& a, const char* dir)
     char err[200] = "";
     const MvEntry* e = mv_model_entry(a.model);
 
-    std::snprintf(base, sizeof(base), "%s_%03d", e->group == 0 ? "monster" : (e->group == 1 ? "scene" : "scenery"), e->id);
+    entry_base(*e, base, sizeof(base));
     o.animations = a.export_anim;
     o.bake_fps = a.opt.fps;
     if (mv_export_gltf(a.model, dir, base, &o, &st, err, sizeof(err)) == 0) {
@@ -320,7 +340,7 @@ void draw_ui(App& a)
             char base[64];
             const MvEntry* e = mv_model_entry(a.model);
 
-            std::snprintf(base, sizeof(base), "%s_%03d", e->group == 0 ? "monster" : (e->group == 1 ? "scene" : "scenery"), e->id);
+            entry_base(*e, base, sizeof(base));
             int n = mv_export_textures(a.model, a.out_dir, base);
             std::snprintf(a.export_msg, sizeof(a.export_msg), "Wrote %d texture(s) to %s", n, a.out_dir);
         }
@@ -364,6 +384,7 @@ void draw_ui(App& a)
     ImGui::ColorEdit3("Background", a.view.bg, ImGuiColorEditFlags_NoInputs);
     ImGui::SetNextItemWidth(-1);
     ImGui::SliderFloat("##fov", &a.view.fov_deg, 10.0f, 90.0f, "field of view %.0f");
+    ImGui::Checkbox("Follow the animation", &a.follow);
     if (ImGui::Button("Reset camera")) {
         reset_camera(a);
     }
@@ -454,6 +475,72 @@ std::vector<int> parse_ids(const std::string& list)
     return v;
 }
 
+/* Is every pixel of a PNG written by port_screenshot_png (stored deflate blocks, 8-bit RGB) the same colour? A window capture that the
+ * compositor has not updated yet is one flat colour. */
+bool png_uniform(const char* path)
+{
+    FILE* f = std::fopen(path, "rb");
+    std::vector<uint8_t> d;
+    size_t pos = 8;
+    uint32_t width = 0;
+    std::vector<uint8_t> idat;
+
+    if (f == nullptr) {
+        return false;
+    }
+    {
+        uint8_t buf[65536];
+        size_t n;
+
+        while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+            d.insert(d.end(), buf, buf + n);
+        }
+        std::fclose(f);
+    }
+    while (pos + 12 <= d.size()) {
+        uint32_t len = (uint32_t)d[pos] << 24 | (uint32_t)d[pos + 1] << 16 | (uint32_t)d[pos + 2] << 8 | d[pos + 3];
+
+        if (std::memcmp(&d[pos + 4], "IHDR", 4) == 0) {
+            width = (uint32_t)d[pos + 8] << 24 | (uint32_t)d[pos + 9] << 16 | (uint32_t)d[pos + 10] << 8 | d[pos + 11];
+        } else if (std::memcmp(&d[pos + 4], "IDAT", 4) == 0 && pos + 8 + len <= d.size()) {
+            idat.insert(idat.end(), d.begin() + (long)pos + 8, d.begin() + (long)pos + 8 + len);
+        }
+        pos += 12 + len;
+    }
+    if (idat.size() < 8 || width == 0) {
+        return false;
+    }
+    {
+        /* raw = rows of (filter byte + width * 3 bytes), inside stored blocks: header byte, LEN, NLEN */
+        std::vector<uint8_t> raw;
+        size_t p = 2;
+
+        while (p + 5 <= idat.size()) {
+            size_t n = idat[p + 1] | (size_t)idat[p + 2] << 8;
+
+            if (p + 5 + n > idat.size()) {
+                break;
+            }
+            raw.insert(raw.end(), idat.begin() + (long)p + 5, idat.begin() + (long)p + 5 + (long)n);
+            if (idat[p] & 1) {
+                break;
+            }
+            p += 5 + n;
+        }
+        size_t row = (size_t)width * 3 + 1;
+
+        if (raw.size() < row + 4) {
+            return false;
+        }
+        for (size_t i = 0; i < raw.size(); i++) {
+            if (i % row != 0 && raw[i] != raw[1 + (i - 1) % 3]) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -484,27 +571,32 @@ int main(int argc, char* argv[])
         else if (s == "--select") next(o.select);
         else if (s == "--export-all") next(o.export_all);
         else if (s == "--export-ids") next(o.export_ids);
+        else if (s == "--export-groups") next(o.export_groups);
         else if (s == "--export-textures") next(o.export_textures_dir);
         else if (s == "--list") o.list = true;
         else if (s == "--no-verify") o.verify = false;
         else if (s == "--no-anim") o.anim = false;
         else if (s == "--shot-ui") o.shot_ui = true;
         else if (s == "--shot-no-grid") o.shot_grid = false;
+        else if (s == "--follow") o.follow = true;
         else if (s == "--fps" && i + 1 < argc) o.fps = std::max(1, std::atoi(argv[++i]));
         else if (s == "--shot-yaw" && i + 1 < argc) o.shot_yaw = (float)std::atof(argv[++i]);
         else if (s == "--shot-pitch" && i + 1 < argc) o.shot_pitch = (float)std::atof(argv[++i]);
         else if (s == "--shot-set" && i + 1 < argc) o.shot_set = std::atoi(argv[++i]);
         else if (s == "--shot-frame" && i + 1 < argc) o.shot_frame = (float)std::atof(argv[++i]);
         else if (s == "--text" && i + 1 < argc) o.dump_text = argv[++i];
+        else if (s == "--info" && i + 1 < argc) o.info_ids = argv[++i];
         else if (s == "--window-pos" && i + 1 < argc) std::sscanf(argv[++i], "%d,%d", &o.win_x, &o.win_y);
         else if (s == "--window" && i + 1 < argc) std::sscanf(argv[++i], "%dx%d", &o.win_w, &o.win_h);
         else if (s == "--help" || s == "-h") {
             std::printf("fk_modelview --disc <iso> [--window-pos X,Y] [--window WxH] [--user-dir D] [--out D]\n"
                         "  --list                       print the catalogue\n"
                         "  --text <id>                  print a message of the text bank\n"
+                        "  --info <id,id,..>            print what the monster archives hold (no window)\n"
                         "  --select <monster:ID>        open an entry at start (ID may be 0x..)\n"
                         "  --export-all <dir>           export every monster to glTF (+ PNG textures), then exit\n"
-                        "  --export-ids <a,b,..>        with --export-all: only these monster ids\n"
+                        "  --export-ids <a,b,..>        with --export-all: only these ids\n"
+                        "  --export-groups <g,g,..>     with --export-all: catalogue groups to export (0 monsters, 1 event scenes, 2 arena scenery, 3 stage scenery; default 0)\n"
                         "  --export-textures <dir>      export every TPL texture file and the textures of every model as PNG, then exit\n"
                         "  --no-anim, --fps N           glTF export without animations / baked at N samples per second\n"
                         "  --screenshot <png> --select S   draw the entry once and save the window as PNG, then exit\n"
@@ -544,6 +636,39 @@ int main(int argc, char* argv[])
         for (int i = 0; i < a.cat->n; i++) {
             std::printf("%4d  [%s]  %s  (%s +0x%X, %u bytes)\n", i, a.cat->group_name[a.cat->e[i].group], a.cat->e[i].label, a.cat->e[i].path,
                         (unsigned)a.cat->e[i].offset, (unsigned)a.cat->e[i].size);
+        }
+        return 0;
+    }
+
+    if (!o.info_ids.empty()) { /* no window: what a model archive holds (the rest pose is the file's, without the game's IK solve) */
+        for (int id : parse_ids(o.info_ids)) {
+            int e = find_entry(a.cat, "monster:" + std::to_string(id));
+            char err2[200] = "";
+
+            if (e < 0) {
+                std::printf("%d: no such monster record\n", id);
+                continue;
+            }
+            MvModel* m = mv_model_load(a.disc, &a.cat->e[e], err2, sizeof(err2));
+
+            if (m == nullptr) {
+                std::printf("%s: cannot load: %s\n", a.cat->e[e].label, err2);
+                continue;
+            }
+            const MvModelInfo* in = mv_model_info(m);
+            int lens[MV_MAX_SETS];
+
+            mv_model_anim_lengths(m, lens);
+            std::printf("%s\n  archive %u bytes, %d model set(s), %d joints, %d DObjs, %d PObjs (%d envelope, %d shape-animated), %d MObjs, %d textures, camera %d, lights %d, fog %d\n  animation sets (frames):",
+                        a.cat->e[e].label, in->raw_size, in->n_sets, in->joints, in->dobjs, in->pobjs, in->envelope_pobjs, in->shape_pobjs, in->mobjs, in->textures,
+                        in->has_camera, in->n_lights, in->has_fog);
+            for (int i = 0; i < MV_MAX_SETS; i++) {
+                if (lens[i] > 0) {
+                    std::printf(" %d:%d", i, lens[i]);
+                }
+            }
+            std::printf("\n");
+            mv_model_free(m);
         }
         return 0;
     }
@@ -593,12 +718,13 @@ int main(int argc, char* argv[])
     a.view.yaw = 0.55f;
     std::snprintf(a.out_dir, sizeof(a.out_dir), "%s", o.out_dir.c_str());
     a.export_anim = o.anim;
+    a.follow = o.follow;
 
     /* batch work, one item per frame so the window stays alive */
     enum class Job { None, ExportAll, ExportTextures, Screenshots } job = Job::None;
     std::vector<int> job_items;
     size_t job_pos = 0;
-    int shot_wait = 0;
+    int shot_wait = 0, shot_tries = 0;
     int ok = 0, failed = 0;
     std::string job_dir;
 
@@ -606,8 +732,12 @@ int main(int argc, char* argv[])
         job = Job::ExportAll;
         job_dir = o.export_all;
         std::vector<int> ids = o.export_ids.empty() ? std::vector<int>() : parse_ids(o.export_ids);
+        std::vector<int> groups = o.export_groups.empty() ? std::vector<int>{ 0 } : parse_ids(o.export_groups);
         for (int i = 0; i < a.cat->n; i++) {
-            if (a.cat->e[i].group == 0 && (ids.empty() || std::find(ids.begin(), ids.end(), a.cat->e[i].id) != ids.end())) {
+            const MvEntry& en = a.cat->e[i];
+
+            if (en.kind == MV_KIND_MODEL && std::find(groups.begin(), groups.end(), en.group) != groups.end() &&
+                (ids.empty() || std::find(ids.begin(), ids.end(), en.id) != ids.end())) {
                 job_items.push_back(i);
             }
         }
@@ -694,7 +824,7 @@ int main(int argc, char* argv[])
                 if (job == Job::ExportAll) {
                     MvModel* m = mv_model_load(a.disc, &e, err2, sizeof(err2));
 
-                    std::snprintf(base, sizeof(base), "monster_%03d", e.id);
+                    entry_base(e, base, sizeof(base));
                     if (m == nullptr) {
                         std::printf("FAIL load %s: %s\n", e.label, err2);
                         failed++;
@@ -745,7 +875,7 @@ int main(int argc, char* argv[])
                     MvModel* m = mv_model_load(a.disc, &e, err2, sizeof(err2));
 
                     if (m != nullptr) {
-                        std::snprintf(base, sizeof(base), "%s_%03d", e.group == 0 ? "monster" : (e.group == 1 ? "scene" : "scenery"), e.id);
+                        entry_base(e, base, sizeof(base));
                         std::string sub = job_dir + "/model_textures";
                         ok += mv_export_textures(m, sub.c_str(), base);
                         mv_model_free(m);
@@ -781,16 +911,27 @@ int main(int argc, char* argv[])
                 } else {
                     std::snprintf(p, sizeof(p), "%s", o.screenshot.c_str());
                 }
-                if (port_screenshot_png(p)) {
-                    std::printf("OK   %s -> %s\n", e.label, p);
-                    std::printf("camera target %.4f %.4f %.4f dist %.4f yaw %.4f pitch %.4f fov %.2f viewport %dx%d\n", a.view.target[0], a.view.target[1], a.view.target[2],
-                                a.view.dist, a.view.yaw, a.view.pitch, a.view.fov_deg, a.view.vp_w, a.view.vp_h);
-                    ok++;
+                bool saved = port_screenshot_png(p) != 0;
+
+                if (saved && png_uniform(p) && shot_tries < 6) {
+                    shot_tries++; /* the compositor had not shown the picture yet (or nothing was drawn): wait and capture again */
+                    shot_wait = 15;
                 } else {
-                    std::printf("FAIL screenshot %s\n", e.label);
-                    failed++;
+                    if (saved) {
+                        if (shot_tries > 0) {
+                            std::printf("(captured after %d retries)\n", shot_tries);
+                        }
+                        std::printf("OK   %s -> %s\n", e.label, p);
+                        std::printf("camera target %.4f %.4f %.4f dist %.4f yaw %.4f pitch %.4f fov %.2f viewport %dx%d\n", a.view.target[0], a.view.target[1],
+                                    a.view.target[2], a.view.dist, a.view.yaw, a.view.pitch, a.view.fov_deg, a.view.vp_w, a.view.vp_h);
+                        ok++;
+                    } else {
+                        std::printf("FAIL screenshot %s\n", e.label);
+                        failed++;
+                    }
+                    shot_tries = 0;
+                    job_pos++;
                 }
-                job_pos++;
             }
             if (job_pos >= job_items.size() && shot_wait == 0) {
                 exit_code = failed != 0 ? 1 : 0;
@@ -813,6 +954,23 @@ int main(int argc, char* argv[])
                 mv_model_pose(a.model, a.anim_set, a.frame);
             } else {
                 mv_model_pose(a.model, -1, 0);
+            }
+            if (a.follow && a.anim_set >= 0) {
+                float bmin[3], bmax[3];
+
+                if (mv_model_pose_bounds(a.model, bmin, bmax)) {
+                    float dx = bmax[0] - bmin[0], dy = bmax[1] - bmin[1], dz = bmax[2] - bmin[2];
+                    float r = 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz);
+                    const MvModelInfo* in = mv_model_info(a.model);
+                    float rest = 0.5f * std::sqrt((in->bmax[0] - in->bmin[0]) * (in->bmax[0] - in->bmin[0]) + (in->bmax[1] - in->bmin[1]) * (in->bmax[1] - in->bmin[1]) +
+                                                  (in->bmax[2] - in->bmin[2]) * (in->bmax[2] - in->bmin[2]));
+
+                    r = std::max(r, rest * 0.6f); /* the joints are a loose box: never closer than 60% of the rest pose's size */
+                    for (int k = 0; k < 3; k++) {
+                        a.view.target[k] = (bmin[k] + bmax[k]) * 0.5f;
+                    }
+                    a.view.dist = std::max(1.0f, r * 2.6f);
+                }
             }
         }
 

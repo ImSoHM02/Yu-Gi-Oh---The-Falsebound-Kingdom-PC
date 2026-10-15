@@ -93,6 +93,8 @@ int mv_gfx_init(void);
 int mv_model_build(MvModel* m);
 /* Poses the model: animation set `set` (-1 = none, the rest pose of the file) at `frame`. */
 void mv_model_pose(MvModel* m, int set, float frame);
+/* Box around the joints of the current pose (their world positions; cheap, used by the follow camera). 0 when there is no pose yet. */
+int mv_model_pose_bounds(MvModel* m, float bmin[3], float bmax[3]);
 /* Draws the model with the view's camera. Call between aurora_begin_frame and aurora_end_frame. */
 void mv_model_draw(MvModel* m, const MvView* v);
 /* Draws a ground grid (no model needed). */

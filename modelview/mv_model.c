@@ -440,6 +440,43 @@ void mv_model_pose(MvModel* m, int set, float frame)
     HSD_JObjAnimAll(m->root);
 }
 
+int mv_model_pose_bounds(MvModel* m, float bmin[3], float bmax[3])
+{
+    int nodes = m->sc->n_nodes, i, k, any = 0;
+    float* world;
+    float* trs;
+
+    if (m->root == NULL || nodes == 0) {
+        return 0;
+    }
+    world = (float*)malloc((size_t)nodes * 16 * sizeof(float));
+    trs = (float*)malloc((size_t)nodes * 10 * sizeof(float));
+    mv_scene_pose(m->sc, m->root->child, trs, world);
+    for (k = 0; k < 3; k++) {
+        bmin[k] = 1e30f;
+        bmax[k] = -1e30f;
+    }
+    for (i = 0; i < nodes; i++) {
+        if (m->sc->nodes[i].dup) {
+            continue;
+        }
+        for (k = 0; k < 3; k++) {
+            float v = world[(size_t)i * 16 + 12 + (size_t)k];
+
+            if (v < bmin[k]) {
+                bmin[k] = v;
+            }
+            if (v > bmax[k]) {
+                bmax[k] = v;
+            }
+        }
+        any = 1;
+    }
+    free(world);
+    free(trs);
+    return any;
+}
+
 /* ---- baking for export ------------------------------------------------------------------------------------------------ */
 
 MvAnimClip* mv_model_bake(MvModel* m, int fps, int* n_clips)
