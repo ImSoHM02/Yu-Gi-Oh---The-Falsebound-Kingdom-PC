@@ -167,7 +167,7 @@ void port_cheats_status(PortCheatsStatus* out)
     out->data_ok = out->why_not == NULL;
     out->gold = gold_now();
     out->story = fn_800A7218();
-    for (i = 0; i < ROSTER_COUNT; i++) {
+    MON_FOR_ROSTER(i) { /* the new monsters of mods too (card.h) */
         if (monster_owned(i)) {
             out->owned++;
             if (monster_in_team(i)) {
@@ -285,8 +285,8 @@ void port_cheats_monster_name(int id, char* out, int size)
     if (size > 0) {
         out[0] = '\0';
     }
-    if (id >= 0 && id < MONSTER_COUNT) {
-        message_text(id + 0xB7, out, size); /* name = message id + 0xB7 (docs/new-monsters.md, T24) */
+    if (id >= 0 && !MON_NOT_DEF(id)) {
+        message_text(MON_MSG(id, id + 0xB7), out, size); /* name = message id + 0xB7 (docs/new-monsters.md, T24), a new monster's own */
     }
 }
 
@@ -324,7 +324,7 @@ int port_cheats_monster_list(PortCheatsMonster* out, int max)
     int count = 0;
     int id;
 
-    for (id = 0; id < ROSTER_COUNT; id++) {
+    MON_FOR_ROSTER(id) {
         const MonsterRoster* r = fn_800A6C94(SIDE_PLAYER, id);
 
         if (r == NULL || !monster_owned(id)) {
@@ -411,13 +411,13 @@ int port_cheats_monster_level(PortCheatsScope scope, int id, int level)
     }
     level = clamp_level(level);
     if (scope == PORT_CHEATS_ONE) {
-        if (id < 0 || id >= ROSTER_COUNT || !monster_owned(id)) {
+        if (id < 0 || MON_NOT_ROSTER(id) || !monster_owned(id)) {
             say("That monster is not in your collection.");
             return -1;
         }
         count = raise_monster(id, level);
     } else {
-        for (i = 0; i < ROSTER_COUNT; i++) {
+        MON_FOR_ROSTER(i) {
             if (!monster_owned(i) || (scope == PORT_CHEATS_TEAMS && !monster_in_team(i))) {
                 continue;
             }

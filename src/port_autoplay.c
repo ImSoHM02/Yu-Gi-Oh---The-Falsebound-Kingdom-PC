@@ -165,7 +165,7 @@ static void state_line(char* buf, size_t size, int frame)
             }
             put(&p, end, "%s%d:%d", any ? "," : " lv=", k, fn_800A54A8(mr->exp));
             for (j = 0; j < ARMY_MONSTERS; j++) {
-                const MonsterRoster* r = f->monster[j] < ROSTER_COUNT ? fn_800A6C94(SIDE_PLAYER, f->monster[j]) : NULL;
+                const MonsterRoster* r = MON_IS_ROSTER(f->monster[j]) ? fn_800A6C94(SIDE_PLAYER, f->monster[j]) : NULL;
 
                 put(&p, end, "/%d", r != NULL ? fn_800A54A8(r->exp) : 0);
             }
@@ -209,6 +209,23 @@ static void state_line(char* buf, size_t size, int frame)
         put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A,
             (int)c->unk144B, (int)c->unk1449, (int)c->unk144C, (int)c->unk144E, (int)c->unk1450, (int)c->unk1459_b6, (int)c->unk1446[0],
             (int)c->unk1443, (int)c->unk1438, (int)c->unk143C);
+        /* the monster grid (mods stage 3): entries, the id under the cursor, the first position that holds a new monster (-1 none); the
+           selected formation's three monster ids */
+        {
+            const Formation* f = fn_800A6A88(c->side, c->cur);
+            int pos = -1, k;
+
+            for (k = 0; k < (int)c->list_count; k++) {
+                if (c->list[k] >= MONSTER_COUNT && c->list[k] != MONSTER_NONE) {
+                    pos = k;
+                    break;
+                }
+            }
+            put(&p, end, " grid=%d,%d,%d", (int)c->list_count, (int)c->list[(c->unk144A + (c->unk1449 + c->unk144B) * 3) & 0xFF], pos);
+            if (f != NULL) {
+                put(&p, end, " fmon=%d,%d,%d", (int)f->monster[0], (int)f->monster[1], (int)f->monster[2]);
+            }
+        }
     }
     if (scene == 6) {
         const MapUnit* u;
@@ -314,6 +331,16 @@ static void state_line(char* buf, size_t size, int frame)
 
             port_mouse_ui_debug_battle_info(&at, &ar, &al, &arr);
             put(&p, end, " binfo=%d,%d,%d,%d", at, ar, al, arr);
+        }
+        /* the monsters' ids and maximum hit points (mods stage 3: a new monster fights with its own definition) */
+        put(&p, end, " bid=");
+        for (side = 0; side < BATTLE_SIDES; side++) {
+            for (i = 0; i < BATTLE_MONSTERS; i++) {
+                const BattleMonster* mo = &b->side[side].monster[i];
+
+                put(&p, end, "%s%d:%d", (side == 0 && i == 0) ? "" : ",", mo->slot != NULL ? (int)mo->slot->id : -1,
+                    mo->slot != NULL ? (int)mo->slot->stats.hp_max : -1);
+            }
         }
         put(&p, end, " bhp=");
         for (side = 0; side < BATTLE_SIDES; side++) {

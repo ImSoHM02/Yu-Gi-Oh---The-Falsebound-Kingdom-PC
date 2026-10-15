@@ -344,7 +344,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         if (wheel != 0 && apply) {
             int row = (int)m->unk1449 - wheel;
 
-            row = row < 0 ? 0 : (row > 0x37 ? 0x37 : row);
+            row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (unit_800C204C.h) */
             if (row != m->unk1449) {
                 m->unk1449 = (u8)row;
                 cursor_sound();
@@ -422,7 +422,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         if (wheel != 0 && apply) {
             int row = (int)m->unk1449 - wheel;
 
-            row = row < 0 ? 0 : (row > 0x37 ? 0x37 : row);
+            row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (unit_800C204C.h) */
             if (row != m->unk1449) {
                 m->unk1449 = (u8)row;
                 cursor_sound();
@@ -440,7 +440,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
                 float f = (sx - 45.0f) / 222.0f;
 
                 f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
-                scroll = (int)(f * 55.0f + 0.5f);
+                scroll = (int)(f * (float)CARD_GRID_LAST + 0.5f);
                 if (scroll != m->unk1449) {
                     m->unk1449 = (u8)scroll;
                 }

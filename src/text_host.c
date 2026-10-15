@@ -28,10 +28,13 @@ static u32* const rom_index = lbl_800ECAA0;
 static u16* const rom_blob = lbl_800F157C;
 
 #define PORT_MSG_COUNT (0x4ADC / 4)
+/* Messages after the retail bank: the eight texts of each new monster id (port_monsters.c, mods stage 3). */
+#define PORT_MSG_EXTRA (68 * 8)
+#define PORT_MSG_TOTAL (PORT_MSG_COUNT + PORT_MSG_EXTRA)
 #define PORT_BLOB_COUNT (0x57940 / 2)
 #define PORT_BLOB_EXTRA 0x80000 /* spare u16 for override texts (1 MB) */
 
-u32 port_msg_index[PORT_MSG_COUNT];
+u32 port_msg_index[PORT_MSG_TOTAL];
 u16 port_msg_blob[PORT_BLOB_COUNT + PORT_BLOB_EXTRA];
 static int g_blob_used = PORT_BLOB_COUNT;
 static int g_ready;
@@ -47,9 +50,29 @@ const u32 (*port_msg_index_ro)[] = (const u32 (*)[])port_msg_index;
 
 void port_text_reset(void)
 {
-    memcpy(port_msg_index, rom_index, sizeof(port_msg_index));
+    int i;
+
+    memcpy(port_msg_index, rom_index, (size_t)PORT_MSG_COUNT * sizeof(u32));
+    for (i = PORT_MSG_COUNT; i < PORT_MSG_TOTAL; i++) {
+        port_msg_index[i] = rom_index[1]; /* an unused new-monster text reads as the space message until a monster is defined */
+    }
     memcpy(port_msg_blob, rom_blob, (size_t)PORT_BLOB_COUNT * sizeof(u16));
     g_blob_used = PORT_BLOB_COUNT;
+}
+
+int port_text_alias(int msg, int src)
+{
+    port_text_init();
+    if (msg < PORT_MSG_COUNT || msg >= PORT_MSG_TOTAL || src < 0 || src >= PORT_MSG_TOTAL) {
+        return 0;
+    }
+    port_msg_index[msg] = port_msg_index[src];
+    return 1;
+}
+
+int port_text_total_count(void)
+{
+    return PORT_MSG_TOTAL;
 }
 
 void port_text_init(void)
@@ -138,7 +161,7 @@ int port_text_set_ex(int msg, const char* utf8, const uint16_t* codes, int n_cod
     int n, i;
 
     port_text_init();
-    if (msg < 4 || msg >= PORT_MSG_COUNT) {
+    if (msg < 4 || msg >= PORT_MSG_TOTAL) {
         return 0;
     }
     if (utf8 != NULL) {
@@ -168,7 +191,7 @@ int port_text_set_ex(int msg, const char* utf8, const uint16_t* codes, int n_cod
 
 int port_text_codes(int msg, uint16_t* out, int max)
 {
-    if (msg < 0 || msg >= PORT_MSG_COUNT) {
+    if (msg < 0 || msg >= PORT_MSG_TOTAL) {
         return 0;
     }
     return fn_800911B8(max, out, msg);
@@ -184,7 +207,7 @@ int port_text_decode(int msg, char* out, size_t out_size, int* plain)
     int nl = (port_msg_blob[port_msg_index[0]] & 0x1FFF);
     int all_plain = 1;
 
-    if (msg < 0 || msg >= PORT_MSG_COUNT) {
+    if (msg < 0 || msg >= PORT_MSG_TOTAL) {
         return -1;
     }
     n = fn_800911B8(299, codes, msg);

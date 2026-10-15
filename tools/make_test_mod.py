@@ -17,6 +17,10 @@ compressed image (rvz) is not supported: extract its files with the usual tools 
   make_test_mod.py --out <mods dir> baddata                       # stage 2: data files with every kind of mistake (all refused)
   make_test_mod.py --disc <iso> --out <mods dir> badmodel         # stage 2: broken model and texture records (refused at scan time)
   make_test_mod.py --disc <iso> --out <mods dir> eventmod         # stage 2: the story's event dialogue windows all show message 5 (events.bin)
+  make_test_mod.py --out <mods dir> newmonster                    # stage 3: a new monster (Test Drake) that borrows monster 6's art (no disc needed)
+  make_test_mod.py --disc <iso> --out <mods dir> newmonster --script   # ... and y01.lsc gives it at the start of Yugi's story
+  make_test_mod.py --disc <iso> --out <mods dir> newmonster --own-art  # ... with its own model and picture (copies of monster 4's records)
+  make_test_mod.py --out <mods dir> newmonster_first              # stage 3: a mod that loads first and defines another monster (its ids shift)
 
 Record numbers are the table indices of port/docs/mods.md (the monster id for MONSTER.MRG and PICTURE.MRG).
 """
@@ -303,6 +307,56 @@ def cmd_badmodel(d: Disc, out: Path):
     write(mod / "files", "Texture/PICTURE.MRG/053.tpl", ok)                              # one good one: monster 3's picture as monster 53's (accepted)
 
 
+NEWMON_TOML = """# A new monster (mods stage 3, port/docs/mods.md): it starts as a copy of Red-Eyes B. Dragon (monster 6) and borrows its model,
+# picture, sounds and attack effect; the entries below change its stats and texts.
+[new_monster.newmontest_drake]
+donor = 6
+base_hp = 4321
+base_atk = 3210
+base_def = 2109
+unkA = 200
+name = "Test Drake"
+trait.0.name = "Drake Scale"
+special1_name = "Drake Blast"
+"""
+
+NEWMON_ART_TOML = """model = "monsters/drake/model.dat"
+picture = "monsters/drake/picture.tpl"
+"""
+
+NEWMON_FIRST_TOML = """# Loads before NewMonTest (alphabetical order) and defines one more new monster, so the Test Drake gets the next id.
+[new_monster.aaa_other]
+donor = 1
+name = "Other Test Monster"
+"""
+
+
+def cmd_newmonster(d, out: Path, script=False, own_art=False):
+    mod = out / "NewMonTest"
+    text = NEWMON_TOML + (NEWMON_ART_TOML if own_art else "")
+    mod_ini(mod, "New monster test", "Adds Test Drake (id 187 when it is the only new monster), a copy of Red-Eyes B. Dragon with other stats and texts.")
+    write(mod / "data", "monsters.toml", text.encode(), quiet=True)
+    if own_art:
+        rec = d.read("Model/MONSTER.MRG", 4 << 19, 0x80000)
+        size = struct.unpack(">I", rec[:4])[0]
+        write(mod / "monsters" / "drake", "model.dat", rec[:size], quiet=True)                 # monster 4's model as the drake's own
+        write(mod / "monsters" / "drake", "picture.tpl", d.read("Texture/PICTURE.MRG", 4 * 0x1240, 0x1240), quiet=True)
+    if script:
+        lsc = bytearray(d.read("y01.lsc"))
+        cmd = 0x130 + 0x60                                                                   # the story start's first "remove monster 0x36"
+        assert struct.unpack(">HBB", lsc[cmd:cmd + 4]) == (36, 1, 0x36), "y01.lsc is not the retail script"
+        lsc[cmd:cmd + 16] = struct.pack(">HHBBB", 35, 0xBB, 0, 1, 0) + bytes(9)            # give monster 187 at level 1, no popup
+        write(mod / "files", "y01.lsc", bytes(lsc), quiet=True)
+    print(f"  {mod}{' (y01.lsc gives monster 187)' if script else ''}{' (own model and picture)' if own_art else ''}")
+
+
+def cmd_newmonster_first(out: Path):
+    mod = out / "AAA_NewMonFirst"
+    mod_ini(mod, "New monster loaded first", "Defines one more new monster and loads before NewMonTest, so the Test Drake's id moves up by one.")
+    write(mod / "data", "monsters.toml", NEWMON_FIRST_TOML.encode(), quiet=True)
+    print(f"  {mod}")
+
+
 def cmd_list(d: Disc):
     for p, off, size in sorted(d.files.values()):
         print(f"{size:12d}  {p}")
@@ -313,10 +367,21 @@ def main():
     ap.add_argument("--disc", help="the GameCube disc image (.iso)")
     ap.add_argument("--files", help="a folder of extracted disc files instead of --disc")
     ap.add_argument("--out")
-    ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list", "datamod", "datamod2", "baddata", "badmodel", "eventmod"])
+    ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list", "datamod", "datamod2", "baddata", "badmodel", "eventmod",
+                                       "newmonster", "newmonster_first"])
+    ap.add_argument("--script", action="store_true", help="newmonster: y01.lsc gives the new monster at the start of Yugi's story (needs --disc)")
+    ap.add_argument("--own-art", action="store_true", help="newmonster: its own model and picture (copies of monster 4's; needs --disc)")
     ap.add_argument("--from", dest="src", type=lambda s: int(s, 0), default=1)
     ap.add_argument("--to", dest="dst", type=lambda s: int(s, 0), default=0xB8)
     a = ap.parse_args()
+    if a.action == "newmonster_first" or (a.action == "newmonster" and not a.script and not a.own_art):
+        if not a.out:
+            ap.error("--out is required")
+        if a.action == "newmonster":
+            cmd_newmonster(None, Path(a.out))
+        else:
+            cmd_newmonster_first(Path(a.out))
+        return 0
     if a.action in ("datamod", "datamod2", "baddata"):   # data mods need no disc
         if not a.out:
             ap.error("--out is required")
@@ -343,6 +408,8 @@ def main():
         cmd_badmodel(d, out)
     if a.action == "eventmod":
         cmd_eventmod(d, out)
+    if a.action == "newmonster":
+        cmd_newmonster(d, out, a.script, a.own_art)
     return 0
 
 

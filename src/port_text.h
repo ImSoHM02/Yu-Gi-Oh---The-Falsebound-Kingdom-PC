@@ -31,6 +31,11 @@ int port_text_message_count(void);
 /* Back to the DOL's bank. */
 void port_text_reset(void);
 
+/* Messages after the retail bank (port_text_message_count() .. port_text_total_count() - 1) hold the texts of new monsters (mods stage 3,
+ * port_monsters.c). port_text_alias points one of them at the glyph run of message `src` (a donor's text); port_text_set_ex replaces it. */
+int port_text_total_count(void);
+int port_text_alias(int msg, int src);
+
 /* Is `utf8` a text the converter can make (ASCII 0x20..0x7E and '\n', at most 250 characters)? 0 and a reason otherwise. */
 int port_text_check(const char* utf8, char* why, size_t why_size);
 
