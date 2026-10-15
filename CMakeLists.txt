@@ -369,3 +369,25 @@ if (AURORA_LIBS)
   endif ()
   aurora_copy_runtime_dlls(yugioh_fk)
 endif ()
+
+# ---------------------------------------------------------------------------
+# fk_modelview: model viewer and extractor, a separate program (port/docs/modelview.md). It is not part of yugioh_fk: it reads
+# the disc itself (nod), converts model archives with the port's converter (port_dat), draws them with the game's own HSD
+# library (decomp_game, only the HSD objects the linker needs) through Aurora, and exports glTF and PNG.
+# ---------------------------------------------------------------------------
+if (AURORA_LIBS)
+  add_library(mv_core STATIC
+    modelview/mv_disc.c modelview/mv_catalog.c modelview/mv_scene.c modelview/mv_model.c modelview/mv_export.c
+    modelview/mv_texdec.c modelview/mv_tpl.c modelview/mv_glue.c
+    src/gx_chan.c src/sdk_gx.c src/sdk_os.c)
+  target_link_libraries(mv_core PUBLIC decomp_env port_dat ${AURORA_LIBS})
+  target_include_directories(mv_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/modelview")
+  add_executable(fk_modelview WIN32 modelview/mv_main.cpp src/win_console.c src/port_screenshot.c)
+  set_target_properties(fk_modelview PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
+  target_include_directories(fk_modelview PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/modelview" ${AURORA_INCLUDE})
+  target_link_libraries(fk_modelview PRIVATE mv_core decomp_game ${AURORA_LIBS})
+  if (MSVC)
+    target_link_options(fk_modelview PRIVATE /errorlimit:0)
+  endif ()
+  aurora_copy_runtime_dlls(fk_modelview)
+endif ()
