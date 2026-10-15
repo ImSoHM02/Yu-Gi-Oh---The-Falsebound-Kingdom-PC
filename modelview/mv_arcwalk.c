@@ -17,9 +17,19 @@ int aw_null(AwRef r)
     return r.b < 0;
 }
 
+static const HaArc* g_arc; /* the archive aw_add normalises against (set by aw_walk) */
+
 AwRef aw_add(AwRef r, uint32_t off)
 {
     r.o += off;
+    /* an array that a pointer into its middle split continues in the next block of the original layout */
+    if (g_arc != NULL && r.b >= 0) {
+        while (r.b + 1 < g_arc->nb && r.o >= g_arc->b[r.b].size && g_arc->b[r.b].orig_off != UINT32_MAX &&
+               g_arc->b[r.b + 1].orig_off == g_arc->b[r.b].orig_off + g_arc->b[r.b].size && !g_arc->b[r.b + 1].dead) {
+            r.o -= g_arc->b[r.b].size;
+            r.b++;
+        }
+    }
     return r;
 }
 
@@ -131,6 +141,7 @@ int aw_walk(HaArc* a, AwModel* m, char* err, int err_size)
 
     memset(m, 0, sizeof(*m));
     m->a = a;
+    g_arc = a;
     m->scene.b = -1;
     for (i = 0; i < a->n_pub; i++) {
         if (strcmp(a->pub[i].name, "scene_data") == 0) {
@@ -177,6 +188,18 @@ int aw_walk(HaArc* a, AwModel* m, char* err, int err_size)
 
                 if (!aw_null(dl) && a->b[dl.b].orig_off != UINT32_MAX) {
                     ha_glue_range(a, orig_of(a, dl), (uint32_t)ha_u16(a, po.b, po.o + PD_NDISPLAY) << 5);
+                }
+                {
+                    /* the vertex descriptor list (shape sets point into the middle of it) */
+                    AwRef vd = aw_ptr(a, aw_add(po, PD_VERTS));
+                    int nvd = 0;
+
+                    if (!aw_null(vd) && a->b[vd.b].orig_off != UINT32_MAX) {
+                        while (nvd < 32 && aw_u32(a, aw_add(vd, (uint32_t)nvd * VD_SIZE)) != 0xFF) {
+                            nvd++;
+                        }
+                        ha_glue_range(a, orig_of(a, vd), (uint32_t)(nvd + 1) * VD_SIZE);
+                    }
                 }
                 if (n->hidden) {
                     continue;
@@ -236,7 +259,7 @@ void aw_dump(const AwModel* m, FILE* f)
                     fprintf(f, " envelopes %d", nenv);
                 }
                 fprintf(f, "\n      vtx:");
-                for (; !aw_null(vd) && aw_u32(a, vd) != 0xFF; vd = aw_add(vd, VD_SIZE)) {
+                for (int nv = 0; nv < 32 && !aw_null(vd) && aw_u32(a, vd) != 0xFF; nv++, vd = aw_add(vd, VD_SIZE)) {
                     AwRef arr = aw_ptr(a, aw_add(vd, VD_VERTEX));
 
                     fprintf(f, " [attr %u type %u cnt %u comp %u frac %u stride %u arr %d]", (unsigned)aw_u32(a, aw_add(vd, VD_ATTR)),
@@ -251,6 +274,9 @@ void aw_dump(const AwModel* m, FILE* f)
 
 void aw_free(AwModel* m)
 {
+    if (g_arc == m->a) {
+        g_arc = NULL;
+    }
     free(m->nodes);
     free(m->mats);
     memset(m, 0, sizeof(*m));
