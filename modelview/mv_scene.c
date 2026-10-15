@@ -559,6 +559,34 @@ static int decode_pobj(Build* b, const HSD_PObjDesc* po, int node, int material,
     HSD_EnvelopeDesc** env_lists = env ? (HSD_EnvelopeDesc**)po->u.envelope_p : NULL;
     int n_env = 0;
 
+    float right[16];
+    int have_right = 0;
+
+    /* An envelope DObj on a joint that is not the skeleton root: HSD multiplies the skin matrix by right = inverse(skeleton) * joint
+     * (displayfunc.c _HSD_mkEnvelopeModelNodeMtx). It is constant only while the joint keeps its place relative to the skeleton, so it is
+     * baked at the rest pose (an animation that moves that joint relative to its skeleton is not reproduced). */
+    if (env && !(sc->nodes[node].flags & JOBJ_SKELETON_ROOT)) {
+        int x = node;
+
+        while (x >= 0 && !(sc->nodes[x].flags & (JOBJ_SKELETON | JOBJ_SKELETON_ROOT))) {
+            x = sc->nodes[x].parent;
+        }
+        if (x >= 0) {
+            float xi[16], nm[16];
+
+            if (x == node) {
+                invert_affine(sc->nodes[node].ibm4, right);
+            } else if (sc->nodes[x].flags & JOBJ_SKELETON_ROOT) {
+                invert_affine(sc->nodes[x].world, xi);
+                mul44(xi, sc->nodes[node].world, right);
+            } else {
+                mul44(sc->nodes[x].world, sc->nodes[x].ibm4, nm);
+                invert_affine(nm, xi);
+                mul44(xi, sc->nodes[node].world, right);
+            }
+            have_right = 1;
+        }
+    }
     memset(at, 0, sizeof(at));
     memset(&vs, 0, sizeof(vs));
     for (d = po->verts; d != NULL && d->attr != GX_VA_NULL; d++) {
@@ -804,6 +832,22 @@ static int decode_pobj(Build* b, const HSD_PObjDesc* po, int node, int material,
     /* HSD skins a vertex whose first envelope has weight 1 with the joint's own matrix (no inverse bind matrix) when the DObj sits on
      * the skeleton root (pobj.c SetupEnvelopeModelMtx); glTF skins every vertex with jointWorld * inverseBind. Such vertices are moved
      * into the space the inverse bind matrix expects: p' = inverse(IBM) * p. */
+    if (have_right) {
+        uint32_t v;
+
+        for (v = 0; v < vs.n; v++) {
+            float* p = vs.pos + (size_t)v * 3;
+            float* nr = vs.nrm + (size_t)v * 3;
+            float x = p[0], y = p[1], z = p[2], nx = nr[0], ny = nr[1], nz = nr[2];
+
+            p[0] = right[0] * x + right[4] * y + right[8] * z + right[12];
+            p[1] = right[1] * x + right[5] * y + right[9] * z + right[13];
+            p[2] = right[2] * x + right[6] * y + right[10] * z + right[14];
+            nr[0] = right[0] * nx + right[4] * ny + right[8] * nz;
+            nr[1] = right[1] * nx + right[5] * ny + right[9] * nz;
+            nr[2] = right[2] * nx + right[6] * ny + right[10] * nz;
+        }
+    }
     if (env_lists != NULL) {
         uint32_t v;
 
@@ -966,7 +1010,145 @@ static void walk_dobjs(Build* b)
     }
 }
 
-MvScene* mv_scene_build(const SceneData* sd)
+
+/* ---- rest pose from the game's own joint tree ------------------------------------------------------------------------- */
+
+/* The descriptor's translation, Euler angles and scale are not the whole story: joints with the classical-scale flag compensate their
+ * parent's scale, and the IK joints and effectors (JOBJ_JOINT1/JOINT2/JOINT, with an RObj) get their matrices from the constraint solver.
+ * HSD's own matrices at the rest pose are exact, so with a runtime tree the nodes are decomposed from those. */
+static void mtx34_to_44(const f32 m[3][4], float* r)
+{
+    int i, j;
+
+    for (j = 0; j < 4; j++) {
+        for (i = 0; i < 3; i++) {
+            r[j * 4 + i] = m[i][j];
+        }
+        r[j * 4 + 3] = j == 3 ? 1.0f : 0.0f;
+    }
+}
+
+static void decompose(const float* m, float* t, float* q, float* sc3)
+{
+    float c0[3] = { m[0], m[1], m[2] }, c1[3] = { m[4], m[5], m[6] }, c2[3] = { m[8], m[9], m[10] };
+    float sx = sqrtf(c0[0] * c0[0] + c0[1] * c0[1] + c0[2] * c0[2]);
+    float sy = sqrtf(c1[0] * c1[0] + c1[1] * c1[1] + c1[2] * c1[2]);
+    float sz = sqrtf(c2[0] * c2[0] + c2[1] * c2[1] + c2[2] * c2[2]);
+    float cx = c0[1] * c1[2] - c0[2] * c1[1], cy = c0[2] * c1[0] - c0[0] * c1[2], cz = c0[0] * c1[1] - c0[1] * c1[0];
+    float r[3][3], tr;
+
+    if (cx * c2[0] + cy * c2[1] + cz * c2[2] < 0.0f) {
+        sx = -sx;
+    }
+    t[0] = m[12];
+    t[1] = m[13];
+    t[2] = m[14];
+    sc3[0] = sx;
+    sc3[1] = sy;
+    sc3[2] = sz;
+    if (fabsf(sx) < 1e-12f) sx = 1e-12f;
+    if (fabsf(sy) < 1e-12f) sy = 1e-12f;
+    if (fabsf(sz) < 1e-12f) sz = 1e-12f;
+    r[0][0] = c0[0] / sx; r[1][0] = c0[1] / sx; r[2][0] = c0[2] / sx;
+    r[0][1] = c1[0] / sy; r[1][1] = c1[1] / sy; r[2][1] = c1[2] / sy;
+    r[0][2] = c2[0] / sz; r[1][2] = c2[1] / sz; r[2][2] = c2[2] / sz;
+    tr = r[0][0] + r[1][1] + r[2][2];
+    if (tr > 0.0f) {
+        float k = sqrtf(tr + 1.0f) * 2.0f;
+
+        q[3] = 0.25f * k;
+        q[0] = (r[2][1] - r[1][2]) / k;
+        q[1] = (r[0][2] - r[2][0]) / k;
+        q[2] = (r[1][0] - r[0][1]) / k;
+    } else if (r[0][0] > r[1][1] && r[0][0] > r[2][2]) {
+        float k = sqrtf(1.0f + r[0][0] - r[1][1] - r[2][2]) * 2.0f;
+
+        q[3] = (r[2][1] - r[1][2]) / k;
+        q[0] = 0.25f * k;
+        q[1] = (r[0][1] + r[1][0]) / k;
+        q[2] = (r[0][2] + r[2][0]) / k;
+    } else if (r[1][1] > r[2][2]) {
+        float k = sqrtf(1.0f + r[1][1] - r[0][0] - r[2][2]) * 2.0f;
+
+        q[3] = (r[0][2] - r[2][0]) / k;
+        q[0] = (r[0][1] + r[1][0]) / k;
+        q[1] = 0.25f * k;
+        q[2] = (r[1][2] + r[2][1]) / k;
+    } else {
+        float k = sqrtf(1.0f + r[2][2] - r[0][0] - r[1][1]) * 2.0f;
+
+        q[3] = (r[1][0] - r[0][1]) / k;
+        q[0] = (r[0][2] + r[2][0]) / k;
+        q[1] = (r[1][2] + r[2][1]) / k;
+        q[2] = 0.25f * k;
+    }
+}
+
+typedef struct RtCtx {
+    const MvScene* sc;
+    float* world; /* n_nodes * 16, written */
+    float* trs;   /* n_nodes * 10 (translation 3, quaternion 4, scale 3), written */
+} RtCtx;
+
+static void rt_walk(RtCtx* c, const HSD_JObj* j, int* idx, int parent, int dup_root)
+{
+    for (; j != NULL; j = dup_root ? NULL : j->next) {
+        int i = (*idx)++;
+        const MvNode* n;
+        float local[16], pw[16], pinv[16], w[16];
+
+        if (i >= c->sc->n_nodes) {
+            return;
+        }
+        n = &c->sc->nodes[i];
+        if (parent >= 0) {
+            memcpy(pw, c->world + (size_t)parent * 16, sizeof(pw));
+        } else {
+            memset(pw, 0, sizeof(pw));
+            pw[0] = pw[5] = pw[10] = pw[15] = 1.0f;
+        }
+        if (dup_root) {
+            memset(local, 0, sizeof(local));
+            local[0] = local[5] = local[10] = local[15] = 1.0f;
+        } else if (n->dup) {
+            float a[16], b[16], ainv[16];
+
+            HSD_JObjSetupMatrix((HSD_JObj*)j);
+            HSD_JObjSetupMatrix(j->parent);
+            mtx34_to_44(j->parent->mtx, a);
+            mtx34_to_44(j->mtx, b);
+            invert_affine(a, ainv);
+            mul44(ainv, b, local);
+        } else {
+            HSD_JObjSetupMatrix((HSD_JObj*)j);
+            mtx34_to_44(j->mtx, w);
+            invert_affine(pw, pinv);
+            mul44(pinv, w, local);
+        }
+        mul44(pw, local, c->world + (size_t)i * 16);
+        decompose(local, c->trs + (size_t)i * 10, c->trs + (size_t)i * 10 + 3, c->trs + (size_t)i * 10 + 7);
+        if (j->flags & JOBJ_INSTANCE) {
+            if (*idx < c->sc->n_nodes && c->sc->nodes[*idx].dup_root && c->sc->nodes[*idx].parent == i) {
+                rt_walk(c, j->child, idx, i, 1);
+            }
+        } else {
+            rt_walk(c, j->child, idx, i, 0);
+        }
+    }
+}
+
+void mv_scene_pose(const MvScene* sc, const HSD_JObj* first, float* trs_out, float* world_out)
+{
+    RtCtx c;
+    int idx = 0;
+
+    c.sc = sc;
+    c.world = world_out;
+    c.trs = trs_out;
+    rt_walk(&c, first, &idx, -1, 0);
+}
+
+MvScene* mv_scene_build(const SceneData* sd, const HSD_JObj* runtime_first)
 {
     Build b;
     MvScene* sc = (MvScene*)calloc(1, sizeof(*sc));
@@ -987,6 +1169,34 @@ MvScene* mv_scene_build(const SceneData* sd)
             }
             sc->n_sets = i + 1;
         }
+    }
+    if (runtime_first != NULL && sc->n_nodes > 0) {
+        float* world = (float*)malloc((size_t)sc->n_nodes * 16 * sizeof(float));
+        float* trs = (float*)malloc((size_t)sc->n_nodes * 10 * sizeof(float));
+
+        mv_scene_pose(sc, runtime_first, trs, world);
+        for (i = 0; i < sc->n_nodes; i++) {
+            MvNode* n = &sc->nodes[i];
+            float worst = 0;
+            int k;
+
+            for (k = 0; k < 16; k++) {
+                float e = fabsf(n->world[k] - world[(size_t)i * 16 + (size_t)k]);
+
+                if (e > worst) {
+                    worst = e;
+                }
+            }
+            if (!n->dup && worst > 1e-3f) {
+                sc->n_rest_differs++;
+            }
+            memcpy(n->world, world + (size_t)i * 16, sizeof(n->world));
+            memcpy(n->t, trs + (size_t)i * 10, 3 * sizeof(float));
+            memcpy(n->q, trs + (size_t)i * 10 + 3, 4 * sizeof(float));
+            memcpy(n->s, trs + (size_t)i * 10 + 7, 3 * sizeof(float));
+        }
+        free(world);
+        free(trs);
     }
     for (i = 0; i < sc->n_nodes; i++) {
         MvNode* n = &sc->nodes[i];

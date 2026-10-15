@@ -705,8 +705,8 @@ int main(int argc, char* argv[])
                         eo.animations = o.anim;
                         eo.bake_fps = o.fps;
                         if (mv_export_gltf(m, job_dir.c_str(), base, &eo, &st, err2, sizeof(err2)) == 0) {
-                            std::printf("OK   %s: %d nodes, %d prims, %d tris, %d tex, %d skinned, %d clips, bind error %.4f, world error %.5f%s%s\n", e.label, st.nodes, st.prims, st.tris,
-                                        st.textures, st.skinned_prims, st.anim_clips, st.skin_bind_error, st.world_error, st.shape_prims_skipped ? " [shape anims skipped]" : "",
+                            std::printf("OK   %s: %d nodes, %d prims, %d tris, %d tex, %d skinned, %d clips, pose offset %.2f, %d IK/scaled%s%s\n", e.label, st.nodes, st.prims, st.tris,
+                                        st.textures, st.skinned_prims, st.anim_clips, st.skin_bind_error, st.rest_differs, st.shape_prims_skipped ? " [shape anims skipped]" : "",
                                         st.right_matrix_prims ? " [non-root envelope]" : "");
                             ok++;
                         } else {
@@ -771,7 +771,7 @@ int main(int argc, char* argv[])
                     a.anim_set = -1;
                 }
                 a.playing = false;
-                shot_wait = 6;
+                shot_wait = 16; /* frames until the picture is on screen for the window capture (6 was not always enough) */
             } else if (shot_wait > 0 && --shot_wait == 0) {
                 char p[700];
                 const MvEntry& e = a.cat->e[job_items[job_pos]];

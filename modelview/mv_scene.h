@@ -83,13 +83,21 @@ typedef struct MvScene {
     /* statistics */
     int n_dobjs, n_pobjs, n_mobjs, n_tobjs, n_envelope_pobjs, n_shape_pobjs, n_hidden_pobjs, n_unsupported;
     int dropped_weights, right_matrix_prims;
+    int n_rest_differs;       /* nodes whose HSD rest matrix is not the plain translation/rotation/scale of the descriptor (IK, classical scale) */
     float bmin[3], bmax[3];
     int n_sets;
     int* set_first_node;      /* per model set: the first node index (the sets' trees are consecutive) */
 } MvScene;
 
-MvScene* mv_scene_build(const SceneData* sd);
+/* `runtime_first`: the first joint of the game's own runtime tree built from the same descriptors (HSD_JObjLoadJoint), or NULL. With it the
+ * rest pose of every node is decomposed from HSD's matrices (IK and classical scaling included). */
+MvScene* mv_scene_build(const SceneData* sd, const HSD_JObj* runtime_first);
 void mv_scene_free(MvScene* sc);
+
+/* Decomposes the current pose of a runtime joint tree (HSD matrices, after HSD_JObjAnimAll) into per-node translation, rotation and
+ * scale (trs_out: n_nodes * 10) and rest/world matrices (world_out: n_nodes * 16, column-major). The tree must be the one built from
+ * the scene's descriptors; instance copies are followed as the scene builder numbered them. */
+void mv_scene_pose(const MvScene* sc, const HSD_JObj* first, float* trs_out, float* world_out);
 
 /* Decodes texture `i` of the scene (mip level 0). */
 int mv_scene_texture(const MvScene* sc, int i, MvImage* out);

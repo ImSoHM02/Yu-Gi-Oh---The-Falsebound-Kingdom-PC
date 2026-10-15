@@ -19,9 +19,6 @@ struct MvModel {
     int rate_zero;
 };
 
-/* Largest difference between the exporter's rest-pose world matrices and the ones HSD computes for the same joints (needs mv_gfx_init). */
-float mv_model_check_world(MvModel* m, int* worst_node);
-
 /* One baked animation clip of an animation set: for each sample, each node's translation (3), rotation quaternion (4) and scale (3). */
 typedef struct MvAnimClip {
     int set;

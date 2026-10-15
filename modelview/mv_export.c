@@ -647,11 +647,7 @@ int mv_export_gltf(MvModel* m, const char* dir, const char* base, const MvExport
         }
     }
     stat.nodes = n;
-    {
-        int wn;
-
-        stat.world_error = mv_model_check_world(m, &wn);
-    }
+    stat.rest_differs = sc->n_rest_differs;
     stat.dropped_weights = sc->dropped_weights;
     stat.shape_prims_skipped = sc->n_shape_pobjs;
     stat.unsupported_prims = sc->n_unsupported;
