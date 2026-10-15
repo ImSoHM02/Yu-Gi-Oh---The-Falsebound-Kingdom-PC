@@ -224,6 +224,7 @@ int port_selftest(void)
     failures += port_selftest_div();    /* port_selftest_div.c */
     failures += port_selftest_mods();   /* port_selftest_mods.c */
     failures += port_selftest_moddata(); /* port_selftest_moddata.c */
+    failures += port_selftest_monsters(); /* port_selftest_monsters.c */
     failures += port_selftest_display(); /* port_selftest_display.c */
     failures += port_selftest_framegen(); /* port_selftest_framegen.c */
     failures += port_selftest_flight(); /* port_selftest_flight.c */

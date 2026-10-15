@@ -88,6 +88,8 @@ int port_selftest_div(void);
 int port_selftest_mods(void);
 /* Data mods (stage 2): the TOML reader, the table field engine, text overrides, scan, merge and the dump round trip (port_selftest_moddata.c). */
 int port_selftest_moddata(void);
+/* New monsters (mods stage 3): ids, tables, the plan of a set of mods, texts, art, own records and the save hooks (port_selftest_monsters.c). */
+int port_selftest_monsters(void);
 /* Valid synthetic records for the mod tests: a 96-byte TPL texture (one 8x8 I4 image) and a 360-byte HSD model archive (a joint tree with no
  * children). Each writes into `out` (at least 128 and 512 bytes) and returns its length. */
 size_t port_selftest_synth_tpl(uint8_t* out, size_t cap);
