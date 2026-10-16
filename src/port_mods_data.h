@@ -57,6 +57,29 @@ int port_moddata_dump_dir(const char* dir);
 /* Does the live data hold an edit with this key ("monster.42.base_hp", "text.188")? For the self test. */
 int port_dataset_live_has(const char* key);
 
+/*
+ * New monsters (mods stage 3): the ids the set's `[new_monster.<key>]` definitions get, decided once per set: the keys with a fixed `id`
+ * first (in set order: load order, then file and entry order), then the others at the lowest free id. A key with no donor, or whose
+ * fixed id is taken, is not added (a line to `msg`). Installing the set defines the monsters at these ids; the mod loader serves their
+ * own model and picture files as records of Model/MONSTER.MRG (index = id) and Texture/PICTURE.MRG (index = id + 1).
+ */
+typedef struct PortNewMonPlan {
+    char key[48];
+    int id;
+    int donor;
+    int mod_pos;
+    char mod_name[96];
+    const char* model;   /* host path of the own model record, or NULL */
+    uint64_t model_size;
+    const char* picture; /* host path of the own picture record, or NULL */
+    uint64_t picture_size;
+} PortNewMonPlan;
+
+typedef void (*PortDataNoteFn)(void* user, const char* line);
+int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user);
+int port_dataset_monster_count(const PortDataSet* s);
+const PortNewMonPlan* port_dataset_monster(const PortDataSet* s, int i);
+
 #ifdef __cplusplus
 }
 #endif

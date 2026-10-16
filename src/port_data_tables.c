@@ -26,6 +26,7 @@
 #include <game/scene_def.h>
 
 #include "port_events.h"
+#include "port_monsters.h"
 #include "port_text.h"
 
 /* ---- the originals (card_tables.c, definitions renamed) and the writable copies ------------------------------------------ */
@@ -45,7 +46,8 @@ extern const u16 port_rom_card_numbers[0xBC];
 
 ArenaDef lbl_8015B230[ARENA_DEF_COUNT];
 StageTable lbl_80167170;
-MonsterDef lbl_80175540[MONSTER_COUNT];
+/* PC: room for the new monsters of mods (ids up to MONSTER_CAP - 1; card.h), and the blank card after them */
+MonsterDef lbl_80175540[MONSTER_CAP];
 MarshalDef lbl_80177F9E[MARSHAL_COUNT];
 u16 lbl_801781D8[100];
 GrowthRec lbl_801782A0[12 * 20];
@@ -54,9 +56,13 @@ u16 lbl_8017876E[3][11][5];
 u8 lbl_801788B8[5];
 SkillDef lbl_801788BE[SKILL_COUNT];
 const char* lbl_80178C14[SKILL_COUNT];
-u16 lbl_80179092[0xBC];
+u16 lbl_80179092[MONSTER_CAP + 1];
 
 static int g_tables_ready;
+
+/* A new monster's member edits are resolved against this scratch definition (and card number 0) and moved onto its id when the
+ * mods are installed (port_data_apply_newmon_field). */
+static MonsterDef g_newmon_scratch;
 
 /*
  * (History: card_tables.c used to write the special-attack module, the 20-byte attack block and the trait values of
@@ -71,7 +77,8 @@ void port_data_tables_reset(void)
 
     memcpy(lbl_8015B230, port_rom_arenas, sizeof(lbl_8015B230));
     memcpy(&lbl_80167170, &port_rom_stages, sizeof(lbl_80167170));
-    memcpy(lbl_80175540, port_rom_monsters, sizeof(lbl_80175540));
+    memcpy(lbl_80175540, port_rom_monsters, sizeof(port_rom_monsters));
+    memset(&lbl_80175540[MONSTER_COUNT], 0, sizeof(lbl_80175540) - sizeof(port_rom_monsters));
     memcpy(lbl_80177F9E, port_rom_marshals, sizeof(lbl_80177F9E));
     memcpy(lbl_801781D8, port_rom_exp, sizeof(lbl_801781D8));
     memcpy(lbl_801782A0, port_rom_growth, sizeof(lbl_801782A0));
@@ -82,7 +89,13 @@ void port_data_tables_reset(void)
     for (i = 0; i < SKILL_COUNT; i++) {
         lbl_80178C14[i] = port_rom_skill_names[i];
     }
-    memcpy(lbl_80179092, port_rom_card_numbers, sizeof(lbl_80179092));
+    /* PC layout of the card numbers (card_data.h): the retail monsters, then 9999 (none) for every new id, then the blank card at
+     * MONSTER_NONE, where the console has it at its MONSTER_NONE (0xBB), so fn_800A55C0 still answers MONSTER_NONE for it */
+    for (i = 0; i < MONSTER_CAP + 1; i++) {
+        lbl_80179092[i] = i < MONSTER_COUNT ? port_rom_card_numbers[i] : 9999;
+    }
+    lbl_80179092[MONSTER_NONE] = port_rom_card_numbers[MONSTER_COUNT];
+    port_monsters_reset();
 }
 
 void port_data_tables_init(void)
@@ -467,8 +480,23 @@ static void write_leaf(const PortDataField* f, void* p, int64_t iv, double fv)
 
 void port_data_apply_field(const PortDataEdit* e)
 {
-    if (e->kind == PORT_EDIT_FIELD && e->field != NULL && e->target != NULL) {
+    if (e->kind == PORT_EDIT_FIELD && e->field != NULL && e->target != NULL && e->mon_key[0] == '\0') {
         write_leaf(e->field, e->target, e->ivalue, e->fvalue);
+    }
+}
+
+void port_data_apply_newmon_field(const PortDataEdit* e, int id)
+{
+    uint8_t* t = (uint8_t*)e->target;
+    uint8_t* s0 = (uint8_t*)&g_newmon_scratch;
+
+    if (e->kind != PORT_EDIT_FIELD || e->field == NULL || t == NULL || id < MONSTER_COUNT || id >= MONSTER_CAP) {
+        return;
+    }
+    if (t >= s0 && t < s0 + sizeof(g_newmon_scratch)) {
+        write_leaf(e->field, (uint8_t*)&lbl_80175540[id] + (t - s0), e->ivalue, e->fvalue);
+    } else if (t == (uint8_t*)&lbl_80179092[0]) {
+        write_leaf(e->field, &lbl_80179092[id], e->ivalue, e->fvalue);
     }
 }
 
@@ -514,6 +542,7 @@ typedef struct Walk {
     int n_idx;
     char* err;
     size_t err_size;
+    const char* mon_key; /* resolving the members of new monster `mon_key` (mods stage 3) */
 } Walk;
 
 static int werr(Walk* w, const char* fmt, ...)
@@ -705,6 +734,27 @@ static int text_edit(Walk* w, const PortDataField* f, const PortTomlValue* v)
     int total = port_text_message_count();
 
     snprintf(what, sizeof(what), "%s", w->canon);
+    if (w->mon_key != NULL) {
+        int which;
+        int before = w->out->n;
+
+        switch (f->text_base) {
+        case 0xB7: which = PORT_MON_TEXT_NAME; break;
+        case 0x321: which = PORT_MON_TEXT_TRAIT0 + (w->n_idx > 0 ? w->idx[0] : 0); break;
+        case 0x1AB: which = PORT_MON_TEXT_SPECIAL1; break;
+        case 0x266: which = PORT_MON_TEXT_SPECIAL2; break;
+        case 0x690: which = PORT_MON_TEXT_SPECIAL1_DESC; break;
+        case 0x747: which = PORT_MON_TEXT_SPECIAL2_DESC; break;
+        default: return werr(w, "%s: not a text of a monster", what);
+        }
+        if (!add_text_edit(w, 0, v, what, f, 0)) {
+            return 0;
+        }
+        w->out->v[before].ivalue = -1;
+        w->out->v[before].mon_text = which;
+        snprintf(w->out->v[before].key, sizeof(w->out->v[before].key), "%s", w->canon);
+        return 1;
+    }
     if (f->id_max != 0 && w->id[0] > f->id_max) {
         return werr(w, "%s exists for ids 0..%d only (the game's text blocks end there)", what, f->id_max);
     }
@@ -873,6 +923,81 @@ static int parse_id_segment(Walk* w, const TableDef* t, const char* s, int dim, 
     return 1;
 }
 
+/*
+ * `[new_monster.<key>]` (mods stage 3): `donor = <id>` (required, a roster monster 0..0xB0), `id = <0xBB..0xFE>` (optional: a fixed id,
+ * for scripts that name the monster), `model = "<file>"` and `picture = "<file>"` (optional: the monster's own records, paths inside
+ * the mod's folder), and every member of `[monster.N]` (stats, card_number, name and the other texts), which change the copy of the
+ * donor. The edits carry the monster's key; the id is known only when the mods are installed (port_monsters.c).
+ */
+static int resolve_new_monster(Walk* w, char** seg, int nseg, const PortTomlValue* value, PortDataEditList* out, char* err, size_t err_size,
+                               int before)
+{
+    static const TableDef k_newmon_table = { "new_monster", &g_newmon_scratch, sizeof(MonsterDef), 0, { 0, 0 }, NULL, "new monster" };
+    char why[160];
+    int i, attr = -1;
+
+    if (nseg < 2 || !port_monsters_key_ok(seg[1], why, sizeof(why))) {
+        snprintf(err, err_size, "[new_monster.<key>]: %s", nseg < 2 ? "the key of the monster is missing (for example [new_monster.my_dragon])" : why);
+        return 0;
+    }
+    if (nseg < 3) {
+        snprintf(err, err_size, "new_monster.%s: a member name is missing (donor, id, model, picture, or a monster member)", seg[1]);
+        return 0;
+    }
+    if (strcmp(seg[2], "donor") == 0) {
+        attr = PORT_NEWMON_ATTR_DONOR;
+    } else if (strcmp(seg[2], "id") == 0) {
+        attr = PORT_NEWMON_ATTR_ID;
+    } else if (strcmp(seg[2], "model") == 0) {
+        attr = PORT_NEWMON_ATTR_MODEL;
+    } else if (strcmp(seg[2], "picture") == 0) {
+        attr = PORT_NEWMON_ATTR_PICTURE;
+    }
+    if (attr >= 0) {
+        PortDataEdit* e;
+
+        if (nseg > 3) {
+            snprintf(err, err_size, "new_monster.%s.%s has no members", seg[1], seg[2]);
+            return 0;
+        }
+        if (attr == PORT_NEWMON_ATTR_DONOR || attr == PORT_NEWMON_ATTR_ID) {
+            int64_t lo = attr == PORT_NEWMON_ATTR_DONOR ? 0 : PORT_NEWMON_FIRST;
+            int64_t hi = attr == PORT_NEWMON_ATTR_DONOR ? PORT_NEWMON_DONOR_MAX : PORT_NEWMON_LAST;
+
+            if (value->kind != PTOML_INT || value->i < lo || value->i > hi) {
+                snprintf(err, err_size, "new_monster.%s.%s needs an integer from %lld to %lld%s", seg[1], seg[2], (long long)lo, (long long)hi,
+                         attr == PORT_NEWMON_ATTR_DONOR ? " (a roster monster whose definition, art and texts the new monster starts from)"
+                                                         : " (the ids of new monsters)");
+                return 0;
+            }
+        } else if (value->kind != PTOML_STR || value->s[0] == '\0') {
+            snprintf(err, err_size, "new_monster.%s.%s needs a file name (a path inside the mod's folder)", seg[1], seg[2]);
+            return 0;
+        }
+        e = edit_new(out);
+        e->kind = PORT_EDIT_NEWMON;
+        e->mon_attr = attr;
+        e->ivalue = value->kind == PTOML_INT ? value->i : 0;
+        if (value->kind == PTOML_STR) {
+            e->text = dup_str(value->s);
+        }
+        snprintf(e->mon_key, sizeof(e->mon_key), "%s", seg[1]);
+        snprintf(e->key, sizeof(e->key), "new_monster.%s.%s", seg[1], seg[2]);
+        return 1;
+    }
+    w->table = &k_newmon_table;
+    w->mon_key = seg[1];
+    snprintf(w->canon, sizeof(w->canon), "new_monster.%s", seg[1]);
+    if (!walk(w, &k_monster_sd, (uint8_t*)&g_newmon_scratch, seg + 2, nseg - 2, value)) {
+        out->n = before;
+        return 0;
+    }
+    for (i = before; i < out->n; i++) {
+        snprintf(out->v[i].mon_key, sizeof(out->v[i].mon_key), "%s", seg[1]);
+    }
+    return 1;
+}
+
 int port_data_resolve(const char* section, const char* key, const PortTomlValue* value, PortDataEditList* out, char* err, size_t err_size)
 {
     char buf[400];
@@ -898,6 +1023,9 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
     if (section[0] == '\0') {
         snprintf(err, err_size, "\"%s\" is outside any [table] section", key);
         return 0;
+    }
+    if (strcmp(seg[0], "new_monster") == 0) {
+        return resolve_new_monster(&w, seg, nseg, value, out, err, err_size, before);
     }
     if (strcmp(seg[0], "text") == 0) {
         long id;

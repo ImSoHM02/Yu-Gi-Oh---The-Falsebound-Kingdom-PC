@@ -1013,6 +1013,60 @@ static IdxArchive* find_archive(PortModIndex* idx, const char* key)
     return NULL;
 }
 
+/*
+ * A new monster's own model or picture (mods stage 3) as a record of the archive the game reads it from: Model/MONSTER.MRG record `id`,
+ * Texture/PICTURE.MRG record `id + 1` (port_monsters.c). It goes on top of a record a mod put at that index (a conflict line says so).
+ */
+static void add_monster_record(PortModIndex* idx, const char* game_path, uint32_t index, const char* host, uint64_t size, int mod, const char* key)
+{
+    const PortArchiveLayout* layout = port_layout_find(game_path);
+    char akey[160];
+    IdxArchive* a;
+    IdxRecord* r = NULL;
+    uint32_t start, room;
+    int k;
+
+    if (layout == NULL || host == NULL || !port_layout_span(layout, index, &start, &room) || port_path_key(game_path, akey, sizeof(akey)) == 0) {
+        add_conflict(idx, "new_monster.%s: %s has no record %u; its own file is not used", key, game_path, index);
+        return;
+    }
+    a = find_archive(idx, akey);
+    if (a == NULL) {
+        GROW(idx->arch, idx->n_arch, idx->cap_arch);
+        a = &idx->arch[idx->n_arch++];
+        memset(a, 0, sizeof(*a));
+        copy_str(a->key, sizeof(a->key), akey);
+        a->layout = layout;
+    }
+    for (k = 0; k < a->n; k++) {
+        if (a->recs[k].index == index) {
+            r = &a->recs[k];
+            break;
+        }
+    }
+    if (r != NULL) {
+        add_conflict(idx, "%s record %u: new_monster.%s of \"%s\" replaces \"%s\"'s record", layout->path, index, key, idx->mod_name[mod],
+                     idx->mod_name[r->mod]);
+        idx->win[r->mod]--;
+        free(r->host);
+    } else {
+        GROW(a->recs, a->n, a->cap);
+        r = &a->recs[a->n++];
+    }
+    r->index = index;
+    r->start = start;
+    r->room = room;
+    r->size = size;
+    r->host = xstrdup(host);
+    r->mod = mod;
+    idx->win[mod]++;
+}
+
+static void note_monster_plan(void* user, const char* line)
+{
+    add_conflict((PortModIndex*)user, "%s", line);
+}
+
 static int rec_cmp(const void* a, const void* b)
 {
     const IdxRecord* x = (const IdxRecord*)a;
@@ -1169,6 +1223,18 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     }
     for (i = 0; i < idx->n_mods; i++) {
         idx->win[i] += port_dataset_wins(idx->data, i);
+    }
+    /* new monsters (stage 3): their ids, and their own model and picture files as records */
+    port_dataset_plan_monsters(idx->data, note_monster_plan, idx);
+    for (i = 0; i < port_dataset_monster_count(idx->data); i++) {
+        const PortNewMonPlan* p = port_dataset_monster(idx->data, i);
+
+        if (p->model != NULL) {
+            add_monster_record(idx, "Model/MONSTER.MRG", (uint32_t)p->id, p->model, p->model_size, p->mod_pos, p->key);
+        }
+        if (p->picture != NULL) {
+            add_monster_record(idx, "Texture/PICTURE.MRG", (uint32_t)p->id + 1, p->picture, p->picture_size, p->mod_pos, p->key);
+        }
     }
     /* drop archives that ended with no record, sort the others, find the length they need */
     for (i = 0, k = 0; i < idx->n_arch; i++) {
