@@ -183,9 +183,11 @@ static void test_format(void)
              "tint = [128, 255, 64]\n"
              "hue = 30\n"
              "tint_screen = false\n"
+             "tint_models = false\n"
              "special = false\n"
              "[effect_skin.plain]\n"
              "tint = [255, 255, 255, 128]\n"
+             "tint_models = true\n"
              "[monster.0]\n"
              "effect_skin = \"blue_flame\"\n"
              "basic_effect = 172\n"
@@ -208,7 +210,9 @@ static void test_format(void)
              "[effect_skin.b4]\ntint = [300, 0, 0]\n"
              "[effect_skin.b5]\nhue = 200\n"
              "[effect_skin.b6]\ntint_screen = 1\n"
-             "[effect_skin.b7]\nsparkle = 3\n");
+             "[effect_skin.b7]\nsparkle = 3\n"
+             "[effect_skin.b13]\ntint_models = \"no\"\n");
+    put_text("sk/zlater/data/later.toml", "[effect_skin.plain]\ntint_models = false\n"); /* a later mod turns one flag off */
     put_text("sk/bad/data/bad1.toml",
              "[effect_skin.b9]\ntexture.3 = \"missing.png\"\n"
              "[effect_skin.b10]\ntexture.4 = \"../escape.png\"\n"
@@ -234,6 +238,7 @@ static void test_format(void)
               has_message(scan, b, 2, "tint_screen needs true or false") && has_message(scan, b, 2, "has no member \"sparkle\""),
           "scan: a texture number outside 0..65 or missing, a short tint, a channel over 255, a hue outside -180..180, a flag that is not a "
           "boolean and an unknown member are refused");
+    check(has_message(scan, b, 2, "tint_models needs true or false"), "scan: tint_models that is not a boolean is refused");
     check(has_message(scan, b, 2, "missing.png does not exist") && has_message(scan, b, 2, "not a usable path") &&
               has_message(scan, b, 2, "power of two") && has_message(scan, b, 2, "not a PNG"),
           "scan: a missing picture, a path that leaves the mod, a picture whose sides are not powers of two and a file that is not a PNG are refused");
@@ -242,7 +247,7 @@ static void test_format(void)
           "scan: a skin reference that is not a name, a special-attack module that Z_MODULE.MRG does not hold (monster and skill card) and a "
           "basic-attack module past the archive are refused");
 
-    idx = port_mods_resolve(scan, "skins|bad", "", 1);
+    idx = port_mods_resolve(scan, "skins|bad|zlater", "", 1);
     port_mods_install(idx);
     k = port_fx_skin_find("blue_flame");
     check(port_fx_skin_count() == 2 && k >= 0 && port_fx_skin_of_monster(0) == k && port_fx_skin_of_monster(1) == -1 && port_fx_skin_of_monster(6) == -1,
@@ -366,6 +371,38 @@ static void test_runtime(void)
         r.color.r = r.color.g = r.color.b = 200;
         port_fx_skin_tint_prim(&r);
         check(r.color.b == 200, "tint: tint_screen = false leaves a prim that draws a copy of the screen alone");
+        {
+            union {
+                GfxQuadPrim q;
+                u8 raw[0x50];
+            } t;
+            GameTexBuf* slot3 = fn_8009F4EC(3);
+            GameTexBuf* slot0 = fn_8009F4EC(0);
+
+            check(slot3 != NULL && slot0 != NULL, "tint_models: the game's copy textures exist (slots 0 and 3)");
+            if (slot3 != NULL && slot0 != NULL) {
+                memset(&t, 0, sizeof(t));
+                t.q.hdr.flags = 0x807; /* textured rectangle */
+                t.q.hdr.tag = 0x48;
+                t.q.hdr.count_m1 = 1;
+                t.q.hdr.vtx_prog = 0x9D9DB;
+                t.q.color.r = t.q.color.g = t.q.color.b = 200;
+                t.q.color.a = 255;
+                fn_8009F914(&t.q.hdr, slot3, 0);
+                check(port_fx_skin_prim_copy_kind(&t.q.hdr) == 2, "tint_models: a prim that samples copy slot 3 is a model copy");
+                port_fx_skin_tint_prim(&t.q.hdr);
+                check(t.q.color.b == 200, "tint_models = false leaves a model copy (slot 3) alone");
+                fn_8009F914(&t.q.hdr, slot0, 0);
+                check(port_fx_skin_prim_copy_kind(&t.q.hdr) == 1, "tint_models: a prim that samples copy slot 0 is a screen copy");
+                port_fx_skin_tint_prim(&t.q.hdr);
+                check(t.q.color.b == 200, "tint_screen = false leaves a screen copy (slot 0) alone");
+                fn_8009F914(&t.q.hdr, (GameTexBuf*)&am, 0); /* any other texture */
+                check(port_fx_skin_prim_copy_kind(&t.q.hdr) == 0, "tint_models: a prim with another texture is the effect's own");
+                port_fx_skin_tint_prim(&t.q.hdr);
+                check(t.q.color.b < 100, "tint: the effect's own textured prim is still tinted with both copy switches off");
+                gfx_tex_table_reset();
+            }
+        }
         r.hdr.flags = 9; /* a command */
         port_fx_skin_tint_prim(&r);
         check(r.color.b == 200, "tint: commands are never touched");
@@ -410,6 +447,12 @@ static void test_runtime(void)
                   "keying: its special attack too (special defaults to true)");
             port_fx_skin_enter(2);
             port_fx_skin_tint_rgba(c);
+            {
+                u8 m[4] = { 100, 100, 100, 200 };
+
+                port_fx_skin_tint_model_rgba(m);
+                check(m[3] == 200, "tint_models: a later mod's tint_models = false (over the first mod's true) leaves a model copy's colour alone");
+            }
             port_fx_skin_leave();
             check(c[0] == 100 && c[3] == 100, "tint: alpha 128 of the skin halves the alpha and keeps the colour");
         }

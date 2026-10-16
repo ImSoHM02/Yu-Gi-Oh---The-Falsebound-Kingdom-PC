@@ -159,7 +159,7 @@ typedef struct Skin {
     int has_tint;
     uint8_t tint[4];
     double hue;
-    int tint_screen, basic, special;
+    int tint_screen, tint_models, basic, special;
     float m[3][3]; /* colour matrix: tint * hue rotation */
     float ma;      /* alpha factor */
 } Skin;
@@ -247,6 +247,7 @@ int port_fx_skin_define(const char* name, const char* mod)
     snprintf(s->mod, sizeof(s->mod), "%s", mod != NULL ? mod : "");
     s->tint[0] = s->tint[1] = s->tint[2] = s->tint[3] = 255;
     s->tint_screen = 1;
+    s->tint_models = 1;
     s->basic = 1;
     s->special = 1;
     skin_matrix(s);
@@ -322,6 +323,9 @@ void port_fx_skin_set_flag(int skin, int attr, int on)
     case PORT_SKIN_ATTR_TINT_SCREEN:
         s->tint_screen = on != 0;
         break;
+    case PORT_SKIN_ATTR_TINT_MODELS:
+        s->tint_models = on != 0;
+        break;
     case PORT_SKIN_ATTR_BASIC:
         s->basic = on != 0;
         break;
@@ -367,8 +371,8 @@ void port_fx_skins_log(void)
                 n++;
             }
         }
-        printf("[mods] effect skin \"%s\" (\"%s\"): %d texture(s), tint %d %d %d %d, hue %g%s%s%s; used by %d monster(s)%s%s\n", s->name, s->mod,
-               s->n_tex, s->tint[0], s->tint[1], s->tint[2], s->tint[3], s->hue, s->tint_screen ? "" : ", not on screen copies",
+        printf("[mods] effect skin \"%s\" (\"%s\"): %d texture(s), tint %d %d %d %d, hue %g%s%s%s%s; used by %d monster(s)%s%s\n", s->name, s->mod,
+               s->n_tex, s->tint[0], s->tint[1], s->tint[2], s->tint[3], s->hue, s->tint_screen ? "" : ", not on screen copies", s->tint_models ? "" : ", not on model copies",
                s->basic ? "" : ", not on basic attacks", s->special ? "" : ", not on special attacks", n, n ? ": " : "", users);
     }
 }
@@ -560,27 +564,54 @@ void port_fx_skin_tint_rgba(uint8_t* rgba)
     }
 }
 
-/* Does the prim draw a copy of the screen (texture slots 0..3 of gxstate.c, or "copy the EFB first")? */
-static int prim_is_screen_copy(const GfxPrim* p, const u8* data, u32 count, int hc, int tm)
+void port_fx_skin_tint_model_rgba(uint8_t* rgba)
 {
-    const GfxPrimTex* pt;
-    GameTexBuf* tex;
-    int i;
+    if (port_fx_skin_tint_active() && rgba != NULL && g_skins[g_cur_skin].tint_models) {
+        tint_with(&g_skins[g_cur_skin], rgba);
+    }
+}
 
+/*
+ * What a prim draws, for tint_screen and tint_models. The render textures are the four copy slots of gxstate.c (fn_8009F4EC; the
+ * effects reach them through fn_8009786C). A prim that copies the EFB first (flag 0x4000), or samples slot 0..2 (slot 0 is the screen
+ * copy of the flash and screen-glow bodies), draws a copy of the screen: 1. A prim that samples slot 3 draws a copy of a monster's model:
+ * slot 3 is where the game draws a model alone (fn_80097990 -> fn_8009788C; the blur and flare bodies), and where the effects copy the
+ * screen around the attacker for their see-through model shells (the funnel's fx_fnscreen_draw, the model chains' fx_model8_draw: quads
+ * around the monster with screen-space texture coordinates, so the monster appears in them again): 2. A screen-wide pass drawn from
+ * slot 3 (fx_quad_texture mode 4) counts as 2 as well; the prim cannot tell the two apart.
+ */
+int port_fx_skin_prim_copy_kind(const void* prim)
+{
+    const GfxPrim* p = (const GfxPrim*)prim;
+    const GfxPrimTex* pt;
+    const u8* data;
+    GameTexBuf* tex;
+    u32 count;
+    int hc, i;
+
+    if (p == NULL || (p->flags & 0xF) > 7) {
+        return 0;
+    }
     if (p->flags & 0x4000) {
         return 1;
     }
-    if (!tm) {
+    if (!((p->flags >> 11) & 1)) {
         return 0;
     }
+    count = p->count_m1 + 1u;
+    hc = (p->flags >> 7) & 1;
+    data = GFX_PRIM_DATA(p);
     pt = (const GfxPrimTex*)(data + count * 12u + (hc ? count : 1u) * 4u + count * 8u);
     if ((const u8*)pt + sizeof(GfxPrimTex) > (const u8*)p + p->tag) {
         return 0;
     }
     tex = gfx_tex_deref(pt->tex);
+    if (tex == NULL) {
+        return 0;
+    }
     for (i = 0; i < 4; i++) {
-        if (tex != NULL && tex == fn_8009F4EC(i)) {
-            return 1;
+        if (tex == fn_8009F4EC(i)) {
+            return i == 3 ? 2 : 1;
         }
     }
     return 0;
@@ -615,8 +646,12 @@ void port_fx_skin_tint_prim(void* prim)
     tm = (p->flags >> 11) & 1;
     data = GFX_PRIM_DATA(p);
     end = (u8*)p + p->tag;
-    if (!s->tint_screen && prim_is_screen_copy(p, data, count, hc, tm)) {
-        return;
+    if (!s->tint_screen || !s->tint_models) {
+        int kind = port_fx_skin_prim_copy_kind(p);
+
+        if ((kind == 1 && !s->tint_screen) || (kind == 2 && !s->tint_models)) {
+            return;
+        }
     }
     prog = p->vtx_prog;
     if (!hc && (prog & 0xF) != 0xB) {

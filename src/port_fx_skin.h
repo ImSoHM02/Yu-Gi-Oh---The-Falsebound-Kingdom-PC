@@ -38,6 +38,7 @@ enum {
     PORT_SKIN_ATTR_TINT_SCREEN, /* tint_screen = true/false: also tint the prims that draw a copy of the screen (default true) */
     PORT_SKIN_ATTR_BASIC,       /* basic = true/false: the skin applies to the basic attack (default true) */
     PORT_SKIN_ATTR_SPECIAL,     /* special = true/false: ... and to the special attack (default true) */
+    PORT_SKIN_ATTR_TINT_MODELS, /* tint_models = true/false: also tint the copies of monster models the effect draws (default true) */
 };
 
 /* ---- pictures --------------------------------------------------------------------------------------------------------------- */
@@ -65,7 +66,7 @@ int port_fx_skin_count(void);
 void port_fx_skin_set_texture(int skin, int index, const uint8_t* gx, size_t gx_size, int width, int height);
 void port_fx_skin_set_tint(int skin, int r, int g, int b, int a);
 void port_fx_skin_set_hue(int skin, double degrees);
-void port_fx_skin_set_flag(int skin, int attr, int on); /* PORT_SKIN_ATTR_TINT_SCREEN, _BASIC, _SPECIAL */
+void port_fx_skin_set_flag(int skin, int attr, int on); /* PORT_SKIN_ATTR_TINT_SCREEN, _TINT_MODELS, _BASIC, _SPECIAL */
 
 /* Monster `id` (0..0xFE) uses skin `skin` for its attack effects (-1: none). */
 void port_fx_skin_assign(int id, int skin);
@@ -98,6 +99,12 @@ int port_fx_skin_tint_active(void);
 void port_fx_skin_tint_prim(void* prim);
 /* Tints one colour (r, g, b, a bytes) with the current skin; nothing outside a skin. */
 void port_fx_skin_tint_rgba(uint8_t* rgba);
+/* The same for the colour of a copy of a monster's model (a target's afterimage, fn_800ACDB8): nothing when the skin has tint_models = false. */
+void port_fx_skin_tint_model_rgba(uint8_t* rgba);
+
+/* What a prim draws, for the tint switches: 0 = its own colours and textures, 1 = a copy of the screen (tint_screen), 2 = a copy of a
+ * monster's model (tint_models). See port_fx_skin.c. */
+int port_fx_skin_prim_copy_kind(const void* prim);
 
 /* Counters for the self test and the trace: prims tinted, textures replaced, attachment points a module asked for and did not get. */
 void port_fx_skin_stats(unsigned* prims, unsigned* textures, unsigned* missing_points);

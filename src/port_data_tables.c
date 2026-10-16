@@ -1132,15 +1132,19 @@ static int resolve_effect_skin(char** seg, int nseg, const PortTomlValue* v, Por
             return 0;
         }
         attr = PORT_SKIN_ATTR_HUE;
-    } else if (strcmp(seg[2], "tint_screen") == 0 || strcmp(seg[2], "basic") == 0 || strcmp(seg[2], "special") == 0) {
+    } else if (strcmp(seg[2], "tint_screen") == 0 || strcmp(seg[2], "tint_models") == 0 || strcmp(seg[2], "basic") == 0 ||
+               strcmp(seg[2], "special") == 0) {
         if (v->kind != PTOML_BOOL) {
             snprintf(err, err_size, "effect_skin.%s.%s needs true or false", seg[1], seg[2]);
             return 0;
         }
-        attr = strcmp(seg[2], "tint_screen") == 0 ? PORT_SKIN_ATTR_TINT_SCREEN : strcmp(seg[2], "basic") == 0 ? PORT_SKIN_ATTR_BASIC : PORT_SKIN_ATTR_SPECIAL;
+        attr = strcmp(seg[2], "tint_screen") == 0   ? PORT_SKIN_ATTR_TINT_SCREEN
+               : strcmp(seg[2], "tint_models") == 0 ? PORT_SKIN_ATTR_TINT_MODELS
+               : strcmp(seg[2], "basic") == 0       ? PORT_SKIN_ATTR_BASIC
+                                                    : PORT_SKIN_ATTR_SPECIAL;
         iv = v->i;
     } else {
-        snprintf(err, err_size, "effect_skin.%s has no member \"%s\" (members: texture.<n>, tint, hue, tint_screen, basic, special)", seg[1], seg[2]);
+        snprintf(err, err_size, "effect_skin.%s has no member \"%s\" (members: texture.<n>, tint, hue, tint_screen, tint_models, basic, special)", seg[1], seg[2]);
         return 0;
     }
     e = edit_new(out);

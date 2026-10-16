@@ -736,6 +736,7 @@ module), `port/include/port_effect_prelude.h` (texture lookup, afterimage colour
     tint = [90, 255, 140]                   # multiply red, green, blue (0..255, 255 = unchanged); a 4th value multiplies alpha
     # hue = 120                             # rotate the hue of the drawn colours by degrees (-180..180)
     # tint_screen = false                   # leave the prims that draw a copy of the screen untinted (default: tint them too)
+    # tint_models = false                   # leave the see-through copies of monster models untinted (default: tint them too)
     # basic = true                          # the skin applies to the basic attack (default true)
     # special = true                        # ... and to the special attack (default true)
 
@@ -778,7 +779,15 @@ are accepted. The same check applies to `[skill.N] fx_module`. A new monster tak
 | `tint` | `[r, g, b]` or `[r, g, b, a]`, 0..255 | multiplies every colour the effect draws (vertex colours of its prims, the colours of a target model's afterimage); 255 leaves a channel as it is |
 | `hue` | degrees, -180..180 | rotates the hue of those colours (before the tint). Colours that are grey (white glows) have no hue to rotate: give them a tint, or a texture of your own |
 | `tint_screen` | `true` / `false` (default `true`) | whether the prims that draw a copy of the screen (screen flashes, distortion bands) are tinted too |
+| `tint_models` | `true` / `false` (default `true`) | whether the copies of monster models the effect draws are tinted too: the see-through model shells around the attacker (the Blue-Eyes funnel b000, b162, b163, b172, b173, b181, b182; the model chains of b009, b079 and the scr bodies), model captures (blur and flare bodies) and the colours of a target's afterimage (b057, b061). The rest of the effect is tinted as before |
 | `basic`, `special` | `true` / `false` (default `true`) | whether the skin applies to the monster's basic attack and to its special attack |
+
+**The model copies.** Several effects make a monster glow by drawing it again: they copy the picture around the monster into a texture and
+draw that copy as see-through shells that grow around it, or draw the model alone into a texture and fade it out. With the tint on these
+copies take the skin's colour, so a strongly tinted skin colours the monster itself during the attack; `tint_models = false` keeps the
+monster's own colours while the rest of the effect is tinted. (On the PC side: a prim that samples copy texture slot 3, where both kinds of
+copy are made, is a model copy; one that copies the screen first or samples slots 0 to 2 is a screen copy, `tint_screen`. A screen-wide
+pass drawn from slot 3 counts as a model copy, since the prim cannot tell the two apart.)
 
 **`effect_skin = "<name>"`** in `[monster.N]` or `[new_monster.<key>]`: the monster's attack effects use the skin; `""` takes a skin away (a
 later mod can do that). Several monsters can share a skin. A name that no installed mod defines is said in the log and leaves the monster
@@ -787,12 +796,12 @@ without a skin. A new monster does not inherit its donor's skin.
 Everything is checked when the mod is scanned, with the file and line of a refused entry: the skin name, a texture number outside 0..65 or
 missing, a path that is empty, absolute, leaves the mod's folder or does not exist, a file larger than 8 MB, a file that is not a PNG or
 does not decode, sides that are not powers of two from 4 to 1024, a tint that is not three or four integers 0..255, a hue outside
--180..180, a flag that is not `true` or `false`, a `basic_effect` past 186, an `fx_module` that names no module. The pictures are
+-180..180, a flag (`tint_screen`, `tint_models`, `basic`, `special`) that is not `true` or `false`, a `basic_effect` past 186, an `fx_module` that names no module. The pictures are
 decoded at scan time, so installing the mods reads nothing.
 
 **Several mods.** As everywhere: a later mod's entry replaces an earlier one's for the same member (`effect_skin.<name>.tint`,
 `effect_skin.<name>.texture.45`, `monster.67.effect_skin`), and the Mods tab lists the conflict. So a later mod can change one texture of
-an earlier mod's skin, or point a monster at its own skin.
+an earlier mod's skin, turn `effect_skin.<name>.tint_models` off, or point a monster at its own skin.
 
 ## What a skin changes, and what it does not
 
@@ -807,7 +816,8 @@ an earlier mod's skin, or point a monster at its own skin.
 * **Colours.** Every prim the module submits while it runs (its start call and every tick) is tinted **in its copy in the prim buffer**,
   never in the module's own record (which the effect code reuses for the next prim); a prim it draws at once (`fn_800A0C3C`) is drawn
   from a tinted copy. So other effects, the HUD and the models are never touched, and the skin ends with the effect. The colour of a
-  target model's afterimage (`fn_800ACDB8`, b057 and b061) is tinted too. The full-screen pass that the blur and flare families draw after a
+  target model's afterimage (`fn_800ACDB8`, b057 and b061) is tinted too. `tint_screen` and `tint_models` leave the copies of the screen
+  and of monster models out (above). The full-screen pass that the blur and flare families draw after a
   screen grab (`fn_8009FE20`: black with alpha 0, a clear) is left alone; tinting black changes nothing. What a texture itself looks like changes only with a picture of your own:
   the tint multiplies the vertex colour, and the game's TEV stages multiply that with the texture.
 * **Not changed:** model flashes made through HSD (the monsters' own materials), lights the effect adds to the scene (their colour comes
@@ -860,3 +870,11 @@ skin is decided at the effect's start, so a running effect keeps the old one; a 
 generation above 30 fps with a skin (the tint is in the prim colours, so the replayed stream carries it; not looked at), skill cards
 (unskinned by design), every one of the 183 modules on a foreign model (only b172 on Celtic Guardian and on the Red-Eyes model), a
 Linux/macOS build (`port_png` needs Aurora's PNG target; without it pictures are refused with "this build reads no PNG files").
+
+**`tint_models` (2026-10-16, user request after the review).** Checks: `--selftest` **1,421 PASS, 0 failures** (new: the flag is read,
+refused when not a boolean, a later mod turns it off over an earlier mod's `true`; a prim sampling copy slot 3 is a model copy and is left
+alone, one sampling slot 0 is a screen copy, a prim with an effect texture is still tinted; the afterimage colour is left alone). Battle
+demo `PORT_SEED=5`, `--movie-file none`, paced: no mods still pixel-identical to the build before the lane (frames 1000 to 2015);
+`tint_models` true gives the same pictures as before the switch existed; `tint_models = false` differs only where the funnel's see-through
+shells are drawn (game frames 2050 and 2080: the big shells around the target keep the scene's colours, the beam, orbs, glows and the
+replaced texture stay green). Shots: `effect_skin_review/tint_models_true_vs_false_f2050_f2080.png` and `frames_tint_models/`.

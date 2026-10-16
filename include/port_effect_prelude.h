@@ -43,6 +43,7 @@ void* port_fx_tex_real(unsigned handle);
  * of the models. Outside a skinned effect the first two pass everything through unchanged. */
 const void* port_fx_skin_texture(int kind, int sub, int index, const void* orig);
 void port_fx_skin_tint_rgba(unsigned char* rgba);
+void port_fx_skin_tint_model_rgba(unsigned char* rgba);
 void port_fx_note_joint(int index, int joint, int ok);
 void port_fx_note_point(int index, int ok);
 
@@ -117,19 +118,20 @@ static __inline s32 port_fx_slot_joint(s32 slot, s32 index, s32 value)
     return r;
 }
 
-/* The afterimage of a target model (fn_800ACDB8 -> fn_80097550) fades between two colours: a skin's tint applies to them. */
+/* The afterimage of a target model (fn_800ACDB8 -> fn_80097550) fades between two colours: a skin's tint applies to them unless the skin
+ * has tint_models = false. */
 static __inline s32 port_fx_afterimage(s32 mask, u16 life, s32 blend, GXColor* color_from, GXColor* color_to, u8* part_mask, s32 flag)
 {
     GXColor from, to;
 
     if (color_from != NULL) {
         from = *color_from;
-        port_fx_skin_tint_rgba(&from.r);
+        port_fx_skin_tint_model_rgba(&from.r);
         color_from = &from;
     }
     if (color_to != NULL) {
         to = *color_to;
-        port_fx_skin_tint_rgba(&to.r);
+        port_fx_skin_tint_model_rgba(&to.r);
         color_to = &to;
     }
     return fn_800ACDB8(mask, life, blend, color_from, color_to, part_mask, flag);
