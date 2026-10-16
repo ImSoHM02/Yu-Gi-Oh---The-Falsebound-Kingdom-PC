@@ -459,7 +459,7 @@ The 51 story events (dialogue windows, portraits, fades, models, effects, sounds
 (entry `i + 1` starts script `i`; entry 0 is a start of its own) and 24,784 bytes of commands, one block in the retail file. `unit_800CFFBC.c`, the player,
 reads the block through two names the port redirects to writable copies (`port_events.c`). **`data/events.bin`** is a replacement block in the retail
 format, byte for byte: the 104-byte offset table, then the commands, all numbers big-endian, offsets counted from the start of the commands, at most 65,520 bytes
-of commands. `--dump-data` writes the retail block as `events.bin` (edit it with a hex editor or a tool) and a readable listing, `events.txt`.
+of commands (or the extended format below). `--dump-data` writes the retail block as `events.bin` (edit it with a hex editor or a tool) and a readable listing, `events.txt`.
 
 A command is an opcode byte (0 to 20) and a fixed number of operand bytes. The lengths come from the player's 21 handlers and were confirmed by walking all
 **5,909 commands of the 52 retail scripts** (every command decodes, every jump, call and mark target is a command start, every script ends with opcode 18):
@@ -497,6 +497,14 @@ logic. The retail scripts use no `jump` and three `call`s, all forward, so the r
 
 A mod's `events.bin` replaces the whole block; if two mods have one, the later wins (one conflict line, key `events`). Message ids in `talk` commands index the text bank, so an event
 mod and a text mod work together (the `eventmod` test mod points every dialogue window at message 5 and renames message 5).
+
+**Since 2026-10-17 the block comes from the disc** (`events.md`): at start the port reads the offset table, the commands, the ids and the count from the disc image's own
+`main.dol`, so an image changed by the toolkit's Cut-scenes tab plays the same on PC as on the console, including images with its code patch "More cut-scene numbers"
+(up to 255 scripts with their own ids). `events.bin` therefore has a **second format**, the toolkit's block file of a patched block, byte for byte: `FKEV`, version 1,
+0, the number of scripts n (u16), the command bytes (u32), the file size (u32); 3 x ceil(n / 3) ids (u32, the padding `0xFFFFFFFF`); n + 1 offsets (u16) padded to 4
+bytes; the commands. It brings its own ids and count, so a mod can add cut-scenes with new ids that its mission scripts (`files/y01.lsc` and so on) start with `event`,
+on a retail image too. How the two meet: a mod's `events.bin` always replaces the whole block of the image; a retail-format file has 51 scripts and keeps the image's
+first 51 ids (an extended image's new scripts are then gone), an `FKEV` file brings its own. `--dump-data` writes the image's block in the format it has.
 
 ## Not done yet
 
