@@ -146,9 +146,9 @@ static void scan_events(const char* dir, const char* dir_canon, const char* name
         note(msg, user, 2, "data/%s: a link that leaves the data folder", name);
         return;
     }
-    if (info.size > PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX) {
-        note(msg, user, 2, "data/%s: %llu bytes; the offset table and the commands take at most %d", name, (unsigned long long)info.size,
-             PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+    if (info.size > PORT_EVT_FILE_MAX) {
+        note(msg, user, 2, "data/%s: %llu bytes; the tables and the commands take at most %d", name, (unsigned long long)info.size,
+             PORT_EVT_FILE_MAX);
         return;
     }
     bytes = SDL_LoadFile(full, &n);
@@ -927,8 +927,8 @@ int port_moddata_dump_dir(const char* dir)
     fclose(f);
     files++;
     {
-        uint8_t* blob = (uint8_t*)xalloc(PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
-        size_t n = port_events_original(blob, PORT_EVT_TABLE_BYTES + PORT_EVT_CODE_MAX);
+        uint8_t* blob = (uint8_t*)xalloc(PORT_EVT_FILE_MAX);
+        size_t n = port_events_original(blob, PORT_EVT_FILE_MAX);
 
         snprintf(path, sizeof(path), "%s/events.bin", dir);
         f = fopen(path, "wb");

@@ -1271,6 +1271,196 @@ static void test_events(void)
     port_dataset_install(NULL);
 }
 
+/* ---- event scripts from the disc's main.dol (retail, the toolkit's code patch, extended events.bin) ------------------------ */
+
+const u8* DVDGetDOLLocation(s32* out_size);
+extern const u32* port_evt_ids;
+extern int port_evt_count;
+extern const u32* port_evt_light_ids;
+extern u16 port_evt_offsets[];
+extern u8 port_evt_code[];
+
+static uint32_t st_rd32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+static void st_wr32(uint8_t* p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)v;
+}
+
+static long st_dol_off(const uint8_t* dol, size_t size, uint32_t addr)
+{
+    int i;
+
+    for (i = 0; i < 18; i++) {
+        uint32_t off = st_rd32(dol + i * 4), a = st_rd32(dol + 0x48 + i * 4), n = st_rd32(dol + 0x90 + i * 4);
+
+        if (n != 0 && addr >= a && addr - a < n && (size_t)off + (addr - a) < size) {
+            return (long)(off + (addr - a));
+        }
+    }
+    return -1;
+}
+
+/* The toolkit's code patch, made here by hand from the layout in port_events.h: the retail block plus two new scripts ("wait one frame,
+ * end") with the ids 9100/0 and 9100/10, in an area that ends at 0x80148EBC. Returns the patched copy (malloc'd). */
+static uint8_t* st_patched_dol(const uint8_t* dol, size_t size, int break_site)
+{
+    static const uint32_t addr[15] = { 0x800D2074u, 0x800D2084u, 0x800D2110u, 0x800D211Cu, 0x800D2138u, 0x800D2148u, 0x800D34D0u, 0x800D34F8u,
+                                       0x800D3508u, 0x800D3510u, 0x800D3518u, 0x800D3794u, 0x800D37A0u, 0x800D37A4u, 0x800D37E4u };
+    const uint32_t n = 53, code_n = 0x60D0 + 8, ids_b = 12 * 18, tab_b = 108, size_a = 16 + ids_b + tab_b + code_n;
+    const uint32_t area = 0x80148EBCu - size_a, ids = area + 16, table = ids + ids_b, cmd = table + tab_b;
+    uint8_t* d = (uint8_t*)malloc(size);
+    long ao = st_dol_off(dol, size, area), t = st_dol_off(dol, size, 0x8017AF80u), c = st_dol_off(dol, size, 0x8017AFE8u),
+         io = st_dol_off(dol, size, 0x801810B8u);
+    uint32_t imm[15];
+    int i;
+
+    if (d == NULL || ao < 0 || t < 0 || c < 0 || io < 0) {
+        free(d);
+        return NULL;
+    }
+    memcpy(d, dol, size);
+    memset(d + ao, 0, size_a);
+    memcpy(d + ao, "FKEV", 4);
+    d[ao + 4] = 1;
+    d[ao + 6] = 0;
+    d[ao + 7] = (uint8_t)n;
+    st_wr32(d + ao + 8, code_n);
+    st_wr32(d + ao + 12, size_a);
+    for (i = 0; i < 54; i++) {
+        st_wr32(d + ao + 16 + i * 4, i < 51 ? st_rd32(dol + io + i * 4) : i == 51 ? 91000000u : i == 52 ? 91000010u : 0xFFFFFFFFu);
+    }
+    memcpy(d + ao + 16 + ids_b, dol + t, 104); /* the 52 retail offsets */
+    d[ao + 16 + ids_b + 104] = 0x60;           /* script 51 at 0x60D0, script 52 at 0x60D4 */
+    d[ao + 16 + ids_b + 105] = 0xD0;
+    d[ao + 16 + ids_b + 106] = 0x60;
+    d[ao + 16 + ids_b + 107] = 0xD4;
+    memcpy(d + ao + 16 + ids_b + tab_b, dol + c, 0x60D0);
+    {
+        static const uint8_t two[8] = { 2, 0, 0, 18, 2, 0, 0, 18 }; /* wait frame, end; wait frame, end */
+
+        memcpy(d + ao + 16 + ids_b + tab_b + 0x60D0, two, 8);
+    }
+    imm[0] = imm[2] = imm[4] = imm[9] = ((cmd + 0x8000u) >> 16) & 0xFFFFu;
+    imm[1] = imm[3] = imm[5] = imm[10] = cmd & 0xFFFFu;
+    imm[6] = imm[14] = n;
+    imm[7] = ((table + 0x8000u) >> 16) & 0xFFFFu;
+    imm[8] = table & 0xFFFFu;
+    imm[11] = ((ids + 0x8000u) >> 16) & 0xFFFFu;
+    imm[12] = 18;
+    imm[13] = ids & 0xFFFFu;
+    for (i = 0; i < 15; i++) {
+        long o = st_dol_off(d, size, addr[i]);
+        uint32_t w = st_rd32(d + o);
+
+        st_wr32(d + o, (w & 0xFFFF0000u) | imm[i]);
+    }
+    if (break_site == 1) {
+        long o = st_dol_off(d, size, addr[12]);
+
+        st_wr32(d + o, (st_rd32(d + o) & 0xFFFF0000u) | 17u); /* rounds no longer agree with the count */
+    } else if (break_site == 2) {
+        long o = st_dol_off(d, size, addr[1]);
+
+        st_wr32(d + o, 0x60000000u); /* a nop where an addi was: another tool's change */
+    } else if (break_site == 3) {
+        d[ao] = 'X'; /* no area header */
+    }
+    return d;
+}
+
+static void test_events_disc(void)
+{
+    s32 dsz = 0;
+    const u8* dol = DVDGetDOLLocation(&dsz);
+    uint8_t* img = (uint8_t*)malloc(PORT_EVT_FILE_MAX);
+    uint8_t* cur = (uint8_t*)malloc(PORT_EVT_FILE_MAX);
+    uint32_t light[51];
+    size_t n = 0;
+    char why[300];
+    int scripts, i;
+
+    if (dol == NULL || dsz <= 0 || img == NULL || cur == NULL) {
+        printf("[selftest] events from the disc: no disc main.dol; skipped\n");
+        free(img);
+        free(cur);
+        return;
+    }
+    port_dataset_install(NULL);
+    /* the retail image: the disc's block is the configure-time copy, the ids are the player's */
+    scripts = port_events_from_dol(dol, (size_t)dsz, img, PORT_EVT_FILE_MAX, &n, light, why, sizeof(why));
+    check(scripts == 51 && n == PORT_EVT_TABLE_BYTES + 0x60D0 && memcmp(img, "FKEV", 4) != 0,
+          "events from the disc: the retail main.dol gives 51 scripts in the game's own layout (52 offsets, 0x60D0 bytes)");
+    check(port_events_source() == PORT_EVT_FROM_DISC && port_events_disc_scripts() == 51 && port_evt_ids != NULL && port_evt_count == 51,
+          "events from the disc: at start the player reads the disc's block, ids and count (51)");
+    check(port_evt_ids != NULL && port_evt_ids[2] == 10000000u && port_evt_ids[45] == 0x055D4A80u && port_evt_ids[50] == 0x055D4A85u &&
+              port_evt_light_ids != NULL && port_evt_light_ids[45] == 0x055D4A80u,
+          "events from the disc: the ids (1000/0 for story 1's opening, the god cards 9000/0..5) and the 3D pass's light ids");
+    {
+        size_t k = port_events_original(cur, PORT_EVT_FILE_MAX);
+
+        check(k == n && memcmp(cur, img, n) == 0, "events from the disc: the start-up block is the disc's");
+    }
+    /* the code patch */
+    {
+        uint8_t* pd = st_patched_dol(dol, (size_t)dsz, 0);
+        PortEventsInfo info;
+
+        check(pd != NULL, "events from the disc: a patched copy of main.dol is made");
+        scripts = pd != NULL ? port_events_from_dol(pd, (size_t)dsz, img, PORT_EVT_FILE_MAX, &n, light, why, sizeof(why)) : 0;
+        check(scripts == 53 && memcmp(img, "FKEV", 4) == 0, "events from the disc: a main.dol with the code patch gives its 53 scripts (FKEV area)");
+        check(scripts == 53 && img[7] == 53 && st_rd32(img + 16 + 51 * 4) == 91000000u && st_rd32(img + 16 + 52 * 4) == 91000010u,
+              "events from the disc: the area's ids hold the new ids 9100/0 and 9100/10");
+        check(scripts == 53 && port_events_check(img, n, &info, why, sizeof(why)) && info.extended && info.scripts == 53 && info.commands == 5913,
+              "events from the disc: the extended block passes the player's check (5,913 commands from 54 starts)");
+        check(scripts == 53 && port_events_set(img, n) && port_evt_count == 53 && port_evt_offsets[52] == 0x60D0 && port_evt_offsets[53] == 0x60D4 &&
+                  port_evt_ids[52] == 91000010u && port_evt_code[0x60D0] == 2 && port_evt_code[0x60D3] == 18,
+              "events from the disc: installed, the player reads 53 scripts, their offsets, ids and commands");
+        check(port_events_current(cur, PORT_EVT_FILE_MAX) == n && memcmp(cur, img, n) == 0, "events from the disc: the installed extended block reads back exactly");
+        for (i = 1; i <= 3 && pd != NULL; i++) {
+            uint8_t* bad = st_patched_dol(dol, (size_t)dsz, i);
+
+            check(bad != NULL && port_events_from_dol(bad, (size_t)dsz, img, PORT_EVT_FILE_MAX, &n, NULL, why, sizeof(why)) == 0 && why[0] != '\0',
+                  i == 1 ? "events from the disc: a patch whose counts disagree is refused (the build's copy is used)"
+                  : i == 2 ? "events from the disc: an instruction neither the game's nor the patch's is refused"
+                           : "events from the disc: a patch without its area header is refused");
+            free(bad);
+        }
+        free(pd);
+    }
+    /* events.bin of the retail format on top of an extended block: 51 scripts with the disc's ids */
+    {
+        size_t k = port_events_original(cur, PORT_EVT_FILE_MAX);
+
+        check(port_events_set(cur, k) && port_evt_count == 51 && port_evt_ids[2] == 10000000u,
+              "events from the disc: a retail-format events.bin gives back 51 scripts with the disc's ids");
+    }
+    /* damaged extended files */
+    {
+        uint8_t* pd = st_patched_dol(dol, (size_t)dsz, 0);
+
+        scripts = pd != NULL ? port_events_from_dol(pd, (size_t)dsz, img, PORT_EVT_FILE_MAX, &n, NULL, why, sizeof(why)) : 0;
+        if (scripts == 53) {
+            img[7] = 0x20; /* 32 scripts */
+            check(events_refused(img, n, "51 to 255"), "events: an extended block with fewer than 51 scripts is refused");
+            img[7] = 53;
+            img[11] ^= 4; /* command bytes off by 4 */
+            check(events_refused(img, n, "do not agree"), "events: an extended block whose sizes disagree is refused");
+            img[11] ^= 4;
+            img[16 + 216 + 105] = 0xFF; /* script 51 past the commands */
+            check(events_refused(img, n, "past the end"), "events: an extended block with an offset past its commands is refused");
+        }
+        free(pd);
+    }
+    port_events_reset();
+    check(port_evt_count == 51 && port_events_source() == PORT_EVT_FROM_DISC, "events from the disc: reset gives the disc's block back");
+    free(img);
+    free(cur);
+    port_dataset_install(NULL);
+}
+
 /* ---- scan, merge, install ----------------------------------------------------------------------------------------------- */
 
 static int find_mod(const PortModScan* scan, const char* name)
@@ -1809,6 +1999,7 @@ int port_selftest_moddata(void)
     test_validation();
     test_validation_disc();
     test_events();
+    test_events_disc();
 
     port_data_tables_reset();
     port_text_reset();
