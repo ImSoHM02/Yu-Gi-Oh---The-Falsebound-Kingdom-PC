@@ -80,9 +80,9 @@ int port_selftest_lights(void)
     check(pushed, "lights: camera push");
     if (pushed) {
         /* fn_800D176C: drop the light set, add an event light, draw, pop */
-        fn_800A36B0(-1);
+        light_end(-1);
         fn_800A4A68(3, 4, &evt);
-        fn_800A3740(3);
+        light_begin(3);
         fn_80093E40();
 
         l = fn_800A3E1C(0);
@@ -109,7 +109,7 @@ int port_selftest_lights(void)
             fn_800A3BB0(i, &before[i]); /* rebuilt from scratch, so a shadow map the slot had comes back too */
         }
     }
-    fn_800A36B0(-1);
+    light_end(-1);
     if (prev != NULL) {
         HSD_CObjSetCurrent(prev);
     }

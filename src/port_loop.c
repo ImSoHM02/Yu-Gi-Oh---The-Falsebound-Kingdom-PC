@@ -626,7 +626,7 @@ int port_run_game(const PortRunOptions* opt)
             fn_8009E150();
             if (fn_80094460(0)) {
                 fn_8009360C();
-                fn_800A3740(-1);
+                light_begin(-1);
                 fn_800A1E80(1);
                 port_display_set_pass(PORT_PASS_SCENE3D);
                 fn_8009C72C(); /* scene 3D pass */
@@ -640,7 +640,7 @@ int port_run_game(const PortRunOptions* opt)
                 fn_8009C6E0();
                 gx_sync(game_frame, "fn_8009C6E0");
                 flush_pass(0);
-                fn_800A36B0(-1);
+                light_end(-1);
                 fn_80094440();
                 port_display_set_pass(PORT_PASS_NONE);
             }
