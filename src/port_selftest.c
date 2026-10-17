@@ -114,8 +114,8 @@ static void test_effects(void)
 /*
  * The prim buffer's 32-bit handles (gxstate.c under TARGET_PC, port/docs/prim-handles.md): the records of the
  * byte stream keep the console layout, links and texture slots round-trip, and the game's own submit calls
- * build an ordering table that a walk like fn_800A1940's visits in the console's order. A private ordering
- * table in the game's arena stands in for lbl_801BC08C; the frame loop rebuilds both before the next frame.
+ * build an ordering table that a walk like gfx_replay_ot's visits in the console's order. A private ordering
+ * table in the game's arena stands in for g_gfx_ot; the frame loop rebuilds both before the next frame.
  */
 static void test_prims(void)
 {
@@ -162,16 +162,16 @@ static void test_prims(void)
         t.q.hdr.flags = 0x807;
         t.q.hdr.tag = 0x48;
         t.q.hdr.count_m1 = 1;
-        check(fn_8009F914(&t.q.hdr, (GameTexBuf*)&dummy[2], 0) == 1, "fn_8009F914 accepts a texture");
-        check(gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[2] && (t.q.hdr.flags & 0x2000) == 0, "fn_8009F914: handle stored in the texture block (GfxPrimTex.tex)");
-        check(fn_8009F7DC(&t.q.hdr, (GameTexBuf*)&dummy[3], 0, 0, 0, 0, 0) == 1 && (t.q.hdr.flags & 0x2000) != 0 && gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[3],
-              "fn_8009F7DC: handle stored, bound flag set");
+        check(prim_set_tex_keep_mode(&t.q.hdr, (GameTexBuf*)&dummy[2], 0) == 1, "prim_set_tex_keep_mode accepts a texture");
+        check(gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[2] && (t.q.hdr.flags & 0x2000) == 0, "prim_set_tex_keep_mode: handle stored in the texture block (GfxPrimTex.tex)");
+        check(prim_set_tex(&t.q.hdr, (GameTexBuf*)&dummy[3], 0, 0, 0, 0, 0) == 1 && (t.q.hdr.flags & 0x2000) != 0 && gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[3],
+              "prim_set_tex: handle stored, bound flag set");
         gfx_tex_table_reset();
     }
 
     /* Queue three rectangles (ids in the colour word) and a command through the game's submit calls. */
     game_cmdbuf_init(buffer, buffer + 0xC0000);
-    fn_800A19A4(&ot, (GfxBucket*)table, 12);
+    gfx_ot_init(&ot, (GfxBucket*)table, 12);
     for (i = 0; i < 3; i++) {
         static const u32 prio[3] = { 3, 9, 3 };
         u8* before = game_cmdbuf_get_cursor();
@@ -182,17 +182,17 @@ static void test_prims(void)
         q.hdr.count_m1 = 1;
         q.hdr.vtx_prog = 0x99B;
         q.color.r = (u8)(i + 1);
-        fn_800A0BE4(&q.hdr, &ot, prio[i]);
+        gfx_submit(&q.hdr, &ot, prio[i]);
         check(game_cmdbuf_get_cursor() == before + 0x30, "queued rectangle takes 0x30 bytes of the buffer");
     }
     {
         u8* before = game_cmdbuf_get_cursor();
 
-        fn_800A05A8(1, &ot, 5);
+        gfx_queue_color_update(1, &ot, 5);
         check(game_cmdbuf_get_cursor() == before + sizeof(GfxCmd), "queued command takes sizeof(GfxCmd) bytes of the buffer");
         check(((GfxPrim*)before)->tag == sizeof(GfxCmd) && (((GfxPrim*)before)->flags & 0xF) == 9, "the command's copy carries its real size in the tag");
     }
-    /* The walk of fn_800A1940, collecting what it visits. */
+    /* The walk of gfx_replay_ot, collecting what it visits. */
     node = (GfxPrim*)(table + (((1 << ot.shift) - 1) << 3));
     do {
         next = node->next;

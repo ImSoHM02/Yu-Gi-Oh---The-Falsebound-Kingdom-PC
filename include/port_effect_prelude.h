@@ -25,7 +25,7 @@
 #include "port_prelude.h"
 
 #include <game/asset_path.h> /* TplDescriptor, fn_8008FC84 */
-#include <game/gxstate.h>    /* GameTexBuf, fn_8009F914, fn_8009F7DC, fn_8009F260 */
+#include <game/gxstate.h>    /* GameTexBuf, prim_set_tex_keep_mode, prim_set_tex, efb_tex_capture */
 #include <game/model.h>      /* fn_8009786C, fn_80095844 */
 #include <game/effect.h>     /* fn_800ACDB8 */
 #include <effect/imports.h>  /* fn_800ACE40, fn_800ACEB0 */
@@ -64,17 +64,17 @@ static __inline GameTexBuf* port_fx_slot_tex(s32 index)
 
 static __inline s32 port_fx_tex_bind(GfxPrim* prim, GameTexBuf* tex, u32 mode)
 {
-    return fn_8009F914(prim, (PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), mode);
+    return prim_set_tex_keep_mode(prim, (PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), mode);
 }
 
 static __inline s32 port_fx_tex_bind_ex(GfxPrim* prim, GameTexBuf* tex, u32 mode, u32 a, u32 b, u32 c, u32 d)
 {
-    return fn_8009F7DC(prim, (PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), mode, a, b, c, d);
+    return prim_set_tex(prim, (PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), mode, a, b, c, d);
 }
 
 static __inline void port_fx_tex_copy(GameTexBuf* tex, u8 clear, u8 sync)
 {
-    fn_8009F260((PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), clear, sync);
+    efb_tex_capture((PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), clear, sync);
 }
 
 /*
@@ -139,9 +139,9 @@ static __inline s32 port_fx_afterimage(s32 mask, u16 life, s32 blend, GXColor* c
 
 #define fn_8008FC84 port_fx_tex_lookup
 #define fn_8009786C port_fx_slot_tex
-#define fn_8009F914 port_fx_tex_bind
-#define fn_8009F7DC port_fx_tex_bind_ex
-#define fn_8009F260 port_fx_tex_copy
+#define prim_set_tex_keep_mode port_fx_tex_bind
+#define prim_set_tex port_fx_tex_bind_ex
+#define efb_tex_capture port_fx_tex_copy
 #define fn_80097990 port_fx_model_tex
 #define fn_800ACE40 port_fx_attach_point
 #define fn_800ACEB0 port_fx_attach_joint

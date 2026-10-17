@@ -572,7 +572,7 @@ void port_fx_skin_tint_model_rgba(uint8_t* rgba)
 }
 
 /*
- * What a prim draws, for tint_screen and tint_models. The render textures are the four copy slots of gxstate.c (fn_8009F4EC; the
+ * What a prim draws, for tint_screen and tint_models. The render textures are the four copy slots of gxstate.c (tex_slot_get; the
  * effects reach them through fn_8009786C). A prim that copies the EFB first (flag 0x4000), or samples slot 0..2 (slot 0 is the screen
  * copy of the flash and screen-glow bodies), draws a copy of the screen: 1. A prim that samples slot 3 draws a copy of a monster's model:
  * slot 3 is where the game draws a model alone (fn_80097990 -> fn_8009788C; the blur and flare bodies), and where the effects copy the
@@ -610,7 +610,7 @@ int port_fx_skin_prim_copy_kind(const void* prim)
         return 0;
     }
     for (i = 0; i < 4; i++) {
-        if (tex == fn_8009F4EC(i)) {
+        if (tex == tex_slot_get(i)) {
             return i == 3 ? 2 : 1;
         }
     }

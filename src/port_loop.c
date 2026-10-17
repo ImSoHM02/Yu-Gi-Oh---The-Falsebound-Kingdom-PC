@@ -362,8 +362,8 @@ static void draw_snapshot_quad(void)
     q.unk8 = 0;
     q.unk4 = 0;
     q.flags |= 0x40000;
-    fn_8009F69C((GfxPrim*)&q, 0);
-    fn_8009FAD4((GfxPrim*)&q, 2);
+    prim_set_main_tex((GfxPrim*)&q, 0);
+    prim_set_mtx((GfxPrim*)&q, 2);
     q.tex0 = snapshot_tex0;
     q.x0 = -320.0f;
     q.y0 = -240.0f;
@@ -372,11 +372,11 @@ static void draw_snapshot_quad(void)
     q.x1 = 320.0f;
     q.y1 = 240.0f;
     q.z1 = 633.0f;
-    fn_800A0C3C((GfxPrim*)&q);
+    gfx_draw_prim((GfxPrim*)&q);
 }
 
 /*
- * fn_800A1A44(flush): walk the prims queued in an ordering table and draw them, then reset the pass
+ * gfx_end_frame(flush): walk the prims queued in an ordering table and draw them, then reset the pass
  * (fn_800A1A78). The prim buffer of gxstate.c keeps 32-bit handles in its byte stream on the host
  * (port/docs/prim-handles.md), so the walk is safe. Diagnostic mode --skip-prim-flush draws nothing but
  * still resets the pass, so the game logic, the loader and the pacing can be observed without a renderer.
@@ -393,7 +393,7 @@ static void flush_pass(int pass)
         fn_800A1A78();
         return;
     }
-    fn_800A1A44(pass);
+    gfx_end_frame(pass);
 }
 
 /* Host events. Returns 0 once the window was closed. Aurora's pause (focus loss) is tracked in g_suspended. The frame
@@ -578,9 +578,9 @@ int port_run_game(const PortRunOptions* opt)
                 goto again;
             }
             if (cam_select(1)) {
-                fn_800A1E80(0);
+                gfx_begin_frame(0);
                 port_display_set_pass(PORT_PASS_HUD);
-                if (snapshot_valid && fn_8009F6CC()) {
+                if (snapshot_valid && tex_slot_main_get()) {
                     draw_snapshot_quad();
                 }
                 fn_8009DD88(disc);
@@ -602,9 +602,9 @@ int port_run_game(const PortRunOptions* opt)
                 fn_8009D814(0);
             }
             if (cam_select(1)) {
-                fn_800A1E80(0);
+                gfx_begin_frame(0);
                 port_display_set_pass(PORT_PASS_HUD);
-                if (snapshot_valid && fn_8009F6CC()) {
+                if (snapshot_valid && tex_slot_main_get()) {
                     draw_snapshot_quad();
                 }
                 fn_8009DB5C();
@@ -627,7 +627,7 @@ int port_run_game(const PortRunOptions* opt)
             if (cam_select(0)) {
                 cam_update_model_cam();
                 light_begin(-1);
-                fn_800A1E80(1);
+                gfx_begin_frame(1);
                 port_display_set_pass(PORT_PASS_SCENE3D);
                 fn_8009C72C(); /* scene 3D pass */
                 if (opt->debug_models) {
@@ -635,7 +635,7 @@ int port_run_game(const PortRunOptions* opt)
                 }
                 flush_pass(1);
                 gx_sync(game_frame, "scene 3D pass");
-                fn_800A1E80(0);
+                gfx_begin_frame(0);
                 port_display_set_pass(PORT_PASS_SCENE3D_LATE);
                 fn_8009C6E0();
                 gx_sync(game_frame, "fn_8009C6E0");
@@ -645,7 +645,7 @@ int port_run_game(const PortRunOptions* opt)
                 port_display_set_pass(PORT_PASS_NONE);
             }
             if (cam_select(1)) {
-                fn_800A1E80(0);
+                gfx_begin_frame(0);
                 port_display_set_pass(PORT_PASS_HUD);
                 if (trace_evt()) {
                     trace_event_script(game_frame);
@@ -656,14 +656,14 @@ int port_run_game(const PortRunOptions* opt)
                     port_debug_prims_hud(); /* diagnostic rectangles, before the fade overlay (direct ones end up under it) */
                 }
                 if (fn_8009E1A8()) {
-                    fn_8009FB84(0, 0.0f, 0.5f);
+                    gfx_draw_screen_copy(0, 0.0f, 0.5f);
                 }
                 if (snapshot_valid) {
                     int level = fn_8009E1E8();
                     if (level > 0) {
                         GXColor color = overlay_color_for(level);
 
-                        fn_8009FCE8(0, &color);
+                        gfx_draw_main_tex_fullscreen(0, &color);
                     }
                 }
                 fn_80094E50();
@@ -682,7 +682,7 @@ int port_run_game(const PortRunOptions* opt)
              * pause screen was just opened, or a disc error): only that one needs this very tick to be shown when the tick is a silent one. */
             snapshot_req = fn_8009D834();
             if (fn_8009D874() || snapshot_req) {
-                snapshot_valid = fn_8009F6DC(0, 1);
+                snapshot_valid = tex_slot_main_capture(0, 1);
                 fn_8009D854(0);
             } else {
                 snapshot_valid = 0;

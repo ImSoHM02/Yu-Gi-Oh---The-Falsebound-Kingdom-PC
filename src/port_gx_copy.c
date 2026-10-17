@@ -78,7 +78,7 @@ void port_GXCopyTex(void* dest, GXBool clear)
         void* caller[4];
         unsigned i;
         int n = port_stack_addresses(caller, 4);
-        void* key = n > 1 ? caller[1] : (n > 0 ? caller[0] : NULL); /* [0] is the shared copy helper (fn_8009F260), [1] the code that asked for it */
+        void* key = n > 1 ? caller[1] : (n > 0 ? caller[0] : NULL); /* [0] is the shared copy helper (efb_tex_capture), [1] the code that asked for it */
         int seen = 0;
 
         s_skipped_total++;

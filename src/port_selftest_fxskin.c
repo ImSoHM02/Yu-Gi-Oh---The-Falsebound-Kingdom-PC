@@ -376,8 +376,8 @@ static void test_runtime(void)
                 GfxQuadPrim q;
                 u8 raw[0x50];
             } t;
-            GameTexBuf* slot3 = fn_8009F4EC(3);
-            GameTexBuf* slot0 = fn_8009F4EC(0);
+            GameTexBuf* slot3 = tex_slot_get(3);
+            GameTexBuf* slot0 = tex_slot_get(0);
 
             check(slot3 != NULL && slot0 != NULL, "tint_models: the game's copy textures exist (slots 0 and 3)");
             if (slot3 != NULL && slot0 != NULL) {
@@ -388,15 +388,15 @@ static void test_runtime(void)
                 t.q.hdr.vtx_prog = 0x9D9DB;
                 t.q.color.r = t.q.color.g = t.q.color.b = 200;
                 t.q.color.a = 255;
-                fn_8009F914(&t.q.hdr, slot3, 0);
+                prim_set_tex_keep_mode(&t.q.hdr, slot3, 0);
                 check(port_fx_skin_prim_copy_kind(&t.q.hdr) == 2, "tint_models: a prim that samples copy slot 3 is a model copy");
                 port_fx_skin_tint_prim(&t.q.hdr);
                 check(t.q.color.b == 200, "tint_models = false leaves a model copy (slot 3) alone");
-                fn_8009F914(&t.q.hdr, slot0, 0);
+                prim_set_tex_keep_mode(&t.q.hdr, slot0, 0);
                 check(port_fx_skin_prim_copy_kind(&t.q.hdr) == 1, "tint_models: a prim that samples copy slot 0 is a screen copy");
                 port_fx_skin_tint_prim(&t.q.hdr);
                 check(t.q.color.b == 200, "tint_screen = false leaves a screen copy (slot 0) alone");
-                fn_8009F914(&t.q.hdr, (GameTexBuf*)&am, 0); /* any other texture */
+                prim_set_tex_keep_mode(&t.q.hdr, (GameTexBuf*)&am, 0); /* any other texture */
                 check(port_fx_skin_prim_copy_kind(&t.q.hdr) == 0, "tint_models: a prim with another texture is the effect's own");
                 port_fx_skin_tint_prim(&t.q.hdr);
                 check(t.q.color.b < 100, "tint: the effect's own textured prim is still tinted with both copy switches off");
@@ -415,7 +415,7 @@ static void test_runtime(void)
             u8* before;
 
             game_cmdbuf_init(buffer, buffer + 0xC0000);
-            fn_800A19A4(&ot, (GfxBucket*)table, 12);
+            gfx_ot_init(&ot, (GfxBucket*)table, 12);
             memset(&r, 0, sizeof(r));
             r.hdr.flags = 7;
             r.hdr.tag = 0x30;
@@ -424,12 +424,12 @@ static void test_runtime(void)
             r.color.r = r.color.g = r.color.b = 200;
             r.color.a = 255;
             before = game_cmdbuf_get_cursor();
-            fn_800A0BE4(&r.hdr, &ot, 3);
+            gfx_submit(&r.hdr, &ot, 3);
             check(r.color.b == 200 && ((GfxRectPrim*)before)->color.b < 100 && ((GfxRectPrim*)before)->color.a == 255,
-                  "tint: fn_800A0BE4 tints the copy in the prim buffer and leaves the caller's prim as it was");
+                  "tint: gfx_submit tints the copy in the prim buffer and leaves the caller's prim as it was");
             port_fx_skin_leave();
             before = game_cmdbuf_get_cursor();
-            fn_800A0BE4(&r.hdr, &ot, 3);
+            gfx_submit(&r.hdr, &ot, 3);
             check(((GfxRectPrim*)before)->color.b == 200, "tint: after the module call the next prim is not tinted");
             game_cmdbuf_init(buffer, buffer + 0xC0000);
         }

@@ -19,7 +19,7 @@
 
 /*
  * The modules draw by queueing prims into the game's command buffer and ordering table (arena + 0, arena + 0xC0000), which
- * the frame loop rewinds at the start of every frame (fn_800A1E80). Before the first frame they are not set up: do what
+ * the frame loop rewinds at the start of every frame (gfx_begin_frame). Before the first frame they are not set up: do what
  * the frame start does, so a draw in the test goes somewhere.
  */
 static HSD_CObj* saved_camera;
@@ -42,7 +42,7 @@ void port_fifo_discard(void); /* port_fifo_tap.cpp */
 static void rewind_prim_buffer(void)
 {
     game_cmdbuf_init(game_arena_base, game_arena_base + 0xC0000);
-    fn_800A19A4(fn_800A1998(), (GfxBucket*)(game_arena_base + 0xC0000), 12);
+    gfx_ot_init(fn_800A1998(), (GfxBucket*)(game_arena_base + 0xC0000), 12);
     gfx_tex_table_reset();
 }
 
