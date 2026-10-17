@@ -234,3 +234,19 @@ any archive that has them, so the first run through a scene that uses one shows 
 * The cross-fade tree `fn_800986C0` builds from the same `scene_data` is not tracked by the lifetime rules (a reload of a slot
   while a fade tree is alive would leave it pointing at freed structs).
 * Everything about HSD ID tables (`HSD_IDInsertToTable`) after an archive is freed.
+
+## The game's IK and constraints on PC (2026-10-17)
+
+`port/src/port_selftest_ik.c` (part of `--selftest`) loads Dark Magician (MONSTER.MRG member 24) through `fn_8009B414`, plays
+every animation set one frame at a time the way a battle does (`fn_80098618`, `fn_800982DC`, `fn_80098130`) and sets the joint
+matrices up in `HSD_JObjDispAll`'s order. It checks that the six constrained IK targets land on their goals in every frame, that
+the staff (joint 88) stays in the hand in sets 0 and 2-4, and that in set 1 (which throws the staff along the hidden joint 144,
+`docs/game-engine.md` 2.2) joint 144 meets the hand's grip at both hand-overs (frames 0 and 107, within 0.002): that only holds
+when the arm's IK solve matches the animation's, so it covers `resolveIKJoint1/2`, `HSD_RObjGetGlobalPosition`, RObj animations
+and the RObj/IK-hint conversion on x64.
+
+`PORT_DUMP_JOINTS=<member,...>` (MONSTER.MRG members, as the toolkit numbers monsters) with `PORT_DUMP_JOINTS_DIR=<dir>` also
+writes, during `--selftest`, `joints_monster_NNN.bin` in the format of the toolkit's `--dump-joints` (rest pose, then every frame
+of every set) and `joints_monster_NNN.txt` (per joint: index, parent, flags, IK goal, rigid PObj, its RObjs as
+`r<type>:<constraint>:<on>[@joint|:limit|:bone length:twist]`, and its description's translation/rotation/scale). On 2026-10-17
+the game's matrices and the toolkit's were equal bit for bit for all 187 monsters, every set and frame.
