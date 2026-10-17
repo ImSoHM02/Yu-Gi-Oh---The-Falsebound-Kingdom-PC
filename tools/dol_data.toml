@@ -18,7 +18,7 @@ name = "lbl_800F157C"
 type = "u16"
 declared_in = ["src/game/text.c"]
 
-# The font: a complete TPL image in .rodata, registered with fn_80090AA8(8, 0, 0, ...) (text.c). The head
+# The font: a complete TPL image in .rodata, registered with asset_register(8, 0, 0, ...) (text.c). The head
 # (symbols.txt: 0x10 bytes) is the palette header, then the descriptor array, two image headers and the two
 # 256x256 I4 glyph pages (lbl_80148F40, lbl_80150F40, 0x8000 each); all pointers in it are absolute
 # GameCube addresses. The run 0x80148EBC..0x80158F40 is extracted as it is (big-endian bytes) and converted to

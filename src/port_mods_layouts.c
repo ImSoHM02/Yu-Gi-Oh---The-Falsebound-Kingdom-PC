@@ -14,9 +14,9 @@
 #include <string.h>
 
 /* The game's offset tables (defined in the decomp units that read them). */
-extern uint32_t lbl_8018ADE0[8];   /* asset_path.c: members of Texture/SYSTEM.MRG */
-extern uint32_t lbl_8018AE00[10];  /* asset_path.c: members of Texture/EVENT.MRG */
-extern uint32_t lbl_8018AE28[2];   /* asset_path.c: members of Texture/EFFECT.MRG */
+extern uint32_t asset_system_offsets[8];   /* asset_path.c: members of Texture/SYSTEM.MRG */
+extern uint32_t asset_event_offsets[10];  /* asset_path.c: members of Texture/EVENT.MRG */
+extern uint32_t asset_effect_offsets[2];   /* asset_path.c: members of Texture/EFFECT.MRG */
 extern uint32_t lbl_8018CD94[25];  /* unit_800CFFBC.c: members of Model/SCENE.MRG */
 extern uint32_t* g_arena_scene_offsets[20]; /* model.c: per arena, the 21 offsets of Model/BATTLEnn.MRG */
 extern uint32_t* g_stage_scene_offsets[30]; /* model.c: per stage, the 21 offsets of Model/LOCALnn.MRG */
@@ -85,28 +85,28 @@ static void layouts_init(void)
                "model of an event script scene (kind 0 'model' command, slots >= 0x14); index = the script's model id (< 0x18)",
                "src/game/unit_800CFFBC.c:255 (fn_800D2FA0, the event script model command): start = lbl_8018CD94[id], size = lbl_8018CD94[id + 1] - start");
 
-    add_layout("Texture/SYSTEM.MRG", 0, lbl_8018ADE0, 7, 7, PORT_REC_TPL,
+    add_layout("Texture/SYSTEM.MRG", 0, asset_system_offsets, 7, 7, PORT_REC_TPL,
                "system texture file; index = the sub id of asset kind 0: 0 icon, 1 loc_eff, 2 worldmap, 3 build, 4 loading, 5 title, 6 demo",
-               "src/game/asset_path.c fn_8009005C case 0: lbl_8018ADE0[sub] .. lbl_8018ADE0[sub + 1]");
+               "src/game/asset_path.c asset_load case 0: asset_system_offsets[sub] .. asset_system_offsets[sub + 1]");
     add_layout("Texture/PICTURE.MRG", 0x1240, NULL, 188, 256, PORT_REC_TPL,
                "monster picture (96x96 CMPR); index = monster id, as for MONSTER.MRG (fn_800A55C0 of the card number); "
                "index 0xBB is the blank picture, 0..0xB1 are registered by the card menu's preload",
-               "src/game/asset_path.c fn_8009005C case 1: offset index * 0x1240, size 0x1240; index > 0xBB returns 0");
+               "src/game/asset_path.c asset_load case 1: offset index * 0x1240, size 0x1240; index > 0xBB returns 0");
     add_layout("Texture/MINIMAP.MRG", 0x1240, NULL, 23, 23, PORT_REC_TPL,
                "minimap picture; index = the stage id (< 0x17)",
-               "src/game/asset_path.c fn_8009005C case 2: offset id * 0x1240, size 0x1240");
-    add_layout("Texture/EVENT.MRG", 0, lbl_8018AE00, 9, 9, PORT_REC_TPL,
+               "src/game/asset_path.c asset_load case 2: offset id * 0x1240, size 0x1240");
+    add_layout("Texture/EVENT.MRG", 0, asset_event_offsets, 9, 9, PORT_REC_TPL,
                "event picture; index = position in the table: ids 0x17, 0x19, 0x65, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0x190 -> 0..8",
-               "src/game/asset_path.c fn_8009005C case 3 (lbl_8018AE00) and unit_800CFFBC.c:319 (lbl_8018CDF8, the same offsets)");
-    add_layout("Texture/EFFECT.MRG", 0, lbl_8018AE28, 1, 1, PORT_REC_TPL,
+               "src/game/asset_path.c asset_load case 3 (asset_event_offsets) and unit_800CFFBC.c:319 (lbl_8018CDF8, the same offsets)");
+    add_layout("Texture/EFFECT.MRG", 0, asset_effect_offsets, 1, 1, PORT_REC_TPL,
                "battle effect texture; the only member (index 0)",
-               "src/game/asset_path.c fn_8009005C case 4: lbl_8018AE28[sub]");
+               "src/game/asset_path.c asset_load case 4: asset_effect_offsets[sub]");
     add_layout("Texture/GENERAL.MRG", 0x1840, NULL, 57, 57, PORT_REC_TPL,
                "general texture; index = the id of asset kind 5 (< 0x39)",
-               "src/game/asset_path.c fn_8009005C case 5: offset id * 0x1840, size 0x1840");
+               "src/game/asset_path.c asset_load case 5: offset id * 0x1840, size 0x1840");
     add_layout("Texture/BASE.MRG", 0x1840, NULL, 18, 18, PORT_REC_TPL,
                "base texture; index 0..9 = ids 0..9 of kind 6 subs below 10, index 10..17 = ids 0..7 of the subs from 10 (id + 10)",
-               "src/game/asset_path.c fn_8009005C case 6");
+               "src/game/asset_path.c asset_load case 6");
 
     add_layout("sd_intr/SECTL.MRG", 0x100, NULL, 248, 256, PORT_REC_RAW,
                "sound cue slot (64 cues of 4 bytes); index = the slot of fn_800CA88C: monster id 0..0xBA, items from 0xBB",
@@ -293,7 +293,7 @@ static const PortFileRule g_rules[] = {
       "src/game/unit_800CFFBC.c" },
     { "texture/*.mrg", 0, 0, 0,
       "read by range only (one record at a time, the loader allocates the buffer from the record size)",
-      "src/game/asset_path.c fn_8009005C" },
+      "src/game/asset_path.c asset_load" },
     { "sd_intr/*", 0, 0, 0,
       "the sound driver reads headers into fixed arrays (grp.pac 0x300 bytes, str.pac 0x160) and the rest by the offsets "
       "those headers give: a replacement must be self-consistent",

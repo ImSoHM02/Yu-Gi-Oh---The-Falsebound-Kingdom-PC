@@ -10,7 +10,7 @@
  *
  *   - Texture pointers (`GameTexBuf* tex`, about 750 members): from here on `GameTexBuf` names the same struct in
  *     address space 271, clang's `__ptr32 __uptr`, so `GameTexBuf*` is 4 bytes everywhere in the effect sources
- *     (members, parameters, locals). They are never dereferenced there: a module gets one from fn_8008FC84 or
+ *     (members, parameters, locals). They are never dereferenced there: a module gets one from asset_get_image or
  *     fn_8009786C, keeps it, compares it with NULL, copies it and passes it back to the game. So the value is a
  *     handle, not an address (effect_host.c keeps the table), and the game functions that take or return one are
  *     redirected to the wrappers below, which translate. The sources are not touched.
@@ -24,7 +24,7 @@
 
 #include "port_prelude.h"
 
-#include <game/asset_path.h> /* TplDescriptor, fn_8008FC84 */
+#include <game/asset_path.h> /* TplDescriptor, asset_get_image */
 #include <game/gxstate.h>    /* GameTexBuf, prim_set_tex_keep_mode, prim_set_tex, efb_tex_capture */
 #include <game/model.h>      /* fn_8009786C, fn_80095844 */
 #include <game/effect.h>     /* fn_800ACDB8 */
@@ -49,12 +49,12 @@ void port_fx_note_point(int index, int ok);
 
 /*
  * The game functions that take or return a texture and that the modules call. A texture an effect holds is a handle:
- * the lookups return one (fn_8008FC84 as a fake TplDescriptor* because fx_sprites_step keeps it in one), and the calls
+ * the lookups return one (asset_get_image as a fake TplDescriptor* because fx_sprites_step keeps it in one), and the calls
  * that take one translate it back to the game's pointer. Plain casts only, so no calling convention question arises.
  */
 static __inline TplDescriptor* port_fx_tex_lookup(u8 kind, u8 sub, int index)
 {
-    return (TplDescriptor*)(uintptr_t)port_fx_tex_handle(port_fx_skin_texture(kind, sub, index, fn_8008FC84(kind, sub, index)));
+    return (TplDescriptor*)(uintptr_t)port_fx_tex_handle(port_fx_skin_texture(kind, sub, index, asset_get_image(kind, sub, index)));
 }
 
 static __inline GameTexBuf* port_fx_slot_tex(s32 index)
@@ -137,7 +137,7 @@ static __inline s32 port_fx_afterimage(s32 mask, u16 life, s32 blend, GXColor* c
     return fn_800ACDB8(mask, life, blend, color_from, color_to, part_mask, flag);
 }
 
-#define fn_8008FC84 port_fx_tex_lookup
+#define asset_get_image port_fx_tex_lookup
 #define fn_8009786C port_fx_slot_tex
 #define prim_set_tex_keep_mode port_fx_tex_bind
 #define prim_set_tex port_fx_tex_bind_ex

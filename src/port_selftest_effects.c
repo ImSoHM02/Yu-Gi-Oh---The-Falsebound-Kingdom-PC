@@ -325,9 +325,9 @@ static void test_every_module(void)
     }
     /* The battle loads the effect texture file (Texture/4_battle/battle_effect.tpl, asset kind 4) before any effect runs; a
      * module whose textures are missing returns early from its create call and ticks over an unset work area. */
-    fn_8009005C(4, 0, 0);
+    asset_load(4, 0, 0);
     port_dvd_pump();
-    check(fn_8008FC84(4, 0, 5) != NULL && fn_8008FC84(4, 0, 0x2B) != NULL, "the battle effect textures are loaded for the test");
+    check(asset_get_image(4, 0, 5) != NULL && asset_get_image(4, 0, 0x2B) != NULL, "the battle effect textures are loaded for the test");
     for (i = 0; i < port_effect_module_count; i++) {
         const PortEffectModule* m = &port_effect_module_table[i];
         int touched, end_touched;
@@ -373,7 +373,7 @@ static void test_every_module(void)
     if (saved_camera != NULL) {
         HSD_CObjSetCurrent(saved_camera);
     }
-    fn_8008FD14(4, 0);
+    asset_release(4, 0);
     printf("[selftest] %d modules use a trailing sub-area beyond their typed work struct; the highest byte any module touched is "
            "0x%X (%s) of 0x8000\n", beyond_struct, worst, worst_name);
     check(ran == port_effect_module_count, "every module in C was created, ticked 12 times and stopped without a crash");

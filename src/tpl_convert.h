@@ -3,7 +3,7 @@
  *
  * A TPL is three small structs with 32-bit pointer slots: TplPalette (magic, count, descriptor table),
  * TplDescriptor (image, clut) and the image and palette headers (TplImage, TplClut). The game relocates them in
- * place after the load (fn_8008FDBC); on the host the structs are wider and the fields big-endian, so they are
+ * place after the load (tpl_unpack); on the host the structs are wider and the fields big-endian, so they are
  * rebuilt instead (user decisions 2026-10-07: host layout at load, typed fields swapped once, texel and palette
  * data left big-endian for Aurora). The conversion is the generic one of dat_convert.c, driven by the descriptors
  * generated from the DAT_* annotations of include/game/asset_path.h (T_TplPalette); this file only adds the
@@ -32,7 +32,7 @@ size_t port_tpl_struct_bytes(const uint8_t* be, size_t size, uint32_t base);
  * not 0: the font table in the DOL's .rodata keeps absolute GameCube addresses) into host structs placed in
  * arena[0..arena_size). `arena` must be 16-byte aligned; the root TplPalette is arena[0]. Image and palette data are
  * not copied: they stay big-endian inside `be`, which must outlive the result. `unpacked` is set to 1 on every image
- * and palette, as fn_8008FDBC does once it has relocated them. Returns the root, or NULL (and logs why) for a bad
+ * and palette, as tpl_unpack does once it has relocated them. Returns the root, or NULL (and logs why) for a bad
  * file or an arena that is too small; the arena is then garbage.
  */
 TplPalette* port_tpl_convert(uint8_t* be, size_t size, uint32_t base, void* arena, size_t arena_size);

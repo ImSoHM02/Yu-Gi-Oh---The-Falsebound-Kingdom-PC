@@ -1,7 +1,7 @@
 /*
  * Self test of the TPL conversion (--selftest, called from port_selftest.c): the converter on synthetic files in
  * both pointer forms (offsets, and absolute GameCube addresses as in the DOL's font table), and the hooks of
- * asset_host.c through the game's own entry points (fn_8009005C, fn_80090724, fn_8008FC84, fn_8008FD14), with the
+ * asset_host.c through the game's own entry points (asset_load, asset_load_picture_archive, asset_get_image, asset_release), with the
  * results compared against the bytes of the files on the disc.
  */
 #include "port_loop.h"
@@ -170,8 +170,8 @@ static void raw_probe_cb(DvdRequest* req, int ok)
     p->data = (u8*)req->dest;
 }
 
-extern const char* lbl_8018ADBC[9]; /* asset_path.c: the archive of each kind */
-extern u32 lbl_8018ADE0[8];         /* asset_path.c: member offsets of SYSTEM.MRG */
+extern const char* asset_archive_names[9]; /* asset_path.c: the archive of each kind */
+extern u32 asset_system_offsets[8];         /* asset_path.c: member offsets of SYSTEM.MRG */
 extern u8 lbl_80148EBC[];           /* the font table, extracted from the DOL */
 
 /* Every image and palette of the loaded asset (kind, sub) against the bytes of the file it came from, read raw. */
@@ -191,7 +191,7 @@ static int compare_with_file(u8 kind, u8 sub, const char* path, s32 size, u32 of
     count = get32(raw.data + 4);
     table = get32(raw.data + 8);
     for (i = 0; i < (int)count; i++) {
-        TplDescriptor* d = fn_8008FC84(kind, sub, i);
+        TplDescriptor* d = asset_get_image(kind, sub, i);
         u32 ioff = get32(raw.data + table + 8 * i);
         u32 coff = get32(raw.data + table + 8 * i + 4);
 
@@ -233,66 +233,66 @@ static void test_assets(void)
     int k;
 
     /* SYSTEM.MRG member 2 (the world map, 20 images, 0x3CA60 bytes), loaded the way the game loads it. */
-    fn_8008FD14(ASSET_SYSTEM, 2);
-    check(fn_8008FC84(ASSET_SYSTEM, 2, 0) == NULL, "asset: released, so the lookup finds nothing");
-    check(fn_8009005C(ASSET_SYSTEM, 2, 0) == 1, "asset: fn_8009005C queues SYSTEM member 2");
-    check(fn_8008FC84(ASSET_SYSTEM, 2, 0) == NULL, "asset: not visible while still loading");
+    asset_release(ASSET_SYSTEM, 2);
+    check(asset_get_image(ASSET_SYSTEM, 2, 0) == NULL, "asset: released, so the lookup finds nothing");
+    check(asset_load(ASSET_SYSTEM, 2, 0) == 1, "asset: asset_load queues SYSTEM member 2");
+    check(asset_get_image(ASSET_SYSTEM, 2, 0) == NULL, "asset: not visible while still loading");
     port_dvd_pump();
-    d = fn_8008FC84(ASSET_SYSTEM, 2, 0);
+    d = asset_get_image(ASSET_SYSTEM, 2, 0);
     check(d != NULL && d->image != NULL && d->image->width == 640 && d->image->height == 480,
           "asset: image 0 is 640 x 480");
-    check(compare_with_file(ASSET_SYSTEM, 2, lbl_8018ADBC[0], (s32)(lbl_8018ADE0[3] - lbl_8018ADE0[2]),
-                            lbl_8018ADE0[2], &images) &&
-              images > 1 && fn_8008FC84(ASSET_SYSTEM, 2, images - 1) != NULL &&
-              fn_8008FC84(ASSET_SYSTEM, 2, images) == NULL,
+    check(compare_with_file(ASSET_SYSTEM, 2, asset_archive_names[0], (s32)(asset_system_offsets[3] - asset_system_offsets[2]),
+                            asset_system_offsets[2], &images) &&
+              images > 1 && asset_get_image(ASSET_SYSTEM, 2, images - 1) != NULL &&
+              asset_get_image(ASSET_SYSTEM, 2, images) == NULL,
           "asset: every image and palette equals what the file says, texels are the file's bytes");
 
     /* release and load again: the game's own free of the block, then another conversion */
     for (k = 0; k < 3; k++) {
-        fn_8008FD14(ASSET_SYSTEM, 2);
-        fn_8009005C(ASSET_SYSTEM, 2, 0);
+        asset_release(ASSET_SYSTEM, 2);
+        asset_load(ASSET_SYSTEM, 2, 0);
         port_dvd_pump();
     }
-    check(fn_8008FC84(ASSET_SYSTEM, 2, 19) != NULL, "asset: released and loaded three more times");
+    check(asset_get_image(ASSET_SYSTEM, 2, 19) != NULL, "asset: released and loaded three more times");
 
     /* a member with a palette */
-    fn_8008FD14(ASSET_SYSTEM, 0);
-    fn_8009005C(ASSET_SYSTEM, 0, 0);
+    asset_release(ASSET_SYSTEM, 0);
+    asset_load(ASSET_SYSTEM, 0, 0);
     port_dvd_pump();
-    check(compare_with_file(ASSET_SYSTEM, 0, lbl_8018ADBC[0], (s32)(lbl_8018ADE0[1] - lbl_8018ADE0[0]),
-                            lbl_8018ADE0[0], &images) &&
-              images == 12 && fn_8008FC84(ASSET_SYSTEM, 0, 0)->clut != NULL,
+    check(compare_with_file(ASSET_SYSTEM, 0, asset_archive_names[0], (s32)(asset_system_offsets[1] - asset_system_offsets[0]),
+                            asset_system_offsets[0], &images) &&
+              images == 12 && asset_get_image(ASSET_SYSTEM, 0, 0)->clut != NULL,
           "asset: SYSTEM member 0 (12 images, with a palette) equals its file");
 
     /* the font table of the DOL: two 256 x 256 I4 glyph pages whose texels are the DOL's bytes */
-    d = fn_8008FC84(ASSET_MEMORY8, 0, 0);
+    d = asset_get_image(ASSET_MEMORY8, 0, 0);
     check(d != NULL && d->image != NULL && d->clut == NULL && d->image->width == 256 && d->image->height == 256 &&
               d->image->format == 0 && d->image->data == (void*)(lbl_80148EBC + 0x84),
           "font: page 0 is 256 x 256 I4 over the DOL bytes at 0x80148F40");
-    d = fn_8008FC84(ASSET_MEMORY8, 0, 1);
+    d = asset_get_image(ASSET_MEMORY8, 0, 1);
     check(d != NULL && d->image != NULL && d->image->data == (void*)(lbl_80148EBC + 0x8084) &&
-              fn_8008FC84(ASSET_MEMORY8, 0, 2) == NULL,
+              asset_get_image(ASSET_MEMORY8, 0, 2) == NULL,
           "font: page 1 over the DOL bytes at 0x80150F40, no third page");
 
-    /* PICTURE.MRG: 178 members at a 0x1240 stride in the caller's buffer (fn_80090724, callback fn_80090654) */
+    /* PICTURE.MRG: 178 members at a 0x1240 stride in the caller's buffer (asset_load_picture_archive, callback asset_on_picture_archive_loaded) */
     picture = game_alloc(0xD6700 + 32);
-    check(picture != NULL && fn_80090724(0, picture) == 1, "picture archive: queued");
-    check(fn_8008FC84(ASSET_PICTURE, 0, 0) == NULL, "picture archive: nothing registered before the read");
+    check(picture != NULL && asset_load_picture_archive(0, picture) == 1, "picture archive: queued");
+    check(asset_get_image(ASSET_PICTURE, 0, 0) == NULL, "picture archive: nothing registered before the read");
     port_dvd_pump();
-    d = fn_8008FC84(ASSET_PICTURE, 0, 0);
+    d = asset_get_image(ASSET_PICTURE, 0, 0);
     check(d != NULL && d->image != NULL && d->image->width == 96 && d->image->height == 96 &&
-              d->image->data == (void*)(picture + 0x40) && fn_8008FC84(ASSET_PICTURE, 0, 1) == NULL,
+              d->image->data == (void*)(picture + 0x40) && asset_get_image(ASSET_PICTURE, 0, 1) == NULL,
           "picture archive: member 0 registered, texels in place in the caller's buffer, one image");
-    d = fn_8008FC84(ASSET_PICTURE, 0xB1, 0);
+    d = asset_get_image(ASSET_PICTURE, 0xB1, 0);
     check(d != NULL && d->image != NULL && d->image->data == (void*)(picture + 0xD54C0 + 0x40) &&
-              fn_8008FC84(ASSET_PICTURE, 0xB2, 0) == NULL,
+              asset_get_image(ASSET_PICTURE, 0xB2, 0) == NULL,
           "picture archive: member 0xB1 (at 0xD54C0) registered, 0xB2 is not");
-    fn_8008FD14(ASSET_PICTURE, ASSET_ANY);
-    check(fn_8008FC84(ASSET_PICTURE, 0, 0) == NULL, "picture archive: released");
-    fn_80090724(0, picture); /* the next conversion frees the structs of the first */
+    asset_release(ASSET_PICTURE, ASSET_ANY);
+    check(asset_get_image(ASSET_PICTURE, 0, 0) == NULL, "picture archive: released");
+    asset_load_picture_archive(0, picture); /* the next conversion frees the structs of the first */
     port_dvd_pump();
-    check(fn_8008FC84(ASSET_PICTURE, 0xB1, 0) != NULL, "picture archive: loaded again");
-    fn_8008FD14(ASSET_PICTURE, ASSET_ANY);
+    check(asset_get_image(ASSET_PICTURE, 0xB1, 0) != NULL, "picture archive: loaded again");
+    asset_release(ASSET_PICTURE, ASSET_ANY);
     game_free(picture);
 }
 
