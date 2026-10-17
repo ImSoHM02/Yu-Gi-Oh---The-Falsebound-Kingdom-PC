@@ -41,7 +41,7 @@ void port_fifo_discard(void); /* port_fifo_tap.cpp */
 
 static void rewind_prim_buffer(void)
 {
-    fn_8008F7AC(game_arena_base, game_arena_base + 0xC0000);
+    game_cmdbuf_init(game_arena_base, game_arena_base + 0xC0000);
     fn_800A19A4(fn_800A1998(), (GfxBucket*)(game_arena_base + 0xC0000), 12);
     gfx_tex_table_reset();
 }

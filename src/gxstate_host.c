@@ -482,9 +482,9 @@ void fn_800A0BE4(GfxPrim* prim, GfxOT* ot, u32 prio)
         fn_800A0BE4_decomp(prim, ot, prio);
         return;
     }
-    before = fn_8008F79C();
+    before = game_cmdbuf_get_cursor();
     fn_800A0BE4_decomp(prim, ot, prio);
-    if (fn_8008F79C() != before) {
+    if (game_cmdbuf_get_cursor() != before) {
         port_fx_skin_tint_prim(before);
     }
 }

@@ -170,11 +170,11 @@ static void test_prims(void)
     }
 
     /* Queue three rectangles (ids in the colour word) and a command through the game's submit calls. */
-    fn_8008F7AC(buffer, buffer + 0xC0000);
+    game_cmdbuf_init(buffer, buffer + 0xC0000);
     fn_800A19A4(&ot, (GfxBucket*)table, 12);
     for (i = 0; i < 3; i++) {
         static const u32 prio[3] = { 3, 9, 3 };
-        u8* before = fn_8008F79C();
+        u8* before = game_cmdbuf_get_cursor();
 
         memset(&q, 0, sizeof(q));
         q.hdr.flags = 7;
@@ -183,13 +183,13 @@ static void test_prims(void)
         q.hdr.vtx_prog = 0x99B;
         q.color.r = (u8)(i + 1);
         fn_800A0BE4(&q.hdr, &ot, prio[i]);
-        check(fn_8008F79C() == before + 0x30, "queued rectangle takes 0x30 bytes of the buffer");
+        check(game_cmdbuf_get_cursor() == before + 0x30, "queued rectangle takes 0x30 bytes of the buffer");
     }
     {
-        u8* before = fn_8008F79C();
+        u8* before = game_cmdbuf_get_cursor();
 
         fn_800A05A8(1, &ot, 5);
-        check(fn_8008F79C() == before + sizeof(GfxCmd), "queued command takes sizeof(GfxCmd) bytes of the buffer");
+        check(game_cmdbuf_get_cursor() == before + sizeof(GfxCmd), "queued command takes sizeof(GfxCmd) bytes of the buffer");
         check(((GfxPrim*)before)->tag == sizeof(GfxCmd) && (((GfxPrim*)before)->flags & 0xF) == 9, "the command's copy carries its real size in the tag");
     }
     /* The walk of fn_800A1940, collecting what it visits. */
@@ -205,7 +205,7 @@ static void test_prims(void)
     } while (next != GFX_LINK_END);
     check(count == 3 && ids[0] == 2 && ids[1] == 3 && ids[2] == 1, "table walk: highest bucket first, newest first inside a bucket");
     check(cmds == 1, "table walk: the command is visited once");
-    fn_8008F7AC(buffer, buffer + 0xC0000);
+    game_cmdbuf_init(buffer, buffer + 0xC0000);
 }
 
 int port_selftest(void)

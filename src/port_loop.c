@@ -468,7 +468,7 @@ int port_run_game(const PortRunOptions* opt)
          * game's GX state reaches Aurora even while no prim is drawn. */
         GXColor c = { 0x00, 0x28, 0x70, 0xFF };
 
-        fn_8008F74C(&c);
+        game_set_clear_color(&c);
     }
     t_start = port_clock_ns();
     t_last_log = t_start;
@@ -560,7 +560,7 @@ int port_run_game(const PortRunOptions* opt)
             }
             if (do_reset) {
                 int no_disc = DVDCheckDisk() == 0;
-                fn_8008F5A8();
+                game_shutdown();
                 OSResetSystem(no_disc, 0, 0);
             }
         }

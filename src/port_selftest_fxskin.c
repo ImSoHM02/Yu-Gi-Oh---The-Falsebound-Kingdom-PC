@@ -414,7 +414,7 @@ static void test_runtime(void)
             u8* table = game_arena_base + 0xC0000;
             u8* before;
 
-            fn_8008F7AC(buffer, buffer + 0xC0000);
+            game_cmdbuf_init(buffer, buffer + 0xC0000);
             fn_800A19A4(&ot, (GfxBucket*)table, 12);
             memset(&r, 0, sizeof(r));
             r.hdr.flags = 7;
@@ -423,15 +423,15 @@ static void test_runtime(void)
             r.hdr.vtx_prog = 0x99B;
             r.color.r = r.color.g = r.color.b = 200;
             r.color.a = 255;
-            before = fn_8008F79C();
+            before = game_cmdbuf_get_cursor();
             fn_800A0BE4(&r.hdr, &ot, 3);
             check(r.color.b == 200 && ((GfxRectPrim*)before)->color.b < 100 && ((GfxRectPrim*)before)->color.a == 255,
                   "tint: fn_800A0BE4 tints the copy in the prim buffer and leaves the caller's prim as it was");
             port_fx_skin_leave();
-            before = fn_8008F79C();
+            before = game_cmdbuf_get_cursor();
             fn_800A0BE4(&r.hdr, &ot, 3);
             check(((GfxRectPrim*)before)->color.b == 200, "tint: after the module call the next prim is not tinted");
-            fn_8008F7AC(buffer, buffer + 0xC0000);
+            game_cmdbuf_init(buffer, buffer + 0xC0000);
         }
         if (plain >= 0) {
             u8 c[4] = { 100, 100, 100, 200 };
