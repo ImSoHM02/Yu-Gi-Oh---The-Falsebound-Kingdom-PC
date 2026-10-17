@@ -18,8 +18,8 @@ extern uint32_t lbl_8018ADE0[8];   /* asset_path.c: members of Texture/SYSTEM.MR
 extern uint32_t lbl_8018AE00[10];  /* asset_path.c: members of Texture/EVENT.MRG */
 extern uint32_t lbl_8018AE28[2];   /* asset_path.c: members of Texture/EFFECT.MRG */
 extern uint32_t lbl_8018CD94[25];  /* unit_800CFFBC.c: members of Model/SCENE.MRG */
-extern uint32_t* lbl_8018B69C[20]; /* model.c: per arena, the 21 offsets of Model/BATTLEnn.MRG */
-extern uint32_t* lbl_8018C0C4[30]; /* model.c: per stage, the 21 offsets of Model/LOCALnn.MRG */
+extern uint32_t* g_arena_scene_offsets[20]; /* model.c: per arena, the 21 offsets of Model/BATTLEnn.MRG */
+extern uint32_t* g_stage_scene_offsets[30]; /* model.c: per stage, the 21 offsets of Model/LOCALnn.MRG */
 
 #define MAX_LAYOUTS 96
 #define MAX_TEST_LAYOUTS 8
@@ -63,22 +63,22 @@ static void layouts_init(void)
     add_layout("Model/MONSTER.MRG", 0x80000, NULL, 187, 255, PORT_REC_HSD,
                "monster model; index = monster id (the position of its card number in the card number table lbl_80179092, "
                "the first match of fn_800A55C0): 0..0xB0 roster monsters, 0xB1..0xBA model-only entries",
-               "src/game/model.c fn_8009B414: offset index << 19, 0x80000 bytes into the slot's buffer; index >= 0xBB releases the slot");
+               "src/game/model.c model_load: offset index << 19, 0x80000 bytes into the slot's buffer; index >= 0xBB releases the slot");
 
     for (i = 0; i < 20; i++) {
         snprintf(g_battle_names[i], sizeof(g_battle_names[i]), "Model/BATTLE%02d.MRG", i);
-        add_layout(g_battle_names[i], 0, lbl_8018B69C[i], 20, 20, PORT_REC_HSD,
+        add_layout(g_battle_names[i], 0, g_arena_scene_offsets[i], 20, 20, PORT_REC_HSD,
                    "scenery model i of a battle arena; index = position i in the arena's 20 placements (scene_def.h "
                    "ArenaDef.place), loaded into model slot 0x14 + i",
-                   "src/game/model.c fn_8009B7FC / fn_8009B610 and the offset table lbl_8018B69C[arena]: the whole file is read, "
+                   "src/game/model.c model_load_scene / model_scene_load_done and the offset table g_arena_scene_offsets[arena]: the whole file is read, "
                    "member i = [t[i], t[i + 1])");
     }
     for (i = 0; i < 30; i++) {
         snprintf(g_local_names[i], sizeof(g_local_names[i]), "Model/LOCAL%02d.MRG", i);
-        add_layout(g_local_names[i], 0, lbl_8018C0C4[i], 20, 20, PORT_REC_HSD,
+        add_layout(g_local_names[i], 0, g_stage_scene_offsets[i], 20, 20, PORT_REC_HSD,
                    "scenery model i of a map stage; index = position i in the stage's 20 placements (scene_def.h "
                    "StageDef.place), loaded into model slot 0x14 + i",
-                   "src/game/model.c fn_8009B7FC / fn_8009B610 and the offset table lbl_8018C0C4[stage]: the whole file is read, "
+                   "src/game/model.c model_load_scene / model_scene_load_done and the offset table g_stage_scene_offsets[stage]: the whole file is read, "
                    "member i = [t[i], t[i + 1])");
     }
     add_layout("Model/SCENE.MRG", 0, lbl_8018CD94, 24, 24, PORT_REC_HSD,
@@ -277,17 +277,17 @@ static const PortFileRule g_rules[] = {
       "the pictures are also read one by one at index * 0x1240",
       "src/game/unit_800C204C.c:309, src/game/dvd_file.c:106" },
     { "model/battle??.mrg", 0x1D0000, 0, 0,
-      "the whole file is read into arena + 0xB68000 (0x1D0000 bytes below the heap) and cut by the offset table lbl_8018B69C; "
+      "the whole file is read into arena + 0xB68000 (0x1D0000 bytes below the heap) and cut by the offset table g_arena_scene_offsets; "
       "bytes past the table's last offset are never used",
-      "src/game/model.c fn_8009B7FC" },
+      "src/game/model.c model_load_scene" },
     { "model/local??.mrg", 0x1D0000, 0, 0,
-      "as BATTLEnn.MRG, with the offset table lbl_8018C0C4", "src/game/model.c fn_8009B7FC" },
+      "as BATTLEnn.MRG, with the offset table g_stage_scene_offsets", "src/game/model.c model_load_scene" },
     { "sd_intr/sectl.mrg", 0x10000, 0, 0,
       "the whole file is read into the cue array (256 slots of 0x100 bytes); single slots are read by range",
       "src/game/sound_if.c:244, sound_if.h SndIfState::cues" },
     { "model/monster.mrg", 0, 0, 0,
       "read by range only (offset index << 19, 0x80000 bytes): any file size works",
-      "src/game/model.c fn_8009B414" },
+      "src/game/model.c model_load" },
     { "model/scene.mrg", 0, 0, 0,
       "read by range only (the event script's own offsets, the game stops a scene that does not fit its arena)",
       "src/game/unit_800CFFBC.c" },

@@ -90,7 +90,7 @@ static __inline void* port_fx_model_tex(s32 slot, s32 flag)
 /*
  * What a module asks of the models (port/docs/effects.md, "What a module asks of the models"): the joint it gives an attachment point
  * (fn_800ACEB0 through a battle handle, fn_80095844 on a model slot) and the points it reads back (fn_800ACE40). The game's own
- * functions already refuse a joint the model does not have (fn_80095694 checks the joint count; the point then reads as missing), so
+ * functions already refuse a joint the model does not have (model_get_joint checks the joint count; the point then reads as missing), so
  * nothing here changes the result: the wrappers only note it, so that a module run on another model (a mod's basic_effect, a new
  * monster) says which point it did not get.
  */
@@ -118,7 +118,7 @@ static __inline s32 port_fx_slot_joint(s32 slot, s32 index, s32 value)
     return r;
 }
 
-/* The afterimage of a target model (fn_800ACDB8 -> fn_80097550) fades between two colours: a skin's tint applies to them unless the skin
+/* The afterimage of a target model (fn_800ACDB8 -> model_spawn_afterimage) fades between two colours: a skin's tint applies to them unless the skin
  * has tint_models = false. */
 static __inline s32 port_fx_afterimage(s32 mask, u16 life, s32 blend, GXColor* color_from, GXColor* color_to, u8* part_mask, s32 flag)
 {

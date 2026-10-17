@@ -2,7 +2,7 @@
  * Host version of the model slot loader's archive step (src/game/model.c): HSD model archives are converted to host
  * layout when they arrive.
  *
- * fn_8009AF68 hands the archive buffer the DVD loader filled to HSD_ArchiveParse, which relocates the file's 32-bit
+ * model_parse_archive hands the archive buffer the DVD loader filled to HSD_ArchiveParse, which relocates the file's 32-bit
  * pointer slots in place by adding the buffer's address, and then asks for the public symbol "scene_data". On the host
  * the structs are wider (8-byte pointers) and the file is big-endian, so that relocation cannot run (the stock parse
  * fails on the first word: "byte-order mismatch"). Per the user's decisions of 2026-10-07 the structs are rebuilt in
@@ -17,9 +17,9 @@
  *                                       fog) and records it. The record is keyed by the slot's HSD_Archive.
  *   - HSD_ArchiveGetPublicAddress    -> port_HSD_ArchiveGetPublicAddress: "scene_data" is the converted root.
  *   - game_free                      -> port_model_game_free: model.c frees the loader-allocated archive buffer there
- *                                       (fn_8009A2DC); the converted structs of that buffer are released with it.
+ *                                       (model_release_resources); the converted structs of that buffer are released with it.
  *
- * (The registration of the game's two MObj subclasses, fn_8009AE0C and fn_8009AD58, used to be redirected here to
+ * (The registration of the game's two MObj subclasses, model_mobj0_init and model_mobj1_init, used to be redirected here to
  * replace the console's literal class sizes by sizeof(); model.c passes sizeof() itself now, so the call is not
  * redirected any more.)
  *
@@ -32,7 +32,7 @@
  *
  * Lifetime: a set lives as long as the raw buffer it was made from. Three events end it:
  *   (a) the game frees the buffer (model.c's release calls game_free for loader-allocated buffers): the set is marked
- *       dead there (not freed at once: fn_8009A2DC unrefs the joint tree right after, and nothing may read freed
+ *       dead there (not freed at once: model_release_resources unrefs the joint tree right after, and nothing may read freed
  *       data on the way);
  *   (b) a new archive is parsed into the same slot (same HSD_Archive record) or into memory that overlaps the old
  *       buffer (the bundled loads reuse one arena block per slot, the scenery loads cut 20 archives out of one
@@ -41,9 +41,9 @@
  * So at most one set per slot plus the dead ones of the last release are alive. A slot that is released and never
  * reloaded keeps its set until the next parse anywhere (bounded: about 80 KB for a model).
  *
- * The size check: the original parse succeeded when the header's file_size equalled the size fn_8009AF68 passed,
+ * The size check: the original parse succeeded when the header's file_size equalled the size model_parse_archive passed,
  * which was min(bytes read, *(u32*)file) (the archive's first word is its file_size). On the host that word reads
- * byte-swapped, so the clamp inside fn_8009AF68 may cut the size to garbage. The parse therefore uses the header's
+ * byte-swapped, so the clamp inside model_parse_archive may cut the size to garbage. The parse therefore uses the header's
  * (swapped) size and compares it with the size it was given only when that is not the clamped value, i.e. when
  * the size really is the number of bytes that were read.
  */
@@ -59,7 +59,7 @@
 #define HSD_ArchiveParse port_HSD_ArchiveParse
 #define HSD_ArchiveGetPublicAddress port_HSD_ArchiveGetPublicAddress
 #define game_free port_model_game_free
-/* fn_80097118 (the visibility test of a model's bounding sphere) projects with fn_800A2768, its only use in this unit; the
+/* model_is_in_view (the visibility test of a model's bounding sphere) projects with fn_800A2768, its only use in this unit; the
  * redirected version widens the accepted x range on a widescreen display (port_widescreen_game.c). */
 #define fn_800A2768 port_cull_project
 #include "../../src/game/model.c"
@@ -176,7 +176,7 @@ s32 port_HSD_ArchiveParse(HSD_Archive* archive, u8* src, size_t file_size)
                (unsigned)size, (unsigned)data_size, (unsigned long long)tables);
         return -1;
     }
-    /* file_size is the bytes read, unless fn_8009AF68 clamped it to the (byte-swapped, so meaningless) first word */
+    /* file_size is the bytes read, unless model_parse_archive clamped it to the (byte-swapped, so meaningless) first word */
     if (file_size != raw_word && size > file_size) {
         printf("[model] archive says %u bytes but only %zu were read\n", (unsigned)size, file_size);
         return -1;

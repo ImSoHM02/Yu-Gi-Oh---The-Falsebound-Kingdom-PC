@@ -2,8 +2,8 @@
  * Self test of the game's own IK on PC (--selftest, called from port_selftest.c), and a joint matrix dump for comparing the
  * game's drawing with other tools.
  *
- * A monster model is loaded into a slot through the game's loader (fn_8009B414), each animation set is attached with
- * fn_80098618 and advanced one frame at a time the way a battle does it (fn_800982DC sets the rate, fn_80098130 runs
+ * A monster model is loaded into a slot through the game's loader (model_load), each animation set is attached with
+ * model_select_anim and advanced one frame at a time the way a battle does it (fn_800982DC sets the rate, fn_80098130 runs
  * HSD_JObjAnimAll), and the joint matrices are set up in the order HSD_JObjDispAll draws them. Checked on Dark Magician
  * (MONSTER.MRG member 24): every IK target with a position constraint lands on its goal joint (resolveIKJoint1/2,
  * HSD_RObjGetGlobalPosition); the staff (joint 88, a rigid piece on the hand joint 87 that the staff-arm chain 84/85 places)
@@ -165,10 +165,10 @@ static ModelSlot* load_member(int member)
     if (id < 0) {
         return NULL;
     }
-    if (g_model_slots[IK_SLOT] == NULL && !fn_8009BE24(IK_SLOT)) {
+    if (g_model_slots[IK_SLOT] == NULL && !model_create(IK_SLOT)) {
         return NULL;
     }
-    if (!fn_8009B414(IK_SLOT, id)) {
+    if (!model_load(IK_SLOT, id)) {
         return NULL;
     }
     port_dvd_pump();
@@ -188,7 +188,7 @@ static void run_sets(ModelSlot* m, int n, FrameFunc fn, void* ctx)
     for (set = 0; set < 9; set++) {
         int len = (int)m->anim_length[set];
 
-        if (len == 0 || !fn_80098618(m, set, 0.0f, 0.0f)) {
+        if (len == 0 || !model_select_anim(m, set, 0.0f, 0.0f)) {
             continue;
         }
         fn_80098130(m);
@@ -505,7 +505,7 @@ int port_selftest_ik(void)
     }
 
     m = load_member(DM_MEMBER);
-    check(m != NULL, "Dark Magician (MONSTER.MRG member 24) loads through fn_8009B414");
+    check(m != NULL, "Dark Magician (MONSTER.MRG member 24) loads through model_load");
     if (m != NULL) {
         IkCtx c;
         int n = count_joints(m->jobj->child, 0, 0);
