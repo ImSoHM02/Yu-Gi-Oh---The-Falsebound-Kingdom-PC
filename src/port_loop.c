@@ -666,8 +666,8 @@ int port_run_game(const PortRunOptions* opt)
                         gfx_draw_main_tex_fullscreen(0, &color);
                     }
                 }
-                fn_80094E50();
-                gx_sync(game_frame, "fn_80094E50");
+                fade_draw();
+                gx_sync(game_frame, "fade_draw");
                 if (!skip_prim_flush && !skip_text) {
                     fn_8009D9A8(); /* fade text ("now loading"): needs the system font texture, which is a TPL */
                     gx_sync(game_frame, "fade text");
