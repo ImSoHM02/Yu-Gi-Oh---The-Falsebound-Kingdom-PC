@@ -3,6 +3,21 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-18: Dark Magician (z020) and Gemini Elf (z171) opening picture shows only streaks in the effect gallery - OPEN, low priority
+
+**What happened.** Both special effects open with a picture of the attacking monsters (each drawn with its own camera into one half of
+the screen, copied into texture slot 3 by `fn_8009F260`) that splits into two halves sliding away. In the effect gallery
+(`PORT_FX_GALLERY_MODS=z020,z042,z132,z171`, battle demo seed 5) both pictures show only blue, purple and cyan vertical streaks, at 12
+and 30 frames after the start. The rest of both effects draws and both end by themselves (z020 after 429 frames, z171 after 260).
+
+**What is known.** The gallery starts the modules from whichever monster attacks in the demo battle, not from Dark Magician or the
+Gemini Elves. The picture code only has cameras for its own model ids (z020: 0x306, 0x22/0x371, 0x2D1); for other ids the original
+leaves the camera undefined and the PC build uses the first case's values, so the picture may simply show nothing useful here. It can
+also be a PC problem with the screen copy into the slot-3 texture. Not compared with the console.
+
+**To check.** Use Dark Magician's or a Gemini Elf's special attack in a real battle: the halves should show the monsters. If they show
+the same streaks, compare with Dolphin (`effects.md`, "Console comparison") and look at the slot-3 copy path.
+
 ## 2026-10-14: Blue-Eyes White Dragon's beam is split: the effect around the beam does not aim at the target (user report) - FIXED (2026-10-14), to check on the user's screen
 
 **What happened.** In Blue-Eyes White Dragon's basic attack (b000, b172, b173: the funnel) the purple beam went to the target but the translucent effect around it went off level, not at the target. The user suspected other effects of the same fault.
