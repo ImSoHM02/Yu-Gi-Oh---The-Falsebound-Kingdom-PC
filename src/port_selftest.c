@@ -96,18 +96,18 @@ static void test_effects(void)
     int slot;
 
     g_port_effects_force_stub = 1; /* the stub's behaviour: module b005 may have C one day */
-    fn_800A95EC(0, 5);
-    check(fn_800A90AC(0, 5, 1, 0) == 1, "effect module load request is accepted");
-    check(fn_800A9700(0, 5, EFFECT_MODULE_LOADING) == NULL, "module is never in the LOADING state");
-    check(fn_800A9504(0, 5) != NULL, "module (0, 5) is available at once");
-    slot = fn_800A8BA8(0, 5, 0, 1, 2, on_end_cb, (void*)(intptr_t)1);
+    effect_module_unload(0, 5);
+    check(effect_module_load(0, 5, 1, 0) == 1, "effect module load request is accepted");
+    check(effect_module_search(0, 5, EFFECT_MODULE_LOADING) == NULL, "module is never in the LOADING state");
+    check(effect_module_find(0, 5) != NULL, "module (0, 5) is available at once");
+    slot = effect_start(0, 5, 0, 1, 2, on_end_cb, (void*)(intptr_t)1);
     check(slot == -1, "effect finishes inside the start call (slot -1)");
     check(on_end_calls == 1, "on_end callback ran once");
-    check(fn_800A87E4(-1, -1) == 0, "no slot is running afterwards");
-    check(fn_800A8BA8(1, 9, 0, 0, 0, NULL, NULL) == -1, "starting a module that was never loaded returns -1");
-    check(fn_800A93E0(-1, -1) >= 0 && fn_800A9700(0, 5, EFFECT_MODULE_IDLE) != NULL, "unused module goes IDLE (fn_800A93E0)");
-    fn_800A8D9C(-1, -1);
-    check(fn_800A95EC(0, 5) == 1 && fn_800A9504(0, 5) == NULL, "module can be unloaded");
+    check(effect_slots_status(-1, -1) == 0, "no slot is running afterwards");
+    check(effect_start(1, 9, 0, 0, 0, NULL, NULL) == -1, "starting a module that was never loaded returns -1");
+    check(effect_module_mark_idle(-1, -1) >= 0 && effect_module_search(0, 5, EFFECT_MODULE_IDLE) != NULL, "unused module goes IDLE (effect_module_mark_idle)");
+    effect_update(-1, -1);
+    check(effect_module_unload(0, 5) == 1 && effect_module_find(0, 5) == NULL, "module can be unloaded");
     g_port_effects_force_stub = 0;
 }
 

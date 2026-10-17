@@ -16,7 +16,7 @@
  * It waits for a battle (scene 3) that has run for a while, runs each module when no effect is running, takes shots 12, 30 and
  * 60 frames after the start and prints one line per module: how it started, how many entry calls it took to finish and why.
  * Use it with the battle demo (PORT_SEED=<n>, PORT_TURBO=1, --frames). The module's start goes through the game's own
- * loader calls (fn_800A90AC, fn_800A8D74), the same as the battle's.
+ * loader calls (effect_module_load, effect_start_simple), the same as the battle's.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,17 +110,17 @@ void port_fx_gallery_frame(int frame, int scene)
     }
     if (running_slot >= 0) {
         /* still running? the loader frees the slot when the entry returns 5 */
-        if (fn_800A8750(running_slot) < 0 || fn_800A88F0(running_slot) == 0) {
+        if (effect_slot_age(running_slot) < 0 || effect_slot_status(running_slot) == 0) {
             printf("[fxgallery] %s: finished after %d frames\n", list[running_index]->name, frame - start_frame);
             running_slot = -1;
         } else if (frame - start_frame >= max_frames) {
             printf("[fxgallery] %s: still running after %d frames, stopped\n", list[running_index]->name, max_frames);
-            fn_800A8A7C(running_slot);
+            effect_slot_free(running_slot);
             running_slot = -1;
         }
         return;
     }
-    if (next_module >= list_count || frame - scene3_since < start_after || fn_800A87E4(-1, -1) != 0) {
+    if (next_module >= list_count || frame - scene3_since < start_after || effect_slots_status(-1, -1) != 0) {
         return;
     }
     {
@@ -141,8 +141,8 @@ void port_fx_gallery_frame(int frame, int scene)
         if (getenv("PORT_FX_GALLERY_HUDCAM") == NULL) {
             cam_select(CAM_SLOT_3D);
         }
-        fn_800A90AC(m->kind, m->id, 1, 0);
-        slot = fn_800A8D74(m->kind, m->id, arg_create, arg_b, arg_c);
+        effect_module_load(m->kind, m->id, 1, 0);
+        slot = effect_start_simple(m->kind, m->id, arg_create, arg_b, arg_c);
         if (prev_cam >= 0) {
             cam_select(prev_cam);
         }

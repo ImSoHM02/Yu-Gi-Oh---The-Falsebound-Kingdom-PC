@@ -139,8 +139,8 @@ static void test_loader_fade(void)
 
     rewind_prim_buffer();
     set_test_camera();
-    check(fn_800A90AC(1, 310, 1, 0) == 1, "loader: module z310 loads");
-    slot = fn_800A8BA8(1, 310, 0, 0, 0, fade_on_end, (void*)(intptr_t)1);
+    check(effect_module_load(1, 310, 1, 0) == 1, "loader: module z310 loads");
+    slot = effect_start(1, 310, 0, 0, 0, fade_on_end, (void*)(intptr_t)1);
     check(slot >= 0 && slot < EFFECT_SLOT_COUNT, "loader: z310 starts in a slot (the fade does not finish by itself)");
     if (slot < 0) {
         return;
@@ -151,26 +151,26 @@ static void test_loader_fade(void)
     arena_before[1] = arena_view[1];
     check(((uintptr_t)work & 0x1F) == 0 && (uintptr_t)work + WORK_BYTES <= 0xFFFFFFFFu, "loader: the slot's work area is 32-byte aligned and below 4 GB");
     check(work[0] == 0 && work[1] == 0, "loader: the create call cleared the fade state in the arena work area");
-    check(fn_800A88F0(slot) == 1, "loader: the slot is running");
+    check(effect_slot_status(slot) == 1, "loader: the slot is running");
     for (i = 1; i <= 16; i++) {
-        fn_800A8D9C(-1, -1);
+        effect_update(-1, -1);
         if (work[1] != 8 * i) {
             alpha_ok = 0;
         }
     }
     check(alpha_ok, "loader: the fade's alpha rises by 8 per tick up to 0x80 (the module writes the slot's arena area)");
-    check(fn_800A8750(slot) == 16, "loader: 16 entry calls counted");
-    check(work[0] == 0 && fn_800A879C(slot) == 0, "loader: still fading in (phase 0, result 0)");
-    fn_800A8D9C(-1, -1);
+    check(effect_slot_age(slot) == 16, "loader: 16 entry calls counted");
+    check(work[0] == 0 && effect_slot_result(slot) == 0, "loader: still fading in (phase 0, result 0)");
+    effect_update(-1, -1);
     check(work[0] == 1 && work[1] == 0x80, "loader: one tick later the fade holds (phase 1)");
-    check(fn_800A879C(slot) == 1, "loader: the entry's result of that tick (1) is kept");
-    check(fn_800A8974(slot, 1) == 1 && fn_800A88F0(slot) == 5, "loader: a pause request is taken (running + pause bits)");
-    fn_800A8D9C(-1, -1);
-    check(fn_800A8750(slot) == 18, "loader: the paused slot still gets its entry call (cmd -2)");
+    check(effect_slot_result(slot) == 1, "loader: the entry's result of that tick (1) is kept");
+    check(effect_slot_set_pause(slot, 1) == 1 && effect_slot_status(slot) == 5, "loader: a pause request is taken (running + pause bits)");
+    effect_update(-1, -1);
+    check(effect_slot_age(slot) == 18, "loader: the paused slot still gets its entry call (cmd -2)");
     check(arena_view[0] == arena_before[0] && arena_view[1] == arena_before[1], "loader: the console's arena area of the slot was not touched");
-    check(fn_800A8A7C(slot) == 1 && fade_ended == 1, "loader: stopping the slot runs on_end once");
-    check(fn_800A87E4(1, 310) == 0 && fn_800A9700(1, 310, EFFECT_MODULE_IDLE) != NULL, "loader: no z310 slot is running and the module is idle");
-    check(fn_800A9498(1, 310) == 1 && fn_800A93E0(1, 310) == 1 && fn_800A95EC(1, 310) == 1, "loader: idle -> linked -> idle, and the module can be unloaded");
+    check(effect_slot_free(slot) == 1 && fade_ended == 1, "loader: stopping the slot runs on_end once");
+    check(effect_slots_status(1, 310) == 0 && effect_module_search(1, 310, EFFECT_MODULE_IDLE) != NULL, "loader: no z310 slot is running and the module is idle");
+    check(effect_module_revive(1, 310) == 1 && effect_module_mark_idle(1, 310) == 1 && effect_module_unload(1, 310) == 1, "loader: idle -> linked -> idle, and the module can be unloaded");
 }
 
 /* ---- every module, in a private work area ----------------------------------------------------------------------- */
@@ -247,8 +247,8 @@ static void test_camera_restore(unsigned char* area)
         rewind_prim_buffer();
         cam_select(CAM_SLOT_3D);
         cam_pose_read(&before);
-        fn_800A86B4(0);
-        fn_800A8694(0);
+        effect_set_arg_b(0);
+        effect_set_arg_c(0);
         m->prolog();
         result = m->entry(area, 0);
         for (t = 0; t < 400 && result != EFFECT_RESULT_DONE; t++) {
@@ -292,8 +292,8 @@ static void test_camera_restore(unsigned char* area)
             cam_select(CAM_SLOT_3D);
             cam_pose_read(&before);
             cam_select(CAM_SLOT_HUD);
-            fn_800A86B4(0);
-            fn_800A8694(0);
+            effect_set_arg_b(0);
+            effect_set_arg_c(0);
             m->prolog();
             result = m->entry(area, 0);
             cam_select(CAM_SLOT_3D);
@@ -337,8 +337,8 @@ static void test_every_module(void)
         memset(area, CANARY, WORK_BYTES + GUARD_BYTES);
         rewind_prim_buffer();
         set_test_camera();
-        fn_800A86B4(0);
-        fn_800A8694(0);
+        effect_set_arg_b(0);
+        effect_set_arg_c(0);
         m->prolog();
         result = m->entry(area, 0); /* create: the argument is the effect variant */
         for (t = 0; t < 12 && result != EFFECT_RESULT_DONE; t++) {

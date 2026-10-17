@@ -6,7 +6,7 @@
  * That cannot run on the host (user decision 2026-10-07: the modules are decompiled, never translated),
  * and the header's u32 offsets cannot hold host function pointers anyway. This unit keeps the loader's
  * whole state machine (module entries FREE/LOADING/LINKED/IDLE, eviction by priority, four effect slots,
- * the command protocol of fn_800A8D9C, argument publishing, delay and pause) with the same API
+ * the command protocol of effect_update, argument publishing, delay and pause) with the same API
  * (include/game/effect_module.h), and swaps what a module IS: a table of host function pointers
  * (PortEffectModule, effect_modules.h) instead of an image in the arena.
  *
@@ -15,17 +15,17 @@
  *     time) runs its decompiled code: port_effect_module_table, built from the wrappers in decomp_effects;
  *   - every other module, and every module that `--effects stub` / PORT_EFFECTS=stub / PORT_EFFECT_STUB=b032,z061
  *     asks for, is the stub: its entry reports "finished" (EFFECT_RESULT_DONE, 5) at once, the effect is freed
- *     inside fn_800A8BA8 (its on_end callback runs, the module goes IDLE) and the call returns -1, which is the
+ *     inside effect_start (its on_end callback runs, the module goes IDLE) and the call returns -1, which is the
  *     loader's own "entry function finished at once" result; battle code has an apply-at-once path for it (the
  *     effect's visuals, hit animations and hit sounds are lost, the hit applies immediately).
- * The choice is made when a module is loaded (fn_800A90AC), so a switch applies to the next load.
+ * The choice is made when a module is loaded (effect_module_load), so a switch applies to the next load.
  *
  * A module is "loaded" the moment it is requested (state LINKED at once, never LOADING): there is no OSLink
  * and no DVD read of *_MODULE.MRG. The decompiled modules have no writable statics (every object of
  * decomp_effects has empty .data and .bss; tools/check_effect_data.py), so the console's "fresh image on each
  * load" (.data as on disc, .bss zeroed) holds without a copy. What is not kept: the arena image slots
  * (game_arena_base + 0xC8000, 16 x 0x8000) are no longer written, the .bss block is never allocated, and
- * fn_800A8F48 (the DVD callback) has nothing to do. The effect work areas (arena + 0x148000, 4 x 0x8000) are
+ * effect_module_read_done (the DVD callback) has nothing to do. The effect work areas (arena + 0x148000, 4 x 0x8000) are
  * passed to the entry functions as on the console.
  */
 #include <dolphin/os.h>
@@ -215,32 +215,32 @@ static const PortEffectModule* module_code[EFFECT_MODULE_COUNT];
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
-EffectModuleState lbl_801BF220;
+EffectModuleState g_effect_modules;
 
-s32 fn_800A8684(void)
+s32 effect_get_arg_c(void)
 {
-    return lbl_801BF220.cur_arg_c;
+    return g_effect_modules.cur_arg_c;
 }
 
-void fn_800A8694(s32 value)
+void effect_set_arg_c(s32 value)
 {
-    lbl_801BF220.cur_arg_c = value;
+    g_effect_modules.cur_arg_c = value;
 }
 
-s32 fn_800A86A4(void)
+s32 effect_get_arg_b(void)
 {
-    return lbl_801BF220.cur_arg_b;
+    return g_effect_modules.cur_arg_b;
 }
 
-void fn_800A86B4(s32 value)
+void effect_set_arg_b(s32 value)
 {
-    lbl_801BF220.cur_arg_b = value;
+    g_effect_modules.cur_arg_b = value;
 }
 
-int fn_800A86C4(int slot, int delay)
+int effect_set_delay(int slot, int delay)
 {
     BOOL level;
-    EffectSlot* s = &lbl_801BF220.slots[slot];
+    EffectSlot* s = &g_effect_modules.slots[slot];
 
     if (slot < 0 || slot >= EFFECT_SLOT_COUNT) {
         return 0;
@@ -255,9 +255,9 @@ int fn_800A86C4(int slot, int delay)
     return 1;
 }
 
-int fn_800A8750(int slot)
+int effect_slot_age(int slot)
 {
-    EffectSlot* s = &lbl_801BF220.slots[slot];
+    EffectSlot* s = &g_effect_modules.slots[slot];
 
     if (slot < 0 || slot >= EFFECT_SLOT_COUNT) {
         return -1;
@@ -268,9 +268,9 @@ int fn_800A8750(int slot)
     return s->count;
 }
 
-int fn_800A879C(int slot)
+int effect_slot_result(int slot)
 {
-    EffectSlot* s = &lbl_801BF220.slots[slot];
+    EffectSlot* s = &g_effect_modules.slots[slot];
 
     if (slot < 0 || slot >= EFFECT_SLOT_COUNT) {
         return -1;
@@ -281,9 +281,9 @@ int fn_800A879C(int slot)
     return s->result;
 }
 
-int fn_800A87E4(int kind, int id)
+int effect_slots_status(int kind, int id)
 {
-    EffectSlot* s = lbl_801BF220.slots;
+    EffectSlot* s = g_effect_modules.slots;
     int flags = 0;
     int i;
 
@@ -313,9 +313,9 @@ int fn_800A87E4(int kind, int id)
     return flags;
 }
 
-int fn_800A88F0(int slot)
+int effect_slot_status(int slot)
 {
-    EffectSlot* s = &lbl_801BF220.slots[slot];
+    EffectSlot* s = &g_effect_modules.slots[slot];
     int flags = 0;
 
     if (slot < 0 || slot >= EFFECT_SLOT_COUNT) {
@@ -339,9 +339,9 @@ int fn_800A88F0(int slot)
     return flags;
 }
 
-int fn_800A8974(int slot, int pause)
+int effect_slot_set_pause(int slot, int pause)
 {
-    EffectSlot* s = &lbl_801BF220.slots[slot];
+    EffectSlot* s = &g_effect_modules.slots[slot];
 
     if (slot < 0 || slot >= EFFECT_SLOT_COUNT) {
         return 0;
@@ -362,9 +362,9 @@ int fn_800A8974(int slot, int pause)
     return 1;
 }
 
-int fn_800A89F4(int kind, int id)
+int effect_free_slots(int kind, int id)
 {
-    EffectSlot* s = lbl_801BF220.slots;
+    EffectSlot* s = g_effect_modules.slots;
     int freed = 0;
     int i = 0;
 
@@ -375,16 +375,16 @@ int fn_800A89F4(int kind, int id)
         if (id >= 0 && s->id != id) {
             continue;
         }
-        freed |= fn_800A8A7C(i);
+        freed |= effect_slot_free(i);
     }
     return freed;
 }
 
-int fn_800A8A7C(int slot)
+int effect_slot_free(int slot)
 {
     BOOL level;
     EffectModule* m;
-    EffectModuleState* g = &lbl_801BF220;
+    EffectModuleState* g = &g_effect_modules;
     EffectSlot* s = &g->slots[slot];
 
     if (slot < 0 || slot >= EFFECT_SLOT_COUNT) {
@@ -403,8 +403,8 @@ int fn_800A8A7C(int slot)
         s->on_end(s->user);
     }
     s->state = EFFECT_SLOT_FREE;
-    m = fn_800A9700(s->kind, s->id, EFFECT_MODULE_LINKED);
-    if (m != NULL && fn_800A87E4(s->kind, s->id) == 0) {
+    m = effect_module_search(s->kind, s->id, EFFECT_MODULE_LINKED);
+    if (m != NULL && effect_slots_status(s->kind, s->id) == 0) {
         module_code[m - g->modules]->epilog();
         m->state = EFFECT_MODULE_IDLE;
     }
@@ -413,9 +413,9 @@ int fn_800A8A7C(int slot)
     return 1;
 }
 
-int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback on_end, void* user)
+int effect_start(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback on_end, void* user)
 {
-    EffectModuleState* g = &lbl_801BF220;
+    EffectModuleState* g = &g_effect_modules;
     EffectSlot* s = &g->slots[EFFECT_SLOT_COUNT - 1];
     EffectModule* m;
     const PortEffectModule* code;
@@ -429,7 +429,7 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
     if (id < 0 || id >= 0xFFFF) {
         return -1;
     }
-    m = fn_800A9504(kind, id);
+    m = effect_module_find(kind, id);
     if (m == NULL) {
         return -1;
     }
@@ -440,7 +440,7 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
         if (s->state != EFFECT_SLOT_FREE) {
             continue;
         }
-        if (fn_800A87E4(s->kind, s->id) == 0) {
+        if (effect_slots_status(s->kind, s->id) == 0) {
             code->prolog();
         }
         if (code != &stub_module && ((uintptr_t)work > 0xFFFFFFFFu || (uintptr_t)work + EFFECT_WORK_BYTES > 0x100000000ull)) {
@@ -463,8 +463,8 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
                         (int)g_cur_cam_slot);
             }
         }
-        fn_800A86B4(arg_b);
-        fn_800A8694(arg_c);
+        effect_set_arg_b(arg_b);
+        effect_set_arg_c(arg_c);
         /* effect skins (mods stage 3b): the monster that started the effect, and its skin, current while its module runs */
         skin = port_fx_skin_effect_start(j, kind, id, &skin_monster, &skin_foreign);
         port_fx_skin_enter(j);
@@ -491,7 +491,7 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
                    skin >= 0 ? port_fx_skin_name(skin) : "");
         }
         if (result == EFFECT_RESULT_DONE) {
-            fn_800A8A7C(j);
+            effect_slot_free(j);
             j = -1;
         }
         return j;
@@ -502,14 +502,14 @@ int fn_800A8BA8(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback 
     return -1;
 }
 
-int fn_800A8D74(int kind, int id, int arg, s32 arg_b, s32 arg_c)
+int effect_start_simple(int kind, int id, int arg, s32 arg_b, s32 arg_c)
 {
-    return fn_800A8BA8(kind, id, arg, arg_b, arg_c, NULL, NULL);
+    return effect_start(kind, id, arg, arg_b, arg_c, NULL, NULL);
 }
 
-void fn_800A8D9C(int kind, int id)
+void effect_update(int kind, int id)
 {
-    EffectModuleState* g = &lbl_801BF220;
+    EffectModuleState* g = &g_effect_modules;
     EffectSlot* s = g->slots;
     int j;
 
@@ -518,7 +518,7 @@ void fn_800A8D9C(int kind, int id)
         int cmd = -1;
 
         if (s->state == EFFECT_SLOT_RUNNING && (kind < 0 || s->kind == kind) && (id < 0 || s->id == id)) {
-            EffectModule* m = fn_800A9700(s->kind, s->id, EFFECT_MODULE_LINKED);
+            EffectModule* m = effect_module_search(s->kind, s->id, EFFECT_MODULE_LINKED);
 
             if (m != NULL) {
                 if (s->delay != 0) {
@@ -530,8 +530,8 @@ void fn_800A8D9C(int kind, int id)
                     if (s->stop_req) {
                         cmd = EFFECT_CMD_STOP;
                     }
-                    fn_800A86B4(s->arg_b);
-                    fn_800A8694(s->arg_c);
+                    effect_set_arg_b(s->arg_b);
+                    effect_set_arg_c(s->arg_c);
                     port_fx_skin_enter(j);
                     s->result = module_code[m - g->modules]->entry(work, cmd);
                     port_fx_skin_leave();
@@ -545,7 +545,7 @@ void fn_800A8D9C(int kind, int id)
                             s->state = EFFECT_SLOT_WAITING;
                         }
                     } else if (s->result == EFFECT_RESULT_DONE) {
-                        fn_800A8A7C(j);
+                        effect_slot_free(j);
                     }
                 }
             }
@@ -554,15 +554,15 @@ void fn_800A8D9C(int kind, int id)
 }
 
 /* The original's DVD completion callback (read and OSLink the module). Nothing is ever queued here. */
-void fn_800A8F48(DvdRequest* req, int ok)
+void effect_module_read_done(DvdRequest* req, int ok)
 {
     (void)req;
     (void)ok;
 }
 
-int fn_800A90AC(int kind, int id, int priority, int force)
+int effect_module_load(int kind, int id, int priority, int force)
 {
-    EffectModuleState* g = &lbl_801BF220;
+    EffectModuleState* g = &g_effect_modules;
     EffectModule* m;
     int prio;
     BOOL level;
@@ -575,7 +575,7 @@ int fn_800A90AC(int kind, int id, int priority, int force)
     }
     level = OSDisableInterrupts();
     /* A module is never in the LOADING state here, so the original's two waits on it fall through. */
-    m = fn_800A9504(kind, id);
+    m = effect_module_find(kind, id);
     if (m != NULL) {
         if (priority < 0 || priority > 0xFF) {
             priority = m->priority;
@@ -585,16 +585,16 @@ int fn_800A90AC(int kind, int id, int priority, int force)
             OSRestoreInterrupts(level);
             return 1;
         }
-        fn_800A95EC(kind, id);
+        effect_module_unload(kind, id);
     }
-    m = fn_800A9700(-1, -1, EFFECT_MODULE_FREE);
+    m = effect_module_search(-1, -1, EFFECT_MODULE_FREE);
     if (m == NULL) {
-        m = fn_800A9700(-1, -1, EFFECT_MODULE_IDLE);
+        m = effect_module_search(-1, -1, EFFECT_MODULE_IDLE);
         if (m == NULL) {
             OSRestoreInterrupts(level);
             return 0;
         }
-        fn_800A95EC(m->kind, m->id);
+        effect_module_unload(m->kind, m->id);
     }
     prio = MIN(MAX(priority, 0), 0xFF);
     /* "Read and link" the module: it is available at once. */
@@ -612,7 +612,7 @@ int fn_800A90AC(int kind, int id, int priority, int force)
     return 1;
 }
 
-int fn_800A93E0(int kind, int id)
+int effect_module_mark_idle(int kind, int id)
 {
     BOOL level;
     EffectModule* m;
@@ -622,7 +622,7 @@ int fn_800A93E0(int kind, int id)
     level = OSDisableInterrupts();
     count = 0;
     i = 0;
-    m = lbl_801BF220.modules;
+    m = g_effect_modules.modules;
     for (; i < EFFECT_MODULE_COUNT; i++, m++) {
         if (kind >= 0 && m->kind != kind) {
             continue;
@@ -630,7 +630,7 @@ int fn_800A93E0(int kind, int id)
         if (id >= 0 && m->id != id) {
             continue;
         }
-        if (m->state == EFFECT_MODULE_LINKED && fn_800A87E4(m->kind, m->id) == 0) {
+        if (m->state == EFFECT_MODULE_LINKED && effect_slots_status(m->kind, m->id) == 0) {
             m->state = EFFECT_MODULE_IDLE;
             count++;
         }
@@ -639,7 +639,7 @@ int fn_800A93E0(int kind, int id)
     return count;
 }
 
-int fn_800A9498(int kind, int id)
+int effect_module_revive(int kind, int id)
 {
     BOOL level;
     EffectModule* m;
@@ -648,7 +648,7 @@ int fn_800A9498(int kind, int id)
     level = OSDisableInterrupts();
     count = 0;
     for (;;) {
-        m = fn_800A9700(kind, id, EFFECT_MODULE_IDLE);
+        m = effect_module_search(kind, id, EFFECT_MODULE_IDLE);
         if (m == NULL) {
             break;
         }
@@ -659,7 +659,7 @@ int fn_800A9498(int kind, int id)
     return count;
 }
 
-EffectModule* fn_800A9504(int kind, int id)
+EffectModule* effect_module_find(int kind, int id)
 {
     BOOL level;
     EffectModule* m;
@@ -671,12 +671,12 @@ EffectModule* fn_800A9504(int kind, int id)
         return NULL;
     }
     level = OSDisableInterrupts();
-    m = fn_800A9700(kind, id, EFFECT_MODULE_LINKED);
+    m = effect_module_search(kind, id, EFFECT_MODULE_LINKED);
     if (m != NULL) {
         OSRestoreInterrupts(level);
         return m;
     }
-    m = fn_800A9700(kind, id, EFFECT_MODULE_IDLE);
+    m = effect_module_search(kind, id, EFFECT_MODULE_IDLE);
     if (m != NULL) {
         m->state = EFFECT_MODULE_LINKED;
         OSRestoreInterrupts(level);
@@ -686,7 +686,7 @@ EffectModule* fn_800A9504(int kind, int id)
     return NULL;
 }
 
-int fn_800A95EC(int kind, int id)
+int effect_module_unload(int kind, int id)
 {
     BOOL level;
     EffectModule* m;
@@ -696,7 +696,7 @@ int fn_800A95EC(int kind, int id)
     level = OSDisableInterrupts();
     ret = 0;
     i = 0;
-    m = lbl_801BF220.modules;
+    m = g_effect_modules.modules;
     for (; i < EFFECT_MODULE_COUNT; i++, m++) {
         if (m->state != EFFECT_MODULE_FREE && m->state != EFFECT_MODULE_LOADING) {
             if (kind >= 0 && m->kind != kind) {
@@ -705,7 +705,7 @@ int fn_800A95EC(int kind, int id)
             if (id >= 0 && m->id != id) {
                 continue;
             }
-            fn_800A89F4(m->kind, m->id);
+            effect_free_slots(m->kind, m->id);
             if (EFFECT_TRACE(1)) {
                 FX_PRINT("unload %s from entry %d\n", module_label(m->kind, m->id), i);
             }
@@ -722,7 +722,7 @@ int fn_800A95EC(int kind, int id)
     return ret;
 }
 
-EffectModule* fn_800A9700(int kind, int id, int state)
+EffectModule* effect_module_search(int kind, int id, int state)
 {
     BOOL level;
     EffectModule* best;
@@ -733,7 +733,7 @@ EffectModule* fn_800A9700(int kind, int id, int state)
     level = OSDisableInterrupts();
     best = NULL;
     best_prio = 0x100;
-    m = lbl_801BF220.modules;
+    m = g_effect_modules.modules;
     for (i = 0; i < EFFECT_MODULE_COUNT; i++, m++) {
         if (kind >= 0 && m->kind != kind) {
             continue;
@@ -753,9 +753,9 @@ EffectModule* fn_800A9700(int kind, int id, int state)
     return best;
 }
 
-void fn_800A9830(const char* dir)
+void effect_module_set_dir(const char* dir)
 {
-    EffectModuleState* g = &lbl_801BF220;
+    EffectModuleState* g = &g_effect_modules;
     size_t len;
 
     if (dir != NULL) {
@@ -769,9 +769,9 @@ void fn_800A9830(const char* dir)
     }
 }
 
-void fn_800A98C4(void)
+void effect_module_init(void)
 {
-    EffectModuleState* g = &lbl_801BF220;
+    EffectModuleState* g = &g_effect_modules;
     EffectModule* m = g->modules;
     EffectSlot* s;
     int i;
@@ -790,5 +790,5 @@ void fn_800A98C4(void)
     }
     g->cur_arg_b = 0;
     g->cur_arg_c = 0;
-    fn_800A9830("effect/org");
+    effect_module_set_dir("effect/org");
 }
