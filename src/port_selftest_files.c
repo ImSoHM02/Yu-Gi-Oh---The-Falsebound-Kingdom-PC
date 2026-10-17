@@ -240,7 +240,7 @@ static uint8_t* load_game(const char* name, int id, s32* size)
 {
     Probe p = { 0 };
 
-    if (fn_80092884(0x40000000 | id, name, NULL, -1, probe_cb, &p) == NULL) {
+    if (dvd_request_queue_simple(0x40000000 | id, name, NULL, -1, probe_cb, &p) == NULL) {
         return NULL;
     }
     port_dvd_pump();

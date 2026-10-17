@@ -12,7 +12,7 @@
  * The decomp file is compiled as part of this unit (included below, not copied; the same idea as dvd_host.c),
  * with two calls that leave it redirected, so asset_path.c itself is not edited:
  *
- *   - fn_80092740 (queue a file read): the two completion callbacks that relocate a TPL, fn_8008FE98 (one TPL
+ *   - dvd_request_queue (queue a file read): the two completion callbacks that relocate a TPL, fn_8008FE98 (one TPL
  *     asset, kind 0..6) and fn_80090654 (the PICTURE.MRG archive), are replaced by host versions below. They do
  *     what the originals do, with fn_8008FDBC replaced by the conversion. The originals stay linked and are never
  *     called. Keep the two host callbacks in step with them if the decomp versions change.
@@ -59,10 +59,10 @@ DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest,
 int fn_80090AA8_decomp(u8 kind, u8 sub, char* name, TplPalette* table);
 
 /* The game's loader, unchanged (src/game/asset_path.c), with two calls redirected. */
-#define fn_80092740 port_asset_queue
+#define dvd_request_queue port_asset_queue
 #define fn_80090AA8 fn_80090AA8_decomp
 #include "../../src/game/asset_path.c"
-#undef fn_80092740
+#undef dvd_request_queue
 #undef fn_80090AA8
 
 static int tpl_trace_enabled(void)
@@ -261,7 +261,7 @@ DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest,
     } else if (callback == fn_80090654) {
         callback = port_picture_loaded;
     }
-    return fn_80092740(id, priority, path, dest, size, offset, callback, user);
+    return dvd_request_queue(id, priority, path, dest, size, offset, callback, user);
 }
 
 /* The font table of text.c: converted once, on first registration. */

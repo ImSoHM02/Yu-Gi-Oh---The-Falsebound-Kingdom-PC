@@ -43,7 +43,7 @@ int port_thp_set_opening_movie(const char* path)
         lbl_8018CCB0[0] = NULL;
         return 1;
     }
-    if (path == NULL || strlen(path) >= sizeof(name) || !fn_80091BF4(path)) {
+    if (path == NULL || strlen(path) >= sizeof(name) || !dvd_file_exists(path)) {
         return 0;
     }
     strcpy(name, path);

@@ -183,7 +183,7 @@ static int compare_with_file(u8 kind, u8 sub, const char* path, s32 size, u32 of
     u32 count;
     u32 table;
 
-    fn_80092740(0x40000020, 0, path, NULL, size, (s32)offset, raw_probe_cb, &raw);
+    dvd_request_queue(0x40000020, 0, path, NULL, size, (s32)offset, raw_probe_cb, &raw);
     port_dvd_pump();
     if (raw.calls != 1 || raw.ok != 1 || raw.data == NULL) {
         return 0;

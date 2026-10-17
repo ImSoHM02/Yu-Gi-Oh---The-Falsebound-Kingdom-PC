@@ -565,7 +565,7 @@ int port_run_game(const PortRunOptions* opt)
             }
         }
         fn_8009D9A4();
-        port_dvd_pump(); /* the original's fn_800923C0: resume the loader thread */
+        port_dvd_pump(); /* the original's dvd_loader_tick: resume the loader thread */
 
     again:
         if (disc_error) {

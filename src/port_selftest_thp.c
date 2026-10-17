@@ -64,7 +64,7 @@ static int load_part(void* buf, int id, int size, int offset)
 {
     Probe p = { 0 };
 
-    if (fn_80092740(id, 0, MOVIE_PATH, buf, size, offset, probe_cb, &p) == NULL) {
+    if (dvd_request_queue(id, 0, MOVIE_PATH, buf, size, offset, probe_cb, &p) == NULL) {
         return 0;
     }
     port_dvd_pump();
