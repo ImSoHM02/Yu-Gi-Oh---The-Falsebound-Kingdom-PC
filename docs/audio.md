@@ -150,7 +150,7 @@ double buffers of 0x280 bytes = 160 stereo frames = exactly one AX frame (5 ms):
 
 * **mode 0** (no sound driver): the callback flips its buffer, fills it with the movie's decoded audio (`fn_800CC82C`),
   `AIInitDMA(buffer, 0x280)`. The AI plays THP's buffers only.
-* **modes 1 and 2** (the sound driver runs during the movie; the title passes `fn_800CABE8() != 0`, so mode 1 in a normal run): the
+* **modes 1 and 2** (the sound driver runs during the movie; the title passes `snd_is_active() != 0`, so mode 1 in a normal run): the
   callback first calls the previous callback, which is AX's (it makes AX's output of the next frame and programs it with
   `AIInitDMA`), then reads that buffer (mode 1: the one from the call before) as `cur_src`, **mixes the movie's audio into it**
   into its own buffer and programs *that*. So in these modes THP is a filter between AX and the device, not a second source: the
@@ -209,7 +209,7 @@ demuxer gives the same frames for the picture).
 
 **Not matched with Dolphin**: in Dolphin's first instance an extra sound of about -13 dBFS (RMS) is mixed in at movie seconds 22 to 27 that the
 port's dump does not have (the residual of the dump minus the decode is quiet there until the jingle starts at 24.5 s); it is not the movie's
-sound (that is exact to 74 dB or more up to second 22) and not analysed; it belongs to the sound driver's side. **Not compared with Dolphin**: the dimming effect that the title applies over the movie from movie frame 360 to 660 (`fn_8009E1C4`; the
+sound (that is exact to 74 dB or more up to second 22) and not analysed; it belongs to the sound driver's side. **Not compared with Dolphin**: the dimming effect that the title applies over the movie from movie frame 360 to 660 (`dbg_overlay_set`; the
 frames there differ from a plain decode by design), the movie's start time relative to the title's own timeline (the port starts it at
 game frame 125 of a run; nothing in the dump pins Dolphin's start), and anything on a real sound device (only SDL's disk driver was used).
 
@@ -224,7 +224,7 @@ The decomp's definition is compiled under another name (`fn_800DD3A0=port_snd_dr
 stop (`state & 1`, set with the fade) is left. The spin loop then finds every voice free. A voice that is still there after
 4,000 frames is released by force with a message, so a driver state the port did not foresee ends the shutdown. No decomp
 source changed. `--selftest` plays the jingle's two streams and a one-shot, shuts the driver down (12 AX frames), starts it
-again the way a boot does (`fn_800CAE14`, `fn_800CAD98`: a second `AXInit` and `fn_800E2790`), waits until it is ready (42
+again the way a boot does (`snd_reset_state`, `snd_init`: a second `AXInit` and `fn_800E2790`), waits until it is ready (42
 frames) and plays a one-shot.
 
 ### Voice count
@@ -287,7 +287,7 @@ ratio, volume, mixer volumes, control bits).
 | timing path against audio path, 400 random voices | identical state frame by frame (about 200 voices end, 4,000 loop wraps) |
 | the title "decide" sound (`grp.pac` bank 0xBC, sound 0) through the whole game (driver, AX, mixer, dump) against the reference with the same cubic and 16.16 arithmetic | 65,943 samples, max 1 LSB, 99.99 % equal |
 | the title jingle, 31 s, ring wraps and refills included, against a continuous decode of `str.pac` | equal to 2 LSB for the first 20.8 s and from 20.82 s to 31.2 s; 98 samples differ at the wrap (the quirk above); from 31.2 s the driver's own fade-out |
-| sound 0 of the six battle banks (groups 1 to 6) through the game's interface (`fn_800CAB1C`, `fn_800CA7BC`) against the reference | 6 of 6: correlation 1.00000, gain 1.0000, max 1 LSB |
+| sound 0 of the six battle banks (groups 1 to 6) through the game's interface (`snd_set_group_bank`, `snd_play_in_group`) against the reference | 6 of 6: correlation 1.00000, gain 1.0000, max 1 LSB |
 | **Dolphin** (2609, HLE AX, Null video backend, own user directory, `DumpAudio`) against the port, the title jingle, 32 s, sample aligned (both count 160 samples per AX frame) | correlation 0.9990 to 1.0000 in every 2 s window (0.99965 in the first 2 s), gain Dolphin / port 0.989 to 0.998 (about -0.05 dB), error 24 to 51 dB below the signal, left and right. The residual is the converter: Dolphin's polyphase filter against the port's cubic. At the ring wrap (20.8 s) the error is the same as elsewhere (29 to 35 dB below), so Dolphin makes the same click. |
 | the first battle (`story_input.py --battle 12600`, 13,000 game frames, 433 s) | 228 voice starts: menu sounds, the hero-select, map and battle music (stream pairs that start at volume 0 and are faded in), the result fanfare; peak 0 dBFS with 5 clipped samples; deterministic (two runs give the same SHA-1 of the dump) |
 | frame pacing (900 game frames, paced) | 30.33 s muted without a dump, 30.30 s through SDL's disk device, 30.32 s with a dump: unchanged |
@@ -310,11 +310,11 @@ fade-out (the game's own timing differs between a START press and the idle flow)
 
 The battle demo (idle title) and the first battle play their music and the menu sounds but none of the hit and attack
 sounds that Dolphin makes at every attack (bursts of about 2 s, every 6.7 s in the demo). Those sounds are triggered by
-`fn_800B9A90` / `fn_800B99B0` (`effect.c`) when `fn_800A88F0(b->unk3F0)` says that the animation of the effect module in the
-slot has an event; `fn_800A88F0` and `fn_800A8750` are in `effect_module.c`, which the port replaces by
+`fn_800B9A90` / `fn_800B99B0` (`effect.c`) when `effect_slot_status(b->unk3F0)` says that the animation of the effect module in the
+slot has an event; `effect_slot_status` and `effect_slot_age` are in `effect_module.c`, which the port replaces by
 `effect_module_host.c`, where every module is a stub that is finished at once: the condition is never true, the functions are
 never reached, and no cue is played. The six battle banks are loaded (groups 1 to 6) and play when asked (selftest). This
-needs no audio work; it came back with the effect modules (2026-10-10, `effects.md`): modules whose C is complete run in a battle, `fn_800A88F0`
+needs no audio work; it came back with the effect modules (2026-10-10, `effects.md`): modules whose C is complete run in a battle, `effect_slot_status`
 sees their event, and the cues play. The battle demo with `PORT_SEED=1` starts 29 sound voices with the effects on and 2 with `PORT_EFFECTS=stub`; the two
 mixed dumps are identical in 122 of 143 seconds, and in the other 21 (the attacks) the stub run is silent. Attacks whose module is not complete yet are
 still silent.
@@ -329,7 +329,7 @@ still silent.
 * PCM16 and PCM8 voices (the driver never starts them), the aux buses and the reverb (never fed), ITD, the surround bus beyond
   the -3 dB fold (the driver's `span` is under 0.4 percent).
 * One-shot levels against Dolphin (above). The jingle matches to 0.05 dB and all voices share one gain law, so they should.
-* The `0x8nbb` looping sounds and timed sequences (`0xFnnn`), stops and fades through `fn_800CA6C4`, pause and resume of the
+* The `0x8nbb` looping sounds and timed sequences (`0xFnnn`), stops and fades through `snd_fade`, pause and resume of the
   driver.
 * The shutdown from the game's own soft reset: only `--selftest` calls it (the soft reset exits the process on PC).
 * Windows only: SDL's WASAPI device was used; other platforms use the same SDL3 calls but were not run.

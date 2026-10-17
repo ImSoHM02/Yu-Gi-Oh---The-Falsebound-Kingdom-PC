@@ -10,9 +10,9 @@ pointer and menu hover, `port_mouse_game.c`).
 
 ## How the game reads the pad
 
-`fn_80092FC0` (once per frame, `main.c` and `port_loop.c`) calls `HSD_PadRenewStatus`, which calls `PADRead(stat)`
+`game_pad_update` (once per frame, `main.c` and `port_loop.c`) calls `HSD_PadRenewStatus`, which calls `PADRead(stat)`
 (`controller.c`), queues the four `PADStatus` and derives button, trigger, release and repeat edges
-(`HSD_PadCopyStatus`). The game's accessors (`fn_80092C84(0, PAD_Q_TRIGGER, HSD_PAD_START)` and friends in `pad.c`)
+(`HSD_PadCopyStatus`). The game's accessors (`game_pad_query(0, PAD_Q_TRIGGER, HSD_PAD_START)` and friends in `pad.c`)
 read those. Aurora's `PADRead` turns SDL gamepad and keyboard state into the `PADStatus` of each port and reports
 `PAD_ERR_NO_CONTROLLER` for a port with neither a gamepad nor a keyboard bound nor a virtual status. Aurora's keyboard
 source has no default bindings (every key is `PAD_KEY_INVALID`).

@@ -6,7 +6,7 @@ area that fixes it once it is fixed.
 ## 2026-10-18: Dark Magician (z020) and Gemini Elf (z171) opening picture shows only streaks in the effect gallery - OPEN, low priority
 
 **What happened.** Both special effects open with a picture of the attacking monsters (each drawn with its own camera into one half of
-the screen, copied into texture slot 3 by `fn_8009F260`) that splits into two halves sliding away. In the effect gallery
+the screen, copied into texture slot 3 by `efb_tex_capture`) that splits into two halves sliding away. In the effect gallery
 (`PORT_FX_GALLERY_MODS=z020,z042,z132,z171`, battle demo seed 5) both pictures show only blue, purple and cyan vertical streaks, at 12
 and 30 frames after the start. The rest of both effects draws and both end by themselves (z020 after 429 frames, z171 after 260).
 
@@ -120,7 +120,7 @@ are not interpolated).
 
 **What happened.** With `graphics.msaa` 2x or more the battle demo died at game frame 2127 (`Depth tex copies from multisampled EFB targets are not supported`).
 
-**Cause and fix** (`effects.md`, "MSAA and depth copies"). The copy is not an effect module's: the game's model draw (`fn_8009927C` -> `fn_80098F84` -> `fn_8009F518(2, ...)`) copies the depth of a model
+**Cause and fix** (`effects.md`, "MSAA and depth copies"). The copy is not an effect module's: the game's model draw (`model_draw` -> `model_pass_capture` -> `tex_slot_capture(2, ...)`) copies the depth of a model
 drawn through the colour/blend capture pass into a `GX_TF_Z16` render texture. The shim `<dolphin/gx.h>` now sends `GXSetTexCopyDst`/`GXCopyTex` through `port_gx_copy.c`, which drops a
 depth-format copy while MSAA is on (logged once per caller). The player loses nothing today: Aurora's `GXSetZTexture` is an empty stub, so the saved depth is read by nothing (MSAA off with the copy
 forced off is pixel-identical to MSAA off over 28 paced frames of the demo, 90 copies dropped). The 7 "black lower half" modules do not use depth copies; the black half did not reproduce in

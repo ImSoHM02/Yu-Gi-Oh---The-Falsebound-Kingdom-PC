@@ -93,7 +93,7 @@ Run (the traces are environment variables; `PORT_TURBO=1` is the unpaced retrace
 * A battle in which the monsters spend all their energy ends with the foe still alive (8 hp here) and the results: the scripted
   A (attack) costs energy, so this is the game, not a bug. Use other commands to win.
 * No other zero data placeholder of that kind is left in `src/game/*.c` (grep for "left zero"/"placeholder"/"zero here").
-* The three cleanups of the task were done (commit `43c223f`): `gxstate_host.c` no longer pads the `fn_8009FCE8` record (the decomp
+* The three cleanups of the task were done (commit `43c223f`): `gxstate_host.c` no longer pads the `gfx_draw_main_tex_fullscreen` record (the decomp
   does under `TARGET_PC`), its bad-vertex-program check is a counter and a log ("drawn anyway", the number is in the final summary
   line), and `model_host.c` no longer redirects `hsdInitClassInfo`. Regression runs afterwards: `--selftest` (0 failures), the challenge
   path to the team editor for 6,500 frames (2.03 million prims, 0 bad, exit 0), the idle title's battle demo for 3,200 frames (54,164

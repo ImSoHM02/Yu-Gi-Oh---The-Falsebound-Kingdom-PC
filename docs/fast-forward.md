@@ -48,7 +48,7 @@ periods is forgiven (the same rule as at normal speed).
 ### Why throwing the commands away is safe
 
 A dropped tick must not leave Aurora in a state the next one depends on. What the next tick needs from the GX state is set by the tick
-itself: HSD invalidates its state caches at the end of every pass and of every tick (`fn_800A1A78`, `fn_8009E100`), so the next draw sets
+itself: HSD invalidates its state caches at the end of every pass and of every tick (`fn_800A1A78`, `frame_end_xfb`), so the next draw sets
 what it uses; textures and models are named by data pointer and version in the stream of the tick that uses them; Aurora's `GXDestroy*`
 calls (the only commands with an effect on later frames besides state) are not used by the game. The frame generation layer already
 relies on the same (a tick whose frame is left out when the display cannot keep up, `port_framegen_present_first` with n = 0).
@@ -57,19 +57,19 @@ previous frame) integrates once per shown tick, not once per tick, while the key
 
 ### A silent tick that is shown after all
 
-The pause screen draws a copy of the last picture (`snapshot_valid`, `fn_8009F6DC`: a GX copy of the frame into a texture). The loop takes that copy
-after every tick in most scenes (`SYSFLAG_STEP`, `fn_8009D874`, is set from boot on; it is the "keep a snapshot of every frame" flag), but the
-copy only matters for the tick in which the pause screen is opened: the map scene sets the pause flag and `fn_8009D854(1)` (`SYSFLAG_DISC_ERROR`, `fn_8009D834`,
+The pause screen draws a copy of the last picture (`snapshot_valid`, `tex_slot_main_capture`: a GX copy of the frame into a texture). The loop takes that copy
+after every tick in most scenes (`SYSFLAG_STEP`, `sys_step_get`, is set from boot on; it is the "keep a snapshot of every frame" flag), but the
+copy only matters for the tick in which the pause screen is opened: the map scene sets the pause flag and `sys_disc_error_set(1)` (`SYSFLAG_DISC_ERROR`, `sys_disc_error_get`,
 the request of the moment) when START is pressed, and a disc error raises the same flag. If a silent tick ends with that request up, the loop does
 not discard its commands: it presents the tick once as it is (`port_framegen_tick_end(0)`, `port_framegen_present_now`), which also runs the copy,
 and the group ends there. The pause screen then shows the picture of the tick that opened it, as without fast forward (checked: 0 of 1,228,800 pixels differ,
-`cheat_flows.py ffpause`). Only `fn_8009D834` counts: the standing `SYSFLAG_STEP` is on in nearly every scene and would make every silent tick a shown one.
+`cheat_flows.py ffpause`). Only `sys_disc_error_get` counts: the standing `SYSFLAG_STEP` is on in nearly every scene and would make every silent tick a shown one.
 The pause and disc-error screens themselves are never fast-forwarded.
 
 ### Where it does not act
 
 `port_ff_tick_begin(blocked)`: `blocked` is set while the movie player runs (its sound and picture are timed by the host: `lbl_801D1078[0]`
-and `fn_800CB738() >= 0`), on the pause screen (`fn_8009D7F4`) and on the disc-error screen. The key is then ignored, a group in
+and `fn_800CB738() >= 0`), on the pause screen (`sys_paused_get`) and on the disc-error screen. The key is then ignored, a group in
 progress ends, and the tick is an ordinary one.
 
 ## Sound

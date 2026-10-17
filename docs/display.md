@@ -54,7 +54,7 @@ set it and sends Aurora a corrected one:
   shadow map's last pixel column and row were never drawn and the battle scenery beyond the map came out black (`lighting.md`, cause 5). The viewport goes to Aurora widened to pixel
   borders (left and top down, right and bottom up); one already on pixel borders is unchanged (the default 4:3 window, 1280x720, 1920x1080: pixel-identical to before).
   `PORT_VIEWPORT_SNAP=0` turns it off. Self test: 3 checks.
-* The game reads its projection back in one place (`camera.c` `fn_80093180`, for the effect modules); `port_GXGetProjectionv`
+* The game reads its projection back in one place (`camera.c` `cam_get_projection_mtx44`, for the effect modules); `port_GXGetProjectionv`
   returns the matrix as the game set it, not the corrected one.
 * Quads of the 3D passes that cover the 4:3 view (+-8283 wide at the far plane: screen captures and dimming of the battle intro,
   `effect.c`, `model.c`) are drawn with the uncorrected camera, so they cover the wider view too.
@@ -64,8 +64,8 @@ set it and sends Aurora a corrected one:
 No frustum culling exists in HSD (`cobj.c`, `jobj.c`, `pobj.c`: none). The game has two visibility tests against the 4:3 rectangle
 (projected with focal length 633, x in -320..320, y in -240..240):
 
-* `fn_80097118` (`model.c`): bounding sphere of a model slot, used by the queued draw (`fn_80099958`), the shadow code and
-  the map. `model_host.c` compiles `model.c` with its only call of `fn_800A2768` redirected to `port_cull_project`
+* `model_is_in_view` (`model.c`): bounding sphere of a model slot, used by the queued draw (`model_draw_request`), the shadow code and
+  the map. `model_host.c` compiles `model.c` with its only call of `math_world_to_view` redirected to `port_cull_project`
   (`port_widescreen_game.c`), which scales the view-space x by `a`, so the accepted x range grows by 1/a.
 * `fn_8002CD8C` (`unit_80026718.c`): "is this sphere in view", asked by the map scene before it draws a unit's marker
   (`unit_800060C8.c`, two calls). The CMake file compiles `unit_800060C8.c` with `fn_8002CD8C=port_on_screen_wide`, a copy of the
@@ -83,7 +83,7 @@ coordinates with focal length 633, which is exactly the centre mapping below, so
 
 ## The HUD (goal 4)
 
-2D prims are drawn through `fn_800A0C3C` in HUD units. In widescreen mode each prim of the HUD pass gets an anchor, which is a
+2D prims are drawn through `gfx_draw_prim` in HUD units. In widescreen mode each prim of the HUD pass gets an anchor, which is a
 choice of `(s, t)` for the orthographic projection while that prim is drawn:
 
 | Anchor | `s` | `t` | Clip |
@@ -101,8 +101,8 @@ at the height's scale), and squares stay square.
 
 1. **Fills stretch.** An untextured prim at least 600 units wide (fades, letterbox bars), a screen capture (an EFB copy texture)
    that covers the screen (the pause snapshot, the battle transition), and a full-screen texture below 600 pixels wide (the
-   title's 256x192 vignette) cover the whole screen. gxstate.c's own screen-covering quads (`fn_8009FB84`, `fn_8009FCE8`: the
-   tinted copy of the EFB and the fade of the snapshot) call `fn_800A0C3C` inside the unit, past the wrapper, so
+   title's 256x192 vignette) cover the whole screen. gxstate.c's own screen-covering quads (`gfx_draw_screen_copy`, `gfx_draw_main_tex_fullscreen`: the
+   tinted copy of the EFB and the fade of the snapshot) call `gfx_draw_prim` inside the unit, past the wrapper, so
    `gxstate_host.c` forces `stretch` around them (`port_display_hud_force_begin`).
 2. **Pictures keep their aspect.** A textured full-screen prim of a 640-pixel-wide texture (the backdrop of a menu or story scene)
    sits in the middle. A screen with one is composed for it: everything else on it stays `center` too, because frames, text and 3D
@@ -193,12 +193,12 @@ be grouped. The title's menu entries jump to the edge they slide towards when th
 ### Deferral and barriers (how the groups are known in time)
 
 Prims of the HUD pass are drawn the moment the game submits them, but a group is only complete when the pass is. So with
-widescreen and edge anchoring on, `gxstate_host.c` copies each prim (as long as `fn_800A0C3C` reads it: the layout arithmetic of
+widescreen and edge anchoring on, `gxstate_host.c` copies each prim (as long as `gfx_draw_prim` reads it: the layout arithmetic of
 that function, or the prim's tag, whichever is more; 0x200 at most) into a batch and draws the batch, in order, when something else needs the
 screen. The cached state setters that game code calls between prims (line width, colour and alpha update, depth mode, dither)
 are queued in the batch as commands and replayed in order. Everything else that draws or changes GX state runs
 `port_hud_barrier()` first (`port/include/port_hud_barrier.h`): the GX shims, the 37 traced GX wrappers in `port_gx3d.h`,
-`GXBegin`, display lists, EFB copies, `fn_800A1E80`, `fn_800A1A44`, `fn_800A1A78`, `fn_800A1A9C` and the pass boundaries
+`GXBegin`, display lists, EFB copies, `gfx_begin_frame`, `gfx_end_frame`, `fn_800A1A78`, `gfx_set_2d_state` and the pass boundaries
 (`port_loop.c` marks the 3D passes and the HUD pass with `port_display_set_pass`). In the first story mission the whole HUD pass of
 the map and of a battle is one batch (about 550 prims); `PORT_TRACE_HUD_FLUSH=1` prints each batch with what flushed it. The
 line-width setter splitting the batches (map scene, `unit_80026718.c` `fn_8002A048`) was found that way.

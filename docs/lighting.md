@@ -91,9 +91,9 @@ but it would have shown up as wrong tints for materials that differ only in red.
 `ninja` prints `main.dol: OK` with the original SHA-1; all 2,813 per-function `fuzzy_match_percent` values and the unit measures
 are identical to a build of the same HEAD without the edit; `equiv_check.py --no-detail`: 243 OK, 52 NOTE, 5 WARN, the same five).
 
-No other colour word in the 3D path is kept in a `u32`: the 2D layer's `u32 color` parameters (HUD, `fn_800A04F4`...) are
+No other colour word in the 3D path is kept in a `u32`: the 2D layer's `u32 color` parameters (HUD, `gfx_cmd_color_update_record`...) are
 packed 0xRRGGBBAA words that the 2D prims copy as words (those draw correctly), and every 3D colour (`HSD_LightDesc.color`,
-the material, `HSD_TExpCnst` of `fn_8009AA04`, the constants of `HSD_TExpSetReg`, fog) is a `GXColor`.
+the material, `HSD_TExpCnst` of `model_mobj1_make_texp`, the constants of `HSD_TExpSetReg`, fog) is a `GXColor`.
 
 ### 4. The camera stack saved the lights as a console-sized byte blob (map lights lost under event dialogs, by link layout) (2026-10-10)
 
@@ -103,8 +103,8 @@ buildings flat brown, and another build of the same sources drew them lit but to
 code and data layout; an unused function flipped it.
 
 Cause: the event script player draws its models between a camera push and pop (`fn_800D176C` in `unit_800CFFBC.c`, every frame
-while an event runs): `fn_80093F48` (camera.c) saves the eight light slots, the event replaces the light set (slot 3 and up),
-and `fn_80093E40` restores each slot with `fn_800A3BB0(i, &save->lights[i])`, which reads the record as a `GameLight*`. The
+while an event runs): `cam_push` (camera.c) saves the eight light slots, the event replaces the light set (slot 3 and up),
+and `cam_pop` restores each slot with `fn_800A3BB0(i, &save->lights[i])`, which reads the record as a `GameLight*`. The
 record type `CamLightSave` (`include/game/camera.h`) was `u8 data[0x5C]; u8 type; u8 pad[3]`, the console's 0x60 bytes. On
 64-bit `GameLight` holds pointers (`HSD_LightDesc`, two `HSD_WObjDesc`) and is 0xA0 bytes with `type` at 0x88, so the save
 copied only the first 0x60 bytes and the restore read every field past them, `type` among them, from the next record: slot
@@ -251,7 +251,7 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 | Battle demo, arena 5, day (rock wall, hill above the clouds), seed 105 | `fbkj_report/cmp_arena5_day.png` (bottom row; `fbkj_shots/final_demo5/`) | top row (`dolphin_ref/raw/`) | the same arena, terrain texture and tint, sky, haze towards the horizon, shadows, monster shading; sampled terrain colour (104, 91, 72) against (92, 84, 69) at different camera positions |
 | Battle demo, arena 2, day (beach), seeds 17 and 28 | `fbkj_report/cmp_beach.png` (rows 2 and 3; `fbkj_shots/b17`, `b28`) | top row (`dolphin_ref/raw2/`) | the same: turquoise translucent water, dark sea at the horizon, dunes, sky; sky (146 to 195, 178 to 213, 172 to 227) against (132 to 174, 184 to 208, 214 to 225) |
 | Other demo arenas and times of day (castle, hall, town, forest, desert, night, 30 combinations) | `fbkj_shots/seed1..64/frame_01700.png` | not shown by Dolphin in the runs made | lit and complete, plausible colours (dusk orange, night blue); not compared |
-| Team Make Up previews | `fbkj_report/pc_teammakeup.png` | not available | white and silver dragons; the selected one pulses yellow: `fn_800C6D3C` blends an additive colour (0x80, 0x80, 0) scaled by a pulse into the selected monster's model (`fn_8009590C(slot, 1, &col)`), the pale yellow-green dragon is that effect, not a lighting fault |
+| Team Make Up previews | `fbkj_report/pc_teammakeup.png` | not available | white and silver dragons; the selected one pulses yellow: `fn_800C6D3C` blends an additive colour (0x80, 0x80, 0) scaled by a pulse into the selected monster's model (`model_set_color_b(slot, 1, &col)`), the pale yellow-green dragon is that effect, not a lighting fault |
 | Story map ground | `fbkj_report/pc_story.png` (frames 8300 to 9100) | not available | grass ground, castle, road, lit; lights and fog come from the converted stage table |
 | First battle (forest clearing) | `fbkj_report/pc_story.png` (frames 9400 to 11000) | not available | arena, monsters, shadows, HUD |
 
@@ -273,7 +273,7 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 * `--debug-models` still shows none of its models in the title's camera.
 * Fixed 2026-10-10 (cause 4 above): the map scene under an event dialog drew without its sun (black ground) or without its ambient
   light (too dark), depending on the link layout. The earlier dark 3D of the title models and the Team Make Up previews was causes 1 to 3:
-  the only caller of the camera push (`fn_80093F48`) is the event script draw, the title and intro frames of the story run are
+  the only caller of the camera push (`cam_push`) is the event script draw, the title and intro frames of the story run are
   pixel-identical before and after the fix, and the Team Make Up menu sets its own lights (`unit_800C204C.c`) without the camera stack
   (not rerun on screen).
 * Long thin low-sun shadows (2026-10-14, Dolphin against PC, arena 1 by day with the same monsters, steered with `[OnFrame]` patches of the demo's random choices; `effects.md` "Console comparison"): the console draws thin

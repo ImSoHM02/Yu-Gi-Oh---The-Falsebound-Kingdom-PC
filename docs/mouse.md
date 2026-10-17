@@ -75,7 +75,7 @@ per game tick (port_loop.c): port_input_begin_frame -> --autoplay -> port_mouse_
   from 100 to 700), spent over several ticks, and the rest is dropped when the map is not in a state that reads it. A drag turns 0.004
   radians per pixel (`mouse.rotate_speed` scales it).
 * **Menus that follow the pointer** (`port_mouse_game_hover`, called between the pad read and the scene update): when the pointer moved or a button went
-  down since the last tick, the item under it is selected through the index the D-pad changes, with the same cursor sound (`fn_800CA714(0x9006)`).
+  down since the last tick, the item under it is selected through the index the D-pad changes, with the same cursor sound (`snd_play(0x9006)`).
   A resting pointer never takes the selection back, so keyboard and pad keep working. Layouts are tables in `port_mouse_game.c` (item plates are 200 by 39
   in the game's 640x480 screen units).
 * **Cursor visibility** is Aurora's own pointer mode (`PointerMode`): `show`, `auto` (hidden after two idle seconds) or `hide`, always shown while the
@@ -160,8 +160,8 @@ layout arithmetic around them). "Triggers" is what changing the selection does i
 | mode 7, skill card list | `unk1450` row 0..14, `unk144E` first | (29, 29 + 27 r) 254 by 27; bar as above | sound | hover, wheel, bar, A |
 | modes 8..12 | automatic, then A / B | | | click = A |
 | Card menu prompts (`fn_800C243C`, `fn_800AA4FC`) | `lbl_8018C950[mode]`, four rows | (464 - indent, 336 + 32 row), 12 per glyph + 56 | pressing the button | click = the row's button |
-| Hub world map (`fn_8002E1C4`) | buttons only | A (424, 228) 204 by 34, Y (424, 258), Z (424, 288), START (424, 355) | the button | click = the button |
-| Hub CONFIG (`fn_8002E1C4`, `fn_8002D8F8`) | `opt_row` 0..3, `opt_stereo`, `opt_sub`, volumes through `fn_800CA5B4` / `fn_800CA4F4` | window (110, 78) 300 by 325; bars (135, 201) and (135, 276) 250 by 28 | sound; the setters of the D-pad | hover, click, drag; plates A (424, 260), B (424, 323) |
+| Hub world map (`hub_update_menu`) | buttons only | A (424, 228) 204 by 34, Y (424, 258), Z (424, 288), START (424, 355) | the button | click = the button |
+| Hub CONFIG (`hub_update_menu`, `hub_draw_options`) | `opt_row` 0..3, `opt_stereo`, `opt_sub`, volumes through `snd_set_vol_b` / `snd_set_vol_a` | window (110, 78) 300 by 325; bars (135, 201) and (135, 276) 250 by 28 | sound; the setters of the D-pad | hover, click, drag; plates A (424, 260), B (424, 323) |
 | Card dialogs (`fn_800D3834`, `save.c`) | `SaveCtx.choice` 1 left, -1 right | labels at 198 - half_w and 466 + half_w, y 252 + half_h | sound 0x9006 | hover, A |
 | Map free cursor (`fn_8001CFEC`) | the pointer in `MapScene.pointer` (stage 1) | | | A, B, wheel, drag, middle click Y, Z plate |
 | Map base menu, mode 2 phase 0 | `menu_kind` 0..4 | (win_x + 8, win_y + 8 + 28 k) 120 by 28 | sound, `FRAME_SNAP(cursor)`, `unk8++` | hover, A |
@@ -201,8 +201,8 @@ on a row only selects; in phase 0xB (the monsters of the unit) the list is froze
 
 ### The pause screen, the side buttons and the right click
 
-The pause screen (START on the map: `src/game/main.c`, `fn_8009DB5C`) reads nothing but START, so **a left click anywhere on it is START** (`port_mouse_ui_resolve`
-answers `click_bits = START` while `fn_8009D7F4()` says paused). To pause with the mouse alone, `mouse.x2` (SDL's second side button, "Mouse 5" in the Controls table) is
+The pause screen (START on the map: `src/game/main.c`, `pause_overlay_draw`) reads nothing but START, so **a left click anywhere on it is START** (`port_mouse_ui_resolve`
+answers `click_bits = START` while `sys_paused_get()` says paused). To pause with the mouse alone, `mouse.x2` (SDL's second side button, "Mouse 5" in the Controls table) is
 START by default, and `mouse.x1` is X. They are buttons 4 and 5 of the device layer (`PortMouseButtonState btn[5]`), bindable in the Controls table as `Mouse4` and
 `Mouse5` (the PAD layer's, and then this layer steps aside, as for the other three); the script items `M4` and `M5` and the autoplay `MBTN 4|5` inject them. A scripted
 `START` still pauses. The disc error screen has no input at all (and the PC drive never reports an error), so there is nothing to click there.
