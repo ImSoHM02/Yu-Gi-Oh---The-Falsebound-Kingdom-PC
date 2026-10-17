@@ -85,8 +85,8 @@ s32 port_DVDConvertPathToEntrynum(const char* path)
  */
 static void port_convert_sound_cues(void* addr, s32 length)
 {
-    u8* base = (u8*)lbl_801C1060.cues;
-    u8* limit = base + sizeof(lbl_801C1060.cues);
+    u8* base = (u8*)snd_if.cues;
+    u8* limit = base + sizeof(snd_if.cues);
     u8* p = (u8*)addr;
     u8* end = p + length;
 

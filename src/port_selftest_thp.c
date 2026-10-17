@@ -268,7 +268,7 @@ extern s32 lbl_801D1078[2];
 static void test_player(void)
 {
     const MovieState* st = MOVIE_STATE();
-    int mode = fn_800CABE8() != 0 ? 1 : 0;
+    int mode = snd_is_active() != 0 ? 1 : 0;
     uint8_t* raw = (uint8_t*)game_alloc(0x40000);
     int16_t* expect_l = (int16_t*)calloc(4096 * (CHECK_FRAMES + 2), sizeof(int16_t));
     int16_t* expect_r = (int16_t*)calloc(4096 * (CHECK_FRAMES + 2), sizeof(int16_t));

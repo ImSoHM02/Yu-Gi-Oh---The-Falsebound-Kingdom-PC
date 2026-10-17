@@ -189,7 +189,7 @@ static void state_line(char* buf, size_t size, int frame)
     if (scene == 5) {
         put(&p, end, " hub=%d,%d,%d,%d,%d", (int)h->mode, (int)h->timer, (int)hs->mode, (int)hs->pc, (int)hs->wait);
         /* the options window: row, stereo, subtitles, BGM and SE volume */
-        put(&p, end, " hubopt=%d,%d,%d,%d,%d", (int)h->opt_row, (int)h->opt_stereo, (int)h->opt_sub, fn_800CA574(), fn_800CA4B4());
+        put(&p, end, " hubopt=%d,%d,%d,%d,%d", (int)h->opt_row, (int)h->opt_stereo, (int)h->opt_sub, snd_get_vol_b(), snd_get_vol_a());
         if (lbl_801D10B8.pc != NULL) {
             /* the event script player: running script, the window it waits on, and the command it stands at (group, command, argument) */
             const EvtState* ev = &lbl_801D10B8;

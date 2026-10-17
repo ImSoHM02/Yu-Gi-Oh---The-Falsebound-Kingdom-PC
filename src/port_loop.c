@@ -573,7 +573,7 @@ int port_run_game(const PortRunOptions* opt)
             plain_frame = 0;
             fn_8009E150();
             if (disc < 0 || disc == 1) {
-                fn_800CA3C4();
+                snd_resume();
                 disc_error = 0;
                 goto again;
             }
@@ -593,7 +593,7 @@ int port_run_game(const PortRunOptions* opt)
             plain_frame = 0;
             fn_8009E150();
             if (disc >= 0 && disc != 1) {
-                fn_800CA43C();
+                snd_pause();
                 fn_8009D854(1);
                 disc_error = 1;
                 goto again;
@@ -615,7 +615,7 @@ int port_run_game(const PortRunOptions* opt)
         } else {
             /* Normal frame: one logic tick, then the 3D passes, then the HUD pass. */
             if (disc >= 0 && disc != 1) {
-                fn_800CA43C();
+                snd_pause();
                 fn_8009D854(1);
                 disc_error = 1;
             } else if (cam_select(0)) {
@@ -750,7 +750,7 @@ int port_run_game(const PortRunOptions* opt)
                    "dvd queue %s\n",
                    game_frame, g_sys.cur_scene, g_sys.stack_depth, (unsigned)VIGetRetraceCount(),
                    (double)(now - t_last_log) * 1e-6 / (double)opt->log_every, g_sys.fade_state, g_sys.fade_level,
-                   g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready,
+                   g_sys.started, snd_if.active, snd_if.loaded, snd_if.ready,
                    (unsigned)port_ax_frame_count(), (unsigned)port_ax_running_voices(),
                    (unsigned)port_snd_driver_voices(), (unsigned)port_ax_parked_voices(), (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), port_snd_dvd_read_ms_max(),
                    audio_line, lbl_801D1078[0], lbl_801D1078[0] != 0 ? fn_800CB738() : -1,

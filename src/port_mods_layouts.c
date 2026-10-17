@@ -109,8 +109,8 @@ static void layouts_init(void)
                "src/game/asset_path.c asset_load case 6");
 
     add_layout("sd_intr/SECTL.MRG", 0x100, NULL, 248, 256, PORT_REC_RAW,
-               "sound cue slot (64 cues of 4 bytes); index = the slot of fn_800CA88C: monster id 0..0xBA, items from 0xBB",
-               "src/game/sound_if.c:240 (fn_800CA944): offset slot << 8, 0x100 bytes; sound_if.h: 256 slots (monsters 0..0xBA, items from 0xBB, etc from 0xF8; the disc file has 248)");
+               "sound cue slot (64 cues of 4 bytes); index = the slot of snd_get_cues: monster id 0..0xBA, items from 0xBB",
+               "src/game/sound_if.c:240 (snd_load_cues): offset slot << 8, 0x100 bytes; sound_if.h: 256 slots (monsters 0..0xBA, items from 0xBB, etc from 0xF8; the disc file has 248)");
 
     g_base_count = g_layout_count;
 }
