@@ -217,6 +217,7 @@ int port_selftest(void)
     test_prims();
     failures += port_selftest_tpl(); /* port_selftest_tpl.c */
     failures += port_selftest_model(); /* port_selftest_model.c */
+    failures += port_selftest_ik();    /* port_selftest_ik.c */
     failures += port_selftest_files(); /* port_selftest_files.c */
     failures += port_selftest_thp();   /* port_selftest_thp.c */
     failures += port_selftest_tables(); /* port_selftest_tables.c */

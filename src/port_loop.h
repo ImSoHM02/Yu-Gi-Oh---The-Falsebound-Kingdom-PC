@@ -76,6 +76,7 @@ int port_selftest_snd(void);
 
 /* The model archive part (port_selftest_model.c); returns the failure count. */
 int port_selftest_model(void);
+int port_selftest_ik(void);    /* port_selftest_ik.c: the game's own IK on PC (Dark Magician), PORT_DUMP_JOINTS */
 /* The raw game file part: mission scripts, terrain and world map files (port_selftest_files.c); returns the failure count. */
 int port_selftest_files(void);
 /* The typed arena and stage tables of src/game/card_tables.c (port_selftest_tables.c); returns the failure count. */
