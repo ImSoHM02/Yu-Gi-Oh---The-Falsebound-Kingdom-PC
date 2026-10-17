@@ -1314,7 +1314,7 @@ void port_mouse_ui_resolve(const PortMouseView* v, PortUiResult* r)
         g_apply_retry--;
     }
     g_serial = v->serial;
-    if (fn_8009D7F4() != 0) {
+    if (sys_paused_get() != 0) {
         /* The pause screen (START on the map): the main loop draws "PAUSE" over a snapshot and waits for START (src/game/main.c). A click
          * anywhere is that START. */
         r->known = 1;

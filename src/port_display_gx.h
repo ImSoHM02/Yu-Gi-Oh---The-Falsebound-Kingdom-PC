@@ -22,7 +22,7 @@ extern "C" {
 typedef enum PortPass {
     PORT_PASS_NONE,         /* between passes */
     PORT_PASS_SCENE3D,      /* the scene's 3D pass and the walk of the prims it queued (world space) */
-    PORT_PASS_SCENE3D_LATE, /* the second scene pass (fn_8009C6E0), drawn right after the first */
+    PORT_PASS_SCENE3D_LATE, /* the second scene pass (scene_draw_3d_hudcam), drawn right after the first */
     PORT_PASS_HUD,          /* the 2D pass: prims are drawn at once in HUD units, x -320..320, y -240..240 */
 } PortPass;
 

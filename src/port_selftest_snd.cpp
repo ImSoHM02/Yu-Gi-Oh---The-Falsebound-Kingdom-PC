@@ -330,7 +330,7 @@ void test_driver()
 
     check(snd_if.active == 1, "the game started the driver (snd_init)");
     while (!snd_if.ready && steps < 3000) {
-        snd_poll(); /* the game polls this once per frame (fn_8009C268) */
+        snd_poll(); /* the game polls this once per frame (scene_update) */
         port_ax_step();
         steps++;
     }

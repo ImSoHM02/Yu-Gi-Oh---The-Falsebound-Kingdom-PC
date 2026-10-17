@@ -1439,11 +1439,11 @@ static void test_stage3_screens(void)
 
     /* the pause screen: a click anywhere is START */
     g->mode = 0;
-    fn_8009D814(1);
+    sys_paused_set(1);
     v = ui_view(100.0f, 100.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(r.known && r.prompt && r.click_bits == 0x1000, "pause: a click anywhere on the pause screen is START");
-    fn_8009D814(0);
+    sys_paused_set(0);
     v = ui_view(100.0f, 100.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(r.click_bits == 0, "(and not once the game runs again)");

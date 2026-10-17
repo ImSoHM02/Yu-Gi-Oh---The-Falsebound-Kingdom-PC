@@ -2,7 +2,7 @@
  * Bring-up diagnostic (--debug-models): cycles every model of Model/MONSTER.MRG through slot 0x10 on whatever scene is
  * running, so that a long run draws all 186 archives through the real pipeline (loader, archive conversion, joint
  * tree, display lists and vertex arrays into Aurora's command processor) and a screenshot shows a model that no scene
- * of the reachable game has asked for. The scene's own 3D pass draws the slot (fn_8009C72C draws every visible
+ * of the reachable game has asked for. The scene's own 3D pass draws the slot (scene_draw_3d draws every visible
  * category 0 slot: model_draw_request_default per slot), so nothing here draws anything itself: it only uses the game's own model
  * functions (model_create, model_load, fn_80096FB8, model_set_scale, model_set_pos, fn_800A55C0). Nothing here is part of the
  * game.

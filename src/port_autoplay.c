@@ -146,7 +146,7 @@ static void state_line(char* buf, size_t size, int frame)
         if (port_ff_active()) {
             put(&p, end, " ff=%d", port_ff_speed());
         }
-        if (fn_8009D7F4() != 0) {
+        if (sys_paused_get() != 0) {
             put(&p, end, " paused=1"); /* the pause screen is up (SYSFLAG_PAUSED) */
         }
     }
