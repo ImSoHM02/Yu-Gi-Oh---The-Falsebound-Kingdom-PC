@@ -137,8 +137,8 @@ static float horizon_y(void)
     if (g_test_horizon > -1.0e8f) {
         return g_test_horizon;
     }
-    fn_800A2570(&r0, 0.0f, 0.0f);
-    fn_800A2570(&r1, 0.0f, 100.0f);
+    math_image_plane_to_world(&r0, 0.0f, 0.0f);
+    math_image_plane_to_world(&r1, 0.0f, 100.0f);
     slope = (r1.y - r0.y) / 100.0f;
     if (slope < 1.0e-4f) {
         return 240.0f;
