@@ -54,7 +54,7 @@ int port_on_screen_wide(Vec* center, f32 radius)
     pts[3].z -= radius;
     pts[4].z += radius;
     pts[5].y += radius;
-    fn_80093340(view);
+    cam_copy_view_mtx(view);
     for (i = 0; i < 6; i++) {
         f32 scale;
 

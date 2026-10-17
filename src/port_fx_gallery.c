@@ -130,21 +130,21 @@ void port_fx_gallery_frame(int frame, int scene)
 
         running_index = next_module++;
         /*
-         * A module starts inside the scene's update, where main.c has just selected the 3D camera (fn_80094460(0)) and the
+         * A module starts inside the scene's update, where main.c has just selected the 3D camera (cam_select(0)) and the
          * game's camera helpers with slot -1 ("the camera in use") reach the battle camera. This hook runs at the top of the
          * frame, where the HUD camera (slot 1) is still selected from the last frame's 2D pass: the camera-shake modules
          * (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166) read their eye and interest to restore them later
-         * (fn_800943E8 / fn_80094298), would save the HUD camera's pose, and put it on the 3D camera when the shake ends
+         * (cam_get_eye / cam_get_interest), would save the HUD camera's pose, and put it on the 3D camera when the shake ends
          * (the camera below the ground that the first gallery runs showed; port/docs/effects.md, "Camera shake modules").
          * PORT_FX_GALLERY_HUDCAM=1 starts them the old way, to see that failure again (the loader prints a warning).
          */
         if (getenv("PORT_FX_GALLERY_HUDCAM") == NULL) {
-            fn_80094460(CAM_SLOT_3D);
+            cam_select(CAM_SLOT_3D);
         }
         fn_800A90AC(m->kind, m->id, 1, 0);
         slot = fn_800A8D74(m->kind, m->id, arg_create, arg_b, arg_c);
         if (prev_cam >= 0) {
-            fn_80094460(prev_cam);
+            cam_select(prev_cam);
         }
         start_frame = frame;
         pending_shots = 0;

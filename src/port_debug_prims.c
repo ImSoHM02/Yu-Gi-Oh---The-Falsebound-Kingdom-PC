@@ -23,7 +23,7 @@
 
 static void init_rect(GfxRectPrim* q, int blend, GXColor color, f32 x0, f32 y0, f32 x1, f32 y1)
 {
-    f32 z = fn_80093064(0);
+    f32 z = cam_hud_depth(0);
 
     q->hdr.flags = 7; /* type 7: axis-aligned rectangle, untextured, one colour */
     q->hdr.tag = 0x30;

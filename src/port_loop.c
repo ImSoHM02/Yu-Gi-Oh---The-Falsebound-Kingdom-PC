@@ -577,7 +577,7 @@ int port_run_game(const PortRunOptions* opt)
                 disc_error = 0;
                 goto again;
             }
-            if (fn_80094460(1)) {
+            if (cam_select(1)) {
                 fn_800A1E80(0);
                 port_display_set_pass(PORT_PASS_HUD);
                 if (snapshot_valid && fn_8009F6CC()) {
@@ -585,7 +585,7 @@ int port_run_game(const PortRunOptions* opt)
                 }
                 fn_8009DD88(disc);
                 flush_pass(0);
-                fn_80094440();
+                cam_end_current();
                 port_display_set_pass(PORT_PASS_NONE);
             }
         } else if (paused) {
@@ -601,7 +601,7 @@ int port_run_game(const PortRunOptions* opt)
             if (game_pad_query(0, PAD_Q_TRIGGER, HSD_PAD_START)) {
                 fn_8009D814(0);
             }
-            if (fn_80094460(1)) {
+            if (cam_select(1)) {
                 fn_800A1E80(0);
                 port_display_set_pass(PORT_PASS_HUD);
                 if (snapshot_valid && fn_8009F6CC()) {
@@ -609,7 +609,7 @@ int port_run_game(const PortRunOptions* opt)
                 }
                 fn_8009DB5C();
                 flush_pass(0);
-                fn_80094440();
+                cam_end_current();
                 port_display_set_pass(PORT_PASS_NONE);
             }
         } else {
@@ -618,14 +618,14 @@ int port_run_game(const PortRunOptions* opt)
                 fn_800CA43C();
                 fn_8009D854(1);
                 disc_error = 1;
-            } else if (fn_80094460(0)) {
+            } else if (cam_select(0)) {
                 port_mouse_game_hover(game_frame); /* menus that follow the pointer: the item under it is selected before the scene reads it */
                 fn_8009C268(); /* scene update */
                 gx_sync(game_frame, "scene update");
             }
             fn_8009E150();
-            if (fn_80094460(0)) {
-                fn_8009360C();
+            if (cam_select(0)) {
+                cam_update_model_cam();
                 light_begin(-1);
                 fn_800A1E80(1);
                 port_display_set_pass(PORT_PASS_SCENE3D);
@@ -641,10 +641,10 @@ int port_run_game(const PortRunOptions* opt)
                 gx_sync(game_frame, "fn_8009C6E0");
                 flush_pass(0);
                 light_end(-1);
-                fn_80094440();
+                cam_end_current();
                 port_display_set_pass(PORT_PASS_NONE);
             }
-            if (fn_80094460(1)) {
+            if (cam_select(1)) {
                 fn_800A1E80(0);
                 port_display_set_pass(PORT_PASS_HUD);
                 if (trace_evt()) {
@@ -674,7 +674,7 @@ int port_run_game(const PortRunOptions* opt)
                 }
                 flush_pass(opt->debug_prims ? 1 : 0); /* --debug-prims: also walk the ordering table (queued test prims) */
                 gx_sync(game_frame, "HUD flush");
-                fn_80094440();
+                cam_end_current();
                 port_display_set_pass(PORT_PASS_NONE);
             }
             /* Capture the finished frame for the pause / disc error screens. */

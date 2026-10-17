@@ -343,7 +343,7 @@ void port_GXBegin(GXPrimitive type, GXVtxFmt fmt, u16 nverts)
     GXBegin(type, fmt, nverts);
 }
 
-/* The game reads its own projection back (camera.c fn_80093180, for the effect modules): give it what it set. */
+/* The game reads its own projection back (camera.c cam_get_projection_mtx44, for the effect modules): give it what it set. */
 void port_GXGetProjectionv(f32* p)
 {
     if (!G.have_proj) {

@@ -27,7 +27,7 @@ static HSD_CObj* saved_camera;
 /* The modules project through the current camera (HSD_CObjGetCurrent), which the scene sets up; use the game's camera 0. */
 static void set_test_camera(void)
 {
-    HSD_CObj* cam = fn_800944B4(0);
+    HSD_CObj* cam = cam_get_cobj(0);
 
     if (saved_camera == NULL) {
         saved_camera = HSD_CObjGetCurrent();
@@ -200,7 +200,7 @@ static void cam_pose_read(CamPose* p)
     int s;
 
     for (s = 0; s < CAM_SLOT_COUNT; s++) {
-        HSD_CObj* c = fn_800944B4(s);
+        HSD_CObj* c = cam_get_cobj(s);
 
         if (c != NULL) {
             HSD_CObjGetEyePosition(c, &p->eye[s]);
@@ -216,8 +216,8 @@ static int cam_pose_same(const CamPose* a, const CamPose* b, int s)
 }
 
 /*
- * Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `fn_800943E8(-1, ...)` in src/effect) read the camera in
- * use when they start (fn_800943E8 and fn_80094298 with slot -1: the HSD current camera, or the model camera, or the selected
+ * Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `cam_get_eye(-1, ...)` in src/effect) read the camera in
+ * use when they start (cam_get_eye and cam_get_interest with slot -1: the HSD current camera, or the model camera, or the selected
  * slot), shake it for a while and write the pose back when the shake ends. Inside a scene's update the selected slot is 0, the 3D
  * camera, as main.c selects it before the update; with the HUD camera (slot 1) selected they would save the HUD camera's pose and
  * put it on the 3D camera (the camera "below the ground" of the first gallery runs). With the 3D camera selected, a finished
@@ -245,7 +245,7 @@ static void test_camera_restore(unsigned char* area)
         }
         memset(area, CANARY, WORK_BYTES + GUARD_BYTES);
         rewind_prim_buffer();
-        fn_80094460(CAM_SLOT_3D);
+        cam_select(CAM_SLOT_3D);
         cam_pose_read(&before);
         fn_800A86B4(0);
         fn_800A8694(0);
@@ -289,14 +289,14 @@ static void test_camera_restore(unsigned char* area)
 
             memset(area, CANARY, WORK_BYTES + GUARD_BYTES);
             rewind_prim_buffer();
-            fn_80094460(CAM_SLOT_3D);
+            cam_select(CAM_SLOT_3D);
             cam_pose_read(&before);
-            fn_80094460(CAM_SLOT_HUD);
+            cam_select(CAM_SLOT_HUD);
             fn_800A86B4(0);
             fn_800A8694(0);
             m->prolog();
             result = m->entry(area, 0);
-            fn_80094460(CAM_SLOT_3D);
+            cam_select(CAM_SLOT_3D);
             for (t = 0; t < 400 && result != EFFECT_RESULT_DONE; t++) {
                 rewind_prim_buffer();
                 result = m->entry(area, EFFECT_CMD_TICK);
@@ -305,8 +305,8 @@ static void test_camera_restore(unsigned char* area)
             cam_pose_read(&after);
             check(!cam_pose_same(&before, &after, CAM_SLOT_3D) && after.eye[CAM_SLOT_3D].z == before.eye[CAM_SLOT_HUD].z,
                   "camera: a shake module created with the HUD camera selected puts the HUD camera's pose on the 3D camera (the old gallery's mistake)");
-            HSD_CObjSetEyePosition(fn_800944B4(CAM_SLOT_3D), &before.eye[CAM_SLOT_3D]);
-            HSD_CObjSetInterest(fn_800944B4(CAM_SLOT_3D), &before.interest[CAM_SLOT_3D]);
+            HSD_CObjSetEyePosition(cam_get_cobj(CAM_SLOT_3D), &before.eye[CAM_SLOT_3D]);
+            HSD_CObjSetInterest(cam_get_cobj(CAM_SLOT_3D), &before.interest[CAM_SLOT_3D]);
         }
     }
     g_cur_cam_slot = prev_slot; /* the selftest runs before the first frame, which selects its own camera */
