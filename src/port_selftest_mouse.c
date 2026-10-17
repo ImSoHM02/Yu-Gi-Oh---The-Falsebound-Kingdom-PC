@@ -927,13 +927,13 @@ static void test_menus(void)
 
 /* ---- the hub, the map's menus and the click's latch (port_mouse_ui.c, port_mouse_game.c) --------------------------------------------- */
 
-extern HubScene lbl_80195DC8;      /* unit_8002D674.c */
+extern HubScene g_hub;      /* unit_8002D674.c */
 extern HudPanel lbl_80190CF4[2];   /* unit_800060C8.c */
 extern u32 lbl_80190DA4;
 
 static void test_menus2(void)
 {
-    HubScene* h = &lbl_80195DC8;
+    HubScene* h = &g_hub;
     MapScene* g = &g_map;
     const int saved_scene = g_sys.cur_scene;
     static MapNode node;

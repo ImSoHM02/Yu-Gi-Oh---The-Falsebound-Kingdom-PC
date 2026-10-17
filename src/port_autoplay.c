@@ -122,7 +122,7 @@ static void state_line(char* buf, size_t size, int frame)
     char* end = buf + size;
     const MapScene* m = &lbl_8018E280;
     const BattleState* b = &lbl_801BF7E0;
-    const HubScene* h = &lbl_80195DC8;
+    const HubScene* h = &g_hub;
     const HubScript* hs = &lbl_80195F7C;
     const CardMenu* c = &lbl_801BFC00;
     int scene = g_sys.cur_scene;

@@ -59,7 +59,6 @@
 #define PAD_START 0x1000
 
 extern BattleState lbl_801BF7E0; /* effect.c */
-#define g_hub lbl_80195DC8 /* unit_8002D674.c */
 extern HudPanel lbl_80190CF4[2]; /* unit_800060C8.c: the map's two button panels */
 extern u32 lbl_80190DA4;        /* the one that is shown */
 
@@ -1125,7 +1124,7 @@ int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy,
 
 /*
  * Scene 5 is the story's world map. Between the script's windows (a click is A there) it shows four button plates on the right, drawn at
- * fixed places by the hub's own code: A ASSEMBLE TEAM, Y CONFIG, Z SAVE, START START BATTLE. fn_8002E1C4 reads those buttons while the
+ * fixed places by the hub's own code: A ASSEMBLE TEAM, Y CONFIG, Z SAVE, START START BATTLE. hub_update_menu reads those buttons while the
  * script's menu flag is up and no window waits (fn_800A6DAC() & 2, not & 0x80, mode 0): a click on a plate presses its button.
  * The options window (mode 2, CONFIG) has four rows, opt_row: the sound type (STEREO / MONO, opt_stereo), the two volumes (bars, set through
  * fn_800CA5B4 and fn_800CA4F4 in steps of 1 of 127) and the subtitles (ON / OFF, opt_sub); the D-pad's left and right change the row's value
