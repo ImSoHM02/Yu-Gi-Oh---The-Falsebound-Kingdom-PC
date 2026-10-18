@@ -16,7 +16,7 @@
  * It waits for a battle (scene 3) that has run for a while, runs each module when no effect is running, takes shots 12, 30 and
  * 60 frames after the start and prints one line per module: how it started, how many entry calls it took to finish and why.
  * Use it with the battle demo (PORT_SEED=<n>, PORT_TURBO=1, --frames). The module's start goes through the game's own
- * loader calls (fn_800A90AC, fn_800A8D74), the same as the battle's.
+ * loader calls (effect_module_load, effect_start_simple), the same as the battle's.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,17 +110,17 @@ void port_fx_gallery_frame(int frame, int scene)
     }
     if (running_slot >= 0) {
         /* still running? the loader frees the slot when the entry returns 5 */
-        if (fn_800A8750(running_slot) < 0 || fn_800A88F0(running_slot) == 0) {
+        if (effect_slot_age(running_slot) < 0 || effect_slot_status(running_slot) == 0) {
             printf("[fxgallery] %s: finished after %d frames\n", list[running_index]->name, frame - start_frame);
             running_slot = -1;
         } else if (frame - start_frame >= max_frames) {
             printf("[fxgallery] %s: still running after %d frames, stopped\n", list[running_index]->name, max_frames);
-            fn_800A8A7C(running_slot);
+            effect_slot_free(running_slot);
             running_slot = -1;
         }
         return;
     }
-    if (next_module >= list_count || frame - scene3_since < start_after || fn_800A87E4(-1, -1) != 0) {
+    if (next_module >= list_count || frame - scene3_since < start_after || effect_slots_status(-1, -1) != 0) {
         return;
     }
     {
@@ -130,21 +130,21 @@ void port_fx_gallery_frame(int frame, int scene)
 
         running_index = next_module++;
         /*
-         * A module starts inside the scene's update, where main.c has just selected the 3D camera (fn_80094460(0)) and the
+         * A module starts inside the scene's update, where main.c has just selected the 3D camera (cam_select(0)) and the
          * game's camera helpers with slot -1 ("the camera in use") reach the battle camera. This hook runs at the top of the
          * frame, where the HUD camera (slot 1) is still selected from the last frame's 2D pass: the camera-shake modules
          * (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166) read their eye and interest to restore them later
-         * (fn_800943E8 / fn_80094298), would save the HUD camera's pose, and put it on the 3D camera when the shake ends
+         * (cam_get_eye / cam_get_interest), would save the HUD camera's pose, and put it on the 3D camera when the shake ends
          * (the camera below the ground that the first gallery runs showed; port/docs/effects.md, "Camera shake modules").
          * PORT_FX_GALLERY_HUDCAM=1 starts them the old way, to see that failure again (the loader prints a warning).
          */
         if (getenv("PORT_FX_GALLERY_HUDCAM") == NULL) {
-            fn_80094460(CAM_SLOT_3D);
+            cam_select(CAM_SLOT_3D);
         }
-        fn_800A90AC(m->kind, m->id, 1, 0);
-        slot = fn_800A8D74(m->kind, m->id, arg_create, arg_b, arg_c);
+        effect_module_load(m->kind, m->id, 1, 0);
+        slot = effect_start_simple(m->kind, m->id, arg_create, arg_b, arg_c);
         if (prev_cam >= 0) {
-            fn_80094460(prev_cam);
+            cam_select(prev_cam);
         }
         start_frame = frame;
         pending_shots = 0;

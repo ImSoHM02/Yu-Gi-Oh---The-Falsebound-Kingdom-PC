@@ -11,13 +11,13 @@ payload bytes stay as they are, there are no byte-swap accessors in game code, a
 ## Inventory: every file the game reads from the disc
 
 The disc has 179 files (`orig/GYFEA4/files`). The game reads them through four paths: the asynchronous loader
-(`fn_80092740` / `fn_80092884`, `dvd_file.c`; request categories 0 to 5, `dvd_file.h`), the sound driver's own
+(`dvd_request_queue` / `dvd_request_queue_simple`, `dvd_file.c`; request categories 0 to 5, `dvd_file.h`), the sound driver's own
 `DVDFastOpen`/`DVDReadAsyncPrio` calls (`src/sound/unit_800E16C0.cpp`), the effect module loader (category 1) and the
 movie reader (category 5). `PORT_TRACE_DVD=1` prints every request of a run.
 
 | Files | Count | Read by | What the game does with the bytes | Class | Status |
 |---|---|---|---|---|---|
-| `y01..y23.lsc`, `s01..s22.lsc`, `j01..j11.lsc` | 56 | `fn_8002FDAC` (hub), scene map init `unit_800060C8.c:417-437`, category 4 | `MissionScript` (`map.h`, 0x4130 bytes): u8 header and node records, u16/s16 header fields, 0x400 commands whose arguments are u8 or u16 by opcode; read in place | **typed conversion** | **done here**: `file_convert.c`, `script_layout.c` |
+| `y01..y23.lsc`, `s01..s22.lsc`, `j01..j11.lsc` | 56 | `hub_enter` (hub), scene map init `unit_800060C8.c:417-437`, category 4 | `MissionScript` (`map.h`, 0x4130 bytes): u8 header and node records, u16/s16 header fields, 0x400 commands whose arguments are u8 or u16 by opcode; read in place | **typed conversion** | **done here**: `file_convert.c`, `script_layout.c` |
 | `map000_map_000.dat` .. `map025_map_025.dat` | 26 | same, category 4 | terrain: 91 x 91 f32 heights, 90 x 90 u8 terrain ids, 24 zero bytes (0xA120 bytes); `fn_8001B768` indexes it by raw offset | **typed conversion** | **done here**: heights swapped, ids and tail untouched |
 | `MAP000W.DAT` .. `MAP025W.DAT` | 26 | same, category 4 | 103 x `Vec` (309 f32, 1236 bytes, identical in all 26 files); loaded at `fn_8002B86C()`, **read by no decompiled function** | **typed conversion** | **done here** (all words swapped; nothing reads it yet) |
 | `icon/card_y.bin`, `card_s.bin`, `card_j.bin` | 3 | `save.c:258-262`, category 4 | 16,384 bytes of memory-card banner and icon pixels (RGB5A3), copied into the save image and written to the card | byte data | none needed (the card stores them big-endian) |
@@ -69,7 +69,7 @@ the unused tail of most commands) and stays as it is. That is 397 values for `y0
 interpreters read, and what the interpreter does with the value (`SEM_MSG`, `SEM_JUMP`, `SEM_BRANCH`, `SEM_FLAG`,
 `SEM_SIDE`, `SEM_UNIT`, `SEM_NODE`; only the self test uses it). Provenance: it is the set of reads of every `case` of
 the two interpreters, the map scene's `fn_8002066C` (`unit_800060C8.c`; arguments through `CB_066c(o)` byte, `CW_066c(o)`
-u16, `CS_066c(o)` s16 at command offset `o`) and the hub's `fn_8002E738` (`unit_8002D674.c`; `arg.b[i]`, `arg.w[i]`). The
+u16, `CS_066c(o)` s16 at command offset `o`) and the hub's `hub_script_step` (`unit_8002D674.c`; `arg.b[i]`, `arg.w[i]`). The
 two never read an offset with different widths (the checker enforces it, and that no two fields of an opcode overlap), and the
 hub's reads are a subset of the map scene's for the opcodes they share (12, 13, 14, 22, 25, 27, 28, 35, 36, 40, 43, 64); 37 and 38
 (location icons) exist only in the hub. Opcodes 15, 16, 17, 30, 31 read
@@ -123,7 +123,7 @@ reloads all three files when it is entered again in engagement mode (`fn_8002572
 the hook again, so the converted copy is never stale; with the effect modules stubbed nothing overwrites them in the first place.
 
 `mapNNNW.dat` (1236 bytes): 103 `Vec`s of `f32` (every word is a float; the 26 files are byte-identical). Nothing in the
-decompiled code reads the buffer `fn_8002B86C()` returns (the loads in `fn_8002FDAC` and the map scene init are the only
+decompiled code reads the buffer `fn_8002B86C()` returns (the loads in `hub_enter` and the map scene init are the only
 users), so this is converted on the strength of its contents (every word is a plausible coordinate); a REL effect module may be
 the reader.
 

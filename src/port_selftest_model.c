@@ -1,6 +1,6 @@
 /*
  * Self test of the model archive conversion (--selftest, called from port_selftest.c): model slots loaded through the
- * game's own entry points (fn_8009BE24, fn_8009B414, fn_8009B7FC, fn_8009BC54 and the DVD loader), the converted
+ * game's own entry points (model_create, model_load, model_load_scene, model_empty and the DVD loader), the converted
  * scene_data and the joint tree built from it checked for the invariants the renderer relies on, and the lifetime
  * rules of model_host.c (a set lives as long as its raw buffer; a reload frees the old set).
  */
@@ -92,10 +92,10 @@ static ModelSlot* load(int slot, int model_id)
 {
     ModelSlot* m;
 
-    if (g_model_slots[slot] == NULL && !fn_8009BE24(slot)) {
+    if (g_model_slots[slot] == NULL && !model_create(slot)) {
         return NULL;
     }
-    if (!fn_8009B414(slot, model_id)) {
+    if (!model_load(slot, model_id)) {
         return NULL;
     }
     port_dvd_pump();
@@ -142,7 +142,7 @@ int port_selftest_model(void)
 
     /* MONSTER.MRG members: the three title models, then a different model into the same slot. */
     m = load(0x11, 0x37B);
-    check(m != NULL, "model 0x37B loads into slot 0x11 (fn_8009B414, loader, fn_8009AF68)");
+    check(m != NULL, "model 0x37B loads into slot 0x11 (model_load, loader, model_parse_archive)");
     if (m != NULL) {
         check_slot(m, "model 0x37B");
         port_model_archive_stats(&converted1, &alive, &dead, &bytes);
@@ -171,9 +171,9 @@ int port_selftest_model(void)
               "reload into a slot replaces its set (live sets unchanged, none left dead)");
     }
 
-    /* Release: fn_8009BC54 frees a loader-allocated buffer through game_free; here the buffer is the slot's arena block,
+    /* Release: model_empty frees a loader-allocated buffer through game_free; here the buffer is the slot's arena block,
      * so nothing is freed until the next parse (the set stays, not marked dead: the buffer is still the slot's). */
-    check(fn_8009BC54(0x12, MODEL_ID_NONE) == 1, "fn_8009BC54 releases slot 0x12");
+    check(model_empty(0x12, MODEL_ID_NONE) == 1, "model_empty releases slot 0x12");
     port_model_archive_stats(&converted0, &alive, &dead, &bytes);
     m = load(0x12, 0x37B);
     check(m != NULL, "slot 0x12 loads another model after the release");
@@ -215,13 +215,13 @@ int port_selftest_model(void)
     printf("[selftest] model sets: %d loaded of %d ids, %d archives converted so far, %d alive, %llu host bytes\n", loaded, tried,
            converted1, alive, (unsigned long long)bytes);
 
-    /* Scenery: BATTLE00.MRG cut into slots 0x14..0x27 (fn_8009B7FC, callback fn_8009B610), then LOCAL00.MRG over it. */
+    /* Scenery: BATTLE00.MRG cut into slots 0x14..0x27 (model_load_scene, callback model_scene_load_done), then LOCAL00.MRG over it. */
     for (i = 0x14; i < 0x28; i++) {
         if (g_model_slots[i] == NULL) {
-            fn_8009BE24(i);
+            model_create(i);
         }
     }
-    check(fn_8009B7FC(0, 0, 1) == 1, "fn_8009B7FC(BATTLE, 0) queues the scenery archive");
+    check(model_load_scene(0, 0, 1) == 1, "model_load_scene(BATTLE, 0) queues the scenery archive");
     port_dvd_pump();
     loaded = 0;
     for (i = 0x14; i < 0x28; i++) {
@@ -239,7 +239,7 @@ int port_selftest_model(void)
     {
         int alive_before = alive;
 
-        check(fn_8009B7FC(1, 0, 1) == 1, "fn_8009B7FC(LOCAL, 0) queues the next scenery archive");
+        check(model_load_scene(1, 0, 1) == 1, "model_load_scene(LOCAL, 0) queues the next scenery archive");
         port_dvd_pump();
         port_model_archive_stats(&converted1, &alive, &dead, &bytes);
         check(converted1 > converted0 && dead == 0 && alive <= alive_before + 20,

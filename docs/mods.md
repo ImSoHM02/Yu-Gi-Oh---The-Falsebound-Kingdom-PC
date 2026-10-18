@@ -83,24 +83,24 @@ table. The table of layouts (`port_mods_layouts.c`, `g_layouts`, printed by the 
 
 | Archive | Records | Index is | Room of a record | Source of the layout |
 |---|---|---|---|---|
-| `Model/MONSTER.MRG` | 187 on the disc (indices 0..186); up to 254 accepted | the **monster id** (below) | 0x80000 bytes, **including the archive's own size word** | `model.c` `fn_8009B414`: offset `index << 19`, size 0x80000 |
-| `Model/BATTLE00..19.MRG` | 20 each | position `i` in the arena's 20 scenery placements (`scene_def.h`, `ArenaDef.place`), loaded into model slot `0x14 + i` | `t[i+1] - t[i]` of the offset table `lbl_8018B69C[arena]` (0 = an empty slot: refused) | `model.c` `fn_8009B7FC`, `fn_8009B610` |
-| `Model/LOCAL00..29.MRG` | 20 each | position `i` in the stage's placements (`StageDef.place`) | `lbl_8018C0C4[stage]` | the same |
+| `Model/MONSTER.MRG` | 187 on the disc (indices 0..186); up to 254 accepted | the **monster id** (below) | 0x80000 bytes, **including the archive's own size word** | `model.c` `model_load`: offset `index << 19`, size 0x80000 |
+| `Model/BATTLE00..19.MRG` | 20 each | position `i` in the arena's 20 scenery placements (`scene_def.h`, `ArenaDef.place`), loaded into model slot `0x14 + i` | `t[i+1] - t[i]` of the offset table `g_arena_scene_offsets[arena]` (0 = an empty slot: refused) | `model.c` `model_load_scene`, `model_scene_load_done` |
+| `Model/LOCAL00..29.MRG` | 20 each | position `i` in the stage's placements (`StageDef.place`) | `g_stage_scene_offsets[stage]` | the same |
 | `Model/SCENE.MRG` | 24 | the event script's model id (below 0x18) | `lbl_8018CD94[id+1] - lbl_8018CD94[id]` | `unit_800CFFBC.c:255` |
-| `Texture/PICTURE.MRG` | 188 on the disc (0..187); up to 256 accepted | the **monster id**; 0xBB is the blank picture | 0x1240 bytes (a 96x96 CMPR TPL) | `asset_path.c` `fn_8009005C` case 1 |
+| `Texture/PICTURE.MRG` | 188 on the disc (0..187); up to 256 accepted | the **monster id**; 0xBB is the blank picture | 0x1240 bytes (a 96x96 CMPR TPL) | `asset_path.c` `asset_load` case 1 |
 | `Texture/MINIMAP.MRG` | 23 | the stage id | 0x1240 | case 2 |
-| `Texture/SYSTEM.MRG` | 7 | 0 icon, 1 loc_eff, 2 worldmap, 3 build, 4 loading, 5 title, 6 demo | `lbl_8018ADE0` | case 0 |
-| `Texture/EVENT.MRG` | 9 | position in `lbl_8018AE00` (ids 0x17, 0x19, 0x65, 0xCA..0xCE, 0x190) | table | case 3, `unit_800CFFBC.c:319` |
-| `Texture/EFFECT.MRG` | 1 | 0 | `lbl_8018AE28` | case 4 |
+| `Texture/SYSTEM.MRG` | 7 | 0 icon, 1 loc_eff, 2 worldmap, 3 build, 4 loading, 5 title, 6 demo | `asset_system_offsets` | case 0 |
+| `Texture/EVENT.MRG` | 9 | position in `asset_event_offsets` (ids 0x17, 0x19, 0x65, 0xCA..0xCE, 0x190) | table | case 3, `unit_800CFFBC.c:319` |
+| `Texture/EFFECT.MRG` | 1 | 0 | `asset_effect_offsets` | case 4 |
 | `Texture/GENERAL.MRG` | 57 | the id of asset kind 5 (below 0x39) | 0x1840 | case 5 |
 | `Texture/BASE.MRG` | 18 | 0..9 are ids 0..9, 10..17 are ids 0..7 of the subs from 10 | 0x1840 | case 6 |
-| `sd_intr/SECTL.MRG` | 248 on the disc; up to 256 accepted | the cue slot: monster id 0..0xBA, items from 0xBB, etc from 0xF8 | 0x100 bytes (64 cues of 4 bytes) | `sound_if.c` `fn_800CA944` |
+| `sd_intr/SECTL.MRG` | 248 on the disc; up to 256 accepted | the cue slot: monster id 0..0xBA, items from 0xBB, etc from 0xF8 | 0x100 bytes (64 cues of 4 bytes) | `sound_if.c` `snd_load_cues` |
 
 The offset tables are the game's own arrays (`extern` in `port_mods_layouts.c`), so the layout cannot drift from the code that reads it;
 the self test checks, for every layout, that the original size it implies is the disc file's length and that the records tile the file.
 
 **The record index and the monster id.** The game finds a monster's model and picture through its **card number**:
-`fn_8009B414(slot, card)` and `fn_8009005C(1, id, card)` turn the card number back into a table position with `fn_800A55C0` (the first match
+`model_load(slot, card)` and `asset_load(1, id, card)` turn the card number back into a table position with `fn_800A55C0` (the first match
 in `lbl_80179092`, `src/game/card_tables.c`) and use that position as the record index. The table has no duplicates, so the record index
 **is the monster id** (the position of the card number in that table). Ids 0..0xB0 (177) are the roster monsters, 0xB1..0xBA are model-only
 entries (variants of the Egyptian god monsters, the three title models are 0xB8..0xBA), 0xBB (card number 0x378) is "none" and, in
@@ -110,7 +110,7 @@ port/tools/make_test_mod.py` takes ids and does the copying.
 
 **Appending records.** `MONSTER.MRG` (up to index 254), `PICTURE.MRG` (255) and `SECTL.MRG` (255) accept record indices past the disc's last one:
 the file the game sees is as long as the highest appended record needs (`DVDFileInfo.length` grows; the bytes between are zeros; reads of
-the appended part never touch the disc). The game's own range checks (`index >= 0xBB` in `fn_8009B414` and so on) keep it from asking for
+the appended part never touch the disc). The game's own range checks (`index >= 0xBB` in `model_load` and so on) keep it from asking for
 such records for retail ids; new monsters (stage 3) read theirs at their ids; the self test reads appended `SECTL.MRG` records through the game's own loader.
 
 ## Conversion: how a mod's bytes become host data
@@ -237,7 +237,7 @@ mod loader. Every run used `PORT_WINDOW_POS=2080,100` (second monitor), a scratc
   their layouts (the exact sizes above). The text bank became overridable in stage 2 (below); the event scripts, also DOL data, are the
   open part (see "Not done yet" in stage 2).
 * **Loose-file loads.** The game has a load mode that reads loose `m%03d.dat` / `p%03d.tpl` / `sys%03d.tpl` files instead of the archives
-  (`lbl_8018AD90`, `asset_path.c`, `model.c`). A mod can already add such files as whole files; using them is a decomp-side switch.
+  (`asset_load_mode`, `asset_path.c`, `model.c`). A mod can already add such files as whole files; using them is a decomp-side switch.
 
 # Mods, stage 2: data tables, text and what the scan checks inside records
 
@@ -818,19 +818,19 @@ an earlier mod's skin, turn `effect_skin.<name>.tint_models` off, or point a mon
   monster (`BattleState.acting_latch`) and the module that starts (`port_fx_skin_effect_start`). Skill cards start their own module:
   they get no skin, unless the card's module happens to be the acting monster's special attack module too. Keying skills by the card
   would be cheap (the card in use is `BattleState.skill_slot` of the acting monster), but nothing asks for it yet.
-* **Textures.** Only the battle effect set (`fn_8008FC84(4, 0, n)`): the effect prelude's texture lookup asks the skin while the module
+* **Textures.** Only the battle effect set (`asset_get_image(4, 0, n)`): the effect prelude's texture lookup asks the skin while the module
   runs. A texture the effect fetched once at its start is the skin's for the whole effect, as it should be. Render textures (screen
   copies, model captures) are not textures of the set.
 * **Colours.** Every prim the module submits while it runs (its start call and every tick) is tinted **in its copy in the prim buffer**,
-  never in the module's own record (which the effect code reuses for the next prim); a prim it draws at once (`fn_800A0C3C`) is drawn
+  never in the module's own record (which the effect code reuses for the next prim); a prim it draws at once (`gfx_draw_prim`) is drawn
   from a tinted copy. So other effects, the HUD and the models are never touched, and the skin ends with the effect. The colour of a
   target model's afterimage (`fn_800ACDB8`, b057 and b061) is tinted too. `tint_screen` and `tint_models` leave the copies of the screen
   and of monster models out (above). The full-screen pass that the blur and flare families draw after a
-  screen grab (`fn_8009FE20`: black with alpha 0, a clear) is left alone; tinting black changes nothing. What a texture itself looks like changes only with a picture of your own:
+  screen grab (`gfx_fill_backdrop`: black with alpha 0, a clear) is left alone; tinting black changes nothing. What a texture itself looks like changes only with a picture of your own:
   the tint multiplies the vertex colour, and the game's TEV stages multiply that with the texture.
 * **Not changed:** model flashes made through HSD (the monsters' own materials), lights the effect adds to the scene (their colour comes
   from module data), sounds, timing, damage. A size scale of the effect is not offered: the modules place most of what they draw in world
-  space (orbs, helices, guide lines) and only some parts through the aim matrix (`fn_800A27F8`), so scaling the matrix would pull those parts
+  space (orbs, helices, guide lines) and only some parts through the aim matrix (`math_build_srt`), so scaling the matrix would pull those parts
   away from the rest; a scale that is right would need every world-space point moved around the source, which no single hook sees.
 
 **A module on another model.** A basic-attack module was made for one monster's model: it gives attachment points the joint numbers of
@@ -862,7 +862,7 @@ folder and settings file under `<scratch>/fxskin/`; test mods made by `make_test
 
 | Check | Result |
 |---|---|
-| `--selftest` | **1,412 PASS, 0 failures** (the stage 3 base had 1,372; `port_selftest_fxskin.c` adds the pictures (RGBA8 tiles, PNG round trip, refusals), the format and every refusal listed above, install (skins, references, a missing skin, `basic_effect` for retail and new monsters, a new monster following its donor's changed module), keying (outside a battle, the acting monster's basic and special attack, `special = false`, nobody acting, a new monster), the texture remap and the tint (rectangle, per-vertex prim, screen copy, command, through `fn_800A0BE4`, alpha)). The stage 2 bit-field test now sets `fx_module = 298` (it set 2000, which no longer passes the module check) |
+| `--selftest` | **1,412 PASS, 0 failures** (the stage 3 base had 1,372; `port_selftest_fxskin.c` adds the pictures (RGBA8 tiles, PNG round trip, refusals), the format and every refusal listed above, install (skins, references, a missing skin, `basic_effect` for retail and new monsters, a new monster following its donor's changed module), keying (outside a battle, the acting monster's basic and special attack, `special = false`, nobody acting, a new monster), the texture remap and the tint (rectangle, per-vertex prim, screen copy, command, through `gfx_submit`, alpha)). The stage 2 bit-field test now sets `fx_module = 298` (it set 2000, which no longer passes the module check) |
 | GameCube build | `233 files OK`, `main.dol: OK`; all 486 objects byte-identical to the build before the lane |
 | No mods: battle demo `PORT_SEED=5`, `--movie-file none`, paced, 11 shots from game frame 1000 to 2400 (the first attack of monster 54 at 1980) | **pixel-identical** to the build before the lane (same PNG files) |
 | A mod with a skin and a module choice for a monster that is not in that battle (`FxSkinNoop`) | **pixel-identical** |

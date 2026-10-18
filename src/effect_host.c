@@ -5,8 +5,8 @@
  * (port/include/port_effect_prelude.h for textures, FX_P32 in include/effect/lib/fxlib.h for the rest). Two things
  * follow.
  *
- *   - Textures are handles. A module keeps `GameTexBuf*` values it got from fn_8008FC84 / fn_8009786C and gives them
- *     back to fn_8009F914 / fn_8009F7DC / fn_8009F260; it never looks inside. The value it holds is a number from the
+ *   - Textures are handles. A module keeps `GameTexBuf*` values it got from asset_get_image / fn_8009786C and gives them
+ *     back to prim_set_tex_keep_mode / prim_set_tex / efb_tex_capture; it never looks inside. The value it holds is a number from the
  *     table below (port_fx_tex_handle), the prelude's wrappers translate it back (port_fx_tex_real). The table maps
  *     a handle to the game's pointer for the whole run: a pointer that comes back (the same asset, the same render
  *     texture) gets its old handle.

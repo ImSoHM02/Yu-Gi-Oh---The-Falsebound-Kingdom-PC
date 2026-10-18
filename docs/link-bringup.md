@@ -77,8 +77,8 @@ build directory and is never committed. Currently: `lbl_800ECAA0` (u32), `lbl_80
   `thp.c` passes `(u32)p->dma[...]` to `AIInitDMA` and reads the buffer back as `AIGetDMAStartAddr() + 0x80000000`
   (the movie task). The sound driver's `ARStartDMA` and `ARQPostRequest` calls carry `uintptr_t` through the port's
   macros (`include/dolphin/ar.h`), so those are fixed.
-* 12 implicit declarations remain in decomp code (`effect.c`: `fn_80092B08`, `fn_80092C84`, `fn_800D378C`,
-  `fn_800C23A4`, `fn_800A4F18`; `unit_800060C8.c`: `fn_800D378C`, `fn_800D00D8`, `fn_800CFFBC`, `fn_800CFFE8`,
+* 12 implicit declarations remain in decomp code (`effect.c`: `game_pad_get_stick`, `game_pad_query`, `fn_800D378C`,
+  `fn_800C23A4`, `fog_set_simple`; `unit_800060C8.c`: `fn_800D378C`, `fn_800D00D8`, `fn_800CFFBC`, `fn_800CFFE8`,
   `fn_800AED60`). All return at most 32 bits, so they are harmless on x64 today, but they break rule 1.
 * The thread stubs never run the DVD loader; `dvd_host.c` (boot task, `boot-bringup.md`) serves its queue from the
   main loop instead. The movie decode thread (`thp.c`) and the effect loader are covered there too.

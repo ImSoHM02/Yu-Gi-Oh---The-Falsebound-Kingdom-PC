@@ -133,7 +133,7 @@ static void part_a(const uint8_t* raw)
     first_slot_off = rd_be32(raw + 0x20 + ds);
     first_slot_val = rd_be32(raw + 0x20 + first_slot_off);
 
-    /* A1: exactly what fn_8009AF68 does: size = min(request size, *(u32*)file), then parse. */
+    /* A1: exactly what model_parse_archive does: size = min(request size, *(u32*)file), then parse. */
     memcpy(copy, raw, RECORD_SIZE);
     {
         uint32_t word0_le = *(uint32_t*)copy;   /* the game's `*file` */
@@ -210,7 +210,7 @@ static void part_c(SceneData* sd)
     int i, sets = 0;
 
     hsd_init_once();
-    /* what fn_8009AE68 does with scene_data */
+    /* what model_build_joints does with scene_data */
     root = HSD_JObjAlloc();
     for (i = 0; sd->models[i] != NULL; i++) HSD_JObjAddChild(root, HSD_JObjLoadJoint(sd->models[i]->joint));
     tally_tree(root->child, &t);

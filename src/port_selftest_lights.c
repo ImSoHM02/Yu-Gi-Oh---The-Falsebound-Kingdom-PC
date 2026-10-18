@@ -1,6 +1,6 @@
 /*
- * Self test of the camera stack's light save and restore (--selftest, called from port_selftest.c). fn_80093F48 copies
- * every light slot (GameLight, game/light.h) into a CamLightSave record and fn_80093E40 hands each record back to
+ * Self test of the camera stack's light save and restore (--selftest, called from port_selftest.c). cam_push copies
+ * every light slot (GameLight, game/light.h) into a CamLightSave record and cam_pop hands each record back to
  * fn_800A3BB0 as a GameLight*. On 64-bit the record must have GameLight's host layout up to `type` (camera.h, TARGET_PC):
  * with the console's 0x60 byte blob the restore read `type` from the next record and dropped or rebuilt the map's lights
  * (port/docs/lighting.md, cause 4). The test builds the map scene's light set (fn_8001C464 / fn_8001BE54 in unit_800060C8.c:
@@ -56,7 +56,7 @@ int port_selftest_lights(void)
     Vec3 pt_pos = { 672.0f, 272.0f, -934.0f };
     HSD_LightPointDesc pt_desc = { 0.01f, 0.01f, 2 };
     HSD_CObj* prev = HSD_CObjGetCurrent();
-    HSD_CObj* cobj = fn_800944B4(0);
+    HSD_CObj* cobj = cam_get_cobj(0);
     GameLight* l;
     int i, pushed, rest;
 
@@ -76,14 +76,14 @@ int port_selftest_lights(void)
     fn_800A48BC(1, 0xC, &sun, &sun_pos);
     fn_800A46E4(2, 0xC, &pt, &pt_pos, &pt_desc);
 
-    pushed = cobj != NULL && HSD_CObjSetCurrent(cobj) && fn_80093F48(NULL, NULL, NULL, NULL);
+    pushed = cobj != NULL && HSD_CObjSetCurrent(cobj) && cam_push(NULL, NULL, NULL, NULL);
     check(pushed, "lights: camera push");
     if (pushed) {
         /* fn_800D176C: drop the light set, add an event light, draw, pop */
-        fn_800A36B0(-1);
+        light_end(-1);
         fn_800A4A68(3, 4, &evt);
-        fn_800A3740(3);
-        fn_80093E40();
+        light_begin(3);
+        cam_pop();
 
         l = fn_800A3E1C(0);
         check(l != NULL && l->type == GAMELIGHT_AMBIENT && same_color(&l->desc.color, &amb), "lights: pop keeps the ambient light (slot 0)");
@@ -109,7 +109,7 @@ int port_selftest_lights(void)
             fn_800A3BB0(i, &before[i]); /* rebuilt from scratch, so a shadow map the slot had comes back too */
         }
     }
-    fn_800A36B0(-1);
+    light_end(-1);
     if (prev != NULL) {
         HSD_CObjSetCurrent(prev);
     }

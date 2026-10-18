@@ -49,7 +49,7 @@ void port_mouse_set_blocked(int blocked);
 
 /*
  * The game's view space: x from -320 to 320 across the 4:3 picture, y from 240 at the top to -240 at the bottom, what the 3D rays
- * (fn_800A2570) and the centred HUD use. A window point maps like this for the display modes (aspect: PortAspect of port_display.h):
+ * (math_image_plane_to_world) and the centred HUD use. A window point maps like this for the display modes (aspect: PortAspect of port_display.h):
  *   4:3      the largest 4:3 rectangle of the window, centred (FIT); a point on the bars is not inside
  *   stretch  the whole window is the picture
  *   wide     a window wider than 4:3 is the picture with the 3D widened (Hor+): x covers -320/a .. 320/a, a = (4/3) * h / w;

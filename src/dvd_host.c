@@ -1,9 +1,9 @@
 /*
  * Host replacement of the game's asynchronous file loader (src/game/dvd_file.c).
  *
- * The original queues requests and wakes a loader thread (priority 8, entry fn_8009230C); that thread
+ * The original queues requests and wakes a loader thread (priority 8, entry dvd_loader_thread); that thread
  * starts one DVDReadAsyncPrio at a time and the SDK's DVD interrupt then runs the completion callback
- * (fn_80091EF8 -> fn_80091F50: the request's own callback, close, group callback, unlink). The port has
+ * (dvd_read_callback -> dvd_request_finish: the request's own callback, close, group callback, unlink). The port has
  * no threads that run (sdk_os.c) and Aurora's async reads complete on Aurora's own worker thread, where
  * game code must never run. So:
  *
@@ -11,10 +11,10 @@
  *     own code: the decomp file is compiled as part of this unit (included below), not copied;
  *   - the one SDK call that makes a read asynchronous, DVDReadAsyncPrio, is redirected to a synchronous
  *     read through Aurora (DVDReadPrio) that then runs the callback in place. Nothing else changes in
- *     the file: fn_8009209C starts the request and the callback finishes it before it returns;
+ *     the file: dvd_request_start starts the request and the callback finishes it before it returns;
  *   - a request is still only started from a loader step. The loader steps run (a) once per frame from
- *     the main loop through port_dvd_pump() (the original's fn_800923C0 resumed the thread there) and
- *     (b) from model.c, which drains the queue with fn_80092264 while the loader is paused. So a
+ *     the main loop through port_dvd_pump() (the original's dvd_loader_tick resumed the thread there) and
+ *     (b) from model.c, which drains the queue with dvd_loader_step while the loader is paused. So a
  *     callback never runs inside the call that queued the request, as on the console.
  *
  * Requests complete in the order the loader would have picked them (highest priority value first,
@@ -85,8 +85,8 @@ s32 port_DVDConvertPathToEntrynum(const char* path)
  */
 static void port_convert_sound_cues(void* addr, s32 length)
 {
-    u8* base = (u8*)lbl_801C1060.cues;
-    u8* limit = base + sizeof(lbl_801C1060.cues);
+    u8* base = (u8*)snd_if.cues;
+    u8* limit = base + sizeof(snd_if.cues);
     u8* p = (u8*)addr;
     u8* end = p + length;
 
@@ -233,12 +233,12 @@ int port_dvd_pump(void)
     port_os_run_threads();
     while (game_dvd.running && game_dvd.head != NULL && served < PORT_DVD_PUMP_MAX) {
         if (dvd_trace_enabled()) {
-            DvdRequest* r = fn_80092058();
+            DvdRequest* r = dvd_request_pick();
 
             printf("[dvd] request id %08x prio %d size %d off %d dest %p \"%s\"\n", (unsigned)r->id, (int)r->priority,
                    (int)r->size, (int)r->offset, r->dest, r->path);
         }
-        fn_80092264();
+        dvd_loader_step();
         served++;
         port_os_run_threads();
     }

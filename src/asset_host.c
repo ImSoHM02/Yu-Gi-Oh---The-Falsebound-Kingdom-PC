@@ -2,7 +2,7 @@
  * Host version of the texture asset registry (src/game/asset_path.c): TPL files are converted to host layout
  * when they arrive.
  *
- * The game relocates a freshly read TPL in place (fn_8008FDBC): three small structs (TplPalette,
+ * The game relocates a freshly read TPL in place (tpl_unpack): three small structs (TplPalette,
  * TplDescriptor, TplImage/TplClut) with 32-bit offsets that become 32-bit pointers. On the host the structs are
  * wider and the file's fields are big-endian, so that relocation cannot run (it fails on the magic, and on a
  * little-endian machine it would have no room for the pointers). Per the user's decisions of 2026-10-07 the structs
@@ -12,20 +12,20 @@
  * The decomp file is compiled as part of this unit (included below, not copied; the same idea as dvd_host.c),
  * with two calls that leave it redirected, so asset_path.c itself is not edited:
  *
- *   - fn_80092740 (queue a file read): the two completion callbacks that relocate a TPL, fn_8008FE98 (one TPL
- *     asset, kind 0..6) and fn_80090654 (the PICTURE.MRG archive), are replaced by host versions below. They do
- *     what the originals do, with fn_8008FDBC replaced by the conversion. The originals stay linked and are never
+ *   - dvd_request_queue (queue a file read): the two completion callbacks that relocate a TPL, asset_on_loaded (one TPL
+ *     asset, kind 0..6) and asset_on_picture_archive_loaded (the PICTURE.MRG archive), are replaced by host versions below. They do
+ *     what the originals do, with tpl_unpack replaced by the conversion. The originals stay linked and are never
  *     called. Keep the two host callbacks in step with them if the decomp versions change.
- *   - fn_80090AA8 (register a TPL that is already in memory): text.c registers the font table, a complete TPL image
+ *   - asset_register (register a TPL that is already in memory): text.c registers the font table, a complete TPL image
  *     in the DOL's .rodata whose pointers are absolute GameCube addresses (lbl_80148EBC, extracted by
  *     tools/extract_dol_data.py as the 0x10084-byte run 0x80148EBC..0x80158F40). In this unit the decomp function is
- *     renamed fn_80090AA8_decomp (its own call, in the PICTURE callback, goes there), and the exported
- *     fn_80090AA8 that text.c reaches converts that table first.
+ *     renamed asset_register_decomp (its own call, in the PICTURE callback, goes there), and the exported
+ *     asset_register that text.c reaches converts that table first.
  *
  * Where the converted structs live:
- *   - a TPL asset read by fn_8009005C/fn_8008FF08 (the loader allocated the buffer, the entry owns it): one game_alloc
+ *   - a TPL asset read by asset_load/asset_load_file (the loader allocated the buffer, the entry owns it): one game_alloc
  *     block holding the structs and a copy of the file (the texels are copied once, at load); the entry's palette
- *     pointer is the block, so the game's own free (fn_80090790) releases everything, and the loader's buffer is
+ *     pointer is the block, so the game's own free (asset_free) releases everything, and the loader's buffer is
  *     freed here. An unconverted buffer is never visible to the game.
  *   - a TPL in a buffer somebody else owns (the 178 members of PICTURE.MRG sit at a fixed stride in the caller's
  *     buffer and cannot move; the host structs do not fit between a member's header and its data): the structs go
@@ -56,14 +56,14 @@ extern u8 lbl_80148EBC[];
 
 DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest, s32 size, s32 offset,
                              DvdRequestCallback callback, void* user);
-int fn_80090AA8_decomp(u8 kind, u8 sub, char* name, TplPalette* table);
+int asset_register_decomp(u8 kind, u8 sub, char* name, TplPalette* table);
 
 /* The game's loader, unchanged (src/game/asset_path.c), with two calls redirected. */
-#define fn_80092740 port_asset_queue
-#define fn_80090AA8 fn_80090AA8_decomp
+#define dvd_request_queue port_asset_queue
+#define asset_register asset_register_decomp
 #include "../../src/game/asset_path.c"
-#undef fn_80092740
-#undef fn_80090AA8
+#undef dvd_request_queue
+#undef asset_register
 
 static int tpl_trace_enabled(void)
 {
@@ -84,7 +84,7 @@ static int aside_in_use(const TplAside* a)
 {
     const AssetEntry* e;
 
-    for (e = lbl_801B7478.head; e != NULL; e = e->next) {
+    for (e = asset_state.head; e != NULL; e = e->next) {
         const uint8_t* p = (const uint8_t*)e->palette;
 
         if (p >= a->mem && p < a->mem + a->size) {
@@ -150,7 +150,7 @@ static TplPalette* tpl_adopt(uint8_t* raw, size_t size)
     return tpl;
 }
 
-/* Host version of fn_8008FE98: the DvdRequestCallback of a TPL read by fn_8008FF08. */
+/* Host version of asset_on_loaded: the DvdRequestCallback of a TPL read by asset_load_file. */
 static void port_tpl_loaded(DvdRequest* req, int ok)
 {
     AssetEntry* entry = (AssetEntry*)req->user;
@@ -175,7 +175,7 @@ static void port_tpl_loaded(DvdRequest* req, int ok)
                        (unsigned)tpl->count, (int)req->size);
             }
         } else {
-            /* as the original on a bad file: the entry points at the raw buffer so that fn_80090790 frees it */
+            /* as the original on a bad file: the entry points at the raw buffer so that asset_free frees it */
             entry->palette = (TplPalette*)req->dest;
             ok = 0;
         }
@@ -183,12 +183,12 @@ static void port_tpl_loaded(DvdRequest* req, int ok)
         entry->palette = NULL;
     }
     if (ok == 0) {
-        fn_80090790(entry);
+        asset_free(entry);
     }
 }
 
 /*
- * Host version of fn_80090654: the DvdRequestCallback of the PICTURE.MRG archive (178 members of 0x1240 bytes). Besides the
+ * Host version of asset_on_picture_archive_loaded: the DvdRequestCallback of the PICTURE.MRG archive (178 members of 0x1240 bytes). Besides the
  * original's subs (0..0xB0 from members 0..0xB0, the blank 0xB1 from member 0xBB) it registers the new monsters of mods (mods
  * stage 3): sub = the id, member = the record the game's own picture lookup gives it (the donor's, or its own record after the
  * blank one, which the whole-file read includes because the mod loader makes the file that long).
@@ -244,7 +244,7 @@ static void port_picture_loaded(DvdRequest* req, int ok)
                 tpl = port_tpl_convert(members[i], 0x1240, 0, a->mem + used, need);
                 used += need;
                 if (tpl != NULL) {
-                    fn_80090AA8(1, subs[i], NULL, tpl);
+                    asset_register(1, subs[i], NULL, tpl);
                 }
             }
             break;
@@ -256,12 +256,12 @@ static void port_picture_loaded(DvdRequest* req, int ok)
 DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest, s32 size, s32 offset,
                              DvdRequestCallback callback, void* user)
 {
-    if (callback == fn_8008FE98) {
+    if (callback == asset_on_loaded) {
         callback = port_tpl_loaded;
-    } else if (callback == fn_80090654) {
+    } else if (callback == asset_on_picture_archive_loaded) {
         callback = port_picture_loaded;
     }
-    return fn_80092740(id, priority, path, dest, size, offset, callback, user);
+    return dvd_request_queue(id, priority, path, dest, size, offset, callback, user);
 }
 
 /* The font table of text.c: converted once, on first registration. */
@@ -283,10 +283,10 @@ static TplPalette* port_font_table(void)
     return font;
 }
 
-int fn_80090AA8(u8 kind, u8 sub, char* name, TplPalette* table)
+int asset_register(u8 kind, u8 sub, char* name, TplPalette* table)
 {
     if ((void*)table == (void*)lbl_80148EBC) {
         table = port_font_table();
     }
-    return fn_80090AA8_decomp(kind, sub, name, table);
+    return asset_register_decomp(kind, sub, name, table);
 }

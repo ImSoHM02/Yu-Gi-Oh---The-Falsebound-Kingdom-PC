@@ -146,7 +146,7 @@ frame count, acquired and running voices, the driver's reads and the slowest one
   sounds, the story's and the battle's music (a stream pair that starts at volume 0, and the four-voice map music), the
   result fanfare. Run in `--selftest`: sound 0 of each battle bank (groups 1 to 6), a shutdown with sounds playing and a
   second `fn_800E2790`. Not exercised: the `0x8nbb` looping sounds, the timed sequences (`0xFnnn`), stops and fades through
-  `fn_800CA6C4`, pause and resume (`AXRegisterCallback(0)` and back), and the battle's hit sounds (they come from the effect
+  `snd_fade`, pause and resume (`AXRegisterCallback(0)` and back), and the battle's hit sounds (they come from the effect
   and hit animations, which the stubbed effect modules do not run: the battle demo is silent).
 * `fn_800DD3A0` (driver shutdown, called from `sys_init.c`) busy-waited for fading voices to be freed by AX frames. Fixed:
   the port wraps it and delivers the frames its wait needs (`audio.md`, "Driver shutdown").

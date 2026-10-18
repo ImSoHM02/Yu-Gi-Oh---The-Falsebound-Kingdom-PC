@@ -8,7 +8,7 @@
  *     the 4:3 picture as a fraction of the window (Hor+: the vertical field of view stays, the horizontal one widens), and the
  *     HUD camera (orthographic, full width) gets the same scale with an offset that anchors what is drawn to the left, the
  *     centre or the right of the screen;
- *   - port_display_hud_prim_begin / _end, called around fn_800A0C3C in gxstate_host.c: decides, per prim of the HUD pass, which
+ *   - port_display_hud_prim_begin / _end, called around gfx_draw_prim in gxstate_host.c: decides, per prim of the HUD pass, which
  *     anchor it gets (the rule is in port_display_gx.c);
  *   - the pass markers set by port_loop.c.
  */
@@ -22,7 +22,7 @@ extern "C" {
 typedef enum PortPass {
     PORT_PASS_NONE,         /* between passes */
     PORT_PASS_SCENE3D,      /* the scene's 3D pass and the walk of the prims it queued (world space) */
-    PORT_PASS_SCENE3D_LATE, /* the second scene pass (fn_8009C6E0), drawn right after the first */
+    PORT_PASS_SCENE3D_LATE, /* the second scene pass (scene_draw_3d_hudcam), drawn right after the first */
     PORT_PASS_HUD,          /* the 2D pass: prims are drawn at once in HUD units, x -320..320, y -240..240 */
 } PortPass;
 
@@ -69,7 +69,7 @@ void port_display_hud_cursor_begin(void);
 void port_display_hud_cursor_end(void);
 int port_display_hud_cursor_active(void);
 
-/* Called around fn_800A0C3C for every prim drawn at once in a pass (anchoring applies to the HUD pass; the others are traced). */
+/* Called around gfx_draw_prim for every prim drawn at once in a pass (anchoring applies to the HUD pass; the others are traced). */
 void port_display_hud_prim_begin(const PortHudPrim* prim);
 void port_display_hud_prim_end(void);
 

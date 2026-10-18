@@ -64,7 +64,7 @@ none needed a change of the original code except one pointer line:
 * **Picture against ffmpeg** (`port/tools/thp_checks/cmp_frames.py`, screenshots of a 1280x960 window brought to 640x480): movie frames 25
   and 285 (black) identical, 125 and 205 at 52 to 58 dB, 675 and 735 at 46 to 49 dB (luma 45 to 47 dB), 775 at 41 to 43 dB; the trial movie
   frames 75, 275, 675 at 42 to 50 dB. Frames 360 to 660 differ more (28 to 37 dB) because the title applies its own overlay there
-  (`fn_8009E1C4`, drawn from the previous frame's snapshot, the pause screen's mechanism), which a plain decode does not show; not compared with
+  (`dbg_overlay_set`, drawn from the previous frame's snapshot, the pause screen's mechanism), which a plain decode does not show; not compared with
   Dolphin. A screenshot shows the frame before or the frame itself depending on when the window is captured (it matched n - 1 once and
   n elsewhere), which does not change these numbers outside the fades.
 * Paced (30 Hz, real time) run of 1,000 frames: 33.3 ms per frame throughout; decoding a frame costs 3 to 9 ms. START at movie frame 285

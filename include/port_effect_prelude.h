@@ -10,7 +10,7 @@
  *
  *   - Texture pointers (`GameTexBuf* tex`, about 750 members): from here on `GameTexBuf` names the same struct in
  *     address space 271, clang's `__ptr32 __uptr`, so `GameTexBuf*` is 4 bytes everywhere in the effect sources
- *     (members, parameters, locals). They are never dereferenced there: a module gets one from fn_8008FC84 or
+ *     (members, parameters, locals). They are never dereferenced there: a module gets one from asset_get_image or
  *     fn_8009786C, keeps it, compares it with NULL, copies it and passes it back to the game. So the value is a
  *     handle, not an address (effect_host.c keeps the table), and the game functions that take or return one are
  *     redirected to the wrappers below, which translate. The sources are not touched.
@@ -24,8 +24,8 @@
 
 #include "port_prelude.h"
 
-#include <game/asset_path.h> /* TplDescriptor, fn_8008FC84 */
-#include <game/gxstate.h>    /* GameTexBuf, fn_8009F914, fn_8009F7DC, fn_8009F260 */
+#include <game/asset_path.h> /* TplDescriptor, asset_get_image */
+#include <game/gxstate.h>    /* GameTexBuf, prim_set_tex_keep_mode, prim_set_tex, efb_tex_capture */
 #include <game/model.h>      /* fn_8009786C, fn_80095844 */
 #include <game/effect.h>     /* fn_800ACDB8 */
 #include <effect/imports.h>  /* fn_800ACE40, fn_800ACEB0 */
@@ -49,12 +49,12 @@ void port_fx_note_point(int index, int ok);
 
 /*
  * The game functions that take or return a texture and that the modules call. A texture an effect holds is a handle:
- * the lookups return one (fn_8008FC84 as a fake TplDescriptor* because fx_sprites_step keeps it in one), and the calls
+ * the lookups return one (asset_get_image as a fake TplDescriptor* because fx_sprites_step keeps it in one), and the calls
  * that take one translate it back to the game's pointer. Plain casts only, so no calling convention question arises.
  */
 static __inline TplDescriptor* port_fx_tex_lookup(u8 kind, u8 sub, int index)
 {
-    return (TplDescriptor*)(uintptr_t)port_fx_tex_handle(port_fx_skin_texture(kind, sub, index, fn_8008FC84(kind, sub, index)));
+    return (TplDescriptor*)(uintptr_t)port_fx_tex_handle(port_fx_skin_texture(kind, sub, index, asset_get_image(kind, sub, index)));
 }
 
 static __inline GameTexBuf* port_fx_slot_tex(s32 index)
@@ -64,17 +64,17 @@ static __inline GameTexBuf* port_fx_slot_tex(s32 index)
 
 static __inline s32 port_fx_tex_bind(GfxPrim* prim, GameTexBuf* tex, u32 mode)
 {
-    return fn_8009F914(prim, (PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), mode);
+    return prim_set_tex_keep_mode(prim, (PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), mode);
 }
 
 static __inline s32 port_fx_tex_bind_ex(GfxPrim* prim, GameTexBuf* tex, u32 mode, u32 a, u32 b, u32 c, u32 d)
 {
-    return fn_8009F7DC(prim, (PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), mode, a, b, c, d);
+    return prim_set_tex(prim, (PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), mode, a, b, c, d);
 }
 
 static __inline void port_fx_tex_copy(GameTexBuf* tex, u8 clear, u8 sync)
 {
-    fn_8009F260((PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), clear, sync);
+    efb_tex_capture((PortGameTexBuf*)port_fx_tex_real((unsigned)(uintptr_t)tex), clear, sync);
 }
 
 /*
@@ -90,7 +90,7 @@ static __inline void* port_fx_model_tex(s32 slot, s32 flag)
 /*
  * What a module asks of the models (port/docs/effects.md, "What a module asks of the models"): the joint it gives an attachment point
  * (fn_800ACEB0 through a battle handle, fn_80095844 on a model slot) and the points it reads back (fn_800ACE40). The game's own
- * functions already refuse a joint the model does not have (fn_80095694 checks the joint count; the point then reads as missing), so
+ * functions already refuse a joint the model does not have (model_get_joint checks the joint count; the point then reads as missing), so
  * nothing here changes the result: the wrappers only note it, so that a module run on another model (a mod's basic_effect, a new
  * monster) says which point it did not get.
  */
@@ -118,7 +118,7 @@ static __inline s32 port_fx_slot_joint(s32 slot, s32 index, s32 value)
     return r;
 }
 
-/* The afterimage of a target model (fn_800ACDB8 -> fn_80097550) fades between two colours: a skin's tint applies to them unless the skin
+/* The afterimage of a target model (fn_800ACDB8 -> model_spawn_afterimage) fades between two colours: a skin's tint applies to them unless the skin
  * has tint_models = false. */
 static __inline s32 port_fx_afterimage(s32 mask, u16 life, s32 blend, GXColor* color_from, GXColor* color_to, u8* part_mask, s32 flag)
 {
@@ -137,11 +137,11 @@ static __inline s32 port_fx_afterimage(s32 mask, u16 life, s32 blend, GXColor* c
     return fn_800ACDB8(mask, life, blend, color_from, color_to, part_mask, flag);
 }
 
-#define fn_8008FC84 port_fx_tex_lookup
+#define asset_get_image port_fx_tex_lookup
 #define fn_8009786C port_fx_slot_tex
-#define fn_8009F914 port_fx_tex_bind
-#define fn_8009F7DC port_fx_tex_bind_ex
-#define fn_8009F260 port_fx_tex_copy
+#define prim_set_tex_keep_mode port_fx_tex_bind
+#define prim_set_tex port_fx_tex_bind_ex
+#define efb_tex_capture port_fx_tex_copy
 #define fn_80097990 port_fx_model_tex
 #define fn_800ACE40 port_fx_attach_point
 #define fn_800ACEB0 port_fx_attach_joint

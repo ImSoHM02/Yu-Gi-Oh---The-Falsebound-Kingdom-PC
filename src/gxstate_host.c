@@ -1,16 +1,16 @@
 /*
  * src/game/gxstate.c with a counter in front of the prim entry points (no edit of the decomp file).
  *
- * Prims enter the 2D layer through fn_800A0C3C (draw now), fn_800A0A5C and fn_800A0BE4 (copy into the prim buffer
+ * Prims enter the 2D layer through gfx_draw_prim (draw now), gfx_submit_at and gfx_submit (copy into the prim buffer
  * and queue). The three entry points are renamed inside the unit and exported again at the end of the file with a
  * check in front.
  *
  * The check is a counter and a log, not a guard: a prim of type 0 to 6 is drawn from its vertex program
  * (GfxPrim.vtx_prog, nibbles lowest first: 9 emits a vertex, 0xB takes a colour, 0xD a texture coordinate, 0 ends),
- * after fn_800A0C3C has told the GPU to expect `count` vertices. On the console a program that emits the wrong number
+ * after gfx_draw_prim has told the GPU to expect `count` vertices. On the console a program that emits the wrong number
  * of vertices is harmless; Aurora's command processor runs on a worker thread, reads the stream by the vertex count,
  * and aborts the process on the garbage that follows. Until the decomp-side fix (the overlay structs that split the
- * 64-bit program into two 32-bit words now keep the halves in host order under TARGET_PC; fn_8009FCE8's record is
+ * 64-bit program into two 32-bit words now keep the halves in host order under TARGET_PC; gfx_draw_main_tex_fullscreen's record is
  * padded there too, so this unit no longer renames or pads anything) this file skipped such prims. Now every prim is
  * passed on and the ones whose program does not emit `count` vertices are only counted and logged (the first few),
  * so a regression of that fix shows up as a number in the status line and, if Aurora then aborts, as a name in the log
@@ -21,58 +21,58 @@
 #include <game/gxstate.h>
 
 /* The renamed entry points (gxstate.h declares them under their own names, before the macros below exist). */
-void fn_800A0C3C_decomp(GfxPrim* prim);
-u8* fn_800A0A5C_decomp(u8* cursor, GfxPrim* prim, GfxOT* ot, u32 prio);
-void fn_800A0BE4_decomp(GfxPrim* prim, GfxOT* ot, u32 prio);
-s32 fn_8009FB84_decomp(GXColor* color, f32 x, f32 y);
-s32 fn_8009FCE8_decomp(s32 blend, GXColor* color);
+void gfx_draw_prim_decomp(GfxPrim* prim);
+u8* gfx_submit_at_decomp(u8* cursor, GfxPrim* prim, GfxOT* ot, u32 prio);
+void gfx_submit_decomp(GfxPrim* prim, GfxOT* ot, u32 prio);
+s32 gfx_draw_screen_copy_decomp(GXColor* color, f32 x, f32 y);
+s32 gfx_draw_main_tex_fullscreen_decomp(s32 blend, GXColor* color);
 /* The entry points that other units use to change GX state or to draw or capture something that is not a prim: on a widescreen
  * display they must see the HUD prims that are waiting drawn first (port_hud_barrier.h). */
-void fn_8009FEF0_decomp(s32 mode);
+void gfx_set_z_mode_decomp(s32 mode);
 void fn_800A0000_decomp(s32 dither);
 void fn_800A00FC_decomp(s32 width, s32 offs);
 void fn_800A0300_decomp(uintptr_t alpha);
 void fn_800A0480_decomp(uintptr_t color);
-void fn_800A1A44_decomp(s32 flush);
+void gfx_end_frame_decomp(s32 flush);
 void fn_800A1A78_decomp(void);
-void fn_800A1A9C_decomp(void);
-void fn_800A1E80_decomp(s32 init);
-s32 fn_8009F518_decomp(s32 slot, u8 clear, u8 sync);
-s32 fn_8009F6DC_decomp(u8 clear, u8 sync);
+void gfx_set_2d_state_decomp(void);
+void gfx_begin_frame_decomp(s32 init);
+s32 tex_slot_capture_decomp(s32 slot, u8 clear, u8 sync);
+s32 tex_slot_main_capture_decomp(u8 clear, u8 sync);
 
-#define fn_800A0C3C fn_800A0C3C_decomp
-#define fn_800A0A5C fn_800A0A5C_decomp
-#define fn_800A0BE4 fn_800A0BE4_decomp
-#define fn_8009FB84 fn_8009FB84_decomp
-#define fn_8009FCE8 fn_8009FCE8_decomp
-#define fn_8009FEF0 fn_8009FEF0_decomp
+#define gfx_draw_prim gfx_draw_prim_decomp
+#define gfx_submit_at gfx_submit_at_decomp
+#define gfx_submit gfx_submit_decomp
+#define gfx_draw_screen_copy gfx_draw_screen_copy_decomp
+#define gfx_draw_main_tex_fullscreen gfx_draw_main_tex_fullscreen_decomp
+#define gfx_set_z_mode gfx_set_z_mode_decomp
 #define fn_800A0000 fn_800A0000_decomp
 #define fn_800A00FC fn_800A00FC_decomp
 #define fn_800A0300 fn_800A0300_decomp
 #define fn_800A0480 fn_800A0480_decomp
-#define fn_800A1A44 fn_800A1A44_decomp
+#define gfx_end_frame gfx_end_frame_decomp
 #define fn_800A1A78 fn_800A1A78_decomp
-#define fn_800A1A9C fn_800A1A9C_decomp
-#define fn_800A1E80 fn_800A1E80_decomp
-#define fn_8009F518 fn_8009F518_decomp
-#define fn_8009F6DC fn_8009F6DC_decomp
+#define gfx_set_2d_state gfx_set_2d_state_decomp
+#define gfx_begin_frame gfx_begin_frame_decomp
+#define tex_slot_capture tex_slot_capture_decomp
+#define tex_slot_main_capture tex_slot_main_capture_decomp
 #include "../../src/game/gxstate.c"
-#undef fn_800A0C3C
-#undef fn_800A0A5C
-#undef fn_800A0BE4
-#undef fn_8009FB84
-#undef fn_8009FCE8
-#undef fn_8009FEF0
+#undef gfx_draw_prim
+#undef gfx_submit_at
+#undef gfx_submit
+#undef gfx_draw_screen_copy
+#undef gfx_draw_main_tex_fullscreen
+#undef gfx_set_z_mode
 #undef fn_800A0000
 #undef fn_800A00FC
 #undef fn_800A0300
 #undef fn_800A0480
-#undef fn_800A1A44
+#undef gfx_end_frame
 #undef fn_800A1A78
-#undef fn_800A1A9C
-#undef fn_800A1E80
-#undef fn_8009F518
-#undef fn_8009F6DC
+#undef gfx_set_2d_state
+#undef gfx_begin_frame
+#undef tex_slot_capture
+#undef tex_slot_main_capture
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -87,7 +87,7 @@ s32 fn_8009F6DC_decomp(u8 clear, u8 sync);
 #include "port_fx_skin.h"
 
 /*
- * PORT_TRACE_PRIM=1 (diagnostic): every prim that leaves through fn_800A0C3C is described first (its flag word, size,
+ * PORT_TRACE_PRIM=1 (diagnostic): every prim that leaves through gfx_draw_prim is described first (its flag word, size,
  * vertex count, texture layers and vertex program; the call stack for every type except the rectangle), drawn, and
  * Aurora's command stream is drained (AuroraGXSync): if the stream is malformed Aurora aborts in its worker thread
  * during that drain, and the last prim described is the one that wrote it.
@@ -153,7 +153,7 @@ static void prim_check(const GfxPrim* prim)
 
 /*
  * What the display layer (port_display.c) needs to know about a prim of the HUD pass: where it is, whether it is textured and
- * with what. The layout arithmetic follows fn_800A0C3C (src/game/gxstate.c): a rectangle (type 7) is a GfxQuadPrim when it is
+ * with what. The layout arithmetic follows gfx_draw_prim (src/game/gxstate.c): a rectangle (type 7) is a GfxQuadPrim when it is
  * textured and a GfxRectPrim when not; the other types are vertex lists whose data area is consumed in the order of the
  * vertex program (nibble 9 a position, 0xB a colour, 0xD a texture coordinate).
  */
@@ -238,7 +238,7 @@ static void prim_hud_info(const GfxPrim* prim, PortHudPrim* out, const void* cal
             out->tex_fmt = (int)tex->image->format;
             out->tex_kind = 1;
             for (slot = 0; slot < 4; slot++) {
-                if (fn_8009F4EC(slot) == tex) {
+                if (tex_slot_get(slot) == tex) {
                     out->tex_kind = 2;
                 }
             }
@@ -250,7 +250,7 @@ static void prim_hud_info(const GfxPrim* prim, PortHudPrim* out, const void* cal
  * Deferral of the HUD pass (port/docs/display.md, "HUD anchoring"). Whether prims belong together is only known once the
  * pass has submitted them all, so on a widescreen display the prims of the HUD pass are copied here instead of being drawn,
  * and drawn together, in the same order, when something else needs the screen: a barrier (port_hud_barrier.h) or the end of the
- * pass. The copy is as long as fn_800A0C3C reads it (the layout arithmetic of that function: positions, colours and texture
+ * pass. The copy is as long as gfx_draw_prim reads it (the layout arithmetic of that function: positions, colours and texture
  * coordinates by vertex, then the 8-byte texture block, then the extra layers) or as long as the prim's own tag says,
  * whichever is more.
  *
@@ -341,10 +341,10 @@ void port_hud_flush_deferred(void)
         switch (it->kind) {
         case DEFER_PRIM:
             port_display_hud_apply(g_defer_anchor[it->prim]);
-            fn_800A0C3C_decomp((GfxPrim*)(g_defer_buf + it->off));
+            gfx_draw_prim_decomp((GfxPrim*)(g_defer_buf + it->off));
             break;
         case DEFER_DEPTH:
-            fn_8009FEF0_decomp((s32)it->a);
+            gfx_set_z_mode_decomp((s32)it->a);
             break;
         case DEFER_DITHER:
             fn_800A0000_decomp((s32)it->a);
@@ -402,7 +402,7 @@ static int defer_command(int kind, intptr_t a, intptr_t b)
     return 1;
 }
 
-void fn_800A0C3C(GfxPrim* prim)
+void gfx_draw_prim(GfxPrim* prim)
 {
     PortHudPrim hud;
     u8 tinted[HUD_PRIM_MAX] __attribute__((aligned(16)));
@@ -448,7 +448,7 @@ void fn_800A0C3C(GfxPrim* prim)
         }
         fflush(stdout);
     }
-    fn_800A0C3C_decomp(prim);
+    gfx_draw_prim_decomp(prim);
     if (prim_trace_enabled()) {
         AuroraGXSync();
     }
@@ -461,69 +461,69 @@ void fn_800A0C3C(GfxPrim* prim)
  * While an effect with a tinted skin runs (port_fx_skin.h), the copy a prim gets in the prim buffer is tinted, never the caller's prim:
  * the effect code reuses its stack prim for the next one (only positions change), so tinting the original would tint twice.
  */
-u8* fn_800A0A5C(u8* cursor, GfxPrim* prim, GfxOT* ot, u32 prio)
+u8* gfx_submit_at(u8* cursor, GfxPrim* prim, GfxOT* ot, u32 prio)
 {
     u8* next;
 
     prim_check(prim);
-    next = fn_800A0A5C_decomp(cursor, prim, ot, prio);
+    next = gfx_submit_at_decomp(cursor, prim, ot, prio);
     if (next != cursor && port_fx_skin_tint_active()) {
         port_fx_skin_tint_prim(cursor);
     }
     return next;
 }
 
-void fn_800A0BE4(GfxPrim* prim, GfxOT* ot, u32 prio)
+void gfx_submit(GfxPrim* prim, GfxOT* ot, u32 prio)
 {
     u8* before;
 
     prim_check(prim);
     if (!port_fx_skin_tint_active()) {
-        fn_800A0BE4_decomp(prim, ot, prio);
+        gfx_submit_decomp(prim, ot, prio);
         return;
     }
-    before = fn_8008F79C();
-    fn_800A0BE4_decomp(prim, ot, prio);
-    if (fn_8008F79C() != before) {
+    before = game_cmdbuf_get_cursor();
+    gfx_submit_decomp(prim, ot, prio);
+    if (game_cmdbuf_get_cursor() != before) {
         port_fx_skin_tint_prim(before);
     }
 }
 
 /*
- * The two screen-covering quads of gxstate.c (the tinted copy of the EFB that fn_8009FB84 draws and the fade of the snapshot
- * that fn_8009FCE8 draws) call fn_800A0C3C inside the unit, past the wrapper above, so their anchor is forced here: they
+ * The two screen-covering quads of gxstate.c (the tinted copy of the EFB that gfx_draw_screen_copy draws and the fade of the snapshot
+ * that gfx_draw_main_tex_fullscreen draws) call gfx_draw_prim inside the unit, past the wrapper above, so their anchor is forced here: they
  * cover the whole screen on a widescreen display (port_display_gx.h, PORT_ANCHOR_STRETCH).
  */
-s32 fn_8009FB84(GXColor* color, f32 x, f32 y)
+s32 gfx_draw_screen_copy(GXColor* color, f32 x, f32 y)
 {
     s32 r;
 
     port_display_hud_force_begin(PORT_ANCHOR_STRETCH);
-    r = fn_8009FB84_decomp(color, x, y);
+    r = gfx_draw_screen_copy_decomp(color, x, y);
     port_display_hud_force_end();
     return r;
 }
 
-s32 fn_8009FCE8(s32 blend, GXColor* color)
+s32 gfx_draw_main_tex_fullscreen(s32 blend, GXColor* color)
 {
     s32 r;
 
     port_display_hud_force_begin(PORT_ANCHOR_STRETCH);
-    r = fn_8009FCE8_decomp(blend, color);
+    r = gfx_draw_main_tex_fullscreen_decomp(blend, color);
     port_display_hud_force_end();
     return r;
 }
 
 /* The entry points of gxstate.c that change state or draw something that is not a prim (renamed at the top): each first
  * draws the HUD prims that are waiting. */
-void fn_8009FEF0(s32 mode)
+void gfx_set_z_mode(s32 mode)
 {
     if (port_display_hud_defer()) {
         defer_command(DEFER_DEPTH, (intptr_t)mode, 0);
         return;
     }
     port_hud_barrier();
-    fn_8009FEF0_decomp(mode);
+    gfx_set_z_mode_decomp(mode);
 }
 
 void fn_800A0000(s32 dither)
@@ -566,10 +566,10 @@ void fn_800A0480(uintptr_t color)
     fn_800A0480_decomp(color);
 }
 
-void fn_800A1A44(s32 flush)
+void gfx_end_frame(s32 flush)
 {
     port_hud_barrier();
-    fn_800A1A44_decomp(flush);
+    gfx_end_frame_decomp(flush);
 }
 
 void fn_800A1A78(void)
@@ -578,26 +578,26 @@ void fn_800A1A78(void)
     fn_800A1A78_decomp();
 }
 
-void fn_800A1A9C(void)
+void gfx_set_2d_state(void)
 {
     port_hud_barrier();
-    fn_800A1A9C_decomp();
+    gfx_set_2d_state_decomp();
 }
 
-void fn_800A1E80(s32 init)
+void gfx_begin_frame(s32 init)
 {
     port_hud_barrier();
-    fn_800A1E80_decomp(init);
+    gfx_begin_frame_decomp(init);
 }
 
-s32 fn_8009F518(s32 slot, u8 clear, u8 sync)
+s32 tex_slot_capture(s32 slot, u8 clear, u8 sync)
 {
     port_hud_barrier();
-    return fn_8009F518_decomp(slot, clear, sync);
+    return tex_slot_capture_decomp(slot, clear, sync);
 }
 
-s32 fn_8009F6DC(u8 clear, u8 sync)
+s32 tex_slot_main_capture(u8 clear, u8 sync)
 {
     port_hud_barrier();
-    return fn_8009F6DC_decomp(clear, sync);
+    return tex_slot_main_capture_decomp(clear, sync);
 }

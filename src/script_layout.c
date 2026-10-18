@@ -3,7 +3,7 @@
  *
  * Provenance: every row below is the set of argument reads of the opcode's `case` in the map interpreter
  * (fn_8002066C, src/game/unit_800060C8.c: the macros CB_066c(o) = byte, CW_066c(o) = u16, CS_066c(o) = s16 at
- * command offset o) and in the story hub's interpreter (fn_8002E738, src/game/unit_8002D674.c: arg.b[i] at offset
+ * command offset o) and in the story hub's interpreter (hub_script_step, src/game/unit_8002D674.c: arg.b[i] at offset
  * 2 + i, arg.w[i] at 2 + 2 i); where both read the opcode they agree. tools/check_script_layout.py re-derives the
  * rows from those two functions and fails on any difference, so a change of the interpreters cannot silently
  * outdate the table. Opcodes that no interpreter reads an argument of (0, 15, 16, 17, 30, 31) have no row.

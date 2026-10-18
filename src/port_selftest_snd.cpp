@@ -328,19 +328,19 @@ void test_driver()
 {
     int steps = 0;
 
-    check(lbl_801C1060.active == 1, "the game started the driver (fn_800CAD98)");
-    while (!lbl_801C1060.ready && steps < 3000) {
-        fn_800CAC84(); /* the game polls this once per frame (fn_8009C268) */
+    check(snd_if.active == 1, "the game started the driver (snd_init)");
+    while (!snd_if.ready && steps < 3000) {
+        snd_poll(); /* the game polls this once per frame (scene_update) */
         port_ax_step();
         steps++;
     }
     printf("[selftest] sound interface ready after %d AX frames (%.2f s)\n", steps, steps * 0.005);
-    check(lbl_801C1060.loaded && lbl_801C1060.ready, "the driver reads both pack headers and loads the common bank by itself");
+    check(snd_if.loaded && snd_if.ready, "the driver reads both pack headers and loads the common bank by itself");
     for (int i = 0; i < 200; i++) { /* the bank of group 7 is queued behind the common bank */
-        fn_800CAC84();
+        snd_poll();
         port_ax_step();
     }
-    check(fn_800CA814(0) != 0 && fn_800CA814(7) != 0, "groups 0 (bank 0xBC) and 7 (bank 0) hold their banks");
+    check(snd_group_loaded(0) != 0 && snd_group_loaded(7) != 0, "groups 0 (bank 0xBC) and 7 (bank 0) hold their banks");
 
     /* The cue tables the interface layer queued with the game's loader (SECTL.MRG, big-endian bit-field words). */
     port_dvd_pump();
@@ -351,7 +351,7 @@ void test_driver()
 
         for (int slot = 0; slot < SND_SLOT_COUNT; slot++) {
             for (int j = 0; j < SND_CUES_PER_SLOT; j++) {
-                const SndCue c = lbl_801C1060.cues[slot][j];
+                const SndCue c = snd_if.cues[slot][j];
 
                 if (c.type == 0xF) {
                     break; /* the list of a slot ends at the first 0xF */
@@ -371,16 +371,16 @@ void test_driver()
         check(cues > 500 && plausible == cues, "the cue tables read from SECTL.MRG decode into plausible cues (type, sound)");
     }
 
-    fn_800CA714(0x103D); /* the title's jingle: prepare the streams */
+    snd_play(0x103D); /* the title's jingle: prepare the streams */
     steps = 0;
-    while (fn_800CA764(0x103D) == 0 && steps < 3000) {
+    while (snd_is_done(0x103D) == 0 && steps < 3000) {
         port_ax_step();
         steps++;
     }
     printf("[selftest] title jingle 0x103D ready after %d AX frames (%.2f s)\n", steps, steps * 0.005);
-    check(fn_800CA764(0x103D) != 0 && steps < 3000, "the title's jingle wait ends by itself");
+    check(snd_is_done(0x103D) != 0 && steps < 3000, "the title's jingle wait ends by itself");
 
-    fn_800CA714(0x1001); /* start it */
+    snd_play(0x1001); /* start it */
     for (int i = 0; i < 100; i++) {
         port_ax_step();
     }
@@ -406,14 +406,14 @@ void test_battle_banks()
         port_ax_step();
     }
     for (int g = 0; g < 6; g++) {
-        fn_800CAB1C(g + 1, banks[g], 0);
+        snd_set_group_bank(g + 1, banks[g], 0);
     }
     while (!all && steps < 6000) {
         all = true;
         for (int g = 1; g <= 6; g++) {
-            all = all && fn_800CA814(g) != 0;
+            all = all && snd_group_loaded(g) != 0;
         }
-        fn_800CAC84();
+        snd_poll();
         port_ax_step();
         steps++;
     }
@@ -422,7 +422,7 @@ void test_battle_banks()
     for (int g = 1; g <= 6; g++) {
         uint32_t before = port_ax_running_voices();
 
-        fn_800CA7BC(g, 0x9000);
+        snd_play_in_group(g, 0x9000);
         for (int i = 0; i < 4; i++) {
             port_ax_step();
         }
@@ -450,33 +450,33 @@ void test_shutdown_restart()
     uint32_t frames_before;
     int busy = 0;
 
-    fn_800CA7BC(0, 0);
+    snd_play_in_group(0, 0);
     for (int i = 0; i < 20; i++) {
         port_ax_step();
     }
     printf("[selftest] before the shutdown: %u voices running of %u acquired\n", port_ax_running_voices(), port_ax_acquired_voices());
     check(port_ax_running_voices() >= 3, "sounds are playing before the shutdown (two jingle streams and a one-shot)");
     frames_before = port_ax_frame_count();
-    fn_800CAC0C(); /* the game's shutdown of the sound interface: fn_800DD3A0 inside */
+    snd_shutdown(); /* the game's shutdown of the sound interface: fn_800DD3A0 inside */
     printf("[selftest] shutdown took %u AX frames\n", port_ax_frame_count() - frames_before);
-    check(!lbl_801C1060.active && port_ax_frame_count() > frames_before, "the driver shutdown returns, and it ran AX frames to free the fading voices");
+    check(!snd_if.active && port_ax_frame_count() > frames_before, "the driver shutdown returns, and it ran AX frames to free the fading voices");
     check(port_ax_acquired_voices() == 0, "AXQuit released every voice");
     (void)stopping;
     (void)busy;
 
-    /* The game restarts the driver only on a fresh boot (the shutdown is part of the soft reset), where fn_800CAE14 has
+    /* The game restarts the driver only on a fresh boot (the shutdown is part of the soft reset), where snd_reset_state has
      * reset the interface's group table first; without it the interface believes the banks are still loaded. */
-    fn_800CAE14();
-    fn_800CAD98(); /* start it again */
-    while (!lbl_801C1060.ready && steps < 3000) {
-        fn_800CAC84();
+    snd_reset_state();
+    snd_init(); /* start it again */
+    while (!snd_if.ready && steps < 3000) {
+        snd_poll();
         port_ax_step();
         steps++;
     }
     printf("[selftest] sound interface ready again after %d AX frames (pending completions %u, headers read %d, loaded %d, callback %p)\n", steps,
-           (unsigned)port_snd_pending_completions(), fn_800E2758(), lbl_801C1060.loaded, (void*)port_ax_get_callback());
-    check(lbl_801C1060.active && lbl_801C1060.loaded && lbl_801C1060.ready, "a driver started a second time loads its common bank and becomes ready");
-    fn_800CA7BC(0, 0);
+           (unsigned)port_snd_pending_completions(), fn_800E2758(), snd_if.loaded, (void*)port_ax_get_callback());
+    check(snd_if.active && snd_if.loaded && snd_if.ready, "a driver started a second time loads its common bank and becomes ready");
+    snd_play_in_group(0, 0);
     for (int i = 0; i < 10; i++) {
         port_ax_step();
     }

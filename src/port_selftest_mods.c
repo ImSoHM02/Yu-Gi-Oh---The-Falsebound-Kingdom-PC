@@ -489,9 +489,9 @@ static void test_scan_and_order(void)
     }
 
     /* a whole file that is also in a mod makes the Aurora overlay */
-    check(fn_80091BF4("selftest/whole.bin") == 1, "overlay: a file the disc does not have is found through the game's own lookup (fn_80091BF4)");
+    check(dvd_file_exists("selftest/whole.bin") == 1, "overlay: a file the disc does not have is found through the game's own lookup (dvd_file_exists)");
     port_mods_install(NULL);
-    check(port_mods_active() == 0 && fn_80091BF4("selftest/whole.bin") == 0, "uninstall: the overlay file is gone again, nothing is active");
+    check(port_mods_active() == 0 && dvd_file_exists("selftest/whole.bin") == 0, "uninstall: the overlay file is gone again, nothing is active");
 
     /* flipped order: alpha wins record 2 */
     idx = port_mods_resolve(scan, "beta|alpha", "gamma", 1);
@@ -562,7 +562,7 @@ static int load(const char* path, s32 id, void* dest, s32 size, s32 offset, Load
     DvdRequest* r;
 
     memset(l, 0, sizeof(*l));
-    r = fn_80092740(id, 0, path, dest, size, offset, load_cb, l);
+    r = dvd_request_queue(id, 0, path, dest, size, offset, load_cb, l);
     if (r == NULL) {
         return 0;
     }
@@ -734,7 +734,7 @@ static void test_loader(void)
     {
         Load ld;
 
-        check(fn_80091BF4("selftest/new.bin") == 1, "new file: selftest/new.bin exists while the mod is installed");
+        check(dvd_file_exists("selftest/new.bin") == 1, "new file: selftest/new.bin exists while the mod is installed");
         check(load("selftest/new.bin", 0x40000009, NULL, -1, 0, &ld) && ld.size == 123 && bytes_are((uint8_t*)ld.dest, 123, 0x42), "new file: it reads back with the mod's 123 bytes");
         game_free(ld.dest);
     }
@@ -748,7 +748,7 @@ static void test_loader(void)
     {
         Load ld;
 
-        check(port_mods_active() == 0 && fn_80091BF4("selftest/new.bin") == 0, "uninstall: the new file is gone");
+        check(port_mods_active() == 0 && dvd_file_exists("selftest/new.bin") == 0, "uninstall: the new file is gone");
         world = (uint8_t*)malloc(1236);
         check(load("MAP000W.DAT", 0x40000001, NULL, -1, 0, &ld) && ld.size == 1236, "uninstall: MAP000W.DAT loads again");
         memcpy(world, ld.dest, 1236);

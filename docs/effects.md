@@ -5,7 +5,7 @@ rewrites them as C (`src/effect/<module>.c`, shared bodies in `src/effect/lib`, 
 with `OSLink` and calls `prolog`, the effect entry and `epilog` through offsets in its REL header. On the PC the loader is
 `port/src/effect_module_host.c`, and **every module whose C is complete runs its own decompiled code** (104 of the 233 on 2026-10-10, 111 after effect run 7 on
 2026-10-11: the ones `tools/module_bodies.py --status` shows with `none 0`; the 7 new ones are b006, b013, b143, b162, b163, b181 and b182). The others keep the old stub: their entry reports "finished" at once, so the battle
-applies the hit immediately without a picture and without the hit sounds (`fn_800A88F0` is what guards those, `audio.md`).
+applies the hit immediately without a picture and without the hit sounds (`effect_slot_status` is what guards those, `audio.md`).
 
 Verified (everything below with the effects on, muted, `PORT_WINDOW_POS=2080,100`, a scratch card): all 104 modules start, tick and end in a
 real battle without a crash (the gallery); the battle demo over seeds 1 to 12; `playability_flows.py win` (mission 1 won through all its battles,
@@ -16,7 +16,7 @@ verified").
 
 | | |
 |---|---|
-| `--effects c\|stub`, `PORT_EFFECTS=c\|stub`, `--set effects.mode=stub`, Enhancements tab "Battle effects" | the decompiled modules (default) or the stub for every module. Applies to the next module load (a module is chosen when `fn_800A90AC` loads it) |
+| `--effects c\|stub`, `PORT_EFFECTS=c\|stub`, `--set effects.mode=stub`, Enhancements tab "Battle effects" | the decompiled modules (default) or the stub for every module. Applies to the next module load (a module is chosen when `effect_module_load` loads it) |
 | `PORT_EFFECT_STUB=b032,z061` | those modules fall back to the stub (bisecting) |
 | `PORT_TRACE_EFFECTS=1` (Developer tab "Effect modules"; `2` adds every tick) | one line per module load and unload, effect start (slot, module, `C` or `stub`, arguments, result, and the camera state the start saw) and end (entry calls), with the game frame: `[effects] f2582 start slot 3 b062 (b062) arg 0 b 0x2 c 0x400 -> 0 (camera slot 0, stack 0, model camera -1)`. A module that starts with another camera than the 3D one selected prints one `warning` line (see "Camera shake modules") |
 | `PORT_FX_GALLERY=<dir>` | developer tool, `port_fx_gallery.c`: runs the modules one by one inside a battle (use the battle demo, `PORT_SEED=<n> PORT_TURBO=1 --frames 150000`), takes three shots each (12, 30 and 60 frames after the start) into `<dir>/<module>_<n>.png` and prints one `[fxgallery]` line per module. `PORT_FX_GALLERY_MODS=b012,z310`, `_FIRST=<n>`, `_ARGS=<b>,<c>` (hex target masks, bit `side * 8 + monster`, default `100,1`), `_ARG=<n>`, `_MAX=<frames>`, `_AFTER=<n>` (game frames the battle scene runs before the first start, default 240), `_HUDCAM=1` (start the module with the HUD camera selected, the way the gallery did until 2026-10-14: reproduces the "camera below the ground" of the camera-shake modules) |
@@ -40,7 +40,7 @@ it needs no disc). It writes into the build directory:
 * `effect_layout_asserts.c`: compile-time asserts of the layout rules below (21 pool types with their console sizes, 4-byte texture pointers).
 
 **The loader** keeps `effect_module.c`'s whole state machine and API (it is a transcription: module entries FREE / LINKED / IDLE with eviction by priority,
-four slots, `EFFECT_CMD_*`, the published arguments of `fn_800A8684` / `fn_800A86A4`, delay, pause, `on_end`) and changes what a module is: a
+four slots, `EFFECT_CMD_*`, the published arguments of `effect_get_arg_c` / `effect_get_arg_b`, delay, pause, `on_end`) and changes what a module is: a
 `PortEffectModule` from the table, or the stub. A module is "loaded" the moment it is requested (no `OSLink`, no read of the `.MRG`, no `.bss`
 block). The prolog runs for the first effect of a module and the epilog (`_epilog` releases the effect's light slots) when its last effect ended,
 as on the console. The work area of slot `j` is the console's `arena + 0x148000 + j * 0x8000` in size and alignment (32 bytes) but lives in the
@@ -63,9 +63,9 @@ by construction (and so does every future module, and the literal offsets of the
 * Texture pointers (the 750): `port/include/port_effect_prelude.h` is force-included before every effect translation unit (not before the game's).
   After the game headers it does `typedef GameTexBuf __attribute__((address_space(271))) PortFxTexObj; #define GameTexBuf PortFxTexObj`, which is clang's
   `__ptr32 __uptr`: `GameTexBuf*` is 4 bytes everywhere in the effect sources (members, parameters, locals), stored truncated and loaded
-  zero-extended. **The value is a handle, not an address**: a module gets a texture from `fn_8008FC84` (the asset's `TplDescriptor`) or `fn_8009786C` (a
+  zero-extended. **The value is a handle, not an address**: a module gets a texture from `asset_get_image` (the asset's `TplDescriptor`) or `fn_8009786C` (a
   render texture), keeps it, compares it with NULL, copies it and hands it back to the game, never looking inside (checked: no `->` on a texture in
-  `src/effect`). The prelude redirects those functions and the three that consume a texture (`fn_8009F914`, `fn_8009F7DC`, `fn_8009F260`) to
+  `src/effect`). The prelude redirects those functions and the three that consume a texture (`prim_set_tex_keep_mode`, `prim_set_tex`, `efb_tex_capture`) to
   inline wrappers that translate with `port_fx_tex_handle` / `port_fx_tex_real` (`effect_host.c`: a table of up to 8192 game pointers, handle =
   `0x100000 + 16 * index`, not an address that is mapped, so a module that did look inside would fault at once). A number that was never issued
   becomes NULL, is counted (`port_fx_tex_bad_count`) and printed (the first 8). No source edits.
@@ -80,7 +80,7 @@ by construction (and so does every future module, and the literal offsets of the
   a fixed address between 0x10000000 and 0x70000000 (`VirtualAlloc`, tried in 16 MB steps; the result is checked to end below 0x100000000). The block
   holds the four slot areas (32-byte aligned, 0x8000 apart) and the self test's private area. If no such address can be had the process prints
   `[effects] no memory below 4 GB: the decompiled effect modules are not used` and every module is the stub (it fails loudly and safely, it never
-  runs with truncated pointers). `fn_800A8BA8` checks the area again at every effect start and refuses the start (`work area ... is above 4 GB`) if it were not.
+  runs with truncated pointers). `effect_start` checks the area again at every effect start and refuses the start (`work area ... is above 4 GB`) if it were not.
 * Texture buffers are not pointees at all: they are handles, so where the game allocates them does not matter (it is above 4 GB; Aurora's MEM1 is a
   `calloc`).
 * What is not guarded: the compiler truncates a store into a `__ptr32` member without a diagnostic, so a new module that stores some other address
@@ -105,8 +105,8 @@ gate was run in the worktree (with copies, not junctions, of `orig/`, `build/com
 | File | Change | Why |
 |---|---|---|
 | `include/effect/lib/fxlib.h` | `FX_P32` macro (`__ptr32 __uptr` under `TARGET_PC`, empty otherwise) on 8 pointer members | 32-bit pointer members on the PC; same text for CodeWarrior |
-| `src/effect/b119.c` | `void* tex[3]` is `GameTexBuf* tex[3]` with three casts at `fn_8008FC84` | b119's own struct held 8-byte texture pointers; same code on the console |
-| `src/effect/lib/prim/fx_blur_step.inc` | `fn_8009786C(3); fn_8009F260(NULL, 0, 1);` is `fn_8009F260(fn_8009786C(3), 0, 1);` | **real bug**: the original passes the result of `fn_8009786C` (still in r3) on to `fn_8009F260`; the C passed NULL. It crashed the host in the first battle of mission 1 (b081), and `equiv_check` had not flagged it. Same asm as before for the console, one `li r3, 0` less |
+| `src/effect/b119.c` | `void* tex[3]` is `GameTexBuf* tex[3]` with three casts at `asset_get_image` | b119's own struct held 8-byte texture pointers; same code on the console |
+| `src/effect/lib/prim/fx_blur_step.inc` | `fn_8009786C(3); efb_tex_capture(NULL, 0, 1);` is `efb_tex_capture(fn_8009786C(3), 0, 1);` | **real bug**: the original passes the result of `fn_8009786C` (still in r3) on to `efb_tex_capture`; the C passed NULL. It crashed the host in the first battle of mission 1 (b081), and `equiv_check` had not flagged it. Same asm as before for the console, one `li r3, 0` less |
 | `src/effect/lib/funnel/fx_fn_update.inc` | `FxFnUpdScratch.pad10` 0x1000 -> 0x14D4 | the original frame has 0x14E4 bytes between the scratch (`addi r30, r1, 0x10c`) and the saved registers (`stwu r1, -0x1600`); the bodies it passes the scratch to write that far. A stack-cookie failure on the host (b000, b172, b173) |
 | `src/effect/lib/funnel/fx_beam_step.inc` | `FxBeamScratch.rest` 0x6390 -> 0x63B0 | same, frame `stwu -0x65c0`, scratch at r1 + 0x200, saved registers at 0x65B0 (b008, b133 to b135, b156); the halo view is 0x6398 bytes |
 
@@ -119,11 +119,11 @@ gate was run in the worktree (with copies, not junctions, of `orig/`, `build/com
 `[FATAL: aurora::gfx;Depth tex copies from multisampled EFB targets are not supported]` (Aurora `lib/gfx/encoding.cpp`, `Log.fatal`, on the render worker
 thread), then `abort`. MSAA off ran for hours.
 
-**Who asks for the depth copy: not an effect module.** The caller chain (`port_gx_copy.c` logs it) is `fn_8009F260 <- fn_8009F518 <- fn_80098F84 <- fn_8009927C`, i.e. the
+**Who asks for the depth copy: not an effect module.** The caller chain (`port_gx_copy.c` logs it) is `efb_tex_capture <- tex_slot_capture <- model_pass_capture <- model_draw`, i.e. the
 game's **model draw** (`model.c`): a model with a colour or blend effect (a fade, a transparency, a status colour: `blend_a != 0`, a colour other than 0x80808080, or a callback) is drawn
-through the *capture pass*, which first copies the frame into the render textures of slot 1 (colour, format 4) and slot 2 (**depth, format 0x13 = `GX_TF_Z16`**: `fn_8009F5F4` creates the three
-render textures 4, 0x13 and 5), draws the model, and composites. `fn_80098C28` later restores the depth from slot 2 by drawing a screen quad with `GXSetZTexture(GX_ZT_REPLACE, ...)`.
-The effect modules copy only slot 3 (the colour screen copy, `fx_blur_step`, `fn_800A0848(3, ...)`); none of the 7 "black lower half" modules (b018, b047, b049, b050, b111, b112, b113) calls
+through the *capture pass*, which first copies the frame into the render textures of slot 1 (colour, format 4) and slot 2 (**depth, format 0x13 = `GX_TF_Z16`**: `tex_slots_init_scratch` creates the three
+render textures 4, 0x13 and 5), draws the model, and composites. `model_pass_clear_quad` later restores the depth from slot 2 by drawing a screen quad with `GXSetZTexture(GX_ZT_REPLACE, ...)`.
+The effect modules copy only slot 3 (the colour screen copy, `fx_blur_step`, `gfx_queue_tex_capture(3, ...)`); none of the 7 "black lower half" modules (b018, b047, b049, b050, b111, b112, b113) calls
 any copy function except b111's colour copy (`fx_blur_step`), so **that black half is not a depth-copy problem** (the earlier gallery shots were taken with MSAA off). A new gallery run on
 2026-10-11 (MSAA off, 4:3, battle demo seed 5 = arena 5, dusk, `PORT_FX_GALLERY_MODS=b018,b047,b049,b050,b111,b112,b113`, sheet `fbkfix_review/black_half_modules.png`) did **not** reproduce a black lower half
 in b018, b047, b049, b050 or b113 (the ground is drawn under the effects). In b111 and b112 the lower half of the picture is a flat pale pink band under the cliff, with the cliff's pole standing in it:
@@ -137,7 +137,7 @@ variant below is then needed.
 
 **The port-side fix** (`port/src/port_gx_copy.c`): the shim `<dolphin/gx.h>` redirects `GXSetTexCopyDst` and `GXCopyTex` to `port_GXSetTexCopyDst` / `port_GXCopyTex`. A copy whose destination
 format is a depth format (`GX_TF_Z8/Z16/Z24X8`, `GX_CTF_Z4/Z8M/Z8L/Z16L`, Aurora's own list) while `graphics.msaa` is above off (the value Aurora was started with) is **not forwarded**; the first
-occurrence per caller is logged once (`[gx] depth-format EFB copy skipped (MSAA 2x; ...): dest ..., from fn_8009F260 <- ...`). Everything else, and every copy with MSAA off, goes through unchanged
+occurrence per caller is logged once (`[gx] depth-format EFB copy skipped (MSAA 2x; ...): dest ..., from efb_tex_capture <- ...`). Everything else, and every copy with MSAA off, goes through unchanged
 (the self test checks the predicate and the counter). `PORT_SKIP_DEPTH_COPY=1` forces the drop at any MSAA (Developer tab, restart switches). Verified: the battle demo with MSAA 2x and 8x
 runs past frame 2127 (seed 3 for 8,000 frames in turbo at 2x; 150 s paced with the user's settings at 8x, 4x internal resolution, wide, 144 fps), where the unfixed build aborted at once.
 
@@ -161,7 +161,7 @@ only pays off together with an implementation of `GXSetZTexture`.
   in a private canary-filled work area in the low 4 GB: no crash, nothing written past the 0x8000 bytes, nothing passed to the game that is not a handle
   it issued. 30 modules touch bytes after the end of their typed work struct (the sub-areas that follow it by design, for example the orb set after the
   chain top); the highest byte any module touched is 0x4126 (b032);
-* the camera (2026-10-14, "Camera shake modules"): the nine camera-shake modules that are in C run to their end with the 3D camera selected (`fn_80094460(0)`, as the scene's update has it) and neither the 3D nor the
+* the camera (2026-10-14, "Camera shake modules"): the nine camera-shake modules that are in C run to their end with the 3D camera selected (`cam_select(0)`, as the scene's update has it) and neither the 3D nor the
   HUD camera's eye and interest may differ afterwards; a negative check starts b111 with the HUD camera selected and ticks it in the 3D pass, which must put the HUD camera's pose on the 3D camera (4 checks).
 
 The existing effect test (the stub) forces the stub for the module it uses, so it keeps its meaning when b005 gets C.
@@ -184,7 +184,7 @@ The existing effect test (the stub) forces the stub for the module it uses, so i
 | Battle demo seeds 1 to 12 (4,300 frames each, trace on) | no crash; 16 different C modules (b046, b167, b055, b067, b061, b050, b058, b103, b065, b076, b062, b056, b142, b113, b101, b098) and 8 stub modules started, 6 to 10 effect starts per run |
 | `playability_flows.py win` | passes: mission 1 won through its 10 battles into the map of mission 2, 33,742 frames, 65 effect starts from 11 C modules (b038, b039, b054, b061, b064, b066, b073, b081, b103, b144) and 11 stub starts. Before the `fx_blur_step` fix it crashed in the first battle (b081) |
 | Soak (`playability_flows.py soak --frames 40000 --chaos 0.3`, muted, unpaced) | 48,152 frames (29,179 in battles, 10,281 on the map), random input at chance 0.3: no crash, the game is still running; 75 effect starts, 58 of them from C modules (b144, b081, b038, b039, b103, b066, b054, b061, b064, b073) |
-| Hit sounds | the battle demo with `PORT_SEED=1`, `--audio-wav`, C effects against `PORT_EFFECTS=stub`: 29 against 2 sound voices started (`PORT_TRACE_SND=1`); the two dumps are identical in 122 of 143 seconds and the other 21 seconds (seconds 86 to 88, 92 to 97, 113 to 115, 131 to 136, 139 to 141: the attacks) have sound in the C run (rms 1,400 to 8,600) and silence in the stub run. So `fn_800A88F0`'s event and the cues it guards work |
+| Hit sounds | the battle demo with `PORT_SEED=1`, `--audio-wav`, C effects against `PORT_EFFECTS=stub`: 29 against 2 sound voices started (`PORT_TRACE_SND=1`); the two dumps are identical in 122 of 143 seconds and the other 21 seconds (seconds 86 to 88, 92 to 97, 113 to 115, 131 to 136, 139 to 141: the attacks) have sound in the C run (rms 1,400 to 8,600) and silence in the stub run. So `effect_slot_status`'s event and the cues it guards work |
 
 Screenshots: `%LOCALAPPDATA%/Temp/ps/reference/effects_review/` (game content, not committed): `gallery/<module>_<n>.png`, `sheets/sheet_NN.png` (6 modules
 per sheet, three shots each), `c1/` and `s1/` (the demo with C effects and with the stub at the same frames: the C run shows the white impact flash and
@@ -353,11 +353,11 @@ every 3rd 640x480 dump kept; one dump is one game frame, about 20 dumps per seco
 * **Starting a module** (`--effect KIND:ID --effect-after N`, kind 0 = `bNNN`, 1 = `zNNN`): a code cave at `0x80001900` with its variables at `0x80002F00`, entered
   from `fn_800BA268`, a leaf `void` function the battle calls every tick (its first instruction, `lis r3, 0x801C`, is re-executed at the end of the cave). Two things made the
   first attempts fail and are the lessons. (1) The hook must be in code that has **never run before the patch is applied**: Dolphin's `[OnFrame]` patch is installed on the first frame, and a function
-  that already ran (the empty `fn_8009D9A4` that `main` calls every frame) keeps its stale JIT block, so the cave never ran. (2) The console loads a module **asynchronously**
-  (`fn_800A90AC` only queues the DVD read; the PC reads synchronously), so the create call (`fn_800A8D74`) must come a few ticks later, when `fn_800A9504(kind, id)` returns a module:
-  phase A calls `fn_800A87E4(-1,-1)` (nothing running) and `fn_800A90AC(kind, id, 1, 0)`; phase B (6 ticks later, polling) calls `fn_800A8D74(kind, id, arg, 0x100, 1)`, the same masks as
+  that already ran (the empty `dbg_nop3` that `main` calls every frame) keeps its stale JIT block, so the cave never ran. (2) The console loads a module **asynchronously**
+  (`effect_module_load` only queues the DVD read; the PC reads synchronously), so the create call (`effect_start_simple`) must come a few ticks later, when `effect_module_find(kind, id)` returns a module:
+  phase A calls `effect_slots_status(-1,-1)` (nothing running) and `effect_module_load(kind, id, 1, 0)`; phase B (6 ticks later, polling) calls `effect_start_simple(kind, id, arg, 0x100, 1)`, the same masks as
   `port_fx_gallery.c`. `--effect-after 60` starts it 60 battle ticks in (dump 2373 on the arena-5 demo).
-* While a module runs, the demo's script waits (the battle checks `fn_800A87E4`), so runs with an effect leave the control run's timeline at the start. Runs of **different modules
+* While a module runs, the demo's script waits (the battle checks `effect_slots_status`), so runs with an effect leave the control run's timeline at the start. Runs of **different modules
   share the same battle state**, so one run against the others (or a per-pixel median of several: `medsheet.py`) isolates the module's own drawing; this is how the
   module-specific bursts below were told from the battle's own orange hit cloud, which appears in every run.
 * 14 Dolphin launches in this session, 4 guard moves (the render window appeared at 632,254 on monitor 1 for about 0.25 s and was moved to monitor 2 by the guard); no stop by the guard, no leftovers.
@@ -376,12 +376,12 @@ every 3rd 640x480 dump kept; one dump is one game frame, about 20 dumps per seco
    burst) and **the camera stays above the ground with the ground drawn** (`dol_b111_m1b.png`, mission 1 like PC seed 5: a low wide ground-level camera, olive terrain in the lower 60 percent
    of the picture). On PC, b111 (and b097) show a close-up of the attacker from tick 27 on and then a camera **below the ground plane**: pale sky in the lower half, a dark band for the horizon, a tree
    trunk seen from underneath, the ground back-face culled (`pc_b111_zoom.png`). b112 and b138 on PC look like the console (no black half).
-   * **Correlation:** the modules that read and restore the camera with the shake helpers `fn_800943E8`/`fn_80094298` (save eye and interest at init) and `fn_8009436C`/`fn_8009421C` (write them back with a y
-     offset at the end of a 10-tick shake) are b014, b047, b070, b097, b111, b127, b148, b165, b166 (`grep -l fn_800943E8 src/effect`), and they are the modules with the PC symptoms (b047 and b111 black half;
+   * **Correlation:** the modules that read and restore the camera with the shake helpers `cam_get_eye`/`cam_get_interest` (save eye and interest at init) and `cam_set_eye`/`cam_set_interest` (write them back with a y
+     offset at the end of a 10-tick shake) are b014, b047, b070, b097, b111, b127, b148, b165, b166 (`grep -l cam_get_eye src/effect`), and they are the modules with the PC symptoms (b047 and b111 black half;
      b148 and b165 "camera left the monsters"; b097 here). b112 and b138 are not in the list. b049, b050, b113 (black half in earlier runs) are not in it either; they may have another camera path and were not run on the console.
-   * **Suspected cause (confirmed 2026-10-14, but in the harness, not the module; see below):** the saved eye or interest is wrong or stale on PC (`fn_800944B4(-1)` picks the camera by `g_cam_stack_depth`, `g_cur_model_cam` and `g_cur_cam_slot`, and the effect step runs inside
-     the draw pass from the end of `fn_8009C110`'s function, `fn_800A8D9C(-1, -1)`), so the write-back at the end of the shake puts the battle camera at a bad pose, and the battle keeps it until its next cut. Next step for the decomp lane: print
-     `fn_800944B4(-1)`, the saved eye and the camera's eye on PC at init, at shake start and at shake end for b111, and compare with the console camera at the same moment.
+   * **Suspected cause (confirmed 2026-10-14, but in the harness, not the module; see below):** the saved eye or interest is wrong or stale on PC (`cam_get_cobj(-1)` picks the camera by `g_cam_stack_depth`, `g_cur_model_cam` and `g_cur_cam_slot`, and the effect step runs inside
+     the draw pass from the end of `sys_scene_get`'s function, `effect_update(-1, -1)`), so the write-back at the end of the shake puts the battle camera at a bad pose, and the battle keeps it until its next cut. Next step for the decomp lane: print
+     `cam_get_cobj(-1)`, the saved eye and the camera's eye on PC at init, at shake start and at shake end for b111, and compare with the console camera at the same moment.
 3. **Arena 1 by day, long thin shadows: the game's own look, with one open detail.** The console draws thin long shadows of staffs and spears (lines several body lengths long: `dol_a1s1_zoom.png`, a
    thin line running left from the robot's shadow at dump 2403 and 2439) and compact shadows for bodies (dragon, mantis, robot). The PC shows the same (`pc_a1_zoom.png`: short body shadows at 2370, the same thin lines at 2490).
    The one PC shot with a long **wedge** (a black band about three body heights long from the purple mage towards the upper left at game frames 2490 and 2610, high wide camera, the mage far from the dragon and the mantis)
@@ -397,14 +397,14 @@ sides have different clocks and the frames do not line up). The other modules of
 
 ## Camera shake modules (2026-10-14): the "camera below the ground" was the gallery's mistake
 
-**Cause.** Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `fn_800943E8(-1, &w->shake.eye)` in `src/effect`; b127 does the same through its chain init but with slot 0, so it is not exposed)
-save the camera's eye and interest in their create call, shake the camera for a number of ticks from some frame on and write the saved pose back when the shake ends (`fn_8009436C`/`fn_8009421C` with slot -1). With slot -1
-the game's helper `fn_800944B4(-1)` picks "the camera in use": the HSD current camera while a camera is pushed, else the model camera while one plays, else `g_cur_cam_slot`. The game starts an effect inside the scene's
-update (`fn_8009C268`, inside main.c's `if (fn_80094460(0))`), where `g_cur_cam_slot` is 0, the 3D camera. The gallery (`port_fx_gallery.c`) started modules from the top of `port_run_game`'s frame, where the last frame's 2D
+**Cause.** Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `cam_get_eye(-1, &w->shake.eye)` in `src/effect`; b127 does the same through its chain init but with slot 0, so it is not exposed)
+save the camera's eye and interest in their create call, shake the camera for a number of ticks from some frame on and write the saved pose back when the shake ends (`cam_set_eye`/`cam_set_interest` with slot -1). With slot -1
+the game's helper `cam_get_cobj(-1)` picks "the camera in use": the HSD current camera while a camera is pushed, else the model camera while one plays, else `g_cur_cam_slot`. The game starts an effect inside the scene's
+update (`scene_update`, inside main.c's `if (cam_select(0))`), where `g_cur_cam_slot` is 0, the 3D camera. The gallery (`port_fx_gallery.c`) started modules from the top of `port_run_game`'s frame, where the last frame's 2D
 pass has left slot 1, the HUD camera, selected. So the camera-shake modules saved the HUD camera's pose (eye (0, 0, 0.1), interest (0, 0, 16384): the origin of the arena at ground level, looking along +z), and the write-back,
 which runs in the 3D pass (slot 0 current), put that pose on the 3D camera, with the shake's y offsets in between. The battle keeps a camera until its next cut, so **every module run after one of these in the gallery inherited
 the broken camera**: that explains the black or pale lower half of b049, b050, b112, b113, b138 (none of them is in the list), the first shot of b018, and the camera that "left the monsters" (b148, b165). The recovered C is
-right: b097's asm calls `fn_800943E8` at 0x18C in the `cmd >= 0` branch exactly as the C does, and the saved pose (`FxCamShake`, two `Vec`) has no pointers, so no 64-bit layout problem is involved.
+right: b097's asm calls `cam_get_eye` at 0x18C in the `cmd >= 0` branch exactly as the C does, and the saved pose (`FxCamShake`, two `Vec`) has no pointers, so no 64-bit layout problem is involved.
 
 **Evidence** (trace lines from a temporary `PORT_TRACE_CAM` print in `camera.c`, not committed). Gallery, seed 5, before the fix, b111 at game frame 3278: `GET eye slot -1 cobj S1 ... (stack 0, model -1, sel 1) vec (0.00 0.00 0.10)`,
 `GET interest ... vec (0.00 0.00 16384.00)`, then at the shake `SET eye slot -1 cobj S0 ... vec (0.00 -8.40 0.10)`. After the fix (3D camera selected at the start) the saved pose of the same modules is the battle camera's
@@ -417,11 +417,11 @@ b112, b113, b127, b138, b148, b160, b165, b166), game frames 2296 to 2488: the c
 attack in arena 1). The before/after sheets of the gallery (`PORT_FX_GALLERY_HUDCAM=1` against the default) and the natural rows are in `%LOCALAPPDATA%/Temp/ps/fbkcam_run/` (`ba1.png`, `ba2.png`, `ba3.png`, `nat1.png`,
 `nat2.png`; game content, not committed).
 
-**What the modules do to the camera (code facts).** The saved pose is the camera's at the module's *start*. If the battle moves the camera during the effect (its own timed moves, `fn_800B9698` -> `fn_80093C50`), the end of
+**What the modules do to the camera (code facts).** The saved pose is the camera's at the module's *start*. If the battle moves the camera during the effect (its own timed moves, `fn_800B9698` -> `cam_fx_start`), the end of
 the shake puts the camera back at the start pose (seen with b097 while a natural attack overlapped it in the gallery: the eye jumped back from (-120.9, 78.0, 83.8) to (-52.6, 38.9, 149.2)). The console runs the same code;
 the battle waits for the effect it started, so a natural attack does not move the camera meanwhile. Compared with the console only for b111.
 
-**Fixes (port side only, no decomp file touched).** (1) The gallery selects the 3D camera for the start call (`fn_80094460(CAM_SLOT_3D)`, then puts the previous slot back). (2) `fn_800A8BA8` prints the camera state in the
+**Fixes (port side only, no decomp file touched).** (1) The gallery selects the 3D camera for the start call (`cam_select(CAM_SLOT_3D)`, then puts the previous slot back). (2) `effect_start` prints the camera state in the
 `PORT_TRACE_EFFECTS` start line and warns once when an effect starts with another camera than the 3D one selected (not while a camera is pushed: the event script's draw pushes one). (3) Self test
 (`port_selftest_effects.c`, `test_camera_restore`): the nine listed modules run to their end with the 3D camera selected and neither camera's pose may differ afterwards; a negative check starts b111 with the HUD camera
 selected, ticks it in the 3D pass and requires that the 3D camera got the HUD camera's pose (so the check can fail). b160 is not in the run to the end: with no battle behind it `fx_cbolts_step`'s `(rand() >> 4) % n` has
@@ -430,15 +430,15 @@ but it is a divide that would crash the PC build if a bolt's ends ever coincided
 
 ## Immediate GX in the module self test (2026-10-14, effect run 12)
 
-The flare modules (b035, b048, b096, b151: `fx_flare_draw`) grab the screen into texture slot 3 unconditionally (`fx_quad_texture` mode 4: `fn_8009F260`,
-colour/alpha/Z state changes, `fn_8009FE20`'s full-screen prim, which `fn_800A0C3C` draws at once). Those are GX writes into Aurora's FIFO, not queued prims. In a
+The flare modules (b035, b048, b096, b151: `fx_flare_draw`) grab the screen into texture slot 3 unconditionally (`fx_quad_texture` mode 4: `efb_tex_capture`,
+colour/alpha/Z state changes, `gfx_fill_backdrop`'s full-screen prim, which `gfx_draw_prim` draws at once). Those are GX writes into Aurora's FIFO, not queued prims. In a
 battle they run inside the frame; `test_every_module` runs the modules before the first frame, so the commands piled up and Aurora's FIFO thread died at the
 first real frame (`Ignoring nested GX_CMD_CALL_DL`, `FATAL: unsupported primitive type 192`; found by skipping modules: every module with `fx_flare_draw` failed, b082 did
 not). The test now calls `port_fifo_discard()` after each module (nothing is published before the first frame, so Aurora allows it). The module bodies are fine in a
 real battle (gallery: b035, b048, b082, b096, b151 start and end, no crash).
 
 `fn_80097990` (draw a model slot into a screen copy) returns the texture it drew into; `fx_flare_draw` stores it in a 32-bit `GameTexBuf*` member, so the prelude
-redirects it (`port_fx_model_tex`) to hand out a texture handle like `fn_8008FC84` and `fn_8009786C` do. Without it the upper half of the pointer was lost.
+redirects it (`port_fx_model_tex`) to hand out a texture handle like `asset_get_image` and `fn_8009786C` do. Without it the upper half of the pointer was lost.
 
 ## The aim of the effects (2026-10-14): `fx_sqrtf` returned infinity (user report: Blue-Eyes White Dragon's beam)
 
@@ -491,20 +491,20 @@ Review sheets: `%LOCALAPPDATA%/Temp/ps/fbkbeam_review/` (game content, not commi
 Mods can now choose a monster's basic-attack module (`basic_effect`) and give its attack effects a skin (textures of the battle effect
 set replaced, colours tinted): `port/docs/mods.md`, "Mods, stage 3b". The pieces on this side:
 
-* `fn_800A8BA8` asks `port_fx_skin_effect_start` which battle monster the effect is for (the acting monster whose basic-attack or
+* `effect_start` asks `port_fx_skin_effect_start` which battle monster the effect is for (the acting monster whose basic-attack or
   special-attack module is the one starting) and makes the slot's skin current around the start call and every tick
-  (`port_fx_skin_enter`/`_leave`); `fn_800A8A7C` forgets it. The `PORT_TRACE_EFFECTS` start line names the monster and the skin.
+  (`port_fx_skin_enter`/`_leave`); `effect_slot_free` forgets it. The `PORT_TRACE_EFFECTS` start line names the monster and the skin.
 * The prelude's texture lookup (`port_fx_tex_lookup`) passes the game's descriptor through `port_fx_skin_texture`, which answers the
   skin's picture (a host-layout `TplDescriptor` over a GX RGBA8 image) for a replaced image; the handle table treats it like any other
   texture. Outside a skinned effect it returns the game's descriptor, so nothing changes.
-* `gxstate_host.c` tints the copy of every prim the module submits (`fn_800A0BE4`, `fn_800A0A5C`) and draws an immediate prim
-  (`fn_800A0C3C`) from a tinted copy, while a tinted skin is current.
+* `gxstate_host.c` tints the copy of every prim the module submits (`gfx_submit`, `gfx_submit_at`) and draws an immediate prim
+  (`gfx_draw_prim`) from a tinted copy, while a tinted skin is current.
 * The prelude also wraps `fn_800ACE40` (read an attachment point), `fn_800ACEB0` and `fn_80095844` (give a point a joint) and
   `fn_800ACDB8` (a target model's afterimage, whose two colours a skin tints). The first three only note what happened: with
   `PORT_TRACE_EFFECTS=1`, or whenever the module runs on a model it was not made for (a `basic_effect` choice, a new monster), one line per
   module, point and joint: `b067 sets attachment point 0 to joint 86 of monster 67`, `b172 asks for attachment point 0 (joint 1) and gets
-  none: ...`. The game's own functions already refuse a joint the model lacks (`fn_80095694` checks `joint_count`; the point stays
+  none: ...`. The game's own functions already refuse a joint the model lacks (`model_get_joint` checks `joint_count`; the point stays
   missing), so a module on a foreign model cannot crash through them. With the trace on, every module also lists the battle effect
   textures it uses (`b172 uses battle effect texture 45`).
 
-Self test: `port_selftest_fxskin.c` (pictures, the format and its refusals, install, keying, remap, tint through `fn_800A0BE4`).
+Self test: `port_selftest_fxskin.c` (pictures, the format and its refusals, install, keying, remap, tint through `gfx_submit`).

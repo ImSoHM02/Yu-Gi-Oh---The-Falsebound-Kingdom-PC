@@ -2,7 +2,7 @@
  * Effect skins (mods, stage 3b; port/docs/mods.md "Mods, stage 3b: effect skins").
  *
  * A skin changes how the attack effects of the monsters that use it look, with no code in the mod: it replaces textures of the
- * battle effect texture set (Texture/EFFECT.MRG, `fn_8008FC84(4, 0, n)`, the only textures the effect modules ask for) with
+ * battle effect texture set (Texture/EFFECT.MRG, `asset_get_image(4, 0, n)`, the only textures the effect modules ask for) with
  * pictures from the mod, and tints (multiplies, optionally hue-rotates) the colours of what the effect draws. It applies only
  * while an effect that a monster with the skin started is running: the effect loader (effect_module_host.c) decides the skin when
  * an effect starts in a slot and makes it current around every call of that slot's module; the texture lookup of the effect

@@ -58,17 +58,17 @@ static void test_dvd(void)
     port_dvd_pump(); /* the requests game_init queued */
     check(game_dvd.head == NULL, "loader queue empty after the first pump");
 
-    check(fn_80091BF4("sd_intr/SECTL.MRG") == 1, "fn_80091BF4: a file that is on the disc");
-    check(fn_80091BF4("nothing/here.bin") == 0, "fn_80091BF4: a file that is not");
+    check(dvd_file_exists("sd_intr/SECTL.MRG") == 1, "dvd_file_exists: a file that is on the disc");
+    check(dvd_file_exists("nothing/here.bin") == 0, "dvd_file_exists: a file that is not");
 
-    r_good = fn_80092884(0x40000000, "sd_intr/SECTL.MRG", NULL, -1, dvd_probe_cb, &good);
-    r_bad = fn_80092884(0x40000001, "nothing/here.bin", NULL, -1, dvd_probe_cb, &bad);
+    r_good = dvd_request_queue_simple(0x40000000, "sd_intr/SECTL.MRG", NULL, -1, dvd_probe_cb, &good);
+    r_bad = dvd_request_queue_simple(0x40000001, "nothing/here.bin", NULL, -1, dvd_probe_cb, &bad);
     buf = game_alloc(0x40);
     memset(buf, 0xEE, 0x40);
-    r_ranged = fn_80092740(0x40000002, 0, "sd_intr/SECTL.MRG", buf, 0x10, 0x20, dvd_probe_cb, &ranged);
+    r_ranged = dvd_request_queue(0x40000002, 0, "sd_intr/SECTL.MRG", buf, 0x10, 0x20, dvd_probe_cb, &ranged);
     check(r_good != NULL && r_bad != NULL && r_ranged != NULL, "requests are accepted");
     check(good.calls == 0 && bad.calls == 0 && ranged.calls == 0, "no callback runs inside the queueing call");
-    check(fn_80092488(4, 1) != NULL && fn_80092554() == 1, "category 4 request is pending (fn_80092488, fn_80092554)");
+    check(dvd_request_find(4, 1) != NULL && dvd_any_pending() == 1, "category 4 request is pending (dvd_request_find, dvd_any_pending)");
 
     check(port_dvd_pump() == 3, "pump serves the three requests");
     check(good.calls == 1 && good.ok == 1 && good.size > 0 && good.dest != NULL, "whole file: callback once, ok, size, allocated dest");
@@ -76,7 +76,7 @@ static void test_dvd(void)
     check(ranged.calls == 1 && ranged.ok == 1 && ranged.size == 0x10 && ranged.dest == buf, "range read: caller's buffer, size 0x10");
     /* The loader reads whole 32-byte units into the caller's buffer, so bytes 0x10..0x1F hold file data too. */
     check(buf[0x20] == 0xEE && buf[0x3F] == 0xEE, "range read: nothing past the 32-byte unit is touched");
-    check(game_dvd.head == NULL && fn_80092554() == 0, "queue empty after the pump");
+    check(game_dvd.head == NULL && dvd_any_pending() == 0, "queue empty after the pump");
 
     if (good.dest != NULL) {
         game_free(good.dest);
@@ -96,26 +96,26 @@ static void test_effects(void)
     int slot;
 
     g_port_effects_force_stub = 1; /* the stub's behaviour: module b005 may have C one day */
-    fn_800A95EC(0, 5);
-    check(fn_800A90AC(0, 5, 1, 0) == 1, "effect module load request is accepted");
-    check(fn_800A9700(0, 5, EFFECT_MODULE_LOADING) == NULL, "module is never in the LOADING state");
-    check(fn_800A9504(0, 5) != NULL, "module (0, 5) is available at once");
-    slot = fn_800A8BA8(0, 5, 0, 1, 2, on_end_cb, (void*)(intptr_t)1);
+    effect_module_unload(0, 5);
+    check(effect_module_load(0, 5, 1, 0) == 1, "effect module load request is accepted");
+    check(effect_module_search(0, 5, EFFECT_MODULE_LOADING) == NULL, "module is never in the LOADING state");
+    check(effect_module_find(0, 5) != NULL, "module (0, 5) is available at once");
+    slot = effect_start(0, 5, 0, 1, 2, on_end_cb, (void*)(intptr_t)1);
     check(slot == -1, "effect finishes inside the start call (slot -1)");
     check(on_end_calls == 1, "on_end callback ran once");
-    check(fn_800A87E4(-1, -1) == 0, "no slot is running afterwards");
-    check(fn_800A8BA8(1, 9, 0, 0, 0, NULL, NULL) == -1, "starting a module that was never loaded returns -1");
-    check(fn_800A93E0(-1, -1) >= 0 && fn_800A9700(0, 5, EFFECT_MODULE_IDLE) != NULL, "unused module goes IDLE (fn_800A93E0)");
-    fn_800A8D9C(-1, -1);
-    check(fn_800A95EC(0, 5) == 1 && fn_800A9504(0, 5) == NULL, "module can be unloaded");
+    check(effect_slots_status(-1, -1) == 0, "no slot is running afterwards");
+    check(effect_start(1, 9, 0, 0, 0, NULL, NULL) == -1, "starting a module that was never loaded returns -1");
+    check(effect_module_mark_idle(-1, -1) >= 0 && effect_module_search(0, 5, EFFECT_MODULE_IDLE) != NULL, "unused module goes IDLE (effect_module_mark_idle)");
+    effect_update(-1, -1);
+    check(effect_module_unload(0, 5) == 1 && effect_module_find(0, 5) == NULL, "module can be unloaded");
     g_port_effects_force_stub = 0;
 }
 
 /*
  * The prim buffer's 32-bit handles (gxstate.c under TARGET_PC, port/docs/prim-handles.md): the records of the
  * byte stream keep the console layout, links and texture slots round-trip, and the game's own submit calls
- * build an ordering table that a walk like fn_800A1940's visits in the console's order. A private ordering
- * table in the game's arena stands in for lbl_801BC08C; the frame loop rebuilds both before the next frame.
+ * build an ordering table that a walk like gfx_replay_ot's visits in the console's order. A private ordering
+ * table in the game's arena stands in for g_gfx_ot; the frame loop rebuilds both before the next frame.
  */
 static void test_prims(void)
 {
@@ -162,19 +162,19 @@ static void test_prims(void)
         t.q.hdr.flags = 0x807;
         t.q.hdr.tag = 0x48;
         t.q.hdr.count_m1 = 1;
-        check(fn_8009F914(&t.q.hdr, (GameTexBuf*)&dummy[2], 0) == 1, "fn_8009F914 accepts a texture");
-        check(gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[2] && (t.q.hdr.flags & 0x2000) == 0, "fn_8009F914: handle stored in the texture block (GfxPrimTex.tex)");
-        check(fn_8009F7DC(&t.q.hdr, (GameTexBuf*)&dummy[3], 0, 0, 0, 0, 0) == 1 && (t.q.hdr.flags & 0x2000) != 0 && gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[3],
-              "fn_8009F7DC: handle stored, bound flag set");
+        check(prim_set_tex_keep_mode(&t.q.hdr, (GameTexBuf*)&dummy[2], 0) == 1, "prim_set_tex_keep_mode accepts a texture");
+        check(gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[2] && (t.q.hdr.flags & 0x2000) == 0, "prim_set_tex_keep_mode: handle stored in the texture block (GfxPrimTex.tex)");
+        check(prim_set_tex(&t.q.hdr, (GameTexBuf*)&dummy[3], 0, 0, 0, 0, 0) == 1 && (t.q.hdr.flags & 0x2000) != 0 && gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[3],
+              "prim_set_tex: handle stored, bound flag set");
         gfx_tex_table_reset();
     }
 
     /* Queue three rectangles (ids in the colour word) and a command through the game's submit calls. */
-    fn_8008F7AC(buffer, buffer + 0xC0000);
-    fn_800A19A4(&ot, (GfxBucket*)table, 12);
+    game_cmdbuf_init(buffer, buffer + 0xC0000);
+    gfx_ot_init(&ot, (GfxBucket*)table, 12);
     for (i = 0; i < 3; i++) {
         static const u32 prio[3] = { 3, 9, 3 };
-        u8* before = fn_8008F79C();
+        u8* before = game_cmdbuf_get_cursor();
 
         memset(&q, 0, sizeof(q));
         q.hdr.flags = 7;
@@ -182,17 +182,17 @@ static void test_prims(void)
         q.hdr.count_m1 = 1;
         q.hdr.vtx_prog = 0x99B;
         q.color.r = (u8)(i + 1);
-        fn_800A0BE4(&q.hdr, &ot, prio[i]);
-        check(fn_8008F79C() == before + 0x30, "queued rectangle takes 0x30 bytes of the buffer");
+        gfx_submit(&q.hdr, &ot, prio[i]);
+        check(game_cmdbuf_get_cursor() == before + 0x30, "queued rectangle takes 0x30 bytes of the buffer");
     }
     {
-        u8* before = fn_8008F79C();
+        u8* before = game_cmdbuf_get_cursor();
 
-        fn_800A05A8(1, &ot, 5);
-        check(fn_8008F79C() == before + sizeof(GfxCmd), "queued command takes sizeof(GfxCmd) bytes of the buffer");
+        gfx_queue_color_update(1, &ot, 5);
+        check(game_cmdbuf_get_cursor() == before + sizeof(GfxCmd), "queued command takes sizeof(GfxCmd) bytes of the buffer");
         check(((GfxPrim*)before)->tag == sizeof(GfxCmd) && (((GfxPrim*)before)->flags & 0xF) == 9, "the command's copy carries its real size in the tag");
     }
-    /* The walk of fn_800A1940, collecting what it visits. */
+    /* The walk of gfx_replay_ot, collecting what it visits. */
     node = (GfxPrim*)(table + (((1 << ot.shift) - 1) << 3));
     do {
         next = node->next;
@@ -205,7 +205,7 @@ static void test_prims(void)
     } while (next != GFX_LINK_END);
     check(count == 3 && ids[0] == 2 && ids[1] == 3 && ids[2] == 1, "table walk: highest bucket first, newest first inside a bucket");
     check(cmds == 1, "table walk: the command is visited once");
-    fn_8008F7AC(buffer, buffer + 0xC0000);
+    game_cmdbuf_init(buffer, buffer + 0xC0000);
 }
 
 int port_selftest(void)

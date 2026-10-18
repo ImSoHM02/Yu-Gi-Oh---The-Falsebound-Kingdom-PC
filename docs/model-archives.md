@@ -15,9 +15,9 @@ copied; `CMakeLists.txt` drops `model.c` from `decomp_game`) with four names red
 
 | Call in `model.c` | Redirected to | What it does |
 |---|---|---|
-| `HSD_ArchiveParse` (in `fn_8009AF68`, the one caller on the whole disc path) | `port_HSD_ArchiveParse` | validates the header, converts the object graph of the public symbol `scene_data` (`SceneData`: models, camera, lights, fog) with `dat_open` + `dat_convert_root(T_SceneData)`, records the set, fills the slot's `HSD_Archive` (host-order header, data and top pointers) |
+| `HSD_ArchiveParse` (in `model_parse_archive`, the one caller on the whole disc path) | `port_HSD_ArchiveParse` | validates the header, converts the object graph of the public symbol `scene_data` (`SceneData`: models, camera, lights, fog) with `dat_open` + `dat_convert_root(T_SceneData)`, records the set, fills the slot's `HSD_Archive` (host-order header, data and top pointers) |
 | `HSD_ArchiveGetPublicAddress` | `port_HSD_ArchiveGetPublicAddress` | `"scene_data"` returns the converted root; no other symbol is described (a message says so) |
-| `game_free` | `port_model_game_free` | `fn_8009A2DC` frees the loader-allocated archive buffer with it; the set built from that buffer is marked dead there |
+| `game_free` | `port_model_game_free` | `model_release_resources` frees the loader-allocated archive buffer with it; the set built from that buffer is marked dead there |
 
 What the game gets: `m->scene_data` is a host `SceneData*` whose `models[i]->joint`, `anim`, `matanim`, `shapeanim`,
 `camera->cobj` and so on are host pointers to host-layout structs (scalars swapped once). Display lists, vertex arrays,
@@ -25,7 +25,7 @@ texels, palettes and keyframe streams are not touched: the converted structs poi
 loader read (`HSD_VtxDescList.vertex`, `HSD_PObj.display`, image data, `HSD_FObjDesc.ad`...), which is what Aurora
 takes. `HSD_JObjLoadJoint`, the animation attach and every HSD draw function run unchanged on the converted data.
 
-**The size check.** The original parse succeeded when `header.file_size == size`, where `fn_8009AF68` had clamped `size`
+**The size check.** The original parse succeeded when `header.file_size == size`, where `model_parse_archive` had clamped `size`
 to `*(u32*)file` (the archive's first word is its file size). On the host that word reads byte-swapped, so the clamp can
 cut the size to garbage. `port_HSD_ArchiveParse` takes the size from the header (big-endian read) and compares it with
 the size it was given only when that is not the clamped value (`file_size != *(u32*)src`), i.e. when it really is the
@@ -45,8 +45,8 @@ number of bytes that were read. Truncated archives still fail; the false failure
 * **After the conversion, `dat_trim`** frees the converter's bookkeeping (per-word type and address maps, memo,
   relocation table, ranges: about four times the archive's data size while it exists). What stays per archive: the
   structs and the table of vertex-array extents (`dat_blob_extent`).
-* **Release.** A set ends in one of three ways: (a) the game frees the loader-allocated buffer (`fn_8009A2DC` ->
-  `game_free`): marked dead, not freed at once, because `fn_8009A2DC` unrefs the joint tree right after and nothing may
+* **Release.** A set ends in one of three ways: (a) the game frees the loader-allocated buffer (`model_release_resources` ->
+  `game_free`): marked dead, not freed at once, because `model_release_resources` unrefs the joint tree right after and nothing may
   read freed data on the way; (b) a new archive is parsed into the same slot's `HSD_Archive` or into memory that overlaps
   the old buffer (the bundled loads reuse one block per slot, the scenery loads cut 20 archives out of one block): the
   old set is dead by definition; (c) dead sets are freed at the start of the next parse. So at most one set per slot plus
@@ -106,15 +106,15 @@ the 414 stage archives): the rest is unreachable residue, see `dat-generator.md`
 
 ## What this task found and fixed on the port side
 
-1. **`fn_8009FCE8` overran its stack record** (`gxstate_host.c`): the fade quad's local `GfxQuadPrim` is 0x40 bytes and the
-   texture block written after `fn_8009F69C` ends at 0x42 (tag 0x48). Harmless on the console (the frame has slack), a
+1. **`gfx_draw_main_tex_fullscreen` overran its stack record** (`gxstate_host.c`): the fade quad's local `GfxQuadPrim` is 0x40 bytes and the
+   texture block written after `prim_set_main_tex` ends at 0x42 (tag 0x48). Harmless on the console (the frame has slack), a
    `/GS` fail-fast on every fade quad on the host: pressing A on the hero select screen killed the process (exit
    0xC0000409, no exception, no abort). `crash_handler.c` now defines `__report_gsfailure` and names the culprit's frame; the unit
    `gxstate_host.c` (gxstate.c included with `GfxQuadPrim` renamed to a padded copy) fixed it at first; since the decomp pads the record under `TARGET_PC` (2026-10-08) the port no longer pads anything.
 2. **Prims whose vertex program does not emit their vertices** (`gxstate_host.c`): see "Decomp-side findings" 3. Such a prim
    was skipped and logged instead of aborting Aurora; type 7 (the rectangle) is never affected. After the decomp-side fix
    (halves in host order under `TARGET_PC`) the check is only a counter and a log (2026-10-08, "drawn anyway"): the three submission
-   functions (`fn_800A0C3C`, `fn_800A0A5C`, `fn_800A0BE4`) pass every prim on and the final summary line says how many had a bad program.
+   functions (`gfx_draw_prim`, `gfx_submit_at`, `gfx_submit`) pass every prim on and the final summary line says how many had a bad program.
 3. **Custom MObj classes**: redirected to `sizeof` here at first; `model.c` passes `sizeof` itself since 2026-10-08 and the redirect is gone.
 4. `crash_handler.c` also prints the data symbol an access violation touched (when the PDB has one), `PORT_TRACE_EVT=1`
    traces the event script player (script id, position, window texts), `--debug-models` cycles all 186 models through
@@ -168,23 +168,23 @@ same place.
    class and object sizes as literals. On 64-bit `sizeof(HSD_MObjInfo)` and `sizeof(ModelMObj)` are larger and
    `class.c:94-95` (`obj_size >= parent->obj_size`) fires on the first model load. Fix: `sizeof(HSD_MObjInfo)`,
    `sizeof(ModelMObj)` (identical code on the console). Fixed on the decomp side (2026-10-08); the redirect in `model_host.c` is gone.
-2. **`gxstate.c`, `fn_8009FCE8`** (`GfxQuadPrim q`): the prim is 0x44 bytes long with its texture block; the local is 0x40.
-   Pad it like `fn_8009FB84` (`struct { GfxQuadPrim q; u8 tail[0x10]; }`) under `TARGET_PC` (it would change the matched
+2. **`gxstate.c`, `gfx_draw_main_tex_fullscreen`** (`GfxQuadPrim q`): the prim is 0x44 bytes long with its texture block; the local is 0x40.
+   Pad it like `gfx_draw_screen_copy` (`struct { GfxQuadPrim q; u8 tail[0x10]; }`) under `TARGET_PC` (it would change the matched
    frame otherwise). Worked around in `gxstate_host.c`.
 3. **The 64-bit vertex program is split into two words in overlay structs.** `GfxPrim.vtx_prog` is a `u64`; the overlay
    structs that hand-built prims use declare it as `u32 unk8; u32 unkC;` (console order, high word first):
    `DrawQuad` (`gxstate.h`), the six `Hud*` structs of `unit_80026718.h`, `text.h:50-51`, `unit_800CCF1C.h:116-117`, the two
    local structs of `light.c` (lines 29, 45-46), and `q.unkC = 0x9B9B9B9B` in `unit_800060C8.c:6152`. On a little-endian host
    the halves are swapped, so the program is 0 in its low nibble and draws no vertex. Only prim types 0 to 6 read it
-   (the rectangle, type 7, does not): found with the trail effect (`fn_8002A048`, type 2, flags 0x802). `fn_800A2598`
+   (the rectangle, type 7, does not): found with the trail effect (`fn_8002A048`, type 2, flags 0x802). `math_prim_to_view`
    (`math.c`) reads the same program to find the vertex slots and returns 0 for such a prim, so it is not sent either.
    Fix: put the two members in host order under `TARGET_PC` (or declare a `u64`); the guard in `gxstate_host.c` then never fires.
-4. **`unit_800CFFBC.c`, `fn_800D34AC`**: `fn_80090918(g, 0, 0x1D4)` clears the console size of `EvtState`. On x64 the struct
+4. **`unit_800CFFBC.c`, `fn_800D34AC`**: `game_memset(g, 0, 0x1D4)` clears the console size of `EvtState`. On x64 the struct
    is 0x1F8 bytes (`ret[4]`, `pc`, `mark`, `arena` are pointers) and the clear covers offsets 0 to 0x1D3, so `no_shadow`
    (host offset 0x1D4, "the shadow pre-pass is skipped while set") keeps its value from the previous script, as does
    `mark` (never read). Use `sizeof(EvtState)` minus the trailing members that are assigned right after, or a type
    that has the same size on both. Other literal-size clears to audit for structs with pointers:
-   `fn_80090918(..., 0x...)` in `card_data.c`, `effect.c` (2), `fog.c`, `model.c`, `unit_8009C110.c`, `unit_800A2BA8.c`.
+   `game_memset(..., 0x...)` in `card_data.c`, `effect.c` (2), `fog.c`, `model.c`, `unit_8009C110.c`, `unit_800A2BA8.c`.
 5. Mission scripts, map files and the other big-endian data files (above, "Where it stops" 1).
 
 ## Shape animations (2026-10-09: the battle demo's "flickering floor")
@@ -231,14 +231,14 @@ any archive that has them, so the first run through a scene that uses one shows 
   and 14 also carry shape sets: the scenes that load them (`PORT_TRACE_MODEL=1` prints `shape sets` for each) did not come up in the
   title, the demo, the story to the first battle and its results.
 * The light and fog descriptions are converted (their animation lists are `untyped`) but nothing reads them.
-* The cross-fade tree `fn_800986C0` builds from the same `scene_data` is not tracked by the lifetime rules (a reload of a slot
+* The cross-fade tree `model_tick_anim` builds from the same `scene_data` is not tracked by the lifetime rules (a reload of a slot
   while a fade tree is alive would leave it pointing at freed structs).
 * Everything about HSD ID tables (`HSD_IDInsertToTable`) after an archive is freed.
 
 ## The game's IK and constraints on PC (2026-10-17)
 
-`port/src/port_selftest_ik.c` (part of `--selftest`) loads Dark Magician (MONSTER.MRG member 24) through `fn_8009B414`, plays
-every animation set one frame at a time the way a battle does (`fn_80098618`, `fn_800982DC`, `fn_80098130`) and sets the joint
+`port/src/port_selftest_ik.c` (part of `--selftest`) loads Dark Magician (MONSTER.MRG member 24) through `model_load`, plays
+every animation set one frame at a time the way a battle does (`model_select_anim`, `fn_800982DC`, `fn_80098130`) and sets the joint
 matrices up in `HSD_JObjDispAll`'s order. It checks that the six constrained IK targets land on their goals in every frame, that
 the staff (joint 88) stays in the hand in sets 0 and 2-4, and that in set 1 (which throws the staff along the hidden joint 144,
 `docs/game-engine.md` 2.2) joint 144 meets the hand's grip at both hand-overs (frames 0 and 107, within 0.002): that only holds

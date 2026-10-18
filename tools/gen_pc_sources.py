@@ -30,7 +30,7 @@ class Rule:
 
 
 # ---------------------------------------------------------------------------
-# src/game/math.c: fn_800A2598 transforms a vertex stream with paired-single
+# src/game/math.c: math_prim_to_view transforms a vertex stream with paired-single
 # asm blocks. The first block preloads the view matrix into f4..f9, the second
 # does one vertex: out = view * (x, y, z, 1) with ps_madd/ps_sum0.
 # ---------------------------------------------------------------------------

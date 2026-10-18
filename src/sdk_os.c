@@ -93,7 +93,7 @@ BOOL OSRestoreInterrupts(BOOL level)
 
 /*
  * The game starts two worker threads and never runs anything else in parallel.
- * dvd_file.c (priority 8, entry fn_8009230C) loops "service the DVD queue; OSSuspendThread(self) when
+ * dvd_file.c (priority 8, entry dvd_loader_thread) loops "service the DVD queue; OSSuspendThread(self) when
  * it is empty", and the main loop wakes it with OSResumeThread; thp.c (priority 9, entry fn_800CC614)
  * is the movie player thread (a state machine: each wake does one step, then suspends itself).
  *

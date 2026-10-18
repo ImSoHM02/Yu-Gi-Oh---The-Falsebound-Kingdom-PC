@@ -19,7 +19,7 @@
 
 /*
  * The modules draw by queueing prims into the game's command buffer and ordering table (arena + 0, arena + 0xC0000), which
- * the frame loop rewinds at the start of every frame (fn_800A1E80). Before the first frame they are not set up: do what
+ * the frame loop rewinds at the start of every frame (gfx_begin_frame). Before the first frame they are not set up: do what
  * the frame start does, so a draw in the test goes somewhere.
  */
 static HSD_CObj* saved_camera;
@@ -27,7 +27,7 @@ static HSD_CObj* saved_camera;
 /* The modules project through the current camera (HSD_CObjGetCurrent), which the scene sets up; use the game's camera 0. */
 static void set_test_camera(void)
 {
-    HSD_CObj* cam = fn_800944B4(0);
+    HSD_CObj* cam = cam_get_cobj(0);
 
     if (saved_camera == NULL) {
         saved_camera = HSD_CObjGetCurrent();
@@ -41,8 +41,8 @@ void port_fifo_discard(void); /* port_fifo_tap.cpp */
 
 static void rewind_prim_buffer(void)
 {
-    fn_8008F7AC(game_arena_base, game_arena_base + 0xC0000);
-    fn_800A19A4(fn_800A1998(), (GfxBucket*)(game_arena_base + 0xC0000), 12);
+    game_cmdbuf_init(game_arena_base, game_arena_base + 0xC0000);
+    gfx_ot_init(fn_800A1998(), (GfxBucket*)(game_arena_base + 0xC0000), 12);
     gfx_tex_table_reset();
 }
 
@@ -139,8 +139,8 @@ static void test_loader_fade(void)
 
     rewind_prim_buffer();
     set_test_camera();
-    check(fn_800A90AC(1, 310, 1, 0) == 1, "loader: module z310 loads");
-    slot = fn_800A8BA8(1, 310, 0, 0, 0, fade_on_end, (void*)(intptr_t)1);
+    check(effect_module_load(1, 310, 1, 0) == 1, "loader: module z310 loads");
+    slot = effect_start(1, 310, 0, 0, 0, fade_on_end, (void*)(intptr_t)1);
     check(slot >= 0 && slot < EFFECT_SLOT_COUNT, "loader: z310 starts in a slot (the fade does not finish by itself)");
     if (slot < 0) {
         return;
@@ -151,26 +151,26 @@ static void test_loader_fade(void)
     arena_before[1] = arena_view[1];
     check(((uintptr_t)work & 0x1F) == 0 && (uintptr_t)work + WORK_BYTES <= 0xFFFFFFFFu, "loader: the slot's work area is 32-byte aligned and below 4 GB");
     check(work[0] == 0 && work[1] == 0, "loader: the create call cleared the fade state in the arena work area");
-    check(fn_800A88F0(slot) == 1, "loader: the slot is running");
+    check(effect_slot_status(slot) == 1, "loader: the slot is running");
     for (i = 1; i <= 16; i++) {
-        fn_800A8D9C(-1, -1);
+        effect_update(-1, -1);
         if (work[1] != 8 * i) {
             alpha_ok = 0;
         }
     }
     check(alpha_ok, "loader: the fade's alpha rises by 8 per tick up to 0x80 (the module writes the slot's arena area)");
-    check(fn_800A8750(slot) == 16, "loader: 16 entry calls counted");
-    check(work[0] == 0 && fn_800A879C(slot) == 0, "loader: still fading in (phase 0, result 0)");
-    fn_800A8D9C(-1, -1);
+    check(effect_slot_age(slot) == 16, "loader: 16 entry calls counted");
+    check(work[0] == 0 && effect_slot_result(slot) == 0, "loader: still fading in (phase 0, result 0)");
+    effect_update(-1, -1);
     check(work[0] == 1 && work[1] == 0x80, "loader: one tick later the fade holds (phase 1)");
-    check(fn_800A879C(slot) == 1, "loader: the entry's result of that tick (1) is kept");
-    check(fn_800A8974(slot, 1) == 1 && fn_800A88F0(slot) == 5, "loader: a pause request is taken (running + pause bits)");
-    fn_800A8D9C(-1, -1);
-    check(fn_800A8750(slot) == 18, "loader: the paused slot still gets its entry call (cmd -2)");
+    check(effect_slot_result(slot) == 1, "loader: the entry's result of that tick (1) is kept");
+    check(effect_slot_set_pause(slot, 1) == 1 && effect_slot_status(slot) == 5, "loader: a pause request is taken (running + pause bits)");
+    effect_update(-1, -1);
+    check(effect_slot_age(slot) == 18, "loader: the paused slot still gets its entry call (cmd -2)");
     check(arena_view[0] == arena_before[0] && arena_view[1] == arena_before[1], "loader: the console's arena area of the slot was not touched");
-    check(fn_800A8A7C(slot) == 1 && fade_ended == 1, "loader: stopping the slot runs on_end once");
-    check(fn_800A87E4(1, 310) == 0 && fn_800A9700(1, 310, EFFECT_MODULE_IDLE) != NULL, "loader: no z310 slot is running and the module is idle");
-    check(fn_800A9498(1, 310) == 1 && fn_800A93E0(1, 310) == 1 && fn_800A95EC(1, 310) == 1, "loader: idle -> linked -> idle, and the module can be unloaded");
+    check(effect_slot_free(slot) == 1 && fade_ended == 1, "loader: stopping the slot runs on_end once");
+    check(effect_slots_status(1, 310) == 0 && effect_module_search(1, 310, EFFECT_MODULE_IDLE) != NULL, "loader: no z310 slot is running and the module is idle");
+    check(effect_module_revive(1, 310) == 1 && effect_module_mark_idle(1, 310) == 1 && effect_module_unload(1, 310) == 1, "loader: idle -> linked -> idle, and the module can be unloaded");
 }
 
 /* ---- every module, in a private work area ----------------------------------------------------------------------- */
@@ -200,7 +200,7 @@ static void cam_pose_read(CamPose* p)
     int s;
 
     for (s = 0; s < CAM_SLOT_COUNT; s++) {
-        HSD_CObj* c = fn_800944B4(s);
+        HSD_CObj* c = cam_get_cobj(s);
 
         if (c != NULL) {
             HSD_CObjGetEyePosition(c, &p->eye[s]);
@@ -216,8 +216,8 @@ static int cam_pose_same(const CamPose* a, const CamPose* b, int s)
 }
 
 /*
- * Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `fn_800943E8(-1, ...)` in src/effect) read the camera in
- * use when they start (fn_800943E8 and fn_80094298 with slot -1: the HSD current camera, or the model camera, or the selected
+ * Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `cam_get_eye(-1, ...)` in src/effect) read the camera in
+ * use when they start (cam_get_eye and cam_get_interest with slot -1: the HSD current camera, or the model camera, or the selected
  * slot), shake it for a while and write the pose back when the shake ends. Inside a scene's update the selected slot is 0, the 3D
  * camera, as main.c selects it before the update; with the HUD camera (slot 1) selected they would save the HUD camera's pose and
  * put it on the 3D camera (the camera "below the ground" of the first gallery runs). With the 3D camera selected, a finished
@@ -245,10 +245,10 @@ static void test_camera_restore(unsigned char* area)
         }
         memset(area, CANARY, WORK_BYTES + GUARD_BYTES);
         rewind_prim_buffer();
-        fn_80094460(CAM_SLOT_3D);
+        cam_select(CAM_SLOT_3D);
         cam_pose_read(&before);
-        fn_800A86B4(0);
-        fn_800A8694(0);
+        effect_set_arg_b(0);
+        effect_set_arg_c(0);
         m->prolog();
         result = m->entry(area, 0);
         for (t = 0; t < 400 && result != EFFECT_RESULT_DONE; t++) {
@@ -289,14 +289,14 @@ static void test_camera_restore(unsigned char* area)
 
             memset(area, CANARY, WORK_BYTES + GUARD_BYTES);
             rewind_prim_buffer();
-            fn_80094460(CAM_SLOT_3D);
+            cam_select(CAM_SLOT_3D);
             cam_pose_read(&before);
-            fn_80094460(CAM_SLOT_HUD);
-            fn_800A86B4(0);
-            fn_800A8694(0);
+            cam_select(CAM_SLOT_HUD);
+            effect_set_arg_b(0);
+            effect_set_arg_c(0);
             m->prolog();
             result = m->entry(area, 0);
-            fn_80094460(CAM_SLOT_3D);
+            cam_select(CAM_SLOT_3D);
             for (t = 0; t < 400 && result != EFFECT_RESULT_DONE; t++) {
                 rewind_prim_buffer();
                 result = m->entry(area, EFFECT_CMD_TICK);
@@ -305,8 +305,8 @@ static void test_camera_restore(unsigned char* area)
             cam_pose_read(&after);
             check(!cam_pose_same(&before, &after, CAM_SLOT_3D) && after.eye[CAM_SLOT_3D].z == before.eye[CAM_SLOT_HUD].z,
                   "camera: a shake module created with the HUD camera selected puts the HUD camera's pose on the 3D camera (the old gallery's mistake)");
-            HSD_CObjSetEyePosition(fn_800944B4(CAM_SLOT_3D), &before.eye[CAM_SLOT_3D]);
-            HSD_CObjSetInterest(fn_800944B4(CAM_SLOT_3D), &before.interest[CAM_SLOT_3D]);
+            HSD_CObjSetEyePosition(cam_get_cobj(CAM_SLOT_3D), &before.eye[CAM_SLOT_3D]);
+            HSD_CObjSetInterest(cam_get_cobj(CAM_SLOT_3D), &before.interest[CAM_SLOT_3D]);
         }
     }
     g_cur_cam_slot = prev_slot; /* the selftest runs before the first frame, which selects its own camera */
@@ -325,9 +325,9 @@ static void test_every_module(void)
     }
     /* The battle loads the effect texture file (Texture/4_battle/battle_effect.tpl, asset kind 4) before any effect runs; a
      * module whose textures are missing returns early from its create call and ticks over an unset work area. */
-    fn_8009005C(4, 0, 0);
+    asset_load(4, 0, 0);
     port_dvd_pump();
-    check(fn_8008FC84(4, 0, 5) != NULL && fn_8008FC84(4, 0, 0x2B) != NULL, "the battle effect textures are loaded for the test");
+    check(asset_get_image(4, 0, 5) != NULL && asset_get_image(4, 0, 0x2B) != NULL, "the battle effect textures are loaded for the test");
     for (i = 0; i < port_effect_module_count; i++) {
         const PortEffectModule* m = &port_effect_module_table[i];
         int touched, end_touched;
@@ -337,8 +337,8 @@ static void test_every_module(void)
         memset(area, CANARY, WORK_BYTES + GUARD_BYTES);
         rewind_prim_buffer();
         set_test_camera();
-        fn_800A86B4(0);
-        fn_800A8694(0);
+        effect_set_arg_b(0);
+        effect_set_arg_c(0);
         m->prolog();
         result = m->entry(area, 0); /* create: the argument is the effect variant */
         for (t = 0; t < 12 && result != EFFECT_RESULT_DONE; t++) {
@@ -373,7 +373,7 @@ static void test_every_module(void)
     if (saved_camera != NULL) {
         HSD_CObjSetCurrent(saved_camera);
     }
-    fn_8008FD14(4, 0);
+    asset_release(4, 0);
     printf("[selftest] %d modules use a trailing sub-area beyond their typed work struct; the highest byte any module touched is "
            "0x%X (%s) of 0x8000\n", beyond_struct, worst, worst_name);
     check(ran == port_effect_module_count, "every module in C was created, ticked 12 times and stopped without a crash");

@@ -3,9 +3,9 @@
  * functions, so that a screenshot shows the prim system (gxstate.c) working even when the scene itself draws
  * nothing visible yet (the title scene's fade overlay is black on black).
  *
- *   direct   built on the stack and drawn at once by fn_800A0C3C, the way the HUD helpers do it
- *   queued   copied into the prim buffer and linked into the ordering table by fn_800A0BE4, drawn by the
- *            table walk (fn_800A1A44(1)); this exercises the 32-bit link handles, the bucket priorities and
+ *   direct   built on the stack and drawn at once by gfx_draw_prim, the way the HUD helpers do it
+ *   queued   copied into the prim buffer and linked into the ordering table by gfx_submit, drawn by the
+ *            table walk (gfx_end_frame(1)); this exercises the 32-bit link handles, the bucket priorities and
  *            the type-9 command record (port/docs/prim-handles.md)
  *
  * Layout on the 640 x 480 HUD plane (origin at the centre): a red and a half transparent green rectangle
@@ -23,7 +23,7 @@
 
 static void init_rect(GfxRectPrim* q, int blend, GXColor color, f32 x0, f32 y0, f32 x1, f32 y1)
 {
-    f32 z = fn_80093064(0);
+    f32 z = cam_hud_depth(0);
 
     q->hdr.flags = 7; /* type 7: axis-aligned rectangle, untextured, one colour */
     q->hdr.tag = 0x30;
@@ -31,8 +31,8 @@ static void init_rect(GfxRectPrim* q, int blend, GXColor color, f32 x0, f32 y0, 
     q->hdr.tex_layers = 0;
     q->hdr.vtx_prog = 0x99B;
     q->hdr.next = GFX_LINK_NULL;
-    fn_8009FA6C(&q->hdr, blend);
-    fn_8009FAD4(&q->hdr, 2);
+    prim_set_blend_mode(&q->hdr, blend);
+    prim_set_mtx(&q->hdr, 2);
     q->color = color;
     q->p0.x = x0;
     q->p0.y = y0;
@@ -53,13 +53,13 @@ void port_debug_prims_hud(void)
     GXColor yellow = { 0xFF, 0xE0, 0x30, 0xFF };
 
     init_rect(&q, 4, red, -280.0f, -200.0f, -80.0f, -60.0f);
-    fn_800A0C3C(&q.hdr);
+    gfx_draw_prim(&q.hdr);
     init_rect(&q, 0, green, -200.0f, -130.0f, 0.0f, 10.0f);
-    fn_800A0C3C(&q.hdr);
+    gfx_draw_prim(&q.hdr);
 
     init_rect(&q, 4, yellow, 80.0f, -150.0f, 280.0f, 10.0f);
-    fn_800A0BE4(&q.hdr, ot, 10);
-    fn_800A05A8(1, ot, 7); /* type-9 command: GXSetColorUpdate(1), harmless */
+    gfx_submit(&q.hdr, ot, 10);
+    gfx_queue_color_update(1, ot, 7); /* type-9 command: GXSetColorUpdate(1), harmless */
     init_rect(&q, 4, blue, 40.0f, -190.0f, 240.0f, -30.0f);
-    fn_800A0BE4(&q.hdr, ot, 5);
+    gfx_submit(&q.hdr, ot, 5);
 }

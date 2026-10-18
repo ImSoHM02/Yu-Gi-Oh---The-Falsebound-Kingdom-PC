@@ -159,7 +159,7 @@ def cmd_movie(d: Disc, out: Path):
 def cmd_texture(d: Disc, out: Path):
     """Texture/SYSTEM.MRG with the texels of its member 5 (the title scene's pictures) zeroed: a same-size whole-file override."""
     data = bytearray(d.read("Texture/SYSTEM.MRG"))
-    start, end = 0x80CE0, 0xF3520   # member 5 (title.tpl), asset_path.c lbl_8018ADE0
+    start, end = 0x80CE0, 0xF3520   # member 5 (title.tpl), asset_path.c asset_system_offsets
     for i in range(start + 0x1000, end):   # the TPL's headers are at the start of the member; everything after is texels
         data[i] = 0
     mod = out / "texture"

@@ -107,7 +107,7 @@ observable: shared arrays are aliased by whichever pointer reaches them first).
 
 * `dat_open_flat(file, size)` + `dat_convert_root(ctx, &T_TplPalette, 0)`: every non-zero pointer field of a
   flat file is an offset from the start of the file. The TPLs on the disc have `unpacked == 0` in every
-  image header; the game's own relocation in `asset_path.c` (`fn_8008FDBC`) must not run on converted
+  image header; the game's own relocation in `asset_path.c` (`tpl_unpack`) must not run on converted
   data (it adds the file base to the host pointers): the port's asset loader replaces it.
 * `dat_blob_extent(p)`: length of the vertex array that starts at `p`, from the converter's record of every
   `DAT_EXTENT` blob. `port_GXSetArray` (`src/compat.c`) passes it to Aurora with `le = false` (the arrays

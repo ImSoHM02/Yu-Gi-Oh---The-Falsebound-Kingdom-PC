@@ -10,7 +10,7 @@
 #include <dolphin/pad.h>
 
 /*
- * pad.c:fn_80092DC8 calls PADClamp(&status) on ONE PADStatus local. The SDK's PADClamp clamps all four
+ * pad.c:game_pad_adjust_sticks calls PADClamp(&status) on ONE PADStatus local. The SDK's PADClamp clamps all four
  * channels (Aurora's does: it reads and writes status[0..3]), so on the host it writes 48 bytes past a 16-byte
  * local: the stack cookie check kills the process whenever the stack garbage behind it looks like a valid
  * channel (err == 0), which makes the failure intermittent. This clamps one entry through a four-entry scratch

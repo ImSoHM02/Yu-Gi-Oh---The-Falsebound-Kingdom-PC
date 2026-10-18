@@ -362,8 +362,8 @@ static void draw_snapshot_quad(void)
     q.unk8 = 0;
     q.unk4 = 0;
     q.flags |= 0x40000;
-    fn_8009F69C((GfxPrim*)&q, 0);
-    fn_8009FAD4((GfxPrim*)&q, 2);
+    prim_set_main_tex((GfxPrim*)&q, 0);
+    prim_set_mtx((GfxPrim*)&q, 2);
     q.tex0 = snapshot_tex0;
     q.x0 = -320.0f;
     q.y0 = -240.0f;
@@ -372,11 +372,11 @@ static void draw_snapshot_quad(void)
     q.x1 = 320.0f;
     q.y1 = 240.0f;
     q.z1 = 633.0f;
-    fn_800A0C3C((GfxPrim*)&q);
+    gfx_draw_prim((GfxPrim*)&q);
 }
 
 /*
- * fn_800A1A44(flush): walk the prims queued in an ordering table and draw them, then reset the pass
+ * gfx_end_frame(flush): walk the prims queued in an ordering table and draw them, then reset the pass
  * (fn_800A1A78). The prim buffer of gxstate.c keeps 32-bit handles in its byte stream on the host
  * (port/docs/prim-handles.md), so the walk is safe. Diagnostic mode --skip-prim-flush draws nothing but
  * still resets the pass, so the game logic, the loader and the pacing can be observed without a renderer.
@@ -393,7 +393,7 @@ static void flush_pass(int pass)
         fn_800A1A78();
         return;
     }
-    fn_800A1A44(pass);
+    gfx_end_frame(pass);
 }
 
 /* Host events. Returns 0 once the window was closed. Aurora's pause (focus loss) is tracked in g_suspended. The frame
@@ -468,7 +468,7 @@ int port_run_game(const PortRunOptions* opt)
          * game's GX state reaches Aurora even while no prim is drawn. */
         GXColor c = { 0x00, 0x28, 0x70, 0xFF };
 
-        fn_8008F74C(&c);
+        game_set_clear_color(&c);
     }
     t_start = port_clock_ns();
     t_last_log = t_start;
@@ -514,7 +514,7 @@ int port_run_game(const PortRunOptions* opt)
         }
         /* Hold-to-fast-forward (port_fastfwd.h): while the key is down, only the last tick of each group of ff.speed is shown. Not while
          * a movie plays (its sound and picture are timed by the host) or on the pause and disc error screens. */
-        ff_mode = port_ff_tick_begin((lbl_801D1078[0] != 0 && fn_800CB738() >= 0) || disc_error || fn_8009D7F4() != 0);
+        ff_mode = port_ff_tick_begin((lbl_801D1078[0] != 0 && fn_800CB738() >= 0) || disc_error || sys_paused_get() != 0);
         port_framegen_set_ff((int)ff_mode);
         /* A frame rate above 30: the tick's commands are held back and presented later, in more than one frame; Aurora's frame
          * is started by the presents (port_framegen.c). At 30 Hz the tick draws live exactly as it always did. */
@@ -548,152 +548,152 @@ int port_run_game(const PortRunOptions* opt)
         port_fx_gallery_frame(game_frame, g_sys.cur_scene); /* PORT_FX_GALLERY: runs the effect modules one by one in a battle */
 
         TRACE0("frame begun");
-        disc = fn_8009E018();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */
-        paused = fn_8009D7F4(); /* SYSFLAG_PAUSED */
+        disc = disc_status_map();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */
+        paused = sys_paused_get(); /* SYSFLAG_PAUSED */
         start_retrace = VIGetRetraceCount();
 
         /* Soft reset, unless the memory card screen is busy writing. */
-        if (fn_80092FC0()) {
+        if (game_pad_update()) {
             int do_reset = 1;
-            if (fn_8009E25C() && fn_800D380C()) {
+            if (sys_save_busy() && save_is_busy()) {
                 do_reset = 0;
             }
             if (do_reset) {
                 int no_disc = DVDCheckDisk() == 0;
-                fn_8008F5A8();
+                game_shutdown();
                 OSResetSystem(no_disc, 0, 0);
             }
         }
-        fn_8009D9A4();
-        port_dvd_pump(); /* the original's fn_800923C0: resume the loader thread */
+        dbg_nop3();
+        port_dvd_pump(); /* the original's dvd_loader_tick: resume the loader thread */
 
     again:
         if (disc_error) {
             /* Disc error screen: no game logic, the scene is not drawn. */
             plain_frame = 0;
-            fn_8009E150();
+            frame_begin();
             if (disc < 0 || disc == 1) {
-                fn_800CA3C4();
+                snd_resume();
                 disc_error = 0;
                 goto again;
             }
-            if (fn_80094460(1)) {
-                fn_800A1E80(0);
+            if (cam_select(1)) {
+                gfx_begin_frame(0);
                 port_display_set_pass(PORT_PASS_HUD);
-                if (snapshot_valid && fn_8009F6CC()) {
+                if (snapshot_valid && tex_slot_main_get()) {
                     draw_snapshot_quad();
                 }
-                fn_8009DD88(disc);
+                disc_error_draw(disc);
                 flush_pass(0);
-                fn_80094440();
+                cam_end_current();
                 port_display_set_pass(PORT_PASS_NONE);
             }
         } else if (paused) {
             /* Pause screen: START unpauses. */
             plain_frame = 0;
-            fn_8009E150();
+            frame_begin();
             if (disc >= 0 && disc != 1) {
-                fn_800CA43C();
-                fn_8009D854(1);
+                snd_pause();
+                sys_disc_error_set(1);
                 disc_error = 1;
                 goto again;
             }
-            if (fn_80092C84(0, PAD_Q_TRIGGER, HSD_PAD_START)) {
-                fn_8009D814(0);
+            if (game_pad_query(0, PAD_Q_TRIGGER, HSD_PAD_START)) {
+                sys_paused_set(0);
             }
-            if (fn_80094460(1)) {
-                fn_800A1E80(0);
+            if (cam_select(1)) {
+                gfx_begin_frame(0);
                 port_display_set_pass(PORT_PASS_HUD);
-                if (snapshot_valid && fn_8009F6CC()) {
+                if (snapshot_valid && tex_slot_main_get()) {
                     draw_snapshot_quad();
                 }
-                fn_8009DB5C();
+                pause_overlay_draw();
                 flush_pass(0);
-                fn_80094440();
+                cam_end_current();
                 port_display_set_pass(PORT_PASS_NONE);
             }
         } else {
             /* Normal frame: one logic tick, then the 3D passes, then the HUD pass. */
             if (disc >= 0 && disc != 1) {
-                fn_800CA43C();
-                fn_8009D854(1);
+                snd_pause();
+                sys_disc_error_set(1);
                 disc_error = 1;
-            } else if (fn_80094460(0)) {
+            } else if (cam_select(0)) {
                 port_mouse_game_hover(game_frame); /* menus that follow the pointer: the item under it is selected before the scene reads it */
-                fn_8009C268(); /* scene update */
+                scene_update(); /* scene update */
                 gx_sync(game_frame, "scene update");
             }
-            fn_8009E150();
-            if (fn_80094460(0)) {
-                fn_8009360C();
-                fn_800A3740(-1);
-                fn_800A1E80(1);
+            frame_begin();
+            if (cam_select(0)) {
+                cam_update_model_cam();
+                light_begin(-1);
+                gfx_begin_frame(1);
                 port_display_set_pass(PORT_PASS_SCENE3D);
-                fn_8009C72C(); /* scene 3D pass */
+                scene_draw_3d(); /* scene 3D pass */
                 if (opt->debug_models) {
                     port_debug_models_3d();
                 }
                 flush_pass(1);
                 gx_sync(game_frame, "scene 3D pass");
-                fn_800A1E80(0);
+                gfx_begin_frame(0);
                 port_display_set_pass(PORT_PASS_SCENE3D_LATE);
-                fn_8009C6E0();
-                gx_sync(game_frame, "fn_8009C6E0");
+                scene_draw_3d_hudcam();
+                gx_sync(game_frame, "scene_draw_3d_hudcam");
                 flush_pass(0);
-                fn_800A36B0(-1);
-                fn_80094440();
+                light_end(-1);
+                cam_end_current();
                 port_display_set_pass(PORT_PASS_NONE);
             }
-            if (fn_80094460(1)) {
-                fn_800A1E80(0);
+            if (cam_select(1)) {
+                gfx_begin_frame(0);
                 port_display_set_pass(PORT_PASS_HUD);
                 if (trace_evt()) {
                     trace_event_script(game_frame);
                 }
-                fn_8009C598(); /* scene 2D / HUD pass */
+                scene_draw_hud(); /* scene 2D / HUD pass */
                 gx_sync(game_frame, "scene HUD pass");
                 if (opt->debug_prims) {
                     port_debug_prims_hud(); /* diagnostic rectangles, before the fade overlay (direct ones end up under it) */
                 }
-                if (fn_8009E1A8()) {
-                    fn_8009FB84(0, 0.0f, 0.5f);
+                if (dbg_rect_enabled()) {
+                    gfx_draw_screen_copy(0, 0.0f, 0.5f);
                 }
                 if (snapshot_valid) {
-                    int level = fn_8009E1E8();
+                    int level = dbg_overlay_get();
                     if (level > 0) {
                         GXColor color = overlay_color_for(level);
 
-                        fn_8009FCE8(0, &color);
+                        gfx_draw_main_tex_fullscreen(0, &color);
                     }
                 }
-                fn_80094E50();
-                gx_sync(game_frame, "fn_80094E50");
+                fade_draw();
+                gx_sync(game_frame, "fade_draw");
                 if (!skip_prim_flush && !skip_text) {
-                    fn_8009D9A8(); /* fade text ("now loading"): needs the system font texture, which is a TPL */
+                    fade_screen_text(); /* fade text ("now loading"): needs the system font texture, which is a TPL */
                     gx_sync(game_frame, "fade text");
                 }
                 flush_pass(opt->debug_prims ? 1 : 0); /* --debug-prims: also walk the ordering table (queued test prims) */
                 gx_sync(game_frame, "HUD flush");
-                fn_80094440();
+                cam_end_current();
                 port_display_set_pass(PORT_PASS_NONE);
             }
             /* Capture the finished frame for the pause / disc error screens. */
-            /* fn_8009D874 (SYSFLAG_STEP) is set from boot on and keeps a snapshot of every frame; fn_8009D834 is the request of the moment (the
+            /* sys_step_get (SYSFLAG_STEP) is set from boot on and keeps a snapshot of every frame; sys_disc_error_get is the request of the moment (the
              * pause screen was just opened, or a disc error): only that one needs this very tick to be shown when the tick is a silent one. */
-            snapshot_req = fn_8009D834();
-            if (fn_8009D874() || snapshot_req) {
-                snapshot_valid = fn_8009F6DC(0, 1);
-                fn_8009D854(0);
+            snapshot_req = sys_disc_error_get();
+            if (sys_step_get() || snapshot_req) {
+                snapshot_valid = tex_slot_main_capture(0, 1);
+                sys_disc_error_set(0);
             } else {
                 snapshot_valid = 0;
             }
         }
 
         /* End of frame: finish the XFB copy and present, then wait for the retraces. */
-        fn_8009E130();
-        fn_8009D9A0();
+        frame_end_hsd();
+        dbg_nop2();
         TRACE0("before XFB copy");
-        fn_8009E100();
+        frame_end_xfb();
         gx_sync(game_frame, "XFB copy");
         TRACE0("before end_frame");
         if (held && ff_mode == PORT_FF_SILENT) {
@@ -732,12 +732,12 @@ int port_run_game(const PortRunOptions* opt)
         }
         TRACE0("after end_frame");
         port_ff_tick_end(ff_mode, ff_mode == PORT_FF_SILENT ? ff_shown : 1);
-        fn_8009D99C();
-        elapsed = fn_8009E094(start_retrace);
+        dbg_nop1();
+        elapsed = vi_wait_frame(start_retrace);
         port_framegen_wait_arm(0);
-        fn_8009D924(fn_8009D8B4() ? 0 : elapsed);
-        fn_8009D8D4(fn_8009D8F4());
-        fn_8009D948();
+        sys_frame_retraces_set(sys_lockstep_get() ? 0 : elapsed);
+        sys_lockstep_set(sys_flag80_get());
+        sys_frame_count_inc();
         game_frame++;
 
         if (opt->log_every > 0 && game_frame % opt->log_every == 0) {
@@ -750,7 +750,7 @@ int port_run_game(const PortRunOptions* opt)
                    "dvd queue %s\n",
                    game_frame, g_sys.cur_scene, g_sys.stack_depth, (unsigned)VIGetRetraceCount(),
                    (double)(now - t_last_log) * 1e-6 / (double)opt->log_every, g_sys.fade_state, g_sys.fade_level,
-                   g_sys.started, lbl_801C1060.active, lbl_801C1060.loaded, lbl_801C1060.ready,
+                   g_sys.started, snd_if.active, snd_if.loaded, snd_if.ready,
                    (unsigned)port_ax_frame_count(), (unsigned)port_ax_running_voices(),
                    (unsigned)port_snd_driver_voices(), (unsigned)port_ax_parked_voices(), (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), port_snd_dvd_read_ms_max(),
                    audio_line, lbl_801D1078[0], lbl_801D1078[0] != 0 ? fn_800CB738() : -1,
