@@ -271,10 +271,12 @@ static TplPalette* port_font_table(void)
     static TplPalette* font;
 
     if (font == NULL) {
-        uint8_t* src = port_doldata_font(); /* the disc's font when its main.dol was changed (checked to convert), else the built-in one */
+        uint8_t* src;
         size_t need;
         void* arena;
 
+        port_doldata_init();
+        src = port_doldata_font(); /* the disc's font when its main.dol was changed (checked to convert), else the built-in one */
         if (src == NULL) {
             src = lbl_80148EBC;
         }
