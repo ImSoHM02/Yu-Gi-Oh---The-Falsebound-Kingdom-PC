@@ -35,7 +35,8 @@
  *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; port/docs/effects.md).
  *   --mods-dir <dir>     folder of mods instead of 'mods' next to the executable (mods.dir, PORT_MODS_DIR; port/docs/mods.md).
  *   --dump-data <dir>    write the game's data tables and text bank as TOML files in the format of a data mod (port/docs/mods.md,
- *                        "Stage 2"), then exit. No disc, no window.
+ *                        "Stage 2"), then exit. No window; with --disc <image>, the tables and text of that image's main.dol
+ *                        (port/docs/dol-data.md), else the built-in ones.
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
  *   --mouse, --no-mouse  the experimental mouse on / off for the run (mouse.enabled, off by default; PORT_MOUSE=1 / 0;
  *                        port/docs/mouse.md).
@@ -140,8 +141,22 @@ int main(int argc, char* argv[])
     }
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--dump-data") == 0) {
-            int n = port_moddata_dump_dir(argv[i + 1]); /* the tables and the text bank, no disc and no window */
+            int j, n, opened = 0;
 
+            /* the tables and the text bank, no window; with --disc, those of the image's main.dol (port/docs/dol-data.md) */
+            for (j = 1; j + 1 < argc; j++) {
+                if (strcmp(argv[j], "--disc") == 0) {
+                    if (!aurora_dvd_open(argv[j + 1])) {
+                        fprintf(stderr, "Cannot open the game disc image: %s\n", argv[j + 1]);
+                        return 1;
+                    }
+                    opened = 1;
+                }
+            }
+            n = port_moddata_dump_dir(argv[i + 1]);
+            if (opened) {
+                aurora_dvd_close();
+            }
             printf("[mods] wrote %d file(s) to %s\n", n, argv[i + 1]);
             return n > 0 ? 0 : 1;
         }

@@ -23,8 +23,10 @@
 #include <string.h>
 
 #include <game/card.h>
+#include <game/marshal.h>
 #include <game/scene_def.h>
 
+#include "port_dol_data.h"
 #include "port_events.h"
 #include "port_fx_skin.h"
 #include "port_monsters.h"
@@ -59,6 +61,82 @@ SkillDef lbl_801788BE[SKILL_COUNT];
 const char* lbl_80178C14[SKILL_COUNT];
 u16 lbl_80179092[MONSTER_CAP + 1];
 
+/*
+ * The mission tables of card_data.c (card_data_missions.inc). The game reaches the missions only through the pointer table
+ * lbl_8018C380 (.data, writable), so the port points it at its own copy of the 53 missions (the three stories one after the other, as
+ * in the DOL); the compiled arrays stay the built-in originals. The start units and the debug duels are read by name, so card_data.c
+ * defines them without `const` on PC (CARD_DATA_RW): they are the live tables, and the built-in originals are saved here before the
+ * first reset changes them.
+ *
+ * BattleSetup is declared in card_data.h, whose declarations of the tables defined in this file are `const`; a copy of its layout (0x13
+ * bytes, pointer-free) is used here instead.
+ */
+typedef struct PortBattleSetup {
+    u8 scene_arg;
+    u8 variant;
+    UnitSetup foe;
+} PortBattleSetup;
+GAME_STATIC_ASSERT(assert_sizeof_PortBattleSetup, sizeof(PortBattleSetup) == 0x13);
+
+#define MISSION_TOTAL (22 + 21 + 10)
+extern const MissionDef lbl_80159118[22];
+extern const MissionDef lbl_80159D4C[21];
+extern const MissionDef lbl_8015A8F4[10];
+extern const MissionDef* lbl_8018C380[3];
+extern UnitSetup lbl_8015B000[3][10];
+extern PortBattleSetup lbl_8015AE80[2][10];
+
+static const int k_mission_rows[3] = { 22, 21, 10 };
+static const int k_mission_first[3] = { 0, 22, 43 };
+MissionDef port_missions[MISSION_TOTAL];
+static MissionDef g_rom_missions[MISSION_TOTAL];
+static UnitSetup g_rom_start_units[3][10];
+static PortBattleSetup g_rom_debug_duels[2][10];
+static int g_rom_saved;
+
+static void save_builtin(void)
+{
+    if (g_rom_saved) {
+        return;
+    }
+    memcpy(&g_rom_missions[0], lbl_80159118, sizeof(MissionDef) * 22);
+    memcpy(&g_rom_missions[22], lbl_80159D4C, sizeof(MissionDef) * 21);
+    memcpy(&g_rom_missions[43], lbl_8015A8F4, sizeof(MissionDef) * 10);
+    memcpy(g_rom_start_units, lbl_8015B000, sizeof(g_rom_start_units));
+    memcpy(g_rom_debug_duels, lbl_8015AE80, sizeof(g_rom_debug_duels));
+    g_rom_saved = 1;
+}
+
+const void* port_data_builtin(int table)
+{
+    save_builtin();
+    switch (table) {
+    case PDT_MONSTER: return port_rom_monsters;
+    case PDT_CARD_NUMBER: return port_rom_card_numbers;
+    case PDT_MARSHAL: return port_rom_marshals;
+    case PDT_SKILL: return port_rom_skills;
+    case PDT_GROWTH: return port_rom_growth;
+    case PDT_EXP: return port_rom_exp;
+    case PDT_MARSHAL_GROWTH: return port_rom_marshal_growth;
+    case PDT_AFFINITY: return port_rom_affinity;
+    case PDT_AFFINITY_THRESHOLDS: return port_rom_affinity_thresholds;
+    case PDT_ARENA: return port_rom_arenas;
+    case PDT_STAGE: return &port_rom_stages;
+    case PDT_MISSION: return g_rom_missions;
+    case PDT_START_UNIT: return g_rom_start_units;
+    case PDT_DEBUG_DUEL: return g_rom_debug_duels;
+    default: return NULL;
+    }
+}
+
+/* The original of a table: the disc's (port_dol_data.c) when its main.dol has a changed one, else the built-in one. */
+static const void* base_of(int table)
+{
+    const void* disc = port_doldata_table(table);
+
+    return disc != NULL ? disc : port_data_builtin(table);
+}
+
 static int g_tables_ready;
 
 /* A new monster's member edits are resolved against this scratch definition (and card number 0) and moved onto its id when the
@@ -74,28 +152,36 @@ static MonsterDef g_newmon_scratch;
  */
 void port_data_tables_reset(void)
 {
+    const u16* card_numbers = (const u16*)base_of(PDT_CARD_NUMBER);
     int i;
 
-    memcpy(lbl_8015B230, port_rom_arenas, sizeof(lbl_8015B230));
-    memcpy(&lbl_80167170, &port_rom_stages, sizeof(lbl_80167170));
-    memcpy(lbl_80175540, port_rom_monsters, sizeof(port_rom_monsters));
+    /* the originals: the disc's tables where the disc's main.dol has changed ones (port_dol_data.h), else the built-in ones */
+    memcpy(lbl_8015B230, base_of(PDT_ARENA), sizeof(lbl_8015B230));
+    memcpy(&lbl_80167170, base_of(PDT_STAGE), sizeof(lbl_80167170));
+    memcpy(lbl_80175540, base_of(PDT_MONSTER), sizeof(port_rom_monsters));
     memset(&lbl_80175540[MONSTER_COUNT], 0, sizeof(lbl_80175540) - sizeof(port_rom_monsters));
-    memcpy(lbl_80177F9E, port_rom_marshals, sizeof(lbl_80177F9E));
-    memcpy(lbl_801781D8, port_rom_exp, sizeof(lbl_801781D8));
-    memcpy(lbl_801782A0, port_rom_growth, sizeof(lbl_801782A0));
-    memcpy(lbl_80178750, port_rom_marshal_growth, sizeof(lbl_80178750));
-    memcpy(lbl_8017876E, port_rom_affinity, sizeof(lbl_8017876E));
-    memcpy(lbl_801788B8, port_rom_affinity_thresholds, sizeof(lbl_801788B8));
-    memcpy(lbl_801788BE, port_rom_skills, sizeof(lbl_801788BE));
+    memcpy(lbl_80177F9E, base_of(PDT_MARSHAL), sizeof(lbl_80177F9E));
+    memcpy(lbl_801781D8, base_of(PDT_EXP), sizeof(lbl_801781D8));
+    memcpy(lbl_801782A0, base_of(PDT_GROWTH), sizeof(lbl_801782A0));
+    memcpy(lbl_80178750, base_of(PDT_MARSHAL_GROWTH), sizeof(lbl_80178750));
+    memcpy(lbl_8017876E, base_of(PDT_AFFINITY), sizeof(lbl_8017876E));
+    memcpy(lbl_801788B8, base_of(PDT_AFFINITY_THRESHOLDS), sizeof(lbl_801788B8));
+    memcpy(lbl_801788BE, base_of(PDT_SKILL), sizeof(lbl_801788BE));
     for (i = 0; i < SKILL_COUNT; i++) {
         lbl_80178C14[i] = port_rom_skill_names[i];
     }
     /* PC layout of the card numbers (card_data.h): the retail monsters, then 9999 (none) for every new id, then the blank card at
      * MONSTER_NONE, where the console has it at its MONSTER_NONE (0xBB), so fn_800A55C0 still answers MONSTER_NONE for it */
     for (i = 0; i < MONSTER_CAP + 1; i++) {
-        lbl_80179092[i] = i < MONSTER_COUNT ? port_rom_card_numbers[i] : 9999;
+        lbl_80179092[i] = i < MONSTER_COUNT ? card_numbers[i] : 9999;
     }
-    lbl_80179092[MONSTER_NONE] = port_rom_card_numbers[MONSTER_COUNT];
+    lbl_80179092[MONSTER_NONE] = card_numbers[MONSTER_COUNT];
+    memcpy(port_missions, base_of(PDT_MISSION), sizeof(port_missions));
+    for (i = 0; i < 3; i++) {
+        lbl_8018C380[i] = &port_missions[k_mission_first[i]];
+    }
+    memcpy(lbl_8015B000, base_of(PDT_START_UNIT), sizeof(g_rom_start_units));
+    memcpy(lbl_8015AE80, base_of(PDT_DEBUG_DUEL), sizeof(g_rom_debug_duels));
     port_monsters_reset();
 }
 
@@ -104,6 +190,8 @@ void port_data_tables_init(void)
     if (g_tables_ready) {
         return;
     }
+    save_builtin();      /* before anything writes the start units and the debug duels */
+    port_doldata_init(); /* the disc's main.dol: its changed tables become the originals */
     port_data_tables_reset();
     port_text_init();
     port_events_init();
@@ -163,6 +251,8 @@ typedef struct TableDef {
     int dims[2];
     const StructDef* sd;
     const char* what;   /* for messages */
+    const int* rows;    /* ndim 2: != NULL when the rows of each first id differ (the missions: 22, 21, 10); element (a, b) is then */
+    const int* first;   /* element first[a] + b of `base` */
 } TableDef;
 
 /* bit-field access */
@@ -443,6 +533,51 @@ static const PortDataField k_affinity_thresholds_fields[] = {
 };
 static const StructDef k_affinity_thresholds_sd = SD(k_affinity_thresholds_fields);
 
+/* -- missions, enemy armies, start units, debug duels (marshal.h, card_data.h). Member names as the toolkit's Text & Data tab writes them
+ * (MissionDef's unk1, unk2, unk4 are deploy_max, allowed, required; UnitSetup's exp values are levels), so its edits files load as mods. -- */
+
+static int valid_unit_monster(int64_t v)
+{
+    return v <= 0xB0 || v == 0xFF;
+}
+
+static int valid_unit_skill(int64_t v)
+{
+    return v < SKILL_COUNT || v == 0xFF;
+}
+
+static const PortDataField k_unit_monster_fields[] = {
+    F_SCALAR(K_U8, UnitSetupMonster, "level", exp, RANGE(0, MAX_LEVEL)),
+    { .name = "id", .kind = FK_U8, .offset = (uint32_t)offsetof(UnitSetupMonster, id), NR, .valid = valid_unit_monster,
+      .valid_what = "a playable monster (0 to 176) or 255 (none)" },
+    { .name = "skill", .kind = FK_U8, .offset = (uint32_t)offsetof(UnitSetupMonster, skill), .ndims = 1, .dims = { 3 }, .strides = { 1 }, NR,
+      .valid = valid_unit_skill, .valid_what = "a skill card (0 to 60) or 255 (none)" },
+};
+static const StructDef k_unit_monster_sd = SD(k_unit_monster_fields);
+
+static const PortDataField k_unit_fields[] = {
+    F_SCALAR(K_U8, UnitSetup, "marshal_level", marshal_exp, RANGE(0, MAX_LEVEL)),
+    F_SCALAR(K_U8, UnitSetup, "marshal", marshal, NR),
+    F_STRUCT("monster", UnitSetup, monster, &k_unit_monster_sd, ARMY_MONSTERS, NR),
+};
+static const StructDef k_unit_sd = SD(k_unit_fields);
+
+static const PortDataField k_mission_fields[] = {
+    F_SCALAR(K_U8, MissionDef, "stage", stage, RANGE(0, STAGE_DEF_COUNT - 1)),
+    F_SCALAR(K_U8, MissionDef, "deploy_max", unk1, RANGE(0, 10)),
+    F_SCALAR(K_U16, MissionDef, "allowed", unk2, NR),
+    F_SCALAR(K_U16, MissionDef, "required", unk4, NR),
+    F_STRUCT("enemy", MissionDef, enemy, &k_unit_sd, ARMY_SLOTS, NR),
+};
+static const StructDef k_mission_sd = SD(k_mission_fields);
+
+static const PortDataField k_debug_duel_fields[] = {
+    F_SCALAR(K_U8, PortBattleSetup, "scene_arg", scene_arg, NR),
+    F_SCALAR(K_U8, PortBattleSetup, "variant", variant, RANGE(0, 2)),
+    F_SUB("foe", PortBattleSetup, foe, &k_unit_sd),
+};
+static const StructDef k_debug_duel_sd = SD(k_debug_duel_fields);
+
 static const TableDef k_tables[] = {
     { "monster", lbl_80175540, sizeof(MonsterDef), 1, { MONSTER_COUNT, 0 }, &k_monster_sd, "monster (ids 0..0xBA)" },
     { "marshal", lbl_80177F9E, sizeof(MarshalDef), 1, { MARSHAL_COUNT, 0 }, &k_marshal_sd, "marshal" },
@@ -454,6 +589,10 @@ static const TableDef k_tables[] = {
     { "affinity_thresholds", lbl_801788B8, 5, 0, { 0, 0 }, &k_affinity_thresholds_sd, "affinity thresholds" },
     { "arena", lbl_8015B230, sizeof(ArenaDef), 1, { ARENA_DEF_COUNT, 0 }, &k_arena_sd, "arena" },
     { "stage", &lbl_80167170, sizeof(StageDef), 1, { STAGE_DEF_COUNT, 0 }, &k_stage_sd, "stage" },
+    { "mission", port_missions, sizeof(MissionDef), 2, { 3, 22 }, &k_mission_sd, "mission (story 0..2, mission 0..21 / 0..20 / 0..9)", k_mission_rows,
+      k_mission_first },
+    { "start_unit", lbl_8015B000, sizeof(UnitSetup), 2, { 3, 10 }, &k_unit_sd, "start unit (story 0..2, unit 0..9)" },
+    { "debug_duel", lbl_8015AE80, sizeof(PortBattleSetup), 2, { 2, 10 }, &k_debug_duel_sd, "debug duel (set 0..1, entry 0..9)" },
 };
 #define N_TABLES ((int)(sizeof(k_tables) / sizeof(k_tables[0])))
 
@@ -967,8 +1106,28 @@ static int parse_id_segment(Walk* w, const TableDef* t, const char* s, int dim, 
     if (v >= t->dims[dim]) {
         return werr(w, "%s %ld does not exist: the %s table has %d entries (0 to %d)", t->name, v, t->name, t->dims[dim], t->dims[dim] - 1);
     }
+    if (dim == 1 && t->rows != NULL && v >= t->rows[w->id[0]]) {
+        return werr(w, "%s %d.%ld does not exist: %d has %d entries (0 to %d)", t->name, w->id[0], v, w->id[0], t->rows[w->id[0]],
+                    t->rows[w->id[0]] - 1);
+    }
     *out = (int)v;
     return 1;
+}
+
+/* Element (a, b) of a table (b unused for one id). */
+static uint8_t* table_elem(const TableDef* t, int a, int b)
+{
+    uint8_t* base = (uint8_t*)t->base;
+
+    if (t->ndim == 1) {
+        return base + (size_t)a * t->elem_size;
+    }
+    if (t->ndim == 2) {
+        size_t i = t->first != NULL ? (size_t)t->first[a] + (size_t)b : (size_t)a * t->dims[1] + (size_t)b;
+
+        return base + i * t->elem_size;
+    }
+    return base;
 }
 
 /*
@@ -1284,13 +1443,8 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
         canon_append(&w, ".%d", w.id[i]);
     }
     {
-        uint8_t* base = (uint8_t*)t->base;
+        uint8_t* base = table_elem(t, w.id[0], w.id[1]);
 
-        if (t->ndim == 1) {
-            base += (size_t)w.id[0] * t->elem_size;
-        } else if (t->ndim == 2) {
-            base += ((size_t)w.id[0] * t->dims[1] + (size_t)w.id[1]) * t->elem_size;
-        }
         if (!walk(&w, t->sd, base, seg + used, nseg - used, value)) {
             out->n = before; /* nothing partial */
             return 0;
@@ -1442,14 +1596,12 @@ int port_data_dump(FILE* f, const char* only)
             continue;
         }
         for (a = 0; a < t->dims[0]; a++) {
-            for (b = 0; b < (t->ndim == 2 ? t->dims[1] : 1); b++) {
-                const uint8_t* base = (const uint8_t*)t->base;
+            for (b = 0; b < (t->ndim == 2 ? (t->rows != NULL ? t->rows[a] : t->dims[1]) : 1); b++) {
+                const uint8_t* base = table_elem(t, a, b);
 
                 if (t->ndim == 1) {
-                    base += (size_t)a * t->elem_size;
                     fprintf(f, "[%s.%d]\n", t->name, a);
                 } else {
-                    base += ((size_t)a * t->dims[1] + (size_t)b) * t->elem_size;
                     fprintf(f, "[%s.%d.%d]\n", t->name, a, b);
                 }
                 dump_struct(f, t->sd, base, "", a);

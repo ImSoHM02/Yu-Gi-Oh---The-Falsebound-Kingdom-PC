@@ -327,7 +327,9 @@ static void load_start(void)
 {
     s32 dsz = 0;
     const char* env = getenv("PORT_EVENTS");
-    const u8* dol = env != NULL && strcmp(env, "build") == 0 ? NULL : DVDGetDOLLocation(&dsz); /* PORT_EVENTS=build: the configure-time copy */
+    const char* env_all = getenv("PORT_DOLDATA");
+    /* PORT_EVENTS=build (or PORT_DOLDATA=build, all the DOL data): the configure-time copy */
+    const u8* dol = (env != NULL && strcmp(env, "build") == 0) || (env_all != NULL && strcmp(env_all, "build") == 0) ? NULL : DVDGetDOLLocation(&dsz);
     char why[240];
     size_t n = 0;
     int scripts;

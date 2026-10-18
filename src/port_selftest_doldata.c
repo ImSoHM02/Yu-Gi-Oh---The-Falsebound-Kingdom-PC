@@ -1,0 +1,471 @@
+/*
+ * Self test of the game data read from the disc's main.dol (port_dol_data.c, port/docs/dol-data.md): SHA-1, retail detection, the
+ * decoders against the built-in tables, a changed main.dol made here (tables, a text bank in another layout), the fallback of a damaged
+ * table to the built-in one, and the order built-in < disc < data mods.
+ *
+ * The main.dol is the opened disc's (Aurora), else PORT_SELFTEST_DOL, else orig/GYFEA4/sys/main.dol of the source tree; without one the
+ * tests that need it are skipped.
+ */
+#include "port_loop.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <game/card.h>
+#include <game/card_data.h>
+#include <game/marshal.h>
+#include <game/scene_def.h>
+
+#include "port_data_tables.h"
+#include "port_dol_data.h"
+#include "port_text.h"
+#include "port_toml.h"
+
+const u8* DVDGetDOLLocation(s32* out_size);
+
+extern const MissionDef* lbl_8018C380[3];
+extern UnitSetup lbl_8015B000[3][10];
+extern BattleSetup lbl_8015AE80[2][10];
+extern u32 lbl_800ECAA0[];
+extern u16 lbl_800F157C[];
+
+/* The game's headers declare the tables `const`; the port writes them. Reads here go through a pointer the compiler cannot see through, so
+ * a value read before a reset is not reused after it. */
+static void* volatile g_launder;
+static const void* launder(const void* p)
+{
+    g_launder = (void*)p;
+    return g_launder;
+}
+#define MON ((const MonsterDef*)launder(lbl_80175540))
+#define ARENA ((const ArenaDef*)launder(lbl_8015B230))
+#define EXPT ((const u16*)launder(lbl_801781D8))
+
+#define TEXT_COUNT (0x4ADC / 4)
+#define TEXT_UNITS (0x57940 / 2)
+
+static int failures;
+
+static void check(int ok, const char* what)
+{
+    printf("[selftest] %s: %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) {
+        failures++;
+    }
+}
+
+/* ---- the main.dol under test ------------------------------------------------------------------------------------------------ */
+
+static uint8_t* g_dol;
+static size_t g_size;
+
+static int load_retail(void)
+{
+    s32 n = 0;
+    const u8* disc = DVDGetDOLLocation(&n);
+
+    if (disc != NULL && n > 0) {
+        g_dol = (uint8_t*)malloc((size_t)n);
+        memcpy(g_dol, disc, (size_t)n);
+        g_size = (size_t)n;
+    } else {
+        static const char tail[] = "port/src/port_selftest_doldata.c";
+        const char* env = getenv("PORT_SELFTEST_DOL");
+        char path[1100];
+        FILE* f;
+
+        if (env != NULL && env[0] != '\0') {
+            snprintf(path, sizeof(path), "%s", env);
+        } else {
+            const char* file = __FILE__;
+            size_t fl = strlen(file), tl = sizeof(tail) - 1;
+
+            if (fl < tl || fl - tl + 32 > sizeof(path)) {
+                return 0;
+            }
+            memcpy(path, file, fl - tl);
+            snprintf(path + fl - tl, sizeof(path) - (fl - tl), "orig/GYFEA4/sys/main.dol");
+        }
+        f = fopen(path, "rb");
+        if (f == NULL) {
+            return 0;
+        }
+        fseek(f, 0, SEEK_END);
+        g_size = (size_t)ftell(f);
+        fseek(f, 0, SEEK_SET);
+        g_dol = (uint8_t*)malloc(g_size);
+        if (g_dol == NULL || fread(g_dol, 1, g_size, f) != g_size) {
+            free(g_dol);
+            g_dol = NULL;
+            g_size = 0;
+        }
+        fclose(f);
+    }
+    if (g_dol != NULL) {
+        char sha[41];
+
+        port_sha1_hex(g_dol, g_size, sha);
+        if (strcmp(sha, PORT_DOL_RETAIL_SHA1) != 0) {
+            printf("[selftest] doldata: the main.dol under test is not the retail one (%s): the tests that need it are skipped\n", sha);
+            free(g_dol);
+            g_dol = NULL;
+        }
+    }
+    return g_dol != NULL;
+}
+
+static uint8_t* copy_dol(void)
+{
+    uint8_t* d = (uint8_t*)malloc(g_size);
+
+    memcpy(d, g_dol, g_size);
+    return d;
+}
+
+static uint8_t* at(uint8_t* dol, uint32_t addr, uint32_t len)
+{
+    return (uint8_t*)port_dol_at(dol, g_size, addr, len);
+}
+
+static void put16(uint8_t* p, unsigned v)
+{
+    p[0] = (uint8_t)(v >> 8);
+    p[1] = (uint8_t)v;
+}
+
+static void put32(uint8_t* p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)v;
+}
+
+static unsigned get16(const uint8_t* p)
+{
+    return ((unsigned)p[0] << 8) | p[1];
+}
+
+static uint32_t get32(const uint8_t* p)
+{
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static void apply_all(void)
+{
+    port_data_tables_reset();
+    port_text_reset();
+}
+
+/* ---- tests ------------------------------------------------------------------------------------------------------------------- */
+
+static void test_sha1(void)
+{
+    char h[41];
+    static const char q[] = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    uint8_t* big = (uint8_t*)malloc(1000000);
+
+    port_sha1_hex((const uint8_t*)"", 0, h);
+    check(strcmp(h, "da39a3ee5e6b4b0d3255bfef95601890afd80709") == 0, "doldata: SHA-1 of nothing");
+    port_sha1_hex((const uint8_t*)"abc", 3, h);
+    check(strcmp(h, "a9993e364706816aba3e25717850c26c9cd0d89d") == 0, "doldata: SHA-1 of \"abc\"");
+    port_sha1_hex((const uint8_t*)q, sizeof(q) - 1, h);
+    check(strcmp(h, "84983e441c3bd26ebaae4aa1f95129e5e54670f1") == 0, "doldata: SHA-1 of the 56-byte test vector (two blocks of padding)");
+    memset(big, 'a', 1000000);
+    port_sha1_hex(big, 1000000, h);
+    check(strcmp(h, "34aa973cd4c4daa4f61eeb2bdbad27316534016f") == 0, "doldata: SHA-1 of a million 'a'");
+    free(big);
+}
+
+static void test_retail(void)
+{
+    int t, n, all_equal = 1, all_taken = 1, none = 1;
+    char why[200];
+
+    n = port_doldata_load(g_dol, g_size, 0);
+    check(n == 0 && port_doldata_source() == PORT_DOL_RETAIL && strcmp(port_doldata_sha1(), PORT_DOL_RETAIL_SHA1) == 0,
+          "doldata: the retail main.dol is recognised by its SHA-1 and nothing is read from it");
+    for (t = 0; t < PDT_COUNT; t++) {
+        none = none && port_doldata_table(t) == NULL;
+    }
+    check(none, "doldata: with the retail main.dol every table is the built-in one");
+
+    /* the decoders on the retail bytes give exactly the built-in tables */
+    n = port_doldata_load(g_dol, g_size, 1);
+    for (t = 0; t < PDT_COUNT; t++) {
+        const PortDolTableInfo* in = port_doldata_info(t);
+
+        if (!in->from_disc) {
+            printf("[selftest] doldata: %s not decoded: %s\n", in->title, in->why);
+            all_taken = 0;
+        } else if (in->changed) {
+            printf("[selftest] doldata: %s decoded from the retail main.dol differs from the built-in table\n", in->title);
+            all_equal = 0;
+        }
+    }
+    check(n == PDT_COUNT && all_taken, "doldata: every table of the retail main.dol decodes and passes its checks");
+    check(all_equal, "doldata: every table decoded from the retail main.dol equals the built-in one byte for byte (monsters, card numbers, marshals, "
+                     "skills, growth, experience, affinity, arenas, stages, missions, start units, debug duels, text bank, font)");
+    /* one decode on its own */
+    {
+        size_t sz = port_doldata_table_size(PDT_MONSTER);
+        MonsterDef* m = (MonsterDef*)malloc(sz);
+
+        check(port_doldata_decode(PDT_MONSTER, g_dol, g_size, m, why, sizeof(why)) && m[0].base_atk == 3000 && m[0].base_hp == 1900,
+              "doldata: monster 0 decodes with ATK 3000 and HP 1900");
+        free(m);
+    }
+    port_doldata_unload();
+}
+
+/* Rewrites the text bank in reverse message order (each distinct run once, entries that shared a run still share it): the layout changes
+ * completely, every message stays the same. */
+static void reverse_text_layout(uint8_t* dol)
+{
+    uint8_t* idx = at(dol, 0x800ECAA0u, TEXT_COUNT * 4);
+    uint8_t* blob = at(dol, 0x800F157Cu, TEXT_UNITS * 2);
+    uint8_t* old = (uint8_t*)malloc(TEXT_UNITS * 2);
+    uint32_t* moved = (uint32_t*)malloc(TEXT_UNITS * sizeof(uint32_t));
+    uint32_t pos = 0;
+    int i;
+
+    memcpy(old, blob, TEXT_UNITS * 2);
+    for (i = 0; i < TEXT_UNITS; i++) {
+        moved[i] = 0xFFFFFFFFu;
+    }
+    for (i = TEXT_COUNT - 1; i >= 0; i--) {
+        uint32_t s = get32(idx + 4 * i), e = s;
+
+        if (moved[s] == 0xFFFFFFFFu) {
+            while (!(get16(old + 2 * e) & 0x8000)) {
+                e++;
+            }
+            memcpy(blob + 2 * pos, old + 2 * s, (e - s + 1) * 2);
+            moved[s] = pos;
+            pos += e - s + 1;
+        }
+        put32(idx + 4 * i, moved[s]);
+    }
+    memset(blob + 2 * pos, 0, (TEXT_UNITS - pos) * 2);
+    free(old);
+    free(moved);
+}
+
+static void test_changed(void)
+{
+    uint8_t* d = copy_dol();
+    uint8_t* p;
+    int i, same_text = 1, n;
+    uint16_t a[300];
+    uint16_t* retail_codes = (uint16_t*)malloc(sizeof(uint16_t) * 300 * TEXT_COUNT);
+    int* retail_n = (int*)malloc(sizeof(int) * TEXT_COUNT);
+
+    apply_all(); /* the built-in bank: every message's glyph codes, to compare with the bank in another layout */
+    for (i = 0; i < TEXT_COUNT; i++) {
+        retail_n[i] = port_text_codes(i, retail_codes + 300 * i, 299);
+    }
+    /* a monster's attack and growth class, an arena light colour, a mission's unit limit, an enemy unit's monster, a start unit's level, a
+     * debug duel's variant, the experience table; the text bank in another layout */
+    p = at(d, 0x80175540u, MONSTER_COUNT * 0x3A);
+    put16(p + 0x10, 1234);                   /* monster 0 base_atk */
+    p[0x3A * 1] = (uint8_t)((p[0x3A] & 0xF0) | 7); /* monster 1 growth_class 7 */
+    p = at(d, 0x8015B230u, 0x990);
+    p[0x230 + 0x1D0 + 0x10 + 1] = 0xFF; /* arena 0, time of day 1, light 0: red 255 */
+    p[0x230 + 0x1D0 + 0x10 + 2] = 0x00;
+    p[0x230 + 0x1D0 + 0x10 + 3] = 0x00;
+    p = at(d, 0x80159118u, 53 * 0x8E);
+    p[1] = 7;                          /* mission 0.0 deploy_max */
+    p[0x8E * 22 + 6 + 3] = 0x2A;       /* mission 1.0, enemy 0, monster 0 id */
+    p = at(d, 0x8015B000u, 30 * 0x11);
+    p[0x11 * 10 + 2] = 42;             /* start unit 1.0, monster 0 level */
+    p = at(d, 0x8015AE80u, 20 * 0x13);
+    p[1] = 2;                          /* debug duel 0.0 variant */
+    p = at(d, 0x801781D8u, 200);
+    put16(p + 2, 77);                  /* experience for level 2 */
+    reverse_text_layout(d);
+
+    n = port_doldata_load(d, g_size, 0);
+    check(port_doldata_source() == PORT_DOL_CHANGED && n == PDT_COUNT, "doldata: a changed main.dol: every table is read from it");
+    check(port_doldata_info(PDT_MONSTER)->changed && port_doldata_info(PDT_TEXT)->changed && port_doldata_info(PDT_MISSION)->changed &&
+              !port_doldata_info(PDT_SKILL)->changed && !port_doldata_info(PDT_FONT)->changed,
+          "doldata: the readout marks the changed tables (monsters, text, missions) and not the others (skills, font)");
+    apply_all();
+    check(MON[0].base_atk == 1234 && MON[0].base_hp == 1900 && MON[1].growth_class == 7,
+          "doldata: the game's monster table holds the disc's values");
+    check(ARENA[0].env[1].light[0].color.r == 0xFF && ARENA[0].env[1].light[0].color.g == 0, "doldata: the arena light is the disc's red");
+    check(lbl_8018C380[0][0].unk1 == 7 && lbl_8018C380[1][0].enemy[0].monster[0].id == 0x2A,
+          "doldata: the missions the game reaches through lbl_8018C380 are the disc's (unit limit, enemy monster)");
+    check(lbl_8015B000[1][0].monster[0].exp == 42 && lbl_8015AE80[0][0].variant == 2, "doldata: the start units and debug duels are the disc's");
+    check(EXPT[1] == 77, "doldata: the experience table is the disc's");
+    for (i = 0; i < TEXT_COUNT; i++) {
+        int m = port_text_codes(i, a, 299);
+
+        same_text = same_text && m == retail_n[i] && memcmp(a, retail_codes + 300 * i, (size_t)m * 2) == 0;
+    }
+    check(same_text, "doldata: a text bank written in another layout (reverse order, shared runs kept shared) reads the same 4,791 messages");
+
+    /* order: a data mod wins over the disc for the members it sets, the disc's values stay for the others, and a reset goes back to the
+     * disc's values (not the built-in ones) */
+    {
+        PortDataEditList l = { 0 };
+        PortTomlValue v;
+        char err[200];
+        int ok;
+
+        memset(&v, 0, sizeof(v));
+        v.kind = PTOML_INT;
+        v.i = 2000;
+        ok = port_data_resolve("monster.0", "base_atk", &v, &l, err, sizeof(err));
+        if (ok) {
+            port_data_apply_field(&l.v[0]);
+        }
+        port_data_edits_free(&l);
+        check(ok && MON[0].base_atk == 2000 && MON[1].growth_class == 7,
+              "doldata: order: a data mod's member wins over the disc, the disc's other changes stay");
+        v.i = 9;
+        ok = port_data_resolve("mission.0.0", "deploy_max", &v, &l, err, sizeof(err));
+        if (ok) {
+            port_data_apply_field(&l.v[0]);
+        }
+        port_data_edits_free(&l);
+        check(ok && lbl_8018C380[0][0].unk1 == 9, "doldata: a data mod can change a mission ([mission.0.0] deploy_max)");
+        port_text_set(183, "MOD NAME", NULL, 0);
+        port_text_decode(183, (char*)a, sizeof(a), NULL);
+        check(strcmp((char*)a, "MOD NAME") == 0, "doldata: order: a text mod wins over the disc's text");
+        apply_all();
+        check(MON[0].base_atk == 1234 && lbl_8018C380[0][0].unk1 == 7, "doldata: order: a reset goes back to the disc's values, not the built-in ones");
+    }
+    port_doldata_unload();
+    apply_all();
+    check(MON[0].base_atk == 3000 && lbl_8018C380[0][0].unk1 != 7 && lbl_8015AE80[0][0].variant != 2,
+          "doldata: without the disc's tables the built-in ones are back");
+    free(retail_codes);
+    free(retail_n);
+    free(d);
+}
+
+/* A damaged table falls back to the built-in one with a reason; the others are still read. */
+static void test_fallback(void)
+{
+    uint8_t* d = copy_dol();
+    uint8_t* p;
+    const PortDolTableInfo* in;
+
+    p = at(d, 0x80175540u, MONSTER_COUNT * 0x3A);
+    put16(p + 0x10, 1234);
+    p[5 * 0x3A] = (uint8_t)((p[5 * 0x3A] & 0xF0) | 0xF); /* monster 5: growth class 15 (the growth table has 12 rows) */
+    p = at(d, 0x801781D8u, 200);
+    put16(p + 2, 77);
+    p = at(d, 0x800ECAA0u, TEXT_COUNT * 4);
+    put32(p + 4 * 100, TEXT_UNITS + 5); /* message 100 starts past the region */
+    p = at(d, 0x8015AFFCu, 3);
+    p[0] = 23; /* 23 missions in story 0: not the arrays' size */
+    p = at(d, 0x80148EBCu, 4);
+    p[0] ^= 0xFF; /* the font's TPL magic */
+    p = at(d, 0x8015B230u, 0x990);
+    p[0x230] = 9; /* arena 0, fog type 9 */
+    p = at(d, 0x8015B000u, 30 * 0x11);
+    p[3] = 0xC8; /* start unit 0.0, monster 0: id 200 */
+
+    port_doldata_load(d, g_size, 0);
+    in = port_doldata_info(PDT_MONSTER);
+    check(!in->from_disc && strstr(in->why, "monster 5") != NULL, "doldata: a monster table with a growth class of 15 stays the built-in one, with the reason");
+    check(!port_doldata_info(PDT_TEXT)->from_disc && strstr(port_doldata_info(PDT_TEXT)->why, "message 100") != NULL,
+          "doldata: a text bank with a message start past the region stays the built-in one");
+    check(!port_doldata_info(PDT_MISSION)->from_disc, "doldata: missions with a changed mission count stay the built-in ones");
+    check(!port_doldata_info(PDT_FONT)->from_disc, "doldata: a font that is not a TPL stays the built-in one");
+    check(!port_doldata_info(PDT_ARENA)->from_disc, "doldata: an arena with fog type 9 stays the built-in table");
+    check(!port_doldata_info(PDT_START_UNIT)->from_disc, "doldata: a start unit with monster 200 stays the built-in table");
+    check(port_doldata_info(PDT_EXP)->from_disc && port_doldata_info(PDT_STAGE)->from_disc, "doldata: the undamaged tables are still read from the disc");
+    apply_all();
+    check(MON[0].base_atk == 3000 && EXPT[1] == 77, "doldata: the game reads the built-in monsters and the disc's experience table");
+    port_doldata_unload();
+
+    /* the text checker: a quote of a message that does not exist, a message without an end mark at the end of the region, a quote loop */
+    {
+        uint8_t* e = copy_dol();
+        uint8_t* idx = at(e, 0x800ECAA0u, TEXT_COUNT * 4);
+        uint8_t* blob = at(e, 0x800F157Cu, TEXT_UNITS * 2);
+        uint32_t s = get32(idx + 4 * 200);
+        char why[200];
+        void* buf = malloc(port_doldata_table_size(PDT_TEXT));
+
+        put16(blob + 2 * s, 0x4000 | 3);
+        put16(blob + 2 * s + 2, 0x3FFF); /* quotes message 16383 */
+        check(!port_doldata_decode(PDT_TEXT, e, g_size, buf, why, sizeof(why)) && strstr(why, "quotes") != NULL,
+              "doldata: text: a quote of a message that does not exist is refused");
+        memcpy(e, g_dol, g_size);
+        put32(idx + 4 * 201, TEXT_UNITS - 1);
+        put16(blob + 2 * (TEXT_UNITS - 1), 0x0041); /* no end mark in the last code */
+        check(!port_doldata_decode(PDT_TEXT, e, g_size, buf, why, sizeof(why)), "doldata: text: a message that runs off the region is refused");
+        memcpy(e, g_dol, g_size);
+        s = get32(idx + 4 * 202);
+        put16(blob + 2 * s, 0x4000 | 2);
+        put16(blob + 2 * s + 2, 0x8000 | 202); /* message 202 quotes itself */
+        check(!port_doldata_decode(PDT_TEXT, e, g_size, buf, why, sizeof(why)), "doldata: text: a message that quotes itself is refused");
+        free(buf);
+        free(e);
+    }
+
+    /* a DOL too short, and one whose sections do not hold the tables */
+    {
+        uint8_t small[0x100];
+
+        memset(small, 0, sizeof(small));
+        check(port_doldata_load(small, sizeof(small), 0) == 0 && port_doldata_counts(NULL) == 0, "doldata: an empty DOL gives no table");
+        check(port_doldata_load(g_dol, 0x50, 0) == 0, "doldata: a cut-off DOL gives no table");
+        port_doldata_unload();
+    }
+
+    /* random damage inside the tables: never a crash, and every table that is taken passed its checks */
+    {
+        static const uint32_t areas[][2] = { { 0x80175540u, MONSTER_COUNT * 0x3A }, { 0x8015B230u, 20 * 0x990 }, { 0x80159118u, 53 * 0x8E },
+                                             { 0x800ECAA0u, TEXT_COUNT * 4 }, { 0x800F157Cu, TEXT_UNITS * 2 }, { 0x8015B000u, 30 * 0x11 } };
+        unsigned seed = 12345;
+        int round, taken = 0;
+        uint8_t* e = copy_dol();
+
+        for (round = 0; round < 60; round++) {
+            int k;
+
+            memcpy(e, g_dol, g_size);
+            for (k = 0; k < 40; k++) {
+                int which;
+                uint32_t off;
+
+                seed = seed * 1103515245u + 12345u;
+                which = (int)((seed >> 16) % 6);
+                seed = seed * 1103515245u + 12345u;
+                off = (seed >> 8) % areas[which][1];
+                seed = seed * 1103515245u + 12345u;
+                at(e, areas[which][0], areas[which][1])[off] = (uint8_t)(seed >> 16);
+            }
+            taken += port_doldata_load(e, g_size, 0);
+        }
+        port_doldata_unload();
+        check(taken > 0, "doldata: 60 randomly damaged main.dols load without a crash (damaged tables fall back)");
+        free(e);
+    }
+    free(d);
+}
+
+int port_selftest_doldata(void)
+{
+    failures = 0;
+    test_sha1();
+    if (!load_retail()) {
+        printf("[selftest] doldata: no retail main.dol (disc, PORT_SELFTEST_DOL or orig/GYFEA4/sys/main.dol): the decoder tests are skipped\n");
+    } else {
+        test_retail();
+        test_changed();
+        test_fallback();
+        free(g_dol);
+        g_dol = NULL;
+    }
+    /* back to the real state: the disc's main.dol as at start */
+    port_doldata_reinit();
+    apply_all();
+    printf("[selftest] doldata: %d failure(s)\n", failures);
+    return failures;
+}

@@ -89,6 +89,8 @@ int port_selftest_div(void);
 int port_selftest_mods(void);
 /* Data mods (stage 2): the TOML reader, the table field engine, text overrides, scan, merge and the dump round trip (port_selftest_moddata.c). */
 int port_selftest_moddata(void);
+/* The game data read from the disc's main.dol: SHA-1, retail detection, decoders, layouts, fallback, order (port_selftest_doldata.c). */
+int port_selftest_doldata(void);
 /* New monsters (mods stage 3): ids, tables, the plan of a set of mods, texts, art, own records and the save hooks (port_selftest_monsters.c). */
 int port_selftest_monsters(void);
 /* Effect skins and the basic-attack module choice (mods stage 3b): pictures, the format, install, keying, remap and tint (port_selftest_fxskin.c). */
