@@ -17,6 +17,8 @@
 
 #include "port_card.h"
 #include "port_debug.h"
+#include "port_dol_data.h"
+#include "port_events.h"
 #include "port_menu.h"
 #include "port_menu_internal.hpp"
 #include "port_screenshot.h"
@@ -220,6 +222,51 @@ void draw_developer_tab()
     }
 
     draw_flight_section();
+
+    section("Game data (the disc's main.dol)");
+    {
+        static const char* const kSource[] = { "no disc image open: the built-in tables and text",
+                                               "PORT_DOLDATA=build: the built-in tables and text",
+                                               "the retail main.dol: the built-in tables and text (the same data)",
+                                               "a changed main.dol: its tables and text, each one that passes its check" };
+        static const char* const kEvents[] = { "the built-in copy", "the disc's main.dol", "the disc's main.dol (code patch \"More cut-scene numbers\")" };
+        PortDolSource src = port_doldata_source();
+        int changed = 0;
+        int taken = port_doldata_counts(&changed);
+        PortEventsSource ev = port_events_source();
+
+        ImGui::TextWrapped("%s", kSource[src >= 0 && src <= PORT_DOL_CHANGED ? src : 0]);
+        if (port_doldata_sha1()[0] != '\0') {
+            ImGui::TextDisabled("SHA-1 %s", port_doldata_sha1());
+        }
+        ImGui::TextDisabled("Cut-scenes: %s", kEvents[ev >= 0 && ev <= PORT_EVT_FROM_DISC_EXT ? ev : 0]);
+        if (src == PORT_DOL_CHANGED) {
+            ImGui::Text("%d of %d tables from the disc, %d of them changed", taken, (int)PDT_COUNT, changed);
+            if (ImGui::BeginTable("##doldata", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+                for (int t = 0; t < PDT_COUNT; t++) {
+                    const PortDolTableInfo* in = port_doldata_info(t);
+
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::TextUnformatted(in->title);
+                    ImGui::TableSetColumnIndex(1);
+                    if (in->from_disc) {
+                        ImGui::TextUnformatted(in->changed ? "disc (changed)" : "disc (same as built-in)");
+                    } else {
+                        ImGui::TextColored(accent(), "built-in");
+                    }
+                    ImGui::TableSetColumnIndex(2);
+                    if (!in->from_disc) {
+                        ImGui::TextDisabled("%s", in->why);
+                    } else {
+                        ImGui::TextDisabled("0x%08X, %u bytes", (unsigned)in->addr, (unsigned)in->size);
+                    }
+                }
+                ImGui::EndTable();
+            }
+        }
+        ImGui::TextDisabled("Data mods apply on top of these tables, cheats on top of the mods. Read once at start.");
+    }
 
     section("Trace switches (this session only, never saved)");
     ImGui::TextDisabled("Each switch is the PORT_* environment variable of the same name; a value set here lasts until the game exits.");

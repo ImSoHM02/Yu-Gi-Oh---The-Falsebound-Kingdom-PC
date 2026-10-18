@@ -14,6 +14,7 @@
 #include <SDL3/SDL_iostream.h>
 
 #include "port_data_tables.h"
+#include "port_dol_data.h"
 #include "port_events.h"
 #include "port_mods.h"
 #include "port_mods_fs.h"
@@ -910,9 +911,9 @@ int port_moddata_dump_dir(const char* dir)
             return -1;
         }
         fprintf(f,
-                "# The game's %s table as it is in the retail game, in the format of a mod's data/*.toml.\n"
+                "# The game's %s table as it is in the %s, in the format of a mod's data/*.toml.\n"
                 "# Game content: for your own use as the starting point of a mod; do not share or commit it.\n\n",
-                name);
+                name, port_doldata_source() == PORT_DOL_CHANGED ? "disc image's main.dol" : "retail game");
         port_data_dump(f, name);
         fclose(f);
         files++;

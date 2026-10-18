@@ -43,6 +43,7 @@
 #include <game/sys_init.h>
 
 #include "port_debug.h"
+#include "port_dol_data.h"
 #include "tpl_convert.h"
 
 #include <game/card.h>
@@ -270,11 +271,19 @@ static TplPalette* port_font_table(void)
     static TplPalette* font;
 
     if (font == NULL) {
-        size_t need = port_tpl_struct_bytes(lbl_80148EBC, PORT_FONT_SIZE, PORT_FONT_ADDR);
-        void* arena = need != 0 ? malloc(need) : NULL; /* never freed: the font lives as long as the process */
+        uint8_t* src;
+        size_t need;
+        void* arena;
 
+        port_doldata_init();
+        src = port_doldata_font(); /* the disc's font when its main.dol was changed (checked to convert), else the built-in one */
+        if (src == NULL) {
+            src = lbl_80148EBC;
+        }
+        need = port_tpl_struct_bytes(src, PORT_FONT_SIZE, PORT_FONT_ADDR);
+        arena = need != 0 ? malloc(need) : NULL; /* never freed: the font lives as long as the process */
         if (arena != NULL) {
-            font = port_tpl_convert(lbl_80148EBC, PORT_FONT_SIZE, PORT_FONT_ADDR, arena, need);
+            font = port_tpl_convert(src, PORT_FONT_SIZE, PORT_FONT_ADDR, arena, need);
         }
         if (font == NULL) {
             OSPanic(__FILE__, __LINE__, "the font table in the DOL data (lbl_80148EBC) did not convert to a TPL");

@@ -246,6 +246,10 @@ of the **model and texture records** a mod provides. Mods stay data only: nothin
 own player interprets, as the mission scripts of stage 1 are; the check below limits them to what the player's 21 commands can do). Stage 1 (whole files
 and archive records) is unchanged; a mod can have a `files/` folder, a `data/` folder, or both.
 
+**Since 2026-10-18 the originals can come from the disc** (`dol-data.md`): when the disc image's `main.dol` is not the retail one (an image
+changed by the toolkit's Text & Data tab), its tables and text are the originals every reset goes back to, and mods apply on top of them
+(built-in < disc < data mods < cheats). `--dump-data <dir> --disc <image>` dumps that image's values.
+
 Code: `port/src/port_toml.c` (the file reader), `port_data_tables.c` (the writable tables, the field tables, the resolver, the dump),
 `text_host.c` (the text bank), `port_events.c` (the event scripts), `port_mods_data.c` (scan, merge and install of a mod's data folder),
 `port_mods_validate.c` (record checks), `port_selftest_moddata.c`. **Decomp edits: none.** The port builds `card_tables.c` with its definitions renamed
@@ -325,6 +329,9 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `affinity_thresholds` | none | `value` (5) | affinity difference thresholds |
 | `arena` | 0..19 | `ArenaDef` | scenery placements, fog, lights of three stories, battle camera paths |
 | `stage` | 0..26 | `StageDef` | the same for the map stages (the three blank records behind them are not a table) |
+| `mission` | story 0..2, mission 0..21 / 0..20 / 0..9 | `MissionDef` | since 2026-10-18 (`dol-data.md`): `stage`, `deploy_max`, `allowed`, `required`, `enemy.0..7` (units) |
+| `start_unit` | story 0..2, unit 0..9 | `UnitSetup` | `marshal_level`, `marshal`, `monster.0..2` with `level`, `id`, `skill` |
+| `debug_duel` | set 0..1, entry 0..9 | `BattleSetup` | `scene_arg`, `variant`, `foe` (a unit) |
 | `text` | message ids | a string | the text bank (below) |
 
 Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out):
@@ -508,8 +515,8 @@ first 51 ids (an extended image's new scripts are then gone), an `FKEV` file bri
 
 ## Not done yet
 
-* **Missions, shops, start units and the battle setups** (`MissionDef`, `UnitSetup` in `card_data.c`): they are in the code unit and `const`; making them
-  writable needs a guarded `#ifdef TARGET_PC` edit of the definitions (a small decomp change, listed for the user to decide).
+* **Shops** (they live in the mission scripts). Missions, start units and the debug duels became data-mod tables on 2026-10-18 (`dol-data.md`), with
+  the toolkit's member names (`deploy_max`, `allowed`, `required`, `marshal_level`, `level`) where the decomp's are still `unk*`/`exp`.
 * **New monsters** (ids past 0xBA): done in stage 3 (below).
 * **Effects**: a monster's attack effect is the module the table names (`fx_module`); a mod can point a monster at another monster's effect module, not add one (effects are code).
 * **New commands for the event player**: the 21 opcodes are what the game has (the player is decompiled code; a new command would be a decomp change).

@@ -19,9 +19,8 @@ the retail cut-scenes on PC. Now `port/src/port_events.c` reads all of it from t
 * `PORT_EVENTS=build` forces the configure-time copy (for comparisons).
 * Mods: `data/events.bin` still replaces the whole block; it may now also be in the extended (`FKEV`) format with its own ids
   (`mods.md`, "Event scripts").
-* The text bank is still the configure-time copy (`text_host.c`): an image whose text was edited by the toolkit shows its new
-  cut-scenes on PC with the retail messages. The code patch stores the text with identical messages once, which does not change any
-  message, so the retail copy reads the same.
+* Since 2026-10-18 the text bank comes from the disc too (`dol-data.md`): an image whose text was edited by the toolkit shows its
+  cut-scenes on PC with its own messages, whatever layout the text has (the code patch stores it shared, below its area).
 
 ## Decomp edits (all `#ifdef TARGET_PC`, GameCube objects byte-identical)
 

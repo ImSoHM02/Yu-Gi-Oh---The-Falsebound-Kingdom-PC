@@ -89,8 +89,13 @@ void port_data_edits_free(PortDataEditList* l);
  * later calls do nothing. Call before the game reads any table. */
 void port_data_tables_init(void);
 
-/* Puts every table back to the original contents. */
+/* Puts every table back to the original contents: the disc's tables where the disc's main.dol has changed ones (port_dol_data.h), else
+ * the built-in ones. */
 void port_data_tables_reset(void);
+
+/* The built-in original of a table (PortDolTable ids of port_dol_data.h; NULL for the text and the font), in the layout
+ * port_doldata_table gives. */
+const void* port_data_builtin(int table);
 
 /* ---- checking and applying edits -------------------------------------------------------------------------------- */
 
