@@ -411,7 +411,9 @@ units are not linked yet, so the DOL hash alone would not have shown a change), 
    the flags byte at +7, the text pointer at +0) and a big-endian bit-field byte, so on x64 (16-byte `TextSlot`, host bit order) nothing was drawn: **the
    button prompts of the card menu and the battle's command menu were invisible on the PC build** (nothing reported it). Under `TARGET_PC` the two pages are copied
    from the typed slots into the console layout (`shadow[2][64]`, `texts[2][8]`) and the rest of the function reads that copy; plus a call of `port_text_prompt_note`
-   per drawn row (box, icon, alpha) for the mouse. Five small blocks.
+   per drawn row (box, icon, alpha) for the mouse. Five small blocks. **Since 2026-10-18** (game-code polishing lane D) both builds read the slots through
+   `TextSlot* pages[2]` by member name (that is also what matched the original's unsigned compares), so the shadow copy is gone; only the
+   `port_text_prompt_note` call is still under `TARGET_PC` (it passes `pages[k][s].style` and `.lit`).
 2. `src/game/effect.c`: a prototype and one call, `port_battle_marker_note(side, mon, x, y)` after `fn_800B2ACC` in `fn_800B3080`'s target-marker loop.
 
 Gate: both objects compiled with the project's CodeWarrior with and without the edits are byte-identical (`gc_compare.py`), and the objects built by the gate in this
