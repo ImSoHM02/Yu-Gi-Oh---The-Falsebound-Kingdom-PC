@@ -1,0 +1,646 @@
+#!/usr/bin/env python3
+"""Plays a whole story with --autoplay, mission by mission, one process per mission (port/docs/playability.md, "Story runs").
+
+    python port/tools/story_run.py --out <scratch>/work/story1/run [--story 0] [--from N] [--to N] [--cheats onehit,invincible|none]
+
+Each mission is its own process: the game is started, LOAD GAME loads the save written at the end of the previous process (the start of
+this mission), the hub's menu starts the mission, the map scene is played to the end (the teams are steered toward the mission's win
+conditions, read from the mission script by story_goals.py; battles are played with the plain attack and the target choice of
+story_play.py), and at the Team Make Up menu of the next mission the game is saved at the world map menu and the process quits. Mission 0
+starts with NEW GAME and saves at once. So every mission starts from a save loaded into a fresh process, and a run can be resumed from any
+mission whose start save exists (`<out>/saves/mNN/`, a copy of the card folder).
+
+Per mission it records (`<out>/results.json`, one entry per process, and a line on stdout): frames, the result (won, lost and retried,
+softlock, crash), gold, the roster (owned monsters, unlocked marshals, team levels), the sound voice counts (running, acquired, parked,
+driver table; the highest and the last), the number of battles, and a few invariants: the GameData CRC after LOAD GAME equals the one at the
+save, `mission` goes up by one per win, no voice count above the 64 AX voices.
+
+Cheats (cheats.md, through --autoplay's CHEAT line): `onehit` (a landed hit beats an enemy monster) and `invincible` (the player's
+monsters lose no hit points) keep a 22-mission run to a few hours; `--cheats none` plays without them. Nothing else is changed: every
+screen, order and battle goes through the game's own code.
+
+Paths: YUGIOH_EXE (the build), YUGIOH_DISC, FK_SCRIPT (the toolkit's fk_script, default next to the exe). The run is unpaced, muted and
+windowed on the second monitor (PORT_WINDOW_POS=2080,100), with its own card folder, settings file and crash folder under --out.
+"""
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import autoplay  # noqa: E402
+import story_goals  # noqa: E402
+from story_play import battle_play, boot_to_hub, popup_active, steer  # noqa: E402
+
+SAVE_FILE = 'USA/Card A/A4-GYFE-Yu_Gi_Oh_FK.gci'
+MISSIONS = [22, 21, 10]    # MissionDef entries per story (game-engine.md 3.3); the last script of each story is its ending
+
+
+class Softlock(Exception):
+    pass
+
+
+# ---- small helpers ---------------------------------------------------------------------------------------------------------------
+
+def ints(s, key):
+    return s.ints(key) if s is not None and key in s.kv else []
+
+
+def units(s, side):
+    """[(index, flags, x, z, base)] of the side's units that exist and are not defeated."""
+    v = s.get('u%d' % side)
+    out = []
+    if not v:
+        return out
+    n = ints(s, 'units')
+    count = n[side] if len(n) > side else 8
+    for i, e in enumerate(v.split(',')):
+        f, x, z, b = e.split(':')
+        f = int(f, 16)
+        if side == 0 and i >= count:
+            continue
+        if f == 0 and side == 1:
+            continue
+        if f & 0x10:
+            continue
+        out.append((i, f, float(x), float(z), int(b)))
+    return out
+
+
+def unit_targets(s):
+    v = s.get('ut0')
+    return [tuple(float(c) for c in e.split(':')) for e in v.split(',')] if v else []
+
+
+def dist(a, b):
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+
+
+class Recorder:
+    """The per-mission numbers that are read off every state line."""
+
+    def __init__(self):
+        self.snd_max = [0, 0, 0, 0]
+        self.snd_last = [0, 0, 0, 0]
+        self.battles = 0
+        self.battle_frames = 0
+        self.scenes = {}
+
+    def see(self, s):
+        if s is None:
+            return
+        v = ints(s, 'snd')
+        if len(v) == 4:
+            self.snd_last = v
+            self.snd_max = [max(a, b) for a, b in zip(self.snd_max, v)]
+        self.scenes[s.scene] = self.scenes.get(s.scene, 0) + 1
+
+
+class Player:
+    """Wraps the Game: every step feeds the recorder and the softlock watch."""
+
+    def __init__(self, g, rec, softlock_frames, log):
+        self.g = g
+        self.rec = rec
+        self.softlock_frames = softlock_frames
+        self.log = log
+        self.last_key = None
+        self.last_change = g.state.f if g.state else 0
+
+    @property
+    def s(self):
+        return self.g.state
+
+    def step(self, pad=''):
+        s = self.g.step(pad)
+        if s is None:
+            raise RuntimeError('the game ended (crash?)')
+        self.rec.see(s)
+        key = (s.scene, s.get('map'), s.get('bat'), s.get('hub'), s.get('evt'), s.get('cardmenu'), s.get('mission'), s.get('nodeown'),
+               s.get('u0'), s.get('u1'), s.get('bhp'), s.get('title'), s.get('save'), s.get('mv'), s.get('fade'))
+        if key != self.last_key:
+            self.last_key = key
+            self.last_change = s.f
+        elif s.f - self.last_change > self.softlock_frames:
+            raise Softlock('no change of state for %d frames at frame %d: %s' % (self.softlock_frames, s.f, s.raw[:400]))
+        return s
+
+    def hold(self, pad, n):
+        for _ in range(n):
+            self.step(pad)
+        return self.s
+
+    def press(self, pad, hold=4, after=0):
+        self.hold(pad, hold)
+        return self.hold('', after)
+
+    def until(self, cond, pad='', every=0, max_frames=20000, what=''):
+        n = 0
+        for _ in range(max_frames):
+            s = self.s
+            if cond(s):
+                return s
+            p = pad if (every == 0 or (n % every) < 4) else ''
+            self.step(p)
+            n += 1
+        raise TimeoutError('gave up after %d frames waiting for %s (frame %d scene %d)' % (max_frames, what, self.s.f, self.s.scene))
+
+
+# ---- the hub: load, save, start ------------------------------------------------------------------------------------------------
+
+def at_world_menu(s):
+    return s.scene == 5 and s.get('hub', '').startswith('0,')
+
+
+def boot_new_game(p, story):
+    boot_to_hub(p.g, hero=story)
+    p.until(lambda s: s.scene == 1, 'A', every=30, max_frames=40000, what='the Team Make Up menu (first story segment)')
+    return leave_team_menu(p)
+
+
+def leave_team_menu(p):
+    """From the Team Make Up menu: B until the world map menu is up."""
+    p.hold('', 60)
+    p.until(at_world_menu, 'B', every=60, max_frames=3000, what='the world map menu')
+    return p.hold('', 200)                # the menu slides in
+
+
+def save_at_world_menu(p, shots=None):
+    """Z (SAVE), then A through the game's save windows; on a card that already has the file the game asks to overwrite with No
+    selected, so every step is LEFT (Yes on a question, nothing on a message) then A. Waits until the save context is idle again and
+    the world map menu is back. The menu must have settled first: a Z while it slides in is lost and the A that follows is ASSEMBLE TEAM."""
+    p.until(at_world_menu, max_frames=2000, what='the world map menu')
+    p.hold('', 200)
+    for _ in range(3):
+        p.press('Z', after=60)
+        if not p.s.get('save', '0,').startswith('0,'):
+            break
+    else:
+        raise TimeoutError('Z did not open the save windows: %s' % p.s.get('save'))
+    seen = []
+    for _ in range(12):
+        sv = p.s.get('save', '')
+        seen.append(sv)
+        if sv.startswith('0,'):
+            break
+        p.press('LEFT', after=10)
+        p.press('A', after=80)
+    p.until(lambda s: at_world_menu(s) and s.get('save', '').startswith('0,'), '', max_frames=600, what='the menu after the save')
+    p.log('  saved (save states %s)' % ' > '.join(dict.fromkeys(x.split(',choice')[0] for x in seen)))
+    p.hold('', 30)
+    return p.s
+
+
+def load_from_title(p):
+    """At the title: START, DOWN to LOAD GAME, A; A on the load message; waits for the hub's world map menu."""
+    p.until(lambda s: s.f >= 400, what='the title')
+    p.press('START', after=76)
+    p.press('DOWN', after=30)
+    p.press('A', after=120)
+    loaded = p.s
+    p.press('A', after=200)
+    p.until(at_world_menu, 'A', every=60, max_frames=20000, what='the world map menu after LOAD GAME')
+    return loaded
+
+
+def start_mission(p):
+    """START at the world map menu; if the game refuses (a deployed marshal without monsters), ASSEMBLE TEAM and back."""
+    for attempt in range(3):
+        try:
+            return p.until(lambda s: s.scene == 6, 'START', every=60, max_frames=1500, what='the map scene')
+        except TimeoutError:
+            p.log('  START did not start the mission (attempt %d): %s' % (attempt + 1, p.s.raw[:200]))
+            # a window may be open: B, then the team menu and back
+            p.press('B', after=60)
+            if at_world_menu(p.s):
+                p.press('A', after=120)
+                if p.s.scene == 1:
+                    leave_team_menu(p)
+    raise TimeoutError('the mission did not start')
+
+
+# ---- the map scene ---------------------------------------------------------------------------------------------------------------
+
+class MapAI:
+    """Sends every team toward the mission's win condition: a base to capture, an enemy unit to beat. Teams in a base go through the
+    base menu (TEAM COMMAND), teams out on the map through the move order (A on the unit, A on the destination). A team stays in each
+    base whose loss ends the mission while the army has three or more teams."""
+
+    def __init__(self, p, goals, lose_bases, verbose=False):
+        self.p = p
+        self.goals = goals
+        self.lose_bases = lose_bases
+        self.verbose = verbose
+        self.next_think = 0
+        self.orders = {}           # unit index -> (frame, destination)
+        self.failures = 0
+
+    def target(self, s):
+        own = ints(s, 'nodeown')
+        pos = s.node_pos()
+        enemies = units(s, 1)
+        for kind, n in self.goals:
+            if kind == 'base' and n < len(own) and own[n] != 0:
+                return pos[n]
+            if kind == 'garrison' and n < len(own):
+                return pos[n]
+            if kind == 'unit':
+                for i, f, x, z, b in enemies:
+                    if i == n:
+                        if not (f & 1) and b < len(pos):
+                            return pos[b]
+                        return (x, z)
+        # nothing left of the goals (or none known): the nearest enemy base, else the nearest enemy unit
+        ours = [u for u in units(s, 0)]
+        here = (ours[0][2], ours[0][3]) if ours else (0.0, 0.0)
+        cands = [pos[i] for i in range(len(own)) if own[i] == 1]
+        if not cands:
+            cands = [(x, z) for i, f, x, z, b in enemies]
+        if not cands:
+            return None
+        return min(cands, key=lambda c: dist(c, here))
+
+    def free_cursor(self, s):
+        return s.scene == 6 and s.map_mode == 0 and s.map_phase == 0 and not popup_active(s) and ints(s, 'mwin')[7:8] == [0]
+
+    def back_out(self):
+        for _ in range(8):
+            s = self.p.s
+            if s.scene != 6 or self.free_cursor(s):
+                return
+            if s.map_mode == 1:
+                self.p.press('Z', after=20)
+            else:
+                self.p.press('B', after=20)
+
+    def think(self):
+        p = self.p
+        s = p.s
+        dest = self.target(s)
+        if dest is None:
+            return
+        own = ints(s, 'nodeown')
+        pos = s.node_pos()
+        ours = units(s, 0)
+        teams = len(ours)
+        # teams sitting in a player base
+        bases = {}
+        for i, f, x, z, b in ours:
+            if not (f & 1) and b < len(own) and own[b] == 0:
+                bases.setdefault(b, []).append(i)
+        for b, members in sorted(bases.items()):
+            if dist(pos[b], dest) < 40:
+                continue                 # already there (a garrison goal, or the goal base is ours and the script has not ended yet)
+            send = len(members)
+            if b in self.lose_bases and teams >= 3:
+                send -= 1                # one stays home
+            if send <= 0:
+                continue
+            if self.verbose:
+                p.log('  order: %d team(s) of base %d -> (%.0f, %.0f)' % (send, b, dest[0], dest[1]))
+            self.order_from_base(pos[b], dest, send)
+            return                       # one order per think: the state has changed
+        # teams out on the map that are not heading for the destination
+        tg = unit_targets(s)
+        for i, f, x, z, b in ours:
+            if not (f & 1):
+                continue
+            t = tg[i] if i < len(tg) else (x, z)
+            if dist(t, dest) < 40:
+                continue
+            last = self.orders.get(i)
+            if last and s.f - last[0] < 600 and dist(last[1], dest) < 40:
+                continue                 # ordered there a moment ago (the target may only be set after the order is carried out)
+            if self.verbose:
+                p.log('  order: unit %d at (%.0f, %.0f) heading (%.0f, %.0f) -> (%.0f, %.0f)' % (i, x, z, t[0], t[1], dest[0], dest[1]))
+            self.order_unit(i, dest)
+            self.orders[i] = (p.s.f, dest)
+            return
+
+    def order_from_base(self, base_pos, dest, count):
+        p = self.p
+        g = p.g
+        steer(g, base_pos[0], base_pos[1])
+        p.hold('', 5)
+        p.press('A')
+        p.until(lambda s: s.map_mode == 2, max_frames=200, what='the base menu')
+        p.hold('', 110)
+        p.press('A')
+        p.until(lambda s: s.map_mode == 2 and s.map_phase == 10, max_frames=200, what='"Choose a team."')
+        p.hold('', 20)
+        for team in range(count):
+            for _ in range(10):
+                slot = p.s.ints('menu')[1]
+                if slot == team:
+                    break
+                p.press('RIGHT' if team > slot else 'LEFT', after=15)
+            p.press('A', after=10)
+            p.until(lambda s: s.map_mode == 2 and s.map_phase == 11, max_frames=200, what='"Where should the team go?"')
+            steer(g, dest[0], dest[1])
+            p.hold('', 5)
+            p.press('A', after=30)
+            p.until(lambda s: s.map_mode == 2 and s.map_phase == 10, max_frames=300, what='"Choose a team." again')
+            p.hold('', 10)
+        p.press('B', after=30)
+        p.press('B', after=30)
+
+    def order_unit(self, idx, dest):
+        p = self.p
+        g = p.g
+        # the unit moves: steer onto where it is now, a few times
+        for _ in range(4):
+            u = [e for e in units(p.s, 0) if e[0] == idx]
+            if not u:
+                return
+            steer(g, u[0][2], u[0][3], tol=10.0, max_frames=300)
+            hv = p.s.get('hover', '')
+            if hv.startswith('0.%d.' % idx) or hv.startswith('0.'):
+                break
+        p.hold('', 3)
+        p.press('A', after=10)
+        p.hold('', 20)
+        if p.s.map_phase == 0:
+            return                       # the A did not pick the unit
+        steer(g, dest[0], dest[1])
+        p.hold('', 5)
+        p.press('A', after=30)
+
+    def tick(self):
+        s = self.p.s
+        if self.free_cursor(s) and s.f >= self.next_think:
+            try:
+                self.think()
+            except (TimeoutError, RuntimeError) as e:
+                if isinstance(e, RuntimeError) and 'ended' in str(e):
+                    raise
+                self.failures += 1
+                self.p.log('  order failed (%s); backing out' % e)
+                self.back_out()
+            self.next_think = self.p.s.f + 300
+            return True
+        return False
+
+
+def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000):
+    """From the map scene to the next Team Make Up menu (won: mission + 1) or the retry (lost: mission unchanged)."""
+    path = story_goals.script_path(dump_dir, story, mission) if dump_dir else None
+    goals = story_goals.goals_of(path) if path else []
+    lose = story_goals.lose_bases(path) if path else []
+    p.log('  goals %s, bases that must not fall %s' % (goals, lose))
+    ai = MapAI(p, goals, lose, verbose)
+    n = 0
+    start = p.s.f
+    last_log = None
+    while True:
+        s = p.s
+        if s.f - start > max_frames:
+            raise Softlock('mission not over after %d frames' % max_frames)
+        if s.scene == 1 or (s.scene == 5 and int(s.get('mission', mission)) != mission) or s.scene == 8:
+            return s
+        if s.scene == 3:
+            p.rec.battles += 1
+            f0 = s.f
+            battle_play_p(p)
+            p.rec.battle_frames += p.s.f - f0
+            continue
+        if s.scene == 6:
+            key = (s.get('nodeown'), s.get('mission'))
+            if key != last_log:
+                last_log = key
+                p.log('  %d map %s nodes %s units %s day %s gold %s' % (s.f, s.get('map'), s.get('nodeown'), s.get('units'), s.get('day'), s.get('gold')))
+            if ai.tick():
+                continue
+        pad = ''
+        if (n % 40) < 4 and (s.scene in (5, -2, 1) or (s.scene == 6 and (s.map_mode in (3, 9, 4) or popup_active(s)))):
+            pad = 'A'
+        p.step(pad)
+        n += 1
+
+
+def battle_play_p(p, max_frames=30000):
+    """story_play.battle_play through the Player (recorder and softlock watch)."""
+    TARGET = ['A', 'Y', 'X']
+    n = 0
+    for _ in range(max_frames):
+        s = p.s
+        if s.scene == 6 or s.scene not in (3, -2, -1, 0, 6):
+            if s.scene != 3:
+                return s
+        pad = ''
+        if s.scene == 3:
+            bat = s.ints('bat')
+            hp = s.ints('bhp')
+            if bat and bat[0] in (0x15, 0x16) and len(hp) == 6:
+                base = 3 if bat[0] == 0x16 else 0
+                alive = [i for i in range(3) if hp[base + i] > 0] or [0]
+                if (n % 40) < 4:
+                    pad = TARGET[alive[0]]
+            elif (n % 40) < 4:
+                pad = 'A'
+        elif (n % 40) < 4:
+            pad = 'A'
+        p.step(pad)
+        n += 1
+    raise Softlock('battle not over after %d frames' % max_frames)
+
+
+# ---- one process per mission ---------------------------------------------------------------------------------------------------
+
+def snapshot(card, out, mission):
+    dst = os.path.join(out, 'saves', 'm%02d' % mission)
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(card, dst)
+    return dst
+
+
+def summary(s):
+    return {'f': s.f, 'mission': int(s.get('mission', -1)), 'story': int(s.get('story', -1)), 'gold': int(s.get('gold', -1)),
+            'gd': s.get('gd'), 'own': s.get('own'), 'lv': s.get('lv'), 'snd': s.get('snd')}
+
+
+def run_mission(args, story, mission, results):
+    """One process: load the start save of `mission` (or NEW GAME for mission 0 without a save), play it, save, quit."""
+    out = args.out
+    card = os.path.join(out, 'card')
+    snap = os.path.join(out, 'saves', 'm%02d' % mission)
+    have_save = os.path.exists(os.path.join(snap, SAVE_FILE))
+    shutil.rmtree(card, ignore_errors=True)
+    if have_save:
+        shutil.copytree(snap, card)
+    log_path = os.path.join(out, 'logs', 's%d_m%02d.log' % (story, mission))
+    entry = {'story': story, 'mission': mission, 'cheats': args.cheats, 'started': time.strftime('%Y-%m-%d %H:%M:%S')}
+    rec = Recorder()
+    t0 = time.time()
+    env = {'PORT_CRASH_DIR': os.path.join(out, 'crash'), 'PORT_SETTINGS': os.path.join(out, 'settings', 'yugioh_fk.ini')}
+    os.makedirs(os.path.join(out, 'settings'), exist_ok=True)
+    g = autoplay.start(['--frames', '2000000'], log_path=log_path, env_extra=env, card=card, exe=args.exe)
+    lines = []
+
+    def log(text):
+        lines.append(text)
+        print(text, flush=True)
+        g.say(text[:200])
+
+    p = Player(g, rec, args.softlock, log)
+    try:
+        if not have_save:
+            if mission != 0:
+                raise RuntimeError('no start save for mission %d in %s' % (mission, snap))
+            log('[s%d m%02d] NEW GAME' % (story, mission))
+            boot_new_game(p, story)
+            entry['start'] = summary(p.s)
+            save_at_world_menu(p)
+            entry['start_saved'] = summary(p.s)
+            entry['result'] = 'new game saved'
+            g.quit()
+            snap = snapshot(card, out, mission)
+            json.dump({'gd': entry['start_saved']['gd'], 'mission': entry['start_saved']['mission'], 'gold': entry['start_saved']['gold']},
+                      open(os.path.join(snap, 'meta.json'), 'w'))
+            return entry
+        expect = None
+        meta = os.path.join(snap, 'meta.json')
+        if os.path.exists(meta):
+            expect = json.load(open(meta))
+        loaded = load_from_title(p)
+        entry['loaded'] = summary(loaded)
+        if expect:
+            entry['load_gd_ok'] = loaded.get('gd') == expect.get('gd')
+            if not entry['load_gd_ok']:
+                log('[s%d m%02d] LOAD GAME: GameData CRC %s, saved %s' % (story, mission, loaded.get('gd'), expect.get('gd')))
+        log('[s%d m%02d] loaded: mission %s gold %s own %s gd %s' % (story, mission, loaded.get('mission'), loaded.get('gold'), loaded.get('own'), loaded.get('gd')))
+        if args.cheats != 'none':
+            g.pending.append('CHEAT on')
+            for c in args.cheats.split(','):
+                g.pending.append('CHEAT %s:1' % c)
+        f0 = p.s.f
+        tries = 0
+        while True:
+            tries += 1
+            start_mission(p)
+            entry.setdefault('map_start', summary(p.s))
+            if args.shots:
+                g.shot(os.path.join(args.shots, 's%d_m%02d_t%d_map.png' % (story, mission, tries)))
+            s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose)
+            m_now = int(s.get('mission', mission))
+            if s.scene == 8:
+                entry['result'] = 'title'
+                break
+            if m_now == mission + 1:
+                entry['result'] = 'won' if tries == 1 else 'won after %d tries' % tries
+                break
+            if m_now != mission:
+                entry['result'] = 'mission jumped to %d' % m_now
+                break
+            log('[s%d m%02d] lost (try %d)' % (story, mission, tries))
+            if tries >= args.retries:
+                entry['result'] = 'lost %d times' % tries
+                break
+            if s.scene == 1:
+                leave_team_menu(p)
+            else:
+                p.until(at_world_menu, 'A', every=60, max_frames=20000, what='the world map menu after the loss')
+        entry['frames'] = p.s.f - f0
+        entry['end'] = summary(p.s)
+        if entry['result'].startswith('won'):
+            if args.shots:
+                g.shot(os.path.join(args.shots, 's%d_m%02d_next_team_menu.png' % (story, mission)))
+            if p.s.scene == 1:
+                leave_team_menu(p)
+            saved = save_at_world_menu(p)
+            entry['saved'] = summary(saved)
+        g.quit()
+    except Softlock as e:
+        entry['result'] = 'softlock'
+        entry['error'] = str(e)
+        log('[s%d m%02d] SOFTLOCK: %s' % (story, mission, e))
+        if args.shots:
+            g.shot(os.path.join(args.shots, 's%d_m%02d_softlock.png' % (story, mission)))
+            g.hold('', 3)
+        g.quit()
+    except Exception as e:  # noqa: BLE001 (a crash or a tool failure: both are recorded, the run goes on with --keep-going)
+        entry['result'] = 'crash' if g.finished or g.proc.poll() is not None else 'tool error'
+        entry['error'] = '%s: %s' % (type(e).__name__, e)
+        entry['trace'] = traceback.format_exc()[-2000:]
+        log('[s%d m%02d] %s: %s' % (story, mission, entry['result'].upper(), entry['error']))
+        if args.shots and not g.finished:
+            g.shot(os.path.join(args.shots, 's%d_m%02d_error.png' % (story, mission)))
+            try:
+                g.hold('', 3)
+            except Exception:  # noqa: BLE001
+                pass
+        if not g.finished:
+            g.quit()
+    finally:
+        entry['seconds'] = round(time.time() - t0, 1)
+        entry['battles'] = rec.battles
+        entry['battle_frames'] = rec.battle_frames
+        entry['snd_max'] = rec.snd_max
+        entry['snd_last'] = rec.snd_last
+        entry['map_failures'] = None
+        entry['exit_code'] = g.proc.poll()
+        entry['log'] = log_path
+        entry['notes'] = lines[-40:]
+    if entry.get('saved'):
+        nxt = snapshot(card, out, mission + 1)
+        json.dump({'gd': entry['saved']['gd'], 'mission': entry['saved']['mission'], 'gold': entry['saved']['gold']}, open(os.path.join(nxt, 'meta.json'), 'w'))
+    return entry
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--out', required=True, help='the run folder (cards, saves, logs, results); outside the repository')
+    ap.add_argument('--story', type=int, default=0, help='0 Yugi, 1 Seto, 2 Joey')
+    ap.add_argument('--from', dest='first', type=int, default=0, help='first mission (its start save must exist, except 0)')
+    ap.add_argument('--to', dest='last', type=int, default=None, help='last mission (default: the story\'s last)')
+    ap.add_argument('--cheats', default='onehit,invincible', help='comma list of onehit, invincible, or none')
+    ap.add_argument('--retries', type=int, default=3, help='tries of a lost mission in one process')
+    ap.add_argument('--softlock', type=int, default=20000, help='frames without any change of state that count as a softlock')
+    ap.add_argument('--keep-going', action='store_true', help='go on after a failed mission when a later start save exists')
+    ap.add_argument('--shots', default='', help='screenshot folder (default <out>/shots)')
+    ap.add_argument('--exe', default=os.environ.get('YUGIOH_EXE'))
+    ap.add_argument('--verbose', action='store_true')
+    args = ap.parse_args()
+    args.out = os.path.abspath(args.out)
+    for d in ('logs', 'saves', 'crash'):
+        os.makedirs(os.path.join(args.out, d), exist_ok=True)
+    args.shots = args.shots or os.path.join(args.out, 'shots')
+    os.makedirs(args.shots, exist_ok=True)
+    exe = args.exe or autoplay.DEFAULT_EXE
+    args.exe = exe
+    fk = os.environ.get('FK_SCRIPT') or os.path.join(os.path.dirname(exe), 'fk_script.exe')
+    iso = os.environ.get('YUGIOH_DISC', autoplay.DEFAULT_ISO)
+    args.dump_dir = None
+    if os.path.exists(fk):
+        args.dump_dir = story_goals.dump_scripts(fk, iso, os.path.join(args.out, 'scripts'))
+    else:
+        print('fk_script not found (%s): the teams go for the nearest enemy base instead of the scripts\' win conditions' % fk)
+    last = args.last if args.last is not None else MISSIONS[args.story] - 1
+    res_path = os.path.join(args.out, 'results.json')
+    results = json.load(open(res_path)) if os.path.exists(res_path) else []
+    m = args.first
+    while m <= last:
+        e = run_mission(args, args.story, m, results)
+        results.append(e)
+        json.dump(results, open(res_path, 'w'), indent=1)
+        print('[story_run] s%d m%02d: %s, %s frames, %s battles, gold %s, own %s, snd max %s, %.0f s' % (
+            args.story, m, e['result'], e.get('frames'), e['battles'], (e.get('end') or e.get('saved') or {}).get('gold'),
+            (e.get('end') or e.get('saved') or {}).get('own'), e['snd_max'], e['seconds']), flush=True)
+        if e['result'] == 'new game saved':
+            continue                     # the same mission again, now from its save
+        if e['result'].startswith('won'):
+            m += 1
+            continue
+        if not args.keep_going:
+            return 1
+        m += 1
+        if not os.path.exists(os.path.join(args.out, 'saves', 'm%02d' % m, SAVE_FILE)):
+            print('[story_run] no start save for mission %d: stopping' % m)
+            return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

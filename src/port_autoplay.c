@@ -24,6 +24,7 @@
  * switches (port_debug.h).
  */
 #include "port_autoplay.h"
+#include "port_audio.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -150,6 +151,22 @@ static void state_line(char* buf, size_t size, int frame)
             put(&p, end, " paused=1"); /* the pause screen is up (SYSFLAG_PAUSED) */
         }
     }
+    /* the sound driver's voices: AX voices running, acquired, parked (stopped, left behind by the driver), and the driver's own table slots in
+     * use (story_run.py records them per mission: a count that only grows would be a leak) */
+    put(&p, end, " snd=%u,%u,%u,%u", (unsigned)port_ax_running_voices(), (unsigned)port_ax_acquired_voices(), (unsigned)port_ax_parked_voices(),
+        (unsigned)port_snd_driver_voices());
+    /* the roster: monsters the game flags as owned (ids below 0xB1, the ids with a roster record) and marshal slots unlocked */
+    {
+        int k, owned = 0, marshals = 0;
+
+        for (k = 0; k < 0xB1; k++) {
+            owned += fn_800A7814(SIDE_PLAYER, k) != 0;
+        }
+        for (k = 0; k < MARSHAL_SLOTS; k++) {
+            marshals += fn_800A76B8(SIDE_PLAYER, k) != 0;
+        }
+        put(&p, end, " own=%d,%d", owned, marshals);
+    }
     /* the levels of the player's ten teams, read from the roster and the marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
     {
         int k;
@@ -274,6 +291,12 @@ static void state_line(char* buf, size_t size, int frame)
                 u = &g_map_units[side][i];
                 put(&p, end, "%s%x:%.0f:%.0f:%d", i == 0 ? "" : ",", (unsigned)u->flags, u->x, u->z, (int)u->base);
             }
+        }
+        /* where the player's units are heading (MapUnit.target_x/z): story_run.py checks that an order took */
+        put(&p, end, " ut0=");
+        for (i = 0; i < 8; i++) {
+            u = &g_map_units[0][i];
+            put(&p, end, "%s%.0f:%.0f", i == 0 ? "" : ",", u->target_x, u->target_z);
         }
         for (side = 0; side < 2; side++) {
             put(&p, end, " hp%d=", side);
@@ -425,7 +448,7 @@ static void apply_pad(char* args)
 
 void port_autoplay_frame(int game_frame)
 {
-    static char state[4096];
+    static char state[8192];
     char line[1024];
 
     if (!g_active) {
