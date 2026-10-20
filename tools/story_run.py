@@ -33,7 +33,8 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autoplay  # noqa: E402
 import story_goals  # noqa: E402
-from story_play import battle_play, boot_to_hub, popup_active, steer  # noqa: E402
+from story_play import boot_to_hub, popup_active  # noqa: E402
+import story_play  # noqa: E402
 
 SAVE_FILE = 'USA/Card A/A4-GYFE-Yu_Gi_Oh_FK.gci'
 MISSIONS = [22, 21, 10]    # MissionDef entries per story (game-engine.md 3.3); the last script of each story is its ending
@@ -149,6 +150,19 @@ class Player:
         raise TimeoutError('gave up after %d frames waiting for %s (frame %d scene %d)' % (max_frames, what, self.s.f, self.s.scene))
 
 
+def steer(g, tx, tz, tol=8.0, max_frames=900):
+    """story_play.steer, but a cursor held back by the edge of the map (it stops a few units short of a base at the border) counts as
+    arrived when it is within 48 units and stopped moving."""
+    try:
+        return story_play.steer(g, tx, tz, tol=tol, max_frames=max_frames)
+    except TimeoutError:
+        x, z = g.state.ptr
+        if abs(tx - x) <= 48 and abs(tz - z) <= 48:
+            g.hold('', 2)
+            return g.state
+        raise
+
+
 # ---- the hub: load, save, start ------------------------------------------------------------------------------------------------
 
 def at_world_menu(s):
@@ -237,6 +251,8 @@ class MapAI:
         self.next_think = 0
         self.orders = {}           # unit index -> (frame, destination)
         self.failures = 0
+        self.calm_since = None
+        self.menu_since = None
 
     def target(self, s):
         own = ints(s, 'nodeown')
@@ -370,7 +386,24 @@ class MapAI:
 
     def tick(self):
         s = self.p.s
-        if self.free_cursor(s) and s.f >= self.next_think:
+        if s.scene == 6 and s.map_mode in (1, 2) and not popup_active(s):
+            # a menu of ours left open (an order cut short by an engagement comes back to the base menu): close it after a while
+            if self.menu_since is None:
+                self.menu_since = s.f
+            elif s.f - self.menu_since > 300:
+                self.p.log('  a menu stayed open (map %s): backing out' % s.get('map'))
+                self.back_out()
+                self.menu_since = None
+                return True
+        else:
+            self.menu_since = None
+        if not self.free_cursor(s):
+            self.calm_since = None
+            return False
+        if self.calm_since is None:
+            self.calm_since = s.f
+        # the map scene's first frame is mode 0 before the intro (mode 3) begins: think only after 150 calm frames
+        if s.f - self.calm_since >= 150 and s.f >= self.next_think:
             try:
                 self.think()
             except (TimeoutError, RuntimeError) as e:
@@ -398,7 +431,9 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000):
         s = p.s
         if s.f - start > max_frames:
             raise Softlock('mission not over after %d frames' % max_frames)
-        if s.scene == 1 or (s.scene == 5 and int(s.get('mission', mission)) != mission) or s.scene == 8:
+        # the end: the next Team Make Up menu (after a win the hub first plays the next mission's story segment; A there, and A on the
+        # world map menu is ASSEMBLE TEAM, so the menu always comes), or the title (the end of the story)
+        if s.scene == 1 or s.scene == 8:
             return s
         if s.scene == 3:
             p.rec.battles += 1
