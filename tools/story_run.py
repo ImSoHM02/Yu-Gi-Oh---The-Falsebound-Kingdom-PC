@@ -71,6 +71,14 @@ def units(s, side):
     return out
 
 
+def garrisons(s):
+    """Per base, the unit indices of its garrison in the order of the base menu's team tiles."""
+    v = s.get('gar')
+    if v is None:
+        return []
+    return [[int(u) for u in e.split('.') if u != ''] for e in v.split(',')]
+
+
 def unit_targets(s):
     v = s.get('ut0')
     return [tuple(float(c) for c in e.split(':')) for e in v.split(',')] if v else []
@@ -243,11 +251,12 @@ class MapAI:
     base menu (TEAM COMMAND), teams out on the map through the move order (A on the unit, A on the destination). A team stays in each
     base whose loss ends the mission while the army has three or more teams."""
 
-    def __init__(self, p, goals, lose_bases, verbose=False):
+    def __init__(self, p, goals, lose_bases, verbose=False, only_marshal=None):
         self.p = p
         self.goals = goals
         self.lose_bases = lose_bases
         self.verbose = verbose
+        self.only_marshal = only_marshal   # send only this marshal's team (the mission is won only when that team beats the goal)
         self.next_think = 0
         self.orders = {}           # unit index -> (frame, destination)
         self.failures = 0
@@ -302,7 +311,9 @@ class MapAI:
         pos = s.node_pos()
         ours = units(s, 0)
         teams = len(ours)
-        # teams sitting in a player base
+        # teams sitting in a player base: their places in the base's garrison list are the base menu's team tiles
+        gar = garrisons(s)
+        marsh = ints(s, 'um0')
         bases = {}
         for i, f, x, z, b in ours:
             if not (f & 1) and b < len(own) and own[b] == 0:
@@ -310,19 +321,25 @@ class MapAI:
         for b, members in sorted(bases.items()):
             if dist(pos[b], dest) < 40:
                 continue                 # already there (a garrison goal, or the goal base is ours and the script has not ended yet)
-            send = len(members)
-            if b in self.lose_bases and teams >= 3:
-                send -= 1                # one stays home
-            if send <= 0:
+            tiles = gar[b] if b < len(gar) else []
+            if self.only_marshal is not None:
+                send = [k for k, u in enumerate(tiles) if u < len(marsh) and marsh[u] == self.only_marshal]
+            else:
+                send = list(range(len(tiles)))
+                if b in self.lose_bases and teams >= 3 and send:
+                    send = send[:-1]     # one stays home
+            if not send:
                 continue
             if self.verbose:
-                p.log('  order: %d team(s) of base %d -> (%.0f, %.0f)' % (send, b, dest[0], dest[1]))
+                p.log('  order: tiles %s of base %d (units %s) -> (%.0f, %.0f)' % (send, b, [tiles[k] for k in send], dest[0], dest[1]))
             self.order_from_base(pos[b], dest, send)
             return                       # one order per think: the state has changed
         # teams out on the map that are not heading for the destination
         tg = unit_targets(s)
         for i, f, x, z, b in ours:
             if not (f & 1):
+                continue
+            if self.only_marshal is not None and (i >= len(marsh) or marsh[i] != self.only_marshal):
                 continue
             t = tg[i] if i < len(tg) else (x, z)
             if dist(t, dest) < 40:
@@ -336,7 +353,8 @@ class MapAI:
             self.orders[i] = (p.s.f, dest)
             return
 
-    def order_from_base(self, base_pos, dest, count):
+    def order_from_base(self, base_pos, dest, tiles):
+        """The base menu: TEAM COMMAND, then for each garrison tile (4 across, 2 down) the team and its destination."""
         p = self.p
         g = p.g
         steer(g, base_pos[0], base_pos[1])
@@ -347,12 +365,17 @@ class MapAI:
         p.press('A')
         p.until(lambda s: s.map_mode == 2 and s.map_phase == 10, max_frames=200, what='"Choose a team."')
         p.hold('', 20)
-        for team in range(count):
-            for _ in range(10):
+        for team in tiles:
+            for _ in range(12):
                 slot = p.s.ints('menu')[1]
                 if slot == team:
                     break
-                p.press('RIGHT' if team > slot else 'LEFT', after=15)
+                if slot // 4 != team // 4:
+                    p.press('DOWN' if team // 4 > slot // 4 else 'UP', after=15)
+                else:
+                    p.press('RIGHT' if team > slot else 'LEFT', after=15)
+            if p.s.ints('menu')[1] != team:
+                raise TimeoutError('the team tile %d could not be selected (at %d)' % (team, p.s.ints('menu')[1]))
             p.press('A', after=10)
             p.until(lambda s: s.map_mode == 2 and s.map_phase == 11, max_frames=200, what='"Where should the team go?"')
             steer(g, dest[0], dest[1])
@@ -406,8 +429,10 @@ class MapAI:
         if s.f - self.calm_since >= 150 and s.f >= self.next_think:
             try:
                 self.think()
-            except (TimeoutError, RuntimeError) as e:
-                if isinstance(e, RuntimeError) and 'ended' in str(e):
+            except Softlock:
+                raise
+            except Exception as e:  # noqa: BLE001 (an order cut short: a battle began, a window opened; the state line changed shape)
+                if self.p.g.finished or (isinstance(e, RuntimeError) and 'ended' in str(e)):
                     raise
                 self.failures += 1
                 self.p.log('  order failed (%s); backing out' % e)
@@ -422,8 +447,13 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000):
     path = story_goals.script_path(dump_dir, story, mission) if dump_dir else None
     goals = story_goals.goals_of(path) if path else []
     lose = story_goals.lose_bases(path) if path else []
-    p.log('  goals %s, bases that must not fall %s' % (goals, lose))
-    ai = MapAI(p, goals, lose, verbose)
+    only = None
+    if path and not story_goals.goals_of(path, False):
+        for kind, n in goals:
+            if kind == 'unit':
+                only = story_goals.required_marshal(path, n)
+    p.log('  goals %s, bases that must not fall %s%s' % (goals, lose, '' if only is None else ', only the team of marshal 0x%02X goes' % only))
+    ai = MapAI(p, goals, lose, verbose, only)
     n = 0
     start = p.s.f
     last_log = None

@@ -95,6 +95,21 @@ def goals_of(path, mixed=None):
     return out
 
 
+def required_marshal(path, unit):
+    """Y13 "Mai's team defeats Joey": beating enemy unit `unit` wins only when a certain marshal's team fought it, which the script tests
+    with `if_battle_between marshal=<id> enemy=<unit>` (a specific marshal, not `any`). Returns that marshal id, or None."""
+    code, labels = parse(path)
+    for op, a, _ in code:
+        if op == 'if_battle_between' and a.get('marshal', 'any') != 'any' and a.get('enemy') == str(unit):
+            t = a.get('taken')
+            if t in labels:
+                i = labels[t]
+                block = [c for c in code[i:i + 4]]
+                if any(c[0] == 'set_flag' for c in block):
+                    return int(a['marshal'], 0)
+    return None
+
+
 def lose_bases(path):
     """Bases whose loss ends the mission: if_base_owner base=n owner=enemy -> a block that ends lost."""
     code, labels = parse(path)

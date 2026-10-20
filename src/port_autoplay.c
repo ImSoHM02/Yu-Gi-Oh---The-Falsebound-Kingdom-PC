@@ -292,6 +292,24 @@ static void state_line(char* buf, size_t size, int frame)
                 put(&p, end, "%s%x:%.0f:%.0f:%d", i == 0 ? "" : ",", (unsigned)u->flags, u->x, u->z, (int)u->base);
             }
         }
+        /* the marshal of each unit (MapUnit.id), per side, and each base's garrison (unit indices in the order of the base menu's team
+           tiles, '.' between them): story_run.py sends the one team a mission wants (Y13: Mai's team must be the one that beats Joey) */
+        for (side = 0; side < 2; side++) {
+            put(&p, end, " um%d=", side);
+            for (i = 0; i < 8; i++) {
+                put(&p, end, "%s%d", i == 0 ? "" : ",", (int)g_map_units[side][i].id);
+            }
+        }
+        put(&p, end, " gar=");
+        for (i = 0; i < 8 && i < (int)m->node_count; i++) {
+            const MapNode* n = (const MapNode*)g_map_units[2][i].data;
+            int k;
+
+            put(&p, end, "%s", i == 0 ? "" : ",");
+            for (k = 0; n != NULL && k < (int)n->garrison_count && k < 8; k++) {
+                put(&p, end, "%s%d", k == 0 ? "" : ".", (int)n->garrison[k]);
+            }
+        }
         /* where the player's units are heading (MapUnit.target_x/z): story_run.py checks that an order took */
         put(&p, end, " ut0=");
         for (i = 0; i < 8; i++) {
