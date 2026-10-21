@@ -147,7 +147,9 @@ Line by line (open): if the held buttons include L, R, Z and Up (`28`: 16-bit eq
 -2 (`2A`: not equal, the high byte `prev_scene` masked off); if fade slot 0 is idle (bit `0x80` of its flags byte); write the fade
 slot's colour word, its mode/speed/cur/max word and its flags byte; write `cur_scene = -2`, then `next_scene = -1, next_op = 0`;
 end. L and R must be pressed all the way (the digital click). The PC check of exactly these writes (`debugmenu=raw|rawleave`)
-opened the menu from the title and went back to the title from the menu and from PREVIEW.
+opened the menu from the title and went back to the title from the menu and from PREVIEW. What is not checked: the conditional
+codetypes themselves (`28`/`2A` read as "16 bits at the address, masked bits ignored, equal / not equal", several in a row
+ANDed, `E0000000 80008000` ending them) in a real code handler; if C does nothing, route A or B still works.
 
 ### Test guide for Dolphin
 
