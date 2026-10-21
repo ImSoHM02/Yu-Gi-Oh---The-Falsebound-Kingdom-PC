@@ -222,8 +222,6 @@ void draw_developer_tab()
         }
     }
 
-    draw_flight_section();
-
     section("The original debug menu (scene -1)");
     {
         int scene = port_debug_menu_scene();
@@ -247,12 +245,23 @@ void draw_developer_tab()
         ImGui::EndDisabled();
         tooltip("Back to the scene underneath (START does the same in the menu and in its PREVIEW scene). At the bottom of the scene "
                 "stack (started in the menu) it goes to the title.");
+        if (pending != PORT_DBGMENU_NONE) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Cancel the request")) {
+                port_debug_menu_request(PORT_DBGMENU_NONE);
+            }
+            tooltip("The request waits until no scene change, fade, cut-scene, memory card screen or pause is in progress.");
+        }
         ImGui::TextDisabled("Shown scene: %d%s%s", scene, scene == -1 ? " (debug menu)" : scene == 0 ? " (PREVIEW, scene 0)" : "",
                             pending != PORT_DBGMENU_NONE ? "   (request waiting for a quiet moment)" : "");
         setting_bool("dev.debug_menu_boot");
-        ImGui::TextDisabled("The scene underneath is entered again when you leave: that is how the game's own scene stack works. "
-                            "See port/docs/debug-menu.md for every row.");
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("The scene underneath is entered again when you leave: that is how the game's own scene stack works. "
+                           "START leaves the menu and its PREVIEW scene. Every row is explained in port/docs/debug-menu.md.");
+        ImGui::PopStyleColor();
     }
+
+    draw_flight_section();
 
     section("Game data (the disc's main.dol)");
     {
