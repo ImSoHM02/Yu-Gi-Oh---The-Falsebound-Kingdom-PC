@@ -458,6 +458,9 @@ class MapAI:
                     keep = [k for k in send if tiles[k] < len(marsh) and marsh[tiles[k]] in self.protect]
                     army = ints(s, "units")[0] if ints(s, "units") else teams   # all the army's units, beaten ones too
                     if keep and army > len(keep):
+                        # with HEALING at hand (economy) a healthy hero goes too: one team alone loses to a garrison of several
+                        if self.economy and self.heal_bases(s, own):
+                            keep = [k for k in keep if self.ratio(s, tiles[k]) < 0.85]
                         send = [k for k in send if k not in keep]
                 if b in self.lose_bases and teams >= 3 and send and not (self.protect and len(send) < len(tiles)):
                     send = send[:-1]     # one stays home
@@ -630,7 +633,8 @@ class MapAI:
         # 3. a badly hurt team out on the map goes back to the nearest base with HEALING
         if hb:
             for i, f, x, z, bb in ours:
-                if (f & 1) and i not in self.retreating and self.ratio(s, i) < self.BACK_RATIO and i not in self.defenders:
+                hero = self.protect and i < len(ints(s, "um0")) and ints(s, "um0")[i] in self.protect
+                if (f & 1) and i not in self.retreating and self.ratio(s, i) < (0.6 if hero else self.BACK_RATIO) and i not in self.defenders:
                     b = min(hb, key=lambda k: dist(pos[k], (x, z)))
                     want = self.walk_to(s, ours, i, x, z, pos[b])
                     self.retreating[i] = b
