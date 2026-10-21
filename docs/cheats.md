@@ -94,6 +94,11 @@ The same soak as for fast forward (`cheat_flows.py ffsoak`, see `fast-forward.md
 The marshals' levels of the other seven teams stayed (12, 2, 14, ...): those marshals are not unlocked in the first mission of the story, and the action leaves marshals that are not
 unlocked alone (`marshals:all` is "every unlocked marshal"; `marshal:SLOT:LEVEL` is the way to raise one on purpose).
 
+Correction (2026-10-21, cheats v2): a locked slot's formation is not a team but what NEW GAME's clear left, all zero (marshal 0, three times
+monster 0; handbook 4.3). v1 counted monster 0 as "in a team" because of them, so `monsters:all` raised monster 0 although the player
+did not have it, and the marshal list named every locked slot after marshal 0 ("Yugi"). Both now look at unlocked slots only (a locked
+slot is named after the story's start unit for it), and the state line's `lv=` and `xp=` list unlocked teams only.
+
 What was not done: a person clicking the buttons (the tab was driven with `--autoplay`'s `CHEAT` line and `--menu-script`, and looked at in screenshots: the page renders, the lists are filled,
 the buttons carry the level of the slider); the cheats in the hub and the card menus (the actions are scene-independent code that the self test covers with the scene faked; the flows ran on the
 map); and an effect on a real second player (the arena battles of the challenge mode have the player on side 0 too, but none was played).

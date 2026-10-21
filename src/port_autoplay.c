@@ -192,7 +192,8 @@ static void state_line(char* buf, size_t size, int frame)
             put(&p, end, "%x", d);
         }
     }
-    /* the levels of the player's ten teams, read from the roster and the marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
+    /* the levels of the player's teams (the unlocked slots: a locked slot's formation is NEW GAME's zeroed one), read from the roster and the
+     * marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
     {
         int k;
         int j;
@@ -202,7 +203,7 @@ static void state_line(char* buf, size_t size, int frame)
             const Formation* f = fn_800A6A88(SIDE_PLAYER, k);
             const MarshalRec* mr = fn_800A6BF0(SIDE_PLAYER, k);
 
-            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT) {
+            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT || !fn_800A76B8(SIDE_PLAYER, k)) {
                 continue;
             }
             put(&p, end, "%s%d:%d", any ? "," : " lv=", k, fn_800A54A8(mr->exp));
@@ -219,7 +220,7 @@ static void state_line(char* buf, size_t size, int frame)
             const Formation* f = fn_800A6A88(SIDE_PLAYER, k);
             const MarshalRec* mr = fn_800A6BF0(SIDE_PLAYER, k);
 
-            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT) {
+            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT || !fn_800A76B8(SIDE_PLAYER, k)) {
                 continue;
             }
             put(&p, end, "%s%d:%d", any ? "," : " xp=", k, (int)mr->exp);
