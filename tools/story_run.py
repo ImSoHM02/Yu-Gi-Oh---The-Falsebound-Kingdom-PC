@@ -756,6 +756,10 @@ def run_mission(args, story, mission, results):
     env = {'PORT_CRASH_DIR': os.path.join(out, 'crash'), 'PORT_SETTINGS': os.path.join(out, 'settings', 'yugioh_fk.ini')}
     os.makedirs(os.path.join(out, 'settings'), exist_ok=True)
     extra = ['--frames', '2000000']
+    jump = (not have_save) and mission != 0 and args.jump is not None
+    if jump:
+        # mission select (mission-select.md): the game builds the start state of this mission from the earlier missions' scripts
+        extra += ['--start-mission', '%s%02d%s' % ('ysj'[story], mission + 1, (',' + args.jump) if args.jump else '')]
     if mission in args.assist and story == args.story:
         mods, what = make_assist_mod(args, story, mission, args.assist[mission])
         extra += ['--mods-dir', mods]
@@ -771,10 +775,16 @@ def run_mission(args, story, mission, results):
     p = Player(g, rec, args.softlock, log)
     try:
         if not have_save:
-            if mission != 0:
+            if mission != 0 and not jump:
                 raise RuntimeError('no start save for mission %d in %s' % (mission, snap))
-            log('[s%d m%02d] NEW GAME' % (story, mission))
-            boot_new_game(p, story)
+            if jump:
+                log('[s%d m%02d] MISSION SELECT (--start-mission)' % (story, mission))
+                p.until(lambda s: s.scene == 1, 'A', every=30, max_frames=40000, what='the Team Make Up menu after the jump')
+                leave_team_menu(p)
+                entry['jump'] = True
+            else:
+                log('[s%d m%02d] NEW GAME' % (story, mission))
+                boot_new_game(p, story)
             entry['start'] = summary(p.s)
             save_at_world_menu(p)
             entry['start_saved'] = summary(p.s)
@@ -911,6 +921,9 @@ def main():
     ap.add_argument('--assist', action='append', default=[], metavar='MISSION:BASE[,BASE]',
                     help='play this mission with a script mod that turns off the lose condition of these bases (Y15: --assist 14:1)')
     ap.add_argument('--verbose', action='store_true')
+    ap.add_argument('--jump', nargs='?', const='', default=None, metavar='OPTIONS',
+                    help='a mission without a start save starts through the mission select (--start-mission, mission-select.md; options '
+                         'as there, e.g. "levels=keep,side=0"), is saved at its world map menu, then played from that save')
     ap.add_argument('--report', action='store_true', help='print the results table of <out> and stop')
     args = ap.parse_args()
     args.out = os.path.abspath(args.out)

@@ -166,6 +166,11 @@ world map menu and the process quits. Mission 0 starts with NEW GAME and saves a
     python port/tools/story_run.py --out <scratch>/work/story1/run1 [--story 0|1|2] [--from N] [--to N]
                                    [--cheats onehit,invincible|none] [--assist MISSION:BASE] [--verbose]
     python port/tools/story_run.py --out <scratch>/work/story1/run1 --report          # the table below, from <out>/results.json
+    python port/tools/story_run.py --out <dir> --story 1 --from 10 --to 10 --jump [OPTIONS]   # no save needed (below)
+
+`--jump` (2026-10-21): a mission without a start save is started through the mission select (`--start-mission`,
+[mission-select.md](mission-select.md); `OPTIONS` as there, e.g. `levels=keep,side=0`), saved at its world map menu like a NEW GAME, and
+then loaded and played from that save in a fresh process as usual.
 
 Every run is unpaced (`PORT_TURBO=1`), muted, windowed at `PORT_WINDOW_POS=2080,100`, with its own card folder, settings file
 (`PORT_SETTINGS`) and crash folder under `--out`. It needs the toolkit's `fk_script` (next to `yugioh_fk.exe`, or `FK_SCRIPT`): the mission

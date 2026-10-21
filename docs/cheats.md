@@ -22,6 +22,9 @@ Code: `port/src/port_cheats.c/.h` (the logic, no menu), `port_menu_cheats.cpp` (
 "Owned" means the game flags the monster as owned (`fn_800A7814`) or a team has it (the first monsters of a story are in a team without
 the flag). Monsters the player does not have are never touched.
 
+The tab's last section, **Story** (2026-10-21), offers all three heroes at the hero select, sets the cleared stories, and starts any
+mission of any story with the state the earlier missions leave: [mission-select.md](mission-select.md).
+
 ### Not during a battle, and why
 
 Gold and level actions refuse while a battle runs (and during a scene change, on the title and in a movie), with the reason in the tab and

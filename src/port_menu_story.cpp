@@ -153,8 +153,8 @@ void draw_story_section()
         ImGui::TextColored(accent(), "%s", why);
     }
     tooltip("Builds the state the earlier missions of the story leave (the monsters and marshals their scripts give and take away, in "
-            "order), then starts the mission's world map the way a new game starts the first one. What is approximate is listed in "
-            "port/docs/mission-select.md.");
+            "order), then starts the mission's world map the way a new game starts the first one. Levels, gold and purchases cannot "
+            "be rebuilt: the options above choose how they are filled in.");
     if (port_ms_pending()) {
         ImGui::SameLine();
         if (ImGui::SmallButton("Cancel")) {
