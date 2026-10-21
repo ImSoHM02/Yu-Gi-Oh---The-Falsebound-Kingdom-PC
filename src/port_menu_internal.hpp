@@ -117,6 +117,7 @@ struct Shared {
     bool panel = true;      /* the settings window is up (while the bar is) */
     int tab = TAB_GRAPHICS;
     int request_tab = -1;   /* select this tab on the next draw */
+    float request_scroll = -1.0f; /* scroll the open tab's content to this height on the next draw (--menu-script scroll=) */
     int game_frame = 0;
 };
 Shared& shared();

@@ -829,6 +829,10 @@ void draw_panel()
                 if (ImGui::BeginTabItem(kTabNames[i], nullptr, flags)) {
                     g_shared.tab = i;
                     ImGui::BeginChild("##content", ImVec2(0, 0), ImGuiChildFlags_NavFlattened); /* keyboard and gamepad navigation go straight into it */
+                    if (g_shared.request_scroll >= 0.0f) {
+                        ImGui::SetScrollY(g_shared.request_scroll); /* --menu-script scroll=<pixels> */
+                        g_shared.request_scroll = -1.0f;
+                    }
                     switch (i) {
                     case TAB_GRAPHICS: draw_graphics_tab(); break;
                     case TAB_AUDIO: draw_audio_tab(); break;
@@ -1047,7 +1051,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL };
 
 struct ScriptItem {
     int frame;
@@ -1135,6 +1139,7 @@ void run_script(int frame)
         case OP_CANCEL: controls_cancel_capture(); break;
         case OP_TOAST: toast("%s", it.text); break;
         case OP_SHOT: dev_request_screenshot(); break;
+        case OP_SCROLL: g_shared.request_scroll = (float)it.a; break;
         case OP_CHEAT: {
             char err[200] = "";
 
@@ -1281,6 +1286,10 @@ int port_menu_set_script(const char* text, char* err, int errlen)
             snprintf(it.text, sizeof(it.text), "%s", arg);
         } else if (strcmp(op, "shot") == 0) {
             it.op = OP_SHOT;
+        } else if (strcmp(op, "scroll") == 0) {
+            /* scroll=<pixels>: the open tab's content scrolled to this height (screenshots of long tabs) */
+            it.op = OP_SCROLL;
+            it.a = atoi(arg);
         } else if (strcmp(op, "cheat") == 0) {
             /* The cheats' own op text is "name" or "name:arg:arg": the item separator is a comma and the first colon already split off the frame, so
              * the rest (colons included) is in `arg` up to the first '=' (there is none in a cheat op). */

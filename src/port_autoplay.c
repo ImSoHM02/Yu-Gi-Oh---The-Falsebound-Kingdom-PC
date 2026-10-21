@@ -145,6 +145,19 @@ static void state_line(char* buf, size_t size, int frame)
             put(&p, end, " cheat=%d,%d,%d,%llu,%llu,%llu", port_cheats_enabled(), port_cheats_invincible(), port_cheats_one_hit(), cs.blocked,
                 cs.one_hits, cs.actions);
         }
+        /* cheats v2: freeze, team speed, my damage, enemy damage (percent), infinite energy, experience factor; then the counters: energy
+         * losses undone, experience gains multiplied, hits scaled, clock ticks held, ticks it ran on at an event minute, things given, wins;
+         * and whether "win now" could start at this moment */
+        {
+            PortCheatsStats2 c2;
+
+            port_cheats_stats2(&c2);
+            if (port_cheats_enabled() || c2.given != 0 || c2.wins != 0 || c2.energy_kept != 0 || c2.exp_scaled != 0 || c2.dmg_scaled != 0) {
+                put(&p, end, " cheat2=%d,%d,%d,%d,%d,%d,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%d", port_cheats_freeze_clock(), port_cheats_move_speed(),
+                    port_cheats_damage_mine(), port_cheats_damage_enemy(), port_cheats_infinite_energy(), port_cheats_exp_mult(), c2.energy_kept,
+                    c2.exp_scaled, c2.dmg_scaled, c2.clock_held, c2.clock_ran_on, c2.given, c2.wins, port_cheats_win_unavailable() == NULL);
+            }
+        }
         if (port_ff_active()) {
             put(&p, end, " ff=%d", port_ff_speed());
         }
@@ -166,9 +179,21 @@ static void state_line(char* buf, size_t size, int frame)
         for (k = 0; k < MARSHAL_SLOTS; k++) {
             marshals += fn_800A76B8(SIDE_PLAYER, k) != 0;
         }
-        put(&p, end, " own=%d,%d", owned, marshals);
+        put(&p, end, " own=%d,%d cards=%d", owned, marshals, fn_800A6F54());
+        /* which of them: bit k of the hex digits (4 ids per digit, id 0 in the first digit's low bit) */
+        put(&p, end, " ownbits=");
+        for (k = 0; k < 0xB1; k += 4) {
+            int d = 0;
+            int j;
+
+            for (j = 0; j < 4 && k + j < 0xB1; j++) {
+                d |= (fn_800A7814(SIDE_PLAYER, k + j) != 0) << j;
+            }
+            put(&p, end, "%x", d);
+        }
     }
-    /* the levels of the player's ten teams, read from the roster and the marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
+    /* the levels of the player's teams (the unlocked slots: a locked slot's formation is NEW GAME's zeroed one), read from the roster and the
+     * marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
     {
         int k;
         int j;
@@ -178,7 +203,7 @@ static void state_line(char* buf, size_t size, int frame)
             const Formation* f = fn_800A6A88(SIDE_PLAYER, k);
             const MarshalRec* mr = fn_800A6BF0(SIDE_PLAYER, k);
 
-            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT) {
+            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT || !fn_800A76B8(SIDE_PLAYER, k)) {
                 continue;
             }
             put(&p, end, "%s%d:%d", any ? "," : " lv=", k, fn_800A54A8(mr->exp));
@@ -186,6 +211,23 @@ static void state_line(char* buf, size_t size, int frame)
                 const MonsterRoster* r = MON_IS_ROSTER(f->monster[j]) ? fn_800A6C94(SIDE_PLAYER, f->monster[j]) : NULL;
 
                 put(&p, end, "/%d", r != NULL ? fn_800A54A8(r->exp) : 0);
+            }
+            any = 1;
+        }
+        /* the same teams' experience points (cheats.md: the experience multiplier): xp=team:marshal/monster/monster/monster */
+        any = 0;
+        for (k = 0; k < MARSHAL_SLOTS; k++) {
+            const Formation* f = fn_800A6A88(SIDE_PLAYER, k);
+            const MarshalRec* mr = fn_800A6BF0(SIDE_PLAYER, k);
+
+            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT || !fn_800A76B8(SIDE_PLAYER, k)) {
+                continue;
+            }
+            put(&p, end, "%s%d:%d", any ? "," : " xp=", k, (int)mr->exp);
+            for (j = 0; j < ARMY_MONSTERS; j++) {
+                const MonsterRoster* r = MON_IS_ROSTER(f->monster[j]) ? fn_800A6C94(SIDE_PLAYER, f->monster[j]) : NULL;
+
+                put(&p, end, "/%d", r != NULL ? (int)r->exp : 0);
             }
             any = 1;
         }

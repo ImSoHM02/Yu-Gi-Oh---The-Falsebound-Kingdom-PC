@@ -53,10 +53,252 @@ void refresh_lists()
     }
 }
 
+uint64_t g_world_ns; /* when the v2 lists were last built (0: rebuild now) */
+
 void report()
 {
     toast("%s", port_cheats_message());
     g_list_dirty = true;
+    g_world_ns = 0;
+}
+
+/* ---- cheats v2: collection and map ------------------------------------------------------------------------------------ */
+
+int g_give_level = 1;
+int g_give_pick = 0;   /* index into g_all */
+int g_card_pick = 0;
+int g_card_count = 3;
+std::vector<PortCheatsRosterEntry> g_all;
+std::vector<PortCheatsStoryMarshal> g_story;
+std::vector<std::string> g_skills;
+
+void refresh_world()
+{
+    uint64_t now = SDL_GetTicksNS();
+
+    if (g_world_ns != 0 && now - g_world_ns < 500000000ull) {
+        return;
+    }
+    g_world_ns = now;
+    {
+        static PortCheatsRosterEntry tmp[256];
+        int n = port_cheats_roster_list(tmp, 256);
+
+        g_all.assign(tmp, tmp + std::min(n, 256));
+    }
+    {
+        PortCheatsStoryMarshal tmp[16];
+        int n = port_cheats_story_marshal_list(tmp, 16);
+
+        g_story.assign(tmp, tmp + std::min(n, 16));
+    }
+    g_skills.clear();
+    for (int i = 0; i < port_cheats_skill_count(); i++) {
+        char name[48];
+
+        port_cheats_skill_name(i, name, (int)sizeof(name));
+        if (name[0] == '\0') {
+            snprintf(name, sizeof(name), "Card %d", i);
+        }
+        g_skills.emplace_back(name);
+    }
+}
+
+void monster_label(const PortCheatsRosterEntry& e, char* out, size_t size)
+{
+    if (e.name[0] != '\0') {
+        snprintf(out, size, "%s%s", e.name, e.owned ? "  (have)" : "");
+    } else {
+        snprintf(out, size, "#%d (card %d)%s", e.id, e.card, e.owned ? "  (have)" : "");
+    }
+}
+
+void draw_cheats_world()
+{
+    const char* why = nullptr;
+    PortCheatsStatus st;
+
+    port_cheats_status(&st);
+    refresh_world();
+    if (st.scene == 1 || st.scene == 2) {
+        why = "Leave the Team Make Up screen first.";
+    } else if (!st.data_ok) {
+        why = st.why_not;
+    }
+
+    /* ---- monsters ---- */
+    section("Give monsters");
+    if (why != nullptr) {
+        ImGui::BeginDisabled();
+    }
+    {
+        char label[96];
+        int owned = 0;
+
+        for (const PortCheatsRosterEntry& e : g_all) {
+            owned += e.owned != 0;
+        }
+        g_give_pick = std::max(0, std::min(g_give_pick, (int)g_all.size() - 1));
+        row_label("Monster");
+        if (!g_all.empty()) {
+            monster_label(g_all[(size_t)g_give_pick], label, sizeof(label));
+        } else {
+            snprintf(label, sizeof(label), "-");
+        }
+        if (ImGui::BeginCombo("##givemon", label, ImGuiComboFlags_HeightLarge)) {
+            for (size_t i = 0; i < g_all.size(); i++) {
+                bool sel = (int)i == g_give_pick;
+
+                monster_label(g_all[i], label, sizeof(label));
+                if (ImGui::Selectable(label, sel)) {
+                    g_give_pick = (int)i;
+                }
+                if (sel) {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        row_label("Level");
+        ImGui::SliderInt("##givelevel", &g_give_level, 1, 99);
+        tooltip("The level the monster joins at, as a mission's gift: its stats come from the game's own level-ups.");
+        {
+            bool have = !g_all.empty() && g_all[(size_t)g_give_pick].owned;
+
+            if (have) {
+                ImGui::BeginDisabled();
+            }
+            if (ImGui::Button("Give this monster") && !g_all.empty()) {
+                port_cheats_give_monster(g_all[(size_t)g_give_pick].id, g_give_level);
+                report();
+            }
+            if (have) {
+                ImGui::EndDisabled();
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Give every monster I don't have")) {
+            port_cheats_give_all_monsters(g_give_level);
+            report();
+        }
+        tooltip("The roster holds one of each monster: a monster you have is never given again (that would reset it). New monsters are in no team: put them into one in Team Make Up.");
+        ImGui::TextDisabled("You have %d of the %d monsters of the roster.", owned, (int)g_all.size());
+    }
+
+    /* ---- marshals ---- */
+    section("Unlock marshals");
+    if (g_story.empty()) {
+        ImGui::TextDisabled("No story is in progress.");
+    }
+    {
+        int locked = 0;
+
+        for (const PortCheatsStoryMarshal& m : g_story) {
+            locked += m.unlocked == 0;
+        }
+        if (locked == 0) {
+            ImGui::BeginDisabled();
+        }
+        if (ImGui::Button("Unlock every marshal of this story")) {
+            port_cheats_unlock_marshal(PORT_CHEATS_ALL, 0);
+            report();
+        }
+        if (locked == 0) {
+            ImGui::EndDisabled();
+        }
+        tooltip("Through the game's own unlock (the scripts' \"start unit\"): the marshal joins with the story's team for that slot. A monster of that team you already have in another team stays there.");
+        for (const PortCheatsStoryMarshal& m : g_story) {
+            char label[96];
+
+            ImGui::BulletText("%s  (%s)", m.name[0] != '\0' ? m.name : "Marshal", m.unlocked ? "unlocked" : "locked");
+            if (!m.unlocked) {
+                ImGui::SameLine();
+                snprintf(label, sizeof(label), "Unlock##u%d", m.slot);
+                if (ImGui::SmallButton(label)) {
+                    port_cheats_unlock_marshal(PORT_CHEATS_ONE, m.slot);
+                    report();
+                }
+            }
+        }
+    }
+
+    /* ---- skill cards ---- */
+    section("Skill cards");
+    {
+        int held = port_cheats_cards_held();
+
+        g_card_pick = std::max(0, std::min(g_card_pick, (int)g_skills.size() - 1));
+        row_label("Card");
+        if (ImGui::BeginCombo("##cardpick", g_skills.empty() ? "-" : g_skills[(size_t)g_card_pick].c_str(), ImGuiComboFlags_HeightLarge)) {
+            for (size_t i = 0; i < g_skills.size(); i++) {
+                bool sel = (int)i == g_card_pick;
+
+                if (ImGui::Selectable(g_skills[i].c_str(), sel)) {
+                    g_card_pick = (int)i;
+                }
+                if (sel) {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        row_label("Copies");
+        ImGui::SliderInt("##cardcount", &g_card_count, 1, 99);
+        if (ImGui::Button("Give these cards")) {
+            port_cheats_give_card(g_card_pick, g_card_count);
+            report();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Fill the stock with this card")) {
+            port_cheats_fill_cards(g_card_pick);
+            report();
+        }
+        tooltip("The game carries at most 512 cards (the trader shows \"/512\"). Cards go into the stock as a mission reward does.");
+        ImGui::TextDisabled("%d of %d card places used.", held, PORT_CHEATS_CARD_SLOTS);
+    }
+    if (why != nullptr) {
+        ImGui::EndDisabled();
+        ImGui::TextColored(accent(), "%s", why);
+    }
+
+    /* ---- the map ---- */
+    section("Map");
+    {
+        bool freeze = port_cheats_freeze_clock() != 0;
+        static const char* const speed_n[3] = { "x1 (normal)", "x2", "x4" };
+        static const int speed_v[3] = { 1, 2, 4 };
+        int sp = port_cheats_move_speed();
+        int is = sp == 4 ? 2 : (sp == 2 ? 1 : 0);
+        const char* win_why = port_cheats_win_unavailable();
+        PortCheatsStats2 s2;
+
+        if (ImGui::Checkbox("Freeze the mission clock", &freeze)) {
+            port_cheats_set_freeze_clock(freeze);
+        }
+        tooltip("The clock and the time limit stand still. On a minute that the mission's script waits for (an event at a set time, the time limit, midnight) the clock runs on to the next minute and then stops, so the event happens once as usual.");
+        row_label("Team speed");
+        if (ImGui::Combo("##movespeed", &is, speed_n, 3)) {
+            port_cheats_set_move_speed(speed_v[is]);
+        }
+        tooltip("Your teams walk faster on the map. They still take the game's own steps: walls, other units and bases stop them as usual. Enemy units keep their speed.");
+        if (win_why != nullptr) {
+            ImGui::BeginDisabled();
+        }
+        if (ImGui::Button("Win the current mission now")) {
+            port_cheats_win_now();
+            report();
+        }
+        if (win_why != nullptr) {
+            ImGui::EndDisabled();
+        }
+        tooltip("Runs the mission script's own victory: its closing dialogue, the reward gold and cards, the results and the step to the next mission. Only while the map is in play and no window is open.");
+        if (win_why != nullptr && port_cheats_enabled()) {
+            ImGui::TextDisabled("%s", win_why);
+        }
+        port_cheats_stats2(&s2);
+        ImGui::TextDisabled("This run: clock held for %llu ticks (%llu ran on at an event minute), %llu win(s) started.", s2.clock_held,
+                            s2.clock_ran_on, s2.wins);
+    }
 }
 
 } // namespace
@@ -214,6 +456,8 @@ void draw_cheats_tab()
         ImGui::TextColored(accent(), "%s", st.why_not != nullptr ? st.why_not : "");
     }
 
+    draw_cheats_world();
+
     /* ---- battle ---------------------------------------------------------------------------------------------- */
     section("Battle");
     {
@@ -231,6 +475,45 @@ void draw_cheats_tab()
         tooltip("Any hit that lands on an enemy monster leaves it with no hit points; the game's own defeat follows (rewards, score, animation). Damage over time does not count as a hit.");
         port_cheats_stats(&stats);
         ImGui::TextDisabled("This run: %llu hit point losses undone, %llu enemies defeated by a first hit.", stats.blocked, stats.one_hits);
+
+        {
+            static const int mine_v[3] = { 1, 2, 4 };
+            static const char* const mine_n[3] = { "x1 (normal)", "x2", "x4" };
+            static const int enemy_v[3] = { 100, 50, 0 };
+            static const char* const enemy_n[3] = { "x1 (normal)", "x1/2", "x0 (no damage)" };
+            static const char* const exp_n[3] = { "x1 (normal)", "x2", "x4" };
+            int mine = port_cheats_damage_mine();
+            int enemy = port_cheats_damage_enemy();
+            int expm = port_cheats_exp_mult();
+            int im = mine == 4 ? 2 : (mine == 2 ? 1 : 0);
+            int ie = enemy == 0 ? 2 : (enemy == 50 ? 1 : 0);
+            int ix = expm == 4 ? 2 : (expm == 2 ? 1 : 0);
+            bool energy = port_cheats_infinite_energy() != 0;
+            PortCheatsStats2 s2;
+
+            row_label("My damage");
+            if (ImGui::Combo("##dmgmine", &im, mine_n, 3)) {
+                port_cheats_set_damage_mine(mine_v[im]);
+            }
+            tooltip("The hit points an enemy monster loses to a hit (attack, special attack or skill) are multiplied, down to 0. The game's own damage formula runs first; the damage number on the screen shows the game's value.");
+            row_label("Enemy damage");
+            if (ImGui::Combo("##dmgenemy", &ie, enemy_n, 3)) {
+                port_cheats_set_damage_enemy(enemy_v[ie]);
+            }
+            tooltip("The hit points one of your monsters loses to a hit are multiplied by 1/2 or 0. Damage over time of a status and what your own skills cost are not hits.");
+            if (ImGui::Checkbox("Infinite energy: my monsters' energy never runs out", &energy)) {
+                port_cheats_set_infinite_energy(energy);
+            }
+            tooltip("Attacks (1), special attacks (2), skills, fleeing and the enemy's energy drain leave your monsters' energy where it was.");
+            row_label("Experience");
+            if (ImGui::Combo("##expmult", &ix, exp_n, 3)) {
+                port_cheats_set_exp_mult(mine_v[ix]);
+            }
+            tooltip("Every experience gain a battle hands out to your monsters and your marshal is multiplied before the result windows run the game's own level-ups.");
+            port_cheats_stats2(&s2);
+            ImGui::TextDisabled("This run: %llu hits scaled, %llu energy losses undone, %llu experience gains multiplied.", s2.dmg_scaled,
+                                s2.energy_kept, s2.exp_scaled);
+        }
     }
 
     if (!on) {
@@ -266,8 +549,9 @@ int split_colon(char* s, char* parts[3])
 
 /*
  * The ops: on, off, invincible:<0|1>, onehit:<0|1>, gold_set:<n>, gold_add:<n>, monsters:<all|teams>:<level>, monster:<id>:<level>,
- * marshals:<all>:<level>, marshal:<slot>:<level>. Returns 0 when the text is valid (and, with run set, carried out), else -1 and a
- * message.
+ * marshals:<all>:<level>, marshal:<slot>:<level>; v2: give_monster:<id>:<level>, give_all:<level>, unlock:<slot|all>,
+ * give_card:<id>:<count>, fill_cards:<id>, win_now, freeze_clock:<0|1>, move_speed:<1|2|4>, dmg_mine:<1|2|4>, dmg_enemy:<100|50|0>,
+ * energy:<0|1>, exp_mult:<1|2|4>. Returns 0 when the text is valid (and, with run set, carried out), else -1 and a message.
  */
 int cheats_script_op(const char* text, bool run, char* err, int errlen)
 {
@@ -333,9 +617,57 @@ int cheats_script_op(const char* text, bool run, char* err, int errlen)
         }
         return 0;
     }
+    /* cheats v2 */
+    {
+        struct Switch {
+            const char* name;
+            void (*set)(int);
+        };
+        static const Switch switches[] = {
+            { "freeze_clock", port_cheats_set_freeze_clock }, { "move_speed", port_cheats_set_move_speed },
+            { "dmg_mine", port_cheats_set_damage_mine },      { "dmg_enemy", port_cheats_set_damage_enemy },
+            { "energy", port_cheats_set_infinite_energy },    { "exp_mult", port_cheats_set_exp_mult },
+        };
+
+        for (const Switch& s : switches) {
+            if (strcmp(op, s.name) == 0 && n == 2) {
+                if (run) {
+                    s.set(atoi(p[1]));
+                }
+                return 0;
+            }
+        }
+    }
+    if ((strcmp(op, "give_monster") == 0 && n == 3) || (strcmp(op, "give_all") == 0 && n == 2) || (strcmp(op, "unlock") == 0 && n == 2)
+        || (strcmp(op, "give_card") == 0 && n == 3) || (strcmp(op, "fill_cards") == 0 && n == 2) || (strcmp(op, "win_now") == 0 && n == 1)) {
+        if (run) {
+            if (strcmp(op, "give_monster") == 0) {
+                port_cheats_give_monster(atoi(p[1]), atoi(p[2]));
+            } else if (strcmp(op, "give_all") == 0) {
+                port_cheats_give_all_monsters(atoi(p[1]));
+            } else if (strcmp(op, "unlock") == 0) {
+                if (strcmp(p[1], "all") == 0) {
+                    port_cheats_unlock_marshal(PORT_CHEATS_ALL, 0);
+                } else {
+                    port_cheats_unlock_marshal(PORT_CHEATS_ONE, atoi(p[1]));
+                }
+            } else if (strcmp(op, "give_card") == 0) {
+                port_cheats_give_card(atoi(p[1]), atoi(p[2]));
+            } else if (strcmp(op, "fill_cards") == 0) {
+                port_cheats_fill_cards(atoi(p[1]));
+            } else {
+                port_cheats_win_now();
+            }
+            toast("%s", port_cheats_message());
+            g_list_dirty = true;
+        }
+        return 0;
+    }
     snprintf(err, (size_t)errlen,
              "menu script: unknown cheat '%s' (on, off, invincible:0|1, onehit:0|1, gold_set:N, gold_add:N, monsters:all|teams:LEVEL, "
-             "monster:ID:LEVEL, marshals:all:LEVEL, marshal:SLOT:LEVEL)",
+             "monster:ID:LEVEL, marshals:all:LEVEL, marshal:SLOT:LEVEL, give_monster:ID:LEVEL, give_all:LEVEL, unlock:SLOT|all, "
+             "give_card:ID:COUNT, fill_cards:ID, win_now, freeze_clock:0|1, move_speed:1|2|4, dmg_mine:1|2|4, dmg_enemy:100|50|0, "
+             "energy:0|1, exp_mult:1|2|4)",
              text);
     return -1;
 }
