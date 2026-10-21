@@ -98,6 +98,36 @@ Survey of the retail disc (self test, `[missionsel] survey` lines): all 53 missi
 (0 without one), no required unit needs the debug rule, and the marshal counts equal those of the scripted story run of 2026-10-21 at
 every mission of story 1 (playability.md, "Story runs"); its monster counts lie between the side-events-off and side-events-on counts.
 
+## Missions played (2026-10-21)
+
+Every row: a fresh card, `story_run.py --jump` (the game started with `--start-mission`, the state built, the mission's own briefing,
+Team Make Up left, saved at the world map menu, the process quits), then a fresh process loaded that save (the GameData CRC after the
+load equal to the one at the save: "same") and played the mission to its end with the v1 cheats `onehit` and `invincible`; where a
+second row follows, a third process loaded the save written at the next mission's world map and played that one too (continue). Default
+options (levels matched, rewards and side events on, automatic playthrough). Runs in `<scratch>/work/missionsel/runs/` (not kept).
+
+| Mission | Start (owned, marshals; gold) | Result | Frames | Battles | Next mission's start (owned, marshals) | Load CRC |
+|---|---|---|---|---|---|---|
+| y03 | 17, 4; 3,450 | won | 8,266 | 2 | 17, 4 | same |
+| y04 (continued) | 17, 4; 5,521 | won | 11,212 | 3 | 20, 5 | same |
+| y05 | 21, 5; 6,150 | won | 17,599 | 7 | 24, 6 | same |
+| y12 | 46, 9; 14,950 | won | 11,703 | 4 | 47, 9 | same |
+| y22 | 63, 10; 28,350 | won, the ending, the clear-data save (`story_clear` 1), the title | 10,907 | 2 | | same |
+| y22 with `cleared=2` (Seto cleared: the later-playthrough branch, +30 levels) | 63, 10; 28,350 | won (one battle more: the super boss), ending, `story_clear` 3 | 12,808 | 3 | | same |
+| s03 | 14, 4; 3,450 | won | 15,261 | 3 | 14, 4 | same |
+| s04 (continued) | 14, 4; 5,401 | won | 18,920 | 6 | 20, 6 | same |
+| s11 | 34, 8; 14,800 | won | 20,481 | 8 | 34, 8 | same |
+| s19 | 58, 9; 28,800 | won | 15,171 | 5 | 58, 9 | same |
+| j02 (Yugi and Seto cleared: enemies +60) | 12, 3; 2,500 | won | 11,894 | 4 | 12, 3 | same |
+| j03 (continued) | 12, 3; 4,390 | won | 10,581 | 3 | 15, 4 | same |
+| j06 | 24, 5; 9,300 | won | 9,569 | 3 | 24, 5 | same |
+| j10 | 28, 6; 15,500 | won, the ending, `story_clear` 7, the title | 19,037 | 7 | | same |
+
+`port/tools/missionsel_flows.py` (all pass): `heroes` (with the switch the hero select lists Joey, RIGHT twice picks him, NEW GAME runs
+story 2, mission 0), `nooffer` (without it two heroes: RIGHT twice wraps to Yugi), `menu` (the Cheats tab drawn over the title with the
+Story section, then the section's op starts s05 from the title; the s05 briefing's gifts raised after the briefing), `hub` (a game of y01
+at its world map menu, then a jump to j03 from there).
+
 ## Self test
 
 `port_selftest_missionsel.c` (on the live process's `GameData`, title state, scene and random state, all put back): the mission counts
