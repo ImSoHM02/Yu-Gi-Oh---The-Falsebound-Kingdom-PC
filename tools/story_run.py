@@ -453,7 +453,8 @@ class MapAI:
             t = tg[i] if i < len(tg) else (x, z)
             if dist(t, want) < 40:
                 continue
-            if (self.terrain is not None and i in self.track and dist(t, (x, z)) > 40 and dist(t, dest) < dist((x, z), dest)
+            if (self.terrain is not None and i in self.track and s.f - self.track[i][2] < 300 and i not in self.aside
+                    and dist(t, (x, z)) > 40 and dist(t, dest) < dist((x, z), dest)
                     and self.terrain.line_clear((x, z), t)):
                 continue                 # on its way to an earlier waypoint, in a clear line, getting nearer
             if i in self.defenders or self.recent(i, want, s.f):
@@ -846,6 +847,29 @@ def run_mission(args, story, mission, results):
     return entry
 
 
+def report(out):
+    """A markdown table of the last entry per mission in <out>/results.json (playability.md, "Story runs")."""
+    res = json.load(open(os.path.join(out, 'results.json')))
+    last = {}
+    tries = {}
+    for e in res:
+        if e['result'] == 'new game saved':
+            continue
+        k = (e['story'], e['mission'])
+        last[k] = e
+        tries[k] = tries.get(k, 0) + 1
+    print('| Mission | Result | Frames | Battles | Gold | Owned monsters, marshals | Voices (max running, acquired, parked, driver) | Load CRC | Cheats | Processes |')
+    print('|---|---|---|---|---|---|---|---|---|---|')
+    for k in sorted(last):
+        e = last[k]
+        end = e.get('end') or {}
+        res_ = e['result'] + (' (assisted: %s)' % e['assist'] if e.get('assist') else '')
+        print('| %s%02d | %s | %s | %s | %s | %s | %s | %s | %s | %d |' % (
+            'ysj'[k[0]], k[1] + 1, res_, e.get('frames', '-'), e.get('battles', '-'), end.get('gold', '-'), end.get('own', '-'),
+            ','.join(str(v) for v in e.get('snd_max', [])), {True: 'same', False: 'DIFFERENT', None: '-'}[e.get('load_gd_ok')],
+            e.get('cheats'), tries[k]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--out', required=True, help='the run folder (cards, saves, logs, results); outside the repository')
@@ -861,8 +885,12 @@ def main():
     ap.add_argument('--assist', action='append', default=[], metavar='MISSION:BASE[,BASE]',
                     help='play this mission with a script mod that turns off the lose condition of these bases (Y15: --assist 14:1)')
     ap.add_argument('--verbose', action='store_true')
+    ap.add_argument('--report', action='store_true', help='print the results table of <out> and stop')
     args = ap.parse_args()
     args.out = os.path.abspath(args.out)
+    if args.report:
+        report(args.out)
+        return 0
     for d in ('logs', 'saves', 'crash'):
         os.makedirs(os.path.join(args.out, d), exist_ok=True)
     args.shots = args.shots or os.path.join(args.out, 'shots')
