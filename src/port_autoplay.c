@@ -347,6 +347,15 @@ static void state_line(char* buf, size_t size, int frame)
                 put(&p, end, "%s%d", i == 0 ? "" : ",", (int)g_map_units[side][i].id);
             }
         }
+        /* the base menu's sub-menus (EQUIPMENT, HEALING): the monster and the side picked, the marked rows, the gold the menu offers; and
+           each base's two facility kinds (4 = healing: HEALING is offered there): story_run.py builds and uses a healing facility */
+        put(&p, end, " mmon=%d,%d,%x,%d", (int)m->menu_mon, (int)m->unkC47, (unsigned)m->menu_flags, (int)m->menu_amount);
+        put(&p, end, " nfac=");
+        for (i = 0; i < 8 && i < (int)m->node_count; i++) {
+            const MapNode* n = (const MapNode*)g_map_units[2][i].data;
+
+            put(&p, end, "%s%d.%d", i == 0 ? "" : ",", n != NULL ? (int)n->facility_a : 0, n != NULL ? (int)n->facility_b : 0);
+        }
         /* each unit's radius (MapUnit.radius; units of one side may not come closer than 1.2 x the sum, move_blocked): story_path.py
            simulates a unit's straight walk to pick waypoints the game will really walk */
         for (side = 0; side < 2; side++) {

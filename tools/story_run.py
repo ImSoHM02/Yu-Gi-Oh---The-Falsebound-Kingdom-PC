@@ -279,6 +279,10 @@ class MapAI:
         self.rng = random.Random(1)
         self.closed = set()              # (base, base): hops a team failed to make
         self.origin = {}                 # unit -> the base it last left
+        self.economy = False             # build a healing facility, heal hurt teams, send badly hurt teams back (economy_step)
+        self.retreating = {}             # unit -> the base with HEALING it was sent back to
+        self.build_tried = set()
+        self.heal_fail = {}              # unit -> frame of a heal that did not take
 
     def target(self, s):
         own = ints(s, 'nodeown')
@@ -384,7 +388,8 @@ class MapAI:
                     continue
                 cands = [(speed[u] if u < len(speed) else 9, dist(pos[bb], pos[lb]), bb, k, u)
                          for bb in range(len(gar)) if bb != lb and bb < len(own) and own[bb] == 0 and len(gar[bb]) >= 2
-                         for k, u in enumerate(gar[bb]) if u not in self.defenders]
+                         for k, u in enumerate(gar[bb]) if u not in self.defenders
+                         and not (self.protect and u < len(marsh) and marsh[u] in self.protect)]
                 if cands:
                     sp, _, bb, k, u = min(cands)
                     if self.verbose:
@@ -394,6 +399,8 @@ class MapAI:
                     self.orders[u] = (s.f, pos[lb])
                     self.order_from_base(pos[bb], pos[lb], [k])
                     return
+        if self.economy and self.economy_step(s, own, pos, gar, ours):
+            return
         # Routing by the bases. Units walk straight at their target and the game neither finds paths nor lets a team leave a base toward
         # blocked terrain (fn_80019638: the point at the base's edge toward the target must not be terrain 0x63), so on a map of
         # corridors (Y21's bus terminal) a straight line to the goal can fail two ways: the team never leaves (it waits with flag 0x20)
@@ -421,12 +428,16 @@ class MapAI:
                 if self.protect:
                     # the teams whose defeat ends the mission (the hero's) stay in their base while another team can go
                     keep = [k for k in send if tiles[k] < len(marsh) and marsh[tiles[k]] in self.protect]
-                    if keep and teams > len(keep):
+                    army = ints(s, "units")[0] if ints(s, "units") else teams   # all the army's units, beaten ones too
+                    if keep and army > len(keep):
                         send = [k for k in send if k not in keep]
                 if b in self.lose_bases and teams >= 3 and send and not (self.protect and len(send) < len(tiles)):
                     send = send[:-1]     # one stays home
             # not the defenders, and not teams ordered a moment ago (they leave one by one, and an open base menu holds them back)
             send = [k for k in send if tiles[k] not in self.defenders and not self.recent(tiles[k], dest, s.f, far=True)]
+            if self.economy and self.heal_bases(s, own):
+                # a hurt team waits for HEALING (economy_step) instead of marching
+                send = [k for k in send if self.ratio(s, tiles[k]) >= self.SEND_RATIO]
             if not send:
                 continue
             if self.verbose:
@@ -478,10 +489,13 @@ class MapAI:
                             p.log('  unit %d stuck at (%.0f, %.0f) heading (%.0f, %.0f): steps aside to (%.0f, %.0f)' % (i, x, z, t[0], t[1], aside[0], aside[1]))
         for i, f, x, z, b in ours:
             if not (f & 1):
+                self.retreating.pop(i, None)
                 continue
+            if i in self.retreating:
+                continue                 # on its way back to a base with HEALING (economy_step)
             if self.only_marshal is not None and (i >= len(marsh) or marsh[i] != self.only_marshal):
                 continue
-            if i in self.aside and s.f < self.aside[i][0]:
+            if i in self.aside and s.f < self.aside[i][0] and dist((x, z), self.aside[i][1]) > 30:
                 want = self.aside[i][1]
             elif self.terrain is not None:
                 self.aside.pop(i, None)
@@ -511,6 +525,193 @@ class MapAI:
             self.order_unit(i, dest)
             self.orders[i] = (p.s.f, dest)
             return
+
+    # ---- the economy: HEALING (no-cheat runs) -------------------------------------------------------------------------------------
+    #
+    # A team's hit points carry from battle to battle; in a base they come back by 1 a game minute (+2 per healing facility, the
+    # garrison tick of fn_80018D4C), so a team that fights twice in a row loses the second time. A player builds a healing facility
+    # (EQUIPMENT, facility 4) in a base and pays 1 gold a hit point there (HEALING, which also brings back a beaten monster), and sends
+    # a badly hurt team back. Base menu phases (handbook 3.5): EQUIPMENT 0x14 (menu_slot = facility - 1, unkC47 = side) -> 0x16 -> 0x1D;
+    # HEALING 0x32 (the garrison tiles) -> 0x33 (the monsters, X marks one) -> 0x34 -> 0x3B.
+
+    SEND_RATIO = 0.6       # a team below this share of its hit points is not sent out while a base with HEALING exists
+    HEAL_RATIO = 0.85      # a team in a base with HEALING below this is healed
+    BACK_RATIO = 0.4       # a team out on the map below this goes back to the nearest base with HEALING
+
+    @staticmethod
+    def unit_hp(s, u):
+        hp = (s.get('hp0') or '').split(',')
+        mx = (s.get('hpm0') or '').split(',')
+        if u >= len(hp) or u >= len(mx) or hp[u] == '-' or mx[u] == '-':
+            return None
+        return [int(v) for v in hp[u].split(':')], [int(v) for v in mx[u].split(':')]
+
+    def ratio(self, s, u):
+        v = self.unit_hp(s, u)
+        if v is None:
+            return 1.0
+        tot = sum(v[1])
+        return sum(v[0]) / tot if tot else 1.0
+
+    @staticmethod
+    def facilities(s):
+        return [tuple(int(x) for x in e.split('.')) for e in (s.get('nfac') or '').split(',') if '.' in e]
+
+    def heal_bases(self, s, own):
+        fac = self.facilities(s)
+        return [b for b in range(min(len(fac), len(own))) if own[b] == 0 and 4 in fac[b]]
+
+    def walk_to(self, s, ours, i, x, z, goal):
+        """A waypoint toward `goal` that the game's walk reaches (story_path.walk_waypoint), or the goal itself."""
+        if self.terrain is None:
+            return goal
+        rad = [float(v) for v in s.get('urad0', '').split(',') if v]
+        if i >= len(rad):
+            return goal
+        spc = ints(s, 'usp0')
+        sp_ = story_path.SPEEDS[spc[i] if i < len(spc) and spc[i] < 5 else 2]
+        oth = [(ox, oz, rad[k]) for k, of, ox, oz, ob in ours if k != i and (of & 1) and not (of & 0x10) and k < len(rad)]
+        return story_path.walk_waypoint(self.terrain, (x, z), goal, sp_, rad[i], oth) or goal
+
+    def economy_step(self, s, own, pos, gar, ours):
+        gold = int(s.get('gold', 0))
+        hb = self.heal_bases(s, own)
+        fac = self.facilities(s)
+        # 1. no base with HEALING: build one where the army is (the base that must not fall first)
+        if not hb and gold >= 1200:
+            cands = [b for b in range(min(len(gar), len(own))) if own[b] == 0 and gar[b] and b not in self.build_tried
+                     and b < len(fac) and any(v == 0 or v > 7 for v in fac[b])]
+            cands.sort(key=lambda b: (b not in self.lose_bases, -len(gar[b])))
+            if cands:
+                b = cands[0]
+                self.build_tried.add(b)
+                ok = self.build_facility(pos[b], b, 4, fac[b])
+                self.p.log('  economy: healing facility in base %d %s (gold %d -> %s)' % (b, 'built' if ok else 'NOT built', gold, self.p.s.get('gold')))
+                return True
+        # 2. hurt teams in a base with HEALING
+        for b in hb:
+            for k, u in enumerate(gar[b] if b < len(gar) else []):
+                if self.ratio(s, u) < self.HEAL_RATIO and s.f - self.heal_fail.get(u, -100000) > 4000 and gold >= 50:
+                    before = self.ratio(s, u)
+                    ok = self.heal_team(pos[b], k)
+                    after = self.ratio(self.p.s, u)
+                    self.p.log('  economy: HEALING unit %d in base %d: %.2f -> %.2f (gold %d -> %s)' % (u, b, before, after, gold, self.p.s.get('gold')))
+                    if not ok or after <= before:
+                        self.heal_fail[u] = s.f
+                    return True
+        # 3. a badly hurt team out on the map goes back to the nearest base with HEALING
+        if hb:
+            for i, f, x, z, bb in ours:
+                if (f & 1) and i not in self.retreating and self.ratio(s, i) < self.BACK_RATIO and i not in self.defenders:
+                    b = min(hb, key=lambda k: dist(pos[k], (x, z)))
+                    want = self.walk_to(s, ours, i, x, z, pos[b])
+                    self.retreating[i] = b
+                    self.p.log('  economy: unit %d at %.2f of its hit points goes back to base %d' % (i, self.ratio(s, i), b))
+                    self.order_unit(i, want)
+                    self.orders[i] = (self.p.s.f, want)
+                    return True
+        # a retreating unit whose walk stopped short gets the next waypoint toward its base
+        tg = unit_targets(s)
+        for i, f, x, z, bb in ours:
+            b = self.retreating.get(i)
+            if b is None or not (f & 1):
+                continue
+            t = tg[i] if i < len(tg) else (x, z)
+            if dist(t, (x, z)) < 8 and dist((x, z), pos[b]) > 60 and not self.recent(i, pos[b], s.f, frames=600, far=True):
+                want = self.walk_to(s, ours, i, x, z, pos[b])
+                self.order_unit(i, want)
+                self.orders[i] = (self.p.s.f, want)
+                return True
+        return False
+
+    def open_base_menu(self, base_pos, kind):
+        """The base menu of the base at base_pos with its cursor on command `kind` (0 TEAM COMMAND .. 4 HEALING)."""
+        p = self.p
+        steer(p.g, base_pos[0], base_pos[1])
+        p.hold('', 5)
+        p.press('A')
+        p.until(lambda s: s.map_mode == 2, max_frames=200, what='the base menu')
+        p.hold('', 110)
+        for _ in range(6):
+            if p.s.ints('menu')[2] == kind:
+                break
+            p.press('DOWN', after=15)
+        if p.s.ints('menu')[2] != kind:
+            raise TimeoutError('the base menu did not reach command %d' % kind)
+
+    def close_base_menu(self):
+        p = self.p
+        for _ in range(6):
+            if p.s.map_mode != 2:
+                return
+            p.press('B', after=25)
+
+    def build_facility(self, base_pos, b, facility, fac_now):
+        """EQUIPMENT: builds `facility` (1..7) in a free slot of base b. True when the base has it afterwards."""
+        p = self.p
+        try:
+            self.open_base_menu(base_pos, 1)
+            p.press('A', after=20)
+            p.until(lambda s: s.map_mode == 2 and s.map_phase == 0x14, max_frames=200, what='the build window')
+            p.hold('', 20)
+            for _ in range(8):
+                if p.s.ints('menu')[1] == facility - 1:
+                    break
+                p.press('DOWN', after=12)
+            side = 0 if (fac_now[0] == 0 or fac_now[0] > 7) else 1
+            for _ in range(3):
+                if p.s.ints('mmon')[1] == side:
+                    break
+                p.press('RIGHT', after=12)
+            p.press('A', after=20)
+            if p.s.map_phase != 0x16:
+                raise TimeoutError('the game did not offer to build (gold or facility): phase %x' % p.s.map_phase)
+            p.press('A', after=30)
+            p.until(lambda s: s.map_phase == 0x1D, max_frames=200, what='the build done window')
+            p.hold('', 20)
+            p.press('A', after=30)
+        except (TimeoutError, IndexError) as e:
+            p.log('  economy: build failed (%s)' % e)
+        self.close_base_menu()
+        f = self.facilities(p.s)
+        return b < len(f) and facility in f[b]
+
+    def heal_team(self, base_pos, tile):
+        """HEALING for the team on garrison tile `tile`: every monster that misses hit points is marked (X) and healed."""
+        p = self.p
+        ok = False
+        try:
+            self.open_base_menu(base_pos, 4)
+            p.press('A', after=20)
+            p.until(lambda s: s.map_mode == 2 and s.map_phase == 0x32, max_frames=200, what='the HEALING team tiles')
+            p.hold('', 20)
+            for _ in range(12):
+                slot = p.s.ints('menu')[1]
+                if slot == tile:
+                    break
+                p.press('RIGHT' if tile > slot else 'LEFT', after=15)
+                if p.s.ints('menu')[1] == slot:
+                    p.press('DOWN' if tile > slot else 'UP', after=15)
+            if p.s.ints('menu')[1] != tile:
+                raise TimeoutError('tile %d not selected' % tile)
+            p.press('A', after=25)
+            p.until(lambda s: s.map_phase == 0x33, max_frames=200, what='the monsters of the team')
+            p.hold('', 20)
+            for _ in range(3):
+                p.press('X', after=12)
+                p.press('RIGHT', after=15)
+            if p.s.ints('mmon')[2] & 7:
+                p.press('A', after=25)
+                p.until(lambda s: s.map_phase == 0x34, max_frames=200, what='the HEALING question')
+                p.press('A', after=30)
+                p.until(lambda s: s.map_phase == 0x3B, max_frames=200, what='HEALING done')
+                p.hold('', 20)
+                p.press('A', after=30)
+                ok = True
+        except (TimeoutError, IndexError) as e:
+            p.log('  economy: HEALING failed (%s)' % e)
+        self.close_base_menu()
+        return ok
 
     @staticmethod
     def base_at(pt, pos):
@@ -562,11 +763,8 @@ class MapAI:
         """The base menu: TEAM COMMAND, then for each garrison tile (4 across, 2 down) the team and its destination."""
         p = self.p
         g = p.g
-        steer(g, base_pos[0], base_pos[1])
-        p.hold('', 5)
-        p.press('A')
-        p.until(lambda s: s.map_mode == 2, max_frames=200, what='the base menu')
-        p.hold('', 110)
+        # the base menu keeps the command it was left on (EQUIPMENT or HEALING after the economy's visits): TEAM COMMAND first
+        self.open_base_menu(base_pos, 0)
         p.press('A')
         p.until(lambda s: s.map_mode == 2 and s.map_phase == 10, max_frames=200, what='"Choose a team."')
         p.hold('', 20)
@@ -653,7 +851,7 @@ def win_now_ok(s):
     return bool(v) and v.split(',')[-1] == '1'
 
 
-def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None, win=False, entry=None, smart=None, protect=False):
+def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None, win=False, entry=None, smart=None, protect=False, economy=False):
     """From the map scene to the next Team Make Up menu (won: mission + 1) or the retry (lost: mission unchanged). With `win` the cheat
     "Win the current mission now" is used as soon as the game offers it (and again every 600 frames if the script's win block returned
     without ending the mission); the teams are still sent out by MapAI meanwhile."""
@@ -670,6 +868,7 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
     if precious:
         p.log('  teams kept home while another can go: marshals %s' % precious)
     ai = MapAI(p, goals, lose, verbose, only, precious)
+    ai.economy = economy
     if out:
         ai.save_terrain = os.path.join(out, 'terrain_s%d_m%02d.hex' % (story, mission))
     n = 0
@@ -1064,7 +1263,8 @@ def run_mission(args, story, mission, results):
                 g.shot(os.path.join(args.shots, 's%d_m%02d_t%d_map.png' % (story, mission, tries)))
             smart = BattleAI(p, verbose=args.verbose) if args.battle == 'smart' else None
             s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out, win=win, entry=entry, smart=smart,
-                             protect=args.protect == 'on' or (args.protect == 'auto' and 'invincible' not in args.cheats))
+                             protect=args.protect == 'on' or (args.protect == 'auto' and 'invincible' not in args.cheats),
+                             economy=args.economy == 'on' or (args.economy == 'auto' and 'invincible' not in args.cheats))
             if smart is not None:
                 for k, v in smart.stats.items():
                     entry.setdefault('battle_cmds', {})[k] = entry.get('battle_cmds', {}).get(k, 0) + v
@@ -1174,6 +1374,9 @@ def main():
     ap.add_argument('--protect', choices=('auto', 'on', 'off'), default='auto',
                     help='keep the team whose defeat ends the mission (the hero) in its base while another team can go; auto = when '
                          'the cheats do not include invincible')
+    ap.add_argument('--economy', choices=('auto', 'on', 'off'), default='auto',
+                    help='build a healing facility, heal hurt teams with HEALING and send badly hurt teams back (MapAI.economy_step); '
+                         'auto = when the cheats do not include invincible')
     ap.add_argument('--battle', choices=('smart', 'plain'), default='smart',
                     help='the battle player: smart (BattleAI: revive, heal, special attacks, skill cards, focus fire) or plain (A on the first target)')
     ap.add_argument('--jump', nargs='?', const='', default=None, metavar='OPTIONS',
