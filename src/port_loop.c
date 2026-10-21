@@ -50,6 +50,7 @@
 #include "crash_handler.h"
 #include "port_audio.h"
 #include "port_autoplay.h"
+#include "port_debug_menu.h"
 #include "port_cheats.h"
 #include "port_data_tables.h"
 #include "port_debug.h"
@@ -620,6 +621,7 @@ int port_run_game(const PortRunOptions* opt)
                 disc_error = 1;
             } else if (cam_select(0)) {
                 port_mouse_game_hover(game_frame); /* menus that follow the pointer: the item under it is selected before the scene reads it */
+                port_debug_menu_tick(game_frame);  /* the original debug menu (scene -1): Developer tab requests, START leaves it */
                 scene_update(); /* scene update */
                 gx_sync(game_frame, "scene update");
             }

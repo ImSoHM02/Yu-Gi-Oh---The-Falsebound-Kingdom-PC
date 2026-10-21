@@ -295,7 +295,7 @@ What each part of the game does with the mouse after stage 3. "Verified" names t
 | **Battle: INFO (0x7D, 0x7E)** | **tile, row** | **tile = A (CHECK), arrows = L and R** | right = B | **`battlecam`** |
 | Battle: result pages | | A | | `challenge`, `mission1` |
 | Disc error screens | | none (no input in the game; the PC drive never reports an error) | | |
-| The debug menu (scene -1, an editable table) and the debug movie player (scene 10) | | not reachable in a normal run | | |
+| The debug menu (scene -1, an editable table) and the debug movie player (scene 10) | | not reachable in a normal run (the port can open the menu: `debug-menu.md`; it has no mouse layout) | | |
 
 ### Verification (stage 3, 2026-10-14)
 

@@ -40,6 +40,8 @@
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
  *   --mouse, --no-mouse  the experimental mouse on / off for the run (mouse.enabled, off by default; PORT_MOUSE=1 / 0;
  *                        port/docs/mouse.md).
+ *   --debug-menu         start in the original game's developer debug menu (scene -1) instead of the title (dev.debug_menu_boot,
+ *                        PORT_DEBUG_MENU=1; port/docs/debug-menu.md).
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
  *                        stereo, 16 bit; valid at any point of the run, also with PORT_TURBO=1 and --mute).
  */
@@ -54,6 +56,7 @@
 
 #include "crash_handler.h"
 #include "port_audio.h"
+#include "port_debug_menu.h"
 #include "port_autoplay.h"
 #include "port_card.h"
 #include "effect_modules.h"
@@ -176,6 +179,7 @@ int main(int argc, char* argv[])
     port_flight_define_settings();
     port_mods_define_settings();
     port_effects_define_settings();
+    port_debug_menu_define_settings();
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {
             port_settings_set_path(argv[i + 1]);
@@ -199,6 +203,15 @@ int main(int argc, char* argv[])
             char err[200];
 
             port_settings_set_text("mouse.enabled", mouse_env[0] == '1' ? "true" : "false", PORT_SETTING_FROM_ENV, err, (int)sizeof(err));
+        }
+    }
+    {
+        const char* dm_env = getenv("PORT_DEBUG_MENU"); /* PORT_DEBUG_MENU=1 / 0 (the key's own variable is PORT_DEV_DEBUG_MENU_BOOT) */
+
+        if (dm_env != NULL && (strcmp(dm_env, "0") == 0 || strcmp(dm_env, "1") == 0)) {
+            char err[200];
+
+            port_settings_set_text("dev.debug_menu_boot", dm_env[0] == '1' ? "true" : "false", PORT_SETTING_FROM_ENV, err, (int)sizeof(err));
         }
     }
     {
@@ -275,6 +288,8 @@ int main(int argc, char* argv[])
             set_cli("mods.enabled", "false");
         } else if (strcmp(argv[i], "--no-mouse") == 0) {
             set_cli("mouse.enabled", "false");
+        } else if (strcmp(argv[i], "--debug-menu") == 0) {
+            set_cli("dev.debug_menu_boot", "true");
         } else if (strcmp(argv[i], "--mouse") == 0) {
             set_cli("mouse.enabled", "true");
         } else if (strcmp(argv[i], "--mods-dir") == 0 && i + 1 < argc) {

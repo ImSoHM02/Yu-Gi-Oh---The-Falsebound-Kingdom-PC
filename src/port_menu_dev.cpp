@@ -17,6 +17,7 @@
 
 #include "port_card.h"
 #include "port_debug.h"
+#include "port_debug_menu.h"
 #include "port_dol_data.h"
 #include "port_events.h"
 #include "port_menu.h"
@@ -219,6 +220,45 @@ void draw_developer_tab()
         if (port_card_directory()[0] != '\0') {
             ImGui::TextColored(accent(), "The memory card folder is redirected by card.dir / --card-dir.");
         }
+    }
+
+    section("The original debug menu (scene -1)");
+    {
+        int scene = port_debug_menu_scene();
+        int pending = port_debug_menu_pending();
+
+        ImGui::BeginDisabled(!port_debug_menu_can_open() || pending != PORT_DBGMENU_NONE);
+        if (ImGui::Button("Open the debug menu")) {
+            port_debug_menu_request(PORT_DBGMENU_OPEN);
+            port_menu_set_open(0); /* the menu bar would keep the pad from the game */
+        }
+        ImGui::EndDisabled();
+        tooltip("Starts the developers' menu left in the game, on top of the scene you are in (title, hub, map, card menus, movie). "
+                "Up/Down choose a row, Left/Right a digit, C-stick up/down change the digit, C-stick left/right the value, A runs the row. "
+                "Not from a battle: the battle would start again from the debug values when you come back.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!port_debug_menu_can_leave() || pending != PORT_DBGMENU_NONE);
+        if (ImGui::Button("Leave it")) {
+            port_debug_menu_request(PORT_DBGMENU_LEAVE);
+            port_menu_set_open(0);
+        }
+        ImGui::EndDisabled();
+        tooltip("Back to the scene underneath (START does the same in the menu and in its PREVIEW scene). At the bottom of the scene "
+                "stack (started in the menu) it goes to the title.");
+        if (pending != PORT_DBGMENU_NONE) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Cancel the request")) {
+                port_debug_menu_request(PORT_DBGMENU_NONE);
+            }
+            tooltip("The request waits until no scene change, fade, cut-scene, memory card screen or pause is in progress.");
+        }
+        ImGui::TextDisabled("Shown scene: %d%s%s", scene, scene == -1 ? " (debug menu)" : scene == 0 ? " (PREVIEW, scene 0)" : "",
+                            pending != PORT_DBGMENU_NONE ? "   (request waiting for a quiet moment)" : "");
+        setting_bool("dev.debug_menu_boot");
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("The scene underneath is entered again when you leave: that is how the game's own scene stack works. "
+                           "START leaves the menu and its PREVIEW scene. Every row is explained in port/docs/debug-menu.md.");
+        ImGui::PopStyleColor();
     }
 
     draw_flight_section();

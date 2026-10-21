@@ -129,6 +129,10 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/unit_80026718.c" PROPERTIES
 # The redirected version (port/src/port_shadow_gx.c) marks the load that follows as a shadow matrix, which frame generation interpolates
 # with the shadow pass (port/docs/frame-rate.md, "Shadows").
 set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/tobj.c" PROPERTIES COMPILE_DEFINITIONS "HSD_CObjGetInvViewingMtxPtrDirect=port_shadow_inv_view")
+# game_init's first scene switch (the title) goes through port_boot_scene_switch (port/src/port_debug_menu.c), which starts in the
+# original debug menu (scene -1) instead when dev.debug_menu_boot is set: the PC form of the console patch li r3, 8 -> li r3, -1
+# (port/docs/debug-menu.md).
+set_source_files_properties("${DECOMP_ROOT}/src/game/sys_init.c" PROPERTIES COMPILE_DEFINITIONS "scene_switch=port_boot_scene_switch")
 
 # The static data tables of card_tables.c (monsters, marshals, skill cards, growth, experience, card numbers, arenas, stages) are
 # const there. The port defines the names the game reads as writable arrays that start as copies of the originals
@@ -294,7 +298,7 @@ add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c
                             src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_toml.c src/port_mods_validate.c src/port_events.c src/port_dol_data.c src/port_selftest_doldata.c src/port_data_tables.c src/text_host.c src/port_mods_data.c src/port_monsters.c src/port_fx_skin.c src/port_selftest_monsters.c src/port_selftest_fxskin.c src/port_selftest_moddata.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
                             src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_gxcopy.c
                             src/port_fastfwd.c src/port_cheats.c src/port_cheats_world.c src/port_selftest_fastfwd.c src/port_selftest_cheats.c
-                            src/port_selftest_cheats2.c)
+                            src/port_selftest_cheats2.c src/port_debug_menu.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 
 # PNG pictures of mods (effect skins, port/docs/mods.md "Mods, stage 3b"): libpng is the copy Aurora builds for itself (aurora_gx links
