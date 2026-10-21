@@ -271,6 +271,7 @@ class MapAI:
         self.track = {}                  # unit -> (x, z, frame, target) since it last moved
         self.terrain = None              # story_path.Terrain of the map (TERRAIN request at the first think)
         self.terrain_asked = False
+        self.save_terrain = None         # a file the grid is written to (the run folder)
         self.aside = {}                  # unit -> (until frame, point): a stuck unit stepping aside
         self.rng = random.Random(1)
         self.closed = set()              # (base, base): hops a team failed to make
@@ -332,6 +333,9 @@ class MapAI:
             p.step('')
             if p.g.terrain and p.g.terrain != 'none':
                 self.terrain = story_path.Terrain(p.g.terrain)
+                if self.save_terrain:
+                    with open(self.save_terrain, 'w') as fh:
+                        fh.write(p.g.terrain)
                 blocked = sum(1 for f in self.terrain.free if not f)
                 p.log('  terrain: %d of 8100 cells blocked' % blocked)
         s = p.s
@@ -601,7 +605,7 @@ class MapAI:
         return False
 
 
-def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000):
+def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None):
     """From the map scene to the next Team Make Up menu (won: mission + 1) or the retry (lost: mission unchanged)."""
     path = story_goals.script_path(dump_dir, story, mission) if dump_dir else None
     goals = story_goals.goals_of(path) if path else []
@@ -613,6 +617,8 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000):
                 only = story_goals.required_marshal(path, n)
     p.log('  goals %s, bases that must not fall %s%s' % (goals, lose, '' if only is None else ', only the team of marshal 0x%02X goes' % only))
     ai = MapAI(p, goals, lose, verbose, only)
+    if out:
+        ai.save_terrain = os.path.join(out, 'terrain_s%d_m%02d.hex' % (story, mission))
     n = 0
     start = p.s.f
     last_log = None
@@ -781,7 +787,7 @@ def run_mission(args, story, mission, results):
             entry.setdefault('map_start', summary(p.s))
             if args.shots:
                 g.shot(os.path.join(args.shots, 's%d_m%02d_t%d_map.png' % (story, mission, tries)))
-            s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose)
+            s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out)
             m_now = int(s.get('mission', mission))
             if s.scene == 8:
                 entry['result'] = 'title'

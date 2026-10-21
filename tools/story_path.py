@@ -49,7 +49,7 @@ class Terrain:
     def free_at(self, p):
         return self.ok(*self.cell(p))
 
-    def line_clear(self, a, b, margin=20.0, skip_a=48.0, skip_b=64.0):
+    def line_clear(self, a, b, margin=36.0, skip_a=48.0, skip_b=64.0):
         """A straight walk from a to b stays on free ground, with `margin` units on both sides (a unit has a radius). The first skip_a and
         the last skip_b units are not checked: a base stands on its own ground, which may read as blocked."""
         dx, dz = b[0] - a[0], b[1] - a[1]
@@ -99,7 +99,7 @@ class Terrain:
                     if not self.ok(*n) or (dx and dz and not (self.ok(c[0] + dx, c[1]) and self.ok(c[0], c[1] + dz))):
                         continue
                     step = 1.4142 if dx and dz else 1.0
-                    step += (3 - self.clear[n[1] * N + n[0]]) * 0.7
+                    step += (3 - self.clear[n[1] * N + n[0]]) * 3.0
                     nc = cost[c] + step
                     if nc < cost.get(n, 1e18):
                         cost[n] = nc
