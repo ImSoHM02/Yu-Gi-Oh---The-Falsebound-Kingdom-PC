@@ -266,6 +266,7 @@ class MapAI:
         self.menu_since = None
         self.defend_sent = {}
         self.defenders = set()
+        self.track = {}                  # unit -> (x, z, frame, target) since it last moved
         self.blocked = set()             # (base, x, z): teams of that base cannot leave toward that point
 
     def target(self, s):
@@ -396,20 +397,42 @@ class MapAI:
             self.order_from_base(pos[b], dest, send)
             return                       # one order per think: the state has changed
         dest = base_dest
-        # teams out on the map that are not heading for the destination
+        # teams out on the map that are not heading for the destination. Units walk straight at their target and stop at walls, so a
+        # unit that has not moved for 600 frames while its target is far counts as blocked toward that target and goes by the bases
+        # (the nearest detour first): a player's way through a maze of corridors (Y21).
         tg = unit_targets(s)
+        for i, f, x, z, b in ours:
+            if not (f & 1):
+                self.track.pop(i, None)
+                continue
+            t = tg[i] if i < len(tg) else (x, z)
+            tr = self.track.get(i)
+            if tr is None or dist((tr[0], tr[1]), (x, z)) > 8 or dist(t, tr[3]) > 8:
+                self.track[i] = (x, z, s.f, t)
+            elif s.f - tr[2] > 600 and dist(t, (x, z)) > 60:
+                key = (('u', i), round(t[0]), round(t[1]))
+                if key not in self.blocked:
+                    self.blocked.add(key)
+                    if self.verbose:
+                        p.log('  unit %d stuck at (%.0f, %.0f) on its way to (%.0f, %.0f): trying another way' % (i, x, z, t[0], t[1]))
+                self.orders.pop(i, None)
+                self.track[i] = (x, z, s.f, t)
         for i, f, x, z, b in ours:
             if not (f & 1):
                 continue
             if self.only_marshal is not None and (i >= len(marsh) or marsh[i] != self.only_marshal):
                 continue
-            t = tg[i] if i < len(tg) else (x, z)
-            if dist(t, dest) < 40:
+            want = self.way_for_unit(i, (x, z), dest, pos)
+            if want is None:
                 continue
-            if i in self.defenders or self.recent(i, dest, s.f):
+            t = tg[i] if i < len(tg) else (x, z)
+            if dist(t, want) < 40:
+                continue
+            if i in self.defenders or self.recent(i, want, s.f):
                 continue                 # ordered there a moment ago (the target may only be set after the order is carried out)
             if self.verbose:
-                p.log('  order: unit %d at (%.0f, %.0f) heading (%.0f, %.0f) -> (%.0f, %.0f)' % (i, x, z, t[0], t[1], dest[0], dest[1]))
+                p.log('  order: unit %d at (%.0f, %.0f) heading (%.0f, %.0f) -> (%.0f, %.0f)' % (i, x, z, t[0], t[1], want[0], want[1]))
+            dest = want
             self.order_unit(i, dest)
             self.orders[i] = (p.s.f, dest)
             return
@@ -422,6 +445,17 @@ class MapAI:
         cands = sorted((0 if own[k] != 0 else 1, dist(pos[b], pos[k]), k) for k in range(min(len(pos), len(own))) if k != b)
         for _, _, k in cands:
             if (b, round(pos[k][0]), round(pos[k][1])) not in self.blocked:
+                return pos[k]
+        return None
+
+    def way_for_unit(self, i, here, dest, pos):
+        """Where unit i (out on the map) should walk: the goal, unless it got stuck on the way there; then the base not yet tried that
+        makes the shortest detour (here -> base -> goal)."""
+        if (('u', i), round(dest[0]), round(dest[1])) not in self.blocked:
+            return dest
+        cands = sorted((dist(here, q) + dist(q, dest), k) for k, q in enumerate(pos) if dist(here, q) > 60)
+        for _, k in cands:
+            if (('u', i), round(pos[k][0]), round(pos[k][1])) not in self.blocked:
                 return pos[k]
         return None
 
@@ -543,6 +577,7 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000):
             return s
         if s.scene == 3:
             p.rec.battles += 1
+            ai.track.clear()             # a unit in a battle stands still: not stuck
             f0 = s.f
             battle_play_p(p)
             p.rec.battle_frames += p.s.f - f0
