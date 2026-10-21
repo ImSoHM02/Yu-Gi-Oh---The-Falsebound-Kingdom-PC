@@ -145,6 +145,18 @@ static void state_line(char* buf, size_t size, int frame)
             put(&p, end, " cheat=%d,%d,%d,%llu,%llu,%llu", port_cheats_enabled(), port_cheats_invincible(), port_cheats_one_hit(), cs.blocked,
                 cs.one_hits, cs.actions);
         }
+        /* cheats v2: freeze, team speed, my damage, enemy damage (percent), infinite energy, experience factor; then the counters: energy
+         * losses undone, experience gains multiplied, hits scaled, clock ticks held, ticks it ran on at an event minute, things given, wins */
+        {
+            PortCheatsStats2 c2;
+
+            port_cheats_stats2(&c2);
+            if (port_cheats_enabled() || c2.given != 0 || c2.wins != 0 || c2.energy_kept != 0 || c2.exp_scaled != 0 || c2.dmg_scaled != 0) {
+                put(&p, end, " cheat2=%d,%d,%d,%d,%d,%d,%llu,%llu,%llu,%llu,%llu,%llu,%llu", port_cheats_freeze_clock(), port_cheats_move_speed(),
+                    port_cheats_damage_mine(), port_cheats_damage_enemy(), port_cheats_infinite_energy(), port_cheats_exp_mult(), c2.energy_kept,
+                    c2.exp_scaled, c2.dmg_scaled, c2.clock_held, c2.clock_ran_on, c2.given, c2.wins);
+            }
+        }
         if (port_ff_active()) {
             put(&p, end, " ff=%d", port_ff_speed());
         }
@@ -166,7 +178,7 @@ static void state_line(char* buf, size_t size, int frame)
         for (k = 0; k < MARSHAL_SLOTS; k++) {
             marshals += fn_800A76B8(SIDE_PLAYER, k) != 0;
         }
-        put(&p, end, " own=%d,%d", owned, marshals);
+        put(&p, end, " own=%d,%d cards=%d", owned, marshals, fn_800A6F54());
     }
     /* the levels of the player's ten teams, read from the roster and the marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
     {

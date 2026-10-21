@@ -24,11 +24,25 @@ static struct {
     int enabled;
     int invincible;
     int one_hit;
+    int damage_mine;   /* 1, 2, 4 (0 = not set: 1) */
+    int damage_enemy;  /* 100, 50, 0 percent (-1 = not set: 100) */
+    int infinite_energy;
+    int exp_mult;      /* 1, 2, 4 (0 = not set: 1) */
     PortCheatsStats stats;
+    PortCheatsStats2 stats2;
     char message[200];
-} g;
+} g = { .damage_enemy = -1 };
 
 static void say(const char* fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(g.message, sizeof(g.message), fmt, ap);
+    va_end(ap);
+}
+
+void port_cheats_say(const char* fmt, ...)
 {
     va_list ap;
 
@@ -53,6 +67,91 @@ void port_cheats_set_enabled(int on)
     if (!g.enabled) {
         g.invincible = 0;
         g.one_hit = 0; /* turning the master switch off turns everything off */
+        g.damage_mine = 1;
+        g.damage_enemy = 100;
+        g.infinite_energy = 0;
+        g.exp_mult = 1;
+        port_cheats_world_off();
+    }
+}
+
+/* ---- the v2 battle switches: each reads as its neutral value while the master switch is off ---- */
+
+static int one_of(int v, int a, int b, int c, int dflt)
+{
+    return (v == a || v == b || v == c) ? v : dflt;
+}
+
+int port_cheats_damage_mine(void)
+{
+    return g.enabled ? one_of(g.damage_mine, 1, 2, 4, 1) : 1;
+}
+
+void port_cheats_set_damage_mine(int factor)
+{
+    if (g.enabled) { /* v2 switches are only set while the master switch is on */
+        g.damage_mine = one_of(factor, 1, 2, 4, 1);
+    }
+}
+
+int port_cheats_damage_enemy(void)
+{
+    return g.enabled ? one_of(g.damage_enemy, 100, 50, 0, 100) : 100;
+}
+
+void port_cheats_set_damage_enemy(int percent)
+{
+    if (g.enabled) {
+        g.damage_enemy = one_of(percent, 100, 50, 0, 100);
+    }
+}
+
+int port_cheats_infinite_energy(void)
+{
+    return g.enabled && g.infinite_energy;
+}
+
+void port_cheats_set_infinite_energy(int on)
+{
+    if (g.enabled) {
+        g.infinite_energy = on != 0;
+    }
+}
+
+int port_cheats_exp_mult(void)
+{
+    return g.enabled ? one_of(g.exp_mult, 1, 2, 4, 1) : 1;
+}
+
+void port_cheats_set_exp_mult(int factor)
+{
+    if (g.enabled) {
+        g.exp_mult = one_of(factor, 1, 2, 4, 1);
+    }
+}
+
+void port_cheats_stats2(PortCheatsStats2* out)
+{
+    *out = g.stats2;
+}
+
+void port_cheats_world_note(int kind, unsigned long long n)
+{
+    switch (kind) {
+    case 0:
+        g.stats2.given += n;
+        break;
+    case 1:
+        g.stats2.wins += n;
+        break;
+    case 2:
+        g.stats2.clock_held += n;
+        break;
+    case 3:
+        g.stats2.clock_ran_on += n;
+        break;
+    default:
+        break;
     }
 }
 
@@ -251,6 +350,13 @@ static void glyph_tables(void)
 }
 
 /* The text of message `msg` as ASCII, as far as its glyphs are the game's Latin ones; "" otherwise. */
+static void message_text(int msg, char* out, int size);
+
+void port_cheats_message_text(int msg, char* out, int size)
+{
+    message_text(msg, out, size);
+}
+
 static void message_text(int msg, char* out, int size)
 {
     u16 codes[64];
@@ -499,8 +605,10 @@ static int battle_side_of(const BattleMonster* m)
 int port_battle_hp_hook(const BattleMonster* target, int kind, int old_hp, int new_hp)
 {
     int side;
+    int mine = port_cheats_damage_mine();
+    int enemy = port_cheats_damage_enemy();
 
-    if (!g.enabled || (!g.invincible && !g.one_hit)) {
+    if (!g.enabled || (!g.invincible && !g.one_hit && mine == 1 && enemy == 100)) {
         return new_hp;
     }
     side = battle_side_of(target);
@@ -509,11 +617,44 @@ int port_battle_hp_hook(const BattleMonster* target, int kind, int old_hp, int n
             g.stats.blocked++;
             return old_hp;
         }
+        /* the enemy's damage: a hit's loss times 1/2 or 0 (the game's damage formula has run; only the loss is scaled) */
+        if (kind == PORT_HP_HIT && enemy != 100 && new_hp < old_hp) {
+            g.stats2.dmg_scaled++;
+            return old_hp - (old_hp - new_hp) * enemy / 100;
+        }
     } else if (side == SIDE_OPPONENT) {
         if (g.one_hit && kind == PORT_HP_HIT && old_hp > 0) {
             g.stats.one_hits++;
             return 0;
         }
+        /* the player's damage: a hit's loss times 2 or 4, down to 0 */
+        if (kind == PORT_HP_HIT && mine != 1 && new_hp < old_hp) {
+            long long v = (long long)old_hp - (long long)(old_hp - new_hp) * mine;
+
+            g.stats2.dmg_scaled++;
+            return v < 0 ? 0 : (int)v;
+        }
     }
     return new_hp;
+}
+
+int port_battle_energy_hook(const BattleMonster* m, int old_energy, int new_energy)
+{
+    if (!port_cheats_infinite_energy() || new_energy >= old_energy || battle_side_of(m) != SIDE_PLAYER) {
+        return new_energy;
+    }
+    g.stats2.energy_kept++;
+    return old_energy;
+}
+
+int port_battle_exp_hook(int side, int marshal, int amount)
+{
+    int mult = port_cheats_exp_mult();
+
+    (void)marshal;
+    if (mult == 1 || side != SIDE_PLAYER || amount <= 0) {
+        return amount;
+    }
+    g.stats2.exp_scaled++;
+    return amount * mult; /* both callers cap the sum at 0xFFFF */
 }

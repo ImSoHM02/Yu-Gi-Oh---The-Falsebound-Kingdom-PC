@@ -115,8 +115,119 @@ struct BattleMonster;
  */
 int port_battle_hp_hook(const struct BattleMonster* target, int kind, int old_hp, int new_hp);
 
+/* ==== Cheats v2 (port/docs/cheats.md, "Cheats v2") ============================================================================ */
+
+/* ---- the roster: give monsters (port_cheats_world.c) ---- */
+
+/* One roster monster as the Give list shows it (every roster id, owned or not). */
+typedef struct PortCheatsRosterEntry {
+    int id;      /* 0 .. 0xB0, or a new monster of a mod */
+    int owned;   /* the player has it (owned flag, or in an unlocked team) */
+    int card;    /* card number */
+    char name[40];
+} PortCheatsRosterEntry;
+int port_cheats_roster_list(PortCheatsRosterEntry* out, int max);
+/*
+ * Adds monster `id` at `level` the way the mission script's "give monster" (opcode 35, mode 0) does: the game's fn_800A66F4 builds the
+ * roster record (base stats, then the level-ups of fn_800A63AC; no skill cards, in no team) and fn_800A7770 flags it owned and seen.
+ * A monster the player has already is refused (the game's own gift would rebuild its record at the new level and drop its equipped
+ * cards). Returns 1 when given, 0 when not (port_cheats_message() says why), -1 when refused outright (cheats off, wrong scene).
+ */
+int port_cheats_give_monster(int id, int level);
+/* Every roster monster the player does not have, at `level`. Returns how many were given, -1 when refused. */
+int port_cheats_give_all_monsters(int level);
+
+/* ---- marshals: unlock (port_cheats_world.c) ---- */
+
+/* One team slot of the current story's start units (the marshals the story can unlock). */
+typedef struct PortCheatsStoryMarshal {
+    int slot;     /* 0 .. 9 */
+    int marshal;  /* MarshalDef index */
+    int unlocked; /* what opcode 58 tests (fn_800A76B8) */
+    char name[40];
+} PortCheatsStoryMarshal;
+int port_cheats_story_marshal_list(PortCheatsStoryMarshal* out, int max);
+/*
+ * Unlocks the marshal of team slot `slot` (PORT_CHEATS_ONE) or every locked one of the story (PORT_CHEATS_ALL) through the game's own
+ * unlock, fn_800A7DD8 (what the scripts' "give start unit", opcode 35 mode 2, and NEW GAME call): the slot's team becomes the story's
+ * start unit (marshal and three monsters, the monsters owned), the marshal unlocked and seen. A start monster that is already in another
+ * team of the player stays there (the new team gets an empty place instead of a monster in two teams). Returns how many were unlocked,
+ * -1 when refused.
+ */
+int port_cheats_unlock_marshal(PortCheatsScope scope, int slot);
+
+/* ---- skill cards (port_cheats_world.c) ---- */
+
+#define PORT_CHEATS_CARD_SLOTS 512 /* GameData.skill_cards: what the game's trader shows as "/512" */
+int port_cheats_skill_count(void);                      /* the skill table's entries (0x3D) */
+void port_cheats_skill_name(int id, char* out, int size); /* the card's name from the text bank (message 0x552 + id) */
+int port_cheats_cards_held(void);                       /* cards in the stock (fn_800A6F54) */
+/* `count` copies of card `id` into the stock, one at a time through the game's fn_800A6EBC (the first free place, as a mission reward
+ * or a purchase). Stops at the cap. Returns how many were added, -1 when refused. */
+int port_cheats_give_card(int id, int count);
+/* Copies of card `id` until the stock is at its cap. */
+int port_cheats_fill_cards(int id);
+
+/* ---- the map (port_cheats_world.c; the hooks are called from unit_800060C8.c as generated for the PC build) ---- */
+
+int port_cheats_freeze_clock(void);
+void port_cheats_set_freeze_clock(int on);
+int port_cheats_move_speed(void);           /* 1, 2 or 4 */
+void port_cheats_set_move_speed(int factor);
+/* The map clock's tick asks this before it advances the clock and the time limit. It holds the clock while the freeze is on, except on a
+ * minute that a time condition of the running mission script tests (opcodes 48, 49, 57): there it lets the clock run on, so a frozen
+ * clock never sits on a minute that would make a condition fire every frame. */
+int port_map_clock_frozen(void);
+/* The factor of the movement step for a side's units (the player's teams only). */
+float port_map_move_scale(int side);
+
+/* Why "Win the current mission now" cannot run at this moment (static text), or NULL when it can. */
+const char* port_cheats_win_unavailable(void);
+/*
+ * Starts the mission script's own win block: the block that a condition of the map's main loop calls and that reaches "end mission,
+ * won" (opcode 39) without a battle on the way. It is called exactly as that condition would call it (fn_800205C4), at a moment when the
+ * script stands at the main loop, so the block's dialogue, rewards, results window and the step to the next mission are the game's.
+ * Returns 1 when started.
+ */
+int port_cheats_win_now(void);
+
+/* ---- battle multipliers (port_cheats.c) ---- */
+
+int port_cheats_damage_mine(void);          /* 1, 2 or 4: hit point loss of an enemy monster hit */
+void port_cheats_set_damage_mine(int factor);
+int port_cheats_damage_enemy(void);         /* 100, 50 or 0 (percent): hit point loss of one of the player's monsters hit */
+void port_cheats_set_damage_enemy(int percent);
+int port_cheats_infinite_energy(void);
+void port_cheats_set_infinite_energy(int on);
+int port_cheats_exp_mult(void);             /* 1, 2 or 4 */
+void port_cheats_set_exp_mult(int factor);
+
+/* Called from effect.c (generated): the store of a battle monster's energy. Returns what to store (the old value when the player's side
+ * would lose energy and infinite energy is on). */
+int port_battle_energy_hook(const struct BattleMonster* m, int old_energy, int new_energy);
+/* Called from effect.c (generated): experience the battle adds to a monster's (marshal 0) or the marshal's (marshal 1) running copy.
+ * Returns the amount to add. */
+int port_battle_exp_hook(int side, int marshal, int amount);
+
+typedef struct PortCheatsStats2 {
+    unsigned long long energy_kept;   /* energy losses of the player's monsters undone */
+    unsigned long long exp_scaled;    /* experience gains that were multiplied */
+    unsigned long long dmg_scaled;    /* hits whose loss was multiplied (either side) */
+    unsigned long long clock_held;    /* ticks the map clock was held */
+    unsigned long long clock_ran_on;  /* ticks it ran on although frozen (a time condition's minute) */
+    unsigned long long given;         /* monsters given, marshals unlocked, cards added */
+    unsigned long long wins;          /* win blocks started */
+} PortCheatsStats2;
+void port_cheats_stats2(PortCheatsStats2* out);
+void port_cheats_world_note(int kind, unsigned long long n); /* port_cheats_world.c -> the counters (kind: 0 given, 1 wins) */
+void port_cheats_world_off(void);                           /* the master switch went off: the map switches off */
+/* Shared by port_cheats.c and port_cheats_world.c: the message of the last action, and a text bank message as ASCII. */
+void port_cheats_say(const char* fmt, ...);
+void port_cheats_message_text(int msg, char* out, int size);
+
 /* ---- test hooks (port_selftest_cheats.c) ---------------------------------------------------------------------------------- */
 int port_selftest_cheats(void);
+int port_selftest_cheats2(void);
 
 #ifdef __cplusplus
 }

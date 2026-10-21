@@ -10,7 +10,8 @@ The same rules, read as diffs, are the small `#ifdef TARGET_PC` guards that a
 decomp-side fix would need (see port/docs/spike-report.md).
 
 Usage: gen_pc_sources.py <out_dir>
-Writes <out_dir>/src/game/math.c, <out_dir>/src/game/effect.c, <out_dir>/src/sysdolphin/baselib/debug.c and
+Writes <out_dir>/src/game/math.c, <out_dir>/src/game/effect.c, <out_dir>/src/game/unit_800060C8.c,
+<out_dir>/src/sysdolphin/baselib/debug.c and
 <out_dir>/include/sound/driver_state.h.
 """
 import re
@@ -146,7 +147,9 @@ EFFECT_RULES = [
         r"(#include <sysdolphin/baselib/random\.h>\n)",
         lambda m: m.group(1)
         + "\n/* TARGET_PC (port/tools/gen_pc_sources.py): the cheats' battle switches, port/src/port_cheats.c. */\n"
-        + "int port_battle_hp_hook(const BattleMonster* target, int kind, int old_hp, int new_hp);\n",
+        + "int port_battle_hp_hook(const BattleMonster* target, int kind, int old_hp, int new_hp);\n"
+        + "int port_battle_energy_hook(const BattleMonster* m, int old_energy, int new_energy);\n"
+        + "int port_battle_exp_hook(int side, int marshal, int amount);\n",
     ),
     Rule(
         r"ts->stats\.hp = (EFFECT_MAX0\(\w+\));",
@@ -161,11 +164,66 @@ EFFECT_RULES = [
         r"o->stats\.hp = (v & \(\(-v & ~v\) >> 31\));",
         r"o->stats.hp = port_battle_hp_hook(&sd->monster[x], 2, o->stats.hp, \g<1>);",
     ),
+    # Cheats v2, infinite energy: every store of a BattleMonster's energy (the acting monster's cost of an attack, a special attack, a
+    # skill or a flee, its linked allies' cost, and what a hit, a special attack or a skill takes from or gives to a target) asks
+    # port_battle_energy_hook, which keeps the player's side at the old value when the store would lower it. 26 places: 20 of the
+    # acting monster `bm` (19 costs and the flee's `= 0`), 2 of its linked allies, 4 of a target `tm`.
+    Rule(
+        r"bm->energy = (EFFECT_MAX0\(v\)|0);",
+        r"bm->energy = port_battle_energy_hook(bm, bm->energy, \g<1>);",
+        count=20,
+    ),
+    Rule(
+        r"bs->monster\[lk\]\.energy = (EFFECT_MAX0\(v\));",
+        r"bs->monster[lk].energy = port_battle_energy_hook(&bs->monster[lk], bs->monster[lk].energy, \g<1>);",
+        count=2,
+    ),
+    Rule(
+        r"tm->energy = (EFFECT_MAX0\(\w+\)|v & \(\(-v & ~v\) >> 31\));",
+        r"tm->energy = port_battle_energy_hook(tm, tm->energy, \g<1>);",
+        count=4,
+    ),
+    # Cheats v2, experience multiplier: the two places where the battle adds earned experience to the copies that the result windows
+    # level up from (fn_800BA474: a monster's, fn_800BA658: the marshal's) scale the amount first (port_battle_exp_hook).
+    Rule(
+        r"v = sl->stats\.exp \+ bonus;",
+        r"v = sl->stats.exp + port_battle_exp_hook(side, 0, bonus);",
+    ),
+    Rule(
+        r"v = as->marshal\.exp \+ add;",
+        r"v = as->marshal.exp + port_battle_exp_hook(side, 1, add);",
+    ),
+]
+
+# ---------------------------------------------------------------------------
+# src/game/unit_800060C8.c (the map scene): the cheats' map switches (port/src/port_cheats_world.c, port/docs/cheats.md).
+#   * the clock tick fn_80024008 asks port_map_clock_frozen() before it advances the clock and the time limit;
+#   * the movement step fn_80018318 multiplies the speed of a unit's class by port_map_move_scale(side) where it sets the unit's
+#     velocity (x and z), so a faster team still takes the game's own steps, collision and terrain tests included.
+# ---------------------------------------------------------------------------
+MAP_RULES = [
+    Rule(
+        r"(#include <game/unit_800CFFBC\.h>\n)",
+        lambda m: m.group(1)
+        + "\n/* TARGET_PC (port/tools/gen_pc_sources.py): the cheats' map switches, port/src/port_cheats_world.c. */\n"
+        + "int port_map_clock_frozen(void);\n"
+        + "float port_map_move_scale(int side);\n",
+    ),
+    Rule(
+        r"if \(TestBit\(g->flags, 0\) == 0\) \{\n        g->second \+= 2;",
+        "if (TestBit(g->flags, 0) == 0 && !port_map_clock_frozen()) {\n        g->second += 2;",
+    ),
+    Rule(
+        r"speed\[g_map_units\[s\]\[i\]\.speed_class\];",
+        "speed[g_map_units[s][i].speed_class] * port_map_move_scale(s);",
+        count=2,
+    ),
 ]
 
 UNITS = {
     "src/game/math.c": MATH_RULES,
     "src/game/effect.c": EFFECT_RULES,
+    "src/game/unit_800060C8.c": MAP_RULES,
     "src/sysdolphin/baselib/debug.c": DEBUG_RULES,
     "include/sound/driver_state.h": SOUND_STATE_RULES,
 }
