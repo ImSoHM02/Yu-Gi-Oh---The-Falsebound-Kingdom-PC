@@ -27,7 +27,8 @@ typedef enum PortDebugMenuRequest {
     PORT_DBGMENU_NONE = 0,
     PORT_DBGMENU_OPEN,      /* scene_request_push(-1, 0) */
     PORT_DBGMENU_LEAVE,     /* scene_request_pop() from scene -1 or 0; replace with the title at the stack's bottom */
-    PORT_DBGMENU_OPEN_RAW,  /* the console cheat's three byte writes (cur -2, next -1, op push), no fade: checks the cheat */
+    PORT_DBGMENU_OPEN_RAW,  /* the console "open" cheat's byte writes (fade slot 0, cur -2, next -1, op 0): checks the cheat */
+    PORT_DBGMENU_LEAVE_RAW, /* the console "back to the title" cheat's byte writes (next 8, op 0) */
 } PortDebugMenuRequest;
 
 /* Registers dev.debug_menu_boot. Call with the other define functions, before the settings file is read. */

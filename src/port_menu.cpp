@@ -1284,7 +1284,7 @@ int port_menu_set_script(const char* text, char* err, int errlen)
         } else if (strcmp(op, "shot") == 0) {
             it.op = OP_SHOT;
         } else if (strcmp(op, "debugmenu") == 0) {
-            /* The original debug menu (Developer tab): open, leave, or raw (the console cheat's byte writes; port/docs/debug-menu.md). */
+            /* The original debug menu (Developer tab): open, leave, raw / rawleave (the console cheats' byte writes; port/docs/debug-menu.md). */
             it.op = OP_DEBUGMENU;
             if (strcmp(arg, "open") == 0) {
                 it.a = PORT_DBGMENU_OPEN;
@@ -1292,8 +1292,10 @@ int port_menu_set_script(const char* text, char* err, int errlen)
                 it.a = PORT_DBGMENU_LEAVE;
             } else if (strcmp(arg, "raw") == 0) {
                 it.a = PORT_DBGMENU_OPEN_RAW;
+            } else if (strcmp(arg, "rawleave") == 0) {
+                it.a = PORT_DBGMENU_LEAVE_RAW;
             } else {
-                snprintf(err, (size_t)errlen, "menu script: debugmenu=open|leave|raw, not '%s'", arg);
+                snprintf(err, (size_t)errlen, "menu script: debugmenu=open|leave|raw|rawleave, not '%s'", arg);
                 return -1;
             }
         } else if (strcmp(op, "cheat") == 0) {

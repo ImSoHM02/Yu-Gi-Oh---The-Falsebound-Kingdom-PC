@@ -106,24 +106,48 @@ static void leave(int frame)
     }
 }
 
+/*
+ * The console cheats of port/docs/debug-menu.md, byte for byte, so that a PC run checks what they do (debugmenu=raw|rawleave in
+ * --menu-script). Each cheat is: a button condition (left out here), conditions on cur_scene and on fade slot 0, then
+ *   fade slot 0 = colour 000000FF, mode 1, speed 0, cur 0, max 0x3C, flags 0 (what fade_start(0, 1, 0, 0, 0x3C, NULL) leaves:
+ *                 scene_neg_update hands over only once that slot has run out),
+ *   cur_scene = -2, next_scene = target, next_op = 0 (replace the scene shown; the stack does not grow).
+ * Returns 1 when the writes were made.
+ */
+static int console_cheat(int target)
+{
+    int cur = g_sys.cur_scene;
+
+    if (target == SCENE_DEBUG_MENU ? (cur == SCENE_DEBUG_MENU || cur == SCENE_TRANSITION) : (cur != SCENE_DEBUG_MENU && cur != SCENE_BATTLE_DEBUG)) {
+        return 0;
+    }
+    if (!g_fade[0].idle) {
+        return 0;
+    }
+    g_fade[0].color.r = g_fade[0].color.g = g_fade[0].color.b = 0;
+    g_fade[0].color.a = 0xFF;
+    g_fade[0].mode = 1;
+    g_fade[0].speed = 0;
+    g_fade[0].cur = 0;
+    g_fade[0].max = 0x3C;
+    g_fade[0].idle = 0;
+    g_fade[0].auto_idle = 0;
+    g_fade[0].paused = 0;
+    g_sys.cur_scene = SCENE_TRANSITION;
+    g_sys.next_scene = (s8)target;
+    g_sys.next_op = 0;
+    return 1;
+}
+
 void port_debug_menu_tick(int frame)
 {
     switch (g_pending) {
     case PORT_DBGMENU_NONE:
         break;
     case PORT_DBGMENU_OPEN:
-    case PORT_DBGMENU_OPEN_RAW:
         if (port_debug_menu_can_open()) {
-            printf("[port] debug menu: frame %d, opening on top of scene %d (depth %d)%s\n", frame, g_sys.cur_scene, g_sys.stack_depth,
-                   g_pending == PORT_DBGMENU_OPEN_RAW ? " by the cheat's byte writes" : "");
-            if (g_pending == PORT_DBGMENU_OPEN_RAW) {
-                /* What the console cheat writes (port/docs/debug-menu.md): no fade, the transition hands over at once. */
-                g_sys.cur_scene = SCENE_TRANSITION;
-                g_sys.next_scene = SCENE_DEBUG_MENU;
-                g_sys.next_op = 1;
-            } else {
-                scene_request_push(SCENE_DEBUG_MENU, 0);
-            }
+            printf("[port] debug menu: frame %d, opening on top of scene %d (depth %d)\n", frame, g_sys.cur_scene, g_sys.stack_depth);
+            scene_request_push(SCENE_DEBUG_MENU, 0);
             g_pending = PORT_DBGMENU_NONE;
         } else if (g_sys.cur_scene == SCENE_DEBUG_MENU) {
             g_pending = PORT_DBGMENU_NONE; /* already there */
@@ -137,6 +161,17 @@ void port_debug_menu_tick(int frame)
             g_pending = PORT_DBGMENU_NONE; /* not in the menu: nothing to leave */
         }
         return;
+    case PORT_DBGMENU_OPEN_RAW:
+    case PORT_DBGMENU_LEAVE_RAW: {
+        int target = g_pending == PORT_DBGMENU_OPEN_RAW ? SCENE_DEBUG_MENU : SCENE_TITLE;
+        int from = g_sys.cur_scene;
+
+        if (console_cheat(target)) {
+            printf("[port] debug menu: frame %d, console cheat: scene %d replaced by %d (depth %d)\n", frame, from, target, g_sys.stack_depth);
+            g_pending = PORT_DBGMENU_NONE;
+        }
+        return;
+    }
     }
     if (port_debug_menu_can_leave() && game_pad_query(0, PAD_Q_TRIGGER, HSD_PAD_START) != 0) {
         leave(frame);
