@@ -653,7 +653,7 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
             battle_play_p(p)
             p.rec.battle_frames += p.s.f - f0
             continue
-        if s.scene == 6:
+        if s.scene == 6 and not s.get('evt'):
             key = (s.get('nodeown'), s.get('mission'))
             if key != last_log:
                 last_log = key
@@ -661,8 +661,8 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
             if ai.tick():
                 continue
         pad = ''
-        if (n % 40) < 4 and (s.scene in (5, -2, 1) or (s.scene == 6 and (s.map_mode in (3, 9, 4) or popup_active(s)))):
-            pad = 'A'
+        if (n % 40) < 4 and (s.scene in (5, -2, 1) or (s.scene == 6 and (s.map_mode in (3, 9, 4) or popup_active(s) or s.get('evt')))):
+            pad = 'A'                    # windows, popups, and a cut-scene the mission script plays in the map scene (S17)
         # after a story's last mission the hub asks to save the clear data with No selected (choice -1): LEFT (Yes) first, and A only
         # once Yes is selected (A on No asks "continue without saving?", whose Yes leaves without writing the clear data)
         if s.scene == 5 and 'choice-1' in s.get('save', ''):
