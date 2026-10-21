@@ -658,6 +658,12 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
                 entry['win_now'] = entry.get('win_now', 0) + 1
                 entry.setdefault('win_now_frame', s.f - start)
             p.log('  %d win now (%s)' % (s.f, s.get('day')))
+        if entry is not None and s.scene == 6 and ai.terrain is not None:
+            # a player unit out on the map whose position (printed rounded to whole units) is inside blocked ground (terrain 0x63)
+            # by more than the rounding: the game never lets a unit stand there (cheats.md, team speed)
+            for (i, f, x, z, b) in units(s, 0):
+                if f & 1 and all(not ai.terrain.free_at((x + dx, z + dz)) for dx in (-1, 1) for dz in (-1, 1)):
+                    entry['blocked_frames'] = entry.get('blocked_frames', 0) + 1
         # the end: the next Team Make Up menu (after a win the hub first plays the next mission's story segment; A there, and A on the
         # world map menu is ASSEMBLE TEAM, so the menu always comes), or the title (the end of the story)
         if s.scene == 1 or s.scene == 8:

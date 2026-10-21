@@ -7,6 +7,7 @@ story_run.py). The unit level is `--selftest` (port_selftest_cheats2.c); these f
     python port/tools/cheat_flows2.py clock                              # mission 1's map clock held, released, and on a condition's minute
     python port/tools/cheat_flows2.py speed                              # a team's speed on mission 1's map at x1 and x4, never on blocked ground
     python port/tools/cheat_flows2.py y15 --save <story run>/saves/m14   # Yugi's mission 15: the 08:30 march on JAKHUD with the clock frozen
+    python port/tools/cheat_flows2.py menushots                          # screenshots of the Cheats tab's v2 sections over mission 1's map
     python port/tools/cheat_flows2.py all                                # everything above except y15
 
 Environment: YUGIOH_EXE (the build to run), YUGIOH_DISC; --scratch (a folder for cards, settings and logs, emptied per flow). Every run is
@@ -77,6 +78,13 @@ def cheat2(s):
 def own(s):
     m, k = (s.get('own') or '0,0').split(',')
     return int(m), int(k)
+
+
+def owns(s, mid):
+    """Monster `mid` is flagged owned (the ownbits= field)."""
+    v = s.get('ownbits') or ''
+    k = mid // 4
+    return k < len(v) and (int(v[k], 16) >> (mid % 4)) & 1 == 1
 
 
 def teams_xp(s):
@@ -207,10 +215,12 @@ def flow_collection(args, chk):
         story_run.boot_new_game(p, 0)
         s = p.s
         out['before'] = (own(s), int(s.get('cards', 0)), s.get('lv'))
+        out['had'] = (owns(s, GIVE_ID), owns(s, 4))
         cheat(g, 'on', 'give_monster:%d:25' % GIVE_ID, 'unlock:all', 'give_card:27:5')
         p.hold('', 5)
         s = p.s
         out['after'] = (own(s), int(s.get('cards', 0)), s.get('lv'), cheat2(s))
+        out['has_after'] = owns(s, GIVE_ID)
         cheat(g, 'give_monster:%d:40' % GIVE_ID)
         p.hold('', 3)
         out['again'] = (own(p.s), p.s.get('xp'))
@@ -225,6 +235,7 @@ def flow_collection(args, chk):
         out['loaded_gd'] = loaded.get('gd')
         s = p.s
         out['loaded'] = (own(s), int(s.get('cards', 0)), s.get('lv'))
+        out['has_loaded'] = (owns(s, GIVE_ID), owns(s, 4))
         story_run.start_mission(p)
         map_intro(g)
         out['gold0'] = int(g.state.get('gold', 0))
@@ -235,6 +246,7 @@ def flow_collection(args, chk):
         cheat(g, 'win_now')
         s = march_and_fight(g, lambda s: s.scene == 1 and int(s.get('mission', 0)) >= 1, max_frames=40000)
         out['end'] = (int(s.get('mission')), int(s.get('gold')), own(s), int(s.get('cards', 0)), cheat2(s))
+        out['has_end'] = (owns(s, GIVE_ID), owns(s, 4))
         out['frames_to_end'] = s.f
     run(args, 'collection_load', second, card=card, keep_card=True)
     print('[flow] collection', out)
@@ -249,7 +261,13 @@ def flow_collection(args, chk):
     mission, gold, ownd, cards, c2e = out['end']
     chk.check(mission == 1, 'win now: mission 1 ended as won, the game moved on to mission 2 (mission %d)' % mission)
     chk.check(gold > out['gold0'], 'win now: the mission\'s reward gold was paid (%d -> %d)' % (out['gold0'], gold))
-    chk.check(ownd[0] >= out['loaded'][0][0], 'win now: the script\'s own reward (Blackland Fire Dragon) given or kept (%d monsters)' % ownd[0])
+    chk.check(not out['had'][0] and out['has_after'] and out['has_loaded'][0] and out['has_end'][0],
+              'give_monster: monster %d not owned before, owned after, after the load and after the mission (%s %s %s %s)'
+              % (GIVE_ID, out['had'], out['has_after'], out['has_loaded'], out['has_end']))
+    chk.check(out['has_end'][1], 'win now: Blackland Fire Dragon (0x04) is owned after the closing block (%s before it: %s)'
+              % ('owned' if out['has_loaded'][1] else 'not owned', 'its opcode 59 guard skips the gift' if out['has_loaded'][1] else 'the block gave it'))
+    print('[flow] owned monsters: %d before the mission, %d after it (the next mission\'s opening removes monsters it gives back later, '
+          'opcode 36)' % (out['loaded'][0][0], ownd[0]))
     chk.check(cards >= out['loaded'][1], 'win now: reward cards added (%d -> %d)' % (out['loaded'][1], cards))
     chk.check(c2e is not None and c2e['wins'] == 1, 'win now: one win started (%s)' % c2e)
 
@@ -378,17 +396,46 @@ def flow_speed(args, chk):
         run(args, 'speed_x%d' % factor, make(factor))
     v = {}
     for factor, (path, blocked, c2) in res.items():
-        moving = [((x1 - x0) ** 2 + (z1 - z0) ** 2) ** 0.5 for (f0, x0, z0), (f1, x1, z1) in zip(path, path[1:]) if f1 == f0 + 1]
-        moving = [d for d in moving if d > 0.01]
-        v[factor] = sum(moving) / len(moving) if moving else 0.0
-        print('[flow] speed x%d: %d frames on the map, %d moving, mean step %.3f, frames on blocked ground %d' % (factor, len(path), len(moving), v[factor], blocked))
+        # the state line prints positions rounded to whole units: the speed is the straight distance of the first 100 frames of the walk
+        # (the team walks straight at MAKHAD) over the frames it took
+        n = min(len(path) - 1, 100)
+        if n > 10:
+            (f0, x0, z0), (f1, x1, z1) = path[0], path[n]
+            v[factor] = ((x1 - x0) ** 2 + (z1 - z0) ** 2) ** 0.5 / (f1 - f0)
+        else:
+            v[factor] = 0.0
+        print('[flow] speed x%d: %d frames on the map, %.3f units a frame over the first %d, frames on blocked ground %d, cheat2 %s'
+              % (factor, len(path), v[factor], n, blocked, c2))
         chk.check(blocked == 0, 'speed x%d: the team never stands on blocked ground (terrain 0x63)' % factor)
     chk.check(v[1] > 0 and 3.6 < v[4] / v[1] < 4.4, 'speed x4: the team\'s step is four times as long (%.3f vs %.3f)' % (v[4], v[1]))
 
 
+def flow_menushots(args, chk):
+    """Screenshots of the Cheats tab over mission 1's map with the master switch on, scrolled down to the v2 sections (the menu script's
+    frames are fixed: the map is up at the same frame in every unpaced run with the same inputs)."""
+    shots = os.path.join(args.scratch, 'menushots')
+    os.makedirs(shots, exist_ok=True)
+    marks = [(7740, 0), (7760, 700), (7780, 1400), (7800, 2100), (7820, 2800)]
+    ms = ['7720:open', '7720:tab=cheats'] + ['%d:scroll=%d' % (f, y) for f, y in marks] + ['7900:close']
+
+    def script(g):
+        boot_to_map(g)
+        map_intro(g)
+        chk.check(g.state.f < 7700, 'the map scene is up before the menu opens (frame %d)' % g.state.f)
+        cheat(g, 'on', 'give_card:27:2', 'freeze_clock:1', 'move_speed:2', 'exp_mult:2')
+        for f, y in marks:
+            g.wait_until(lambda s, f=f: s.f >= f + 8, what='frame %d' % (f + 8))
+            g.shot(os.path.join(shots, 'cheats_tab_%04d.png' % y))
+            g.wait(2)
+        g.wait_until(lambda s: s.f >= 7905, what='the menu closed')
+    run(args, 'menushots', script, extra=['--menu-script', ','.join(ms)])
+    n = len([x for x in os.listdir(shots) if x.endswith('.png')])
+    chk.check(n == len(marks), 'menu screenshots written (%d) in %s' % (n, shots))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('flow', choices=['battle', 'collection', 'clock', 'speed', 'y15', 'all'])
+    ap.add_argument('flow', choices=['battle', 'collection', 'clock', 'speed', 'y15', 'menushots', 'all'])
     ap.add_argument('--mode', default='all', choices=['all', 'off', 'energy', 'dmg', 'exp'])
     ap.add_argument('--scratch', default=os.environ.get('YUGIOH_SCRATCH', SCRATCH))
     ap.add_argument('--save', default='', help='y15: the card folder of a story run\'s start save of mission 15 (<out>/saves/m14)')
@@ -411,6 +458,8 @@ def main():
             flow_speed(args, chk)
         elif f == 'y15':
             flow_y15(args, chk)
+        elif f == 'menushots':
+            flow_menushots(args, chk)
     print('[flow] %d passed, %d failed' % (chk.passed, chk.failed))
     return 1 if chk.failed else 0
 

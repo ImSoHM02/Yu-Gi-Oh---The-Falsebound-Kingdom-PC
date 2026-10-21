@@ -7,6 +7,9 @@ game's own data, so a game saved after using them keeps them (the tab says so).
 
 Code: `port/src/port_cheats.c/.h` (the logic, no menu), `port_menu_cheats.cpp` (the page and the `--menu-script` ops),
 `port/tools/gen_pc_sources.py` (the eight battle hooks, see below), `port_selftest_cheats.c`, `port/tools/cheat_flows.py` (a real battle).
+**Cheats v2** (2026-10-21: give monsters, unlock marshals, skill cards, the map clock, team speed, win now, damage multipliers, infinite
+energy, experience multiplier) is described in its own section at the end; its code is `port_cheats_world.c`, the battle part of
+`port_cheats.c`, `port_selftest_cheats2.c` and `port/tools/cheat_flows2.py`.
 
 ## What each one does
 
@@ -94,3 +97,47 @@ unlocked alone (`marshals:all` is "every unlocked marshal"; `marshal:SLOT:LEVEL`
 What was not done: a person clicking the buttons (the tab was driven with `--autoplay`'s `CHEAT` line and `--menu-script`, and looked at in screenshots: the page renders, the lists are filled,
 the buttons carry the level of the slider); the cheats in the hub and the card menus (the actions are scene-independent code that the self test covers with the scene faked; the flows ran on the
 map); and an effect on a real second player (the arena battles of the challenge mode have the player on side 0 too, but none was played).
+
+## Cheats v2 (2026-10-21)
+
+Nine more cheats on the same tab, under the same rules: off by default, inert until the master switch is on (a v2 switch set while the
+master switch is off is not taken), never written to the settings file, all of them off again when the master switch goes off. What they
+change in the game's data goes through the game's own routines, so a save made after using them holds them like anything earned.
+
+| Cheat | How it works | Game routine | Where |
+|---|---|---|---|
+| **Give a monster** (and **every monster I don't have**) | Exactly what a mission script's gift does (opcode 35, mode 0) without the popup: `fn_800A66F4(level, def, roster)` builds the roster record (base stats, then the level-ups of `fn_800A63AC` with the game's random rolls, no skill card, in no team) and `fn_800A7770(0, id, 1)` flags it owned and seen. A monster the player has (owned flag, or in an unlocked team) is **refused**: the roster holds one record per monster, and the script's gift would rebuild it at the new level and drop its equipped cards. New monsters are in no team; Team Make Up places them. Level 1 to 99. Ids 0..0xB0 (and new monsters of mods). | `fn_800A66F4`, `fn_800A7770` | hub, map |
+| **Unlock marshals** (one, or every locked one of the story) | Through the game's only unlock, `fn_800A7DD8(slot)` (opcode 35 mode 2, NEW GAME; handbook 4.3): the slot's team becomes the story's start unit, the marshal is unlocked and seen (what opcode 58 tests), its monsters owned and assigned. One thing more than the game: a start monster that the player already has in another unlocked team stays there and the new team gets an empty place (the game would put it into two teams); monsters the slot's old formation had assigned and that are not in the new team are set to "no team". The marshal is not deployed: Team Make Up does that. | `fn_800A7DD8`, `fn_800A73AC`, `fn_800A6AE8` | hub, map |
+| **Skill cards**: N copies of a card, or **fill the stock** | One card at a time through `fn_800A6EBC` (the mission reward's and the trader's: the first free place of `GameData.skill_cards`) until N or the cap of 512 (what the trader shows as "/512"; `fn_800A6EBC` itself drops a card when the stock is full). The list shows the names the results window uses (text `0x552 + id`). | `fn_800A6EBC`, `fn_800A6F54` | hub, map |
+| **Freeze the mission clock** | The clock tick `fn_80024008` asks `port_map_clock_frozen()` before it adds its 2 seconds and lowers the time limit (a rule of `gen_pc_sources.py` in the generated copy of `unit_800060C8.c`). It holds the clock, **except on a minute that a time condition of the running mission script tests**: opcode 57 (day or any day, hour, minute), 49 (the end time) and 48 (midnight). The game holds such a condition true for one game minute (30 ticks, handbook 1.4); a clock held on that minute would make it true every frame. So on such a minute the clock runs on to the next one and stops there: the event fires once, as without the cheat. Frame waits (opcode 25) and dialogues count frames, not the clock, and are not affected. | `fn_80024008` (hooked) | map |
+| **Team speed x2 / x4** | The movement step `fn_80018318` sets a unit's velocity from its speed class (0.75 to 0.25 a tick); for the player's units the PC copy multiplies it by `port_map_move_scale(0)` (two rules: x and z). The rest of the step is the game's: the collision test against other units (with its sidestep), the terrain test that undoes a step onto blocked ground (terrain 0x63, one axis then the other), arrival at a base and the engagement test. At x4 a step is at most 3 units, a tenth of a 32-unit terrain cell, so no step can cross a wall. Enemy units keep their speed. | `fn_80018318` (hooked) | map |
+| **Win the current mission now** | Calls the mission script's own closing block as its condition would (`fn_800205C4(offset)`, the interpreter's call), at a moment when the script stands at its main loop: map in play (mode 0, phase 0), no window or message open, not paused, script mode 4, call depth 0, pc at the loop's entry. The block is the first one that a condition of the main loop calls and that, **walked on paper with the live state** (clock, bases, script flags including those the walk sets, the roster with the walk's own gifts, defeated units, finished stories), ends in `end_mission result=won` without a battle. So the dialogue, the reward gold and cards (opcode 39), the last gift guarded by opcode 59 (Blackland Fire Dragon in y01), the results window and the step to the next mission are the game's. A block that would end in a loss now is not called: Y13's closing block ends won only when Mai's team was the one that met Joey (flag 1 = 2), so the button stays off ("Not yet") until then. A condition the walk cannot decide (a unit near a point, opcode 54; 61) makes it pass that block over. All 53 mission maps have such a block (self test over every script of the disc). | `fn_800205C4`, the script | map |
+| **My damage x1 / x2 / x4**, **enemy damage x1 / x1/2 / x0** | The v1 hit point hook (`port_battle_hp_hook`, the eight stores of `effect.c`) scales the loss of a **hit** (kind 0: attacks, special attacks, skills) after the game's damage formula: an enemy monster loses 2 or 4 times as much (down to 0), one of the player's half (rounded down) or nothing. Damage over time of a status and what a skill costs its own side are not hits. Invincible and one-hit wins come first. The damage number on the screen and the battle score show the game's own (unscaled) value. | `port_battle_hp_hook` (existing anchors) | battles |
+| **Infinite energy** | 26 stores of a battle monster's energy in `effect.c` (the acting monster's cost of an attack, a special attack, a skill and a flee, its linked allies' cost, and what a hit, a special attack or a skill takes from or gives to a target) ask `port_battle_energy_hook(monster, old, new)`, which keeps the player's side at the old value when the store would lower it. Gains pass. | new rules in `gen_pc_sources.py` | battles |
+| **Experience x1 / x2 / x4** | The two places where a battle adds earned experience to the running copies that the result windows level up from, `fn_800BA474` (a monster's, with the game's affinity bonus already added) and `fn_800BA658` (the marshal's), add `port_battle_exp_hook(side, ..., amount)`: the player's side gets the amount times 2 or 4 (the copies are capped at 0xFFFF as before). The level-ups then run as usual (`fn_800BA594` to `fn_800A63AC`, `fn_800BA6C4` to `fn_800A5A08`). | new rules in `gen_pc_sources.py` | battles |
+
+"hub, map": the actions refuse in the Team Make Up screens (scenes 1 and 2: they list the roster and the cards as they were when they
+opened), in a battle, on the title and during a scene change, with the reason in the tab.
+
+### The new hooks (no decomp edit)
+
+`port/tools/gen_pc_sources.py` gained:
+
+* `effect.c` (already generated for the v1 hook): one rule of 20 places `bm->energy = EFFECT_MAX0(v)` / `bm->energy = 0` (the acting
+  monster: 19 costs and the flee), one of 2 places `bs->monster[lk].energy = EFFECT_MAX0(v)` (linked allies), one of 4 places
+  `tm->energy = ...` (targets), and one rule each for `v = sl->stats.exp + bonus;` and `v = as->marshal.exp + add;`. Each counts its
+  anchors, so a change of `effect.c` that moves one stops the build.
+* `unit_800060C8.c`, now also compiled from a generated copy (`port/CMakeLists.txt`; its `fn_8002CD8C=port_on_screen_wide` definition
+  moved to the generated path): the clock tick's `if (TestBit(g->flags, 0) == 0)` gains `&& !port_map_clock_frozen()`, and the two
+  velocity lines of `fn_80018318` multiply by `port_map_move_scale(s)`.
+
+The decomp sources and the GameCube build are untouched.
+
+### Ops of `--menu-script` (`cheat=`) and `--autoplay` (`CHEAT`), state line
+
+`give_monster:ID:LEVEL`, `give_all:LEVEL`, `unlock:SLOT|all`, `give_card:ID:COUNT`, `fill_cards:ID`, `win_now`, `freeze_clock:0|1`,
+`move_speed:1|2|4`, `dmg_mine:1|2|4`, `dmg_enemy:100|50|0`, `energy:0|1`, `exp_mult:1|2|4`. The state line has `cheat2=` (the six switches,
+then the counters: energy losses undone, experience gains multiplied, hits scaled, clock ticks held, ticks it ran on at an event minute,
+things given, wins started; last, 1 when win now could start at this frame), `cards=` (cards in the stock) and `xp=` (the ten teams'
+experience, like `lv=`). `story_run.py --cheats onehit,invincible,win` uses win now on every mission (and passes any `op:value` item on as
+a `CHEAT` line).

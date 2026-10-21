@@ -180,6 +180,17 @@ static void state_line(char* buf, size_t size, int frame)
             marshals += fn_800A76B8(SIDE_PLAYER, k) != 0;
         }
         put(&p, end, " own=%d,%d cards=%d", owned, marshals, fn_800A6F54());
+        /* which of them: bit k of the hex digits (4 ids per digit, id 0 in the first digit's low bit) */
+        put(&p, end, " ownbits=");
+        for (k = 0; k < 0xB1; k += 4) {
+            int d = 0;
+            int j;
+
+            for (j = 0; j < 4 && k + j < 0xB1; j++) {
+                d |= (fn_800A7814(SIDE_PLAYER, k + j) != 0) << j;
+            }
+            put(&p, end, "%x", d);
+        }
     }
     /* the levels of the player's ten teams, read from the roster and the marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
     {
