@@ -627,7 +627,7 @@ def win_now_ok(s):
     return bool(v) and v.split(',')[-1] == '1'
 
 
-def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None, win=False, entry=None):
+def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None, win=False, entry=None, smart=None):
     """From the map scene to the next Team Make Up menu (won: mission + 1) or the retry (lost: mission unchanged). With `win` the cheat
     "Win the current mission now" is used as soon as the game offers it (and again every 600 frames if the script's win block returned
     without ending the mission); the teams are still sent out by MapAI meanwhile."""
@@ -672,7 +672,7 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
             p.rec.battles += 1
             ai.track.clear()             # a unit in a battle stands still: not stuck
             f0 = s.f
-            battle_play_p(p)
+            battle_play_p(p, smart=smart)
             p.rec.battle_frames += p.s.f - f0
             continue
         if s.scene == 6 and not s.get('evt'):
@@ -693,7 +693,194 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
         n += 1
 
 
-def battle_play_p(p, max_frames=30000):
+class BattleAI:
+    """A battle player that uses the game's own commands the way a player would (port/docs/playability.md, "The battle player").
+
+    On each turn of a player monster (phase 5, the command menu; the state line's `bact=` names the acting monster and what the game's
+    own menu builder fn_800B2CEC would enable for it) it picks, in this order, the first of:
+      1. revive a fallen ally (a special attack of kind 4 or a skill card of effect 1),
+      2. heal an ally at or below half its hit points (special kind 2, skill card effect 0),
+      3. the special attack when it does damage (kind 0) and the monster has the energy (2),
+      4. an attack skill card (category 5..9),
+      5. the plain attack (A) on the enemy with the fewest hit points (the one a hit is most likely to finish),
+      6. guard (R) when nothing else is possible.
+    A command the game refuses (its error sound; the phase stays 5) is crossed off for that turn. The target choice (phases 0x15 own
+    side, 0x16 the opponents) picks from the game's own mask of valid targets (`bat` field 5). Everything else (messages, results) is A.
+    The rules are the computer player's own priorities (fn_800BBF48: revive, heal, ..., attack), played through the pad."""
+
+    BTN = ['A', 'Y', 'X']        # target slots 0..2 (phases 0x15/0x16) and the item rows 0..2 (phase 8)
+
+    def __init__(self, p, verbose=False):
+        self.p = p
+        self.verbose = verbose
+        self.turn_key = None
+        self.plan = None
+        self.tried = set()
+        self.wait_until = 0
+        self.stats = {}
+        self.hold_pad = ''
+        self.hold_until = 0
+
+    def count(self, k):
+        self.stats[k] = self.stats.get(k, 0) + 1
+
+    @staticmethod
+    def hp_info(s):
+        hp = s.ints('bhp')
+        mx = []
+        for e in (s.get('bid') or '').split(','):
+            if ':' in e:
+                mx.append(int(e.split(':')[1]))
+        if len(mx) != 6:
+            mx = [max(1, h) for h in hp]
+        return hp, mx
+
+    def decide(self, s):
+        act = s.ints('bact')
+        if len(act) < 6:
+            return None
+        mon, can, sp, it, smode, skind = act[0], act[1], act[2], act[3], act[4], act[5]
+        hp, mx = self.hp_info(s)
+        if len(hp) != 6:
+            return None
+        own_alive = [i for i in range(3) if mx[i] > 0 and hp[i] > 0]
+        own_dead = [i for i in range(3) if mx[i] > 0 and hp[i] == 0]
+        hurt = [i for i in own_alive if hp[i] * 2 <= mx[i]]
+        foes = [3 + i for i in range(3) if mx[3 + i] > 0 and hp[3 + i] > 0]
+        skills = []
+        for k, e in enumerate((s.get('bsk') or '').split(',')):
+            v = [int(x) for x in e.split(':')] if ':' in e else None
+            if v and (it >> k) & 1:
+                skills.append((k, v))           # (slot, [id, uses, category, effect, target_mode])
+        plans = []
+        if own_dead:
+            if can & 2 and skind == 4:
+                plans.append(('special', 'dead'))
+            for k, v in skills:
+                if v[3] == 1:
+                    plans.append(('item%d' % k, 'dead'))
+        if hurt:
+            if can & 2 and skind == 2:
+                plans.append(('special', 'hurt'))
+            for k, v in skills:
+                if v[3] == 0 and v[2] not in (5, 6, 7, 8, 9):
+                    plans.append(('item%d' % k, 'hurt'))
+        if foes:
+            if can & 2 and skind in (0, 8):
+                plans.append(('special', 'foe'))
+            for k, v in skills:
+                if 5 <= v[2] <= 9:
+                    plans.append(('item%d' % k, 'foe'))
+            if can & 1:
+                plans.append(('attack', 'foe'))
+        plans.append(('guard', None))
+        plans.append(('wait', None))
+        for pl in plans:
+            if pl[0] not in self.tried:
+                return pl
+        return None
+
+    def pick_target(self, s, phase):
+        bat = s.ints('bat')
+        mask = bat[4] if len(bat) > 4 else 0
+        tside = 0 if phase == 0x15 else 1
+        hp, mx = self.hp_info(s)
+        cands = [v for v in range(3) if mask & ((1 << v) << (tside * 8))]
+        if not cands:
+            return None
+        role = self.plan[1] if self.plan else 'foe'
+        base = 3 * tside
+        if role == 'dead':
+            dead = [v for v in cands if hp[base + v] == 0]
+            if dead:
+                return dead[0]
+        if role == 'hurt' or tside == 0:
+            return min(cands, key=lambda v: (hp[base + v] / max(1, mx[base + v]) if hp[base + v] > 0 else 9, v))
+        alive = [v for v in cands if hp[base + v] > 0] or cands
+        return min(alive, key=lambda v: (hp[base + v], v))
+
+    def step(self, s, n):
+        """The pad for this frame of a battle (scene 3): a chosen button is held for 4 frames, then nothing until the game moved on."""
+        if s.f < self.hold_until:
+            return self.hold_pad
+        pad = self._step(s, n)
+        if pad and pad != 'A_SPAM':
+            self.hold_pad = pad
+            self.hold_until = s.f + 4
+            return pad
+        return 'A' if pad == 'A_SPAM' else ''
+
+    def _step(self, s, n):
+        bat = s.ints('bat')
+        if not bat:
+            return 'A_SPAM' if (n % 40) < 4 else ''
+        phase = bat[0]
+        if s.f < self.wait_until:
+            return ''
+        if phase == 5 and s.get('bact'):
+            key = (bat[1], bat[2], bat[3])
+            if key != self.turn_key:
+                self.turn_key = key
+                self.tried = set()
+                self.plan = None
+            elif self.plan is not None:
+                # the command we pressed did not take (the phase is still 5): crossed off for this turn
+                self.tried.add(self.plan[0])
+                self.plan = None
+            self.plan = self.decide(s)
+            if self.plan is None:
+                return ''
+            if self.verbose:
+                self.p.log('    battle turn mon %s: %s on %s (hp %s en %s)' % (s.ints('bact')[0], self.plan[0], self.plan[1], s.get('bhp'), s.get('ben')))
+            self.wait_until = s.f + 40
+            kind = self.plan[0]
+            if kind == 'attack':
+                return 'A'
+            if kind == 'special':
+                return 'Z'
+            if kind.startswith('item'):
+                return 'X'
+            if kind == 'guard':
+                return 'R'
+            return 'B'
+        if phase == 8:
+            if self.plan and self.plan[0].startswith('item'):
+                self.wait_until = s.f + 30
+                self.count(self.plan[0][:4] + '_' + self.plan[1])
+                return self.BTN[int(self.plan[0][4])]
+            self.wait_until = s.f + 30
+            return 'B'
+        if phase in (0x15, 0x16):
+            v = self.pick_target(s, phase)
+            self.wait_until = s.f + 30
+            if v is None:
+                return 'B'
+            if self.plan:
+                self.count(self.plan[0] if not self.plan[0].startswith('item') else 'item_target')
+            return self.BTN[v]
+        if phase in (6, 7, 0xB, 0xC):
+            return ''
+        return 'A_SPAM' if (n % 40) < 4 else ''
+
+
+def battle_play_p(p, max_frames=30000, smart=None):
+    """A battle through the Player (recorder and softlock watch): with `smart` (a BattleAI) its commands, else story_play.battle_play's
+    plain attack on the first living target."""
+    if smart is not None:
+        n = 0
+        for _ in range(max_frames):
+            s = p.s
+            if s.scene == 6 or s.scene not in (3, -2, -1, 0, 6):
+                if s.scene != 3:
+                    return s
+            pad = smart.step(s, n) if s.scene == 3 else ('A' if (n % 40) < 4 else '')
+            p.step(pad)
+            n += 1
+        raise Softlock('battle not over after %d frames' % max_frames)
+    return battle_play_plain(p, max_frames)
+
+
+def battle_play_plain(p, max_frames=30000):
     """story_play.battle_play through the Player (recorder and softlock watch)."""
     TARGET = ['A', 'Y', 'X']
     n = 0
@@ -845,7 +1032,11 @@ def run_mission(args, story, mission, results):
             entry.setdefault('map_start', summary(p.s))
             if args.shots:
                 g.shot(os.path.join(args.shots, 's%d_m%02d_t%d_map.png' % (story, mission, tries)))
-            s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out, win=win, entry=entry)
+            smart = BattleAI(p, verbose=args.verbose) if args.battle == 'smart' else None
+            s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out, win=win, entry=entry, smart=smart)
+            if smart is not None:
+                for k, v in smart.stats.items():
+                    entry.setdefault('battle_cmds', {})[k] = entry.get('battle_cmds', {}).get(k, 0) + v
             m_now = int(s.get('mission', mission))
             if s.scene == 8:
                 entry['result'] = 'story complete' if int(s.get('mission', mission)) > mission else 'title'
@@ -949,6 +1140,8 @@ def main():
     ap.add_argument('--assist', action='append', default=[], metavar='MISSION:BASE[,BASE]',
                     help='play this mission with a script mod that turns off the lose condition of these bases (Y15: --assist 14:1)')
     ap.add_argument('--verbose', action='store_true')
+    ap.add_argument('--battle', choices=('smart', 'plain'), default='smart',
+                    help='the battle player: smart (BattleAI: revive, heal, special attacks, skill cards, focus fire) or plain (A on the first target)')
     ap.add_argument('--jump', nargs='?', const='', default=None, metavar='OPTIONS',
                     help='a mission without a start save starts through the mission select (--start-mission, mission-select.md; options '
                          'as there, e.g. "levels=keep,side=0"), is saved at its world map menu, then played from that save')

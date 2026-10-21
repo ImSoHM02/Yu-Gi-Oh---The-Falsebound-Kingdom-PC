@@ -34,6 +34,7 @@
 
 #include <game/battle.h>
 #include <game/card_data.h>
+#include <game/effect.h>
 #include <game/game.h>
 #include <game/map.h>
 #include <game/save.h>
@@ -380,6 +381,18 @@ static void state_line(char* buf, size_t size, int frame)
                 }
             }
         }
+        /* the player's units' maximum hit points, as hp0= (story_run.py sends a hurt team to a base's HEALING) */
+        put(&p, end, " hpm0=");
+        for (i = 0; i < 8; i++) {
+            const ArmySlot* a = (const ArmySlot*)g_map_units[0][i].data;
+
+            if (a != NULL && i < m->player_units) {
+                put(&p, end, "%s%d:%d:%d", i == 0 ? "" : ",", (int)a->monster[0].stats.hp_max, (int)a->monster[1].stats.hp_max,
+                    (int)a->monster[2].stats.hp_max);
+            } else {
+                put(&p, end, "%s-", i == 0 ? "" : ",");
+            }
+        }
         /* the mouse tests: where the game sees the pointer on the screen (view space), the camera, and where the units and bases
            are on the screen (view space, y up) */
         put(&p, end, " pscr=%.1f,%.1f cam=%.3f,%.3f,%.1f", m->pointer.screen_x, m->pointer.screen_y, g_map_camera.yaw, g_map_camera.pitch,
@@ -447,6 +460,45 @@ static void state_line(char* buf, size_t size, int frame)
         for (side = 0; side < BATTLE_SIDES; side++) {
             for (i = 0; i < BATTLE_MONSTERS; i++) {
                 put(&p, end, "%s%d", (side == 0 && i == 0) ? "" : ",", (int)b->side[side].monster[i].energy);
+            }
+        }
+        /* what the acting monster of the player's side may do (story_run.py's battle player), read through the game's own pure queries
+           that build the command menu (fn_800B2CEC): bact=mon,can,special,items,smode,skind with can bit 0 attack (fn_800B804C), bit 1
+           special (fn_800B7ED4), bit 2 an item (fn_800B7BFC); special and items are the target/slot masks; smode and skind the special's
+           target mode and kind (MonsterDef.fx). bsk= the three equipped skills id:uses:category:effect:target_mode (-1 empty). */
+        for (i = 0; i < BATTLE_MONSTERS; i++) {
+            if (b->acting & (1 << i)) {
+                const BattleMonster* mo = &b->side[0].monster[i];
+                int can = 0, sp = 0, it = 0, k;
+
+                if (mo->slot == NULL) {
+                    break;
+                }
+                if (fn_800B804C(0, i)) {
+                    can |= 1;
+                }
+                sp = fn_800B7ED4(0, i, NULL);
+                it = fn_800B7BFC(0, i, NULL);
+                if (sp) {
+                    can |= 2;
+                }
+                if (it) {
+                    can |= 4;
+                }
+                put(&p, end, " bact=%d,%d,%x,%x,%d,%d", i, can, (unsigned)sp, (unsigned)it, (int)mo->slot->def->fx.target_mode,
+                    (int)mo->slot->def->fx.target_kind);
+                put(&p, end, " bsk=");
+                for (k = 0; k < 3; k++) {
+                    const SkillDef* sk = fn_800A5660(mo->slot->stats.skill[k].id);
+
+                    if (sk == NULL) {
+                        put(&p, end, "%s-1", k ? "," : "");
+                    } else {
+                        put(&p, end, "%s%d:%d:%d:%d:%d", k ? "," : "", (int)mo->slot->stats.skill[k].id, (int)mo->slot->stats.skill[k].uses,
+                            (int)sk->category, (int)sk->effect, (int)sk->target_mode);
+                    }
+                }
+                break;
             }
         }
     }
