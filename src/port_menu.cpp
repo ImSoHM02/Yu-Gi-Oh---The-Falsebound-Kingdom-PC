@@ -28,6 +28,7 @@
 
 #include "../include/port_audio.h" /* not on this library's include path: port/include also holds the decomp's header shims */
 #include "port_cheats.h"
+#include "port_debug_menu.h"
 #include "port_debug.h"
 #include "port_display.h"
 #include "port_fastfwd.h"
@@ -1047,7 +1048,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_DEBUGMENU };
 
 struct ScriptItem {
     int frame;
@@ -1135,6 +1136,7 @@ void run_script(int frame)
         case OP_CANCEL: controls_cancel_capture(); break;
         case OP_TOAST: toast("%s", it.text); break;
         case OP_SHOT: dev_request_screenshot(); break;
+        case OP_DEBUGMENU: port_debug_menu_request((PortDebugMenuRequest)it.a); break;
         case OP_CHEAT: {
             char err[200] = "";
 
@@ -1281,6 +1283,19 @@ int port_menu_set_script(const char* text, char* err, int errlen)
             snprintf(it.text, sizeof(it.text), "%s", arg);
         } else if (strcmp(op, "shot") == 0) {
             it.op = OP_SHOT;
+        } else if (strcmp(op, "debugmenu") == 0) {
+            /* The original debug menu (Developer tab): open, leave, or raw (the console cheat's byte writes; port/docs/debug-menu.md). */
+            it.op = OP_DEBUGMENU;
+            if (strcmp(arg, "open") == 0) {
+                it.a = PORT_DBGMENU_OPEN;
+            } else if (strcmp(arg, "leave") == 0) {
+                it.a = PORT_DBGMENU_LEAVE;
+            } else if (strcmp(arg, "raw") == 0) {
+                it.a = PORT_DBGMENU_OPEN_RAW;
+            } else {
+                snprintf(err, (size_t)errlen, "menu script: debugmenu=open|leave|raw, not '%s'", arg);
+                return -1;
+            }
         } else if (strcmp(op, "cheat") == 0) {
             /* The cheats' own op text is "name" or "name:arg:arg": the item separator is a comma and the first colon already split off the frame, so
              * the rest (colons included) is in `arg` up to the first '=' (there is none in a cheat op). */
