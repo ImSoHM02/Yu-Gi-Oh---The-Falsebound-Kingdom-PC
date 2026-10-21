@@ -14,7 +14,9 @@ What plays now, from the title screen with no diagnostic flag:
 * mission 1 lost on purpose, and played again;
 * saving at the world map menu, restarting, LOAD GAME (the same `GameData`), and the game's own messages for no, corrupt, truncated and
   wrong-version card data;
-* soaks of random input: 62,152 frames from the mission 1 map, 54,400 frames from the title through the menus, and a 30-minute paced one.
+* soaks of random input: 62,152 frames from the mission 1 map, 54,400 frames from the title through the menus, and a 30-minute paced one;
+* **the whole of story 1 (2026-10-21)**: all 22 missions, the ending and the clear-data save, each mission in its own process started from
+  the previous one's save ("Story runs" below; with cheats, and one mission with an assist).
 
 One decomp edit beyond the movie player's `TARGET_PC` line: a match-neutral `sizeof` fix in `unit_800C204C.c` (bug 1).
 
@@ -153,6 +155,116 @@ results and a fourth begun (day 2; the A-spam player loses monsters). No crash. 
   message (`msg651`); a truncated file (0x2040 bytes) gives the game's card-error message (`msg63c`, card result -5). In all five cases A closes the
   message and the title menu is back; nothing crashes and nothing is loaded.
 
+## Story runs: the whole of story 1 (2026-10-21)
+
+`port/tools/story_run.py` plays a story mission by mission, **one process per mission**: the game starts, LOAD GAME loads the save written
+by the previous process (the start of this mission; the GameData CRC after the load is compared with the one at the save), the world map
+menu's START begins the mission, the map scene is played to its end, and at the next mission's Team Make Up menu the game is saved at the
+world map menu and the process quits. Mission 0 starts with NEW GAME and saves at once. Every save is copied to `<out>/saves/mNN/`
+(the start of mission NN), so `--from NN` resumes anywhere and one stuck mission does not block the rest (`--keep-going`).
+
+    python port/tools/story_run.py --out <scratch>/work/story1/run1 [--story 0|1|2] [--from N] [--to N]
+                                   [--cheats onehit,invincible|none] [--assist MISSION:BASE] [--verbose]
+    python port/tools/story_run.py --out <scratch>/work/story1/run1 --report          # the table below, from <out>/results.json
+
+Every run is unpaced (`PORT_TURBO=1`), muted, windowed at `PORT_WINDOW_POS=2080,100`, with its own card folder, settings file
+(`PORT_SETTINGS`) and crash folder under `--out`. It needs the toolkit's `fk_script` (next to `yugioh_fk.exe`, or `FK_SCRIPT`): the mission
+scripts are dumped as text into `<out>/scripts/` (never into the repository).
+
+How the map scene is played (`MapAI` in story_run.py), all through the game's own screens:
+
+* **Goals from the scripts** (`port/tools/story_goals.py`): a condition of the mission's main loop whose block reaches `end_mission
+  result=won` is a win condition: a base to capture (`if_base_owner ... owner=player`), an enemy unit to beat (`if_unit_down side=enemy`),
+  a base to enter. Bases whose loss ends the mission are read the same way. When beating a unit only wins if one marshal's team did it
+  (Y13: "Mai's team defeats Joey", tested with `if_battle_between marshal=0x04`), only that team is sent.
+* **Orders**: teams in a base through the base menu (TEAM COMMAND, the garrison tiles in the order of `MapNode.garrison`), teams on the map
+  through the move order; one team stays in each base that must not fall while the army has three or more; an empty base that must not
+  fall gets the fastest team (speed class from the state line).
+* **Routes on the terrain grid** (`port/tools/story_path.py`): units walk straight and stop at walls, and a team only leaves a base when the
+  point at the base's edge toward its target is free ground (handbook 3.5, "Moving teams"). The tool asks the game for its 90 x 90 terrain
+  grid (`--autoplay` command `TERRAIN`, read through `fn_8001B768`), plans an A* path, and orders each team to the farthest point of it that
+  it can walk to in a straight line. A unit that has not moved for 600 frames steps aside to a free point nearby (two teams meeting head on
+  in a corridor block each other).
+* **Battles**: the plain attack with the target choice of `story_play.battle_play`; **cheats** (cheats.md, through the `CHEAT` line):
+  `onehit` and `invincible`, so a 22-mission story takes about 20 minutes of real time.
+* **Records per mission** (`results.json`): frames, result, tries, battles and battle frames, gold, owned monsters and unlocked marshals
+  (state line `own=`), team levels (`lv=`), sound voices (`snd=`: AX voices running, acquired, parked, driver table slots; highest and last),
+  the GameData CRC at the save and after the load, softlock (no change of the state line for 20,000 frames) and crash (the process ended).
+
+New state-line fields for it (port_autoplay.c): `snd=`, `own=`, `um0=`/`um1=` (each unit's marshal), `gar=` (each base's garrison), `ut0=`
+(where the player's units are heading), `usp0=` (their speed classes); command `TERRAIN` (answer `@T <hex>`).
+
+### Results, story 1 (Yugi), all 22 missions and the ending
+
+All played with the cheats `onehit` and `invincible`. Run `<scratch>/work/story1/run1` (logs, saves, screenshots outside the repository). Self test after the task: 1,480 checks, 0 failures; `playability_flows.py win` PASS.
+"Processes" counts the processes that played the mission, including the ones that ended in a tool problem fixed on the way; the frames
+are those of the last, successful one.
+
+| Mission | Result | Frames | Battles | Gold | Owned monsters, marshals | Voices max (running, acquired, parked, driver) | Load CRC | Processes |
+|---|---|---|---|---|---|---|---|---|
+| y01 | won | 9,766 | 3 | 2,875 | 11, 3 | 12, 64, 64, 13 | same | 1 |
+| y02 | won | 9,880 | 1 | 4,799 | 14, 4 | 12, 64, 64, 13 | same | 1 |
+| y03 | won | 9,093 | 2 | 6,868 | 14, 4 | 13, 64, 64, 13 | same | 1 |
+| y04 | won | 11,848 | 3 | 9,115 | 17, 5 | 13, 64, 64, 13 | same | 1 |
+| y05 | won | 20,289 | 7 | 11,712 | 20, 6 | 14, 64, 64, 14 | same | 1 |
+| y06 | won | 15,300 | 5 | 12,900 | 24, 6 | 12, 64, 64, 12 | same | 1 |
+| y07 | won | 12,463 | 4 | 15,544 | 30, 8 | 14, 64, 64, 14 | same | 1 |
+| y08 | won | 17,627 | 6 | 17,672 | 33, 9 | 12, 64, 64, 12 | same | 2 |
+| y09 | won | 11,627 | 6 | 19,250 | 33, 9 | 10, 64, 64, 11 | same | 1 |
+| y10 | won | 11,438 | 4 | 20,598 | 33, 9 | 14, 64, 64, 14 | same | 2 |
+| y11 | won | 7,700 | 3 | 21,993 | 34, 9 | 10, 64, 64, 11 | same | 1 |
+| Y12 | won | 12,310 | 4 | 24,875 | 35, 9 | 12, 64, 64, 13 | same | 1 |
+| Y13 | won (Mai's team only) | 10,276 | 3 | 26,972 | 36, 9 | 11, 64, 64, 11 | same | 2 |
+| Y14 | won | 14,548 | 6 | 27,072 | 36, 9 | 13, 64, 64, 13 | same | 1 |
+| Y15 | won **with an assist** (below) | 5,474 | 1 | 28,225 | 39, 10 | 10, 64, 64, 10 | same | 7 |
+| Y16 | won | 15,786 | 7 | 30,451 | 40, 10 | 35, 64, 64, 35 | same | 1 |
+| Y17 | won | 6,561 | 1 | 33,273 | 41, 10 | 15, 64, 64, 15 | same | 1 |
+| Y18 | won | 25,260 | 4 | 35,364 | 42, 10 | 31, 64, 64, 31 | same | 1 |
+| Y19 | won | 11,510 | 3 | 38,741 | 42, 10 | 12, 64, 64, 12 | same | 1 |
+| Y20 | won | 12,487 | 5 | 40,502 | 42, 10 | 11, 64, 64, 13 | same | 1 |
+| Y21 | won (terrain routes) | 29,433 | 3 | 41,502 | 42, 10 | 16, 64, 64, 16 | same | 7 |
+| Y22 | won; the ending (Y23's cut-scene), the clear-data save, the title | 11,662 | 2 | 45,534 | 42, 10 | 10, 64, 64, 11 | same | 2 |
+
+Total: 292,338 frames and 83 battles in about 17 minutes of real time. No crash, no softlock of the game itself; every load gave back the
+saved GameData (CRC), every save file checks (`gci_check.py`, which now reads version 2 saves), the clear-data save after the ending
+has `GameData.story_clear` = 1. The AX pool stays fully acquired by the driver (64 acquired, 62 to 64 parked: the driver parks voices it
+frees, `audio.md`) and the running voices go back to 2 (the music stream) after every mission: no leak over 22 missions.
+
+### Story 2 (Seto) and runs without cheats
+
+Story 2 with the same tool (`--story 1`, NEW GAME with Kaiba; run `<scratch>/work/story1/run_seto`, cheats on): **S01 to S19 won** (19 of
+21 missions, 279,703 frames, every load CRC the same as the save, voices as in story 1), **S20 stopped**: it is played on Y21's bus
+terminal (the corridor map), and two teams ended up stuck near the goal without the tool finding a way out (a tool limit, not a game
+problem: the game kept running, the clock and the music too). Two tool changes came from it: a goal base that is not taken after 15,000
+frames sends the teams to the other enemy bases first (S14: Dragon Lair sends every team back until bases 1-4 and 6 are the player's), and
+a cut-scene that the mission script plays inside the map scene (S17 opens with event 2300/0) is pressed through with A (the state line now
+has `evt=` in the map scene too). S21 and the Seto ending were not reached; story 3 (Joey) was not started.
+
+**Without cheats** (`--cheats none`, from the story run's saves): y02 won (19,683 frames, 4 battles); y03 lost three times in a row (17
+battles; the plain-attack battle player of `story_play.py` is too weak for it, not a game problem). y01 was won without cheats by the
+`win` flow before (40,516 frames). So the scripted player needs the cheats from y03 on; the missions themselves play the same way.
+
+**Y15 needed an assist.** "Yugi's forces wipe out Yami Bakura's team; JAKHUD must not fall": at 08:30 Bakura marches on JAKHUD and takes
+it at 08:59:44, and no team of the army (all in the far castle) can get there in time, not even one of speed class 0 sent the moment the
+briefing closes (handbook 3.5, "Mission timings seen in play"; known-issues.md). `--assist 14:1` plays the mission with a one-file mod
+built by the tool (`<out>/assist/`, the toolkit's `fk_script`): JAKHUD's lose condition is turned off (`taken=next`), the fastest team
+reaches JAKHUD after it fell and beats Bakura there, and the mission is won the script's own way. Nothing else of the game changes; the
+result says the mission was assisted. Whether the console can hold JAKHUD is open (a test guide is in known-issues.md).
+
+**Tool problems found and fixed on the way** (none were game bugs): the hub's menu ignores Z while it slides in (the save must wait),
+the map scene's first frame is mode 0 before its intro, an order cut short by a battle leaves the base menu open, the garrison tiles are
+4 across, re-ordering teams that wait to leave keeps them in the base, a garrisoned enemy unit has flags 0 in the state line, the
+cursor stops short of bases at the map's edge, Y21's corridors (straight orders leave nobody or stop at walls; two teams block each other
+head on), and the clear-data question after the ending (No is the default; No then asks "continue without saving?").
+
+### Bug found by the story run
+
+| Where | Bug | Fix | Check |
+|---|---|---|---|
+| `src/game/unit_800060C8.c` `fn_80025724` (decomp, `#ifdef TARGET_PC`) | on every return from a battle the map scene stores two bytes per player unit at `g_map_units[i][k]` with the stale `i` = 8 left by the model placement loop: the original's own bug (`mulli r0, r20, 0x1900`), harmless on the console (the bytes land in AXOut's `.bss`), but on PC the same index points 40 and more `MapUnit`s past the array into whatever the linker put there | the two stores are skipped when `i >= 3` (the console keeps the old speed classes too) | `main.dol: OK`, `233 files OK`; the story run returns from 83 battles without a crash |
+
+The decomp side: `fn_80025724` (96% fuzzy) carries the stale index on purpose; the fix only guards it.
+
 ## The soaks, and the one crash they found
 
 `playability_flows.py soak` pushes random input for N frames: with the chance `--chaos` per slot it sends a random button or a stick push for 4 to 20
@@ -234,8 +346,9 @@ Off by default: nothing here is on in a normal run, and there is no warp or chea
 * A real sound device for the movie's sound (SDL's disk driver only); a movie that fails to open; scene 10 (the debug movie viewer).
 * The Dolphin comparison of anything outside the movie's sound: the story flows were checked against the game's own state (hit points, base
   owners, `GameData` CRC), not against Dolphin frames.
-* The end of mission 2 and the rest of the game; stories 2 and 3 (their icon files `card_s.bin`, `card_j.bin`); heroes other than the first;
-  saving to slot B; a full card; a save written by a GameCube (not read, by decision).
+* Story 1 is played to its end and story 2 to S19 (above, with cheats); not played: S20, S21 and Seto's ending, story 3 (Joey), a later
+  playthrough (the super-boss branches of Y22 and S21); saving to slot B; a full card; a save written by a GameCube (not read, by decision).
+* Y15 on the console (can JAKHUD be held? known-issues.md has a test guide).
 * Real-time play by a human (all of this ran scripted; one paced soak ran in real time).
 * A scripted flow once diverged from the others (a battle took another number of frames) and was never reproduced in nine repeats.
 * The 0x14 bytes of host pointers in the save file (above).

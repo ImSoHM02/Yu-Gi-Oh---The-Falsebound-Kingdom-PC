@@ -105,6 +105,7 @@ class Game:
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
         self.pending = []  # extra lines to send before the PAD line
+        self.terrain = None  # the last "@T" answer of a TERRAIN request (story_path.py)
         self.state = None
         self.frames = 0
         self.finished = False
@@ -130,6 +131,9 @@ class Game:
                 self.finished = True
                 self.log.flush()
                 return None
+            if line.startswith('@T '):
+                self.terrain = line[3:].strip()      # the answer to TERRAIN (not written to the log: 16 KB)
+                continue
             self.log.write(line)
             if line.startswith('@S '):
                 self.state = State(line)
@@ -257,7 +261,10 @@ def start(args=(), log_path=None, env_extra=None, movie='none', iso=None, exe=No
     if env_extra:
         env.update(env_extra)
     log_path = log_path or os.path.join(os.environ.get('TEMP', '.'), 'autoplay.log')
-    a = ['--disc', iso, '--card-dir', card, '--mute', '--autoplay', '--log-every', '100000']
+    # a settings file of the run's own (YUGIOH_SETTINGS, else a file beside the card folder): never the user's yugioh_fk.ini next to the exe
+    env.setdefault('PORT_SETTINGS', os.environ.get('YUGIOH_SETTINGS', os.path.join(card.rstrip('/\\') + '_settings', 'yugioh_fk.ini')))
+    os.makedirs(os.path.dirname(env['PORT_SETTINGS']), exist_ok=True)
+    a = ['--disc', iso, '--card-dir', card, '--mute', '--windowed', '--autoplay', '--log-every', '100000']
     if movie:
         a += ['--movie-file', movie]
     a += list(args)

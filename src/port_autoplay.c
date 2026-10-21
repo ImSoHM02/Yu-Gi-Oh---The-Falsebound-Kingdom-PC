@@ -14,6 +14,7 @@
  *                                                               thousandths of the window, MBTN <1|2|3> <0|1>, WHEEL <notches>)
  *                                                CHEAT <op>    a cheat action as --menu-script's cheat=<op> (cheats.md: on, gold_set:N, monsters:all:99, ...)
  *                                                FF <0|1|auto>  forces hold-to-fast-forward down / up, or back to the real key (fast-forward.md)
+ *                                                TERRAIN       prints the map's 90 x 90 terrain id grid as "@T <hex>" (map scene only)
  *                                                QUIT          the game leaves its loop after this frame
  *                                                and then exactly one line that ends the frame:
  *                                                PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
@@ -24,6 +25,7 @@
  * switches (port_debug.h).
  */
 #include "port_autoplay.h"
+#include "port_audio.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -150,6 +152,22 @@ static void state_line(char* buf, size_t size, int frame)
             put(&p, end, " paused=1"); /* the pause screen is up (SYSFLAG_PAUSED) */
         }
     }
+    /* the sound driver's voices: AX voices running, acquired, parked (stopped, left behind by the driver), and the driver's own table slots in
+     * use (story_run.py records them per mission: a count that only grows would be a leak) */
+    put(&p, end, " snd=%u,%u,%u,%u", (unsigned)port_ax_running_voices(), (unsigned)port_ax_acquired_voices(), (unsigned)port_ax_parked_voices(),
+        (unsigned)port_snd_driver_voices());
+    /* the roster: monsters the game flags as owned (ids below 0xB1, the ids with a roster record) and marshal slots unlocked */
+    {
+        int k, owned = 0, marshals = 0;
+
+        for (k = 0; k < 0xB1; k++) {
+            owned += fn_800A7814(SIDE_PLAYER, k) != 0;
+        }
+        for (k = 0; k < MARSHAL_SLOTS; k++) {
+            marshals += fn_800A76B8(SIDE_PLAYER, k) != 0;
+        }
+        put(&p, end, " own=%d,%d", owned, marshals);
+    }
     /* the levels of the player's ten teams, read from the roster and the marshal records: lv=team:marshal/monster/monster/monster (0 = none), */
     {
         int k;
@@ -190,6 +208,9 @@ static void state_line(char* buf, size_t size, int frame)
         put(&p, end, " hub=%d,%d,%d,%d,%d", (int)h->mode, (int)h->timer, (int)hs->mode, (int)hs->pc, (int)hs->wait);
         /* the options window: row, stereo, subtitles, BGM and SE volume */
         put(&p, end, " hubopt=%d,%d,%d,%d,%d", (int)h->opt_row, (int)h->opt_stereo, (int)h->opt_sub, snd_get_vol_b(), snd_get_vol_a());
+    }
+    /* a cut-scene of the event script player runs in the hub and in the map scene (a mission's opcode 12; S17 opens with one) */
+    if (scene == 5 || scene == 6) {
         if (lbl_801D10B8.pc != NULL) {
             /* the event script player: running script, the window it waits on, and the command it stands at (group, command, argument) */
             const EvtState* ev = &lbl_801D10B8;
@@ -274,6 +295,36 @@ static void state_line(char* buf, size_t size, int frame)
                 u = &g_map_units[side][i];
                 put(&p, end, "%s%x:%.0f:%.0f:%d", i == 0 ? "" : ",", (unsigned)u->flags, u->x, u->z, (int)u->base);
             }
+        }
+        /* the marshal of each unit (MapUnit.id), per side, and each base's garrison (unit indices in the order of the base menu's team
+           tiles, '.' between them): story_run.py sends the one team a mission wants (Y13: Mai's team must be the one that beats Joey) */
+        for (side = 0; side < 2; side++) {
+            put(&p, end, " um%d=", side);
+            for (i = 0; i < 8; i++) {
+                put(&p, end, "%s%d", i == 0 ? "" : ",", (int)g_map_units[side][i].id);
+            }
+        }
+        /* the player's units' map speed classes (MapUnit.speed_class, 0 fastest .. 4 slowest): story_run.py sends the fastest team
+           to a base that must not fall */
+        put(&p, end, " usp0=");
+        for (i = 0; i < 8; i++) {
+            put(&p, end, "%s%d", i == 0 ? "" : ",", (int)(g_map_units[0][i].speed_class & 0xF));
+        }
+        put(&p, end, " gar=");
+        for (i = 0; i < 8 && i < (int)m->node_count; i++) {
+            const MapNode* n = (const MapNode*)g_map_units[2][i].data;
+            int k;
+
+            put(&p, end, "%s", i == 0 ? "" : ",");
+            for (k = 0; n != NULL && k < (int)n->garrison_count && k < 8; k++) {
+                put(&p, end, "%s%d", k == 0 ? "" : ".", (int)n->garrison[k]);
+            }
+        }
+        /* where the player's units are heading (MapUnit.target_x/z): story_run.py checks that an order took */
+        put(&p, end, " ut0=");
+        for (i = 0; i < 8; i++) {
+            u = &g_map_units[0][i];
+            put(&p, end, "%s%.0f:%.0f", i == 0 ? "" : ",", u->target_x, u->target_z);
         }
         for (side = 0; side < 2; side++) {
             put(&p, end, " hp%d=", side);
@@ -425,7 +476,7 @@ static void apply_pad(char* args)
 
 void port_autoplay_frame(int game_frame)
 {
-    static char state[4096];
+    static char state[8192];
     char line[1024];
 
     if (!g_active) {
@@ -502,6 +553,30 @@ void port_autoplay_frame(int game_frame)
             } else {
                 printf("[autoplay] cheat %s: %s\n", op, port_cheats_message());
             }
+        } else if (_strnicmp(s, "TERRAIN", 7) == 0) {
+            /* TERRAIN: the map scene's 90 x 90 terrain id grid (32 units a cell, cell (0, 0) at x = z = -1440), read through the game's own
+               lookup fn_8001B768 at each cell's centre, as one line "@T <8100 hex byte pairs, row by row in z>"; 0x63 is ground a unit
+               cannot enter. story_run.py plans its teams' routes on it (units walk straight and stop at such cells). Map scene only. */
+            if (g_sys.cur_scene == 6) {
+                static char row[90 * 90 * 2 + 8];
+                int gx, gz;
+                char* q = row;
+
+                for (gz = 0; gz < 90; gz++) {
+                    for (gx = 0; gx < 90; gx++) {
+                        Vec c;
+
+                        c.x = -1440.0f + 32.0f * (f32)gx + 16.0f;
+                        c.y = 0.0f;
+                        c.z = -1440.0f + 32.0f * (f32)gz + 16.0f;
+                        q += sprintf(q, "%02x", (unsigned)fn_8001B768(&c));
+                    }
+                }
+                printf("@T %s\n", row);
+            } else {
+                printf("@T none\n");
+            }
+            fflush(stdout);
         } else if (_strnicmp(s, "FF ", 3) == 0) {
             port_ff_test_force(s[3] == '1' ? 1 : (s[3] == '0' ? 0 : -1));
         } else if (_strnicmp(s, "QUIT", 4) == 0) {

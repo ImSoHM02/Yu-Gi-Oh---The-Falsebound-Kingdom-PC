@@ -30,7 +30,10 @@ def check(path):
     body = d[0x40:]
     print(' comment 1:', body[0:0x20].split(b'\0')[0], ' comment 2:', body[0x20:0x40].split(b'\0')[0])
     checksum, version = struct.unpack('<HH', body[0x4200:0x4204])
-    payload = body[0x4400:0x4400 + PAYLOAD_SIZE]
+    # version 2 (PC saves since mods stage 3, docs/new-monsters.md 7.5) has a longer payload (the roster grows to 0xFF records and a key
+    # table follows): the checksum covers data_size bytes and the rest of the area is zero, so checking to the end of the area gives the
+    # same XOR
+    payload = body[0x4400:0x4400 + PAYLOAD_SIZE] if version < 2 else body[0x4400:]
     x = CHECK_SEED
     for i in range(0, len(payload), 2):
         x ^= struct.unpack('<H', payload[i:i + 2])[0]

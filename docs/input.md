@@ -125,6 +125,7 @@ controller -> game, any number of:   SHOT <path>   screenshot of the frame that 
                                                      MOUSEPM x y in thousandths of the window), MBTN <1|2|3> <0|1> a button, WHEEL <notches> the wheel (mouse.md)
                                      CHEAT <op>    a cheat action, the text of --menu-script's cheat=<op> (on, gold_set:5000, monsters:all:99, ...; cheats.md)
                                      FF <0|1|auto> hold-to-fast-forward forced down / up, or back to the real key and button (fast-forward.md)
+                                     TERRAIN       the map scene's 90 x 90 terrain id grid as one line "@T <hex>" (playability.md, "Story runs")
                                      QUIT          the game leaves its loop after this frame
                                      and exactly one line that ends the frame:   PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
 ```
