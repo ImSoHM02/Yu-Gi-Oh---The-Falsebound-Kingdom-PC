@@ -25,6 +25,7 @@ windowed on the second monitor (PORT_WINDOW_POS=2080,100), with its own card fol
 import argparse
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -270,6 +271,8 @@ class MapAI:
         self.track = {}                  # unit -> (x, z, frame, target) since it last moved
         self.terrain = None              # story_path.Terrain of the map (TERRAIN request at the first think)
         self.terrain_asked = False
+        self.aside = {}                  # unit -> (until frame, point): a stuck unit stepping aside
+        self.rng = random.Random(1)
         self.closed = set()              # (base, base): hops a team failed to make
         self.origin = {}                 # unit -> the base it last left
 
@@ -420,17 +423,28 @@ class MapAI:
             tr = self.track.get(i)
             if tr is None or dist((tr[0], tr[1]), (x, z)) > 8 or dist(t, tr[3]) > 8:
                 self.track[i] = (x, z, s.f, t)
-            elif s.f - tr[2] > 600 and dist(t, (x, z)) > 60:
-                if i in self.origin:
+            elif s.f - tr[2] > 600 and dist(t, (x, z)) > 40:
+                if i in self.origin and self.terrain is None:
                     self.close_hop(self.origin[i], t, pos, 'unit %d stuck at (%.0f, %.0f)' % (i, x, z))
                 self.orders.pop(i, None)
                 self.track[i] = (x, z, s.f, t)
+                if self.terrain is not None:
+                    # two teams meeting head on in a corridor block each other for ever (the game pushes units of one side apart but
+                    # never lets them pass): the stuck one steps aside to a free point nearby for a while, then goes on
+                    aside = self.terrain.aside((x, z), self.rng)
+                    if aside is not None:
+                        self.aside[i] = (s.f + 900, aside)
+                        if self.verbose:
+                            p.log('  unit %d stuck at (%.0f, %.0f) heading (%.0f, %.0f): steps aside to (%.0f, %.0f)' % (i, x, z, t[0], t[1], aside[0], aside[1]))
         for i, f, x, z, b in ours:
             if not (f & 1):
                 continue
             if self.only_marshal is not None and (i >= len(marsh) or marsh[i] != self.only_marshal):
                 continue
-            if self.terrain is not None:
+            if i in self.aside and s.f < self.aside[i][0]:
+                want = self.aside[i][1]
+            elif self.terrain is not None:
+                self.aside.pop(i, None)
                 want = self.terrain.waypoint((x, z), dest)
             else:
                 want = self.route(self.origin[i], dest, pos) if i in self.origin else dest

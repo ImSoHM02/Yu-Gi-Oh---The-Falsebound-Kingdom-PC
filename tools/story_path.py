@@ -132,3 +132,13 @@ class Terrain:
             elif best is not None:
                 break
         return best if best is not None else pts[min(len(pts) - 1, 2)]
+
+    def aside(self, a, rng, lo=80.0, hi=200.0, tries=60):
+        """A free point lo..hi units from a that a unit there can walk to in a straight line (a random one: rng), or None."""
+        for _ in range(tries):
+            ang = rng.uniform(0, 2 * math.pi)
+            r = rng.uniform(lo, hi)
+            q = (a[0] + math.cos(ang) * r, a[1] + math.sin(ang) * r)
+            if self.free_at(q) and self.line_clear(a, q, skip_a=0, skip_b=0):
+                return q
+        return None
