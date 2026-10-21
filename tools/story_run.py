@@ -647,6 +647,10 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
         pad = ''
         if (n % 40) < 4 and (s.scene in (5, -2, 1) or (s.scene == 6 and (s.map_mode in (3, 9, 4) or popup_active(s)))):
             pad = 'A'
+        # after a story's last mission the hub asks to save the clear data with No selected (choice -1); No asks again for ever, so
+        # LEFT (Yes) before the A
+        if s.scene == 5 and 'choice-1' in s.get('save', '') and 20 <= (n % 40) < 24:
+            pad = 'LEFT'
         p.step(pad)
         n += 1
 
@@ -790,7 +794,7 @@ def run_mission(args, story, mission, results):
             s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out)
             m_now = int(s.get('mission', mission))
             if s.scene == 8:
-                entry['result'] = 'title'
+                entry['result'] = 'story complete' if int(s.get('mission', mission)) > mission else 'title'
                 break
             if m_now == mission + 1:
                 entry['result'] = 'won' if tries == 1 else 'won after %d tries' % tries
@@ -859,6 +863,10 @@ def report(out):
     last = {}
     tries = {}
     for e in res:
+        if e['result'] == 'story complete':
+            snapshot(os.path.join(args.out, 'card'), args.out, m + 1)
+            print('[story_run] story %d complete: the title screen is back after the ending' % args.story)
+            return 0
         if e['result'] == 'new game saved':
             continue
         k = (e['story'], e['mission'])
@@ -928,6 +936,10 @@ def main():
         print('[story_run] s%d m%02d: %s, %s frames, %s battles, gold %s, own %s, snd max %s, %.0f s' % (
             args.story, m, e['result'], e.get('frames'), e['battles'], (e.get('end') or e.get('saved') or {}).get('gold'),
             (e.get('end') or e.get('saved') or {}).get('own'), e['snd_max'], e['seconds']), flush=True)
+        if e['result'] == 'story complete':
+            snapshot(os.path.join(args.out, 'card'), args.out, m + 1)
+            print('[story_run] story %d complete: the title screen is back after the ending' % args.story)
+            return 0
         if e['result'] == 'new game saved':
             continue                     # the same mission again, now from its save
         if e['result'].startswith('won'):
