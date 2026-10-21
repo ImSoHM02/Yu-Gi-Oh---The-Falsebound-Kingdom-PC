@@ -6,7 +6,10 @@
  */
 #include "port_debug_menu.h"
 
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include <game/game.h>
 #include <game/pad.h>
@@ -15,9 +18,11 @@
 #include <game/unit_80094AD8.h>
 #include <sysdolphin/baselib/controller.h>
 
+#include "port_dol_data.h"
 #include "port_settings.h"
 
 int sys_disc_error_get(void);
+const u8* DVDGetDOLLocation(s32* out_size); /* Aurora: the disc's main.dol */
 
 static const PortSettingDef k_debug_menu_settings[] = {
     { "dev.debug_menu_boot", PORT_SETTING_BOOL, "Developer", "Start in the original debug menu", 0, 0.0f, NULL, 0, 1, 0.0f, 0.0f, NULL,
@@ -34,12 +39,38 @@ void port_debug_menu_define_settings(void)
     port_settings_define(&k_debug_menu_settings[0]);
 }
 
+/* 1 when the disc's main.dol carries the console boot patch (port/docs/debug-menu.md): the word at 0x8008F6FC is li r3, -1. The
+ * port runs its own compiled code, so it honours the patch by looking for it (PORT_DOLDATA=build ignores the disc's main.dol). */
+static int disc_has_boot_patch(void)
+{
+    const char* env = getenv("PORT_DOLDATA");
+    s32 size = 0;
+    const uint8_t* dol;
+    const uint8_t* w;
+
+    if (env != NULL && strcmp(env, "build") == 0) {
+        return 0;
+    }
+    dol = DVDGetDOLLocation(&size);
+    if (dol == NULL || size <= 0) {
+        return 0;
+    }
+    w = port_dol_at(dol, (size_t)size, 0x8008F6FCu, 4);
+    return w != NULL && w[0] == 0x38 && w[1] == 0x60 && w[2] == 0xFF && w[3] == 0xFF;
+}
+
 void port_boot_scene_switch(int scene, int op)
 {
-    if (scene == SCENE_TITLE && op == 0 && port_settings_get_int("dev.debug_menu_boot") != 0) {
-        printf("[port] debug menu: starting in scene -1 instead of the title (dev.debug_menu_boot)\n");
-        g_boot_active = 1;
-        scene = SCENE_DEBUG_MENU;
+    if (scene == SCENE_TITLE && op == 0) {
+        if (port_settings_get_int("dev.debug_menu_boot") != 0) {
+            printf("[port] debug menu: starting in scene -1 instead of the title (dev.debug_menu_boot)\n");
+            g_boot_active = 1;
+            scene = SCENE_DEBUG_MENU;
+        } else if (disc_has_boot_patch()) {
+            printf("[port] debug menu: the disc's main.dol has the debug-menu boot patch (li r3, -1 at 0x8008F6FC): starting in scene -1\n");
+            g_boot_active = 1;
+            scene = SCENE_DEBUG_MENU;
+        }
     }
     scene_switch(scene, op);
 }
