@@ -105,6 +105,7 @@ class Game:
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
         self.pending = []  # extra lines to send before the PAD line
+        self.terrain = None  # the last "@T" answer of a TERRAIN request (story_path.py)
         self.state = None
         self.frames = 0
         self.finished = False
@@ -130,6 +131,9 @@ class Game:
                 self.finished = True
                 self.log.flush()
                 return None
+            if line.startswith('@T '):
+                self.terrain = line[3:].strip()      # the answer to TERRAIN (not written to the log: 16 KB)
+                continue
             self.log.write(line)
             if line.startswith('@S '):
                 self.state = State(line)

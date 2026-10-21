@@ -14,6 +14,7 @@
  *                                                               thousandths of the window, MBTN <1|2|3> <0|1>, WHEEL <notches>)
  *                                                CHEAT <op>    a cheat action as --menu-script's cheat=<op> (cheats.md: on, gold_set:N, monsters:all:99, ...)
  *                                                FF <0|1|auto>  forces hold-to-fast-forward down / up, or back to the real key (fast-forward.md)
+ *                                                TERRAIN       prints the map's 90 x 90 terrain id grid as "@T <hex>" (map scene only)
  *                                                QUIT          the game leaves its loop after this frame
  *                                                and then exactly one line that ends the frame:
  *                                                PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
@@ -549,6 +550,30 @@ void port_autoplay_frame(int game_frame)
             } else {
                 printf("[autoplay] cheat %s: %s\n", op, port_cheats_message());
             }
+        } else if (_strnicmp(s, "TERRAIN", 7) == 0) {
+            /* TERRAIN: the map scene's 90 x 90 terrain id grid (32 units a cell, cell (0, 0) at x = z = -1440), read through the game's own
+               lookup fn_8001B768 at each cell's centre, as one line "@T <8100 hex byte pairs, row by row in z>"; 0x63 is ground a unit
+               cannot enter. story_run.py plans its teams' routes on it (units walk straight and stop at such cells). Map scene only. */
+            if (g_sys.cur_scene == 6) {
+                static char row[90 * 90 * 2 + 8];
+                int gx, gz;
+                char* q = row;
+
+                for (gz = 0; gz < 90; gz++) {
+                    for (gx = 0; gx < 90; gx++) {
+                        Vec c;
+
+                        c.x = -1440.0f + 32.0f * (f32)gx + 16.0f;
+                        c.y = 0.0f;
+                        c.z = -1440.0f + 32.0f * (f32)gz + 16.0f;
+                        q += sprintf(q, "%02x", (unsigned)fn_8001B768(&c));
+                    }
+                }
+                printf("@T %s\n", row);
+            } else {
+                printf("@T none\n");
+            }
+            fflush(stdout);
         } else if (_strnicmp(s, "FF ", 3) == 0) {
             port_ff_test_force(s[3] == '1' ? 1 : (s[3] == '0' ? 0 : -1));
         } else if (_strnicmp(s, "QUIT", 4) == 0) {

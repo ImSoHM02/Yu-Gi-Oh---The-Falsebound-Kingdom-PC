@@ -35,6 +35,7 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autoplay  # noqa: E402
 import story_goals  # noqa: E402
+import story_path  # noqa: E402
 from story_play import boot_to_hub, popup_active  # noqa: E402
 import story_play  # noqa: E402
 
@@ -267,6 +268,8 @@ class MapAI:
         self.defend_sent = {}
         self.defenders = set()
         self.track = {}                  # unit -> (x, z, frame, target) since it last moved
+        self.terrain = None              # story_path.Terrain of the map (TERRAIN request at the first think)
+        self.terrain_asked = False
         self.closed = set()              # (base, base): hops a team failed to make
         self.origin = {}                 # unit -> the base it last left
 
@@ -319,6 +322,15 @@ class MapAI:
 
     def think(self):
         p = self.p
+        if self.terrain is None and not self.terrain_asked:
+            self.terrain_asked = True
+            p.g.terrain = None
+            p.g.pending.append('TERRAIN')
+            p.step('')
+            if p.g.terrain and p.g.terrain != 'none':
+                self.terrain = story_path.Terrain(p.g.terrain)
+                blocked = sum(1 for f in self.terrain.free if not f)
+                p.log('  terrain: %d of 8100 cells blocked' % blocked)
         s = p.s
         dest = self.target(s)
         if dest is None:
@@ -418,12 +430,18 @@ class MapAI:
                 continue
             if self.only_marshal is not None and (i >= len(marsh) or marsh[i] != self.only_marshal):
                 continue
-            want = self.route(self.origin[i], dest, pos) if i in self.origin else dest
+            if self.terrain is not None:
+                want = self.terrain.waypoint((x, z), dest)
+            else:
+                want = self.route(self.origin[i], dest, pos) if i in self.origin else dest
             if want is None:
                 continue
             t = tg[i] if i < len(tg) else (x, z)
             if dist(t, want) < 40:
                 continue
+            if (self.terrain is not None and i in self.track and dist(t, (x, z)) > 40 and dist(t, dest) < dist((x, z), dest)
+                    and self.terrain.line_clear((x, z), t)):
+                continue                 # on its way to an earlier waypoint, in a clear line, getting nearer
             if i in self.defenders or self.recent(i, want, s.f):
                 continue                 # ordered there a moment ago (the target may only be set after the order is carried out)
             if self.verbose:
@@ -450,6 +468,8 @@ class MapAI:
     def route(self, frm, dest, pos):
         """The first hop from base frm toward dest over the bases, avoiding closed hops (breadth-first: fewest hops, then the shortest
         straight lines). dest itself when it is not a base or the direct hop is open; None when nothing is open."""
+        if self.terrain is not None:
+            return self.terrain.waypoint(pos[frm], dest)
         goal = self.base_at(dest, pos)
         if goal is None or goal == frm:
             return dest
