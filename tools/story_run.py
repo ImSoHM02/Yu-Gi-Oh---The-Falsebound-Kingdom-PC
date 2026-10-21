@@ -621,8 +621,16 @@ class MapAI:
         return False
 
 
-def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None):
-    """From the map scene to the next Team Make Up menu (won: mission + 1) or the retry (lost: mission unchanged)."""
+def win_now_ok(s):
+    """The game says "Win the current mission now" could start at this frame (cheat2= field 14, cheats.md)."""
+    v = s.get('cheat2')
+    return bool(v) and v.split(',')[-1] == '1'
+
+
+def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None, win=False, entry=None):
+    """From the map scene to the next Team Make Up menu (won: mission + 1) or the retry (lost: mission unchanged). With `win` the cheat
+    "Win the current mission now" is used as soon as the game offers it (and again every 600 frames if the script's win block returned
+    without ending the mission); the teams are still sent out by MapAI meanwhile."""
     path = story_goals.script_path(dump_dir, story, mission) if dump_dir else None
     goals = story_goals.goals_of(path) if path else []
     lose = story_goals.lose_bases(path) if path else []
@@ -638,10 +646,18 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
     n = 0
     start = p.s.f
     last_log = None
+    last_win = -100000
     while True:
         s = p.s
         if s.f - start > max_frames:
             raise Softlock('mission not over after %d frames' % max_frames)
+        if win and s.scene == 6 and win_now_ok(s) and s.f - last_win >= 600:
+            last_win = s.f
+            p.g.pending.append('CHEAT win_now')
+            if entry is not None:
+                entry['win_now'] = entry.get('win_now', 0) + 1
+                entry.setdefault('win_now_frame', s.f - start)
+            p.log('  %d win now (%s)' % (s.f, s.get('day')))
         # the end: the next Team Make Up menu (after a win the hub first plays the next mission's story segment; A there, and A on the
         # world map menu is ASSEMBLE TEAM, so the menu always comes), or the title (the end of the story)
         if s.scene == 1 or s.scene == 8:
@@ -795,10 +811,16 @@ def run_mission(args, story, mission, results):
             if not entry['load_gd_ok']:
                 log('[s%d m%02d] LOAD GAME: GameData CRC %s, saved %s' % (story, mission, loaded.get('gd'), expect.get('gd')))
         log('[s%d m%02d] loaded: mission %s gold %s own %s gd %s' % (story, mission, loaded.get('mission'), loaded.get('gold'), loaded.get('own'), loaded.get('gd')))
+        win = False
         if args.cheats != 'none':
             g.pending.append('CHEAT on')
             for c in args.cheats.split(','):
-                g.pending.append('CHEAT %s:1' % c)
+                if c == 'win':
+                    win = True                   # cheats v2: "Win the current mission now" on the map (play_mission)
+                elif ':' in c:
+                    g.pending.append('CHEAT %s' % c)   # any op of cheats.md, e.g. move_speed:4, energy:1
+                else:
+                    g.pending.append('CHEAT %s:1' % c)
         f0 = p.s.f
         tries = 0
         while True:
@@ -807,7 +829,7 @@ def run_mission(args, story, mission, results):
             entry.setdefault('map_start', summary(p.s))
             if args.shots:
                 g.shot(os.path.join(args.shots, 's%d_m%02d_t%d_map.png' % (story, mission, tries)))
-            s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out)
+            s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out, win=win, entry=entry)
             m_now = int(s.get('mission', mission))
             if s.scene == 8:
                 entry['result'] = 'story complete' if int(s.get('mission', mission)) > mission else 'title'
@@ -902,7 +924,7 @@ def main():
     ap.add_argument('--story', type=int, default=0, help='0 Yugi, 1 Seto, 2 Joey')
     ap.add_argument('--from', dest='first', type=int, default=0, help='first mission (its start save must exist, except 0)')
     ap.add_argument('--to', dest='last', type=int, default=None, help='last mission (default: the story\'s last)')
-    ap.add_argument('--cheats', default='onehit,invincible', help='comma list of onehit, invincible, or none')
+    ap.add_argument('--cheats', default='onehit,invincible', help='comma list of onehit, invincible, win (cheats v2: win each mission at once), any CHEAT op with a colon (move_speed:4), or none')
     ap.add_argument('--retries', type=int, default=3, help='tries of a lost mission in one process')
     ap.add_argument('--softlock', type=int, default=20000, help='frames without any change of state that count as a softlock')
     ap.add_argument('--keep-going', action='store_true', help='go on after a failed mission when a later start save exists')

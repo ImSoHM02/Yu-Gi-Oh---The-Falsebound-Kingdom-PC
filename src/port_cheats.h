@@ -228,6 +228,8 @@ void port_cheats_message_text(int msg, char* out, int size);
 /* ---- test hooks (port_selftest_cheats.c) ---------------------------------------------------------------------------------- */
 int port_selftest_cheats(void);
 int port_selftest_cheats2(void);
+/* The win block "Win the current mission now" would call in a loaded mission script (host layout, a MissionScript), 0 for none. */
+unsigned port_cheats_win_target_of(const void* script);
 
 #ifdef __cplusplus
 }

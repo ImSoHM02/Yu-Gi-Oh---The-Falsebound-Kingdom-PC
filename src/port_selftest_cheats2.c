@@ -14,14 +14,17 @@
 
 #include <game/battle.h>
 #include <game/card_data.h>
+#include <game/dvd_file.h>
 #include <game/game.h>
 #include <game/map.h>
 #include <game/marshal.h>
 #include <game/save.h>
 #include <game/unit_80026718.h>
 #include <game/unit_800060C8.h>
+#include <game/sys_init.h>
 #include <game/unit_8002D674.h>
 
+#include "port_loop.h"
 #include "port_menu.h"
 
 extern BattleState lbl_801BF7E0;
@@ -552,7 +555,109 @@ static void test_win(void)
     check(port_cheats_win_unavailable() == NULL, "win: a not-taken target whose block jumps (goto) to the win counts too");
     err[0] = '\0';
     check(port_menu_cheat_op("win_now", err, sizeof(err)) == 0 && ctx->pc == 160, "script: win_now");
+
+    /* Y13's shape: the closing block ends won only when flag 1 is 2 (Mai's team met Joey), else in a loss */
+    memset(sc, 0, sizeof(*sc));
+    sc->cmd[100].kind = 0x4C;
+    put_w(sc, 101, 60, 4, OFS(140)); /* if unit down: taken -> 140 */
+    sc->cmd[101].arg[0] = 1;
+    sc->cmd[101].arg[1] = 0;
+    sc->cmd[102].kind = 0xFF;
+    sc->cmd[140].kind = 0x4C;
+    put_cmd(sc, 141, 52, 1, 2, 0);   /* if flag 1 == 2 -> 150 */
+    put_w(sc, 141, 52, 4, OFS(150));
+    put_cmd(sc, 142, 22, 0, 0, 0);   /* a dialogue */
+    put_cmd(sc, 143, 39, 0, 0, 0);   /* end, lost */
+    sc->cmd[150].kind = 0x4C;
+    put_cmd(sc, 151, 39, 1, 0, 0);   /* end, won */
+    ctx->pc = 100;
+    ctx->sp = 0;
+    memset(ctx->flag, 0, sizeof(ctx->flag));
+    port_cheats_set_enabled(1);
+    check(port_cheats_win_unavailable() != NULL && strstr(port_cheats_win_unavailable(), "Not yet") != NULL,
+          "win: a closing block that would end in a loss now is not started (Y13: flag 1 is not 2 yet)");
+    ctx->flag[1] = 2;
+    check(port_cheats_win_unavailable() == NULL && port_cheats_win_now() == 1 && ctx->pc == 140, "win: ... and is started once the flag says the win is earned");
+    /* a flag that the block sets itself before testing it counts */
+    ctx->pc = 100;
+    ctx->sp = 0;
+    ctx->flag[1] = 0;
+    put_cmd(sc, 142, 28, 1, 2, 0);   /* set flag 1 = 2 (after the test: no effect on it) */
+    check(port_cheats_win_unavailable() != NULL, "win: a flag set after the test does not change the walk");
+    put_cmd(sc, 140, 28, 1, 2, 0);   /* set flag 1 = 2 before the test */
+    check(port_cheats_win_unavailable() == NULL, "win: a flag the block sets before its test is followed");
     port_cheats_set_enabled(0);
+}
+
+/* Every mission script of the disc, loaded through the game's loader (converted to host layout as the game sees it): which win block the
+ * cheat would call. y01's is the block at command 264 (Shimon's closing dialogue, Blackland Fire Dragon, "end mission, won"). */
+typedef struct WinProbe {
+    int calls;
+    int ok;
+    void* dest;
+} WinProbe;
+
+static void win_probe_cb(DvdRequest* req, int ok)
+{
+    WinProbe* p = (WinProbe*)req->user;
+
+    p->calls++;
+    p->ok = ok;
+    p->dest = req->dest;
+}
+
+static void test_win_disc(void)
+{
+    static const struct {
+        char letter;
+        int count;
+    } sets[] = { { 'y', 23 }, { 's', 22 }, { 'j', 11 } };
+    int k;
+    int n;
+    int loaded = 0;
+    int direct = 0;
+    int maps = 0;
+    unsigned y01 = 0;
+    char none[400];
+
+    none[0] = '\0';
+    for (k = 0; k < 3; k++) {
+        for (n = 1; n <= sets[k].count; n++) {
+            char name[16];
+            WinProbe p = { 0 };
+            const MissionScript* sc;
+            unsigned t;
+
+            snprintf(name, sizeof(name), "%c%02d.lsc", sets[k].letter, n);
+            if (dvd_request_queue_simple(0x40000000 | (k * 32 + n), name, NULL, -1, win_probe_cb, &p) == NULL) {
+                continue;
+            }
+            port_dvd_pump();
+            if (p.calls != 1 || !p.ok || p.dest == NULL) {
+                continue;
+            }
+            loaded++;
+            sc = (const MissionScript*)p.dest;
+            if (sc->start_cmd >= 0x130 && sc->start_cmd != 0xFFF0) {
+                maps++;
+                t = port_cheats_win_target_of(sc);
+                if (t != 0) {
+                    direct++;
+                } else if (strlen(none) < sizeof(none) - 8) {
+                    strcat(none, " ");
+                    strcat(none, name);
+                }
+                if (k == 0 && n == 1) {
+                    y01 = t;
+                }
+            }
+            game_free(p.dest);
+        }
+    }
+    printf("[selftest] win now: %d of %d mission maps have a win block the cheat can call; none in:%s\n", direct, maps, none[0] ? none : " -");
+    check(loaded == 56 && maps == 53, "win now: the 56 scripts load, 53 have a map part (the three story endings have none)");
+    check(y01 == 0x130 + 264 * 16, "win now: y01's win block is the one at command 264 (Shimon's closing words, then \"end mission, won\")");
+    check(direct >= 40, "win now: most missions have a win block that the main loop calls directly");
 }
 
 /* ---- the battle switches ----------------------------------------------------------------------------------------- */
@@ -650,6 +755,7 @@ int port_selftest_cheats2(void)
     test_cards();
     test_clock();
     test_win();
+    test_win_disc();
     test_battle();
     restore_state();
     check(port_cheats_enabled() == 0 && port_cheats_freeze_clock() == 0 && port_cheats_move_speed() == 1,

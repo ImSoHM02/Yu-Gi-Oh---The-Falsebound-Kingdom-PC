@@ -545,9 +545,291 @@ static int reaches_win(const MissionScript* sc, int start)
     return 0;
 }
 
+/*
+ * Runs the script from command `start` on paper, as the map interpreter would run it now, called from the main loop: the conditions are
+ * decided with the live state (the clock, the bases' owners and garrisons, the script flags, the roster, the units' defeat flags, the
+ * finished stories), with the flags that the walk itself sets (28) and the gifts and removals it makes (35, 36) taken into account; calls
+ * and returns use a stack like the interpreter's. Actions that only show something or move units (dialogue, camera, sound, waits, enemy
+ * orders) are stepped over. Returns 1 when the walk reaches "end mission, won"; 0 when it reaches a loss, a battle (32-34), returns to the
+ * main loop, or meets a condition it cannot decide (a unit near a point, opcode 54; 61, whose call is followed by a second one; a flag
+ * that a random number set; a unit condition after the walk moved units).
+ *
+ * A block can choose between a win and a loss by what happened before (Y13: the closing block ends the mission won only when Mai's team
+ * was the one that met Joey, flag 1 = 2; otherwise Scott's speech and "end, lost"). The walk follows that choice as the game would, so the
+ * cheat starts a block only when the block, run now, ends in a victory.
+ */
+typedef struct WinSim {
+    u8 flag[16];
+    u8 flag_known[16];
+    signed char owned[256]; /* -1 the roster's own answer, 0 / 1 what the walk changed it to */
+    int units_moved;
+    int stack[4];
+    int sp;
+} WinSim;
+
+static int sim_owned(const WinSim* s, int id)
+{
+    if (id >= 0 && id < 256 && s->owned[id] >= 0) {
+        return s->owned[id];
+    }
+    return fn_800A7814(SIDE_PLAYER, id) != 0;
+}
+
+static const MapNode* sim_node(int i)
+{
+    if (i < 0 || i >= MAP_UNITS_PER_SIDE) {
+        return NULL;
+    }
+    return (const MapNode*)g_map_units[2][i].data;
+}
+
+/* The outcome of condition `c` now: 1 true, 0 false, -1 not decidable. */
+static int sim_cond(const ScriptCmd* c, const WinSim* s)
+{
+    const MapScene* m = &g_map;
+    const u8* b = c->arg; /* b[o - 2] is the byte at command offset o */
+    int i;
+
+    switch (c->op) {
+    case 48:
+        return m->hour == 0 && m->minute == 0 && m->second == 0;
+    case 49:
+        return m->day == m->end_day && m->hour == m->end_hour && m->minute == m->end_minute;
+    case 50: {
+        const MapNode* n = sim_node(b[0]);
+
+        return n == NULL ? -1 : n->owner == b[1];
+    }
+    case 51: /* an engagement at a base, 53 a marshal meeting an enemy: both need map mode 9, and the cheat runs in mode 0 */
+    case 53:
+        return 0;
+    case 52:
+        return (b[0] < 16 && s->flag_known[b[0]]) ? s->flag[b[0]] == b[1] : -1;
+    case 55: {
+        const MapNode* n = sim_node(b[2]);
+
+        if (n == NULL || s->units_moved) {
+            return -1;
+        }
+        if (n->owner != b[0]) {
+            return 0;
+        }
+        for (i = 0; i < 8; i++) {
+            if (n->garrison[i] == b[1]) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    case 56: {
+        int count = 0;
+
+        if (b[0] > 2) {
+            return -1;
+        }
+        for (i = 0; i < m->node_count; i++) {
+            const MapNode* n = sim_node(i);
+
+            if (n == NULL) {
+                return -1;
+            }
+            count += n->owner == b[0];
+        }
+        return count == b[1];
+    }
+    case 57:
+        return (b[0] == 0xF || b[0] == m->day) && b[1] == m->hour && b[2] == m->minute;
+    case 58:
+        return fn_800A76B8(SIDE_PLAYER, b[0]) != 0;
+    case 59:
+        return sim_owned(s, arg_w(c, 2));
+    case 60:
+        if (s->units_moved || b[0] > 1) {
+            return -1;
+        }
+        if (b[0] == 0) {
+            for (i = 0; i < m->player_units; i++) {
+                const ArmySlot* a = (const ArmySlot*)g_map_units[0][i].data;
+                const Formation* f;
+
+                if (a == NULL) {
+                    return -1;
+                }
+                f = fn_800A6A88(a->id >> 4, a->id & 0xF);
+                if (f != NULL && b[1] == f->marshal && (g_map_units[0][i].flags & 0x10) != 0) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        return b[1] < MAP_UNITS_PER_SIDE ? (g_map_units[1][b[1]].flags & 0x10) != 0 : -1;
+    case 62:
+        return (m->unk90 & 0x800) != 0;
+    case 63:
+        return fn_800A6D1C() != 0;
+    default:
+        return -1;
+    }
+}
+
+/* The targets of a condition: [0] when it holds, [1] when it does not (0 next, 0xFFFF return, else a call). */
+static int sim_targets(const ScriptCmd* c, unsigned t[2])
+{
+    switch (c->op) {
+    case 48:
+    case 49:
+    case 51:
+    case 62:
+        t[0] = arg_w(c, 2), t[1] = arg_w(c, 4);
+        return 1;
+    case 50:
+    case 52:
+    case 56:
+    case 58:
+    case 59:
+    case 60:
+        t[0] = arg_w(c, 4), t[1] = arg_w(c, 6);
+        return 1;
+    case 53:
+    case 55:
+    case 57:
+        t[0] = arg_w(c, 6), t[1] = arg_w(c, 8);
+        return 1;
+    case 63: /* its first target is the "no" one */
+        t[0] = arg_w(c, 4), t[1] = arg_w(c, 2);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int sim_win(const MissionScript* sc, int start)
+{
+    const HubScript* ctx = hub_get_script();
+    WinSim s;
+    int pc = start;
+    int steps;
+
+    memset(&s, 0, sizeof(s));
+    memcpy(s.flag, ctx->flag, 16);
+    memset(s.flag_known, 1, sizeof(s.flag_known));
+    memset(s.owned, -1, sizeof(s.owned));
+    for (steps = 0; steps < 4096; steps++) {
+        const ScriptCmd* c;
+        const PortScriptOp* op;
+        unsigned t[2];
+        unsigned target;
+        int r;
+
+        if (pc < 0 || pc >= CMD_SLOTS) {
+            return 0;
+        }
+        c = &sc->cmd[pc];
+        if (c->kind == PORT_SCRIPT_KIND_MARKER) {
+            pc++;
+            continue;
+        }
+        if (c->kind != 0) {
+            return 0; /* a skip: outside a block */
+        }
+        if (sim_targets(c, t)) {
+            r = sim_cond(c, &s);
+            if (r < 0) {
+                return 0;
+            }
+            target = t[r ? 0 : 1];
+            if (target == 0) {
+                pc++;
+            } else if (target == 0xFFFF) {
+                if (s.sp == 0) {
+                    return 0; /* back in the main loop without an end */
+                }
+                pc = s.stack[--s.sp];
+            } else {
+                if (s.sp >= 4 || offset_to_index(target) < 0) {
+                    return 0;
+                }
+                s.stack[s.sp++] = pc + 1;
+                pc = offset_to_index(target);
+            }
+            continue;
+        }
+        switch (c->op) {
+        case 39:
+            return c->arg[0] != 0;
+        case 30:
+            if (s.sp == 0) {
+                return 0;
+            }
+            pc = s.stack[--s.sp];
+            continue;
+        case 0:
+        case 31:
+        case 32:
+        case 33:
+        case 34:
+        case 54:
+        case 61:
+            return 0;
+        case 27:
+            pc = offset_to_index(arg_w(c, 2));
+            continue;
+        case 28:
+            if (c->arg[0] < 16) {
+                s.flag[c->arg[0]] = c->arg[1];
+                s.flag_known[c->arg[0]] = 1;
+            }
+            pc++;
+            continue;
+        case 18:
+            if (c->arg[0] < 16) {
+                s.flag_known[c->arg[0]] = 0;
+            }
+            pc++;
+            continue;
+        case 35:
+            if (c->arg[2] == 0 && arg_w(c, 2) < 256) {
+                s.owned[arg_w(c, 2)] = 1;
+            }
+            pc++;
+            continue;
+        case 36:
+            if (c->arg[0] != 0) {
+                s.owned[c->arg[1]] = 0;
+            }
+            pc++;
+            continue;
+        case 20:
+        case 21:
+        case 41:
+        case 42:
+        case 44:
+        case 45:
+        case 46:
+        case 65:
+            s.units_moved = 1;
+            break;
+        case 15:
+        case 16:
+        case 17:
+            pc++;
+            continue;
+        default:
+            break;
+        }
+        op = port_script_op(c->op);
+        if (op == NULL) {
+            return 0; /* the interpreter would wait at an opcode it does not know */
+        }
+        pc += 1 + op->extra_cmds;
+    }
+    return 0;
+}
+
 /* The call target (a file offset) of the first condition of the main loop (from the map entry, the marker of mode 4, to the loop's skip)
- * whose block reaches a won end; 0 when there is none. */
-static unsigned win_target(const MissionScript* sc, int entry)
+ * whose block ends in a victory: with `live` set, when run now (sim_win); otherwise on any path of the script (reaches_win, the disc
+ * survey of the self test). 0 when there is none. */
+static unsigned win_target(const MissionScript* sc, int entry, int live)
 {
     int i;
 
@@ -574,7 +856,7 @@ static unsigned win_target(const MissionScript* sc, int entry)
                 unsigned v = arg_w(c, op->fields[k].off);
                 int t = (v == 0 || v == 0xFFFF) ? -1 : offset_to_index(v);
 
-                if (t >= 0 && reaches_win(sc, t)) {
+                if (t >= 0 && (live ? sim_win(sc, t) : reaches_win(sc, t))) {
                     return v;
                 }
             }
@@ -582,6 +864,18 @@ static unsigned win_target(const MissionScript* sc, int entry)
         i += op->extra_cmds;
     }
     return 0;
+}
+
+unsigned port_cheats_win_target_of(const void* script)
+{
+    const MissionScript* sc = (const MissionScript*)script;
+    int entry;
+
+    if (sc->start_cmd < CMD_BASE) {
+        return 0; /* the story endings: no map part */
+    }
+    entry = offset_to_index(sc->start_cmd);
+    return entry < 0 ? 0 : win_target(sc, entry, 0);
 }
 
 const char* port_cheats_win_unavailable(void)
@@ -613,8 +907,11 @@ const char* port_cheats_win_unavailable(void)
         return "The mission's script is busy (a scene or message is running): try again in a moment.";
     }
     sc = fn_8002B848();
-    if (sc == NULL || win_target(sc, ctx->entry_b) == 0) {
+    if (sc == NULL || win_target(sc, ctx->entry_b, 0) == 0) {
         return "This mission has no win the script can start directly (it is won through a battle or a scene).";
+    }
+    if (win_target(sc, ctx->entry_b, 1) == 0) {
+        return "Not yet: this mission's victory depends on something that has not happened (its closing scene would end in a loss now).";
     }
     return NULL;
 }
@@ -628,7 +925,7 @@ int port_cheats_win_now(void)
         port_cheats_say("%s", why);
         return 0;
     }
-    target = win_target(fn_8002B848(), hub_get_script()->entry_b);
+    target = win_target(fn_8002B848(), hub_get_script()->entry_b, 1);
     fn_800205C4((u16)target); /* as the loop's condition would: push the next command, run the block */
     port_cheats_world_note(1, 1);
     port_cheats_say("The mission's own win sequence has started (script block at 0x%04X).", target);
