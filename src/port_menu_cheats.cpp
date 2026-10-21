@@ -18,6 +18,9 @@
 
 namespace menu {
 
+void draw_story_section();                                              /* port_menu_story.cpp */
+int story_script_op(const char* text, bool run, char* err, int errlen); /* port_menu_story.cpp: 1 = not one of its ops */
+
 namespace {
 
 int g_gold_amount = 100000;
@@ -233,6 +236,8 @@ void draw_cheats_tab()
         ImGui::TextDisabled("This run: %llu hit point losses undone, %llu enemies defeated by a first hit.", stats.blocked, stats.one_hits);
     }
 
+    draw_story_section(); /* mission select and story unlocks (port_menu_story.cpp) */
+
     if (!on) {
         ImGui::EndDisabled();
     }
@@ -332,6 +337,13 @@ int cheats_script_op(const char* text, bool run, char* err, int errlen)
             g_list_dirty = true;
         }
         return 0;
+    }
+    {
+        int r = story_script_op(text, run, err, errlen); /* story_offer:, story_cleared:, mission: (port_menu_story.cpp) */
+
+        if (r <= 0) {
+            return r;
+        }
     }
     snprintf(err, (size_t)errlen,
              "menu script: unknown cheat '%s' (on, off, invincible:0|1, onehit:0|1, gold_set:N, gold_add:N, monsters:all|teams:LEVEL, "

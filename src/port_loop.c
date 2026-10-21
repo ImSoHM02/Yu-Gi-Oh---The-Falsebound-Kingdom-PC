@@ -62,6 +62,7 @@
 #include "port_menu.h"
 #include "port_mouse.h"
 #include "port_mouse_game.h"
+#include "port_mission_select.h"
 #include "port_screenshot.h"
 #include "port_time.h"
 #include "port_vi.h"
@@ -546,6 +547,7 @@ int port_run_game(const PortRunOptions* opt)
         trace_battle(game_frame);
         port_debug_seed(game_frame);
         port_fx_gallery_frame(game_frame, g_sys.cur_scene); /* PORT_FX_GALLERY: runs the effect modules one by one in a battle */
+        port_ms_frame(game_frame); /* mission select and the hero select's unlock (port_mission_select.c) */
 
         TRACE0("frame begun");
         disc = disc_status_map();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */
