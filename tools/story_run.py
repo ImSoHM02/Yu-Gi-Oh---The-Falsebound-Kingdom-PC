@@ -437,25 +437,29 @@ class MapAI:
             self.orders[i] = (p.s.f, dest)
             return
 
+    def is_blocked(self, owner, pt):
+        """A unit's target is a point at the edge of the base it was sent to, not the base's centre: compare within 60 units."""
+        return any(k[0] == owner and abs(k[1] - pt[0]) < 60 and abs(k[2] - pt[1]) < 60 for k in self.blocked)
+
     def way_from(self, b, dest, pos, own):
         """The destination for teams leaving base b: the goal, unless the game would not let them leave toward it (self.blocked);
         then the nearest base not yet tried (enemy and neutral ones first, then the player's)."""
-        if (b, round(dest[0]), round(dest[1])) not in self.blocked:
+        if not self.is_blocked(b, dest):
             return dest
         cands = sorted((0 if own[k] != 0 else 1, dist(pos[b], pos[k]), k) for k in range(min(len(pos), len(own))) if k != b)
         for _, _, k in cands:
-            if (b, round(pos[k][0]), round(pos[k][1])) not in self.blocked:
+            if not self.is_blocked(b, pos[k]):
                 return pos[k]
         return None
 
     def way_for_unit(self, i, here, dest, pos):
         """Where unit i (out on the map) should walk: the goal, unless it got stuck on the way there; then the base not yet tried that
         makes the shortest detour (here -> base -> goal)."""
-        if (('u', i), round(dest[0]), round(dest[1])) not in self.blocked:
+        if not self.is_blocked(('u', i), dest):
             return dest
         cands = sorted((dist(here, q) + dist(q, dest), k) for k, q in enumerate(pos) if dist(here, q) > 60)
         for _, k in cands:
-            if (('u', i), round(pos[k][0]), round(pos[k][1])) not in self.blocked:
+            if not self.is_blocked(('u', i), pos[k]):
                 return pos[k]
         return None
 
