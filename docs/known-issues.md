@@ -3,6 +3,31 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-21: story 1 mission 15 (Y15) cannot be held by the scripted player: JAKHUD falls at 08:59:44 - OPEN, needs a console check
+
+Found by `story_run.py` (playability.md, "Story runs"). The whole army starts in base 0 at (1024, 128); at 08:30 the script turns Yami
+Bakura's unit from base 2 toward JAKHUD (base 1, (-416, 192)), and he takes the empty base at 08:59:44, which ends the mission ("JAKHUD
+falls to the enemy"). The fastest team (speed class 0, 0.75 units a frame) needs about 1,720 frames from base 0 to JAKHUD's edge; Bakura needs
+about 950 after 08:30, and the clock runs 2 game seconds a frame, so a team would have to leave within about 70 frames of the briefing
+closing (08:02); opening the base menu, choosing the team and the destination, and the departure itself take 150 to 400. Intercepting him on his way is farther still. Seven tries (defender first, everyone at once, Bakura's base) all lost
+the same way, at the same frame. The story run passes the mission with `--assist 14:1` (JAKHUD's lose condition turned off by a script
+mod; the fastest team then beats Bakura in JAKHUD).
+
+Checked on PC: the clock adds 2 seconds per frame in the HUD pass, called once per frame; unit speeds are the five-entry table
+{0.75, 0.6, 0.5, 0.4, 0.25} indexed by the first monster's speed class; Bakura's unit moves 0.5 a frame; the start positions are the
+script's placements. Nothing points to a port bug, but nothing was compared with the console.
+
+**Test guide for the owner (Dolphin or a console, story 1 at mission 15):** start the mission from a save at its world map menu, close the
+briefing, and at once send the fastest team from the castle you start in to JAKHUD (the base west of it). Note the clock when Bakura
+leaves his castle and when JAKHUD falls (08:59:44 on PC), and whether your team arrives first. If the console holds JAKHUD this way, the
+PC is too slow somewhere (clock or unit speed): tell the port lane the two clock times.
+
+## 2026-10-21: the map scene wrote two bytes past `g_map_units` after every battle - FIXED (2026-10-21)
+
+`fn_80025724` (map scene enter) refreshes the player units' speed classes with a stale group index (8) on a return from a battle, an
+original bug (handbook 7.1). On the console the stores land in the AX output buffers; on PC they hit whatever follows the array. Skipped
+on PC under `TARGET_PC` (playability.md, "Bug found by the story run"). Nothing visible was traced to it before the fix.
+
 ## 2026-10-18: Dark Magician (z020) and Gemini Elf (z171) opening picture shows only streaks in the effect gallery - OPEN, low priority
 
 **What happened.** Both special effects open with a picture of the attacking monsters (each drawn with its own camera into one half of
