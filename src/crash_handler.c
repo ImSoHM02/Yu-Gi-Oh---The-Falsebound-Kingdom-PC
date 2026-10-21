@@ -52,6 +52,7 @@ static volatile LONG g_info_idx;
 static unsigned g_info_gen = ~0u;
 static volatile LONG g_ctx_frame = -1;
 static volatile LONG g_ctx_scene = -1;
+static const char* volatile g_phase = "start-up, before the crash handler was told more"; /* port_crash_set_phase */
 static DWORD g_main_tid;
 static ULONGLONG g_start_tick;
 static volatile LONG g_in_crash;
@@ -292,12 +293,15 @@ static int unwind(const CONTEXT* start, void** out, int max)
             DWORD64 image_base = 0;
             PRUNTIME_FUNCTION fn;
 
-            if (pc == 0) {
+            if (pc == 0 && n != 0) {
                 break;
             }
             out[n++] = (void*)(uintptr_t)pc;
-            fn = RtlLookupFunctionEntry(pc, &image_base, NULL);
-            if (fn == NULL) { /* a leaf function: the return address is on top of the stack */
+            /* No function entry: a leaf function, or (innermost frame only) a call through a null or stray function pointer,
+             * where RIP is the bad target and the caller's return address is on top of the stack. Either way the next frame is
+             * the return address at RSP, so a null call still shows who made it. */
+            fn = pc != 0 ? RtlLookupFunctionEntry(pc, &image_base, NULL) : NULL;
+            if (fn == NULL) {
                 if (c.Rsp == 0) {
                     break;
                 }
@@ -454,6 +458,9 @@ __declspec(noinline) static void write_report(const char* title, const EXCEPTION
     out_s(", scene ");
     out_dec((int64_t)g_ctx_scene);
     out_s("   (-1: the frame loop had not started)\n");
+    out_s("Phase:        ");
+    out_s(g_phase);
+    out_s("\n");
     out_s("Process:      ");
     if (GetModuleFileNameW(NULL, exe, CRASH_PATH_CHARS) != 0) {
         out_wide(exe);
@@ -849,6 +856,13 @@ void port_crash_set_version(const char* version)
     }
 }
 
+void port_crash_set_phase(const char* phase)
+{
+    if (phase != NULL) {
+        g_phase = phase;
+    }
+}
+
 static void add_setting(char* buf, size_t size, const char* key)
 {
     const PortSettingDef* d = port_settings_find(key);
@@ -882,7 +896,7 @@ static void refresh_info(void)
 {
     static const char* const keys[] = { "display.aspect", "display.hud_anchor", "display.fullscreen", "graphics.resolution", "graphics.msaa",
                                         "graphics.fps",   "graphics.interpolation", "graphics.vsync", "effects.mode", "mods.enabled",
-                                        "mouse.enabled",  "audio.mute" };
+                                        "mouse.enabled",  "audio.mute",          "graphics.backend" };
     LONG next = (g_info_idx + 1) & 1;
     size_t i;
 
@@ -954,13 +968,17 @@ static void run_test_crash(const char* kind)
         char* volatile fmt = NULL;
 
         printf(fmt);
+    } else if (strncmp(kind, "null", 4) == 0) {
+        void (*volatile fn)(void) = NULL; /* a call through a null function pointer: RIP = 0, as in the Vulkan start-up crash */
+
+        fn();
     } else if (strncmp(kind, "div", 3) == 0) {
         volatile int num = 100; /* a constant numerator would let the compiler turn the division into a compare */
         volatile int zero = 0;
 
         g_sink = num / zero;
     } else {
-        fprintf(stderr, "PORT_CRASH_TEST: unknown kind '%s' (av, thread, abort, stack, crt, div; optionally @<frame>)\n", kind);
+        fprintf(stderr, "PORT_CRASH_TEST: unknown kind '%s' (av, null, thread, abort, stack, crt, div; optionally @<frame>)\n", kind);
     }
 }
 
@@ -1009,6 +1027,24 @@ const char* port_crash_write_test_report(void)
     g_report_tid = 0;
     run_report("self test report (nothing crashed)", &rec, &ctx);
     return g_last_report;
+}
+
+__declspec(noinline) int port_crash_test_unwind_null_call(void)
+{
+    CONTEXT ctx;
+    DWORD64 fake_stack[8];
+    void* frames[8];
+    DWORD64 ret;
+    int n;
+
+    RtlCaptureContext(&ctx);
+    ret = ctx.Rip;               /* an address inside this function: the "caller" of the null pointer */
+    memset(fake_stack, 0, sizeof(fake_stack));
+    fake_stack[0] = ret;         /* what a `call` through the null pointer pushed */
+    ctx.Rip = 0;
+    ctx.Rsp = (DWORD64)(uintptr_t)&fake_stack[0];
+    n = unwind(&ctx, frames, 8);
+    return n >= 2 && frames[0] == NULL && (DWORD64)(uintptr_t)frames[1] == ret;
 }
 
 /* ---- diagnostics used elsewhere ------------------------------------------------------------------------------------------------ */
@@ -1122,10 +1158,12 @@ void port_crash_log_line(const char* line) { (void)line; }
 void port_crash_logf(const char* fmt, ...) { (void)fmt; }
 const char* port_crash_report_dir(void) { return ""; }
 void port_crash_set_version(const char* version) { (void)version; }
+void port_crash_set_phase(const char* phase) { (void)phase; }
 void port_crash_frame_note(int frame, int scene) { (void)frame; (void)scene; }
 unsigned port_crash_error_mode(void) { return 0; }
 void port_crash_set_dirs_for_test(const char* primary, const char* fallback) { (void)primary; (void)fallback; }
 void port_crash_reset_dirs(void) {}
 const char* port_crash_write_test_report(void) { return ""; }
+int port_crash_test_unwind_null_call(void) { return 1; }
 
 #endif

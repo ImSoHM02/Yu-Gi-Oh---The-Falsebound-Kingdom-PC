@@ -247,9 +247,27 @@ Rendering settings added with the settings menu (`settings-menu.md`; applied in 
 | `graphics.filter` | `bilinear` (default), `area`: how a fixed internal resolution is scaled to the window (no effect with `window`) | live, `aurora_set_resampler` |
 | `graphics.vsync` | bool, default off (what the port always did); **always on in fullscreen** and when `graphics.fps` is `display` (the value is ignored there and the menu says so) | live, `aurora_enable_vsync` |
 | `graphics.msaa` | `off` (default), `2x`, `4x`, `8x` | at start (`PORT_SETTING_RESTART`: `AuroraConfig.msaa`) |
+| `graphics.backend` | `auto` (default), `d3d12`, `vulkan`, `d3d11`: the graphics API (2026-10-21, "Graphics API" below) | at start (`PORT_SETTING_RESTART`: `AuroraConfig.desiredBackend`) |
 
-Nothing needs a restart except the initial window position and the MSAA setting. Flags: `--window WxH`, `--fullscreen`, `--windowed`,
-`--aspect 4:3|wide|stretch`, `--hud-anchor edges|center`, `--window-pos X,Y` (or `PORT_WINDOW_POS`), `--settings <file>`,
+Nothing needs a restart except the initial window position, the MSAA setting and the graphics API.
+
+### Graphics API (`graphics.backend`, 2026-10-21)
+
+Aurora starts Dawn on the first backend that gives it a window surface, an adapter and a device, in the order Direct3D 12, Vulkan,
+Direct3D 11 (Null last). `graphics.backend` (`--gpu-backend auto|d3d12|vulkan|d3d11`, `PORT_GRAPHICS_BACKEND`) puts one backend
+first; if it does not start, Aurora goes on through its own order, so a wrong choice never leaves the game without a picture. The
+Graphics tab lists it (restart needed) and its "Current state" line names the backend in use; the crash report records the setting.
+Test hook: `PORT_GPU_BACKEND_RAW=<AuroraBackend value>` asks for any backend, also one this build cannot start (`6` = OpenGL ES),
+which makes Aurora run its fallback path (window destroyed, next backend tried) as when a driver refuses Direct3D 12.
+
+Why it exists: on 2026-10-21, after an AMD driver update and before a restart, `D3D12CreateDevice` failed with
+`DXGI_ERROR_UNSUPPORTED`, Aurora fell back to Vulkan and the process then called a null function pointer inside Aurora's own start-up
+(after "Using surface format", before Aurora's pipeline cache line: the copy and resample pipelines and the first swapchain
+configuration, Aurora, Dawn and driver code only). With the driver healthy again Vulkan, chosen directly or reached through the
+fallback, runs the self test, the title and the map (`crash-reports.md`, "Vulkan start-up crash"). Every port feature that reads the
+GPU (the flight recorder's compute read-back, the EFB copies, MSAA) is backend-neutral WebGPU; the surface format differs (BGRA8 on
+D3D12, RGBA8 on Vulkan) and the flight recorder takes both. Flags: `--window WxH`, `--fullscreen`, `--windowed`,
+`--aspect 4:3|wide|stretch`, `--gpu-backend auto|d3d12|vulkan|d3d11`, `--hud-anchor edges|center`, `--window-pos X,Y` (or `PORT_WINDOW_POS`), `--settings <file>`,
 `--set key=value` (any key), `--settings-script "FRAME:key=value,..."` (a test hook: sets settings at game frames through the
 setters a menu uses). Alt+Enter and F11 toggle fullscreen; the keyboard's Enter (START) is withheld from the game while Alt is
 held (`port_PADRead`, `controller.c` is compiled with `PADRead` redirected). A scripted run (`--input-script`) now keeps a neutral

@@ -21,6 +21,8 @@
  *   --fullscreen, --windowed   borderless fullscreen on the display the window is on / a normal window.
  *   --aspect <a>         4:3 (pillarbox, default), wide (Hor+ 3D, anchored HUD) or stretch (display.aspect).
  *   --hud-anchor <a>     edges (default) or center: the HUD in widescreen (display.hud_anchor).
+ *   --gpu-backend <b>    auto (default), d3d12, vulkan or d3d11: the graphics API Aurora tries first (graphics.backend,
+ *                        PORT_GRAPHICS_BACKEND); one that does not start falls back to Aurora's order (D3D12, Vulkan, D3D11).
  *   --set key=value      any setting of the store (port_settings.h). Flags and PORT_* variables override the settings
  *                        file for the run without being written to it.
  *   --settings-script S  test hook: "FRAME:key=value,..." sets settings at game frames (as a menu would), for example
@@ -56,6 +58,7 @@
 #include <aurora/dvd.h>
 #include <aurora/main.h> /* `#define main aurora_main`: Aurora's own main() calls this one after SDL setup */
 #include <dolphin/os.h>
+#include <SDL3/SDL_messagebox.h>
 
 #include "crash_handler.h"
 #include "port_audio.h"
@@ -76,6 +79,13 @@
 #include "port_mouse.h"
 #include "port_settings.h"
 #include "win_console.h"
+
+#if __has_include("port_version.h")
+#include "port_version.h"
+#endif
+#ifndef PORT_VERSION_STRING
+#define PORT_VERSION_STRING "unknown"
+#endif
 
 /* Sets a setting for this run only (a command-line flag): not written to the settings file. Prints the reason and
  * returns 0 when the value is not accepted. */
@@ -169,6 +179,8 @@ int main(int argc, char* argv[])
         }
     }
     port_install_crash_handler();
+    port_crash_set_version(PORT_VERSION_STRING); /* here, not only in the menu: a report from Aurora's start-up names the build too */
+    port_crash_set_phase("reading the settings and the command line");
     opt.log_every = 60;
 
     /* Settings: defaults, then the file, then PORT_* variables, then the flags below (each overrides the one before). */
@@ -323,6 +335,10 @@ int main(int argc, char* argv[])
             if (!set_cli("effects.mode", argv[++i])) {
                 return 2;
             }
+        } else if (strcmp(argv[i], "--gpu-backend") == 0 && i + 1 < argc) {
+            if (!set_cli("graphics.backend", argv[++i])) {
+                return 2;
+            }
         } else if (strcmp(argv[i], "--hud-anchor") == 0 && i + 1 < argc) {
             if (!set_cli("display.hud_anchor", argv[++i])) {
                 return 2;
@@ -396,7 +412,10 @@ int main(int argc, char* argv[])
         printf("[port] input script: %d events\n", port_input_script_events());
     }
 
+    port_crash_set_phase("starting Aurora: window, graphics device and swapchain (Aurora, Dawn and the GPU driver; the only port "
+                         "code here is the log callback and, at the end, the settings menu's ImGui setup)");
     aurora_initialize(argc, argv, &config);
+    port_crash_set_phase("starting the port's layers: display, input, mouse, settings menu, flight recorder");
     port_display_init();
     port_input_init(); /* PAD layer up, the bindings of the settings (default layout in input.md) on port 0 */
     port_mouse_init(); /* the mouse layer, just below the PAD layer (mouse.md) */
@@ -404,17 +423,32 @@ int main(int argc, char* argv[])
     port_menu_init();
     port_flight_init(); /* the flight recorder's GPU task (it records only when dev.flight_enabled is on) */
 
+    port_crash_set_phase("opening the disc image");
     if (disc == NULL || !aurora_dvd_open(disc)) {
-        fprintf(stderr, "Cannot open the game disc image%s%s. Pass --disc <GYFEA4 image> or set YUGIOH_DISC.\n",
-                disc != NULL ? ": " : "", disc != NULL ? disc : "");
+        char msg[1200];
+
+        snprintf(msg, sizeof(msg), "Cannot open the game disc image%s%s. Pass --disc <GYFEA4 image> or set YUGIOH_DISC.",
+                 disc != NULL ? ": " : "", disc != NULL ? disc : "");
+        fprintf(stderr, "%s\n", msg);
+        if (!port_console_present()) { /* started from Explorer: nobody would see the line above */
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Yu-Gi-Oh! The Falsebound Kingdom", msg, aurora_get_window());
+        }
+        /* the same teardown as a normal exit for what is already running: the flight recorder's collector thread must be
+         * joined before the process exits (port/docs/crash-reports.md, "Exit paths") */
+        port_crash_set_phase("shutting down after the disc image could not be opened");
+        port_flight_shutdown();
+        port_mouse_shutdown();
+        port_menu_shutdown();
         aurora_shutdown();
         return 1;
     }
+    port_crash_set_phase("running the game: mods, OSInit, game_init, then the frame loop (the game frame says how far it got)");
     port_mods_init(opt.selftest); /* the overlay callbacks, and the mods folder unless this is the self test */
     /* On the console the boot ROM has set up the arena before main(); Aurora does it in OSInit. */
     OSInit();
 
     code = port_run_game(&opt);
+    port_crash_set_phase("shutting down after the game ended");
     port_flight_shutdown(); /* before the menu and Aurora: waits for the render thread */
     port_mouse_shutdown();
     port_menu_shutdown();

@@ -190,6 +190,11 @@ int port_flight_test_peek(int index, uint32_t* tick, int32_t* index_in_tick, flo
  * in flight, and the memory they take. For the toggle self test. */
 void port_flight_test_counts(int* live, int* free_list, int* retired, int* inflight, double* total_mb);
 
+/* Runs the process-exit guard (the one that keeps a still-running collector or saver thread from calling std::terminate when an exit path
+ * skipped port_flight_shutdown) on the live recorder, then shuts down and starts again. Call only with the recorder off and settled.
+ * Returns 1 when the collector was running, the guard stopped and joined it (and the saver), and the restart has a new collector. */
+int port_flight_test_exit_guard(void);
+
 #ifdef __cplusplus
 }
 #endif

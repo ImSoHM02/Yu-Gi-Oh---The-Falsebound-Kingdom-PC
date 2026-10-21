@@ -26,6 +26,7 @@ static const char* const anchor_names[] = { "edges", "center", NULL };
 static const char* const resolution_names[] = { "window", "1x", "2x", "3x", "4x", NULL };
 static const char* const filter_names[] = { "bilinear", "area", NULL };
 static const char* const msaa_names[] = { "off", "2x", "4x", "8x", NULL };
+static const char* const backend_names[] = { "auto", "d3d12", "vulkan", "d3d11", NULL };
 
 static const PortSettingDef k_display_settings[] = {
     { "graphics.resolution", PORT_SETTING_ENUM, "Graphics", "Internal resolution", 0, 0, NULL, 0, 0, 0, 0, resolution_names,
@@ -37,6 +38,9 @@ static const PortSettingDef k_display_settings[] = {
       "wait for the display's refresh before presenting a frame (the game logic runs at 30 Hz either way); always on in fullscreen and when the frame rate is set to display" },
     { "graphics.msaa", PORT_SETTING_ENUM, "Graphics", "Anti-aliasing (MSAA)", 0, 0, NULL, 0, 0, 0, 0, msaa_names,
       "multisampling of the game's 3D and 2D drawing; read once when the game starts", PORT_SETTING_RESTART },
+    { "graphics.backend", PORT_SETTING_ENUM, "Graphics", "Graphics API", 0, 0, NULL, 0, 0, 0, 0, backend_names,
+      "auto: Direct3D 12 first, then Vulkan, then Direct3D 11, whichever starts; a fixed choice is tried first and falls back "
+      "in that order if it does not start; read once when the game starts", PORT_SETTING_RESTART },
     { "display.aspect", PORT_SETTING_ENUM, "Display", "Aspect ratio", PORT_ASPECT_43, 0, NULL, 0, 0, 0, 0, aspect_names,
       "4:3 keeps the game's picture and centres it with black bars; wide shows more to the sides (3D widened, HUD "
       "anchored); stretch fills the window with the 4:3 picture" },
@@ -210,6 +214,21 @@ void port_display_configure_aurora(AuroraConfig* config)
     config->vsync = g_d.vsync != 0;
     config->msaa = 1u << port_settings_get_int("graphics.msaa"); /* off, 2x, 4x, 8x: read once, the swapchain is made with it */
     g_msaa_samples = config->msaa;
+    switch (port_settings_get_int("graphics.backend")) { /* Aurora falls back to its own order when this one does not start */
+    case 1: config->desiredBackend = BACKEND_D3D12; break;
+    case 2: config->desiredBackend = BACKEND_VULKAN; break;
+    case 3: config->desiredBackend = BACKEND_D3D11; break;
+    default: config->desiredBackend = BACKEND_AUTO; break;
+    }
+    {
+        /* test hook: PORT_GPU_BACKEND_RAW=<AuroraBackend value> asks Aurora for any backend, also one this build cannot start
+         * (OpenGL ES = 6), to exercise Aurora's fallback to the next backend after a failed start (display.md, "Graphics API") */
+        const char* raw = getenv("PORT_GPU_BACKEND_RAW");
+
+        if (raw != NULL && raw[0] != '\0') {
+            config->desiredBackend = (AuroraBackend)atoi(raw);
+        }
+    }
     g_d.applied_width = g_d.width;
     g_d.applied_height = g_d.height;
     g_d.applied_fullscreen = g_d.fullscreen;

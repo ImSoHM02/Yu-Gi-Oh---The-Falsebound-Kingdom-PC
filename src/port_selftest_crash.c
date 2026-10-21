@@ -12,6 +12,15 @@
 
 #include "crash_handler.h"
 
+#if __has_include("port_version.h")
+#include "port_version.h"
+#endif
+#ifdef PORT_VERSION_STRING
+#define PORT_SELFTEST_VERSION PORT_VERSION_STRING
+#else
+#define PORT_SELFTEST_VERSION "unknown"
+#endif
+
 #ifdef _WIN32
 
 #include <windows.h>
@@ -100,6 +109,9 @@ int port_selftest_crash(void)
     check(contains(text, "0xC0000005") && contains(text, "access violation") && contains(text, "writing address 0x0000000000000010"),
           "it names the exception, its meaning and the address it touched");
     check(contains(text, "Game frame:   123, scene 4"), "it has the game frame and scene given by the frame loop");
+    check(contains(text, "Phase:        running the game"), "it has the phase pc_main.c set (here: the game is running)");
+    check(!contains(text, "Version:      unknown") || strcmp(PORT_SELFTEST_VERSION, "unknown") == 0,
+          "it names the build from the start (the version is set before Aurora starts, not by the settings menu)");
     check(contains(text, "display.aspect=") && contains(text, "graphics.fps="), "it has the settings snapshot");
     check(contains(text, "Command line:") && contains(text, "Process:"), "it has the process and its command line");
     check(contains(text, "Thread:") && contains(text, "(the main thread)"), "it says which thread ran (the main thread here)");
@@ -116,6 +128,9 @@ int port_selftest_crash(void)
     }
     check(contains(text, "Report saved as:"), "and the report ends with the path it was saved as");
     free(text);
+
+    check(port_crash_test_unwind_null_call(),
+          "a call through a null function pointer (RIP = 0) still gets a stack: the null frame, then the caller from the return address");
 
     /* two reports in the same second do not overwrite each other */
     path2 = port_crash_write_test_report();

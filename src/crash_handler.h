@@ -17,6 +17,10 @@ const char* port_crash_report_dir(void);
 /* The version text that goes into a report (call once, after startup). */
 void port_crash_set_version(const char* version);
 
+/* What the program is doing during start-up and shutdown (a string literal; it goes into the report's "Phase" line). pc_main.c sets it
+ * before each stage, so a report from inside Aurora's start-up says so even though the frame loop has not begun. */
+void port_crash_set_phase(const char* phase);
+
 /* Once per game frame, from the frame loop: the frame and scene numbers for a report, a refresh of the settings snapshot when a setting
  * changed, and the developer-only crash switch (PORT_CRASH_TEST=av|thread|abort|stack|crt|div[@frame]; crashes on purpose). */
 void port_crash_frame_note(int frame, int scene);
@@ -45,6 +49,9 @@ void port_crash_reset_dirs(void);
 /* Writes a report exactly as the crash filter does (same folders, same writer, same text) for a made-up access violation, without ending
  * the process. Returns the UTF-8 path of the file written ("" if no folder could be written). */
 const char* port_crash_write_test_report(void);
+/* Runs the report's stack walker on a made-up call through a null function pointer (RIP = 0, the caller's return address on top of the
+ * stack). Returns 1 when the walk lists the null frame and then the caller, as a real report would. */
+int port_crash_test_unwind_null_call(void);
 
 #ifdef __cplusplus
 }
