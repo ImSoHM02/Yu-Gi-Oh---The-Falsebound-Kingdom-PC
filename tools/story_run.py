@@ -266,6 +266,7 @@ class MapAI:
         self.menu_since = None
         self.defend_sent = {}
         self.defenders = set()
+        self.blocked = set()             # (base, x, z): teams of that base cannot leave toward that point
 
     def target(self, s):
         own = ints(s, 'nodeown')
@@ -355,7 +356,26 @@ class MapAI:
                     self.orders[u] = (s.f, pos[lb])
                     self.order_from_base(pos[bb], pos[lb], [k])
                     return
+        # A team ordered out of a base waits (flag 0x20) until the game finds room to put it on the map: the point at the base's edge
+        # toward the destination must not be blocked terrain (fn_80019638: terrain 0x63). Y21's bus terminal is a maze of corridors, and a
+        # straight line to the far goal leaves nowhere; after 600 frames of waiting that destination counts as blocked from this base and
+        # the next candidate (the nearest bases first) is tried, as a player would go base by base.
+        flags_of = {i: f for i, f, x, z, b in ours}
+        for b, members in bases.items():
+            for u in members:
+                o = self.orders.get(u)
+                if o is not None and (flags_of.get(u, 0) & 0x20) and s.f - o[0] > 600:
+                    key = (b, round(o[1][0]), round(o[1][1]))
+                    if key not in self.blocked:
+                        self.blocked.add(key)
+                        if self.verbose:
+                            p.log('  base %d: teams do not leave toward (%.0f, %.0f): trying another way' % (b, o[1][0], o[1][1]))
+                    self.orders.pop(u, None)
+        base_dest = dest
         for b, members in sorted(bases.items()):
+            dest = self.way_from(b, base_dest, pos, own)
+            if dest is None:
+                continue
             if dist(pos[b], dest) < 40:
                 continue                 # already there (a garrison goal, or the goal base is ours and the script has not ended yet)
             tiles = gar[b] if b < len(gar) else []
@@ -375,6 +395,7 @@ class MapAI:
                 self.orders[tiles[k]] = (s.f, dest)
             self.order_from_base(pos[b], dest, send)
             return                       # one order per think: the state has changed
+        dest = base_dest
         # teams out on the map that are not heading for the destination
         tg = unit_targets(s)
         for i, f, x, z, b in ours:
@@ -392,6 +413,17 @@ class MapAI:
             self.order_unit(i, dest)
             self.orders[i] = (p.s.f, dest)
             return
+
+    def way_from(self, b, dest, pos, own):
+        """The destination for teams leaving base b: the goal, unless the game would not let them leave toward it (self.blocked);
+        then the nearest base not yet tried (enemy and neutral ones first, then the player's)."""
+        if (b, round(dest[0]), round(dest[1])) not in self.blocked:
+            return dest
+        cands = sorted((0 if own[k] != 0 else 1, dist(pos[b], pos[k]), k) for k in range(min(len(pos), len(own))) if k != b)
+        for _, _, k in cands:
+            if (b, round(pos[k][0]), round(pos[k][1])) not in self.blocked:
+                return pos[k]
+        return None
 
     def recent(self, unit, dest, f, frames=1500, far=False):
         last = self.orders.get(unit)
