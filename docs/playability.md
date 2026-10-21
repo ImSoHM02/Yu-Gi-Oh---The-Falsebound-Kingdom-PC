@@ -196,7 +196,7 @@ New state-line fields for it (port_autoplay.c): `snd=`, `own=`, `um0=`/`um1=` (e
 
 ### Results, story 1 (Yugi), all 22 missions and the ending
 
-All played with the cheats `onehit` and `invincible`. Run `<scratch>/work/story1/run1` (logs, saves, screenshots outside the repository).
+All played with the cheats `onehit` and `invincible`. Run `<scratch>/work/story1/run1` (logs, saves, screenshots outside the repository). Self test after the task: 1,480 checks, 0 failures; `playability_flows.py win` PASS.
 "Processes" counts the processes that played the mission, including the ones that ended in a tool problem fixed on the way; the frames
 are those of the last, successful one.
 
@@ -229,6 +229,20 @@ Total: 292,338 frames and 83 battles in about 17 minutes of real time. No crash,
 saved GameData (CRC), every save file checks (`gci_check.py`, which now reads version 2 saves), the clear-data save after the ending
 has `GameData.story_clear` = 1. The AX pool stays fully acquired by the driver (64 acquired, 62 to 64 parked: the driver parks voices it
 frees, `audio.md`) and the running voices go back to 2 (the music stream) after every mission: no leak over 22 missions.
+
+### Story 2 (Seto) and runs without cheats
+
+Story 2 with the same tool (`--story 1`, NEW GAME with Kaiba; run `<scratch>/work/story1/run_seto`, cheats on): **S01 to S19 won** (19 of
+21 missions, 279,703 frames, every load CRC the same as the save, voices as in story 1), **S20 stopped**: it is played on Y21's bus
+terminal (the corridor map), and two teams ended up stuck near the goal without the tool finding a way out (a tool limit, not a game
+problem: the game kept running, the clock and the music too). Two tool changes came from it: a goal base that is not taken after 15,000
+frames sends the teams to the other enemy bases first (S14: Dragon Lair sends every team back until bases 1-4 and 6 are the player's), and
+a cut-scene that the mission script plays inside the map scene (S17 opens with event 2300/0) is pressed through with A (the state line now
+has `evt=` in the map scene too). S21 and the Seto ending were not reached; story 3 (Joey) was not started.
+
+**Without cheats** (`--cheats none`, from the story run's saves): y02 won (19,683 frames, 4 battles); y03 lost three times in a row (17
+battles; the plain-attack battle player of `story_play.py` is too weak for it, not a game problem). y01 was won without cheats by the
+`win` flow before (40,516 frames). So the scripted player needs the cheats from y03 on; the missions themselves play the same way.
 
 **Y15 needed an assist.** "Yugi's forces wipe out Yami Bakura's team; JAKHUD must not fall": at 08:30 Bakura marches on JAKHUD and takes
 it at 08:59:44, and no team of the army (all in the far castle) can get there in time, not even one of speed class 0 sent the moment the
@@ -332,8 +346,9 @@ Off by default: nothing here is on in a normal run, and there is no warp or chea
 * A real sound device for the movie's sound (SDL's disk driver only); a movie that fails to open; scene 10 (the debug movie viewer).
 * The Dolphin comparison of anything outside the movie's sound: the story flows were checked against the game's own state (hit points, base
   owners, `GameData` CRC), not against Dolphin frames.
-* The end of mission 2 and the rest of the game; stories 2 and 3 (their icon files `card_s.bin`, `card_j.bin`); heroes other than the first;
-  saving to slot B; a full card; a save written by a GameCube (not read, by decision).
+* Story 1 is played to its end and story 2 to S19 (above, with cheats); not played: S20, S21 and Seto's ending, story 3 (Joey), a later
+  playthrough (the super-boss branches of Y22 and S21); saving to slot B; a full card; a save written by a GameCube (not read, by decision).
+* Y15 on the console (can JAKHUD be held? known-issues.md has a test guide).
 * Real-time play by a human (all of this ran scripted; one paced soak ran in real time).
 * A scripted flow once diverged from the others (a battle took another number of frames) and was never reproduced in nine repeats.
 * The 0x14 bytes of host pointers in the save file (above).
