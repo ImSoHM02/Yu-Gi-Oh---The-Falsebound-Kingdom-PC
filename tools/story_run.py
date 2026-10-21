@@ -255,8 +255,9 @@ class MapAI:
     base menu (TEAM COMMAND), teams out on the map through the move order (A on the unit, A on the destination). A team stays in each
     base whose loss ends the mission while the army has three or more teams."""
 
-    def __init__(self, p, goals, lose_bases, verbose=False, only_marshal=None):
+    def __init__(self, p, goals, lose_bases, verbose=False, only_marshal=None, protect=()):
         self.p = p
+        self.protect = set(protect)      # marshal ids whose team must not be beaten (story_goals.precious_marshals): kept home
         self.goals = goals
         self.lose_bases = lose_bases
         self.verbose = verbose
@@ -417,7 +418,12 @@ class MapAI:
                 send = [k for k, u in enumerate(tiles) if u < len(marsh) and marsh[u] == self.only_marshal]
             else:
                 send = list(range(len(tiles)))
-                if b in self.lose_bases and teams >= 3 and send:
+                if self.protect:
+                    # the teams whose defeat ends the mission (the hero's) stay in their base while another team can go
+                    keep = [k for k in send if tiles[k] < len(marsh) and marsh[tiles[k]] in self.protect]
+                    if keep and teams > len(keep):
+                        send = [k for k in send if k not in keep]
+                if b in self.lose_bases and teams >= 3 and send and not (self.protect and len(send) < len(tiles)):
                     send = send[:-1]     # one stays home
             # not the defenders, and not teams ordered a moment ago (they leave one by one, and an open base menu holds them back)
             send = [k for k in send if tiles[k] not in self.defenders and not self.recent(tiles[k], dest, s.f, far=True)]
@@ -435,6 +441,16 @@ class MapAI:
         # unit that has not moved for 600 frames while its target is far counts as blocked toward that target and goes by the bases
         # (the nearest detour first): a player's way through a maze of corridors (Y21).
         tg = unit_targets(s)
+        rad = [float(v) for v in s.get('urad0', '').split(',') if v] if s.get('urad0') else []
+        sp_cls = ints(s, 'usp0')
+
+        def spd(u):
+            return story_path.SPEEDS[sp_cls[u] if u < len(sp_cls) and sp_cls[u] < 5 else 2]
+
+        def others(u):
+            # the live units of the player's side out on the map that move_blocked tests (flag 0 set, flag 4 clear)
+            return [(ox, oz, rad[k]) for k, of, ox, oz, ob in ours if k != u and (of & 1) and not (of & 0x10) and k < len(rad)]
+
         for i, f, x, z, b in ours:
             if not (f & 1):
                 self.track.pop(i, None)
@@ -443,15 +459,19 @@ class MapAI:
             tr = self.track.get(i)
             if tr is None or dist((tr[0], tr[1]), (x, z)) > 8 or dist(t, tr[3]) > 8:
                 self.track[i] = (x, z, s.f, t)
-            elif s.f - tr[2] > 600 and dist(t, (x, z)) > 40:
+            elif s.f - tr[2] > (300 if rad else 600) and dist(t, (x, z)) > 40:
                 if i in self.origin and self.terrain is None:
                     self.close_hop(self.origin[i], t, pos, 'unit %d stuck at (%.0f, %.0f)' % (i, x, z))
                 self.orders.pop(i, None)
                 self.track[i] = (x, z, s.f, t)
                 if self.terrain is not None:
                     # two teams meeting head on in a corridor block each other for ever (the game pushes units of one side apart but
-                    # never lets them pass): the stuck one steps aside to a free point nearby for a while, then goes on
-                    aside = self.terrain.aside((x, z), self.rng)
+                    # never lets them pass): the stuck one steps aside to a point it can really walk to (the game's walk simulated,
+                    # story_path.escape_point) for a while, then goes on
+                    if rad:
+                        aside = story_path.escape_point(self.terrain, (x, z), dest, spd(i), rad[i], others(i), self.rng)
+                    else:
+                        aside = self.terrain.aside((x, z), self.rng)
                     if aside is not None:
                         self.aside[i] = (s.f + 900, aside)
                         if self.verbose:
@@ -465,7 +485,12 @@ class MapAI:
                 want = self.aside[i][1]
             elif self.terrain is not None:
                 self.aside.pop(i, None)
-                want = self.terrain.waypoint((x, z), dest)
+                if rad and i < len(rad):
+                    # a point the game's own walk really reaches (story_path.walk_waypoint): a straight-line test is not enough,
+                    # a unit flush against a wall stops for good when its target lies diagonally into the wall (S20)
+                    want = story_path.walk_waypoint(self.terrain, (x, z), dest, spd(i), rad[i], others(i))
+                else:
+                    want = self.terrain.waypoint((x, z), dest)
             else:
                 want = self.route(self.origin[i], dest, pos) if i in self.origin else dest
             if want is None:
@@ -475,7 +500,8 @@ class MapAI:
                 continue
             if (self.terrain is not None and i in self.track and s.f - self.track[i][2] < 300 and i not in self.aside
                     and dist(t, (x, z)) > 40 and dist(t, dest) < dist((x, z), dest)
-                    and self.terrain.line_clear((x, z), t)):
+                    and (story_path._walk(self.terrain, (x, z), t, spd(i), rad[i], others(i))[1] if rad and i < len(rad)
+                         else self.terrain.line_clear((x, z), t))):
                 continue                 # on its way to an earlier waypoint, in a clear line, getting nearer
             if i in self.defenders or self.recent(i, want, s.f):
                 continue                 # ordered there a moment ago (the target may only be set after the order is carried out)
@@ -627,7 +653,7 @@ def win_now_ok(s):
     return bool(v) and v.split(',')[-1] == '1'
 
 
-def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None, win=False, entry=None, smart=None):
+def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None, win=False, entry=None, smart=None, protect=False):
     """From the map scene to the next Team Make Up menu (won: mission + 1) or the retry (lost: mission unchanged). With `win` the cheat
     "Win the current mission now" is used as soon as the game offers it (and again every 600 frames if the script's win block returned
     without ending the mission); the teams are still sent out by MapAI meanwhile."""
@@ -640,7 +666,10 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
             if kind == 'unit':
                 only = story_goals.required_marshal(path, n)
     p.log('  goals %s, bases that must not fall %s%s' % (goals, lose, '' if only is None else ', only the team of marshal 0x%02X goes' % only))
-    ai = MapAI(p, goals, lose, verbose, only)
+    precious = story_goals.precious_marshals(path) if (path and protect) else []
+    if precious:
+        p.log('  teams kept home while another can go: marshals %s' % precious)
+    ai = MapAI(p, goals, lose, verbose, only, precious)
     if out:
         ai.save_terrain = os.path.join(out, 'terrain_s%d_m%02d.hex' % (story, mission))
     n = 0
@@ -965,7 +994,8 @@ def run_mission(args, story, mission, results):
     env = {'PORT_CRASH_DIR': os.path.join(out, 'crash'), 'PORT_SETTINGS': os.path.join(out, 'settings', 'yugioh_fk.ini')}
     os.makedirs(os.path.join(out, 'settings'), exist_ok=True)
     extra = ['--frames', '2000000']
-    jump = (not have_save) and mission != 0 and args.jump is not None
+    # Joey (story 2) is never offered by NEW GAME (handbook 3.1): his first mission starts through the mission select too
+    jump = (not have_save) and (mission != 0 or story == 2) and args.jump is not None
     if jump:
         # mission select (mission-select.md): the game builds the start state of this mission from the earlier missions' scripts
         extra += ['--start-mission', '%s%02d%s' % ('ysj'[story], mission + 1, (',' + args.jump) if args.jump else '')]
@@ -1033,7 +1063,8 @@ def run_mission(args, story, mission, results):
             if args.shots:
                 g.shot(os.path.join(args.shots, 's%d_m%02d_t%d_map.png' % (story, mission, tries)))
             smart = BattleAI(p, verbose=args.verbose) if args.battle == 'smart' else None
-            s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out, win=win, entry=entry, smart=smart)
+            s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out, win=win, entry=entry, smart=smart,
+                             protect=args.protect == 'on' or (args.protect == 'auto' and 'invincible' not in args.cheats))
             if smart is not None:
                 for k, v in smart.stats.items():
                     entry.setdefault('battle_cmds', {})[k] = entry.get('battle_cmds', {}).get(k, 0) + v
@@ -1140,6 +1171,9 @@ def main():
     ap.add_argument('--assist', action='append', default=[], metavar='MISSION:BASE[,BASE]',
                     help='play this mission with a script mod that turns off the lose condition of these bases (Y15: --assist 14:1)')
     ap.add_argument('--verbose', action='store_true')
+    ap.add_argument('--protect', choices=('auto', 'on', 'off'), default='auto',
+                    help='keep the team whose defeat ends the mission (the hero) in its base while another team can go; auto = when '
+                         'the cheats do not include invincible')
     ap.add_argument('--battle', choices=('smart', 'plain'), default='smart',
                     help='the battle player: smart (BattleAI: revive, heal, special attacks, skill cards, focus fire) or plain (A on the first target)')
     ap.add_argument('--jump', nargs='?', const='', default=None, metavar='OPTIONS',

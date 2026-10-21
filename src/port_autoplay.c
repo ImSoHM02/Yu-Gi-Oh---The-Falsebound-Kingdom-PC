@@ -336,7 +336,7 @@ static void state_line(char* buf, size_t size, int frame)
             put(&p, end, " u%d=", side);
             for (i = 0; i < 8; i++) {
                 u = &g_map_units[side][i];
-                put(&p, end, "%s%x:%.0f:%.0f:%d", i == 0 ? "" : ",", (unsigned)u->flags, u->x, u->z, (int)u->base);
+                put(&p, end, "%s%x:%.1f:%.1f:%d", i == 0 ? "" : ",", (unsigned)u->flags, u->x, u->z, (int)u->base);
             }
         }
         /* the marshal of each unit (MapUnit.id), per side, and each base's garrison (unit indices in the order of the base menu's team
@@ -345,6 +345,14 @@ static void state_line(char* buf, size_t size, int frame)
             put(&p, end, " um%d=", side);
             for (i = 0; i < 8; i++) {
                 put(&p, end, "%s%d", i == 0 ? "" : ",", (int)g_map_units[side][i].id);
+            }
+        }
+        /* each unit's radius (MapUnit.radius; units of one side may not come closer than 1.2 x the sum, move_blocked): story_path.py
+           simulates a unit's straight walk to pick waypoints the game will really walk */
+        for (side = 0; side < 2; side++) {
+            put(&p, end, " urad%d=", side);
+            for (i = 0; i < 8; i++) {
+                put(&p, end, "%s%.0f", i == 0 ? "" : ",", g_map_units[side][i].radius);
             }
         }
         /* the player's units' map speed classes (MapUnit.speed_class, 0 fastest .. 4 slowest): story_run.py sends the fastest team

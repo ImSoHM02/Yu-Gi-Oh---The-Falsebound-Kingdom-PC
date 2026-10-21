@@ -127,6 +127,26 @@ def lose_bases(path):
     return out
 
 
+def precious_marshals(path):
+    """Marshals whose team must not be beaten: `if_unit_down side=player unit=<marshal>` of the main loop calls a block that ends lost
+    (Y03: Yugi; S05: Kaiba; J04: Joey). The ids are MapUnit.id (the state line's um0=)."""
+    code, labels = parse(path)
+    starts = [i for i, (op, a, _) in enumerate(code) if op == 'marker' and a.get('mode') == '4']
+    out = []
+    if not starts:
+        return out
+    i = starts[0] + 1
+    while i < len(code) and code[i][0] != 'skip':
+        op, a, _ = code[i]
+        t = a.get('taken')
+        if op == 'if_unit_down' and a.get('side') == 'player' and t in labels:
+            r = _results(code, labels, labels[t])
+            if 'lost' in r and 'won' not in r:
+                out.append(int(a['unit'], 0))
+        i += 1
+    return out
+
+
 def dump_scripts(fk_script, iso, out_dir):
     """Writes the text of every mission script with the toolkit's fk_script (once per run folder)."""
     if os.path.isdir(out_dir) and len([f for f in os.listdir(out_dir) if f.lower().endswith('.txt')]) >= 56:
