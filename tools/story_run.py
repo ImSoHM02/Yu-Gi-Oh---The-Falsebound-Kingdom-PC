@@ -647,10 +647,10 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
         pad = ''
         if (n % 40) < 4 and (s.scene in (5, -2, 1) or (s.scene == 6 and (s.map_mode in (3, 9, 4) or popup_active(s)))):
             pad = 'A'
-        # after a story's last mission the hub asks to save the clear data with No selected (choice -1); No asks again for ever, so
-        # LEFT (Yes) before the A
-        if s.scene == 5 and 'choice-1' in s.get('save', '') and 20 <= (n % 40) < 24:
-            pad = 'LEFT'
+        # after a story's last mission the hub asks to save the clear data with No selected (choice -1): LEFT (Yes) first, and A only
+        # once Yes is selected (A on No asks "continue without saving?", whose Yes leaves without writing the clear data)
+        if s.scene == 5 and 'choice-1' in s.get('save', ''):
+            pad = 'LEFT' if (n % 40) < 4 else ''
         p.step(pad)
         n += 1
 
