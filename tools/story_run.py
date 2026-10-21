@@ -863,10 +863,6 @@ def report(out):
     last = {}
     tries = {}
     for e in res:
-        if e['result'] == 'story complete':
-            snapshot(os.path.join(args.out, 'card'), args.out, m + 1)
-            print('[story_run] story %d complete: the title screen is back after the ending' % args.story)
-            return 0
         if e['result'] == 'new game saved':
             continue
         k = (e['story'], e['mission'])
