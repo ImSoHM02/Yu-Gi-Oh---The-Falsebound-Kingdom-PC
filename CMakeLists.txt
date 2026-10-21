@@ -275,7 +275,7 @@ add_custom_target(port_version
   BYPRODUCTS "${VERSION_DIR}/port_version.h"
   COMMENT "Writing port_version.h (git describe)")
 if (AURORA_LIBS)
-  add_library(port_menu STATIC src/port_menu.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp src/port_menu_cheats.cpp src/port_mouse.cpp)
+  add_library(port_menu STATIC src/port_menu.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp src/port_menu_cheats.cpp src/port_menu_story.cpp src/port_mouse.cpp)
   set_target_properties(port_menu PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
   target_include_directories(port_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${VERSION_DIR}")
   target_link_libraries(port_menu PUBLIC aurora::core)
@@ -298,7 +298,8 @@ add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c
                             src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_toml.c src/port_mods_validate.c src/port_events.c src/port_dol_data.c src/port_selftest_doldata.c src/port_data_tables.c src/text_host.c src/port_mods_data.c src/port_monsters.c src/port_fx_skin.c src/port_selftest_monsters.c src/port_selftest_fxskin.c src/port_selftest_moddata.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
                             src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_gxcopy.c
                             src/port_fastfwd.c src/port_cheats.c src/port_cheats_world.c src/port_selftest_fastfwd.c src/port_selftest_cheats.c
-                            src/port_selftest_cheats2.c src/port_debug_menu.c)
+                            src/port_selftest_cheats2.c src/port_debug_menu.c
+                            src/port_mission_select.c src/port_selftest_missionsel.c)
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 
 # PNG pictures of mods (effect skins, port/docs/mods.md "Mods, stage 3b"): libpng is the copy Aurora builds for itself (aurora_gx links

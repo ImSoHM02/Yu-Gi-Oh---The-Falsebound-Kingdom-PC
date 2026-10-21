@@ -38,6 +38,9 @@
  *                        "Stage 2"), then exit. No window; with --disc <image>, the tables and text of that image's main.dol
  *                        (port/docs/dol-data.md), else the built-in ones.
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
+ *   --start-mission <m>  test hook (port/docs/mission-select.md): build the state the earlier missions of a story leave and start
+ *                        mission <m> from the title: y05, s12, j03 or STORY:N (STORY 1..3), options ",levels=auto|keep|N,rewards=0|1,
+ *                        cleared=0..7" (PORT_START_MISSION). Replaces whatever game is in progress; no cheats switch needed.
  *   --mouse, --no-mouse  the experimental mouse on / off for the run (mouse.enabled, off by default; PORT_MOUSE=1 / 0;
  *                        port/docs/mouse.md).
  *   --debug-menu         start in the original game's developer debug menu (scene -1) instead of the title (dev.debug_menu_boot,
@@ -67,6 +70,7 @@
 #include "port_input.h"
 #include "port_loop.h"
 #include "port_menu.h"
+#include "port_mission_select.h"
 #include "port_mods.h"
 #include "port_mods_data.h"
 #include "port_mouse.h"
@@ -188,6 +192,18 @@ int main(int argc, char* argv[])
     port_settings_load();
     port_settings_apply_env();
     {
+        const char* start_env = getenv("PORT_START_MISSION"); /* the same as --start-mission */
+
+        if (start_env != NULL && start_env[0] != '\0') {
+            char err[200];
+
+            if (!port_ms_request_text(start_env, err, sizeof(err))) {
+                fprintf(stderr, "PORT_START_MISSION: %s\n", err);
+                return 2;
+            }
+        }
+    }
+    {
         const char* mods_env = getenv("PORT_MODS"); /* PORT_MODS=0: no mods for this run (the key's own variable is PORT_MODS_ENABLED) */
 
         if (mods_env != NULL && strcmp(mods_env, "0") == 0) {
@@ -282,6 +298,13 @@ int main(int argc, char* argv[])
             }
         } else if (strcmp(argv[i], "--card-dir") == 0 && i + 1 < argc) {
             if (!set_cli("card.dir", argv[++i])) {
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--start-mission") == 0 && i + 1 < argc) {
+            char err[200];
+
+            if (!port_ms_request_text(argv[++i], err, sizeof(err))) {
+                fprintf(stderr, "%s\n", err);
                 return 2;
             }
         } else if (strcmp(argv[i], "--no-mods") == 0) {

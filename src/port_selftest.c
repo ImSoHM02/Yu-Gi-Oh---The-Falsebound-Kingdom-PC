@@ -17,6 +17,7 @@
 #include "port_cheats.h"
 #include "port_fastfwd.h"
 #include "port_menu.h"
+#include "port_mission_select.h"
 
 static int failures;
 
@@ -239,6 +240,7 @@ int port_selftest(void)
     failures += port_selftest_fastfwd(); /* port_selftest_fastfwd.c */
     failures += port_selftest_cheats();  /* port_selftest_cheats.c */
     failures += port_selftest_cheats2(); /* port_selftest_cheats2.c */
+    failures += port_selftest_missionsel(); /* port_selftest_missionsel.c */
     failures += port_selftest_snd();   /* port_selftest_snd.cpp (last: it runs the sound driver forward in time) */
     printf("[selftest] %d failure(s)\n", failures);
     return failures;
