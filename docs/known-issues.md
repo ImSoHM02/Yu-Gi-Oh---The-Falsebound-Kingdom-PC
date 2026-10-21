@@ -3,6 +3,28 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-22: no special attack could ever be used on PC (battle flag bytes in the wrong bit order) - FIXED (2026-10-22)
+
+Found by the story runs' battle player (playability.md, "Story runs, part 2"): the command menu never enabled Z (special attack) for
+any monster, at any level, also for monsters whose special unlocks at their level (Joey's army after Seto's story: 67 monster entries
+have one). `BattleMonster` (`include/game/battle.h`) has four flag bytes that `effect.c` reads both through bit-fields
+(`sb.active = 1` when the special is unlocked) and as numbers (`status_b & 1` in `fn_800B7ED4`). MWCC puts the first bit-field of a
+byte in its top bit, clang in its bottom bit, so on PC `active` was bit 7 while the test read bit 0. Effects on PC until the fix:
+
+- no special attack for the player, and none for the computer player either (`fn_800BBDB4`, `fn_800BBBB4`, `fn_800BB4EC` ask
+  `fn_800B7ED4` too): its revive and heal specials and its 1-in-3 special attacks never happened;
+- `(flags29 >> 3) & 1` (guarding) read the high bit of `link_b`, which is 1 for every monster without a linked ally, so every target
+  counted as guarding there: the chances of `fn_800B6A4C` and `fn_800B5C1C` used `unk3 * 20` instead of `unk3 * 5`, and the damage of
+  attack skill cards (`fn_800B4A40`) was always halved;
+- `(status_b >> 2) & 1` (status 6 blocks specials and items), `(status_b >> 1) & 1` (status 7 raises the hit chance) and the status
+  tint of `fn_800B3494` (both bytes) read other bits.
+
+Fix: the bit-fields of the four bytes are declared in reverse under `TARGET_PC` (the console's members and order unchanged:
+`233 files OK`, `main.dol: OK`), so every bit is where the console has it. Check: `port_selftest_battle_bits.c` (19 checks: each
+bit-field alone against the console's bit, and the init's values read the way the code reads them). A scan of every union in `src/`
+and `include/` that has a plain member next to a struct of bit-fields found no other such pair in use
+(`build/cw/worker_tools/story2/bitscan.py`).
+
 ## 2026-10-21: crash at exit when started without `--disc` - FIXED (2026-10-21)
 
 Started with no arguments, the port printed "Cannot open the game disc image" and then aborted in the flight recorder's static

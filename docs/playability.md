@@ -16,7 +16,10 @@ What plays now, from the title screen with no diagnostic flag:
   wrong-version card data;
 * soaks of random input: 62,152 frames from the mission 1 map, 54,400 frames from the title through the menus, and a 30-minute paced one;
 * **the whole of story 1 (2026-10-21)**: all 22 missions, the ending and the clear-data save, each mission in its own process started from
-  the previous one's save ("Story runs" below; with cheats, and one mission with an assist).
+  the previous one's save ("Story runs" below; with cheats, and one mission with an assist);
+* **all three stories (2026-10-22)**: Seto's 21 missions and his ending, then Joey's 10 missions and his ending, Joey started the game's
+  own way from Seto's clear-data save ("Story runs, part 2" below; with cheats). The run found that no special attack could be used on
+  PC at all (fixed, known-issues.md).
 
 One decomp edit beyond the movie player's `TARGET_PC` line: a match-neutral `sizeof` fix in `unit_800C204C.c` (bug 1).
 
@@ -269,6 +272,104 @@ head on), and the clear-data question after the ending (No is the default; No th
 | `src/game/unit_800060C8.c` `fn_80025724` (decomp, `#ifdef TARGET_PC`) | on every return from a battle the map scene stores two bytes per player unit at `g_map_units[i][k]` with the stale `i` = 8 left by the model placement loop: the original's own bug (`mulli r0, r20, 0x1900`), harmless on the console (the bytes land in AXOut's `.bss`), but on PC the same index points 40 and more `MapUnit`s past the array into whatever the linker put there | the two stores are skipped when `i >= 3` (the console keeps the old speed classes too) | `main.dol: OK`, `233 files OK`; the story run returns from 83 battles without a crash |
 
 The decomp side: `fn_80025724` (96% fuzzy) carries the stale index on purpose; the fix only guards it.
+
+## Story runs, part 2: Seto's and Joey's stories (2026-10-22)
+
+The same tool, one process per mission, every mission started from the previous one's save loaded in a fresh process (the GameData CRC
+after LOAD GAME equal to the one at the save, every time). Runs `<scratch>/work/story2/<run>` (logs, saves, terrain grids; game content, outside
+the repository). Build of this task (the battle flag fix below) for every run marked so; the cheat runs before the fix are marked "pre-fix".
+
+### What the tool does now (story_run.py, story_path.py, story_goals.py)
+
+* **Routes the game really walks.** S20 (Seto's mission 20, on Y21's bus terminal) stopped with a unit pressed flush against a corridor
+  wall: its target was a waypoint diagonally into the wall, and a unit's step and its 90-degree turned step both entered the wall, so it
+  never moved again (handbook 3.5, "The step in detail"); the second unit behind it was held by the 1.2 x radius rule. The straight-line
+  test of `Terrain.line_clear` skipped the first 48 and last 64 units of a line (meant for base edges), so for short waypoints it tested
+  nothing. `story_path.walk_waypoint` now simulates the game's own step (`_walk`: terrain under the centre, the map border, the other
+  units of the side at 1.2 x their radii, the turned step, the post-step undo) and orders a unit only to a point that walk reaches: the
+  goal, else the farthest reachable point of the A* path, else the point of a ring of candidates whose walk ends nearest the goal along
+  the ground (`field_at`, a Dijkstra distance field). A unit that stood still for 300 frames steps aside to a point it can really walk
+  to (`escape_point`). The state line gives unit positions to 0.1 and the radii (`urad0=`, `urad1=`).
+* **The battle player** (`BattleAI`, default `--battle smart`; `--battle plain` is the old A on the first target): on each turn of a player
+  monster it asks what the game's own menu builder would enable (`bact=`: `fn_800B804C`, `fn_800B7ED4`, `fn_800B7BFC`, pure queries) and
+  the equipped skills (`bsk=`), and takes the first of: revive a beaten ally (a special of kind 4, a card of effect 1), heal an ally at half
+  its hit points or less (special kind 2, card effect 0), the damaging special attack, an attack card (categories 5 to 9), the plain attack
+  on the enemy with the fewest hit points, guard. A command the game refuses (the phase stays 5) is crossed off for the turn; the target
+  choice takes the game's own mask of valid targets (`bat` field 5). The order is the computer player's own (`fn_800BBF48`).
+* **The economy** (`--economy auto`: on when the cheats do not include `invincible`): a team's hit points carry from battle to battle and
+  come back slowly in a base (handbook 3.5, "Garrison upkeep"), so a player builds a healing facility (EQUIPMENT, facility 4) where the
+  army is, heals hurt teams there (HEALING, 1 gold a hit point, also for a beaten monster) and sends a badly hurt team back. The tool
+  does all three through the base menu; teams below 60 percent wait to be healed. State line: `hpm0=` (maximum hit points), `mmon=`
+  (the sub-menus' monster, side, marks, gold), `nfac=` (each base's facilities).
+* **The hero's team** (`--protect auto`): the marshal whose defeat ends the mission (read from the script: `if_unit_down side=player`
+  -> a lost block; Yugi, Kaiba, Joey in every mission) stays in its base while another team can go, and goes along when HEALING is at
+  hand and it is at 85 percent or more; it comes back at 60 percent.
+* **Joey the game's own way** (`--joey-from <card folder>`): LOAD GAME of a clear-data save of a finished story opens the hero select;
+  the Cheats tab's "Offer all three heroes" (`story_offer:1`, only while that screen is up) lists Joey, and the pick runs the further-hero
+  set-up `fn_800A8280` with the save's own story bits (handbook 3.1). Without it, `--jump` starts Joey through the mission select.
+
+### Results, story 2 (Seto), all 21 missions and the ending
+
+Cheats `onehit` and `invincible`, pre-fix (S20 and S21 with the new routes). Run `<scratch>/work/story2/seto`. Every load CRC the same as the save.
+
+| Mission | Result | Frames | Battles | Gold | Owned monsters, marshals | Voices max (running, acquired, parked, driver) | Processes |
+|---|---|---|---|---|---|---|---|
+| s01 | won | 11,670 | 3 | 2,871 | 11, 3 | 12, 64, 64, 13 | 1 |
+| s02 | won | 9,611 | 2 | 4,774 | 14, 4 | 14, 64, 64, 14 | 1 |
+| s03 | won | 15,013 | 3 | 6,720 | 14, 4 | 14, 64, 64, 14 | 1 |
+| s04 | won | 19,980 | 6 | 9,207 | 20, 6 | 10, 64, 64, 10 | 1 |
+| s05 | won | 15,726 | 6 | 11,133 | 23, 7 | 12, 64, 64, 16 | 1 |
+| s06 | won | 11,985 | 3 | 12,953 | 26, 8 | 12, 64, 64, 12 | 1 |
+| s07 | won | 10,305 | 4 | 14,736 | 26, 8 | 11, 64, 64, 11 | 1 |
+| s08 | won | 16,286 | 6 | 16,509 | 26, 8 | 10, 64, 64, 11 | 1 |
+| s09 | won | 15,923 | 4 | 19,167 | 26, 8 | 11, 64, 64, 11 | 1 |
+| s10 | won | 17,459 | 7 | 21,506 | 26, 8 | 12, 64, 64, 12 | 1 |
+| s11 | won | 21,416 | 8 | 24,784 | 26, 8 | 22, 64, 64, 22 | 1 |
+| s12 | won | 8,651 | 3 | 27,803 | 26, 8 | 8, 64, 64, 9 | 1 |
+| s13 | won | 10,915 | 4 | 28,780 | 29, 8 | 20, 64, 64, 20 | 1 |
+| s14 | won | 39,652 | 7 | 35,388 | 40, 8 | 17, 64, 64, 17 | 1 |
+| s15 | won | 12,016 | 3 | 37,879 | 43, 9 | 13, 64, 64, 13 | 1 |
+| s16 | won | 19,841 | 8 | 40,145 | 43, 9 | 9, 64, 64, 9 | 1 |
+| s17 | won | 7,699 | 1 | 42,307 | 43, 9 | 8, 64, 64, 9 | 1 |
+| s18 | won | 13,620 | 4 | 46,368 | 43, 9 | 8, 64, 64, 9 | 1 |
+| s19 | won | 14,362 | 5 | 47,913 | 43, 9 | 10, 64, 64, 11 | 1 |
+| S20 | won (bus terminal, walk-simulated routes) | 134,450 | 8 | 50,913 | 43, 9 | 12, 64, 64, 12 | 2 |
+| S21 | won; the ending (S22's cut-scene), the clear-data save, the title | 11,256 | 2 | 54,978 | 43, 9 | 7, 64, 64, 9 | 1 |
+
+The first S20 process (old routes) stopped as described above (no state change for 20,000 frames). The clear-data save has
+`story_clear` = 2 (Seto), `story` 1, `mission` 21. S20's clock repeats 17:30 like Y21's 12:00.
+
+### Results, story 3 (Joey), all 10 missions and the ending
+
+Started with `--joey-from` from Seto's clear-data save (so Seto's bit is set: enemies and Joey's start monsters +30 levels, the
+"later playthrough" branches of opcode 63). Cheats `onehit` and `invincible`, pre-fix. Run `<scratch>/work/story2/joey`.
+
+| Mission | Result | Frames | Battles | Gold | Owned monsters, marshals | Voices max | Processes |
+|---|---|---|---|---|---|---|---|
+| j01 | won | 12,504 | 4 | 57,179 | 52, 3 | 12, 64, 64, 12 | 1 |
+| j02 | won | 12,215 | 4 | 59,462 | 52, 3 | 12, 64, 64, 12 | 1 |
+| j03 | won | 11,426 | 3 | 62,428 | 55, 4 | 10, 64, 64, 10 | 1 |
+| j04 | won | 15,816 | 6 | 64,217 | 55, 4 | 10, 64, 64, 10 | 1 |
+| j05 | won | 20,745 | 7 | 66,263 | 58, 5 | 12, 64, 64, 12 | 1 |
+| j06 | won | 9,599 | 3 | 67,163 | 58, 5 | 12, 64, 64, 12 | 1 |
+| j07 | won | 14,726 | 6 | 68,511 | 61, 6 | 11, 64, 64, 11 | 1 |
+| j08 | won | 25,168 | 6 | 72,801 | 62, 6 | 13, 64, 64, 13 | 1 |
+| j09 | won | 7,360 | 1 | 75,489 | 62, 6 | 8, 64, 64, 9 | 1 |
+| j10 | won; the ending (J11's cut-scene), the clear-data save, the title | 18,355 | 7 | 76,765 | 62, 6 | 10, 64, 64, 10 | 1 |
+
+j10 cannot be lost: Joey's defeat, the time limit and the hideout's fall run a block that also ends `result=won` (Kaiba lets Joey go),
+so the story goes on either way (the main loop of `J10`). The clear-data save has `story_clear` = 6 (Seto and Joey). j08 played again with the
+battle flag fix and only `invincible` (no `onehit`): won in 58,035 frames and 11 battles, 22 special attacks used by the player (none
+were possible before the fix; the computer player's specials run too).
+
+### Other heroes, later playthroughs
+
+There are exactly three heroes: the hero select (title state 14) lists two entries, or three when `story_clear & 3 == 3`, and nothing in
+the title, the scripts (56 mission scripts: `y01`-`y23`, `s01`-`s22`, `j01`-`j11`) or `MissionDef` (22, 21, 10 entries) names a fourth
+story; challenge mode is not a story. What else can be played is the later playthroughs: a story started after another one is cleared
+takes the scripts' `if_story_cleared` branches and +30 enemy levels per cleared story (handbook 3.1, 3.3). Played: Joey's whole story
+(above, Seto cleared) and S21 with Yugi cleared (`--jump cleared=1`, won in 12,531 frames, 3 battles, then the ending and the title,
+run `<scratch>/work/story2/s21later`).
 
 ## The soaks, and the one crash they found
 
