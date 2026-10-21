@@ -25,7 +25,9 @@ windowed on the second monitor (PORT_WINDOW_POS=2080,100), with its own card fol
 import argparse
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import time
 import traceback
@@ -262,6 +264,8 @@ class MapAI:
         self.failures = 0
         self.calm_since = None
         self.menu_since = None
+        self.defend_sent = {}
+        self.defenders = set()
 
     def target(self, s):
         own = ints(s, 'nodeown')
@@ -273,10 +277,19 @@ class MapAI:
             if kind == 'garrison' and n < len(own):
                 return pos[n]
             if kind == 'unit':
+                # a garrisoned enemy unit has flags 0 in the state line (units() skips it): the enemy base whose garrison lists it
+                gar = garrisons(s)
+                for bb in range(min(len(gar), len(own))):
+                    if own[bb] == 1 and n in gar[bb]:
+                        return pos[bb]
                 for i, f, x, z, b in enemies:
                     if i == n:
-                        if not (f & 1) and b < len(pos):
-                            return pos[b]
+                        if not (f & 1):
+                            # in a base: the enemy base whose garrison lists it (its own base field is not kept up to date)
+                            gar = garrisons(s)
+                            for bb in range(min(len(gar), len(own))):
+                                if own[bb] == 1 and n in gar[bb]:
+                                    return pos[bb]
                         return (x, z)
         # nothing left of the goals (or none known): the nearest enemy base, else the nearest enemy unit
         ours = [u for u in units(s, 0)]
@@ -318,6 +331,30 @@ class MapAI:
         for i, f, x, z, b in ours:
             if not (f & 1) and b < len(own) and own[b] == 0:
                 bases.setdefault(b, []).append(i)
+        # a base whose loss ends the mission and that stands empty gets a team first (Y15: the enemy turns on JAKHUD at 08:30 while
+        # every team is in the other castle)
+        # A base whose loss ends the mission and that stands empty gets the fastest team first (Y15: Yami Bakura marches on JAKHUD at
+        # about 08:28 and takes it at 08:59:44; only a team of speed class 0 or 1 from the far castle gets there in time). The defender
+        # stays there: it is never sent on.
+        speed = ints(s, 'usp0')
+        if self.only_marshal is None and teams >= 2:
+            for lb in self.lose_bases:
+                if lb >= len(own) or own[lb] != 0 or (lb < len(gar) and gar[lb]):
+                    continue
+                if s.f - self.defend_sent.get(lb, -100000) < 4000:
+                    continue
+                cands = [(speed[u] if u < len(speed) else 9, dist(pos[bb], pos[lb]), bb, k, u)
+                         for bb in range(len(gar)) if bb != lb and bb < len(own) and own[bb] == 0 and len(gar[bb]) >= 2
+                         for k, u in enumerate(gar[bb]) if u not in self.defenders]
+                if cands:
+                    sp, _, bb, k, u = min(cands)
+                    if self.verbose:
+                        p.log('  defend: tile %d of base %d (unit %d, speed class %d) -> base %d' % (k, bb, u, sp, lb))
+                    self.defend_sent[lb] = s.f
+                    self.defenders.add(u)
+                    self.orders[u] = (s.f, pos[lb])
+                    self.order_from_base(pos[bb], pos[lb], [k])
+                    return
         for b, members in sorted(bases.items()):
             if dist(pos[b], dest) < 40:
                 continue                 # already there (a garrison goal, or the goal base is ours and the script has not ended yet)
@@ -328,10 +365,14 @@ class MapAI:
                 send = list(range(len(tiles)))
                 if b in self.lose_bases and teams >= 3 and send:
                     send = send[:-1]     # one stays home
+            # not the defenders, and not teams ordered a moment ago (they leave one by one, and an open base menu holds them back)
+            send = [k for k in send if tiles[k] not in self.defenders and not self.recent(tiles[k], dest, s.f, far=True)]
             if not send:
                 continue
             if self.verbose:
                 p.log('  order: tiles %s of base %d (units %s) -> (%.0f, %.0f)' % (send, b, [tiles[k] for k in send], dest[0], dest[1]))
+            for k in send:
+                self.orders[tiles[k]] = (s.f, dest)
             self.order_from_base(pos[b], dest, send)
             return                       # one order per think: the state has changed
         # teams out on the map that are not heading for the destination
@@ -344,14 +385,17 @@ class MapAI:
             t = tg[i] if i < len(tg) else (x, z)
             if dist(t, dest) < 40:
                 continue
-            last = self.orders.get(i)
-            if last and s.f - last[0] < 600 and dist(last[1], dest) < 40:
+            if i in self.defenders or self.recent(i, dest, s.f):
                 continue                 # ordered there a moment ago (the target may only be set after the order is carried out)
             if self.verbose:
                 p.log('  order: unit %d at (%.0f, %.0f) heading (%.0f, %.0f) -> (%.0f, %.0f)' % (i, x, z, t[0], t[1], dest[0], dest[1]))
             self.order_unit(i, dest)
             self.orders[i] = (p.s.f, dest)
             return
+
+    def recent(self, unit, dest, f, frames=1500, far=False):
+        last = self.orders.get(unit)
+        return last is not None and f - last[0] < frames and (far or dist(last[1], dest) < 120)
 
     def order_from_base(self, base_pos, dest, tiles):
         """The base menu: TEAM COMMAND, then for each garrison tile (4 across, 2 down) the team and its destination."""
@@ -370,10 +414,10 @@ class MapAI:
                 slot = p.s.ints('menu')[1]
                 if slot == team:
                     break
-                if slot // 4 != team // 4:
-                    p.press('DOWN' if team // 4 > slot // 4 else 'UP', after=15)
-                else:
-                    p.press('RIGHT' if team > slot else 'LEFT', after=15)
+                # the tiles are 4 across and 2 down: right and left step through them; where right does not move on, down does
+                p.press('RIGHT' if team > slot else 'LEFT', after=15)
+                if p.s.ints('menu')[1] == slot:
+                    p.press('DOWN' if team > slot else 'UP', after=15)
             if p.s.ints('menu')[1] != team:
                 raise TimeoutError('the team tile %d could not be selected (at %d)' % (team, p.s.ints('menu')[1]))
             p.press('A', after=10)
@@ -512,6 +556,34 @@ def battle_play_p(p, max_frames=30000):
     raise Softlock('battle not over after %d frames' % max_frames)
 
 
+# ---- assisted missions -----------------------------------------------------------------------------------------------------------
+
+def make_assist_mod(args, story, mission, bases):
+    """A one-file mod (port/docs/mods.md, whole-file override) whose mission script no longer ends the mission when one of `bases` falls:
+    each `if_base_owner base=<b> owner=enemy taken=L...` of the script's main loop becomes `taken=next`. Built with the toolkit's
+    fk_script from the run's own dump; it lives in the run folder only. Used for a mission the scripted player cannot hold (Y15, see
+    playability.md "Story runs"); the result says the mission was assisted."""
+    src = story_goals.script_path(args.dump_dir, story, mission)
+    name = os.path.splitext(os.path.basename(src))[0]
+    text = open(src, encoding='utf-8').read()
+    n = 0
+    for b in bases:
+        text, k = re.subn(r'(if_base_owner\s+base=%d\s+owner=enemy\s+taken=)L\d+' % b, r'\1next', text)
+        n += k
+    if n == 0:
+        raise RuntimeError('assist: no "if_base_owner base=%s owner=enemy" condition in %s' % (bases, src))
+    root = os.path.join(args.out, 'assist', '%s_%s' % (name, '_'.join(str(b) for b in bases)))
+    work = os.path.join(root, 'work')
+    files = os.path.join(root, 'mods', 'assist', 'files')
+    os.makedirs(work, exist_ok=True)
+    os.makedirs(files, exist_ok=True)
+    txt = os.path.join(work, name + '.txt')
+    open(txt, 'w', encoding='utf-8', newline='\n').write(text)
+    subprocess.run([args.fk_script, 'build', txt, '-o', os.path.join(files, name + '.lsc'), '--iso', args.iso], check=True,
+                   stdout=subprocess.DEVNULL)
+    return os.path.join(root, 'mods'), '%s: %d lose condition(s) on base(s) %s turned off' % (name, n, bases)
+
+
 # ---- one process per mission ---------------------------------------------------------------------------------------------------
 
 def snapshot(card, out, mission):
@@ -541,7 +613,12 @@ def run_mission(args, story, mission, results):
     t0 = time.time()
     env = {'PORT_CRASH_DIR': os.path.join(out, 'crash'), 'PORT_SETTINGS': os.path.join(out, 'settings', 'yugioh_fk.ini')}
     os.makedirs(os.path.join(out, 'settings'), exist_ok=True)
-    g = autoplay.start(['--frames', '2000000'], log_path=log_path, env_extra=env, card=card, exe=args.exe)
+    extra = ['--frames', '2000000']
+    if mission in args.assist and story == args.story:
+        mods, what = make_assist_mod(args, story, mission, args.assist[mission])
+        extra += ['--mods-dir', mods]
+        entry['assist'] = what
+    g = autoplay.start(extra, log_path=log_path, env_extra=env, card=card, exe=args.exe)
     lines = []
 
     def log(text):
@@ -666,6 +743,8 @@ def main():
     ap.add_argument('--keep-going', action='store_true', help='go on after a failed mission when a later start save exists')
     ap.add_argument('--shots', default='', help='screenshot folder (default <out>/shots)')
     ap.add_argument('--exe', default=os.environ.get('YUGIOH_EXE'))
+    ap.add_argument('--assist', action='append', default=[], metavar='MISSION:BASE[,BASE]',
+                    help='play this mission with a script mod that turns off the lose condition of these bases (Y15: --assist 14:1)')
     ap.add_argument('--verbose', action='store_true')
     args = ap.parse_args()
     args.out = os.path.abspath(args.out)
@@ -678,6 +757,13 @@ def main():
     fk = os.environ.get('FK_SCRIPT') or os.path.join(os.path.dirname(exe), 'fk_script.exe')
     iso = os.environ.get('YUGIOH_DISC', autoplay.DEFAULT_ISO)
     args.dump_dir = None
+    args.fk_script = fk
+    args.iso = iso
+    assists = {}
+    for a in args.assist:
+        m_, b_ = a.split(':')
+        assists[int(m_)] = [int(x) for x in b_.split(',')]
+    args.assist = assists
     if os.path.exists(fk):
         args.dump_dir = story_goals.dump_scripts(fk, iso, os.path.join(args.out, 'scripts'))
     else:

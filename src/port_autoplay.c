@@ -300,6 +300,12 @@ static void state_line(char* buf, size_t size, int frame)
                 put(&p, end, "%s%d", i == 0 ? "" : ",", (int)g_map_units[side][i].id);
             }
         }
+        /* the player's units' map speed classes (MapUnit.speed_class, 0 fastest .. 4 slowest): story_run.py sends the fastest team
+           to a base that must not fall */
+        put(&p, end, " usp0=");
+        for (i = 0; i < 8; i++) {
+            put(&p, end, "%s%d", i == 0 ? "" : ",", (int)(g_map_units[0][i].speed_class & 0xF));
+        }
         put(&p, end, " gar=");
         for (i = 0; i < 8 && i < (int)m->node_count; i++) {
             const MapNode* n = (const MapNode*)g_map_units[2][i].data;
