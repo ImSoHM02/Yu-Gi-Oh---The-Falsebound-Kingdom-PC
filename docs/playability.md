@@ -371,6 +371,46 @@ takes the scripts' `if_story_cleared` branches and +30 enemy levels per cleared 
 (above, Seto cleared) and S21 with Yugi cleared (`--jump cleared=1`, won in 12,531 frames, 3 battles, then the ending and the title,
 run `<scratch>/work/story2/s21later`).
 
+### Without cheats
+
+`--cheats none`, the final build, default options (battle player `smart`, protect and economy off), each mission from the start save of
+the runs above (one try each; runs `<scratch>/work/story2/nc_y`, `nc_s`, `nc_j`):
+
+| Story | Won with no cheats | Lost |
+|---|---|---|
+| Yugi | y01 (28,984 frames, 9 battles), y02 (18,587, 4) | y03 |
+| Seto | s02 (25,457, 6) | s01, s03 |
+| Joey (after Seto's story: enemies +30 levels) | none | j01, j02, j03 |
+
+Earlier, with the plain battle player (story 1's run), y01 and y02 were won and y03 lost three times; the same is true now, so the
+missions the tool loses are lost on the map, not in the battle menu. Why y03 is lost: the enemy headquarters (base 0) holds six of the
+enemy's seven units, the player has two teams, and a beaten unit reappears in its side's headquarters with half its hit points (handbook
+3.5, "Garrison upkeep"), so two teams that fight the garrison one unit at a time never empty it before their own monsters are gone.
+
+The economy (`--economy on`: a healing facility at the army's base, HEALING after every fight, badly hurt teams sent back) works as a
+mechanism: HEALING took a team from 31 to 100 percent and back several times in y03, but the gold (4,793) ran out and the mission was
+still lost; the hero-protection rule (`--protect on`) left one team alone in s01 and lost it, and resting teams made y01 stand still long
+enough for the tool's softlock check. Both stay off by default; a player that wins y03 needs a plan this tool does not have (taking the
+neutral bases first, building, buying cards, or a stronger formation from Team Make Up, which the tool leaves as the game sets it).
+
+With `invincible` alone (no `onehit`), j08 was won after the battle flag fix (58,035 frames, 11 battles, 22 special attacks by the
+player), and s19 (52,069 frames, 9 battles; the monsters of Seto's teams there have no special attack at all).
+
+### Bug found, and checks
+
+| Where | Bug | Fix | Check |
+|---|---|---|---|
+| `include/game/battle.h` `BattleMonster` (decomp header, `#ifdef TARGET_PC`) | the four flag bytes (`flags29`, `status_a`, `status_b`, `flags2C`) are written through bit-fields and read as numbers; clang allocates bit-fields from the bottom bit, MWCC from the top, so on PC `fn_800B7ED4` never saw a special attack as unlocked (player and computer player), every monster counted as guarding in two hit/status chances and the attack cards' damage, and the status tints read the wrong bits (known-issues.md) | the bit-fields declared in reverse under `TARGET_PC`, every bit in the console's place | `233 files OK`, `main.dol: OK`; `equiv_check` WARN 115; `behav_check` 0 HIT, 38 SOFT; `port_selftest_battle_bits.c` (19 checks); j08 with 22 special attacks |
+
+Tool problems fixed on the way (not game bugs): waypoints the game's walk does not reach (S20, above); the base menu keeps the command it
+was left on, so TEAM COMMAND is now chosen explicitly (`open_base_menu`); Joey's first mission without a save.
+
+Final build of the task: `--selftest` 1,651 checks, 0 failures; `playability_flows.py win` PASS (mission 1 won, gold 2,873, mission 2's
+map `1,1,0,1,1,1`, as before).
+
+    python port/tools/story_run.py --out <dir> --story 2 --joey-from <clear-data save's card folder>   # Joey after a finished story
+    python port/tools/story_run.py --out <dir> --cheats none [--battle smart|plain] [--economy on] [--protect on]
+
 ## The soaks, and the one crash they found
 
 `playability_flows.py soak` pushes random input for N frames: with the chance `--chaos` per slot it sends a random button or a stick push for 4 to 20
