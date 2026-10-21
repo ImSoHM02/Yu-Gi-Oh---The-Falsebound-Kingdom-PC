@@ -271,6 +271,8 @@ class MapAI:
         self.track = {}                  # unit -> (x, z, frame, target) since it last moved
         self.terrain = None              # story_path.Terrain of the map (TERRAIN request at the first think)
         self.terrain_asked = False
+        self.start_f = None
+        self.detour_logged = False
         self.save_terrain = None         # a file the grid is written to (the run folder)
         self.aside = {}                  # unit -> (until frame, point): a stuck unit stepping aside
         self.rng = random.Random(1)
@@ -281,6 +283,20 @@ class MapAI:
         own = ints(s, 'nodeown')
         pos = s.node_pos()
         enemies = units(s, 1)
+        if self.start_f is None:
+            self.start_f = s.f
+        # A goal base that is not taken after 15,000 frames may need the other bases first (S14: Dragon Lair sends every team back down
+        # until bases 1-4 and 6 are the player's): then the nearest other enemy base comes first.
+        if s.f - self.start_f > 15000 and any(k == 'base' for k, _ in self.goals):
+            goal_bases = {n for k, n in self.goals if k == 'base'}
+            ours = units(s, 0)
+            here = (ours[0][2], ours[0][3]) if ours else pos[0]
+            others = [pos[i] for i in range(len(own)) if own[i] == 1 and i not in goal_bases]
+            if others:
+                if not self.detour_logged:
+                    self.detour_logged = True
+                    self.p.log('  the goal is not taken after 15,000 frames: the other enemy bases first')
+                return min(others, key=lambda c: dist(c, here))
         for kind, n in self.goals:
             if kind == 'base' and n < len(own) and own[n] != 0:
                 return pos[n]
