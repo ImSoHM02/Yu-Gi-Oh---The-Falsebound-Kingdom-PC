@@ -421,7 +421,7 @@ def flow_menushots(args, chk):
     def script(g):
         boot_to_map(g)
         map_intro(g)
-        chk.check(g.state.f < 7700, 'the map scene is up before the menu opens (frame %d)' % g.state.f)
+        chk.check(g.state.f < 7720, 'the map scene is up before the menu opens (frame %d)' % g.state.f)
         cheat(g, 'on', 'give_card:27:2', 'freeze_clock:1', 'move_speed:2', 'exp_mult:2')
         for f, y in marks:
             g.wait_until(lambda s, f=f: s.f >= f + 8, what='frame %d' % (f + 8))

@@ -141,3 +141,65 @@ then the counters: energy losses undone, experience gains multiplied, hits scale
 things given, wins started; last, 1 when win now could start at this frame), `cards=` (cards in the stock) and `xp=` (the ten teams'
 experience, like `lv=`). `story_run.py --cheats onehit,invincible,win` uses win now on every mission (and passes any `op:value` item on as
 a `CHEAT` line).
+
+### Self test and flows (2026-10-21)
+
+`--selftest` (`port_selftest_cheats2.c`, 124 checks, run after the v1 test, same save-and-restore of GameData, the battle state, the map
+scene, the script context, the mission script buffer, the scene and the random number state): the off state (every action refused, every
+switch neutral, the hooks the identity, the player's data byte for byte the same); a gift equal to what `fn_800A66F4` builds with the same
+random numbers, a second gift refused and the record untouched, a start monster in a team refused, give-all on the map; the story's
+marshals listed and named, one unlocked exactly as `fn_800A7DD8` does, a start monster already in team 0 kept there, unlock-all;
+cards up to the cap with the "full" message, names from the text bank ("Monster Reborn"); the clock through the generated `fn_80024008`
+(held, the time limit held, run on through a 57 condition's minute to the next one, midnight, the end time, a day-specific 57, markers
+ignored); the speed factor per side; win now on synthetic scripts (refusals by scene, map mode, message, script mode and pc; the block
+of the condition that wins, the call stack as `fn_800205C4` leaves it; a battle-only win refused; a win reached through a goto; a
+Y13-shaped block refused until its flag is set, a flag the block sets before its test followed); win now over every mission script of the
+disc through the game's loader (53 of 53 maps have a win block; y01's is command 264); the damage table, energy and experience hooks, and
+experience through the generated `fn_800BA474` / `fn_800BA658` (x4 is exactly four times the gain with the affinity bonus); every
+script op.
+
+`python port/tools/cheat_flows2.py battle` (mission 1's first battle, unpaced, the same battle each run):
+
+| Run | Result |
+|---|---|
+| off (control) | the player's monsters spend energy and lose hit points; experience: monsters 46, marshal 40 |
+| `energy:1` | no frame where one of the player's monsters has less energy than the frame before; 10 losses undone |
+| `dmg_mine:4`, `dmg_enemy:0` | the player's monsters never lose hit points; the enemy loses 508 to a hit that takes 127 without the cheat; the battle took 1,005 frames instead of 2,908 |
+| `exp_mult:4` | the same battle (same hit values), experience monsters 184, marshal 160: exactly four times |
+
+`collection` (two processes): at the world map menu `give_monster:100:25`, `unlock:all` (3 -> 10 marshals, 9 -> 30 monsters), `give_card:27:5`;
+a second gift of monster 100 changes nothing; saved; a new process loads it with the same GameData CRC and the same monsters, marshals and
+cards; the mission is started and won with `win_now`: Shimon's closing words, the reward gold (1,000 -> 2,176), the three reward cards
+(5 -> 8), Blackland Fire Dragon given by the block, mission 2's Team Make Up. (The next mission's opening takes back some monsters that
+"unlock all" handed out early, with opcode 36, as it does when the story gives them: the game's own script, see below.)
+
+`clock` (mission 1): frozen, the clock shows 08:01:02 for 900 frames (902 ticks held); released, it runs 2 seconds a tick again.
+`y15` (Yugi's mission 15 from a story run's start save): frozen from the start, the clock stays at 08:01:02 for 3,000 frames, Yami Bakura's
+unit never leaves base 2 and JAKHUD stays the player's; frozen at 08:30:00 itself, the clock runs on 30 ticks to 08:31:00 and stops there,
+and the 08:30 event fires once: Bakura marches and takes JAKHUD while the clock stands at 08:31.
+
+`speed` (mission 1, one team from the castle to Makhad): 0.500 units a frame at x1, 2.002 at x4; no frame with the team inside blocked
+ground. A story run of Y21 (the bus terminal's corridors, 6,588 of 8,100 cells blocked) with `move_speed:4` played 400,000 frames
+(3 battles) with no frame where a player unit stood inside blocked ground; the story tool did not take the goal in that time (its known
+limit on that map, `playability.md`), not a game problem.
+
+**Story 1 with win now**: `story_run.py --cheats onehit,invincible,win` from NEW GAME won all 22 missions and reached the ending (the title
+after Y23's cut-scene), each mission in its own process from the previous one's save (every load gave back the saved GameData CRC). Win
+now started at 129 to 1,369 frames into the map in 20 missions; in Y13 it was declined ("Not yet") until Mai's team had met Joey (frame
+8,767, after 3 battles; an earlier build without the walk on paper started Y13's closing block at once and lost the mission three times,
+which is why the walk exists); in Y22 it came after one battle. Y15 needed no assist.
+
+`menushots`: screenshots of the tab's v2 sections over the map (`--menu-script scroll=<pixels>`, a new op for long tabs).
+
+What was not done: a person clicking the new controls (they were driven by `--autoplay`'s `CHEAT` line and looked at in screenshots);
+the cheats in Seto's and Joey's stories; give-all followed by a battle with the three Gods (ids 0xA1..0xA3, which no script gives the
+player; the Team Make Up's slot rules apply to them as to any monster).
+
+### Things to know
+
+* **"Unlock every marshal" early in a story** gives the start teams of later chapters at once. Later mission scripts take some of those
+  monsters back (opcode 36, "out of every formation, owned flag cleared") before they give them again as the story intends; y02's
+  opening removes Gazelle. That is the scripts' own behaviour, not the cheat's.
+* **Infinite energy** keeps the player's side able to act, so a battle no longer ends with "nobody can act" while the player has monsters
+  left: it ends when a side is beaten or flees.
+* **Damage numbers** show the game's computed damage, not the multiplied loss (as with the v1 invincible switch).

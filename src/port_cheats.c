@@ -19,6 +19,7 @@
 #include <game/unit_800060C8.h>
 
 extern BattleState lbl_801BF7E0; /* effect.c: the battle's state, side 0 is the player */
+extern UnitSetup lbl_8015B000[3][10]; /* card_data.c: the start units of the three stories */
 
 static struct {
     int enabled;
@@ -236,7 +237,8 @@ static int monster_in_team(int id)
     for (i = 0; i < MARSHAL_SLOTS; i++) {
         const Formation* f = fn_800A6A88(SIDE_PLAYER, i);
 
-        if (f == NULL || f->marshal >= MARSHAL_COUNT) {
+        /* only unlocked slots: a locked slot's formation is NEW GAME's zeroed one (marshal 0, monsters 0), not a team */
+        if (f == NULL || f->marshal >= MARSHAL_COUNT || !fn_800A76B8(SIDE_PLAYER, i)) {
             continue;
         }
         for (j = 0; j < ARMY_MONSTERS; j++) {
@@ -404,8 +406,17 @@ int port_cheats_marshal_list(PortCheatsMarshal* out, int max)
     for (slot = 0; slot < MARSHAL_SLOTS; slot++) {
         const Formation* f = fn_800A6A88(SIDE_PLAYER, slot);
         const MarshalRec* rec = fn_800A6BF0(SIDE_PLAYER, slot);
+        int unlocked = fn_800A76B8(SIDE_PLAYER, slot);
+        int story = fn_800A7218();
+        int marshal;
 
-        if (f == NULL || rec == NULL || fn_800A568C(f->marshal) == NULL) {
+        if (f == NULL || rec == NULL) {
+            continue;
+        }
+        /* A locked slot's formation is what NEW GAME's clear left (all zero: marshal 0); the marshal the slot will have is the story's start
+         * unit's (handbook 4.3). */
+        marshal = unlocked ? f->marshal : (story >= 0 && story < STORY_COUNT ? lbl_8015B000[story][slot].marshal : MARSHAL_COUNT);
+        if (fn_800A568C(marshal) == NULL) {
             continue;
         }
         if (out != NULL && count < max) {
@@ -413,10 +424,10 @@ int port_cheats_marshal_list(PortCheatsMarshal* out, int max)
 
             memset(m, 0, sizeof(*m));
             m->slot = slot;
-            m->marshal = f->marshal;
+            m->marshal = marshal;
             m->level = fn_800A54A8(rec->exp);
-            m->unlocked = fn_800A76B8(SIDE_PLAYER, slot);
-            message_text(0x172 + f->marshal, m->name, (int)sizeof(m->name)); /* marshal names follow the monsters' (docs/new-monsters.md) */
+            m->unlocked = unlocked;
+            message_text(0x172 + marshal, m->name, (int)sizeof(m->name)); /* marshal names follow the monsters' (docs/new-monsters.md) */
         }
         count++;
     }
