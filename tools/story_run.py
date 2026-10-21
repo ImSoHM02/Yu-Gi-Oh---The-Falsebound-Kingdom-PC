@@ -458,16 +458,16 @@ class MapAI:
                     keep = [k for k in send if tiles[k] < len(marsh) and marsh[tiles[k]] in self.protect]
                     army = ints(s, "units")[0] if ints(s, "units") else teams   # all the army's units, beaten ones too
                     if keep and army > len(keep):
-                        # with HEALING at hand (economy) a healthy hero goes too: one team alone loses to a garrison of several
-                        if self.economy and self.heal_bases(s, own):
+                        # in no-cheat runs (economy) a healthy hero goes too: one team alone loses to a garrison of several
+                        if self.economy:
                             keep = [k for k in keep if self.ratio(s, tiles[k]) < 0.85]
                         send = [k for k in send if k not in keep]
                 if b in self.lose_bases and teams >= 3 and send and not (self.protect and len(send) < len(tiles)):
                     send = send[:-1]     # one stays home
             # not the defenders, and not teams ordered a moment ago (they leave one by one, and an open base menu holds them back)
             send = [k for k in send if tiles[k] not in self.defenders and not self.recent(tiles[k], dest, s.f, far=True)]
-            if self.economy and self.heal_bases(s, own):
-                # a hurt team waits for HEALING (economy_step) instead of marching
+            if self.economy:
+                # a hurt team rests (HEALING, or the garrison upkeep) instead of marching
                 send = [k for k in send if self.ratio(s, tiles[k]) >= self.SEND_RATIO]
             if not send:
                 continue
@@ -631,11 +631,12 @@ class MapAI:
                         self.heal_fail[u] = s.f
                     return True
         # 3. a badly hurt team out on the map goes back to the nearest base with HEALING
-        if hb:
+        back_to = hb or [k for k in range(len(own)) if own[k] == 0]   # no HEALING yet: the nearest own base (garrison upkeep)
+        if back_to:
             for i, f, x, z, bb in ours:
                 hero = self.protect and i < len(ints(s, "um0")) and ints(s, "um0")[i] in self.protect
                 if (f & 1) and i not in self.retreating and self.ratio(s, i) < (0.6 if hero else self.BACK_RATIO) and i not in self.defenders:
-                    b = min(hb, key=lambda k: dist(pos[k], (x, z)))
+                    b = min(back_to, key=lambda k: dist(pos[k], (x, z)))
                     want = self.walk_to(s, ours, i, x, z, pos[b])
                     self.retreating[i] = b
                     self.p.log('  economy: unit %d at %.2f of its hit points goes back to base %d' % (i, self.ratio(s, i), b))
