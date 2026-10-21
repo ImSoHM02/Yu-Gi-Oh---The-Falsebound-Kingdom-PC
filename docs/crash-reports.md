@@ -18,9 +18,11 @@ the second is tried. A second report in the same second gets `-2`, `-3`, ... The
 
 ## What is in a report
 
-`Version` (git describe of the build), time, what happened, the exception code with its meaning, the faulting address with
+`Version` (git describe of the build; set at start since 2026-10-21, before only by the settings menu, so a report from Aurora's own
+start-up said "unknown"), time, what happened, the exception code with its meaning, the faulting address with
 `module+offset`, the address an access violation touched, the thread (and whether it is the main thread), the **game frame and scene**
-the loop was in, the executable's path, the **command line**, a snapshot of the settings that matter (aspect, HUD anchor, fullscreen,
+the loop was in, the **phase** (2026-10-21: what `pc_main.c` was doing: reading the settings, starting Aurora (window, graphics device,
+swapchain: Aurora, Dawn and the driver), starting the port's layers, opening the disc, running the game, shutting down), the executable's path, the **command line**, a snapshot of the settings that matter (aspect, HUD anchor, fullscreen,
 internal resolution, MSAA, frame rate, interpolation, VSync, effects, mods, mouse, mute: refreshed whenever a setting changes), the main
 registers, the stack as `module+offset` (for use with the PDB of that build), **the last 256 lines of Aurora's log and the port's own
 notes** (one line each, with the time since start: an Aurora `FATAL` line that led to an `abort()` is the most useful line of the file),
@@ -40,6 +42,10 @@ stack unwound with `RtlVirtualUnwind`, the log ring) is written and flushed firs
 crash if the reporter hangs. A stack overflow is reported from a helper thread with its own stack. A second thread crashing at the same time waits
 for the exit; a crash inside the reporter ends the process at once. The process exits with status 3.
 
+**A call through a null (or stray) function pointer** leaves RIP = 0 (or an address in no module), which has no unwind data; the walker
+then takes the caller's return address from the top of the stack, as for a leaf function, so the report lists `#00 0x0` and then the
+caller (before 2026-10-21 the stack of such a crash was empty).
+
 The same writer serves `abort()` (SIGABRT handler: Aurora's assertions, `std::terminate`, the log callback on a fatal message), the CRT's invalid
 parameter handler, and the `/GS` failure hook.
 
@@ -51,7 +57,39 @@ A crash that bypasses the filter (a fail-fast from a library) then ends the proc
 ## Developer switches
 
 * `PORT_CRASH_TEST=<kind>[@<game frame>]`: crash on purpose (default frame 120). Kinds: `av` (null write), `thread` (null write on another thread),
-  `abort`, `stack` (runaway recursion), `crt` (`printf(NULL)`), `div` (integer divide by zero). Developer-only; combine with `PORT_CRASH_DIR`.
+  `abort`, `stack` (runaway recursion), `crt` (`printf(NULL)`), `div` (integer divide by zero), `null` (a call through a null function
+  pointer). Developer-only; combine with `PORT_CRASH_DIR`.
+* `--gpu-backend auto|d3d12|vulkan|d3d11` (`graphics.backend`, `PORT_GRAPHICS_BACKEND`): the graphics API to try first (`display.md`,
+  "Graphics API"); `PORT_GPU_BACKEND_RAW=6` makes Aurora fail its first try and fall back.
+
+## Exit paths (2026-10-21)
+
+Every way out of `main` shuts down what it started: the normal end, and since 2026-10-21 the "cannot open the disc image" return too
+(no `--disc`, no `YUGIOH_DISC`, or a path that does not open). As a last line of defence the flight recorder has a static guard object,
+destroyed before its threads, that stops and joins the collector and the saver thread when the process exits without
+`port_flight_shutdown` (`flight-recorder.md`, "Teardown"); a still-joinable `std::thread` would otherwise call `std::terminate` from
+its static destructor.
+
+The bug it fixes: started with no arguments at all (the owner's run of 2026-10-21 21:44), the port printed "Cannot open the game disc
+image ..." and returned from `main` without `port_flight_shutdown`, so the collector thread was still joinable when the CRT ran the
+static destructors: `std::terminate`, `abort()`, a crash report (`dynamic atexit destructor for 'g_collector'`, `port_flight.cpp:226`)
+and exit status 3. Now: exit status 1 and no report. The message goes to stderr as before; when stderr goes nowhere (started from
+Explorer or a shortcut, `port_console_present()` in `win_console.c`), it is also shown in a message box, which is the only thing a
+person who double-clicked the exe sees. A scripted run always has stderr, so it never waits on the box.
+
+## Vulkan start-up crash (2026-10-21, environmental)
+
+Two self-test runs on the owner's machine, after an AMD driver update and before a restart, ended 2 s after start with an access
+violation executing address 0 on the main thread, frame -1, and an empty stack. The log: `D3D12CreateDevice failed with
+DXGI_ERROR_UNSUPPORTED`, "Ignoring CPU adapter: Microsoft Basic Render Driver" (the only D3D12 adapter left was WARP), Aurora fell back
+to Vulkan, got the RX 6700 XT (driver 26.10.1), configured the surface (RGBA8Unorm, Immediate) and died before its next log line
+("No bundled initial pipeline cache"). Between those two lines Aurora creates its copy and resample pipelines, the GPU profiler and
+the first swapchain; no port code runs there (the port's first code after the surface is the settings menu's ImGui callback, which
+comes after "Using framebuffer size"), and none of it is backend-specific in the port. After the restart, with the same driver version,
+Vulkan works: the self test passes on Vulkan and on D3D12 (0 failures each), and `playability_flows.py win` passes on both. So the null
+call was inside Aurora, Dawn or the half-updated driver. What changed so that the next one is easier to read: the report now has the
+phase ("starting Aurora: window, graphics device and swapchain ...") and the build version, and the stack shows the caller of a null
+call; `--gpu-backend` lets a player whose D3D12 or Vulkan driver is broken choose the other one.
 * `PORT_CRASH_DIR=<folder>`: where reports go.
 
 ## Verification (2026-10-11)
@@ -65,9 +103,19 @@ A crash that bypasses the filter (a fail-fast from a library) then ends the proc
   exit with status 3 in about 4 s, leave a report that names the right exception and the game frame 60, and started no `WerFault.exe`. The old flight
   recorder crash (below) produced a report with `collector_main ... port_flight.cpp:250` on a non-main thread.
 
+Checks of 2026-10-21 (exit paths, null calls, phase): the self test gained three checks (the report has the phase and the build
+version, the walker lists the caller of a made-up null call) and the flight self test one (the exit guard joins both threads); no
+arguments and a missing `--disc` path both exit with status 1 and no report (the build before the fix: status 3 and the
+`g_collector` report, reproduced); `PORT_CRASH_TEST=null@60` gives `#00 0x0`, `#01 run_test_crash`, `#02 port_run_game`,
+`#03 aurora_main`.
+
 ## Not verified
 
 * A crash from Explorer with a read-only install folder (the fallback was tested by the self test with a blocked folder, not with a real read-only
   `Program Files` install).
 * A heap corruption crash with the heap lock held by the crashed thread (the watchdog ends the process after 20 s; not provoked).
 * Other platforms: the file is Windows-only (`#ifdef _WIN32`); elsewhere the handler is a no-op as before.
+* The no-disc message box (2026-10-21): shown only when stderr goes nowhere; every test run has stderr, so the box itself was not seen.
+  Start `yugioh_fk.exe` from Explorer with no `YUGIOH_DISC` to see it.
+* The Vulkan start-up crash itself: not reproducible with a healthy driver; Aurora's fallback from a failed first backend was run with
+  `PORT_GPU_BACKEND_RAW=6` (OpenGL ES fails, D3D12 follows), not with a D3D12 that finds only WARP and then Vulkan.

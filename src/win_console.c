@@ -15,6 +15,8 @@
 
 #include <windows.h>
 
+static int g_present = 1; /* until port_attach_console has looked */
+
 static int has_handle(DWORD which)
 {
     HANDLE h = GetStdHandle(which);
@@ -27,6 +29,7 @@ void port_attach_console(void)
     int out = has_handle(STD_OUTPUT_HANDLE);
     int err = has_handle(STD_ERROR_HANDLE);
 
+    g_present = err;
     if ((out && err) || !AttachConsole(ATTACH_PARENT_PROCESS)) {
         return;
     }
@@ -34,14 +37,24 @@ void port_attach_console(void)
         freopen("CONOUT$", "w", stdout);
     }
     if (!err) {
-        freopen("CONOUT$", "w", stderr);
+        g_present = freopen("CONOUT$", "w", stderr) != NULL;
     }
+}
+
+int port_console_present(void)
+{
+    return g_present;
 }
 
 #else
 
 void port_attach_console(void)
 {
+}
+
+int port_console_present(void)
+{
+    return 1;
 }
 
 #endif

@@ -557,6 +557,7 @@ void draw_graphics_tab()
     }
     setting_bool("graphics.vsync");
     setting_enum("graphics.msaa");
+    setting_enum("graphics.backend");
 
     section("This menu");
     setting_float("menu.scale", "Menu size", "%.0f%%", 100.0f);
@@ -575,7 +576,8 @@ void draw_graphics_tab()
     if (ImGui::Button("Reset graphics to defaults")) {
         static const char* const keys[] = { "display.aspect", "display.hud_anchor", "display.fullscreen", "display.width",
                                             "display.height", "display.remember_window", "graphics.resolution",
-                                            "graphics.filter", "graphics.vsync", "graphics.msaa", "menu.scale" };
+                                            "graphics.filter", "graphics.vsync", "graphics.msaa", "graphics.backend",
+                                            "menu.scale" };
 
         for (const char* k : keys) {
             if (!port_settings_overridden(k)) {

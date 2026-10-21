@@ -190,6 +190,13 @@ stopped and joined, and only then are the ring, the read-back buffers and the GP
 leaked on purpose and a line says so: the process is exiting anyway. Shutdown also forgets the configuration, so `port_flight_init` after it starts recording again if the
 setting is on (the self test does this 12 times).
 
+**At process exit without a shutdown (2026-10-21).** `port_flight_init` starts the collector thread whether or not the recorder is switched on, so
+every exit path has to join it: a `std::thread` still joinable when its static destructor runs calls `std::terminate`. The "cannot open the disc image"
+return in `pc_main.c` skipped `port_flight_shutdown` and aborted that way (`crash-reports.md`, "Exit paths"); it now runs the shutdown, and a static
+`ExitGuard` defined after the threads, the mutex and the condition variable (so destroyed before them) stops and joins the collector and the saver
+(`stop_threads_at_exit`) for any exit that still skips it. It frees nothing else. Self test: `port_flight_test_exit_guard` runs the guard on the live
+recorder, checks both threads joined, then shuts down and starts again.
+
 Self tests added (`port_selftest_flight.c`, 6 checks): 80 toggles on/off with presents in between (and a frame size change in the middle of every fourth run), after which every
 capture finished, nothing is retired and the ring holds no memory; switching off while a save writes its files; 12 shutdowns with captures in flight, each followed by a
 restart, always off and empty afterwards; and the recorder records and delivers pixels again after the restarts. `yugioh_fk --set dev.flight_enabled=true --frames 150` (exit while

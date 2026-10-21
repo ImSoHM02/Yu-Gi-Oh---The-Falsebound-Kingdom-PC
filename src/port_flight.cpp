@@ -229,6 +229,41 @@ std::condition_variable g_ccv;
 std::deque<int> g_cqueue; /* stage indices */
 bool g_cstop;
 
+/* Last line of defence at process exit. A std::thread that is still joinable when its destructor runs calls std::terminate
+ * (abort), and an exit path that skipped port_flight_shutdown (an early return or an exit() anywhere) would leave the
+ * collector, and possibly a finished saver, joinable. This object is defined after the threads, the mutex and the condition
+ * variable, so its destructor runs before theirs: it stops and joins both threads while the objects they use still exist.
+ * It never frees entries or GPU objects (the process is ending; port_flight_shutdown is the real teardown). */
+void stop_threads_at_exit()
+{
+    const std::thread::id self = std::this_thread::get_id();
+
+    if (g_saver.joinable()) {
+        if (g_saver.get_id() != self) {
+            g_saver.join(); /* a save in progress finishes writing its folder */
+        } else {
+            g_saver.detach();
+        }
+    }
+    if (g_collector.joinable()) {
+        {
+            std::lock_guard<std::mutex> lk(g_cmu);
+            g_cstop = true;
+        }
+        g_ccv.notify_all();
+        if (g_collector.get_id() != self) {
+            g_collector.join();
+        } else {
+            g_collector.detach();
+        }
+    }
+}
+
+struct ExitGuard {
+    ~ExitGuard() { stop_threads_at_exit(); }
+};
+ExitGuard g_exit_guard;
+
 void collector_main()
 {
     for (;;) {
@@ -1106,6 +1141,21 @@ extern "C" int port_flight_test_peek(int index, uint32_t* tick, int32_t* idx_in_
     *h = (int)e->h;
     *px = e->px;
     return e->state.load() == flight::ES_READY ? 1 : 0;
+}
+
+extern "C" int port_flight_test_exit_guard(void)
+{
+    if (!g_inited) {
+        return 0;
+    }
+    const bool running = g_collector.joinable();
+
+    stop_threads_at_exit(); /* what the guard does when the process exits without port_flight_shutdown */
+    const bool stopped = !g_collector.joinable() && !g_saver.joinable();
+
+    port_flight_shutdown(); /* finds the collector already joined */
+    port_flight_init();     /* back to normal: a new collector */
+    return running && stopped && g_collector.joinable() ? 1 : 0;
 }
 
 extern "C" void port_flight_test_counts(int* live, int* free_list, int* retired, int* inflight, double* total_mb)

@@ -447,5 +447,7 @@ int port_selftest_flight(void)
     test_gpu_capture();
     test_toggle_storm();
     test_shutdown_in_flight();
+    check(port_flight_test_exit_guard(),
+          "the exit guard stops and joins the collector and saver threads (an exit path without port_flight_shutdown no longer aborts in std::thread's destructor)");
     return failures;
 }
