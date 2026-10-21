@@ -467,8 +467,10 @@ class MapAI:
             # not the defenders, and not teams ordered a moment ago (they leave one by one, and an open base menu holds them back)
             send = [k for k in send if tiles[k] not in self.defenders and not self.recent(tiles[k], dest, s.f, far=True)]
             if self.economy:
-                # a hurt team rests (HEALING, or the garrison upkeep) instead of marching
-                send = [k for k in send if self.ratio(s, tiles[k]) >= self.SEND_RATIO]
+                # a hurt team rests (HEALING, or the garrison upkeep) instead of marching; without HEALING only the living monsters
+                # count (a beaten one never comes back by resting)
+                rest = (lambda u: self.ratio(s, u)) if self.heal_bases(s, own) else (lambda u: self.ratio(s, u, living=True))
+                send = [k for k in send if rest(tiles[k]) >= self.SEND_RATIO]
             if not send:
                 continue
             if self.verbose:
@@ -577,12 +579,13 @@ class MapAI:
             return None
         return [int(v) for v in hp[u].split(':')], [int(v) for v in mx[u].split(':')]
 
-    def ratio(self, s, u):
+    def ratio(self, s, u, living=False):
         v = self.unit_hp(s, u)
         if v is None:
             return 1.0
-        tot = sum(v[1])
-        return sum(v[0]) / tot if tot else 1.0
+        pairs = [(h, m) for h, m in zip(v[0], v[1]) if m > 0 and (h > 0 or not living)]
+        tot = sum(m for h, m in pairs)
+        return sum(h for h, m in pairs) / tot if tot else (0.0 if living else 1.0)
 
     @staticmethod
     def facilities(s):
