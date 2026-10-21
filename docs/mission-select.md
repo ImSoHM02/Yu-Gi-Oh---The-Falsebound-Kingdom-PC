@@ -92,7 +92,8 @@ taken as a side event, a loss or the victory). The log gets one line per jump:
 | Skill cards | rewards, gifts, shop purchases, cards used up in battles | rewards and gifts only |
 | Equipped skills, formations | what the player arranged | the start units' formations and whatever the gifts and removals leave; Team Make Up opens at once, as at the start of every mission |
 | A later playthrough's roster | everything the earlier stories left (the further-hero set-up keeps the roster) | a fresh roster plus the hero's start monsters at +30 per cleared story |
-| Ranking, seen-only monsters, the location icons of the world map | from play | as a new game (the icons are the hub script's, set again by the mission's own briefing) |
+| Seen-only monsters (met in battle, not owned) | from play | none |
+| The ranking (`GameData.ranking`) | from play | left as it was (NEW GAME's `fn_800A8428` does not clear it either) |
 
 Survey of the retail disc (self test, `[missionsel] survey` lines): all 53 missions build; every replayed script reaches a victory block
 (0 without one), no required unit needs the debug rule, and the marshal counts equal those of the scripted story run of 2026-10-21 at
