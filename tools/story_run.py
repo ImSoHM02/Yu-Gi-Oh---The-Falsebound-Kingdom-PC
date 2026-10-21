@@ -187,6 +187,34 @@ def boot_new_game(p, story):
     return leave_team_menu(p)
 
 
+def boot_joey(p):
+    """Joey's story the game's own way after a finished story (handbook 3.1): LOAD GAME of a clear-data save whose story is over
+    (`mission` = the story's count) opens the hero select; the pick keeps `story_clear` and runs the further-hero set-up fn_800A8280
+    (roster, cards and gold kept; Joey's start monsters at +30 levels per cleared story). The hero select lists Joey only when both
+    Yugi's and Seto's bits are set: the Cheats tab's "Offer all three heroes at the hero select" (story_offer:1, mission-select.md)
+    raises them only while that screen is up, so the save's own bits are what the new story keeps."""
+    g = p.g
+    g.pending.append('CHEAT on')
+    g.pending.append('CHEAT story_offer:1')
+    p.until(lambda s: s.f >= 400, what='the title')
+    p.press('START', after=76)
+    p.press('DOWN', after=30)
+    p.press('A', after=120)
+    p.until(lambda s: s.get('title', '').split(',')[0] == '14', 'A', every=60, max_frames=3000, what='the hero select after LOAD GAME')
+    p.hold('', 60)
+    for _ in range(6):
+        if p.s.ints('title')[3] == 2:
+            break
+        p.press('RIGHT', after=30)
+    if p.s.ints('title')[3] != 2:
+        raise RuntimeError('Joey is not offered at the hero select: title=%s' % p.s.get('title'))
+    p.press('A')
+    g.pending.append('CHEAT story_offer:0')
+    g.pending.append('CHEAT off')
+    p.until(lambda s: s.scene == 1, 'A', every=30, max_frames=40000, what='the Team Make Up menu (first story segment)')
+    return leave_team_menu(p)
+
+
 def leave_team_menu(p):
     """From the Team Make Up menu: B until the world map menu is up."""
     p.hold('', 60)
@@ -1184,8 +1212,12 @@ def run_mission(args, story, mission, results):
     snap = os.path.join(out, 'saves', 'm%02d' % mission)
     have_save = os.path.exists(os.path.join(snap, SAVE_FILE))
     shutil.rmtree(card, ignore_errors=True)
+    # Joey after a finished story (--joey-from): the card of that story's clear-data save, loaded at the title (boot_joey)
+    joey = (not have_save) and story == 2 and mission == 0 and bool(getattr(args, 'joey_from', None))
     if have_save:
         shutil.copytree(snap, card)
+    elif joey:
+        shutil.copytree(args.joey_from, card)
     log_path = os.path.join(out, 'logs', 's%d_m%02d.log' % (story, mission))
     entry = {'story': story, 'mission': mission, 'cheats': args.cheats, 'started': time.strftime('%Y-%m-%d %H:%M:%S')}
     rec = Recorder()
@@ -1194,7 +1226,7 @@ def run_mission(args, story, mission, results):
     os.makedirs(os.path.join(out, 'settings'), exist_ok=True)
     extra = ['--frames', '2000000']
     # Joey (story 2) is never offered by NEW GAME (handbook 3.1): his first mission starts through the mission select too
-    jump = (not have_save) and (mission != 0 or story == 2) and args.jump is not None
+    jump = (not have_save) and (mission != 0 or story == 2) and args.jump is not None and not joey
     if jump:
         # mission select (mission-select.md): the game builds the start state of this mission from the earlier missions' scripts
         extra += ['--start-mission', '%s%02d%s' % ('ysj'[story], mission + 1, (',' + args.jump) if args.jump else '')]
@@ -1215,7 +1247,11 @@ def run_mission(args, story, mission, results):
         if not have_save:
             if mission != 0 and not jump:
                 raise RuntimeError('no start save for mission %d in %s' % (mission, snap))
-            if jump:
+            if joey:
+                log('[s%d m%02d] LOAD GAME of a finished story, Joey at the hero select' % (story, mission))
+                boot_joey(p)
+                entry['joey_from'] = args.joey_from
+            elif jump:
                 log('[s%d m%02d] MISSION SELECT (--start-mission)' % (story, mission))
                 p.until(lambda s: s.scene == 1, 'A', every=30, max_frames=40000, what='the Team Make Up menu after the jump')
                 leave_team_menu(p)
@@ -1382,6 +1418,9 @@ def main():
     ap.add_argument('--jump', nargs='?', const='', default=None, metavar='OPTIONS',
                     help='a mission without a start save starts through the mission select (--start-mission, mission-select.md; options '
                          'as there, e.g. "levels=keep,side=0"), is saved at its world map menu, then played from that save')
+    ap.add_argument('--joey-from', default=None, metavar='CARD_DIR',
+                    help='story 2, mission 0: load this card folder (a clear-data save of a finished story) and pick Joey at the hero '
+                         'select the game opens (boot_joey); otherwise --jump starts Joey through the mission select')
     ap.add_argument('--report', action='store_true', help='print the results table of <out> and stop')
     args = ap.parse_args()
     args.out = os.path.abspath(args.out)
