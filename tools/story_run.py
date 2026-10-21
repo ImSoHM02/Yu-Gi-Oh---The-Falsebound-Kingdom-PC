@@ -267,7 +267,8 @@ class MapAI:
         self.defend_sent = {}
         self.defenders = set()
         self.track = {}                  # unit -> (x, z, frame, target) since it last moved
-        self.blocked = set()             # (base, x, z): teams of that base cannot leave toward that point
+        self.closed = set()              # (base, base): hops a team failed to make
+        self.origin = {}                 # unit -> the base it last left
 
     def target(self, s):
         own = ints(s, 'nodeown')
@@ -357,24 +358,21 @@ class MapAI:
                     self.orders[u] = (s.f, pos[lb])
                     self.order_from_base(pos[bb], pos[lb], [k])
                     return
-        # A team ordered out of a base waits (flag 0x20) until the game finds room to put it on the map: the point at the base's edge
-        # toward the destination must not be blocked terrain (fn_80019638: terrain 0x63). Y21's bus terminal is a maze of corridors, and a
-        # straight line to the far goal leaves nowhere; after 600 frames of waiting that destination counts as blocked from this base and
-        # the next candidate (the nearest bases first) is tried, as a player would go base by base.
+        # Routing by the bases. Units walk straight at their target and the game neither finds paths nor lets a team leave a base toward
+        # blocked terrain (fn_80019638: the point at the base's edge toward the target must not be terrain 0x63), so on a map of
+        # corridors (Y21's bus terminal) a straight line to the goal can fail two ways: the team never leaves (it waits with flag 0x20)
+        # or it stops at a wall. Either failure marks the hop (base it left -> base it was sent to) as closed, and every order goes to the
+        # first hop of the shortest open path over the bases (all hops assumed open until one fails), as a player goes base by base.
         flags_of = {i: f for i, f, x, z, b in ours}
         for b, members in bases.items():
             for u in members:
                 o = self.orders.get(u)
                 if o is not None and (flags_of.get(u, 0) & 0x20) and s.f - o[0] > 600:
-                    key = (b, round(o[1][0]), round(o[1][1]))
-                    if key not in self.blocked:
-                        self.blocked.add(key)
-                        if self.verbose:
-                            p.log('  base %d: teams do not leave toward (%.0f, %.0f): trying another way' % (b, o[1][0], o[1][1]))
+                    self.close_hop(b, o[1], pos, 'teams of base %d do not leave' % b)
                     self.orders.pop(u, None)
         base_dest = dest
         for b, members in sorted(bases.items()):
-            dest = self.way_from(b, base_dest, pos, own)
+            dest = self.route(b, base_dest, pos)
             if dest is None:
                 continue
             if dist(pos[b], dest) < 40:
@@ -394,6 +392,7 @@ class MapAI:
                 p.log('  order: tiles %s of base %d (units %s) -> (%.0f, %.0f)' % (send, b, [tiles[k] for k in send], dest[0], dest[1]))
             for k in send:
                 self.orders[tiles[k]] = (s.f, dest)
+                self.origin[tiles[k]] = b
             self.order_from_base(pos[b], dest, send)
             return                       # one order per think: the state has changed
         dest = base_dest
@@ -410,11 +409,8 @@ class MapAI:
             if tr is None or dist((tr[0], tr[1]), (x, z)) > 8 or dist(t, tr[3]) > 8:
                 self.track[i] = (x, z, s.f, t)
             elif s.f - tr[2] > 600 and dist(t, (x, z)) > 60:
-                key = (('u', i), round(t[0]), round(t[1]))
-                if key not in self.blocked:
-                    self.blocked.add(key)
-                    if self.verbose:
-                        p.log('  unit %d stuck at (%.0f, %.0f) on its way to (%.0f, %.0f): trying another way' % (i, x, z, t[0], t[1]))
+                if i in self.origin:
+                    self.close_hop(self.origin[i], t, pos, 'unit %d stuck at (%.0f, %.0f)' % (i, x, z))
                 self.orders.pop(i, None)
                 self.track[i] = (x, z, s.f, t)
         for i, f, x, z, b in ours:
@@ -422,7 +418,7 @@ class MapAI:
                 continue
             if self.only_marshal is not None and (i >= len(marsh) or marsh[i] != self.only_marshal):
                 continue
-            want = self.way_for_unit(i, (x, z), dest, pos)
+            want = self.route(self.origin[i], dest, pos) if i in self.origin else dest
             if want is None:
                 continue
             t = tg[i] if i < len(tg) else (x, z)
@@ -437,31 +433,45 @@ class MapAI:
             self.orders[i] = (p.s.f, dest)
             return
 
-    def is_blocked(self, owner, pt):
-        """A unit's target is a point at the edge of the base it was sent to, not the base's centre: compare within 60 units."""
-        return any(k[0] == owner and abs(k[1] - pt[0]) < 60 and abs(k[2] - pt[1]) < 60 for k in self.blocked)
+    @staticmethod
+    def base_at(pt, pos):
+        """The base at point pt (a unit's target is a point at the base's edge, so within 80 units), or None."""
+        best = min(range(len(pos)), key=lambda k: dist(pos[k], pt)) if pos else None
+        return best if best is not None and dist(pos[best], pt) < 80 else None
 
-    def way_from(self, b, dest, pos, own):
-        """The destination for teams leaving base b: the goal, unless the game would not let them leave toward it (self.blocked);
-        then the nearest base not yet tried (enemy and neutral ones first, then the player's)."""
-        if not self.is_blocked(b, dest):
-            return dest
-        cands = sorted((0 if own[k] != 0 else 1, dist(pos[b], pos[k]), k) for k in range(min(len(pos), len(own))) if k != b)
-        for _, _, k in cands:
-            if not self.is_blocked(b, pos[k]):
-                return pos[k]
-        return None
+    def close_hop(self, frm, pt, pos, why):
+        to = self.base_at(pt, pos)
+        if to is None or (frm, to) in self.closed:
+            return
+        self.closed.add((frm, to))
+        if self.verbose:
+            self.p.log('  %s: hop base %d -> base %d closed' % (why, frm, to))
 
-    def way_for_unit(self, i, here, dest, pos):
-        """Where unit i (out on the map) should walk: the goal, unless it got stuck on the way there; then the base not yet tried that
-        makes the shortest detour (here -> base -> goal)."""
-        if not self.is_blocked(('u', i), dest):
+    def route(self, frm, dest, pos):
+        """The first hop from base frm toward dest over the bases, avoiding closed hops (breadth-first: fewest hops, then the shortest
+        straight lines). dest itself when it is not a base or the direct hop is open; None when nothing is open."""
+        goal = self.base_at(dest, pos)
+        if goal is None or goal == frm:
             return dest
-        cands = sorted((dist(here, q) + dist(q, dest), k) for k, q in enumerate(pos) if dist(here, q) > 60)
-        for _, k in cands:
-            if not self.is_blocked(('u', i), pos[k]):
-                return pos[k]
-        return None
+        if (frm, goal) not in self.closed:
+            return dest
+        n = len(pos)
+        prev = {frm: None}
+        frontier = [frm]
+        while frontier and goal not in prev:
+            nxt = []
+            for a in frontier:
+                for k in sorted(range(n), key=lambda k: dist(pos[a], pos[k])):
+                    if k not in prev and (a, k) not in self.closed:
+                        prev[k] = a
+                        nxt.append(k)
+            frontier = nxt
+        if goal not in prev:
+            return None
+        k = goal
+        while prev[k] != frm:
+            k = prev[k]
+        return pos[k]
 
     def recent(self, unit, dest, f, frames=1500, far=False):
         last = self.orders.get(unit)
