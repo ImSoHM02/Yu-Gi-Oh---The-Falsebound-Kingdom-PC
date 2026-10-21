@@ -3,6 +3,20 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-21: crash at exit when started without `--disc` - FIXED (2026-10-21)
+
+Started with no arguments, the port printed "Cannot open the game disc image" and then aborted in the flight recorder's static
+destructor (`std::thread` still joinable): a crash report and exit status 3 instead of a clean exit. The early return now shuts the
+recorder down, a static guard joins its threads on any other exit, and the message is also shown in a message box when the game was
+started from Explorer (no console). `crash-reports.md`, "Exit paths".
+
+## 2026-10-21: crash at start-up on Vulkan after an AMD driver update (before a restart) - NOT REPRODUCED, environmental
+
+D3D12 device creation failed (`DXGI_ERROR_UNSUPPORTED`), Aurora fell back to Vulkan and a null function pointer was called inside
+Aurora's own start-up (no port code runs there). After the restart Vulkan works (self test, title, mission 1). A player with a broken
+driver for one API can now pick the other: `--gpu-backend vulkan|d3d12|d3d11` or the Graphics tab's "Graphics API" (restart).
+`crash-reports.md`, "Vulkan start-up crash"; `display.md`, "Graphics API".
+
 ## 2026-10-21: story 1 mission 15 (Y15) cannot be held by the scripted player: JAKHUD falls at 08:59:44 - OPEN, needs a console check
 
 Found by `story_run.py` (playability.md, "Story runs"). The whole army starts in base 0 at (1024, 128); at 08:30 the script turns Yami
