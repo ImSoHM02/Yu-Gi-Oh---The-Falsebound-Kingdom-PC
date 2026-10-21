@@ -296,12 +296,12 @@ the repository). Build of this task (the battle flag fix below) for every run ma
   its hit points or less (special kind 2, card effect 0), the damaging special attack, an attack card (categories 5 to 9), the plain attack
   on the enemy with the fewest hit points, guard. A command the game refuses (the phase stays 5) is crossed off for the turn; the target
   choice takes the game's own mask of valid targets (`bat` field 5). The order is the computer player's own (`fn_800BBF48`).
-* **The economy** (`--economy auto`: on when the cheats do not include `invincible`): a team's hit points carry from battle to battle and
+* **The economy** (`--economy on`; off by default, see "Without cheats"): a team's hit points carry from battle to battle and
   come back slowly in a base (handbook 3.5, "Garrison upkeep"), so a player builds a healing facility (EQUIPMENT, facility 4) where the
   army is, heals hurt teams there (HEALING, 1 gold a hit point, also for a beaten monster) and sends a badly hurt team back. The tool
   does all three through the base menu; teams below 60 percent wait to be healed. State line: `hpm0=` (maximum hit points), `mmon=`
   (the sub-menus' monster, side, marks, gold), `nfac=` (each base's facilities).
-* **The hero's team** (`--protect auto`): the marshal whose defeat ends the mission (read from the script: `if_unit_down side=player`
+* **The hero's team** (`--protect on`; off by default): the marshal whose defeat ends the mission (read from the script: `if_unit_down side=player`
   -> a lost block; Yugi, Kaiba, Joey in every mission) stays in its base while another team can go, and goes along when HEALING is at
   hand and it is at 85 percent or more; it comes back at 60 percent.
 * **Joey the game's own way** (`--joey-from <card folder>`): LOAD GAME of a clear-data save of a finished story opens the hero select;

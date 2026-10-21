@@ -1415,10 +1415,10 @@ def main():
     ap.add_argument('--assist', action='append', default=[], metavar='MISSION:BASE[,BASE]',
                     help='play this mission with a script mod that turns off the lose condition of these bases (Y15: --assist 14:1)')
     ap.add_argument('--verbose', action='store_true')
-    ap.add_argument('--protect', choices=('auto', 'on', 'off'), default='auto',
+    ap.add_argument('--protect', choices=('auto', 'on', 'off'), default='off',
                     help='keep the team whose defeat ends the mission (the hero) in its base while another team can go; auto = when '
                          'the cheats do not include invincible')
-    ap.add_argument('--economy', choices=('auto', 'on', 'off'), default='auto',
+    ap.add_argument('--economy', choices=('auto', 'on', 'off'), default='off',
                     help='build a healing facility, heal hurt teams with HEALING and send badly hurt teams back (MapAI.economy_step); '
                          'auto = when the cheats do not include invincible')
     ap.add_argument('--battle', choices=('smart', 'plain'), default='smart',
