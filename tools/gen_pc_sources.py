@@ -134,9 +134,11 @@ for _name, _gc, _host in SOUND_STATE_ROWS:
 # ---------------------------------------------------------------------------
 # src/game/effect.c: the cheats' battle switches (port/src/port_cheats.c, port/docs/cheats.md). Every place where the battle code
 # lowers a monster's hit points asks port_battle_hp_hook what to store. The hook returns its last argument unless a cheat is on:
-#   * five hits (fn_800B6E00, fn_800B6B3C, fn_800B6414, fn_800B5EF8, fn_800B4A40): `ts->stats.hp = EFFECT_MAX0(x);` with the
+#   * five hits (fn_800B6E00, fn_800B6B3C, fn_800B6414, fn_800B5EF8, fn_800B4A40): `ts->stats.hp = EFFECT_MAX0(x);` (or `ts->hp`
+#     where `ts` is the target's MonsterStats*) with the
 #     BattleMonster `tm` of the target in scope; kind 0;
-#   * the damage over time of a status (fn_800B83E4): `as->stats.hp = EFFECT_MAX0(base);`, the BattleMonster is `m`; kind 1;
+#   * the damage over time of a status (fn_800B83E4): `as->stats.hp = EFFECT_MAX0(base);` (or `as->hp`), the BattleMonster is `m`;
+#     kind 1;
 #   * the hit points a skill takes from the user's other monsters (fn_800B44E4, sub effect 5): kind 2.
 # The hook sees the old and the new value, so the defeat logic that follows each store (`if (ts->stats.hp == 0)`) runs on whatever
 # the hook decided. Heals (stores that raise the points) and the forced defeat of a side (fn_800BAA78) are not hooked. A rule counts
@@ -152,13 +154,13 @@ EFFECT_RULES = [
         + "int port_battle_exp_hook(int side, int marshal, int amount);\n",
     ),
     Rule(
-        r"ts->stats\.hp = (EFFECT_MAX0\(\w+\));",
-        r"ts->stats.hp = port_battle_hp_hook(tm, 0, ts->stats.hp, \g<1>);",
+        r"ts->(stats\.)?hp = (EFFECT_MAX0\(\w+\));",
+        r"ts->\g<1>hp = port_battle_hp_hook(tm, 0, ts->\g<1>hp, \g<2>);",
         count=5,
     ),
     Rule(
-        r"as->stats\.hp = (EFFECT_MAX0\(base\));",
-        r"as->stats.hp = port_battle_hp_hook(m, 1, as->stats.hp, \g<1>);",
+        r"as->(stats\.)?hp = (EFFECT_MAX0\(base\));",
+        r"as->\g<1>hp = port_battle_hp_hook(m, 1, as->\g<1>hp, \g<2>);",
     ),
     Rule(
         r"o->stats\.hp = (v & \(\(-v & ~v\) >> 31\));",
