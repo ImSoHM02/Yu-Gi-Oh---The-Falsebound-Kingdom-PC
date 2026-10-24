@@ -163,8 +163,8 @@ EFFECT_RULES = [
         r"as->\g<1>hp = port_battle_hp_hook(m, 1, as->\g<1>hp, \g<2>);",
     ),
     Rule(
-        r"o->stats\.hp = (v & \(\(-v & ~v\) >> 31\));",
-        r"o->stats.hp = port_battle_hp_hook(&sd->monster[x], 2, o->stats.hp, \g<1>);",
+        r"o->(stats\.)?hp = (v & \(\(-v & ~v\) >> 31\));",
+        r"o->\g<1>hp = port_battle_hp_hook(&sd->monster[x], 2, o->\g<1>hp, \g<2>);",
     ),
     # Cheats v2, infinite energy: every store of a BattleMonster's energy (the acting monster's cost of an attack, a special attack, a
     # skill or a flee, its linked allies' cost, and what a hit, a special attack or a skill takes from or gives to a target) asks
