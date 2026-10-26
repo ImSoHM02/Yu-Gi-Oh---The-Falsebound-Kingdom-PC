@@ -48,7 +48,7 @@ periods is forgiven (the same rule as at normal speed).
 ### Why throwing the commands away is safe
 
 A dropped tick must not leave Aurora in a state the next one depends on. What the next tick needs from the GX state is set by the tick
-itself: HSD invalidates its state caches at the end of every pass and of every tick (`fn_800A1A78`, `frame_end_xfb`), so the next draw sets
+itself: HSD invalidates its state caches at the end of every pass and of every tick (`gfx_invalidate_hsd_state`, `frame_end_xfb`), so the next draw sets
 what it uses; textures and models are named by data pointer and version in the stream of the tick that uses them; Aurora's `GXDestroy*`
 calls (the only commands with an effect on later frames besides state) are not used by the game. The frame generation layer already
 relies on the same (a tick whose frame is left out when the display cannot keep up, `port_framegen_present_first` with n = 0).
@@ -69,7 +69,7 @@ The pause and disc-error screens themselves are never fast-forwarded.
 ### Where it does not act
 
 `port_ff_tick_begin(blocked)`: `blocked` is set while the movie player runs (its sound and picture are timed by the host: `lbl_801D1078[0]`
-and `fn_800CB738() >= 0`), on the pause screen (`sys_paused_get`) and on the disc-error screen. The key is then ignored, a group in
+and `movie_get_cur_frame() >= 0`), on the pause screen (`sys_paused_get`) and on the disc-error screen. The key is then ignored, a group in
 progress ends, and the tick is an ordinary one.
 
 ## Sound

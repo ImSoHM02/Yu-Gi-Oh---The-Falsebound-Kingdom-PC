@@ -57,7 +57,7 @@ set it and sends Aurora a corrected one:
 * The game reads its projection back in one place (`camera.c` `cam_get_projection_mtx44`, for the effect modules); `port_GXGetProjectionv`
   returns the matrix as the game set it, not the corrected one.
 * Quads of the 3D passes that cover the 4:3 view (+-8283 wide at the far plane: screen captures and dimming of the battle intro,
-  `effect.c`, `model.c`) are drawn with the uncorrected camera, so they cover the wider view too.
+  `battle.c`, `model.c`) are drawn with the uncorrected camera, so they cover the wider view too.
 
 ### Culling (what would pop at the 4:3 edges)
 
@@ -67,18 +67,18 @@ No frustum culling exists in HSD (`cobj.c`, `jobj.c`, `pobj.c`: none). The game 
 * `model_is_in_view` (`model.c`): bounding sphere of a model slot, used by the queued draw (`model_draw_request`), the shadow code and
   the map. `model_host.c` compiles `model.c` with its only call of `math_world_to_view` redirected to `port_cull_project`
   (`port_widescreen_game.c`), which scales the view-space x by `a`, so the accepted x range grows by 1/a.
-* `fn_8002CD8C` (`unit_80026718.c`): "is this sphere in view", asked by the map scene before it draws a unit's marker
-  (`unit_800060C8.c`, two calls). The CMake file compiles `unit_800060C8.c` with `fn_8002CD8C=port_on_screen_wide`, a copy of the
+* `map_sphere_visible` (`hud.c`): "is this sphere in view", asked by the map scene before it draws a unit's marker
+  (`map.c`, two calls). The CMake file compiles `map.c` with `map_sphere_visible=port_on_screen_wide`, a copy of the
   function with the x limit divided by `a` (keep it in step with the original).
 
 **The map cursor's box (changed 2026-10-11, `mouse.md`).** The map scene confines its pointer to a screen box of +-230 by (-150..50)
-(`unit_800060C8.c` `fn_80016058`, `screen_x`) and scrolls the camera when the pointer reaches the box, so on a widescreen display the pointer never
-went into the extra width. The four limits of `fn_80016058` are now variables of the port on PC (`MAP_PTR_X_MAX` and friends, a small `TARGET_PC` edit, the
+(`map.c` `map_pointer_update`, `screen_x`) and scrolls the camera when the pointer reaches the box, so on a widescreen display the pointer never
+went into the extra width. The four limits of `map_pointer_update` are now variables of the port on PC (`MAP_PTR_X_MAX` and friends, a small `TARGET_PC` edit, the
 GameCube object unchanged byte for byte): the pad's box is the game's own on a 4:3 picture and `230 / a` (306.7 at 16:9) on a wider one, so the stick reaches
 the same share of the wider screen and the camera still scrolls at the box's edge; the mouse moves the pointer anywhere on the visible screen (view-space x
 from -320/a to 320/a), and scrolls the map from an edge band instead of the box (`mouse.md`). `a` is the factor above (`port_display_wide_factor`; the mouse mapping
 computes the same number from the window size). Also not changed: world-to-screen
-projections that place HUD markers and damage numbers (`unit_80026718.c` `fn_8002D188`, `effect.c` `fn_800B2ACC` callers): they compute HUD
+projections that place HUD markers and damage numbers (`hud.c` `map_world_to_screen`, `battle.c` `battle_draw_portrait_cell` callers): they compute HUD
 coordinates with focal length 633, which is exactly the centre mapping below, so a marker stays on its 3D object.
 
 ## The HUD (goal 4)
@@ -140,9 +140,9 @@ fixed; the first is the one that made it constant. A fourth, found later in the 
    six XF parameters, a table of the 16 latest) and `make_interp` in `port_framegen.c` does not interpolate a pair when either side is one of them (the HUD
    steps at 30 Hz by design, `frame-rate.md`). Other orthographic cameras (the battle's shadow cameras, which move each tick) are still interpolated, and since 2026-10-11 so are the texture matrices of the shadow receivers that read what those cameras render (`frame-rate.md`, "Shadows"). After:
    0 and 0 presents with the panels displaced (the 5 left in the second recording are the worm's pink skin in the measured band, shift 0).
-2. **Target markers took an anchor** (at every rate). The battle's target markers (`fn_800B2ACC`, placed with focal length 633 over a monster: the centre
+2. **Target markers took an anchor** (at every rate). The battle's target markers (`battle_draw_portrait_cell`, placed with focal length 633 over a monster: the centre
    mapping of the widened 3D view) were grouped and anchored like windows, so a marker that crossed a third as the camera turned jumped 107 units away from its
-   monster (11 times in one challenge battle). **Fix:** the existing PC hook after the draw (`port_battle_marker_note`, `effect.c` `fn_800B3080`) calls
+   monster (11 times in one challenge battle). **Fix:** the existing PC hook after the draw (`port_battle_marker_note`, `battle.c` `battle_draw_hud`) calls
    `port_hud_track_last_prim` with the marker's box; the deferred prim with exactly that box gets `PortHudPrim.track`, is drawn `track` (the centre mapping, not
    clipped to the 4:3 area) and is kept out of the groups. No decomp file changed. The mouse maps markers with `track` too.
 3. **One-frame merges** (at every rate). In the map's menus a text window that opens or closes grows into its neighbours for one frame; the windows then form
@@ -158,15 +158,15 @@ fixed; the first is the one that made it constant. A fourth, found later in the 
 
 4. **The selection cursor bridged two windows** (at every rate; the map's REPLENISH and HEALING garrison screens; found by the mouse flows, fixed 2026-10-14). The
    garrison screen has a window at the left edge (the base and its tiles, box (-307,-224)-(70,224)) and one at the right (the supply unit's message, (-16,-152)-(304,4)),
-   8 units apart. The tile cursor (`fn_80026D88`) draws two square pieces just outside the selected rectangle, 16 units, or 18 on the frames where the frame counter
+   8 units apart. The tile cursor (`hud_draw_tile_cursor`) draws two square pieces just outside the selected rectangle, 16 units, or 18 on the frames where the frame counter
    modulo 20 is above 12 (7 of every 20; `docs/game-engine.md`, 2.4). The right piece reaches x = -19 at 16 and -17 at 18, and the right window's frame starts at -16: at
    18 it came within the 2 units of touch margin. The two windows became one group of 541 prims, 613 units wide (more than 540: `center`), so for those 7 frames (and one more
    for the frame of patience, which holds a group for one frame only) everything on the screen, windows, text, tiles and the unit's picture, was drawn in the middle and
-   then at the edges again, every 20 frames. `PORT_TRACE_HUD=<frame>-<last>` showed it: the prim lists of two frames differ only in the pieces' boxes (`fn_80026D88`
+   then at the edges again, every 20 frames. `PORT_TRACE_HUD=<frame>-<last>` showed it: the prim lists of two frames differ only in the pieces' boxes (`hud_draw_tile_cursor`
    callers, 16 -> 18 units); `PORT_TRACE_HUD_ANCHOR` showed the merged group. The mouse's hit tests follow the last drawn frame, so a click right after a flip landed on
    the other state's window (the `facility2` flow had to wait for a settled anchor, `settled_at`, which is gone now).
-   **Fix:** the display layer knows which prims are the cursor's. `port/CMakeLists.txt` compiles `unit_80026718.c` with the definition renamed to
-   `port_hud_cursor_orig`, and the one function every caller reaches, `fn_80026D88` in `port_widescreen_game.c`, brackets the original with
+   **Fix:** the display layer knows which prims are the cursor's. `port/CMakeLists.txt` compiles `hud.c` with the definition renamed to
+   `port_hud_cursor_orig`, and the one function every caller reaches, `hud_draw_tile_cursor` in `port_widescreen_game.c`, brackets the original with
    `port_display_hud_cursor_begin/_end`; the prims submitted in between carry `PortHudPrim.cursor` (set in `gxstate_host.c`, `prim_hud_info`). `port_display_hud_assign`
    keeps those boxes out of the touch sweep, then attaches each to the window it overlaps most (the nearest one within the margin when it overlaps none, a group of its own
    when it touches nothing: `attach_cursor`), so a piece never joins two windows, and leaves it out of its window's box (the pulse moved the box's edge by 2 units and the
@@ -188,7 +188,7 @@ menu flow's screenshots are pixel-identical with the build before this work.
 
 Still possible: a group that changes its anchor and back with two or more frames in between (a window that slides across a third and returns) moves twice,
 as the rule says; a HUD item tied to a 3D object other than the target markers (none found in the first mission, the challenge battle or the map) would still
-be grouped. The title's menu entries jump to the edge they slide towards when they cross a third (`fn_800CD2D4`): that is the rule, unchanged.
+be grouped. The title's menu entries jump to the edge they slide towards when they cross a third (`title_draw_image`): that is the rule, unchanged.
 
 ### Deferral and barriers (how the groups are known in time)
 
@@ -198,10 +198,10 @@ that function, or the prim's tag, whichever is more; 0x200 at most) into a batch
 screen. The cached state setters that game code calls between prims (line width, colour and alpha update, depth mode, dither)
 are queued in the batch as commands and replayed in order. Everything else that draws or changes GX state runs
 `port_hud_barrier()` first (`port/include/port_hud_barrier.h`): the GX shims, the 37 traced GX wrappers in `port_gx3d.h`,
-`GXBegin`, display lists, EFB copies, `gfx_begin_frame`, `gfx_end_frame`, `fn_800A1A78`, `gfx_set_2d_state` and the pass boundaries
+`GXBegin`, display lists, EFB copies, `gfx_begin_frame`, `gfx_end_frame`, `gfx_invalidate_hsd_state`, `gfx_set_2d_state` and the pass boundaries
 (`port_loop.c` marks the 3D passes and the HUD pass with `port_display_set_pass`). In the first story mission the whole HUD pass of
 the map and of a battle is one batch (about 550 prims); `PORT_TRACE_HUD_FLUSH=1` prints each batch with what flushed it. The
-line-width setter splitting the batches (map scene, `unit_80026718.c` `fn_8002A048`) was found that way.
+line-width setter splitting the batches (map scene, `hud.c` `hud_draw_trail`) was found that way.
 
 A debug switch, `PORT_DEFER_HUD=1`, defers the HUD pass in every mode. Frames of the first story that are deterministic
 (title, menus, story pictures and dialogue: 12 of the screenshot set) are pixel-identical with and without it. Runs of the game

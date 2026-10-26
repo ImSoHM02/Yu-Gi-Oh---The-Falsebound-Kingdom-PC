@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <game/map.h>
+#include <game/map_types.h>
 
 #include "script_layout.h"
 

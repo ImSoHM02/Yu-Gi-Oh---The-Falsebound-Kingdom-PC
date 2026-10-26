@@ -6,7 +6,7 @@
 
 #include <dolphin/types.h>
 
-/* Called by fn_80016058 (src/game/unit_800060C8.c) under TARGET_PC; the decomp file declares them itself. */
+/* Called by map_pointer_update (src/game/map.c) under TARGET_PC; the decomp file declares them itself. */
 extern f32 g_port_map_x_max, g_port_map_x_min, g_port_map_y_max, g_port_map_y_min;
 void port_map_pointer_begin(void);
 int port_map_mouse_pointer(f32* screen_x, f32* screen_y, f32* prev_x, f32* prev_y);
@@ -30,7 +30,7 @@ typedef struct PortUiResult {
     unsigned right_bits; /* the right click presses these buttons instead of B (the map's unit list is left with Z) */
 } PortUiResult;
 
-/* Called by the draw code under TARGET_PC (src/game/unit_800A9AB8.c fn_800AA4FC, src/game/effect.c fn_800B3080); the decomp files declare them
+/* Called by the draw code under TARGET_PC (src/game/ui.c ui_text_block_draw, src/game/battle.c battle_draw_hud); the decomp files declare them
    themselves. Row `slot` of page k of a dialog text block, laid out at (x, y) (screen units) w wide with this icon and alpha; the target marker
    of a battle monster at prim units (x, y). The mouse takes the ones noted while a frame is drawn at the next tick. */
 struct TextBlock;

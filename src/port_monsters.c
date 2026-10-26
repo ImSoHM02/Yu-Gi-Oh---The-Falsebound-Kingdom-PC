@@ -14,13 +14,13 @@
 #include "port_text.h"
 
 /* The writable tables (port_data_tables.c): MONSTER_CAP definitions and MONSTER_CAP + 1 card numbers on PC. */
-extern MonsterDef lbl_80175540[MONSTER_CAP];
-extern u16 lbl_80179092[MONSTER_CAP + 1];
+extern MonsterDef monster_defs[MONSTER_CAP];
+extern u16 monster_card_numbers[MONSTER_CAP + 1];
 
 /* save.c, card_data.c (card_data.h declares the tables const; this unit writes them, as port_data_tables.c does) */
-int fn_800D40E4(SaveCtx* ctx);
-const MonsterDef* fn_800A58D4(int id);
-int fn_800A66F4(int level, const MonsterDef* def, MonsterRoster* roster);
+int save_checksum(SaveCtx* ctx);
+const MonsterDef* monster_def_get(int id);
+int roster_init_from_def(int level, const MonsterDef* def, MonsterRoster* roster);
 
 /* Retail ids: 0..0xB0 roster monsters, 0xB1..0xBA model-only entries; the rest is set when a mod defines a monster. */
 u8 port_mon_flags[0x100] = {
@@ -204,8 +204,8 @@ void port_monsters_reset(void)
     }
     for (id = PORT_NEWMON_FIRST; id <= PORT_NEWMON_LAST; id++) {
         port_mon_flags[id] = 0;
-        memset(&lbl_80175540[id], 0, sizeof(MonsterDef));
-        lbl_80179092[id] = 9999;
+        memset(&monster_defs[id], 0, sizeof(MonsterDef));
+        monster_card_numbers[id] = 9999;
     }
     port_mon_flags[MONSTER_NONE] = 0;
 }
@@ -270,8 +270,8 @@ int port_monsters_define(const char* key, int donor, int want_id, const char* mo
     m->donor = donor;
     g_count++;
     /* the donor's definition, card number (so its model and picture) and texts; the mod's entries change them afterwards */
-    lbl_80175540[id] = lbl_80175540[donor];
-    lbl_80179092[id] = lbl_80179092[donor];
+    monster_defs[id] = monster_defs[donor];
+    monster_card_numbers[id] = monster_card_numbers[donor];
     for (w = 0; w < PORT_NEWMON_TEXTS; w++) {
         port_text_alias(port_monsters_text_msg(id, w), port_mon_retail_msg(donor, w));
     }
@@ -308,7 +308,7 @@ int port_monsters_count(void)
 void port_monsters_set_card(int id, int card)
 {
     if (mon(id) != NULL) {
-        lbl_80179092[id] = (u16)card;
+        monster_card_numbers[id] = (u16)card;
     }
 }
 
@@ -355,19 +355,19 @@ void port_monsters_log(void)
             int id = PORT_NEWMON_FIRST + i;
 
             printf("[mods] new monster %d (0x%02X) \"%s\" from \"%s\": donor %d, card number %u, hp %u atk %u def %u%s%s\n", id, id, m->key, m->mod,
-                   m->donor, (unsigned)lbl_80179092[id], (unsigned)lbl_80175540[id].base_hp, (unsigned)lbl_80175540[id].base_atk,
-                   (unsigned)lbl_80175540[id].base_def, m->model_own ? ", own model" : "", m->picture_own ? ", own picture" : "");
+                   m->donor, (unsigned)monster_card_numbers[id], (unsigned)monster_defs[id].base_hp, (unsigned)monster_defs[id].base_atk,
+                   (unsigned)monster_defs[id].base_def, m->model_own ? ", own model" : "", m->picture_own ? ", own picture" : "");
         }
     }
 }
 
 /* ---- the live game data -------------------------------------------------------------------------------------------- */
 
-extern GameData lbl_801BCA80;
+extern GameData g_game;
 
 int port_monsters_sanitize_game(void)
 {
-    GameData* g = &lbl_801BCA80;
+    GameData* g = &g_game;
     int f, k, n = 0;
 
     for (f = 0; f < MARSHAL_SLOTS; f++) {
@@ -399,7 +399,7 @@ int port_monsters_sanitize_game(void)
 /* ---- saves (src/game/save.c, PC save version 2) --------------------------------------------------------------------- */
 
 /*
- * The saved payload is the head of GameData up to player.slot (fn_800A520C), in the PC build's own layout: the roster has a
+ * The saved payload is the head of GameData up to player.slot (game_get_save_payload), in the PC build's own layout: the roster has a
  * record for every id up to ROSTER_CAP and player.mon_key holds the key hash of the new monster at each id. Version 1 files
  * (PC builds before stage 3) have the console's roster of ROSTER_COUNT records, no key table, and 0xBB as the empty formation
  * slot; their checksum covers V1_SIZE bytes.
@@ -492,7 +492,7 @@ static void remap_new_monsters(u8* data, int from_v1)
         if (from >= 0) {
             memcpy(rec_at(data, id), &recs[from], sizeof(MonsterRoster));
         } else if (g_mon[i].defined) {
-            fn_800A66F4(1, fn_800A58D4(id), (MonsterRoster*)rec_at(data, id));
+            roster_init_from_def(1, monster_def_get(id), (MonsterRoster*)rec_at(data, id));
             fresh++;
         } else {
             memset(rec_at(data, id), 0, sizeof(MonsterRoster));
@@ -553,7 +553,7 @@ int port_save_image_in(SaveCtx* ctx, u8* header, u8* data)
         int ok;
 
         ctx->data_size = V1_SIZE;
-        ok = fn_800D40E4(ctx);
+        ok = save_checksum(ctx);
         ctx->data_size = keep;
         if (!ok) {
             return 0;
@@ -564,7 +564,7 @@ int port_save_image_in(SaveCtx* ctx, u8* header, u8* data)
         printf("[save] a version 1 save (an earlier PC build) was converted to version %d\n", SAVEFILE_VERSION);
         return 1;
     }
-    if (!fn_800D40E4(ctx)) {
+    if (!save_checksum(ctx)) {
         return 0;
     }
     if (h->version == SAVEFILE_VERSION) {

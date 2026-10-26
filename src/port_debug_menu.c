@@ -13,9 +13,9 @@
 
 #include <game/game.h>
 #include <game/pad.h>
-#include <game/unit_800CFFBC.h>
+#include <game/event.h>
 #include <game/unit_8009C110.h>
-#include <game/unit_80094AD8.h>
+#include <game/fade.h>
 #include <sysdolphin/baselib/controller.h>
 
 #include "port_dol_data.h"
@@ -86,7 +86,7 @@ static int quiet(void)
     if (fade_is_active(1) != 0 || sys_save_busy() != 0 || sys_paused_get() != 0 || sys_disc_error_get() != 0) {
         return 0;
     }
-    return fn_800D02FC() == 0;
+    return evt_is_running() == 0;
 }
 
 int port_debug_menu_scene(void)

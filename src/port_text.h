@@ -1,14 +1,14 @@
 /*
  * The text bank of the game with text overrides (port/src/text_host.c; data mods, port/docs/mods.md "Stage 2").
  *
- * The game's messages are runs of 16-bit glyph codes in two tables the DOL extractor generates (lbl_800ECAA0: where each
- * message starts, lbl_800F157C: the codes). text_host.c builds src/game/text.c with both names redirected to writable copies
- * of those tables, so the game's own message decoder (fn_800911B8, and the reference nodes inside messages) reads the copies.
+ * The game's messages are runs of 16-bit glyph codes in two tables the DOL extractor generates (text_msg_index: where each
+ * message starts, text_bank: the codes). text_host.c builds src/game/text.c with both names redirected to writable copies
+ * of those tables, so the game's own message decoder (text_get_message, and the reference nodes inside messages) reads the copies.
  * Overriding message N appends a new run of glyph codes to the copy of the blob and points entry N at it; nothing else moves,
  * so every reader (menus, battle texts, messages that quote another message) sees the new text.
  *
  * A text is plain ASCII (letters, digits, punctuation, space) and "\n" for a line break; the glyph codes are made by the game's
- * own printf-to-glyph converter (fn_80090D1C), so a text looks like the game's own ASCII text. Anything else is refused at
+ * own printf-to-glyph converter (text_format_codes), so a text looks like the game's own ASCII text. Anything else is refused at
  * scan time. A message can also be given as raw glyph codes (an array), for characters the converter does not produce.
  */
 #ifndef PORT_TEXT_H
@@ -56,7 +56,7 @@ int port_text_decode(int msg, char* out, size_t out_size, int* plain);
  * Loading the output as a mod changes no message. Returns the number of messages written. */
 int port_text_dump(FILE* f);
 
-/* The glyph codes the game would draw for message `msg`, as fn_800911B8 expands them. Returns the count. */
+/* The glyph codes the game would draw for message `msg`, as text_get_message expands them. Returns the count. */
 int port_text_codes(int msg, uint16_t* out, int max);
 
 #ifdef __cplusplus

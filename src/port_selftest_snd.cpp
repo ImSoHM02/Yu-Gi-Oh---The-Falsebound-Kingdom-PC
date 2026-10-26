@@ -19,7 +19,7 @@ extern "C" {
 extern "C" {
 #include <game/sound_if.h>
 #include <sound/driver.h>
-int fn_800DC138(int lo, int hi); /* sound/unit_800DAF34.cpp: random number in [lo, hi] */
+int sd_rand_range(int lo, int hi); /* sound/sd_master.cpp: random number in [lo, hi] */
 BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio);
 }
 
@@ -38,7 +38,7 @@ void check(int ok, const char* what)
     }
 }
 
-/* A voice as fn_800E115C sets it up: ADPCM at `ratio` (16.16, 1.0 = 32 kHz), addresses in nibbles. */
+/* A voice as sd_play_voice sets it up: ADPCM at `ratio` (16.16, 1.0 = 32 kHz), addresses in nibbles. */
 void start_voice(AXVPB* vp, u32 cur, u32 end, u32 loop, u16 loop_flag, u32 ratio, u16 volume)
 {
     vp->pb.addr.loopFlag = loop_flag;
@@ -442,7 +442,7 @@ void test_battle_banks()
 
 /* Shut the driver down while sounds play (the title jingle's two streams from test_driver and a one-shot), then start it
  * again and wait until it is ready: the shutdown has to return (its wait loop needs AX frames to free fading voices) and
- * a second AXInit / fn_800E2790 has to work. */
+ * a second AXInit / sd_init has to work. */
 void test_shutdown_restart()
 {
     int steps = 0;
@@ -457,7 +457,7 @@ void test_shutdown_restart()
     printf("[selftest] before the shutdown: %u voices running of %u acquired\n", port_ax_running_voices(), port_ax_acquired_voices());
     check(port_ax_running_voices() >= 3, "sounds are playing before the shutdown (two jingle streams and a one-shot)");
     frames_before = port_ax_frame_count();
-    snd_shutdown(); /* the game's shutdown of the sound interface: fn_800DD3A0 inside */
+    snd_shutdown(); /* the game's shutdown of the sound interface: sd_shutdown inside */
     printf("[selftest] shutdown took %u AX frames\n", port_ax_frame_count() - frames_before);
     check(!snd_if.active && port_ax_frame_count() > frames_before, "the driver shutdown returns, and it ran AX frames to free the fading voices");
     check(port_ax_acquired_voices() == 0, "AXQuit released every voice");
@@ -474,7 +474,7 @@ void test_shutdown_restart()
         steps++;
     }
     printf("[selftest] sound interface ready again after %d AX frames (pending completions %u, headers read %d, loaded %d, callback %p)\n", steps,
-           (unsigned)port_snd_pending_completions(), fn_800E2758(), snd_if.loaded, (void*)port_ax_get_callback());
+           (unsigned)port_snd_pending_completions(), sd_headers_ready(), snd_if.loaded, (void*)port_ax_get_callback());
     check(snd_if.active && snd_if.loaded && snd_if.ready, "a driver started a second time loads its common bank and becomes ready");
     snd_play_in_group(0, 0);
     for (int i = 0; i < 10; i++) {
@@ -811,16 +811,16 @@ void test_dsp_timing_equivalence()
           "the timing-only path and the audio path move 400 random voices (ADPCM, PCM16, PCM8, loops, ratios 0.06 to 4, ramps) identically, frame by frame");
 }
 
-/* The driver's random range (fn_800DC138, sound/unit_800DAF34.cpp) takes the remainder of the next random number by
+/* The driver's random range (sd_rand_range, sound/sd_master.cpp) takes the remainder of the next random number by
  * (hi - lo) + 1, which is zero for hi = lo - 1. On the console the Gekko's divw does not trap there (the remainder is the
  * dividend, so the result is lo + the raw number); the PC build goes through GAME_MOD (include/game/gdiv.h, port_selftest_div.c)
  * and must return the same instead of crashing. */
 void test_random_range()
 {
-    int a = fn_800DC138(5, 4);       /* divisor 0 */
-    int b = fn_800DC138(0, 9);       /* ordinary range */
-    int c = fn_800DC138(7, 7);       /* divisor 1 */
-    int d = fn_800DC138(-4, -5);     /* divisor 0, negative low end */
+    int a = sd_rand_range(5, 4);       /* divisor 0 */
+    int b = sd_rand_range(0, 9);       /* ordinary range */
+    int c = sd_rand_range(7, 7);       /* divisor 1 */
+    int d = sd_rand_range(-4, -5);     /* divisor 0, negative low end */
     check(a >= 5 && a <= 5 + 0x7FFF, "the driver's random range with hi = lo - 1 (divisor 0): lo + the raw number, no trap");
     check(b >= 0 && b <= 9 && c == 7, "and ordinary ranges still stay inside [lo, hi]");
     check(d >= -4 && d <= -4 + 0x7FFF, "a zero divisor with a negative low end");

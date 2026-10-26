@@ -17,11 +17,11 @@ select, so in the original Joey is reachable only through LOAD GAME of a save wh
 
 | In the Story section | What it does | Lasts |
 |---|---|---|
-| **Offer all three heroes at the hero select** | while the title's hero select (state 14) is up, bits 1 and 2 of `story_clear` are raised through the game's own setter `fn_800A6D08`, so the game's own code lists Joey; the tick after the screen is left (picked or backed out) the value it had is put back. NEW GAME's pick then clears `GameData` as always (`fn_800A8428`), so the new game is a **first playthrough** of the hero you pick; a pick after LOAD GAME keeps the save's own bits | this run (the switch); nothing is saved |
-| **Cleared stories in this game: Yugi / Seto / Joey** | writes `story_clear` the way a story's ending does (`fn_800A6D08`). On the title, the world map or Team Make Up | saved with the game |
+| **Offer all three heroes at the hero select** | while the title's hero select (state 14) is up, bits 1 and 2 of `story_clear` are raised through the game's own setter `game_set_story_clear`, so the game's own code lists Joey; the tick after the screen is left (picked or backed out) the value it had is put back. NEW GAME's pick then clears `GameData` as always (`game_data_init`), so the new game is a **first playthrough** of the hero you pick; a pick after LOAD GAME keeps the save's own bits | this run (the switch); nothing is saved |
+| **Cleared stories in this game: Yugi / Seto / Joey** | writes `story_clear` the way a story's ending does (`game_set_story_clear`). On the title, the world map or Team Make Up | saved with the game |
 
-Cleared stories are not only an unlock: each set bit adds 30 levels to every enemy army (`fn_800A7B1C`) and to a further hero's start
-monsters (`fn_800A8280`), the missions take their "later playthrough" branches (opcode 63: stronger scripted squads, the super bosses of
+Cleared stories are not only an unlock: each set bit adds 30 levels to every enemy army (`mission_setup_enemy`) and to a further hero's start
+monsters (`game_next_hero_setup`), the missions take their "later playthrough" branches (opcode 63: stronger scripted squads, the super bosses of
 `Y22` and `S21`), bits 1 and 2 offer Joey after LOAD GAME and bit 4 offers CHALLENGE after LOAD GAME. The tooltip says so.
 
 ## Starting a mission
@@ -31,7 +31,7 @@ Pick the story, the mission (listed with its first win condition, from the scrip
 | Option | Default | Meaning |
 |---|---|---|
 | Playthrough | Automatic | Automatic = no story cleared for Yugi and Seto, Yugi and Seto cleared for Joey (how the game reaches Joey). "First playthrough" = none. "The other stories cleared" = the other two bits |
-| Army level | Match the mission's enemies | raise every monster and marshal you have to the average level of the mission's enemy monsters (with the +30 per cleared story), through the game's own level-up (`fn_800A5460` + `fn_800A63AC` / `fn_800A5A08`, as the level cheats). "As the story gives them" keeps the levels the start units and gifts give; "Fixed level" asks for one. Never lowers a level |
+| Army level | Match the mission's enemies | raise every monster and marshal you have to the average level of the mission's enemy monsters (with the +30 per cleared story), through the game's own level-up (`level_to_exp` + `roster_grow` / `marshal_grow`, as the level cheats). "As the story gives them" keeps the levels the start units and gifts give; "Fixed level" asks for one. Never lowers a level |
 | Give the skipped missions' rewards | on | each skipped mission's prize money and its three reward skill cards (as opcode 39 pays them) |
 | Give the monsters of the skipped missions' side events | on | see "How the state is built" |
 
@@ -57,9 +57,9 @@ taken as a side event, a loss or the victory). The log gets one line per jump:
 
 `port_ms_build` (all through the game's own routines on the game's own data):
 
-1. **A new game of the story, the title's way.** First playthrough: NEW GAME's `fn_800A8428`, the story (`fn_800A71EC`), start unit 0
-   (`fn_800A7DD8(0)`), exactly title state 18. With cleared stories: the bits, the story, the further-hero set-up of a loaded save
-   (`fn_800A8280`), start unit 0, the LOAD GAME path of state 18.
+1. **A new game of the story, the title's way.** First playthrough: NEW GAME's `game_data_init`, the story (`game_set_story`), start unit 0
+   (`start_unit_give(0)`), exactly title state 18. With cleared stories: the bits, the story, the further-hero set-up of a loaded save
+   (`game_next_hero_setup`), start unit 0, the LOAD GAME path of state 18.
 2. **Every earlier mission's script, run on paper.** Each script is read from the disc (a mod's replacement included) and converted like
    the game's loader does (`port_file_convert`). A walker follows it the way the two interpreters do:
    - the hub part from command 0 to the skip in mode 2 (no conditions there),
@@ -70,16 +70,16 @@ taken as a side event, a loss or the victory). The log gets one line per jump:
      is won. A block that ends in "end mission, lost" is left out with everything it gave or took (y07's loss block takes Joey and Mai
      away again). The victory is searched after the side events, because some victories depend on them (Y13 is won only when Mai's team
      met Joey: flag 1 = 2).
-   - What the walk applies: opcode 35 (a monster at its level, owned and seen: `fn_800A66F4` + `fn_800A7770`; a skill card,
-     `fn_800A6EBC`; a start unit, `fn_800A7DD8`), opcode 36 (a marshal locked and undeployed; a monster out of every formation and not
-     owned), opcode 42 (the map interpreter's `fn_800A7DD8` of a formation: Seto's S04 brings Pegasus that way). A monster gift of a
+   - What the walk applies: opcode 35 (a monster at its level, owned and seen: `roster_init_from_def` + `monster_set_owned`; a skill card,
+     `skill_card_add`; a start unit, `start_unit_give`), opcode 36 (a marshal locked and undeployed; a monster out of every formation and not
+     owned), opcode 42 (the map interpreter's `start_unit_give` of a formation: Seto's S04 brings Pegasus that way). A monster gift of a
      monster owned at that point is skipped (the scripts guard every gift with opcode 59; a repeat would reset its level).
    - With rewards on: the prize (node record 7's last byte x 10) and the three reward cards.
-3. **The chosen mission.** `fn_800A715C(mission)`, runtime flags 0 (what a won mission leaves), the gold, every marshal undeployed, then
-   the mission's required units (`MissionDef.unk4`) that are unlocked deployed in mask order (`fn_800A7228`), as the debug menu's
-   WORLD-MAP row does. The debug row also unlocks a required unit that is not unlocked (`fn_800A7DD8`); the replay never needs that on
+3. **The chosen mission.** `game_set_mission(mission)`, runtime flags 0 (what a won mission leaves), the gold, every marshal undeployed, then
+   the mission's required units (`MissionDef.required`) that are unlocked deployed in mask order (`marshal_set_army_slot`), as the debug menu's
+   WORLD-MAP row does. The debug row also unlocks a required unit that is not unlocked (`start_unit_give`); the replay never needs that on
    the retail disc (0 of 53 missions: the units the mission's own briefing gives are accounted for), but a mod's script could.
-4. **Levels** (optional), then the skill cards sorted (`fn_800A6E80`). The monsters the chosen mission's own briefing gives are raised
+4. **Levels** (optional), then the skill cards sorted (`skill_cards_sort`). The monsters the chosen mission's own briefing gives are raised
    too: the port raises again once the briefing reached its skip (GameData flag 8), before Team Make Up opens.
 
 ### What is approximate
@@ -93,7 +93,7 @@ taken as a side event, a loss or the victory). The log gets one line per jump:
 | Equipped skills, formations | what the player arranged | the start units' formations and whatever the gifts and removals leave; Team Make Up opens at once, as at the start of every mission |
 | A later playthrough's roster | everything the earlier stories left (the further-hero set-up keeps the roster) | a fresh roster plus the hero's start monsters at +30 per cleared story |
 | Seen-only monsters (met in battle, not owned) | from play | none |
-| The ranking (`GameData.ranking`) | from play | left as it was (NEW GAME's `fn_800A8428` does not clear it either) |
+| The ranking (`GameData.ranking`) | from play | left as it was (NEW GAME's `game_data_init` does not clear it either) |
 
 Survey of the retail disc (self test, `[missionsel] survey` lines): all 53 missions build; every replayed script reaches a victory block
 (0 without one), no required unit needs the debug rule, and the marshal counts equal those of the scripted story run of 2026-10-21 at

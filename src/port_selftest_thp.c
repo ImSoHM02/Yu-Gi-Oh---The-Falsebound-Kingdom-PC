@@ -289,16 +289,16 @@ static void test_player(void)
     if (lbl_801D1078[0] != 0) {
         /* game_init entered the title scene, which brought a player up for its opening movie (and opened nothing yet): shut it down
          * first, as fn_800CBFC0 does when the scene ends. Bringing a player up twice would chain its callback to itself. */
-        fn_800CC794();
+        movie_shutdown();
     }
-    check(fn_800CCD4C(mode) == 1 && lbl_801D1078[0] == 1,
-          "THP player: fn_800CCD4C brings the player up (AIRegisterDMACallback returns the sound driver's callback in mode 1)");
-    check(fn_800CC74C(0, 0) == 1, "THP player: fn_800CC74C opens the opening movie");
+    check(movie_init(mode) == 1 && lbl_801D1078[0] == 1,
+          "THP player: movie_init brings the player up (AIRegisterDMACallback returns the sound driver's callback in mode 1)");
+    check(movie_open(0, 0) == 1, "THP player: movie_open opens the opening movie");
     check(st->stage == MOVIE_STAGE_OPEN, "THP player: stage 2 (open) before anything ran");
     port_dvd_pump();
     check(st->stage == MOVIE_STAGE_PLAYING && !st->error,
           "THP player: one loader pass runs the thread through the header, the component table, the infos and the first 20 frames to the playing state");
-    check(fn_800CB6F4() == 1024 && st->video.width == 640 && st->video.height == 480 && st->has_audio, "THP player: 1,024 frames, 640 x 480, with audio");
+    check(movie_get_frame_count() == 1024 && st->video.width == 640 && st->video.height == 480 && st->has_audio, "THP player: 1,024 frames, 640 x 480, with audio");
     ax_before = port_ax_frame_count();
 
     /* Play 9.6 s of the movie: per game tick one frame and 6 or 7 AI ticks (the retrace accumulator of snd_ax.cpp). Collect what the
@@ -310,11 +310,11 @@ static void test_player(void)
         for (i = 0; i < 288 && !st->error; i++) {
             int n;
 
-            if (fn_800CB8A4()) {
+            if (movie_update()) {
                 decoded++;
             }
-            if (!audio_on && fn_800CB738() > 0) {
-                fn_800CBBD8(1); /* the title does this when the movie is past frame 0 */
+            if (!audio_on && movie_get_cur_frame() > 0) {
+                movie_set_audio_on(1); /* the title does this when the movie is past frame 0 */
                 audio_on = 1;
             }
             acc += PORT_AX_FRAMES_PER_SEC * 2; /* two retraces per game frame */
@@ -397,11 +397,11 @@ static void test_player(void)
     }
 
     /* Pause, stop, shut down: the AI goes back to the sound driver alone. */
-    check(fn_800CBC88(1) == 1 && st->paused, "THP player: fn_800CBC88 pauses");
-    check(fn_800CB8A4() == 0, "THP player: a paused player decodes nothing");
-    check(fn_800CBC88(0) == 1 && !st->paused, "THP player: and resumes");
-    check(fn_800CBD9C() == 1 && st->stage == MOVIE_STAGE_STOPPED, "THP player: fn_800CBD9C stops (stage 1)");
-    check(fn_800CC794() == 1 && lbl_801D1078[0] == 0, "THP player: fn_800CC794 shuts the player down");
+    check(movie_set_paused(1) == 1 && st->paused, "THP player: movie_set_paused pauses");
+    check(movie_update() == 0, "THP player: a paused player decodes nothing");
+    check(movie_set_paused(0) == 1 && !st->paused, "THP player: and resumes");
+    check(movie_stop() == 1 && st->stage == MOVIE_STAGE_STOPPED, "THP player: movie_stop stops (stage 1)");
+    check(movie_shutdown() == 1 && lbl_801D1078[0] == 0, "THP player: movie_shutdown shuts the player down");
     ax_before = port_ax_frame_count();
     for (i = 0; i < 20; i++) {
         port_ai_tick();

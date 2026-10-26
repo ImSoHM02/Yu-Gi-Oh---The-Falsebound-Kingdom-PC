@@ -56,7 +56,7 @@ a normal start still goes to the title.
 
 ### Decomp edit
 
-`src/game/unit_80026718.c` `fn_8002B758` (one `#ifdef TARGET_PC` block; the GameCube line is unchanged, `main.dol: OK`,
+`src/game/hud.c` `map_script_fetch` (one `#ifdef TARGET_PC` block; the GameCube line is unchanged, `main.dol: OK`,
 `233 files OK`, `equiv_check` 115 WARN as before, `behav_check` 0 HIT): the map script's command pointer is
 `script + 0x130 + pc * 16` with a `u32 pc`. Without `dbg.lsc` the start callback sets `pc = (0 - 0x130) / 16 - 3`, a "negative"
 index: the console's 32-bit address arithmetic wraps to `script - 0x30`, but on x64 the product is a 64-bit offset of about 64 GB

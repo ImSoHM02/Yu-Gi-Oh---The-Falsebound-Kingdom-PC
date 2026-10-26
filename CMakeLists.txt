@@ -56,23 +56,23 @@ file(GLOB GAME_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/game/*.c")
 file(GLOB HSD_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/sysdolphin/baselib/*.c")
 
 # math.c and debug.c use CodeWarrior inline asm / MSL internals; the generator
-# writes patched copies (rules in tools/gen_pc_sources.py, no decomp edits). effect.c gets the cheats' battle hooks (the eight
+# writes patched copies (rules in tools/gen_pc_sources.py, no decomp edits). battle.c gets the cheats' battle hooks (the eight
 # places where it lowers a monster's hit points, every store of a monster's energy, the two places that add experience) and
-# unit_800060C8.c the cheats' map hooks (the clock tick, the movement step) (port/docs/cheats.md).
+# map.c the cheats' map hooks (the clock tick, the movement step) (port/docs/cheats.md).
 set(GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
-set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/effect.c" "${GEN_DIR}/src/game/unit_800060C8.c"
+set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/battle.c" "${GEN_DIR}/src/game/map.c"
             "${GEN_DIR}/src/sysdolphin/baselib/debug.c" "${GEN_DIR}/include/sound/driver_state.h")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_command(
   OUTPUT ${GEN_OUT}
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py" "${GEN_DIR}"
-  DEPENDS "${DECOMP_ROOT}/src/game/math.c" "${DECOMP_ROOT}/src/game/effect.c" "${DECOMP_ROOT}/src/game/unit_800060C8.c"
+  DEPENDS "${DECOMP_ROOT}/src/game/math.c" "${DECOMP_ROOT}/src/game/battle.c" "${DECOMP_ROOT}/src/game/map.c"
           "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
           "${DECOMP_ROOT}/include/sound/driver_state.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py"
-  COMMENT "Generating PC copies of math.c, effect.c, unit_800060C8.c, debug.c and the sound driver state header")
+  COMMENT "Generating PC copies of math.c, battle.c, map.c, debug.c and the sound driver state header")
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/effect\\.c$")
-list(FILTER GAME_SRC EXCLUDE REGEX "/unit_800060C8\\.c$")
+list(FILTER GAME_SRC EXCLUDE REGEX "/map\\.c$")
 list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
 # Units the port replaces (see port_runtime below): dvd_host.c includes the decomp's dvd_file.c itself with
 # its one asynchronous SDK call redirected, asset_host.c includes asset_path.c with two calls redirected so that
@@ -108,8 +108,8 @@ else ()
     -Wno-implicit-function-declaration)
 endif ()
 
-add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/effect.c"
-  "${GEN_DIR}/src/game/unit_800060C8.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
+add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/battle.c"
+  "${GEN_DIR}/src/game/map.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
 set_target_properties(decomp_game PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_link_libraries(decomp_game PUBLIC decomp_env)
 # main.c is `void main(void)` with the frame loop inside; the port supplies its own
@@ -119,12 +119,12 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_
 set_source_files_properties("${DECOMP_ROOT}/src/game/pad.c" PROPERTIES COMPILE_DEFINITIONS "PADClamp=port_PADClamp_one")
 # HSD's pad read goes through port_PADRead (port/src/port_input.c): no START while Alt is held (Alt+Enter is the fullscreen toggle).
 set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/controller.c" PROPERTIES COMPILE_DEFINITIONS "PADRead=port_PADRead")
-# The map scene asks fn_8002CD8C whether a unit is in view before it draws its marker; the test knows only the 4:3 picture.
+# The map scene asks map_sphere_visible whether a unit is in view before it draws its marker; the test knows only the 4:3 picture.
 # The redirected version (port/src/port_widescreen_game.c) widens its x limit on a widescreen display.
-set_source_files_properties("${GEN_DIR}/src/game/unit_800060C8.c" PROPERTIES COMPILE_DEFINITIONS "fn_8002CD8C=port_on_screen_wide")
-# The selection cursor (fn_80026D88) is drawn by the wrapper in port/src/port_widescreen_game.c, which tells the display layer that the
+set_source_files_properties("${GEN_DIR}/src/game/map.c" PROPERTIES COMPILE_DEFINITIONS "map_sphere_visible=port_on_screen_wide")
+# The selection cursor (hud_draw_tile_cursor) is drawn by the wrapper in port/src/port_widescreen_game.c, which tells the display layer that the
 # prims it submits are the cursor's (they must not join two HUD windows into one group; port/docs/display.md, "Anchor changes").
-set_source_files_properties("${DECOMP_ROOT}/src/game/unit_80026718.c" PROPERTIES COMPILE_DEFINITIONS "fn_80026D88=port_hud_cursor_orig")
+set_source_files_properties("${DECOMP_ROOT}/src/game/hud.c" PROPERTIES COMPILE_DEFINITIONS "hud_draw_tile_cursor=port_hud_cursor_orig")
 # tobj.c asks for the inverse of the current camera's view only when it builds a shadow receiver's texture matrix (TEX_COORD_SHADOW).
 # The redirected version (port/src/port_shadow_gx.c) marks the load that follows as a shadow matrix, which frame generation interpolates
 # with the shadow pass (port/docs/frame-rate.md, "Shadows").
@@ -139,16 +139,16 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/sys_init.c" PROPERTIES COMP
 # (src/port_data_tables.c), so data mods can change them and the game code needs no edit: the definitions in card_tables.c are
 # renamed here to port_rom_*, and nothing else in the decomp refers to those names.
 set_source_files_properties("${DECOMP_ROOT}/src/game/card_tables.c" PROPERTIES COMPILE_DEFINITIONS
-  "lbl_8015B230=port_rom_arenas;lbl_80167170=port_rom_stages;lbl_80175540=port_rom_monsters;lbl_80177F9E=port_rom_marshals;lbl_801781D8=port_rom_exp;lbl_801782A0=port_rom_growth;lbl_80178750=port_rom_marshal_growth;lbl_8017876E=port_rom_affinity;lbl_801788B8=port_rom_affinity_thresholds;lbl_801788BE=port_rom_skills;lbl_80178C14=port_rom_skill_names;lbl_80179092=port_rom_card_numbers")
+  "arena_defs=port_rom_arenas;stage_table=port_rom_stages;monster_defs=port_rom_monsters;marshal_defs=port_rom_marshals;exp_table=port_rom_exp;monster_growth=port_rom_growth;marshal_growth=port_rom_marshal_growth;affinity_bonus=port_rom_affinity;affinity_thresholds=port_rom_affinity_thresholds;skill_defs=port_rom_skills;skill_dev_names=port_rom_skill_names;monster_card_numbers=port_rom_card_numbers")
 
-# The event script player (unit_800CFFBC.c) reads its commands and their offset table through the two DOL symbols below; the port
+# The event script player (event.c) reads its commands and their offset table through the two DOL symbols below; the port
 # defines them as writable copies (src/port_events.c) so that a mod can provide a replacement block (port/docs/mods.md).
-set_source_files_properties("${DECOMP_ROOT}/src/game/unit_800CFFBC.c" PROPERTIES COMPILE_DEFINITIONS
-  "lbl_8017AFE8=port_evt_code;lbl_8017AF80=port_evt_offsets")
+set_source_files_properties("${DECOMP_ROOT}/src/game/event.c" PROPERTIES COMPILE_DEFINITIONS
+  "evt_commands=port_evt_code;evt_offsets=port_evt_offsets")
 
 # GfxPrim.next is a 32-bit handle on the PC (gxstate.h under TARGET_PC, port/docs/prim-handles.md). Every
 # store of NULL into a link slot (`q.hdr.next = NULL`) and the one texture pointer stored into a layer slot
-# (`q.layer.tex`, unit_800CCF1C.c) has a guarded TARGET_PC form in the decomp source, so no file needs
+# (`q.layer.tex`, title.c) has a guarded TARGET_PC form in the decomp source, so no file needs
 # -Wno-int-conversion any more: clang's default error for an integer-from-pointer conversion is active
 # everywhere, and a new prim builder that stores a pointer (or NULL) into a handle slot fails to compile
 # here until it gets the guard. See "int-conversion audit" in prim-handles.md.
@@ -167,7 +167,7 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/unit_800CFFBC.c" PROPERTIES
 #
 # CodeWarrior does not decorate the names of C++ global variables, and the decomp refers to them by
 # their `lbl_`/`fn_` address names from several units (some of them defined outside the file's
-# `extern "C"` blocks, e.g. the script tables of unit_800E25F4.cpp). MSVC-ABI clang mangles variables, so
+# `extern "C"` blocks, e.g. the script tables of sd_init.cpp). MSVC-ABI clang mangles variables, so
 # each unit is compiled through a generated wrapper that puts the whole file in C linkage. The decomp
 # sources stay untouched.
 file(GLOB SOUND_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/sound/*.cpp")
@@ -182,11 +182,11 @@ add_library(decomp_sound STATIC ${SOUND_WRAPPERS})
 set_target_properties(decomp_sound PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 target_link_libraries(decomp_sound PUBLIC decomp_env)
 target_include_directories(decomp_sound BEFORE PRIVATE "${GEN_DIR}/include")
-# fn_800DD3A0 (driver shutdown) waits in a bare loop for voices that only AX frames can free; the console runs those
-# frames from an interrupt. The driver's own definition is renamed and the port defines fn_800DD3A0 around it
+# sd_shutdown (driver shutdown) waits in a bare loop for voices that only AX frames can free; the console runs those
+# frames from an interrupt. The driver's own definition is renamed and the port defines sd_shutdown around it
 # (snd_host.cpp: port_snd_shutdown_wrapper), see docs/audio.md "Driver shutdown".
 target_compile_definitions(decomp_sound PRIVATE DVDReadAsyncPrio=port_snd_DVDReadAsyncPrio
-                           fn_800DD3A0=port_snd_driver_shutdown)
+                           sd_shutdown=port_snd_driver_shutdown)
 # The generated header comes from the same custom command as math.c and debug.c.
 set_source_files_properties(${SOUND_WRAPPERS} PROPERTIES OBJECT_DEPENDS "${GEN_DIR}/include/sound/driver_state.h")
 # CodeWarrior accepts `case -1:` on an unsigned switch value; C++11 calls it a narrowing error.
@@ -328,7 +328,7 @@ add_custom_command(
           --dol "${PORT_DOL}" --root "${DECOMP_ROOT}" --out "${DOL_DATA_GEN}"
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/extract_dol_data.py" "${CMAKE_CURRENT_SOURCE_DIR}/tools/dol_data.toml"
           "${DECOMP_ROOT}/config/GYFEA4/symbols.txt" "${DECOMP_ROOT}/src/game/text.c"
-          "${DECOMP_ROOT}/src/game/unit_800CFFBC.c" "${PORT_DOL}"
+          "${DECOMP_ROOT}/src/game/event.c" "${PORT_DOL}"
   COMMENT "Extracting game data tables from main.dol")
 add_library(port_dol_data STATIC EXCLUDE_FROM_ALL "${DOL_DATA_GEN}")
 target_link_libraries(port_dol_data PUBLIC decomp_env)

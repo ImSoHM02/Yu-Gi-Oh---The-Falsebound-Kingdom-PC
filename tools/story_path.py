@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Routes for the map scene's teams on the terrain grid (port/docs/playability.md, "Story runs").
 
-The game moves a unit in a straight line at its target and stops it at ground it cannot enter (terrain id 0x63, fn_8001B768; the unit
+The game moves a unit in a straight line at its target and stops it at ground it cannot enter (terrain id 0x63, map_terrain_at; the unit
 slides along one axis first), and a team only leaves a base when the point at the base's edge toward its target is free ground
-(fn_80019638). It finds no paths: a player sends teams corridor by corridor. On open maps a straight order works; on a map of corridors
+(map_unit_leave_base). It finds no paths: a player sends teams corridor by corridor. On open maps a straight order works; on a map of corridors
 (Y21's bus terminal) story_run.py orders each team to the farthest point of a grid path it can walk to in a straight line.
 
 The grid comes from `--autoplay`'s TERRAIN request: 90 x 90 cells of 32 units, cell (0, 0) at x = z = -1440, ids as the game reads them.
@@ -146,7 +146,7 @@ class Terrain:
 
 # ---- the game's own walk, simulated (2026-10-22) ---------------------------------------------------------------------------------
 #
-# fn_80018318 moves a unit of the player's side like this, once per frame, while it has a target (flag 2):
+# map_units_move moves a unit of the player's side like this, once per frame, while it has a target (flag 2):
 #   * the velocity points at the target (speed per frame from the speed class) and is recomputed after every frame the unit moved;
 #   * if the unit's own spot is clear (move_blocked: terrain 0x63 under its centre, the map's border, or closer than 1.2 x (r1 + r2) to
 #     another live unit of its side out on the map), it takes the step; when the step is blocked it tries the step turned by 90 degrees

@@ -1042,7 +1042,7 @@ void port_display_hud_force_begin(PortAnchor anchor)
     }
 }
 
-/* The game's selection-cursor draw is open (port_widescreen_game.c wraps fn_80026D88): the prims submitted meanwhile are its pieces. */
+/* The game's selection-cursor draw is open (port_widescreen_game.c wraps hud_draw_tile_cursor): the prims submitted meanwhile are its pieces. */
 void port_display_hud_cursor_begin(void)
 {
     G.cursor++;

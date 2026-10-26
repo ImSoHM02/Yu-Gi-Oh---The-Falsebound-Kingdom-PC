@@ -30,17 +30,17 @@
 #include "port_toml.h"
 
 /* the writable tables (port_data_tables.c) and the originals (card_tables.c, renamed) */
-extern ArenaDef lbl_8015B230[ARENA_DEF_COUNT];
-extern StageTable lbl_80167170;
-extern MonsterDef lbl_80175540[MONSTER_CAP];
-extern MarshalDef lbl_80177F9E[MARSHAL_COUNT];
-extern u16 lbl_801781D8[100];
-extern GrowthRec lbl_801782A0[12 * 20];
-extern u8 lbl_80178750[10][3];
-extern u16 lbl_8017876E[3][11][5];
-extern u8 lbl_801788B8[5];
-extern SkillDef lbl_801788BE[SKILL_COUNT];
-extern u16 lbl_80179092[MONSTER_CAP + 1];
+extern ArenaDef arena_defs[ARENA_DEF_COUNT];
+extern StageTable stage_table;
+extern MonsterDef monster_defs[MONSTER_CAP];
+extern MarshalDef marshal_defs[MARSHAL_COUNT];
+extern u16 exp_table[100];
+extern GrowthRec monster_growth[12 * 20];
+extern u8 marshal_growth[10][3];
+extern u16 affinity_bonus[3][11][5];
+extern u8 affinity_thresholds[5];
+extern SkillDef skill_defs[SKILL_COUNT];
+extern u16 monster_card_numbers[MONSTER_CAP + 1];
 
 static int failures;
 
@@ -282,59 +282,59 @@ static void test_tables(void)
 
     /* bit-fields */
     check(apply_toml("[monster.7]\ngrowth_class = 3\nslot_mask = 5\nenergy = 12\nspeed = 4\nfx_module = 298\nfx_arg = 9\n", err, sizeof(err)) == 0 &&
-              lbl_80175540[7].growth_class == 3 && lbl_80175540[7].slot_mask == 5 && lbl_80175540[7].energy == 12 && lbl_80175540[7].speed == 4 &&
-              lbl_80175540[7].fxm.w.fx_module == 298 && lbl_80175540[7].fxm.b.fx_arg == 9,
+              monster_defs[7].growth_class == 3 && monster_defs[7].slot_mask == 5 && monster_defs[7].energy == 12 && monster_defs[7].speed == 4 &&
+              monster_defs[7].fxm.w.fx_module == 298 && monster_defs[7].fxm.b.fx_arg == 9,
           "tables: bit-fields are set through the compiler's own members (growth_class, slot_mask, energy, speed, fx_module, fx_arg)");
-    check(lbl_80175540[7].fxm.w.fx_module == 298 && lbl_80175540[7].fxm.b.fx_arg == 9, "tables: fx_module and fx_arg do not disturb each other");
+    check(monster_defs[7].fxm.w.fx_module == 298 && monster_defs[7].fxm.b.fx_arg == 9, "tables: fx_module and fx_arg do not disturb each other");
     port_data_tables_reset();
 
     /* arrays, nested members */
     check(apply_toml("[monster.9]\naff = [11, 22, 33]\ntrait.1.kind = 3\ntrait.1.value = 1200\ntrait.2.req_level = 50\nfx.eff_val = 777\npas.value = 321\n"
                      "anim_win = [1, 2, 3, 4]\n",
                      err, sizeof(err)) == 0 &&
-              lbl_80175540[9].aff[0] == 11 && lbl_80175540[9].aff[2] == 33 && lbl_80175540[9].trait[1].kind == 3 && lbl_80175540[9].trait[1].value == 1200 &&
-              lbl_80175540[9].trait[2].req_level == 50 && lbl_80175540[9].fx.eff_val == 777 && lbl_80175540[9].pas.value == 321 &&
-              lbl_80175540[9].anim_win[0][0] == 1 && lbl_80175540[9].anim_win[1][1] == 4,
+              monster_defs[9].aff[0] == 11 && monster_defs[9].aff[2] == 33 && monster_defs[9].trait[1].kind == 3 && monster_defs[9].trait[1].value == 1200 &&
+              monster_defs[9].trait[2].req_level == 50 && monster_defs[9].fx.eff_val == 777 && monster_defs[9].pas.value == 321 &&
+              monster_defs[9].anim_win[0][0] == 1 && monster_defs[9].anim_win[1][1] == 4,
           "tables: arrays (aff), nested members (trait.1.kind, fx.eff_val, pas.value) and a 2x2 array (anim_win) are set by name");
-    check(apply_toml("[monster.9]\naff.1 = 99\nanim_win.1 = [8, 9]\n", err, sizeof(err)) == 0 && lbl_80175540[9].aff[1] == 99 && lbl_80175540[9].anim_win[1][0] == 8,
+    check(apply_toml("[monster.9]\naff.1 = 99\nanim_win.1 = [8, 9]\n", err, sizeof(err)) == 0 && monster_defs[9].aff[1] == 99 && monster_defs[9].anim_win[1][0] == 8,
           "tables: one element of an array by index (aff.1 = 99), a row of a 2-D array (anim_win.1 = [8, 9])");
-    check(apply_toml("[monster.9.trait.0]\nkind = 7\n", err, sizeof(err)) == 0 && lbl_80175540[9].trait[0].kind == 7,
+    check(apply_toml("[monster.9.trait.0]\nkind = 7\n", err, sizeof(err)) == 0 && monster_defs[9].trait[0].kind == 7,
           "tables: the member path may continue in the section name ([monster.9.trait.0])");
     port_data_tables_reset();
 
     /* card numbers (a member kept in another array) */
-    check(apply_toml("[monster.12]\ncard_number = 4242\n", err, sizeof(err)) == 0 && lbl_80179092[12] == 4242 && geti("monster.12.card_number") == 4242,
+    check(apply_toml("[monster.12]\ncard_number = 4242\n", err, sizeof(err)) == 0 && monster_card_numbers[12] == 4242 && geti("monster.12.card_number") == 4242,
           "tables: a monster's card number lives in the card number table and is set as monster.N.card_number");
     port_data_tables_reset();
 
     /* the other tables */
     check(apply_toml("[marshal.2]\ngrowth_class = 4\nstat_a = 7\nability = 9\n[skill.3]\nprice = 321\nvalue = 77\nmax_uses = 5\n", err, sizeof(err)) == 0 &&
-              lbl_80177F9E[2].growth_class == 4 && lbl_80177F9E[2].stat_a == 7 && lbl_80177F9E[2].ability == 9 && lbl_801788BE[3].price == 321 &&
-              lbl_801788BE[3].value == 77 && lbl_801788BE[3].max_uses == 5,
+              marshal_defs[2].growth_class == 4 && marshal_defs[2].stat_a == 7 && marshal_defs[2].ability == 9 && skill_defs[3].price == 321 &&
+              skill_defs[3].value == 77 && skill_defs[3].max_uses == 5,
           "tables: marshals and skill cards");
     check(apply_toml("[growth.3.5]\nmin = 9\nmax = 99\n[exp]\nlevel.5 = 777\n[marshal_growth.2]\nperiod = [4, 5, 6]\n[affinity.1.4]\nbonus = [1, 2, 3, 4, 5]\n"
                      "[affinity_thresholds]\nvalue.2 = 33\n",
                      err, sizeof(err)) == 0 &&
-              lbl_801782A0[3 * 20 + 5].min == 9 && lbl_801782A0[3 * 20 + 5].max == 99 && lbl_801781D8[4] == 777 && lbl_80178750[2][1] == 5 &&
-              lbl_8017876E[1][4][2] == 3 && lbl_801788B8[2] == 33,
+              monster_growth[3 * 20 + 5].min == 9 && monster_growth[3 * 20 + 5].max == 99 && exp_table[4] == 777 && marshal_growth[2][1] == 5 &&
+              affinity_bonus[1][4][2] == 3 && affinity_thresholds[2] == 33,
           "tables: growth rows (two ids), experience by level (level.5 is element 4), marshal growth, affinity bonuses, thresholds");
     check(apply_toml("[exp]\nlevel = [1,2,3]\n", err, sizeof(err)) != 0 && strstr(err, "needs 100 values") != NULL, "tables: an array of the wrong length is refused with the expected count");
     port_data_tables_reset();
 
     /* arenas and stages: floats, colours, nested arrays of structs */
-    f0 = lbl_8015B230[2].env[1].fog_start;
+    f0 = arena_defs[2].env[1].fog_start;
     check(apply_toml("[arena.2]\nenv.1.fog_start = 123.5\nenv.1.fog_color = [1, 2, 3, 255]\nenv.0.light.3.pos = [1.5, -2, 3.25]\nplace.4.model_id = 77\n"
                      "place.4.rot_deg = [10, -20, 30]\ncam_pos_a.2.1 = [5.5, 6.5, 7.5]\ncursor_mask.1 = 0x155\ncam_max = 9.5\n",
                      err, sizeof(err)) == 0 &&
-              lbl_8015B230[2].env[1].fog_start == 123.5f && lbl_8015B230[2].env[1].fog_color.g == 2 && lbl_8015B230[2].env[0].light[3].pos.y == -2.0f &&
-              lbl_8015B230[2].env[0].light[3].pos.z == 3.25f && lbl_8015B230[2].place[4].model_id == 77 && lbl_8015B230[2].place[4].rot_deg[1] == -20 &&
-              lbl_8015B230[2].cam_pos_a[2][1].y == 6.5f && lbl_8015B230[2].cursor_mask[1] == 0x155 && lbl_8015B230[2].cam_max == 9.5f,
+              arena_defs[2].env[1].fog_start == 123.5f && arena_defs[2].env[1].fog_color.g == 2 && arena_defs[2].env[0].light[3].pos.y == -2.0f &&
+              arena_defs[2].env[0].light[3].pos.z == 3.25f && arena_defs[2].place[4].model_id == 77 && arena_defs[2].place[4].rot_deg[1] == -20 &&
+              arena_defs[2].cam_pos_a[2][1].y == 6.5f && arena_defs[2].cursor_mask[1] == 0x155 && arena_defs[2].cam_max == 9.5f,
           "tables: arenas (floats, a colour, a light's vector, placements, the camera paths, masks)");
     check(apply_toml("[stage.26]\nplace.19.model_id = 5\nenv.2.fog_end = 55.0\nenv.2.light.7.flags = 0x21\n", err, sizeof(err)) == 0 &&
-              lbl_80167170.stage[26].place[19].model_id == 5 && lbl_80167170.stage[26].env[2].fog_end == 55.0f && lbl_80167170.stage[26].env[2].light[7].flags == 0x21,
+              stage_table.stage[26].place[19].model_id == 5 && stage_table.stage[26].env[2].fog_end == 55.0f && stage_table.stage[26].env[2].light[7].flags == 0x21,
           "tables: stages (the last placement and light of the last stage)");
     port_data_tables_reset();
-    check(lbl_8015B230[2].env[1].fog_start == f0, "tables: a reset puts a float back");
+    check(arena_defs[2].env[1].fog_start == f0, "tables: a reset puts a float back");
 
     /* what is refused, and how it says so */
     check(refused_with("[monster.200]\nbase_hp = 1\n", "does not exist") && refused_with("[monster.200]\nbase_hp = 1\n", "187 entries"),
@@ -461,19 +461,19 @@ static int table_bad_monster(const MonsterDef* d, const uint8_t* b)
 {
     int bad = 0, k;
 
-    TV(d->unk0_hi == (b[0] >> 4));
+    TV(d->class_id == (b[0] >> 4));
     TV(d->growth_class == (b[0] & 0xF));
     TV(d->slot_mask == (b[1] >> 4));
     TV(d->energy == (b[1] & 0xF));
     TV(d->move_kind == (b[2] >> 4));
     TV(d->speed == (b[2] & 0xF));
     TV(d->size_class == b[3]);
-    TV(d->unk4 == b[4]);
-    TV(d->unk5 == b[5]);
+    TV(d->luck == b[4]);
+    TV(d->initiative == b[5]);
     TV(d->aff[0] == b[6] && d->aff[1] == b[7] && d->aff[2] == b[8]);
     TV(d->unk9 == b[9]);
-    TV(d->unkA == b[10]);
-    TV(d->unkB == b[11]);
+    TV(d->book_order == b[10]);
+    TV(d->alpha_order == b[11]);
     TV(d->fxm.w.fx_module == (be16(b + 0x0C) >> 4));
     TV(d->fxm.w.unkC_lo == (b[0x0D] & 0xF));
     TV(d->fxm.b.fx_arg == (b[0x0D] & 0xF)); /* the byte view of the argument reads the same bits */
@@ -552,11 +552,11 @@ static void test_table_values(void)
     g_tv_members = 0;
     dol_load();
     for (i = 0; i < MONSTER_COUNT; i++) {
-        none += lbl_80175540[i].fxm.w.fx_module == 0xFFF;
-        arg_alias_bad += lbl_80175540[i].fxm.b.fx_arg != lbl_80175540[i].fxm.w.unkC_lo;
+        none += monster_defs[i].fxm.w.fx_module == 0xFFF;
+        arg_alias_bad += monster_defs[i].fxm.b.fx_arg != monster_defs[i].fxm.w.unkC_lo;
     }
     for (i = 0; i < SKILL_COUNT; i++) {
-        arg_alias_bad += lbl_801788BE[i].fxm.b.fx_arg != lbl_801788BE[i].fxm.w.unkC_lo;
+        arg_alias_bad += skill_defs[i].fxm.b.fx_arg != skill_defs[i].fxm.w.unkC_lo;
     }
     check(none > 50, "table values: most monsters have no special-attack module (fx_module 0xFFF = none), as on the console");
     check(arg_alias_bad == 0, "table values: the byte view of the module argument (b.fx_arg) reads the same bits as the halfword view (w.unkC_lo)");
@@ -565,10 +565,10 @@ static void test_table_values(void)
 
         for (i = 0; i < MONSTER_COUNT; i++) {
             for (k = 0; k < 3; k++) {
-                found += lbl_80175540[i].trait[k].kind == 3 && lbl_80175540[i].trait[k].value == 1200;
+                found += monster_defs[i].trait[k].kind == 3 && monster_defs[i].trait[k].value == 1200;
             }
         }
-        check(lbl_80175540[0].fxm.w.fx_module == 0xFFF && found > 0,
+        check(monster_defs[0].fxm.w.fx_module == 0xFFF && found > 0,
               "table values: monster 0 has no module (0xFFF, was 0xFF byte-swapped) and some trait is a +1200 attack bonus (was 45,060)");
     }
     if (g_dol == NULL || dol_at(0x80175540, MONSTER_COUNT * 0x3A) == NULL) {
@@ -579,32 +579,32 @@ static void test_table_values(void)
     }
     raw = dol_at(0x80175540, MONSTER_COUNT * 0x3A);
     for (i = 0; i < MONSTER_COUNT; i++) {
-        bad_m += table_bad_monster(&lbl_80175540[i], raw + 0x3A * i);
+        bad_m += table_bad_monster(&monster_defs[i], raw + 0x3A * i);
     }
     check(bad_m == 0, "table values: every member of all 187 monsters reads what the console reads from the bytes of main.dol");
     raw = dol_at(0x80177F9E, MARSHAL_COUNT * 0xA);
     for (i = 0; raw != NULL && i < MARSHAL_COUNT; i++) {
-        bad_mar += table_bad_marshal(&lbl_80177F9E[i], raw + 0xA * i);
+        bad_mar += table_bad_marshal(&marshal_defs[i], raw + 0xA * i);
     }
     check(raw != NULL && bad_mar == 0, "table values: every member of all 57 marshals reads what the console reads from main.dol");
     raw = dol_at(0x801788BE, SKILL_COUNT * 0xE);
     for (i = 0; raw != NULL && i < SKILL_COUNT; i++) {
-        bad_s += table_bad_skill(&lbl_801788BE[i], raw + 0xE * i);
+        bad_s += table_bad_skill(&skill_defs[i], raw + 0xE * i);
     }
     check(raw != NULL && bad_s == 0, "table values: every member of all 61 skill cards reads what the console reads from main.dol");
     raw = dol_at(0x801781D8, 200);
-    bad_p += raw == NULL ? 1 : table_bad_u16(lbl_801781D8, raw, 100);
+    bad_p += raw == NULL ? 1 : table_bad_u16(exp_table, raw, 100);
     raw = dol_at(0x8017876E, 330);
-    bad_p += raw == NULL ? 1 : table_bad_u16(&lbl_8017876E[0][0][0], raw, 165);
+    bad_p += raw == NULL ? 1 : table_bad_u16(&affinity_bonus[0][0][0], raw, 165);
     raw = dol_at(0x80179092, 2 * 0xBC);
     /* PC layout: the retail monsters' card numbers, then the blank card (the console's entry 0xBB) at MONSTER_NONE (port_data_tables.c) */
-    bad_p += raw == NULL ? 1 : table_bad_u16(lbl_80179092, raw, MONSTER_COUNT) + table_bad_u16(&lbl_80179092[MONSTER_NONE], raw + 2 * MONSTER_COUNT, 1);
+    bad_p += raw == NULL ? 1 : table_bad_u16(monster_card_numbers, raw, MONSTER_COUNT) + table_bad_u16(&monster_card_numbers[MONSTER_NONE], raw + 2 * MONSTER_COUNT, 1);
     raw = dol_at(0x801782A0, 5 * 240);
-    bad_p += raw == NULL ? 1 : table_bad_u8((const u8*)lbl_801782A0, raw, 5 * 240);
+    bad_p += raw == NULL ? 1 : table_bad_u8((const u8*)monster_growth, raw, 5 * 240);
     raw = dol_at(0x80178750, 30);
-    bad_p += raw == NULL ? 1 : table_bad_u8(&lbl_80178750[0][0], raw, 30);
+    bad_p += raw == NULL ? 1 : table_bad_u8(&marshal_growth[0][0], raw, 30);
     raw = dol_at(0x801788B8, 5);
-    bad_p += raw == NULL ? 1 : table_bad_u8(lbl_801788B8, raw, 5);
+    bad_p += raw == NULL ? 1 : table_bad_u8(affinity_thresholds, raw, 5);
     check(bad_p == 0, "table values: experience, growth, marshal growth, affinity bonuses and thresholds and the card numbers equal main.dol's");
     printf("[selftest] table values: %d members compared with main.dol\n", g_tv_members);
     free(g_dol);
@@ -642,7 +642,7 @@ static void test_text(void)
     n = port_text_decode(200, buf, sizeof(buf), &plain);
     check(n == 11 && plain && strcmp(buf, "Test Dragon") == 0, "text: the replacement decodes to the same text");
     n = port_text_codes(200, codes, 300);
-    check(n == 11, "text: the game's own decoder (fn_800911B8) expands the replacement to 11 glyph codes");
+    check(n == 11, "text: the game's own decoder (text_get_message) expands the replacement to 11 glyph codes");
     port_text_set(201, "Line one\nLine two", NULL, 0);
     port_text_decode(201, buf, sizeof(buf), &plain);
     check(strcmp(buf, "Line one\nLine two") == 0, "text: \\n becomes the game's newline glyph and comes back as \\n");
@@ -818,19 +818,19 @@ static void clear_pads(void)
     int a, s, l, st;
 
     for (a = 0; a < ARENA_DEF_COUNT; a++) {
-        lbl_8015B230[a].pad98A = 0;
+        arena_defs[a].pad98A = 0;
         for (s = 0; s < SCENE_STORIES; s++) {
-            memset(lbl_8015B230[a].env[s].pad5, 0, sizeof(lbl_8015B230[a].env[s].pad5));
+            memset(arena_defs[a].env[s].pad5, 0, sizeof(arena_defs[a].env[s].pad5));
             for (l = 0; l < SCENE_LIGHTS; l++) {
-                memset(lbl_8015B230[a].env[s].light[l].pad5, 0, 3);
+                memset(arena_defs[a].env[s].light[l].pad5, 0, 3);
             }
         }
     }
     for (st = 0; st < STAGE_DEF_COUNT; st++) {
         for (s = 0; s < SCENE_STORIES; s++) {
-            memset(lbl_80167170.stage[st].env[s].pad5, 0, sizeof(lbl_80167170.stage[st].env[s].pad5));
+            memset(stage_table.stage[st].env[s].pad5, 0, sizeof(stage_table.stage[st].env[s].pad5));
             for (l = 0; l < SCENE_LIGHTS; l++) {
-                memset(lbl_80167170.stage[st].env[s].light[l].pad5, 0, 3);
+                memset(stage_table.stage[st].env[s].light[l].pad5, 0, 3);
             }
         }
     }
@@ -839,16 +839,16 @@ static void clear_pads(void)
 static void test_roundtrip(void)
 {
     Snap snaps[] = {
-        { lbl_8015B230, sizeof(ArenaDef) * ARENA_DEF_COUNT, "arena", NULL },
-        { &lbl_80167170, sizeof(StageDef) * STAGE_DEF_COUNT, "stage", NULL }, /* the 27 stages; the blank records behind them are not a table here */
-        { lbl_80175540, sizeof(MonsterDef) * MONSTER_COUNT, "monster", NULL },
-        { lbl_80177F9E, sizeof(MarshalDef) * MARSHAL_COUNT, "marshal", NULL },
-        { lbl_801781D8, sizeof(u16) * 100, "exp", NULL },
-        { lbl_801782A0, sizeof(GrowthRec) * 12 * 20, "growth", NULL },
-        { lbl_80178750, 30, "marshal_growth", NULL },
-        { lbl_8017876E, sizeof(u16) * 3 * 11 * 5, "affinity", NULL },
-        { lbl_801788B8, 5, "affinity_thresholds", NULL },
-        { lbl_801788BE, sizeof(SkillDef) * SKILL_COUNT, "skill", NULL },
+        { arena_defs, sizeof(ArenaDef) * ARENA_DEF_COUNT, "arena", NULL },
+        { &stage_table, sizeof(StageDef) * STAGE_DEF_COUNT, "stage", NULL }, /* the 27 stages; the blank records behind them are not a table here */
+        { monster_defs, sizeof(MonsterDef) * MONSTER_COUNT, "monster", NULL },
+        { marshal_defs, sizeof(MarshalDef) * MARSHAL_COUNT, "marshal", NULL },
+        { exp_table, sizeof(u16) * 100, "exp", NULL },
+        { monster_growth, sizeof(GrowthRec) * 12 * 20, "growth", NULL },
+        { marshal_growth, 30, "marshal_growth", NULL },
+        { affinity_bonus, sizeof(u16) * 3 * 11 * 5, "affinity", NULL },
+        { affinity_thresholds, 5, "affinity_thresholds", NULL },
+        { skill_defs, sizeof(SkillDef) * SKILL_COUNT, "skill", NULL },
     };
     int ti, i;
     char err[300];
@@ -863,7 +863,7 @@ static void test_roundtrip(void)
     {
         u16 cards[0xBC];
 
-        memcpy(cards, lbl_80179092, sizeof(cards));
+        memcpy(cards, monster_card_numbers, sizeof(cards));
         for (ti = 0; ti < port_data_table_count(); ti++) {
             const char* name = port_data_table_name(ti);
             FILE* f = tmpfile();
@@ -892,7 +892,7 @@ static void test_roundtrip(void)
                 }
             }
             if (strcmp(name, "monster") == 0) {
-                memset(lbl_80179092, 0x77, MONSTER_COUNT * sizeof(u16));
+                memset(monster_card_numbers, 0x77, MONSTER_COUNT * sizeof(u16));
             }
             refused = apply_toml(text, err, sizeof(err));
             free(text);
@@ -906,7 +906,7 @@ static void test_roundtrip(void)
                     }
                 }
                 if (strcmp(name, "monster") == 0) {
-                    same = same && memcmp(lbl_80179092, cards, MONSTER_COUNT * sizeof(u16)) == 0;
+                    same = same && memcmp(monster_card_numbers, cards, MONSTER_COUNT * sizeof(u16)) == 0;
                 }
                 if (!same || refused != 0) {
                     printf("[selftest] roundtrip: table %s: %s (%d refused%s%s)\n", name, same ? "values equal" : "VALUES DIFFER", refused, refused ? ": " : "", refused ? err : "");
@@ -1588,6 +1588,22 @@ static void test_scan_and_merge(void)
     check(geti("monster.5.base_hp") == original_hp, "moddata install: installing nothing (no mods) puts the originals back");
 
     port_mods_scan_free(scan);
+
+    /* the monster members renamed on 2026-10-26 (port/docs/mods.md "Renamed keys"): the new names load, the old ones are unknown */
+    put_file("dr/renamed/data/r.toml", "[monster.7]\nclass_id = 3\nluck = 40\ninitiative = 9\nbook_order = 12\nalpha_order = 13\nunkA = 1\nunk4 = 2\n");
+    snprintf(path, sizeof(path), "%s/dr", g_tmp);
+    scan = port_mods_scan(path);
+    a = find_mod(scan, "renamed");
+    port_mods_scan_get(scan, a, &ui);
+    check(a >= 0 && ui.data_edits == 5 && ui.refused == 2 && has_message(scan, a, 2, "data/r.toml line 7") && has_message(scan, a, 2, "no member \"unkA\"") &&
+              has_message(scan, a, 2, "data/r.toml line 8") && has_message(scan, a, 2, "no member \"unk4\""),
+          "moddata scan: the renamed monster members (class_id, luck, initiative, book_order, alpha_order) load; the old names are refused with file and line");
+    port_mods_scan_free(scan);
+    check(apply_toml("[monster.7]\nluck = 41\ninitiative = 8\nbook_order = 99\n", text, sizeof(text)) == 0 && geti("monster.7.luck") == 41 &&
+              geti("monster.7.initiative") == 8 && geti("monster.7.book_order") == 99,
+          "tables: the renamed monster members write their fields");
+    port_data_tables_reset();
+    port_text_reset();
 }
 
 /* ---- synthetic records and the scan-time validation of model and texture records ---------------------------------------- */

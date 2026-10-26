@@ -7,17 +7,17 @@ area that fixes it once it is fixed.
 
 Found by the story runs' battle player (playability.md, "Story runs, part 2"): the command menu never enabled Z (special attack) for
 any monster, at any level, also for monsters whose special unlocks at their level (Joey's army after Seto's story: 67 monster entries
-have one). `BattleMonster` (`include/game/battle.h`) has four flag bytes that `effect.c` reads both through bit-fields
-(`sb.active = 1` when the special is unlocked) and as numbers (`status_b & 1` in `fn_800B7ED4`). MWCC puts the first bit-field of a
+have one). `BattleMonster` (`include/game/battle_types.h`) has four flag bytes that `battle.c` reads both through bit-fields
+(`sb.active = 1` when the special is unlocked) and as numbers (`status_b & 1` in `battle_special_ready`). MWCC puts the first bit-field of a
 byte in its top bit, clang in its bottom bit, so on PC `active` was bit 7 while the test read bit 0. Effects on PC until the fix:
 
-- no special attack for the player, and none for the computer player either (`fn_800BBDB4`, `fn_800BBBB4`, `fn_800BB4EC` ask
-  `fn_800B7ED4` too): its revive and heal specials and its 1-in-3 special attacks never happened;
+- no special attack for the player, and none for the computer player either (`battle_ai_revive`, `battle_ai_heal`, `battle_ai_special` ask
+  `battle_special_ready` too): its revive and heal specials and its 1-in-3 special attacks never happened;
 - `(flags29 >> 3) & 1` (guarding) read the high bit of `link_b`, which is 1 for every monster without a linked ally, so every target
-  counted as guarding there: the chances of `fn_800B6A4C` and `fn_800B5C1C` used `unk3 * 20` instead of `unk3 * 5`, and the damage of
-  attack skill cards (`fn_800B4A40`) was always halved;
+  counted as guarding there: the chances of `battle_special_attack_lands` and `battle_special_lands` used `unk3 * 20` instead of `unk3 * 5`, and the damage of
+  attack skill cards (`battle_fx_damage`) was always halved;
 - `(status_b >> 2) & 1` (status 6 blocks specials and items), `(status_b >> 1) & 1` (status 7 raises the hit chance) and the status
-  tint of `fn_800B3494` (both bytes) read other bits.
+  tint of `battle_mon_fade` (both bytes) read other bits.
 
 Fix: the bit-fields of the four bytes are declared in reverse under `TARGET_PC` (the console's members and order unchanged:
 `233 files OK`, `main.dol: OK`), so every bit is where the console has it. Check: `port_selftest_battle_bits.c` (19 checks: each
@@ -60,7 +60,7 @@ PC is too slow somewhere (clock or unit speed): tell the port lane the two clock
 
 ## 2026-10-21: the map scene wrote two bytes past `g_map_units` after every battle - FIXED (2026-10-21)
 
-`fn_80025724` (map scene enter) refreshes the player units' speed classes with a stale group index (8) on a return from a battle, an
+`map_enter` (map scene enter) refreshes the player units' speed classes with a stale group index (8) on a return from a battle, an
 original bug (handbook 7.1). On the console the stores land in the AX output buffers; on PC they hit whatever follows the array. Skipped
 on PC under `TARGET_PC` (playability.md, "Bug found by the story run"). Nothing visible was traced to it before the fix.
 
@@ -96,8 +96,8 @@ streams, rib and rite families, the tails and beam steps of about 60 modules, th
 **What happened.** In the base menu's REPLENISH and HEALING commands, with `display.aspect = wide` and `display.hud_anchor = edges`, the garrison window and the supply unit's window were drawn at the screen edges for about
 12 frames and in the middle for about 7 (plus one frame of hold), every 20 frames. 4:3 and stretch were not affected.
 
-**Cause and fix** (`display.md`, "Anchor changes", cause 4). The tile cursor's pieces pulse from 16 to 18 units for 7 of every 20 frames (`fn_80026D88`); at 18 the piece next to the right window came within the 2 units of touch
-margin, so the two windows were one group, wider than 540 units, which the rule centres. The cursor's prims are now marked (a port-side wrapper around `fn_80026D88`), attached to the window they overlap, kept out of its box and never
+**Cause and fix** (`display.md`, "Anchor changes", cause 4). The tile cursor's pieces pulse from 16 to 18 units for 7 of every 20 frames (`hud_draw_tile_cursor`); at 18 the piece next to the right window came within the 2 units of touch
+margin, so the two windows were one group, wider than 540 units, which the rule centres. The cursor's prims are now marked (a port-side wrapper around `hud_draw_tile_cursor`), attached to the window they overlap, kept out of its box and never
 allowed to join two windows. Every HUD pass of 12 other mouse flows has the same anchors as before; REPLENISH and HEALING keep both windows at the edges for 60 of 60 frames.
 
 **Check on your screen.** Open a base menu in a wide window, build a REPLENISH and a HEALING facility (or load a mission 2 game that has them) and choose the commands: the windows should stay at the edges while the cursor pulses.

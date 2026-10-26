@@ -28,9 +28,9 @@
 const u8* DVDGetDOLLocation(s32* out_size);
 
 /* The configure-time copies of the text bank and the font (dol_data_gen.c). */
-extern u32 lbl_800ECAA0[];
-extern u16 lbl_800F157C[];
-extern u8 lbl_80148EBC[];
+extern u32 text_msg_index[];
+extern u16 text_bank[];
+extern u8 font_image[];
 
 #define TEXT_INDEX_ADDR 0x800ECAA0u
 #define TEXT_INDEX_COUNT (0x4ADC / 4) /* 4,791 messages */
@@ -204,21 +204,21 @@ static int dec_monster(const uint8_t* dol, size_t size, void* out, char* why, si
         const uint8_t* b = raw + i * 0x3A;
         MonsterDef* d = &t[i];
 
-        d->unk0_hi = b[0] >> 4;
+        d->class_id = b[0] >> 4;
         d->growth_class = b[0] & 0xF;
         d->slot_mask = b[1] >> 4;
         d->energy = b[1] & 0xF;
         d->move_kind = b[2] >> 4;
         d->speed = b[2] & 0xF;
         d->size_class = b[3];
-        d->unk4 = b[4];
-        d->unk5 = b[5];
+        d->luck = b[4];
+        d->initiative = b[5];
         d->aff[0] = b[6];
         d->aff[1] = b[7];
         d->aff[2] = b[8];
         d->unk9 = b[9];
-        d->unkA = b[10];
-        d->unkB = b[11];
+        d->book_order = b[10];
+        d->alpha_order = b[11];
         d->fxm.w.fx_module = be16(b + 0x0C) >> 4;
         d->fxm.w.unkC_lo = b[0x0D] & 0xF;
         d->base_hp = (u16)be16(b + 0x0E);
@@ -568,8 +568,8 @@ static int dec_mission(const uint8_t* dol, size_t size, void* out, char* why, si
 
         swap16_at((uint8_t*)&t[i] + 2);
         swap16_at((uint8_t*)&t[i] + 4);
-        if ((t[i].stage >= STAGE_DEF_COUNT && t[i].stage != ref->stage) || (t[i].unk1 > 10 && t[i].unk1 != ref->unk1)) {
-            return fail(why, n, "mission %d: stage %u (0-26) or unit limit %u (0-10) is out of range", i, t[i].stage, t[i].unk1);
+        if ((t[i].stage >= STAGE_DEF_COUNT && t[i].stage != ref->stage) || (t[i].deploy_max > 10 && t[i].deploy_max != ref->deploy_max)) {
+            return fail(why, n, "mission %d: stage %u (0-26) or unit limit %u (0-10) is out of range", i, t[i].stage, t[i].deploy_max);
         }
         for (e = 0; e < ARMY_SLOTS; e++) {
             snprintf(who, sizeof(who), "mission %d, enemy unit %d", i, e);
@@ -629,7 +629,7 @@ static int dec_debug_duel(const uint8_t* dol, size_t size, void* out, char* why,
 }
 
 /* The text bank: the message start table and the glyph codes. A message is a run of nodes ending with bit 15; a node with bit 14 quotes
- * part of another message (text.c fn_800910E0). Every message is walked as the game's decoder walks it, with every read checked against
+ * part of another message (text.c text_expand_node). Every message is walked as the game's decoder walks it, with every read checked against
  * the region and every quoted id against the table, so no message can make the decoder read outside the bank. The layout the editor wrote
  * (in place, in order, shared, or below the cut-scene area) does not matter: only the start table says where a message is. */
 typedef struct TextWalk {
@@ -825,11 +825,11 @@ static int differs(int t, const void* data)
     if (t == PDT_TEXT) {
         const u32* index = (const u32*)data;
 
-        return memcmp(index, lbl_800ECAA0, TEXT_INDEX_COUNT * 4) != 0 ||
-               memcmp(index + TEXT_INDEX_COUNT, lbl_800F157C, TEXT_BLOB_UNITS * 2) != 0;
+        return memcmp(index, text_msg_index, TEXT_INDEX_COUNT * 4) != 0 ||
+               memcmp(index + TEXT_INDEX_COUNT, text_bank, TEXT_BLOB_UNITS * 2) != 0;
     }
     if (t == PDT_FONT) {
-        return memcmp(data, lbl_80148EBC, FONT_SIZE) != 0;
+        return memcmp(data, font_image, FONT_SIZE) != 0;
     }
     builtin = port_data_builtin(t);
     return builtin == NULL || memcmp(data, builtin, k_tab[t].host_size) != 0;

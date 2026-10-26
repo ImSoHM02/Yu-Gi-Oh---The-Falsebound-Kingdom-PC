@@ -16,7 +16,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 #include <game/asset_path.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card.h>
 #include <game/game.h>
 #include <game/gxstate.h>
@@ -30,8 +30,8 @@
 #include "port_monsters.h"
 #include "port_png.h"
 
-extern MonsterDef lbl_80175540[MONSTER_CAP];
-extern BattleState lbl_801BF7E0;
+extern MonsterDef monster_defs[MONSTER_CAP];
+extern BattleState g_battle;
 
 static int failures;
 static char g_tmp[560];
@@ -252,7 +252,7 @@ static void test_format(void)
     k = port_fx_skin_find("blue_flame");
     check(port_fx_skin_count() == 2 && k >= 0 && port_fx_skin_of_monster(0) == k && port_fx_skin_of_monster(1) == -1 && port_fx_skin_of_monster(6) == -1,
           "install: two skins; monster 0 uses blue_flame, a name no mod defines leaves monster 1 without one, the others have none");
-    check(port_mon_fx_b(0) == 172 && port_mon_fx_b(1) == 1 && port_mon_fx_b(6) == 6 && lbl_80175540[2].fxm.w.fx_module == 0xFFF,
+    check(port_mon_fx_b(0) == 172 && port_mon_fx_b(1) == 1 && port_mon_fx_b(6) == 6 && monster_defs[2].fxm.w.fx_module == 0xFFF,
           "install: basic_effect gives monster 0 module b172; the others keep their own; fx_module = 0xFFF (none) is accepted");
     id = port_monsters_find("skin_drake");
     check(id >= PORT_NEWMON_FIRST && port_fx_skin_of_monster(id) == port_fx_skin_find("plain") && port_mon_fx_b(id) == 6,
@@ -277,14 +277,14 @@ static void test_runtime(void)
     TplDescriptor odesc;
     const TplDescriptor* d;
 
-    memcpy(&saved_battle, &lbl_801BF7E0, sizeof(saved_battle));
+    memcpy(&saved_battle, &g_battle, sizeof(saved_battle));
     memset(&am, 0, sizeof(am));
-    am.def = &lbl_80175540[0];
+    am.def = &monster_defs[0];
     am.id = 0;
-    memset(&lbl_801BF7E0, 0, sizeof(lbl_801BF7E0));
-    lbl_801BF7E0.side[1].monster[2].slot = &am;
-    lbl_801BF7E0.acting_latch = (1 << 2) << 8; /* side 1, monster 2 */
-    special = lbl_80175540[0].fxm.w.fx_module;
+    memset(&g_battle, 0, sizeof(g_battle));
+    g_battle.side[1].monster[2].slot = &am;
+    g_battle.acting_latch = (1 << 2) << 8; /* side 1, monster 2 */
+    special = monster_defs[0].fxm.w.fx_module;
 
     g_sys.cur_scene = SCENE_TITLE;
     check(port_fx_skin_effect_start(0, 0, 172, &mon, &foreign) == -1 && mon == -1, "keying: outside a battle no effect gets a skin");
@@ -294,9 +294,9 @@ static void test_runtime(void)
     check(port_fx_skin_effect_start(1, 0, 0, &mon, &foreign) == -1 && mon == -1, "keying: a module that is not the acting monster's gets none");
     check(port_fx_skin_effect_start(2, 1, special, &mon, &foreign) == -1 && mon == 0,
           "keying: the special attack is the monster's, but this skin has special = false");
-    lbl_801BF7E0.acting_latch = 0;
+    g_battle.acting_latch = 0;
     check(port_fx_skin_effect_start(3, 0, 172, &mon, &foreign) == -1 && mon == -1, "keying: with nobody acting there is no skin");
-    lbl_801BF7E0.acting_latch = (1 << 2) << 8;
+    g_battle.acting_latch = (1 << 2) << 8;
 
     /* the texture lookup of the effect prelude */
     memset(&oimg, 0, sizeof(oimg));
@@ -437,10 +437,10 @@ static void test_runtime(void)
             u8 c[4] = { 100, 100, 100, 200 };
 
             port_fx_skin_slot_clear(2);
-            lbl_801BF7E0.acting_latch = 1; /* side 0, monster 0 */
-            lbl_801BF7E0.side[0].monster[0].slot = &am;
+            g_battle.acting_latch = 1; /* side 0, monster 0 */
+            g_battle.side[0].monster[0].slot = &am;
             am.id = (u8)port_monsters_find("skin_drake");
-            am.def = &lbl_80175540[am.id];
+            am.def = &monster_defs[am.id];
             check(port_fx_skin_effect_start(2, 0, 6, &mon, &foreign) == plain && mon == am.id && foreign == 1,
                   "keying: a new monster's basic attack (its donor's module) gets its skin and runs on a model it was not made for");
             check(port_fx_skin_effect_start(2, 1, (int)am.def->fxm.w.fx_module, &mon, &foreign) == plain,
@@ -467,7 +467,7 @@ static void test_runtime(void)
     port_fx_skin_slot_clear(1);
     port_fx_skin_slot_clear(2);
     port_fx_skin_slot_clear(3);
-    memcpy(&lbl_801BF7E0, &saved_battle, sizeof(saved_battle));
+    memcpy(&g_battle, &saved_battle, sizeof(saved_battle));
     g_sys.cur_scene = saved_scene;
 }
 

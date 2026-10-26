@@ -86,11 +86,11 @@ table. The table of layouts (`port_mods_layouts.c`, `g_layouts`, printed by the 
 | `Model/MONSTER.MRG` | 187 on the disc (indices 0..186); up to 254 accepted | the **monster id** (below) | 0x80000 bytes, **including the archive's own size word** | `model.c` `model_load`: offset `index << 19`, size 0x80000 |
 | `Model/BATTLE00..19.MRG` | 20 each | position `i` in the arena's 20 scenery placements (`scene_def.h`, `ArenaDef.place`), loaded into model slot `0x14 + i` | `t[i+1] - t[i]` of the offset table `g_arena_scene_offsets[arena]` (0 = an empty slot: refused) | `model.c` `model_load_scene`, `model_scene_load_done` |
 | `Model/LOCAL00..29.MRG` | 20 each | position `i` in the stage's placements (`StageDef.place`) | `g_stage_scene_offsets[stage]` | the same |
-| `Model/SCENE.MRG` | 24 | the event script's model id (below 0x18) | `lbl_8018CD94[id+1] - lbl_8018CD94[id]` | `unit_800CFFBC.c:255` |
+| `Model/SCENE.MRG` | 24 | the event script's model id (below 0x18) | `evt_scene_mrg_offsets[id+1] - evt_scene_mrg_offsets[id]` | `event.c:255` |
 | `Texture/PICTURE.MRG` | 188 on the disc (0..187); up to 256 accepted | the **monster id**; 0xBB is the blank picture | 0x1240 bytes (a 96x96 CMPR TPL) | `asset_path.c` `asset_load` case 1 |
 | `Texture/MINIMAP.MRG` | 23 | the stage id | 0x1240 | case 2 |
 | `Texture/SYSTEM.MRG` | 7 | 0 icon, 1 loc_eff, 2 worldmap, 3 build, 4 loading, 5 title, 6 demo | `asset_system_offsets` | case 0 |
-| `Texture/EVENT.MRG` | 9 | position in `asset_event_offsets` (ids 0x17, 0x19, 0x65, 0xCA..0xCE, 0x190) | table | case 3, `unit_800CFFBC.c:319` |
+| `Texture/EVENT.MRG` | 9 | position in `asset_event_offsets` (ids 0x17, 0x19, 0x65, 0xCA..0xCE, 0x190) | table | case 3, `event.c:319` |
 | `Texture/EFFECT.MRG` | 1 | 0 | `asset_effect_offsets` | case 4 |
 | `Texture/GENERAL.MRG` | 57 | the id of asset kind 5 (below 0x39) | 0x1840 | case 5 |
 | `Texture/BASE.MRG` | 18 | 0..9 are ids 0..9, 10..17 are ids 0..7 of the subs from 10 | 0x1840 | case 6 |
@@ -100,8 +100,8 @@ The offset tables are the game's own arrays (`extern` in `port_mods_layouts.c`),
 the self test checks, for every layout, that the original size it implies is the disc file's length and that the records tile the file.
 
 **The record index and the monster id.** The game finds a monster's model and picture through its **card number**:
-`model_load(slot, card)` and `asset_load(1, id, card)` turn the card number back into a table position with `fn_800A55C0` (the first match
-in `lbl_80179092`, `src/game/card_tables.c`) and use that position as the record index. The table has no duplicates, so the record index
+`model_load(slot, card)` and `asset_load(1, id, card)` turn the card number back into a table position with `monster_from_card_number` (the first match
+in `monster_card_numbers`, `src/game/card_tables.c`) and use that position as the record index. The table has no duplicates, so the record index
 **is the monster id** (the position of the card number in that table). Ids 0..0xB0 (177) are the roster monsters, 0xB1..0xBA are model-only
 entries (variants of the Egyptian god monsters, the three title models are 0xB8..0xBA), 0xBB (card number 0x378) is "none" and, in
 `PICTURE.MRG`, the blank picture. Card numbers 0x372..0x37C draw the pictures of 0xA1..0xA3 (`asset_path.c` remaps them to 0x360..0x362 before
@@ -253,7 +253,7 @@ changed by the toolkit's Text & Data tab), its tables and text are the originals
 Code: `port/src/port_toml.c` (the file reader), `port_data_tables.c` (the writable tables, the field tables, the resolver, the dump),
 `text_host.c` (the text bank), `port_events.c` (the event scripts), `port_mods_data.c` (scan, merge and install of a mod's data folder),
 `port_mods_validate.c` (record checks), `port_selftest_moddata.c`. **Decomp edits: none.** The port builds `card_tables.c` with its definitions renamed
-(CMake), `unit_800CFFBC.c` with its two script symbols renamed, and `text.c` through `text_host.c`.
+(CMake), `event.c` with its two script symbols renamed, and `text.c` through `text_host.c`.
 
 ## Quick start
 
@@ -334,16 +334,20 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `debug_duel` | set 0..1, entry 0..9 | `BattleSetup` | `scene_arg`, `variant`, `foe` (a unit) |
 | `text` | message ids | a string | the text bank (below) |
 
-Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out):
+Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out; five were renamed on 2026-10-26, see "Renamed keys" below):
 
 | Member | Range | Meaning |
 |---|---|---|
-| `unk0_hi` | 0..15 | icon index minus 0xB, drawn in the status window |
+| `class_id` | 0..15 | the monster's class (killer abilities and class-bound cards test it); its icon is index class + 0xB in the status window |
 | `growth_class` | 0..11 | row of the level-up table |
 | `slot_mask` | 0..15 | bit n set: usable in unit slot n; the challenge mode owns the monsters with bit 2 set |
 | `energy` | 0..12 | initial energy |
 | `move_kind`, `speed` | 0..15, 0..4 | movement kind, map speed class |
-| `size_class`, `unk4`, `unk5`, `unk9`, `unkA`, `unkB` | byte | map unit radius (high nibble), ... |
+| `size_class` | byte | map unit radius (high nibble) |
+| `luck` | byte | critical-hit and dodge chance (copied to the battle stats, clamped 0..99) |
+| `initiative` | byte | turn-order base (copied to the roster; lower acts first) |
+| `unk9` | byte | not worked out |
+| `book_order`, `alpha_order` | byte | the card menu's book and alphabetical sort positions |
 | `aff` | 3 bytes | initial affinity values, compared with the marshal's |
 | `fx_module` (12 bit), `fx_arg` (4 bit) | 0..4095, 0..15 | the special attack's effect module (0xFFF = none) and its argument |
 | `base_hp`, `base_atk`, `base_def` | 0..65535 | initial hp, attack and defence of a new roster monster (then levelled by the growth table) |
@@ -370,6 +374,19 @@ or A's lookup finds A itself): a way to reuse a model without touching the archi
 with `[new_monster.<key>]` (stage 3)
 (`docs/new-monsters.md`).
 
+### Renamed keys (2026-10-26)
+
+The batch rename of 2026-10-26 gave five `monster` members (also in `[new_monster.*]`) their real names. The old keys are not accepted any
+more: a mod that still uses one gets "no member" with its file and line. Edits files of the toolkit's Text & Data tab use the same names.
+
+| Old key | New key | Meaning |
+|---|---|---|
+| `unk0_hi` | `class_id` | the monster's class |
+| `unk4` | `luck` | critical-hit and dodge chance |
+| `unk5` | `initiative` | turn-order base |
+| `unkA` | `book_order` | card-menu book order (the number in its grid cell) |
+| `unkB` | `alpha_order` | card-menu alphabetical order |
+
 ## Text
 
 The text bank holds 4,791 messages (menus, names, battle texts, dialogue). `[text]` + `<message id> = "text"` replaces one:
@@ -392,7 +409,7 @@ dump of every table, the whole text bank and the event block as one mod (45,543 
 without it.
 
 **What a text can hold:** printable ASCII (letters, digits, punctuation, space) and `\n` for a line break, at most 250 characters, converted to the game's
-glyph codes by the game's own converter (`fn_80090D1C`), so it looks like the game's own ASCII text. Anything else is refused with the position of the
+glyph codes by the game's own converter (`text_format_codes`), so it looks like the game's own ASCII text. Anything else is refused with the position of the
 character. A message can also be given as an **array of glyph codes** (`10 = [8193, 8194]`, each 0..0x3FFF: the 13 low bits pick the cell of the font
 texture, bit 0x2000 marks a half-width glyph), for characters the converter does not make. Messages 0 to 3 (the line
 break, the space, the base glyphs) cannot be replaced. The game cuts a text to the room its menu has (a name panel takes about 20 characters); longer
@@ -463,7 +480,7 @@ of such a file.
 ## Event scripts
 
 The 51 story events (dialogue windows, portraits, fades, models, effects, sounds) are byte code in the DOL: a table of 52 big-endian `u16` offsets
-(entry `i + 1` starts script `i`; entry 0 is a start of its own) and 24,784 bytes of commands, one block in the retail file. `unit_800CFFBC.c`, the player,
+(entry `i + 1` starts script `i`; entry 0 is a start of its own) and 24,784 bytes of commands, one block in the retail file. `event.c`, the player,
 reads the block through two names the port redirects to writable copies (`port_events.c`). **`data/events.bin`** is a replacement block in the retail
 format, byte for byte: the 104-byte offset table, then the commands, all numbers big-endian, offsets counted from the start of the commands, at most 65,520 bytes
 of commands (or the extended format below). `--dump-data` writes the retail block as `events.bin` (edit it with a hex editor or a tool) and a readable listing, `events.txt`.
@@ -590,7 +607,7 @@ the picture registration in `asset_host.c`, the texts after the bank in `text_ho
     base_hp = 4321
     base_atk = 3210
     base_def = 2109
-    unkA = 200                        # the number shown in its grid cell (the default sort key)
+    book_order = 200                  # the number shown in its grid cell (the default sort key)
     name = "Fire Drake"
     trait.0.name = "Drake Scale"
     special1_name = "Drake Blast"
@@ -637,7 +654,7 @@ later donor's, with every member edit on top).
 
 | | Where it comes from |
 |---|---|
-| stats, growth, traits, special attack, size, energy, icon, affinity, sort numbers (`unkA`, `unkB`) | its own `MonsterDef` (the donor's, changed by the mod) |
+| stats, growth, traits, special attack, size, energy, icon, affinity, sort numbers (`book_order`, `alpha_order`) | its own `MonsterDef` (the donor's, changed by the mod) |
 | model | the donor's (through the donor's card number); with `model`, its own, as record `id` of `Model/MONSTER.MRG`, and it then gets a card number of its own, 9000 + (id - 187), unless the mod sets `card_number` |
 | card picture | the donor's; with `picture`, its own, as record `id + 1` of `Texture/PICTURE.MRG` (record 187 is the blank picture) |
 | sound bank, sound cues | the donor's (the battle intro waits for every monster's bank, so a monster needs one that exists) |
@@ -691,9 +708,9 @@ so a damaged file is still refused as before.
 * **Own sounds and effects** (step 8 of `docs/new-monsters.md`): a new monster's voice and hit sounds are the donor's bank and cues; a
   new bank would need the sound driver's bank table (192 entries, 189 used) to grow. Its basic-attack effect is the donor's module or any
   other the mod names, with a skin of its own (stage 3b); a new effect is code and is not a mod.
-* **Event scripts** (`unit_800CFFBC.c`) load a monster's module and bank by id for a cut-scene model: they are not redirected to the
+* **Event scripts** (`event.c`) load a monster's module and bank by id for a cut-scene model: they are not redirected to the
   donor, so an event mod that shows a new monster's model gets no module or bank for it (nothing in the retail events does).
-* **Battle combinations and fusion rules** (`effect.c` `battle_combo_*`, `lbl_8017A9E8`) name retail ids; new monsters take part in
+* **Battle combinations and fusion rules** (`battle.c` `battle_combo_*`, `cmenu_fusion_rules`) name retail ids; new monsters take part in
   none. Missions' enemy armies and start units (`card_data_missions.inc`) cannot name new monsters (those tables are `const` code-unit
   data, stage 2 "Not done yet"); opcode 41 (an enemy squad) can.
 * **More than 68 new monsters** needs 16-bit ids (`docs/new-monsters.md` 7.4; not planned).
@@ -831,7 +848,7 @@ an earlier mod's skin, turn `effect_skin.<name>.tint_models` off, or point a mon
 * **Colours.** Every prim the module submits while it runs (its start call and every tick) is tinted **in its copy in the prim buffer**,
   never in the module's own record (which the effect code reuses for the next prim); a prim it draws at once (`gfx_draw_prim`) is drawn
   from a tinted copy. So other effects, the HUD and the models are never touched, and the skin ends with the effect. The colour of a
-  target model's afterimage (`fn_800ACDB8`, b057 and b061) is tinted too. `tint_screen` and `tint_models` leave the copies of the screen
+  target model's afterimage (`battle_model_afterimage`, b057 and b061) is tinted too. `tint_screen` and `tint_models` leave the copies of the screen
   and of monster models out (above). The full-screen pass that the blur and flare families draw after a
   screen grab (`gfx_fill_backdrop`: black with alpha 0, a clear) is left alone; tinting black changes nothing. What a texture itself looks like changes only with a picture of your own:
   the tint multiplies the vertex colour, and the game's TEV stages multiply that with the texture.
@@ -841,7 +858,7 @@ an earlier mod's skin, turn `effect_skin.<name>.tint_models` off, or point a mon
   away from the rest; a scale that is right would need every world-space point moved around the source, which no single hook sees.
 
 **A module on another model.** A basic-attack module was made for one monster's model: it gives attachment points the joint numbers of
-that model (`fn_800ACEB0`) and reads them back (`fn_800ACE40`). On another model a joint may not exist; the game's own functions already
+that model (`battle_model_set_attach_joint`) and reads them back (`battle_model_attach_pos`). On another model a joint may not exist; the game's own functions already
 refuse it (the point then reads as missing and the module keeps its last position, as on the console), so nothing crashes, but the effect
 may start from the wrong place. The trace says which point a module did not get (`b172 asks for attachment point 0 (joint 1) and gets
 none ...`); a module can also ask before the model's update has filled the point in (b172 does at its first tick), so one such line at

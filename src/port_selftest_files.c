@@ -20,14 +20,14 @@
 
 #include <dolphin/dvd.h>
 #include <game/dvd_file.h>
-#include <game/map.h>
+#include <game/map_types.h>
 #include <game/sys_init.h>
-#include <game/unit_8002D674.h>
+#include <game/hub.h>
 
 #include "file_convert.h"
 #include "script_layout.h"
 
-/* Entries of the text message table (lbl_800ECAA0 is 0x4ADC bytes of u32 offsets in config/GYFEA4/symbols.txt). */
+/* Entries of the text message table (text_msg_index is 0x4ADC bytes of u32 offsets in config/GYFEA4/symbols.txt). */
 #define MSG_COUNT 4791u
 #define CMD_COUNT 0x400u
 #define CMD_BASE 0x130u

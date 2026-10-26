@@ -10,15 +10,15 @@ Two causes, one of them in the input and one in the decomp's data.
 Traced with `PORT_TRACE_UI=1` (new, `port_loop.c`: one `[ui]` line whenever the map menu state, the pointer or a player
 unit's flags change):
 
-* The old script pressed A every 40 frames in the base menu. A at "Where should the team go?" (phase 11) runs `fn_80019C14`
+* The old script pressed A every 40 frames in the base menu. A at "Where should the team go?" (phase 11) runs `map_send_unit`
   (unit `flags` 0x26: selected, destination set, bit 0x20 = "leave the garrison") and goes back to "Choose a team." (phase 10);
-  the next A at phase 10 clears bit 0x20 again (`unit_800060C8.c` line ~3447, picking the team again) and goes to phase 11. So the
+  the next A at phase 10 clears bit 0x20 again (`map.c` line ~3447, picking the team again) and goes to phase 11. So the
   unit alternated between `flags` 0x26 and 6 for ever, which is the state the earlier report saw.
-* `fn_80019638` (the code that actually sends a garrisoned unit out, called for every garrisoned unit with `flags & 0x20`) **returns 0
+* `map_unit_leave_base` (the code that actually sends a garrisoned unit out, called for every garrisoned unit with `flags & 0x20`) **returns 0
   while the base menu is open**: its first statement is `if (side == 0 && mode == 2 && (phase == 0xA || phase == 0xB || (0x1E..0x27)
   || (0x32..0x3B))) return 0;`. This is in the original (the asm at 0x80019638 has the same compares: `cmpwi 0x14(r4), 2`; `0x18(r4)`
   against 0xA, 0xB, 0x1E..0x27, 0x32..0x3B), so it is the game's design: the order is only carried out once the player leaves the menu
-  (B). The C of `fn_80019AAC`, `fn_80019C14` and `fn_80019638` is right (the other order site, `fn_8001CFEC` phase 1, is for units that are
+  (B). The C of `map_send_queue`, `map_send_unit` and `map_unit_leave_base` is right (the other order site, `map_input` phase 1, is for units that are
   already out on the map and correctly has no 0x20).
 * Verified: with `B, B` after the order, unit 0 `flags` go 0x26 -> 7 (bit 0, out on the map), the unit walks at 0.5 map units per frame
   and is on its way for about 700 frames.
@@ -27,20 +27,20 @@ unit's flags change):
 
 After the team met the wolf (map mode 3 event at about frame 9009, mode 9 engagement at 9157, scene 3 at 9278) the battle stayed in
 phase 5 (the monster's command menu) for ever: A did nothing. `PORT_TRACE_BATTLE=1` (new, `port_loop.c`) showed the state machine
-stuck at `phase 0x05` with no change of any kind. In `fn_800BC070` phase 5 reads `battle_menu[0].e[i]`, and takes a pressed button
+stuck at `phase 0x05` with no change of any kind. In `battle_turn_step` phase 5 reads `battle_menu[0].e[i]`, and takes a pressed button
 only for entries with `e->name != NULL`. `battle_menu` is the original's 0x150-byte `.data` table at 0x8018C3E8 (4 rows of 7 entries
-`{ button mask, enabled, kind, pad, name, message index, pad }`), which `src/game/effect.c` declared as
+`{ button mask, enabled, kind, pad, name, message index, pad }`), which `src/game/battle.c` declared as
 `static BattleMenuRow battle_menu[4] = { 0 };` ("the .data table holds pointers and is left zero here": a layout placeholder from
-the coverage phase; effect.c is not linked in the decomp build, so nothing had ever used it). All names were NULL, so no command could
+the coverage phase; battle.c is not linked in the decomp build, so nothing had ever used it). All names were NULL, so no command could
 be chosen.
 
-**The decomp edit** (`src/game/effect.c`, commit `22c6694`): the table is now defined with the original's contents, generated from the
+**The decomp edit** (`src/game/battle.c`, commit `22c6694`): the table is now defined with the original's contents, generated from the
 dtk asm of the unit (`lbl_8018C3E8`): names are `&effect_rodata_head[off]` (the ten Shift-JIS strings already in that file) and, in
 row 1, `lbl_801BF6F0[0..2]` (the skills' glyph buffers; an `extern` declaration in front). The initializer lists the fields in order, so
 the `enabled:1, kind:7` bit-field byte comes out as 0x80 | kind on the console (MSB first) and right on the PC (LSB first). Nothing else
 changed. Match check: `python configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK`; `build/GYFEA4/report.json` before and
 after: all 2,813 functions identical in `fuzzy_match_percent`, no unit measure changed; `equiv_check.py --no-detail`: 243 OK, 52 NOTE,
-5 WARN (the same five as before: `fn_80018318`, `fn_800C159C`, `fn_800C13C4`, `fn_800BF650`, `fn_800BA01C`).
+5 WARN (the same five as before: `map_units_move`, `battle_build_arena`, `battle_setup_models`, `battle_update`, `battle_result`).
 
 ## How far it gets now
 
@@ -88,7 +88,7 @@ Run (the traces are environment variables; `PORT_TURBO=1` is the unpaced retrace
 
 ## Other findings
 
-* `BattleMenuEntry` (`effect.h`) has a pointer, so its `sizeof` is 0x18 on x64 (0x0C on the console); nothing reads the table by raw
+* `BattleMenuEntry` (`battle.h`) has a pointer, so its `sizeof` is 0x18 on x64 (0x0C on the console); nothing reads the table by raw
   offset (all access is by field), so this is fine. The `enabled`/`kind` bit-fields are LSB-first on the PC; only named access is used.
 * A battle in which the monsters spend all their energy ends with the foe still alive (8 hp here) and the results: the scripted
   A (attack) costs energy, so this is the game, not a bug. Use other commands to win.

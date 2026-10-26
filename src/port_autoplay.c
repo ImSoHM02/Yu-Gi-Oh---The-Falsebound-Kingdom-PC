@@ -32,20 +32,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card_data.h>
-#include <game/effect.h>
+#include <game/battle.h>
 #include <game/game.h>
-#include <game/map.h>
+#include <game/map_types.h>
 #include <game/save.h>
 #include <game/sound_if.h>
 #include <game/sys_init.h>
 #include <game/unit_8009C110.h>
-#include <game/unit_800060C8.h>
-#include <game/unit_800C204C.h>
-#include <game/unit_800CCF1C.h>
-#include <game/unit_800CFFBC.h>
-#include <game/unit_8002D674.h>
+#include <game/map.h>
+#include <game/card_menu.h>
+#include <game/title.h>
+#include <game/event.h>
+#include <game/hub.h>
 #include <sysdolphin/baselib/controller.h>
 
 #include "port_cheats.h"
@@ -56,10 +56,10 @@
 #include "port_mouse_game.h"
 #include "port_screenshot.h"
 
-extern BattleState lbl_801BF7E0; /* effect.c */
-extern TitleState lbl_801D108C;  /* unit_800CCF1C.c: not static under TARGET_PC */
-void* fn_8002B7EC(void);         /* unit_800060C8.c: the memory card work context (SaveCtx) in the arena */
-int fn_800CB738(void);           /* thp.c: number of the movie frame that is drawn, -1 unless playing */
+extern BattleState g_battle; /* battle.c */
+extern TitleState title_state;  /* title.c: not static under TARGET_PC */
+void* save_get_ctx(void);         /* map.c: the memory card work context (SaveCtx) in the arena */
+int movie_get_cur_frame(void);           /* thp.c: number of the movie frame that is drawn, -1 unless playing */
 
 static int g_active;
 static int g_quit;
@@ -105,7 +105,7 @@ static void put(char** p, char* end, const char* fmt, ...)
  * roster, the marshals, the formations; the runtime army slots behind them are not saved): a load must give back what was saved. */
 static unsigned game_data_crc(void)
 {
-    const unsigned char* p = (const unsigned char*)&lbl_801BCA80;
+    const unsigned char* p = (const unsigned char*)&g_game;
     unsigned crc = 0xFFFFFFFFu;
     unsigned i;
     int k;
@@ -123,18 +123,18 @@ static void state_line(char* buf, size_t size, int frame)
 {
     char* p = buf;
     char* end = buf + size;
-    const MapScene* m = &lbl_8018E280;
-    const BattleState* b = &lbl_801BF7E0;
+    const MapScene* m = &g_map;
+    const BattleState* b = &g_battle;
     const HubScene* h = &g_hub;
-    const HubScript* hs = &lbl_80195F7C;
-    const CardMenu* c = &lbl_801BFC00;
+    const HubScript* hs = &g_hub_script;
+    const CardMenu* c = &g_cmenu;
     int scene = g_sys.cur_scene;
     int i;
     int side;
 
     put(&p, end, "@S f=%d scene=%d stack=%d fade=%d/%d started=%d mv=%d", frame, scene, (int)g_sys.stack_depth, (int)g_sys.fade_state,
-        (int)g_sys.fade_level, (int)g_sys.started, fn_800CB738());
-    put(&p, end, " story=%d mission=%d gold=%u gd=%08x", (int)lbl_801BCA80.story, (int)lbl_801BCA80.mission, (unsigned)lbl_801BCA80.gold,
+        (int)g_sys.fade_level, (int)g_sys.started, movie_get_cur_frame());
+    put(&p, end, " story=%d mission=%d gold=%u gd=%08x", (int)g_game.story, (int)g_game.mission, (unsigned)g_game.gold,
         game_data_crc());
     /* the cheats (cheats.md), only once they have been switched on: enabled, invincible, one-hit, hit point losses undone, first-hit defeats,
      * actions; and hold-to-fast-forward while it is on: the ticks per group */
@@ -175,12 +175,12 @@ static void state_line(char* buf, size_t size, int frame)
         int k, owned = 0, marshals = 0;
 
         for (k = 0; k < 0xB1; k++) {
-            owned += fn_800A7814(SIDE_PLAYER, k) != 0;
+            owned += monster_is_owned(SIDE_PLAYER, k) != 0;
         }
         for (k = 0; k < MARSHAL_SLOTS; k++) {
-            marshals += fn_800A76B8(SIDE_PLAYER, k) != 0;
+            marshals += marshal_is_unlocked(SIDE_PLAYER, k) != 0;
         }
-        put(&p, end, " own=%d,%d cards=%d", owned, marshals, fn_800A6F54());
+        put(&p, end, " own=%d,%d cards=%d", owned, marshals, skill_card_count());
         /* which of them: bit k of the hex digits (4 ids per digit, id 0 in the first digit's low bit) */
         put(&p, end, " ownbits=");
         for (k = 0; k < 0xB1; k += 4) {
@@ -188,7 +188,7 @@ static void state_line(char* buf, size_t size, int frame)
             int j;
 
             for (j = 0; j < 4 && k + j < 0xB1; j++) {
-                d |= (fn_800A7814(SIDE_PLAYER, k + j) != 0) << j;
+                d |= (monster_is_owned(SIDE_PLAYER, k + j) != 0) << j;
             }
             put(&p, end, "%x", d);
         }
@@ -201,32 +201,32 @@ static void state_line(char* buf, size_t size, int frame)
         int any = 0;
 
         for (k = 0; k < MARSHAL_SLOTS; k++) {
-            const Formation* f = fn_800A6A88(SIDE_PLAYER, k);
-            const MarshalRec* mr = fn_800A6BF0(SIDE_PLAYER, k);
+            const Formation* f = formation_get(SIDE_PLAYER, k);
+            const MarshalRec* mr = marshal_rec_get(SIDE_PLAYER, k);
 
-            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT || !fn_800A76B8(SIDE_PLAYER, k)) {
+            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT || !marshal_is_unlocked(SIDE_PLAYER, k)) {
                 continue;
             }
-            put(&p, end, "%s%d:%d", any ? "," : " lv=", k, fn_800A54A8(mr->exp));
+            put(&p, end, "%s%d:%d", any ? "," : " lv=", k, exp_to_level(mr->exp));
             for (j = 0; j < ARMY_MONSTERS; j++) {
-                const MonsterRoster* r = MON_IS_ROSTER(f->monster[j]) ? fn_800A6C94(SIDE_PLAYER, f->monster[j]) : NULL;
+                const MonsterRoster* r = MON_IS_ROSTER(f->monster[j]) ? roster_get(SIDE_PLAYER, f->monster[j]) : NULL;
 
-                put(&p, end, "/%d", r != NULL ? fn_800A54A8(r->exp) : 0);
+                put(&p, end, "/%d", r != NULL ? exp_to_level(r->exp) : 0);
             }
             any = 1;
         }
         /* the same teams' experience points (cheats.md: the experience multiplier): xp=team:marshal/monster/monster/monster */
         any = 0;
         for (k = 0; k < MARSHAL_SLOTS; k++) {
-            const Formation* f = fn_800A6A88(SIDE_PLAYER, k);
-            const MarshalRec* mr = fn_800A6BF0(SIDE_PLAYER, k);
+            const Formation* f = formation_get(SIDE_PLAYER, k);
+            const MarshalRec* mr = marshal_rec_get(SIDE_PLAYER, k);
 
-            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT || !fn_800A76B8(SIDE_PLAYER, k)) {
+            if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT || !marshal_is_unlocked(SIDE_PLAYER, k)) {
                 continue;
             }
             put(&p, end, "%s%d:%d", any ? "," : " xp=", k, (int)mr->exp);
             for (j = 0; j < ARMY_MONSTERS; j++) {
-                const MonsterRoster* r = MON_IS_ROSTER(f->monster[j]) ? fn_800A6C94(SIDE_PLAYER, f->monster[j]) : NULL;
+                const MonsterRoster* r = MON_IS_ROSTER(f->monster[j]) ? roster_get(SIDE_PLAYER, f->monster[j]) : NULL;
 
                 put(&p, end, "/%d", r != NULL ? (int)r->exp : 0);
             }
@@ -240,7 +240,7 @@ static void state_line(char* buf, size_t size, int frame)
     put(&p, end, " stk=%d,%d,%d,%d,%d,%d", (int)HSD_PadCopyStatus[0].stickX, (int)HSD_PadCopyStatus[0].stickY, (int)HSD_PadCopyStatus[0].subStickX,
         (int)HSD_PadCopyStatus[0].subStickY, (int)HSD_PadCopyStatus[0].analogL, (int)HSD_PadCopyStatus[0].analogR);
     if (scene == 5 || scene == 8) {
-        const SaveCtx* sc = (const SaveCtx*)fn_8002B7EC();
+        const SaveCtx* sc = (const SaveCtx*)save_get_ctx();
 
         if (sc != NULL) {
             put(&p, end, " save=%d,%d,%d,%d,msg%x,choice%d,mode%d,card%d", (int)sc->state, (int)sc->sub, (int)sc->step, (int)sc->substep,
@@ -254,9 +254,9 @@ static void state_line(char* buf, size_t size, int frame)
     }
     /* a cut-scene of the event script player runs in the hub and in the map scene (a mission's opcode 12; S17 opens with one) */
     if (scene == 5 || scene == 6) {
-        if (lbl_801D10B8.pc != NULL) {
+        if (evt_state.pc != NULL) {
             /* the event script player: running script, the window it waits on, and the command it stands at (group, command, argument) */
-            const EvtState* ev = &lbl_801D10B8;
+            const EvtState* ev = &evt_state;
 
             put(&p, end, " evt=%d,sel%d,wait%d,cmd%d.%d.%d", (int)ev->script, (int)ev->sel, (int)ev->wait, (int)ev->pc[0], (int)ev->pc[1],
                 (int)ev->pc[2]);
@@ -264,19 +264,19 @@ static void state_line(char* buf, size_t size, int frame)
     }
     if (scene == 8) {
         /* the title menu: step and the four selections (first menu, second menu, hero, list); the mouse flows read them */
-        put(&p, end, " title=%d,%d,%d,%d,%d", (int)lbl_801D108C.state, (int)lbl_801D108C.sel[0], (int)lbl_801D108C.sel[1],
-            (int)lbl_801D108C.sel[2], (int)lbl_801D108C.sel[3]);
+        put(&p, end, " title=%d,%d,%d,%d,%d", (int)title_state.state, (int)title_state.sel[0], (int)title_state.sel[1],
+            (int)title_state.sel[2], (int)title_state.sel[3]);
     }
     if (scene == 1 || scene == 2) {
         /* mode, previous mode, slot, formation, grid column, grid row, first grid row, skill row, first skill, skill list row, challenge mode,
            the monster list's sort key, the detail window's page */
-        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A,
-            (int)c->unk144B, (int)c->unk1449, (int)c->unk144C, (int)c->unk144E, (int)c->unk1450, (int)c->unk1459_b6, (int)c->unk1446[0],
-            (int)c->unk1443, (int)c->unk1438, (int)c->unk143C);
+        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->grid_col,
+            (int)c->grid_row, (int)c->grid_top, (int)c->skill_slot, (int)c->skill_top, (int)c->skill_row, (int)c->unk1459_b6, (int)c->sort_key[0],
+            (int)c->detail_page, (int)c->unk1438, (int)c->unk143C);
         /* the monster grid (mods stage 3): entries, the id under the cursor, the first position that holds a new monster (-1 none); the
            selected formation's three monster ids */
         {
-            const Formation* f = fn_800A6A88(c->side, c->cur);
+            const Formation* f = formation_get(c->side, c->cur);
             int pos = -1, k;
 
             for (k = 0; k < (int)c->list_count; k++) {
@@ -285,7 +285,7 @@ static void state_line(char* buf, size_t size, int frame)
                     break;
                 }
             }
-            put(&p, end, " grid=%d,%d,%d", (int)c->list_count, (int)c->list[(c->unk144A + (c->unk1449 + c->unk144B) * 3) & 0xFF], pos);
+            put(&p, end, " grid=%d,%d,%d", (int)c->list_count, (int)c->list[(c->grid_col + (c->grid_top + c->grid_row) * 3) & 0xFF], pos);
             if (f != NULL) {
                 put(&p, end, " fmon=%d,%d,%d", (int)f->monster[0], (int)f->monster[1], (int)f->monster[2]);
             }
@@ -420,7 +420,7 @@ static void state_line(char* buf, size_t size, int frame)
                 Vec scr;
 
                 u = &g_map_units[side][i];
-                fn_8002D188((Vec*)&u->x, &scr);
+                map_world_to_screen((Vec*)&u->x, &scr);
                 put(&p, end, "%s%.0f:%.0f", i == 0 ? "" : ",", scr.x, scr.y);
             }
         }
@@ -428,7 +428,7 @@ static void state_line(char* buf, size_t size, int frame)
         for (i = 0; i < 8 && i < (int)m->node_count; i++) {
             Vec scr;
 
-            fn_8002D188((Vec*)&g_map_units[2][i].x, &scr);
+            map_world_to_screen((Vec*)&g_map_units[2][i].x, &scr);
             put(&p, end, "%s%.0f:%.0f", i == 0 ? "" : ",", scr.x, scr.y);
         }
         put(&p, end, " nodeown=");
@@ -480,8 +480,8 @@ static void state_line(char* buf, size_t size, int frame)
             }
         }
         /* what the acting monster of the player's side may do (story_run.py's battle player), read through the game's own pure queries
-           that build the command menu (fn_800B2CEC): bact=mon,can,special,items,smode,skind with can bit 0 attack (fn_800B804C), bit 1
-           special (fn_800B7ED4), bit 2 an item (fn_800B7BFC); special and items are the target/slot masks; smode and skind the special's
+           that build the command menu (battle_menu_row_build): bact=mon,can,special,items,smode,skind with can bit 0 attack (battle_mon_can_act), bit 1
+           special (battle_special_ready), bit 2 an item (battle_usable_skills); special and items are the target/slot masks; smode and skind the special's
            target mode and kind (MonsterDef.fx). bsk= the three equipped skills id:uses:category:effect:target_mode (-1 empty). */
         for (i = 0; i < BATTLE_MONSTERS; i++) {
             if (b->acting & (1 << i)) {
@@ -491,11 +491,11 @@ static void state_line(char* buf, size_t size, int frame)
                 if (mo->slot == NULL) {
                     break;
                 }
-                if (fn_800B804C(0, i)) {
+                if (battle_mon_can_act(0, i)) {
                     can |= 1;
                 }
-                sp = fn_800B7ED4(0, i, NULL);
-                it = fn_800B7BFC(0, i, NULL);
+                sp = battle_special_ready(0, i, NULL);
+                it = battle_usable_skills(0, i, NULL);
                 if (sp) {
                     can |= 2;
                 }
@@ -506,7 +506,7 @@ static void state_line(char* buf, size_t size, int frame)
                     (int)mo->slot->def->fx.target_kind);
                 put(&p, end, " bsk=");
                 for (k = 0; k < 3; k++) {
-                    const SkillDef* sk = fn_800A5660(mo->slot->stats.skill[k].id);
+                    const SkillDef* sk = skill_def_get(mo->slot->stats.skill[k].id);
 
                     if (sk == NULL) {
                         put(&p, end, "%s-1", k ? "," : "");
@@ -666,7 +666,7 @@ void port_autoplay_frame(int game_frame)
             }
         } else if (_strnicmp(s, "TERRAIN", 7) == 0) {
             /* TERRAIN: the map scene's 90 x 90 terrain id grid (32 units a cell, cell (0, 0) at x = z = -1440), read through the game's own
-               lookup fn_8001B768 at each cell's centre, as one line "@T <8100 hex byte pairs, row by row in z>"; 0x63 is ground a unit
+               lookup map_terrain_at at each cell's centre, as one line "@T <8100 hex byte pairs, row by row in z>"; 0x63 is ground a unit
                cannot enter. story_run.py plans its teams' routes on it (units walk straight and stop at such cells). Map scene only. */
             if (g_sys.cur_scene == 6) {
                 static char row[90 * 90 * 2 + 8];
@@ -680,7 +680,7 @@ void port_autoplay_frame(int game_frame)
                         c.x = -1440.0f + 32.0f * (f32)gx + 16.0f;
                         c.y = 0.0f;
                         c.z = -1440.0f + 32.0f * (f32)gz + 16.0f;
-                        q += sprintf(q, "%02x", (unsigned)fn_8001B768(&c));
+                        q += sprintf(q, "%02x", (unsigned)map_terrain_at(&c));
                     }
                 }
                 printf("@T %s\n", row);

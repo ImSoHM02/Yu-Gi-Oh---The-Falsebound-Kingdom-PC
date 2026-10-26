@@ -26,17 +26,17 @@
 #include "port_text.h"
 
 /* the writable tables (port_data_tables.c) */
-extern MonsterDef lbl_80175540[MONSTER_CAP];
-extern u16 lbl_80179092[MONSTER_CAP + 1];
+extern MonsterDef monster_defs[MONSTER_CAP];
+extern u16 monster_card_numbers[MONSTER_CAP + 1];
 
 /* the game's getters and accessors (card_data.c), and save.c's checksum */
-int fn_800A5580(int id);
-int fn_800A55C0(int card);
-int fn_800A56B8(int id, int bit);
-int fn_800A5828(int id, float* out);
-const MonsterDef* fn_800A58D4(int id);
-MonsterRoster* fn_800A6C94(int side, int id);
-int fn_800D40E4(SaveCtx* ctx);
+int monster_card_number(int id);
+int monster_from_card_number(int card);
+int monster_slot_mask_bit(int id, int bit);
+int monster_get_size(int id, float* out);
+const MonsterDef* monster_def_get(int id);
+MonsterRoster* roster_get(int side, int id);
+int save_checksum(SaveCtx* ctx);
 void port_save_image_out(u8* data, u32 size);
 int port_save_image_in(SaveCtx* ctx, u8* header, u8* data);
 
@@ -160,19 +160,19 @@ static void test_retail(void)
     check(roster_ok, "ids: 0..0xB0 are roster monsters with a definition");
     check(model_only_ok, "ids: 0xB1..0xBA are model-only entries with a definition (not roster monsters)");
     check(new_ok, "ids: with no mod, 0xBB..0xFF are neither (MONSTER_NONE included)");
-    check(!MON_NOT_ROSTER(-1) && !MON_IS_ROSTER(-1), "ids: -1 (\"unchanged\" in fn_800A6AE8) is not clamped to MONSTER_NONE, as on the console");
+    check(!MON_NOT_ROSTER(-1) && !MON_IS_ROSTER(-1), "ids: -1 (\"unchanged\" in formation_set) is not clamped to MONSTER_NONE, as on the console");
     check(roster_count() == ROSTER_COUNT, "ids: the roster loop (MON_FOR_ROSTER) visits the 177 retail roster ids");
-    check(fn_800A58D4(0xBA) != NULL && fn_800A58D4(0xBB) == NULL && fn_800A58D4(MONSTER_NONE) == NULL && fn_800A56B8(0xBB, 2) == -1 &&
-              fn_800A5828(0xBB, size) == 0,
+    check(monster_def_get(0xBA) != NULL && monster_def_get(0xBB) == NULL && monster_def_get(MONSTER_NONE) == NULL && monster_slot_mask_bit(0xBB, 2) == -1 &&
+              monster_get_size(0xBB, size) == 0,
           "getters: retail ids have definitions, new ids without a mod and MONSTER_NONE have none");
-    check(fn_800A5580(0xBB) == 9999 && fn_800A5580(MONSTER_NONE) == 9999 && lbl_80179092[MONSTER_NONE] == 0x378,
+    check(monster_card_number(0xBB) == 9999 && monster_card_number(MONSTER_NONE) == 9999 && monster_card_numbers[MONSTER_NONE] == 0x378,
           "card numbers: new ids without a mod have none (9999); the blank card 0x378 sits at MONSTER_NONE");
-    check(fn_800A55C0(0x378) == MONSTER_NONE && fn_800A55C0(9999) == MONSTER_NONE && fn_800A55C0(fn_800A5580(6)) == 6,
+    check(monster_from_card_number(0x378) == MONSTER_NONE && monster_from_card_number(9999) == MONSTER_NONE && monster_from_card_number(monster_card_number(6)) == 6,
           "card numbers: the blank card and unknown cards give MONSTER_NONE (the console's blank index), a retail card its id");
     check(port_mon_picture(MONSTER_NONE, MONSTER_NONE) == 0xBB && port_mon_picture(6, 6) == 6 && port_mon_picture(0xBB, 0xBB) == -1,
           "pictures: MONSTER_NONE reads the blank picture 0xBB, a retail id its own record, an undefined id none");
-    check(fn_800A6C94(0, 0xB0) != NULL && fn_800A6C94(0, 0xB4) != NULL && fn_800A6C94(0, 0xB1) == NULL && fn_800A6C94(0, 0xBB) == NULL &&
-              fn_800A6C94(0, MONSTER_NONE) == NULL,
+    check(roster_get(0, 0xB0) != NULL && roster_get(0, 0xB4) != NULL && roster_get(0, 0xB1) == NULL && roster_get(0, 0xBB) == NULL &&
+              roster_get(0, MONSTER_NONE) == NULL,
           "roster: retail ids and the aliases 0xB4..0xB6 have records, 0xB1 and undefined new ids none");
     check(port_mon_msg(6, 6 + 0xB7) == 6 + 0xB7 && port_mon_art(6) == 6 && port_mon_msg(0xBB, 0xBB + 0xB7) == 0xBB + 0xB7,
           "texts and art: retail ids keep the game's formulas and their own art");
@@ -264,12 +264,12 @@ static void test_mods(void)
     check(port_monsters_count() == 8 && roster_count() == ROSTER_COUNT + 8, "plan: eight new monsters are defined and the roster loop visits them");
     check(MON_IS_ROSTER(id_d) && !MON_NOT_DEF(id_d) && !MON_IS_ROSTER(0xC2) && MON_NOT_DEF(0xEF) && MON_IS_ROSTER(0xF0) && !MON_IS_ROSTER(0xF1),
           "ids: defined new ids are roster monsters, the ids between them that nobody defined are not");
-    check(fn_800A58D4(id_d) == &lbl_80175540[id_d] && lbl_80175540[id_d].base_hp == 4321 && lbl_80175540[id_d].base_atk == 1234 &&
-              lbl_80175540[id_d].trait[1].value == 77 && lbl_80175540[id_d].base_def == lbl_80175540[6].base_def &&
-              lbl_80175540[id_d].slot_mask == lbl_80175540[6].slot_mask && lbl_80175540[id_d].fxm.w.fx_module == lbl_80175540[6].fxm.w.fx_module,
+    check(monster_def_get(id_d) == &monster_defs[id_d] && monster_defs[id_d].base_hp == 4321 && monster_defs[id_d].base_atk == 1234 &&
+              monster_defs[id_d].trait[1].value == 77 && monster_defs[id_d].base_def == monster_defs[6].base_def &&
+              monster_defs[id_d].slot_mask == monster_defs[6].slot_mask && monster_defs[id_d].fxm.w.fx_module == monster_defs[6].fxm.w.fx_module,
           "definition: the donor's MonsterDef with the mods' changes (a later mod's member too); the rest is the donor's");
-    check(lbl_80175540[6].base_hp != 4321, "definition: the donor itself is unchanged");
-    check(fn_800A5580(id_d) == fn_800A5580(6) && fn_800A55C0(fn_800A5580(id_d)) == 6 && fn_800A5580(id_f) == 4444,
+    check(monster_defs[6].base_hp != 4321, "definition: the donor itself is unchanged");
+    check(monster_card_number(id_d) == monster_card_number(6) && monster_from_card_number(monster_card_number(id_d)) == 6 && monster_card_number(id_f) == 4444,
           "card numbers: a new monster borrows its donor's (so the lookup finds the donor's model), a mod can give it its own");
     check(port_mon_art(id_d) == 6 && port_mon_art(id_f) == 1, "art: sound bank, cue slot and basic-attack module are the donor's");
     {
@@ -298,8 +298,8 @@ static void test_mods(void)
         uint8_t* buf = (uint8_t*)malloc(0x1240);
         int got;
 
-        check(port_monsters_model_own(id_o) && port_monsters_picture_own(id_o) && fn_800A5580(id_o) == 9000 + (id_o - 0xBB) &&
-                  fn_800A55C0(fn_800A5580(id_o)) == id_o,
+        check(port_monsters_model_own(id_o) && port_monsters_picture_own(id_o) && monster_card_number(id_o) == 9000 + (id_o - 0xBB) &&
+                  monster_from_card_number(monster_card_number(id_o)) == id_o,
               "own art: a monster with its own model gets a card number of its own (9000 + its slot), so the lookup finds its id");
         check(port_mon_picture(id_o, id_o) == id_o + 1 && port_mon_picture(id_d, 6) == 6, "own art: its picture is record id + 1, a borrowed picture the donor's");
         check(port_mods_virtual_length("Model/MONSTER.MRG", real) == (id_o + 1) * 0x80000 &&
@@ -322,25 +322,25 @@ static void test_mods(void)
     check(port_mods_virtual_length("Model/MONSTER.MRG", 187 * 0x80000) == 0xBC * 0x80000, "own art: the record follows the monster to its new id");
     /* a disabled mod's monsters are gone, and the live formations that named them are emptied (Apply now) */
     {
-        extern GameData lbl_801BCA80;
-        Formation keep = lbl_801BCA80.player.formation[9];
-        u8 rank_keep = lbl_801BCA80.ranking[4].monster[2].id;
+        extern GameData g_game;
+        Formation keep = g_game.player.formation[9];
+        u8 rank_keep = g_game.ranking[4].monster[2].id;
         int drake_now = port_monsters_find("drake");
 
-        lbl_801BCA80.player.formation[9].monster[0] = 7;
-        lbl_801BCA80.player.formation[9].monster[1] = (u8)drake_now;
-        lbl_801BCA80.player.formation[9].monster[2] = MONSTER_NONE;
-        lbl_801BCA80.ranking[4].monster[2].id = (u8)drake_now;
+        g_game.player.formation[9].monster[0] = 7;
+        g_game.player.formation[9].monster[1] = (u8)drake_now;
+        g_game.player.formation[9].monster[2] = MONSTER_NONE;
+        g_game.ranking[4].monster[2].id = (u8)drake_now;
         idx = port_mods_resolve(scan, "drake|later|bad|zart", "drake|bad|zart", 1);
         port_mods_install(idx);
-        check(lbl_801BCA80.player.formation[9].monster[0] == 7 && lbl_801BCA80.player.formation[9].monster[1] == MONSTER_NONE &&
-                  lbl_801BCA80.player.formation[9].monster[2] == MONSTER_NONE && lbl_801BCA80.ranking[4].monster[2].id == 0xFF,
+        check(g_game.player.formation[9].monster[0] == 7 && g_game.player.formation[9].monster[1] == MONSTER_NONE &&
+                  g_game.player.formation[9].monster[2] == MONSTER_NONE && g_game.ranking[4].monster[2].id == 0xFF,
               "install: a formation slot and a ranking entry of the live game that named a monster no mod defines any more are emptied");
-        lbl_801BCA80.player.formation[9] = keep;
-        lbl_801BCA80.ranking[4].monster[2].id = rank_keep;
+        g_game.player.formation[9] = keep;
+        g_game.ranking[4].monster[2].id = rank_keep;
     }
-    check(port_monsters_count() == 0 && port_monsters_find("drake") < 0 && roster_count() == ROSTER_COUNT && fn_800A58D4(0xBB) == NULL &&
-              fn_800A5580(0xBB) == 9999,
+    check(port_monsters_count() == 0 && port_monsters_find("drake") < 0 && roster_count() == ROSTER_COUNT && monster_def_get(0xBB) == NULL &&
+              monster_card_number(0xBB) == 9999,
           "install: with the defining mods disabled no new monster is left, and the tables are the retail ones again");
     port_mods_install(NULL);
     port_mods_scan_free(scan);
@@ -375,7 +375,7 @@ static void box_init(SaveBox* b)
 static void box_write(SaveBox* b, int version)
 {
     port_save_image_out(b->data, b->ctx->data_size);
-    fn_800D40E4(b->ctx);
+    save_checksum(b->ctx);
     ((SaveFileHeader*)b->header)->version = (u16)version;
 }
 
@@ -431,7 +431,7 @@ static void test_saves(void)
               formation(b.data, 2)[2] == MONSTER_NONE && rec(b.data, 0xBC)->exp == 777 && rec(b.data, 0xBC)->hp == 4321 &&
               ((GameData*)b.data)->ranking[0].monster[1].id == 0xBC,
           "load: the drake's roster record, its formation slot and its ranking entry move to its new id");
-    check(rec(b.data, 0xBB)->hp == lbl_80175540[1].base_hp && rec(b.data, 5)->exp == 55,
+    check(rec(b.data, 0xBB)->hp == monster_defs[1].base_hp && rec(b.data, 5)->exp == 55,
           "load: the monster that was not in the save gets a new record (a new game's), retail records are untouched");
 
     /* loaded with no mods: the drake is removed */
@@ -488,7 +488,7 @@ static void test_saves(void)
         }
         keep = b.ctx->data_size;
         b.ctx->data_size = 0x1160;
-        fn_800D40E4(b.ctx);
+        save_checksum(b.ctx);
         b.ctx->data_size = keep;
         ((SaveFileHeader*)b.header)->version = 1;
         idx = port_mods_resolve(scan, "one", "two", 1);

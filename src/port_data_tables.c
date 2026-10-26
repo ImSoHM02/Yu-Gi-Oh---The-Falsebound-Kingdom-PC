@@ -3,7 +3,7 @@
  * (port_data_tables.h, port/docs/mods.md "Stage 2").
  *
  * Contents:
- *   - the writable tables the game reads (`lbl_80175540` and the others), copies of card_tables.c's originals, which the
+ *   - the writable tables the game reads (`monster_defs` and the others), copies of card_tables.c's originals, which the
  *     port builds under `port_rom_*` names (port/CMakeLists.txt);
  *   - the field tables: one row per member of MonsterDef, MarshalDef, SkillDef, GrowthRec, ArenaDef and StageDef, named like
  *     the decomp's members, with the type and the range a value must have;
@@ -47,23 +47,23 @@ extern const SkillDef port_rom_skills[SKILL_COUNT];
 extern const char* const port_rom_skill_names[SKILL_COUNT];
 extern const u16 port_rom_card_numbers[0xBC];
 
-ArenaDef lbl_8015B230[ARENA_DEF_COUNT];
-StageTable lbl_80167170;
+ArenaDef arena_defs[ARENA_DEF_COUNT];
+StageTable stage_table;
 /* PC: room for the new monsters of mods (ids up to MONSTER_CAP - 1; card.h), and the blank card after them */
-MonsterDef lbl_80175540[MONSTER_CAP];
-MarshalDef lbl_80177F9E[MARSHAL_COUNT];
-u16 lbl_801781D8[100];
-GrowthRec lbl_801782A0[12 * 20];
-u8 lbl_80178750[10][3];
-u16 lbl_8017876E[3][11][5];
-u8 lbl_801788B8[5];
-SkillDef lbl_801788BE[SKILL_COUNT];
-const char* lbl_80178C14[SKILL_COUNT];
-u16 lbl_80179092[MONSTER_CAP + 1];
+MonsterDef monster_defs[MONSTER_CAP];
+MarshalDef marshal_defs[MARSHAL_COUNT];
+u16 exp_table[100];
+GrowthRec monster_growth[12 * 20];
+u8 marshal_growth[10][3];
+u16 affinity_bonus[3][11][5];
+u8 affinity_thresholds[5];
+SkillDef skill_defs[SKILL_COUNT];
+const char* skill_dev_names[SKILL_COUNT];
+u16 monster_card_numbers[MONSTER_CAP + 1];
 
 /*
  * The mission tables of card_data.c (card_data_missions.inc). The game reaches the missions only through the pointer table
- * lbl_8018C380 (.data, writable), so the port points it at its own copy of the 53 missions (the three stories one after the other, as
+ * mission_defs (.data, writable), so the port points it at its own copy of the 53 missions (the three stories one after the other, as
  * in the DOL); the compiled arrays stay the built-in originals. The start units and the debug duels are read by name, so card_data.c
  * defines them without `const` on PC (CARD_DATA_RW): they are the live tables, and the built-in originals are saved here before the
  * first reset changes them.
@@ -82,9 +82,9 @@ GAME_STATIC_ASSERT(assert_sizeof_PortBattleSetup, sizeof(PortBattleSetup) == 0x1
 extern const MissionDef lbl_80159118[22];
 extern const MissionDef lbl_80159D4C[21];
 extern const MissionDef lbl_8015A8F4[10];
-extern const MissionDef* lbl_8018C380[3];
-extern UnitSetup lbl_8015B000[3][10];
-extern PortBattleSetup lbl_8015AE80[2][10];
+extern const MissionDef* mission_defs[3];
+extern UnitSetup start_units[3][10];
+extern PortBattleSetup debug_duels[2][10];
 
 static const int k_mission_rows[3] = { 22, 21, 10 };
 static const int k_mission_first[3] = { 0, 22, 43 };
@@ -102,8 +102,8 @@ static void save_builtin(void)
     memcpy(&g_rom_missions[0], lbl_80159118, sizeof(MissionDef) * 22);
     memcpy(&g_rom_missions[22], lbl_80159D4C, sizeof(MissionDef) * 21);
     memcpy(&g_rom_missions[43], lbl_8015A8F4, sizeof(MissionDef) * 10);
-    memcpy(g_rom_start_units, lbl_8015B000, sizeof(g_rom_start_units));
-    memcpy(g_rom_debug_duels, lbl_8015AE80, sizeof(g_rom_debug_duels));
+    memcpy(g_rom_start_units, start_units, sizeof(g_rom_start_units));
+    memcpy(g_rom_debug_duels, debug_duels, sizeof(g_rom_debug_duels));
     g_rom_saved = 1;
 }
 
@@ -156,32 +156,32 @@ void port_data_tables_reset(void)
     int i;
 
     /* the originals: the disc's tables where the disc's main.dol has changed ones (port_dol_data.h), else the built-in ones */
-    memcpy(lbl_8015B230, base_of(PDT_ARENA), sizeof(lbl_8015B230));
-    memcpy(&lbl_80167170, base_of(PDT_STAGE), sizeof(lbl_80167170));
-    memcpy(lbl_80175540, base_of(PDT_MONSTER), sizeof(port_rom_monsters));
-    memset(&lbl_80175540[MONSTER_COUNT], 0, sizeof(lbl_80175540) - sizeof(port_rom_monsters));
-    memcpy(lbl_80177F9E, base_of(PDT_MARSHAL), sizeof(lbl_80177F9E));
-    memcpy(lbl_801781D8, base_of(PDT_EXP), sizeof(lbl_801781D8));
-    memcpy(lbl_801782A0, base_of(PDT_GROWTH), sizeof(lbl_801782A0));
-    memcpy(lbl_80178750, base_of(PDT_MARSHAL_GROWTH), sizeof(lbl_80178750));
-    memcpy(lbl_8017876E, base_of(PDT_AFFINITY), sizeof(lbl_8017876E));
-    memcpy(lbl_801788B8, base_of(PDT_AFFINITY_THRESHOLDS), sizeof(lbl_801788B8));
-    memcpy(lbl_801788BE, base_of(PDT_SKILL), sizeof(lbl_801788BE));
+    memcpy(arena_defs, base_of(PDT_ARENA), sizeof(arena_defs));
+    memcpy(&stage_table, base_of(PDT_STAGE), sizeof(stage_table));
+    memcpy(monster_defs, base_of(PDT_MONSTER), sizeof(port_rom_monsters));
+    memset(&monster_defs[MONSTER_COUNT], 0, sizeof(monster_defs) - sizeof(port_rom_monsters));
+    memcpy(marshal_defs, base_of(PDT_MARSHAL), sizeof(marshal_defs));
+    memcpy(exp_table, base_of(PDT_EXP), sizeof(exp_table));
+    memcpy(monster_growth, base_of(PDT_GROWTH), sizeof(monster_growth));
+    memcpy(marshal_growth, base_of(PDT_MARSHAL_GROWTH), sizeof(marshal_growth));
+    memcpy(affinity_bonus, base_of(PDT_AFFINITY), sizeof(affinity_bonus));
+    memcpy(affinity_thresholds, base_of(PDT_AFFINITY_THRESHOLDS), sizeof(affinity_thresholds));
+    memcpy(skill_defs, base_of(PDT_SKILL), sizeof(skill_defs));
     for (i = 0; i < SKILL_COUNT; i++) {
-        lbl_80178C14[i] = port_rom_skill_names[i];
+        skill_dev_names[i] = port_rom_skill_names[i];
     }
     /* PC layout of the card numbers (card_data.h): the retail monsters, then 9999 (none) for every new id, then the blank card at
-     * MONSTER_NONE, where the console has it at its MONSTER_NONE (0xBB), so fn_800A55C0 still answers MONSTER_NONE for it */
+     * MONSTER_NONE, where the console has it at its MONSTER_NONE (0xBB), so monster_from_card_number still answers MONSTER_NONE for it */
     for (i = 0; i < MONSTER_CAP + 1; i++) {
-        lbl_80179092[i] = i < MONSTER_COUNT ? card_numbers[i] : 9999;
+        monster_card_numbers[i] = i < MONSTER_COUNT ? card_numbers[i] : 9999;
     }
-    lbl_80179092[MONSTER_NONE] = card_numbers[MONSTER_COUNT];
+    monster_card_numbers[MONSTER_NONE] = card_numbers[MONSTER_COUNT];
     memcpy(port_missions, base_of(PDT_MISSION), sizeof(port_missions));
     for (i = 0; i < 3; i++) {
-        lbl_8018C380[i] = &port_missions[k_mission_first[i]];
+        mission_defs[i] = &port_missions[k_mission_first[i]];
     }
-    memcpy(lbl_8015B000, base_of(PDT_START_UNIT), sizeof(g_rom_start_units));
-    memcpy(lbl_8015AE80, base_of(PDT_DEBUG_DUEL), sizeof(g_rom_debug_duels));
+    memcpy(start_units, base_of(PDT_START_UNIT), sizeof(g_rom_start_units));
+    memcpy(debug_duels, base_of(PDT_DEBUG_DUEL), sizeof(g_rom_debug_duels));
     port_monsters_reset();
 }
 
@@ -266,7 +266,7 @@ typedef struct TableDef {
         ((T*)p)->member = v;                                                                                           \
     }
 
-BITS_FN(MonsterDef, unk0_hi, unk0_hi)
+BITS_FN(MonsterDef, class_id, class_id)
 BITS_FN(MonsterDef, growth_class, growth_class)
 BITS_FN(MonsterDef, slot_mask, slot_mask)
 BITS_FN(MonsterDef, energy, energy)
@@ -428,19 +428,19 @@ static const PortDataField k_fx_fields[] = {
 static const StructDef k_fx_sd = SD(k_fx_fields);
 
 static const PortDataField k_monster_fields[] = {
-    F_BITS(MonsterDef, "unk0_hi", unk0_hi, 4, NR),
+    F_BITS(MonsterDef, "class_id", class_id, 4, NR),
     F_BITS(MonsterDef, "growth_class", growth_class, 4, RANGE(0, 11)),
     F_BITS(MonsterDef, "slot_mask", slot_mask, 4, NR),
     F_BITS(MonsterDef, "energy", energy, 4, RANGE(0, 12)),
     F_BITS(MonsterDef, "move_kind", move_kind, 4, NR),
     F_BITS(MonsterDef, "speed", speed, 4, RANGE(0, 4)),
     F_SCALAR(K_U8, MonsterDef, "size_class", size_class, NR),
-    F_SCALAR(K_U8, MonsterDef, "unk4", unk4, NR),
-    F_SCALAR(K_U8, MonsterDef, "unk5", unk5, NR),
+    F_SCALAR(K_U8, MonsterDef, "luck", luck, NR),
+    F_SCALAR(K_U8, MonsterDef, "initiative", initiative, NR),
     F_ARRAY(K_U8, MonsterDef, "aff", aff, 1, 3, NR),
     F_SCALAR(K_U8, MonsterDef, "unk9", unk9, NR),
-    F_SCALAR(K_U8, MonsterDef, "unkA", unkA, NR),
-    F_SCALAR(K_U8, MonsterDef, "unkB", unkB, NR),
+    F_SCALAR(K_U8, MonsterDef, "book_order", book_order, NR),
+    F_SCALAR(K_U8, MonsterDef, "alpha_order", alpha_order, NR),
     { .name = "fx_module", .kind = FK_BITS, .bits = 12, .get = get_MonsterDef_fx_module, .set = set_MonsterDef_fx_module, NR, .valid = valid_z_module,
       .valid_what = Z_MODULE_WHAT },
     F_BITS(MonsterDef, "fx_arg", fx_arg, 4, NR),
@@ -455,7 +455,7 @@ static const PortDataField k_monster_fields[] = {
     F_SUB("fx", MonsterDef, fx, &k_fx_sd),
     { .name = "trait", .kind = FK_STRUCT, .offset = (uint32_t)offsetof(MonsterDef, trait), .ndims = 1, .dims = { 3 },
       .strides = { (uint32_t)sizeof(((MonsterDef*)0)->trait[0]) }, .sub = &k_trait_sd, NR },
-    { .name = "card_number", .kind = FK_U16, .ext_base = lbl_80179092, .ext_stride = 2, RANGE(0, 9999) },
+    { .name = "card_number", .kind = FK_U16, .ext_base = monster_card_numbers, .ext_stride = 2, RANGE(0, 9999) },
     /* mods stage 3b: the basic attack's effect module (B_MODULE.MRG slot; port_monsters.c, MON_FX_B in card.h) */
     { .name = "basic_effect", .kind = FK_U8, .ext_base = port_mon_fx_b_table, .ext_stride = 1, RANGE(0, PORT_FX_B_MAX) },
     F_TEXT("name", 0xB7, 1, 0),
@@ -564,9 +564,9 @@ static const StructDef k_unit_sd = SD(k_unit_fields);
 
 static const PortDataField k_mission_fields[] = {
     F_SCALAR(K_U8, MissionDef, "stage", stage, RANGE(0, STAGE_DEF_COUNT - 1)),
-    F_SCALAR(K_U8, MissionDef, "deploy_max", unk1, RANGE(0, 10)),
-    F_SCALAR(K_U16, MissionDef, "allowed", unk2, NR),
-    F_SCALAR(K_U16, MissionDef, "required", unk4, NR),
+    F_SCALAR(K_U8, MissionDef, "deploy_max", deploy_max, RANGE(0, 10)),
+    F_SCALAR(K_U16, MissionDef, "allowed", allowed, NR),
+    F_SCALAR(K_U16, MissionDef, "required", required, NR),
     F_STRUCT("enemy", MissionDef, enemy, &k_unit_sd, ARMY_SLOTS, NR),
 };
 static const StructDef k_mission_sd = SD(k_mission_fields);
@@ -579,20 +579,20 @@ static const PortDataField k_debug_duel_fields[] = {
 static const StructDef k_debug_duel_sd = SD(k_debug_duel_fields);
 
 static const TableDef k_tables[] = {
-    { "monster", lbl_80175540, sizeof(MonsterDef), 1, { MONSTER_COUNT, 0 }, &k_monster_sd, "monster (ids 0..0xBA)" },
-    { "marshal", lbl_80177F9E, sizeof(MarshalDef), 1, { MARSHAL_COUNT, 0 }, &k_marshal_sd, "marshal" },
-    { "skill", lbl_801788BE, sizeof(SkillDef), 1, { SKILL_COUNT, 0 }, &k_skill_sd, "skill card" },
-    { "growth", lbl_801782A0, sizeof(GrowthRec), 2, { 12, 20 }, &k_growth_sd, "growth row (class 0..11, level group 0..19)" },
-    { "exp", lbl_801781D8, sizeof(ExpTable), 0, { 0, 0 }, &k_exp_sd, "experience table" },
-    { "marshal_growth", lbl_80178750, 3, 1, { 10, 0 }, &k_marshal_growth_sd, "marshal growth class" },
-    { "affinity", lbl_8017876E, 10, 2, { 3, 11 }, &k_affinity_sd, "affinity bonus row (stat 0..2, value 0..10)" },
-    { "affinity_thresholds", lbl_801788B8, 5, 0, { 0, 0 }, &k_affinity_thresholds_sd, "affinity thresholds" },
-    { "arena", lbl_8015B230, sizeof(ArenaDef), 1, { ARENA_DEF_COUNT, 0 }, &k_arena_sd, "arena" },
-    { "stage", &lbl_80167170, sizeof(StageDef), 1, { STAGE_DEF_COUNT, 0 }, &k_stage_sd, "stage" },
+    { "monster", monster_defs, sizeof(MonsterDef), 1, { MONSTER_COUNT, 0 }, &k_monster_sd, "monster (ids 0..0xBA)" },
+    { "marshal", marshal_defs, sizeof(MarshalDef), 1, { MARSHAL_COUNT, 0 }, &k_marshal_sd, "marshal" },
+    { "skill", skill_defs, sizeof(SkillDef), 1, { SKILL_COUNT, 0 }, &k_skill_sd, "skill card" },
+    { "growth", monster_growth, sizeof(GrowthRec), 2, { 12, 20 }, &k_growth_sd, "growth row (class 0..11, level group 0..19)" },
+    { "exp", exp_table, sizeof(ExpTable), 0, { 0, 0 }, &k_exp_sd, "experience table" },
+    { "marshal_growth", marshal_growth, 3, 1, { 10, 0 }, &k_marshal_growth_sd, "marshal growth class" },
+    { "affinity", affinity_bonus, 10, 2, { 3, 11 }, &k_affinity_sd, "affinity bonus row (stat 0..2, value 0..10)" },
+    { "affinity_thresholds", affinity_thresholds, 5, 0, { 0, 0 }, &k_affinity_thresholds_sd, "affinity thresholds" },
+    { "arena", arena_defs, sizeof(ArenaDef), 1, { ARENA_DEF_COUNT, 0 }, &k_arena_sd, "arena" },
+    { "stage", &stage_table, sizeof(StageDef), 1, { STAGE_DEF_COUNT, 0 }, &k_stage_sd, "stage" },
     { "mission", port_missions, sizeof(MissionDef), 2, { 3, 22 }, &k_mission_sd, "mission (story 0..2, mission 0..21 / 0..20 / 0..9)", k_mission_rows,
       k_mission_first },
-    { "start_unit", lbl_8015B000, sizeof(UnitSetup), 2, { 3, 10 }, &k_unit_sd, "start unit (story 0..2, unit 0..9)" },
-    { "debug_duel", lbl_8015AE80, sizeof(PortBattleSetup), 2, { 2, 10 }, &k_debug_duel_sd, "debug duel (set 0..1, entry 0..9)" },
+    { "start_unit", start_units, sizeof(UnitSetup), 2, { 3, 10 }, &k_unit_sd, "start unit (story 0..2, unit 0..9)" },
+    { "debug_duel", debug_duels, sizeof(PortBattleSetup), 2, { 2, 10 }, &k_debug_duel_sd, "debug duel (set 0..1, entry 0..9)" },
 };
 #define N_TABLES ((int)(sizeof(k_tables) / sizeof(k_tables[0])))
 
@@ -677,7 +677,7 @@ void port_data_apply_newmon_field(const PortDataEdit* e, int id)
         return;
     }
     if (t >= s0 && t < s0 + sizeof(g_newmon_scratch)) {
-        write_leaf(e->field, (uint8_t*)&lbl_80175540[id] + (t - s0), e->ivalue, e->fvalue);
+        write_leaf(e->field, (uint8_t*)&monster_defs[id] + (t - s0), e->ivalue, e->fvalue);
     } else if (e->field->ext_base != NULL && t == (const uint8_t*)e->field->ext_base + e->field->offset) {
         /* resolved against element 0 of the member's own table (card_number, basic_effect): moved onto the id */
         write_leaf(e->field, (uint8_t*)e->field->ext_base + (size_t)id * e->field->ext_stride + e->field->offset, e->ivalue, e->fvalue);

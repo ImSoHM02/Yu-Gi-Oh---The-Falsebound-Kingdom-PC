@@ -1,8 +1,8 @@
 /*
  * Cheats: see port_cheats.h and port/docs/cheats.md.
  *
- * The data actions (gold, levels) call the game's own functions on the game's own data (GameData, lbl_801BCA80) and never touch
- * a raw address. The battle switches are consulted by port_battle_hp_hook, which effect.c calls (in the PC build's generated copy)
+ * The data actions (gold, levels) call the game's own functions on the game's own data (GameData, g_game) and never touch
+ * a raw address. The battle switches are consulted by port_battle_hp_hook, which battle.c calls (in the PC build's generated copy)
  * at every place where the battle code lowers a monster's hit points.
  */
 #include "port_cheats.h"
@@ -11,15 +11,15 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card_data.h>
 #include <game/game.h>
 #include <game/marshal.h>
 #include <game/text.h>
-#include <game/unit_800060C8.h>
+#include <game/map.h>
 
-extern BattleState lbl_801BF7E0; /* effect.c: the battle's state, side 0 is the player */
-extern UnitSetup lbl_8015B000[3][10]; /* card_data.c: the start units of the three stories */
+extern BattleState g_battle; /* battle.c: the battle's state, side 0 is the player */
+extern UnitSetup start_units[3][10]; /* card_data.c: the start units of the three stories */
 
 static struct {
     int enabled;
@@ -226,7 +226,7 @@ static unsigned gold_now(void)
     if (g_sys.cur_scene == SCENE_MAP) {
         return g_map.gold < 0 ? 0u : (unsigned)g_map.gold;
     }
-    return (unsigned)fn_800A7040();
+    return (unsigned)game_get_gold();
 }
 
 static int monster_in_team(int id)
@@ -235,10 +235,10 @@ static int monster_in_team(int id)
     int j;
 
     for (i = 0; i < MARSHAL_SLOTS; i++) {
-        const Formation* f = fn_800A6A88(SIDE_PLAYER, i);
+        const Formation* f = formation_get(SIDE_PLAYER, i);
 
         /* only unlocked slots: a locked slot's formation is NEW GAME's zeroed one (marshal 0, monsters 0), not a team */
-        if (f == NULL || f->marshal >= MARSHAL_COUNT || !fn_800A76B8(SIDE_PLAYER, i)) {
+        if (f == NULL || f->marshal >= MARSHAL_COUNT || !marshal_is_unlocked(SIDE_PLAYER, i)) {
             continue;
         }
         for (j = 0; j < ARMY_MONSTERS; j++) {
@@ -253,7 +253,7 @@ static int monster_in_team(int id)
 /* A monster is the player's when the game flags it as owned or a team has it (the first monsters of a story are in a team without the flag). */
 static int monster_owned(int id)
 {
-    return fn_800A7814(SIDE_PLAYER, id) != 0 || monster_in_team(id);
+    return monster_is_owned(SIDE_PLAYER, id) != 0 || monster_in_team(id);
 }
 
 void port_cheats_status(PortCheatsStatus* out)
@@ -267,7 +267,7 @@ void port_cheats_status(PortCheatsStatus* out)
     out->why_not = data_unavailable();
     out->data_ok = out->why_not == NULL;
     out->gold = gold_now();
-    out->story = fn_800A7218();
+    out->story = game_get_story();
     MON_FOR_ROSTER(i) { /* the new monsters of mods too (card.h) */
         if (monster_owned(i)) {
             out->owned++;
@@ -277,7 +277,7 @@ void port_cheats_status(PortCheatsStatus* out)
         }
     }
     for (slot = 0; slot < MARSHAL_SLOTS; slot++) {
-        if (fn_800A76B8(SIDE_PLAYER, slot) && fn_800A568C(fn_800A6A88(SIDE_PLAYER, slot)->marshal) != NULL) {
+        if (marshal_is_unlocked(SIDE_PLAYER, slot) && marshal_def_get(formation_get(SIDE_PLAYER, slot)->marshal) != NULL) {
             out->marshals++;
         }
     }
@@ -296,7 +296,7 @@ int port_cheats_gold_set(unsigned amount)
     if (amount > PORT_CHEATS_GOLD_MAX) {
         amount = PORT_CHEATS_GOLD_MAX;
     }
-    fn_800A702C((int)amount);
+    game_set_gold((int)amount);
     if (g_sys.cur_scene == SCENE_MAP) {
         g_map.gold = (s32)amount; /* the map scene's own counter, written back to GameData by the scene */
     }
@@ -325,7 +325,7 @@ int port_cheats_gold_add(int amount)
 
 /* ---- names ---------------------------------------------------------------------------------------------------------- */
 
-/* The game's glyph code of each ASCII character, asked of the game itself (fn_80090D1C), so that a code of a message can be turned
+/* The game's glyph code of each ASCII character, asked of the game itself (text_format_codes), so that a code of a message can be turned
  * back into a letter without knowing the font's layout. [0] is the half-width set, [1] the other. */
 static u16 g_glyph[2][0x5F];
 static int g_glyph_ready;
@@ -342,7 +342,7 @@ static void glyph_tables(void)
         for (c = 0x20; c < 0x7F; c++) {
             u16 code = 0;
 
-            if (fn_80090D1C(1, &code, style, "%c", c) != 1) {
+            if (text_format_codes(1, &code, style, "%c", c) != 1) {
                 code = 0xFFFF;
             }
             g_glyph[style][c - 0x20] = code;
@@ -371,7 +371,7 @@ static void message_text(int msg, char* out, int size)
     }
     out[0] = '\0';
     glyph_tables();
-    n = fn_800911B8(64, codes, msg);
+    n = text_get_message(64, codes, msg);
     for (i = 0; i < n && len < size - 1; i++) {
         int c;
         int found = -1;
@@ -404,10 +404,10 @@ int port_cheats_marshal_list(PortCheatsMarshal* out, int max)
     int slot;
 
     for (slot = 0; slot < MARSHAL_SLOTS; slot++) {
-        const Formation* f = fn_800A6A88(SIDE_PLAYER, slot);
-        const MarshalRec* rec = fn_800A6BF0(SIDE_PLAYER, slot);
-        int unlocked = fn_800A76B8(SIDE_PLAYER, slot);
-        int story = fn_800A7218();
+        const Formation* f = formation_get(SIDE_PLAYER, slot);
+        const MarshalRec* rec = marshal_rec_get(SIDE_PLAYER, slot);
+        int unlocked = marshal_is_unlocked(SIDE_PLAYER, slot);
+        int story = game_get_story();
         int marshal;
 
         if (f == NULL || rec == NULL) {
@@ -415,8 +415,8 @@ int port_cheats_marshal_list(PortCheatsMarshal* out, int max)
         }
         /* A locked slot's formation is what NEW GAME's clear left (all zero: marshal 0); the marshal the slot will have is the story's start
          * unit's (handbook 4.3). */
-        marshal = unlocked ? f->marshal : (story >= 0 && story < STORY_COUNT ? lbl_8015B000[story][slot].marshal : MARSHAL_COUNT);
-        if (fn_800A568C(marshal) == NULL) {
+        marshal = unlocked ? f->marshal : (story >= 0 && story < STORY_COUNT ? start_units[story][slot].marshal : MARSHAL_COUNT);
+        if (marshal_def_get(marshal) == NULL) {
             continue;
         }
         if (out != NULL && count < max) {
@@ -425,7 +425,7 @@ int port_cheats_marshal_list(PortCheatsMarshal* out, int max)
             memset(m, 0, sizeof(*m));
             m->slot = slot;
             m->marshal = marshal;
-            m->level = fn_800A54A8(rec->exp);
+            m->level = exp_to_level(rec->exp);
             m->unlocked = unlocked;
             message_text(0x172 + marshal, m->name, (int)sizeof(m->name)); /* marshal names follow the monsters' (docs/new-monsters.md) */
         }
@@ -442,7 +442,7 @@ int port_cheats_monster_list(PortCheatsMonster* out, int max)
     int id;
 
     MON_FOR_ROSTER(id) {
-        const MonsterRoster* r = fn_800A6C94(SIDE_PLAYER, id);
+        const MonsterRoster* r = roster_get(SIDE_PLAYER, id);
 
         if (r == NULL || !monster_owned(id)) {
             continue;
@@ -452,8 +452,8 @@ int port_cheats_monster_list(PortCheatsMonster* out, int max)
 
             memset(m, 0, sizeof(*m));
             m->id = id;
-            m->card = fn_800A5580(id);
-            m->level = fn_800A54A8(r->exp);
+            m->card = monster_card_number(id);
+            m->level = exp_to_level(r->exp);
             m->hp = r->hp;
             m->atk = r->atk;
             m->def = r->def;
@@ -468,9 +468,9 @@ int port_cheats_monster_list(PortCheatsMonster* out, int max)
 /* ---- levels --------------------------------------------------------------------------------------------------------- */
 
 /*
- * Rebuilds the player's runtime unit records from the roster, as the game does itself whenever it shows a unit (fn_800A69F4 with the
+ * Rebuilds the player's runtime unit records from the roster, as the game does itself whenever it shows a unit (army_slot_refresh with the
  * unit's own formation index, "init" off so that current hit points and skill charges stay). Only records that were built are
- * rebuilt: a slot that never was has no marshal, and the formation index in its id would build one out of nothing. fn_800A5CFC leaves
+ * rebuilt: a slot that never was has no marshal, and the formation index in its id would build one out of nothing. stats_compute leaves
  * the stored experience alone when init is off, so it is copied from the roster here: the battle counts its experience up from that
  * copy and writes the result back to the roster, so a stale one would take the level away again.
  */
@@ -480,12 +480,12 @@ static void rebuild_slots(void)
     int j;
 
     for (k = 0; k < ARMY_SLOTS; k++) {
-        ArmySlot* s = fn_800A67E8(SIDE_PLAYER, k);
+        ArmySlot* s = army_slot_get(SIDE_PLAYER, k);
 
         if (s == NULL || s->marshal_def == NULL || s->marshal_rec == NULL || (s->id & 0xF) >= MARSHAL_SLOTS) {
             continue;
         }
-        if (fn_800A69F4(SIDE_PLAYER, k, -1, 0) == NULL) {
+        if (army_slot_refresh(SIDE_PLAYER, k, -1, 0) == NULL) {
             continue;
         }
         s->marshal.exp = s->marshal_rec->exp;
@@ -507,13 +507,13 @@ static int clamp_level(int level)
 /* One monster up to `level` through the game's level-up routine. Returns 1 when it gained levels. */
 static int raise_monster(int id, int level)
 {
-    MonsterRoster* r = fn_800A6C94(SIDE_PLAYER, id);
-    const MonsterDef* def = fn_800A58D4(id);
+    MonsterRoster* r = roster_get(SIDE_PLAYER, id);
+    const MonsterDef* def = monster_def_get(id);
 
-    if (r == NULL || def == NULL || fn_800A54A8(r->exp) >= level) {
+    if (r == NULL || def == NULL || exp_to_level(r->exp) >= level) {
         return 0;
     }
-    return fn_800A63AC(fn_800A5460(level), def, r);
+    return roster_grow(level_to_exp(level), def, r);
 }
 
 int port_cheats_monster_level(PortCheatsScope scope, int id, int level)
@@ -565,21 +565,21 @@ int port_cheats_marshal_level(PortCheatsScope scope, int slot, int level)
     }
     level = clamp_level(level);
     for (i = 0; i < MARSHAL_SLOTS; i++) {
-        const Formation* f = fn_800A6A88(SIDE_PLAYER, i);
+        const Formation* f = formation_get(SIDE_PLAYER, i);
         const MarshalDef* def;
         MarshalRec* rec;
 
         if (scope == PORT_CHEATS_ONE && i != slot) {
             continue;
         }
-        if (f == NULL || (def = fn_800A568C(f->marshal)) == NULL || !fn_800A76B8(SIDE_PLAYER, i)) {
+        if (f == NULL || (def = marshal_def_get(f->marshal)) == NULL || !marshal_is_unlocked(SIDE_PLAYER, i)) {
             continue;
         }
-        rec = fn_800A6BF0(SIDE_PLAYER, i);
-        if (rec == NULL || fn_800A54A8(rec->exp) >= level) {
+        rec = marshal_rec_get(SIDE_PLAYER, i);
+        if (rec == NULL || exp_to_level(rec->exp) >= level) {
             continue;
         }
-        fn_800A5A08(fn_800A5460(level), def, rec);
+        marshal_grow(level_to_exp(level), def, rec);
         count++;
     }
     if (count > 0) {
@@ -604,7 +604,7 @@ static int battle_side_of(const BattleMonster* m)
 
     /* BattleSide holds pointers, so its size is not the console's 0x114 on the host: the array's own elements are the measure. */
     for (side = 0; side < BATTLE_SIDES; side++) {
-        const char* lo = (const char*)&lbl_801BF7E0.side[side];
+        const char* lo = (const char*)&g_battle.side[side];
 
         if (p >= lo && p < lo + sizeof(BattleSide)) {
             return side;

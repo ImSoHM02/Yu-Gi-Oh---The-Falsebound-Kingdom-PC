@@ -25,7 +25,7 @@ per game tick (port_loop.c): port_input_begin_frame -> --autoplay -> port_mouse_
                                               | the snapshot: click state machine, wheel budget, drag budget
    pad read (HSD_PadRenewStatus -> port_PADRead):     buttons OR-ed in, triggers and C stick added for port 0
    port_mouse_game_hover (before the scene update):   menus with a known layout: selection set to the item under the pointer
-   scene update -> fn_80016058 (TARGET_PC hooks):     the map pointer placed at the mouse, the box it lives in
+   scene update -> map_pointer_update (TARGET_PC hooks):     the map pointer placed at the mouse, the box it lives in
 ```
 
 * **The device layer** (`port_mouse.cpp`, in the `port_menu` library: C++20, Aurora and SDL only) is an Aurora input layer. The router
@@ -40,10 +40,10 @@ per game tick (port_loop.c): port_input_begin_frame -> --autoplay -> port_mouse_
   even if the button went down and up between two ticks (a state machine, `port_mouse_button_tick`: a press, a tick of release between
   two presses, a held button stays down).
 * **The map pointer** (`MapScene.pointer`, `screen_x/y` in view-space units: x right and y up at 640x480 and focal length 633, a ray
-  through that point finds the ground under it) is moved by `fn_80016058` with the main stick. Under `TARGET_PC` that function calls two
+  through that point finds the ground under it) is moved by `map_pointer_update` with the main stick. Under `TARGET_PC` that function calls two
   functions of `port_mouse_game.c`: `port_map_pointer_begin` at its start (which box the pointer may live in this tick) and
   `port_map_mouse_pointer` after the stick's movement (the mouse's point, when the mouse is the one moving the pointer). The game's own
-  clamp, hover (`fn_800174AC`), camera scroll (`fn_8001C74C` reads the overshoot) and lock-on-a-unit code do the rest. The mouse moves the
+  clamp, hover (`map_hover_update`), camera scroll (`map_cam_update` reads the overshoot) and lock-on-a-unit code do the rest. The mouse moves the
   pointer in exactly the situations where the stick does (`pointer_ctx`: the free cursor, and the choice of a destination in the base menu,
   map mode 2 phase 0xB), and not in menus where the pointer stands still.
 * **The mapping from the window to the view space** (`port_mouse_map_to_view`, a pure function, tested) follows the display mode
@@ -54,7 +54,7 @@ per game tick (port_loop.c): port_input_begin_frame -> --autoplay -> port_mouse_
   the mouse owns it the pointer's box is the visible screen (below), otherwise the pad's box. The ordering matters for clicks: the
   game places the pointer at the end of the tick and finds the unit under it in the same tick, but reads A at the start of the next
   one, so a click that arrives together with a move is held back one tick (`hold_press`, at most two ticks).
-* **The box of the pointer** (`MAP_PTR_X_MAX` and friends in `fn_80016058`): the game kept the pointer inside +-230 by -150..50 (a box in
+* **The box of the pointer** (`MAP_PTR_X_MAX` and friends in `map_pointer_update`): the game kept the pointer inside +-230 by -150..50 (a box in
   the lower middle of the 4:3 screen; touching its edge scrolls the camera). On PC the four limits are variables the port sets before each
   call. The pad's box is the game's own on a 4:3 picture and `230 / a` wide on a wider one, so the stick reaches the same share of the
   wider screen (306.7 at 16:9; before, the pointer could never enter the extra width). The mouse's box is the whole visible screen less an
@@ -68,7 +68,7 @@ per game tick (port_loop.c): port_input_begin_frame -> --autoplay -> port_mouse_
   scrolling. `mouse.edge_pan = false` makes the box larger than the screen: nothing scrolls.
 * **Wheel and middle drag are the analog triggers and the C stick** (map camera zoom `distance += 0.1 * (R - L)` per tick, turn
   `yaw += 0.002 * C-stick x`, `pitch += 0.0025 * C-stick y`), applied only where the game reads them (`camera_ctx`, the same condition as
-  `fn_8001CFEC`'s). The values are chosen after the clamp the game's pad goes through (Aurora's `PADClamp`; "The pad values the game reads", below):
+  `map_input`'s). The values are chosen after the clamp the game's pad goes through (Aurora's `PADClamp`; "The pad values the game reads", below):
   a trigger of 30 + e is e (at most 150, so 15 distance units a tick) and a C-stick axis comes out as e from a raw 15 + ceil(e * 112 / 59), at most
   59 (stage 1 assumed 23 + e, which turned the camera at about 62 percent of the documented speed; corrected in stage 3 and checked by
   `mouse_flows.py map`). A wheel notch is `mouse.zoom_step` distance units (40; the camera runs
@@ -122,8 +122,8 @@ inventory (state, positions, what a change triggers) follows this table.
 
 `port/src/port_mouse_ui.c` (new), called once per tick from `port_mouse_game_begin_tick` before the game reads the pad:
 
-1. **The prompts of the last drawn frame are taken** (`port_mouse_ui_begin_tick`): the dialog text blocks (`fn_800AA4FC`: the card menu's and the battle's
-   button rows) and the battle's target markers (`fn_800B3080`) report what they laid out through two hooks under `#ifdef TARGET_PC`
+1. **The prompts of the last drawn frame are taken** (`port_mouse_ui_begin_tick`): the dialog text blocks (`ui_text_block_draw`: the card menu's and the battle's
+   button rows) and the battle's target markers (`battle_draw_hud`) report what they laid out through two hooks under `#ifdef TARGET_PC`
    (`port_text_prompt_note`, `port_battle_marker_note`). The map's and the hub's own button plates are read from their `HudPanel` rows (the same layout).
 2. **The screen's table is asked what the pointer is on** (`port_mouse_ui_resolve`): per scene a function builds the item rectangles of the current mode and
    phase (screen units, 640 by 480, y down), puts the pointer into the screen units of the window it is over, and returns a `PortUiResult`:
@@ -147,35 +147,35 @@ inventory (state, positions, what a change triggers) follows this table.
 
 ## Stage 2: the inventory
 
-Positions are screen units (640 by 480, y down), taken from the draw code (the rectangles of the animated selection cursor, `fn_800AA404` / `HudFrame.j*`, and the
+Positions are screen units (640 by 480, y down), taken from the draw code (the rectangles of the animated selection cursor, `ui_box_queue_now` / `HudFrame.j*`, and the
 layout arithmetic around them). "Triggers" is what changing the selection does in the original beyond moving the cursor; the mouse does the same.
 
 | Screen / mode | State and its owner | Where the items are | What a selection change triggers | Mouse |
 |---|---|---|---|---|
-| Card menu mode 0, marshals (`fn_800C8664`, `unit_800C204C.c`) | `CardMenu.cur` 0..9, tiles valid when `fn_800A76B8(side, i)` and a formation | (304 + 72 (i / 5), 184 + 56 (i % 5)) 72 by 56 | sound 0x9006 (the preview and the stats are drawn from `cur` each frame) | hover, A, prompts |
+| Card menu mode 0, marshals (`cmenu_update`, `card_menu.c`) | `CardMenu.cur` 0..9, tiles valid when `marshal_is_unlocked(side, i)` and a formation | (304 + 72 (i / 5), 184 + 56 (i % 5)) 72 by 56 | sound 0x9006 (the preview and the stats are drawn from `cur` each frame) | hover, A, prompts |
 | mode 3 and 1, formation / unit view | `sel` 0..2 (slot = `lbl_8017AA38[sel]`) | (29 + 87 sel, 346) 80 by 80 | sound | hover, A |
-| mode 4, monster grid | `unk144A` column, `unk144B` row, `unk1449` first row (0..0x37) | (29 + 87 c, 120 + 80 r) 80 by 80; scroll bar (25, 432) 262 by 28 | sound | hover, wheel, bar drag, A |
-| mode 2, 5, traits and skills of a monster | `unk144C` 0..2 | (22, 254 + 28 r) 268 by 32 | sound | hover |
-| mode 6, the slot's skills | `unk144C` | (317, 141 + 27 r) 254 by 27 | sound | hover, A |
-| mode 7, skill card list | `unk1450` row 0..14, `unk144E` first | (29, 29 + 27 r) 254 by 27; bar as above | sound | hover, wheel, bar, A |
+| mode 4, monster grid | `grid_col` column, `grid_row` row, `grid_top` first row (0..0x37) | (29 + 87 c, 120 + 80 r) 80 by 80; scroll bar (25, 432) 262 by 28 | sound | hover, wheel, bar drag, A |
+| mode 2, 5, traits and skills of a monster | `skill_slot` 0..2 | (22, 254 + 28 r) 268 by 32 | sound | hover |
+| mode 6, the slot's skills | `skill_slot` | (317, 141 + 27 r) 254 by 27 | sound | hover, A |
+| mode 7, skill card list | `skill_row` row 0..14, `skill_top` first | (29, 29 + 27 r) 254 by 27; bar as above | sound | hover, wheel, bar, A |
 | modes 8..12 | automatic, then A / B | | | click = A |
-| Card menu prompts (`fn_800C243C`, `fn_800AA4FC`) | `lbl_8018C950[mode]`, four rows | (464 - indent, 336 + 32 row), 12 per glyph + 56 | pressing the button | click = the row's button |
+| Card menu prompts (`fn_800C243C`, `ui_text_block_draw`) | `cmenu_rows[mode]`, four rows | (464 - indent, 336 + 32 row), 12 per glyph + 56 | pressing the button | click = the row's button |
 | Hub world map (`hub_update_menu`) | buttons only | A (424, 228) 204 by 34, Y (424, 258), Z (424, 288), START (424, 355) | the button | click = the button |
 | Hub CONFIG (`hub_update_menu`, `hub_draw_options`) | `opt_row` 0..3, `opt_stereo`, `opt_sub`, volumes through `snd_set_vol_b` / `snd_set_vol_a` | window (110, 78) 300 by 325; bars (135, 201) and (135, 276) 250 by 28 | sound; the setters of the D-pad | hover, click, drag; plates A (424, 260), B (424, 323) |
-| Card dialogs (`fn_800D3834`, `save.c`) | `SaveCtx.choice` 1 left, -1 right | labels at 198 - half_w and 466 + half_w, y 252 + half_h | sound 0x9006 | hover, A |
-| Map free cursor (`fn_8001CFEC`) | the pointer in `MapScene.pointer` (stage 1) | | | A, B, wheel, drag, middle click Y, Z plate |
+| Card dialogs (`save_msg_draw`, `save.c`) | `SaveCtx.choice` 1 left, -1 right | labels at 198 - half_w and 466 + half_w, y 252 + half_h | sound 0x9006 | hover, A |
+| Map free cursor (`map_input`) | the pointer in `MapScene.pointer` (stage 1) | | | A, B, wheel, drag, middle click Y, Z plate |
 | Map base menu, mode 2 phase 0 | `menu_kind` 0..4 | (win_x + 8, win_y + 8 + 28 k) 120 by 28 | sound, `FRAME_SNAP(cursor)`, `unk8++` | hover, A |
 | phases 0xA 0x1E 0x32 | `menu_slot` 0..7, count `garrison_count` | (list_x + 64 (i % 4) + 15, list_y + 98 + 48 (i / 4)) 60 by 44 | same | hover, A |
 | phases 0x14, 0x1F, 0x33 | `unkC47` (2) or `menu_mon` (3) | (list_x + 87 i + 15, list_y + list_h - 116) 76 by 76 | same | hover, A |
 | phase 0x14 (the build window, EQUIPMENT), stage 3 | `menu_slot` 0..6: the facility shown; `unkC47`: the slot it is built in (the tiles above) | the arrows above and below the picture (win_x + 40, win_y + 33) and (win_x + 40, win_y + 143), 32 by 16 | sound, `FRAME_SNAP(cursor)`, `unk8++`, `menu_slot` wraps | **wheel (a facility a notch), the arrows press the D-pad's up and down** |
 | phase 0x20, 0x28 | `unkC47` 0..2 | list rows (list_x + 8, list_y + 214 + 28 i) 264 by 28; shop (win_x + 8, win_y + 69 + 28 i) 304 by 28 | same | hover, A (**reached in a game run in stage 3**: REPLENISH, HEALING, EQUIPMENT and TRADER all walked) |
 | Map unit info (mode 0, phases 0xB..0x16) | `tip_mon`, `tip_skill`, `info_mon` | monsters (info_x + 87 i + 15, info_y + 334) 76 by 76; skills (info_x + 8, info_y + 242 + 28 i) 264 by 28 | sound, `FRAME_SNAP(info_cursor)`, `unk8++` | hover, A |
-| Map button plates (`fn_8001B638`, `fn_8001B0B4`) | `lbl_80190CF4[lbl_80190DA4]`: x 426, y 244, six rows | (x, y + 32 row), 12 per glyph + 56 | the button | click |
+| Map button plates (`map_menu_panel_set_row`, `map_draw_menu_panels`) | `map_menu_panels[map_menu_panel_cur]`: x 426, y 244, six rows | (x, y + 32 row), 12 per glyph + 56 | the button | click |
 | Map unit list (Z, mode 1), "icon mode" | `sel_side`, `sel_unit`, the queue | tabs (378 + 48 i, 72) 48 by 48; rows (302, 80 + 48 i) 64 by 48; `sel_step` is 0 while it slides in | sound; left and right reset `sel_unit` | **stage 3: hover, A on a row, right click = Z** (below) |
 | Map phases 0x16 0x1D 0x21 0x27 0x29 0x31 0x34 0x3B (confirmations) | A / B | | | click = A |
-| Battle command menu (`fn_800BC070`, phase 5; skills 8; results 0x7D, 0x7E) | the buttons, not a selection | prompts at (464, 128 + 32 row) | the button | click = the row's button |
+| Battle command menu (`battle_turn_step`, phase 5; skills 8; results 0x7D, 0x7E) | the buttons, not a selection | prompts at (464, 128 + 32 row) | the button | click = the row's button |
 | Battle target selection (phases 0x13..0x16) | `unk3F4` mask; A, Y, X pick slot 0, 1, 2 of the side; the D-pad moves the camera | the marker of each pickable monster, 64 by 64 at the projected point (hit radius 56) | the pick | click on the marker presses the slot's button |
-| Battle camera (`fn_800B9024`, `fn_800B8FF4`) | D-pad and stick | | | **stage 3: wheel and middle drag** (below) |
+| Battle camera (`battle_cam_cursor_step`, `battle_cam_push_out_cur`) | D-pad and stick | | | **stage 3: wheel and middle drag** (below) |
 | Battle info (Y; phases 0x7D, 0x7E) | `unk3F8` the monster tile, `unk3FD` the row, `unk3FC` the page | tiles (29 + 87 i, 346) 80 by 80; rows (22, 254 + 28 i) 268 by 32; page arrows (4, 370) and (282, 370), 26 by 28 | sound | **stage 3: hover, a tile click is A (CHECK), the arrows are L and R, the prompts work** |
 
 **Why prompts and markers instead of selection indices in the battle**: the battle has no cursor to move. The command menu reads the buttons directly
@@ -209,9 +209,9 @@ START by default, and `mouse.x1` is X. They are buttons 4 and 5 of the device la
 
 ### The battle camera
 
-`battle_camera_ctx` in `port_mouse_game.c` and the overlay in `port_mouse.cpp`. In the command menu and the skill list (phases 5 and 8, `fn_800BC070`) the D-pad steps a viewpoint
+`battle_camera_ctx` in `port_mouse_game.c` and the overlay in `port_mouse.cpp`. In the command menu and the skill list (phases 5 and 8, `battle_turn_step`) the D-pad steps a viewpoint
 through a grid of 10 by 3 (`BattleState.unk416[0..1]`, the cells an arena allows are `ArenaDef.cursor_mask`) and the main stick's Y changes the depth at that viewpoint by
-`4 * stick / 72` a tick (`fn_800B8FF4`, within the arena's `cam_min` and `cam_max` and never so close that a monster leaves the view). While a target is chosen (0x15, 0x16)
+`4 * stick / 72` a tick (`battle_cam_push_out_cur`, within the arena's `cam_min` and `cam_max` and never so close that a monster leaves the view). While a target is chosen (0x15, 0x16)
 left and right step the groups of pickable monsters. The mouse: **the wheel is the stick** (a notch is 24 depth units, at most 4 a tick, so six ticks; the overlay is added to
 port 0's main stick Y, `port_mouse_pad_overlay` gained the two stick arguments), **a middle drag is the D-pad** (a drag of a twentieth of the window's width, at least 32 pixels,
 is one step in the direction of the drag, the longer axis first, a tick of release between two presses so that each is an edge, the tail of a fast drag cut at two steps;
@@ -235,7 +235,7 @@ stage 1 will find the camera 1.6 times faster at the same setting (0.004 instead
 
 ### Plates that fade, and a click that waits
 
-The map's button plates are rows of two `HudPanel`s that swap whenever what the pointer is over changes (`fn_8001B638`: a hover change rebuilds the hidden panel, which then fades in
+The map's button plates are rows of two `HudPanel`s that swap whenever what the pointer is over changes (`map_menu_panel_set_row`: a hover change rebuilds the hidden panel, which then fades in
 over about eight ticks); a row both panels agree on is drawn at full alpha through the fade (flag `i + 20`). Stage 2 treated "alpha below 0x70" as not clickable, which was wrong
 for the plates that were solid and which lost a click made within a quarter of a second of moving: the effective alpha of a row is now `0x80` when its flag is set, and a
 click on a plate that is still fading in **waits** (`hold`) instead of being A at the map pointer. The click's meaning is now taken again while it waits (`g_latch_open` in
@@ -254,8 +254,8 @@ cursor joined two windows into one group, `display.md` "Anchor changes", cause 4
 ### The card menu's shoulder buttons, the wheel and the previews
 
 * The monster grid's header row draws the L and R icons (42, 68) and (270, 68), 32 by 32, with the nine sort keys' icons between them (centres 72 + 21 i, 68, 21 by 21): a click on L
-  or R presses it, **a click on a key's icon selects that key directly** (`unk1446[0]`, `fn_800C76D0` sorts, sound 0x9006), the wheel scrolls the list over the header as well.
-* The detail window of the unit and formation views (modes 1, 2, 3, 5; also the battle's INFO) has three pages (`unk1443`) turned by L and R, marked by two small orange arrows at
+  or R presses it, **a click on a key's icon selects that key directly** (`sort_key[0]`, `cmenu_sort_list` sorts, sound 0x9006), the wheel scrolls the list over the header as well.
+* The detail window of the unit and formation views (modes 1, 2, 3, 5; also the battle's INFO) has three pages (`detail_page`) turned by L and R, marked by two small orange arrows at
   the ends of the row of monster tiles, (15..25, 382..388) and (287..299, 382..389): a click in a 26 by 28 box around each is L and R.
 * A middle drag turns the 3D preview of the selected monster in modes 3 to 7 (the C stick: `unk143C` yaw, `unk1438` pitch), the middle click is still Y; the marshal list has no
   preview and the middle button is Y at once there. `mouse.drag_rotate` governs this as well as the map.
@@ -360,13 +360,13 @@ the mapping above for that button. "Reset controls to defaults" resets the mouse
 
 ## Decomp edits (stage 1: two, both under `#ifdef TARGET_PC`, the GameCube branch unchanged)
 
-1. `src/game/unit_800060C8.c`, `fn_80016058` (map pointer): the eight literals `230.0f` / `-230.0f` / `50.0f` / `-150.0f` of its clamps are the macros `MAP_PTR_X_MAX`,
+1. `src/game/map.c`, `map_pointer_update` (map pointer): the eight literals `230.0f` / `-230.0f` / `50.0f` / `-150.0f` of its clamps are the macros `MAP_PTR_X_MAX`,
    `MAP_PTR_X_MIN`, `MAP_PTR_Y_MAX`, `MAP_PTR_Y_MIN` (on the GameCube they expand to the same literals, on PC to four `f32` variables of `port_mouse_game.c`), a call of
    `port_map_pointer_begin()` at the start and a block after the stick's movement that lets `port_map_mouse_pointer()` place the pointer and unlock it from a unit exactly as the
    stick does. Declarations are in the file under `TARGET_PC`.
-2. `src/game/unit_800CCF1C.c`: `static TitleState lbl_801D108C` is not static on PC (the hover tables write its selection indices).
+2. `src/game/title.c`: `static TitleState title_state` is not static on PC (the hover tables write its selection indices).
 
-Gate for both: `build/GYFEA4/src/game/unit_800060C8.o` and `unit_800CCF1C.o` are **byte-identical** with and without the edits (compiled with the project's CodeWarrior; both
+Gate for both: `build/GYFEA4/src/game/map.o` and `title.o` are **byte-identical** with and without the edits (compiled with the project's CodeWarrior; both
 units are not linked yet, so the DOL hash alone would not have shown a change), `rm -f build/GYFEA4/ok; python configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK` and
 `233 files OK`.
 
@@ -407,14 +407,14 @@ units are not linked yet, so the DOL hash alone would not have shown a change), 
 
 ## Decomp edits (stage 2: two files, all under `#ifdef TARGET_PC`, the GameCube object unchanged)
 
-1. `src/game/unit_800A9AB8.c`, `fn_800AA4FC` (the dialog text block): **a fix, not only a hook.** It read raw 8-byte slots (`pages = block + (page << 6)`,
+1. `src/game/ui.c`, `ui_text_block_draw` (the dialog text block): **a fix, not only a hook.** It read raw 8-byte slots (`pages = block + (page << 6)`,
    the flags byte at +7, the text pointer at +0) and a big-endian bit-field byte, so on x64 (16-byte `TextSlot`, host bit order) nothing was drawn: **the
    button prompts of the card menu and the battle's command menu were invisible on the PC build** (nothing reported it). Under `TARGET_PC` the two pages are copied
    from the typed slots into the console layout (`shadow[2][64]`, `texts[2][8]`) and the rest of the function reads that copy; plus a call of `port_text_prompt_note`
    per drawn row (box, icon, alpha) for the mouse. Five small blocks. **Since 2026-10-18** (game-code polishing lane D) both builds read the slots through
    `TextSlot* pages[2]` by member name (that is also what matched the original's unsigned compares), so the shadow copy is gone; only the
    `port_text_prompt_note` call is still under `TARGET_PC` (it passes `pages[k][s].style` and `.lit`).
-2. `src/game/effect.c`: a prototype and one call, `port_battle_marker_note(side, mon, x, y)` after `fn_800B2ACC` in `fn_800B3080`'s target-marker loop.
+2. `src/game/battle.c`: a prototype and one call, `port_battle_marker_note(side, mon, x, y)` after `battle_draw_portrait_cell` in `battle_draw_hud`'s target-marker loop.
 
 Gate: both objects compiled with the project's CodeWarrior with and without the edits are byte-identical (`gc_compare.py`), and the objects built by the gate in this
 worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; python configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK` and `233 files OK`.
@@ -426,7 +426,7 @@ worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; py
 * Whether a click on empty space doing nothing is what you want on the menus that have a layout (the rule is `PortUiResult.suppress`; the title keeps stage 1's
   "click is A").
 * Widescreen: prompts and plates are placed by the anchor the HUD gave them; checked at 16:9 (1600x900) and 4:3 only. The battle's target markers follow the
-  3D view since 2026-10-11 (`display.md`, "Anchor changes"): `port_battle_marker_note` marks the marker prim `fn_800B2ACC` just drew as `TRACK`, so it is never
+  3D view since 2026-10-11 (`display.md`, "Anchor changes"): `port_battle_marker_note` marks the marker prim `battle_draw_portrait_cell` just drew as `TRACK`, so it is never
   anchored left or right, and the hit test maps markers with `TRACK` (no edge shift; the autoplay state line reports `anchor 4`). `port_display_hud_anchor_at` now
   returns the anchor the window's prims were drawn at (which differs from the rule's for one frame while a change is held).
 * The middle click as Y (and how often a middle drag of under 6 pixels is meant as a click), the Z plate (ICON MODE), and that **a click on the A plate of a menu
@@ -468,7 +468,7 @@ worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; py
 
 No file of `src/`, `include/`, `config/`, `configure.py` or `tools/` was touched, so the GameCube build is byte-identical by construction (`git diff` against the start shows only port files and
 `docs/game-engine.md`). The facts learned about the game (the unit list, the build window and the base menu's phases, the battle camera and INFO, the card menu's shoulder buttons, which scene
-can pause) are in `docs/game-engine.md` (3.5, 3.6, 3.8, 1.4). The port-side C hooks for the mouse from stages 1 and 2 (`unit_800060C8.c`, `unit_800CCF1C.c`, `unit_800A9AB8.c`, `effect.c`) are unchanged.
+can pause) are in `docs/game-engine.md` (3.5, 3.6, 3.8, 1.4). The port-side C hooks for the mouse from stages 1 and 2 (`map.c`, `title.c`, `ui.c`, `battle.c`) are unchanged.
 
 ## What a person should check with a real mouse (stage 3)
 

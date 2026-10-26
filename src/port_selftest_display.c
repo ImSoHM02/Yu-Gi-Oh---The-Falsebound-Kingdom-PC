@@ -357,7 +357,7 @@ static void test_hud_stability(void)
 /*
  * The selection cursor (port/docs/display.md, "Anchor changes", cause 4). The base menu's REPLENISH and HEALING screens have a window at the
  * left edge (the garrison) and one at the right (the supply unit's message) 8 units apart. The cursor's pieces belong to the left window,
- * stick out of it, and pulse from 16 to 18 units for 7 frames of every 20 (unit_80026718.c fn_80026D88: size 0x10, 0x12 when the frame
+ * stick out of it, and pulse from 16 to 18 units for 7 frames of every 20 (hud.c hud_draw_tile_cursor: size 0x10, 0x12 when the frame
  * counter modulo 20 is above 12). At 18 the piece next to the right window came within the 2 units of the touch margin, so for those 7 frames
  * the two windows were one group (wider than 540 units: the middle) and everything on the screen jumped, every 20 frames.
  */

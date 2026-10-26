@@ -17,7 +17,7 @@
  *     what the originals do, with tpl_unpack replaced by the conversion. The originals stay linked and are never
  *     called. Keep the two host callbacks in step with them if the decomp versions change.
  *   - asset_register (register a TPL that is already in memory): text.c registers the font table, a complete TPL image
- *     in the DOL's .rodata whose pointers are absolute GameCube addresses (lbl_80148EBC, extracted by
+ *     in the DOL's .rodata whose pointers are absolute GameCube addresses (font_image, extracted by
  *     tools/extract_dol_data.py as the 0x10084-byte run 0x80148EBC..0x80158F40). In this unit the decomp function is
  *     renamed asset_register_decomp (its own call, in the PICTURE callback, goes there), and the exported
  *     asset_register that text.c reaches converts that table first.
@@ -49,9 +49,9 @@
 #include <game/card.h>
 #include <game/card_data.h>
 
-/* The font table (text.c, extern u8 lbl_80148EBC[]): defined by the generated dol_data_gen.c. Address and length
+/* The font table (text.c, extern u8 font_image[]): defined by the generated dol_data_gen.c. Address and length
  * must equal the entry in tools/dol_data.toml. */
-extern u8 lbl_80148EBC[];
+extern u8 font_image[];
 #define PORT_FONT_ADDR 0x80148EBCu
 #define PORT_FONT_SIZE 0x10084u
 
@@ -221,7 +221,7 @@ static void port_picture_loaded(DvdRequest* req, int ok)
                 if (!MON_IS_ROSTER(i)) {
                     continue;
                 }
-                rec = port_mon_picture(i, fn_800A55C0(fn_800A5580(i)));
+                rec = port_mon_picture(i, monster_from_card_number(monster_card_number(i)));
                 if (rec < 0 || (s32)((rec + 1) * 0x1240) > req->size) {
                     continue;
                 }
@@ -278,7 +278,7 @@ static TplPalette* port_font_table(void)
         port_doldata_init();
         src = port_doldata_font(); /* the disc's font when its main.dol was changed (checked to convert), else the built-in one */
         if (src == NULL) {
-            src = lbl_80148EBC;
+            src = font_image;
         }
         need = port_tpl_struct_bytes(src, PORT_FONT_SIZE, PORT_FONT_ADDR);
         arena = need != 0 ? malloc(need) : NULL; /* never freed: the font lives as long as the process */
@@ -286,7 +286,7 @@ static TplPalette* port_font_table(void)
             font = port_tpl_convert(src, PORT_FONT_SIZE, PORT_FONT_ADDR, arena, need);
         }
         if (font == NULL) {
-            OSPanic(__FILE__, __LINE__, "the font table in the DOL data (lbl_80148EBC) did not convert to a TPL");
+            OSPanic(__FILE__, __LINE__, "the font table in the DOL data (font_image) did not convert to a TPL");
         }
     }
     return font;
@@ -294,7 +294,7 @@ static TplPalette* port_font_table(void)
 
 int asset_register(u8 kind, u8 sub, char* name, TplPalette* table)
 {
-    if ((void*)table == (void*)lbl_80148EBC) {
+    if ((void*)table == (void*)font_image) {
         table = port_font_table();
     }
     return asset_register_decomp(kind, sub, name, table);

@@ -17,12 +17,12 @@
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <dolphin/pad.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/game.h>
-#include <game/unit_800060C8.h>
+#include <game/map.h>
 #include <game/card_data.h>
-#include <game/unit_8002D674.h>
-#include <game/unit_800C204C.h>
+#include <game/hub.h>
+#include <game/card_menu.h>
 
 #include "port_display.h"
 #include "port_display_gx.h"
@@ -747,7 +747,7 @@ static void test_script(void)
 
 /* ---- the menus' layouts (port_mouse_ui.c) ----------------------------------------------------------------------------------------- */
 
-extern BattleState lbl_801BF7E0; /* effect.c */
+extern BattleState g_battle; /* battle.c */
 
 /* A pointer at a point of the 640x480 screen (y down), as the game side sees it. Every call counts as a move (and `press` as a click). */
 static PortMouseView ui_view(float sx, float sy, int press)
@@ -775,8 +775,8 @@ static PortMouseView ui_view(float sx, float sy, int press)
 
 static void test_menus(void)
 {
-    CardMenu* m = &lbl_801BFC00;
-    BattleState* b = &lbl_801BF7E0;
+    CardMenu* m = &g_cmenu;
+    BattleState* b = &g_battle;
     const int saved_scene = g_sys.cur_scene;
     PortUiResult r;
     PortMouseView v;
@@ -790,7 +790,7 @@ static void test_menus(void)
           "menu layouts: a left or right anchored window moves 106.7 units at 16:9 and none in the middle or at 4:3");
     check(port_display_hud_anchor_at(-300.0f, -200.0f, -200.0f, -100.0f) == PORT_ANCHOR_CENTER, "with nothing anchored every window is in the middle");
 
-    /* the card menu's rectangles are the ones its draw code uses (unit_800C204C.c: fn_800C551C, fn_800C4E98, fn_800C3DE4, fn_800C4250...) */
+    /* the card menu's rectangles are the ones its draw code uses (card_menu.c: cmenu_draw_formations, cmenu_draw_monster_grid, fn_800C3DE4, fn_800C4250...) */
     port_mouse_ui_test_card_rect(0, 0, &x, &y, &w, &h);
     check(x == 304 && y == 184 && w == 72 && h == 56, "card menu: marshal tile 0 is (304, 184) 72 by 56");
     port_mouse_ui_test_card_rect(0, 9, &x, &y, &w, &h);
@@ -809,7 +809,7 @@ static void test_menus(void)
     /* mode 3, the formation: hover selects a slot, a click is A, the rest of the screen takes no click */
     memset(m, 0, sizeof(*m));
     m->mode[0] = 3;
-    m->unk1451 = 0x80;
+    m->page_fade = 0x80;
     g_sys.cur_scene = SCENE_CARD_MENU_B;
     port_mouse_ui_begin_tick(1);
     v = ui_view(243.0f, 386.0f, 0);
@@ -821,11 +821,11 @@ static void test_menus(void)
     v = ui_view(30.0f + 4.0f, 350.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(m->sel == 0, "card menu, formation: and slot 0 is selected from its corner");
-    m->unk1451 = 0x40;
+    m->page_fade = 0x40;
     v = ui_view(100.0f, 400.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(r.hold, "card menu: while a page is sliding in a click waits");
-    m->unk1451 = 0x80;
+    m->page_fade = 0x80;
     v = ui_view(100.0f, 400.0f, 1);
     v.on_picture = 0;
     port_mouse_ui_resolve(&v, &r);
@@ -834,37 +834,37 @@ static void test_menus(void)
     /* mode 4, the monster grid: hover, the wheel, the scroll bar (the retail list of 0xB1 monsters: 59 rows, the last first row 0x37) */
     m->mode[0] = 4;
     m->list_count = ROSTER_COUNT;
-    m->unk1449 = 5;
+    m->grid_top = 5;
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk144A == 2 && m->unk144B == 3 && r.known && !r.suppress, "card menu, grid: column 2, row 3 is selected");
+    check(m->grid_col == 2 && m->grid_row == 3 && r.known && !r.suppress, "card menu, grid: column 2, row 3 is selected");
     port_mouse_inject_wheel(-2.0f);
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk1449 == 7, "card menu, grid: the wheel turned down two notches scrolls two rows (first row 7)");
+    check(m->grid_top == 7, "card menu, grid: the wheel turned down two notches scrolls two rows (first row 7)");
     port_mouse_inject_wheel(100.0f);
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk1449 == 0, "card menu, grid: and stops at the first row");
+    check(m->grid_top == 0, "card menu, grid: and stops at the first row");
     port_mouse_inject_wheel(-64.0f);
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     port_mouse_inject_wheel(-64.0f);
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk1449 == 0x37, "card menu, grid: and at the last (0x37)");
+    check(m->grid_top == 0x37, "card menu, grid: and at the last (0x37)");
     v = ui_view(29.0f + 12.0f + 111.0f, 446.0f, 1);
     port_mouse_ui_resolve(&v, &r);
-    check(r.known && r.suppress && m->unk1449 >= 26 && m->unk1449 <= 29, "card menu, grid: a press in the middle of the scroll bar scrolls to the middle and is not A");
+    check(r.known && r.suppress && m->grid_top >= 26 && m->grid_top <= 29, "card menu, grid: a press in the middle of the scroll bar scrolls to the middle and is not A");
     v = ui_view(29.0f + 12.0f, 446.0f, 1);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk1449 == 0, "card menu, grid: and at its left end to the first row");
+    check(m->grid_top == 0, "card menu, grid: and at its left end to the first row");
     v = ui_view(100.0f, 446.0f, 0);
     v.left = 0;
     port_mouse_ui_resolve(&v, &r);
     v = ui_view(116.0f + 40.0f, 120.0f + 40.0f, 1);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk144A == 1 && m->unk144B == 0 && !r.suppress, "card menu, grid: a click on a cell selects it and is A");
+    check(m->grid_col == 1 && m->grid_row == 0 && !r.suppress, "card menu, grid: a click on a cell selects it and is A");
 
     /* the button prompts: a click is the button the row shows */
     port_text_prompt_note(NULL, 0, 1, 464, 368, 100, 10, 1, 0x80);
@@ -927,9 +927,9 @@ static void test_menus(void)
 
 /* ---- the hub, the map's menus and the click's latch (port_mouse_ui.c, port_mouse_game.c) --------------------------------------------- */
 
-extern HubScene g_hub;      /* unit_8002D674.c */
-extern HudPanel lbl_80190CF4[2];   /* unit_800060C8.c */
-extern u32 lbl_80190DA4;
+extern HubScene g_hub;      /* hub.c */
+extern HudPanel map_menu_panels[2];   /* map.c */
+extern u32 map_menu_panel_cur;
 
 static void test_menus2(void)
 {
@@ -940,7 +940,7 @@ static void test_menus2(void)
     MapNode* saved_node = (MapNode*)g_map_units[2][0].data;
     HubScene saved_hub = *h;
     MapScene saved_map = *g;
-    HudPanel saved_panel = lbl_80190CF4[0];
+    HudPanel saved_panel = map_menu_panels[0];
     PortUiResult r;
     PortMouseView v;
     int i;
@@ -966,7 +966,7 @@ static void test_menus2(void)
     port_mouse_ui_resolve(&v, &r);
     check(r.prompt && r.click_bits == 0x0200, "hub options: the plate at 340 is B (CANCEL)");
     h->mode = 0;
-    fn_800A6D98(fn_800A6DAC() | 2);
+    game_set_flags(game_get_flags() | 2);
     v = ui_view(484.0f, 273.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(r.known && r.prompt && r.click_bits == 0x0800, "hub world map: the CONFIG plate is Y");
@@ -979,7 +979,7 @@ static void test_menus2(void)
     v = ui_view(100.0f, 100.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(r.known && r.suppress, "hub world map: a click on the map does nothing");
-    fn_800A6D98(fn_800A6DAC() & ~2);
+    game_set_flags(game_get_flags() & ~2);
     v = ui_view(100.0f, 100.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(!r.known && !r.suppress, "hub: while the script runs (no menu) a click is A");
@@ -1046,18 +1046,18 @@ static void test_menus2(void)
     port_mouse_ui_resolve(&v, &r);
     check(g->tip_skill == 1, "unit info: the pointer over skill row 1 selects it");
     /* the map's button plates: only where the mouse is not the map's pointer */
-    memset(&lbl_80190CF4[0], 0, sizeof(lbl_80190CF4[0]));
-    lbl_80190DA4 = 0;
-    lbl_80190CF4[0].flags = 1;
-    lbl_80190CF4[0].alpha = 0x80;
-    lbl_80190CF4[0].x = 426;
-    lbl_80190CF4[0].y = 244;
-    lbl_80190CF4[0].len[2] = 6;
-    lbl_80190CF4[0].icon[2] = 0;
-    lbl_80190CF4[0].len[4] = 6;
-    lbl_80190CF4[0].icon[4] = 1;
-    lbl_80190CF4[0].len[3] = 6;
-    lbl_80190CF4[0].icon[3] = 4;
+    memset(&map_menu_panels[0], 0, sizeof(map_menu_panels[0]));
+    map_menu_panel_cur = 0;
+    map_menu_panels[0].flags = 1;
+    map_menu_panels[0].alpha = 0x80;
+    map_menu_panels[0].x = 426;
+    map_menu_panels[0].y = 244;
+    map_menu_panels[0].len[2] = 6;
+    map_menu_panels[0].icon[2] = 0;
+    map_menu_panels[0].len[4] = 6;
+    map_menu_panels[0].icon[4] = 1;
+    map_menu_panels[0].len[3] = 6;
+    map_menu_panels[0].icon[3] = 4;
     g->unk8 = 0;
     g->mode = 0;
     g->phase = 0xA;
@@ -1086,7 +1086,7 @@ static void test_menus2(void)
 
         (void)wide_a;
         g_sys.cur_scene = SCENE_BATTLE;
-        lbl_801BF7E0.phase = 5;
+        g_battle.phase = 5;
         port_mouse_test_reset();
         port_mouse_game_test_reset(-1.0e9f);
         port_mouse_set_blocked(0);
@@ -1117,9 +1117,9 @@ static void test_menus2(void)
     (void)i;
     *h = saved_hub;
     *g = saved_map;
-    lbl_80190CF4[0] = saved_panel;
+    map_menu_panels[0] = saved_panel;
     g_map_units[2][0].data = saved_node;
-    lbl_801BF7E0.phase = 0;
+    g_battle.phase = 0;
     g_sys.cur_scene = saved_scene;
     port_mouse_ui_begin_tick(12);
 }
@@ -1315,24 +1315,24 @@ static void test_stage3_device(void)
     port_mouse_test_reset();
 }
 
-extern HudPanel lbl_80190CF4[2]; /* unit_800060C8.c */
-extern u32 lbl_80190DA4;
+extern HudPanel map_menu_panels[2]; /* map.c */
+extern u32 map_menu_panel_cur;
 
 static void test_stage3_screens(void)
 {
     MapScene* g = &g_map;
     const int saved_scene = g_sys.cur_scene;
     MapScene saved_map = *g;
-    HudPanel saved_panel[2] = { lbl_80190CF4[0], lbl_80190CF4[1] };
-    const u32 saved_panel_cur = lbl_80190DA4;
+    HudPanel saved_panel[2] = { map_menu_panels[0], map_menu_panels[1] };
+    const u32 saved_panel_cur = map_menu_panel_cur;
     PortUiResult r;
     PortMouseView v;
     PADStatus pads[PAD_CHANMAX];
     int i;
 
-    memset(&lbl_80190CF4[0], 0, sizeof(lbl_80190CF4[0]));
-    memset(&lbl_80190CF4[1], 0, sizeof(lbl_80190CF4[1]));
-    lbl_80190DA4 = 0;
+    memset(&map_menu_panels[0], 0, sizeof(map_menu_panels[0]));
+    memset(&map_menu_panels[1], 0, sizeof(map_menu_panels[1]));
+    map_menu_panel_cur = 0;
     g_sys.cur_scene = SCENE_MAP;
     g->flags = 0;
     g->mode = 1;
@@ -1451,25 +1451,25 @@ static void test_stage3_screens(void)
     /* plates that fade: a row both panels agree on stays solid while the panel fades in; one that changed holds the click */
     g->mode = 0;
     g->phase = 0xA;
-    lbl_80190CF4[0].flags = 1 | (1u << (2 + 20));
-    lbl_80190CF4[0].alpha = 0x20;
-    lbl_80190CF4[0].x = 426;
-    lbl_80190CF4[0].y = 244;
-    lbl_80190CF4[0].len[2] = 6;
-    lbl_80190CF4[0].icon[2] = 4;
-    lbl_80190CF4[0].len[3] = 6;
-    lbl_80190CF4[0].icon[3] = 1;
+    map_menu_panels[0].flags = 1 | (1u << (2 + 20));
+    map_menu_panels[0].alpha = 0x20;
+    map_menu_panels[0].x = 426;
+    map_menu_panels[0].y = 244;
+    map_menu_panels[0].len[2] = 6;
+    map_menu_panels[0].icon[2] = 4;
+    map_menu_panels[0].len[3] = 6;
+    map_menu_panels[0].icon[3] = 1;
     v = ui_view(470.0f, 244.0f + 2 * 32 + 10.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(r.prompt && r.click_bits == 0x0010 && !r.hold, "map plates: a row that is flagged solid is clickable although the panel is fading in");
     v = ui_view(470.0f, 244.0f + 3 * 32 + 10.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(!r.prompt && r.hold && r.suppress && r.click_bits == 0, "map plates: a row that is still fading in holds the click (it presses nothing yet and is not A)");
-    lbl_80190CF4[0].alpha = 0x80;
+    map_menu_panels[0].alpha = 0x80;
     port_mouse_ui_resolve(&v, &r);
     check(r.prompt && r.click_bits == 0x0200 && !r.hold, "map plates: and it is clickable once it has faded in");
     /* the press that waited takes the meaning it has when the game sees it */
-    lbl_80190CF4[0].alpha = 0x20;
+    map_menu_panels[0].alpha = 0x20;
     port_mouse_test_reset();
     port_mouse_game_test_reset(-1.0e9f);
     port_mouse_set_blocked(0);
@@ -1478,7 +1478,7 @@ static void test_stage3_screens(void)
     port_mouse_game_begin_tick(400);
     port_PADRead(pads);
     check((pads[PAD_CHAN0].button & (PAD_BUTTON_A | PAD_BUTTON_B)) == 0, "latch: a click on a plate that is fading in is held back");
-    lbl_80190CF4[0].alpha = 0x80;
+    map_menu_panels[0].alpha = 0x80;
     {
         int ticks, pressed_b = 0, pressed_a = 0;
 
@@ -1505,7 +1505,7 @@ static void test_stage3_screens(void)
 
         memset(&node, 0, sizeof(node));
         g_map_units[2][0].data = &node;
-        memset(&lbl_80190CF4[0], 0, sizeof(lbl_80190CF4[0]));
+        memset(&map_menu_panels[0], 0, sizeof(map_menu_panels[0]));
         g->mode = 2;
         g->phase = 0x14;
         g->menu_base = 0;
@@ -1550,16 +1550,16 @@ static void test_stage3_screens(void)
     /* the card menu's shoulder buttons: L and R icons of the grid's header, the sort keys' icons, the detail page's arrows; a middle drag turns the
        3D preview */
     {
-        CardMenu* m = &lbl_801BFC00;
+        CardMenu* m = &g_cmenu;
         CardMenu saved_card = *m;
         float x, y, w, h;
 
         g_sys.cur_scene = SCENE_CARD_MENU_B;
         memset(m, 0, sizeof(*m));
-        m->list_count = ROSTER_COUNT; /* the retail grid (unit_800C204C.h CARD_GRID_LAST) */
-        m->unk1451 = 0x80;
+        m->list_count = ROSTER_COUNT; /* the retail grid (card_menu.h CARD_GRID_LAST) */
+        m->page_fade = 0x80;
         m->mode[0] = 4;
-        m->unk1446[0] = 0;
+        m->sort_key[0] = 0;
         port_mouse_ui_begin_tick(23);
         port_mouse_ui_test_card_rect(6, 0, &x, &y, &w, &h);
         v = ui_view(x + 5.0f, y + 5.0f, 1);
@@ -1572,12 +1572,12 @@ static void test_stage3_screens(void)
         port_mouse_ui_test_card_rect(8, 5, &x, &y, &w, &h);
         v = ui_view(x + 5.0f, y + 5.0f, 1);
         port_mouse_ui_resolve(&v, &r);
-        check(m->unk1446[0] == 5 && r.known && r.suppress && r.click_bits == 0, "card menu, grid: a click on a sort key's icon selects the key (5) and presses nothing");
+        check(m->sort_key[0] == 5 && r.known && r.suppress && r.click_bits == 0, "card menu, grid: a click on a sort key's icon selects the key (5) and presses nothing");
         port_mouse_inject_wheel(-2.0f);
         v = ui_view(x + 5.0f, y + 5.0f, 0);
-        m->unk1449 = 3;
+        m->grid_top = 3;
         port_mouse_ui_resolve(&v, &r);
-        check(m->unk1449 == 5, "card menu, grid: the wheel scrolls the list over the header too");
+        check(m->grid_top == 5, "card menu, grid: the wheel scrolls the list over the header too");
         m->mode[0] = 3;
         port_mouse_ui_test_card_rect(9, 0, &x, &y, &w, &h);
         v = ui_view(x + 12.0f, y + 12.0f, 1);
@@ -1627,9 +1627,9 @@ static void test_stage3_screens(void)
     }
 
     *g = saved_map;
-    lbl_80190CF4[0] = saved_panel[0];
-    lbl_80190CF4[1] = saved_panel[1];
-    lbl_80190DA4 = saved_panel_cur;
+    map_menu_panels[0] = saved_panel[0];
+    map_menu_panels[1] = saved_panel[1];
+    map_menu_panel_cur = saved_panel_cur;
     g_sys.cur_scene = saved_scene;
     port_mouse_ui_begin_tick(21);
 }

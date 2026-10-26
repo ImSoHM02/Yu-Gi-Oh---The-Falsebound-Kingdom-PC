@@ -41,12 +41,12 @@ array is followed by two bytes of padding (handbook 4.5).
 edits), repacked in message order, or with identical messages and message endings stored once (the shared layout, about 44,900 bytes
 freed), and its cut-scene code patch puts its tables into the freed end of the region. The game finds a message only through the start
 table, and so does the port: the bank is copied whole (start table and the whole region, byte-swapped), and every one of the 4,791 entries
-is walked node by node as `fn_800911B8`/`fn_800910E0` walk it, with every read bounded by the region, every reference node's target id
+is walked node by node as `text_get_message`/`text_expand_node` walk it, with every read bounded by the region, every reference node's target id
 below 4,791, references at most four deep and at most 4,096 nodes per message. Any failure (a start past the region, a message without an
 end mark, a reference to a message that does not exist or to itself) keeps the built-in bank. Text mods then append to the copy as before
 (`text_host.c`).
 
-**What is not read from the disc:** the skill card names (`lbl_80178C14`, a table of pointers the toolkit does not edit), the mission counts
+**What is not read from the disc:** the skill card names (`skill_dev_names`, a table of pointers the toolkit does not edit), the mission counts
 (read-only in the toolkit; checked, not used), code. The cut-scenes come from the disc through `port_events.c` (`events.md`).
 
 ## The order
@@ -58,7 +58,7 @@ wins over the disc for that member only; every other change of the disc stays.
 
 ## Missions, start units and debug duels are now writable (and moddable)
 
-The missions are reached by the game only through the pointer table `lbl_8018C380` (`.data`); the port points its three entries at its own
+The missions are reached by the game only through the pointer table `mission_defs` (`.data`); the port points its three entries at its own
 copy (`port_missions[53]`, `port_data_tables.c`) and the compiled arrays stay the built-in originals: no decomp edit. The start units and the
 debug duels are read by name, so `src/game/card_data_missions.inc` defines them with `CARD_DATA_RW`, which is `const` on the GameCube and
 nothing under `TARGET_PC` (decomp edit, below); the port saves the compiled values before the first reset.
@@ -78,7 +78,7 @@ mods: `[mission.<story>.<n>]` (`stage`, `deploy_max`, `allowed`, `required`, `en
     #define CARD_DATA_RW const
     #endif
 
-and `CARD_DATA_RW` instead of `const` on `lbl_8015AE80` (debug duels) and `lbl_8015B000` (start units). Gate: `python configure.py && ninja`
+and `CARD_DATA_RW` instead of `const` on `debug_duels` (debug duels) and `start_units` (start units). Gate: `python configure.py && ninja`
 prints `build/GYFEA4/main.dol: OK`.
 
 ## Switches and readouts
@@ -97,7 +97,7 @@ Self test (`port_selftest_doldata.c`, 32 checks; the `main.dol` is the opened di
 `orig/GYFEA4/sys/main.dol`): SHA-1 test vectors; the retail `main.dol` is recognised and nothing is read; every table decoded from the retail
 `main.dol` (forced) equals the built-in one byte for byte; a changed copy made in the test (a monster's attack and growth class, an arena light,
 a mission's unit limit and enemy monster, a start unit, a debug duel, the experience table, and the text bank rewritten in reverse message order
-with shared runs kept shared) is read, the game's tables (through the game's own names and `lbl_8018C380`) hold the disc's values and all 4,791
+with shared runs kept shared) is read, the game's tables (through the game's own names and `mission_defs`) hold the disc's values and all 4,791
 messages read the same; the order (a data mod's member wins, the disc's other changes stay, a text mod wins, a reset goes back to the disc's
 values; without the disc the built-in ones are back); fallbacks (a growth class of 15, a message start past the region, a changed mission count,
 a broken font, fog type 9, monster id 200 in a start unit: each table falls back with its reason, the others are still read); the text checker

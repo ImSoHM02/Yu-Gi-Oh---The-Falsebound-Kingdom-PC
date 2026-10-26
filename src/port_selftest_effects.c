@@ -42,7 +42,7 @@ void port_fifo_discard(void); /* port_fifo_tap.cpp */
 static void rewind_prim_buffer(void)
 {
     game_cmdbuf_init(game_arena_base, game_arena_base + 0xC0000);
-    gfx_ot_init(fn_800A1998(), (GfxBucket*)(game_arena_base + 0xC0000), 12);
+    gfx_ot_init(gfx_get_ot(), (GfxBucket*)(game_arena_base + 0xC0000), 12);
     gfx_tex_table_reset();
 }
 
@@ -223,7 +223,7 @@ static int cam_pose_same(const CamPose* a, const CamPose* b, int s)
  * put it on the 3D camera (the camera "below the ground" of the first gallery runs). With the 3D camera selected, a finished
  * module must leave both cameras as it found them.
  *
- * b160 is left out of the run to the end: its bolts take their end points from battle handles (fn_800ACE40), which do not exist
+ * b160 is left out of the run to the end: its bolts take their end points from battle handles (battle_model_attach_pos), which do not exist
  * here, so both ends coincide and `(rand() >> 4) % n` in fx_cbolts_step divides by zero (the console does not trap on that).
  */
 static const char* const shake_modules[] = { "b014", "b047", "b053", "b070", "b097", "b111", "b148", "b165", "b166", NULL };

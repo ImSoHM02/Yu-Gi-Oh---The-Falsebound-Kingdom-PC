@@ -18,7 +18,7 @@
 
 #include "dat_convert.h"
 
-s32 fn_800A55C0(s32 model_id); /* index of a model id in MONSTER.MRG, -1 = none (a card number table lookup, declared locally in model.c) */
+s32 monster_from_card_number(s32 model_id); /* index of a model id in MONSTER.MRG, -1 = none (a card number table lookup, declared locally in model.c) */
 
 static int failures;
 
@@ -181,13 +181,13 @@ int port_selftest_model(void)
         check_slot(m, "slot 0x12 after release");
     }
 
-    /* Every model id the card table maps to a MONSTER.MRG member (fn_800A55C0: index < 0xBB), one after the other
+    /* Every model id the card table maps to a MONSTER.MRG member (monster_from_card_number: index < 0xBB), one after the other
      * through slot 0x13: each is read, converted, built into a joint tree and checked, and replaces the previous set. */
     loaded = 0;
     tried = 0;
     ok_all = 1;
     for (i = 1; i < 0x1000; i++) {
-        s32 index = fn_800A55C0(i);
+        s32 index = monster_from_card_number(i);
 
         if (index < 0 || index >= 0xBB) {
             continue;

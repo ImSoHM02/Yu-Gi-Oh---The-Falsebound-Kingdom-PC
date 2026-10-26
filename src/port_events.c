@@ -11,15 +11,15 @@
 
 /* The configure-time copy of the block (dol_data_gen.c, generated from the user's main.dol): the offset table and the commands. Used
  * only when the disc's own main.dol cannot be read (or its player code is unknown). */
-extern u16 lbl_8017AF80[];
-extern u8 lbl_8017AFE8[];
+extern u16 evt_offsets[];
+extern u8 evt_commands[];
 
 /* Aurora: the main.dol of the opened disc image (NULL before aurora_dvd_open). */
 const u8* DVDGetDOLLocation(s32* out_size);
 
-#define PORT_EVT_ORIG_CODE 0x60D0 /* config/GYFEA4/symbols.txt: lbl_8017AFE8 is 0x60D0 bytes */
+#define PORT_EVT_ORIG_CODE 0x60D0 /* config/GYFEA4/symbols.txt: evt_commands is 0x60D0 bytes */
 
-/* What unit_800CFFBC.c reads (CMake renames its lbl_8017AF80 / lbl_8017AFE8 to these; the ids through the TARGET_PC names below). */
+/* What event.c reads (CMake renames its evt_offsets / evt_commands to these; the ids through the TARGET_PC names below). */
 u16 port_evt_offsets[PORT_EVT_MAX_ENTRIES];
 u8 port_evt_code[PORT_EVT_CODE_MAX + 32];
 const u32* port_evt_ids;        /* NULL: the player's compiled table */
@@ -176,7 +176,7 @@ static size_t make_image(int n, const u16* table, const u32* ids, const uint8_t*
 
 /* ---- the disc's main.dol ---------------------------------------------------------------------------------------------- */
 
-/* The player's reads of the tables (fn_800D2070 mark, fn_800D20E4 call, fn_800D2134 jump, fn_800D34AC start, fn_800D378C start by id)
+/* The player's reads of the tables (evt_cmd_mark mark, evt_cmd_call call, evt_cmd_jump jump, evt_start start, evt_start_id start by id)
  * and their retail words; the toolkit's code patch changes only the 16-bit immediates. */
 static const uint32_t k_site_addr[15] = { 0x800D2074u, 0x800D2084u, 0x800D2110u, 0x800D211Cu, 0x800D2138u, 0x800D2148u, 0x800D34D0u, 0x800D34F8u,
                                           0x800D3508u, 0x800D3510u, 0x800D3518u, 0x800D3794u, 0x800D37A0u, 0x800D37A4u, 0x800D37E4u };
@@ -361,10 +361,10 @@ static void load_start(void)
         int i;
 
         for (i = 0; i < PORT_EVT_TABLE_ENTRIES; i++) {
-            wr16(g_start + i * 2, lbl_8017AF80[i]);
+            wr16(g_start + i * 2, evt_offsets[i]);
         }
     }
-    memcpy(g_start + PORT_EVT_TABLE_BYTES, lbl_8017AFE8, PORT_EVT_ORIG_CODE);
+    memcpy(g_start + PORT_EVT_TABLE_BYTES, evt_commands, PORT_EVT_ORIG_CODE);
     g_start_size = PORT_EVT_TABLE_BYTES + PORT_EVT_ORIG_CODE;
     g_start_scripts = PORT_EVT_RETAIL_SCRIPTS;
     g_source = PORT_EVT_FROM_BUILD;
@@ -414,7 +414,7 @@ int port_events_disc_scripts(void)
 
 #define EVT_OPS 21
 
-/* Operand bytes of each opcode: what the handler of lbl_8018CD40[op] consumes (it returns pc + 1 + this). Confirmed against all 5,909
+/* Operand bytes of each opcode: what the handler of evt_cmd_table[op] consumes (it returns pc + 1 + this). Confirmed against all 5,909
  * commands of the retail scripts: every command of every script decodes, all jump, call and mark targets are command starts, and every
  * script ends with opcode 18. */
 static const uint8_t k_operands[EVT_OPS] = { 4, 2, 2, 4, 4, 3, 2, 8, 4, 9, 3, 4, 3, 2, 6, 2, 2, 0, 0, 2, 1 };

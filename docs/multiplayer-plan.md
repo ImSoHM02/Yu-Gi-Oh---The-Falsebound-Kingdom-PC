@@ -9,12 +9,12 @@ multiplayer: every battle is the player against the computer, and almost all inp
 
 ## Why it fits the game
 
-- A battle (scene 3, `effect.c`, `BattleState`) is already three monsters per side taking turns from a queue
-  (`fn_800B8B0C`, `order[6]` = `side * 3 + monster`).
+- A battle (scene 3, `battle.c`, `BattleState`) is already three monsters per side taking turns from a queue
+  (`battle_queue_build`, `order[6]` = `side * 3 + monster`).
 - Challenge mode and the debug duels (`BattleSetup[2][10]` at `0x8015AE80`, entry kind 0x11) already start a battle
   straight from two chosen teams, without a map. A versus match starts the same way, with the guest's team in the
   enemy army slot of `GameData`.
-- The enemy side's decisions come from the computer player (`fn_800BBF48`, battle phases 0x10-0x12): command (attack,
+- The enemy side's decisions come from the computer player (`battle_ai_choose`, battle phases 0x10-0x12): command (attack,
   special, skill card, guard, flee, wait), target and card. In versus that decision comes from the guest instead, and
   the guest's PC opens the normal command menu for its monster.
 

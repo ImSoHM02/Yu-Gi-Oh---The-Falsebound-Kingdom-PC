@@ -26,7 +26,7 @@ takes the order back) and sends the first team to the enemy castle and into the 
     8020  A (in the story timetable)   the base menu on the castle ("Choose a team.", 8060 A, then "Where should the team go?")
     8160  LX=100 for 105 frames        the cursor moves right to the enemy castle (about 13 map units per frame at full stick)
     8300  A                            the order (a team that is ordered out stays in its base while the base menu is open:
-                                       fn_80019638 returns 0 for mode 2, phases 0xA and 0xB, so the order is not enough)
+                                       map_unit_leave_base returns 0 for mode 2, phases 0xA and 0xB, so the order is not enough)
     8340  B, 8380 B                    close the base menu: the team marches (0.5 map units per frame, about 1,100 frames)
     9020 on, every 40  A               the wolf's event window (map mode 3, about frame 9009), the engagement (mode 9, 9157),
                                        then the battle: A is the first command (attack) of each monster's turn; the battle

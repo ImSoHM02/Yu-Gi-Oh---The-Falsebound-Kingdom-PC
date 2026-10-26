@@ -1,6 +1,6 @@
 # Link bring-up (x64, clang-cl, Aurora)
 
-State: `yugioh_fk.exe` links on x64 once region A's `.data` (`lbl_80181540`, `lbl_801821C0`) is defined in C by the
+State: `yugioh_fk.exe` links on x64 once region A's `.data` (`map_stage_nodes`, `map_radar_blink`) is defined in C by the
 decomp. It has never been started; nothing past the link is verified. The runtime tasks (main loop, DVD/video/pad
 host replacements, effect-loader stub, audio) come next.
 
@@ -24,7 +24,7 @@ checked first). With a worktree that has no `orig/`, pass the main checkout's DO
 | Target | Contents |
 |---|---|
 | `decomp_game` | `src/game/*.c`, `src/sysdolphin/baselib/*.c`, generated `math.c`/`debug.c` (`gen_pc_sources.py`) |
-| `decomp_sound` | `src/sound/*.cpp`, each compiled through a generated wrapper that puts the file in `extern "C"` (CodeWarrior does not mangle variables; clang-cl does, and `unit_800E25F4.cpp` defines `lbl_8018E118`/`lbl_801D15A0` outside its `extern "C"` blocks) |
+| `decomp_sound` | `src/sound/*.cpp`, each compiled through a generated wrapper that puts the file in `extern "C"` (CodeWarrior does not mangle variables; clang-cl does, and `sd_init.cpp` defines `sd_event_scripts`/`sd_str_header` outside its `extern "C"` blocks) |
 | `port_sdk` | `sdk_os.c`, `sdk_vi.c`, `sdk_gx.c`, `audio_stubs.c`, `snd_ax.cpp`, `snd_host.cpp`: SDK symbols Aurora declares but does not define (the last two are the silent host audio) |
 | `port_dol_data` | generated `dol_data_gen.c` (text bank, event scripts), `EXCLUDE_FROM_ALL`, pulled in by the exe |
 | `port_glue` | `compat.c`, `hsd_glue.c` (`HSD_JObjSetupMatrix`, `HSD_Synth_804D6018`) |
@@ -67,8 +67,8 @@ already handled by `hsd_glue.c` and `include/dolphin/{card,gx,vi}.h`.
 
 `tools/extract_dol_data.py` + `tools/dol_data.toml` (table-driven: address and size from `symbols.txt`, element type
 from the `extern` declaration it is checked against, one byte swap per element at build time). Output goes to the
-build directory and is never committed. Currently: `lbl_800ECAA0` (u32), `lbl_800F157C` (u16), `lbl_80148EBC` (u8, the whole 0x10084-byte font TPL via the `size` key of `dol_data.toml`, converted at registration by `asset_host.c`, `tpl-textures.md`),
-`lbl_8017AF80` (u16), `lbl_8017AFE8` (u8, the event script bytes the player reads one by one). Tests:
+build directory and is never committed. Currently: `text_msg_index` (u32), `text_bank` (u16), `font_image` (u8, the whole 0x10084-byte font TPL via the `size` key of `dol_data.toml`, converted at registration by `asset_host.c`, `tpl-textures.md`),
+`evt_offsets` (u16), `evt_commands` (u8, the event script bytes the player reads one by one). Tests:
 `python port/tools/test_extract_dol_data.py`.
 
 ## Things the runtime tasks must know
@@ -77,9 +77,9 @@ build directory and is never committed. Currently: `lbl_800ECAA0` (u32), `lbl_80
   `thp.c` passes `(u32)p->dma[...]` to `AIInitDMA` and reads the buffer back as `AIGetDMAStartAddr() + 0x80000000`
   (the movie task). The sound driver's `ARStartDMA` and `ARQPostRequest` calls carry `uintptr_t` through the port's
   macros (`include/dolphin/ar.h`), so those are fixed.
-* 12 implicit declarations remain in decomp code (`effect.c`: `game_pad_get_stick`, `game_pad_query`, `fn_800D378C`,
-  `fn_800C23A4`, `fog_set_simple`; `unit_800060C8.c`: `fn_800D378C`, `fn_800D00D8`, `fn_800CFFBC`, `fn_800CFFE8`,
-  `fn_800AED60`). All return at most 32 bits, so they are harmless on x64 today, but they break rule 1.
+* 12 implicit declarations remain in decomp code (`battle.c`: `game_pad_get_stick`, `game_pad_query`, `evt_start_id`,
+  `cmenu_load_ranking_pictures`, `fog_set_simple`; `map.c`: `evt_start_id`, `evt_talk`, `evt_portrait_selected`, `evt_window_busy`,
+  `battle_intro_draw`). All return at most 32 bits, so they are harmless on x64 today, but they break rule 1.
 * The thread stubs never run the DVD loader; `dvd_host.c` (boot task, `boot-bringup.md`) serves its queue from the
   main loop instead. The movie decode thread (`thp.c`) and the effect loader are covered there too.
 * Aurora is configured with `AURORA_ENABLE_THP=ON` now (`thp.c` calls `THPInit`, `THPVideoDecode`,
@@ -101,6 +101,6 @@ should use the macros (the compiled object shows a `divw` there: `build/cw/worke
 ## Not verified
 
 The executable was never started. The link was verified with the two region A symbols defined by a scratch object
-(and with the real `unit_800060C8.c` from main compiled by hand), not with the merged tree. Aurora's AR/ARQ
+(and with the real `map.c` from main compiled by hand), not with the merged tree. Aurora's AR/ARQ
 implementation, THP, the generated wrappers' behaviour under C++ exceptions, and every `TODO(port-runtime)` item
 are untested.

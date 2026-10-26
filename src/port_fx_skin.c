@@ -10,7 +10,7 @@
 
 #include <dolphin/types.h>
 #include <game/asset_path.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card.h>
 #include <game/game.h>
 #include <game/gxstate.h>
@@ -21,7 +21,7 @@
 #include "port_monsters.h"
 #include "port_png.h"
 
-extern BattleState lbl_801BF7E0; /* effect.c: the battle's state, side 0 is the player */
+extern BattleState g_battle; /* battle.c: the battle's state, side 0 is the player */
 
 /* ---- pictures --------------------------------------------------------------------------------------------------------------- */
 
@@ -408,14 +408,14 @@ int port_fx_skin_slot(int slot)
 
 /*
  * Which monster an effect is for. The battle starts a monster's attack effect with its own module: a basic attack is kind 0, module
- * MON_FX_B(id) (fn_800BF650 phase 0x19), a special attack kind 1, module fxm.fx_module of its definition (phases 0x26, 0x2A and the
+ * MON_FX_B(id) (battle_update phase 0x19), a special attack kind 1, module fxm.fx_module of its definition (phases 0x26, 0x2A and the
  * variants); `acting_latch` holds the attacker's bit (side * 8 + monster; a linked special attack keeps the attacker there). So the
  * monster is the first acting one whose module is the one starting. Skill cards start kind 1 with the card's module: such an effect
  * gets a skin only if that module happens to be the attacker's special attack module too.
  */
 static int find_monster(int kind, int id, int* side_out, int* mon_out)
 {
-    BattleState* b = &lbl_801BF7E0;
+    BattleState* b = &g_battle;
     u32 mask;
     int side, m;
 
@@ -573,9 +573,9 @@ void port_fx_skin_tint_model_rgba(uint8_t* rgba)
 
 /*
  * What a prim draws, for tint_screen and tint_models. The render textures are the four copy slots of gxstate.c (tex_slot_get; the
- * effects reach them through fn_8009786C). A prim that copies the EFB first (flag 0x4000), or samples slot 0..2 (slot 0 is the screen
+ * effects reach them through fx_tex_slot_get). A prim that copies the EFB first (flag 0x4000), or samples slot 0..2 (slot 0 is the screen
  * copy of the flash and screen-glow bodies), draws a copy of the screen: 1. A prim that samples slot 3 draws a copy of a monster's model:
- * slot 3 is where the game draws a model alone (fn_80097990 -> fn_8009788C; the blur and flare bodies), and where the effects copy the
+ * slot 3 is where the game draws a model alone (model_capture_simple -> model_capture; the blur and flare bodies), and where the effects copy the
  * screen around the attacker for their see-through model shells (the funnel's fx_fnscreen_draw, the model chains' fx_model8_draw: quads
  * around the monster with screen-space texture coordinates, so the monster appears in them again): 2. A screen-wide pass drawn from
  * slot 3 (fx_quad_texture mode 4) counts as 2 as well; the prim cannot tell the two apart.

@@ -29,12 +29,12 @@ s32 gfx_draw_main_tex_fullscreen_decomp(s32 blend, GXColor* color);
 /* The entry points that other units use to change GX state or to draw or capture something that is not a prim: on a widescreen
  * display they must see the HUD prims that are waiting drawn first (port_hud_barrier.h). */
 void gfx_set_z_mode_decomp(s32 mode);
-void fn_800A0000_decomp(s32 dither);
-void fn_800A00FC_decomp(s32 width, s32 offs);
-void fn_800A0300_decomp(uintptr_t alpha);
-void fn_800A0480_decomp(uintptr_t color);
+void gfx_set_dither_decomp(s32 dither);
+void gfx_set_line_width_decomp(s32 width, s32 offs);
+void gfx_cmd_alpha_update_decomp(uintptr_t alpha);
+void gfx_cmd_color_update_decomp(uintptr_t color);
 void gfx_end_frame_decomp(s32 flush);
-void fn_800A1A78_decomp(void);
+void gfx_invalidate_hsd_state_decomp(void);
 void gfx_set_2d_state_decomp(void);
 void gfx_begin_frame_decomp(s32 init);
 s32 tex_slot_capture_decomp(s32 slot, u8 clear, u8 sync);
@@ -46,12 +46,12 @@ s32 tex_slot_main_capture_decomp(u8 clear, u8 sync);
 #define gfx_draw_screen_copy gfx_draw_screen_copy_decomp
 #define gfx_draw_main_tex_fullscreen gfx_draw_main_tex_fullscreen_decomp
 #define gfx_set_z_mode gfx_set_z_mode_decomp
-#define fn_800A0000 fn_800A0000_decomp
-#define fn_800A00FC fn_800A00FC_decomp
-#define fn_800A0300 fn_800A0300_decomp
-#define fn_800A0480 fn_800A0480_decomp
+#define gfx_set_dither gfx_set_dither_decomp
+#define gfx_set_line_width gfx_set_line_width_decomp
+#define gfx_cmd_alpha_update gfx_cmd_alpha_update_decomp
+#define gfx_cmd_color_update gfx_cmd_color_update_decomp
 #define gfx_end_frame gfx_end_frame_decomp
-#define fn_800A1A78 fn_800A1A78_decomp
+#define gfx_invalidate_hsd_state gfx_invalidate_hsd_state_decomp
 #define gfx_set_2d_state gfx_set_2d_state_decomp
 #define gfx_begin_frame gfx_begin_frame_decomp
 #define tex_slot_capture tex_slot_capture_decomp
@@ -63,12 +63,12 @@ s32 tex_slot_main_capture_decomp(u8 clear, u8 sync);
 #undef gfx_draw_screen_copy
 #undef gfx_draw_main_tex_fullscreen
 #undef gfx_set_z_mode
-#undef fn_800A0000
-#undef fn_800A00FC
-#undef fn_800A0300
-#undef fn_800A0480
+#undef gfx_set_dither
+#undef gfx_set_line_width
+#undef gfx_cmd_alpha_update
+#undef gfx_cmd_color_update
 #undef gfx_end_frame
-#undef fn_800A1A78
+#undef gfx_invalidate_hsd_state
 #undef gfx_set_2d_state
 #undef gfx_begin_frame
 #undef tex_slot_capture
@@ -347,16 +347,16 @@ void port_hud_flush_deferred(void)
             gfx_set_z_mode_decomp((s32)it->a);
             break;
         case DEFER_DITHER:
-            fn_800A0000_decomp((s32)it->a);
+            gfx_set_dither_decomp((s32)it->a);
             break;
         case DEFER_LINE_WIDTH:
-            fn_800A00FC_decomp((s32)it->a, (s32)it->b);
+            gfx_set_line_width_decomp((s32)it->a, (s32)it->b);
             break;
         case DEFER_ALPHA_UPDATE:
-            fn_800A0300_decomp((uintptr_t)it->a);
+            gfx_cmd_alpha_update_decomp((uintptr_t)it->a);
             break;
         case DEFER_COLOR_UPDATE:
-            fn_800A0480_decomp((uintptr_t)it->a);
+            gfx_cmd_color_update_decomp((uintptr_t)it->a);
             break;
         }
     }
@@ -526,44 +526,44 @@ void gfx_set_z_mode(s32 mode)
     gfx_set_z_mode_decomp(mode);
 }
 
-void fn_800A0000(s32 dither)
+void gfx_set_dither(s32 dither)
 {
     if (port_display_hud_defer()) {
         defer_command(DEFER_DITHER, (intptr_t)dither, 0);
         return;
     }
     port_hud_barrier();
-    fn_800A0000_decomp(dither);
+    gfx_set_dither_decomp(dither);
 }
 
-void fn_800A00FC(s32 width, s32 offs)
+void gfx_set_line_width(s32 width, s32 offs)
 {
     if (port_display_hud_defer()) {
         defer_command(DEFER_LINE_WIDTH, (intptr_t)width, (intptr_t)offs);
         return;
     }
     port_hud_barrier();
-    fn_800A00FC_decomp(width, offs);
+    gfx_set_line_width_decomp(width, offs);
 }
 
-void fn_800A0300(uintptr_t alpha)
+void gfx_cmd_alpha_update(uintptr_t alpha)
 {
     if (port_display_hud_defer()) {
         defer_command(DEFER_ALPHA_UPDATE, (intptr_t)alpha, 0);
         return;
     }
     port_hud_barrier();
-    fn_800A0300_decomp(alpha);
+    gfx_cmd_alpha_update_decomp(alpha);
 }
 
-void fn_800A0480(uintptr_t color)
+void gfx_cmd_color_update(uintptr_t color)
 {
     if (port_display_hud_defer()) {
         defer_command(DEFER_COLOR_UPDATE, (intptr_t)color, 0);
         return;
     }
     port_hud_barrier();
-    fn_800A0480_decomp(color);
+    gfx_cmd_color_update_decomp(color);
 }
 
 void gfx_end_frame(s32 flush)
@@ -572,10 +572,10 @@ void gfx_end_frame(s32 flush)
     gfx_end_frame_decomp(flush);
 }
 
-void fn_800A1A78(void)
+void gfx_invalidate_hsd_state(void)
 {
     port_hud_barrier();
-    fn_800A1A78_decomp();
+    gfx_invalidate_hsd_state_decomp();
 }
 
 void gfx_set_2d_state(void)

@@ -83,7 +83,7 @@ pending, so the driver sees what the console would show it.
   bits, `out = clamp16(((nibble << scale) << 11) + 1024 + c1 * yn1 + c2 * yn2) >> 11)`. The header of the next frame is read when
   the frame has been consumed; a voice that starts uses the PB's predictor, scale and history; a voice that loops uses the
   loop context of the PB (`AXSetVoiceAdpcmLoop`) for the first frame after the wrap. PCM16 and PCM8 are in the model for
-  completeness; the driver refuses both formats (`fn_800DF684`, `fn_800E10BC`), so they never play.
+  completeness; the driver refuses both formats (`sd_stream_start_checked`, `sd_play_check`), so they never play.
 * **Sample-rate conversion**: the voice's ratio (16.16, from `pitch / 32000`) is accumulated per output sample and whole
   steps pull source samples. The DSP has a 4-tap polyphase filter with three coefficient sets and a linear mode; the model
   has a Catmull-Rom cubic. It is exact at ratio 1.0, smooth when a voice is slower, and has mild aliasing when it is faster
@@ -99,7 +99,7 @@ pending, so the driver sees what the console would show it.
   their deltas when the ramp bit is set (the driver sends none). The surround bus (the driver sets `span`, 0 to 0x7F, a
   gain under 0.4 percent) is added to both channels at -3 dB; the driver runs the SDK in stereo mode.
 * **Aux buses and reverb are not mixed.** The driver sets up the AXFX reverb and registers it on aux A, but every aux
-  volume it writes is 0 (`unit_800DDB3C.cpp`, `unit_800E00AC.cpp`, `unit_800DAF34.cpp`), so on the console the reverb input is
+  volume it writes is 0 (`sd_stream.cpp`, `sd_group.cpp`, `sd_master.cpp`), so on the console the reverb input is
   silence and the dry mix is the whole output. The port says so on stderr if a voice ever asks for an aux bus.
 * **De-pop**: a voice that stops or is stolen while it runs would leave a step in the output. The DSP's depop registers do
   the equivalent: the model holds the last output for the rest of the frame and ramps it to zero over the next one.
@@ -144,11 +144,11 @@ few hundred microseconds of mixing (below).
 
 ### THP (the movie player's audio): the AI model (2026-10-09)
 
-What `thp.c` does, read from `fn_800CCD4C` / `fn_800CCBB8` / `fn_800CC82C`: it hooks the AI's DMA-done interrupt
-(`AIRegisterDMACallback(fn_800CCBB8)`; the call returns the callback that was there, the SDK's AX registers one) and works in
+What `thp.c` does, read from `movie_init` / `movie_ai_dma_cb` / `movie_mix_audio`: it hooks the AI's DMA-done interrupt
+(`AIRegisterDMACallback(movie_ai_dma_cb)`; the call returns the callback that was there, the SDK's AX registers one) and works in
 double buffers of 0x280 bytes = 160 stereo frames = exactly one AX frame (5 ms):
 
-* **mode 0** (no sound driver): the callback flips its buffer, fills it with the movie's decoded audio (`fn_800CC82C`),
+* **mode 0** (no sound driver): the callback flips its buffer, fills it with the movie's decoded audio (`movie_mix_audio`),
   `AIInitDMA(buffer, 0x280)`. The AI plays THP's buffers only.
 * **modes 1 and 2** (the sound driver runs during the movie; the title passes `snd_is_active() != 0`, so mode 1 in a normal run): the
   callback first calls the previous callback, which is AX's (it makes AX's output of the next frame and programs it with
@@ -165,15 +165,15 @@ The port now models the AI the way the console works (`snd_ai.cpp`), and `thp.c`
   tick has nothing programmed and plays nothing; from the second on the output is the buffers in the order they were programmed, one
   AX frame behind the callback, as on the console. A callback that programs nothing makes the DMA play the last buffer again (the
   registers keep their values), as the hardware does. The callback runs whether or not anything listens (a muted or unpaced run
-  too): the movie's video waits for its audio ring to drain (`fn_800CB8A4` returns without decoding while the next audio slot is
+  too): the movie's video waits for its audio ring to drain (`movie_update` returns without decoding while the next audio slot is
   full), so the AI callback is the movie's clock.
 * **AX is the AI's callback.** `AXInit` registers `port_ax_step` with `AIRegisterDMACallback` and starts the DMA (`__AXOutInit`), so
-  `fn_800CCD4C` gets the callback it chains to; `AXQuit` stops the DMA. `port_ax_step` renders its frame into one of two 0x280-byte
+  `movie_init` gets the callback it chains to; `AXQuit` stops the DMA. `port_ax_step` renders its frame into one of two 0x280-byte
   buffers (`__AXOutBuffer`, alternating) and programs it with `AIInitDMA`, then runs the driver's frame callback and the voice
   sync as before. Without a listener the buffer is silence (only the movie player reads it).
 * **Sample order and byte order.** A buffer is 160 stereo frames of `s16` in host byte order, **right sample first, then left**. That is
   the console's order (the SDK's `THPAudioDecode` puts a record's first channel in the odd slots and its second in the even ones, and
-  the movie's own mixer, `fn_800CC82C`, adds `src[0]` to `cur[0]`), and it is what Dolphin's dump shows once its writer has turned the
+  the movie's own mixer, `movie_mix_audio`, adds `src[0]` to `cur[0]`), and it is what Dolphin's dump shows once its writer has turned the
   pair around: the movie's first channel is the dump's left channel, and was verified sample for sample (below). The AX frame is written
   right first for the same reason, and `port_audio_ai_output` swaps each pair into the device's left-right order. No byte swap is
   needed anywhere: the AX buffer and THP's buffers are filled and read by host code (`THPAudioDecode` is Aurora's and writes host `s16`).
@@ -184,9 +184,9 @@ The port now models the AI the way the console works (`snd_ai.cpp`), and `thp.c`
   a host buffer address cannot survive. `thp.c` has a `#ifdef TARGET_PC` branch for the two lines (`port_AIGetDMAStartPtr`, the
   register's full host pointer); the stripped GameCube text is byte for byte the original (`strip_check.py`). `AIGetDMAStartAddr` itself
   still returns the low 30 bits for any other caller (there is none).
-* **The movie's thread** (priority 9, entry `fn_800CC614`) is run by `sdk_os.c` on the main thread, to its next self-suspend, wherever the
+* **The movie's thread** (priority 9, entry `movie_thread_main`) is run by `sdk_os.c` on the main thread, to its next self-suspend, wherever the
   DVD pump runs (`dvd_host.c`): see `playability.md`, "Movies".
-* The driver's shutdown (`fn_800DD3A0`) pumps `port_ai_tick` instead of bare AX frames while it waits for its voices to fade, so the
+* The driver's shutdown (`sd_shutdown`) pumps `port_ai_tick` instead of bare AX frames while it waits for its voices to fade, so the
   AI interrupt (and a chained movie callback) is delivered the way the console delivers it.
 
 ### THP: verification (2026-10-09)
@@ -213,18 +213,18 @@ sound (that is exact to 74 dB or more up to second 22) and not analysed; it belo
 frames there differ from a plain decode by design), the movie's start time relative to the title's own timeline (the port starts it at
 game frame 125 of a run; nothing in the dump pins Dolphin's start), and anything on a real sound device (only SDL's disk driver was used).
 
-### Driver shutdown (`fn_800DD3A0`)
+### Driver shutdown (`sd_shutdown`)
 
 The driver's shutdown cancels all sounds in three groups (each under `OSDisableInterrupts`), then spins until
 `g_sd->voice[i].flags` are all clear; the fading voices are freed by the AX frame callback, which on the console fires from
 the AX interrupt inside that loop. Here AX frames come from `VIWaitForRetrace`, so the loop would never end.
-The decomp's definition is compiled under another name (`fn_800DD3A0=port_snd_driver_shutdown` for `decomp_sound`) and the port defines
-`fn_800DD3A0` as a wrapper (`snd_host.cpp`); while it runs, enabling interrupts again (`OSRestoreInterrupts` / `OSEnableInterrupts` in
+The decomp's definition is compiled under another name (`sd_shutdown=port_snd_driver_shutdown` for `decomp_sound`) and the port defines
+`sd_shutdown` as a wrapper (`snd_host.cpp`); while it runs, enabling interrupts again (`OSRestoreInterrupts` / `OSEnableInterrupts` in
 `sdk_os.c`, which is where the console takes a pending interrupt) delivers AX frames until no voice that the driver has told to
 stop (`state & 1`, set with the fade) is left. The spin loop then finds every voice free. A voice that is still there after
 4,000 frames is released by force with a message, so a driver state the port did not foresee ends the shutdown. No decomp
 source changed. `--selftest` plays the jingle's two streams and a one-shot, shuts the driver down (12 AX frames), starts it
-again the way a boot does (`snd_reset_state`, `snd_init`: a second `AXInit` and `fn_800E2790`), waits until it is ready (42
+again the way a boot does (`snd_reset_state`, `snd_init`: a second `AXInit` and `sd_init`), waits until it is ready (42
 frames) and plays a one-shot.
 
 ### Voice count
@@ -233,7 +233,7 @@ The status line prints the AX voices as `N running, M in the driver table, P par
 count of "voices" from 7 to 42 over 4,000 frames was the acquired count and is not a leak, in the port or in the driver:
 
 * The driver never frees a voice back to the SDK (it never calls `AXFreeVoice`). When a sound ends it parks the voice
-  (`fn_800DBDB0`: state 0 and `AXSetVoicePriority(vpb, 1)`).
+  (`sd_voice_free`: state 0 and `AXSetVoicePriority(vpb, 1)`).
 * `AXAcquireVoice` takes a voice from the free stack first and steals only when there is none (`AXAlloc.c`, and the port's
   `snd_ax.cpp` does the same). So every new one-shot takes a fresh voice number until all 64 have been used once, then the
   oldest parked voice (lowest priority, oldest) is reused. The count rises by one per sound to 64 and stays there.
@@ -244,7 +244,7 @@ count of "voices" from 7 to 42 over 4,000 frames was the acquired count and is n
 ### `ARStartDMA` for the sound driver
 
 Already right before this task: `port/include/dolphin/ar.h` turns `ARStartDMA` into `port_ARStartDMA(type, uintptr_t, aram,
-len)` (`snd_host.cpp`), so the host pointer of `unit_800E25F4.cpp:225` is not truncated; the 0x640-byte silent block is
+len)` (`snd_host.cpp`), so the host pointer of `sd_init.cpp:225` is not truncated; the 0x640-byte silent block is
 copied to ARAM at `aram_chunk` at init, and every one-shot parks on it (the dumps are silent there). The `PC:` comment at
 that call is stale; it is a decomp comment and was left alone. `thp.c`'s `AIGetDMAStartAddr() + 0x80000000` is guarded under
 `TARGET_PC` (THP section, above).
@@ -253,14 +253,14 @@ that call is stale; it is a decomp comment and was left alone. `thp.c`'s `AIGetD
 
 * **The title jingle** (`0x1001`) is a looping stream pair (two mono streams, one per channel: the left voice has mixer
   volumes L 0x7F00 / R 0x100, the right one the reverse) of about 31 s with a fade-out over the next 2 to 3 s. It starts when START
-  is pressed during the logo animation (`unit_800CCF1C.c`); in the real game it also follows the opening movie (the title starts it at
+  is pressed during the logo animation (`title.c`); in the real game it also follows the opening movie (the title starts it at
   movie frame 741, about 24.7 s into the movie, and the player mixes it into the movie's sound), which the port plays now.
 * The menu sounds (`0x9000` and friends) are one-shots of the common bank (0xBC): "decide" 2.06 s, the cursor tick 0.078 s.
 * Battle music is a stream pair that starts at volume 0 and is faded in by the driver, one-shots come from the six
   monster banks (groups 1 to 6).
 * **A click at the ring wrap of a streamed track (a quirk of the original driver, reproduced).** A stream plays out of a ring of two 256 KiB
   pieces in ARAM that the driver refills; the voice loops over the ring, and at each wrap the DSP restarts with the loop
-  context of the PB. `fn_800E1B44` builds that context from three raw bytes of the data it has just read
+  context of the PB. `sd_stream_loader_step` builds that context from three raw bytes of the data it has just read
   (`st->adpcm_loop.loop_yn2 = tail[0x1E]` ...: `lbz` then `sth`, matched code), not from decoded samples, and the first
   wrap uses the initial context (predictor 0, scale 0, history 0). The decoder therefore restarts from a wrong history and
   needs about 100 samples to recover: 98 samples (6 ms) of error, up to 6,300 LSB at the title jingle's first wrap (20.8 s
@@ -310,7 +310,7 @@ fade-out (the game's own timing differs between a START press and the idle flow)
 
 The battle demo (idle title) and the first battle play their music and the menu sounds but none of the hit and attack
 sounds that Dolphin makes at every attack (bursts of about 2 s, every 6.7 s in the demo). Those sounds are triggered by
-`fn_800B9A90` / `fn_800B99B0` (`effect.c`) when `effect_slot_status(b->unk3F0)` says that the animation of the effect module in the
+`battle_mon_cues` / `battle_skill_cues` (`battle.c`) when `effect_slot_status(b->unk3F0)` says that the animation of the effect module in the
 slot has an event; `effect_slot_status` and `effect_slot_age` are in `effect_module.c`, which the port replaces by
 `effect_module_host.c`, where every module is a stub that is finished at once: the condition is never true, the functions are
 never reached, and no cue is played. The six battle banks are loaded (groups 1 to 6) and play when asked (selftest). This

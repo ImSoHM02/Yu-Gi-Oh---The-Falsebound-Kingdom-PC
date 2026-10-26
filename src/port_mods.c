@@ -360,7 +360,7 @@ static int entry_cmp(const void* a, const void* b)
  * The movie player (src/game/thp.c) trusts its file: it carves the three picture planes, 20 frame buffers and 6 audio buffers
  * out of the game arena behind the MoviePlayer at MOVIE_ARENA_OFFSET with sizes from the file's header (thp.c:415-445), reads
  * each frame with the size the previous frame names (thp.c:507-531) and decodes as many audio samples as the frame says
- * (fn_800CB77C). A replacement movie is walked once here, at scan time: one whose buffers would not fit the arena, or whose
+ * (movie_decode_audio). A replacement movie is walked once here, at scan time: one whose buffers would not fit the arena, or whose
  * frames or sample counts would write past those buffers, is refused. Aurora's THPVideoDecode takes the picture size from the
  * frame's own data, which is not checked (port/docs/mods.md: only install mods you trust). */
 #define MODS_GAME_ARENA_SIZE 0xD38000u /* game_arena_reserve (src/game/sys_init.c) */

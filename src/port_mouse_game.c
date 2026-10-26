@@ -1,12 +1,12 @@
 /*
  * The game side of the mouse (port/docs/mouse.md): the map scene's pointer, the tick context, and the box the pointer lives in.
  *
- * The map scene has a pointer on the ground that the main stick moves (fn_80016058): its screen position is kept in view-space units
+ * The map scene has a pointer on the ground that the main stick moves (map_pointer_update): its screen position is kept in view-space units
  * (MapCursor.screen_x/y: x right, y up, 640x480 at focal length 633), a ray through that point finds the ground under it, and the
- * unit under the ground point is the "hover" that A selects. This file does not move anything itself. Under TARGET_PC fn_80016058
- * (src/game/unit_800060C8.c) calls two functions of this file: port_map_pointer_begin at its start (which box the pointer may live in
+ * unit under the ground point is the "hover" that A selects. This file does not move anything itself. Under TARGET_PC map_pointer_update
+ * (src/game/map.c) calls two functions of this file: port_map_pointer_begin at its start (which box the pointer may live in
  * this tick) and port_map_mouse_pointer after the stick's movement (the mouse's position, when the mouse is the one moving it). The
- * game's own clamp, camera scroll (fn_8001C74C reads the overshoot) and hover code do the rest.
+ * game's own clamp, camera scroll (map_cam_update reads the overshoot) and hover code do the rest.
  */
 #include <math.h>
 #include <stdio.h>
@@ -14,22 +14,22 @@
 
 #include <dolphin/mtx.h>
 #include <dolphin/types.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card_data.h>
 #include <game/game.h>
 #include <game/math.h>
 #include <game/sound_if.h>
 #include <game/sys_init.h>
-#include <game/unit_800060C8.h>
-#include <game/unit_800C204C.h>
-#include <game/unit_800CCF1C.h>
+#include <game/map.h>
+#include <game/card_menu.h>
+#include <game/title.h>
 
 #include "port_debug.h"
 #include "port_display_gx.h"
 #include "port_mouse.h"
 #include "port_mouse_game.h"
 
-/* The box of the pointer as fn_80016058 reads it (MAP_PTR_X_MAX and friends in unit_800060C8.c under TARGET_PC). */
+/* The box of the pointer as map_pointer_update reads it (MAP_PTR_X_MAX and friends in map.c under TARGET_PC). */
 f32 g_port_map_x_max = 230.0f;
 f32 g_port_map_x_min = -230.0f;
 f32 g_port_map_y_max = 50.0f;
@@ -54,8 +54,8 @@ static int trace(void)
     return port_debug(PORT_DBG_TRACE_MOUSE);
 }
 
-/* The map scene moves its pointer this tick: the situations in which fn_8001CFEC reads the main stick (the free cursor, and the
- * choice of a destination in the base menu, phase 0xB), unless a window or an event owns the scene (fn_80016058 is not called).
+/* The map scene moves its pointer this tick: the situations in which map_input reads the main stick (the free cursor, and the
+ * choice of a destination in the base menu, phase 0xB), unless a window or an event owns the scene (map_pointer_update is not called).
  * The mouse moves the pointer in exactly these, and in no menu where the pointer stands still. */
 static int pointer_ctx(void)
 {
@@ -65,11 +65,11 @@ static int pointer_ctx(void)
 }
 
 /* The title is showing its logo, the PUSH START prompt or the opening movie: they wait for START and nothing else, so a click is START there. */
-extern TitleState lbl_801D108C; /* unit_800CCF1C.c: not static under TARGET_PC */
+extern TitleState title_state; /* title.c: not static under TARGET_PC */
 
 static int title_prompt_ctx(void)
 {
-    const TitleState* s = &lbl_801D108C;
+    const TitleState* s = &title_state;
 
     return g_sys.cur_scene == SCENE_TITLE && (s->state <= 3 || s->movie_fullscreen || s->movie_playing);
 }
@@ -81,7 +81,7 @@ static int map_pointer_active(void)
     return g_test_horizon > -1.0e8f || pointer_ctx();
 }
 
-/* The map camera is read from the analog triggers and the C stick this tick (fn_8001CFEC, end of the function). */
+/* The map camera is read from the analog triggers and the C stick this tick (map_input, end of the function). */
 static int camera_ctx(void)
 {
     const MapScene* g = &g_map;
@@ -92,20 +92,20 @@ static int camera_ctx(void)
     return (g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB) || g->mode == 0x3E7;
 }
 
-/* The card menu turns the 3D preview of the selected monster with the C stick in its modes 3 to 7 (fn_800C8664: unk143C yaw, unk1438 pitch), once the
+/* The card menu turns the 3D preview of the selected monster with the C stick in its modes 3 to 7 (cmenu_update: unk143C yaw, unk1438 pitch), once the
  * menu has slid in. A middle drag is that stick (the middle click is Y, as on the map). */
-extern CardMenu lbl_801BFC00;
+extern CardMenu g_cmenu;
 
 static int card_preview_ctx(void)
 {
-    const CardMenu* m = &lbl_801BFC00;
+    const CardMenu* m = &g_cmenu;
 
-    return (g_sys.cur_scene == SCENE_CARD_MENU_A || g_sys.cur_scene == SCENE_CARD_MENU_B) && m->mode[0] >= 3 && m->mode[0] < 8 && m->unk1451 >= 0x80;
+    return (g_sys.cur_scene == SCENE_CARD_MENU_A || g_sys.cur_scene == SCENE_CARD_MENU_B) && m->mode[0] >= 3 && m->mode[0] < 8 && m->page_fade >= 0x80;
 }
 
-/* The battle camera (effect.c fn_800BC070): in the command menu (phase 5) and the skill list (8) the main stick's Y moves the camera in and out
+/* The battle camera (battle.c battle_turn_step): in the command menu (phase 5) and the skill list (8) the main stick's Y moves the camera in and out
  * and the D-pad steps it to the next viewpoint of a grid; while a target is chosen (phases 0x13 to 0x16) left and right step the view. */
-extern BattleState lbl_801BF7E0;
+extern BattleState g_battle;
 
 static void battle_camera_ctx(PortMouseTickContext* ctx)
 {
@@ -114,7 +114,7 @@ static void battle_camera_ctx(PortMouseTickContext* ctx)
     if (g_sys.cur_scene != SCENE_BATTLE) {
         return;
     }
-    phase = lbl_801BF7E0.phase;
+    phase = g_battle.phase;
     if (phase == 5 || phase == 8) {
         ctx->battle_zoom_active = 1;
         ctx->battle_steps_h = 1;
@@ -245,7 +245,7 @@ int port_map_mouse_pointer(f32* screen_x, f32* screen_y, f32* prev_x, f32* prev_
         return 0;
     }
     /* The mouse's point goes to the pointer; the game's clamp pulls it into the box. Where the point lies beyond the box is the
-     * overshoot a stick push would have made: prev_* keeps it, the camera follows the ground under it (fn_8001C74C). */
+     * overshoot a stick push would have made: prev_* keeps it, the camera follows the ground under it (map_cam_update). */
     cx = clampf(tx, -box.x_max, box.x_max);
     cy = clampf(ty, box.y_min, box.y_max);
     k = o.edge_pan ? 2.0f * o.edge_pan_speed : 0.0f;
@@ -271,7 +271,7 @@ void port_mouse_game_begin_tick(int game_frame)
     port_mouse_ui_begin_tick(game_frame);
     port_mouse_view(&v);
     port_mouse_ui_resolve(&v, &ui);
-    /* A click right after the pointer moved: fn_80016058 places the pointer at the end of the tick and the hover (fn_800174AC) follows
+    /* A click right after the pointer moved: map_pointer_update places the pointer at the end of the tick and the hover (map_hover_update) follows
      * in the same tick, but A is read at the start of the next one. So a press waits for the tick after the placement (at most two
      * ticks: the pointer function does not always run). */
     if (v.enabled && v.present && v.moved && pointer_ctx() && g_gate_ticks < 2) {
@@ -391,7 +391,7 @@ static void select_item(u8* sel, int item, const char* what)
 
 static void hover_title(const PortMouseView* v)
 {
-    TitleState* s = &lbl_801D108C;
+    TitleState* s = &title_state;
     float sx, sy;
     MenuLayout m;
     int i;
@@ -433,7 +433,7 @@ static void hover_title(const PortMouseView* v)
         break;
     case 14: /* the hero select: three plates (the third only once the other stories are cleared) */
         if (s->alpha[0xD] == 0x80) {
-            m.n = (fn_800A6D1C() & 3) == 3 ? 3 : 2;
+            m.n = (game_get_story_clear() & 3) == 3 ? 3 : 2;
             m.x[0] = 495.0f;
             m.y[0] = 401.0f;
             m.x[1] = 145.0f;
