@@ -17,12 +17,12 @@
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <dolphin/pad.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/game.h>
-#include <game/unit_800060C8.h>
+#include <game/map.h>
 #include <game/card_data.h>
-#include <game/unit_8002D674.h>
-#include <game/unit_800C204C.h>
+#include <game/hub.h>
+#include <game/card_menu.h>
 
 #include "port_display.h"
 #include "port_display_gx.h"
@@ -747,7 +747,7 @@ static void test_script(void)
 
 /* ---- the menus' layouts (port_mouse_ui.c) ----------------------------------------------------------------------------------------- */
 
-extern BattleState g_battle; /* effect.c */
+extern BattleState g_battle; /* battle.c */
 
 /* A pointer at a point of the 640x480 screen (y down), as the game side sees it. Every call counts as a move (and `press` as a click). */
 static PortMouseView ui_view(float sx, float sy, int press)
@@ -790,7 +790,7 @@ static void test_menus(void)
           "menu layouts: a left or right anchored window moves 106.7 units at 16:9 and none in the middle or at 4:3");
     check(port_display_hud_anchor_at(-300.0f, -200.0f, -200.0f, -100.0f) == PORT_ANCHOR_CENTER, "with nothing anchored every window is in the middle");
 
-    /* the card menu's rectangles are the ones its draw code uses (unit_800C204C.c: cmenu_draw_formations, cmenu_draw_monster_grid, fn_800C3DE4, fn_800C4250...) */
+    /* the card menu's rectangles are the ones its draw code uses (card_menu.c: cmenu_draw_formations, cmenu_draw_monster_grid, fn_800C3DE4, fn_800C4250...) */
     port_mouse_ui_test_card_rect(0, 0, &x, &y, &w, &h);
     check(x == 304 && y == 184 && w == 72 && h == 56, "card menu: marshal tile 0 is (304, 184) 72 by 56");
     port_mouse_ui_test_card_rect(0, 9, &x, &y, &w, &h);
@@ -927,8 +927,8 @@ static void test_menus(void)
 
 /* ---- the hub, the map's menus and the click's latch (port_mouse_ui.c, port_mouse_game.c) --------------------------------------------- */
 
-extern HubScene g_hub;      /* unit_8002D674.c */
-extern HudPanel map_menu_panels[2];   /* unit_800060C8.c */
+extern HubScene g_hub;      /* hub.c */
+extern HudPanel map_menu_panels[2];   /* map.c */
 extern u32 map_menu_panel_cur;
 
 static void test_menus2(void)
@@ -1315,7 +1315,7 @@ static void test_stage3_device(void)
     port_mouse_test_reset();
 }
 
-extern HudPanel map_menu_panels[2]; /* unit_800060C8.c */
+extern HudPanel map_menu_panels[2]; /* map.c */
 extern u32 map_menu_panel_cur;
 
 static void test_stage3_screens(void)
@@ -1556,7 +1556,7 @@ static void test_stage3_screens(void)
 
         g_sys.cur_scene = SCENE_CARD_MENU_B;
         memset(m, 0, sizeof(*m));
-        m->list_count = ROSTER_COUNT; /* the retail grid (unit_800C204C.h CARD_GRID_LAST) */
+        m->list_count = ROSTER_COUNT; /* the retail grid (card_menu.h CARD_GRID_LAST) */
         m->unk1451 = 0x80;
         m->mode[0] = 4;
         m->unk1446[0] = 0;

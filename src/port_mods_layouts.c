@@ -2,7 +2,7 @@
  * The mod loader's tables about the game's files. See port_mods_layouts.h and port/docs/mods.md.
  *
  * Every row says where in the decomp the layout is fixed. The offset tables of the archives are the game's own
- * (extern, defined in asset_path.c, model.c and unit_800CFFBC.c): they are read here, never copied.
+ * (extern, defined in asset_path.c, model.c and event.c): they are read here, never copied.
  */
 #include "port_mods_layouts.h"
 
@@ -17,7 +17,7 @@
 extern uint32_t asset_system_offsets[8];   /* asset_path.c: members of Texture/SYSTEM.MRG */
 extern uint32_t asset_event_offsets[10];  /* asset_path.c: members of Texture/EVENT.MRG */
 extern uint32_t asset_effect_offsets[2];   /* asset_path.c: members of Texture/EFFECT.MRG */
-extern uint32_t evt_scene_mrg_offsets[25];  /* unit_800CFFBC.c: members of Model/SCENE.MRG */
+extern uint32_t evt_scene_mrg_offsets[25];  /* event.c: members of Model/SCENE.MRG */
 extern uint32_t* g_arena_scene_offsets[20]; /* model.c: per arena, the 21 offsets of Model/BATTLEnn.MRG */
 extern uint32_t* g_stage_scene_offsets[30]; /* model.c: per stage, the 21 offsets of Model/LOCALnn.MRG */
 
@@ -83,7 +83,7 @@ static void layouts_init(void)
     }
     add_layout("Model/SCENE.MRG", 0, evt_scene_mrg_offsets, 24, 24, PORT_REC_HSD,
                "model of an event script scene (kind 0 'model' command, slots >= 0x14); index = the script's model id (< 0x18)",
-               "src/game/unit_800CFFBC.c:255 (evt_cmd_load, the event script model command): start = evt_scene_mrg_offsets[id], size = evt_scene_mrg_offsets[id + 1] - start");
+               "src/game/event.c:255 (evt_cmd_load, the event script model command): start = evt_scene_mrg_offsets[id], size = evt_scene_mrg_offsets[id + 1] - start");
 
     add_layout("Texture/SYSTEM.MRG", 0, asset_system_offsets, 7, 7, PORT_REC_TPL,
                "system texture file; index = the sub id of asset kind 0: 0 icon, 1 loc_eff, 2 worldmap, 3 build, 4 loading, 5 title, 6 demo",
@@ -97,7 +97,7 @@ static void layouts_init(void)
                "src/game/asset_path.c asset_load case 2: offset id * 0x1240, size 0x1240");
     add_layout("Texture/EVENT.MRG", 0, asset_event_offsets, 9, 9, PORT_REC_TPL,
                "event picture; index = position in the table: ids 0x17, 0x19, 0x65, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0x190 -> 0..8",
-               "src/game/asset_path.c asset_load case 3 (asset_event_offsets) and unit_800CFFBC.c:319 (lbl_8018CDF8, the same offsets)");
+               "src/game/asset_path.c asset_load case 3 (asset_event_offsets) and event.c:319 (lbl_8018CDF8, the same offsets)");
     add_layout("Texture/EFFECT.MRG", 0, asset_effect_offsets, 1, 1, PORT_REC_TPL,
                "battle effect texture; the only member (index 0)",
                "src/game/asset_path.c asset_load case 4: asset_effect_offsets[sub]");
@@ -257,25 +257,25 @@ static const PortFileRule g_rules[] = {
     { "y??.lsc", 0x4140, PORT_LSC_SIZE, 0,
       "mission script read into the script buffer (arena + 0x152720, the next buffer starts 0x4140 bytes on); the file is 0x4130 "
       "bytes (sizeof(MissionScript)) and the port swaps its 16-bit fields by that layout, so no other size is converted",
-      "src/game/unit_80026718.c map_get_script / save_get_ctx; read at unit_8002D674.c:156 and unit_800060C8.c:437; port/src/file_convert.c" },
-    { "s??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/unit_80026718.c map_get_script" },
-    { "j??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/unit_80026718.c map_get_script" },
-    { "dbg.lsc", 0x4140, PORT_LSC_SIZE, 0, "debug mission script (see y??.lsc); not on the disc", "src/game/unit_800060C8.c:420" },
+      "src/game/hud.c map_get_script / save_get_ctx; read at hub.c:156 and map.c:437; port/src/file_convert.c" },
+    { "s??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/hud.c map_get_script" },
+    { "j??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/hud.c map_get_script" },
+    { "dbg.lsc", 0x4140, PORT_LSC_SIZE, 0, "debug mission script (see y??.lsc); not on the disc", "src/game/map.c:420" },
     { "map???_map_???.dat", 0xA120, PORT_TERRAIN_SIZE, 0,
       "terrain read into arena + 0x148000; the world map buffer starts 0xA120 bytes on; the port swaps the 8281 heights by the "
       "layout of exactly that size",
-      "src/game/unit_80026718.c map_get_terrain_file / map_get_world_file; port/src/file_convert.c" },
+      "src/game/hud.c map_get_terrain_file / map_get_world_file; port/src/file_convert.c" },
     { "map???w.dat", 0x600, PORT_WORLD_SIZE, 0,
       "world map file read into arena + 0x152120; the script buffer starts 0x600 bytes on; the file is 1236 bytes and the port "
       "swaps its 309 floats by that layout",
-      "src/game/unit_80026718.c map_get_world_file / map_get_script; port/src/file_convert.c" },
+      "src/game/hud.c map_get_world_file / map_get_script; port/src/file_convert.c" },
     { "icon/card_?.bin", 0x4000, 0, 0,
       "memory card banner and icons read into the save image's icon area (0x4000 bytes of banner and icons)",
       "src/game/save.c:258-262" },
     { "texture/picture.mrg", 0x1D0000, 0, 0,
       "the card menu reads the whole archive into arena + 0xB68000, 0x1D0000 bytes below the heap (arena + 0xD38000); "
       "the pictures are also read one by one at index * 0x1240",
-      "src/game/unit_800C204C.c:309, src/game/dvd_file.c:106" },
+      "src/game/card_menu.c:309, src/game/dvd_file.c:106" },
     { "model/battle??.mrg", 0x1D0000, 0, 0,
       "the whole file is read into arena + 0xB68000 (0x1D0000 bytes below the heap) and cut by the offset table g_arena_scene_offsets; "
       "bytes past the table's last offset are never used",
@@ -290,15 +290,15 @@ static const PortFileRule g_rules[] = {
       "src/game/model.c model_load" },
     { "model/scene.mrg", 0, 0, 0,
       "read by range only (the event script's own offsets, the game stops a scene that does not fit its arena)",
-      "src/game/unit_800CFFBC.c" },
+      "src/game/event.c" },
     { "texture/*.mrg", 0, 0, 0,
       "read by range only (one record at a time, the loader allocates the buffer from the record size)",
       "src/game/asset_path.c asset_load" },
     { "sd_intr/*", 0, 0, 0,
       "the sound driver reads headers into fixed arrays (grp.pac 0x300 bytes, str.pac 0x160) and the rest by the offsets "
       "those headers give: a replacement must be self-consistent",
-      "src/sound/unit_800E16C0.cpp" },
-    { "sd_strm/*", 0, 0, 0, "the sound driver streams by the offsets the pack header gives", "src/sound/unit_800E16C0.cpp" },
+      "src/sound/sd_loader.cpp" },
+    { "sd_strm/*", 0, 0, 0, "the sound driver streams by the offsets the pack header gives", "src/sound/sd_loader.cpp" },
     { "movie/*.thp", 0, 0, 0,
       "THP stream: the player allocates its frame buffers from the header's max_buffer_size and reads frame by frame",
       "src/game/thp.c:418" },

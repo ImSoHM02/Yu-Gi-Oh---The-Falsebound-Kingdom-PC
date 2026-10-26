@@ -22,23 +22,23 @@
 #include <string.h>
 
 #include <dolphin/types.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card_data.h>
-#include <game/effect.h>
+#include <game/battle.h>
 #include <game/game.h>
 #include <game/marshal.h>
 #include <game/sound_if.h>
 #include <game/hud_fx.h>
-#include <game/map.h>
+#include <game/map_types.h>
 #include <game/save.h>
 #include <game/sys_init.h>
 #include <game/text.h>
-#include <game/unit_80026718.h>
-#include <game/unit_800060C8.h>
-#include <game/unit_800A9AB8.h>
-#include <game/unit_8002D674.h>
+#include <game/hud.h>
+#include <game/map.h>
+#include <game/ui.h>
+#include <game/hub.h>
 #include <game/unit_8009C110.h>
-#include <game/unit_800C204C.h>
+#include <game/card_menu.h>
 
 #include "port_debug.h"
 #include "port_display_gx.h"
@@ -58,8 +58,8 @@
 #define PAD_Y 0x0800
 #define PAD_START 0x1000
 
-extern BattleState g_battle; /* effect.c */
-extern HudPanel map_menu_panels[2]; /* unit_800060C8.c: the map's two button panels */
+extern BattleState g_battle; /* battle.c */
+extern HudPanel map_menu_panels[2]; /* map.c: the map's two button panels */
 extern u32 map_menu_panel_cur;        /* the one that is shown */
 
 static int trace(void)
@@ -111,7 +111,7 @@ static int pointer_in(const PortMouseView* v, const Rect* r)
 
 /* ---- button prompts ---------------------------------------------------------------------------------------------------------- */
 
-/* The rows of the dialog text blocks (ui_text_block_draw, src/game/unit_800A9AB8.c, under TARGET_PC): each row is a button icon and its label.
+/* The rows of the dialog text blocks (ui_text_block_draw, src/game/ui.c, under TARGET_PC): each row is a button icon and its label.
  * The draw code reports every row it lays out; the rows noted while a frame was drawn are the ones the next tick can click. */
 typedef struct Prompt {
     Rect r;
@@ -218,7 +218,7 @@ static int hit_index(const PortMouseView* v, int n, RectOf rect_of)
 /* ---- the card menu: Marshal Select, Team Make Up (scenes 1 and 2) ----------------------------------------------------------- */
 
 /*
- * One object of state (CardMenu, unit_800C204C.h) and a mode per page:
+ * One object of state (CardMenu, card_menu.h) and a mode per page:
  *   0  the ten marshals, two columns of five (cur): A opens the formation, Start is the challenge
  *   1  unit view of the marshal (sel 0..2, three tiles of the unit)        2  a monster's traits and skills (unk144C 0..2)
  *   3  the formation (sel 0..2): A picks a monster for the slot             4  the monster grid: 3 by 4 of 56 rows (unk144A, unk144B, scroll unk1449)
@@ -272,7 +272,7 @@ static Rect card_grid_cell(int i)
 /*
  * The shoulder buttons L and R (the card menu reads them as "rep & 0x60"): in the monster grid they step the sort key (unk1446[0], nine of them:
  * cmenu_cmp_keys sorts the list by it) and the header row draws them as icons, L at (42, 68) and R at (270, 68), 32 by 32, with the nine keys' icons
- * between them (centres 72 + 21 i, 68, 21 by 21; cmenu_update's draw code, unit_800C204C.c): a click on L or R presses it, a click on a key icon
+ * between them (centres 72 + 21 i, 68, 21 by 21; cmenu_update's draw code, card_menu.c): a click on L or R presses it, a click on a key icon
  * selects that key at once (what L and R reach in steps). In the unit and formation views (modes 1, 2, 3 and 5) they turn the detail window's
  * page (unk1443, three pages), marked by two small orange arrows at the ends of the row of monster tiles (x 15 to 25 on the left, y about 385).
  */
@@ -343,7 +343,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         if (wheel != 0 && apply) {
             int row = (int)m->unk1449 - wheel;
 
-            row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (unit_800C204C.h) */
+            row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (card_menu.h) */
             if (row != m->unk1449) {
                 m->unk1449 = (u8)row;
                 cursor_sound();
@@ -421,7 +421,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         if (wheel != 0 && apply) {
             int row = (int)m->unk1449 - wheel;
 
-            row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (unit_800C204C.h) */
+            row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (card_menu.h) */
             if (row != m->unk1449) {
                 m->unk1449 = (u8)row;
                 cursor_sound();
@@ -509,7 +509,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
  * a target is picked by the button of its slot, A, Y or X for monster 0, 1, 2 (phases 0x15 and 0x16; the D-pad turns the camera). So the
  * mouse needs no selection index here: a click on a prompt presses its button, a click on a monster's target marker (battle_draw_portrait_cell, drawn
  * on every monster that can be picked) presses the button of its slot, and a click on nothing does nothing while the game waits for a
- * choice. The markers are noted by battle_draw_hud (src/game/effect.c, under TARGET_PC) when it draws them.
+ * choice. The markers are noted by battle_draw_hud (src/game/battle.c, under TARGET_PC) when it draws them.
  */
 typedef struct Marker {
     int side, mon;

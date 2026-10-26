@@ -27,7 +27,7 @@
 #include <game/asset_path.h> /* TplDescriptor, asset_get_image */
 #include <game/gxstate.h>    /* GameTexBuf, prim_set_tex_keep_mode, prim_set_tex, efb_tex_capture */
 #include <game/model.h>      /* fx_tex_slot_get, model_set_attach_joint */
-#include <game/effect.h>     /* battle_model_afterimage */
+#include <game/battle.h>     /* battle_model_afterimage */
 #include <effect/imports.h>  /* battle_model_attach_pos, battle_model_set_attach_joint */
 
 /* The struct as the effect code sees it: pointers to it are 32 bits wide. */

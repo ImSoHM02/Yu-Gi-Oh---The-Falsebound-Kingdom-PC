@@ -10,7 +10,7 @@
 
 #include <dolphin/types.h>
 #include <game/asset_path.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card.h>
 #include <game/game.h>
 #include <game/gxstate.h>
@@ -21,7 +21,7 @@
 #include "port_monsters.h"
 #include "port_png.h"
 
-extern BattleState g_battle; /* effect.c: the battle's state, side 0 is the player */
+extern BattleState g_battle; /* battle.c: the battle's state, side 0 is the player */
 
 /* ---- pictures --------------------------------------------------------------------------------------------------------------- */
 

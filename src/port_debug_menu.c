@@ -13,9 +13,9 @@
 
 #include <game/game.h>
 #include <game/pad.h>
-#include <game/unit_800CFFBC.h>
+#include <game/event.h>
 #include <game/unit_8009C110.h>
-#include <game/unit_80094AD8.h>
+#include <game/fade.h>
 #include <sysdolphin/baselib/controller.h>
 
 #include "port_dol_data.h"

@@ -19,7 +19,7 @@ extern "C" {
 extern "C" {
 #include <game/sound_if.h>
 #include <sound/driver.h>
-int sd_rand_range(int lo, int hi); /* sound/unit_800DAF34.cpp: random number in [lo, hi] */
+int sd_rand_range(int lo, int hi); /* sound/sd_master.cpp: random number in [lo, hi] */
 BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio);
 }
 
@@ -811,7 +811,7 @@ void test_dsp_timing_equivalence()
           "the timing-only path and the audio path move 400 random voices (ADPCM, PCM16, PCM8, loops, ratios 0.06 to 4, ramps) identically, frame by frame");
 }
 
-/* The driver's random range (sd_rand_range, sound/unit_800DAF34.cpp) takes the remainder of the next random number by
+/* The driver's random range (sd_rand_range, sound/sd_master.cpp) takes the remainder of the next random number by
  * (hi - lo) + 1, which is zero for hi = lo - 1. On the console the Gekko's divw does not trap there (the remainder is the
  * dividend, so the result is lo + the raw number); the PC build goes through GAME_MOD (include/game/gdiv.h, port_selftest_div.c)
  * and must return the same instead of crashing. */

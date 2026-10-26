@@ -20,7 +20,7 @@
 
 typedef enum PortFileKind {
     PORT_FILE_OTHER = 0,       /* not a file of this layer: nothing to do */
-    PORT_FILE_MISSION_SCRIPT,  /* y/s/jNN.lsc (and dbg.lsc): MissionScript, include/game/map.h */
+    PORT_FILE_MISSION_SCRIPT,  /* y/s/jNN.lsc (and dbg.lsc): MissionScript, include/game/map_types.h */
     PORT_FILE_MAP_TERRAIN,     /* mapNNN_map_NNN.dat: 91 x 91 f32 heights, 90 x 90 u8 terrain ids */
     PORT_FILE_MAP_WORLD,       /* mapNNNW.dat: 103 x Vec of f32 (read by nothing in the decompiled code so far) */
 } PortFileKind;

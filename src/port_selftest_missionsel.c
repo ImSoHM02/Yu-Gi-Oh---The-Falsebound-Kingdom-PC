@@ -10,7 +10,7 @@
 #include <game/card_data.h>
 #include <game/game.h>
 #include <game/save.h>
-#include <game/unit_800CCF1C.h>
+#include <game/title.h>
 
 #include "port_cheats.h"
 

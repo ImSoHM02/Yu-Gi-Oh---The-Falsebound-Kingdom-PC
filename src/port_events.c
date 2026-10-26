@@ -19,7 +19,7 @@ const u8* DVDGetDOLLocation(s32* out_size);
 
 #define PORT_EVT_ORIG_CODE 0x60D0 /* config/GYFEA4/symbols.txt: evt_commands is 0x60D0 bytes */
 
-/* What unit_800CFFBC.c reads (CMake renames its evt_offsets / evt_commands to these; the ids through the TARGET_PC names below). */
+/* What event.c reads (CMake renames its evt_offsets / evt_commands to these; the ids through the TARGET_PC names below). */
 u16 port_evt_offsets[PORT_EVT_MAX_ENTRIES];
 u8 port_evt_code[PORT_EVT_CODE_MAX + 32];
 const u32* port_evt_ids;        /* NULL: the player's compiled table */

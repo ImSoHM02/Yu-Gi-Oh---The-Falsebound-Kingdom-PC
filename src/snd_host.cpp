@@ -57,7 +57,7 @@ static_assert(offsetof(SndVoiceRow, v) == 0x30640 && offsetof(SndVoiceTail, v) =
 static_assert(offsetof(SndBankRow, b) == 0x540, "bank row view");
 
 extern "C" {
-extern u8* g_sd_stream_buf;   /* the 0x80040-byte DVD read buffer of the driver (unit_800E25F4.cpp) */
+extern u8* g_sd_stream_buf;   /* the 0x80040-byte DVD read buffer of the driver (sd_init.cpp) */
 extern u8 sd_str_header[];  /* str.pac header, u32[0x58] */
 extern u32 sd_grp_header[]; /* grp.pac header, u32[0xC0] */
 }

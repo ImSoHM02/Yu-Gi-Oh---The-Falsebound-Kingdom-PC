@@ -4,7 +4,7 @@
 # of the `declared_in` files (paths relative to the repo root).
 #
 # Only symbols that are data in .rodata/.data of the DOL belong here. Region A's .data tables are
-# defined in C by the decomp (src/game/unit_800060C8.c) and must not be extracted.
+# defined in C by the decomp (src/game/map.c) and must not be extracted.
 
 # Message table: u32 indices (in u16 units) into the text blob below (text.c).
 [[symbol]]
@@ -33,11 +33,11 @@ declared_in = ["src/game/text.c"]
 [[symbol]]
 name = "evt_offsets"
 type = "u16"
-declared_in = ["src/game/unit_800CFFBC.c"]
+declared_in = ["src/game/event.c"]
 
 # Event script byte-code, read byte by byte by the player (multi-byte operands are assembled from
 # bytes in the decomp, so no swap): stays u8.
 [[symbol]]
 name = "evt_commands"
 type = "u8"
-declared_in = ["src/game/unit_800CFFBC.c"]
+declared_in = ["src/game/event.c"]

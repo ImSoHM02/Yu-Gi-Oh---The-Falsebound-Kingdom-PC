@@ -10,7 +10,7 @@ The same rules, read as diffs, are the small `#ifdef TARGET_PC` guards that a
 decomp-side fix would need (see port/docs/spike-report.md).
 
 Usage: gen_pc_sources.py <out_dir>
-Writes <out_dir>/src/game/math.c, <out_dir>/src/game/effect.c, <out_dir>/src/game/unit_800060C8.c,
+Writes <out_dir>/src/game/math.c, <out_dir>/src/game/battle.c, <out_dir>/src/game/map.c,
 <out_dir>/src/sysdolphin/baselib/debug.c and
 <out_dir>/include/sound/driver_state.h.
 """
@@ -132,7 +132,7 @@ for _name, _gc, _host in SOUND_STATE_ROWS:
     )
 
 # ---------------------------------------------------------------------------
-# src/game/effect.c: the cheats' battle switches (port/src/port_cheats.c, port/docs/cheats.md). Every place where the battle code
+# src/game/battle.c: the cheats' battle switches (port/src/port_cheats.c, port/docs/cheats.md). Every place where the battle code
 # lowers a monster's hit points asks port_battle_hp_hook what to store. The hook returns its last argument unless a cheat is on:
 #   * five hits (battle_fx_attack_basic, battle_fx_counter, fn_800B6414, fn_800B5EF8, battle_fx_damage): `ts->stats.hp = EFFECT_MAX0(x);` (or `ts->hp`
 #     where `ts` is the target's MonsterStats*) with the
@@ -142,7 +142,7 @@ for _name, _gc, _host in SOUND_STATE_ROWS:
 #   * the hit points a skill takes from the user's other monsters (battle_fx_buff, sub effect 5): kind 2.
 # The hook sees the old and the new value, so the defeat logic that follows each store (`if (ts->stats.hp == 0)`) runs on whatever
 # the hook decided. Heals (stores that raise the points) and the forced defeat of a side (battle_exp_catch_up) are not hooked. A rule counts
-# its places, so a change in effect.c that moves one is noticed.
+# its places, so a change in battle.c that moves one is noticed.
 # ---------------------------------------------------------------------------
 EFFECT_RULES = [
     Rule(
@@ -198,14 +198,14 @@ EFFECT_RULES = [
 ]
 
 # ---------------------------------------------------------------------------
-# src/game/unit_800060C8.c (the map scene): the cheats' map switches (port/src/port_cheats_world.c, port/docs/cheats.md).
+# src/game/map.c (the map scene): the cheats' map switches (port/src/port_cheats_world.c, port/docs/cheats.md).
 #   * the clock tick map_clock_tick asks port_map_clock_frozen() before it advances the clock and the time limit;
 #   * the movement step map_units_move multiplies the speed of a unit's class by port_map_move_scale(side) where it sets the unit's
 #     velocity (x and z), so a faster team still takes the game's own steps, collision and terrain tests included.
 # ---------------------------------------------------------------------------
 MAP_RULES = [
     Rule(
-        r"(#include <game/unit_800CFFBC\.h>\n)",
+        r"(#include <game/event\.h>\n)",
         lambda m: m.group(1)
         + "\n/* TARGET_PC (port/tools/gen_pc_sources.py): the cheats' map switches, port/src/port_cheats_world.c. */\n"
         + "int port_map_clock_frozen(void);\n"
@@ -224,8 +224,8 @@ MAP_RULES = [
 
 UNITS = {
     "src/game/math.c": MATH_RULES,
-    "src/game/effect.c": EFFECT_RULES,
-    "src/game/unit_800060C8.c": MAP_RULES,
+    "src/game/battle.c": EFFECT_RULES,
+    "src/game/map.c": MAP_RULES,
     "src/sysdolphin/baselib/debug.c": DEBUG_RULES,
     "include/sound/driver_state.h": SOUND_STATE_RULES,
 }

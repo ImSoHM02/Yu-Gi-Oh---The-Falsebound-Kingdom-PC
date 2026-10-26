@@ -1,7 +1,7 @@
 /*
  * Self test of the battle monster's flag bytes (--selftest, called from port_selftest.c).
  *
- * BattleMonster (include/game/battle.h) has four bytes that the battle code reads both through bit-fields (sb.active = 1,
+ * BattleMonster (include/game/battle_types.h) has four bytes that the battle code reads both through bit-fields (sb.active = 1,
  * f29.guard = 1, ...) and as plain numbers (status_b & 1, (flags29 >> 3) & 1, the status tint's nibbles). MWCC gives the first
  * bit-field of a byte its top bit, clang its bottom bit, so on PC the bit-fields are declared in reverse under TARGET_PC. Before
  * that (found by the story runs, 2026-10-22) no monster could ever use its special attack on PC (battle_special_ready saw `active` at bit
@@ -16,8 +16,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <game/battle_types.h>
 #include <game/battle.h>
-#include <game/effect.h>
 
 static int failures;
 

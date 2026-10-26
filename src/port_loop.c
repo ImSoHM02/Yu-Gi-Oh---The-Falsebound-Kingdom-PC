@@ -30,7 +30,7 @@
 #include <dolphin/gx.h>
 #include <dolphin/os.h>
 #include <dolphin/vi.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/camera.h>
 #include <game/card_data.h>
 #include <game/dvd_file.h>
@@ -41,11 +41,11 @@
 #include <game/save.h>
 #include <game/sound_if.h>
 #include <game/sys_init.h>
-#include <game/unit_80094AD8.h>
+#include <game/fade.h>
 #include <game/unit_8009C110.h>
-#include <game/unit_800060C8.h>
-#include <game/unit_8002D674.h>
-#include <game/unit_800CFFBC.h>
+#include <game/map.h>
+#include <game/hub.h>
+#include <game/event.h>
 
 #include "crash_handler.h"
 #include "port_audio.h"
@@ -228,7 +228,7 @@ static void trace_map_ui(int frame)
     }
 }
 
-extern BattleState g_battle; /* effect.c */
+extern BattleState g_battle; /* battle.c */
 
 /* PORT_TRACE_BATTLE=1: in the battle scene (3), one line whenever the battle state machine or a monster's hit points or energy
  * change: phase, turn queue position, the monster whose command window is open, the acting mask, the banner and per monster

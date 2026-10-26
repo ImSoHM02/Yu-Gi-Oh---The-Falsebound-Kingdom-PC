@@ -4,7 +4,7 @@
  *
  * The 51 event scripts (the story's cutscenes: dialogue windows, portraits, fades, models, effects, sounds) are byte code in the
  * DOL: a table of 52 big-endian u16 offsets (evt_offsets; entry i + 1 is the start of script i, entry 0 the "no script" start),
- * 24,784 bytes of commands (evt_commands) and a table of 51 ids (0x801810B8, the start of the player's own .rodata). unit_800CFFBC.c,
+ * 24,784 bytes of commands (evt_commands) and a table of 51 ids (0x801810B8, the start of the player's own .rodata). event.c,
  * the player, is built with the two block names redirected to the writable copies in port_events.c, and (under TARGET_PC) reads the
  * ids, the script count and the god-light ids through port_evt_ids, port_evt_count and port_evt_light_ids.
  *

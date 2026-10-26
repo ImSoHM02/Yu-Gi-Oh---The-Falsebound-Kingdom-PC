@@ -10,11 +10,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card_data.h>
 #include <game/game.h>
 #include <game/marshal.h>
-#include <game/unit_800060C8.h>
+#include <game/map.h>
 
 #include "port_menu.h"
 

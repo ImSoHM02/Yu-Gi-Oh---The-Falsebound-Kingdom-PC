@@ -230,7 +230,7 @@ def load_game_from_title(g, shots=None):
     return g.state
 
 
-TARGET_BUTTON = ['A', 'Y', 'X']   # the three target slots of the target selection (effect.c, phases 0x15 and 0x16)
+TARGET_BUTTON = ['A', 'Y', 'X']   # the three target slots of the target selection (battle.c, phases 0x15 and 0x16)
 
 
 def battle_play(g, max_frames=20000, log=False):

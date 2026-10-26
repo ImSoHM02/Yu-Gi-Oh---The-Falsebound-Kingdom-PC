@@ -32,20 +32,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card_data.h>
-#include <game/effect.h>
+#include <game/battle.h>
 #include <game/game.h>
-#include <game/map.h>
+#include <game/map_types.h>
 #include <game/save.h>
 #include <game/sound_if.h>
 #include <game/sys_init.h>
 #include <game/unit_8009C110.h>
-#include <game/unit_800060C8.h>
-#include <game/unit_800C204C.h>
-#include <game/unit_800CCF1C.h>
-#include <game/unit_800CFFBC.h>
-#include <game/unit_8002D674.h>
+#include <game/map.h>
+#include <game/card_menu.h>
+#include <game/title.h>
+#include <game/event.h>
+#include <game/hub.h>
 #include <sysdolphin/baselib/controller.h>
 
 #include "port_cheats.h"
@@ -56,9 +56,9 @@
 #include "port_mouse_game.h"
 #include "port_screenshot.h"
 
-extern BattleState g_battle; /* effect.c */
-extern TitleState title_state;  /* unit_800CCF1C.c: not static under TARGET_PC */
-void* save_get_ctx(void);         /* unit_800060C8.c: the memory card work context (SaveCtx) in the arena */
+extern BattleState g_battle; /* battle.c */
+extern TitleState title_state;  /* title.c: not static under TARGET_PC */
+void* save_get_ctx(void);         /* map.c: the memory card work context (SaveCtx) in the arena */
 int movie_get_cur_frame(void);           /* thp.c: number of the movie frame that is drawn, -1 unless playing */
 
 static int g_active;

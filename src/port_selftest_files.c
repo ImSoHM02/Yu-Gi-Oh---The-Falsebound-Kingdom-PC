@@ -20,9 +20,9 @@
 
 #include <dolphin/dvd.h>
 #include <game/dvd_file.h>
-#include <game/map.h>
+#include <game/map_types.h>
 #include <game/sys_init.h>
-#include <game/unit_8002D674.h>
+#include <game/hub.h>
 
 #include "file_convert.h"
 #include "script_layout.h"

@@ -3,7 +3,7 @@
  *
  * How a mission's start state is built (port_ms_build):
  *
- *   1. NEW GAME's set-up of GameData, as the title does it (unit_800CCF1C.c, state 18): game_data_init, the story (game_set_story), and
+ *   1. NEW GAME's set-up of GameData, as the title does it (title.c, state 18): game_data_init, the story (game_set_story), and
  *      the story's start unit 0 (start_unit_give). With story-clear bits (a later playthrough, always for Joey), the title's other path:
  *      the bits, the story, the further-hero set-up of a loaded save (game_next_hero_setup: the hero's start monsters, +30 levels per cleared
  *      story), start unit 0.
@@ -31,15 +31,15 @@
 
 #include <game/card_data.h>
 #include <game/game.h>
-#include <game/map.h>
+#include <game/map_types.h>
 #include <game/save.h>
 #include <game/sound_if.h>
 #include <game/text.h>
-#include <game/unit_80094AD8.h>
+#include <game/fade.h>
 #include <game/unit_8009C110.h>
-#include <game/unit_800CCF1C.h>
-#include <game/unit_800CFFBC.h>
-#include <game/unit_8002D674.h>
+#include <game/title.h>
+#include <game/event.h>
+#include <game/hub.h>
 
 #include "file_convert.h"
 #include "port_cheats.h"
@@ -47,7 +47,7 @@
 
 extern const MissionDef* mission_defs[3]; /* card_data.c: the missions of the three stories (the port's copy, port_data_tables.c) */
 extern const u8 mission_counts[3];          /* card_data_missions.inc: missions per story */
-extern TitleState title_state;           /* unit_800CCF1C.c: not static under TARGET_PC */
+extern TitleState title_state;           /* title.c: not static under TARGET_PC */
 
 #define CMD_BASE 0x130 /* file offset of command 0 (map_script_offset_to_index: index = (offset - 0x130) / 16) */
 #define CMD_SLOTS 0x400
@@ -889,7 +889,7 @@ static void raise_levels(int level)
 
 static int natural_cleared(int story)
 {
-    return story == 2 ? (STORY_CLEAR_YUGI | STORY_CLEAR_SETO) : 0; /* the title offers Joey only with both (unit_800CCF1C.c) */
+    return story == 2 ? (STORY_CLEAR_YUGI | STORY_CLEAR_SETO) : 0; /* the title offers Joey only with both (title.c) */
 }
 
 int port_ms_build(const PortMissionPlan* plan, PortMissionReport* out)
@@ -1185,7 +1185,7 @@ int port_story_set_cleared(int bits)
     return 1;
 }
 
-/* The hero select shows three heroes when (story_clear & 3) == 3 (unit_800CCF1C.c, states 14 and the draw); NEW GAME clears GameData
+/* The hero select shows three heroes when (story_clear & 3) == 3 (title.c, states 14 and the draw); NEW GAME clears GameData
  * (game_data_init) before the hero select and again when the pick starts the game, LOAD GAME's pick keeps it (game_next_hero_setup). So the flag is
  * raised only while the hero select is up and put back the tick after it is left, before state 18 reads it. */
 static void offer_frame(void)

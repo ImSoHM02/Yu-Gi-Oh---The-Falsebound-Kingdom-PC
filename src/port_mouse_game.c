@@ -4,7 +4,7 @@
  * The map scene has a pointer on the ground that the main stick moves (map_pointer_update): its screen position is kept in view-space units
  * (MapCursor.screen_x/y: x right, y up, 640x480 at focal length 633), a ray through that point finds the ground under it, and the
  * unit under the ground point is the "hover" that A selects. This file does not move anything itself. Under TARGET_PC map_pointer_update
- * (src/game/unit_800060C8.c) calls two functions of this file: port_map_pointer_begin at its start (which box the pointer may live in
+ * (src/game/map.c) calls two functions of this file: port_map_pointer_begin at its start (which box the pointer may live in
  * this tick) and port_map_mouse_pointer after the stick's movement (the mouse's position, when the mouse is the one moving it). The
  * game's own clamp, camera scroll (map_cam_update reads the overshoot) and hover code do the rest.
  */
@@ -14,22 +14,22 @@
 
 #include <dolphin/mtx.h>
 #include <dolphin/types.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card_data.h>
 #include <game/game.h>
 #include <game/math.h>
 #include <game/sound_if.h>
 #include <game/sys_init.h>
-#include <game/unit_800060C8.h>
-#include <game/unit_800C204C.h>
-#include <game/unit_800CCF1C.h>
+#include <game/map.h>
+#include <game/card_menu.h>
+#include <game/title.h>
 
 #include "port_debug.h"
 #include "port_display_gx.h"
 #include "port_mouse.h"
 #include "port_mouse_game.h"
 
-/* The box of the pointer as map_pointer_update reads it (MAP_PTR_X_MAX and friends in unit_800060C8.c under TARGET_PC). */
+/* The box of the pointer as map_pointer_update reads it (MAP_PTR_X_MAX and friends in map.c under TARGET_PC). */
 f32 g_port_map_x_max = 230.0f;
 f32 g_port_map_x_min = -230.0f;
 f32 g_port_map_y_max = 50.0f;
@@ -65,7 +65,7 @@ static int pointer_ctx(void)
 }
 
 /* The title is showing its logo, the PUSH START prompt or the opening movie: they wait for START and nothing else, so a click is START there. */
-extern TitleState title_state; /* unit_800CCF1C.c: not static under TARGET_PC */
+extern TitleState title_state; /* title.c: not static under TARGET_PC */
 
 static int title_prompt_ctx(void)
 {
@@ -103,7 +103,7 @@ static int card_preview_ctx(void)
     return (g_sys.cur_scene == SCENE_CARD_MENU_A || g_sys.cur_scene == SCENE_CARD_MENU_B) && m->mode[0] >= 3 && m->mode[0] < 8 && m->unk1451 >= 0x80;
 }
 
-/* The battle camera (effect.c battle_turn_step): in the command menu (phase 5) and the skill list (8) the main stick's Y moves the camera in and out
+/* The battle camera (battle.c battle_turn_step): in the command menu (phase 5) and the skill list (8) the main stick's Y moves the camera in and out
  * and the D-pad steps it to the next viewpoint of a grid; while a target is chosen (phases 0x13 to 0x16) left and right step the view. */
 extern BattleState g_battle;
 

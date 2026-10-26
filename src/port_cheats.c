@@ -2,7 +2,7 @@
  * Cheats: see port_cheats.h and port/docs/cheats.md.
  *
  * The data actions (gold, levels) call the game's own functions on the game's own data (GameData, g_game) and never touch
- * a raw address. The battle switches are consulted by port_battle_hp_hook, which effect.c calls (in the PC build's generated copy)
+ * a raw address. The battle switches are consulted by port_battle_hp_hook, which battle.c calls (in the PC build's generated copy)
  * at every place where the battle code lowers a monster's hit points.
  */
 #include "port_cheats.h"
@@ -11,14 +11,14 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card_data.h>
 #include <game/game.h>
 #include <game/marshal.h>
 #include <game/text.h>
-#include <game/unit_800060C8.h>
+#include <game/map.h>
 
-extern BattleState g_battle; /* effect.c: the battle's state, side 0 is the player */
+extern BattleState g_battle; /* battle.c: the battle's state, side 0 is the player */
 extern UnitSetup start_units[3][10]; /* card_data.c: the start units of the three stories */
 
 static struct {

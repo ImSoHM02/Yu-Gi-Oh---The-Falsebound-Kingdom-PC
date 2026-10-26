@@ -11,9 +11,9 @@
 
 #include <game/gxstate.h>
 #include <game/text.h>
-#include <game/unit_800A9AB8.h>
-#include <game/unit_800CCF1C.h>
-#include <game/unit_80026718.h>
+#include <game/ui.h>
+#include <game/title.h>
+#include <game/hud.h>
 
 #define LAYOUT(name, cond) _Static_assert(cond, #name)
 

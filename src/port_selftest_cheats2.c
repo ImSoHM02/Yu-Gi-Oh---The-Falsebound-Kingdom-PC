@@ -12,17 +12,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card_data.h>
 #include <game/dvd_file.h>
 #include <game/game.h>
-#include <game/map.h>
+#include <game/map_types.h>
 #include <game/marshal.h>
 #include <game/save.h>
-#include <game/unit_80026718.h>
-#include <game/unit_800060C8.h>
+#include <game/hud.h>
+#include <game/map.h>
 #include <game/sys_init.h>
-#include <game/unit_8002D674.h>
+#include <game/hub.h>
 
 #include "port_loop.h"
 #include "port_menu.h"
@@ -30,9 +30,9 @@
 extern BattleState g_battle;
 extern u32* HSD_RandSeedPtr;
 extern UnitSetup start_units[3][10];
-void map_clock_tick(void);                          /* unit_800060C8.c (generated): the clock tick */
-void battle_add_exp(s32 side, s32 mon, s32 bonus);  /* effect.c (generated): experience to a monster's running copy */
-void battle_add_marshal_exp(s32 side, s32 add);             /* effect.c (generated): experience to the marshal's */
+void map_clock_tick(void);                          /* map.c (generated): the clock tick */
+void battle_add_exp(s32 side, s32 mon, s32 bonus);  /* battle.c (generated): experience to a monster's running copy */
+void battle_add_marshal_exp(s32 side, s32 add);             /* battle.c (generated): experience to the marshal's */
 
 static int failures;
 

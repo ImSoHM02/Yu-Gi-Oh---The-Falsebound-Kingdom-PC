@@ -5,9 +5,9 @@ The table says which argument bytes of each opcode are 16-bit fields (swapped on
 derived from the reads of the two interpreters, and this tool re-derives it mechanically so that a change of either
 interpreter cannot silently outdate it:
 
-  * the map interpreter, map_script_step in src/game/unit_800060C8.c (CB_066c(o) byte, CW_066c(o) u16, CS_066c(o) s16 at
+  * the map interpreter, map_script_step in src/game/map.c (CB_066c(o) byte, CW_066c(o) u16, CS_066c(o) s16 at
     command offset o; CU_066c / CSLOT_066c read bytes 2 and 3; raw `cmd->arg.b[i]` / `arg.w[i]` at 2 + i / 2 + 2 i);
-  * the story hub's, hub_script_step in src/game/unit_8002D674.c (`arg.b[i]`, `arg.w[i]`).
+  * the story hub's, hub_script_step in src/game/hub.c (`arg.b[i]`, `arg.w[i]`).
 
 For every `case N:` of the two switches the set of (offset, byte | 16-bit) reads is collected; the union over both
 interpreters must equal the table row of N (a field listed as S or W is a 16-bit read; S/W are only distinguished when
@@ -70,8 +70,8 @@ def split_cases(body):
 def interpreter_reads(root):
     result = collections.defaultdict(lambda: collections.defaultdict(set))
     sources = (
-        ('src/game/unit_800060C8.c', 'void map_script_step(void)'),
-        ('src/game/unit_8002D674.c', 'void hub_script_step(void)'),
+        ('src/game/map.c', 'void map_script_step(void)'),
+        ('src/game/hub.c', 'void hub_script_step(void)'),
     )
     for rel, sig in sources:
         with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as f:

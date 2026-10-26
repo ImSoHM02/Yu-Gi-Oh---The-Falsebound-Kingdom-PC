@@ -101,7 +101,7 @@ typedef struct PortCheatsStats {
 } PortCheatsStats;
 void port_cheats_stats(PortCheatsStats* out);
 
-/* ---- the battle hook (called from effect.c as generated for the PC build, port/tools/gen_pc_sources.py) ------------------------ */
+/* ---- the battle hook (called from battle.c as generated for the PC build, port/tools/gen_pc_sources.py) ------------------------ */
 
 #define PORT_HP_HIT 0    /* a hit of an attack or skill */
 #define PORT_HP_STATUS 1 /* damage over time of a status */
@@ -168,7 +168,7 @@ int port_cheats_give_card(int id, int count);
 /* Copies of card `id` until the stock is at its cap. */
 int port_cheats_fill_cards(int id);
 
-/* ---- the map (port_cheats_world.c; the hooks are called from unit_800060C8.c as generated for the PC build) ---- */
+/* ---- the map (port_cheats_world.c; the hooks are called from map.c as generated for the PC build) ---- */
 
 int port_cheats_freeze_clock(void);
 void port_cheats_set_freeze_clock(int on);
@@ -202,10 +202,10 @@ void port_cheats_set_infinite_energy(int on);
 int port_cheats_exp_mult(void);             /* 1, 2 or 4 */
 void port_cheats_set_exp_mult(int factor);
 
-/* Called from effect.c (generated): the store of a battle monster's energy. Returns what to store (the old value when the player's side
+/* Called from battle.c (generated): the store of a battle monster's energy. Returns what to store (the old value when the player's side
  * would lose energy and infinite energy is on). */
 int port_battle_energy_hook(const struct BattleMonster* m, int old_energy, int new_energy);
-/* Called from effect.c (generated): experience the battle adds to a monster's (marshal 0) or the marshal's (marshal 1) running copy.
+/* Called from battle.c (generated): experience the battle adds to a monster's (marshal 0) or the marshal's (marshal 1) running copy.
  * Returns the amount to add. */
 int port_battle_exp_hook(int side, int marshal, int amount);
 

@@ -16,7 +16,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 #include <game/asset_path.h>
-#include <game/battle.h>
+#include <game/battle_types.h>
 #include <game/card.h>
 #include <game/game.h>
 #include <game/gxstate.h>

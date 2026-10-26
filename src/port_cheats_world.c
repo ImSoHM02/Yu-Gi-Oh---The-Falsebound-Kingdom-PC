@@ -6,7 +6,7 @@
  * Every action goes through the game's own routines on the game's own data: the gift of a monster is the mission script's (opcode 35:
  * roster_init_from_def then monster_set_owned), the unlock of a marshal the game's only unlock (start_unit_give), a skill card the reward's and the trader's
  * skill_card_add, and the win is the script's own block, called the way the script's condition calls it (map_script_call). The two map
- * switches are read by the clock tick and the movement step of unit_800060C8.c, which the PC build compiles from a generated copy
+ * switches are read by the clock tick and the movement step of map.c, which the PC build compiles from a generated copy
  * (port/tools/gen_pc_sources.py) that asks port_map_clock_frozen() and port_map_move_scale().
  */
 #include "port_cheats.h"
@@ -15,18 +15,18 @@
 
 #include <game/card_data.h>
 #include <game/game.h>
-#include <game/map.h>
+#include <game/map_types.h>
 #include <game/marshal.h>
 #include <game/save.h>
-#include <game/unit_80026718.h>
-#include <game/unit_800060C8.h>
-#include <game/unit_8002D674.h>
+#include <game/hud.h>
+#include <game/map.h>
+#include <game/hub.h>
 #include <game/unit_8009C110.h>
 
 #include "script_layout.h"
 
 extern UnitSetup start_units[3][10]; /* card_data.c: the start units of the three stories (writable on PC, port_data_tables.c) */
-void map_script_call(u16 target);         /* unit_800060C8.c: the map interpreter's call (0xFFFF = return) */
+void map_script_call(u16 target);         /* map.c: the map interpreter's call (0xFFFF = return) */
 
 static struct {
     int freeze;
