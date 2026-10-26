@@ -161,8 +161,8 @@ static void test_give(void)
     check(port_cheats_give_monster(target, 12) == 1, "give: a monster the player does not have is given");
     check(monster_is_owned(SIDE_PLAYER, target) == 1 && monster_is_seen(SIDE_PLAYER, target) == 1, "give: owned and seen (monster_set_owned)");
     check(level_of(target) == 12, "give: at the level asked for");
-    copy.flag7 = r->flag7;
-    copy.flag6 = r->flag6;
+    copy.owned = r->owned;
+    copy.seen = r->seen;
     check(memcmp(&copy, r, sizeof(copy)) == 0, "give: the roster record is exactly what the script's gift (roster_init_from_def) builds");
     check(r->formation == ROSTER_UNASSIGNED && r->skill[0].id == 0xFF, "give: in no team, no skill card equipped");
     memcpy(&copy, r, sizeof(copy));

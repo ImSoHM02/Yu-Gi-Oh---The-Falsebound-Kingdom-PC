@@ -809,7 +809,7 @@ static void test_menus(void)
     /* mode 3, the formation: hover selects a slot, a click is A, the rest of the screen takes no click */
     memset(m, 0, sizeof(*m));
     m->mode[0] = 3;
-    m->unk1451 = 0x80;
+    m->page_fade = 0x80;
     g_sys.cur_scene = SCENE_CARD_MENU_B;
     port_mouse_ui_begin_tick(1);
     v = ui_view(243.0f, 386.0f, 0);
@@ -821,11 +821,11 @@ static void test_menus(void)
     v = ui_view(30.0f + 4.0f, 350.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(m->sel == 0, "card menu, formation: and slot 0 is selected from its corner");
-    m->unk1451 = 0x40;
+    m->page_fade = 0x40;
     v = ui_view(100.0f, 400.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(r.hold, "card menu: while a page is sliding in a click waits");
-    m->unk1451 = 0x80;
+    m->page_fade = 0x80;
     v = ui_view(100.0f, 400.0f, 1);
     v.on_picture = 0;
     port_mouse_ui_resolve(&v, &r);
@@ -834,37 +834,37 @@ static void test_menus(void)
     /* mode 4, the monster grid: hover, the wheel, the scroll bar (the retail list of 0xB1 monsters: 59 rows, the last first row 0x37) */
     m->mode[0] = 4;
     m->list_count = ROSTER_COUNT;
-    m->unk1449 = 5;
+    m->grid_top = 5;
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk144A == 2 && m->unk144B == 3 && r.known && !r.suppress, "card menu, grid: column 2, row 3 is selected");
+    check(m->grid_col == 2 && m->grid_row == 3 && r.known && !r.suppress, "card menu, grid: column 2, row 3 is selected");
     port_mouse_inject_wheel(-2.0f);
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk1449 == 7, "card menu, grid: the wheel turned down two notches scrolls two rows (first row 7)");
+    check(m->grid_top == 7, "card menu, grid: the wheel turned down two notches scrolls two rows (first row 7)");
     port_mouse_inject_wheel(100.0f);
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk1449 == 0, "card menu, grid: and stops at the first row");
+    check(m->grid_top == 0, "card menu, grid: and stops at the first row");
     port_mouse_inject_wheel(-64.0f);
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     port_mouse_inject_wheel(-64.0f);
     v = ui_view(243.0f, 400.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk1449 == 0x37, "card menu, grid: and at the last (0x37)");
+    check(m->grid_top == 0x37, "card menu, grid: and at the last (0x37)");
     v = ui_view(29.0f + 12.0f + 111.0f, 446.0f, 1);
     port_mouse_ui_resolve(&v, &r);
-    check(r.known && r.suppress && m->unk1449 >= 26 && m->unk1449 <= 29, "card menu, grid: a press in the middle of the scroll bar scrolls to the middle and is not A");
+    check(r.known && r.suppress && m->grid_top >= 26 && m->grid_top <= 29, "card menu, grid: a press in the middle of the scroll bar scrolls to the middle and is not A");
     v = ui_view(29.0f + 12.0f, 446.0f, 1);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk1449 == 0, "card menu, grid: and at its left end to the first row");
+    check(m->grid_top == 0, "card menu, grid: and at its left end to the first row");
     v = ui_view(100.0f, 446.0f, 0);
     v.left = 0;
     port_mouse_ui_resolve(&v, &r);
     v = ui_view(116.0f + 40.0f, 120.0f + 40.0f, 1);
     port_mouse_ui_resolve(&v, &r);
-    check(m->unk144A == 1 && m->unk144B == 0 && !r.suppress, "card menu, grid: a click on a cell selects it and is A");
+    check(m->grid_col == 1 && m->grid_row == 0 && !r.suppress, "card menu, grid: a click on a cell selects it and is A");
 
     /* the button prompts: a click is the button the row shows */
     port_text_prompt_note(NULL, 0, 1, 464, 368, 100, 10, 1, 0x80);
@@ -1557,9 +1557,9 @@ static void test_stage3_screens(void)
         g_sys.cur_scene = SCENE_CARD_MENU_B;
         memset(m, 0, sizeof(*m));
         m->list_count = ROSTER_COUNT; /* the retail grid (card_menu.h CARD_GRID_LAST) */
-        m->unk1451 = 0x80;
+        m->page_fade = 0x80;
         m->mode[0] = 4;
-        m->unk1446[0] = 0;
+        m->sort_key[0] = 0;
         port_mouse_ui_begin_tick(23);
         port_mouse_ui_test_card_rect(6, 0, &x, &y, &w, &h);
         v = ui_view(x + 5.0f, y + 5.0f, 1);
@@ -1572,12 +1572,12 @@ static void test_stage3_screens(void)
         port_mouse_ui_test_card_rect(8, 5, &x, &y, &w, &h);
         v = ui_view(x + 5.0f, y + 5.0f, 1);
         port_mouse_ui_resolve(&v, &r);
-        check(m->unk1446[0] == 5 && r.known && r.suppress && r.click_bits == 0, "card menu, grid: a click on a sort key's icon selects the key (5) and presses nothing");
+        check(m->sort_key[0] == 5 && r.known && r.suppress && r.click_bits == 0, "card menu, grid: a click on a sort key's icon selects the key (5) and presses nothing");
         port_mouse_inject_wheel(-2.0f);
         v = ui_view(x + 5.0f, y + 5.0f, 0);
-        m->unk1449 = 3;
+        m->grid_top = 3;
         port_mouse_ui_resolve(&v, &r);
-        check(m->unk1449 == 5, "card menu, grid: the wheel scrolls the list over the header too");
+        check(m->grid_top == 5, "card menu, grid: the wheel scrolls the list over the header too");
         m->mode[0] = 3;
         port_mouse_ui_test_card_rect(9, 0, &x, &y, &w, &h);
         v = ui_view(x + 12.0f, y + 12.0f, 1);

@@ -76,7 +76,7 @@ taken as a side event, a loss or the victory). The log gets one line per jump:
      monster owned at that point is skipped (the scripts guard every gift with opcode 59; a repeat would reset its level).
    - With rewards on: the prize (node record 7's last byte x 10) and the three reward cards.
 3. **The chosen mission.** `fn_800A715C(mission)`, runtime flags 0 (what a won mission leaves), the gold, every marshal undeployed, then
-   the mission's required units (`MissionDef.unk4`) that are unlocked deployed in mask order (`fn_800A7228`), as the debug menu's
+   the mission's required units (`MissionDef.required`) that are unlocked deployed in mask order (`fn_800A7228`), as the debug menu's
    WORLD-MAP row does. The debug row also unlocks a required unit that is not unlocked (`fn_800A7DD8`); the replay never needs that on
    the retail disc (0 of 53 missions: the units the mission's own briefing gives are accounted for), but a mod's script could.
 4. **Levels** (optional), then the skill cards sorted (`fn_800A6E80`). The monsters the chosen mission's own briefing gives are raised

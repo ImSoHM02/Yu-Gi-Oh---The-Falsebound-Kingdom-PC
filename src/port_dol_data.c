@@ -204,21 +204,21 @@ static int dec_monster(const uint8_t* dol, size_t size, void* out, char* why, si
         const uint8_t* b = raw + i * 0x3A;
         MonsterDef* d = &t[i];
 
-        d->unk0_hi = b[0] >> 4;
+        d->class_id = b[0] >> 4;
         d->growth_class = b[0] & 0xF;
         d->slot_mask = b[1] >> 4;
         d->energy = b[1] & 0xF;
         d->move_kind = b[2] >> 4;
         d->speed = b[2] & 0xF;
         d->size_class = b[3];
-        d->unk4 = b[4];
-        d->unk5 = b[5];
+        d->luck = b[4];
+        d->initiative = b[5];
         d->aff[0] = b[6];
         d->aff[1] = b[7];
         d->aff[2] = b[8];
         d->unk9 = b[9];
-        d->unkA = b[10];
-        d->unkB = b[11];
+        d->book_order = b[10];
+        d->alpha_order = b[11];
         d->fxm.w.fx_module = be16(b + 0x0C) >> 4;
         d->fxm.w.unkC_lo = b[0x0D] & 0xF;
         d->base_hp = (u16)be16(b + 0x0E);
@@ -568,8 +568,8 @@ static int dec_mission(const uint8_t* dol, size_t size, void* out, char* why, si
 
         swap16_at((uint8_t*)&t[i] + 2);
         swap16_at((uint8_t*)&t[i] + 4);
-        if ((t[i].stage >= STAGE_DEF_COUNT && t[i].stage != ref->stage) || (t[i].unk1 > 10 && t[i].unk1 != ref->unk1)) {
-            return fail(why, n, "mission %d: stage %u (0-26) or unit limit %u (0-10) is out of range", i, t[i].stage, t[i].unk1);
+        if ((t[i].stage >= STAGE_DEF_COUNT && t[i].stage != ref->stage) || (t[i].deploy_max > 10 && t[i].deploy_max != ref->deploy_max)) {
+            return fail(why, n, "mission %d: stage %u (0-26) or unit limit %u (0-10) is out of range", i, t[i].stage, t[i].deploy_max);
         }
         for (e = 0; e < ARMY_SLOTS; e++) {
             snprintf(who, sizeof(who), "mission %d, enemy unit %d", i, e);

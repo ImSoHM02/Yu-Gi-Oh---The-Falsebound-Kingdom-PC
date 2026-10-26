@@ -334,16 +334,20 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `debug_duel` | set 0..1, entry 0..9 | `BattleSetup` | `scene_arg`, `variant`, `foe` (a unit) |
 | `text` | message ids | a string | the text bank (below) |
 
-Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out):
+Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out; five were renamed on 2026-10-26, see "Renamed keys" below):
 
 | Member | Range | Meaning |
 |---|---|---|
-| `unk0_hi` | 0..15 | icon index minus 0xB, drawn in the status window |
+| `class_id` | 0..15 | the monster's class (killer abilities and class-bound cards test it); its icon is index class + 0xB in the status window |
 | `growth_class` | 0..11 | row of the level-up table |
 | `slot_mask` | 0..15 | bit n set: usable in unit slot n; the challenge mode owns the monsters with bit 2 set |
 | `energy` | 0..12 | initial energy |
 | `move_kind`, `speed` | 0..15, 0..4 | movement kind, map speed class |
-| `size_class`, `unk4`, `unk5`, `unk9`, `unkA`, `unkB` | byte | map unit radius (high nibble), ... |
+| `size_class` | byte | map unit radius (high nibble) |
+| `luck` | byte | critical-hit and dodge chance (copied to the battle stats, clamped 0..99) |
+| `initiative` | byte | turn-order base (copied to the roster; lower acts first) |
+| `unk9` | byte | not worked out |
+| `book_order`, `alpha_order` | byte | the card menu's book and alphabetical sort positions |
 | `aff` | 3 bytes | initial affinity values, compared with the marshal's |
 | `fx_module` (12 bit), `fx_arg` (4 bit) | 0..4095, 0..15 | the special attack's effect module (0xFFF = none) and its argument |
 | `base_hp`, `base_atk`, `base_def` | 0..65535 | initial hp, attack and defence of a new roster monster (then levelled by the growth table) |
@@ -369,6 +373,19 @@ or A's lookup finds A itself): a way to reuse a model without touching the archi
 **Ids that do not exist** (a monster 187 or more, a stage 27, a skill 61) are refused: the tables have a fixed size; new monsters are added
 with `[new_monster.<key>]` (stage 3)
 (`docs/new-monsters.md`).
+
+### Renamed keys (2026-10-26)
+
+The batch rename of 2026-10-26 gave five `monster` members (also in `[new_monster.*]`) their real names. The old keys are not accepted any
+more: a mod that still uses one gets "no member" with its file and line. Edits files of the toolkit's Text & Data tab use the same names.
+
+| Old key | New key | Meaning |
+|---|---|---|
+| `unk0_hi` | `class_id` | the monster's class |
+| `unk4` | `luck` | critical-hit and dodge chance |
+| `unk5` | `initiative` | turn-order base |
+| `unkA` | `book_order` | card-menu book order (the number in its grid cell) |
+| `unkB` | `alpha_order` | card-menu alphabetical order |
 
 ## Text
 
@@ -590,7 +607,7 @@ the picture registration in `asset_host.c`, the texts after the bank in `text_ho
     base_hp = 4321
     base_atk = 3210
     base_def = 2109
-    unkA = 200                        # the number shown in its grid cell (the default sort key)
+    book_order = 200                  # the number shown in its grid cell (the default sort key)
     name = "Fire Drake"
     trait.0.name = "Drake Scale"
     special1_name = "Drake Blast"
@@ -637,7 +654,7 @@ later donor's, with every member edit on top).
 
 | | Where it comes from |
 |---|---|
-| stats, growth, traits, special attack, size, energy, icon, affinity, sort numbers (`unkA`, `unkB`) | its own `MonsterDef` (the donor's, changed by the mod) |
+| stats, growth, traits, special attack, size, energy, icon, affinity, sort numbers (`book_order`, `alpha_order`) | its own `MonsterDef` (the donor's, changed by the mod) |
 | model | the donor's (through the donor's card number); with `model`, its own, as record `id` of `Model/MONSTER.MRG`, and it then gets a card number of its own, 9000 + (id - 187), unless the mod sets `card_number` |
 | card picture | the donor's; with `picture`, its own, as record `id + 1` of `Texture/PICTURE.MRG` (record 187 is the blank picture) |
 | sound bank, sound cues | the donor's (the battle intro waits for every monster's bank, so a monster needs one that exists) |

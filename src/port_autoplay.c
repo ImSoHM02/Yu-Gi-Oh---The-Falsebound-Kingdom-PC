@@ -126,7 +126,7 @@ static void state_line(char* buf, size_t size, int frame)
     const MapScene* m = &g_map;
     const BattleState* b = &g_battle;
     const HubScene* h = &g_hub;
-    const HubScript* hs = &lbl_80195F7C;
+    const HubScript* hs = &g_hub_script;
     const CardMenu* c = &g_cmenu;
     int scene = g_sys.cur_scene;
     int i;
@@ -270,9 +270,9 @@ static void state_line(char* buf, size_t size, int frame)
     if (scene == 1 || scene == 2) {
         /* mode, previous mode, slot, formation, grid column, grid row, first grid row, skill row, first skill, skill list row, challenge mode,
            the monster list's sort key, the detail window's page */
-        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->unk144A,
-            (int)c->unk144B, (int)c->unk1449, (int)c->unk144C, (int)c->unk144E, (int)c->unk1450, (int)c->unk1459_b6, (int)c->unk1446[0],
-            (int)c->unk1443, (int)c->unk1438, (int)c->unk143C);
+        put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->grid_col,
+            (int)c->grid_row, (int)c->grid_top, (int)c->skill_slot, (int)c->skill_top, (int)c->skill_row, (int)c->unk1459_b6, (int)c->sort_key[0],
+            (int)c->detail_page, (int)c->unk1438, (int)c->unk143C);
         /* the monster grid (mods stage 3): entries, the id under the cursor, the first position that holds a new monster (-1 none); the
            selected formation's three monster ids */
         {
@@ -285,7 +285,7 @@ static void state_line(char* buf, size_t size, int frame)
                     break;
                 }
             }
-            put(&p, end, " grid=%d,%d,%d", (int)c->list_count, (int)c->list[(c->unk144A + (c->unk1449 + c->unk144B) * 3) & 0xFF], pos);
+            put(&p, end, " grid=%d,%d,%d", (int)c->list_count, (int)c->list[(c->grid_col + (c->grid_top + c->grid_row) * 3) & 0xFF], pos);
             if (f != NULL) {
                 put(&p, end, " fmon=%d,%d,%d", (int)f->monster[0], (int)f->monster[1], (int)f->monster[2]);
             }

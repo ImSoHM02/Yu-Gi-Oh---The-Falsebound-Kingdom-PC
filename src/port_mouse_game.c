@@ -100,7 +100,7 @@ static int card_preview_ctx(void)
 {
     const CardMenu* m = &g_cmenu;
 
-    return (g_sys.cur_scene == SCENE_CARD_MENU_A || g_sys.cur_scene == SCENE_CARD_MENU_B) && m->mode[0] >= 3 && m->mode[0] < 8 && m->unk1451 >= 0x80;
+    return (g_sys.cur_scene == SCENE_CARD_MENU_A || g_sys.cur_scene == SCENE_CARD_MENU_B) && m->mode[0] >= 3 && m->mode[0] < 8 && m->page_fade >= 0x80;
 }
 
 /* The battle camera (battle.c battle_turn_step): in the command menu (phase 5) and the skill list (8) the main stick's Y moves the camera in and out

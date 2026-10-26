@@ -266,7 +266,7 @@ typedef struct TableDef {
         ((T*)p)->member = v;                                                                                           \
     }
 
-BITS_FN(MonsterDef, unk0_hi, unk0_hi)
+BITS_FN(MonsterDef, class_id, class_id)
 BITS_FN(MonsterDef, growth_class, growth_class)
 BITS_FN(MonsterDef, slot_mask, slot_mask)
 BITS_FN(MonsterDef, energy, energy)
@@ -428,19 +428,19 @@ static const PortDataField k_fx_fields[] = {
 static const StructDef k_fx_sd = SD(k_fx_fields);
 
 static const PortDataField k_monster_fields[] = {
-    F_BITS(MonsterDef, "unk0_hi", unk0_hi, 4, NR),
+    F_BITS(MonsterDef, "class_id", class_id, 4, NR),
     F_BITS(MonsterDef, "growth_class", growth_class, 4, RANGE(0, 11)),
     F_BITS(MonsterDef, "slot_mask", slot_mask, 4, NR),
     F_BITS(MonsterDef, "energy", energy, 4, RANGE(0, 12)),
     F_BITS(MonsterDef, "move_kind", move_kind, 4, NR),
     F_BITS(MonsterDef, "speed", speed, 4, RANGE(0, 4)),
     F_SCALAR(K_U8, MonsterDef, "size_class", size_class, NR),
-    F_SCALAR(K_U8, MonsterDef, "unk4", unk4, NR),
-    F_SCALAR(K_U8, MonsterDef, "unk5", unk5, NR),
+    F_SCALAR(K_U8, MonsterDef, "luck", luck, NR),
+    F_SCALAR(K_U8, MonsterDef, "initiative", initiative, NR),
     F_ARRAY(K_U8, MonsterDef, "aff", aff, 1, 3, NR),
     F_SCALAR(K_U8, MonsterDef, "unk9", unk9, NR),
-    F_SCALAR(K_U8, MonsterDef, "unkA", unkA, NR),
-    F_SCALAR(K_U8, MonsterDef, "unkB", unkB, NR),
+    F_SCALAR(K_U8, MonsterDef, "book_order", book_order, NR),
+    F_SCALAR(K_U8, MonsterDef, "alpha_order", alpha_order, NR),
     { .name = "fx_module", .kind = FK_BITS, .bits = 12, .get = get_MonsterDef_fx_module, .set = set_MonsterDef_fx_module, NR, .valid = valid_z_module,
       .valid_what = Z_MODULE_WHAT },
     F_BITS(MonsterDef, "fx_arg", fx_arg, 4, NR),
@@ -564,9 +564,9 @@ static const StructDef k_unit_sd = SD(k_unit_fields);
 
 static const PortDataField k_mission_fields[] = {
     F_SCALAR(K_U8, MissionDef, "stage", stage, RANGE(0, STAGE_DEF_COUNT - 1)),
-    F_SCALAR(K_U8, MissionDef, "deploy_max", unk1, RANGE(0, 10)),
-    F_SCALAR(K_U16, MissionDef, "allowed", unk2, NR),
-    F_SCALAR(K_U16, MissionDef, "required", unk4, NR),
+    F_SCALAR(K_U8, MissionDef, "deploy_max", deploy_max, RANGE(0, 10)),
+    F_SCALAR(K_U16, MissionDef, "allowed", allowed, NR),
+    F_SCALAR(K_U16, MissionDef, "required", required, NR),
     F_STRUCT("enemy", MissionDef, enemy, &k_unit_sd, ARMY_SLOTS, NR),
 };
 static const StructDef k_mission_sd = SD(k_mission_fields);

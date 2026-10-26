@@ -294,7 +294,7 @@ static void test_changed(void)
     check(MON[0].base_atk == 1234 && MON[0].base_hp == 1900 && MON[1].growth_class == 7,
           "doldata: the game's monster table holds the disc's values");
     check(ARENA[0].env[1].light[0].color.r == 0xFF && ARENA[0].env[1].light[0].color.g == 0, "doldata: the arena light is the disc's red");
-    check(mission_defs[0][0].unk1 == 7 && mission_defs[1][0].enemy[0].monster[0].id == 0x2A,
+    check(mission_defs[0][0].deploy_max == 7 && mission_defs[1][0].enemy[0].monster[0].id == 0x2A,
           "doldata: the missions the game reaches through mission_defs are the disc's (unit limit, enemy monster)");
     check(start_units[1][0].monster[0].exp == 42 && debug_duels[0][0].variant == 2, "doldata: the start units and debug duels are the disc's");
     check(EXPT[1] == 77, "doldata: the experience table is the disc's");
@@ -329,16 +329,16 @@ static void test_changed(void)
             port_data_apply_field(&l.v[0]);
         }
         port_data_edits_free(&l);
-        check(ok && mission_defs[0][0].unk1 == 9, "doldata: a data mod can change a mission ([mission.0.0] deploy_max)");
+        check(ok && mission_defs[0][0].deploy_max == 9, "doldata: a data mod can change a mission ([mission.0.0] deploy_max)");
         port_text_set(183, "MOD NAME", NULL, 0);
         port_text_decode(183, (char*)a, sizeof(a), NULL);
         check(strcmp((char*)a, "MOD NAME") == 0, "doldata: order: a text mod wins over the disc's text");
         apply_all();
-        check(MON[0].base_atk == 1234 && mission_defs[0][0].unk1 == 7, "doldata: order: a reset goes back to the disc's values, not the built-in ones");
+        check(MON[0].base_atk == 1234 && mission_defs[0][0].deploy_max == 7, "doldata: order: a reset goes back to the disc's values, not the built-in ones");
     }
     port_doldata_unload();
     apply_all();
-    check(MON[0].base_atk == 3000 && mission_defs[0][0].unk1 != 7 && debug_duels[0][0].variant != 2,
+    check(MON[0].base_atk == 3000 && mission_defs[0][0].deploy_max != 7 && debug_duels[0][0].variant != 2,
           "doldata: without the disc's tables the built-in ones are back");
     free(retail_codes);
     free(retail_n);

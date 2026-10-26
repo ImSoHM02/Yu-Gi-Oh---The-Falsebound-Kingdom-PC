@@ -122,7 +122,7 @@ static void trace_mission_script(int frame)
     static s32 last_mode = -1;
     static s32 last_map_mode = -1;
     static s32 last_phase = -1;
-    const HubScript* c = &lbl_80195F7C;
+    const HubScript* c = &g_hub_script;
     int scene = g_sys.cur_scene;
 
     if (scene != 5 && scene != 6) {

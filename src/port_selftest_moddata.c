@@ -461,19 +461,19 @@ static int table_bad_monster(const MonsterDef* d, const uint8_t* b)
 {
     int bad = 0, k;
 
-    TV(d->unk0_hi == (b[0] >> 4));
+    TV(d->class_id == (b[0] >> 4));
     TV(d->growth_class == (b[0] & 0xF));
     TV(d->slot_mask == (b[1] >> 4));
     TV(d->energy == (b[1] & 0xF));
     TV(d->move_kind == (b[2] >> 4));
     TV(d->speed == (b[2] & 0xF));
     TV(d->size_class == b[3]);
-    TV(d->unk4 == b[4]);
-    TV(d->unk5 == b[5]);
+    TV(d->luck == b[4]);
+    TV(d->initiative == b[5]);
     TV(d->aff[0] == b[6] && d->aff[1] == b[7] && d->aff[2] == b[8]);
     TV(d->unk9 == b[9]);
-    TV(d->unkA == b[10]);
-    TV(d->unkB == b[11]);
+    TV(d->book_order == b[10]);
+    TV(d->alpha_order == b[11]);
     TV(d->fxm.w.fx_module == (be16(b + 0x0C) >> 4));
     TV(d->fxm.w.unkC_lo == (b[0x0D] & 0xF));
     TV(d->fxm.b.fx_arg == (b[0x0D] & 0xF)); /* the byte view of the argument reads the same bits */
@@ -1588,6 +1588,22 @@ static void test_scan_and_merge(void)
     check(geti("monster.5.base_hp") == original_hp, "moddata install: installing nothing (no mods) puts the originals back");
 
     port_mods_scan_free(scan);
+
+    /* the monster members renamed on 2026-10-26 (port/docs/mods.md "Renamed keys"): the new names load, the old ones are unknown */
+    put_file("dr/renamed/data/r.toml", "[monster.7]\nclass_id = 3\nluck = 40\ninitiative = 9\nbook_order = 12\nalpha_order = 13\nunkA = 1\nunk4 = 2\n");
+    snprintf(path, sizeof(path), "%s/dr", g_tmp);
+    scan = port_mods_scan(path);
+    a = find_mod(scan, "renamed");
+    port_mods_scan_get(scan, a, &ui);
+    check(a >= 0 && ui.data_edits == 5 && ui.refused == 2 && has_message(scan, a, 2, "data/r.toml line 7") && has_message(scan, a, 2, "no member \"unkA\"") &&
+              has_message(scan, a, 2, "data/r.toml line 8") && has_message(scan, a, 2, "no member \"unk4\""),
+          "moddata scan: the renamed monster members (class_id, luck, initiative, book_order, alpha_order) load; the old names are refused with file and line");
+    port_mods_scan_free(scan);
+    check(apply_toml("[monster.7]\nluck = 41\ninitiative = 8\nbook_order = 99\n", text, sizeof(text)) == 0 && geti("monster.7.luck") == 41 &&
+              geti("monster.7.initiative") == 8 && geti("monster.7.book_order") == 99,
+          "tables: the renamed monster members write their fields");
+    port_data_tables_reset();
+    port_text_reset();
 }
 
 /* ---- synthetic records and the scan-time validation of model and texture records ---------------------------------------- */

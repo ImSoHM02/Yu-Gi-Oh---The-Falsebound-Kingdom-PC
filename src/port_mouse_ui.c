@@ -327,7 +327,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         r->known = 0; /* the challenge's results and the ranking: A and B turn the pages */
         return;
     }
-    if (m->unk1451 < 0x80 || ui_box_moving(-1) != 0) {
+    if (m->page_fade < 0x80 || ui_box_moving(-1) != 0) {
         r->hold = 1; /* a page is sliding in or the cursor is moving: the game ignores the pad until it stops, a click waits */
     }
     if ((pr = prompt_at(v)) != NULL) {
@@ -341,11 +341,11 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
     }
     if (mode == 4) {
         if (wheel != 0 && apply) {
-            int row = (int)m->unk1449 - wheel;
+            int row = (int)m->grid_top - wheel;
 
             row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (card_menu.h) */
-            if (row != m->unk1449) {
-                m->unk1449 = (u8)row;
+            if (row != m->grid_top) {
+                m->grid_top = (u8)row;
                 cursor_sound();
             }
             wheel = 0; /* taken */
@@ -357,8 +357,8 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         }
         i = hit_index(v, 9, card_sort_icon);
         if (i >= 0) {
-            if (pressed && !r->hold && m->unk1446[0] != (u8)i) {
-                m->unk1446[0] = (u8)i;
+            if (pressed && !r->hold && m->sort_key[0] != (u8)i) {
+                m->sort_key[0] = (u8)i;
                 cmenu_sort_list();
                 cursor_sound();
                 if (trace()) {
@@ -400,7 +400,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         i = hit_index(v, 3, card_trait_row);
         if (i >= 0) {
             if (apply) {
-                select_u8(&m->unk144C, i, "trait row");
+                select_u8(&m->skill_slot, i, "trait row");
             }
             return;
         }
@@ -409,7 +409,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         i = hit_index(v, 3, card_skill_slot);
         if (i >= 0) {
             if (apply) {
-                select_u8(&m->unk144C, i, "skill slot");
+                select_u8(&m->skill_slot, i, "skill slot");
             }
             return;
         }
@@ -419,11 +419,11 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         int scroll = -1;
 
         if (wheel != 0 && apply) {
-            int row = (int)m->unk1449 - wheel;
+            int row = (int)m->grid_top - wheel;
 
             row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (card_menu.h) */
-            if (row != m->unk1449) {
-                m->unk1449 = (u8)row;
+            if (row != m->grid_top) {
+                m->grid_top = (u8)row;
                 cursor_sound();
             }
         }
@@ -440,8 +440,8 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
 
                 f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
                 scroll = (int)(f * (float)CARD_GRID_LAST + 0.5f);
-                if (scroll != m->unk1449) {
-                    m->unk1449 = (u8)scroll;
+                if (scroll != m->grid_top) {
+                    m->grid_top = (u8)scroll;
                 }
             }
             r->suppress = 1;
@@ -450,8 +450,8 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         i = hit_index(v, 12, card_grid_cell);
         if (i >= 0) {
             if (apply) {
-                select_u8(&m->unk144A, i % 3, "grid column");
-                select_u8(&m->unk144B, i / 3, "grid row");
+                select_u8(&m->grid_col, i % 3, "grid column");
+                select_u8(&m->grid_row, i / 3, "grid row");
             }
             return;
         }
@@ -462,11 +462,11 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         const int max = card_max_scroll_skill();
 
         if (wheel != 0 && apply) {
-            int off = (int)m->unk144E - wheel;
+            int off = (int)m->skill_top - wheel;
 
             off = off < 0 ? 0 : (off > max ? max : off);
-            if (off != m->unk144E) {
-                m->unk144E = (u16)off;
+            if (off != m->skill_top) {
+                m->skill_top = (u16)off;
                 cursor_sound();
             }
         }
@@ -482,7 +482,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
                 float f = (sx - 45.0f) / 222.0f;
 
                 f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
-                m->unk144E = (u16)(f * (float)max + 0.5f);
+                m->skill_top = (u16)(f * (float)max + 0.5f);
             }
             r->suppress = 1;
             return;
@@ -490,7 +490,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         i = hit_index(v, 15, card_skill_row);
         if (i >= 0) {
             if (apply) {
-                select_u8(&m->unk1450, i, "skill list row");
+                select_u8(&m->skill_row, i, "skill list row");
             }
             return;
         }
