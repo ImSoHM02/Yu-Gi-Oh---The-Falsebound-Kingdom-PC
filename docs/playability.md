@@ -21,7 +21,7 @@ What plays now, from the title screen with no diagnostic flag:
   own way from Seto's clear-data save ("Story runs, part 2" below; with cheats). The run found that no special attack could be used on
   PC at all (fixed, known-issues.md).
 
-One decomp edit beyond the movie player's `TARGET_PC` line: a match-neutral `sizeof` fix in `unit_800C204C.c` (bug 1).
+One decomp edit beyond the movie player's `TARGET_PC` line: a match-neutral `sizeof` fix in `card_menu.c` (bug 1).
 
 ## Movies
 
@@ -39,12 +39,12 @@ none needed a change of the original code except one pointer line:
 1. **The file's own words are big-endian** (header, component table, component infos, and the size words at the start of every frame):
    converted in place after each read by `thp_convert.c`, called from the loader hook in `dvd_host.c` (`file-conversion.md`, "THP movies").
 2. **The player's thread never ran.** `sdk_os.c` now runs the thread whose entry was registered with `port_os_register_host_thread_entry`
-   (`thp_host.c` registers `fn_800CC614`): resumed threads are run on the main thread, to their next `OSSuspendThread(self)`, which is a
+   (`thp_host.c` registers `movie_thread_main`): resumed threads are run on the main thread, to their next `OSSuspendThread(self)`, which is a
    `longjmp` back to the scheduler. The thread is a loop that restarts at its top after every suspend, so running it from the top at each
    wake is exactly what the console does. Where the scheduler runs: `port_dvd_pump` (once per frame and after each loader request), so the
    whole opening of a movie (header, components, 20 frames prefetched) takes one pump; a callback never runs inside the call that queued
    its request, as on the console. The DVD loader's own thread stays inert (its work is `port_dvd_pump`). A thread entry that spins forever on
-   an error state (`fn_800CC614` loops while `fn_800CC0B4()` returns 0, which it does on the player's error and shutdown states) would hang
+   an error state (`movie_thread_main` loops while `movie_player_step()` returns 0, which it does on the player's error and shutdown states) would hang
    the port as it hangs the console; only a corrupt movie gets there.
 3. **The audio interface.** The player chains its AI callback to AX's and mixes into the buffer AX programmed. `snd_ai.cpp` models the DMA
    (`AIInitDMA` / `AIStartDMA` / `AIRegisterDMACallback`, a tick per AX frame that plays the programmed buffer and then runs the callback),
@@ -53,7 +53,7 @@ none needed a change of the original code except one pointer line:
 4. **`AIGetDMAStartAddr() + 0x80000000`** (a 32-bit physical address that cannot hold a host pointer): two lines of `thp.c` under
    `#ifdef TARGET_PC` call `port_AIGetDMAStartPtr()`, the register's host pointer. This is the task's only edit of a decomp source so far;
    the GameCube text is unchanged (`strip_check.py`: `src/game/thp.c OK`).
-5. **The picture** needed nothing: Aurora's `THPVideoDecode` writes the planes in the GameCube's I8 tile order, `fn_800CB014` draws them with
+5. **The picture** needed nothing: Aurora's `THPVideoDecode` writes the planes in the GameCube's I8 tile order, `movie_draw_frame` draws them with
    its own four-stage YUV to RGB TEV set-up through Aurora's GX, and the result matches ffmpeg's decode (below).
 
 ### Verification
@@ -83,7 +83,7 @@ beside them), `.../trial/` (the trial movie), `.../skip/` (START skip), `.../wid
 
 The game plays exactly one: the title's opening movie (the debug movie viewer, scene 10, shows the same table of one entry). `Movie/fka_trial.thp`
 (a 3,840-frame trial movie, 150 MB) is on the disc but named by nothing in the DOL, and **no event script starts a THP movie** (the
-"movie" scripts of the event script player are dialogue, picture and model cut-scenes, `unit_800CFFBC.h`). The task's "any story movies the
+"movie" scripts of the event script player are dialogue, picture and model cut-scenes, `event.h`). The task's "any story movies the
 event scripts start" is therefore empty.
 
 Dev only: `--movie-file Movie/fka_trial.thp` (or `PORT_MOVIE_FILE`) makes the title open another disc file as its opening movie (`thp_host.c`:
@@ -91,7 +91,7 @@ it replaces the table entry; the path must be on the disc). The trial movie play
 opening movie (max buffer 117,920 bytes), picture 42 to 50 dB against ffmpeg, sound bit for bit. The title stops any movie at frame 880 (its
 own code), so only the first 880 frames of the trial movie were run.
 
-Not run: scene 10 (the debug viewer, which loops a movie and draws it through `fn_800CAF74`'s EFB copy), a movie with mode 0 (no sound
+Not run: scene 10 (the debug viewer, which loops a movie and draws it through `movie_draw`'s EFB copy), a movie with mode 0 (no sound
 driver) through a real run (only `--selftest` can start the player in mode 0, and it uses mode 1), a real sound device for the movie's sound
 (SDL's disk driver only), a movie that fails to open (the thread would spin, above).
 
@@ -142,7 +142,7 @@ results and a fourth begun (day 2; the A-spam player loses monsters). No crash. 
   (`Yu-Gi-Oh!` / `The Falsebound Kingdom`), the banner and icon image (copied from the disc's `icon/card_y.bin`), the header at body offset
   0x4200 (u16 checksum, u16 version 1), the payload at 0x4400: `GameData[0 .. 0x1160)`. `include/game/save.h` has the layout. **PC saves are
   PC-native** (user decision 2026-10-08): the header and the payload are in host (little-endian) byte order, so a GameCube save is not read
-  and a PC save is not a GameCube save. The checksum (XOR of the payload's halfwords with 0x4C6B, `fn_800D40E4`) was recomputed independently
+  and a PC save is not a GameCube save. The checksum (XOR of the payload's halfwords with 0x4C6B, `save_checksum`) was recomputed independently
   from the file (`port/tools/gci_check.py`): it matches.
 * **Round trip**: the second process loads the save of the first (a different address space) and the state is the same: `GameData`'s saved
   part has the same CRC-32 (`gd=79a0939d`, 0x114C bytes: mission, story, gold, roster, army formation), `mission` 1, gold 2,873, and the loaded
@@ -150,7 +150,7 @@ results and a fourth begun (day 2; the A-spam player loses monsters). No crash. 
 * **The 0x14 bytes of host pointers**: the save writes `GAMEDATA_SAVE_FILE_SIZE` = 0x1160 bytes (the payload rounded up to 32), which is 0x14 bytes
   past the pointer-free `GameData` of 0x114C bytes: the start of the player's `ArmySlot[0]`. On x64 its first two fields are host
   pointers (`marshal_def`, `marshal_rec`), so those bytes in the file are addresses of the process that saved (a second save of the same game
-  changed exactly 9 bytes: the checksum and those pointer bytes). The slot is rebuilt by `fn_800A6848` before anything reads it, and the flow
+  changed exactly 9 bytes: the checksum and those pointer bytes). The slot is rebuilt by `army_slot_build` before anything reads it, and the flow
   proves that ASSEMBLE TEAM, the first user, works right after a load of a file whose slot 0 holds another process's pointers. Not changed
   (zeroing them would change the checksum's input, in game code); a reader that wants a clean file can ignore bytes 0x114C to 0x1160 of the payload.
 * **No data and bad data**, each through LOAD GAME from the title: no card folder, and an empty folder, give the game's "no data" message
@@ -190,7 +190,7 @@ How the map scene is played (`MapAI` in story_run.py), all through the game's ow
   fall gets the fastest team (speed class from the state line).
 * **Routes on the terrain grid** (`port/tools/story_path.py`): units walk straight and stop at walls, and a team only leaves a base when the
   point at the base's edge toward its target is free ground (handbook 3.5, "Moving teams"). The tool asks the game for its 90 x 90 terrain
-  grid (`--autoplay` command `TERRAIN`, read through `fn_8001B768`), plans an A* path, and orders each team to the farthest point of it that
+  grid (`--autoplay` command `TERRAIN`, read through `map_terrain_at`), plans an A* path, and orders each team to the farthest point of it that
   it can walk to in a straight line. A unit that has not moved for 600 frames steps aside to a free point nearby (two teams meeting head on
   in a corridor block each other).
 * **Battles**: the plain attack with the target choice of `story_play.battle_play`; **cheats** (cheats.md, through the `CHEAT` line):
@@ -269,9 +269,9 @@ head on), and the clear-data question after the ending (No is the default; No th
 
 | Where | Bug | Fix | Check |
 |---|---|---|---|
-| `src/game/unit_800060C8.c` `fn_80025724` (decomp, `#ifdef TARGET_PC`) | on every return from a battle the map scene stores two bytes per player unit at `g_map_units[i][k]` with the stale `i` = 8 left by the model placement loop: the original's own bug (`mulli r0, r20, 0x1900`), harmless on the console (the bytes land in AXOut's `.bss`), but on PC the same index points 40 and more `MapUnit`s past the array into whatever the linker put there | the two stores are skipped when `i >= 3` (the console keeps the old speed classes too) | `main.dol: OK`, `233 files OK`; the story run returns from 83 battles without a crash |
+| `src/game/map.c` `map_enter` (decomp, `#ifdef TARGET_PC`) | on every return from a battle the map scene stores two bytes per player unit at `g_map_units[i][k]` with the stale `i` = 8 left by the model placement loop: the original's own bug (`mulli r0, r20, 0x1900`), harmless on the console (the bytes land in AXOut's `.bss`), but on PC the same index points 40 and more `MapUnit`s past the array into whatever the linker put there | the two stores are skipped when `i >= 3` (the console keeps the old speed classes too) | `main.dol: OK`, `233 files OK`; the story run returns from 83 battles without a crash |
 
-The decomp side: `fn_80025724` (96% fuzzy) carries the stale index on purpose; the fix only guards it.
+The decomp side: `map_enter` (96% fuzzy) carries the stale index on purpose; the fix only guards it.
 
 ## Story runs, part 2: Seto's and Joey's stories (2026-10-22)
 
@@ -291,11 +291,11 @@ the repository). Build of this task (the battle flag fix below) for every run ma
   the ground (`field_at`, a Dijkstra distance field). A unit that stood still for 300 frames steps aside to a point it can really walk
   to (`escape_point`). The state line gives unit positions to 0.1 and the radii (`urad0=`, `urad1=`).
 * **The battle player** (`BattleAI`, default `--battle smart`; `--battle plain` is the old A on the first target): on each turn of a player
-  monster it asks what the game's own menu builder would enable (`bact=`: `fn_800B804C`, `fn_800B7ED4`, `fn_800B7BFC`, pure queries) and
+  monster it asks what the game's own menu builder would enable (`bact=`: `battle_mon_can_act`, `battle_special_ready`, `battle_usable_skills`, pure queries) and
   the equipped skills (`bsk=`), and takes the first of: revive a beaten ally (a special of kind 4, a card of effect 1), heal an ally at half
   its hit points or less (special kind 2, card effect 0), the damaging special attack, an attack card (categories 5 to 9), the plain attack
   on the enemy with the fewest hit points, guard. A command the game refuses (the phase stays 5) is crossed off for the turn; the target
-  choice takes the game's own mask of valid targets (`bat` field 5). The order is the computer player's own (`fn_800BBF48`).
+  choice takes the game's own mask of valid targets (`bat` field 5). The order is the computer player's own (`battle_ai_choose`).
 * **The economy** (`--economy on`; off by default, see "Without cheats"): a team's hit points carry from battle to battle and
   come back slowly in a base (handbook 3.5, "Garrison upkeep"), so a player builds a healing facility (EQUIPMENT, facility 4) where the
   army is, heals hurt teams there (HEALING, 1 gold a hit point, also for a beaten monster) and sends a badly hurt team back. The tool
@@ -306,7 +306,7 @@ the repository). Build of this task (the battle flag fix below) for every run ma
   hand and it is at 85 percent or more; it comes back at 60 percent.
 * **Joey the game's own way** (`--joey-from <card folder>`): LOAD GAME of a clear-data save of a finished story opens the hero select;
   the Cheats tab's "Offer all three heroes" (`story_offer:1`, only while that screen is up) lists Joey, and the pick runs the further-hero
-  set-up `fn_800A8280` with the save's own story bits (handbook 3.1). Without it, `--jump` starts Joey through the mission select.
+  set-up `game_next_hero_setup` with the save's own story bits (handbook 3.1). Without it, `--jump` starts Joey through the mission select.
 
 ### Results, story 2 (Seto), all 21 missions and the ending
 
@@ -400,7 +400,7 @@ player), and s19 (52,069 frames, 9 battles; the monsters of Seto's teams there h
 
 | Where | Bug | Fix | Check |
 |---|---|---|---|
-| `include/game/battle.h` `BattleMonster` (decomp header, `#ifdef TARGET_PC`) | the four flag bytes (`flags29`, `status_a`, `status_b`, `flags2C`) are written through bit-fields and read as numbers; clang allocates bit-fields from the bottom bit, MWCC from the top, so on PC `fn_800B7ED4` never saw a special attack as unlocked (player and computer player), every monster counted as guarding in two hit/status chances and the attack cards' damage, and the status tints read the wrong bits (known-issues.md) | the bit-fields declared in reverse under `TARGET_PC`, every bit in the console's place | `233 files OK`, `main.dol: OK`; `equiv_check` WARN 115; `behav_check` 0 HIT, 38 SOFT; `port_selftest_battle_bits.c` (19 checks); j08 with 22 special attacks |
+| `include/game/battle_types.h` `BattleMonster` (decomp header, `#ifdef TARGET_PC`) | the four flag bytes (`flags29`, `status_a`, `status_b`, `flags2C`) are written through bit-fields and read as numbers; clang allocates bit-fields from the bottom bit, MWCC from the top, so on PC `battle_special_ready` never saw a special attack as unlocked (player and computer player), every monster counted as guarding in two hit/status chances and the attack cards' damage, and the status tints read the wrong bits (known-issues.md) | the bit-fields declared in reverse under `TARGET_PC`, every bit in the console's place | `233 files OK`, `main.dol: OK`; `equiv_check` WARN 115; `behav_check` 0 HIT, 38 SOFT; `port_selftest_battle_bits.c` (19 checks); j08 with 22 special attacks |
 
 Tool problems fixed on the way (not game bugs): waypoints the game's walk does not reach (S20, above); the base menu keeps the command it
 was left on, so TEAM COMMAND is now chosen explicitly (`open_base_menu`); Joey's first mission without a save.
@@ -430,11 +430,11 @@ frames, otherwise the sane policy (A on windows, battles and popups). Every stat
 ### Bug 1: the Team Make Up status page crashed on a wild pointer (decomp edit, match-neutral)
 
 Symptom: the draw path of the Team Make Up menu (scene 1) read address 0x000005780514032E in `fn_800C21E0` (the monster's marker window) when the cursor was on a monster
-(`unit_view`). Cause: `fn_800C551C` passed `(ArmySlotMonster*)((u8*)&slot + sel * 0x24 + 0x10)`, the GameCube offsets. `ArmySlotMonster` holds two
+(`unit_view`). Cause: `cmenu_draw_formations` passed `(ArmySlotMonster*)((u8*)&slot + sel * 0x24 + 0x10)`, the GameCube offsets. `ArmySlotMonster` holds two
 pointers, so on x64 it is 0x2C bytes and `ArmySlot.monster[]` starts at 0x18: the callee got a pointer off its record and read a pointer out of
-the middle of a monster's stats. The same class of mistake was fixed in region A with `ARMY_MON` and in `unit_80026718.c` with `HudMonView`; this
-call in the card menu unit was missed. Fix, `src/game/unit_800C204C.c:2297`: `sel * sizeof(ArmySlotMonster) + GAME_OFFSETOF(ArmySlot, monster)`
-instead of the literals. It is the same expression on the GameCube (0x24 and 0x10), and **`build/GYFEA4/src/game/unit_800C204C.o` is
+the middle of a monster's stats. The same class of mistake was fixed in region A with `ARMY_MON` and in `hud.c` with `HudMonView`; this
+call in the card menu unit was missed. Fix, `src/game/card_menu.c:2297`: `sel * sizeof(ArmySlotMonster) + GAME_OFFSETOF(ArmySlot, monster)`
+instead of the literals. It is the same expression on the GameCube (0x24 and 0x10), and **`build/GYFEA4/src/game/card_menu.o` is
 byte-identical before and after** (`cmp`; `main.dol: OK`, `233 files OK`, `equiv_check` with the same 5 accepted WARNs in the game units).
 Because the edit is a plain `sizeof`/`offsetof` replacement (user decision 2026-10-08) it has no `TARGET_PC` guard, so `strip_check.py` reports the
 file as different from the reference (the change is outside any `TARGET_PC` block). The other raw `0x24` / `0x10` / `0x80` stride patterns in
@@ -452,7 +452,7 @@ windows).
 
 | # | Where | Bug | Fix |
 |---|---|---|---|
-| 1 | `unit_800C204C.c:2297` (decomp) | the Team Make Up unit view used the GameCube stride and offset of `ArmySlotMonster`: wild pointer on x64 | `sizeof` / `GAME_OFFSETOF`, object code unchanged |
+| 1 | `card_menu.c:2297` (decomp) | the Team Make Up unit view used the GameCube stride and offset of `ArmySlotMonster`: wild pointer on x64 | `sizeof` / `GAME_OFFSETOF`, object code unchanged |
 | 2 | `thp.c` (decomp, `#ifdef TARGET_PC`) | `AIGetDMAStartAddr() + 0x80000000` cannot hold a host pointer | `port_AIGetDMAStartPtr()` |
 | 3 | port: `sdk_os.c`, `dvd_host.c` | the movie player's thread never ran | host thread runner (above) |
 | 4 | port: `snd_ai.cpp` | the AI interface was a stub; the player's DMA callback was never called | the AI model (`audio.md`) |

@@ -27,7 +27,7 @@ internal resolution, MSAA, frame rate, interpolation, VSync, effects, mods, mous
 registers, the stack as `module+offset` (for use with the PDB of that build), **the last 256 lines of Aurora's log and the port's own
 notes** (one line each, with the time since start: an Aurora `FATAL` line that led to an `abort()` is the most useful line of the file),
 then the same stack with symbols and source lines from the PDB next to the executable, and for an access violation the data symbol the
-address falls in (`lbl_800F157C+0x5a1e0` says which table an index ran off).
+address falls in (`text_bank+0x5a1e0` says which table an index ran off).
 
 Not in the report: ordinary console output (`printf` of the port and the game is not kept; a ring for it would need `stdout` redirected through
 a pipe, which every scripted run's log reading depends on, so it was left out). The command line contains the path of the disc image; it is

@@ -12,14 +12,14 @@ payload bytes stay as they are, there are no byte-swap accessors in game code, a
 
 The disc has 179 files (`orig/GYFEA4/files`). The game reads them through four paths: the asynchronous loader
 (`dvd_request_queue` / `dvd_request_queue_simple`, `dvd_file.c`; request categories 0 to 5, `dvd_file.h`), the sound driver's own
-`DVDFastOpen`/`DVDReadAsyncPrio` calls (`src/sound/unit_800E16C0.cpp`), the effect module loader (category 1) and the
+`DVDFastOpen`/`DVDReadAsyncPrio` calls (`src/sound/sd_loader.cpp`), the effect module loader (category 1) and the
 movie reader (category 5). `PORT_TRACE_DVD=1` prints every request of a run.
 
 | Files | Count | Read by | What the game does with the bytes | Class | Status |
 |---|---|---|---|---|---|
-| `y01..y23.lsc`, `s01..s22.lsc`, `j01..j11.lsc` | 56 | `hub_enter` (hub), scene map init `unit_800060C8.c:417-437`, category 4 | `MissionScript` (`map.h`, 0x4130 bytes): u8 header and node records, u16/s16 header fields, 0x400 commands whose arguments are u8 or u16 by opcode; read in place | **typed conversion** | **done here**: `file_convert.c`, `script_layout.c` |
-| `map000_map_000.dat` .. `map025_map_025.dat` | 26 | same, category 4 | terrain: 91 x 91 f32 heights, 90 x 90 u8 terrain ids, 24 zero bytes (0xA120 bytes); `fn_8001B768` indexes it by raw offset | **typed conversion** | **done here**: heights swapped, ids and tail untouched |
-| `MAP000W.DAT` .. `MAP025W.DAT` | 26 | same, category 4 | 103 x `Vec` (309 f32, 1236 bytes, identical in all 26 files); loaded at `fn_8002B86C()`, **read by no decompiled function** | **typed conversion** | **done here** (all words swapped; nothing reads it yet) |
+| `y01..y23.lsc`, `s01..s22.lsc`, `j01..j11.lsc` | 56 | `hub_enter` (hub), scene map init `map.c:417-437`, category 4 | `MissionScript` (`map_types.h`, 0x4130 bytes): u8 header and node records, u16/s16 header fields, 0x400 commands whose arguments are u8 or u16 by opcode; read in place | **typed conversion** | **done here**: `file_convert.c`, `script_layout.c` |
+| `map000_map_000.dat` .. `map025_map_025.dat` | 26 | same, category 4 | terrain: 91 x 91 f32 heights, 90 x 90 u8 terrain ids, 24 zero bytes (0xA120 bytes); `map_terrain_at` indexes it by raw offset | **typed conversion** | **done here**: heights swapped, ids and tail untouched |
+| `MAP000W.DAT` .. `MAP025W.DAT` | 26 | same, category 4 | 103 x `Vec` (309 f32, 1236 bytes, identical in all 26 files); loaded at `map_get_world_file()`, **read by no decompiled function** | **typed conversion** | **done here** (all words swapped; nothing reads it yet) |
 | `icon/card_y.bin`, `card_s.bin`, `card_j.bin` | 3 | `save.c:258-262`, category 4 | 16,384 bytes of memory-card banner and icon pixels (RGB5A3), copied into the save image and written to the card | byte data | none needed (the card stores them big-endian) |
 | `texture/*.MRG` | 7 | `asset_path.c`, category 3 | TPL files: three small structs relocated in place, texels and palettes | converted (descriptor-driven) | done: `tpl-textures.md` |
 | `Model/MONSTER.MRG`, `SCENE.MRG`, `BATTLEnn.MRG` (20), `LOCALnn.MRG` (30) | 52 | `model.c`, category 0 | HSD archives: object graph relocated by `HSD_ArchiveParse`, display lists and vertex arrays stay for the GPU | converted (descriptor-driven) | done: `model-archives.md` |
@@ -31,7 +31,7 @@ movie reader (category 5). `PORT_TRACE_DVD=1` prints every request of a run.
 
 DOL-resident data (not files): the text bank and the event script tables are extracted from the user's `main.dol` at
 build time with a typed byte swap (`tools/dol_data.toml`, `link-bringup.md`). The event script player
-(`unit_800CFFBC.c`) assembles every multi-byte operand from single bytes (`EVT_U16`, `EVT_S16`: `(p[i] << 8) | p[i + 1]`),
+(`event.c`) assembles every multi-byte operand from single bytes (`EVT_U16`, `EVT_S16`: `(p[i] << 8) | p[i + 1]`),
 so it is endian-safe and its byte-code array stays `u8`. Region A's `.data` tables are defined in C (host order).
 
 ## The hook (`dvd_host.c`, no decomp edit)
@@ -54,7 +54,7 @@ conversion needs (0x4130, 0xA120, 1236 bytes: the mod loader refuses other sizes
 
 ## Mission scripts
 
-Layout (`include/game/map.h`, `MissionScript`): `ScriptHeader` (17 bytes), eight `ScriptNode` (0x11 bytes), three
+Layout (`include/game/map_types.h`, `MissionScript`): `ScriptHeader` (17 bytes), eight `ScriptNode` (0x11 bytes), three
 reward bytes, `win_msg[3]` and `lose_msg[3]` (u16 message ids, 0xFFFF = none), sixteen `ScriptPlacement` (8 bytes, s16 `x`,
 `z` at +4 and +6), two u16 entry points at 0x128 and 0x12A (the hub reads them as `*(u16*)&pad128[0]` and `[2]`, the map
 scene as `start_cmd`; 0xFFF0 and 0 mean "no entry" in the last script of each story), then 0x400 commands of 16 bytes
@@ -68,8 +68,8 @@ the unused tail of most commands) and stays as it is. That is 397 values for `y0
 **The table** (`script_layout.c`, 49 rows, 161 fields) lists, per opcode, the offset and width of every argument the
 interpreters read, and what the interpreter does with the value (`SEM_MSG`, `SEM_JUMP`, `SEM_BRANCH`, `SEM_FLAG`,
 `SEM_SIDE`, `SEM_UNIT`, `SEM_NODE`; only the self test uses it). Provenance: it is the set of reads of every `case` of
-the two interpreters, the map scene's `fn_8002066C` (`unit_800060C8.c`; arguments through `CB_066c(o)` byte, `CW_066c(o)`
-u16, `CS_066c(o)` s16 at command offset `o`) and the hub's `hub_script_step` (`unit_8002D674.c`; `arg.b[i]`, `arg.w[i]`). The
+the two interpreters, the map scene's `map_script_step` (`map.c`; arguments through `CB_066c(o)` byte, `CW_066c(o)`
+u16, `CS_066c(o)` s16 at command offset `o`) and the hub's `hub_script_step` (`hub.c`; `arg.b[i]`, `arg.w[i]`). The
 two never read an offset with different widths (the checker enforces it, and that no two fields of an opcode overlap), and the
 hub's reads are a subset of the map scene's for the opcodes they share (12, 13, 14, 22, 25, 27, 28, 35, 36, 40, 43, 64); 37 and 38
 (location icons) exist only in the hub. Opcodes 15, 16, 17, 30, 31 read
@@ -92,7 +92,7 @@ Two shapes the table has to know:
 through the game's own loader (so the hook is what runs), compared against a raw read of the same file through Aurora,
 and checked against what the interpreters rely on: 57,243 commands, 51 distinct opcodes seen, 8,417 command fields and 2,240
 header values; every message id (`win_msg`, `lose_msg`, opcode 22) is 0xFFFF or below 4,791 (the size of the text table
-`lbl_800ECAA0`); every jump and branch target (opcode 27, and the 19 branch opcodes 32 to 34 and 48 to 63) is 0, 0xFFFF
+`text_msg_index`); every jump and branch target (opcode 27, and the 19 branch opcodes 32 to 34 and 48 to 63) is 0, 0xFFFF
 (return, branches only) or the file offset of a real command that is not the second record of opcode 41; every unit, base and flag index
 is in range (`g_map_units[side][unit]`, `g_map_units[2][node]`, the 16 flags); every command has kind 0, 0x4C or 0xFF
 and an opcode with a table row (or one of the argument-less ones); both entry points are a command, 0 or 0xFFF0;
@@ -107,23 +107,23 @@ tail bytes and opcode 41's second record are untouched, and the wrong-size refus
 
 Not pinned down: nothing in the 49 rows was a guess, but the **meaning** of some bytes is not worked out
 (opcode 12's two u16 combine as `w4 + w2 * 10000`, opcode 22's `w6`, the unread bytes 8 to 13 of opcode 24, the whole of the
-node records beyond the fields `fn_8001AAF0` copies). They are converted or left correctly because the widths are known; the meaning is for
+node records beyond the fields `map_build_bases` copies). They are converted or left correctly because the widths are known; the meaning is for
 the decomp's names. One row of the table is used by no script of the disc, opcode 20 (damage an army slot by a percentage); its
 row comes from the interpreters alone (the self test prints the unused rows).
 
 ## Terrain and world map files
 
-`mapNNN_map_NNN.dat` (0xA120 bytes): `f32 height[91][91]` (0x8164 bytes, row stride 0x16C: `fn_8001B768` reads
+`mapNNN_map_NNN.dat` (0xA120 bytes): `f32 height[91][91]` (0x8164 bytes, row stride 0x16C: `map_terrain_at` reads
 `g[gz + 1][gx]` through a `f32 (*)[91]` cast of the buffer), `u8 id[90][90]` at +0x8164 (0x1FA4 bytes, terrain id of each
 32-unit cell), 24 zero bytes. The 8,281 heights are swapped; the ids and the tail are bytes. Over the 26 files the heights lie in
 -56.94 to 402.56 (map 25 is a flat dummy of zeros), every one finite and equal to the raw big-endian value. The three buffers (terrain at `+0x148000`, the world map file behind it
 at `+0x152120`, the script at `+0x152720`) lie in the arena range that `effect_module.h` gives to the effect work areas
 (`+0x148000 + j * 0x8000`). That overlap is the original's: a battle's effects overwrite them, which is why the map scene
-reloads all three files when it is entered again in engagement mode (`fn_80025724`, `mode == 9`). Every reload goes through
+reloads all three files when it is entered again in engagement mode (`map_enter`, `mode == 9`). Every reload goes through
 the hook again, so the converted copy is never stale; with the effect modules stubbed nothing overwrites them in the first place.
 
 `mapNNNW.dat` (1236 bytes): 103 `Vec`s of `f32` (every word is a float; the 26 files are byte-identical). Nothing in the
-decompiled code reads the buffer `fn_8002B86C()` returns (the loads in `hub_enter` and the map scene init are the only
+decompiled code reads the buffer `map_get_world_file()` returns (the loads in `hub_enter` and the map scene init are the only
 users), so this is converted on the strength of its contents (every word is a plausible coordinate); a REL effect module may be
 the reader.
 
@@ -154,10 +154,10 @@ Checked in `--selftest` (`port_selftest_thp.c`): the four header reads through t
 (every field, the `f32`), six frames' words, the component bytes untouched, and the refusal of a read before the header or of another file.
 The player itself runs on the real opening movie (next section of `audio.md`, "THP"): 1,024 frames, 640 x 480, 32,000 Hz stereo ADPCM.
 
-Which movies the game plays: the title scene's opening movie (`Movie/fka_opmv.thp`, table `lbl_8018CCB0` of `thp.c`, one entry) and the
+Which movies the game plays: the title scene's opening movie (`Movie/fka_opmv.thp`, table `movie_names` of `thp.c`, one entry) and the
 debug movie viewer (scene 10, same table). **`fka_trial.thp` (150 MB, 3,840 frames) is referenced by nothing in the DOL** (the string table
 has the one name) and no event script starts a THP movie: the event script player's "movie" scripts (opcode 12 of the mission scripts, ids
-`category * 10000 + number`) are its own cut-scenes of dialogue windows, pictures and models, not THP files (`unit_800CFFBC.h`). The trial
+`category * 10000 + number`) are its own cut-scenes of dialogue windows, pictures and models, not THP files (`event.h`). The trial
 movie is playable for testing: `--movie-file Movie/fka_trial.thp` (or `PORT_MOVIE_FILE`) makes the title open it where it opens the opening
 movie (`thp_host.c`, `playability.md`).
 
@@ -227,9 +227,9 @@ Next blockers (none needs the scripts again):
    rendering problem of the 3D pass (lighting, colour, or state the ground model needs), the same family as the known dark or tinted 3D
    models (`model-archives.md`, "Not verified"). Not investigated here.
 2. **Sending a team out and the first engagement: solved (2026-10-08, `team-departure-notes.md`).** The team never left because the
-   scripted input never closed the base menu (the game's own `fn_80019638` refuses to send a unit out while the base menu is in
+   scripted input never closed the base menu (the game's own `map_unit_leave_base` refuses to send a unit out while the base menu is in
    phase 0xA or 0xB; the order itself is accepted), and once it did, the battle stalled because the battle command menu table of
-   `effect.c` was a zero placeholder (fixed on the decomp side). `python port/tools/story_input.py --battle 30000` now plays the first
+   `battle.c` was a zero placeholder (fixed on the decomp side). `python port/tools/story_input.py --battle 30000` now plays the first
    team to the enemy castle, through the wolf event, the engagement (mode 9, scene 3 pushed over the map scene), a whole battle, the
    results, and back into the map scene (the three map files reload through the hook): the push, the pop and the re-entry are exercised.
 3. **THP movies: done (2026-10-09)**, see "THP movies" above. The first mission's opcode 12 is not a THP movie (an event script).
@@ -238,17 +238,17 @@ Next blockers (none needs the scripts again):
 
 ## Decomp-side findings (none edited; for decomp workers)
 
-1. `include/game/map.h`, `MissionScript`: `u8 pad128[2]` is read as a u16 by the hub (`unit_8002D674.c:511-512`:
+1. `include/game/map_types.h`, `MissionScript`: `u8 pad128[2]` is read as a u16 by the hub (`hub.c:511-512`:
    `*(u16*)&script->pad128[0]` and `*(u16*)&script->pad128[2]`; the second index is past the array and is `start_cmd`). Both are command
    offsets (entry A and B); the last script of each story has 0xFFF0 and 0. A `u16 entry_a` member in front of `start_cmd` would say so.
    `pad12C[4]` holds `00 00 00 5A` in every script and nothing reads it.
-2. No struct types the terrain and world map files: `fn_8001B768` (`unit_800060C8.c`) reads them through `u8*` and an `f32 (*)[91]` cast.
+2. No struct types the terrain and world map files: `map_terrain_at` (`map.c`) reads them through `u8*` and an `f32 (*)[91]` cast.
    A `MapTerrainFile { f32 height[91][91]; u8 id[90][90]; u8 pad[24]; }` (0xA120 bytes, pointer-free) and a `MapWorldFile { Vec p[103]; }`
-   in `map.h` would let `file_convert.c` use them. They were not added here: a header edit means a full decomp rebuild and objdiff
+   in `map_types.h` would let `file_convert.c` use them. They were not added here: a header edit means a full decomp rebuild and objdiff
    comparison for a layout that the files fix anyway.
-3. `HubScript` (`unit_8002D674.h`) and `MapScriptCtx` (`map.h`) are two views of one object; their `cmd` pointers put `flag` at 0x20 on x64
+3. `HubScript` (`hub.h`) and `MapScriptCtx` (`map_types.h`) are two views of one object; their `cmd` pointers put `flag` at 0x20 on x64
    (0x1C on the console) in both, so the two views still agree. A raw offset into the context would not (none found).
-4. `ScriptCmd` (`map.h`) and `HubCmd` (`unit_8002D674.h`) describe the same record and only `HubCmd` has the `u16` view the interpreters use.
+4. `ScriptCmd` (`map_types.h`) and `HubCmd` (`hub.h`) describe the same record and only `HubCmd` has the `u16` view the interpreters use.
    The opcode table in `script_layout.c` could become the shared description.
 5. Opcode 41 reads five bytes of the following record through `CB_066c(0x10)` to `(0x14)` (an `arg.b[]` index past the array): a struct for the
    two-record command would say what the second record is. The interpreter also *writes* `CB_066c(7) = 0xBB` and friends into the loaded script.

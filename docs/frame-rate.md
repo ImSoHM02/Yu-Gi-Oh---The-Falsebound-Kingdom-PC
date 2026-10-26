@@ -241,7 +241,7 @@ pose, which is exactly the live 30 Hz frame N, so anything that is not interpola
 
 So both symptoms need frame generation with interpolation on, at any aspect, resolution or MSAA setting: they are one bug.
 
-**Cause.** The shadow is a render-to-texture: `fn_800A2C40` (`light.c`) fits a shadow camera (orthographic for the sun, `HSD_ShadowSetViewingRect`: its rectangle covers the monsters' bounding spheres plus 16 units) to the monsters of the
+**Cause.** The shadow is a render-to-texture: `light_shadow_prepass` (`light.c`) fits a shadow camera (orthographic for the sun, `HSD_ShadowSetViewingRect`: its rectangle covers the monsters' bounding spheres plus 16 units) to the monsters of the
 tick, renders them into a 512x512 pass (`HSD_ShadowStartRender`) and copies the picture into the shadow texture; `HSD_ShadowEndRender` then computes `tobj->mtx` = projection x view of the shadow camera, and for every receiver material
 `tobj.c` (`TObjSetupMtx`, `TEX_COORD_SHADOW`) loads `T = tobj->mtx x inverse(view of the current camera)` as a post-transform texture matrix (`GXLoadTexMtxImm`, XF 0x500..), so that the receiver's view-space position gives the shadow map's texture coordinates.
 Frame generation interpolated every position, normal and projection matrix of the stream, the shadow pass included (the casters' model-view matrices and the shadow camera's projection), but `T` is in the texture matrix range
@@ -274,7 +274,7 @@ snapping again at the next tick (**jitter**: 30 Hz steps of the shadow against t
 | `--selftest` | 854 pass, 0 fail with default settings, 856 with a copy of the user's ini (845 plus the 11 new checks: a noted matrix is found and an unnoted UV matrix is not, pairing, alpha 0 / 0.5 / 1 and restoring the stream, receivers that share a matrix, a mesh without a partner, unchanged, a 40 percent scale jump, an out-of-range value, two shadows, no previous shadow) |
 | Counters (battle demo, seeds 17, 1 and 28, 3,150 ticks each, 9,360 ticks that were walked, K = 1, `PORT_FRAMEGEN_TRACE`) | identical before and after: 24,827,164 matrix writes, 24,774,342 paired, 20,213,653 moving, **1,842 refused as jumps**, **0 walk failures**, 0 cuts, 6 ticks not interpolated; new: 25,766 shadow matrix writes, 25,740 paired, 25,688 moving |
 
-**What is left.** Everything that is not a matrix write is still drawn at the tick's value: the game's soft-shadow blur quads (built from immediate vertices in shadow-view space, so they would sit at the tick's end; the demo and the battles run with 0 blur passes, `fn_800A363C(0)` in `unit_8009C110.c`),
+**What is left.** Everything that is not a matrix write is still drawn at the tick's value: the game's soft-shadow blur quads (built from immediate vertices in shadow-view space, so they would sit at the tick's end; the demo and the battles run with 0 blur passes, `light_set_shadow_blur_passes(0)` in `unit_8009C110.c`),
 effects' own geometry, and the HUD. Long thin shadows in some arenas (arena 1 by day: a low sun, the shadow camera looks along the light, a pole's shadow runs 10 times its height) are what the game draws at 30 Hz too; they were **not compared with Dolphin** (the references have the rock and beach arenas by day only: `lighting.md`). Comparisons at 4x resolution with MSAA 8x are visual only:
 two runs of that configuration of the same build are not frame-identical (a monster's pose differs in places, so the alpha-0 comparison of the table cannot be made there: 4x alone and MSAA 8x alone are deterministic; not investigated).
 

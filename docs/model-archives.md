@@ -73,7 +73,7 @@ in all 601 files and the game only reads the first two, but the type now says wh
 and two small structs in a header; the decomp build is unchanged (all 2,813 per-function `fuzzy_match_percent` values
 identical to the values before the edit, compared from `build/GYFEA4/report.json`; `rm -f build/GYFEA4/ok; python
 configure.py && ninja` prints `build/GYFEA4/main.dol: OK`; `tools/equiv_check.py --no-detail` keeps exactly the five
-accepted WARNs `fn_80018318`, `fn_800C159C`, `fn_800C13C4`, `fn_800BF650`, `fn_800BA01C`).
+accepted WARNs `map_units_move`, `battle_build_arena`, `battle_setup_models`, `battle_update`, `battle_result`).
 
 Regression oracle for the converter: `archive_test --all --scan-models --no-stock --check-extents --tpl` prints the same
 digests after the `dat_trim` and chunk-size changes (MONSTER 0x38BEE48B2C21F203, scene containers 0x597664ACA9C7BDAE,
@@ -149,12 +149,12 @@ same place.
 
 1. **Mission scripts and map data are big-endian files the game reads raw** (design decision, a subsystem; **done 2026-10-08:
    converted at load, `file-conversion.md`**). The story path
-   loads `map000_map_000.dat`, `map000W.dat` and `y01.lsc` through the plain file loader (`unit_8002D674.c:145-154`, `HubCmd`
+   loads `map000_map_000.dat`, `map000W.dat` and `y01.lsc` through the plain file loader (`hub.c:145-154`, `HubCmd`
    records of 0x10 bytes: `u8 id, u8 op, union { u16 w[7]; u8 b[14]; } arg`), and the hub scene's script step shows its
    first message with `arg.w[0]` = 0x470A instead of 0x0A47: the text id is read byte-swapped and
-   `fn_800911B8` indexes `lbl_800ECAA0` far past its 4,791 entries (crash at `text.c:149`, after the world map). The
+   `text_get_message` indexes `text_msg_index` far past its 4,791 entries (crash at `text.c:149`, after the world map). The
    union's fields are bytes or halfwords depending on the opcode, so a swap needs a per-opcode layout table (or the
-   interpreters' own reads wrapped); the same format feeds the map scene (`unit_800060C8.c`). This also covers the map
+   interpreters' own reads wrapped); the same format feeds the map scene (`map.c`). This also covers the map
    files themselves and the other big-endian files the original read in place.
 2. Decomp-side issues below (all small, all found by running).
 3. Not reached: THP movies (`movie player 0`, the title falls back to the battle demo by itself), the memory card writes,
@@ -173,18 +173,18 @@ same place.
    frame otherwise). Worked around in `gxstate_host.c`.
 3. **The 64-bit vertex program is split into two words in overlay structs.** `GfxPrim.vtx_prog` is a `u64`; the overlay
    structs that hand-built prims use declare it as `u32 unk8; u32 unkC;` (console order, high word first):
-   `DrawQuad` (`gxstate.h`), the six `Hud*` structs of `unit_80026718.h`, `text.h:50-51`, `unit_800CCF1C.h:116-117`, the two
-   local structs of `light.c` (lines 29, 45-46), and `q.unkC = 0x9B9B9B9B` in `unit_800060C8.c:6152`. On a little-endian host
+   `DrawQuad` (`gxstate.h`), the six `Hud*` structs of `hud.h`, `text.h:50-51`, `title.h:116-117`, the two
+   local structs of `light.c` (lines 29, 45-46), and `q.unkC = 0x9B9B9B9B` in `map.c:6152`. On a little-endian host
    the halves are swapped, so the program is 0 in its low nibble and draws no vertex. Only prim types 0 to 6 read it
-   (the rectangle, type 7, does not): found with the trail effect (`fn_8002A048`, type 2, flags 0x802). `math_prim_to_view`
+   (the rectangle, type 7, does not): found with the trail effect (`hud_draw_trail`, type 2, flags 0x802). `math_prim_to_view`
    (`math.c`) reads the same program to find the vertex slots and returns 0 for such a prim, so it is not sent either.
    Fix: put the two members in host order under `TARGET_PC` (or declare a `u64`); the guard in `gxstate_host.c` then never fires.
-4. **`unit_800CFFBC.c`, `fn_800D34AC`**: `game_memset(g, 0, 0x1D4)` clears the console size of `EvtState`. On x64 the struct
+4. **`event.c`, `evt_start`**: `game_memset(g, 0, 0x1D4)` clears the console size of `EvtState`. On x64 the struct
    is 0x1F8 bytes (`ret[4]`, `pc`, `mark`, `arena` are pointers) and the clear covers offsets 0 to 0x1D3, so `no_shadow`
    (host offset 0x1D4, "the shadow pre-pass is skipped while set") keeps its value from the previous script, as does
    `mark` (never read). Use `sizeof(EvtState)` minus the trailing members that are assigned right after, or a type
    that has the same size on both. Other literal-size clears to audit for structs with pointers:
-   `game_memset(..., 0x...)` in `card_data.c`, `effect.c` (2), `fog.c`, `model.c`, `unit_8009C110.c`, `unit_800A2BA8.c`.
+   `game_memset(..., 0x...)` in `card_data.c`, `battle.c` (2), `fog.c`, `model.c`, `unit_8009C110.c`, `unit_800A2BA8.c`.
 5. Mission scripts, map files and the other big-endian data files (above, "Where it stops" 1).
 
 ## Shape animations (2026-10-09: the battle demo's "flickering floor")
@@ -238,7 +238,7 @@ any archive that has them, so the first run through a scene that uses one shows 
 ## The game's IK and constraints on PC (2026-10-17)
 
 `port/src/port_selftest_ik.c` (part of `--selftest`) loads Dark Magician (MONSTER.MRG member 24) through `model_load`, plays
-every animation set one frame at a time the way a battle does (`model_select_anim`, `fn_800982DC`, `fn_80098130`) and sets the joint
+every animation set one frame at a time the way a battle does (`model_select_anim`, `model_set_anim_rate`, `model_jobj_anim_all`) and sets the joint
 matrices up in `HSD_JObjDispAll`'s order. It checks that the six constrained IK targets land on their goals in every frame, that
 the staff (joint 88) stays in the hand in sets 0 and 2-4, and that in set 1 (which throws the staff along the hidden joint 144,
 `docs/game-engine.md` 2.2) joint 144 meets the hand's grip at both hand-overs (frames 0 and 107, within 0.002): that only holds

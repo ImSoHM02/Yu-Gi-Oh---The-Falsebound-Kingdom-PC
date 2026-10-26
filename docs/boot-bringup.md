@@ -102,13 +102,13 @@ Decomp source changed on 2026-10-08 for the model archives: `include/game/model.
 unread members `lights` and `fog` and the two small structs behind them (annotations and members, no code; `model-archives.md`).
 Earlier: `include/game/gxstate.h` and `src/game/gxstate.c`, guarded by `#ifdef TARGET_PC` only (user
 decision 2026-10-07, see `prim-handles.md`); on 2026-10-08 the same guard went around the 28 `hdr.next = NULL` stores in
-six other units and the one texture pointer store in `unit_800CCF1C.c`, and `-Wno-int-conversion` was dropped from the
+six other units and the one texture pointer store in `title.c`, and `-Wno-int-conversion` was dropped from the
 build (`prim-handles.md`, "Int-conversion audit").
 
 ## Where it stops (in the order met)
 
 1. **The prim buffer (`gxstate.c`): done** (`prim-handles.md`), including the one texture pointer stored straight into
-   a layer slot (`unit_800CCF1C.c:1331`, fixed 2026-10-08).
+   a layer slot (`title.c:1331`, fixed 2026-10-08).
 2. **Texture palettes (`Texture/*.MRG`) and the font: done** (`tpl-textures.md`, 2026-10-08). `tpl_unpack` could not
    relocate a TPL on the host (32-bit slots, big-endian magic), so every `SYSTEM.MRG` load failed and the font lookup
    read garbage at `text.c:320`. The files and the DOL's font table are now rebuilt in host layout at load.

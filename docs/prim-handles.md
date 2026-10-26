@@ -30,7 +30,7 @@ size because the embedded types do. `port/src/port_layout_check.c` re-enables th
 records at compile time (the prelude switches the decomp's own asserts off on 64-bit).
 
 Why offsets for links: every prim that is ever linked lies in the 0xC0000-byte buffer or is a bucket of the table
-after it (`fn_800A0958` links the list header that `fn_800A0A24` reserved in the buffer; `gfx_submit_at` links the
+after it (`gfx_group_end` links the list header that `gfx_group_begin` reserved in the buffer; `gfx_submit_at` links the
 copy it just made). `gfx_link_encode` panics (`OSPanic`) for anything outside a 4 GB window of the arena.
 
 Why a per-frame table for textures: texture objects are host-layout structures that the port will create at load
@@ -51,7 +51,7 @@ rewind (pause and disc error screens). 256 entries; overflow panics. The EFB cop
 | Function | Change |
 |---|---|
 | `prim_set_tex`, `prim_set_tex_keep_mode` | store `gfx_tex_ref(tex)` as a `u32` in the slot |
-| `fn_800A08A0` | list header: link through `u32` bucket slots, `gfx_link_encode(prim)` |
+| `gfx_group_end_at` | list header: link through `u32` bucket slots, `gfx_link_encode(prim)` |
 | `gfx_submit_at` | same for the copied prim; for type 8/9 copy `sizeof(GfxCmd)` and store that size in the copy's tag (the list walk of `gfx_replay_node` steps by the stored tag) |
 | `gfx_draw_prim` | texture slots read with `gfx_tex_deref`; an unresolved handle skips the prim (log) instead of dereferencing NULL |
 | `gfx_replay_ot` | table walk on handles, ends at `GFX_LINK_END` |
@@ -76,13 +76,13 @@ other flags) before the edits: 29 sites, all of them in a prim link or texture s
 
 | Unit | Sites | What is stored | Class | Fix |
 |---|---|---|---|---|
-| `gxstate.c` | 9 (`w.q.hdr.next` and `q.hdr.next` in the three rectangle builders, four `cmd.hdr.next`, `empty->next` in `fn_800A08A0`, `p->next` in `fn_800A09B0`) | `NULL` into a `GfxLink` | harmless (0 is `GFX_LINK_NULL`) | guarded `= GFX_LINK_NULL` |
-| `effect.c` | 6 (`prim.hdr.next`) | `NULL` | harmless | same |
+| `gxstate.c` | 9 (`w.q.hdr.next` and `q.hdr.next` in the three rectangle builders, four `cmd.hdr.next`, `empty->next` in `gfx_group_end_at`, `p->next` in `gfx_group_begin_at`) | `NULL` into a `GfxLink` | harmless (0 is `GFX_LINK_NULL`) | guarded `= GFX_LINK_NULL` |
+| `battle.c` | 6 (`prim.hdr.next`) | `NULL` | harmless | same |
 | `model.c` | 2 | `NULL` | harmless | same |
 | `unit_8009C110.c` | 4 | `NULL` | harmless | same |
-| `unit_800A9AB8.c` | 3 | `NULL` | harmless | same |
-| `unit_800C204C.c` | 4 | `NULL` | harmless | same |
-| `unit_800CCF1C.c:1331` | 1 | `q.layer.tex = (GameTexBuf*) tex2;`, a `TplDescriptor*` into the 32-bit layer slot | **bug**: stored the truncated pointer, which `gfx_tex_deref` did not know, so the layered title prims were skipped with a log line | guarded `q.layer.tex = gfx_tex_ref(tex2);` |
+| `ui.c` | 3 | `NULL` | harmless | same |
+| `card_menu.c` | 4 | `NULL` | harmless | same |
+| `title.c:1331` | 1 | `q.layer.tex = (GameTexBuf*) tex2;`, a `TplDescriptor*` into the 32-bit layer slot | **bug**: stored the truncated pointer, which `gfx_tex_deref` did not know, so the layered title prims were skipped with a log line | guarded `q.layer.tex = gfx_tex_ref(tex2);` |
 
 So there was exactly one pointer store, the one already known, and 28 NULL stores. Every site now has the form
 

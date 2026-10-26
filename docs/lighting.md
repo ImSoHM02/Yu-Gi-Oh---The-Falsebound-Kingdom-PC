@@ -41,8 +41,8 @@ followed by `GXSetChanMatColor chan 2 00 00 00 00` in front of every draw.
 
 `ArenaDef[20]` (`.rodata 0x8015B230`, 0x990 bytes each) and the stage table (`0x80167170`, 0x7A0 bytes per record) had no
 recovered layout (the heading below describes the state before the fix), so `src/game/card_tables.c` defines them as `const u32 name[]` holding the console's big-endian words
-as numbers. The game reads them through overlay structs (`ModelPlacement`, `ArenaEnv`/`ArenaLight` in effect.c,
-`StageRec` in unit_800060C8.c, `ArenaDef` in model.h): u8, u16, s16, u32 and f32 members at their byte offsets. On a
+as numbers. The game reads them through overlay structs (`ModelPlacement`, `ArenaEnv`/`ArenaLight` in battle.c,
+`StageRec` in map.c, `ArenaDef` in model.h): u8, u16, s16, u32 and f32 members at their byte offsets. On a
 little-endian host the bytes of every word are reversed, so:
 
 * every `ModelPlacement.flags_e/flags_f` (visibility, render flags) read the wrong byte, and the arena scenery and the
@@ -54,17 +54,17 @@ little-endian host the bytes of every word are reversed, so:
 Fix (decomp side, replaces the first port-side workaround of `static_tables.c` and `card_data_host.c`, now deleted): the
 tables are typed C data. `include/game/scene_def.h` has the layouts (`ModelPlacement` with `u32 joint_mask[3]`,
 `SceneLight` 0x38, `SceneEnv` 0x1D0, `StageDef` 0x7A0, `ArenaDef` 0x990, `BlankStageDef` 0x750 and `StageTable`), and
-`src/game/card_tables.c` defines `ArenaDef lbl_8015B230[20]` and `StageTable lbl_80167170` with initialisers generated
+`src/game/card_tables.c` defines `ArenaDef arena_defs[20]` and `StageTable stage_table` with initialisers generated
 from the original bytes, so the host's own compiler lays the fields out in its byte order and `main.dol` is
-byte-identical (`data_check.py` clean). `effect.c`, `unit_800060C8.c`, `unit_8009C110.c` and `model.c` read them through
-the same types (the private `ArenaEnv`/`StageRec_b0b4` overlays are gone); `fn_800A592C` and `fn_800A5900` return
+byte-identical (`data_check.py` clean). `battle.c`, `map.c`, `unit_8009C110.c` and `model.c` read them through
+the same types (the private `ArenaEnv`/`StageRec_b0b4` overlays are gone); `arena_def_get` and `stage_def_get` return
 `const ArenaDef*` and `const StageDef*`. The light descriptions keep their six words as `u32 desc[6]` (the three light
 description types overlap, and C89 initialisers cannot select a union member); the readers cast the address as before.
 
 What the stage table holds: 27 stage records (27 * 0x7A0 bytes, ids 0 to 26, model ids 5000 + 100 * id + n) and, up to the
 monster table, 5,616 bytes (0x15F0) that are three identical records of 0x750 bytes: 20 placements of 0x18 bytes
 (`MODEL_ID_NONE`, flags 7, -1, -1) and three empty environments. They are the same shape as a stage with a shorter
-placement, nothing reads them, and `fn_800A5900`'s bound of 30 is loose (ids 27 to 29 land inside this block at offsets
+placement, nothing reads them, and `stage_def_get`'s bound of 30 is loose (ids 27 to 29 land inside this block at offsets
 that are not record starts). The block is part of the table's single object (the linker drops an unreferenced separate
 object, which an experiment showed), so the table is one `StageTable`.
 
@@ -102,9 +102,9 @@ about 7094 to 7900, again at about 9100 for "Is it an ambush?!"), one build drew
 buildings flat brown, and another build of the same sources drew them lit but too dark. Which one a build showed depended on
 code and data layout; an unused function flipped it.
 
-Cause: the event script player draws its models between a camera push and pop (`fn_800D176C` in `unit_800CFFBC.c`, every frame
+Cause: the event script player draws its models between a camera push and pop (`evt_draw_3d` in `event.c`, every frame
 while an event runs): `cam_push` (camera.c) saves the eight light slots, the event replaces the light set (slot 3 and up),
-and `cam_pop` restores each slot with `fn_800A3BB0(i, &save->lights[i])`, which reads the record as a `GameLight*`. The
+and `cam_pop` restores each slot with `light_restore(i, &save->lights[i])`, which reads the record as a `GameLight*`. The
 record type `CamLightSave` (`include/game/camera.h`) was `u8 data[0x5C]; u8 type; u8 pad[3]`, the console's 0x60 bytes. On
 64-bit `GameLight` holds pointers (`HSD_LightDesc`, two `HSD_WObjDesc`) and is 0xA0 bytes with `type` at 0x88, so the save
 copied only the first 0x60 bytes and the restore read every field past them, `type` among them, from the next record: slot
@@ -114,7 +114,7 @@ i's `type` was byte 0x28 of slot i+1's copy, the low byte of `desc.u`. So
   removed in every build (the "good" build's darker picture);
 * slot 1 (the sun) read the low byte of `&g_lights[2].u` (slot 2 is a point light): an address in `.bss`. When that byte was
   0 the sun was removed too and only the point light lit the scene (the black ground); when it was 7 or more,
-  `fn_800A3BB0` returned without touching the slot and the sun survived. `g_lights` at `.data` offset 0x1C2850 in the
+  `light_restore` returned without touching the slot and the sun survived. `g_lights` at `.data` offset 0x1C2850 in the
   build of main (`llvm-pdbutil dump -symbols`): 0x1C2850 + 0x1B0 = 0x1C2A00, low byte 0, the black ground; 0x48 bytes of
   padding in front of `g_lights` moved it to a low byte of 0x50 and reproduced the other picture;
 * slot 2 and the slots past it read their parameters from the wrong place as well (the self test below sees the point
@@ -251,7 +251,7 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 | Battle demo, arena 5, day (rock wall, hill above the clouds), seed 105 | `fbkj_report/cmp_arena5_day.png` (bottom row; `fbkj_shots/final_demo5/`) | top row (`dolphin_ref/raw/`) | the same arena, terrain texture and tint, sky, haze towards the horizon, shadows, monster shading; sampled terrain colour (104, 91, 72) against (92, 84, 69) at different camera positions |
 | Battle demo, arena 2, day (beach), seeds 17 and 28 | `fbkj_report/cmp_beach.png` (rows 2 and 3; `fbkj_shots/b17`, `b28`) | top row (`dolphin_ref/raw2/`) | the same: turquoise translucent water, dark sea at the horizon, dunes, sky; sky (146 to 195, 178 to 213, 172 to 227) against (132 to 174, 184 to 208, 214 to 225) |
 | Other demo arenas and times of day (castle, hall, town, forest, desert, night, 30 combinations) | `fbkj_shots/seed1..64/frame_01700.png` | not shown by Dolphin in the runs made | lit and complete, plausible colours (dusk orange, night blue); not compared |
-| Team Make Up previews | `fbkj_report/pc_teammakeup.png` | not available | white and silver dragons; the selected one pulses yellow: `fn_800C6D3C` blends an additive colour (0x80, 0x80, 0) scaled by a pulse into the selected monster's model (`model_set_color_b(slot, 1, &col)`), the pale yellow-green dragon is that effect, not a lighting fault |
+| Team Make Up previews | `fbkj_report/pc_teammakeup.png` | not available | white and silver dragons; the selected one pulses yellow: `cmenu_draw_3d` blends an additive colour (0x80, 0x80, 0) scaled by a pulse into the selected monster's model (`model_set_color_b(slot, 1, &col)`), the pale yellow-green dragon is that effect, not a lighting fault |
 | Story map ground | `fbkj_report/pc_story.png` (frames 8300 to 9100) | not available | grass ground, castle, road, lit; lights and fog come from the converted stage table |
 | First battle (forest clearing) | `fbkj_report/pc_story.png` (frames 9400 to 11000) | not available | arena, monsters, shadows, HUD |
 
@@ -260,7 +260,7 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 * The Team Make Up previews, the story map's 3D and the first battle were not compared with Dolphin (no input source for
   Dolphin, see above); they use the same material, channel and light code as the title and the battle demo, which do match.
 * Effects of skills and hits: the effect modules are stubs, so a skill that darkens the arena (the arena and the monsters are
-  blended to a dark colour by `effect.c`) leaves a dark frame with nothing drawn on it for a short while (seen in the first
+  blended to a dark colour by `battle.c`) leaves a dark frame with nothing drawn on it for a short while (seen in the first
   battle, once in a 14,000-frame run, and in demos: a dark frame range per skill). That is the missing effect, not the lighting.
 * Specular lighting (`RENDER_SPECULAR`, the second colour channel) is set up and drawn but no side by side showed a
   specular highlight to judge.
@@ -274,7 +274,7 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 * Fixed 2026-10-10 (cause 4 above): the map scene under an event dialog drew without its sun (black ground) or without its ambient
   light (too dark), depending on the link layout. The earlier dark 3D of the title models and the Team Make Up previews was causes 1 to 3:
   the only caller of the camera push (`cam_push`) is the event script draw, the title and intro frames of the story run are
-  pixel-identical before and after the fix, and the Team Make Up menu sets its own lights (`unit_800C204C.c`) without the camera stack
+  pixel-identical before and after the fix, and the Team Make Up menu sets its own lights (`card_menu.c`) without the camera stack
   (not rerun on screen).
 * Long thin low-sun shadows (2026-10-14, Dolphin against PC, arena 1 by day with the same monsters, steered with `[OnFrame]` patches of the demo's random choices; `effects.md` "Console comparison"): the console draws thin
   long shadow lines of staffs and spears as the PC does, and compact body shadows. One long wedge on PC (the purple mage at game frames 2490 and 2610) has no console picture at the same camera; probably the

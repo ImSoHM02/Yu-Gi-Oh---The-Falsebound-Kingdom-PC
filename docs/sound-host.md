@@ -12,7 +12,7 @@ timing model described here is still what runs when nothing listens (muted and u
 
 | Driver use | Console | Port |
 |---|---|---|
-| AX frame callback (`AXRegisterCallback`, `fn_800DC1E8`) | AI DMA interrupt every 5 ms (160 samples at 32 kHz), calls it | `port_ax_step()` (`snd_ax.cpp`), 200 per second of virtual time, on the main thread |
+| AX frame callback (`AXRegisterCallback`, `sd_ax_callback`) | AI DMA interrupt every 5 ms (160 samples at 32 kHz), calls it | `port_ax_step()` (`snd_ax.cpp`), 200 per second of virtual time, on the main thread |
 | Voices: `AXAcquireVoice`, `AXSetVoice*`, and direct reads and writes of `AXVPB::pb` and `sync` | the DSP plays them; `__AXSyncPBs` copies parameters down and the DSP's position, volume and state back | voice emulation with the DSP-side state kept per voice (below) |
 | File reads: `DVDReadAsyncPrio` + callback | DVD interrupt | read on the main thread at once, callback queued, delivered by the next AX frame (`snd_host.cpp`) |
 | ARAM: `ARStartDMA`, `ARQPostRequest` + callback | DMA, DSP interrupt | copy at once into Aurora's ARAM buffer (`ARGetStorageAddress()`, `mem2Size` = 16 MiB from `pc_main.c`), ARQ callback queued like the DVD ones |
@@ -39,15 +39,15 @@ does for the game (`sdk_vi.c`). A paused window stops the audio clock too (the l
 are driven by the virtual retrace and not by the host clock so that `--frames N` runs are deterministic.
 
 One AX frame (`port_ax_step`, in the order of `AXOut.c`): the emulated DSP advances every running voice; queued
-DVD and ARQ completions are delivered; the driver's frame callback runs (it steps the bank loader `fn_800E1714`
-and the stream machine `fn_800E1B44`, ages voices, runs the fades); then `__AXSyncPBs`: a voice with pending sync
+DVD and ARQ completions are delivered; the driver's frame callback runs (it steps the bank loader `sd_bank_loader_step`
+and the stream machine `sd_stream_loader_step`, ages voices, runs the fades); then `__AXSyncPBs`: a voice with pending sync
 flags has them copied to its DSP side, a voice without gets the DSP's state, volume and current address copied back
 into its `AXVPB` (as `__AXServiceVPB` does, so a pending write is never overwritten).
 
 ### Completions are never inside the call that queued them
 
 The driver sets its next phase after it has started a read or a transfer (`DVDReadAsyncPrio(...); st->f10 = 0x14;`)
-and its callback checks that phase (`fn_800E22B8` waits for `f10 == 0x136`). Aurora's own `ARQPostRequest` calls the
+and its callback checks that phase (`sd_stream_arq_cb` waits for `f10 == 0x136`). Aurora's own `ARQPostRequest` calls the
 callback before returning, which makes the stream machine wait forever; running the callbacks from the next AX frame
 restores the console's order (a callback is an interrupt: it runs after the code that queued it has returned). The
 data is already in place when the callback runs, so the driver sees what it would see after the DMA.
@@ -66,7 +66,7 @@ data is already in place when the callback runs, so the driver sees what it woul
   advances by `ratio * 160` source samples per frame. ADPCM addresses are nibbles (a frame of 14 samples occupies 16
   nibbles, the first two are the header), so the position is moved by whole frames. At the end address a looping
   voice continues at the loop address; a voice with the loop flag off stops (`pb.state = 0`) and sits on its loop
-  address, which the driver points at its silent block (`aram_chunk * 2 + 2`): that is how `fn_800DC1E8` notices that
+  address, which the driver points at its silent block (`aram_chunk * 2 + 2`): that is how `sd_ax_callback` notices that
   a one-shot is over (`currentAddress == aram_chunk * 2 + 2`) and frees it. Streams read their progress from the same
   address (`s->pos`, and `pos < pos_prev` is the wrap that makes the driver refill the ring).
 * The volume ramp (`AXSetVoiceVeDelta(-0x18)` is how the driver fades a voice out) is `delta * 160` per frame; the driver
@@ -83,7 +83,7 @@ AX frames; the selftest has a 28,000-sample voice end after 175 frames (0.875 s)
 
 The driver's state object (`SndState`, `include/sound/driver_state.h`) is laid out for 32-bit pointers, and the matched
 code addresses it two ways: by member (`g_sd->voice[i]`) and by raw stride (`SND_ROW`, `SND_TAIL`, and
-`(char*)g_sd + i * 0x40` in `fn_800DBE44`). On x64, `AXVPB* vpb` made `SndVoice` 0x48 bytes instead of 0x40, so the two
+`(char*)g_sd + i * 0x40` in `sd_voice_alloc`). On x64, `AXVPB* vpb` made `SndVoice` 0x48 bytes instead of 0x40, so the two
 ways found different records (voice `i` of one is not voice `i` of the other). `tools/gen_pc_sources.py` (the same
 mechanism that patches `math.c` and `debug.c`; each rule fails the build when its anchor is missing) writes a host copy
 of the header into the build directory that
@@ -95,7 +95,7 @@ of the header into the build directory that
   two `ARQRequest` and the `AXFX_REVERBSTD` members (`req`, `event`, `greq`, `f32A08`, ...) move on the host because
   those hold pointers; the views follow them. By name every access was right already.
 
-`snd_host.cpp` checks the resulting sizes and offsets with `static_assert`. `fn_800E2790` clears only `0x32A28` bytes of
+`snd_host.cpp` checks the resulting sizes and offsets with `static_assert`. `sd_init` clears only `0x32A28` bytes of
 the (larger) host object when it initialises; the tail holds the reverb state, the random seed, the sequence slots and is
 only non-zero after a run that shut the driver down and started it again (not exercised).
 
@@ -117,12 +117,12 @@ wrong).
 
 ### One quirk of the matched driver code
 
-`fn_800DFC90` queues an event with `s->f3C = (s->f3C + 1) % s->f30` and a stream's `f30` (its number of ARAM pieces)
+`sd_event_post` queues an event with `s->f3C = (s->f3C + 1) % s->f30` and a stream's `f30` (its number of ARAM pieces)
 is only set when its header is parsed, after the first ("start") event. On the PowerPC that is a division by zero that
-does not trap and that the parse overwrites; on x64 it traps. `AXInit` (which `fn_800E2790` calls after clearing the
+does not trap and that the parse overwrites; on x64 it traps. `AXInit` (which `sd_init` calls after clearing the
 state) seeds `stream[i].f30 = 1` through `port_snd_on_ax_init()`. Since 2026-10-15 the decomp also writes the driver's divisions whose divisor
 can be zero as `GAME_DIV`/`GAME_MOD`/`GAME_DIVU`/`GAME_MODU` (`include/game/gdiv.h`, which give the console's result under `TARGET_PC`; sites in
-`docs/game-engine.md` 7.1, "Division sites"), so this seed is no longer the only protection; the random range `fn_800DC138(lo, lo - 1)` is the
+`docs/game-engine.md` 7.1, "Division sites"), so this seed is no longer the only protection; the random range `sd_rand_range(lo, lo - 1)` is the
 other driver site that can see a zero divisor (`port_selftest_snd.cpp`, `test_random_range`).
 
 ## Verification
@@ -145,10 +145,10 @@ frame count, acquired and running voices, the driver's reads and the slowest one
 * Run in the game (the first battle, the title, the hero select and the map): the common bank, the title jingle, the menu
   sounds, the story's and the battle's music (a stream pair that starts at volume 0, and the four-voice map music), the
   result fanfare. Run in `--selftest`: sound 0 of each battle bank (groups 1 to 6), a shutdown with sounds playing and a
-  second `fn_800E2790`. Not exercised: the `0x8nbb` looping sounds, the timed sequences (`0xFnnn`), stops and fades through
+  second `sd_init`. Not exercised: the `0x8nbb` looping sounds, the timed sequences (`0xFnnn`), stops and fades through
   `snd_fade`, pause and resume (`AXRegisterCallback(0)` and back), and the battle's hit sounds (they come from the effect
   and hit animations, which the stubbed effect modules do not run: the battle demo is silent).
-* `fn_800DD3A0` (driver shutdown, called from `sys_init.c`) busy-waited for fading voices to be freed by AX frames. Fixed:
+* `sd_shutdown` (driver shutdown, called from `sys_init.c`) busy-waited for fading voices to be freed by AX frames. Fixed:
   the port wraps it and delivers the frames its wait needs (`audio.md`, "Driver shutdown").
 * Reads block the main thread for as long as the disc layer takes: up to 256 KiB per read, slowest 1.0 ms over the title
   boot (the status line prints it; warm disk cache, an ISO on a local disk). A cold or network disc could stall a frame; a

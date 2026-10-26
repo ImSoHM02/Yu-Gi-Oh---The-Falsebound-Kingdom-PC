@@ -63,7 +63,7 @@ by construction (and so does every future module, and the literal offsets of the
 * Texture pointers (the 750): `port/include/port_effect_prelude.h` is force-included before every effect translation unit (not before the game's).
   After the game headers it does `typedef GameTexBuf __attribute__((address_space(271))) PortFxTexObj; #define GameTexBuf PortFxTexObj`, which is clang's
   `__ptr32 __uptr`: `GameTexBuf*` is 4 bytes everywhere in the effect sources (members, parameters, locals), stored truncated and loaded
-  zero-extended. **The value is a handle, not an address**: a module gets a texture from `asset_get_image` (the asset's `TplDescriptor`) or `fn_8009786C` (a
+  zero-extended. **The value is a handle, not an address**: a module gets a texture from `asset_get_image` (the asset's `TplDescriptor`) or `fx_tex_slot_get` (a
   render texture), keeps it, compares it with NULL, copies it and hands it back to the game, never looking inside (checked: no `->` on a texture in
   `src/effect`). The prelude redirects those functions and the three that consume a texture (`prim_set_tex_keep_mode`, `prim_set_tex`, `efb_tex_capture`) to
   inline wrappers that translate with `port_fx_tex_handle` / `port_fx_tex_real` (`effect_host.c`: a table of up to 8192 game pointers, handle =
@@ -106,7 +106,7 @@ gate was run in the worktree (with copies, not junctions, of `orig/`, `build/com
 |---|---|---|
 | `include/effect/lib/fxlib.h` | `FX_P32` macro (`__ptr32 __uptr` under `TARGET_PC`, empty otherwise) on 8 pointer members | 32-bit pointer members on the PC; same text for CodeWarrior |
 | `src/effect/b119.c` | `void* tex[3]` is `GameTexBuf* tex[3]` with three casts at `asset_get_image` | b119's own struct held 8-byte texture pointers; same code on the console |
-| `src/effect/lib/prim/fx_blur_step.inc` | `fn_8009786C(3); efb_tex_capture(NULL, 0, 1);` is `efb_tex_capture(fn_8009786C(3), 0, 1);` | **real bug**: the original passes the result of `fn_8009786C` (still in r3) on to `efb_tex_capture`; the C passed NULL. It crashed the host in the first battle of mission 1 (b081), and `equiv_check` had not flagged it. Same asm as before for the console, one `li r3, 0` less |
+| `src/effect/lib/prim/fx_blur_step.inc` | `fx_tex_slot_get(3); efb_tex_capture(NULL, 0, 1);` is `efb_tex_capture(fx_tex_slot_get(3), 0, 1);` | **real bug**: the original passes the result of `fx_tex_slot_get` (still in r3) on to `efb_tex_capture`; the C passed NULL. It crashed the host in the first battle of mission 1 (b081), and `equiv_check` had not flagged it. Same asm as before for the console, one `li r3, 0` less |
 | `src/effect/lib/funnel/fx_fn_update.inc` | `FxFnUpdScratch.pad10` 0x1000 -> 0x14D4 | the original frame has 0x14E4 bytes between the scratch (`addi r30, r1, 0x10c`) and the saved registers (`stwu r1, -0x1600`); the bodies it passes the scratch to write that far. A stack-cookie failure on the host (b000, b172, b173) |
 | `src/effect/lib/funnel/fx_beam_step.inc` | `FxBeamScratch.rest` 0x6390 -> 0x63B0 | same, frame `stwu -0x65c0`, scratch at r1 + 0x200, saved registers at 0x65B0 (b008, b133 to b135, b156); the halo view is 0x6398 bytes |
 
@@ -327,7 +327,7 @@ that looks like an attack effect; the notes list the ones that need another look
    returns 0 and the orb area stays unset, so the first ticks read an uninitialised area. The console has the same code path; it never happens in a battle because the
    file is loaded. Only the self test hit it.
 6. **Done (effect run 7, 2026-10-11, `run7/scan_r3.py`):** a scan of 2,718 call pairs found one more case in `fx_blur_step` (the model slot of
-   `fn_800AE52C` passed to `fn_80097990`, fixed); `docs/effect-lib.md`, "Findings of the seventh C run". Original text: **`equiv_check` does not see an argument that the original takes from a result left in r3** (the `fx_blur_step` NULL). Worth a pass over the module bodies for
+   `battle_mon_model_slot` passed to `model_capture_simple`, fixed); `docs/effect-lib.md`, "Findings of the seventh C run". Original text: **`equiv_check` does not see an argument that the original takes from a result left in r3** (the `fx_blur_step` NULL). Worth a pass over the module bodies for
    calls whose arguments are a literal NULL or 0 right after a call whose result is not used (the same grep found no other site in `src/effect` and `src/game`).
 7. **Done (effect run 7, `run7/scan_frames.py`):** no other scratch smaller than a view passed to it; 158 bodies keep the known 16-64 byte stack holes. Original text: Stack frames of the shared bodies that pass a stack scratch to bigger typed views: `effect_views.py` reports the views, but only a frame size from the asm
    tells the real size (the two fixed above came from there). Any new body of that shape should be compared with its `stwu` and the `addi rN, r1, K` of the scratch.
@@ -346,12 +346,12 @@ Dolphin against the PC port on the title's battle demo, with the effect started 
 `mkpatch.py` writes a Dolphin `GameSettings/GYFEA4.ini` of `[OnFrame]` RAM patches; `dolrun.py` puts it into a copy of the guarded launcher's `template/` (frame dumps on,
 every 3rd 640x480 dump kept; one dump is one game frame, about 20 dumps per second of wall time, so a run that must reach dump 2700 needs 150 s or more).
 
-* **Demo steering** (`fn_800CE854`, each `lwz rN, X(r1)` of the four `HSD_Rand` results replaced by `li rN, value`): `0x800CFA44` mission, `0x800CFAE0` army slot,
+* **Demo steering** (`title_update`, each `lwz rN, X(r1)` of the four `HSD_Rand` results replaced by `li rN, value`): `0x800CFA44` mission, `0x800CFAE0` army slot,
   `0x800CFB30` arena, `0x800CFB70` time of day. Two runs with the same patches are pixel-identical for the first 2,300 battle dumps; the battle starts at about dump 2200.
   PC `PORT_SEED=5` is arena 5, dusk, mission 1; PC seed 13 is arena 1, day, mission 0, army slot 1 (the console's slot 1 shows the same monsters; the port does not print the slot).
   `seedscan.sh FROM TO` lists seed, arena, mission and time of day of the PC demo (seed 13 = arena 1 day, 7 = arena 8 day, 3 = arena 1 night, 4 = arena 2 day).
 * **Starting a module** (`--effect KIND:ID --effect-after N`, kind 0 = `bNNN`, 1 = `zNNN`): a code cave at `0x80001900` with its variables at `0x80002F00`, entered
-  from `fn_800BA268`, a leaf `void` function the battle calls every tick (its first instruction, `lis r3, 0x801C`, is re-executed at the end of the cave). Two things made the
+  from `battle_score_display_update`, a leaf `void` function the battle calls every tick (its first instruction, `lis r3, 0x801C`, is re-executed at the end of the cave). Two things made the
   first attempts fail and are the lessons. (1) The hook must be in code that has **never run before the patch is applied**: Dolphin's `[OnFrame]` patch is installed on the first frame, and a function
   that already ran (the empty `dbg_nop3` that `main` calls every frame) keeps its stale JIT block, so the cave never ran. (2) The console loads a module **asynchronously**
   (`effect_module_load` only queues the DVD read; the PC reads synchronously), so the create call (`effect_start_simple`) must come a few ticks later, when `effect_module_find(kind, id)` returns a module:
@@ -417,7 +417,7 @@ b112, b113, b127, b138, b148, b160, b165, b166), game frames 2296 to 2488: the c
 attack in arena 1). The before/after sheets of the gallery (`PORT_FX_GALLERY_HUDCAM=1` against the default) and the natural rows are in `%LOCALAPPDATA%/Temp/ps/fbkcam_run/` (`ba1.png`, `ba2.png`, `ba3.png`, `nat1.png`,
 `nat2.png`; game content, not committed).
 
-**What the modules do to the camera (code facts).** The saved pose is the camera's at the module's *start*. If the battle moves the camera during the effect (its own timed moves, `fn_800B9698` -> `cam_fx_start`), the end of
+**What the modules do to the camera (code facts).** The saved pose is the camera's at the module's *start*. If the battle moves the camera during the effect (its own timed moves, `battle_cam_place` -> `cam_fx_start`), the end of
 the shake puts the camera back at the start pose (seen with b097 while a natural attack overlapped it in the gallery: the eye jumped back from (-120.9, 78.0, 83.8) to (-52.6, 38.9, 149.2)). The console runs the same code;
 the battle waits for the effect it started, so a natural attack does not move the camera meanwhile. Compared with the console only for b111.
 
@@ -425,7 +425,7 @@ the battle waits for the effect it started, so a natural attack does not move th
 `PORT_TRACE_EFFECTS` start line and warns once when an effect starts with another camera than the 3D one selected (not while a camera is pushed: the event script's draw pushes one). (3) Self test
 (`port_selftest_effects.c`, `test_camera_restore`): the nine listed modules run to their end with the 3D camera selected and neither camera's pose may differ afterwards; a negative check starts b111 with the HUD camera
 selected, ticks it in the 3D pass and requires that the 3D camera got the HUD camera's pose (so the check can fail). b160 is not in the run to the end: with no battle behind it `fx_cbolts_step`'s `(rand() >> 4) % n` has
-`n == 0` (both ends of a bolt at the same point: `fn_800ACE40` finds no handle) and traps on the host, where the console's `divw` by zero does not trap. It does not happen with valid handles (the gallery ran b160 in a battle),
+`n == 0` (both ends of a bolt at the same point: `battle_model_attach_pos` finds no handle) and traps on the host, where the console's `divw` by zero does not trap. It does not happen with valid handles (the gallery ran b160 in a battle),
 but it is a divide that would crash the PC build if a bolt's ends ever coincided.
 
 ## Immediate GX in the module self test (2026-10-14, effect run 12)
@@ -437,8 +437,8 @@ first real frame (`Ignoring nested GX_CMD_CALL_DL`, `FATAL: unsupported primitiv
 not). The test now calls `port_fifo_discard()` after each module (nothing is published before the first frame, so Aurora allows it). The module bodies are fine in a
 real battle (gallery: b035, b048, b082, b096, b151 start and end, no crash).
 
-`fn_80097990` (draw a model slot into a screen copy) returns the texture it drew into; `fx_flare_draw` stores it in a 32-bit `GameTexBuf*` member, so the prelude
-redirects it (`port_fx_model_tex`) to hand out a texture handle like `asset_get_image` and `fn_8009786C` do. Without it the upper half of the pointer was lost.
+`model_capture_simple` (draw a model slot into a screen copy) returns the texture it drew into; `fx_flare_draw` stores it in a 32-bit `GameTexBuf*` member, so the prelude
+redirects it (`port_fx_model_tex`) to hand out a texture handle like `asset_get_image` and `fx_tex_slot_get` do. Without it the upper half of the pointer was lost.
 
 ## The aim of the effects (2026-10-14): `fx_sqrtf` returned infinity (user report: Blue-Eyes White Dragon's beam)
 
@@ -499,8 +499,8 @@ set replaced, colours tinted): `port/docs/mods.md`, "Mods, stage 3b". The pieces
   texture. Outside a skinned effect it returns the game's descriptor, so nothing changes.
 * `gxstate_host.c` tints the copy of every prim the module submits (`gfx_submit`, `gfx_submit_at`) and draws an immediate prim
   (`gfx_draw_prim`) from a tinted copy, while a tinted skin is current.
-* The prelude also wraps `fn_800ACE40` (read an attachment point), `fn_800ACEB0` and `fn_80095844` (give a point a joint) and
-  `fn_800ACDB8` (a target model's afterimage, whose two colours a skin tints). The first three only note what happened: with
+* The prelude also wraps `battle_model_attach_pos` (read an attachment point), `battle_model_set_attach_joint` and `model_set_attach_joint` (give a point a joint) and
+  `battle_model_afterimage` (a target model's afterimage, whose two colours a skin tints). The first three only note what happened: with
   `PORT_TRACE_EFFECTS=1`, or whenever the module runs on a model it was not made for (a `basic_effect` choice, a new monster), one line per
   module, point and joint: `b067 sets attachment point 0 to joint 86 of monster 67`, `b172 asks for attachment point 0 (joint 1) and gets
   none: ...`. The game's own functions already refuse a joint the model lacks (`model_get_joint` checks `joint_count`; the point stays
