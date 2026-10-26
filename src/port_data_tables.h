@@ -3,7 +3,7 @@
  *
  * The tables live in src/game/card_tables.c as const C data (monsters, marshals, skill cards, experience and growth, card
  * numbers, arenas, stages). The port builds that unit with the definitions renamed (port/CMakeLists.txt, `port_rom_*`) and
- * defines the names the game reads (`lbl_80175540`, ...) itself, as writable arrays that start as copies of the originals
+ * defines the names the game reads (`monster_defs`, ...) itself, as writable arrays that start as copies of the originals
  * (port_data_tables.c). The game code is untouched and reads the copies through the same symbols as before. A reset copies
  * the originals back, so a set of mods can be applied, replaced and removed while the game runs.
  *

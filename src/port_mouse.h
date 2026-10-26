@@ -7,7 +7,7 @@
  *     mouse.right, mouse.middle), the same place the keyboard and a scripted run feed the pad (port_PADRead);
  *   - the wheel and a middle-button drag are the analog triggers and the C stick for a tick (the map camera's zoom and turn);
  *   - the position: the map scene's pointer is placed by the game's own pointer function (port_mouse_game.c, called from
- *     fn_80016058 under TARGET_PC), and menus that have a selection index get it set to the item under the pointer.
+ *     map_pointer_update under TARGET_PC), and menus that have a selection index get it set to the item under the pointer.
  *
  * This file is the device layer (an Aurora input layer below the game's PAD layer and Dear ImGui, so the settings menu has the mouse
  * first), the settings, and the screen mapping; it knows nothing about the game's state. port_mouse_game.c holds the game side.

@@ -86,7 +86,7 @@ DEBUG_RULES = [
 # ---------------------------------------------------------------------------
 # include/sound/driver_state.h: the sound driver's state object is laid out for 32-bit pointers and the
 # driver's matched code addresses it two ways, by member name and by raw stride/offset (the SND_ROW and
-# SND_TAIL row views, and `(char*)g_sd + i * 0x40` in fn_800DBE44). On x64 a pointer member makes the two
+# SND_TAIL row views, and `(char*)g_sd + i * 0x40` in sd_voice_alloc). On x64 a pointer member makes the two
 # disagree: `AXVPB* vpb` grows SndVoice from 0x40 to 0x48 bytes, so the stride-0x40 loops and the
 # `g_sd->voice[i]` loops would see different records. Two changes keep the object GameCube-exact where the
 # raw views reach it:
@@ -134,14 +134,14 @@ for _name, _gc, _host in SOUND_STATE_ROWS:
 # ---------------------------------------------------------------------------
 # src/game/effect.c: the cheats' battle switches (port/src/port_cheats.c, port/docs/cheats.md). Every place where the battle code
 # lowers a monster's hit points asks port_battle_hp_hook what to store. The hook returns its last argument unless a cheat is on:
-#   * five hits (fn_800B6E00, fn_800B6B3C, fn_800B6414, fn_800B5EF8, fn_800B4A40): `ts->stats.hp = EFFECT_MAX0(x);` (or `ts->hp`
+#   * five hits (battle_fx_attack_basic, battle_fx_counter, fn_800B6414, fn_800B5EF8, battle_fx_damage): `ts->stats.hp = EFFECT_MAX0(x);` (or `ts->hp`
 #     where `ts` is the target's MonsterStats*) with the
 #     BattleMonster `tm` of the target in scope; kind 0;
-#   * the damage over time of a status (fn_800B83E4): `as->stats.hp = EFFECT_MAX0(base);` (or `as->hp`), the BattleMonster is `m`;
+#   * the damage over time of a status (battle_status_tick): `as->stats.hp = EFFECT_MAX0(base);` (or `as->hp`), the BattleMonster is `m`;
 #     kind 1;
-#   * the hit points a skill takes from the user's other monsters (fn_800B44E4, sub effect 5): kind 2.
+#   * the hit points a skill takes from the user's other monsters (battle_fx_buff, sub effect 5): kind 2.
 # The hook sees the old and the new value, so the defeat logic that follows each store (`if (ts->stats.hp == 0)`) runs on whatever
-# the hook decided. Heals (stores that raise the points) and the forced defeat of a side (fn_800BAA78) are not hooked. A rule counts
+# the hook decided. Heals (stores that raise the points) and the forced defeat of a side (battle_exp_catch_up) are not hooked. A rule counts
 # its places, so a change in effect.c that moves one is noticed.
 # ---------------------------------------------------------------------------
 EFFECT_RULES = [
@@ -186,7 +186,7 @@ EFFECT_RULES = [
         count=4,
     ),
     # Cheats v2, experience multiplier: the two places where the battle adds earned experience to the copies that the result windows
-    # level up from (fn_800BA474: a monster's, fn_800BA658: the marshal's) scale the amount first (port_battle_exp_hook).
+    # level up from (battle_add_exp: a monster's, battle_add_marshal_exp: the marshal's) scale the amount first (port_battle_exp_hook).
     Rule(
         r"v = sl->stats\.exp \+ bonus;",
         r"v = sl->stats.exp + port_battle_exp_hook(side, 0, bonus);",
@@ -199,8 +199,8 @@ EFFECT_RULES = [
 
 # ---------------------------------------------------------------------------
 # src/game/unit_800060C8.c (the map scene): the cheats' map switches (port/src/port_cheats_world.c, port/docs/cheats.md).
-#   * the clock tick fn_80024008 asks port_map_clock_frozen() before it advances the clock and the time limit;
-#   * the movement step fn_80018318 multiplies the speed of a unit's class by port_map_move_scale(side) where it sets the unit's
+#   * the clock tick map_clock_tick asks port_map_clock_frozen() before it advances the clock and the time limit;
+#   * the movement step map_units_move multiplies the speed of a unit's class by port_map_move_scale(side) where it sets the unit's
 #     velocity (x and z), so a faster team still takes the game's own steps, collision and terrain tests included.
 # ---------------------------------------------------------------------------
 MAP_RULES = [

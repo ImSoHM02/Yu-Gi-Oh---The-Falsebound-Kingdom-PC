@@ -2,7 +2,7 @@
  * The per-opcode argument layout of the mission script commands. See script_layout.h.
  *
  * Provenance: every row below is the set of argument reads of the opcode's `case` in the map interpreter
- * (fn_8002066C, src/game/unit_800060C8.c: the macros CB_066c(o) = byte, CW_066c(o) = u16, CS_066c(o) = s16 at
+ * (map_script_step, src/game/unit_800060C8.c: the macros CB_066c(o) = byte, CW_066c(o) = u16, CS_066c(o) = s16 at
  * command offset o) and in the story hub's interpreter (hub_script_step, src/game/unit_8002D674.c: arg.b[i] at offset
  * 2 + i, arg.w[i] at 2 + 2 i); where both read the opcode they agree. tools/check_script_layout.py re-derives the
  * rows from those two functions and fails on any difference, so a change of the interpreters cannot silently
@@ -13,8 +13,8 @@
  * else reads beyond offset 15.
  *
  * The semantic column (SEM_*) states what the interpreter does with a value: it indexes `g_map_units[side][unit]`,
- * `g_map_units[2][node]` or `ctx->flag[]`, it is a text message id for fn_800911B8, or it is a command offset for
- * fn_8002B7C8 / fn_800205C4. It is what the self test checks over every script on the disc.
+ * `g_map_units[2][node]` or `ctx->flag[]`, it is a text message id for text_get_message, or it is a command offset for
+ * map_script_offset_to_index / map_script_call. It is what the self test checks over every script on the disc.
  *
  * Row format (parsed by tools/check_script_layout.py): OP(opcode, extra records, F(width, offset, semantic)...).
  */
@@ -40,7 +40,7 @@ static const PortScriptOp ops[] = {
     OP(20, 0, F(B, 2, NONE), F(B, 3, NONE), F(B, 4, NONE))
     /* 21: damage the garrison of base b2 by b3 percent */
     OP(21, 0, F(B, 2, NODE), F(B, 3, NONE))
-    /* 22: dialogue: message w2 (0xFFFF = continue the open one), b4 and w6 passed on to the dialogue window (fn_800D00D8), b5 style 0/1 */
+    /* 22: dialogue: message w2 (0xFFFF = continue the open one), b4 and w6 passed on to the dialogue window (evt_talk), b5 style 0/1 */
     OP(22, 0, F(W, 2, MSG), F(B, 4, NONE), F(B, 5, NONE), F(W, 6, NONE))
     /* 23: camera to base b8 in b9 frames */
     OP(23, 0, F(B, 8, NODE), F(B, 9, NONE))

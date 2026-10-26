@@ -46,7 +46,7 @@ static void init_rect(GfxRectPrim* q, int blend, GXColor color, f32 x0, f32 y0, 
 void port_debug_prims_hud(void)
 {
     GfxRectPrim q;
-    GfxOT* ot = fn_800A1998();
+    GfxOT* ot = gfx_get_ot();
     GXColor red = { 0xFF, 0x30, 0x30, 0xFF };
     GXColor green = { 0x30, 0xFF, 0x30, 0x40 }; /* the game's TEV stage 0 doubles colour and alpha (0x80 is neutral) */
     GXColor blue = { 0x30, 0x60, 0xFF, 0xFF };

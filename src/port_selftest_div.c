@@ -5,7 +5,7 @@
  * dividend and 0 otherwise (unsigned: 0), and the remainder, computed as a - (a / n) * n, is then the dividend. x64 traps.
  * The test compares GAME_DIV / GAME_MOD / GAME_DIVU / GAME_MODU and FX_DIV / FX_MOD with a reference written out from the
  * instruction's definition over a grid of dividends and divisors that includes 0, -1 and the extremes. The sound driver's
- * guarded random range (fn_800DC138 with hi = lo - 1, a zero divisor in real code) is checked in port_selftest_snd.cpp, which
+ * guarded random range (sd_rand_range with hi = lo - 1, a zero divisor in real code) is checked in port_selftest_snd.cpp, which
  * needs the driver running.
  */
 #include "port_loop.h"

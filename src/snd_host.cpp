@@ -17,8 +17,8 @@
  *     ARAM stays as it is: it is ADPCM bytes for the DSP side of a mixer.
  *     The reads are told apart by the file and the destination, and, for the bank and stream headers (the same
  *     buffer also receives sample data), by the phase of the driver's own state machine at the time of the call:
- *     the header read is the one issued in phase 1 of the bank loader (fn_800E1714, SndState::f32448) and in
- *     phase 0xA of the stream machine (fn_800E1B44, SndStream::f10).
+ *     the header read is the one issued in phase 1 of the bank loader (sd_bank_loader_step, SndState::f32448) and in
+ *     phase 0xA of the stream machine (sd_stream_loader_step, SndStream::f10).
  *
  * All of this runs on the main thread: reads and callbacks never overlap with game code, which is what lets the
  * driver keep its own (interrupt-masking) discipline and lets the port keep the OS interrupt calls as flags.
@@ -57,9 +57,9 @@ static_assert(offsetof(SndVoiceRow, v) == 0x30640 && offsetof(SndVoiceTail, v) =
 static_assert(offsetof(SndBankRow, b) == 0x540, "bank row view");
 
 extern "C" {
-extern u8* lbl_801D1700;   /* the 0x80040-byte DVD read buffer of the driver (unit_800E25F4.cpp) */
-extern u8 lbl_801D15A0[];  /* str.pac header, u32[0x58] */
-extern u32 lbl_802841A0[]; /* grp.pac header, u32[0xC0] */
+extern u8* g_sd_stream_buf;   /* the 0x80040-byte DVD read buffer of the driver (unit_800E25F4.cpp) */
+extern u8 sd_str_header[];  /* str.pac header, u32[0x58] */
+extern u32 sd_grp_header[]; /* grp.pac header, u32[0xC0] */
 }
 
 namespace {
@@ -190,20 +190,20 @@ const char* convert_loaded(DVDFileInfo* fi, void* addr, s32 length, s32 offset)
 {
     SndState* sd = g_sd;
 
-    if (fi == &sd->grp_pack_file && addr == lbl_802841A0 && offset == 0 && length == 0x300) {
-        swap_u32_array(lbl_802841A0, 0xC0);
+    if (fi == &sd->grp_pack_file && addr == sd_grp_header && offset == 0 && length == 0x300) {
+        swap_u32_array(sd_grp_header, 0xC0);
         return "grp.pac header";
     }
-    if (fi == &sd->str_pack_file && addr == lbl_801D15A0 && offset == 0 && length == 0x160) {
-        swap_u32_array(lbl_801D15A0, 0x58);
+    if (fi == &sd->str_pack_file && addr == sd_str_header && offset == 0 && length == 0x160) {
+        swap_u32_array(sd_str_header, 0x58);
         return "str.pac header";
     }
-    if (fi == &sd->group_file && sd->f32448 == 1 && addr == lbl_801D1700 + 0x40040 && length == 0x6020) {
+    if (fi == &sd->group_file && sd->f32448 == 1 && addr == g_sd_stream_buf + 0x40040 && length == 0x6020) {
         swap_group_bank(static_cast<SndGroupBank*>(addr));
         return "bank header";
     }
     if (fi == &sd->stream_file && sd->ev_stream != -1 && sd->stream[sd->ev_stream].f10 == 0xA &&
-        addr == lbl_801D1700 + 0x20 && length == 0xE0) {
+        addr == g_sd_stream_buf + 0x20 && length == 0xE0) {
         swap_stream_bank(static_cast<SndStreamBank*>(addr));
         return "stream header";
     }
@@ -370,8 +370,8 @@ extern "C" void port_ARQPostRequest(ARQRequest* task, u32 owner, u32 type, u32 p
 /* ---- driver quirks ------------------------------------------------------------------------------------- */
 
 /*
- * Called from AXInit, which fn_800E2790 runs after it has cleared the driver state and before it sets the streams
- * up. fn_800DFC90 queues an event with `s->f3C = (s->f3C + 1) % s->f30`, and a stream's f30 (its number of ARAM
+ * Called from AXInit, which sd_init runs after it has cleared the driver state and before it sets the streams
+ * up. sd_event_post queues an event with `s->f3C = (s->f3C + 1) % s->f30`, and a stream's f30 (its number of ARAM
  * pieces) is only set when its header is parsed, after the first event (the "start" event) has been queued. On the
  * PowerPC that is a division by zero that does not trap (the compiler's divw / mullw / subf sequence leaves
  * f3C + 1), and the parse overwrites f3C with 1 before anything reads it. On x64 the division traps. A divisor of
@@ -389,14 +389,14 @@ extern "C" void port_snd_on_ax_init(void)
 }
 
 /*
- * Driver shutdown. fn_800DD3A0 cancels every sound (three groups, each under OSDisableInterrupts), then spins in
+ * Driver shutdown. sd_shutdown cancels every sound (three groups, each under OSDisableInterrupts), then spins in
  *
  *     while (busy != 0) { busy = 0; for (i = 0; i < 64; i++) if (g_sd->voice[i].flags != 0) busy++; }
  *
  * until the AX frame callback has freed the voices that are fading out (it frees a voice when its volume has dropped
  * under 0x780, a handful of frames). On the console the AX interrupt fires inside that loop. Here frames run only from
  * VIWaitForRetrace, so the loop would never end. The decomp's definition is compiled under the name
- * port_snd_driver_shutdown (port/CMakeLists.txt) and fn_800DD3A0 is this wrapper; while it runs, enabling interrupts
+ * port_snd_driver_shutdown (port/CMakeLists.txt) and sd_shutdown is this wrapper; while it runs, enabling interrupts
  * again (the end of each of the three groups, OSRestoreInterrupts in sdk_os.c) delivers AX frames until no voice that
  * the driver has told to stop is left, exactly the frames the interrupt would have run. The loop itself needs no
  * change: by the third group every voice is on its way out.
@@ -455,7 +455,7 @@ extern "C" void port_snd_interrupts_enabled(void)
     g_pumping = false;
 }
 
-extern "C" void fn_800DD3A0(void)
+extern "C" void sd_shutdown(void)
 {
     g_in_shutdown = true;
     g_shutdown_enables = 0;

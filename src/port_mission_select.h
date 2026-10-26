@@ -2,8 +2,8 @@
  * Mission select and story unlocks (port/docs/mission-select.md): start any mission of any story with a state that the
  * earlier missions of that story would have left, and offer the third hero without finishing the first two.
  *
- * The state is built by the game's own routines: NEW GAME's GameData set-up (fn_800A8428), the further-hero set-up of a
- * loaded save (fn_800A8280), the story's start units (fn_800A7DD8), and then, mission by mission, the gifts and removals
+ * The state is built by the game's own routines: NEW GAME's GameData set-up (game_data_init), the further-hero set-up of a
+ * loaded save (game_next_hero_setup), the story's start units (start_unit_give), and then, mission by mission, the gifts and removals
  * that the earlier missions' own scripts make (opcodes 35 and 36, through the same functions as the interpreters), found by
  * running each script on paper (port_mission_select.c). The game then starts the chosen mission's hub the way a new game
  * does, so the mission's own script runs as usual. What cannot be rebuilt (the levels and money a real run earns in its
@@ -90,7 +90,7 @@ const PortMissionReport* port_ms_last_report(void);
 int port_story_offer_all(void);
 void port_story_set_offer_all(int on);
 
-/* GameData.story_clear, as the ending of a story sets it (fn_800A6D08): written at once, saved with the game. Only on the title,
+/* GameData.story_clear, as the ending of a story sets it (game_set_story_clear): written at once, saved with the game. Only on the title,
  * the hub and the card menus. Returns 1 when written. */
 int port_story_cleared(void);
 int port_story_set_cleared(int bits);

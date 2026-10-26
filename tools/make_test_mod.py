@@ -229,7 +229,7 @@ def cmd_baddata(out: Path):
     print(f"  {mod}")
 
 
-EVT_TABLE = 0x8017AF80      # 52 u16 offsets (lbl_8017AF80), the commands follow at 0x8017AFE8 (lbl_8017AFE8, 0x60D0 bytes)
+EVT_TABLE = 0x8017AF80      # 52 u16 offsets (evt_offsets), the commands follow at 0x8017AFE8 (evt_commands, 0x60D0 bytes)
 EVT_CODE = 0x8017AFE8
 EVT_CODE_SIZE = 0x60D0
 EVT_OPERANDS = [4, 2, 2, 4, 4, 3, 2, 8, 4, 9, 3, 4, 3, 2, 6, 2, 2, 0, 0, 2, 1]   # operand bytes of opcodes 0..20 (port/src/port_events.c)

@@ -1,6 +1,6 @@
 /*
  * Self test of the arena and stage tables (--selftest, called from port_selftest.c). The decomp defines them as typed
- * C data (src/game/card_tables.c: lbl_8015B230 is ArenaDef[20], lbl_80167170 is a StageTable with 27 StageDef records
+ * C data (src/game/card_tables.c: arena_defs is ArenaDef[20], stage_table is a StageTable with 27 StageDef records
  * and three empty ones; the types are in include/game/scene_def.h), so they are in host layout by construction. The
  * checks are the invariants the readers rely on (model ids, light types, finite positions, fog ranges, the camera
  * paths), which a field read at the wrong width or in the wrong byte order breaks at once, and a few values that were
@@ -138,7 +138,7 @@ int port_selftest_tables(void)
 
     failures = 0;
     for (i = 0; i < ARENA_DEF_COUNT; i++) {
-        const ArenaDef* a = fn_800A592C(i);
+        const ArenaDef* a = arena_def_get(i);
         int k;
         int ok = placements_ok(a->place);
 
@@ -172,7 +172,7 @@ int port_selftest_tables(void)
         arena_bad += !ok;
     }
     for (i = 0; i < STAGE_DEF_COUNT; i++) {
-        const StageDef* s = fn_800A5900(i);
+        const StageDef* s = stage_def_get(i);
         int k;
         int ok = placements_ok(s->place);
 
@@ -190,31 +190,31 @@ int port_selftest_tables(void)
     check(placed > 20 && lights > 20, "and they hold scenery and lights at all");
     {
         /* The console's bytes: arena 0 placement 0 ends in 2B C0 (visibility 0x2B, render flags 0xC0), at offsets 0xE and 0xF. */
-        const ArenaDef* a = fn_800A592C(0);
+        const ArenaDef* a = arena_def_get(0);
         const unsigned char* raw = (const unsigned char*)a;
 
         check(a->place[0].flags_e == 0x2B && a->place[0].flags_f == 0xC0 && raw[0xE] == 0x2B && raw[0xF] == 0xC0,
               "arena 0, placement 0: flag bytes 2B C0 at their offsets");
         check(a->env[0].light[1].flags == 0x2B && a->env[0].light[1].pos.x == 1000.0f && a->env[0].light[1].pos.z == -500.0f,
               "arena 0, story 0, light 1: infinite light (flags 2B) at 1000, 2000, -500");
-        check(fn_800A5900(0)->place[0].model_id == 5000 && fn_800A5900(0)->place[1].model_id == 5001,
+        check(stage_def_get(0)->place[0].model_id == 5000 && stage_def_get(0)->place[1].model_id == 5001,
               "stage record 0 starts with the model ids 5000, 5001");
     }
     {
         /* The table is one object of 0xE3D0 bytes: 27 stages, then three empty records up to the monster table. */
-        int ok = sizeof(lbl_80167170) == 0xE3D0 && (const void*)&lbl_80167170.blank == (const void*)(&lbl_80167170.stage[27]);
+        int ok = sizeof(stage_table) == 0xE3D0 && (const void*)&stage_table.blank == (const void*)(&stage_table.stage[27]);
         int j;
 
         for (j = 0; j < BLANK_STAGE_DEF_COUNT; j++) {
             for (i = 0; i < MODEL_PLACEMENTS; i++) {
-                ok = ok && lbl_80167170.blank[j].place[i].model_id == MODEL_ID_NONE && lbl_80167170.blank[j].place[i].flags == 7;
+                ok = ok && stage_table.blank[j].place[i].model_id == MODEL_ID_NONE && stage_table.blank[j].place[i].flags == 7;
             }
             for (i = 0; i < SCENE_STORIES; i++) {
-                ok = ok && lbl_80167170.blank[j].env[i].fog_type == 0;
+                ok = ok && stage_table.blank[j].env[i].fog_type == 0;
             }
         }
         check(ok, "the stage table is 27 stages plus three empty records");
     }
-    check(fn_800A592C(20) == NULL && fn_800A5900(30) == NULL, "ids past the tables are refused");
+    check(arena_def_get(20) == NULL && stage_def_get(30) == NULL, "ids past the tables are refused");
     return failures;
 }

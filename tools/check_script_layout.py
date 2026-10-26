@@ -5,7 +5,7 @@ The table says which argument bytes of each opcode are 16-bit fields (swapped on
 derived from the reads of the two interpreters, and this tool re-derives it mechanically so that a change of either
 interpreter cannot silently outdate it:
 
-  * the map interpreter, fn_8002066C in src/game/unit_800060C8.c (CB_066c(o) byte, CW_066c(o) u16, CS_066c(o) s16 at
+  * the map interpreter, map_script_step in src/game/unit_800060C8.c (CB_066c(o) byte, CW_066c(o) u16, CS_066c(o) s16 at
     command offset o; CU_066c / CSLOT_066c read bytes 2 and 3; raw `cmd->arg.b[i]` / `arg.w[i]` at 2 + i / 2 + 2 i);
   * the story hub's, hub_script_step in src/game/unit_8002D674.c (`arg.b[i]`, `arg.w[i]`).
 
@@ -70,7 +70,7 @@ def split_cases(body):
 def interpreter_reads(root):
     result = collections.defaultdict(lambda: collections.defaultdict(set))
     sources = (
-        ('src/game/unit_800060C8.c', 'void fn_8002066C(void)'),
+        ('src/game/unit_800060C8.c', 'void map_script_step(void)'),
         ('src/game/unit_8002D674.c', 'void hub_script_step(void)'),
     )
     for rel, sig in sources:
@@ -155,7 +155,7 @@ def main():
     if problems:
         print('%d mismatch(es)' % len(problems))
         return 1
-    print('OK: %d opcode rows (%d fields) agree with the reads of fn_8002066C and hub_script_step' % (len(rows), nfields))
+    print('OK: %d opcode rows (%d fields) agree with the reads of map_script_step and hub_script_step' % (len(rows), nfields))
     return 0
 
 

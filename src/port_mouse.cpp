@@ -61,7 +61,7 @@ int stick_raw(int e, int max)
     return e > 0 ? raw : -raw;
 }
 
-// The battle camera (effect.c fn_800BC070, phases 5 and 8): the main stick's Y moves the camera's depth by 4 * stick / 72 units a tick; the
+// The battle camera (effect.c battle_turn_step, phases 5 and 8): the main stick's Y moves the camera's depth by 4 * stick / 72 units a tick; the
 // D-pad steps it through a grid of viewpoints, one step for each press (an edge: a press is followed by a tick of release).
 constexpr float kBattleZoomPerNotch = 24.0f; // camera depth units for one wheel notch
 constexpr float kBattleDepthPerTick = 4.0f;  // the most the game applies in a tick (stick 72)

@@ -2,7 +2,7 @@
  * Self test of cheats v2 (--selftest, after port_selftest_cheats.c; port/docs/cheats.md "Cheats v2"): monsters given the script's way,
  * marshals unlocked through the game's unlock, skill cards up to the cap, the map clock held except on a time condition's minute (with
  * the generated clock tick itself), the team speed factor, the win block found and called the way the script calls it, and the battle
- * hooks (damage multipliers, infinite energy, the experience multiplier through the generated fn_800BA474 / fn_800BA658).
+ * hooks (damage multipliers, infinite energy, the experience multiplier through the generated battle_add_exp / battle_add_marshal_exp).
  * Like the v1 test it works on the live process's data and puts everything back: GameData, the battle state, the map scene, the script
  * context, the mission script buffer in the arena, the scene and the random number state.
  */
@@ -27,12 +27,12 @@
 #include "port_loop.h"
 #include "port_menu.h"
 
-extern BattleState lbl_801BF7E0;
+extern BattleState g_battle;
 extern u32* HSD_RandSeedPtr;
-extern UnitSetup lbl_8015B000[3][10];
-void fn_80024008(void);                          /* unit_800060C8.c (generated): the clock tick */
-void fn_800BA474(s32 side, s32 mon, s32 bonus);  /* effect.c (generated): experience to a monster's running copy */
-void fn_800BA658(s32 side, s32 add);             /* effect.c (generated): experience to the marshal's */
+extern UnitSetup start_units[3][10];
+void map_clock_tick(void);                          /* unit_800060C8.c (generated): the clock tick */
+void battle_add_exp(s32 side, s32 mon, s32 bonus);  /* effect.c (generated): experience to a monster's running copy */
+void battle_add_marshal_exp(s32 side, s32 add);             /* effect.c (generated): experience to the marshal's */
 
 static int failures;
 
@@ -54,22 +54,22 @@ static u32 g_saved_seed;
 
 static void save_state(void)
 {
-    memcpy(&g_saved_game, &lbl_801BCA80, sizeof(GameData));
-    memcpy(&g_saved_battle, &lbl_801BF7E0, sizeof(BattleState));
+    memcpy(&g_saved_game, &g_game, sizeof(GameData));
+    memcpy(&g_saved_battle, &g_battle, sizeof(BattleState));
     memcpy(&g_saved_map, &g_map, sizeof(MapScene));
     memcpy(&g_saved_ctx, hub_get_script(), sizeof(HubScript));
-    memcpy(&g_saved_script, fn_8002B848(), sizeof(MissionScript));
+    memcpy(&g_saved_script, map_get_script(), sizeof(MissionScript));
     g_saved_scene = g_sys.cur_scene;
     g_saved_seed = *HSD_RandSeedPtr;
 }
 
 static void restore_state(void)
 {
-    memcpy(&lbl_801BCA80, &g_saved_game, sizeof(GameData));
-    memcpy(&lbl_801BF7E0, &g_saved_battle, sizeof(BattleState));
+    memcpy(&g_game, &g_saved_game, sizeof(GameData));
+    memcpy(&g_battle, &g_saved_battle, sizeof(BattleState));
     memcpy(&g_map, &g_saved_map, sizeof(MapScene));
     memcpy(hub_get_script(), &g_saved_ctx, sizeof(HubScript));
-    memcpy(fn_8002B848(), &g_saved_script, sizeof(MissionScript));
+    memcpy(map_get_script(), &g_saved_script, sizeof(MissionScript));
     g_sys.cur_scene = g_saved_scene;
     *HSD_RandSeedPtr = g_saved_seed;
     port_cheats_set_enabled(0);
@@ -78,14 +78,14 @@ static void restore_state(void)
 /* A story start as the title's NEW GAME makes it: story 0, its start unit in slot 0 (unlocked), the other slots locked. */
 static void new_story_game(void)
 {
-    fn_800A8428();
-    fn_800A71EC(0);
-    fn_800A7DD8(0);
+    game_data_init();
+    game_set_story(0);
+    start_unit_give(0);
 }
 
 static int level_of(int id)
 {
-    return fn_800A54A8(fn_800A6C94(SIDE_PLAYER, id)->exp);
+    return exp_to_level(roster_get(SIDE_PLAYER, id)->exp);
 }
 
 /* ---- the off state ----------------------------------------------------------------------------------------------- */
@@ -93,19 +93,19 @@ static int level_of(int id)
 static void test_off(void)
 {
     PlayerData before;
-    int held = fn_800A6F54();
-    BattleMonster* mine = &lbl_801BF7E0.side[0].monster[0];
+    int held = skill_card_count();
+    BattleMonster* mine = &g_battle.side[0].monster[0];
 
     new_story_game();
     g_sys.cur_scene = SCENE_HUB;
     port_cheats_set_enabled(0);
-    memcpy(&before, &lbl_801BCA80.player, sizeof(before));
-    held = fn_800A6F54();
+    memcpy(&before, &g_game.player, sizeof(before));
+    held = skill_card_count();
     check(port_cheats_give_monster(0x40, 10) == -1, "v2 off: give a monster is refused");
     check(port_cheats_give_all_monsters(10) == -1, "v2 off: give every monster is refused");
     check(port_cheats_unlock_marshal(PORT_CHEATS_ALL, 0) == -1, "v2 off: unlock is refused");
-    check(port_cheats_give_card(0x1B, 3) == -1 && fn_800A6F54() == held, "v2 off: give cards is refused, the stock unchanged");
-    check(memcmp(&before, &lbl_801BCA80.player, sizeof(before)) == 0, "v2 off: the player's data is byte for byte as it was");
+    check(port_cheats_give_card(0x1B, 3) == -1 && skill_card_count() == held, "v2 off: give cards is refused, the stock unchanged");
+    check(memcmp(&before, &g_game.player, sizeof(before)) == 0, "v2 off: the player's data is byte for byte as it was");
     port_cheats_set_freeze_clock(1);
     port_cheats_set_move_speed(4);
     port_cheats_set_damage_mine(4);
@@ -141,7 +141,7 @@ static void test_give(void)
     port_cheats_set_enabled(1);
     g_sys.cur_scene = SCENE_HUB;
     for (id = 0; id < ROSTER_COUNT && target < 0; id++) {
-        if (!fn_800A7814(SIDE_PLAYER, id) && id != 0) {
+        if (!monster_is_owned(SIDE_PLAYER, id) && id != 0) {
             target = id;
         }
     }
@@ -149,31 +149,31 @@ static void test_give(void)
         check(0, "give: a monster the player does not have");
         return;
     }
-    r = fn_800A6C94(SIDE_PLAYER, target);
+    r = roster_get(SIDE_PLAYER, target);
     /* what the script's gift (opcode 35) builds, computed on a copy with the same random numbers */
     {
         u32 seed = *HSD_RandSeedPtr;
 
         memcpy(&copy, r, sizeof(copy));
-        fn_800A66F4(12, fn_800A58D4(target), &copy);
+        roster_init_from_def(12, monster_def_get(target), &copy);
         *HSD_RandSeedPtr = seed;
     }
     check(port_cheats_give_monster(target, 12) == 1, "give: a monster the player does not have is given");
-    check(fn_800A7814(SIDE_PLAYER, target) == 1 && fn_800A7550(SIDE_PLAYER, target) == 1, "give: owned and seen (fn_800A7770)");
+    check(monster_is_owned(SIDE_PLAYER, target) == 1 && monster_is_seen(SIDE_PLAYER, target) == 1, "give: owned and seen (monster_set_owned)");
     check(level_of(target) == 12, "give: at the level asked for");
     copy.flag7 = r->flag7;
     copy.flag6 = r->flag6;
-    check(memcmp(&copy, r, sizeof(copy)) == 0, "give: the roster record is exactly what the script's gift (fn_800A66F4) builds");
+    check(memcmp(&copy, r, sizeof(copy)) == 0, "give: the roster record is exactly what the script's gift (roster_init_from_def) builds");
     check(r->formation == ROSTER_UNASSIGNED && r->skill[0].id == 0xFF, "give: in no team, no skill card equipped");
     memcpy(&copy, r, sizeof(copy));
     check(port_cheats_give_monster(target, 50) == 0 && memcmp(&copy, r, sizeof(copy)) == 0 && strstr(port_cheats_message(), "already") != NULL,
           "give: a monster the player has is refused and left as it was (the game's gift would reset it)");
     {
-        const Formation* f = fn_800A6A88(SIDE_PLAYER, 0);
+        const Formation* f = formation_get(SIDE_PLAYER, 0);
         int start = f->monster[0];
 
-        memcpy(&copy, fn_800A6C94(SIDE_PLAYER, start), sizeof(copy));
-        check(port_cheats_give_monster(start, 50) == 0 && memcmp(&copy, fn_800A6C94(SIDE_PLAYER, start), sizeof(copy)) == 0,
+        memcpy(&copy, roster_get(SIDE_PLAYER, start), sizeof(copy));
+        check(port_cheats_give_monster(start, 50) == 0 && memcmp(&copy, roster_get(SIDE_PLAYER, start), sizeof(copy)) == 0,
               "give: a start monster in a team is the player's too and is refused");
     }
     check(port_cheats_give_monster(ROSTER_COUNT, 5) == 0 && port_cheats_give_monster(-1, 5) == 0, "give: ids outside the roster are refused");
@@ -196,8 +196,8 @@ static void test_give(void)
         int lv7 = 1;
 
         MON_FOR_ROSTER(id) {
-            if (id != target && fn_800A6A88(SIDE_PLAYER, 0)->monster[0] != id && fn_800A6A88(SIDE_PLAYER, 0)->monster[1] != id
-                && fn_800A6A88(SIDE_PLAYER, 0)->monster[2] != id && (!fn_800A7814(SIDE_PLAYER, id) || level_of(id) != 7)) {
+            if (id != target && formation_get(SIDE_PLAYER, 0)->monster[0] != id && formation_get(SIDE_PLAYER, 0)->monster[1] != id
+                && formation_get(SIDE_PLAYER, 0)->monster[2] != id && (!monster_is_owned(SIDE_PLAYER, id) || level_of(id) != 7)) {
                 lv7 = 0;
             }
         }
@@ -227,7 +227,7 @@ static void test_give(void)
         char op[40];
 
         snprintf(op, sizeof(op), "give_monster:%d:20", target);
-        check(port_menu_cheat_op(op, err, sizeof(err)) == 0 && level_of(target) == 20 && fn_800A7814(SIDE_PLAYER, target),
+        check(port_menu_cheat_op(op, err, sizeof(err)) == 0 && level_of(target) == 20 && monster_is_owned(SIDE_PLAYER, target),
               "script: give_monster:ID:20");
         check(port_menu_cheat_op("give_all:3", err, sizeof(err)) == 0 && level_of(target) == 20, "script: give_all:3");
     }
@@ -262,39 +262,39 @@ static void test_unlock(void)
         check(0, "unlock: two locked marshals in story 0");
         return;
     }
-    u = &lbl_8015B000[0][slot];
-    check(fn_800A76B8(SIDE_PLAYER, slot) == 0, "unlock: the slot is locked at the start (opcode 58 says no)");
+    u = &start_units[0][slot];
+    check(marshal_is_unlocked(SIDE_PLAYER, slot) == 0, "unlock: the slot is locked at the start (opcode 58 says no)");
     check(port_cheats_unlock_marshal(PORT_CHEATS_ONE, slot) == 1, "unlock: one marshal");
-    check(fn_800A76B8(SIDE_PLAYER, slot) == 1 && fn_800A6BF0(SIDE_PLAYER, slot)->seen == 1, "unlock: unlocked and seen (what opcode 58 tests)");
+    check(marshal_is_unlocked(SIDE_PLAYER, slot) == 1 && marshal_rec_get(SIDE_PLAYER, slot)->seen == 1, "unlock: unlocked and seen (what opcode 58 tests)");
     {
-        const Formation* f = fn_800A6A88(SIDE_PLAYER, slot);
+        const Formation* f = formation_get(SIDE_PLAYER, slot);
         int same = f->marshal == u->marshal;
 
         for (k = 0; k < ARMY_MONSTERS; k++) {
             int id = u->monster[k].id;
 
             if (MON_IS_ROSTER(id)) {
-                same = same && f->monster[k] == id && fn_800A7814(SIDE_PLAYER, id) && fn_800A7448(SIDE_PLAYER, id) == slot;
+                same = same && f->monster[k] == id && monster_is_owned(SIDE_PLAYER, id) && roster_get_formation(SIDE_PLAYER, id) == slot;
             }
         }
-        check(same, "unlock: the team is the story's start unit, its monsters owned and assigned to the slot (fn_800A7DD8)");
+        check(same, "unlock: the team is the story's start unit, its monsters owned and assigned to the slot (start_unit_give)");
     }
     check(port_cheats_unlock_marshal(PORT_CHEATS_ONE, slot) == 0 && strstr(port_cheats_message(), "already") != NULL, "unlock: twice is refused");
     check(port_cheats_unlock_marshal(PORT_CHEATS_ONE, 99) == 0, "unlock: a slot outside 0..9 is refused");
 
     /* a start monster of slot2 that the player already has in team 0 stays there */
     {
-        const UnitSetup* u2 = &lbl_8015B000[0][slot2];
+        const UnitSetup* u2 = &start_units[0][slot2];
         int moved = u2->monster[0].id;
-        Formation* f0 = fn_800A6A88(SIDE_PLAYER, 0);
+        Formation* f0 = formation_get(SIDE_PLAYER, 0);
         int keep0 = f0->monster[2];
 
         if (MON_IS_ROSTER(moved)) {
-            fn_800A7770(SIDE_PLAYER, moved, 1);
+            monster_set_owned(SIDE_PLAYER, moved, 1);
             f0->monster[2] = (u8)moved;
-            fn_800A73AC(SIDE_PLAYER, moved, 0);
+            roster_set_formation(SIDE_PLAYER, moved, 0);
             check(port_cheats_unlock_marshal(PORT_CHEATS_ONE, slot2) == 1, "unlock: a marshal whose start monster is in team 0");
-            check(fn_800A6A88(SIDE_PLAYER, slot2)->monster[0] == MONSTER_NONE && f0->monster[2] == moved && fn_800A7448(SIDE_PLAYER, moved) == 0,
+            check(formation_get(SIDE_PLAYER, slot2)->monster[0] == MONSTER_NONE && f0->monster[2] == moved && roster_get_formation(SIDE_PLAYER, moved) == 0,
                   "unlock: that monster stays in team 0 and the new team gets an empty place (no monster in two teams)");
             check(strstr(port_cheats_message(), "stayed") != NULL, "unlock: ... and the message says so");
             f0->monster[2] = (u8)keep0;
@@ -322,8 +322,8 @@ static void test_unlock(void)
         char op[24];
 
         snprintf(op, sizeof(op), "unlock:%d", slot);
-        check(port_menu_cheat_op(op, err, sizeof(err)) == 0 && fn_800A76B8(SIDE_PLAYER, slot) && !fn_800A76B8(SIDE_PLAYER, slot2), "script: unlock:SLOT");
-        check(port_menu_cheat_op("unlock:all", err, sizeof(err)) == 0 && fn_800A76B8(SIDE_PLAYER, slot2), "script: unlock:all");
+        check(port_menu_cheat_op(op, err, sizeof(err)) == 0 && marshal_is_unlocked(SIDE_PLAYER, slot) && !marshal_is_unlocked(SIDE_PLAYER, slot2), "script: unlock:SLOT");
+        check(port_menu_cheat_op("unlock:all", err, sizeof(err)) == 0 && marshal_is_unlocked(SIDE_PLAYER, slot2), "script: unlock:all");
     }
     port_cheats_set_enabled(0);
 }
@@ -341,7 +341,7 @@ static void test_cards(void)
     port_cheats_set_enabled(1);
     g_sys.cur_scene = SCENE_HUB;
     for (i = 0; i < SKILL_CARD_SLOTS; i++) {
-        fn_800A6F10(i, SKILL_NONE);
+        skill_card_set(i, SKILL_NONE);
     }
     port_cheats_skill_name(0x1B, name, (int)sizeof(name));
     check(strcmp(name, "Monster Reborn") == 0, "cards: skill 0x1B is \"Monster Reborn\" in the text bank");
@@ -356,25 +356,25 @@ static void test_cards(void)
     }
     check(port_cheats_give_card(0x1B, 5) == 5 && port_cheats_cards_held() == 5, "cards: five copies of Monster Reborn");
     for (i = 0; i < SKILL_CARD_SLOTS; i++) {
-        count += lbl_801BCA80.skill_cards[i] == 0x1B;
+        count += g_game.skill_cards[i] == 0x1B;
     }
-    check(count == 5, "cards: the stock holds them (fn_800A6EBC, the first free places)");
+    check(count == 5, "cards: the stock holds them (skill_card_add, the first free places)");
     check(port_cheats_give_card(SKILL_COUNT, 1) == 0 && port_cheats_give_card(-1, 1) == 0 && port_cheats_cards_held() == 5,
           "cards: an id outside the skill table is refused");
     check(port_cheats_fill_cards(0x11) == SKILL_CARD_SLOTS - 5 && port_cheats_cards_held() == SKILL_CARD_SLOTS, "cards: fill up to the cap of 512");
     check(port_cheats_give_card(0x12, 1) == 0 && strstr(port_cheats_message(), "full") != NULL && port_cheats_cards_held() == SKILL_CARD_SLOTS,
           "cards: a full stock takes nothing more and says so");
-    fn_800A6F10(10, SKILL_NONE);
-    fn_800A6F10(20, SKILL_NONE);
+    skill_card_set(10, SKILL_NONE);
+    skill_card_set(20, SKILL_NONE);
     check(port_cheats_give_card(0x12, 5) == 2 && strstr(port_cheats_message(), "full") != NULL, "cards: three asked, two places free: two given");
     g_sys.cur_scene = SCENE_BATTLE;
     check(port_cheats_give_card(0x12, 1) == -1, "cards: refused in a battle");
     g_sys.cur_scene = SCENE_MAP;
-    fn_800A6F10(30, SKILL_NONE);
+    skill_card_set(30, SKILL_NONE);
     err[0] = '\0';
-    check(port_menu_cheat_op("give_card:4:1", err, sizeof(err)) == 0 && lbl_801BCA80.skill_cards[30] == 4, "script: give_card:4:1");
-    fn_800A6F10(40, SKILL_NONE);
-    check(port_menu_cheat_op("fill_cards:5", err, sizeof(err)) == 0 && lbl_801BCA80.skill_cards[40] == 5, "script: fill_cards:5");
+    check(port_menu_cheat_op("give_card:4:1", err, sizeof(err)) == 0 && g_game.skill_cards[30] == 4, "script: give_card:4:1");
+    skill_card_set(40, SKILL_NONE);
+    check(port_menu_cheat_op("fill_cards:5", err, sizeof(err)) == 0 && g_game.skill_cards[40] == 5, "script: fill_cards:5");
     port_cheats_set_enabled(0);
 }
 
@@ -400,7 +400,7 @@ static void put_cmd(MissionScript* sc, int i, int op, int b2, int b3, int b4)
 
 static void test_clock(void)
 {
-    MissionScript* sc = fn_8002B848();
+    MissionScript* sc = map_get_script();
     PortCheatsStats2 s0;
     PortCheatsStats2 s1;
     char err[200];
@@ -420,20 +420,20 @@ static void test_clock(void)
 
     set_clock(0, 8, 15, 10);
     check(port_map_clock_frozen() == 0, "clock: not frozen until the switch is on");
-    fn_80024008();
+    map_clock_tick();
     check(g_map.second == 12 && g_map.time_left == 4999, "clock: the game's tick advances 2 seconds and the time limit by one");
     port_cheats_set_freeze_clock(1);
     check(port_map_clock_frozen() == 1, "clock: frozen at 08:15:12");
-    fn_80024008();
-    fn_80024008();
-    check(g_map.minute == 15 && g_map.second == 12 && g_map.time_left == 4999, "clock: the tick (generated fn_80024008) holds the clock and the time limit");
+    map_clock_tick();
+    map_clock_tick();
+    check(g_map.minute == 15 && g_map.second == 12 && g_map.time_left == 4999, "clock: the tick (generated map_clock_tick) holds the clock and the time limit");
     set_clock(0, 8, 30, 0);
     check(port_map_clock_frozen() == 0, "clock: on 08:30, a minute a condition (opcode 57) tests, it runs on");
     {
         int i;
 
         for (i = 0; i < 40; i++) {
-            fn_80024008();
+            map_clock_tick();
         }
     }
     check(g_map.hour == 8 && g_map.minute == 31 && g_map.second == 0, "clock: ... to 08:31:00 and stops there (the condition held for one game minute)");
@@ -486,7 +486,7 @@ static void put_w(MissionScript* sc, int i, int op, int off, unsigned v)
 
 static void test_win(void)
 {
-    MissionScript* sc = fn_8002B848();
+    MissionScript* sc = map_get_script();
     HubScript* ctx = hub_get_script();
     char err[200];
 
@@ -539,7 +539,7 @@ static void test_win(void)
     ctx->mode = 4;
     check(port_cheats_win_unavailable() == NULL, "win: available at the main loop, map in play");
     check(port_cheats_win_now() == 1, "win: started");
-    check(ctx->pc == 140 && ctx->sp == 1 && ctx->stack[0] == OFS(101), "win: the block of the condition that reaches \"end, won\" without a battle is called (pc 140, return to 101), as fn_800205C4 does");
+    check(ctx->pc == 140 && ctx->sp == 1 && ctx->stack[0] == OFS(101), "win: the block of the condition that reaches \"end, won\" without a battle is called (pc 140, return to 101), as map_script_call does");
 
     /* only a battle leads to a win: refused */
     put_w(sc, 103, 50, 4, OFS(120));
@@ -664,7 +664,7 @@ static void test_win_disc(void)
 
 static void test_battle(void)
 {
-    BattleState* b = &lbl_801BF7E0;
+    BattleState* b = &g_battle;
     BattleMonster* mine = &b->side[0].monster[1];
     BattleMonster* foe = &b->side[1].monster[2];
     char err[200];
@@ -701,10 +701,10 @@ static void test_battle(void)
     check(port_battle_energy_hook(mine, 5, 7) == 7, "energy: a gain passes");
     check(port_battle_energy_hook(foe, 5, 3) == 3, "energy: the enemy spends as usual");
 
-    /* experience through the generated fn_800BA474 / fn_800BA658 */
+    /* experience through the generated battle_add_exp / battle_add_marshal_exp */
     new_story_game();
     {
-        ArmySlot* as = fn_800A69F4(SIDE_PLAYER, 0, 0, 1);
+        ArmySlot* as = army_slot_refresh(SIDE_PLAYER, 0, 0, 1);
         BattleSide* bs = &b->side[0];
         int before;
         int d1;
@@ -717,19 +717,19 @@ static void test_battle(void)
             bs->monster[0].slot = &as->monster[0];
             port_cheats_set_exp_mult(1);
             before = as->monster[0].stats.exp;
-            fn_800BA474(0, 0, 10);
+            battle_add_exp(0, 0, 10);
             d1 = as->monster[0].stats.exp - before;
             port_cheats_set_exp_mult(4);
             before = as->monster[0].stats.exp;
-            fn_800BA474(0, 0, 10);
+            battle_add_exp(0, 0, 10);
             d4 = as->monster[0].stats.exp - before;
             check(d1 > 0 && d4 == d1 * 4, "experience x4: a monster's gain (with the game's affinity bonus) is four times the plain one");
             before = as->marshal.exp;
-            fn_800BA658(0, 20);
+            battle_add_marshal_exp(0, 20);
             check(as->marshal.exp - before == 80, "experience x4: the marshal's 20 is 80");
             port_cheats_set_exp_mult(2);
             before = as->marshal.exp;
-            fn_800BA658(0, 20);
+            battle_add_marshal_exp(0, 20);
             check(as->marshal.exp - before == 40, "experience x2: the marshal's 20 is 40");
             check(port_battle_exp_hook(1, 0, 10) == 10 && port_battle_exp_hook(0, 0, -5) == -5, "experience: the enemy's and negative amounts pass");
         }

@@ -3,19 +3,19 @@
  *
  * How a mission's start state is built (port_ms_build):
  *
- *   1. NEW GAME's set-up of GameData, as the title does it (unit_800CCF1C.c, state 18): fn_800A8428, the story (fn_800A71EC), and
- *      the story's start unit 0 (fn_800A7DD8). With story-clear bits (a later playthrough, always for Joey), the title's other path:
- *      the bits, the story, the further-hero set-up of a loaded save (fn_800A8280: the hero's start monsters, +30 levels per cleared
+ *   1. NEW GAME's set-up of GameData, as the title does it (unit_800CCF1C.c, state 18): game_data_init, the story (game_set_story), and
+ *      the story's start unit 0 (start_unit_give). With story-clear bits (a later playthrough, always for Joey), the title's other path:
+ *      the bits, the story, the further-hero set-up of a loaded save (game_next_hero_setup: the hero's start monsters, +30 levels per cleared
  *      story), start unit 0.
  *   2. For each earlier mission of the story, what its own script gives and takes away (opcodes 35 and 36) and the script flags it sets
  *      (28), run "on paper" by a small walker that follows the script the way the two interpreters do (the hub part from command 0 to the
  *      hub's skip, the map's set-up part, then the blocks the main loop calls). Every gift and removal goes through the same game
- *      functions as the interpreters (fn_800A66F4 + fn_800A7770, fn_800A6EBC, fn_800A7DD8, fn_800A7228 + fn_800A75D8, the formation
- *      clear + fn_800A73AC + fn_800A7770). See "The walk" below for which blocks count.
+ *      functions as the interpreters (roster_init_from_def + monster_set_owned, skill_card_add, start_unit_give, marshal_set_army_slot + marshal_set_unlocked, the formation
+ *      clear + roster_set_formation + monster_set_owned). See "The walk" below for which blocks count.
  *   3. Optionally the mission's rewards (the prize money of node record 7 and the three reward skill cards, as opcode 39 pays them).
- *   4. The mission number (fn_800A715C), GameData.flags 0 (as a won mission leaves it), the chosen mission's required units deployed
- *      the way the debug menu's WORLD-MAP row does (fn_800A7228 in mask order, any required unit the replay did not unlock is unlocked
- *      with fn_800A7DD8 like the debug code does), and optionally the levels (fn_800A5460 + fn_800A63AC / fn_800A5A08, as the cheats).
+ *   4. The mission number (game_set_mission), GameData.flags 0 (as a won mission leaves it), the chosen mission's required units deployed
+ *      the way the debug menu's WORLD-MAP row does (marshal_set_army_slot in mask order, any required unit the replay did not unlock is unlocked
+ *      with start_unit_give like the debug code does), and optionally the levels (level_to_exp + roster_grow / marshal_grow, as the cheats).
  *
  * The request then starts the hub (scene_request_replace(5, 0), as the title's NEW GAME does), which runs the chosen mission's own
  * hub part from command 0 and opens Team Make Up once.
@@ -45,11 +45,11 @@
 #include "port_cheats.h"
 #include "script_layout.h"
 
-extern const MissionDef* lbl_8018C380[3]; /* card_data.c: the missions of the three stories (the port's copy, port_data_tables.c) */
-extern const u8 lbl_8015AFFC[3];          /* card_data_missions.inc: missions per story */
-extern TitleState lbl_801D108C;           /* unit_800CCF1C.c: not static under TARGET_PC */
+extern const MissionDef* mission_defs[3]; /* card_data.c: the missions of the three stories (the port's copy, port_data_tables.c) */
+extern const u8 mission_counts[3];          /* card_data_missions.inc: missions per story */
+extern TitleState title_state;           /* unit_800CCF1C.c: not static under TARGET_PC */
 
-#define CMD_BASE 0x130 /* file offset of command 0 (fn_8002B7C8: index = (offset - 0x130) / 16) */
+#define CMD_BASE 0x130 /* file offset of command 0 (map_script_offset_to_index: index = (offset - 0x130) / 16) */
 #define CMD_SLOTS 0x400
 #define TITLE_HERO_SELECT 14 /* TitleState.state of the hero select (the three models, sel[2]) */
 #define TITLE_NEW_GAME 18
@@ -90,7 +90,7 @@ const PortMissionReport* port_ms_last_report(void)
 
 int port_ms_mission_count(int story)
 {
-    return story >= 0 && story < STORY_COUNT ? (int)lbl_8015AFFC[story] : 0;
+    return story >= 0 && story < STORY_COUNT ? (int)mission_counts[story] : 0;
 }
 
 /* ---- the scripts --------------------------------------------------------------------------------------------------------------- */
@@ -176,12 +176,12 @@ static void message_text(int msg, char* out, int size)
             for (c = 0x20; c < 0x7F; c++) {
                 u16 code = 0;
 
-                g_glyph[style][c - 0x20] = fn_80090D1C(1, &code, style, "%c", c) == 1 ? code : 0xFFFF;
+                g_glyph[style][c - 0x20] = text_format_codes(1, &code, style, "%c", c) == 1 ? code : 0xFFFF;
             }
         }
         g_glyph_ready = 1;
     }
-    n = fn_800911B8(96, codes, msg);
+    n = text_get_message(96, codes, msg);
     for (i = 0; i < n && len < size - 1; i++) {
         int c;
 
@@ -289,7 +289,7 @@ static int sim_owned(const Sim* s, int id)
     if (id >= 0 && id < 256 && s->owned[id] >= 0) {
         return s->owned[id];
     }
-    return fn_800A7814(SIDE_PLAYER, id) != 0;
+    return monster_is_owned(SIDE_PLAYER, id) != 0;
 }
 
 static int sim_unlocked(const Sim* s, int slot)
@@ -297,7 +297,7 @@ static int sim_unlocked(const Sim* s, int slot)
     if (slot >= 0 && slot < MARSHAL_SLOTS && s->unlocked[slot] >= 0) {
         return s->unlocked[slot];
     }
-    return fn_800A76B8(SIDE_PLAYER, slot) != 0;
+    return marshal_is_unlocked(SIDE_PLAYER, slot) != 0;
 }
 
 /* The two targets of a branch command: [0] when it holds (a battle: when it is won), [1] otherwise. 0 = next, 0xFFFF = return. */
@@ -338,7 +338,7 @@ static int sim_cond(const ScriptCmd* c, const Sim* s)
     case 59:
         return sim_owned(s, (int)W(c, 2));
     case 63:
-        return fn_800A6D1C() != 0;
+        return game_get_story_clear() != 0;
     default:
         return -1;
     }
@@ -371,7 +371,7 @@ static void sim_effect(Sim* s, const ScriptCmd* c)
             s->owned[B(c, 3)] = 0;
         }
     } else if (c->op == 42 && B(c, 4) < MARSHAL_SLOTS) {
-        s->unlocked[B(c, 4)] = 1; /* a player unit taken from a formation: fn_800A7DD8 of that formation first */
+        s->unlocked[B(c, 4)] = 1; /* a player unit taken from a formation: start_unit_give of that formation first */
     }
 }
 
@@ -461,7 +461,7 @@ static int walk(Replay* r, Sim* s, int pc, int depth)
             sim_effect(s, c);
             pc++;
             continue;
-        case 42: /* a player unit from a formation: the map interpreter unlocks that start unit first (fn_800A7DD8) */
+        case 42: /* a player unit from a formation: the map interpreter unlocks that start unit first (start_unit_give) */
             sim_effect(s, c);
             pc++;
             continue;
@@ -521,11 +521,11 @@ static void sim_start(const Replay* r, Sim* s)
     memset(s->unlocked, -1, sizeof(s->unlocked));
 }
 
-/* Applies one gift or removal through the game's functions, as hub_script_step / fn_8002066C do (cases 35 and 36). */
+/* Applies one gift or removal through the game's functions, as hub_script_step / map_script_step do (cases 35 and 36). */
 static void apply_effect(const ScriptCmd* c, PortMissionReport* rep)
 {
     if (c->op == 42) {
-        fn_800A7DD8((int)B(c, 4)); /* fn_8002066C case 42: the formation is set up from the player's start unit (and unlocked) */
+        start_unit_give((int)B(c, 4)); /* map_script_step case 42: the formation is set up from the player's start unit (and unlocked) */
         rep->gifts++;
         return;
     }
@@ -534,30 +534,30 @@ static void apply_effect(const ScriptCmd* c, PortMissionReport* rep)
 
         switch (B(c, 4)) {
         case 0:
-            if (fn_800A7814(SIDE_PLAYER, (int)id)) {
+            if (monster_is_owned(SIDE_PLAYER, (int)id)) {
                 return; /* owned already: the originals never give it twice (opcode 59 guards) */
             }
-            fn_800A66F4((int)B(c, 5), fn_800A58D4((int)id), fn_800A6C94(SIDE_PLAYER, (int)id));
-            fn_800A7770(SIDE_PLAYER, (int)id, 1);
+            roster_init_from_def((int)B(c, 5), monster_def_get((int)id), roster_get(SIDE_PLAYER, (int)id));
+            monster_set_owned(SIDE_PLAYER, (int)id, 1);
             break;
         case 1:
-            fn_800A6EBC((int)id);
+            skill_card_add((int)id);
             break;
         default:
-            fn_800A7DD8((int)id);
+            start_unit_give((int)id);
             break;
         }
         rep->gifts++;
         return;
     }
     if (B(c, 2) == 0) {
-        fn_800A7228(SIDE_PLAYER, (int)B(c, 3), 8);
-        fn_800A75D8(SIDE_PLAYER, (int)B(c, 3), 0);
+        marshal_set_army_slot(SIDE_PLAYER, (int)B(c, 3), 8);
+        marshal_set_unlocked(SIDE_PLAYER, (int)B(c, 3), 0);
     } else {
         int i;
 
         for (i = 0; i < MARSHAL_SLOTS; i++) {
-            Formation* f = fn_800A6A88(SIDE_PLAYER, i);
+            Formation* f = formation_get(SIDE_PLAYER, i);
             int k;
 
             for (k = 0; f != NULL && k < ARMY_MONSTERS; k++) {
@@ -566,8 +566,8 @@ static void apply_effect(const ScriptCmd* c, PortMissionReport* rep)
                 }
             }
         }
-        fn_800A73AC(SIDE_PLAYER, (int)B(c, 3), 10);
-        fn_800A7770(SIDE_PLAYER, (int)B(c, 3), 0);
+        roster_set_formation(SIDE_PLAYER, (int)B(c, 3), 10);
+        monster_set_owned(SIDE_PLAYER, (int)B(c, 3), 0);
     }
     rep->removals++;
 }
@@ -762,7 +762,7 @@ static void replay_mission(int story, int mission, const PortMissionPlan* plan, 
         *gold += (unsigned)sc->node[7].unkB[5] * 10u; /* opcode 39: node record 7's last byte x 10 (minus the army's rating, not known here) */
         for (i = 0; i < 3; i++) {
             if (sc->pad99[i] != 0xFF) {
-                fn_800A6EBC(sc->pad99[i]);
+                skill_card_add(sc->pad99[i]);
             }
         }
     }
@@ -807,8 +807,8 @@ int port_ms_auto_level(int story, int mission, int cleared)
     for (i = 0; i < STORY_COUNT; i++) {
         bonus += (cleared >> i) & 1;
     }
-    bonus *= 30; /* fn_800A7B1C: +30 levels per cleared story */
-    md = &lbl_8018C380[story][mission];
+    bonus *= 30; /* mission_setup_enemy: +30 levels per cleared story */
+    md = &mission_defs[story][mission];
     for (i = 0; i < ARMY_SLOTS; i++) {
         const UnitSetup* u = &md->enemy[i];
 
@@ -835,13 +835,13 @@ static int owned_or_in_team(int id)
     int i;
     int k;
 
-    if (fn_800A7814(SIDE_PLAYER, id)) {
+    if (monster_is_owned(SIDE_PLAYER, id)) {
         return 1;
     }
     for (i = 0; i < MARSHAL_SLOTS; i++) {
-        const Formation* f = fn_800A6A88(SIDE_PLAYER, i);
+        const Formation* f = formation_get(SIDE_PLAYER, i);
 
-        if (f == NULL || f->marshal >= MARSHAL_COUNT || !fn_800A76B8(SIDE_PLAYER, i)) {
+        if (f == NULL || f->marshal >= MARSHAL_COUNT || !marshal_is_unlocked(SIDE_PLAYER, i)) {
             continue;
         }
         for (k = 0; k < ARMY_MONSTERS; k++) {
@@ -864,23 +864,23 @@ static void raise_levels(int level)
         if (!owned_or_in_team(i)) {
             continue;
         }
-        r = fn_800A6C94(SIDE_PLAYER, i);
-        def = fn_800A58D4(i);
-        if (r != NULL && def != NULL && fn_800A54A8(r->exp) < level) {
-            fn_800A63AC(fn_800A5460(level), def, r); /* the game's level-up: the stat growth of every level gained */
+        r = roster_get(SIDE_PLAYER, i);
+        def = monster_def_get(i);
+        if (r != NULL && def != NULL && exp_to_level(r->exp) < level) {
+            roster_grow(level_to_exp(level), def, r); /* the game's level-up: the stat growth of every level gained */
         }
     }
     for (i = 0; i < MARSHAL_SLOTS; i++) {
-        const Formation* f = fn_800A6A88(SIDE_PLAYER, i);
+        const Formation* f = formation_get(SIDE_PLAYER, i);
         const MarshalDef* def;
         MarshalRec* rec;
 
-        if (f == NULL || (def = fn_800A568C(f->marshal)) == NULL || !fn_800A76B8(SIDE_PLAYER, i)) {
+        if (f == NULL || (def = marshal_def_get(f->marshal)) == NULL || !marshal_is_unlocked(SIDE_PLAYER, i)) {
             continue;
         }
-        rec = fn_800A6BF0(SIDE_PLAYER, i);
-        if (rec != NULL && fn_800A54A8(rec->exp) < level) {
-            fn_800A5A08(fn_800A5460(level), def, rec);
+        rec = marshal_rec_get(SIDE_PLAYER, i);
+        if (rec != NULL && exp_to_level(rec->exp) < level) {
+            marshal_grow(level_to_exp(level), def, rec);
         }
     }
 }
@@ -915,20 +915,20 @@ int port_ms_build(const PortMissionPlan* plan, PortMissionReport* out)
         return 0;
     }
     /* 1. a new game of that story, the title's way */
-    fn_800A8428();
+    game_data_init();
     if (cleared == 0) {
-        fn_800A71EC(story);
+        game_set_story(story);
     } else {
-        fn_800A6D08((u8)cleared);
-        fn_800A71EC(story);
-        fn_800A8280();
+        game_set_story_clear((u8)cleared);
+        game_set_story(story);
+        game_next_hero_setup();
     }
-    fn_800A7DD8(0);
-    gold = (unsigned)fn_800A7040();
+    start_unit_give(0);
+    gold = (unsigned)game_get_gold();
 
     /* 2, 3. the earlier missions */
     for (m = 0; m < mission; m++) {
-        fn_800A715C(m);
+        game_set_mission(m);
         replay_mission(story, m, plan, &gold, &rep);
     }
     if (mission > 0 && rep.missions_replayed != mission) {
@@ -936,13 +936,13 @@ int port_ms_build(const PortMissionPlan* plan, PortMissionReport* out)
     }
 
     /* 4. the chosen mission */
-    fn_800A715C(mission);
-    fn_800A6D98(0);
-    fn_800A702C((s32)gold);
-    mask = fn_800A5348();
+    game_set_mission(mission);
+    game_set_flags(0);
+    game_set_gold((s32)gold);
+    mask = mission_get_required_mask();
     hub = hub_part_unlocks(story, mission, &hub_known);
     for (i = 0; i < MARSHAL_SLOTS; i++) {
-        fn_800A7228(SIDE_PLAYER, i, 8);
+        marshal_set_army_slot(SIDE_PLAYER, i, 8);
     }
     for (i = 0; i < MARSHAL_SLOTS; i++) {
         int after_hub;
@@ -950,16 +950,16 @@ int port_ms_build(const PortMissionPlan* plan, PortMissionReport* out)
         if (!(mask & (1 << i))) {
             continue;
         }
-        after_hub = (hub_known & (1 << i)) ? (hub >> i) & 1 : fn_800A76B8(SIDE_PLAYER, i) != 0;
+        after_hub = (hub_known & (1 << i)) ? (hub >> i) & 1 : marshal_is_unlocked(SIDE_PLAYER, i) != 0;
         if (!after_hub) {
-            /* required, but neither the replay nor the mission's own hub part unlocks it: the debug menu's way (fn_800A7DD8) */
-            if (!fn_800A7DD8(i)) {
+            /* required, but neither the replay nor the mission's own hub part unlocks it: the debug menu's way (start_unit_give) */
+            if (!start_unit_give(i)) {
                 continue;
             }
             rep.forced_units++;
         }
-        if (fn_800A76B8(SIDE_PLAYER, i)) {
-            fn_800A7228(SIDE_PLAYER, i, found++);
+        if (marshal_is_unlocked(SIDE_PLAYER, i)) {
+            marshal_set_army_slot(SIDE_PLAYER, i, found++);
         }
     }
     rep.deployed = found;
@@ -970,17 +970,17 @@ int port_ms_build(const PortMissionPlan* plan, PortMissionReport* out)
         raise_levels(level);
         rep.level = level;
     }
-    fn_800A6E80(); /* the skill cards sorted, as the new-game set-ups leave them */
+    skill_cards_sort(); /* the skill cards sorted, as the new-game set-ups leave them */
 
     MON_FOR_ROSTER(i) {
-        rep.owned += fn_800A7814(SIDE_PLAYER, i) != 0;
+        rep.owned += monster_is_owned(SIDE_PLAYER, i) != 0;
     }
     for (i = 0; i < MARSHAL_SLOTS; i++) {
-        rep.marshals += fn_800A76B8(SIDE_PLAYER, i) != 0;
+        rep.marshals += marshal_is_unlocked(SIDE_PLAYER, i) != 0;
     }
-    rep.gold = (unsigned)fn_800A7040();
-    rep.cards = fn_800A6F54();
-    rep.cleared = fn_800A6D1C();
+    rep.gold = (unsigned)game_get_gold();
+    rep.cards = skill_card_count();
+    rep.cleared = game_get_story_clear();
     rep.ok = 1;
     if (out != NULL) {
         *out = rep;
@@ -992,7 +992,7 @@ int port_ms_build(const PortMissionPlan* plan, PortMissionReport* out)
 
 static int title_idle(void)
 {
-    const TitleState* t = &lbl_801D108C;
+    const TitleState* t = &title_state;
 
     if (t->movie_playing) {
         return 0;
@@ -1020,7 +1020,7 @@ const char* port_ms_unavailable(void)
     if (fade_frames_left(0) >= 0) {
         return "Wait until the fade is over.";
     }
-    if (fn_800D02FC() != 0) {
+    if (evt_is_running() != 0) {
         return "Wait until the cut-scene is over.";
     }
     switch (g_sys.cur_scene) {
@@ -1030,7 +1030,7 @@ const char* port_ms_unavailable(void)
         const HubScript* hs = hub_get_script();
 
         /* GameData.flags bit 8: the hub part reached its skip (it opens Team Make Up once); the menu runs in hub mode 0 */
-        if (g_hub.mode != 0 || hs->mode != 2 || (fn_800A6DAC() & 8) == 0) {
+        if (g_hub.mode != 0 || hs->mode != 2 || (game_get_flags() & 8) == 0) {
             return "Wait until the world map menu is up (the briefing and Team Make Up are over).";
         }
         return NULL;
@@ -1124,7 +1124,7 @@ static void run_request(void)
 
     g.pending = 0;
     if (from_title && g.offer_set) {
-        fn_800A6D08(g.offer_saved); /* the hero select's raised flag never outlives it */
+        game_set_story_clear(g.offer_saved); /* the hero select's raised flag never outlives it */
         g.offer_set = 0;
     }
     if (!port_ms_build(&g.plan, &rep)) {
@@ -1161,7 +1161,7 @@ void port_story_set_offer_all(int on)
 
 int port_story_cleared(void)
 {
-    return fn_800A6D1C();
+    return game_get_story_clear();
 }
 
 int port_story_set_cleared(int bits)
@@ -1179,29 +1179,29 @@ int port_story_set_cleared(int bits)
     if (g.offer_set) {
         g.offer_saved = (u8)(bits & 7); /* the hero select has it raised now: this is the value it goes back to */
     } else {
-        fn_800A6D08((u8)(bits & 7));
+        game_set_story_clear((u8)(bits & 7));
     }
     say("Cleared stories set to%s%s%s%s.", (bits & 1) ? " Yugi" : "", (bits & 2) ? " Seto" : "", (bits & 4) ? " Joey" : "", (bits & 7) == 0 ? " none" : "");
     return 1;
 }
 
 /* The hero select shows three heroes when (story_clear & 3) == 3 (unit_800CCF1C.c, states 14 and the draw); NEW GAME clears GameData
- * (fn_800A8428) before the hero select and again when the pick starts the game, LOAD GAME's pick keeps it (fn_800A8280). So the flag is
+ * (game_data_init) before the hero select and again when the pick starts the game, LOAD GAME's pick keeps it (game_next_hero_setup). So the flag is
  * raised only while the hero select is up and put back the tick after it is left, before state 18 reads it. */
 static void offer_frame(void)
 {
-    int in_select = g_sys.cur_scene == SCENE_TITLE && lbl_801D108C.state == TITLE_HERO_SELECT;
+    int in_select = g_sys.cur_scene == SCENE_TITLE && title_state.state == TITLE_HERO_SELECT;
 
     if (g.offer_all && port_cheats_enabled() && in_select) {
         if (!g.offer_set) {
-            g.offer_saved = (u8)fn_800A6D1C();
+            g.offer_saved = (u8)game_get_story_clear();
             g.offer_set = 1;
         }
-        if ((fn_800A6D1C() & 3) != 3) {
-            fn_800A6D08((u8)(fn_800A6D1C() | 3));
+        if ((game_get_story_clear() & 3) != 3) {
+            game_set_story_clear((u8)(game_get_story_clear() | 3));
         }
-    } else if (g.offer_set && (g_sys.cur_scene != SCENE_TITLE || lbl_801D108C.state != TITLE_HERO_SELECT || !g.offer_all || !port_cheats_enabled())) {
-        fn_800A6D08(g.offer_saved);
+    } else if (g.offer_set && (g_sys.cur_scene != SCENE_TITLE || title_state.state != TITLE_HERO_SELECT || !g.offer_all || !port_cheats_enabled())) {
+        game_set_story_clear(g.offer_saved);
         g.offer_set = 0;
     }
 }
@@ -1210,7 +1210,7 @@ void port_ms_frame(int frame)
 {
     (void)frame;
     offer_frame();
-    if (g.jumped && g_sys.cur_scene == SCENE_HUB && hub_get_script()->mode == 2 && (fn_800A6DAC() & 8) != 0) {
+    if (g.jumped && g_sys.cur_scene == SCENE_HUB && hub_get_script()->mode == 2 && (game_get_flags() & 8) != 0) {
         /* the chosen mission's hub part has run (the hub waits at its skip and opens Team Make Up next): raise what it gave */
         if (g.raise_after_hub > 0) {
             raise_levels(g.raise_after_hub);

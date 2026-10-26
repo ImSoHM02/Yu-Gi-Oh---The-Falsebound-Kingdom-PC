@@ -342,7 +342,7 @@ static void symbolise(void* const* frames, int count, const EXCEPTION_RECORD* re
             sym->SizeOfStruct = sizeof(SYMBOL_INFO);
             sym->MaxNameLen = 255;
             /* The data symbol an address falls in (the exe's PDB names every global of the decomp): "address 0x7ff6... is
-             * lbl_800F157C+0x5a1e0" tells at once which table an index ran off. */
+             * text_bank+0x5a1e0" tells at once which table an index ran off. */
             if (SymFromAddr(process, (DWORD64)rec->ExceptionInformation[1], &disp, sym)) {
                 out_s("The address it touched is ");
                 out_s(sym->Name);

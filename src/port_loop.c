@@ -89,7 +89,7 @@ static void trace_event_script(int frame)
 {
     static const u8* last_pc;
     static u16 last_text[EVT_WINDOW_COUNT];
-    const EvtState* g = &lbl_801D10B8;
+    const EvtState* g = &evt_state;
     int i;
     int changed = g->pc != last_pc;
 
@@ -129,25 +129,25 @@ static void trace_mission_script(int frame)
         last_scene = scene;
         return;
     }
-    if (scene == last_scene && c->pc == last_pc && c->mode == last_mode && lbl_8018E280.mode == last_map_mode
-        && lbl_8018E280.phase == last_phase) {
+    if (scene == last_scene && c->pc == last_pc && c->mode == last_mode && g_map.mode == last_map_mode
+        && g_map.phase == last_phase) {
         return;
     }
     last_scene = scene;
     last_pc = c->pc;
     last_mode = c->mode;
-    last_map_mode = lbl_8018E280.mode;
-    last_phase = lbl_8018E280.phase;
+    last_map_mode = g_map.mode;
+    last_phase = g_map.phase;
     printf("[script] frame %d scene %d  pc %u  ctx mode %d sp %d", frame, scene, (unsigned)c->pc, (int)c->mode, (int)c->sp);
     if (c->pc < 0x400u) {
-        const u8* b = (const u8*)fn_8002B818((int)c->pc);
+        const u8* b = (const u8*)map_script_cmd((int)c->pc);
         u16 w[3];
 
         memcpy(w, b + 2, sizeof(w));
         printf("  kind %02X op %u args %04X %04X %04X", (unsigned)b[0], (unsigned)b[1], (unsigned)w[0], (unsigned)w[1], (unsigned)w[2]);
     }
     if (scene == 6) {
-        printf("  | map mode %d phase %d", (int)lbl_8018E280.mode, (int)lbl_8018E280.phase);
+        printf("  | map mode %d phase %d", (int)g_map.mode, (int)g_map.phase);
     }
     printf("\n");
 }
@@ -187,7 +187,7 @@ static void trace_map_ui(int frame)
     unsigned fl[8];
     int changed;
     int i;
-    const MapScene* g = &lbl_8018E280;
+    const MapScene* g = &g_map;
 
     if (!port_debug(PORT_DBG_TRACE_UI) || g_sys.cur_scene != 6) {
         have = 0;
@@ -228,7 +228,7 @@ static void trace_map_ui(int frame)
     }
 }
 
-extern BattleState lbl_801BF7E0; /* effect.c */
+extern BattleState g_battle; /* effect.c */
 
 /* PORT_TRACE_BATTLE=1: in the battle scene (3), one line whenever the battle state machine or a monster's hit points or energy
  * change: phase, turn queue position, the monster whose command window is open, the acting mask, the banner and per monster
@@ -241,7 +241,7 @@ static void trace_battle(int frame)
     int n = 0;
     int side;
     int i;
-    const BattleState* b = &lbl_801BF7E0;
+    const BattleState* b = &g_battle;
 
     if (!port_debug(PORT_DBG_TRACE_BATTLE) || g_sys.cur_scene != 3) {
         have = 0;
@@ -319,11 +319,11 @@ static void port_debug_seed(int frame)
         printf("[port] HSD_Rand state set to %lu at frame %d\n", seed, frame);
     }
     if (armed && frame > at + 450 && frame % 100 == 0 && g_sys.cur_scene == 3) {
-        printf("[port] demo battle at frame %d: arena %d, mission %d, time of day %d\n", frame, (int)lbl_801BF7E0.arena, fn_800A71DC(), fn_800A7094());
+        printf("[port] demo battle at frame %d: arena %d, mission %d, time of day %d\n", frame, (int)g_battle.arena, game_get_mission(), game_get_time_of_day());
     }
     if (armed && frame == at + 450) {
-        printf("[port] demo: mission %d, time of day %d, arena %d (scene %d)\n", fn_800A71DC(), fn_800A7094(),
-               (int)lbl_801BF7E0.arena, g_sys.cur_scene);
+        printf("[port] demo: mission %d, time of day %d, arena %d (scene %d)\n", game_get_mission(), game_get_time_of_day(),
+               (int)g_battle.arena, g_sys.cur_scene);
     }
 }
 
@@ -335,10 +335,10 @@ static void gx_sync(int frame, const char* phase)
     }
 }
 
-/* thp.c: [0] is set once the movie player is up (fn_800CCD4C). Only read here, for the status line. */
+/* thp.c: [0] is set once the movie player is up (movie_init). Only read here, for the status line. */
 extern s32 lbl_801D1078[2];
-int fn_800CB738(void); /* thp.c: number of the movie frame that is drawn, -1 unless playing */
-int fn_800CB6F4(void); /* thp.c: number of frames of the open movie, -1 until the header is read */
+int movie_get_cur_frame(void); /* thp.c: number of the movie frame that is drawn, -1 unless playing */
+int movie_get_frame_count(void); /* thp.c: number of frames of the open movie, -1 until the header is read */
 
 /* Same constants as main.c (colour of the debug overlay quad, neutral colour of the snapshot quad). */
 static const GXColor overlay_color = { 0x80, 0x80, 0x80, 0x00 };
@@ -379,7 +379,7 @@ static void draw_snapshot_quad(void)
 
 /*
  * gfx_end_frame(flush): walk the prims queued in an ordering table and draw them, then reset the pass
- * (fn_800A1A78). The prim buffer of gxstate.c keeps 32-bit handles in its byte stream on the host
+ * (gfx_invalidate_hsd_state). The prim buffer of gxstate.c keeps 32-bit handles in its byte stream on the host
  * (port/docs/prim-handles.md), so the walk is safe. Diagnostic mode --skip-prim-flush draws nothing but
  * still resets the pass, so the game logic, the loader and the pacing can be observed without a renderer.
  * --skip-text skips only the fade text (a diagnostic from the time before TPL files were converted).
@@ -387,12 +387,12 @@ static void draw_snapshot_quad(void)
 static int skip_prim_flush;
 static int skip_text;
 
-void fn_800A1A78(void);
+void gfx_invalidate_hsd_state(void);
 
 static void flush_pass(int pass)
 {
     if (skip_prim_flush) {
-        fn_800A1A78();
+        gfx_invalidate_hsd_state();
         return;
     }
     gfx_end_frame(pass);
@@ -516,7 +516,7 @@ int port_run_game(const PortRunOptions* opt)
         }
         /* Hold-to-fast-forward (port_fastfwd.h): while the key is down, only the last tick of each group of ff.speed is shown. Not while
          * a movie plays (its sound and picture are timed by the host) or on the pause and disc error screens. */
-        ff_mode = port_ff_tick_begin((lbl_801D1078[0] != 0 && fn_800CB738() >= 0) || disc_error || sys_paused_get() != 0);
+        ff_mode = port_ff_tick_begin((lbl_801D1078[0] != 0 && movie_get_cur_frame() >= 0) || disc_error || sys_paused_get() != 0);
         port_framegen_set_ff((int)ff_mode);
         /* A frame rate above 30: the tick's commands are held back and presented later, in more than one frame; Aurora's frame
          * is started by the presents (port_framegen.c). At 30 Hz the tick draws live exactly as it always did. */
@@ -757,7 +757,7 @@ int port_run_game(const PortRunOptions* opt)
                    g_sys.started, snd_if.active, snd_if.loaded, snd_if.ready,
                    (unsigned)port_ax_frame_count(), (unsigned)port_ax_running_voices(),
                    (unsigned)port_snd_driver_voices(), (unsigned)port_ax_parked_voices(), (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), port_snd_dvd_read_ms_max(),
-                   audio_line, lbl_801D1078[0], lbl_801D1078[0] != 0 ? fn_800CB738() : -1,
+                   audio_line, lbl_801D1078[0], lbl_801D1078[0] != 0 ? movie_get_cur_frame() : -1,
                    game_dvd.head != NULL ? "busy" : "idle");
             {
                 PortFramegenStats fs;
@@ -792,8 +792,8 @@ int port_run_game(const PortRunOptions* opt)
 
                 snprintf(path, sizeof(path), "%s/frame_%05d.png", opt->shot_dir, game_frame);
                 printf("[port] screenshot %s: %s", path, port_screenshot_png(path) ? "ok" : "failed");
-                if (lbl_801D1078[0] != 0 && fn_800CB738() >= 0) {
-                    printf(" (movie frame %d of %d)", fn_800CB738(), fn_800CB6F4());
+                if (lbl_801D1078[0] != 0 && movie_get_cur_frame() >= 0) {
+                    printf(" (movie frame %d of %d)", movie_get_cur_frame(), movie_get_frame_count());
                 }
                 printf("\n");
             }

@@ -17,7 +17,7 @@
 extern uint32_t asset_system_offsets[8];   /* asset_path.c: members of Texture/SYSTEM.MRG */
 extern uint32_t asset_event_offsets[10];  /* asset_path.c: members of Texture/EVENT.MRG */
 extern uint32_t asset_effect_offsets[2];   /* asset_path.c: members of Texture/EFFECT.MRG */
-extern uint32_t lbl_8018CD94[25];  /* unit_800CFFBC.c: members of Model/SCENE.MRG */
+extern uint32_t evt_scene_mrg_offsets[25];  /* unit_800CFFBC.c: members of Model/SCENE.MRG */
 extern uint32_t* g_arena_scene_offsets[20]; /* model.c: per arena, the 21 offsets of Model/BATTLEnn.MRG */
 extern uint32_t* g_stage_scene_offsets[30]; /* model.c: per stage, the 21 offsets of Model/LOCALnn.MRG */
 
@@ -61,8 +61,8 @@ static void layouts_init(void)
     g_ready = 1;
 
     add_layout("Model/MONSTER.MRG", 0x80000, NULL, 187, 255, PORT_REC_HSD,
-               "monster model; index = monster id (the position of its card number in the card number table lbl_80179092, "
-               "the first match of fn_800A55C0): 0..0xB0 roster monsters, 0xB1..0xBA model-only entries",
+               "monster model; index = monster id (the position of its card number in the card number table monster_card_numbers, "
+               "the first match of monster_from_card_number): 0..0xB0 roster monsters, 0xB1..0xBA model-only entries",
                "src/game/model.c model_load: offset index << 19, 0x80000 bytes into the slot's buffer; index >= 0xBB releases the slot");
 
     for (i = 0; i < 20; i++) {
@@ -81,15 +81,15 @@ static void layouts_init(void)
                    "src/game/model.c model_load_scene / model_scene_load_done and the offset table g_stage_scene_offsets[stage]: the whole file is read, "
                    "member i = [t[i], t[i + 1])");
     }
-    add_layout("Model/SCENE.MRG", 0, lbl_8018CD94, 24, 24, PORT_REC_HSD,
+    add_layout("Model/SCENE.MRG", 0, evt_scene_mrg_offsets, 24, 24, PORT_REC_HSD,
                "model of an event script scene (kind 0 'model' command, slots >= 0x14); index = the script's model id (< 0x18)",
-               "src/game/unit_800CFFBC.c:255 (fn_800D2FA0, the event script model command): start = lbl_8018CD94[id], size = lbl_8018CD94[id + 1] - start");
+               "src/game/unit_800CFFBC.c:255 (evt_cmd_load, the event script model command): start = evt_scene_mrg_offsets[id], size = evt_scene_mrg_offsets[id + 1] - start");
 
     add_layout("Texture/SYSTEM.MRG", 0, asset_system_offsets, 7, 7, PORT_REC_TPL,
                "system texture file; index = the sub id of asset kind 0: 0 icon, 1 loc_eff, 2 worldmap, 3 build, 4 loading, 5 title, 6 demo",
                "src/game/asset_path.c asset_load case 0: asset_system_offsets[sub] .. asset_system_offsets[sub + 1]");
     add_layout("Texture/PICTURE.MRG", 0x1240, NULL, 188, 256, PORT_REC_TPL,
-               "monster picture (96x96 CMPR); index = monster id, as for MONSTER.MRG (fn_800A55C0 of the card number); "
+               "monster picture (96x96 CMPR); index = monster id, as for MONSTER.MRG (monster_from_card_number of the card number); "
                "index 0xBB is the blank picture, 0..0xB1 are registered by the card menu's preload",
                "src/game/asset_path.c asset_load case 1: offset index * 0x1240, size 0x1240; index > 0xBB returns 0");
     add_layout("Texture/MINIMAP.MRG", 0x1240, NULL, 23, 23, PORT_REC_TPL,
@@ -257,18 +257,18 @@ static const PortFileRule g_rules[] = {
     { "y??.lsc", 0x4140, PORT_LSC_SIZE, 0,
       "mission script read into the script buffer (arena + 0x152720, the next buffer starts 0x4140 bytes on); the file is 0x4130 "
       "bytes (sizeof(MissionScript)) and the port swaps its 16-bit fields by that layout, so no other size is converted",
-      "src/game/unit_80026718.c fn_8002B848 / fn_8002B7EC; read at unit_8002D674.c:156 and unit_800060C8.c:437; port/src/file_convert.c" },
-    { "s??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/unit_80026718.c fn_8002B848" },
-    { "j??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/unit_80026718.c fn_8002B848" },
+      "src/game/unit_80026718.c map_get_script / save_get_ctx; read at unit_8002D674.c:156 and unit_800060C8.c:437; port/src/file_convert.c" },
+    { "s??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/unit_80026718.c map_get_script" },
+    { "j??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/unit_80026718.c map_get_script" },
     { "dbg.lsc", 0x4140, PORT_LSC_SIZE, 0, "debug mission script (see y??.lsc); not on the disc", "src/game/unit_800060C8.c:420" },
     { "map???_map_???.dat", 0xA120, PORT_TERRAIN_SIZE, 0,
       "terrain read into arena + 0x148000; the world map buffer starts 0xA120 bytes on; the port swaps the 8281 heights by the "
       "layout of exactly that size",
-      "src/game/unit_80026718.c fn_8002B888 / fn_8002B86C; port/src/file_convert.c" },
+      "src/game/unit_80026718.c map_get_terrain_file / map_get_world_file; port/src/file_convert.c" },
     { "map???w.dat", 0x600, PORT_WORLD_SIZE, 0,
       "world map file read into arena + 0x152120; the script buffer starts 0x600 bytes on; the file is 1236 bytes and the port "
       "swaps its 309 floats by that layout",
-      "src/game/unit_80026718.c fn_8002B86C / fn_8002B848; port/src/file_convert.c" },
+      "src/game/unit_80026718.c map_get_world_file / map_get_script; port/src/file_convert.c" },
     { "icon/card_?.bin", 0x4000, 0, 0,
       "memory card banner and icons read into the save image's icon area (0x4000 bytes of banner and icons)",
       "src/game/save.c:258-262" },

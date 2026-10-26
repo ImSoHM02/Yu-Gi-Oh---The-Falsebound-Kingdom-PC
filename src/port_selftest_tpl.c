@@ -172,7 +172,7 @@ static void raw_probe_cb(DvdRequest* req, int ok)
 
 extern const char* asset_archive_names[9]; /* asset_path.c: the archive of each kind */
 extern u32 asset_system_offsets[8];         /* asset_path.c: member offsets of SYSTEM.MRG */
-extern u8 lbl_80148EBC[];           /* the font table, extracted from the DOL */
+extern u8 font_image[];           /* the font table, extracted from the DOL */
 
 /* Every image and palette of the loaded asset (kind, sub) against the bytes of the file it came from, read raw. */
 static int compare_with_file(u8 kind, u8 sub, const char* path, s32 size, u32 offset, int* images_out)
@@ -267,10 +267,10 @@ static void test_assets(void)
     /* the font table of the DOL: two 256 x 256 I4 glyph pages whose texels are the DOL's bytes */
     d = asset_get_image(ASSET_MEMORY8, 0, 0);
     check(d != NULL && d->image != NULL && d->clut == NULL && d->image->width == 256 && d->image->height == 256 &&
-              d->image->format == 0 && d->image->data == (void*)(lbl_80148EBC + 0x84),
+              d->image->format == 0 && d->image->data == (void*)(font_image + 0x84),
           "font: page 0 is 256 x 256 I4 over the DOL bytes at 0x80148F40");
     d = asset_get_image(ASSET_MEMORY8, 0, 1);
-    check(d != NULL && d->image != NULL && d->image->data == (void*)(lbl_80148EBC + 0x8084) &&
+    check(d != NULL && d->image != NULL && d->image->data == (void*)(font_image + 0x8084) &&
               asset_get_image(ASSET_MEMORY8, 0, 2) == NULL,
           "font: page 1 over the DOL bytes at 0x80150F40, no third page");
 

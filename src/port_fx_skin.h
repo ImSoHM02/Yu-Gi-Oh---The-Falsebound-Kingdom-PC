@@ -99,7 +99,7 @@ int port_fx_skin_tint_active(void);
 void port_fx_skin_tint_prim(void* prim);
 /* Tints one colour (r, g, b, a bytes) with the current skin; nothing outside a skin. */
 void port_fx_skin_tint_rgba(uint8_t* rgba);
-/* The same for the colour of a copy of a monster's model (a target's afterimage, fn_800ACDB8): nothing when the skin has tint_models = false. */
+/* The same for the colour of a copy of a monster's model (a target's afterimage, battle_model_afterimage): nothing when the skin has tint_models = false. */
 void port_fx_skin_tint_model_rgba(uint8_t* rgba);
 
 /* What a prim draws, for the tint switches: 0 = its own colours and textures, 1 = a copy of the screen (tint_screen), 2 = a copy of a
@@ -111,8 +111,8 @@ void port_fx_skin_stats(unsigned* prims, unsigned* textures, unsigned* missing_p
 void port_fx_skin_stats_reset(void);
 
 /* The effect prelude's notes on what a module asks of the models (port/docs/effects.md "What a module asks of the models"):
- * attachment point `index` was given joint `joint` (fn_800ACEB0 / fn_80095844), and attachment point `index` was asked for and
- * found or not (fn_800ACE40). Logged once per module and point when the running effect is foreign, or with PORT_TRACE_EFFECTS. */
+ * attachment point `index` was given joint `joint` (battle_model_set_attach_joint / model_set_attach_joint), and attachment point `index` was asked for and
+ * found or not (battle_model_attach_pos). Logged once per module and point when the running effect is foreign, or with PORT_TRACE_EFFECTS. */
 void port_fx_note_joint(int index, int joint, int ok);
 void port_fx_note_point(int index, int ok);
 const char* port_fx_current_module(void);

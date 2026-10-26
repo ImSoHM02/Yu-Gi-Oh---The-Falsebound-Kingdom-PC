@@ -3,7 +3,7 @@
  * game's drawing with other tools.
  *
  * A monster model is loaded into a slot through the game's loader (model_load), each animation set is attached with
- * model_select_anim and advanced one frame at a time the way a battle does it (fn_800982DC sets the rate, fn_80098130 runs
+ * model_select_anim and advanced one frame at a time the way a battle does it (model_set_anim_rate sets the rate, model_jobj_anim_all runs
  * HSD_JObjAnimAll), and the joint matrices are set up in the order HSD_JObjDispAll draws them. Checked on Dark Magician
  * (MONSTER.MRG member 24): every IK target with a position constraint lands on its goal joint (resolveIKJoint1/2,
  * HSD_RObjGetGlobalPosition); the staff (joint 88, a rigid piece on the hand joint 87 that the staff-arm chain 84/85 places)
@@ -29,7 +29,7 @@
 #include <sysdolphin/baselib/pobj.h>
 #include <sysdolphin/baselib/robj.h>
 
-s32 fn_800A55C0(s32 model_id); /* index of a model id in MONSTER.MRG, -1 = none (declared locally in model.c) */
+s32 monster_from_card_number(s32 model_id); /* index of a model id in MONSTER.MRG, -1 = none (declared locally in model.c) */
 
 #define IK_SLOT 0x13
 #define DM_MEMBER 24
@@ -146,7 +146,7 @@ static int model_id_of_member(int member)
             ids[i] = -1;
         }
         for (i = 0; i < 0x10000; i++) {
-            s32 index = fn_800A55C0(i);
+            s32 index = monster_from_card_number(i);
 
             if (index >= 0 && index < 256 && ids[index] < 0) {
                 ids[index] = i;
@@ -191,15 +191,15 @@ static void run_sets(ModelSlot* m, int n, FrameFunc fn, void* ctx)
         if (len == 0 || !model_select_anim(m, set, 0.0f, 0.0f)) {
             continue;
         }
-        fn_80098130(m);
+        model_jobj_anim_all(m);
         for (fr = 0;; fr++) {
             pose_matrices(m, buf, jobj, n);
             fn(ctx, set, fr, buf, jobj, n);
             if (fr >= len) {
                 break;
             }
-            fn_800982DC(m, 1.0f);
-            fn_80098130(m);
+            model_set_anim_rate(m, 1.0f);
+            model_jobj_anim_all(m);
         }
     }
     free(buf);

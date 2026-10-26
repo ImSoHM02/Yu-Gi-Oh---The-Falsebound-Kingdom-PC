@@ -4,7 +4,7 @@
  * switches are for this run only. What the gold and level actions change is the game's own data (GameData), so it is saved with
  * the game like anything else the player earns.
  *
- * Gold and levels go through the game's own functions (fn_800A702C, fn_800A63AC, fn_800A5A08, fn_800A69F4), at a point where no
+ * Gold and levels go through the game's own functions (game_set_gold, roster_grow, marshal_grow, army_slot_refresh), at a point where no
  * scene is half way through using the data: the actions run from the menu, which is drawn at the end of a tick. The two battle
  * switches act at the places where the battle code lowers a monster's hit points (port_battle_hp_hook below), so the game's own
  * defeat logic sees a consistent state: a protected monster just did not lose the points; a monster that falls to a hit falls
@@ -76,9 +76,9 @@ typedef enum PortCheatsScope {
 
 /*
  * Raises monsters (or marshals) to `level` (1 .. 99): the experience is set to the game's value for that level and the game's own
- * level-up routine (fn_800A63AC for monsters, fn_800A5A08 for marshals) gives the stat growth of every level gained, so hit points,
+ * level-up routine (roster_grow for monsters, marshal_grow for marshals) gives the stat growth of every level gained, so hit points,
  * attack, defence and energy come out as if the levels had been earned. A monster already at or above the level is left alone (a
- * level is never lowered). The runtime unit records (ArmySlot) are then rebuilt by the game's own fn_800A69F4 so that the map and
+ * level is never lowered). The runtime unit records (ArmySlot) are then rebuilt by the game's own army_slot_refresh so that the map and
  * the unit screens show the new stats. Returns how many were raised, or -1 when refused (port_cheats_message() says why).
  * Not available in a battle.
  */
@@ -128,8 +128,8 @@ typedef struct PortCheatsRosterEntry {
 } PortCheatsRosterEntry;
 int port_cheats_roster_list(PortCheatsRosterEntry* out, int max);
 /*
- * Adds monster `id` at `level` the way the mission script's "give monster" (opcode 35, mode 0) does: the game's fn_800A66F4 builds the
- * roster record (base stats, then the level-ups of fn_800A63AC; no skill cards, in no team) and fn_800A7770 flags it owned and seen.
+ * Adds monster `id` at `level` the way the mission script's "give monster" (opcode 35, mode 0) does: the game's roster_init_from_def builds the
+ * roster record (base stats, then the level-ups of roster_grow; no skill cards, in no team) and monster_set_owned flags it owned and seen.
  * A monster the player has already is refused (the game's own gift would rebuild its record at the new level and drop its equipped
  * cards). Returns 1 when given, 0 when not (port_cheats_message() says why), -1 when refused outright (cheats off, wrong scene).
  */
@@ -143,13 +143,13 @@ int port_cheats_give_all_monsters(int level);
 typedef struct PortCheatsStoryMarshal {
     int slot;     /* 0 .. 9 */
     int marshal;  /* MarshalDef index */
-    int unlocked; /* what opcode 58 tests (fn_800A76B8) */
+    int unlocked; /* what opcode 58 tests (marshal_is_unlocked) */
     char name[40];
 } PortCheatsStoryMarshal;
 int port_cheats_story_marshal_list(PortCheatsStoryMarshal* out, int max);
 /*
  * Unlocks the marshal of team slot `slot` (PORT_CHEATS_ONE) or every locked one of the story (PORT_CHEATS_ALL) through the game's own
- * unlock, fn_800A7DD8 (what the scripts' "give start unit", opcode 35 mode 2, and NEW GAME call): the slot's team becomes the story's
+ * unlock, start_unit_give (what the scripts' "give start unit", opcode 35 mode 2, and NEW GAME call): the slot's team becomes the story's
  * start unit (marshal and three monsters, the monsters owned), the marshal unlocked and seen. A start monster that is already in another
  * team of the player stays there (the new team gets an empty place instead of a monster in two teams). Returns how many were unlocked,
  * -1 when refused.
@@ -161,8 +161,8 @@ int port_cheats_unlock_marshal(PortCheatsScope scope, int slot);
 #define PORT_CHEATS_CARD_SLOTS 512 /* GameData.skill_cards: what the game's trader shows as "/512" */
 int port_cheats_skill_count(void);                      /* the skill table's entries (0x3D) */
 void port_cheats_skill_name(int id, char* out, int size); /* the card's name from the text bank (message 0x552 + id) */
-int port_cheats_cards_held(void);                       /* cards in the stock (fn_800A6F54) */
-/* `count` copies of card `id` into the stock, one at a time through the game's fn_800A6EBC (the first free place, as a mission reward
+int port_cheats_cards_held(void);                       /* cards in the stock (skill_card_count) */
+/* `count` copies of card `id` into the stock, one at a time through the game's skill_card_add (the first free place, as a mission reward
  * or a purchase). Stops at the cap. Returns how many were added, -1 when refused. */
 int port_cheats_give_card(int id, int count);
 /* Copies of card `id` until the stock is at its cap. */
@@ -185,7 +185,7 @@ float port_map_move_scale(int side);
 const char* port_cheats_win_unavailable(void);
 /*
  * Starts the mission script's own win block: the block that a condition of the map's main loop calls and that reaches "end mission,
- * won" (opcode 39) without a battle on the way. It is called exactly as that condition would call it (fn_800205C4), at a moment when the
+ * won" (opcode 39) without a battle on the way. It is called exactly as that condition would call it (map_script_call), at a moment when the
  * script stands at the main loop, so the block's dialogue, rewards, results window and the step to the next mission are the game's.
  * Returns 1 when started.
  */

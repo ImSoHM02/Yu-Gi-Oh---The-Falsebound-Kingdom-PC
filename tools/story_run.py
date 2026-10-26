@@ -189,7 +189,7 @@ def boot_new_game(p, story):
 
 def boot_joey(p):
     """Joey's story the game's own way after a finished story (handbook 3.1): LOAD GAME of a clear-data save whose story is over
-    (`mission` = the story's count) opens the hero select; the pick keeps `story_clear` and runs the further-hero set-up fn_800A8280
+    (`mission` = the story's count) opens the hero select; the pick keeps `story_clear` and runs the further-hero set-up game_next_hero_setup
     (roster, cards and gold kept; Joey's start monsters at +30 levels per cleared story). The hero select lists Joey only when both
     Yugi's and Seto's bits are set: the Cheats tab's "Offer all three heroes at the hero select" (story_offer:1, mission-select.md)
     raises them only while that screen is up, so the save's own bits are what the new story keeps."""
@@ -430,7 +430,7 @@ class MapAI:
         if self.economy and self.economy_step(s, own, pos, gar, ours):
             return
         # Routing by the bases. Units walk straight at their target and the game neither finds paths nor lets a team leave a base toward
-        # blocked terrain (fn_80019638: the point at the base's edge toward the target must not be terrain 0x63), so on a map of
+        # blocked terrain (map_unit_leave_base: the point at the base's edge toward the target must not be terrain 0x63), so on a map of
         # corridors (Y21's bus terminal) a straight line to the goal can fail two ways: the team never leaves (it waits with flag 0x20)
         # or it stops at a wall. Either failure marks the hop (base it left -> base it was sent to) as closed, and every order goes to the
         # first hop of the shortest open path over the bases (all hops assumed open until one fails), as a player goes base by base.
@@ -961,7 +961,7 @@ class BattleAI:
     """A battle player that uses the game's own commands the way a player would (port/docs/playability.md, "The battle player").
 
     On each turn of a player monster (phase 5, the command menu; the state line's `bact=` names the acting monster and what the game's
-    own menu builder fn_800B2CEC would enable for it) it picks, in this order, the first of:
+    own menu builder battle_menu_row_build would enable for it) it picks, in this order, the first of:
       1. revive a fallen ally (a special attack of kind 4 or a skill card of effect 1),
       2. heal an ally at or below half its hit points (special kind 2, skill card effect 0),
       3. the special attack when it does damage (kind 0) and the monster has the energy (2),
@@ -970,7 +970,7 @@ class BattleAI:
       6. guard (R) when nothing else is possible.
     A command the game refuses (its error sound; the phase stays 5) is crossed off for that turn. The target choice (phases 0x15 own
     side, 0x16 the opponents) picks from the game's own mask of valid targets (`bat` field 5). Everything else (messages, results) is A.
-    The rules are the computer player's own priorities (fn_800BBF48: revive, heal, ..., attack), played through the pad."""
+    The rules are the computer player's own priorities (battle_ai_choose: revive, heal, ..., attack), played through the pad."""
 
     BTN = ['A', 'Y', 'X']        # target slots 0..2 (phases 0x15/0x16) and the item rows 0..2 (phase 8)
 

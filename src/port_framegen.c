@@ -2969,7 +2969,7 @@ void port_framegen_tick_end(int allow_interp)
 /*
  * End of a silent tick of hold-to-fast-forward (port_fastfwd.h): the tick's commands are taken out of Aurora's FIFO as at any held
  * tick's end and thrown away, unwalked. Nothing in them is needed later: every tick of this game sets up the GX state it draws with
- * (HSD invalidates its state caches at the end of each pass and tick, fn_800A1A78 and frame_end_xfb), textures and models are named by
+ * (HSD invalidates its state caches at the end of each pass and tick, gfx_invalidate_hsd_state and frame_end_xfb), textures and models are named by
  * pointer and version in the stream that uses them, and the copy images a later tick reads are rewritten by that tick (the copy
  * images drawn one tick late, such as the battle intro's blur, step once per shown tick instead of once per tick while the key is held).
  * The next tick, silent or shown, starts from a clean buffer.

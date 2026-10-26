@@ -11,7 +11,7 @@
  *   - Texture pointers (`GameTexBuf* tex`, about 750 members): from here on `GameTexBuf` names the same struct in
  *     address space 271, clang's `__ptr32 __uptr`, so `GameTexBuf*` is 4 bytes everywhere in the effect sources
  *     (members, parameters, locals). They are never dereferenced there: a module gets one from asset_get_image or
- *     fn_8009786C, keeps it, compares it with NULL, copies it and passes it back to the game. So the value is a
+ *     fx_tex_slot_get, keeps it, compares it with NULL, copies it and passes it back to the game. So the value is a
  *     handle, not an address (effect_host.c keeps the table), and the game functions that take or return one are
  *     redirected to the wrappers below, which translate. The sources are not touched.
  *   - The other pointer members (`u8* table`, `FxHist*`, `FxTail2*`: pointers into the same work area) are marked
@@ -26,9 +26,9 @@
 
 #include <game/asset_path.h> /* TplDescriptor, asset_get_image */
 #include <game/gxstate.h>    /* GameTexBuf, prim_set_tex_keep_mode, prim_set_tex, efb_tex_capture */
-#include <game/model.h>      /* fn_8009786C, fn_80095844 */
-#include <game/effect.h>     /* fn_800ACDB8 */
-#include <effect/imports.h>  /* fn_800ACE40, fn_800ACEB0 */
+#include <game/model.h>      /* fx_tex_slot_get, model_set_attach_joint */
+#include <game/effect.h>     /* battle_model_afterimage */
+#include <effect/imports.h>  /* battle_model_attach_pos, battle_model_set_attach_joint */
 
 /* The struct as the effect code sees it: pointers to it are 32 bits wide. */
 typedef GameTexBuf PortGameTexBuf;
@@ -59,7 +59,7 @@ static __inline TplDescriptor* port_fx_tex_lookup(u8 kind, u8 sub, int index)
 
 static __inline GameTexBuf* port_fx_slot_tex(s32 index)
 {
-    return (GameTexBuf*)(uintptr_t)port_fx_tex_handle(fn_8009786C(index));
+    return (GameTexBuf*)(uintptr_t)port_fx_tex_handle(fx_tex_slot_get(index));
 }
 
 static __inline s32 port_fx_tex_bind(GfxPrim* prim, GameTexBuf* tex, u32 mode)
@@ -78,25 +78,25 @@ static __inline void port_fx_tex_copy(GameTexBuf* tex, u8 clear, u8 sync)
 }
 
 /*
- * fn_80097990 (draw a model slot into a screen copy) returns the texture it drew into, a real pointer. fx_flare_draw keeps
+ * model_capture_simple (draw a model slot into a screen copy) returns the texture it drew into, a real pointer. fx_flare_draw keeps
  * it in `w->tex` (a 32-bit GameTexBuf*): the value must be a handle, or the upper half of the pointer is lost and the
  * prim built from it names garbage (the self test died with "unsupported primitive type 192" in Aurora's FIFO).
  */
 static __inline void* port_fx_model_tex(s32 slot, s32 flag)
 {
-    return (void*)(uintptr_t)port_fx_tex_handle(fn_80097990(slot, flag));
+    return (void*)(uintptr_t)port_fx_tex_handle(model_capture_simple(slot, flag));
 }
 
 /*
  * What a module asks of the models (port/docs/effects.md, "What a module asks of the models"): the joint it gives an attachment point
- * (fn_800ACEB0 through a battle handle, fn_80095844 on a model slot) and the points it reads back (fn_800ACE40). The game's own
+ * (battle_model_set_attach_joint through a battle handle, model_set_attach_joint on a model slot) and the points it reads back (battle_model_attach_pos). The game's own
  * functions already refuse a joint the model does not have (model_get_joint checks the joint count; the point then reads as missing), so
  * nothing here changes the result: the wrappers only note it, so that a module run on another model (a mod's basic_effect, a new
  * monster) says which point it did not get.
  */
 static __inline s32 port_fx_attach_point(s32 handle, s32 index, Vec* out)
 {
-    s32 r = fn_800ACE40(handle, index, out);
+    s32 r = battle_model_attach_pos(handle, index, out);
 
     port_fx_note_point(index, r != 0);
     return r;
@@ -104,7 +104,7 @@ static __inline s32 port_fx_attach_point(s32 handle, s32 index, Vec* out)
 
 static __inline s32 port_fx_attach_joint(s32 handle, s32 index, s32 value)
 {
-    s32 r = fn_800ACEB0(handle, index, value);
+    s32 r = battle_model_set_attach_joint(handle, index, value);
 
     port_fx_note_joint(index, value, r != 0);
     return r;
@@ -112,13 +112,13 @@ static __inline s32 port_fx_attach_joint(s32 handle, s32 index, s32 value)
 
 static __inline s32 port_fx_slot_joint(s32 slot, s32 index, s32 value)
 {
-    s32 r = fn_80095844(slot, index, value);
+    s32 r = model_set_attach_joint(slot, index, value);
 
     port_fx_note_joint(index, value, r != 0);
     return r;
 }
 
-/* The afterimage of a target model (fn_800ACDB8 -> model_spawn_afterimage) fades between two colours: a skin's tint applies to them unless the skin
+/* The afterimage of a target model (battle_model_afterimage -> model_spawn_afterimage) fades between two colours: a skin's tint applies to them unless the skin
  * has tint_models = false. */
 static __inline s32 port_fx_afterimage(s32 mask, u16 life, s32 blend, GXColor* color_from, GXColor* color_to, u8* part_mask, s32 flag)
 {
@@ -134,18 +134,18 @@ static __inline s32 port_fx_afterimage(s32 mask, u16 life, s32 blend, GXColor* c
         port_fx_skin_tint_model_rgba(&to.r);
         color_to = &to;
     }
-    return fn_800ACDB8(mask, life, blend, color_from, color_to, part_mask, flag);
+    return battle_model_afterimage(mask, life, blend, color_from, color_to, part_mask, flag);
 }
 
 #define asset_get_image port_fx_tex_lookup
-#define fn_8009786C port_fx_slot_tex
+#define fx_tex_slot_get port_fx_slot_tex
 #define prim_set_tex_keep_mode port_fx_tex_bind
 #define prim_set_tex port_fx_tex_bind_ex
 #define efb_tex_capture port_fx_tex_copy
-#define fn_80097990 port_fx_model_tex
-#define fn_800ACE40 port_fx_attach_point
-#define fn_800ACEB0 port_fx_attach_joint
-#define fn_80095844 port_fx_slot_joint
-#define fn_800ACDB8 port_fx_afterimage
+#define model_capture_simple port_fx_model_tex
+#define battle_model_attach_pos port_fx_attach_point
+#define battle_model_set_attach_joint port_fx_attach_joint
+#define model_set_attach_joint port_fx_slot_joint
+#define battle_model_afterimage port_fx_afterimage
 
 #endif

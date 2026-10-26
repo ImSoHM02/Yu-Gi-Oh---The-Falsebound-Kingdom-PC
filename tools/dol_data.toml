@@ -8,13 +8,13 @@
 
 # Message table: u32 indices (in u16 units) into the text blob below (text.c).
 [[symbol]]
-name = "lbl_800ECAA0"
+name = "text_msg_index"
 type = "u32"
 declared_in = ["src/game/text.c"]
 
 # Text blob: u16 character codes of every message (text.c).
 [[symbol]]
-name = "lbl_800F157C"
+name = "text_bank"
 type = "u16"
 declared_in = ["src/game/text.c"]
 
@@ -24,20 +24,20 @@ declared_in = ["src/game/text.c"]
 # GameCube addresses. The run 0x80148EBC..0x80158F40 is extracted as it is (big-endian bytes) and converted to
 # host layout at registration by port/src/asset_host.c, which knows this address and length: keep them in sync.
 [[symbol]]
-name = "lbl_80148EBC"
+name = "font_image"
 type = "u8"
 size = 0x10084
 declared_in = ["src/game/text.c"]
 
 # Event scripts: offsets (u16, big-endian in the DOL) of the 51 scripts into the byte-code below.
 [[symbol]]
-name = "lbl_8017AF80"
+name = "evt_offsets"
 type = "u16"
 declared_in = ["src/game/unit_800CFFBC.c"]
 
 # Event script byte-code, read byte by byte by the player (multi-byte operands are assembled from
 # bytes in the decomp, so no swap): stays u8.
 [[symbol]]
-name = "lbl_8017AFE8"
+name = "evt_commands"
 type = "u8"
 declared_in = ["src/game/unit_800CFFBC.c"]

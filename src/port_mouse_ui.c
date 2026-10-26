@@ -58,9 +58,9 @@
 #define PAD_Y 0x0800
 #define PAD_START 0x1000
 
-extern BattleState lbl_801BF7E0; /* effect.c */
-extern HudPanel lbl_80190CF4[2]; /* unit_800060C8.c: the map's two button panels */
-extern u32 lbl_80190DA4;        /* the one that is shown */
+extern BattleState g_battle; /* effect.c */
+extern HudPanel map_menu_panels[2]; /* unit_800060C8.c: the map's two button panels */
+extern u32 map_menu_panel_cur;        /* the one that is shown */
 
 static int trace(void)
 {
@@ -111,7 +111,7 @@ static int pointer_in(const PortMouseView* v, const Rect* r)
 
 /* ---- button prompts ---------------------------------------------------------------------------------------------------------- */
 
-/* The rows of the dialog text blocks (fn_800AA4FC, src/game/unit_800A9AB8.c, under TARGET_PC): each row is a button icon and its label.
+/* The rows of the dialog text blocks (ui_text_block_draw, src/game/unit_800A9AB8.c, under TARGET_PC): each row is a button icon and its label.
  * The draw code reports every row it lays out; the rows noted while a frame was drawn are the ones the next tick can click. */
 typedef struct Prompt {
     Rect r;
@@ -224,8 +224,8 @@ static int hit_index(const PortMouseView* v, int n, RectOf rect_of)
  *   3  the formation (sel 0..2): A picks a monster for the slot             4  the monster grid: 3 by 4 of 56 rows (unk144A, unk144B, scroll unk1449)
  *   5  info of the monster under the grid cursor (unk144C)                  6  the skills of the slot's monster (unk144C)
  *   7  the skill card list, 15 rows (unk1450, scroll unk144E)               8..12 the challenge's results and the ranking
- * The D-pad handlers (fn_800C8664) change only these indices and play 0x9006 (0x9004 for L/R and page steps). The cursor is drawn by the
- * HUD from the same indices (rect[] in CardMenu, fn_800AA404), and its move takes 5 frames during which the game ignores input.
+ * The D-pad handlers (cmenu_update) change only these indices and play 0x9006 (0x9004 for L/R and page steps). The cursor is drawn by the
+ * HUD from the same indices (rect[] in CardMenu, ui_box_queue_now), and its move takes 5 frames during which the game ignores input.
  */
 static Rect card_marshal_tile(int i)
 {
@@ -271,8 +271,8 @@ static Rect card_grid_cell(int i)
 
 /*
  * The shoulder buttons L and R (the card menu reads them as "rep & 0x60"): in the monster grid they step the sort key (unk1446[0], nine of them:
- * fn_800C7604 sorts the list by it) and the header row draws them as icons, L at (42, 68) and R at (270, 68), 32 by 32, with the nine keys' icons
- * between them (centres 72 + 21 i, 68, 21 by 21; fn_800C8664's draw code, unit_800C204C.c): a click on L or R presses it, a click on a key icon
+ * cmenu_cmp_keys sorts the list by it) and the header row draws them as icons, L at (42, 68) and R at (270, 68), 32 by 32, with the nine keys' icons
+ * between them (centres 72 + 21 i, 68, 21 by 21; cmenu_update's draw code, unit_800C204C.c): a click on L or R presses it, a click on a key icon
  * selects that key at once (what L and R reach in steps). In the unit and formation views (modes 1, 2, 3 and 5) they turn the detail window's
  * page (unk1443, three pages), marked by two small orange arrows at the ends of the row of monster tiles (x 15 to 25 on the left, y about 385).
  */
@@ -294,26 +294,26 @@ static int g_scroll_drag;
 
 static int card_marshal_valid(int i)
 {
-    const CardMenu* m = &lbl_801BFC00;
+    const CardMenu* m = &g_cmenu;
     const Formation* f;
 
-    if (fn_800A76B8(m->side, i) == 0) {
+    if (marshal_is_unlocked(m->side, i) == 0) {
         return 0;
     }
-    f = fn_800A6A88(m->side, i);
+    f = formation_get(m->side, i);
     return f != NULL && f->marshal < MARSHAL_COUNT;
 }
 
 static int card_max_scroll_skill(void)
 {
-    const int n = fn_800A6F54() - 15;
+    const int n = skill_card_count() - 15;
 
     return n > 0 ? n : 0;
 }
 
 static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int wheel, PortUiResult* r)
 {
-    CardMenu* m = &lbl_801BFC00;
+    CardMenu* m = &g_cmenu;
     const int mode = m->mode[0];
     const Prompt* pr;
     int i;
@@ -327,7 +327,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         r->known = 0; /* the challenge's results and the ranking: A and B turn the pages */
         return;
     }
-    if (m->unk1451 < 0x80 || fn_800A9F10(-1) != 0) {
+    if (m->unk1451 < 0x80 || ui_box_moving(-1) != 0) {
         r->hold = 1; /* a page is sliding in or the cursor is moving: the game ignores the pad until it stops, a click waits */
     }
     if ((pr = prompt_at(v)) != NULL) {
@@ -359,7 +359,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         if (i >= 0) {
             if (pressed && !r->hold && m->unk1446[0] != (u8)i) {
                 m->unk1446[0] = (u8)i;
-                fn_800C76D0();
+                cmenu_sort_list();
                 cursor_sound();
                 if (trace()) {
                     printf("[mouse] frame %d: monster list sorted by key %d\n", g_frame, i);
@@ -507,9 +507,9 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
 /*
  * The battle has no cursor to move: the command menu is a column of button prompts (phase 5; the skill list is another, phase 8) and
  * a target is picked by the button of its slot, A, Y or X for monster 0, 1, 2 (phases 0x15 and 0x16; the D-pad turns the camera). So the
- * mouse needs no selection index here: a click on a prompt presses its button, a click on a monster's target marker (fn_800B2ACC, drawn
+ * mouse needs no selection index here: a click on a prompt presses its button, a click on a monster's target marker (battle_draw_portrait_cell, drawn
  * on every monster that can be picked) presses the button of its slot, and a click on nothing does nothing while the game waits for a
- * choice. The markers are noted by fn_800B3080 (src/game/effect.c, under TARGET_PC) when it draws them.
+ * choice. The markers are noted by battle_draw_hud (src/game/effect.c, under TARGET_PC) when it draws them.
  */
 typedef struct Marker {
     int side, mon;
@@ -524,7 +524,7 @@ void port_battle_marker_note(s32 side, s32 mon, s32 x, s32 y)
 {
     Marker* m;
 
-    /* The marker fn_800B2ACC just drew (64 by 64 around the point the game projected with focal length 633: the centre mapping of
+    /* The marker battle_draw_portrait_cell just drew (64 by 64 around the point the game projected with focal length 633: the centre mapping of
      * the widened 3D view) follows its monster instead of taking a HUD anchor; the pointer maps it the same way (marker_anchor). */
     port_hud_track_last_prim((float)(x - 0x20), (float)(y - 0x20), (float)(x + 0x20), (float)(y + 0x20));
     if (g_mk_now_n >= MAX_MARKERS) {
@@ -544,7 +544,7 @@ static unsigned target_button(int mon)
 }
 
 /*
- * The battle's INFO (Y in the command menu): the monster detail window of Team Make Up (fn_800293D0, on the left) over the battle. Phase 0x7D shows
+ * The battle's INFO (Y in the command menu): the monster detail window of Team Make Up (hud_draw_unit_panel, on the left) over the battle. Phase 0x7D shows
  * the three monsters of a side in the tiles at the bottom (A CHECK, Y FLIP the side, B RETURN; left and right pick the tile, unk3F8) and phase 0x7E
  * the window's rows (up and down pick one, unk3FD; B goes back). Shoulder buttons turn the window's page (unk3FC), marked by the small orange arrows
  * at the ends of the row of tiles (as in the card menu). The tiles and rows are the card menu's (card_slot_tile, card_trait_row).
@@ -554,7 +554,7 @@ static void ui_battle_info(BattleState* b, const PortMouseView* v, int apply, Po
     int i;
 
     r->known = 1;
-    if (fn_800A9F10(-1) != 0) {
+    if (ui_box_moving(-1) != 0) {
         r->hold = 1; /* the selection frame is sliding: the handler ignores the pad until it stops */
     }
     if (!v->on_picture) {
@@ -601,7 +601,7 @@ void port_mouse_ui_debug_battle_info(int* tile, int* row, int* arrow_l, int* arr
 
 static void ui_battle(const PortMouseView* v, int apply, PortUiResult* r)
 {
-    BattleState* b = &lbl_801BF7E0;
+    BattleState* b = &g_battle;
     const int phase = b->phase;
     const Prompt* pr = prompt_at(v);
     const int choosing = phase == 5 || phase == 8 || (phase >= 0x13 && phase <= 0x16);
@@ -647,9 +647,9 @@ static void ui_battle(const PortMouseView* v, int apply, PortUiResult* r)
 
 /*
  * The base menu (map mode 2) and the unit info window (mode 0, phases 0xB..0x16) move a HudFrame cursor to the selected item. A D-pad
- * step (fn_8001CFEC) changes the selection index, plays 0x9006, jumps the frame's "from" box to where it was (FRAME_SNAP) and raises the
+ * step (map_input) changes the selection index, plays 0x9006, jumps the frame's "from" box to where it was (FRAME_SNAP) and raises the
  * input guard MapScene.unk8, which the HUD lowers when the cursor has arrived: the handler does nothing while unk8 != 0. The mouse does
- * the same steps for the item under the pointer. Item rectangles are the cursor's own target boxes (fn_80009414 and the info window's draw
+ * the same steps for the item under the pointer. Item rectangles are the cursor's own target boxes (map_draw_base_menu and the info window's draw
  * code set cursor.jx..jh per phase from the windows' rectangles: win_* the command window, list_* the garrison list, info_* the unit info).
  *   mode 2  phase 0    the five commands (menu_kind) at win_x + 8, win_y + 8 + 28 k          0xA 0x1E 0x32  the garrison, 4 by 2 (menu_slot)
  *           0x14       the two choices (unkC47) under the list                              0x1F 0x33      the unit's three monsters (menu_mon)
@@ -677,13 +677,13 @@ static void select_frame(u8* idx, int item, HudFrame* cur, const char* what)
 }
 
 /*
- * The map's button plates (A ATTACK, B RETURN ...) are the rows of a HudPanel (fn_8002BBE4 / fn_8001B0B4, the same layout as the text
+ * The map's button plates (A ATTACK, B RETURN ...) are the rows of a HudPanel (hud_panel_set_row / map_draw_menu_panels, the same layout as the text
  * block's rows: x, y + 32 row, 12 units a glyph + 56 wide, the icon is the button). A click on one presses its button. Where the mouse is the
  * map's pointer (the free cursor and the choice of a destination) the A and Y plates are not clicks: A and Y act at the pointer, which would
  * be on the plate; the others (Z ICON MODE, B) work.
  */
 /* The alpha a row of the visible panel is drawn with: a row that both panels agree on (flag i + 20) stays solid while the panel itself fades in
- * (fn_8001B638, fn_8001B0B4). */
+ * (map_menu_panel_set_row, map_draw_menu_panels). */
 static int map_panel_row_alpha(const HudPanel* p, int i)
 {
     return TestBit(p->flags, i + 0x14) ? 0x80 : (int)p->alpha;
@@ -692,7 +692,7 @@ static int map_panel_row_alpha(const HudPanel* p, int i)
 /* `*fading` is set when the pointer is on a plate that is still fading in (a hover change rebuilds the panel): the click waits for it. */
 static const HudPanel* map_panel_prompt(const PortMouseView* v, int mouse_is_pointer, unsigned* button, int* fading)
 {
-    const HudPanel* p = &lbl_80190CF4[lbl_80190DA4 & 1];
+    const HudPanel* p = &map_menu_panels[map_menu_panel_cur & 1];
     float sx, sy;
     int i;
 
@@ -740,7 +740,7 @@ void port_mouse_ui_debug_map_anchors(int* win, int* list, int* info, int* arrow_
 
 int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float* w, int* anchor, int* alpha)
 {
-    const HudPanel* p = &lbl_80190CF4[lbl_80190DA4 & 1];
+    const HudPanel* p = &map_menu_panels[map_menu_panel_cur & 1];
 
     if (row < 0 || row >= 6 || !TestBit(p->flags, 0) || p->len[row] == 0) {
         return 0;
@@ -759,7 +759,7 @@ int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float*
 }
 
 /*
- * The unit list (Z, "ICON MODE": map mode 1, fn_8000F808 draws it). Three tabs (P: the player's units, E: the enemy's, C: the bases) in a row at
+ * The unit list (Z, "ICON MODE": map mode 1, map_draw_sel_panel draws it). Three tabs (P: the player's units, E: the enemy's, C: the bases) in a row at
  * the top and one icon for each unit of the tab below them, 48 units apart (sel_step, which grows from 0 when the list slides in):
  *   tabs   (0x17A + 48 i, 72) 48 by 48         left and right set sel_side (and sel_unit = 0), sound 0x9006
  *   rows   (302, 80 + 48 i) 64 by 48            up and down set sel_unit, sound 0x9006
@@ -1045,7 +1045,7 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
 /* ---- the memory card dialogs (YES / NO) ------------------------------------------------------------------------------------- */
 
 /*
- * The save and load dialogs of the hub and the title (fn_800D3834, src/game/save.c) are one message window with two labels under the text,
+ * The save and load dialogs of the hub and the title (save_msg_draw, src/game/save.c) are one message window with two labels under the text,
  * 252 units down (plus half of what the message is taller than 96): the left one is choice 1, the right one choice -1, and the pad's
  * left and right set SaveCtx.choice (no sound). A means the highlighted label. While SaveCtx.choice is 0 there is no choice and a click is A
  * (the messages "PRESS THE A BUTTON ..."). The labels' centres are 198 - half_w and 466 + half_w (half_w: half of what the message is wider
@@ -1053,7 +1053,7 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
  */
 static int ui_save_dialog(const PortMouseView* v, int apply, PortUiResult* r)
 {
-    SaveCtx* ctx = (SaveCtx*)fn_8002B7EC();
+    SaveCtx* ctx = (SaveCtx*)save_get_ctx();
     u16 buf[0x12C];
     float tw = 0.0f, th = 0.0f, half_w = 0.0f, half_h = 0.0f;
     Rect left, right;
@@ -1062,8 +1062,8 @@ static int ui_save_dialog(const PortMouseView* v, int apply, PortUiResult* r)
     if (ctx == NULL || (ctx->choice != 1 && ctx->choice != -1) || ctx->shown_message == 0) {
         return 0;
     }
-    count = fn_800911B8(0x12C, buf, ctx->shown_message);
-    fn_80091250(count, buf, &tw, &th, 24.0f, 24.0f, 0.0f);
+    count = text_get_message(0x12C, buf, ctx->shown_message);
+    text_measure(count, buf, &tw, &th, 24.0f, 24.0f, 0.0f);
     if (th > 96.0f) {
         half_h = (th - 96.0f) / 2.0f;
     }
@@ -1125,7 +1125,7 @@ int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy,
 /*
  * Scene 5 is the story's world map. Between the script's windows (a click is A there) it shows four button plates on the right, drawn at
  * fixed places by the hub's own code: A ASSEMBLE TEAM, Y CONFIG, Z SAVE, START START BATTLE. hub_update_menu reads those buttons while the
- * script's menu flag is up and no window waits (fn_800A6DAC() & 2, not & 0x80, mode 0): a click on a plate presses its button.
+ * script's menu flag is up and no window waits (game_get_flags() & 2, not & 0x80, mode 0): a click on a plate presses its button.
  * The options window (mode 2, CONFIG) has four rows, opt_row: the sound type (STEREO / MONO, opt_stereo), the two volumes (bars, set through
  * snd_set_vol_b and snd_set_vol_a in steps of 1 of 127) and the subtitles (ON / OFF, opt_sub); the D-pad's left and right change the row's value
  * through the same calls. Here a click on a value sets it (a click on a slider's bar sets the volume where it points, and dragging goes on
@@ -1230,7 +1230,7 @@ static void ui_hub(const PortMouseView* v, int apply, int pressed, PortUiResult*
         r->suppress = 1; /* what a click does here is set a value; A and B are the plates */
         return;
     }
-    if (h->mode == 0 && (fn_800A6DAC() & 2) && !(fn_800A6DAC() & 0x80) && !TestBit(h->info_flags, 0)) {
+    if (h->mode == 0 && (game_get_flags() & 2) && !(game_get_flags() & 0x80) && !TestBit(h->info_flags, 0)) {
         static const unsigned buttons[4] = { PAD_A, PAD_Y, PAD_Z, PAD_START };
 
         r->known = 1;
@@ -1261,11 +1261,11 @@ static unsigned screen_key(void)
     switch (g_sys.cur_scene) {
     case SCENE_CARD_MENU_A:
     case SCENE_CARD_MENU_B:
-        return 0x100u | lbl_801BFC00.mode[0];
+        return 0x100u | g_cmenu.mode[0];
     case SCENE_MAP:
         return 0x200u | ((unsigned)g_map.mode << 12) | ((unsigned)g_map.phase & 0xFFFu);
     case SCENE_BATTLE:
-        return 0x300u | ((unsigned)lbl_801BF7E0.phase << 12);
+        return 0x300u | ((unsigned)g_battle.phase << 12);
     case SCENE_HUB:
         return 0x400u | (unsigned)g_hub.mode;
     default:

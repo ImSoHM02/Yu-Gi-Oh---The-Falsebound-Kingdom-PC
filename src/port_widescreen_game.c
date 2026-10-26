@@ -6,7 +6,7 @@
  * (port_display_wide_factor: the 4:3 picture's share of the screen width, 1 when nothing is widened).
  *
  * No decomp source is edited: model_host.c compiles model.c with math_world_to_view redirected to port_cull_project (its only
- * use there is model_is_in_view's visibility test), and port/CMakeLists.txt compiles unit_800060C8.c with fn_8002CD8C redirected to
+ * use there is model_is_in_view's visibility test), and port/CMakeLists.txt compiles unit_800060C8.c with map_sphere_visible redirected to
  * port_on_screen_wide.
  */
 #include <dolphin/mtx.h>
@@ -32,7 +32,7 @@ s32 port_cull_project(Vec* pos, MtxPtr view, Vec* view_pos, f32* depth)
 }
 
 /*
- * fn_8002CD8C (unit_80026718.c) says whether a sphere (centre and radius) is in view: it projects the centre and the
+ * map_sphere_visible (unit_80026718.c) says whether a sphere (centre and radius) is in view: it projects the centre and the
  * points one radius away along three axes and answers 1 when one of them lies inside +-320 by +-240. This is that function
  * with the x limit widened; the map scene asks it before it draws a unit's marker and label (unit_800060C8.c). Keep it in
  * step with the original.
@@ -70,14 +70,14 @@ int port_on_screen_wide(Vec* center, f32 radius)
 }
 
 /*
- * The selection cursor (fn_80026D88 in unit_80026718.c: two square pieces just outside the selected rectangle, 16 units, 18 for 7 frames
+ * The selection cursor (hud_draw_tile_cursor in unit_80026718.c: two square pieces just outside the selected rectangle, 16 units, 18 for 7 frames
  * of every 20). port/CMakeLists.txt compiles unit_80026718.c with the definition renamed to port_hud_cursor_orig; this is the function
  * every caller reaches. The display layer needs to know which prims are the cursor's: they stick out of their window and must never
  * make two windows one group (port/docs/display.md, "Anchor changes", cause 4).
  */
 void port_hud_cursor_orig(int mode, int x, int y, int w, int h, u8 alpha);
 
-void fn_80026D88(int mode, int x, int y, int w, int h, u8 alpha)
+void hud_draw_tile_cursor(int mode, int x, int y, int w, int h, u8 alpha)
 {
     port_display_hud_cursor_begin();
     port_hud_cursor_orig(mode, x, y, w, h, alpha);
