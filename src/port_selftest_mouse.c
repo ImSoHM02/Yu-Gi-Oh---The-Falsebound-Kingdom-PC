@@ -790,7 +790,7 @@ static void test_menus(void)
           "menu layouts: a left or right anchored window moves 106.7 units at 16:9 and none in the middle or at 4:3");
     check(port_display_hud_anchor_at(-300.0f, -200.0f, -200.0f, -100.0f) == PORT_ANCHOR_CENTER, "with nothing anchored every window is in the middle");
 
-    /* the card menu's rectangles are the ones its draw code uses (card_menu.c: cmenu_draw_formations, cmenu_draw_monster_grid, fn_800C3DE4, fn_800C4250...) */
+    /* the card menu's rectangles are the ones its draw code uses (card_menu.c: cmenu_draw_formations, cmenu_draw_monster_grid, cmenu_draw_unit_view, cmenu_draw_skill_cursor...) */
     port_mouse_ui_test_card_rect(0, 0, &x, &y, &w, &h);
     check(x == 304 && y == 184 && w == 72 && h == 56, "card menu: marshal tile 0 is (304, 184) 72 by 56");
     port_mouse_ui_test_card_rect(0, 9, &x, &y, &w, &h);
@@ -997,24 +997,24 @@ static void test_menus2(void)
     g->menu_kind = 0;
     g->win_x = 304;
     g->win_y = 100;
-    g->unk8 = 0;
+    g->input_guard = 0;
     g->cursor.flags = 0;
     port_mouse_ui_begin_tick(11);
     v = ui_view(304.0f + 8.0f + 60.0f, 100.0f + 8.0f + 3 * 28 + 14.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(g->menu_kind == 3 && g->unk8 == 1 && (g->cursor.flags & 2) && r.known && !r.suppress,
+    check(g->menu_kind == 3 && g->input_guard == 1 && (g->cursor.flags & 2) && r.known && !r.suppress,
           "map base menu: the pointer over command 3 selects it, raises the input guard and starts the cursor's move");
     v = ui_view(304.0f + 8.0f + 60.0f, 100.0f + 8.0f + 1 * 28 + 14.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(g->menu_kind == 3 && r.hold, "map base menu: while the cursor travels the choice waits (and a click is held)");
-    g->unk8 = 0;
+    g->input_guard = 0;
     v = ui_view(304.0f + 8.0f + 60.0f, 100.0f + 8.0f + 1 * 28 + 14.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(g->menu_kind == 1, "map base menu: and then the pointer over command 1 selects it");
     v = ui_view(100.0f, 400.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(r.known && r.suppress, "map base menu: a click on no command does nothing");
-    g->unk8 = 0;
+    g->input_guard = 0;
     g->phase = 0xA;
     g->list_x = 16;
     g->list_y = 16;
@@ -1022,16 +1022,16 @@ static void test_menus2(void)
     v = ui_view(16.0f + 1 * 0x40 + 0xF + 20.0f, 16.0f + 0x62 + 10.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(g->menu_slot == 1, "map team list: the pointer over unit 1 selects it");
-    g->unk8 = 0;
+    g->input_guard = 0;
     v = ui_view(16.0f + 2 * 0x40 + 0xF + 20.0f, 16.0f + 0x30 + 0x62 + 10.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(g->menu_slot == 1, "map team list: a unit that is not there (the garrison has three) is not selectable");
-    g->unk8 = 0;
+    g->input_guard = 0;
     v = ui_view(16.0f + 2 * 0x40 + 0xF + 20.0f, 16.0f + 0x62 + 10.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(g->menu_slot == 2, "map team list: unit 2 is");
     /* the unit info window */
-    g->unk8 = 0;
+    g->input_guard = 0;
     g->mode = 0;
     g->phase = 0xB;
     g->info_x = 16;
@@ -1040,7 +1040,7 @@ static void test_menus2(void)
     v = ui_view(16.0f + 2 * 0x57 + 0xF + 38.0f, 16.0f + 0x14E + 38.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(g->tip_mon == 2, "unit info: the pointer over monster tile 2 selects it");
-    g->unk8 = 0;
+    g->input_guard = 0;
     g->phase = 0xC;
     v = ui_view(16.0f + 8.0f + 50.0f, 16.0f + 1 * 0x1C + 0xF2 + 10.0f, 0);
     port_mouse_ui_resolve(&v, &r);
@@ -1058,7 +1058,7 @@ static void test_menus2(void)
     map_menu_panels[0].icon[4] = 1;
     map_menu_panels[0].len[3] = 6;
     map_menu_panels[0].icon[3] = 4;
-    g->unk8 = 0;
+    g->input_guard = 0;
     g->mode = 0;
     g->phase = 0xA;
     v = ui_view(470.0f, 244.0f + 2 * 32 + 10.0f, 0);
@@ -1337,7 +1337,7 @@ static void test_stage3_screens(void)
     g->flags = 0;
     g->mode = 1;
     g->phase = 0;
-    g->unk8 = 0;
+    g->input_guard = 0;
     g->sel_step = 0x30;
     g->player_units = 2;
     g->enemy_units = 3;
@@ -1404,11 +1404,11 @@ static void test_stage3_screens(void)
     port_mouse_ui_resolve(&v, &r);
     check(g->sel_unit == 1, "unit list, monsters: the list is frozen (up and down do nothing there)");
     g->phase = 0;
-    g->unk8 = 1;
+    g->input_guard = 1;
     v = ui_view(302.0f + 30.0f, 80.0f + 20.0f, 1);
     port_mouse_ui_resolve(&v, &r);
     check(r.hold && g->sel_unit == 1, "unit list: while its animation runs (the input guard) the selection waits and a click is held");
-    g->unk8 = 0;
+    g->input_guard = 0;
     g->sel_step = 0;
     port_mouse_ui_resolve(&v, &r);
     check(r.hold, "unit list: and while the rows slide in");
@@ -1423,11 +1423,11 @@ static void test_stage3_screens(void)
     g->sel_step = 0x30;
     g->sel_side = 0;
     g->sel_unit = 1;
-    g->unk8 = 1;
+    g->input_guard = 1;
     v = ui_view(302.0f + 30.0f, 80.0f + 20.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(g->sel_unit == 1, "retry: while the cursor travels the pointer over row 0 selects nothing");
-    g->unk8 = 0;
+    g->input_guard = 0;
     port_mouse_ui_resolve(&v, &r);
     check(g->sel_unit == 0, "retry: and the same pointer, not moved, selects it on the next tick");
     for (i = 0; i < 2; i++) {
@@ -1514,9 +1514,9 @@ static void test_stage3_screens(void)
         g->list_x = 16;
         g->list_y = 16;
         g->list_h = 448;
-        g->unk8 = 0;
+        g->input_guard = 0;
         g->menu_slot = 3;
-        g->unkC47 = 0;
+        g->menu_item = 0;
         g->cursor.flags = 0;
         port_mouse_ui_begin_tick(22);
         v = ui_view(304.0f + 56.0f, 88.0f + 41.0f, 0);
@@ -1528,22 +1528,22 @@ static void test_stage3_screens(void)
         port_mouse_inject_wheel(-1.0f);
         v = ui_view(304.0f + 56.0f, 88.0f + 96.0f, 0);
         port_mouse_ui_resolve(&v, &r);
-        check(g->menu_slot == 4 && g->unk8 == 1 && (g->cursor.flags & 2), "build window: a wheel notch down shows the next facility, snaps the cursor and raises the input guard");
-        g->unk8 = 0;
+        check(g->menu_slot == 4 && g->input_guard == 1 && (g->cursor.flags & 2), "build window: a wheel notch down shows the next facility, snaps the cursor and raises the input guard");
+        g->input_guard = 0;
         port_mouse_inject_wheel(2.0f);
         v = ui_view(304.0f + 56.0f, 88.0f + 96.0f, 0);
         port_mouse_ui_resolve(&v, &r);
         check(g->menu_slot == 2, "build window: two notches up go two back");
-        g->unk8 = 0;
+        g->input_guard = 0;
         g->menu_slot = 6;
         port_mouse_inject_wheel(-1.0f);
         v = ui_view(304.0f + 56.0f, 88.0f + 96.0f, 0);
         port_mouse_ui_resolve(&v, &r);
         check(g->menu_slot == 0, "build window: the facilities wrap round (6 to 0)");
-        g->unk8 = 0;
+        g->input_guard = 0;
         v = ui_view(16.0f + 87 + 15 + 38, 16.0f + 448 - 0x74 + 38, 0);
         port_mouse_ui_resolve(&v, &r);
-        check(g->unkC47 == 1 && r.known && !r.suppress, "build window: the pointer over the second slot tile selects it and a click there is A");
+        check(g->menu_item == 1 && r.known && !r.suppress, "build window: the pointer over the second slot tile selects it and a click there is A");
         g_map_units[2][0].data = saved_node;
     }
 

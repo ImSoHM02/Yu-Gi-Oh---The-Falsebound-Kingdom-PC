@@ -546,7 +546,7 @@ static unsigned target_button(int mon)
 /*
  * The battle's INFO (Y in the command menu): the monster detail window of Team Make Up (hud_draw_unit_panel, on the left) over the battle. Phase 0x7D shows
  * the three monsters of a side in the tiles at the bottom (A CHECK, Y FLIP the side, B RETURN; left and right pick the tile, unk3F8) and phase 0x7E
- * the window's rows (up and down pick one, unk3FD; B goes back). Shoulder buttons turn the window's page (unk3FC), marked by the small orange arrows
+ * the window's rows (up and down pick one, info_row; B goes back). Shoulder buttons turn the window's page (unk3FC), marked by the small orange arrows
  * at the ends of the row of tiles (as in the card menu). The tiles and rows are the card menu's (card_slot_tile, card_trait_row).
  */
 static void ui_battle_info(BattleState* b, const PortMouseView* v, int apply, PortUiResult* r)
@@ -581,7 +581,7 @@ static void ui_battle_info(BattleState* b, const PortMouseView* v, int apply, Po
     } else {
         i = hit_index(v, 3, card_trait_row);
         if (i >= 0 && apply && !r->hold) {
-            select_u8(&b->unk3FD, i, "battle info row");
+            select_u8(&b->info_row, i, "battle info row");
         }
     }
     r->suppress = 1;
@@ -648,12 +648,12 @@ static void ui_battle(const PortMouseView* v, int apply, PortUiResult* r)
 /*
  * The base menu (map mode 2) and the unit info window (mode 0, phases 0xB..0x16) move a HudFrame cursor to the selected item. A D-pad
  * step (map_input) changes the selection index, plays 0x9006, jumps the frame's "from" box to where it was (FRAME_SNAP) and raises the
- * input guard MapScene.unk8, which the HUD lowers when the cursor has arrived: the handler does nothing while unk8 != 0. The mouse does
+ * input guard MapScene.input_guard, which the HUD lowers when the cursor has arrived: the handler does nothing while it is not 0. The mouse does
  * the same steps for the item under the pointer. Item rectangles are the cursor's own target boxes (map_draw_base_menu and the info window's draw
  * code set cursor.jx..jh per phase from the windows' rectangles: win_* the command window, list_* the garrison list, info_* the unit info).
  *   mode 2  phase 0    the five commands (menu_kind) at win_x + 8, win_y + 8 + 28 k          0xA 0x1E 0x32  the garrison, 4 by 2 (menu_slot)
- *           0x14       the two choices (unkC47) under the list                              0x1F 0x33      the unit's three monsters (menu_mon)
- *           0x20       the three rows of the list (unkC47)                                  0x28           the shop's three rows (unkC47)
+ *           0x14       the two choices (menu_item) under the list                              0x1F 0x33      the unit's three monsters (menu_mon)
+ *           0x20       the three rows of the list (menu_item)                                  0x28           the shop's three rows (menu_item)
  *   mode 0  phase 0xB  the three monsters (tip_mon)  0xC 0x15 0x16  the three skill rows (tip_skill)  0xD  the three monsters (info_mon)
  */
 static void select_frame(u8* idx, int item, HudFrame* cur, const char* what)
@@ -669,7 +669,7 @@ static void select_frame(u8* idx, int item, HudFrame* cur, const char* what)
     cur->iy = cur->jy;
     cur->iw = cur->jw;
     cur->ih = cur->jh;
-    g->unk8++;
+    g->input_guard++;
     *idx = (u8)item;
     if (trace()) {
         printf("[mouse] frame %d: map %s item %d under the pointer\n", g_frame, what, item);
@@ -766,7 +766,7 @@ int port_mouse_ui_debug_map_panel(int row, int* icon, float* x, float* y, float*
  * Phases: 0 and 1 the list (1: units are queued with X), 2 choosing the destination of the queue (A sends it), 0xA the status window of the
  * selected unit or base (the list stays usable), 0xB the three monsters of the unit (left and right set stat_mon, no sound change other
  * than 0x9006; the list is frozen). A means something in phases 0, 1 and 2 only, so a click on a row is A there and a selection elsewhere;
- * a click on a tab only selects it (A on the player's units would start a move). The D-pad handlers do nothing while MapScene.unk8 != 0.
+ * a click on a tab only selects it (A on the player's units would start a move). The D-pad handlers do nothing while MapScene.input_guard != 0.
  */
 static Rect unit_tab(int i)
 {
@@ -797,10 +797,10 @@ static void ui_map_list(const PortMouseView* v, int apply, PortUiResult* r)
     int i;
 
     r->known = 1;
-    if (g->unk8 != 0 || g->sel_step != 0x30) {
+    if (g->input_guard != 0 || g->sel_step != 0x30) {
         r->hold = 1; /* the list is sliding in or the cursor is travelling: the handlers ignore the pad until it stops */
     }
-    if (!v->on_picture || g->unk8 != 0 || g->sel_step != 0x30) {
+    if (!v->on_picture || g->input_guard != 0 || g->sel_step != 0x30) {
         r->suppress = 1;
         return;
     }
@@ -930,7 +930,7 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
 
                 rc[n++] = t;
             }
-            idx = g->phase == 0x14 ? &g->unkC47 : &g->menu_mon;
+            idx = g->phase == 0x14 ? &g->menu_item : &g->menu_mon;
             what = "list tile";
             break;
         case 0x20:
@@ -939,7 +939,7 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
 
                 rc[n++] = t;
             }
-            idx = &g->unkC47;
+            idx = &g->menu_item;
             what = "list row";
             break;
         case 0x28:
@@ -951,7 +951,7 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
                 }
                 rc[n++] = t;
             }
-            idx = &g->unkC47;
+            idx = &g->menu_item;
             what = "shop row";
             break;
         default:
@@ -988,14 +988,14 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
         return;
     }
     r->known = 1;
-    if (g->unk8 != 0) {
+    if (g->input_guard != 0) {
         r->hold = 1; /* the cursor is travelling: the handler ignores the pad until it arrives */
     }
     if (g->mode == 2 && g->phase == 0x14 && v->on_picture) {
         /*
          * "What do you want to build?": up and down (the D-pad) step through the seven facilities of the picture (menu_slot, wrapping), the two
          * orange arrows above and below the picture (96 by 96 at win_x + 8, win_y + 48) are those two buttons, and the wheel is a step a notch;
-         * left and right pick the garrison's facility slot (the two tiles below, unkC47: the tiles are the layout above).
+         * left and right pick the garrison's facility slot (the two tiles below, menu_item: the tiles are the layout above).
          */
         const Rect up = { (float)(g->win_x + 40), (float)(g->win_y + 33), 32.0f, 16.0f };
         const Rect down = { (float)(g->win_x + 40), (float)(g->win_y + 143), 32.0f, 16.0f };
@@ -1005,7 +1005,7 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
             r->prompt = 1;
             return;
         }
-        if (wheel != 0 && apply && g->unk8 == 0) {
+        if (wheel != 0 && apply && g->input_guard == 0) {
             int t = (((int)g->menu_slot - wheel) % 7 + 7) % 7;
 
             cursor_sound();
@@ -1014,7 +1014,7 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
             cur->iy = cur->jy;
             cur->iw = cur->jw;
             cur->ih = cur->jh;
-            g->unk8++;
+            g->input_guard++;
             g->menu_slot = (u8)t;
             if (trace()) {
                 printf("[mouse] frame %d: facility %d under the wheel\n", g_frame, t);
@@ -1024,7 +1024,7 @@ static void ui_map(const PortMouseView* v, int apply, int wheel, PortUiResult* r
     if (v->on_picture) {
         for (i = 0; i < n; i++) {
             if (rc[i].w > 0.0f && pointer_in(v, &rc[i])) {
-                if (apply && g->unk8 == 0) {
+                if (apply && g->input_guard == 0) {
                     select_frame(idx, i, cur, what);
                 }
                 return;
@@ -1223,7 +1223,7 @@ static void ui_hub(const PortMouseView* v, int apply, int pressed, PortUiResult*
                     snd_set_stereo(1 - h->opt_stereo);
                 } else {
                     h->opt_sub = (u8)right;
-                    fn_800A6D2C(h->opt_sub);
+                    game_set_unk25B(h->opt_sub);
                 }
             }
         }

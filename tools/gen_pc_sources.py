@@ -134,7 +134,7 @@ for _name, _gc, _host in SOUND_STATE_ROWS:
 # ---------------------------------------------------------------------------
 # src/game/battle.c: the cheats' battle switches (port/src/port_cheats.c, port/docs/cheats.md). Every place where the battle code
 # lowers a monster's hit points asks port_battle_hp_hook what to store. The hook returns its last argument unless a cheat is on:
-#   * five hits (battle_fx_attack_basic, battle_fx_counter, fn_800B6414, fn_800B5EF8, battle_fx_damage): `ts->stats.hp = EFFECT_MAX0(x);` (or `ts->hp`
+#   * five hits (battle_fx_attack_basic, battle_fx_counter, battle_fx_special_attack_weaken, battle_fx_special_attack, battle_fx_damage): `ts->stats.hp = EFFECT_MAX0(x);` (or `ts->hp`
 #     where `ts` is the target's MonsterStats*) with the
 #     BattleMonster `tm` of the target in scope; kind 0;
 #   * the damage over time of a status (battle_status_tick): `as->stats.hp = EFFECT_MAX0(base);` (or `as->hp`), the BattleMonster is `m`;

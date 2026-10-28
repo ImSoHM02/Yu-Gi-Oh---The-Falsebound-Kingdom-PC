@@ -272,7 +272,7 @@ static void state_line(char* buf, size_t size, int frame)
            the monster list's sort key, the detail window's page */
         put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->grid_col,
             (int)c->grid_row, (int)c->grid_top, (int)c->skill_slot, (int)c->skill_top, (int)c->skill_row, (int)c->unk1459_b6, (int)c->sort_key[0],
-            (int)c->detail_page, (int)c->unk1438, (int)c->unk143C);
+            (int)c->detail_page, (int)c->cam_pitch, (int)c->cam_yaw);
         /* the monster grid (mods stage 3): entries, the id under the cursor, the first position that holds a new monster (-1 none); the
            selected formation's three monster ids */
         {
@@ -295,14 +295,14 @@ static void state_line(char* buf, size_t size, int frame)
         const MapUnit* u;
 
         put(&p, end, " map=%d,%d day=%d,%d,%d,%d left=%d mflags=%x,%x,%x", (int)m->mode, (int)m->phase, (int)m->day, (int)m->hour, (int)m->minute,
-            (int)m->second, (int)m->time_left, (unsigned)m->flags, (unsigned)m->flags2, (unsigned)m->unk90);
+            (int)m->second, (int)m->time_left, (unsigned)m->flags, (unsigned)m->flags2, (unsigned)m->cannon_flags);
         put(&p, end, " hover=%d.%d.%d sel=%d,%d,%d ptr=%.1f,%.1f dest=%.1f,%.1f menu=%d,%d,%d selq=%d,%d,%d", (int)m->hover_side, (int)m->hover_unit,
             (int)m->hover_count, (int)m->sel_player, (int)m->sel_enemy, (int)m->sel_node, m->pointer.pos.x, m->pointer.pos.z, m->pointer.dest.x,
             m->pointer.dest.z, (int)m->menu_base, (int)m->menu_slot, (int)m->menu_kind, (int)m->sel_count, (int)m->sel_side, (int)m->sel_unit);
         put(&p, end, " popup=%x,%x", (unsigned)m->popup[0].flags, (unsigned)m->popup[1].flags);
         /* the windows the menus' item layouts hang on (mouse.md): command window, garrison list, unit info; and the cursor's input guard */
         put(&p, end, " mwin=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)m->win_x, (int)m->win_y, (int)m->list_x, (int)m->list_y, (int)m->list_h, (int)m->info_x,
-            (int)m->info_y, (int)m->unk8, (int)m->unkC47, (int)m->menu_mon);
+            (int)m->info_y, (int)m->input_guard, (int)m->menu_item, (int)m->menu_mon);
         put(&p, end, " minfo=%d,%d,%d", (int)m->tip_mon, (int)m->tip_skill, (int)m->info_mon);
         {
             /* the unit list (Z): the row spacing, the rows of the tab, the units listed per tab (player, enemy, bases), the status window's rectangle
@@ -349,7 +349,7 @@ static void state_line(char* buf, size_t size, int frame)
         }
         /* the base menu's sub-menus (EQUIPMENT, HEALING): the monster and the side picked, the marked rows, the gold the menu offers; and
            each base's two facility kinds (4 = healing: HEALING is offered there): story_run.py builds and uses a healing facility */
-        put(&p, end, " mmon=%d,%d,%x,%d", (int)m->menu_mon, (int)m->unkC47, (unsigned)m->menu_flags, (int)m->menu_amount);
+        put(&p, end, " mmon=%d,%d,%x,%d", (int)m->menu_mon, (int)m->menu_item, (unsigned)m->menu_flags, (int)m->menu_amount);
         put(&p, end, " nfac=");
         for (i = 0; i < 8 && i < (int)m->node_count; i++) {
             const MapNode* n = (const MapNode*)g_map_units[2][i].data;
@@ -445,10 +445,10 @@ static void state_line(char* buf, size_t size, int frame)
     if (scene == 3) {
         /* phase, order head and position, the acting monster, side and monster of the info window, banner, skill slot, and the info window's page and row */
         put(&p, end, " bat=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)b->phase, (int)b->order_head, (int)b->order_pos, (int)b->acting, (int)b->unk3F4,
-            (int)b->unk3F8, (int)b->banner, (int)b->skill_slot, (int)b->unk3FC, (int)b->unk3FD);
+            (int)b->unk3F8, (int)b->banner, (int)b->skill_slot, (int)b->unk3FC, (int)b->info_row);
         /* the camera's viewpoint (column, row, target group, target group) and its depth at that viewpoint (mouse.md, "Battle camera") */
-        put(&p, end, " bcam=%d,%d,%d,%d,%.2f", (int)b->unk416[0], (int)b->unk416[1], (int)b->unk416[2], (int)b->unk416[3],
-            b->cam[b->unk416[0] % 10][b->unk416[1] % 3]);
+        put(&p, end, " bcam=%d,%d,%d,%d,%.2f", (int)b->cam_pos_idx[0], (int)b->cam_pos_idx[1], (int)b->cam_pos_idx[2], (int)b->cam_pos_idx[3],
+            b->cam[b->cam_pos_idx[0] % 10][b->cam_pos_idx[1] % 3]);
         {
             int at, ar, al, arr;
 

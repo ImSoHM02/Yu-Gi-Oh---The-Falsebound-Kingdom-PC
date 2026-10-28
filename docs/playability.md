@@ -429,7 +429,7 @@ frames, otherwise the sane policy (A on windows, battles and popups). Every stat
 
 ### Bug 1: the Team Make Up status page crashed on a wild pointer (decomp edit, match-neutral)
 
-Symptom: the draw path of the Team Make Up menu (scene 1) read address 0x000005780514032E in `fn_800C21E0` (the monster's marker window) when the cursor was on a monster
+Symptom: the draw path of the Team Make Up menu (scene 1) read address 0x000005780514032E in `cmenu_monster_msgs` (the monster's marker window) when the cursor was on a monster
 (`unit_view`). Cause: `cmenu_draw_formations` passed `(ArmySlotMonster*)((u8*)&slot + sel * 0x24 + 0x10)`, the GameCube offsets. `ArmySlotMonster` holds two
 pointers, so on x64 it is 0x2C bytes and `ArmySlot.monster[]` starts at 0x18: the callee got a pointer off its record and read a pointer out of
 the middle of a monster's stats. The same class of mistake was fixed in region A with `ARMY_MON` and in `hud.c` with `HudMonView`; this

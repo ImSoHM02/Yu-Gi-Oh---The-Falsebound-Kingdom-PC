@@ -310,7 +310,7 @@ fade-out (the game's own timing differs between a START press and the idle flow)
 
 The battle demo (idle title) and the first battle play their music and the menu sounds but none of the hit and attack
 sounds that Dolphin makes at every attack (bursts of about 2 s, every 6.7 s in the demo). Those sounds are triggered by
-`battle_mon_cues` / `battle_skill_cues` (`battle.c`) when `effect_slot_status(b->unk3F0)` says that the animation of the effect module in the
+`battle_mon_cues` / `battle_skill_cues` (`battle.c`) when `effect_slot_status(b->fx_slot)` says that the animation of the effect module in the
 slot has an event; `effect_slot_status` and `effect_slot_age` are in `effect_module.c`, which the port replaces by
 `effect_module_host.c`, where every module is a stub that is finished at once: the condition is never true, the functions are
 never reached, and no cue is played. The six battle banks are loaded (groups 1 to 6) and play when asked (selftest). This

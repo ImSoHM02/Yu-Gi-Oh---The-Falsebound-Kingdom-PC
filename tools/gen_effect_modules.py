@@ -5,7 +5,7 @@
 
 A module `src/effect/<m>.c` (b = slot of B_MODULE.MRG = kind 0, z = Z_MODULE.MRG = kind 1; e = kind 2 has no
 archive on the disc) is *complete* when every function it lists is defined in C, so it can run on the host:
-  - every `@text` marker line that stands for a function with no include (`/* @text 0x.. fn_70_B94 (size 0x..) */`,
+  - every `@text` marker line that stands for a function with no include (`/* @text 0x.. fx_trail_init_b020 (size 0x..) */`,
     the module's own functions and `_unresolved`) is followed by a definition of that name somewhere in the
     module's expanded source (a function body, or `#define FXTI_NAME <name>` of the trail-init template);
   - `_prolog`, `_epilog` and `_unresolved` are defined.

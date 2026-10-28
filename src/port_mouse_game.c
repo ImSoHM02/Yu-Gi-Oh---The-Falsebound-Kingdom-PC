@@ -92,7 +92,7 @@ static int camera_ctx(void)
     return (g->mode == 0 && g->phase < 0xA) || (g->mode == 2 && g->phase == 0xB) || g->mode == 0x3E7;
 }
 
-/* The card menu turns the 3D preview of the selected monster with the C stick in its modes 3 to 7 (cmenu_update: unk143C yaw, unk1438 pitch), once the
+/* The card menu turns the 3D preview of the selected monster with the C stick in its modes 3 to 7 (cmenu_update: cam_yaw yaw, cam_pitch pitch), once the
  * menu has slid in. A middle drag is that stick (the middle click is Y, as on the map). */
 extern CardMenu g_cmenu;
 

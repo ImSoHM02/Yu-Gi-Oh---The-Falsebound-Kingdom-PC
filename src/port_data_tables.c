@@ -79,9 +79,9 @@ typedef struct PortBattleSetup {
 GAME_STATIC_ASSERT(assert_sizeof_PortBattleSetup, sizeof(PortBattleSetup) == 0x13);
 
 #define MISSION_TOTAL (22 + 21 + 10)
-extern const MissionDef lbl_80159118[22];
-extern const MissionDef lbl_80159D4C[21];
-extern const MissionDef lbl_8015A8F4[10];
+extern const MissionDef mission_defs_yugi[22];
+extern const MissionDef mission_defs_kaiba[21];
+extern const MissionDef mission_defs_joey[10];
 extern const MissionDef* mission_defs[3];
 extern UnitSetup start_units[3][10];
 extern PortBattleSetup debug_duels[2][10];
@@ -99,9 +99,9 @@ static void save_builtin(void)
     if (g_rom_saved) {
         return;
     }
-    memcpy(&g_rom_missions[0], lbl_80159118, sizeof(MissionDef) * 22);
-    memcpy(&g_rom_missions[22], lbl_80159D4C, sizeof(MissionDef) * 21);
-    memcpy(&g_rom_missions[43], lbl_8015A8F4, sizeof(MissionDef) * 10);
+    memcpy(&g_rom_missions[0], mission_defs_yugi, sizeof(MissionDef) * 22);
+    memcpy(&g_rom_missions[22], mission_defs_kaiba, sizeof(MissionDef) * 21);
+    memcpy(&g_rom_missions[43], mission_defs_joey, sizeof(MissionDef) * 10);
     memcpy(g_rom_start_units, start_units, sizeof(g_rom_start_units));
     memcpy(g_rom_debug_duels, debug_duels, sizeof(g_rom_debug_duels));
     g_rom_saved = 1;

@@ -131,7 +131,7 @@ inventory (state, positions, what a change triggers) follows this table.
    `hold` (the game is busy: a page is sliding, the selection cursor is travelling; a new press waits for at most 30 ticks, because the pad would be ignored).
 3. **The selection is moved** when the pointer moved, was clicked or the wheel turned since the last tick (a resting pointer never takes the selection
    back from the keyboard or the pad): by writing the index the D-pad changes, plus exactly what the D-pad handler does besides (checked per screen
-   against the decomp: the cursor sound `0x9006`; in the map's menus `FRAME_SNAP` of the cursor frame and the input guard `MapScene.unk8`, which the HUD
+   against the decomp: the cursor sound `0x9006`; in the map's menus `FRAME_SNAP` of the cursor frame and the input guard `MapScene.input_guard`, which the HUD
    lowers when the cursor has arrived; nothing else depended on the index in the card menu, the hub's options and the card dialogs). Items the D-pad
    cannot reach are not selected either (an empty marshal tile, a team slot past the garrison, a shelf without a skill).
 4. **A click means what it meant when the button went down** (`g_latch_*` in `port_mouse_game.c`): the second tick of a held click does not turn into
@@ -153,22 +153,22 @@ layout arithmetic around them). "Triggers" is what changing the selection does i
 | Screen / mode | State and its owner | Where the items are | What a selection change triggers | Mouse |
 |---|---|---|---|---|
 | Card menu mode 0, marshals (`cmenu_update`, `card_menu.c`) | `CardMenu.cur` 0..9, tiles valid when `marshal_is_unlocked(side, i)` and a formation | (304 + 72 (i / 5), 184 + 56 (i % 5)) 72 by 56 | sound 0x9006 (the preview and the stats are drawn from `cur` each frame) | hover, A, prompts |
-| mode 3 and 1, formation / unit view | `sel` 0..2 (slot = `lbl_8017AA38[sel]`) | (29 + 87 sel, 346) 80 by 80 | sound | hover, A |
+| mode 3 and 1, formation / unit view | `sel` 0..2 (slot = `cmenu_slot_order[sel]`) | (29 + 87 sel, 346) 80 by 80 | sound | hover, A |
 | mode 4, monster grid | `grid_col` column, `grid_row` row, `grid_top` first row (0..0x37) | (29 + 87 c, 120 + 80 r) 80 by 80; scroll bar (25, 432) 262 by 28 | sound | hover, wheel, bar drag, A |
 | mode 2, 5, traits and skills of a monster | `skill_slot` 0..2 | (22, 254 + 28 r) 268 by 32 | sound | hover |
 | mode 6, the slot's skills | `skill_slot` | (317, 141 + 27 r) 254 by 27 | sound | hover, A |
 | mode 7, skill card list | `skill_row` row 0..14, `skill_top` first | (29, 29 + 27 r) 254 by 27; bar as above | sound | hover, wheel, bar, A |
 | modes 8..12 | automatic, then A / B | | | click = A |
-| Card menu prompts (`fn_800C243C`, `ui_text_block_draw`) | `cmenu_rows[mode]`, four rows | (464 - indent, 336 + 32 row), 12 per glyph + 56 | pressing the button | click = the row's button |
+| Card menu prompts (`cmenu_build_text_page`, `ui_text_block_draw`) | `cmenu_rows[mode]`, four rows | (464 - indent, 336 + 32 row), 12 per glyph + 56 | pressing the button | click = the row's button |
 | Hub world map (`hub_update_menu`) | buttons only | A (424, 228) 204 by 34, Y (424, 258), Z (424, 288), START (424, 355) | the button | click = the button |
 | Hub CONFIG (`hub_update_menu`, `hub_draw_options`) | `opt_row` 0..3, `opt_stereo`, `opt_sub`, volumes through `snd_set_vol_b` / `snd_set_vol_a` | window (110, 78) 300 by 325; bars (135, 201) and (135, 276) 250 by 28 | sound; the setters of the D-pad | hover, click, drag; plates A (424, 260), B (424, 323) |
 | Card dialogs (`save_msg_draw`, `save.c`) | `SaveCtx.choice` 1 left, -1 right | labels at 198 - half_w and 466 + half_w, y 252 + half_h | sound 0x9006 | hover, A |
 | Map free cursor (`map_input`) | the pointer in `MapScene.pointer` (stage 1) | | | A, B, wheel, drag, middle click Y, Z plate |
-| Map base menu, mode 2 phase 0 | `menu_kind` 0..4 | (win_x + 8, win_y + 8 + 28 k) 120 by 28 | sound, `FRAME_SNAP(cursor)`, `unk8++` | hover, A |
+| Map base menu, mode 2 phase 0 | `menu_kind` 0..4 | (win_x + 8, win_y + 8 + 28 k) 120 by 28 | sound, `FRAME_SNAP(cursor)`, `input_guard++` | hover, A |
 | phases 0xA 0x1E 0x32 | `menu_slot` 0..7, count `garrison_count` | (list_x + 64 (i % 4) + 15, list_y + 98 + 48 (i / 4)) 60 by 44 | same | hover, A |
-| phases 0x14, 0x1F, 0x33 | `unkC47` (2) or `menu_mon` (3) | (list_x + 87 i + 15, list_y + list_h - 116) 76 by 76 | same | hover, A |
-| phase 0x14 (the build window, EQUIPMENT), stage 3 | `menu_slot` 0..6: the facility shown; `unkC47`: the slot it is built in (the tiles above) | the arrows above and below the picture (win_x + 40, win_y + 33) and (win_x + 40, win_y + 143), 32 by 16 | sound, `FRAME_SNAP(cursor)`, `unk8++`, `menu_slot` wraps | **wheel (a facility a notch), the arrows press the D-pad's up and down** |
-| phase 0x20, 0x28 | `unkC47` 0..2 | list rows (list_x + 8, list_y + 214 + 28 i) 264 by 28; shop (win_x + 8, win_y + 69 + 28 i) 304 by 28 | same | hover, A (**reached in a game run in stage 3**: REPLENISH, HEALING, EQUIPMENT and TRADER all walked) |
+| phases 0x14, 0x1F, 0x33 | `menu_item` (2) or `menu_mon` (3) | (list_x + 87 i + 15, list_y + list_h - 116) 76 by 76 | same | hover, A |
+| phase 0x14 (the build window, EQUIPMENT), stage 3 | `menu_slot` 0..6: the facility shown; `menu_item`: the slot it is built in (the tiles above) | the arrows above and below the picture (win_x + 40, win_y + 33) and (win_x + 40, win_y + 143), 32 by 16 | sound, `FRAME_SNAP(cursor)`, `unk8++`, `menu_slot` wraps | **wheel (a facility a notch), the arrows press the D-pad's up and down** |
+| phase 0x20, 0x28 | `menu_item` 0..2 | list rows (list_x + 8, list_y + 214 + 28 i) 264 by 28; shop (win_x + 8, win_y + 69 + 28 i) 304 by 28 | same | hover, A (**reached in a game run in stage 3**: REPLENISH, HEALING, EQUIPMENT and TRADER all walked) |
 | Map unit info (mode 0, phases 0xB..0x16) | `tip_mon`, `tip_skill`, `info_mon` | monsters (info_x + 87 i + 15, info_y + 334) 76 by 76; skills (info_x + 8, info_y + 242 + 28 i) 264 by 28 | sound, `FRAME_SNAP(info_cursor)`, `unk8++` | hover, A |
 | Map button plates (`map_menu_panel_set_row`, `map_draw_menu_panels`) | `map_menu_panels[map_menu_panel_cur]`: x 426, y 244, six rows | (x, y + 32 row), 12 per glyph + 56 | the button | click |
 | Map unit list (Z, mode 1), "icon mode" | `sel_side`, `sel_unit`, the queue | tabs (378 + 48 i, 72) 48 by 48; rows (302, 80 + 48 i) 64 by 48; `sel_step` is 0 while it slides in | sound; left and right reset `sel_unit` | **stage 3: hover, A on a row, right click = Z** (below) |
@@ -176,7 +176,7 @@ layout arithmetic around them). "Triggers" is what changing the selection does i
 | Battle command menu (`battle_turn_step`, phase 5; skills 8; results 0x7D, 0x7E) | the buttons, not a selection | prompts at (464, 128 + 32 row) | the button | click = the row's button |
 | Battle target selection (phases 0x13..0x16) | `unk3F4` mask; A, Y, X pick slot 0, 1, 2 of the side; the D-pad moves the camera | the marker of each pickable monster, 64 by 64 at the projected point (hit radius 56) | the pick | click on the marker presses the slot's button |
 | Battle camera (`battle_cam_cursor_step`, `battle_cam_push_out_cur`) | D-pad and stick | | | **stage 3: wheel and middle drag** (below) |
-| Battle info (Y; phases 0x7D, 0x7E) | `unk3F8` the monster tile, `unk3FD` the row, `unk3FC` the page | tiles (29 + 87 i, 346) 80 by 80; rows (22, 254 + 28 i) 268 by 32; page arrows (4, 370) and (282, 370), 26 by 28 | sound | **stage 3: hover, a tile click is A (CHECK), the arrows are L and R, the prompts work** |
+| Battle info (Y; phases 0x7D, 0x7E) | `unk3F8` the monster tile, `info_row` the row, `unk3FC` the page | tiles (29 + 87 i, 346) 80 by 80; rows (22, 254 + 28 i) 268 by 32; page arrows (4, 370) and (282, 370), 26 by 28 | sound | **stage 3: hover, a tile click is A (CHECK), the arrows are L and R, the prompts work** |
 
 **Why prompts and markers instead of selection indices in the battle**: the battle has no cursor to move. The command menu reads the buttons directly
 (`pressed & entry.mask`) and a target is picked by the button of its slot, so the equivalent of the arrow keys' effect is the button itself.
@@ -189,7 +189,7 @@ hover writes the index the D-pad changes with its side effects, a click keeps it
 ### The map's unit list (Z, "ICON MODE", map mode 1)
 
 `ui_map_list` in `port_mouse_ui.c`. The panel is three tabs, P (the player's units), E (the enemy's) and C (the bases), at (378 + 48 i, 72) 48 by 48, and the rows of the
-tab at (302, 80 + 48 i) 64 by 48, where 48 is `MapScene.sel_step` (0 while the rows slide in, with `unk8` raised; the click waits). Hover over a tab selects the side
+tab at (302, 80 + 48 i) 64 by 48, where 48 is `MapScene.sel_step` (0 while the rows slide in, with `input_guard` raised; the click waits). Hover over a tab selects the side
 (`sel_unit` = 0, sound 0x9006, exactly what left and right do), over a row selects the unit (up and down); only rows that exist are targets (the player has two units,
 the enemy two, the bases four in mission 2). **A click on a row is A** (phase 0 and 1: move this unit, which asks for a destination in phase 2; phase 2: send the
 queue to this unit or base), **a click on a tab only selects it** (A on the player's tab would start a move), a click on nothing does nothing, and the plates at the
@@ -210,7 +210,7 @@ START by default, and `mouse.x1` is X. They are buttons 4 and 5 of the device la
 ### The battle camera
 
 `battle_camera_ctx` in `port_mouse_game.c` and the overlay in `port_mouse.cpp`. In the command menu and the skill list (phases 5 and 8, `battle_turn_step`) the D-pad steps a viewpoint
-through a grid of 10 by 3 (`BattleState.unk416[0..1]`, the cells an arena allows are `ArenaDef.cursor_mask`) and the main stick's Y changes the depth at that viewpoint by
+through a grid of 10 by 3 (`BattleState.cam_pos_idx[0..1]`, the cells an arena allows are `ArenaDef.cursor_mask`) and the main stick's Y changes the depth at that viewpoint by
 `4 * stick / 72` a tick (`battle_cam_push_out_cur`, within the arena's `cam_min` and `cam_max` and never so close that a monster leaves the view). While a target is chosen (0x15, 0x16)
 left and right step the groups of pickable monsters. The mouse: **the wheel is the stick** (a notch is 24 depth units, at most 4 a tick, so six ticks; the overlay is added to
 port 0's main stick Y, `port_mouse_pad_overlay` gained the two stick arguments), **a middle drag is the D-pad** (a drag of a twentieth of the window's width, at least 32 pixels,
@@ -220,7 +220,7 @@ vertical steps only in the command menu, horizontal ones also while a target is 
 drag stepped the viewpoint (2, 1) to (1, 1) and (1, 0); the target choice's sideways drag moved the target group.
 
 The battle's INFO (Y in the command menu: phases 0x7D and 0x7E, the Team Make Up detail window over the battle) follows the pointer: the three monster tiles (the card menu's slot
-tiles, `unk3F8`), the rows of the check page (the card menu's trait rows, `unk3FD`), a click on a tile is A (CHECK), the two orange page arrows at the ends of the row of
+tiles, `unk3F8`), the rows of the check page (the card menu's trait rows, `info_row`), a click on a tile is A (CHECK), the two orange page arrows at the ends of the row of
 tiles are L and R, and the prompts (A CHECK, Y FLIP, B RETURN) work as always.
 
 ### The pad values the game reads (measured)
@@ -257,7 +257,7 @@ cursor joined two windows into one group, `display.md` "Anchor changes", cause 4
   or R presses it, **a click on a key's icon selects that key directly** (`sort_key[0]`, `cmenu_sort_list` sorts, sound 0x9006), the wheel scrolls the list over the header as well.
 * The detail window of the unit and formation views (modes 1, 2, 3, 5; also the battle's INFO) has three pages (`detail_page`) turned by L and R, marked by two small orange arrows at
   the ends of the row of monster tiles, (15..25, 382..388) and (287..299, 382..389): a click in a 26 by 28 box around each is L and R.
-* A middle drag turns the 3D preview of the selected monster in modes 3 to 7 (the C stick: `unk143C` yaw, `unk1438` pitch), the middle click is still Y; the marshal list has no
+* A middle drag turns the 3D preview of the selected monster in modes 3 to 7 (the C stick: `cam_yaw` yaw, `cam_pitch` pitch), the middle click is still Y; the marshal list has no
   preview and the middle button is Y at once there. `mouse.drag_rotate` governs this as well as the map.
 
 ### The build window, REPLENISH and HEALING

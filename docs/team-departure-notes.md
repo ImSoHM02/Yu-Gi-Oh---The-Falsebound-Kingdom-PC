@@ -36,7 +36,7 @@ be chosen.
 
 **The decomp edit** (`src/game/battle.c`, commit `22c6694`): the table is now defined with the original's contents, generated from the
 dtk asm of the unit (`lbl_8018C3E8`): names are `&effect_rodata_head[off]` (the ten Shift-JIS strings already in that file) and, in
-row 1, `lbl_801BF6F0[0..2]` (the skills' glyph buffers; an `extern` declaration in front). The initializer lists the fields in order, so
+row 1, `battle_menu_skill_codes[0..2]` (the skills' glyph buffers; an `extern` declaration in front). The initializer lists the fields in order, so
 the `enabled:1, kind:7` bit-field byte comes out as 0x80 | kind on the console (MSB first) and right on the PC (LSB first). Nothing else
 changed. Match check: `python configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK`; `build/GYFEA4/report.json` before and
 after: all 2,813 functions identical in `fuzzy_match_percent`, no unit measure changed; `equiv_check.py --no-detail`: 243 OK, 52 NOTE,
@@ -79,7 +79,7 @@ Run (the traces are environment variables; `PORT_TURBO=1` is the unpaced retrace
     PORT_TURBO=1 PORT_TRACE_UI=1 PORT_TRACE_BATTLE=1 PORT_TRACE_MAP=300 yugioh_fk.exe --disc <iso> --frames 30000 --log-every 500 ^
         --input-script <contents of script.txt> --shot-dir <dir outside the repo> --shot 9400,12000,13500,29900
 
-* `PORT_TRACE_UI=1`: `[ui]` lines in the map scene (mode, phase, hover side.unit and count, `unk30/31`, base menu base/slot/kind, queue,
+* `PORT_TRACE_UI=1`: `[ui]` lines in the map scene (mode, phase, hover side.unit and count, `pick_side/pick_unit`, base menu base/slot/kind, queue,
   pointer position, flags of the player units that are not 0).
 * `PORT_TRACE_BATTLE=1`: `[battle]` lines in the battle scene (phase, turn queue head and position, acting mask, command window side
   and monster, banner, flags, skill slot, intro, and hp/energy of the six monsters). `cmd side` shows `256` while no window is open (the

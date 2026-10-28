@@ -260,7 +260,7 @@ static uint32_t ref_frame_audio(const uint8_t* frame, int16_t* left, int16_t* ri
 }
 
 #define MOVIE_STATE() (&((MoviePlayer*)(game_arena_base + MOVIE_ARENA_OFFSET))->st)
-extern s32 lbl_801D1078[2];
+extern s32 movie_active[2];
 #define SKIP_FRAMES 262   /* the movie is silent for its first 8 s (frame 240); frames from 262 on carry the music */
 #define CHECK_FRAMES 20
 #define GOT_MAX (32000 * 16)
@@ -286,12 +286,12 @@ static void test_player(void)
         return;
     }
     port_thp_forget();
-    if (lbl_801D1078[0] != 0) {
+    if (movie_active[0] != 0) {
         /* game_init entered the title scene, which brought a player up for its opening movie (and opened nothing yet): shut it down
          * first, as fn_800CBFC0 does when the scene ends. Bringing a player up twice would chain its callback to itself. */
         movie_shutdown();
     }
-    check(movie_init(mode) == 1 && lbl_801D1078[0] == 1,
+    check(movie_init(mode) == 1 && movie_active[0] == 1,
           "THP player: movie_init brings the player up (AIRegisterDMACallback returns the sound driver's callback in mode 1)");
     check(movie_open(0, 0) == 1, "THP player: movie_open opens the opening movie");
     check(st->stage == MOVIE_STAGE_OPEN, "THP player: stage 2 (open) before anything ran");
@@ -401,7 +401,7 @@ static void test_player(void)
     check(movie_update() == 0, "THP player: a paused player decodes nothing");
     check(movie_set_paused(0) == 1 && !st->paused, "THP player: and resumes");
     check(movie_stop() == 1 && st->stage == MOVIE_STAGE_STOPPED, "THP player: movie_stop stops (stage 1)");
-    check(movie_shutdown() == 1 && lbl_801D1078[0] == 0, "THP player: movie_shutdown shuts the player down");
+    check(movie_shutdown() == 1 && movie_active[0] == 0, "THP player: movie_shutdown shuts the player down");
     ax_before = port_ax_frame_count();
     for (i = 0; i < 20; i++) {
         port_ai_tick();

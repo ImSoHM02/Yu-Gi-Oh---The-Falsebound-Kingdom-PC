@@ -664,7 +664,7 @@ static int sim_cond(const ScriptCmd* c, const WinSim* s)
         }
         return b[1] < MAP_UNITS_PER_SIDE ? (g_map_units[1][b[1]].flags & 0x10) != 0 : -1;
     case 62:
-        return (m->unk90 & 0x800) != 0;
+        return (m->cannon_flags & 0x800) != 0;
     case 63:
         return game_get_story_clear() != 0;
     default:

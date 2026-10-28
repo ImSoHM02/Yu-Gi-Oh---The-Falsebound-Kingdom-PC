@@ -198,8 +198,8 @@ static void trace_map_ui(int frame)
     cur[2] = g->hover_side;
     cur[3] = g->hover_unit;
     cur[4] = g->hover_count;
-    cur[5] = g->unk30;
-    cur[6] = g->unk31;
+    cur[5] = g->pick_side;
+    cur[6] = g->pick_unit;
     cur[7] = g->menu_base;
     cur[8] = g->menu_slot;
     cur[9] = g->sel_count;
@@ -214,7 +214,7 @@ static void trace_map_ui(int frame)
     }
     changed = !have || memcmp(cur, last, sizeof(cur)) != 0 || memcmp(fl, last_flags, sizeof(fl)) != 0;
     if (changed) {
-        printf("[ui] frame %d mode %d phase %d hover %d.%d x%d unk30/31 %d/%d menu base %d slot %d kind %d sel n %d side %d unit %d  ptr %d %d  unit flags:",
+        printf("[ui] frame %d mode %d phase %d hover %d.%d x%d pick %d/%d menu base %d slot %d kind %d sel n %d side %d unit %d  ptr %d %d  unit flags:",
                frame, cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7], cur[8], cur[12], cur[9], cur[10], cur[11], (int)g->pointer.pos.x, (int)g->pointer.pos.z);
         for (i = 0; i < 8; i++) {
             if (fl[i] != 0) {
@@ -336,7 +336,7 @@ static void gx_sync(int frame, const char* phase)
 }
 
 /* thp.c: [0] is set once the movie player is up (movie_init). Only read here, for the status line. */
-extern s32 lbl_801D1078[2];
+extern s32 movie_active[2];
 int movie_get_cur_frame(void); /* thp.c: number of the movie frame that is drawn, -1 unless playing */
 int movie_get_frame_count(void); /* thp.c: number of frames of the open movie, -1 until the header is read */
 
@@ -516,7 +516,7 @@ int port_run_game(const PortRunOptions* opt)
         }
         /* Hold-to-fast-forward (port_fastfwd.h): while the key is down, only the last tick of each group of ff.speed is shown. Not while
          * a movie plays (its sound and picture are timed by the host) or on the pause and disc error screens. */
-        ff_mode = port_ff_tick_begin((lbl_801D1078[0] != 0 && movie_get_cur_frame() >= 0) || disc_error || sys_paused_get() != 0);
+        ff_mode = port_ff_tick_begin((movie_active[0] != 0 && movie_get_cur_frame() >= 0) || disc_error || sys_paused_get() != 0);
         port_framegen_set_ff((int)ff_mode);
         /* A frame rate above 30: the tick's commands are held back and presented later, in more than one frame; Aurora's frame
          * is started by the presents (port_framegen.c). At 30 Hz the tick draws live exactly as it always did. */
@@ -757,7 +757,7 @@ int port_run_game(const PortRunOptions* opt)
                    g_sys.started, snd_if.active, snd_if.loaded, snd_if.ready,
                    (unsigned)port_ax_frame_count(), (unsigned)port_ax_running_voices(),
                    (unsigned)port_snd_driver_voices(), (unsigned)port_ax_parked_voices(), (unsigned)port_ax_acquired_voices(), (unsigned)port_snd_dvd_reads(), port_snd_dvd_read_ms_max(),
-                   audio_line, lbl_801D1078[0], lbl_801D1078[0] != 0 ? movie_get_cur_frame() : -1,
+                   audio_line, movie_active[0], movie_active[0] != 0 ? movie_get_cur_frame() : -1,
                    game_dvd.head != NULL ? "busy" : "idle");
             {
                 PortFramegenStats fs;
@@ -792,7 +792,7 @@ int port_run_game(const PortRunOptions* opt)
 
                 snprintf(path, sizeof(path), "%s/frame_%05d.png", opt->shot_dir, game_frame);
                 printf("[port] screenshot %s: %s", path, port_screenshot_png(path) ? "ok" : "failed");
-                if (lbl_801D1078[0] != 0 && movie_get_cur_frame() >= 0) {
+                if (movie_active[0] != 0 && movie_get_cur_frame() >= 0) {
                     printf(" (movie frame %d of %d)", movie_get_cur_frame(), movie_get_frame_count());
                 }
                 printf("\n");

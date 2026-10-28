@@ -97,7 +97,7 @@ static void layouts_init(void)
                "src/game/asset_path.c asset_load case 2: offset id * 0x1240, size 0x1240");
     add_layout("Texture/EVENT.MRG", 0, asset_event_offsets, 9, 9, PORT_REC_TPL,
                "event picture; index = position in the table: ids 0x17, 0x19, 0x65, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0x190 -> 0..8",
-               "src/game/asset_path.c asset_load case 3 (asset_event_offsets) and event.c:319 (lbl_8018CDF8, the same offsets)");
+               "src/game/asset_path.c asset_load case 3 (asset_event_offsets) and event.c (evt_texture_mrg_offsets, the same offsets)");
     add_layout("Texture/EFFECT.MRG", 0, asset_effect_offsets, 1, 1, PORT_REC_TPL,
                "battle effect texture; the only member (index 0)",
                "src/game/asset_path.c asset_load case 4: asset_effect_offsets[sub]");

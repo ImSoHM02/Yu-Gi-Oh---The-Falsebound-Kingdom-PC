@@ -68,7 +68,7 @@ The pause and disc-error screens themselves are never fast-forwarded.
 
 ### Where it does not act
 
-`port_ff_tick_begin(blocked)`: `blocked` is set while the movie player runs (its sound and picture are timed by the host: `lbl_801D1078[0]`
+`port_ff_tick_begin(blocked)`: `blocked` is set while the movie player runs (its sound and picture are timed by the host: `movie_active[0]`
 and `movie_get_cur_frame() >= 0`), on the pause screen (`sys_paused_get`) and on the disc-error screen. The key is then ignored, a group in
 progress ends, and the tick is an ordinary one.
 
