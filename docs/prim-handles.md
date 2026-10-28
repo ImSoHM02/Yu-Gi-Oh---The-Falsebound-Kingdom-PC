@@ -103,7 +103,7 @@ need the guard when module code is pulled in. Other typed texture fields that lo
 `HudSparks.tex`, `HudBillboards.tex` in `include/game/hud_fx.h`) are ordinary game structs with host pointers, not slots
 of the prim byte stream; the prim gets `gfx_tex_ref()` of them in `prim_set_tex_keep_mode` / `prim_set_tex`.
 
-Also noted: `DrawQuad`, `DrawRect` and `DrawQuadLayered` split `vtx_prog` into two `u32` halves (`unk8`, `unkC`) in
+Also noted: `DrawQuad`, `DrawRect` and `DrawQuadLayered` split `vtx_prog` into two `u32` halves (`vtx_prog_hi`, `vtx_prog_lo`) in
 big-endian order. Only type 7 (rectangle) prims are built that way and `gfx_draw_prim` does not read `vtx_prog` for
 them, so nothing depends on it, but a non-rectangle prim built with the halves would get them swapped on a
 little-endian host.

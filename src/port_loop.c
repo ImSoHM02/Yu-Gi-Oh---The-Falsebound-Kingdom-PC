@@ -360,9 +360,9 @@ static void draw_snapshot_quad(void)
     q.tag = 0x48;
     q.layers = 1;
     q.extra = 0;
-    q.unkC = 0x9D9DB;
-    q.unk8 = 0;
-    q.unk4 = 0;
+    q.vtx_prog_lo = 0x9D9DB;
+    q.vtx_prog_hi = 0;
+    q.next = 0;
     q.flags |= 0x40000;
     prim_set_main_tex((GfxPrim*)&q, 0);
     prim_set_mtx((GfxPrim*)&q, 2);

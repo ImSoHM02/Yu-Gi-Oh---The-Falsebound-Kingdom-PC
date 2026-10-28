@@ -319,7 +319,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
     int i;
 
     r->known = 1;
-    if (m->unk1459_b6 && m->unk1459_b5) {
+    if (m->rank_mode && m->setup_pending) {
         r->known = 0; /* the menu was entered without its state (the ranking only): nothing to point at */
         return;
     }

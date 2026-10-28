@@ -271,7 +271,7 @@ static void state_line(char* buf, size_t size, int frame)
         /* mode, previous mode, slot, formation, grid column, grid row, first grid row, skill row, first skill, skill list row, challenge mode,
            the monster list's sort key, the detail window's page */
         put(&p, end, " cardmenu=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)c->mode[0], (int)c->mode[1], (int)c->sel, (int)c->cur, (int)c->grid_col,
-            (int)c->grid_row, (int)c->grid_top, (int)c->skill_slot, (int)c->skill_top, (int)c->skill_row, (int)c->unk1459_b6, (int)c->sort_key[0],
+            (int)c->grid_row, (int)c->grid_top, (int)c->skill_slot, (int)c->skill_top, (int)c->skill_row, (int)c->rank_mode, (int)c->sort_key[0],
             (int)c->detail_page, (int)c->cam_pitch, (int)c->cam_yaw);
         /* the monster grid (mods stage 3): entries, the id under the cursor, the first position that holds a new monster (-1 none); the
            selected formation's three monster ids */

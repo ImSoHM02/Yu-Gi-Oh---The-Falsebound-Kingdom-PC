@@ -510,7 +510,7 @@ static int table_bad_skill(const SkillDef* d, const uint8_t* b)
 {
     int bad = 0;
 
-    TV(d->unk0 == b[0]);
+    TV(d->req_level == b[0]);
     TV(d->category == (b[1] >> 4) && d->target_mode == (b[1] & 0xF));
     TV(d->effect == b[2] && d->sub_effect == b[3]);
     TV(d->value == be16(b + 4) && d->value2 == be16(b + 6));

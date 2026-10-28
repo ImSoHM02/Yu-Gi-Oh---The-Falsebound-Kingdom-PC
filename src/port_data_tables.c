@@ -481,7 +481,7 @@ static const PortDataField k_marshal_fields[] = {
 static const StructDef k_marshal_sd = SD(k_marshal_fields);
 
 static const PortDataField k_skill_fields[] = {
-    F_SCALAR(K_U8, SkillDef, "unk0", unk0, NR),
+    F_SCALAR(K_U8, SkillDef, "unk0", req_level, NR), /* key kept: mod files and the toolkit name it unk0 */
     F_BITS(SkillDef, "category", category, 4, NR),
     F_BITS(SkillDef, "target_mode", target_mode, 4, NR),
     F_SCALAR(K_U8, SkillDef, "effect", effect, NR),

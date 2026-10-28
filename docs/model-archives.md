@@ -172,9 +172,9 @@ same place.
    Pad it like `gfx_draw_screen_copy` (`struct { GfxQuadPrim q; u8 tail[0x10]; }`) under `TARGET_PC` (it would change the matched
    frame otherwise). Worked around in `gxstate_host.c`.
 3. **The 64-bit vertex program is split into two words in overlay structs.** `GfxPrim.vtx_prog` is a `u64`; the overlay
-   structs that hand-built prims use declare it as `u32 unk8; u32 unkC;` (console order, high word first):
+   structs that hand-built prims use declare it as `u32 vtx_prog_hi; u32 vtx_prog_lo;` (console order, high word first):
    `DrawQuad` (`gxstate.h`), the six `Hud*` structs of `hud.h`, `text.h:50-51`, `title.h:116-117`, the two
-   local structs of `light.c` (lines 29, 45-46), and `q.unkC = 0x9B9B9B9B` in `map.c:6152`. On a little-endian host
+   local structs of `light.c` (lines 29, 45-46), and `q.vtx_prog_lo = 0x9B9B9B9B` in `map.c`. On a little-endian host
    the halves are swapped, so the program is 0 in its low nibble and draws no vertex. Only prim types 0 to 6 read it
    (the rectangle, type 7, does not): found with the trail effect (`hud_draw_trail`, type 2, flags 0x802). `math_prim_to_view`
    (`math.c`) reads the same program to find the vertex slots and returns 0 for such a prim, so it is not sent either.

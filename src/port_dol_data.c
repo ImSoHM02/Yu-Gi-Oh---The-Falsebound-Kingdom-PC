@@ -326,7 +326,7 @@ static int dec_skill(const uint8_t* dol, size_t size, void* out, char* why, size
         const uint8_t* b = raw + i * 0xE;
         SkillDef* d = &t[i];
 
-        d->unk0 = b[0];
+        d->req_level = b[0];
         d->category = b[1] >> 4;
         d->target_mode = b[1] & 0xF;
         d->effect = b[2];
