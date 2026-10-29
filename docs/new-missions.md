@@ -196,6 +196,8 @@ bump for the marshal records.
 ## Limits and open questions
 
 * 16 new missions a story (`PORT_NEW_MISSION_MAX`); the mission index stays a u8.
+* **Apply now** (the Mods tab) changes the counts at once, but a game that is inside a new mission when its mod is turned off keeps
+  running it until the next load (the clamp runs at a load). Restarting is the safe way to add or remove mission mods.
 * The hub's 20 location icons and its one picture are the retail ones.
 * New missions use retail stages (tier 2 is NEWMAP's).
 * The mods' message ids are one range for all mods: two mods that pick the same ids conflict (reported). Per-mission local ids (the port
