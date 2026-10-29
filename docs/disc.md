@@ -11,8 +11,10 @@ The first of these that names an image is used:
 1. `--disc <image>` on the command line;
 2. the environment variable `YUGIOH_DISC`;
 3. the setting `disc.path` in `yugioh_fk.ini`;
-4. a file dialog (SDL's `SDL_ShowOpenFileDialog`; asynchronous, so start-up pumps events until it answers). Its filter lists the
-   formats the disc reader opens (Aurora's DVD layer is nod: ISO/GCM, RVZ, WIA, WBFS, CISO, GCZ, NFS, TGC) and "All files".
+4. a file dialog (SDL's open-file dialog, `SDL_ShowFileDialogWithProperties` for its title "Choose your Yu-Gi-Oh! The Falsebound
+   Kingdom disc image (USA, GYFEA4)"; asynchronous, so start-up pumps events until it answers). Its filter lists the formats the disc
+   reader opens (Aurora's DVD layer is nod: ISO/GCM, RVZ, WIA, WBFS, CISO, GCZ, NFS, TGC) and "All files"; it starts in the folder
+   of the image that was refused, if any.
 
 What happens when the image cannot be used:
 
@@ -105,8 +107,40 @@ ops (`shot`, `debugmenu=`) are unchanged. `--selftest` turns developer mode on (
 * `PORT_NO_DIALOG=1`: never open the dialog.
 * `--menu-script disc=change` and `disc=verify`: the Help tab's two buttons.
 
+## Verification (2026-10-29)
+
+Review build `<scratch>/review`; every run windowed on monitor 2, muted, scratch card and settings under `<scratch>/work/startup`, the dialog
+answered by `PORT_DISC_DIALOG` and `PORT_NO_MESSAGE_BOX=1` (no dialog or box opened). Test images, made from the owner's ISO and deleted
+afterwards: a text file named `.iso`, the first 32 MB of the disc with the id `GYFPA4`, and the whole disc with the first mission count
+broken.
+
+| Case | Result |
+|---|---|
+| `--disc` missing / not a disc / `GYFPA4` / broken table; `YUGIOH_DISC=` the `GYFPA4` image | status 1 each, with "the file does not exist", "not a disc image this program can read", "This disc is GYFPA4, the European version; ...", the table message |
+| no image, scripted | status 1, "Pass --disc <GYFEA4 image>, set YUGIOH_DISC or set disc.path in ..." |
+| no image, dialog cancelled | status 0, "no disc image chosen" |
+| dialog answers missing, not a disc, `GYFPA4`, broken table, then the retail ISO | each refused with its reason and "Choose another disc image.", then the game runs; `disc.path` written |
+| that settings file, no other source | "from the setting disc.path", runs |
+| `disc.path` missing, dialog answers the ISO | the message, the dialog, runs, `disc.path` rewritten |
+| `disc.path` = broken table, scripted, no hook | status 1 with the table message |
+| `disc.path` missing, dialog cancelled | status 0 |
+| `--disc` with a broken `disc.path` | `--disc` wins, runs |
+| `--dump-data` with only `disc.path` | 33 files; with `disc.path` = the `GYFPA4` image: refused, status 1 |
+| Change disc (`disc=change` three times): `GYFPA4`, not a disc, then a GYFEA4 image | the first two refused with their reasons (tab text and toast), the third written to `disc.path` |
+| Verify disc (`disc=verify`) and `--verify-disc` on the owner's ISO | DIFFERS, SHA-1 `4668698865061072a1d2dabf43ae04d2ad3b6ff1` = `sha1sum` of the file; `--verify-disc` status 3 |
+| without `--developer`: `tab=developer`, F10 with `dev.flight_enabled=true` | no Developer tab or menu (screenshot), "the Developer tab needs --developer", the recorder records but F10 saves nothing |
+| with `--developer` | the tab and the menu, F10 saves 90 frames |
+| copy of the game folder with `icacls /deny <user>:(WD,AD)` | per-user mode: `yugioh_fk.ini` written to `PORT_USER_DIR`, `[mods] no mods in <user folder>/mods`, `PORT_CRASH_TEST=av` report in `<user folder>/crash` |
+| the same with a `yugioh_fk.ini` in it | portable: the ini next to the exe used and rewritten (the file itself stays writable) |
+| self test, 4:3 | 1,693 PASS, 0 failures (1,663 before; 30 new in `port_selftest_startup.c`) |
+| self test, `--window 1280x720 --aspect wide`, the disc from the dialog hook after a refused broken-table pick | 1,695 PASS, 0 failures (the table checks pass after the refused image) |
+| `playability_flows.py win` | mission 1 won, mission 2's map: 0 failed |
+
 ## Not verified
 
 * The dialog and the message boxes on screen (every test run answered them through the hooks; owner checks C9 and C10 in
   `release-checklist.md`), and what the window shows behind the dialog at start (Aurora has not drawn a frame yet).
-* Linux and macOS: `SDL_ShowOpenFileDialog` needs a portal or zenity there; the code is SDL-only but was built on Windows only.
+* Linux and macOS: SDL's file dialog needs a portal or zenity there; the code is SDL-only but was built on Windows only.
+* That an RVZ (or another compressed format) of the disc hashes the same as the ISO: nod decodes the disc stream, so it should, but
+  no compressed image of the disc was at hand. (An RVZ made from the owner's ISO would hash as that ISO, not as the retail disc.)
+* A user folder outside the ANSI code page (the settings file is opened through `_wfopen` with its UTF-8 path; not run).

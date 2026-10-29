@@ -86,8 +86,9 @@ static void test_header(void)
 
         check(port_disc_read_id(port_disc_path(), id, t, msg, sizeof(msg)) && memcmp(id, PORT_DISC_GAME_ID, 6) == 0,
               "header: the disc of this run reads as GYFEA4");
-        check(port_disc_source() == PORT_DISC_FROM_CLI || port_disc_source() == PORT_DISC_FROM_ENV || port_disc_source() == PORT_DISC_FROM_SETTING,
-              "the disc of this run came from --disc, YUGIOH_DISC or disc.path (no dialog in a test run)");
+        check(port_disc_source() == PORT_DISC_FROM_CLI || port_disc_source() == PORT_DISC_FROM_ENV || port_disc_source() == PORT_DISC_FROM_SETTING ||
+                  (port_disc_source() == PORT_DISC_FROM_DIALOG && getenv("PORT_DISC_DIALOG") != NULL),
+              "the disc of this run came from --disc, YUGIOH_DISC, disc.path or PORT_DISC_DIALOG (no real dialog in a test run)");
     }
     check(port_disc_read_id("Z:/no/such/folder/no_such_disc.iso", (char[6]){ 0 }, NULL, msg, sizeof(msg)) == 0 &&
               strstr(msg, "does not exist") != NULL,

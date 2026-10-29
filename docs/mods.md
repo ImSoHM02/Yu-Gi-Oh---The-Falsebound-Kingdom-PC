@@ -1,6 +1,8 @@
 # Mods, stage 1: loose files and archive records
 
-State (2026-10-10): a modder drops folders into `mods/` next to `yugioh_fk.exe`. The game then uses their files instead of the
+State (2026-10-10): a modder drops folders into `mods/` next to `yugioh_fk.exe` (since 2026-10-29: in the per-user folder
+instead when the executable's folder cannot be written and holds no `yugioh_fk.ini`, `disc.md` "Where the port's own files go"; the
+Help tab names the folder in use). The game then uses their files instead of the
 disc's, with no change to the disc image: whole files (any file the game reads, within the limits of its buffers) and single
 records inside the big `.MRG` archives (a monster's model, a card picture, a scenery model, a texture, a sound cue slot). Stage 1 is
 data only: nothing a mod contains is ever run. **Stage 2** (the game's data tables, the text bank, and the checks of what is inside
@@ -130,7 +132,7 @@ Several mods can be installed. The settings keep the order and the enabled state
 | Setting | Meaning |
 |---|---|
 | `mods.enabled` | `true` (default): load mods. `--no-mods` or `PORT_MODS=0` turn it off for one run (the menu greys the switch) |
-| `mods.dir` | the mods folder, empty = `mods` next to the executable; `--mods-dir <path>` / `PORT_MODS_DIR`; read at start |
+| `mods.dir` | the mods folder, empty = `mods` next to the executable (or in the per-user folder, as `yugioh_fk.ini`: `disc.md`); `--mods-dir <path>` / `PORT_MODS_DIR`; read at start |
 | `mods.order` | mod folder names separated by `\|`, **first loaded first**; mods not in the list follow alphabetically, so a newly installed mod loads last and wins |
 | `mods.disabled` | folder names separated by `\|` that are installed but not loaded |
 

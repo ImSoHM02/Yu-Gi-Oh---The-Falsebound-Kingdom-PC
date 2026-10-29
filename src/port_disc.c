@@ -13,6 +13,7 @@
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_mutex.h>
+#include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_thread.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
@@ -378,8 +379,29 @@ static void dialog_start(void* window, const char* start_path)
     }
     g_reply.path[0] = '\0';
     SDL_SetAtomicInt(&g_reply.state, 0);
-    SDL_ShowOpenFileDialog(dialog_cb, &g_reply, (SDL_Window*)window, k_filters, (int)(sizeof(k_filters) / sizeof(k_filters[0])),
-                           folder[0] != '\0' ? folder : NULL, false);
+    {
+        /* SDL_ShowOpenFileDialog with a title (SDL 3.2's properties form; the filters must outlive the dialog: static). The set is kept
+         * until the next dialog, in case a platform reads it after the call returns. */
+        static SDL_PropertiesID props;
+
+        if (props != 0) {
+            SDL_DestroyProperties(props);
+        }
+        props = SDL_CreateProperties();
+
+        SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, (void*)k_filters);
+        SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, (Sint64)(sizeof(k_filters) / sizeof(k_filters[0])));
+        if (window != NULL) {
+            SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, window);
+        }
+        if (folder[0] != '\0') {
+            SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, folder);
+        }
+        SDL_SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, false);
+        SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING,
+                              "Choose your Yu-Gi-Oh! The Falsebound Kingdom disc image (USA, GYFEA4)");
+        SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFILE, dialog_cb, &g_reply, props);
+    }
 }
 
 /* Asks for an image and waits for the answer (pumping events: the dialog is asynchronous). 1 and the path, 0 for cancel, -1 when no
