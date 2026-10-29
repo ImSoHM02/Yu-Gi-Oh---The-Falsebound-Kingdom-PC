@@ -65,7 +65,7 @@ class Tables:
         self.defs = []
         for i in range(MONSTER_COUNT):
             r = d[i * 0x3A:(i + 1) * 0x3A]
-            self.defs.append({'growth_class': r[0] & 0xF, 'energy': r[1] & 0xF, 'initiative': r[5],
+            self.defs.append({'growth_class': r[0] & 0xF, 'energy': r[1] & 0xF, 'luck': r[4], 'initiative': r[5],
                               'hp': struct.unpack('>H', r[0xE:0x10])[0], 'atk': struct.unpack('>H', r[0x10:0x12])[0],
                               'def': struct.unpack('>H', r[0x12:0x14])[0]})
         su = dol.read(ADDR['start_units'], 0x210)

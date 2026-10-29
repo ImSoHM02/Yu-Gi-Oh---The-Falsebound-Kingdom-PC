@@ -146,8 +146,8 @@ class Checker:
     def count(self, k):
         self.counts[k] = self.counts.get(k, 0) + 1
 
-    def run(self, path):
-        rows = read_log(path)
+    def run(self, path, rows=None):
+        rows = read_log(path) if rows is None else rows
         if not rows:
             return
         first_load_gd = None
@@ -160,11 +160,17 @@ class Checker:
         recent_reward = -10 ** 9
         recent_save = -10 ** 9   # the save windows were up (a load or a save)
         prev = None
+        last_title_f = -10 ** 9
+        hero_select = False
         battle_entry_checked = False
         for idx, (s, extra) in enumerate(rows):
             if any('[autoplay] cheat' in e for e in extra):
                 cheat_frames.add(s.f)
             sc = s.scene
+            if sc == 8:
+                last_title_f = s.f
+                if s.get('title', '').split(',')[0] == '14':
+                    hero_select = True     # NEW GAME (or a finished story's hero select): not a plain load
             if s.get('save', '0,').split(',')[0] not in ('0', None):
                 recent_save = s.f
             self.count('frames')
@@ -205,7 +211,7 @@ class Checker:
                 if pm != m:
                     self.count('mission changes')
                     near_map = s.f - last_map_f < 600
-                    title = sc == 8 or prev.scene == 8 or s.f - recent_save < 600
+                    title = sc == 8 or prev.scene == 8 or s.f - last_title_f < 300   # NEW GAME or LOAD GAME from the title
                     if m == pm + 1 and near_map and not map_won:
                         map_won = True
                     elif title or s.f < 2000:
@@ -215,7 +221,7 @@ class Checker:
                 if sc == 6 and prev.scene != 6:
                     map_won = False
                 # load: the first frame after the title once a LOAD GAME was made (save windows seen in the title scene)
-                if prev.scene == 8 and sc != 8 and recent_save > 0 and first_load_gd is None:
+                if prev.scene == 8 and sc != 8 and recent_save > 0 and first_load_gd is None and not hero_select:
                     first_load_gd = (s.get('gd'), s)
                 # save: the save windows close in the hub
                 if sc == 5 and prev.get('save', '0,').split(',')[0] != '0' and s.get('save', '0,').split(',')[0] == '0':
@@ -305,8 +311,95 @@ class Checker:
                     self.hit('wall', path, s, 'unit %d.%d (flags %x) at (%s, %s): cell (%d, %d) is 0x63, map %d' % (side, i, f, x, z, gx, gz, st[0]))
 
 
+def selftest(logs, iso):
+    """Each rule must fire on a copy of real logs with one violation written into it (and nothing else must fire)."""
+    import copy
+    base = [read_log(p) for p in logs]
+    t = Terrain(iso)
+
+    def run(mut):
+        rows = copy.deepcopy(base)
+        mut(rows)
+        c = Checker(t)
+        for p, r in zip(logs, rows):
+            c.run(p, r)
+        return sorted(set(h['rule'] for h in c.hits))
+
+    def lines(rows, cond):
+        return [(k, i) for k, r in enumerate(rows) for i, (s, _) in enumerate(r) if cond(s)]
+
+    def setk(s, k, v):
+        s.kv[k] = v
+
+    def m_gold(rows):
+        k, i = lines(rows, lambda s: s.scene == 6 and s.ints('map')[:1] == [0] and 'mgold' in s.kv)[500]
+        for s, _ in rows[k][i:]:
+            if 'mgold' in s.kv:
+                setk(s, 'mgold', str(s.i('mgold') + 100))
+
+    def m_wall(rows):
+        g = t.grid(16)
+        cell = next(n for n in range(8100) if g[n] == 0x63)
+        x, z = -1440 + 32 * (cell % 90) + 16, -1440 + 32 * (cell // 90) + 16
+        k, i = lines(rows, lambda s: s.scene == 6 and 'u0' in s.kv)[300]
+        s = rows[k][i][0]
+        setk(s, 'stage', '16,16')
+        setk(s, 'u0', '1:%d.0:%d.0:255' % (x, z))
+
+    def m_arena(rows):
+        for r in rows:
+            for i in range(1, len(r)):
+                if r[i][0].scene == 3 and r[i - 1][0].scene != 3:
+                    j = max(n for n in range(i) if r[n][0].scene == 6)
+                    setk(r[j][0], 'arena', '99')
+                    return
+
+    def m_clock(rows):
+        k, i = lines(rows, lambda s: s.scene == 6 and s.ints('map')[:1] == [0])[400]
+        a, b = rows[k][i][0], rows[k][i + 1][0]
+        for s in (a, b):
+            setk(s, 'map', '3,0')
+        if a.get('day') == b.get('day'):
+            d = b.ints('day')
+            setk(b, 'day', '%d,%d,%d,%d' % (d[0], d[1], d[2], (d[3] + 2) % 60 if d[3] < 58 else 0))
+
+    def m_voices(rows):
+        setk(rows[0][100][0], 'snd', '65,64,0,65')
+
+    def m_load(rows):
+        if len(rows) < 2:
+            return
+        r = rows[1]
+        for i in range(1, len(r)):
+            if r[i - 1][0].scene == 8 and r[i][0].scene != 8:
+                setk(r[i][0], 'gd', 'deadbeef')
+                return
+
+    def m_mission(rows):
+        k, i = lines(rows, lambda s: s.scene == 5)[-50]
+        for s, _ in rows[k][i:]:
+            setk(s, 'mission', str(s.i('mission') + 2))
+
+    ok = True
+    clean = run(lambda rows: None)
+    print('unchanged logs: %s' % (clean or 'no hits'))
+    ok &= not clean
+    for rule, mut in (('gold', m_gold), ('wall', m_wall), ('arena', m_arena), ('clock', m_clock), ('voices', m_voices), ('load', m_load),
+                      ('mission', m_mission)):
+        got = run(mut)
+        good = got == [rule]
+        ok &= good
+        print('%-8s injected: hits %s  %s' % (rule, got, 'PASS' if good else 'FAIL'))
+    return 0 if ok else 1
+
+
 def main_cli(a):
     iso = a.iso
+    if getattr(a, 'selftest', False):
+        if not iso:
+            import gb_common
+            iso = gb_common.default_iso()
+        return selftest(a.logs, iso)
     if not iso:
         import gb_common
         iso = gb_common.default_iso()
@@ -335,4 +428,5 @@ if __name__ == '__main__':
     ap.add_argument('logs', nargs='+')
     ap.add_argument('--iso')
     ap.add_argument('--json')
+    ap.add_argument('--selftest', action='store_true', help='inject one violation per rule into copies of the logs')
     sys.exit(main_cli(ap.parse_args()))

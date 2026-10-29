@@ -33,6 +33,7 @@ def drive(g, driver, frames):
         g.hold('', frames)
         return
     if driver == 'newgame':
+        sp.SKIP_MOVIE = g.movie_on      # with the opening movie: START at its frame 240 skips it, then PUSH START
         sp.boot_to_hub(g)
         sp.story_to_team_menu(g)
     elif driver.startswith('mission:'):
@@ -56,6 +57,7 @@ def cmd_record(a):
     name = a.name or 'rec_' + os.path.splitext(os.path.basename(a.out))[0]
     t0 = time.time()
     g = gb.start(name, args, movie='' if a.movie else 'none')
+    g.movie_on = a.movie
     try:
         drive(g, a.driver, a.frames)
     finally:
@@ -121,6 +123,60 @@ def cmd_replay(a):
     print('replay %s: %d runs, every frame identical to the recording: %s' % (a.replay, a.runs, same))
 
 
+def draw_events(rows):
+    """rows: [(frame, state, retraces)] -> [(frame whose logic drew, draws)] from the state steps between consecutive frames."""
+    import rng_predict as rp
+    out = []
+    for (f0, s0, t0), (f1, s1, t1) in zip(rows, rows[1:]):
+        x, n = s0, 0
+        while x != s1 and n < 200000:
+            x = rp.step(x)
+            n += 1
+        d = n - (t1 - t0)
+        if d:
+            out.append((f0, d))
+    return out
+
+
+def cmd_console(a):
+    """PC trace against a console trace (gb_dolphin.py): frames with the same HSD_Rand state, the first difference, and the draw
+    events of both matched in order (a lag is the console doing the same draws some frames later)."""
+    sys.path.insert(0, os.path.join(gb.ROOT, 'tools'))
+    pc = [(r['f'], int(r['rng'], 16), r['ret'], r['scene']) for r in gb.load_trace(a.pc)]
+    con = []
+    for l in open(a.console):
+        f, st, ret = l.split()
+        con.append((int(f), int(st, 16), int(ret)))
+    cmap = {f: (st, ret) for f, st, ret in con}
+    same = 0
+    first = None
+    for f, st, ret, sc in pc:
+        if f in cmap:
+            if cmap[f][0] == st:
+                same += 1
+            elif first is None:
+                first = (f, sc)
+    print('PC frames %d, console frames %d; same state on %d frames; first difference at frame %s (PC scene %s)' % (
+        len(pc), len(con), same, first[0] if first else None, first[1] if first else None))
+    if any(cmap[f][1] != ret for f, st, ret, sc in pc if f in cmap):
+        bad = [(f, ret, cmap[f][1]) for f, st, ret, sc in pc if f in cmap and cmap[f][1] != ret][:3]
+        print('retrace counts differ: %s' % bad)
+    lim = a.frames or 10 ** 9
+    ep = draw_events([(f, st, ret) for f, st, ret, sc in pc if f <= lim])
+    ec = draw_events([x for x in con if x[0] <= lim])
+    scene = {f: sc for f, st, ret, sc in pc}
+    print('draw events: PC %d, console %d' % (len(ep), len(ec)))
+    i = j = 0
+    shown = 0
+    while i < len(ep) and j < len(ec) and shown < a.show:
+        (fp, dp), (fc, dc) = ep[i], ec[j]
+        tag = '' if dp == dc else '   <- draws differ'
+        print('  PC f %6d (scene %2s) %5d draws | console f %6d %5d draws | lag %+d%s' % (fp, scene.get(fp), dp, fc, dc, fc - fp, tag))
+        shown += 1
+        i += 1
+        j += 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -138,6 +194,11 @@ def main():
     p = sub.add_parser('compare')
     p.add_argument('a')
     p.add_argument('b')
+    p = sub.add_parser('console')
+    p.add_argument('pc', help='the PC trace (.trace of record or replay)')
+    p.add_argument('console', help='console.trace written by gb_dolphin.py')
+    p.add_argument('--frames', type=int)
+    p.add_argument('--show', type=int, default=60)
     p = sub.add_parser('invariants')
     p.add_argument('logs', nargs='+')
     p.add_argument('--iso')
@@ -147,6 +208,8 @@ def main():
         cmd_record(a)
     elif a.cmd == 'replay':
         cmd_replay(a)
+    elif a.cmd == 'console':
+        cmd_console(a)
     elif a.cmd == 'compare':
         ta, tb = gb.load_trace(a.a), gb.load_trace(a.b)
         n, i = compare(ta, tb)
