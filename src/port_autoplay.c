@@ -355,7 +355,7 @@ static void state_line(char* buf, size_t size, int frame)
             }
         }
         /* glitchbot.md (the wall invariant): the switched-on units whose centre the game's own lookup map_terrain_at puts in a 0x63 cell,
-           as uwall=side.unit:id,... (only when there is one; the positions above are rounded to 0.1, which cannot tell an edge) */
+           as uwall=side.unit,... (only when there is one; the positions above are rounded to 0.1, which cannot tell an edge) */
         {
             int any = 0;
 
