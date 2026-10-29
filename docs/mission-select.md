@@ -53,6 +53,11 @@ the master switch, `cheat=on`). `PORT_TRACE_MISSIONSEL=1` prints the replay of e
 taken as a side event, a loss or the victory). The log gets one line per jump:
 `[missionsel] y05 replayed=4 gifts=11 removals=15 ... owned=21 marshals=5 deployed=5 gold=6150 cards=5 level=5 cleared=0`.
 
+**New missions of mods (2026-10-30, [new-missions.md](new-missions.md)).** The list, `--start-mission` and the `mission:` op follow the
+installed mods: with a mod that adds Yugi's mission 23, the list has `y23 (mod): <its first victory condition>` and `--start-mission y23`
+starts it (the 22 retail missions replayed as usual); without the mod `y23` is refused ("'y23' is not a mission"). The replay reads a new
+mission's script from the mod.
+
 ## How the state is built
 
 `port_ms_build` (all through the game's own routines on the game's own data):

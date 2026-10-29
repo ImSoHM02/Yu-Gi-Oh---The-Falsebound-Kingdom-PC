@@ -3,6 +3,7 @@
  * `[new_monster.<key>]` entries. See port_monsters.h and port/docs/mods.md "Mods, stage 3".
  */
 #include "port_monsters.h"
+#include "port_missions.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -560,6 +561,7 @@ int port_save_image_in(SaveCtx* ctx, u8* header, u8* data)
         }
         convert_v1(data, ctx->data_size);
         remap_new_monsters(data, 1);
+        port_missions_clamp_save(data); /* new missions: port_missions.h */
         h->version = SAVEFILE_VERSION;
         printf("[save] a version 1 save (an earlier PC build) was converted to version %d\n", SAVEFILE_VERSION);
         return 1;
@@ -569,6 +571,7 @@ int port_save_image_in(SaveCtx* ctx, u8* header, u8* data)
     }
     if (h->version == SAVEFILE_VERSION) {
         remap_new_monsters(data, 0);
+        port_missions_clamp_save(data); /* a save in a new mission whose mod is gone: port_missions.h */
     }
     return 1;
 }

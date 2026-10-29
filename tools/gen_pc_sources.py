@@ -11,7 +11,7 @@ decomp-side fix would need (see port/docs/spike-report.md).
 
 Usage: gen_pc_sources.py <out_dir>
 Writes <out_dir>/src/game/math.c, <out_dir>/src/game/battle.c, <out_dir>/src/game/map.c,
-<out_dir>/src/game/card_data.c, <out_dir>/src/sysdolphin/baselib/debug.c and
+<out_dir>/src/game/card_data.c, <out_dir>/src/game/hub.c, <out_dir>/src/sysdolphin/baselib/debug.c and
 <out_dir>/include/sound/driver_state.h.
 """
 import re
@@ -220,6 +220,54 @@ MAP_RULES = [
         "speed[g_map_units[s][i].speed_class] * port_map_move_scale(s);",
         count=2,
     ),
+    # New missions of mods (port/src/port_missions.c, port/docs/new-missions.md): the map scene reloads the mission script after a
+    # battle by the name "y%02d.lsc" of mission + 1; a new mission's script lives at its own path.
+    Rule(
+        r"(#include <game/event\.h>\n)",
+        lambda m: m.group(1)
+        + "/* TARGET_PC (port/tools/gen_pc_sources.py): new missions of mods, port/src/port_missions.c. */\n"
+        + "void port_mission_script_name(int story, int mission, char* name, size_t size);\n",
+    ),
+    Rule(
+        r"(                sprintf\(buf, \"j%02d\.lsc\", g->mission \+ 1\);\n            \}\n)",
+        lambda m: m.group(1) + "            port_mission_script_name(g->story, g->mission, buf, sizeof(buf));\n",
+    ),
+]
+
+# ---------------------------------------------------------------------------
+# src/game/hub.c (the story hub between missions): new missions of mods (port/src/port_missions.c, port/docs/new-missions.md). The hub
+# treats mission 22 / 21 / 10 (one past the last MissionDef of Yugi's, Seto's and Joey's story) as the story's ending, in two places, loads
+# the script "y%02d.lsc" of mission + 1 and shows the title message 0x658 / 0x66F / 0x685 + mission. Here the ending is the mission index
+# equal to the story's count (the same for the retail counts), a new mission's script and title come from port_missions.c, and the ending
+# keeps its retail script at its new index.
+# ---------------------------------------------------------------------------
+HUB_RULES = [
+    Rule(
+        r"(#include <game/hub\.h>\n)",
+        lambda m: m.group(1)
+        + "\n/* TARGET_PC (port/tools/gen_pc_sources.py): new missions of mods, port/src/port_missions.c. */\n"
+        + "int port_mission_is_ending(int story, int mission);\n"
+        + "void port_mission_script_name(int story, int mission, char* name, size_t size);\n"
+        + "int port_mission_title_msg(int story, int mission, int retail_msg);\n",
+    ),
+    Rule(
+        r"if \(\(h->story == 0 && h->mission == 0x16\) \|\| \(h->story == 1 && h->mission == 0x15\)\n        \|\| \(h->story == 2 && h->mission == 0xA\)\) \{",
+        "if (port_mission_is_ending(h->story, h->mission)) {",
+    ),
+    Rule(
+        r"if \(\(story == 0 && mission == 0x16\) \|\| \(story == 1 && mission == 0x15\) \|\| \(story == 2 && mission == 0xA\)\) \{",
+        "if (port_mission_is_ending(story, mission)) {",
+    ),
+    Rule(
+        r"(    \} else if \(h->story == 2\) \{\n        sprintf\(name, \"j%02d\.lsc\", h->mission \+ 1\);\n    \}\n)",
+        lambda m: m.group(1) + "    port_mission_script_name(h->story, h->mission, name, sizeof(name));\n",
+    ),
+    Rule(
+        r"text_get_message\(0x28, buf, h->mission \+ (0x658|0x66F|0x685)\)",
+        lambda m: "text_get_message(0x28, buf, port_mission_title_msg(%d, h->mission, h->mission + %s))"
+        % ({"0x658": 0, "0x66F": 1, "0x685": 2}[m.group(1)], m.group(1)),
+        count=3,
+    ),
 ]
 
 # ---------------------------------------------------------------------------
@@ -246,6 +294,7 @@ UNITS = {
     "src/game/battle.c": EFFECT_RULES,
     "src/game/map.c": MAP_RULES,
     "src/game/card_data.c": CARD_DATA_RULES,
+    "src/game/hub.c": HUB_RULES,
     "src/sysdolphin/baselib/debug.c": DEBUG_RULES,
     "include/sound/driver_state.h": SOUND_STATE_RULES,
 }

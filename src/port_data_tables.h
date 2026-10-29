@@ -36,6 +36,8 @@ typedef enum PortDataEditKind {
     PORT_EDIT_NEWMON, /* an attribute of a new monster (mods stage 3): its donor, id, model or picture file (`mon_attr`) */
     PORT_EDIT_SKIN,   /* an attribute of an effect skin (mods stage 3b, port_fx_skin.h): `skin`, `skin_attr`, `skin_index` */
     PORT_EDIT_SKINREF, /* a monster's skin (mods stage 3b): monster `ivalue` (or new monster `mon_key`) uses skin `text` ("" = none) */
+    PORT_EDIT_MISSION, /* a new mission's script (port_missions.h): `ivalue` = story * 256 + mission, `text` its host path, after the scan's
+                          check (port_mods_data.c) */
 } PortDataEditKind;
 
 /* Attributes of a new monster (PORT_EDIT_NEWMON). */

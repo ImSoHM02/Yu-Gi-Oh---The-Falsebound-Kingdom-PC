@@ -175,6 +175,12 @@ world map menu and the process quits. Mission 0 starts with NEW GAME and saves a
 [mission-select.md](mission-select.md); `OPTIONS` as there, e.g. `levels=keep,side=0`), saved at its world map menu like a NEW GAME, and
 then loaded and played from that save in a fresh process as usual.
 
+New missions of mods (2026-10-30, [new-missions.md](new-missions.md)): `--mods-dir <mods>` runs every process with those mods, `--to` may
+then go past the story's retail count, and `--script N=<file.lsc>` takes mission N's goals from the mod's script (dumped with `fk_script`
+into `<out>/scripts_mod/`) instead of the disc's file of that number (which is the story's ending):
+
+    python port/tools/story_run.py --out <dir> --from 21 --to 22 --jump --mods-dir <mods> --script 22=<mods>/NewMissionDemo/missions/y23.lsc
+
 Every run is unpaced (`PORT_TURBO=1`), muted, windowed at `PORT_WINDOW_POS=2080,100`, with its own card folder, settings file
 (`PORT_SETTINGS`) and crash folder under `--out`. It needs the toolkit's `fk_script` (next to `yugioh_fk.exe`, or `FK_SCRIPT`): the mission
 scripts are dumped as text into `<out>/scripts/` (never into the repository).
