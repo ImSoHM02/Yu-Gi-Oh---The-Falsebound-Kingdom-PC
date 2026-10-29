@@ -12,24 +12,24 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 26 |
-| open | 15 |
+| done | 27 |
+| open | 14 |
 | owner | 17 |
 | console | 3 |
 
-Rows with two statuses (R1, R3: open and owner) are counted under the first. The H rows (the owner's hands) count as owner.
+Rows with two statuses (R3: open and owner) are counted under the first. The H rows (the owner's hands) count as owner.
 
-**Release blockers** (a public release cannot happen before these): R1 game data compiled into the exe, R2 no way to pick the disc
-without a command line, R3 no disc check, R4 no third-party notices, R5 no project licence, R6 no release folder definition, R7 settings
+**Release blockers** (a public release cannot happen before these): R1 game data compiled into the exe (done 2026-10-29, the owner
+reviews the branch), R2 no way to pick the disc without a command line, R3 no disc check, R4 no third-party notices, R5 no project licence, R6 no release folder definition, R7 settings
 and mods only next to the exe, R8 Aurora not pinned. All are in "Distribution" below.
 
 ## Distribution
 
 | # | Item | Status | Evidence | Next |
 |---|---|---|---|---|
-| R1 | **Game data inside the exe.** The build reads the build machine's `main.dol` (`PORT_DOL`) and compiles the text bank, the font and the event scripts into `dol_data_gen.c` (`link-bringup.md`, `dol-data.md`); the static tables come from the decomp's `card_data.c`/`card_tables.c`. A binary built this way carries game content, so it cannot be published as is | open, owner | `port/src/pc_main.c` comment block; `dol-data.md` "What happens at start" (the disc's `main.dol` is read at start and used only when it is not the retail one) | owner: binary release or source-only release. For a binary: always take the text bank, the font, the event scripts and the tables from the disc's `main.dol` at start (`port_doldata_load` already decodes and checks every one of them), and build the exe without `PORT_DOL` |
+| R1 | **Game data inside the exe.** Owner's decision (2026-10-29): binary releases, every game table, the text bank, the font and the event scripts read from the user's disc at start. Done: `card_tables.c` and the mission tables of `card_data.c` are not compiled for the PC, the build reads no `main.dol` (`PORT_DOL`, `extract_dol_data.py` and `dol_data_gen.c` are gone), the skill card names and the mission counts are read from the disc too, and a disc whose table fails its check is refused at start with the table and the reason (no built-in fallback; `crash-reports.md` "Exit paths"). Toolkit-edited discs pass. One TARGET_PC-only decomp edit: `event.c`'s id macros no longer fall back to the compiled id table | done (owner review) | `dol-data.md` "What happens at start", "Content scan" (before: 42 content hits, 599,927 bytes in `yugioh_fk.exe`; after: 0; the 131 remaining hits are the decompiled units' own constants), "Verification (2026-10-29, R1)" | the content scan (`port/tools/content_scan.py`) on every release candidate, as part of R6's packaging |
 | R2 | **Picking the disc.** The only ways are `--disc <image>` and `YUGIOH_DISC`. Started from Explorer with neither, the game shows "Cannot open the game disc image" in a message box and exits (`crash-reports.md`, "Exit paths") | open | `pc_main.c` (no settings key, no file dialog; checked 2026-10-29) | a `disc.path` setting written by a first-run file dialog (SDL's), with the path shown on the Help tab |
-| R3 | **No disc check.** The contributors' rule is "users supply their own disc, verified by hash"; the port checks nothing at open: a PAL or Japanese image or a damaged one is opened and run. Only the disc's `main.dol` is hashed (SHA-1 against the retail `1fad2150...`), to decide whether its tables are read (`dol-data.md`) | open, owner | `pc_main.c`, `port_dol_data.c` (checked 2026-10-29) | check the disc header's game id (`GYFE`, maker `A4`) and refuse others with a clear message; report a non-retail `main.dol` (toolkit-edited discs must still run). Owner: which hash of what (whole image, `boot.bin`, `main.dol`) and whether a mismatch warns or refuses |
+| R3 | **No disc check.** The contributors' rule is "users supply their own disc, verified by hash"; the port checks nothing at open: a PAL or Japanese image or a damaged one is opened and run. Only the disc's `main.dol` is read: every table is decoded and checked at start (a `main.dol` whose tables fail is refused, R1), and its SHA-1 against the retail `1fad2150...` only decides the "retail / edited" readout (`dol-data.md`); a foreign disc whose `main.dol` holds other data at those addresses fails the checks, one that happens to pass is not caught | open, owner | `pc_main.c`, `port_dol_data.c` (checked 2026-10-29) | check the disc header's game id (`GYFE`, maker `A4`) and refuse others with a clear message; report a non-retail `main.dol` (toolkit-edited discs must still run). Owner: which hash of what (whole image, `boot.bin`, `main.dol`) and whether a mismatch warns or refuses |
 | R4 | **Third-party notices.** No notices file ships next to the exe; only the font folder has its licence (`fonts/OFL-CascadiaMono.txt`) | open | the review build folder `<scratch>/review` (2026-10-29) | one `THIRD_PARTY_NOTICES.txt` in the release folder. Linked or shipped, from the build's `_deps` and DLLs: Aurora (MIT, Luke Street), SDL3 (zlib), Dawn / `webgpu_dawn.dll` (BSD-3; the prebuilt package has no licence file), abseil (Apache-2.0, through Dawn), Dear ImGui (MIT), FreeType (FTL or GPLv2), fmt (MIT), libpng (libpng licence), zlib (zlib), zstd (BSD), xxHash (BSD-2), sqlite3 (public domain), Tracy (BSD-3, if linked in the release configuration), nod / `nod.dll` (MIT; the prebuilt has no licence file), `dxcompiler.dll` / `dxil.dll` (Microsoft DirectX Shader Compiler: check its redistribution terms), Cascadia Mono (OFL). Check each against the release build's link line |
 | R5 | **Project licence.** The repository has no `LICENSE` (only `CREDITS.md`); the Melee-derived files come from a repository without one (`CREDITS.md`) | owner | repository root | owner's decision, before the decomp and port repos are split |
 | R6 | **Release folder.** No install or package target: the build folder mixes the exe with `.lib`, `.pdb`, CMake files and the toolkit. What a release needs, from the review build: `yugioh_fk.exe`, `SDL3.dll`, `webgpu_dawn.dll`, `dxcompiler.dll`, `dxil.dll`, `nod.dll`, `libpng16.dll`, `zlib1.dll`, `fonts/`, the notices (R4), a short readme (how to point it at the disc, F1 for the menu, where saves and crash reports go). The toolkit programs are separate programs (standing decision) and would ship apart. Optional: `yugioh_fk.pdb` for crash reports with symbols | open | `<scratch>/review` listing (2026-10-29) | a `port` install rule or a small `port/tools/package.py` that copies exactly that list |
@@ -135,6 +135,8 @@ Review build `<scratch>/review` (RelWithDebInfo, this branch). Every run windowe
 * `--selftest`, default 4:3 window: `[selftest] 0 failure(s)`, 1,653 PASS lines (the HUD projection checks need a wide window: skipped).
   Again with `--window 1280x720 --aspect wide`: 1,655 PASS, `[selftest] 0 failure(s)`. The table-value comparison is skipped without
   `PORT_SELFTEST_DOL` (the merged build's 1,659 includes it). Logs: `<scratch>/work/rr1/selftest.log`, `selftest_wide.log`.
+  After R1 (2026-10-29): 1,663 and 1,665 PASS, 0 failures; the table-value comparison now always runs on the disc (`PORT_SELFTEST_DOL`
+  is gone) and the doldata checks were rewritten for the program without built-in data (`dol-data.md`, "Verification (2026-10-29, R1)").
 * `playability_flows.py win`: `[check] PASS: mission 1 won: the Team Make Up menu of mission 2 (mission = 1, gold 2873)`,
   `[check] PASS: mission 2 map: 6 bases, 1,1,0,1,1,1`, `0 check(s) failed` (`<scratch>/work/rr1/win.log`).
 * First run with no settings file (R12, `<scratch>/work/rr1/firstrun/`).

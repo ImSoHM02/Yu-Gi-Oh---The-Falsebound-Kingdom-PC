@@ -12,7 +12,7 @@ Review screenshots (game content, never committed): `<scratch>/files/debug_menu/
 | How | What it does |
 |---|---|
 | `--debug-menu`, `PORT_DEBUG_MENU=1`, or Developer tab "Start in the original debug menu" (`dev.debug_menu_boot`, next start) | the game starts in the menu instead of the title, exactly like the console patch below: `game_init`'s `scene_switch(8, 0)` becomes `scene_switch(-1, 0)`, so the menu is the root of the scene stack and every scene it starts returns to it |
-| a disc whose `main.dol` carries the console boot patch | the same, found by reading the word at `0x8008F6FC` of the disc's `main.dol` (`PORT_DOLDATA=build` ignores it) |
+| a disc whose `main.dol` carries the console boot patch | the same, found by reading the word at `0x8008F6FC` of the disc's `main.dol` |
 | Developer tab, "Open the debug menu" | `scene_request_push(-1, 0)` on top of the scene you are in (title, hub, map, card menus, movie; not a battle or scene 0). The F1 menu closes so the pad reaches the game |
 | Developer tab "Leave it", or START in the menu or in its PREVIEW scene | `scene_request_pop()` back to the scene underneath; at the bottom of the stack (started in the menu) `scene_request_replace(8, 0)`, the title |
 

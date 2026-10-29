@@ -70,8 +70,8 @@ day: the same run now shows the arena and lit monsters); the HUD panels, hit poi
 
 Build (build dir `<home>/AppData/Local/Temp/ps/fbki`; the first build takes a long time because of Aurora's dependencies):
 
-    python port/tools/pcbuild.py --build-dir "<home>/AppData/Local/Temp/ps/fbki" --aurora "<main checkout>/build/port-eval/aurora" --dol "<main checkout>/orig/GYFEA4/sys/main.dol" configure
-    python port/tools/pcbuild.py --build-dir ... --aurora ... --dol ... build yugioh_fk
+    python port/tools/pcbuild.py --build-dir "<home>/AppData/Local/Temp/ps/fbki" --aurora "<main checkout>/build/port-eval/aurora" configure
+    python port/tools/pcbuild.py --build-dir ... build yugioh_fk
 
 Run (the traces are environment variables; `PORT_TURBO=1` is the unpaced retrace):
 

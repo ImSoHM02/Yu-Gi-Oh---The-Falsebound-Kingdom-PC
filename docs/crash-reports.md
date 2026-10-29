@@ -77,6 +77,11 @@ and exit status 3. Now: exit status 1 and no report. The message goes to stderr 
 Explorer or a shortcut, `port_console_present()` in `win_console.c`), it is also shown in a message box, which is the only thing a
 person who double-clicked the exe sees. A scripted run always has stderr, so it never waits on the box.
 
+Since 2026-10-29 a second return of the same kind follows right after the disc opens: the game data check (`port_doldata_start_check`,
+`dol-data.md`). When a table of the disc's `main.dol` fails its check, or its cut-scenes cannot be read, the port prints the message that
+names the table and the reason, shows it in the same message box when stderr goes nowhere, closes the disc, shuts down the flight recorder,
+the mouse, the menu and Aurora, and returns 1 (phase "shutting down after the disc's game data failed its check"). No crash report.
+
 ## Vulkan start-up crash (2026-10-21, environmental)
 
 Two self-test runs on the owner's machine, after an AMD driver update and before a restart, ended 2 s after start with an access

@@ -9,24 +9,24 @@ host replacements, effect-loader stub, audio) come next.
 From a plain shell at the repo root (nothing is installed; `tools/vcenv.py` captures the MSVC environment):
 
 ```
-python port/tools/pcbuild.py --aurora <aurora checkout> --dol <orig/GYFEA4/sys/main.dol> configure
+python port/tools/pcbuild.py --aurora <aurora checkout> configure
 python port/tools/pcbuild.py build yugioh_fk
 python port/tools/pcbuild.py census          # exit status 1 while something is missing
 ```
 
 The build directory defaults to `%LOCALAPPDATA%/Temp/ps/fbk64` (short on purpose, see spike section 2); override with
 `--build-dir` or `PORT_BUILD_DIR`. Aurora is used where it is (`build/port-eval/aurora`, 77997d4) and not modified.
-`--dol` is only read by `tools/extract_dol_data.py` at build time (default `<repo>/orig/GYFEA4/sys/main.dol`, SHA-1
-checked first). With a worktree that has no `orig/`, pass the main checkout's DOL.
+The build reads no game file (since 2026-10-29, release blocker R1): there is no `PORT_DOL` and no `--dol` any more (`pcbuild.py`
+still accepts `--dol` and ignores it). Every game table, the text bank, the font and the event scripts are read from the disc image
+at start (`dol-data.md`).
 
 ## Targets (`port/CMakeLists.txt`)
 
 | Target | Contents |
 |---|---|
-| `decomp_game` | `src/game/*.c`, `src/sysdolphin/baselib/*.c`, generated `math.c`/`debug.c` (`gen_pc_sources.py`) |
+| `decomp_game` | `src/game/*.c` without `card_tables.c` (data only: read from the disc, `dol-data.md`), `src/sysdolphin/baselib/*.c`, generated `math.c`/`debug.c`/`battle.c`/`map.c`/`card_data.c` (`gen_pc_sources.py`; `card_data.c` without its mission tables) |
 | `decomp_sound` | `src/sound/*.cpp`, each compiled through a generated wrapper that puts the file in `extern "C"` (CodeWarrior does not mangle variables; clang-cl does, and `sd_init.cpp` defines `sd_event_scripts`/`sd_str_header` outside its `extern "C"` blocks) |
 | `port_sdk` | `sdk_os.c`, `sdk_vi.c`, `sdk_gx.c`, `audio_stubs.c`, `snd_ax.cpp`, `snd_host.cpp`: SDK symbols Aurora declares but does not define (the last two are the silent host audio) |
-| `port_dol_data` | generated `dol_data_gen.c` (text bank, event scripts), `EXCLUDE_FROM_ALL`, pulled in by the exe |
 | `port_glue` | `compat.c`, `hsd_glue.c` (`HSD_JObjSetupMatrix`, `HSD_Synth_804D6018`) |
 | `yugioh_fk` | `pc_main.c` (Aurora init, then `game_main_original`) plus everything above and Aurora (now including `aurora::thp`) |
 
@@ -65,11 +65,11 @@ already handled by `hsd_glue.c` and `include/dolphin/{card,gx,vi}.h`.
 
 ## Game data from the DOL
 
-`tools/extract_dol_data.py` + `tools/dol_data.toml` (table-driven: address and size from `symbols.txt`, element type
-from the `extern` declaration it is checked against, one byte swap per element at build time). Output goes to the
-build directory and is never committed. Currently: `text_msg_index` (u32), `text_bank` (u16), `font_image` (u8, the whole 0x10084-byte font TPL via the `size` key of `dol_data.toml`, converted at registration by `asset_host.c`, `tpl-textures.md`),
-`evt_offsets` (u16), `evt_commands` (u8, the event script bytes the player reads one by one). Tests:
-`python port/tools/test_extract_dol_data.py`.
+Until 2026-10-29 `tools/extract_dol_data.py` and `tools/dol_data.toml` wrote the tables the decomp declares but does not define
+(`text_msg_index`, `text_bank`, `font_image`, `evt_offsets`, `evt_commands`) into a generated `dol_data_gen.c` from the build machine's
+`main.dol`. Both are gone: the program reads those tables, and every other game table, from the disc image's `main.dol` at start
+(`port_dol_data.c`, `port_events.c`, `dol-data.md`), so the executable carries no game content. `font_image` is a 4-byte token in
+`asset_host.c`; `text_host.c` and `port_events.c` define the writable copies the game reads.
 
 ## Things the runtime tasks must know
 

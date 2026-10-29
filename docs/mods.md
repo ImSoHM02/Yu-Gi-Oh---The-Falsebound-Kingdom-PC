@@ -248,7 +248,7 @@ and archive records) is unchanged; a mod can have a `files/` folder, a `data/` f
 
 **Since 2026-10-18 the originals can come from the disc** (`dol-data.md`): when the disc image's `main.dol` is not the retail one (an image
 changed by the toolkit's Text & Data tab), its tables and text are the originals every reset goes back to, and mods apply on top of them
-(built-in < disc < data mods < cheats). `--dump-data <dir> --disc <image>` dumps that image's values.
+(disc < data mods < cheats; the program has no built-in tables since 2026-10-29). `--dump-data <dir> --disc <image>` dumps that image's values.
 
 Code: `port/src/port_toml.c` (the file reader), `port_data_tables.c` (the writable tables, the field tables, the resolver, the dump),
 `text_host.c` (the text bank), `port_events.c` (the event scripts), `port_mods_data.c` (scan, merge and install of a mod's data folder),
@@ -287,7 +287,7 @@ Code: `port/src/port_toml.c` (the file reader), `port_data_tables.c` (the writab
 The log says `[mods] 1 mod(s) in <folder>: 1 enabled; ..., 10 data edit(s), 5 text edit(s), 0 conflict(s), 0 refused`, and names every entry
 that was refused with its file and line. The **Mods** tab shows the same (a new **Data** column and the messages of the selected mod).
 
-**Start from the game's own values:** `yugioh_fk --dump-data <dir>` (no disc, no window) writes every table and the text bank in this
+**Start from the game's own values:** `yugioh_fk --dump-data <dir> --disc <your image>` (no window) writes every table and the text bank in this
 format: `monster.toml`, `marshal.toml`, `skill.toml`, `growth.toml`, `exp.toml`, `arena.toml`, `stage.toml`, ... and `text.toml` (every message
 that is plain ASCII: all 4,787 are, 4,748 as half-width strings and 39 headings in `[text.wide]`), and the event scripts as `events.bin` (the file image) and `events.txt` (a readable listing). Copy a section into your mod and change what you want. The dump is game content (it holds the
 retail values): keep it for your own use, do not share or commit it. Loading the dump as a mod changes nothing (the self test does exactly
