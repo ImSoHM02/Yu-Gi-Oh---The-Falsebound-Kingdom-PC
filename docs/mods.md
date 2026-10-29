@@ -352,7 +352,7 @@ Members of `monster` (the decomp's names; ranges are the type's unless listed; t
 | `unk9` | byte | not worked out |
 | `book_order`, `alpha_order` | byte | the card menu's book and alphabetical sort positions |
 | `aff` | 3 bytes | initial affinity values, compared with the marshal's |
-| `fx_module` (12 bit), `fx_arg` (4 bit) | 0..4095, 0..15 | the special attack's effect module (0xFFF = none) and its argument |
+| `fx_module` (12 bit), `fx_arg` (4 bit) | 0..4095, 0..15 | the special attack's effect module (0xFFF = none) and its argument; what each module looks like, and which monsters use it: `docs/game-engine.md` 3.7, "What each module shows" |
 | `base_hp`, `base_atk`, `base_def` | 0..65535 | initial hp, attack and defence of a new roster monster (then levelled by the growth table) |
 | `size_x`, `size_y`, `size_z` | 0..65535 | model size in tenths of a unit |
 | `anim_win.0`, `.1` | 2 x u16 | battle: two windows of animation frames |
@@ -749,7 +749,7 @@ file, scratch mods folders under `<scratch>/newmon/` (test mods made by `make_te
 
 State (2026-10-16): a mod can choose **which effect a monster's basic attack plays** (any of the game's 183 basic-attack modules) and
 can give a monster an **effect skin**: pictures of its own for the textures the effect draws with, and a colour tint, while that
-monster's attack effects run. Both work for retail monsters and for new monsters (stage 3). Mods stay data only: the effects are the
+monster's attack effects run. To pick a module by its look, see the table "What each module shows" at the end of `docs/game-engine.md` 3.7 (one line per module, with its users). Both work for retail monsters and for new monsters (stage 3). Mods stay data only: the effects are the
 game's own (decompiled) code, a skin only changes what they draw with; `effect/B_MODULE.MRG` and `Z_MODULE.MRG` stay refused.
 
 Code: `port/src/port_fx_skin.c` (skins, which monster an effect belongs to, the texture remap, the tint), `port_png.c` (PNG reading
