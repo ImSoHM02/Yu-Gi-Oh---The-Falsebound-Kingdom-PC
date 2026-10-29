@@ -307,7 +307,7 @@ if (AURORA_LIBS)
   # The flight recorder (port/docs/flight-recorder.md): a ring of the last seconds of presented frames, read back from the GPU through
   # Aurora's encoder-task extension point. It includes ONE Aurora-internal header (lib/webgpu/gpu.hpp, for the texture the picture is
   # resolved into), so it is tied to this Aurora version. Like the menu it is its own library: C++20, no decomp prelude or header shims.
-  add_library(port_flight STATIC src/port_flight.cpp src/port_flight_save.cpp src/port_menu_flight.cpp)
+  add_library(port_flight STATIC src/port_flight.cpp src/port_flight_save.cpp src/port_menu_flight.cpp src/port_gpu_info.cpp)
   set_target_properties(port_flight PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
   target_include_directories(port_flight PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${PORT_AURORA_DIR}/lib")
   target_link_libraries(port_flight PUBLIC aurora::core PRIVATE aurora::gx)

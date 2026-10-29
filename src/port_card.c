@@ -4,6 +4,7 @@
 #include "port_card.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL_filesystem.h>
@@ -31,7 +32,17 @@ const char* port_card_directory(void)
 void port_card_configure_aurora(AuroraConfig* config)
 {
     const char* dir = port_card_directory();
+    /* Test hook: PORT_CACHE_DIR moves Aurora's shader and pipeline caches (dawn_cache.db, pipeline_cache.db) out of the per-user
+     * folder, so a run can start from an empty cache without touching the player's own (link-bringup.md, "Making a release"). */
+    const char* cache = getenv("PORT_CACHE_DIR");
 
+    if (cache != NULL && cache[0] != '\0') {
+        if (!SDL_CreateDirectory(cache)) {
+            fprintf(stderr, "[card] cannot create %s: %s\n", cache, SDL_GetError());
+        }
+        config->cachePath = cache; /* the environment block outlives the call; Aurora copies it */
+        printf("[card] cache folder (PORT_CACHE_DIR): %s\n", cache);
+    }
     if (dir == NULL || dir[0] == '\0') {
         return;
     }

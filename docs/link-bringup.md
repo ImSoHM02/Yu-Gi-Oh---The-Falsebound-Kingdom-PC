@@ -56,8 +56,9 @@ fresh build folder (no warnings), rebuild, run the self test; then regenerate th
 3. If a dependency changed: `python port/tools/gen_notices.py --deps <build>/_deps` rewrites `port/dist/THIRD_PARTY_NOTICES.txt`
    (texts from `_deps` and from upstream at the pinned commits; the versions are written in the script, keep them in step with the pin).
    Review the diff and commit it.
-4. `python port/tools/package.py --build-dir <build> --out <folder> --disc <image> --zip [--pdb]`. It copies the exe, the DLLs it
-   loads (from its import table, plus `dxcompiler.dll` and `dxil.dll`, which Dawn loads at run time), the notices and the players'
+4. `python port/tools/package.py --build-dir <build> --out <folder> --disc <image> --zip`. It copies the exe, `yugioh_fk.pdb`
+   (every release carries it, owner's decision 2026-10-29; `--no-pdb` leaves it out), the DLLs the exe loads (from its import table,
+   plus `dxcompiler.dll` and `dxil.dll`, which Dawn loads at run time: below), the notices and the players'
    readme (`port/dist/README.txt`) and nothing else, then fails on a DLL import that is neither shipped nor Windows or the Visual C++
    runtime, on a shipped DLL or a library of the exe's link line (`build.ninja`) without a notices entry, and on any game content the
    content scan (`dol-data.md`) finds; `--disc` also scans for the tables in host layout (written by `--dump-data` into a temporary folder
@@ -65,9 +66,41 @@ fresh build folder (no warnings), rebuild, run the self test; then regenerate th
 5. Run the packaged folder once (a copy, so the release folder stays as packaged) and its self test.
 
 The release needs the Visual C++ Redistributable (x64) on the player's PC (`MSVCP140.dll`, `MSVCP140_ATOMIC_WAIT.dll`,
-`VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`; the readme says so) and is not signed. `yugioh_fk.pdb` (43 MB, 11 MB zipped) is optional:
+`VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`; the readme says so) and is not signed. `yugioh_fk.pdb` (43 MB, 11 MB zipped) is in it:
 with it next to the exe a crash report carries function names and source lines (`crash-reports.md`); without it only `module+offset`,
-which the PDB of the same build (keep it) turns into names later.
+which the PDB of the same build turns into names later. The package of 2026-10-29: 11 files, 92.2 MB, 32.0 MB zipped.
+
+### The shader compiler DLLs (tested 2026-10-29)
+
+`dxcompiler.dll` (20.2 MB) and `dxil.dll` (1.5 MB) stay in the release: **without them the default D3D12 backend does not start.**
+Aurora asks Dawn for the `use_dxc` toggle on Windows (`lib/webgpu/gpu.cpp`). With the two DLLs Dawn keeps it and compiles HLSL with DXC.
+Without them Dawn does not fall back to FXC: it refuses the D3D12 device (`Device request failed: DynamicLib.Open: dxil.dll Windows
+Error: 126`), and Aurora quietly moves on to Vulkan. FXC (`d3dcompiler_47.dll`, part of Windows) is used only by the D3D11 backend.
+Using FXC on D3D12 would mean patching Aurora's toggle list, which was not done.
+
+How the compiler was identified: the line `[gpu] backend ...; HLSL compiler: ...` that the program prints at start
+(`port_gpu_info.cpp`, from `dawn::native::GetTogglesUsed` on Aurora's device: `use_dxc` is listed only when Dawn really uses DXC), and
+the modules loaded in the process 25 s after start (DXC package: `dxcompiler.dll`, `dxil.dll`, `d3d12.dll`; without the DLLs: `d3d12.dll`,
+`vulkan-1.dll`; `--gpu-backend d3d11`: `d3dcompiler_47.dll`). The package of 2026-10-29 with the DLLs: D3D12 and DXC.
+
+The comparison (same build, `PORT_SEED=15`, a 1280x960 window, 30 fps, the title's battle demo for 2,950 frames: the title,
+the night castle arena, the blue flame attack; the mission 1 map by the autoplay driver). The shader cache was started empty with
+`PORT_CACHE_DIR`, and the frame times were written by `PORT_FRAME_TIMES` (both are test hooks: `port_card.c`, `port_loop.c`):
+
+| | D3D12 + DXC (package) | without the DLLs: Vulkan | `--gpu-backend d3d11`: FXC |
+|---|---|---|---|
+| self test | 1,663 PASS, 0 failures | 1,663 PASS, 0 failures | not run |
+| pictures against D3D12 (11 demo frames, 2 map frames) | the same run twice: identical; empty cache against a warm one: identical | demo: 69 to 2,530 pixels of 1,228,800 differ by 1 level of 255; map: about 4,900 pixels, at most 6 levels | demo: up to 137,000 pixels by at most 4 levels; the title frame with PUSH START has 240 pixels that differ by up to 134 |
+| empty cache: frames with pipelines still compiling (Aurora skips those draws) | 90 (max 18 waiting) | 73 (max 18) | 183 (max 24) |
+| empty cache: CPU time per frame, mean / 99th percentile / max | 2.88 / 10.2 / 26.9 ms | 2.53 / 8.2 / 29.8 ms | 2.54 / 8.4 / 24.5 ms |
+| warm cache: the same | 2.91 / 10.0 / 31.3 ms | 2.53 / 8.7 / 14.7 ms | 2.50 / 8.3 / 17.9 ms |
+| frames longer than 50 ms (any cache) | 57 | 56 | 56 |
+
+No backend stutters in frame time: frames longer than 50 ms are the game's own two-frame waits (loads, scene changes), the same count
+in every run. An empty cache shows instead as draws that Aurora skips until their pipeline is compiled: 3.0 s of such frames with DXC,
+2.4 s on Vulkan, 6.1 s with FXC. The Vulkan backend runs from a package without the two DLLs (the demo, the map and the self test
+above). The mission 1 map was reached by the autoplay driver; there, the same backend twice differs too (the map's animation at the
+moment of an unpaced screenshot), so only pairs taken in the same state were compared.
 
 ## Targets (`port/CMakeLists.txt`)
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Make the release folder of the PC build (release blocker R6, port/docs/link-bringup.md "Making a release").
 
-  package.py --build-dir <build dir> --out <folder> [--dol <main.dol>] [--disc <image>] [--pdb] [--zip] [--replace]
+  package.py --build-dir <build dir> --out <folder> [--dol <main.dol>] [--disc <image>] [--no-pdb] [--zip] [--replace]
 
 Copies exactly what a player needs and nothing else:
 
   yugioh_fk.exe, the DLLs it loads from its own folder (found from its import table, plus the two shader compiler DLLs
-  Dawn loads at run time), THIRD_PARTY_NOTICES.txt and README.txt (from port/dist/), and yugioh_fk.pdb with --pdb.
+  Dawn loads at run time), THIRD_PARTY_NOTICES.txt and README.txt (from port/dist/), and yugioh_fk.pdb (symbols for crash reports; --no-pdb leaves it out).
 
 Fails (exit status 1, folder left for inspection) when
   * the program imports a DLL that is neither next to it nor a part of Windows or the Visual C++ runtime;
@@ -32,7 +32,8 @@ REPO = PORT.parent
 DIST = PORT / "dist"
 EXE = "yugioh_fk.exe"
 
-# DLLs Dawn opens with LoadLibrary (not in any import table): its D3D12 backend uses DXC when both are next to the program.
+# DLLs Dawn opens with LoadLibrary (not in any import table). The D3D12 backend needs both: Aurora asks for DXC, and without them Dawn
+# refuses the D3D12 device and the game ends up on Vulkan (link-bringup.md, "The shader compiler DLLs").
 RUNTIME_LOADED = ["dxcompiler.dll", "dxil.dll"]
 # Visual C++ runtime: installed by the "Microsoft Visual C++ Redistributable (x64)" (README.txt says so), not shipped.
 VC_RUNTIME = {"vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_atomic_wait.dll", "msvcp140_1.dll",
@@ -179,7 +180,7 @@ def main() -> int:
     ap.add_argument("--out", required=True, type=Path, help="release folder to create")
     ap.add_argument("--dol", type=Path, default=REPO / "orig/GYFEA4/sys/main.dol", help="the disc's main.dol for the content scan")
     ap.add_argument("--disc", type=Path, help="the disc image: also scan for the host-layout tables (--dump-data)")
-    ap.add_argument("--pdb", action="store_true", help="include yugioh_fk.pdb (symbols for crash reports)")
+    ap.add_argument("--no-pdb", dest="pdb", action="store_false", help="leave out yugioh_fk.pdb (default: included, for crash reports with symbols)")
     ap.add_argument("--zip", action="store_true", help="also write <out>.zip")
     ap.add_argument("--replace", action="store_true", help="delete an earlier release folder at --out first")
     args = ap.parse_args()
