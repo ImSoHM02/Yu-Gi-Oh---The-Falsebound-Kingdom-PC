@@ -117,6 +117,17 @@ const uint8_t* port_dol_at(const uint8_t* dol, size_t size, uint32_t addr, uint3
 /* SHA-1 of `n` bytes as 40 hex digits plus NUL. */
 void port_sha1_hex(const uint8_t* data, size_t n, char out[41]);
 
+/* The same in pieces (the whole-disc check of port_disc.c hashes 1.4 GB as it reads it). */
+typedef struct PortSha1 {
+    uint32_t h[5];
+    uint64_t total;
+    uint8_t buf[64];
+    size_t used;
+} PortSha1;
+void port_sha1_init(PortSha1* c);
+void port_sha1_update(PortSha1* c, const uint8_t* data, size_t n);
+void port_sha1_final(PortSha1* c, char out[41]);
+
 #ifdef __cplusplus
 }
 #endif

@@ -392,6 +392,14 @@ void port_events_init(void)
     g_ready = 1;
 }
 
+void port_events_reload(void)
+{
+    free(g_start);
+    g_start = NULL; /* port_events_reset reads the start-up block again from the disc now open */
+    port_events_reset();
+    g_ready = 1;
+}
+
 PortEventsSource port_events_source(void)
 {
     port_events_init();

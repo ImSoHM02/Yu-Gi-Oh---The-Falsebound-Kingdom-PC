@@ -10,7 +10,7 @@
  *
  * Where the report goes (port/docs/crash-reports.md): to stderr, and to a file `crash/crash-<date>-<time>.txt` next to the
  * executable (the executable is a GUI-subsystem program: started from Explorer, stderr goes nowhere). When the executable's folder
- * cannot be written, the file goes to %LOCALAPPDATA%\yugioh_fk\crash instead. PORT_CRASH_DIR=<folder> overrides both
+ * cannot be written, the file goes to crash\ in the per-user folder instead (port_paths.h). PORT_CRASH_DIR=<folder> overrides both
  * (developer and test use).
  *
  * The report writer runs inside an exception filter, possibly with the heap or the CRT locked by the crashed thread. So it
@@ -34,6 +34,7 @@
 #include <windows.h>
 #include <dbghelp.h>
 
+#include "port_paths.h"
 #include "port_settings.h"
 
 #define CRASH_LOG_LINES 256 /* a power of two */
@@ -534,7 +535,7 @@ __declspec(noinline) static void write_report(const char* title, const EXCEPTION
 }
 
 /* Opens crash-<date>-<time>.txt in the first candidate folder that works. The folder is created if it is missing (one level,
- * the parent is the executable's folder or %LOCALAPPDATA%\yugioh_fk, which is created too). Returns INVALID_HANDLE_VALUE
+ * the parent is the executable's folder or the per-user folder, which exist). Returns INVALID_HANDLE_VALUE
  * when none works; g_last_report holds the UTF-8 path of the file otherwise. */
 static HANDLE open_report_file(void)
 {
@@ -776,15 +777,29 @@ static void set_dirs(void)
                 g_dir_count++;
             }
         }
-        if (GetEnvironmentVariableW(L"LOCALAPPDATA", env, CRASH_PATH_CHARS) != 0 && env[0] != L'\0') {
+        {
+            /* the per-user folder of the game (port_paths.h: Aurora's folder, where the memory card is; SDL creates it), so that every
+             * per-user file is in one place (release blocker R7; until 2026-10-29 this was %LOCALAPPDATA%\yugioh_fk\crash) */
+            const char* user = port_paths_user_dir();
             wchar_t base[CRASH_PATH_CHARS];
 
-            lstrcpyW(base, env);
-            lstrcatW(base, L"\\yugioh_fk");
-            CreateDirectoryW(base, NULL); /* the crash folder itself is made when a report is written */
-            lstrcpyW(g_dir_w[g_dir_count], base);
-            lstrcatW(g_dir_w[g_dir_count], L"\\crash");
-            g_dir_count++;
+            if (user[0] != '\0' && MultiByteToWideChar(CP_UTF8, 0, user, -1, base, CRASH_PATH_CHARS - 8) != 0) {
+                size_t n = wcslen(base);
+
+                while (n > 0 && (base[n - 1] == L'\\' || base[n - 1] == L'/')) {
+                    base[--n] = L'\0';
+                }
+                lstrcpyW(g_dir_w[g_dir_count], base);
+                lstrcatW(g_dir_w[g_dir_count], L"\\crash");
+                g_dir_count++;
+            } else if (GetEnvironmentVariableW(L"LOCALAPPDATA", env, CRASH_PATH_CHARS) != 0 && env[0] != L'\0') {
+                lstrcpyW(base, env);
+                lstrcatW(base, L"\\yugioh_fk");
+                CreateDirectoryW(base, NULL); /* the crash folder itself is made when a report is written */
+                lstrcpyW(g_dir_w[g_dir_count], base);
+                lstrcatW(g_dir_w[g_dir_count], L"\\crash");
+                g_dir_count++;
+            }
         }
     }
     g_dir_utf8[0] = '\0';

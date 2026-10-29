@@ -67,6 +67,12 @@ const PortDebugRestartSwitch* port_debug_restart_switch(int index);
 void port_gx3d_trace_frames(int first, int last);
 void port_display_trace_hud_frames(int first, int last);
 
+/* Developer mode (release blocker R13): the settings menu's Developer tab and menu, and the developer-only hotkeys (the flight
+ * recorder's save key), exist only when the game was started with --developer (or the self test, which checks them). Off by default.
+ * A dev.* value in the settings file keeps its effect either way; only the controls are hidden. */
+int port_developer_mode(void);
+void port_developer_set_mode(int on);
+
 #ifdef __cplusplus
 }
 #endif

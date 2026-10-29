@@ -27,7 +27,8 @@ FIRST_FRAME = {"title": 400, "map": 8400, "battle": 1900}
 
 
 def base_cmd(a, ini):
-    return [a.exe, "--disc", a.disc, "--card-dir", a.card_dir, "--settings", str(ini), "--mute", "--log-every", "0"]
+    # --developer: the shots include the Developer tab, which is hidden without it (release blocker R13)
+    return [a.exe, "--disc", a.disc, "--card-dir", a.card_dir, "--settings", str(ini), "--mute", "--log-every", "0", "--developer"]
 
 
 def env_for(extra=None):

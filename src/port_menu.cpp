@@ -27,14 +27,18 @@
 #include <imgui.h>
 
 #include "../include/port_audio.h" /* not on this library's include path: port/include also holds the decomp's header shims */
+#include "port_card.h"
 #include "port_cheats.h"
 #include "port_debug_menu.h"
 #include "port_debug.h"
+#include "port_disc.h"
 #include "port_display.h"
+#include "port_dol_data.h"
 #include "port_fastfwd.h"
 #include "port_input.h"
 #include "port_menu_internal.hpp"
 #include "port_mods.h"
+#include "port_paths.h"
 #include "port_settings.h"
 
 extern "C" void AuroraGetRenderSize(uint32_t* width, uint32_t* height); /* dolphin/gx/GXAurora.h: the content framebuffer */
@@ -679,6 +683,109 @@ void draw_enhancements_tab()
 
 /* ---- Help / About ---------------------------------------------------------------------------------------------- */
 
+namespace {
+
+std::string g_change_msg; /* the last "Change disc..." result */
+bool g_change_ok;
+
+/* "Change disc..." and the whole-image check (port_disc.h, release blockers R2 and R3). */
+void draw_help_disc()
+{
+    PortDiscVerify v;
+    int changed = 0;
+
+    section("Game disc");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextWrapped("Disc image: %s", port_disc_path()[0] != '\0' ? port_disc_path() : "(none)");
+    ImGui::TextDisabled("Chosen by: %s", port_disc_source_name(port_disc_source()));
+    port_doldata_counts(&changed);
+    switch (port_doldata_source()) {
+    case PORT_DOL_RETAIL: ImGui::TextDisabled("Its main.dol: the retail one (USA, GYFEA4)"); break;
+    case PORT_DOL_CHANGED:
+        ImGui::TextDisabled("Its main.dol: edited (%d of %d tables changed from the retail game; every table passed its check)", changed,
+                            (int)PDT_COUNT);
+        break;
+    default: ImGui::TextDisabled("Its main.dol: not read"); break;
+    }
+    ImGui::BeginDisabled(port_disc_change_pending() != 0);
+    if (ImGui::Button("Change disc...")) {
+        port_disc_change_begin(aurora_get_window());
+    }
+    ImGui::EndDisabled();
+    tooltip("Choose another disc image (USA, GYFEA4). It is saved as disc.path and used from the next start; --disc and YUGIOH_DISC "
+            "still come first.");
+    port_disc_verify_status(&v);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(v.state == PORT_DISC_VERIFY_RUNNING || port_disc_path()[0] == '\0');
+    if (ImGui::Button("Verify disc")) {
+        port_disc_verify_begin(port_disc_path());
+    }
+    ImGui::EndDisabled();
+    tooltip("Reads the whole disc image (about 1.4 GB) in the background and compares it with the retail disc. Only a warning: the "
+            "game runs either way.");
+    if (!g_change_msg.empty()) {
+        if (g_change_ok) {
+            ImGui::TextColored(g_accent, "%s", g_change_msg.c_str());
+        } else {
+            ImGui::TextWrapped("%s", g_change_msg.c_str());
+        }
+    }
+    if (v.state == PORT_DISC_VERIFY_RUNNING) {
+        char overlay[64];
+        float f = v.total > 0 ? (float)((double)v.done / (double)v.total) : 0.0f;
+
+        snprintf(overlay, sizeof(overlay), "%.0f%%", f * 100.0f);
+        ImGui::ProgressBar(f, ImVec2(-1.0f, 0.0f), overlay);
+    } else if (v.state == PORT_DISC_VERIFY_MATCH) {
+        ImGui::TextColored(g_accent, "%s", v.msg);
+    } else if (v.state == PORT_DISC_VERIFY_DIFFERS || v.state == PORT_DISC_VERIFY_ERROR) {
+        ImGui::TextWrapped("%s", v.msg);
+    }
+    ImGui::PopTextWrapPos();
+}
+
+/* Where the game's own files are (port_paths.h, release blocker R7). */
+void draw_help_files()
+{
+    char card[1100];
+    const char* crash_dir = port_crash_report_dir();
+
+    section("Files");
+    ImGui::PushTextWrapPos(0.0f);
+    if (port_paths_portable()) {
+        ImGui::TextDisabled("Portable: the settings and mods are next to the game's executable.");
+    } else {
+        ImGui::TextDisabled("The game's folder cannot be written: the settings and mods are in your user folder.");
+    }
+    ImGui::TextWrapped("Settings file: %s", port_settings_path());
+    ImGui::TextWrapped("Mods folder: %s", port_mods_ui_dir());
+    if (port_card_slot_a_path(card, (int)sizeof(card))) {
+        ImGui::TextWrapped("Saves (memory card slot A): %s", card);
+    } else {
+        ImGui::TextWrapped("Saves (memory card): %s", port_card_directory()[0] != '\0' ? port_card_directory() : port_paths_user_dir());
+    }
+    if (crash_dir != nullptr && crash_dir[0] != '\0') {
+        ImGui::TextWrapped("If the game crashes, a report is written to: %s", crash_dir);
+    }
+    ImGui::PopTextWrapPos();
+}
+
+} // namespace
+
+/* Every frame: the answer of a "Change disc..." dialog (it arrives asynchronously, also from a --menu-script disc=change). */
+void help_disc_poll()
+{
+    char msg[1600];
+    int r = port_disc_change_poll(msg, sizeof(msg));
+
+    if (r != 0) {
+        g_change_msg = msg;
+        g_change_ok = r > 0;
+        printf("[menu] Change disc: %s\n", msg);
+        toast("%s", msg);
+    }
+}
+
 void draw_help_tab()
 {
     char key[64];
@@ -696,8 +803,10 @@ void draw_help_tab()
     }
     ImGui::BulletText("%s: show or hide this menu (rebind it in Controls)", key);
     ImGui::BulletText("Alt+Enter or F11: fullscreen");
-    ImGui::BulletText("%s: save the flight recorder's last seconds of frames to a folder (Developer tab; off by default, it keeps frames in memory)",
-                      port_settings_get_string("dev.flight_key"));
+    if (port_developer_mode()) {
+        ImGui::BulletText("%s: save the flight recorder's last seconds of frames to a folder (Developer tab; off by default, it keeps frames in memory)",
+                          port_settings_get_string("dev.flight_key"));
+    }
     ImGui::BulletText("Gamepad: hold Back (Select) for one second to show or hide this menu");
     ImGui::BulletText("The game keeps running behind the menu; its pad input is paused while the menu is open");
     ImGui::BulletText("Right-click a setting to reset it to its default");
@@ -709,15 +818,9 @@ void draw_help_tab()
                        "is adapted from the Super Smash Bros. Melee decompilation (doldecomp/melee); see CREDITS.md for the full "
                        "list.");
     ImGui::PopTextWrapPos();
-    ImGui::Spacing();
-    ImGui::TextDisabled("Settings file: %s", port_settings_path());
-    {
-        const char* crash_dir = port_crash_report_dir();
 
-        if (crash_dir != nullptr && crash_dir[0] != '\0') {
-            ImGui::TextDisabled("If the game crashes, a report is written to: %s", crash_dir);
-        }
-    }
+    draw_help_disc();
+    draw_help_files();
 }
 
 /* ---- panel and bar ---------------------------------------------------------------------------------------------- */
@@ -726,6 +829,10 @@ namespace {
 
 void open_tab(int tab)
 {
+    if (tab == TAB_DEVELOPER && !port_developer_mode()) {
+        printf("[menu] the Developer tab needs --developer\n");
+        return;
+    }
     g_shared.panel = true;
     g_shared.request_tab = tab;
     g_shared.tab = tab;
@@ -780,7 +887,7 @@ void draw_bar()
         if (ImGui::MenuItem("Open page")) open_tab(TAB_MODS);
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Developer")) {
+    if (port_developer_mode() && ImGui::BeginMenu("Developer")) { /* only with --developer (release blocker R13) */
         bool overlay = port_settings_get_int("dev.overlay") != 0;
 
         if (ImGui::MenuItem("Frame rate overlay", nullptr, overlay)) {
@@ -828,6 +935,10 @@ void draw_panel()
         if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
             for (int i = 0; i < TAB_COUNT; i++) {
                 ImGuiTabItemFlags flags = g_shared.request_tab == i ? ImGuiTabItemFlags_SetSelected : 0;
+
+                if (i == TAB_DEVELOPER && !port_developer_mode()) {
+                    continue; /* only with --developer (release blocker R13) */
+                }
 
                 if (ImGui::BeginTabItem(kTabNames[i], nullptr, flags)) {
                     g_shared.tab = i;
@@ -1054,7 +1165,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC };
 
 struct ScriptItem {
     int frame;
@@ -1144,6 +1255,13 @@ void run_script(int frame)
         case OP_SHOT: dev_request_screenshot(); break;
         case OP_SCROLL: g_shared.request_scroll = (float)it.a; break;
         case OP_DEBUGMENU: port_debug_menu_request((PortDebugMenuRequest)it.a); break;
+        case OP_DISC: /* the Help tab's buttons */
+            if (it.a == 0) {
+                port_disc_change_begin(aurora_get_window());
+            } else {
+                port_disc_verify_begin(port_disc_path());
+            }
+            break;
         case OP_CHEAT: {
             char err[200] = "";
 
@@ -1309,6 +1427,17 @@ int port_menu_set_script(const char* text, char* err, int errlen)
                 snprintf(err, (size_t)errlen, "menu script: debugmenu=open|leave|raw|rawleave, not '%s'", arg);
                 return -1;
             }
+        } else if (strcmp(op, "disc") == 0) {
+            /* disc=change | disc=verify: the Help tab's "Change disc..." and "Verify disc" (the dialog's answer from PORT_DISC_DIALOG) */
+            it.op = OP_DISC;
+            if (strcmp(arg, "change") == 0) {
+                it.a = 0;
+            } else if (strcmp(arg, "verify") == 0) {
+                it.a = 1;
+            } else {
+                snprintf(err, (size_t)errlen, "menu script: disc=change|verify, not '%s'", arg);
+                return -1;
+            }
         } else if (strcmp(op, "cheat") == 0) {
             /* The cheats' own op text is "name" or "name:arg:arg": the item separator is a comma and the first colon already split off the frame, so
              * the rest (colons included) is in `arg` up to the first '=' (there is none in a cheat op). */
@@ -1423,6 +1552,7 @@ extern "C" void port_menu_frame_draw(int game_frame)
     g_shared.game_frame = game_frame;
     sync_scale();
     run_script(game_frame);
+    help_disc_poll();
     {
         uint64_t t = now_ns();
         double dt = g_last_frame_ns != 0 ? (double)(t - g_last_frame_ns) * 1e-9 : 0.0;

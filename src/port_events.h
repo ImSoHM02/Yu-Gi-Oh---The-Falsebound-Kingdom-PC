@@ -69,6 +69,9 @@ void port_events_init(void);
 /* Back to the disc's block (the start-up one). */
 void port_events_reset(void);
 
+/* Reads the start-up block again from the disc image now open (the start-up's disc picker, port_disc.c, after a refused image). */
+void port_events_reload(void);
+
 /* Where the start-up block came from, and its script count. */
 PortEventsSource port_events_source(void);
 int port_events_disc_scripts(void);

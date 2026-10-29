@@ -7,7 +7,7 @@ extern "C" {
 
 /* Installs the crash reporter (Windows; no-op elsewhere): an unhandled-exception filter, abort(), CRT invalid parameters and /GS failures
  * write a report (exception, stack as module+offset and with symbols, game frame, settings, last log lines) to stderr and to
- * crash/crash-<date>-<time>.txt next to the executable (%LOCALAPPDATA%\yugioh_fk\crash when that folder cannot be written; PORT_CRASH_DIR
+ * crash/crash-<date>-<time>.txt next to the executable (crash\ in the per-user folder, port_paths.h, when that one cannot be written; PORT_CRASH_DIR
  * overrides). Also turns off the Windows Error Reporting dialog for the process. port/docs/crash-reports.md. */
 void port_install_crash_handler(void);
 

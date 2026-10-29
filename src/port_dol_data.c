@@ -89,30 +89,69 @@ static void sha1_block(uint32_t h[5], const uint8_t* p)
     h[4] += e;
 }
 
-void port_sha1_hex(const uint8_t* data, size_t n, char out[41])
+void port_sha1_init(PortSha1* c)
 {
-    uint32_t h[5] = { 0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u };
-    uint8_t tail[128];
-    size_t full = n & ~(size_t)63, rest = n - full, tn, i;
-    uint64_t bits = (uint64_t)n * 8u;
+    static const uint32_t k_h[5] = { 0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u };
 
-    for (i = 0; i < full; i += 64) {
-        sha1_block(h, data + i);
+    memcpy(c->h, k_h, sizeof(k_h));
+    c->total = 0;
+    c->used = 0;
+}
+
+void port_sha1_update(PortSha1* c, const uint8_t* data, size_t n)
+{
+    c->total += n;
+    if (c->used > 0) {
+        size_t take = 64 - c->used < n ? 64 - c->used : n;
+
+        memcpy(c->buf + c->used, data, take);
+        c->used += take;
+        data += take;
+        n -= take;
+        if (c->used < 64) {
+            return;
+        }
+        sha1_block(c->h, c->buf);
+        c->used = 0;
     }
+    while (n >= 64) {
+        sha1_block(c->h, data);
+        data += 64;
+        n -= 64;
+    }
+    memcpy(c->buf, data, n);
+    c->used = n;
+}
+
+void port_sha1_final(PortSha1* c, char out[41])
+{
+    uint8_t tail[128];
+    uint64_t bits = c->total * 8u;
+    size_t tn, i;
+
     memset(tail, 0, sizeof(tail));
-    memcpy(tail, data + full, rest);
-    tail[rest] = 0x80;
-    tn = rest + 1 + 8 <= 64 ? 64 : 128;
+    memcpy(tail, c->buf, c->used);
+    tail[c->used] = 0x80;
+    tn = c->used + 1 + 8 <= 64 ? 64 : 128;
     for (i = 0; i < 8; i++) {
         tail[tn - 1 - i] = (uint8_t)(bits >> (8 * i));
     }
     for (i = 0; i < tn; i += 64) {
-        sha1_block(h, tail + i);
+        sha1_block(c->h, tail + i);
     }
     for (i = 0; i < 20; i++) {
-        snprintf(out + i * 2, 3, "%02x", (unsigned)(uint8_t)(h[i / 4] >> (24 - 8 * (i % 4))));
+        snprintf(out + i * 2, 3, "%02x", (unsigned)(uint8_t)(c->h[i / 4] >> (24 - 8 * (i % 4))));
     }
     out[40] = '\0';
+}
+
+void port_sha1_hex(const uint8_t* data, size_t n, char out[41])
+{
+    PortSha1 c;
+
+    port_sha1_init(&c);
+    port_sha1_update(&c, data, n);
+    port_sha1_final(&c, out);
 }
 
 /* ---- reading the DOL ----------------------------------------------------------------------------------------------------------- */

@@ -1,0 +1,112 @@
+# The game disc and the port's own folders (2026-10-29)
+
+Release blockers R2 (picking the disc), R3 (the disc check), R7 (settings and mods when the executable's folder is read-only) and R13
+(the Developer tab behind a flag) of `release-checklist.md`. Code: `port/src/port_disc.c/.h`, `port/src/port_paths.c/.h`,
+`pc_main.c`, the Help tab in `port_menu.cpp`; self test `port_selftest_startup.c`.
+
+## Which disc image
+
+The first of these that names an image is used:
+
+1. `--disc <image>` on the command line;
+2. the environment variable `YUGIOH_DISC`;
+3. the setting `disc.path` in `yugioh_fk.ini`;
+4. a file dialog (SDL's `SDL_ShowOpenFileDialog`; asynchronous, so start-up pumps events until it answers). Its filter lists the
+   formats the disc reader opens (Aurora's DVD layer is nod: ISO/GCM, RVZ, WIA, WBFS, CISO, GCZ, NFS, TGC) and "All files".
+
+What happens when the image cannot be used:
+
+| Source | The image does not open or fails a check |
+|---|---|
+| `--disc`, `YUGIOH_DISC` | the message on stderr (and in a message box when stderr goes nowhere, `port_console_present()`), exit status 1: scripts rely on it |
+| `disc.path` | the message, then the dialog (the file no longer exists, or no longer passes) |
+| the dialog | the reason, then the dialog again; **Cancel** ends the program cleanly (status 0) |
+| nothing at all | the dialog |
+
+A pick that passes every check is written to `disc.path` at once (the settings file is saved). Scripted runs never open a dialog:
+`--selftest`, `--frames`, `--seconds`, `--input-script`, `--autoplay` or `PORT_NO_DIALOG=1` turn a missing or bad `disc.path` into the
+message and status 1, as for `--disc`. `--dump-data` and `--verify-disc` follow the same order without the dialog.
+
+The Help tab ("Game disc") shows the image in use, where it came from (command line, environment, setting, picked at this start), and
+whether its `main.dol` is the retail one or edited (the readout of `dol-data.md`). **Change disc...** opens the dialog without stopping
+the game, checks the header of the pick, writes `disc.path` and says that the change applies at the next start (`--disc` and
+`YUGIOH_DISC` still come first then); its game data is checked at that start.
+
+## The checks
+
+Every image, whatever its source, goes through `port_disc_open`:
+
+1. it opens as a disc image (nod; a missing file and a file that is no disc image get their own message);
+2. **the header**: game id `GYFE` and maker `A4` (the six bytes at the start of the disc). Anything else is refused and named:
+   "This disc is GYFPA4, the European version; only the USA version (GYFEA4) is supported.", "... the Japanese version ...", "This disc
+   is GALE01 ("Super Smash Bros Melee"), not Yu-Gi-Oh! The Falsebound Kingdom; ...";
+3. Aurora's DVD layer opens it;
+4. **the game data**: its `main.dol` is decoded and checked table by table (`port_doldata_start_check`, `dol-data.md`). A `main.dol`
+   that is not the retail one but whose tables pass runs: toolkit-edited discs are supported (the readout says "edited").
+
+After a refusal the game data and the cut-scenes are read again for the next image (`port_doldata_reinit`, `port_events_reload`), so a
+refused image leaves nothing behind.
+
+## The whole-image check (a warning, never a refusal)
+
+**Verify disc** on the Help tab hashes the whole decoded disc in a background thread (a progress bar; about 1.4 GB) and compares it with
+the retail disc; `yugioh_fk --verify-disc [--disc <image>]` does the same, prints the result and exits: status 0 when it matches, 3 when
+it differs, 1 when the image cannot be read to the end. The hash is over the decoded disc (nod's disc stream), so an RVZ and an ISO of
+the same disc agree.
+
+The reference is redump.org's USA entry, "Yu-Gi-Oh! The Falsebound Kingdom" (disc 7562, serial DL-DOL-GYFE-USA, internal serial
+GYFEA4; looked up 2026-10-29): 1,459,978,240 bytes, CRC-32 `8f1e8dca`, MD5 `343dd929ea574503b558c0ac0c1c3886`, **SHA-1
+`809a89a8484e898f999e26d3927b5ad816b98cbb`** (`PORT_DISC_RETAIL_SHA1`). The European entry (disc 4969, GYFP) is
+`354c4d3655a3695c95dc564cadb856bcaf45218d`.
+
+**The owner's own image does not match.** `game/Yu-Gi-Oh! - The Forbidden Kingdom.iso` in the main checkout has the right size and
+header (GYFEA4) and the retail `main.dol` (`1fad2150...`), but SHA-1 `4668698865061072a1d2dabf43ae04d2ad3b6ff1` (CRC-32 `37da5157`,
+MD5 `ef771dffb846bec4ec945dcfa6796bf4`). 833 of its 1,393 MiB are all zeros; a GameCube disc's unused areas hold pseudo-random filler,
+so this image looks like a dump whose filler was removed (scrubbed, or rebuilt from a format that drops it). That is an observation, not
+a proof; the game data and every file the game reads are the retail ones. This is why the check only warns: such images are common and
+play the same.
+
+## Where the port's own files go (R7)
+
+Chosen once at start (`port_paths.c`):
+
+| Mode | When | `yugioh_fk.ini` and `mods/` |
+|---|---|---|
+| portable | the executable's folder can be written (a probe file that is removed again), or it already holds `yugioh_fk.ini` | next to `yugioh_fk.exe` (as before) |
+| per-user | otherwise (an install in a read-only folder such as Program Files) | the per-user folder |
+
+**The per-user folder** is Aurora's: `SDL_GetPrefPath(NULL, "Yu-Gi-Oh! The Falsebound Kingdom")`, on Windows
+`%APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\`. The memory card has always been there (`USA\Card A`, Aurora's default user path), with
+Aurora's controller mappings, `imgui.ini` and shader caches. Crash reports used to fall back to a second place,
+`%LOCALAPPDATA%\yugioh_fk\crash`; since 2026-10-29 they fall back to `crash\` in the per-user folder, so that every per-user file of
+the game is in one folder, the one that already holds the saves (the saves did not move: existing saves are found as before).
+
+Overrides, as before: `--settings` / `PORT_SETTINGS` (the settings file), `mods.dir` / `--mods-dir` / `PORT_MODS_DIR`, `card.dir` /
+`--card-dir` / `PORT_CARD_DIR` (the memory card and Aurora's other per-user files), `PORT_CRASH_DIR`. The settings file is opened with
+its UTF-8 path (`port_fopen_utf8`), so a user folder outside the ANSI code page works.
+
+The Help tab ("Files") lists the mode, the settings file, the mods folder, the saves (memory card slot A) and the crash folder.
+
+## The Developer tab (R13)
+
+Without `--developer` the settings menu has no Developer tab and the menu bar no Developer menu, `--menu-script tab=developer` does
+nothing (it logs "the Developer tab needs --developer"), and the developer hotkeys do nothing (the flight recorder's save key, F10).
+A `dev.*` value already in the settings file keeps its effect (the frame-rate overlay, the flight recorder recording, the debug-menu
+boot); only the controls are hidden. The Cheats tab, the `PORT_*` test hooks, `--autoplay`, the effect gallery and the `--menu-script`
+ops (`shot`, `debugmenu=`) are unchanged. `--selftest` turns developer mode on (it checks the Developer tab); `menu_checks.py` passes
+`--developer`.
+
+## Test hooks
+
+* `PORT_DISC_DIALOG="<path>|<path>|cancel"`: answers the start-up dialog and **Change disc...** in turn without opening a dialog
+  (after the last answer: cancel). Message boxes are never shown while it is set; their text goes to stderr with
+  "(message box not shown: test run)".
+* `PORT_NO_MESSAGE_BOX=1`: the start-up message boxes' text goes to stderr only.
+* `PORT_NO_DIALOG=1`: never open the dialog.
+* `--menu-script disc=change` and `disc=verify`: the Help tab's two buttons.
+
+## Not verified
+
+* The dialog and the message boxes on screen (every test run answered them through the hooks; owner checks C9 and C10 in
+  `release-checklist.md`), and what the window shows behind the dialog at start (Aurora has not drawn a frame yet).
+* Linux and macOS: `SDL_ShowOpenFileDialog` needs a portal or zenity there; the code is SDL-only but was built on Windows only.
