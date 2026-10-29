@@ -47,6 +47,8 @@
 #include <game/event.h>
 #include <game/hub.h>
 #include <sysdolphin/baselib/controller.h>
+#include <sysdolphin/baselib/random.h>
+#include <dolphin/vi.h>
 
 #include "port_cheats.h"
 #include "port_fastfwd.h"
@@ -136,6 +138,9 @@ static void state_line(char* buf, size_t size, int frame)
         (int)g_sys.fade_level, (int)g_sys.started, movie_get_cur_frame());
     put(&p, end, " story=%d mission=%d gold=%u gd=%08x", (int)g_game.story, (int)g_game.mission, (unsigned)g_game.gold,
         game_data_crc());
+    /* the outcome random generator's state (HSD_Rand's seed, the word at 0x802849B8 on the console) and the virtual retrace count: the
+     * generator steps once per retrace and once per draw, so two lines tell how many values the frame drew (tools/rng_predict.py) */
+    put(&p, end, " rng=%08x,%u", (unsigned)*HSD_RandSeedPtr, (unsigned)VIGetRetraceCount());
     /* the cheats (cheats.md), only once they have been switched on: enabled, invincible, one-hit, hit point losses undone, first-hit defeats,
      * actions; and hold-to-fast-forward while it is on: the ticks per group */
     {
@@ -296,6 +301,7 @@ static void state_line(char* buf, size_t size, int frame)
 
         put(&p, end, " map=%d,%d day=%d,%d,%d,%d left=%d mflags=%x,%x,%x", (int)m->mode, (int)m->phase, (int)m->day, (int)m->hour, (int)m->minute,
             (int)m->second, (int)m->time_left, (unsigned)m->flags, (unsigned)m->flags2, (unsigned)m->cannon_flags);
+        put(&p, end, " mgold=%d", (int)m->gold); /* the scene's own gold counter (GameData's gold is written from it when the map ends) */
         put(&p, end, " hover=%d.%d.%d sel=%d,%d,%d ptr=%.1f,%.1f dest=%.1f,%.1f menu=%d,%d,%d selq=%d,%d,%d", (int)m->hover_side, (int)m->hover_unit,
             (int)m->hover_count, (int)m->sel_player, (int)m->sel_enemy, (int)m->sel_node, m->pointer.pos.x, m->pointer.pos.z, m->pointer.dest.x,
             m->pointer.dest.z, (int)m->menu_base, (int)m->menu_slot, (int)m->menu_kind, (int)m->sel_count, (int)m->sel_side, (int)m->sel_unit);

@@ -130,7 +130,7 @@ controller -> game, any number of:   SHOT <path>   screenshot of the frame that 
                                      and exactly one line that ends the frame:   PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
 ```
 
-Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen.
+Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen. Since 2026-10-30 (lane GLITCH1) it also has `rng=<state>,<retraces>` (the outcome generator `HSD_Rand`'s state through `HSD_RandSeedPtr`, the word at 0x802849B8 on the console, and `VIGetRetraceCount()`: two lines give the values a frame drew, for `tools/rng_predict.py` and `docs/speedrun-notes.md`) and, in the map scene, `mgold=` (the scene's own gold counter, which reaches `GameData` only when the map ends).
 
 The state line has numbers only: `f` frame, `scene` (`g_sys.cur_scene`, -2 = a change in progress), `stack`, `fade`, `mv` movie frame, `story`, `mission`, `gold`,
 `gd` (CRC-32 of the part of `GameData` that a save holds, so that a load can be compared), `pad=buttons,trigger edges,e<err>,c<connected>,q<queue>`
