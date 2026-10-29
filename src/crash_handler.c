@@ -1,5 +1,5 @@
 /*
- * Crash reporter for the PC build (Windows only; a no-op elsewhere).
+ * Crash reporter for the PC build (Windows; crash_handler_posix.c is the Linux one, a no-op elsewhere).
  *
  * The decomp is being run on a host for the first time, so early failures are mostly wild pointers in game
  * code. An unhandled exception, abort(), a CRT invalid-parameter call or a failed stack cookie writes a report: the
@@ -1154,7 +1154,7 @@ int port_stack_addresses(void** out, int max)
     return n;
 }
 
-#else
+#elif !defined(__linux__) /* Linux: crash_handler_posix.c */
 
 void port_install_crash_handler(void) {}
 void port_print_stack(void) {}

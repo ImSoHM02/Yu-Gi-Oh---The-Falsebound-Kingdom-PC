@@ -32,6 +32,7 @@
 #include <strings.h>
 #define _stricmp strcasecmp
 #define _strnicmp strncasecmp
+#define strtok_s strtok_r /* the MSVC strtok_s has strtok_r's arguments */
 #endif
 
 /*
