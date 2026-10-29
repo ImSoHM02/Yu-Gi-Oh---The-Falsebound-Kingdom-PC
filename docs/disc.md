@@ -135,9 +135,16 @@ broken.
 | with `--developer` | the tab and the menu, F10 saves 90 frames |
 | copy of the game folder with `icacls /deny <user>:(WD,AD)` | per-user mode: `yugioh_fk.ini` written to `PORT_USER_DIR`, `[mods] no mods in <user folder>/mods`, `PORT_CRASH_TEST=av` report in `<user folder>/crash` |
 | the same with a `yugioh_fk.ini` in it | portable: the ini next to the exe used and rewritten (the file itself stays writable) |
-| self test, 4:3 | 1,693 PASS, 0 failures (1,663 before; 30 new in `port_selftest_startup.c`) |
+| `--start-mission y02` (fix of 2026-10-29: the request is checked after the accepted disc's tables are read; see below) | the mission is built, the world map of mission 2 at frame 2390; `y23`: status 2, "'y23' is not a mission (y01..y22, s01..s21, j01..j10, ...)"; `PORT_START_MISSION=y23`: the same with its prefix; `PORT_START_MISSION=s03` with the disc from the dialog after a refused pick: built |
+| self test, 4:3 | 1,693 PASS, 0 failures (1,663 before; 30 new in `port_selftest_startup.c`); 1,698 after the `--start-mission` fix (5 more) |
 | self test, `--window 1280x720 --aspect wide`, the disc from the dialog hook after a refused broken-table pick | 1,695 PASS, 0 failures (the table checks pass after the refused image) |
 | `playability_flows.py win` | mission 1 won, mission 2's map: 0 failed |
+
+**`--start-mission` and the disc's mission counts.** Since R1 the mission counts (`mission_counts`, 22, 21, 10) come from the disc and
+reach the game's table in `port_data_tables_init` (`port_mods_init`). `pc_main.c` used to check `--start-mission` and
+`PORT_START_MISSION` while reading the command line, before any disc was open, so every mission was refused ("'y02' is not a mission
+(y01..y00, ...)"). The request is now kept as text and checked right after `port_mods_init`, whichever source named the disc and after
+any refused image; the messages and status 2 are unchanged (the program then shuts down what it started).
 
 ## Not verified
 

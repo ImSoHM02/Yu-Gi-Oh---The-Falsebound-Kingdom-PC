@@ -14,6 +14,7 @@
 
 #include "port_debug.h"
 #include "port_disc.h"
+#include "port_mission_select.h"
 #include "port_paths.h"
 #include "port_settings.h"
 
@@ -161,6 +162,26 @@ static void test_folders(void)
     check(port_paths_exe_dir()[0] != '\0', "folders: the executable's folder is known");
 }
 
+/* --start-mission is checked against the disc's mission counts, so pc_main.c checks it only after the accepted disc's tables are in the
+ * game's tables (it used to be checked while parsing the command line, when the counts were still 0, and refused every mission). */
+static void test_start_mission(void)
+{
+    char err[200] = "";
+    int was_pending = port_ms_pending();
+
+    check(port_ms_mission_count(0) == 22 && port_ms_mission_count(1) == 21 && port_ms_mission_count(2) == 10,
+          "start mission: the mission counts are the disc's once its tables are read (22, 21, 10)");
+    check(port_ms_request_text("y02", err, sizeof(err)) && port_ms_pending(), "start mission: y02 is accepted after the tables load");
+    port_ms_cancel();
+    check(port_ms_request_text("j10", err, sizeof(err)) && port_ms_pending(), "start mission: j10, the last of Joey's story, is accepted");
+    port_ms_cancel();
+    err[0] = '\0';
+    check(!port_ms_request_text("y23", err, sizeof(err)) && strstr(err, "'y23' is not a mission (y01..y22, s01..s21, j01..j10") != NULL,
+          "start mission: an unknown id (y23) is refused with the counts in the message");
+    printf("[selftest]   %s\n", err);
+    check(!port_ms_pending() && !was_pending, "start mission: nothing is left queued");
+}
+
 static void test_developer(void)
 {
     int was = port_developer_mode();
@@ -179,6 +200,7 @@ int port_selftest_startup(void)
     test_verify_text();
     test_change();
     test_folders();
+    test_start_mission();
     test_developer();
     return failures;
 }

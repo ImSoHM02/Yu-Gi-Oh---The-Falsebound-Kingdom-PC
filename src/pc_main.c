@@ -80,6 +80,7 @@
 #include "port_debug_menu.h"
 #include "port_autoplay.h"
 #include "port_card.h"
+#include "port_data_tables.h"
 #include "port_disc.h"
 #include "effect_modules.h"
 #include "port_display.h"
@@ -225,6 +226,8 @@ int main(int argc, char* argv[])
     PortRunOptions opt = { 0 };
     const char* disc_cli = NULL;
     const char* disc_env = getenv("YUGIOH_DISC");
+    const char* start_mission_env = NULL;
+    const char* start_mission_cli = NULL;
     const char* window_pos = getenv("PORT_WINDOW_POS");
     const char* input_script = NULL;
     const char* audio_wav = NULL;
@@ -271,15 +274,10 @@ int main(int argc, char* argv[])
            port_paths_portable() ? "portable (next to the executable)" : "the executable's folder cannot be written: per-user folder",
            port_settings_path(), port_paths_user_dir(), port_crash_report_dir());
     {
-        const char* start_env = getenv("PORT_START_MISSION"); /* the same as --start-mission */
+        const char* start_env = getenv("PORT_START_MISSION"); /* the same as --start-mission; checked once the disc's tables are read */
 
         if (start_env != NULL && start_env[0] != '\0') {
-            char err[200];
-
-            if (!port_ms_request_text(start_env, err, sizeof(err))) {
-                fprintf(stderr, "PORT_START_MISSION: %s\n", err);
-                return 2;
-            }
+            start_mission_env = start_env;
         }
     }
     {
@@ -383,12 +381,7 @@ int main(int argc, char* argv[])
                 return 2;
             }
         } else if (strcmp(argv[i], "--start-mission") == 0 && i + 1 < argc) {
-            char err[200];
-
-            if (!port_ms_request_text(argv[++i], err, sizeof(err))) {
-                fprintf(stderr, "%s\n", err);
-                return 2;
-            }
+            start_mission_cli = argv[++i]; /* checked once the disc's tables are read (the mission counts come from the disc) */
         } else if (strcmp(argv[i], "--no-mods") == 0) {
             set_cli("mods.enabled", "false");
         } else if (strcmp(argv[i], "--no-mouse") == 0) {
@@ -518,6 +511,30 @@ int main(int argc, char* argv[])
     }
     port_crash_set_phase("running the game: mods, OSInit, game_init, then the frame loop (the game frame says how far it got)");
     port_mods_init(opt.selftest); /* the overlay callbacks, and the mods folder unless this is the self test */
+    /* --start-mission / PORT_START_MISSION: the mission counts are the disc's (R1, port/docs/dol-data.md), so the request is checked only
+     * now that the accepted disc's tables are in the game's tables (port_mods_init -> port_data_tables_init), whichever source named the
+     * disc and after any refused image. The environment's first, then the flag's (the flag wins), as before; the same messages and status 2. */
+    {
+        const char* specs[2] = { start_mission_env, start_mission_cli };
+        int k;
+
+        port_data_tables_init(); /* a no-op after port_mods_init */
+        for (k = 0; k < 2; k++) {
+            char err[200];
+
+            if (specs[k] != NULL && !port_ms_request_text(specs[k], err, sizeof(err))) {
+                fprintf(stderr, "%s%s\n", k == 0 ? "PORT_START_MISSION: " : "", err);
+                port_crash_set_phase("shutting down after a --start-mission request that names no mission");
+                port_mods_shutdown();
+                aurora_dvd_close();
+                port_flight_shutdown();
+                port_mouse_shutdown();
+                port_menu_shutdown();
+                aurora_shutdown();
+                return 2;
+            }
+        }
+    }
     /* On the console the boot ROM has set up the arena before main(); Aurora does it in OSInit. */
     OSInit();
 
