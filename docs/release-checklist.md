@@ -12,10 +12,12 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 16 |
-| open | 22 |
-| owner | 18 |
-| console | 4 |
+| done | 26 |
+| open | 15 |
+| owner | 17 |
+| console | 3 |
+
+Rows with two statuses (R1, R3: open and owner) are counted under the first. The H rows (the owner's hands) count as owner.
 
 **Release blockers** (a public release cannot happen before these): R1 game data compiled into the exe, R2 no way to pick the disc
 without a command line, R3 no disc check, R4 no third-party notices, R5 no project licence, R6 no release folder definition, R7 settings
@@ -52,8 +54,8 @@ and mods only next to the exe, R8 Aurora not pinned. All are in "Distribution" b
 | F6 | Mouse | done, **experimental, off by default** | `mouse.md` stages 1-3 | a real mouse by a person (owner, H1, `mouse.md` "What a person should check"); not done: drag and drop in the card menu, hover feedback, the battle's skill list by click |
 | F7 | Mods: loose files and archive records, data tables and text, event scripts, new monsters (ids 0xBB-0xFE), effect skins | done | `mods.md` stages 1, 2, 3, 3b | a person using the Mods tab (owner, H3); shops are not data-moddable; new monsters cannot have their own sounds or new effects (effects are code) |
 | F8 | In-game settings menu (F1, Dear ImGui) | done | `settings-menu.md` | real mouse in the menu, real gamepad, Alt+Enter with the menu open (owner, H1/H2) |
-| F9 | Effects: all 233 modules run their decompiled C (the generator reports "233 complete modules, 0 not", 2026-10-29) | done | `<scratch>/review` configure log; `effects.md` | the beginning of `effects.md` and its "What is not verified" still describe 104 or 111 C modules and stubs (doc update, open) |
-| F10 | Audio (sound driver on the main thread, mixer, THP movie sound) | done | `audio.md`, `sound-host.md` | no listening test by a person (owner, H4); the `0x8nbb` loops, timed sequences, fades, pause and resume not exercised; `sound-host.md` "Not verified / next" still says the battle is silent (doc update, open) |
+| F9 | Effects: all 233 modules run their decompiled C (the generator reports "233 complete modules, 0 not", 2026-10-29) | done | `<scratch>/review` configure log; `effects.md` | none for a release (`effects.md` carried dated module counts: U1) |
+| F10 | Audio (sound driver on the main thread, mixer, THP movie sound) | done | `audio.md`, `sound-host.md` | no listening test by a person (owner, H4); the `0x8nbb` loops, timed sequences, fades, pause and resume not exercised; `sound-host.md` carried a dated "the battle is silent" (U2) |
 | F11 | Cheats (Cheats tab, master switch off by default), mission select, story unlocks | done | `cheats.md`, `mission-select.md` | none for a release |
 | F12 | Crash reports | done | `crash-reports.md` | see R11 |
 
@@ -99,18 +101,19 @@ where the entry says so (wide, 4x, MSAA 8x, 144 fps).
 
 | # | Scene | Status | Evidence | Next |
 |---|---|---|---|---|
-| D1 | Title screen (models, logo, lighting) | done | 2026-10-08 (`lighting.md` "Results") and 2026-10-29 (below): the same picture; only the PUSH START pulse and the logo animation phase differ | none |
-| D2 | Battle arenas of the title's battle demo: arena 5 by day and dusk, arena 2 (beach) and arena 1 by day (earlier, `lighting.md`, `effects.md` "Console comparison"); arena 6 by night (castle rooftop) on 2026-10-29 (below) | done for those | below | the other arenas and times of day by the same recipe (`mkpatch.py --arena --tod`), when wanted |
+| D1 | Title screen (models, logo, lighting) | done | 2026-10-08 (`lighting.md` "Results") and 2026-10-29 ("Checks run for this list"): the same picture; only the PUSH START pulse and the edges of the animated models differ | none |
+| D2 | Battle arenas of the title's battle demo: arena 5 by day and dusk, arena 2 (beach) and arena 1 by day (earlier, `lighting.md`, `effects.md` "Console comparison"); arena 6 by night, the castle rooftop (2026-10-29, "Checks run for this list": the same picture, the first night arena compared) | done for those | `<scratch>/review/files/rr1/sheet_battle_s1.png` | the other arenas and times of day by the same recipe (`build/cw/worker_tools/rr1/README.txt`), when wanted |
 | D3 | The map scene of mission 1 at its start | console | not compared: Dolphin cannot be given input here (`lighting.md` "Comparison with Dolphin": no `SendInput`, a hand-made `.dtm` crashed), and the map needs NEW GAME and the story's dialogues | a console-side input source: a correct Dolphin `.dtm`, or an `[OnFrame]` code cave that writes the pad status from a schedule in a function that has not run before the patch is applied (the effect-start recipe's lesson); or the owner looks at both |
 | D4 | The first battle of mission 1 (its arena, the HUD) | console | same as D3: needs the story's input on Dolphin. The arenas themselves are compared through the demo (D2) | as D3 |
+| D5 | Shadow edges: in the night castle pair with the same camera (PC frame 2735, Dolphin dump 2844) the monsters' floor shadows differ at their edges by a few pixels (an offset or a different softness); the shadow areas themselves agree | open (low) | `<scratch>/review/files/rr1/crop_shadow.png` (PC, Dolphin, difference x6); frames in `<scratch>/work/rr1/pc/s15/frame_02735.png`, `<scratch>/work/rr1/dol/a6n_s1/f002844.png` | compare the shadow map pass (bias, texel snap, filter) on a still frame; the monsters' animation phase also differs a little, so a still scene (the debug PREVIEW) is the cleaner test |
 
 ## Documentation out of date (found while sweeping)
 
 | # | Doc | What | Status |
 |---|---|---|---|
-| U1 | `effects.md` | the opening and "What is not verified" describe 104/111 C modules and "129 modules still run as the stub"; all 233 run C now | open |
-| U2 | `sound-host.md` "Not verified / next" | says the battle's hit sounds do not play because the effect modules are stubs | open |
-| U3 | `lighting.md` "Not verified", `audio.md` "The battle's own sounds" | "the effect modules are stubs", "attacks whose module is not complete yet are still silent" | open |
+| U1 | `effects.md` | the opening and "What is not verified" describe 104/111 C modules and "129 modules still run as the stub"; all 233 run C now | done (a dated note at the top, 2026-10-29) |
+| U2 | `sound-host.md` "Not verified / next" | says the battle's hit sounds do not play because the effect modules are stubs | done (dated note) |
+| U3 | `lighting.md` "Not verified", `audio.md` "The battle's own sounds" | "the effect modules are stubs", "attacks whose module is not complete yet are still silent" | done (dated notes; `lighting.md` also records the night arena comparison) |
 | U4 | `playability.md` "Open issues and not verified" | said S20, S21, Seto's ending and story 3 were not played | done (corrected with this list) |
 
 ## Owner's hands, eyes and ears (everything a script cannot do)
@@ -129,9 +132,27 @@ where the entry says so (wide, 4x, MSAA 8x, 144 fps).
 Review build `<scratch>/review` (RelWithDebInfo, this branch). Every run windowed on monitor 2, muted, scratch card folders under
 `<scratch>/work/rr1` (game content stays there, outside the repository).
 
-* `--selftest`, 640x480 4:3 window: `[selftest] 0 failure(s)`, 1,653 PASS lines (the HUD projection checks need a wide window: skipped).
-  Again in a 1280x720 wide window: 1,655 PASS, `0 failure(s)`. (The table-value comparison is skipped without `PORT_SELFTEST_DOL`.)
+* `--selftest`, default 4:3 window: `[selftest] 0 failure(s)`, 1,653 PASS lines (the HUD projection checks need a wide window: skipped).
+  Again with `--window 1280x720 --aspect wide`: 1,655 PASS, `[selftest] 0 failure(s)`. The table-value comparison is skipped without
+  `PORT_SELFTEST_DOL` (the merged build's 1,659 includes it). Logs: `<scratch>/work/rr1/selftest.log`, `selftest_wide.log`.
 * `playability_flows.py win`: `[check] PASS: mission 1 won: the Team Make Up menu of mission 2 (mission = 1, gold 2873)`,
-  `[check] PASS: mission 2 map: 6 bases, 1,1,0,1,1,1`, `0 check(s) failed`.
-* First run with no settings file (R12).
-* Dolphin against PC (D1, D2): in progress.
+  `[check] PASS: mission 2 map: 6 bases, 1,1,0,1,1,1`, `0 check(s) failed` (`<scratch>/work/rr1/win.log`).
+* First run with no settings file (R12, `<scratch>/work/rr1/firstrun/`).
+* **Dolphin against PC** (D1, D2). PC: the review build, `PORT_SEED=15` (the demo picks mission 2, arena 6 castle rooftop, night),
+  640x480 4:3, 30 fps, MSAA off, 32 shots from game frame 1400 to 2900. Dolphin 2609 through the guarded launcher with the demo steered
+  to the same mission, arena, time of day and army slot 1 (`mkpatch.py --mission 2 --slot 1 --arena 6 --tod 2`), raw 640x480 frame
+  dumps, every third kept; two runs (slot 0 first: other enemy monsters), no window on monitor 1, no guard move. Each PC shot is paired
+  with the Dolphin dump that differs least (`build/cw/worker_tools/rr1/align.py`); both sides play the opening movie, so the title
+  frames line up.
+  * Title, 6 pairs: mean absolute difference 0.89 to 0.98 of 255; what differs is the PUSH START pulse and the edges of the models
+    (animation phase). Same picture.
+  * Night castle arena, 7 pairs: where the camera is the same (PC 2240, 2537, 2735 against dumps 2352, 2859, 2844) the mean difference
+    is 1.4 to 2.2; floor (34, 29, 40) against (33, 28, 40) and sky (15.0, 13.2, 17.1) against (15.0, 13.1, 17.1) in RGB. The scenery
+    beyond the parapet (the domed tower, the trees), the stars and the night fog are the same on both: C8's fix agrees with the console
+    at this size. The other pairs differ because the battle's camera and timing diverge after a few seconds (the console's battle draws
+    its own random numbers), not because of the picture; the blue flame attack that the PC shows at 2636 is drawn by the console too
+    (dump 2703, another camera).
+  * One small difference: at the same camera the edges of the monsters' shadows on the floor differ by a few pixels (D5).
+  * Sheets for the owner (game content, outside the repository): `<scratch>/review/files/rr1/sheet_title.png`,
+    `sheet_battle_s1.png` (columns PC, Dolphin, difference x4), `pair_blue.png`, `crop_shadow.png`. Raw frames:
+    `<scratch>/work/rr1/pc/s15/`, `<scratch>/work/rr1/dol/a6n_s1/`.

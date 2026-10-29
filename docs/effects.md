@@ -7,6 +7,9 @@ with `OSLink` and calls `prolog`, the effect entry and `epilog` through offsets 
 2026-10-11: the ones `tools/module_bodies.py --status` shows with `none 0`; the 7 new ones are b006, b013, b143, b162, b163, b181 and b182). The others keep the old stub: their entry reports "finished" at once, so the battle
 applies the hit immediately without a picture and without the hit sounds (`effect_slot_status` is what guards those, `audio.md`).
 
+**State on 2026-10-29:** all 233 modules have their decompiled C and run it on PC (the generator prints "233 complete modules, 0 not");
+no module keeps the stub. The counts of 104 and 111 below, and "the 129 modules that are not complete" in "What is not verified", are of their dates.
+
 Verified (everything below with the effects on, muted, `PORT_WINDOW_POS=2080,100`, a scratch card): all 104 modules start, tick and end in a
 real battle without a crash (the gallery); the battle demo over seeds 1 to 12; `playability_flows.py win` (mission 1 won through all its battles,
 33,742 frames); a soak; and the hit sounds are back (29 sound voices against 2 in the same demo). Not compared with Dolphin (see "What is not
