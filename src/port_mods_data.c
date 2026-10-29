@@ -950,5 +950,29 @@ int port_moddata_dump_dir(const char* dir)
         }
         free(blob);
     }
+    /* the tables as the program holds them (host layout, after the typed byte swap), one file per table: what the content scan
+     * (port/tools/content_scan.py) looks for in a release, next to the big-endian bytes of main.dol. Game content, like the rest. */
+    {
+        int t;
+
+        snprintf(path, sizeof(path), "%s/host", dir);
+        SDL_CreateDirectory(path);
+        for (t = 0; t < PDT_COUNT; t++) {
+            const void* data = port_doldata_table(t);
+
+            if (data == NULL) {
+                continue;
+            }
+            snprintf(path, sizeof(path), "%s/host/%s.bin", dir, port_doldata_info(t)->name);
+            f = fopen(path, "wb");
+            if (f == NULL) {
+                fprintf(stderr, "cannot write %s\n", path);
+                return -1;
+            }
+            fwrite(data, 1, port_doldata_table_size(t), f);
+            fclose(f);
+            files++;
+        }
+    }
     return files;
 }

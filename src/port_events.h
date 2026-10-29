@@ -8,11 +8,11 @@
  * the player, is built with the two block names redirected to the writable copies in port_events.c, and (under TARGET_PC) reads the
  * ids, the script count and the god-light ids through port_evt_ids, port_evt_count and port_evt_light_ids.
  *
- * At start the port reads all of it from the disc's own main.dol, not from the configure-time copy, so a modified image behaves on PC
- * as on the console. That includes images with the toolkit's code patch "More cut-scene numbers" (up to 255 scripts): fifteen
- * instructions of the player then point at one area at the end of the text bank's region (header "FKEV", the ids, the offsets, the
- * commands; port/docs/events.md has the layout). The port reads those instructions and that area; any other change to them falls back
- * to the configure-time block with a message.
+ * At start the port reads all of it from the disc's own main.dol (the executable has no copy), so a modified image behaves on PC as on
+ * the console. That includes images with the toolkit's code patch "More cut-scene numbers" (up to 255 scripts): fifteen instructions of
+ * the player then point at one area at the end of the text bank's region (header "FKEV", the ids, the offsets, the commands;
+ * port/docs/events.md has the layout). The port reads those instructions and that area; any other change to them is refused with a
+ * message and the game does not start (port_events_error, port_doldata_start_check).
  *
  * Formats of a replacement (`data/events.bin`), all numbers big-endian; offsets in the table and in commands count from the start of
  * the commands:
@@ -57,7 +57,8 @@ typedef struct PortEventsInfo {
 
 /* Where the block came from at start. */
 typedef enum PortEventsSource {
-    PORT_EVT_FROM_BUILD = 0, /* the configure-time copy of main.dol (no disc, or a disc whose player code is unknown) */
+    PORT_EVT_NONE = 0,       /* not read: no disc, or a main.dol whose player code is unknown (port_events_error says why; the game does
+                                not start) */
     PORT_EVT_FROM_DISC,      /* the disc's main.dol, the game's own layout */
     PORT_EVT_FROM_DISC_EXT,  /* the disc's main.dol with the code patch "More cut-scene numbers" */
 } PortEventsSource;
@@ -71,6 +72,8 @@ void port_events_reset(void);
 /* Where the start-up block came from, and its script count. */
 PortEventsSource port_events_source(void);
 int port_events_disc_scripts(void);
+/* NULL when the disc's block was read, else why not (the start check, port_doldata_start_check, refuses the disc then). */
+const char* port_events_error(void);
 
 /* Reads a block out of a main.dol image (`dol`, `size` bytes): the game's own layout or the code patch's. Returns the scripts with an id
  * (51..255) and fills the file image (either format, see above) into `out` (cap bytes, PORT_EVT_FILE_MAX is enough) with its size, or

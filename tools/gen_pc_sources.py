@@ -11,7 +11,7 @@ decomp-side fix would need (see port/docs/spike-report.md).
 
 Usage: gen_pc_sources.py <out_dir>
 Writes <out_dir>/src/game/math.c, <out_dir>/src/game/battle.c, <out_dir>/src/game/map.c,
-<out_dir>/src/sysdolphin/baselib/debug.c and
+<out_dir>/src/game/card_data.c, <out_dir>/src/sysdolphin/baselib/debug.c and
 <out_dir>/include/sound/driver_state.h.
 """
 import re
@@ -222,10 +222,30 @@ MAP_RULES = [
     ),
 ]
 
+# ---------------------------------------------------------------------------
+# src/game/card_data.c: the code of the unit without its mission tables. card_data_missions.inc holds the missions, the debug
+# duels, the start units and the mission counts (game content); the PC build reads them from the disc's main.dol at start
+# (port/src/port_dol_data.c) into the tables port/src/port_data_tables.c defines under the same names, so the executable carries
+# none of them (port/docs/dol-data.md, release blocker R1).
+# ---------------------------------------------------------------------------
+CARD_DATA_RULES = [
+    Rule(
+        r'#include "game/card_data_missions\.inc"\n',
+        "/* TARGET_PC (port/tools/gen_pc_sources.py): the mission tables are read from the disc's main.dol at start and defined by\n"
+        " * port/src/port_data_tables.c (port/docs/dol-data.md). */\n"
+        "extern const MissionDef* mission_defs[3];\n"
+        "extern u8 mission_counts[3];\n"
+        "extern BattleSetup debug_duels[2][10];\n"
+        "extern UnitSetup start_units[3][10];\n",
+    ),
+]
+
+
 UNITS = {
     "src/game/math.c": MATH_RULES,
     "src/game/battle.c": EFFECT_RULES,
     "src/game/map.c": MAP_RULES,
+    "src/game/card_data.c": CARD_DATA_RULES,
     "src/sysdolphin/baselib/debug.c": DEBUG_RULES,
     "include/sound/driver_state.h": SOUND_STATE_RULES,
 }

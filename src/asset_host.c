@@ -17,8 +17,8 @@
  *     what the originals do, with tpl_unpack replaced by the conversion. The originals stay linked and are never
  *     called. Keep the two host callbacks in step with them if the decomp versions change.
  *   - asset_register (register a TPL that is already in memory): text.c registers the font table, a complete TPL image
- *     in the DOL's .rodata whose pointers are absolute GameCube addresses (font_image, extracted by
- *     tools/extract_dol_data.py as the 0x10084-byte run 0x80148EBC..0x80158F40). In this unit the decomp function is
+ *     in the DOL's .rodata whose pointers are absolute GameCube addresses (the 0x10084-byte run 0x80148EBC..0x80158F40, read
+ *     from the disc image's main.dol at start: port_doldata_font). In this unit the decomp function is
  *     renamed asset_register_decomp (its own call, in the PICTURE callback, goes there), and the exported
  *     asset_register that text.c reaches converts that table first.
  *
@@ -31,7 +31,7 @@
  *     buffer and cannot move; the host structs do not fit between a member's header and its data): the structs go
  *     into a malloc'd block that is freed once no asset entry points into it any more (checked on the next such
  *     conversion).
- *   - the font: a malloc'd block that lives for the whole run; its texels stay in the DOL data array.
+ *   - the font: a malloc'd block that lives for the whole run; its texels stay in a malloc'd copy of the disc's font bytes.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,11 +49,13 @@
 #include <game/card.h>
 #include <game/card_data.h>
 
-/* The font table (text.c, extern u8 font_image[]): defined by the generated dol_data_gen.c. Address and length
- * must equal the entry in tools/dol_data.toml. */
-extern u8 font_image[];
+/* The font table (text.c, extern u8 font_image[], registered with asset_register(8, 0, 0, font_image)). On the console it is the TPL
+ * in main.dol's .rodata; the PC program has no copy: font_image is only the token text.c passes, and asset_register below swaps in the
+ * disc's font (port_doldata_font, read from the disc image's main.dol at start), converted to host layout. */
+u8 font_image[4];
 #define PORT_FONT_ADDR 0x80148EBCu
 #define PORT_FONT_SIZE 0x10084u
+static uint8_t* g_font_bytes; /* the disc's font bytes the converted table points into (a copy: the disc's tables may be reloaded) */
 
 DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest, s32 size, s32 offset,
                              DvdRequestCallback callback, void* user);
@@ -276,10 +278,17 @@ static TplPalette* port_font_table(void)
         void* arena;
 
         port_doldata_init();
-        src = port_doldata_font(); /* the disc's font when its main.dol was changed (checked to convert), else the built-in one */
+        src = port_doldata_font(); /* the disc's font (checked to convert) */
         if (src == NULL) {
-            src = font_image;
+            OSPanic(__FILE__, __LINE__, "the font of the disc's main.dol was not read");
         }
+        /* converted in a copy that lives as long as the process: the disc's tables are freed when they are read again (self test) */
+        g_font_bytes = (uint8_t*)malloc(PORT_FONT_SIZE);
+        if (g_font_bytes == NULL) {
+            OSPanic(__FILE__, __LINE__, "out of memory for the font");
+        }
+        memcpy(g_font_bytes, src, PORT_FONT_SIZE);
+        src = g_font_bytes;
         need = port_tpl_struct_bytes(src, PORT_FONT_SIZE, PORT_FONT_ADDR);
         arena = need != 0 ? malloc(need) : NULL; /* never freed: the font lives as long as the process */
         if (arena != NULL) {
@@ -290,6 +299,12 @@ static TplPalette* port_font_table(void)
         }
     }
     return font;
+}
+
+/* The bytes the font's images point into (NULL before the font was registered): for the self test. */
+const uint8_t* port_font_bytes(void)
+{
+    return g_font_bytes;
 }
 
 int asset_register(u8 kind, u8 sub, char* name, TplPalette* table)

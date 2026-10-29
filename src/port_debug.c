@@ -39,8 +39,6 @@ static const PortDebugRestartSwitch k_restart[] = {
     { "PORT_GX3D_NOFOG", "1: no fog (every GXSetFog becomes GX_FOG_NONE; see lighting.md, night fog)" },
     { "PORT_SKIP_DEPTH_COPY", "1: drop depth-format EFB copies with MSAA off too (see effects.md, MSAA)" },
     { "PORT_SEED", "fixed random state for the battle demo (with PORT_SEED_FRAME)" },
-    { "PORT_DOLDATA", "build: the built-in tables, text, font and cut-scenes instead of the disc's main.dol (see dol-data.md)" },
-    { "PORT_EVENTS", "build: the built-in cut-scenes instead of the disc's main.dol (see events.md)" },
     { "PORT_TRACE_FRAME", "announce the phases of the first frame" },
     { "PORT_WINDOW_POS", "X,Y of the window at start" },
 };

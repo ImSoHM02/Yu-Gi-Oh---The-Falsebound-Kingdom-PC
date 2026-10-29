@@ -9,25 +9,20 @@
 
 #include <dolphin/types.h>
 
-/* The configure-time copy of the block (dol_data_gen.c, generated from the user's main.dol): the offset table and the commands. Used
- * only when the disc's own main.dol cannot be read (or its player code is unknown). */
-extern u16 evt_offsets[];
-extern u8 evt_commands[];
-
 /* Aurora: the main.dol of the opened disc image (NULL before aurora_dvd_open). */
 const u8* DVDGetDOLLocation(s32* out_size);
 
-#define PORT_EVT_ORIG_CODE 0x60D0 /* config/GYFEA4/symbols.txt: evt_commands is 0x60D0 bytes */
+#define PORT_EVT_ORIG_CODE 0x60D0 /* config/GYFEA4/symbols.txt: the retail commands (evt_commands) are 0x60D0 bytes */
 
 /* What event.c reads (CMake renames its evt_offsets / evt_commands to these; the ids through the TARGET_PC names below). */
 u16 port_evt_offsets[PORT_EVT_MAX_ENTRIES];
 u8 port_evt_code[PORT_EVT_CODE_MAX + 32];
-const u32* port_evt_ids;        /* NULL: the player's compiled table */
-int port_evt_count = PORT_EVT_RETAIL_SCRIPTS;
-const u32* port_evt_light_ids;  /* the 51 ids the 3D pass reads (the disc's 0x801810B8) */
-
 static u32 g_ids[PORT_EVT_MAX_SCRIPTS + 3];
 static u32 g_light_ids[PORT_EVT_RETAIL_SCRIPTS];
+const u32* port_evt_ids = g_ids;             /* the ids of the scripts (the disc's, or a mod's extended block's) */
+int port_evt_count;                          /* 0 until the disc's block is read */
+const u32* port_evt_light_ids = g_light_ids; /* the 51 ids the 3D pass reads (the disc's 0x801810B8) */
+static char g_error[240];                    /* why the disc's block could not be read ("" when it was) */
 static uint8_t* g_start;        /* the start-up block as a file image (malloc'd) */
 static size_t g_start_size;
 static PortEventsSource g_source;
@@ -322,15 +317,12 @@ static void install_parsed(const Parsed* p)
     port_evt_count = p->n;
 }
 
-/* The start-up block: the disc's main.dol, or the configure-time copy. */
+/* The start-up block: the disc's main.dol. There is no other copy: when it cannot be read the block stays empty (no script), the reason
+ * is kept for the start check (port_events_error) and the game does not start. */
 static void load_start(void)
 {
     s32 dsz = 0;
-    const char* env = getenv("PORT_EVENTS");
-    const char* env_all = getenv("PORT_DOLDATA");
-    /* PORT_EVENTS=build (or PORT_DOLDATA=build, all the DOL data): the configure-time copy */
-    const u8* dol = (env != NULL && strcmp(env, "build") == 0) || (env_all != NULL && strcmp(env_all, "build") == 0) ? NULL : DVDGetDOLLocation(&dsz);
-    char why[240];
+    const u8* dol = DVDGetDOLLocation(&dsz);
     size_t n = 0;
     int scripts;
 
@@ -339,7 +331,8 @@ static void load_start(void)
     if (g_start == NULL) {
         abort();
     }
-    scripts = dol != NULL && dsz > 0 ? port_events_from_dol(dol, (size_t)dsz, g_start, PORT_EVT_FILE_MAX, &n, g_light_ids, why, sizeof(why)) : 0;
+    g_error[0] = '\0';
+    scripts = dol != NULL && dsz > 0 ? port_events_from_dol(dol, (size_t)dsz, g_start, PORT_EVT_FILE_MAX, &n, g_light_ids, g_error, sizeof(g_error)) : 0;
     if (scripts > 0) {
         g_start_size = n;
         g_start_scripts = scripts;
@@ -348,28 +341,18 @@ static void load_start(void)
             printf("[events] the disc's main.dol has the code patch \"More cut-scene numbers\": %d cut-scenes, %u bytes of commands\n", scripts,
                    rd32(g_start + 8));
         }
-        port_evt_ids = g_ids;
-        port_evt_light_ids = g_light_ids;
         return;
     }
-    if (dol != NULL) {
-        printf("[events] the disc's cut-scenes are not used: %s; the configure-time copy of main.dol is\n", why);
+    if (dol == NULL || dsz <= 0) {
+        snprintf(g_error, sizeof(g_error), "no disc image is open");
+    } else if (g_error[0] == '\0') {
+        snprintf(g_error, sizeof(g_error), "no cut-scene block found");
     }
-    /* the configure-time copy (its ids: the player's compiled table) */
-    memset(g_start, 0, PORT_EVT_TABLE_BYTES + PORT_EVT_ORIG_CODE);
-    {
-        int i;
-
-        for (i = 0; i < PORT_EVT_TABLE_ENTRIES; i++) {
-            wr16(g_start + i * 2, evt_offsets[i]);
-        }
-    }
-    memcpy(g_start + PORT_EVT_TABLE_BYTES, evt_commands, PORT_EVT_ORIG_CODE);
-    g_start_size = PORT_EVT_TABLE_BYTES + PORT_EVT_ORIG_CODE;
-    g_start_scripts = PORT_EVT_RETAIL_SCRIPTS;
-    g_source = PORT_EVT_FROM_BUILD;
-    port_evt_ids = NULL;
-    port_evt_light_ids = NULL;
+    printf("[events] the disc's cut-scenes cannot be read: %s\n", g_error);
+    g_start_size = 0;
+    g_start_scripts = 0;
+    g_source = PORT_EVT_NONE;
+    memset(g_light_ids, 0, sizeof(g_light_ids));
 }
 
 void port_events_reset(void)
@@ -379,14 +362,25 @@ void port_events_reset(void)
     if (g_start == NULL) {
         load_start();
     }
-    if (!parse_blob(g_start, g_start_size, &p, NULL, 0)) {
-        return; /* cannot happen: the start-up block was made here */
+    if (g_source == PORT_EVT_NONE || !parse_blob(g_start, g_start_size, &p, NULL, 0)) {
+        /* nothing to play: no script has an id */
+        memset(port_evt_offsets, 0, sizeof(port_evt_offsets));
+        memset(port_evt_code, 0, sizeof(port_evt_code));
+        memset(g_ids, 0, sizeof(g_ids));
+        port_evt_count = 0;
+        port_evt_ids = g_ids;
+        port_evt_light_ids = g_light_ids;
+        return;
     }
     install_parsed(&p);
-    if (g_source == PORT_EVT_FROM_BUILD) {
-        port_evt_ids = NULL;
-        port_evt_count = PORT_EVT_RETAIL_SCRIPTS;
-    }
+    port_evt_ids = g_ids;
+    port_evt_light_ids = g_light_ids;
+}
+
+const char* port_events_error(void)
+{
+    port_events_init();
+    return g_source == PORT_EVT_NONE ? g_error : NULL;
 }
 
 void port_events_init(void)
@@ -577,11 +571,7 @@ int port_events_set(const uint8_t* blob, size_t size)
         return 0;
     }
     install_parsed(&p);
-    if (g_source == PORT_EVT_FROM_BUILD && p.ids == NULL) {
-        port_evt_ids = NULL; /* the configure-time block: the player's compiled ids */
-    } else {
-        port_evt_ids = g_ids;
-    }
+    port_evt_ids = g_ids;
     return 1;
 }
 
@@ -617,7 +607,7 @@ size_t port_events_current(uint8_t* out, size_t cap)
         while (code_n > 0 && port_evt_code[code_n - 1] == 0) {
             code_n--;
         }
-        return make_image(port_evt_count, port_evt_offsets, port_evt_ids != NULL ? port_evt_ids : g_ids, port_evt_code, code_n, 1, out, cap);
+        return make_image(port_evt_count, port_evt_offsets, port_evt_ids, port_evt_code, code_n, 1, out, cap);
     }
 }
 

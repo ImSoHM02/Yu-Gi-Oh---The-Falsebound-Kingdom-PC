@@ -3,8 +3,9 @@
  * (port_data_tables.h, port/docs/mods.md "Stage 2").
  *
  * Contents:
- *   - the writable tables the game reads (`monster_defs` and the others), copies of card_tables.c's originals, which the
- *     port builds under `port_rom_*` names (port/CMakeLists.txt);
+ *   - the writable tables the game reads (`monster_defs` and the others), copies of the disc's tables (port_dol_data.c reads them from
+ *     the disc image's main.dol at start; the decomp's card_tables.c and card_data_missions.inc are not compiled on PC, so the program
+ *     has no copy of its own: port/docs/dol-data.md);
  *   - the field tables: one row per member of MonsterDef, MarshalDef, SkillDef, GrowthRec, ArenaDef and StageDef, named like
  *     the decomp's members, with the type and the range a value must have;
  *   - the resolver (section + key + value -> checked edits), the writer, and the dump.
@@ -32,20 +33,7 @@
 #include "port_monsters.h"
 #include "port_text.h"
 
-/* ---- the originals (card_tables.c, definitions renamed) and the writable copies ------------------------------------------ */
-
-extern const ArenaDef port_rom_arenas[ARENA_DEF_COUNT];
-extern const StageTable port_rom_stages;
-extern const MonsterDef port_rom_monsters[MONSTER_COUNT];
-extern const MarshalDef port_rom_marshals[MARSHAL_COUNT];
-extern const u16 port_rom_exp[100];
-extern const GrowthRec port_rom_growth[12 * 20];
-extern const u8 port_rom_marshal_growth[10][3];
-extern const u16 port_rom_affinity[3][11][5];
-extern const u8 port_rom_affinity_thresholds[5];
-extern const SkillDef port_rom_skills[SKILL_COUNT];
-extern const char* const port_rom_skill_names[SKILL_COUNT];
-extern const u16 port_rom_card_numbers[0xBC];
+/* ---- the writable tables the game reads (their originals are the disc's, port_dol_data.c) ----------------------------------- */
 
 ArenaDef arena_defs[ARENA_DEF_COUNT];
 StageTable stage_table;
@@ -59,14 +47,13 @@ u16 affinity_bonus[3][11][5];
 u8 affinity_thresholds[5];
 SkillDef skill_defs[SKILL_COUNT];
 const char* skill_dev_names[SKILL_COUNT];
+static char g_skill_names[SKILL_COUNT][PORT_SKILL_NAME_SIZE];
 u16 monster_card_numbers[MONSTER_CAP + 1];
 
 /*
- * The mission tables of card_data.c (card_data_missions.inc). The game reaches the missions only through the pointer table
- * mission_defs (.data, writable), so the port points it at its own copy of the 53 missions (the three stories one after the other, as
- * in the DOL); the compiled arrays stay the built-in originals. The start units and the debug duels are read by name, so card_data.c
- * defines them without `const` on PC (CARD_DATA_RW): they are the live tables, and the built-in originals are saved here before the
- * first reset changes them.
+ * The mission tables (card_data_missions.inc on the console; the PC copy of card_data.c declares them and this file defines them). The
+ * game reaches the missions through the pointer table mission_defs, which points at the port's copy of the 53 missions (the three
+ * stories one after the other, as in the DOL); the start units, the debug duels and the mission counts are read by name.
  *
  * BattleSetup is declared in card_data.h, whose declarations of the tables defined in this file are `const`; a copy of its layout (0x13
  * bytes, pointer-free) is used here instead.
@@ -79,62 +66,25 @@ typedef struct PortBattleSetup {
 GAME_STATIC_ASSERT(assert_sizeof_PortBattleSetup, sizeof(PortBattleSetup) == 0x13);
 
 #define MISSION_TOTAL (22 + 21 + 10)
-extern const MissionDef mission_defs_yugi[22];
-extern const MissionDef mission_defs_kaiba[21];
-extern const MissionDef mission_defs_joey[10];
-extern const MissionDef* mission_defs[3];
-extern UnitSetup start_units[3][10];
-extern PortBattleSetup debug_duels[2][10];
-
 static const int k_mission_rows[3] = { 22, 21, 10 };
 static const int k_mission_first[3] = { 0, 22, 43 };
 MissionDef port_missions[MISSION_TOTAL];
-static MissionDef g_rom_missions[MISSION_TOTAL];
-static UnitSetup g_rom_start_units[3][10];
-static PortBattleSetup g_rom_debug_duels[2][10];
-static int g_rom_saved;
+const MissionDef* mission_defs[3];
+u8 mission_counts[3];
+UnitSetup start_units[3][10];
+PortBattleSetup debug_duels[2][10];
 
-static void save_builtin(void)
+/* Copies a table's original (the disc's) into the game's copy, or clears the copy when the disc's main.dol was not read (the start check
+ * refuses to run the game then; tools and the self test may still reset). */
+static void copy_original(void* dst, int table, size_t n)
 {
-    if (g_rom_saved) {
-        return;
+    const void* src = port_doldata_table(table);
+
+    if (src != NULL) {
+        memcpy(dst, src, n);
+    } else {
+        memset(dst, 0, n);
     }
-    memcpy(&g_rom_missions[0], mission_defs_yugi, sizeof(MissionDef) * 22);
-    memcpy(&g_rom_missions[22], mission_defs_kaiba, sizeof(MissionDef) * 21);
-    memcpy(&g_rom_missions[43], mission_defs_joey, sizeof(MissionDef) * 10);
-    memcpy(g_rom_start_units, start_units, sizeof(g_rom_start_units));
-    memcpy(g_rom_debug_duels, debug_duels, sizeof(g_rom_debug_duels));
-    g_rom_saved = 1;
-}
-
-const void* port_data_builtin(int table)
-{
-    save_builtin();
-    switch (table) {
-    case PDT_MONSTER: return port_rom_monsters;
-    case PDT_CARD_NUMBER: return port_rom_card_numbers;
-    case PDT_MARSHAL: return port_rom_marshals;
-    case PDT_SKILL: return port_rom_skills;
-    case PDT_GROWTH: return port_rom_growth;
-    case PDT_EXP: return port_rom_exp;
-    case PDT_MARSHAL_GROWTH: return port_rom_marshal_growth;
-    case PDT_AFFINITY: return port_rom_affinity;
-    case PDT_AFFINITY_THRESHOLDS: return port_rom_affinity_thresholds;
-    case PDT_ARENA: return port_rom_arenas;
-    case PDT_STAGE: return &port_rom_stages;
-    case PDT_MISSION: return g_rom_missions;
-    case PDT_START_UNIT: return g_rom_start_units;
-    case PDT_DEBUG_DUEL: return g_rom_debug_duels;
-    default: return NULL;
-    }
-}
-
-/* The original of a table: the disc's (port_dol_data.c) when its main.dol has a changed one, else the built-in one. */
-static const void* base_of(int table)
-{
-    const void* disc = port_doldata_table(table);
-
-    return disc != NULL ? disc : port_data_builtin(table);
 }
 
 static int g_tables_ready;
@@ -152,36 +102,43 @@ static MonsterDef g_newmon_scratch;
  */
 void port_data_tables_reset(void)
 {
-    const u16* card_numbers = (const u16*)base_of(PDT_CARD_NUMBER);
+    const u16* card_numbers = (const u16*)port_doldata_table(PDT_CARD_NUMBER);
+    const u8* counts;
     int i;
 
-    /* the originals: the disc's tables where the disc's main.dol has changed ones (port_dol_data.h), else the built-in ones */
-    memcpy(arena_defs, base_of(PDT_ARENA), sizeof(arena_defs));
-    memcpy(&stage_table, base_of(PDT_STAGE), sizeof(stage_table));
-    memcpy(monster_defs, base_of(PDT_MONSTER), sizeof(port_rom_monsters));
-    memset(&monster_defs[MONSTER_COUNT], 0, sizeof(monster_defs) - sizeof(port_rom_monsters));
-    memcpy(marshal_defs, base_of(PDT_MARSHAL), sizeof(marshal_defs));
-    memcpy(exp_table, base_of(PDT_EXP), sizeof(exp_table));
-    memcpy(monster_growth, base_of(PDT_GROWTH), sizeof(monster_growth));
-    memcpy(marshal_growth, base_of(PDT_MARSHAL_GROWTH), sizeof(marshal_growth));
-    memcpy(affinity_bonus, base_of(PDT_AFFINITY), sizeof(affinity_bonus));
-    memcpy(affinity_thresholds, base_of(PDT_AFFINITY_THRESHOLDS), sizeof(affinity_thresholds));
-    memcpy(skill_defs, base_of(PDT_SKILL), sizeof(skill_defs));
+    copy_original(arena_defs, PDT_ARENA, sizeof(arena_defs));
+    copy_original(&stage_table, PDT_STAGE, sizeof(stage_table));
+    copy_original(monster_defs, PDT_MONSTER, sizeof(MonsterDef) * MONSTER_COUNT);
+    memset(&monster_defs[MONSTER_COUNT], 0, sizeof(monster_defs) - sizeof(MonsterDef) * MONSTER_COUNT);
+    copy_original(marshal_defs, PDT_MARSHAL, sizeof(marshal_defs));
+    copy_original(exp_table, PDT_EXP, sizeof(exp_table));
+    copy_original(monster_growth, PDT_GROWTH, sizeof(monster_growth));
+    copy_original(marshal_growth, PDT_MARSHAL_GROWTH, sizeof(marshal_growth));
+    copy_original(affinity_bonus, PDT_AFFINITY, sizeof(affinity_bonus));
+    copy_original(affinity_thresholds, PDT_AFFINITY_THRESHOLDS, sizeof(affinity_thresholds));
+    copy_original(skill_defs, PDT_SKILL, sizeof(skill_defs));
+    copy_original(g_skill_names, PDT_SKILL_NAMES, sizeof(g_skill_names));
     for (i = 0; i < SKILL_COUNT; i++) {
-        skill_dev_names[i] = port_rom_skill_names[i];
+        g_skill_names[i][PORT_SKILL_NAME_SIZE - 1] = '\0';
+        skill_dev_names[i] = g_skill_names[i];
     }
     /* PC layout of the card numbers (card_data.h): the retail monsters, then 9999 (none) for every new id, then the blank card at
      * MONSTER_NONE, where the console has it at its MONSTER_NONE (0xBB), so monster_from_card_number still answers MONSTER_NONE for it */
     for (i = 0; i < MONSTER_CAP + 1; i++) {
-        monster_card_numbers[i] = i < MONSTER_COUNT ? card_numbers[i] : 9999;
+        monster_card_numbers[i] = card_numbers != NULL && i < MONSTER_COUNT ? card_numbers[i] : 9999;
     }
-    monster_card_numbers[MONSTER_NONE] = card_numbers[MONSTER_COUNT];
-    memcpy(port_missions, base_of(PDT_MISSION), sizeof(port_missions));
+    monster_card_numbers[MONSTER_NONE] = card_numbers != NULL ? card_numbers[MONSTER_COUNT] : 0;
+    copy_original(port_missions, PDT_MISSION, sizeof(port_missions));
     for (i = 0; i < 3; i++) {
         mission_defs[i] = &port_missions[k_mission_first[i]];
     }
-    memcpy(start_units, base_of(PDT_START_UNIT), sizeof(g_rom_start_units));
-    memcpy(debug_duels, base_of(PDT_DEBUG_DUEL), sizeof(g_rom_debug_duels));
+    /* the counts after the missions (port_dol_data.h); the check made sure they are the arrays' sizes */
+    counts = (const u8*)port_doldata_table(PDT_MISSION);
+    for (i = 0; i < 3; i++) {
+        mission_counts[i] = counts != NULL ? counts[sizeof(MissionDef) * MISSION_TOTAL + i] : 0;
+    }
+    copy_original(start_units, PDT_START_UNIT, sizeof(start_units));
+    copy_original(debug_duels, PDT_DEBUG_DUEL, sizeof(debug_duels));
     port_monsters_reset();
 }
 
@@ -190,8 +147,7 @@ void port_data_tables_init(void)
     if (g_tables_ready) {
         return;
     }
-    save_builtin();      /* before anything writes the start units and the debug duels */
-    port_doldata_init(); /* the disc's main.dol: its changed tables become the originals */
+    port_doldata_init(); /* the disc's main.dol: its tables are the originals */
     port_data_tables_reset();
     port_text_init();
     port_events_init();
@@ -308,15 +264,21 @@ static int valid_z_module(int64_t v)
             return 1;
         }
     }
-    /* a value the retail tables use stays usable, so a dump loads back unchanged: skill card 50 names slot 306, which holds no module */
-    for (i = 0; i < MONSTER_COUNT; i++) {
-        if (port_rom_monsters[i].fxm.w.fx_module == v) {
-            return 1;
+    /* a value the disc's tables use stays usable, so a dump loads back unchanged: the retail skill card 50 names slot 306, which holds no
+     * module */
+    {
+        const MonsterDef* mon = (const MonsterDef*)port_doldata_table(PDT_MONSTER);
+        const SkillDef* sk = (const SkillDef*)port_doldata_table(PDT_SKILL);
+
+        for (i = 0; mon != NULL && i < MONSTER_COUNT; i++) {
+            if (mon[i].fxm.w.fx_module == v) {
+                return 1;
+            }
         }
-    }
-    for (i = 0; i < SKILL_COUNT; i++) {
-        if (port_rom_skills[i].fxm.w.fx_module == v) {
-            return 1;
+        for (i = 0; sk != NULL && i < SKILL_COUNT; i++) {
+            if (sk[i].fxm.w.fx_module == v) {
+                return 1;
+            }
         }
     }
     return 0;

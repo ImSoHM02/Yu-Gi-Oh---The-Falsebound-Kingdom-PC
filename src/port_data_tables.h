@@ -1,11 +1,12 @@
 /*
  * The game's static data tables as the port sees them, and typed edits to them (data mods, stage 2; port/docs/mods.md).
  *
- * The tables live in src/game/card_tables.c as const C data (monsters, marshals, skill cards, experience and growth, card
- * numbers, arenas, stages). The port builds that unit with the definitions renamed (port/CMakeLists.txt, `port_rom_*`) and
- * defines the names the game reads (`monster_defs`, ...) itself, as writable arrays that start as copies of the originals
- * (port_data_tables.c). The game code is untouched and reads the copies through the same symbols as before. A reset copies
- * the originals back, so a set of mods can be applied, replaced and removed while the game runs.
+ * On the console the tables are const data of main.dol (src/game/card_tables.c and card_data_missions.inc in the decomp:
+ * monsters, marshals, skill cards, experience and growth, card numbers, arenas, stages, missions, start units, debug duels). The
+ * PC build compiles neither: it defines the names the game reads (`monster_defs`, ...) itself, as writable arrays that start as
+ * copies of the tables of the disc image's main.dol (port_dol_data.h, read at start). The game code is untouched and reads the
+ * copies through the same symbols as before. A reset copies the originals back, so a set of mods can be applied, replaced and
+ * removed while the game runs.
  *
  * An edit names a field by the member names of the decomp's types ("monster.42", "trait.1.kind = 3"). Checking an edit
  * (field exists, value has the right type and range, the element exists) is separate from applying it, so a mod's files are
@@ -85,17 +86,12 @@ void port_data_edits_free(PortDataEditList* l);
 
 /* ---- the tables --------------------------------------------------------------------------------------------------- */
 
-/* Copies the originals into the writable tables the first time it is called (they hold real host values: card_tables.c is typed);
- * later calls do nothing. Call before the game reads any table. */
+/* Reads the disc's main.dol (port_doldata_init) and copies its tables into the writable tables the first time it is called; later
+ * calls do nothing. Call before the game reads any table (after the disc image is open). */
 void port_data_tables_init(void);
 
-/* Puts every table back to the original contents: the disc's tables where the disc's main.dol has changed ones (port_dol_data.h), else
- * the built-in ones. */
+/* Puts every table back to the original contents: the disc's tables (port_dol_data.h); zeros when the disc's main.dol was not read. */
 void port_data_tables_reset(void);
-
-/* The built-in original of a table (PortDolTable ids of port_dol_data.h; NULL for the text and the font), in the layout
- * port_doldata_table gives. */
-const void* port_data_builtin(int table);
 
 /* ---- checking and applying edits -------------------------------------------------------------------------------- */
 
