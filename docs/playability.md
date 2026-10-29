@@ -487,13 +487,18 @@ Off by default: nothing here is on in a normal run, and there is no warp or chea
 
 ## Open issues and not verified
 
-* The picture of the 3D scenes was not compared with Dolphin (mission 2's map starts at 22:00 and is dark by design; the first battle's arena
-  looks right in the gallery shots).
+(Updated 2026-10-29. The list of everything left before a release is `release-checklist.md`.)
+
+* The picture of the map scene and of the story's battles was not compared with Dolphin (Dolphin cannot be given the story's input;
+  mission 2's map starts at 22:00 and is dark by design). The title and the battle demo's arenas were (`lighting.md` "Results",
+  `effects.md` "Console comparison", `release-checklist.md` D1, D2).
 * A real sound device for the movie's sound (SDL's disk driver only); a movie that fails to open; scene 10 (the debug movie viewer).
 * The Dolphin comparison of anything outside the movie's sound: the story flows were checked against the game's own state (hit points, base
   owners, `GameData` CRC), not against Dolphin frames.
-* Story 1 is played to its end and story 2 to S19 (above, with cheats); not played: S20, S21 and Seto's ending, story 3 (Joey), a later
-  playthrough (the super-boss branches of Y22 and S21); saving to slot B; a full card; a save written by a GameCube (not read, by decision).
+* All three stories are played to their endings with cheats (story 1 with one assist, Y15), and two later playthroughs (Joey's story
+  after Seto's, S21 with its super-boss branch after Yugi's). Not played: Y22 in a later playthrough (its super-boss branch); the
+  stories without cheats beyond y01, y02 and s02 ("Without cheats"); saving to slot B; a full card; a save written by a GameCube (not
+  read, by decision).
 * Y15 on the console (can JAKHUD be held? known-issues.md has a test guide).
 * Real-time play by a human (all of this ran scripted; one paced soak ran in real time).
 * A scripted flow once diverged from the others (a battle took another number of frames) and was never reproduced in nine repeats.
