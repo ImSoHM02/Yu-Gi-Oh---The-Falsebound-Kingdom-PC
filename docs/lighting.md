@@ -203,7 +203,15 @@ that edge samples it, so each dark edge pixel became a line from the caster to t
 - The shadows now line up with the console. A dark-pixel mask of the floor (rows 240-390), PC shot against the Dolphin dump at the
   best offset (the console's battle runs 26 to 40 frames later), over frames 11149-11197: IoU 0.40-0.53 before, 0.67-0.80 after.
   At frame 11165 / dump 11193 the best shift between the masks is (0, 0); the rest is the monsters' animation phase.
-- Dolphin's own copy of the map at that moment: see "Shadow map dumps" below.
+- The maps themselves. Console: Dolphin's EFB copy dumps (`DumpEFBTarget` in the scratch user dir's `GFX.ini`, one 512x512 I4
+  copy a frame, matched to the frame dumps by time). The console's map (dump 11193) has no dark pixel in its border rows and
+  columns. PC: the fixed build drew its last shadow copy over the frame (an uncommitted overlay experiment); its map has the same
+  scale and layout as the console's and a clean border. Squeezing its top 480 rows into 512, as the old copy did, puts 28 dark
+  pixels into the bottom row (the marshal's cape), the streaks' source.
+- The night castle pair of the title's demo (PC frame 2735, Dolphin dump 2844, steered as in RR1): mean difference to the console
+  1.64 before, 1.38 after. In the floor rows (200-480) it is 1.84 before and 1.42 after, and 3,380 pixels differing by more than 24
+  drop to 2,621. The long shadow from the back monsters to the parapet is gone, and the shadows' outlines in the difference picture
+  shrink to the animation phase.
 
 **Fix (port, `port_gx_copy.c`, `port_display_gx.c`).** The shim sends `GXSetTexCopySrc` to `port_GXSetTexCopySrc`. A copy source
 that reaches below row 480 or right of column 640 cannot come from the PC's EFB. HSD's shadow pass sets its source before it draws
@@ -227,7 +235,8 @@ Consequences:
   top left 512x480 at its copy; the scene pass that follows clears and fills the frame as before (the pictures above are identical
   outside the shadows).
 
-Checked (shots before and after, fix off and on in the same build, `<scratch>/review/files/shadow/`):
+Checked (shots before and after, fix off and on in the same build, `<scratch>/review/files/shadow/`: 01-02 and 07 the battle, 03 and 10
+the night castle against the console, 04-06 and 08 other seeds and settings, 09 the shadow maps):
 - mission 1's map and first battle (the slowfight tape, 640x480);
 - the title's battle demo at seeds 15 (castle rooftop, night), 5, 2 and 1, 640x480;
 - seed 15 at 1366x768 wide (a cause 5 size), at 1280x720 wide with internal resolution 4x and MSAA 8x (the owner's settings), and
@@ -395,7 +404,7 @@ The same tape and fixes were not run at other window sizes or with `display.aspe
 * Specular lighting (`RENDER_SPECULAR`, the second colour channel) is set up and drawn but no side by side showed a
   specular highlight to judge.
 * Shadow maps (battle) and the EFB copy textures they use draw; their softness and bias were not compared. (2026-10-30: their
-  placement and edges are compared now, cause 6; the console's own map was dumped, "Shadow map dumps" in cause 6.)
+  placement and edges are compared now, cause 6; the console's own map was dumped, cause 6 "Evidence".)
 * Night and dusk arenas were not shown by Dolphin in the runs made (its first two demos were both day), so only the day
   lighting is compared; the night and dusk records of the tables converted the same way and read back sane (selftest) and look
   plausible.
