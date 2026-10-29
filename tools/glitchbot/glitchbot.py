@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(gb.HERE, '..'))
 import story_play as sp  # noqa: E402
 
 
-def drive_slow(g, frames, margin=400, title_margin=150):
+def drive_slow(g, frames, margin=400, title_margin=150, fight=False):
     """NEW GAME with a margin of `margin` idle frames after every screen is up, so that the same tape still works where loads take
     longer (the console): movie skipped, NEW GAME, Yugi, the first story segment (A every 30 frames), the world map menu, START, the
     map intro (A every 40 frames), then idle."""
@@ -55,12 +55,19 @@ def drive_slow(g, frames, margin=400, title_margin=150):
     g.wait_until(lambda s: s.scene == 6, what='the map scene')
     g.wait(margin)
     g.press_until(lambda s: s.map_mode == 0 and s.map_phase == 0 and s.get('hover', '0.0.0') != '0.0.0', 'A', every=40, what='the free cursor')
+    if fight:
+        g.wait(margin)
+        sp.order_from_base(g, sp.OUR_CASTLE, sp.MAKHAD, teams=(0,))
+        try:
+            sp.march_and_fight(g, lambda s: s.f >= frames, max_frames=frames)
+        except (TimeoutError, RuntimeError) as e:
+            print('driver stopped: %s' % e)
     g.hold('', max(0, frames - g.state.f))
 
 
 def drive(g, driver, frames):
-    if driver == 'slow':
-        drive_slow(g, frames)
+    if driver in ('slow', 'slowfight'):
+        drive_slow(g, frames, fight=driver == 'slowfight')
         return
     if driver == 'title':
         g.hold('', frames)
