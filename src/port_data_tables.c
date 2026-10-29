@@ -528,7 +528,7 @@ static const PortDataField k_unit_fields[] = {
 static const StructDef k_unit_sd = SD(k_unit_fields);
 
 static const PortDataField k_mission_fields[] = {
-    F_SCALAR(K_U8, MissionDef, "stage", stage, RANGE(0, STAGE_DEF_COUNT - 1)),
+    F_SCALAR(K_U8, MissionDef, "stage", stage, RANGE(0, PORT_STAGE_ID_LAST)), /* the disc's stages 0..26, and the new stages 27 and 28 of mods (port_stages.h) */
     F_SCALAR(K_U8, MissionDef, "deploy_max", deploy_max, RANGE(0, 10)),
     F_SCALAR(K_U16, MissionDef, "allowed", allowed, NR),
     F_SCALAR(K_U16, MissionDef, "required", required, NR),

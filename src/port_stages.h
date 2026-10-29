@@ -73,6 +73,9 @@ void* port_stage_nodes(int id);
 /* Is stage `id` defined by the installed mods (for the log and the self test)? */
 int port_stage_defined(int id);
 
+/* After a set is installed: a line in the log for every mission whose stage is a new stage id (27, 28) that no installed mod defines. */
+void port_stages_check_missions(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1034,6 +1034,7 @@ void port_dataset_install(const PortDataSet* s)
     install_skins(s);
     port_monsters_log();
     port_monsters_sanitize_game(); /* Apply now: no formation keeps an id that lost its definition */
+    port_stages_check_missions();
 }
 
 int port_dataset_live_has(const char* key)

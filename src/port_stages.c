@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include <game/map.h>
+#include <game/marshal.h>
 #include <game/scene_def.h>
 
 extern StageTable stage_table;              /* port_data_tables.c: the game's stage table (the disc's, then the mods') */
@@ -127,6 +128,25 @@ void* port_stage_nodes(int id)
 int port_stage_defined(int id)
 {
     return id >= 0 && id < MAP_STAGE_NODE_ROWS && g_defined[id];
+}
+
+void port_stages_check_missions(void)
+{
+    extern const MissionDef* mission_defs[3]; /* port_data_tables.c */
+    extern u8 mission_counts[3];
+    int st, m;
+
+    for (st = 0; st < 3; st++) {
+        for (m = 0; mission_defs[st] != NULL && m < mission_counts[st]; m++) {
+            int id = mission_defs[st][m].stage;
+
+            if (id > PORT_STAGE_DONOR_LAST && !port_stage_defined(id)) {
+                printf("[mods] mission %c%02d is played on stage %d, which no installed mod defines ([new_stage.%d]): the map has no bases and "
+                       "no scenery\n",
+                       "ysj"[st], m + 1, id, id);
+            }
+        }
+    }
 }
 
 void port_stages_define(const PortNewStagePlan* p)
