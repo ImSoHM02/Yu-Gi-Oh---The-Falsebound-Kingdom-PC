@@ -97,6 +97,8 @@ int port_selftest_moddata(void);
 int port_selftest_doldata(void);
 /* New monsters (mods stage 3): ids, tables, the plan of a set of mods, texts, art, own records and the save hooks (port_selftest_monsters.c). */
 int port_selftest_monsters(void);
+/* New map stages: [new_stage.<id>] entries, references, a synthetic stage through the mod loader and the game's scene loader (port_selftest_stages.c). */
+int port_selftest_stages(void);
 /* Effect skins and the basic-attack module choice (mods stage 3b): pictures, the format, install, keying, remap and tint (port_selftest_fxskin.c). */
 int port_selftest_fxskin(void);
 /* Valid synthetic records for the mod tests: a 96-byte TPL texture (one 8x8 I4 image) and a 360-byte HSD model archive (a joint tree with no
