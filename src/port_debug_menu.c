@@ -40,17 +40,13 @@ void port_debug_menu_define_settings(void)
 }
 
 /* 1 when the disc's main.dol carries the console boot patch (port/docs/debug-menu.md): the word at 0x8008F6FC is li r3, -1. The
- * port runs its own compiled code, so it honours the patch by looking for it (PORT_DOLDATA=build ignores the disc's main.dol). */
+ * port runs its own compiled code, so it honours the patch by looking for it. */
 static int disc_has_boot_patch(void)
 {
-    const char* env = getenv("PORT_DOLDATA");
     s32 size = 0;
     const uint8_t* dol;
     const uint8_t* w;
 
-    if (env != NULL && strcmp(env, "build") == 0) {
-        return 0;
-    }
     dol = DVDGetDOLLocation(&size);
     if (dol == NULL || size <= 0) {
         return 0;

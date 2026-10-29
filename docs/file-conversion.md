@@ -29,8 +29,9 @@ movie reader (category 5). `PORT_TRACE_DVD=1` prints every request of a run.
 | `Movie/fka_opmv.thp`, `fka_trial.thp` | 2 | `thp.c`, category 5 | `thp.c` copies four big-endian header structs into `MovieState` (`MovieHeader` 0x30, `MovieCompInfo` 0x14, `MovieVideoInfo` 8, `MovieAudioInfo` 0xC; u32 fields and one f32) and reads the first u32 of every frame as the next frame's size (`thp.c:518`) and the table of u32 component sizes at frame offset 8 (`thp.c:666`, `:691`); the compressed components go to Aurora's `THPVideoDecode`/`THPAudioDecode` untouched | **typed conversion** | **done here**: `thp_convert.c`, see "THP movies" below |
 | `opening.bnr` | 1 | nothing in the decomp | banner image for the GameCube menu | not read | none |
 
-DOL-resident data (not files): the text bank and the event script tables are extracted from the user's `main.dol` at
-build time with a typed byte swap (`tools/dol_data.toml`, `link-bringup.md`). The event script player
+DOL-resident data (not files): every game table, the text bank, the font and the event script tables are read from the disc
+image's `main.dol` at start with a typed byte swap (`port_dol_data.c`, `port_events.c`, `dol-data.md`; until 2026-10-29 the text bank
+and the event scripts were extracted at build time and the other tables compiled in). The event script player
 (`event.c`) assembles every multi-byte operand from single bytes (`EVT_U16`, `EVT_S16`: `(p[i] << 8) | p[i + 1]`),
 so it is endian-safe and its byte-code array stays `u8`. Region A's `.data` tables are defined in C (host order).
 

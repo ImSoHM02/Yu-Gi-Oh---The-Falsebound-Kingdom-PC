@@ -2,11 +2,12 @@
  * The game's data tables and text from the disc image's own main.dol (port_dol_data.h, port/docs/dol-data.md).
  *
  * Every table is read at its GameCube address through the DOL's section table and turned into the game's host type member by member
- * (bit-fields from the top of a big-endian byte or halfword, as the console reads them), the same values the built-in tables were compiled
- * with for the retail main.dol (the self test decodes the user's retail main.dol and compares every table byte for byte with the built-in
- * one). The checks mirror the ranges the toolkit's Text & Data tab accepts for each member (its own descriptors, port/toolkit/data), so an
- * image the toolkit wrote always passes; a value outside them can only come from another editor or a damaged file, and then that table
- * stays the built-in one.
+ * (bit-fields from the top of a big-endian byte or halfword, as the console reads them). The executable has no copy of any of them
+ * (release blocker R1): the self test checks the decode of the retail main.dol against the SHA-1 of its member values, and the readout
+ * tells a changed table from the retail one by the SHA-1 of its bytes in main.dol (k_tab below; hashes, not data). The checks mirror the
+ * ranges the toolkit's Text & Data tab accepts for each member (its own descriptors, port/toolkit/data), so an image the toolkit wrote
+ * always passes; a value outside them can only come from another editor or a damaged file, and then the game does not start
+ * (port_doldata_start_check) with the table and the reason in the message.
  */
 #include "port_dol_data.h"
 
@@ -21,16 +22,11 @@
 #include <game/marshal.h>
 #include <game/scene_def.h>
 
-#include "port_data_tables.h"
+#include "port_events.h"
 #include "tpl_convert.h"
 
 /* Aurora: the main.dol of the opened disc image (NULL before aurora_dvd_open). */
 const u8* DVDGetDOLLocation(s32* out_size);
-
-/* The configure-time copies of the text bank and the font (dol_data_gen.c). */
-extern u32 text_msg_index[];
-extern u16 text_bank[];
-extern u8 font_image[];
 
 #define TEXT_INDEX_ADDR 0x800ECAA0u
 #define TEXT_INDEX_COUNT (0x4ADC / 4) /* 4,791 messages */
@@ -509,27 +505,25 @@ static int dec_stage(const uint8_t* dol, size_t size, void* out, char* why, size
     return 1;
 }
 
-/* A unit: the toolkit's ranges, except that the value the built-in table has at the same place is always accepted (the retail tables have a
- * few values outside the editor's ranges, such as skill card 95 in mission 43's first enemy unit: the game copes with them). */
-static int unit_ok(const UnitSetup* u, const UnitSetup* ref, char* why, size_t n, const char* who)
+/* A unit: the toolkit's ranges (every value of the retail tables is inside them). */
+static int unit_ok(const UnitSetup* u, char* why, size_t n, const char* who)
 {
     int k, s;
 
-    if (!lv_ok(u->marshal_exp) && u->marshal_exp != ref->marshal_exp) {
+    if (!lv_ok(u->marshal_exp)) {
         return fail(why, n, "%s: marshal level %u (0-99)", who, u->marshal_exp);
     }
     for (k = 0; k < ARMY_MONSTERS; k++) {
         const UnitSetupMonster* m = &u->monster[k];
-        const UnitSetupMonster* r = &ref->monster[k];
 
-        if (!lv_ok(m->exp) && m->exp != r->exp) {
+        if (!lv_ok(m->exp)) {
             return fail(why, n, "%s, monster %d: level %u (0-99)", who, k, m->exp);
         }
-        if (!unit_mon_ok(m->id) && m->id != r->id) {
+        if (!unit_mon_ok(m->id)) {
             return fail(why, n, "%s, monster %d: monster id %u (0-176 or 255)", who, k, m->id);
         }
         for (s = 0; s < 3; s++) {
-            if (!unit_skill_ok(m->skill[s]) && m->skill[s] != r->skill[s]) {
+            if (!unit_skill_ok(m->skill[s])) {
                 return fail(why, n, "%s, monster %d: skill card %u (0-60 or 255)", who, k, m->skill[s]);
             }
         }
@@ -562,18 +556,18 @@ static int dec_mission(const uint8_t* dol, size_t size, void* out, char* why, si
         memcpy(&t[first], raw, (size_t)k_mission_rows[s] * 0x8E);
         first += k_mission_rows[s];
     }
+    memcpy(&t[MISSION_TOTAL], cnt, 3); /* the counts (mission_counts), after the missions */
     for (i = 0; i < MISSION_TOTAL; i++) {
-        const MissionDef* ref = (const MissionDef*)port_data_builtin(PDT_MISSION) + i;
         char who[64];
 
         swap16_at((uint8_t*)&t[i] + 2);
         swap16_at((uint8_t*)&t[i] + 4);
-        if ((t[i].stage >= STAGE_DEF_COUNT && t[i].stage != ref->stage) || (t[i].deploy_max > 10 && t[i].deploy_max != ref->deploy_max)) {
+        if (t[i].stage >= STAGE_DEF_COUNT || t[i].deploy_max > 10) {
             return fail(why, n, "mission %d: stage %u (0-26) or unit limit %u (0-10) is out of range", i, t[i].stage, t[i].deploy_max);
         }
         for (e = 0; e < ARMY_SLOTS; e++) {
             snprintf(who, sizeof(who), "mission %d, enemy unit %d", i, e);
-            if (!unit_ok(&t[i].enemy[e], &ref->enemy[e], why, n, who)) {
+            if (!unit_ok(&t[i].enemy[e], why, n, who)) {
                 return 0;
             }
         }
@@ -595,7 +589,7 @@ static int dec_start_unit(const uint8_t* dol, size_t size, void* out, char* why,
         char who[48];
 
         snprintf(who, sizeof(who), "start unit %d.%d", i / 10, i % 10);
-        if (!unit_ok(&t[i], (const UnitSetup*)port_data_builtin(PDT_START_UNIT) + i, why, n, who)) {
+        if (!unit_ok(&t[i], why, n, who)) {
             return 0;
         }
     }
@@ -615,13 +609,11 @@ static int dec_debug_duel(const uint8_t* dol, size_t size, void* out, char* why,
     for (i = 0; i < 20; i++) {
         char who[48];
 
-        const BattleSetup* ref = (const BattleSetup*)port_data_builtin(PDT_DEBUG_DUEL) + i;
-
         snprintf(who, sizeof(who), "debug duel %d.%d", i / 10, i % 10);
-        if (t[i].variant > 2 && t[i].variant != ref->variant) {
+        if (t[i].variant > 2) {
             return fail(why, n, "%s: variant %u (0-2)", who, t[i].variant);
         }
-        if (!unit_ok(&t[i].foe, &ref->foe, why, n, who)) {
+        if (!unit_ok(&t[i].foe, why, n, who)) {
             return 0;
         }
     }
@@ -749,6 +741,41 @@ static int dec_font(const uint8_t* dol, size_t size, void* out, char* why, size_
     return ok ? 1 : fail(why, n, "the font at 0x80148EBC does not convert (a texture header or image outside it)");
 }
 
+/* The skill card names (skill_dev_names, unused by the game code): a table of 61 pointers to NUL-terminated names in main.dol. Read into
+ * fixed fields, so the host table holds no pointers. */
+static int dec_skill_names(const uint8_t* dol, size_t size, void* out, char* why, size_t n)
+{
+    const uint8_t* ptrs = port_dol_at(dol, size, 0x80178C14u, SKILL_COUNT * 4);
+    char* t = (char*)out;
+    int i;
+
+    if (ptrs == NULL) {
+        return fail(why, n, "main.dol does not hold the skill card names at 0x80178C14");
+    }
+    memset(out, 0, (size_t)SKILL_COUNT * PORT_SKILL_NAME_SIZE);
+    for (i = 0; i < SKILL_COUNT; i++) {
+        uint32_t a = be32(ptrs + 4 * i);
+        const uint8_t* s = port_dol_at(dol, size, a, 1);
+        int k;
+
+        if (s == NULL) {
+            return fail(why, n, "skill card %d: its name's address 0x%08X is not in main.dol", i, a);
+        }
+        for (k = 0; k < PORT_SKILL_NAME_SIZE; k++) {
+            const uint8_t* c = port_dol_at(dol, size, a + (uint32_t)k, 1);
+
+            if (c == NULL || *c == 0) {
+                break;
+            }
+            t[i * PORT_SKILL_NAME_SIZE + k] = (char)*c;
+        }
+        if (k == PORT_SKILL_NAME_SIZE) {
+            return fail(why, n, "skill card %d: its name at 0x%08X is longer than %d bytes", i, a, PORT_SKILL_NAME_SIZE - 1);
+        }
+    }
+    return 1;
+}
+
 typedef int (*DecodeFn)(const uint8_t* dol, size_t size, void* out, char* why, size_t n);
 
 typedef struct TableDesc {
@@ -757,25 +784,46 @@ typedef struct TableDesc {
     uint32_t addr, size; /* what is read (for the readout) */
     size_t host_size;
     DecodeFn dec;
+    uint32_t range[2][2];     /* the bytes the decoder reads (address, size; size 0 = unused): what `changed` hashes */
+    const char* retail_sha1;  /* SHA-1 of those bytes in the retail main.dol */
 } TableDesc;
 
 static const TableDesc k_tab[PDT_COUNT] = {
-    [PDT_MONSTER] = { "monster", "Monsters", 0x80175540u, MONSTER_COUNT * 0x3A, sizeof(MonsterDef) * MONSTER_COUNT, dec_monster },
-    [PDT_CARD_NUMBER] = { "card_number", "Card numbers", 0x80179092u, 2 * 0xBC, 2 * 0xBC, dec_card_number },
-    [PDT_MARSHAL] = { "marshal", "Marshals", 0x80177F9Eu, MARSHAL_COUNT * 0xA, sizeof(MarshalDef) * MARSHAL_COUNT, dec_marshal },
-    [PDT_SKILL] = { "skill", "Skill cards", 0x801788BEu, SKILL_COUNT * 0xE, sizeof(SkillDef) * SKILL_COUNT, dec_skill },
-    [PDT_GROWTH] = { "growth", "Monster growth", 0x801782A0u, 5 * 240, 5 * 240, dec_growth },
-    [PDT_EXP] = { "exp", "Experience", 0x801781D8u, 200, 200, dec_exp },
-    [PDT_MARSHAL_GROWTH] = { "marshal_growth", "Marshal growth", 0x80178750u, 30, 30, dec_marshal_growth },
-    [PDT_AFFINITY] = { "affinity", "Affinity bonuses", 0x8017876Eu, 330, 330, dec_affinity },
-    [PDT_AFFINITY_THRESHOLDS] = { "affinity_thresholds", "Affinity thresholds", 0x801788B8u, 5, 5, dec_affinity_thresholds },
-    [PDT_ARENA] = { "arena", "Arenas", 0x8015B230u, ARENA_DEF_COUNT * 0x990, sizeof(ArenaDef) * ARENA_DEF_COUNT, dec_arena },
-    [PDT_STAGE] = { "stage", "Stages", 0x80167170u, sizeof(StageTable), sizeof(StageTable), dec_stage },
-    [PDT_MISSION] = { "mission", "Missions and enemy armies", 0x80159118u, MISSION_TOTAL * 0x8E, sizeof(MissionDef) * MISSION_TOTAL, dec_mission },
-    [PDT_START_UNIT] = { "start_unit", "Start units", 0x8015B000u, 30 * 0x11, sizeof(UnitSetup) * 30, dec_start_unit },
-    [PDT_DEBUG_DUEL] = { "debug_duel", "Debug duels", 0x8015AE80u, 20 * 0x13, sizeof(BattleSetup) * 20, dec_debug_duel },
-    [PDT_TEXT] = { "text", "Text bank", TEXT_INDEX_ADDR, TEXT_INDEX_COUNT * 4 + TEXT_BLOB_UNITS * 2, TEXT_INDEX_COUNT * 4 + TEXT_BLOB_UNITS * 2, dec_text },
-    [PDT_FONT] = { "font", "Font", FONT_ADDR, FONT_SIZE, FONT_SIZE, dec_font },
+    [PDT_MONSTER] = { "monster", "Monsters", 0x80175540u, MONSTER_COUNT * 0x3A, sizeof(MonsterDef) * MONSTER_COUNT, dec_monster,
+                      { { 0x80175540u, MONSTER_COUNT * 0x3A } }, "7b0cfbb61c8b37d165617047f136763013b3c492" },
+    [PDT_CARD_NUMBER] = { "card_number", "Card numbers", 0x80179092u, 2 * 0xBC, 2 * 0xBC, dec_card_number, { { 0x80179092u, 2 * 0xBC } },
+                          "16d53654a7982009e6d7ad6e76b9368845ec4328" },
+    [PDT_MARSHAL] = { "marshal", "Marshals", 0x80177F9Eu, MARSHAL_COUNT * 0xA, sizeof(MarshalDef) * MARSHAL_COUNT, dec_marshal,
+                      { { 0x80177F9Eu, MARSHAL_COUNT * 0xA } }, "52a28448585a1ec3b6d6180c1267d37c958b4621" },
+    [PDT_SKILL] = { "skill", "Skill cards", 0x801788BEu, SKILL_COUNT * 0xE, sizeof(SkillDef) * SKILL_COUNT, dec_skill,
+                    { { 0x801788BEu, SKILL_COUNT * 0xE } }, "2105f7ddc660b5dece76618c767e63b046834606" },
+    [PDT_GROWTH] = { "growth", "Monster growth", 0x801782A0u, 5 * 240, 5 * 240, dec_growth, { { 0x801782A0u, 5 * 240 } },
+                     "90dc5bd04438a973747d1ebe1cfbd70e91262660" },
+    [PDT_EXP] = { "exp", "Experience", 0x801781D8u, 200, 200, dec_exp, { { 0x801781D8u, 200 } }, "ef8c33694275ebb619a50af33d17d7263b1c6c46" },
+    [PDT_MARSHAL_GROWTH] = { "marshal_growth", "Marshal growth", 0x80178750u, 30, 30, dec_marshal_growth, { { 0x80178750u, 30 } },
+                             "5a46cecb0df4fa2cca3916b1bb45339b00c46a16" },
+    [PDT_AFFINITY] = { "affinity", "Affinity bonuses", 0x8017876Eu, 330, 330, dec_affinity, { { 0x8017876Eu, 330 } },
+                       "1ab345bd51512d586a30ce56935428e87b8f7545" },
+    [PDT_AFFINITY_THRESHOLDS] = { "affinity_thresholds", "Affinity thresholds", 0x801788B8u, 5, 5, dec_affinity_thresholds,
+                                  { { 0x801788B8u, 5 } }, "3fd26cf1eac9ccd02b13afc2c512ae8825bddb7d" },
+    [PDT_ARENA] = { "arena", "Arenas", 0x8015B230u, ARENA_DEF_COUNT * 0x990, sizeof(ArenaDef) * ARENA_DEF_COUNT, dec_arena,
+                    { { 0x8015B230u, ARENA_DEF_COUNT * 0x990 } }, "e8f8d2393036ddb999cda129061eebc0e46af7ab" },
+    [PDT_STAGE] = { "stage", "Stages", 0x80167170u, sizeof(StageTable), sizeof(StageTable), dec_stage, { { 0x80167170u, sizeof(StageTable) } },
+                    "768fcff4a85eb608c90de450e63f66884b06e838" },
+    /* the three arrays with the two bytes of padding after the second one, and the counts */
+    [PDT_MISSION] = { "mission", "Missions and enemy armies", 0x80159118u, MISSION_TOTAL * 0x8E, sizeof(MissionDef) * MISSION_TOTAL + 3, dec_mission,
+                      { { 0x80159118u, MISSION_TOTAL * 0x8E + 2 }, { 0x8015AFFCu, 3 } }, "a5de9ace3230440ac670c3e670e5e68c84f584d2" },
+    [PDT_START_UNIT] = { "start_unit", "Start units", 0x8015B000u, 30 * 0x11, sizeof(UnitSetup) * 30, dec_start_unit, { { 0x8015B000u, 30 * 0x11 } },
+                         "98f09233a8cfa78602f930eadec509bc2a2c42e8" },
+    [PDT_DEBUG_DUEL] = { "debug_duel", "Debug duels", 0x8015AE80u, 20 * 0x13, sizeof(BattleSetup) * 20, dec_debug_duel, { { 0x8015AE80u, 20 * 0x13 } },
+                         "5e0e0b5257f156c6f3d62fd3e2d8dbfcbbf8bac7" },
+    [PDT_TEXT] = { "text", "Text bank", TEXT_INDEX_ADDR, TEXT_INDEX_COUNT * 4 + TEXT_BLOB_UNITS * 2, TEXT_INDEX_COUNT * 4 + TEXT_BLOB_UNITS * 2, dec_text,
+                   { { TEXT_INDEX_ADDR, TEXT_INDEX_COUNT * 4 }, { TEXT_BLOB_ADDR, TEXT_BLOB_UNITS * 2 } }, "ab3cdc37481cfbf1a78c5a9cbee7b045b847a6b0" },
+    [PDT_FONT] = { "font", "Font", FONT_ADDR, FONT_SIZE, FONT_SIZE, dec_font, { { FONT_ADDR, FONT_SIZE } }, "b761ec2cf90c54571a6a1248a515c923bd6e6c59" },
+    /* the pointer table and the names after it, up to the card numbers */
+    [PDT_SKILL_NAMES] = { "skill_names", "Skill card names", 0x80178C14u, SKILL_COUNT * 4, (size_t)SKILL_COUNT * PORT_SKILL_NAME_SIZE, dec_skill_names,
+                          { { 0x80178C14u, SKILL_COUNT * 4 }, { 0x80178D08u, 0x80179092u - 0x80178D08u } },
+                          "458d2878508d0f1508876d1befcfe08c21807f5e" },
 };
 
 /* ---- state --------------------------------------------------------------------------------------------------------------------- */
@@ -802,6 +850,45 @@ int port_doldata_decode(int table, const uint8_t* dol, size_t size, void* out, c
     return k_tab[table].dec(dol, size, out, why, why_size);
 }
 
+void port_doldata_raw_sha1(int table, const uint8_t* dol, size_t size, char out[41])
+{
+    const TableDesc* d;
+    uint8_t* buf;
+    size_t n = 0;
+    int r;
+
+    out[0] = '\0';
+    if (table < 0 || table >= PDT_COUNT) {
+        return;
+    }
+    d = &k_tab[table];
+    buf = (uint8_t*)malloc((size_t)d->range[0][1] + d->range[1][1]);
+    if (buf == NULL) {
+        return;
+    }
+    for (r = 0; r < 2; r++) {
+        const uint8_t* p;
+
+        if (d->range[r][1] == 0) {
+            continue;
+        }
+        p = port_dol_at(dol, size, d->range[r][0], d->range[r][1]);
+        if (p == NULL) {
+            free(buf);
+            return;
+        }
+        memcpy(buf + n, p, d->range[r][1]);
+        n += d->range[r][1];
+    }
+    port_sha1_hex(buf, n, out);
+    free(buf);
+}
+
+const char* port_doldata_retail_sha1(int table)
+{
+    return table >= 0 && table < PDT_COUNT ? k_tab[table].retail_sha1 : "";
+}
+
 static void info_reset(void)
 {
     int i;
@@ -814,65 +901,36 @@ static void info_reset(void)
         g_info[i].title = k_tab[i].title;
         g_info[i].addr = k_tab[i].addr;
         g_info[i].size = k_tab[i].size;
+        snprintf(g_info[i].why, sizeof(g_info[i].why), "no disc image was open");
     }
 }
 
-/* Is the disc's table different from the built-in one? */
-static int differs(int t, const void* data)
-{
-    const void* builtin;
-
-    if (t == PDT_TEXT) {
-        const u32* index = (const u32*)data;
-
-        return memcmp(index, text_msg_index, TEXT_INDEX_COUNT * 4) != 0 ||
-               memcmp(index + TEXT_INDEX_COUNT, text_bank, TEXT_BLOB_UNITS * 2) != 0;
-    }
-    if (t == PDT_FONT) {
-        return memcmp(data, font_image, FONT_SIZE) != 0;
-    }
-    builtin = port_data_builtin(t);
-    return builtin == NULL || memcmp(data, builtin, k_tab[t].host_size) != 0;
-}
-
-void port_doldata_unload(void)
-{
-    g_ready = 1; /* a later port_doldata_init does not read the disc over it */
-    info_reset();
-    g_source = PORT_DOL_NO_DISC;
-    g_sha1[0] = '\0';
-}
-
-int port_doldata_load(const uint8_t* dol, size_t size, int force)
+int port_doldata_load(const uint8_t* dol, size_t size)
 {
     int t, taken = 0;
 
     g_ready = 1;
     info_reset();
     port_sha1_hex(dol, size, g_sha1);
-    if (!force && strcmp(g_sha1, PORT_DOL_RETAIL_SHA1) == 0) {
-        g_source = PORT_DOL_RETAIL;
-        for (t = 0; t < PDT_COUNT; t++) {
-            snprintf(g_info[t].why, sizeof(g_info[t].why), "the disc's main.dol is the retail one: the built-in table is the same");
-        }
-        return 0;
-    }
-    g_source = PORT_DOL_CHANGED;
+    g_source = strcmp(g_sha1, PORT_DOL_RETAIL_SHA1) == 0 ? PORT_DOL_RETAIL : PORT_DOL_CHANGED;
     for (t = 0; t < PDT_COUNT; t++) {
         void* buf = calloc(1, k_tab[t].host_size);
+        char raw[41];
 
+        g_info[t].why[0] = '\0';
         if (buf == NULL) {
             snprintf(g_info[t].why, sizeof(g_info[t].why), "out of memory");
             continue;
         }
         if (!port_doldata_decode(t, dol, size, buf, g_info[t].why, sizeof(g_info[t].why))) {
             free(buf);
-            printf("[doldata] %s: the disc's table is not used (%s); the built-in one is\n", k_tab[t].title, g_info[t].why);
+            printf("[doldata] %s: the disc's table fails its check: %s\n", k_tab[t].title, g_info[t].why);
             continue;
         }
         g_data[t] = buf;
         g_info[t].from_disc = 1;
-        g_info[t].changed = differs(t, buf);
+        port_doldata_raw_sha1(t, dol, size, raw);
+        g_info[t].changed = strcmp(raw, k_tab[t].retail_sha1) != 0;
         taken++;
     }
     return taken;
@@ -886,34 +944,73 @@ void port_doldata_reinit(void)
 
 void port_doldata_init(void)
 {
-    const char* env = getenv("PORT_DOLDATA");
     const u8* dol;
     s32 dsz = 0;
-    int taken;
+    int taken, changed = 0;
 
     if (g_ready) {
         return;
     }
     g_ready = 1;
     info_reset();
-    if (env != NULL && strcmp(env, "build") == 0) {
-        g_source = PORT_DOL_FORCED;
-        printf("[doldata] PORT_DOLDATA=build: the built-in tables and text are used, not the disc's main.dol\n");
-        return;
-    }
+    g_source = PORT_DOL_NO_DISC;
+    g_sha1[0] = '\0';
     dol = DVDGetDOLLocation(&dsz);
     if (dol == NULL || dsz <= 0) {
-        g_source = PORT_DOL_NO_DISC;
         return;
     }
-    taken = port_doldata_load(dol, (size_t)dsz, 0);
-    if (g_source == PORT_DOL_CHANGED) {
-        int changed = 0;
-
-        port_doldata_counts(&changed);
-        printf("[doldata] the disc's main.dol is not the retail one (SHA-1 %s): %d of %d tables read from it, %d of them changed\n", g_sha1, taken,
-               (int)PDT_COUNT, changed);
+    taken = port_doldata_load(dol, (size_t)dsz);
+    port_doldata_counts(&changed);
+    if (g_source == PORT_DOL_CHANGED || taken != PDT_COUNT) {
+        printf("[doldata] the disc's main.dol (%s, SHA-1 %s): %d of %d tables read, %d of them changed\n",
+               g_source == PORT_DOL_RETAIL ? "the retail one" : "not the retail one", g_sha1, taken, (int)PDT_COUNT, changed);
     }
+}
+
+int port_doldata_start_check(char* msg, size_t msg_size)
+{
+    int t, bad = 0, first = -1;
+    const char* ev;
+
+    port_doldata_init();
+    port_events_init();
+    if (g_source == PORT_DOL_NO_DISC) {
+        snprintf(msg, msg_size, "The game data cannot be read: the disc image has no main.dol (is it a GameCube disc image?).");
+        return 0;
+    }
+    for (t = 0; t < PDT_COUNT; t++) {
+        if (!g_info[t].from_disc) {
+            bad++;
+            if (first < 0) {
+                first = t;
+            }
+        }
+    }
+    ev = port_events_error();
+    if (bad == 0 && ev == NULL) {
+        return 1;
+    }
+    if (bad > 0) {
+        char others[400] = "";
+
+        for (t = first + 1; t < PDT_COUNT; t++) {
+            if (!g_info[t].from_disc) {
+                size_t o = strlen(others);
+
+                snprintf(others + o, sizeof(others) - o, "%s%s", o == 0 ? " Other tables that fail: " : ", ", k_tab[t].title);
+            }
+        }
+        snprintf(msg, msg_size,
+                 "The game data on this disc image cannot be used: the table \"%s\" of its main.dol (0x%08X) fails its check: %s.%s%s Use an "
+                 "image of your own Yu-Gi-Oh! The Falsebound Kingdom disc (USA, GYFEA4), unchanged or edited with the toolkit.",
+                 k_tab[first].title, (unsigned)k_tab[first].addr, g_info[first].why, others, others[0] != '\0' ? "." : "");
+    } else {
+        snprintf(msg, msg_size,
+                 "The game data on this disc image cannot be used: the cut-scenes of its main.dol cannot be read: %s. Use an image of your "
+                 "own Yu-Gi-Oh! The Falsebound Kingdom disc (USA, GYFEA4), unchanged or edited with the toolkit.",
+                 ev);
+    }
+    return 0;
 }
 
 PortDolSource port_doldata_source(void)

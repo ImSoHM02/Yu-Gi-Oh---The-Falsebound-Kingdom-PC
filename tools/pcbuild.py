@@ -8,9 +8,10 @@
 
 The build directory defaults to C:/Users/<you>/AppData/Local/Temp/ps/fbk64 (short on purpose: Aurora's
 abseil/Dawn object paths overflow MAX_PATH below a long project root); override with --build-dir
-or PORT_BUILD_DIR. The Aurora checkout comes from --aurora or PORT_AURORA_DIR; the user's DOL (read
-only by the data extractor, never copied into the repo) from --dol or PORT_DOL. Nothing is installed:
-the MSVC environment is captured from vcvarsall.bat (tools/vcenv.py).
+or PORT_BUILD_DIR. The Aurora checkout comes from --aurora or PORT_AURORA_DIR. The build reads no game
+file: the program takes every game table, the text, the font and the cut-scenes from the disc image at
+start (port/docs/dol-data.md). Nothing is installed: the MSVC environment is captured from vcvarsall.bat
+(tools/vcenv.py).
 """
 import argparse
 import os
@@ -35,7 +36,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--build-dir", default=default_build_dir())
     ap.add_argument("--aurora", default=os.environ.get("PORT_AURORA_DIR"))
-    ap.add_argument("--dol", default=os.environ.get("PORT_DOL"))
+    ap.add_argument("--dol", help=argparse.SUPPRESS)  # no longer used (2026-10-29: the build reads no main.dol); accepted and ignored
     ap.add_argument("action", choices=["configure", "build", "census", "run"])
     ap.add_argument("rest", nargs=argparse.REMAINDER)
     args = ap.parse_args()
@@ -49,8 +50,6 @@ def main() -> int:
         cmd = ["cmake", "-S", str(PORT_DIR), "-B", str(build), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
                f"-DCMAKE_C_COMPILER={CLANG_CL}", f"-DCMAKE_CXX_COMPILER={CLANG_CL}",
                f"-DPORT_AURORA_DIR={args.aurora}"]
-        if args.dol:
-            cmd.append(f"-DPORT_DOL={args.dol}")
         cmd += args.rest
     elif args.action == "build":
         cmd = ["cmake", "--build", str(build)]

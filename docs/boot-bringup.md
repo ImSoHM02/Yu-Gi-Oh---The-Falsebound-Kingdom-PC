@@ -15,7 +15,7 @@ movie player is the other open item (below). Build and link steps are in `link-b
 ## Run
 
 ```
-python port/tools/pcbuild.py --build-dir <short dir> --aurora <aurora checkout> --dol <main.dol> configure
+python port/tools/pcbuild.py --build-dir <short dir> --aurora <aurora checkout> configure
 python port/tools/pcbuild.py --build-dir <short dir> build yugioh_fk
 <short dir>/yugioh_fk.exe --disc <GYFEA4 image> [options]      (or set YUGIOH_DISC)
 ```

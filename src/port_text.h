@@ -1,9 +1,9 @@
 /*
  * The text bank of the game with text overrides (port/src/text_host.c; data mods, port/docs/mods.md "Stage 2").
  *
- * The game's messages are runs of 16-bit glyph codes in two tables the DOL extractor generates (text_msg_index: where each
- * message starts, text_bank: the codes). text_host.c builds src/game/text.c with both names redirected to writable copies
- * of those tables, so the game's own message decoder (text_get_message, and the reference nodes inside messages) reads the copies.
+ * The game's messages are runs of 16-bit glyph codes in two tables of main.dol (text_msg_index: where each message starts,
+ * text_bank: the codes), read from the disc image at start (port_dol_data.h). text_host.c builds src/game/text.c with both names
+ * redirected to writable copies of those tables, so the game's own message decoder (text_get_message, and the reference nodes inside messages) reads the copies.
  * Overriding message N appends a new run of glyph codes to the copy of the blob and points entry N at it; nothing else moves,
  * so every reader (menus, battle texts, messages that quote another message) sees the new text.
  *

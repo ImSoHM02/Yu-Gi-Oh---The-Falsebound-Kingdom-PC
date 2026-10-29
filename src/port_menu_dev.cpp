@@ -265,11 +265,10 @@ void draw_developer_tab()
 
     section("Game data (the disc's main.dol)");
     {
-        static const char* const kSource[] = { "no disc image open: the built-in tables and text",
-                                               "PORT_DOLDATA=build: the built-in tables and text",
-                                               "the retail main.dol: the built-in tables and text (the same data)",
-                                               "a changed main.dol: its tables and text, each one that passes its check" };
-        static const char* const kEvents[] = { "the built-in copy", "the disc's main.dol", "the disc's main.dol (code patch \"More cut-scene numbers\")" };
+        static const char* const kSource[] = { "no disc image open: no game data",
+                                               "the retail main.dol: its tables and text (the program has none of its own)",
+                                               "an edited main.dol: its tables and text, each one checked" };
+        static const char* const kEvents[] = { "not read", "the disc's main.dol", "the disc's main.dol (code patch \"More cut-scene numbers\")" };
         PortDolSource src = port_doldata_source();
         int changed = 0;
         int taken = port_doldata_counts(&changed);
@@ -281,7 +280,7 @@ void draw_developer_tab()
         }
         ImGui::TextDisabled("Cut-scenes: %s", kEvents[ev >= 0 && ev <= PORT_EVT_FROM_DISC_EXT ? ev : 0]);
         if (src == PORT_DOL_CHANGED) {
-            ImGui::Text("%d of %d tables from the disc, %d of them changed", taken, (int)PDT_COUNT, changed);
+            ImGui::Text("%d of %d tables from the disc, %d of them changed from the retail game", taken, (int)PDT_COUNT, changed);
             if (ImGui::BeginTable("##doldata", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
                 for (int t = 0; t < PDT_COUNT; t++) {
                     const PortDolTableInfo* in = port_doldata_info(t);
@@ -291,9 +290,9 @@ void draw_developer_tab()
                     ImGui::TextUnformatted(in->title);
                     ImGui::TableSetColumnIndex(1);
                     if (in->from_disc) {
-                        ImGui::TextUnformatted(in->changed ? "disc (changed)" : "disc (same as built-in)");
+                        ImGui::TextUnformatted(in->changed ? "changed" : "as in the retail game");
                     } else {
-                        ImGui::TextColored(accent(), "built-in");
+                        ImGui::TextColored(accent(), "not read");
                     }
                     ImGui::TableSetColumnIndex(2);
                     if (!in->from_disc) {

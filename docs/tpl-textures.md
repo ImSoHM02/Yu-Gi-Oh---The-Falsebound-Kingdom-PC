@@ -68,12 +68,12 @@ Where the converted structs live:
 * **A TPL in a buffer somebody else owns** (the 178 PICTURE members; they sit at a fixed stride and the host structs do
   not fit between a member's 0x40-byte header and its texels): the structs of all members go into one `malloc` block
   (the "aside" list). A block is freed at the next such conversion when no asset entry points into it any more.
-* **The font**: a `malloc` block for the life of the process; the glyph pages stay in the DOL data array.
+* **The font**: a `malloc` block for the life of the process; the glyph pages stay in a `malloc` copy of the disc's font bytes.
 
 The font table is the whole run `0x80148EBC..0x80158F40` of the DOL (palette header, descriptors, two image headers and two
-256x256 I4 pages, `0x10084` bytes), extracted at build time as bytes by `tools/extract_dol_data.py` (`dol_data.toml` got a
-`size` key because `symbols.txt` lists the pieces as separate objects). `asset_host.c` knows the address and the length;
-keep them in step with `dol_data.toml`.
+256x256 I4 pages, `0x10084` bytes). Until 2026-10-29 it was extracted at build time by `tools/extract_dol_data.py`; since then it is read
+from the disc image's `main.dol` at start (`port_doldata_font`, `dol-data.md`). `asset_host.c` and `port_dol_data.c` know the address and
+the length.
 
 ## Checks
 

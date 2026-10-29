@@ -377,49 +377,30 @@ static uint16_t be16(const uint8_t* p)
 }
 
 /*
- * Table values. card_tables.c is typed (real values for every member, the same source for the console and the host), so the
- * tables the game reads must hold exactly what the console reads from the bytes of main.dol. The user's main.dol is
- * read here (PORT_SELFTEST_DOL, or orig/GYFEA4/sys/main.dol of the source tree this file was compiled from) and every
- * member of every MonsterDef, MarshalDef and SkillDef, and the plain tables, is compared with the big-endian bytes (bit-fields
- * from the top of their byte or halfword, as CodeWarrior allocates them). Without a DOL only the invariants are checked.
+ * Table values. The tables the game reads must hold exactly what the console reads from the bytes of main.dol. The disc's
+ * main.dol is read here and every member of every MonsterDef, MarshalDef and SkillDef, and the plain tables, is compared with
+ * the big-endian bytes (bit-fields from the top of their byte or halfword, as CodeWarrior allocates them), independently of the
+ * decoders of port_dol_data.c that filled the tables. Without a disc only the invariants are checked.
  */
 static uint8_t* g_dol;
 static size_t g_dol_size;
 
+const u8* DVDGetDOLLocation(s32* out_size);
+
+/* The disc's main.dol (a copy). The tables were decoded from it at start; this comparison reads the bytes a second, independent way. */
 static void dol_load(void)
 {
-    static const char tail[] = "port/src/port_selftest_moddata.c";
-    const char* env = getenv("PORT_SELFTEST_DOL");
-    char path[1100];
-    size_t n;
-    FILE* f;
+    s32 n = 0;
+    const u8* dol = DVDGetDOLLocation(&n);
 
-    if (env != NULL && env[0] != '\0') {
-        snprintf(path, sizeof(path), "%s", env);
-    } else {
-        const char* file = __FILE__;
-        size_t fl = strlen(file), tl = sizeof(tail) - 1;
-
-        if (fl < tl || fl - tl + 32 > sizeof(path)) {
-            return;
-        }
-        memcpy(path, file, fl - tl);
-        snprintf(path + fl - tl, sizeof(path) - (fl - tl), "orig/GYFEA4/sys/main.dol");
-    }
-    f = fopen(path, "rb");
-    if (f == NULL) {
+    if (dol == NULL || n <= 0) {
         return;
     }
-    fseek(f, 0, SEEK_END);
-    n = (size_t)ftell(f);
-    fseek(f, 0, SEEK_SET);
-    g_dol = (uint8_t*)malloc(n);
-    if (g_dol != NULL && fread(g_dol, 1, n, f) != n) {
-        free(g_dol);
-        g_dol = NULL;
+    g_dol = (uint8_t*)malloc((size_t)n);
+    if (g_dol != NULL) {
+        memcpy(g_dol, dol, (size_t)n);
     }
-    g_dol_size = g_dol != NULL ? n : 0;
-    fclose(f);
+    g_dol_size = g_dol != NULL ? (size_t)n : 0;
 }
 
 static uint32_t be32(const uint8_t* p);
@@ -572,7 +553,7 @@ static void test_table_values(void)
               "table values: monster 0 has no module (0xFFF, was 0xFF byte-swapped) and some trait is a +1200 attack bonus (was 45,060)");
     }
     if (g_dol == NULL || dol_at(0x80175540, MONSTER_COUNT * 0x3A) == NULL) {
-        printf("[selftest] table values: no main.dol found (set PORT_SELFTEST_DOL): the member-by-member comparison is skipped\n");
+        printf("[selftest] table values: no disc main.dol: the member-by-member comparison is skipped\n");
         free(g_dol);
         g_dol = NULL;
         return;
@@ -1389,7 +1370,7 @@ static void test_events_disc(void)
         return;
     }
     port_dataset_install(NULL);
-    /* the retail image: the disc's block is the configure-time copy, the ids are the player's */
+    /* the retail image: the disc's block in the game's own layout, with the disc's ids */
     scripts = port_events_from_dol(dol, (size_t)dsz, img, PORT_EVT_FILE_MAX, &n, light, why, sizeof(why));
     check(scripts == 51 && n == PORT_EVT_TABLE_BYTES + 0x60D0 && memcmp(img, "FKEV", 4) != 0,
           "events from the disc: the retail main.dol gives 51 scripts in the game's own layout (52 offsets, 0x60D0 bytes)");
@@ -1423,7 +1404,7 @@ static void test_events_disc(void)
             uint8_t* bad = st_patched_dol(dol, (size_t)dsz, i);
 
             check(bad != NULL && port_events_from_dol(bad, (size_t)dsz, img, PORT_EVT_FILE_MAX, &n, NULL, why, sizeof(why)) == 0 && why[0] != '\0',
-                  i == 1 ? "events from the disc: a patch whose counts disagree is refused (the build's copy is used)"
+                  i == 1 ? "events from the disc: a patch whose counts disagree is refused (the game does not start then)"
                   : i == 2 ? "events from the disc: an instruction neither the game's nor the patch's is refused"
                            : "events from the disc: a patch without its area header is refused");
             free(bad);

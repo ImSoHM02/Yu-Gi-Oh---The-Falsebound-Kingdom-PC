@@ -1,22 +1,41 @@
-# Game data from the disc's main.dol (2026-10-18)
+# Game data from the disc's main.dol (2026-10-18, no built-in data since 2026-10-29)
 
-The PC port compiles the game's static tables into the program (`card_tables.c`, `card_data.c`) and took the text bank and the font from
-the `main.dol` that was read when the program was configured (`port/tools/extract_dol_data.py`). An image changed by the toolkit's
-Text & Data tab (`fk_data apply`, the tab's patched image or `.fkp`) therefore played with the retail data on PC, while Dolphin and the
-console played the changes. Now `port/src/port_dol_data.c` reads the `main.dol` inside the opened disc image once at start (Aurora's
-`DVDGetDOLLocation`, as `port_events.c` already did for the cut-scenes since 2026-10-17).
+**Since 2026-10-29 (release blocker R1, `release-checklist.md`) the PC executable carries no game data.** The decomp's `card_tables.c`
+(arenas, stages, monsters, marshals, skill cards, growth, experience, card numbers, the skill card names) is not compiled for the PC,
+`card_data.c` is compiled through a generated copy without `card_data_missions.inc` (missions, debug duels, start units, mission counts;
+`port/tools/gen_pc_sources.py`), and the build reads no `main.dol`: the build-time extractor (`extract_dol_data.py`, `dol_data.toml`, the
+generated `dol_data_gen.c` with the text bank, the font and the event scripts) and `PORT_DOL` are gone. Every table, the text bank, the
+font, the skill card names and the cut-scenes are read from the `main.dol` inside the opened disc image once at start
+(`port/src/port_dol_data.c`, `port/src/port_events.c`; Aurora's `DVDGetDOLLocation`), retail or edited. The content scan
+(`port/tools/content_scan.py`, below) checks a release for leftovers.
+
+History: from 2026-10-18 to 2026-10-29 the program had its own copy of every table and used the disc's only when the disc's `main.dol` was
+not the retail one; a table that failed its check fell back to the built-in copy. Both the copy and the fallback are gone.
 
 ## What happens at start
 
-* **Retail `main.dol`** (SHA-1 `1fad2150196a99221f9f52bf748eb25b17076825`): nothing is read; the built-in data is used. It is the same data
-  (the self test decodes the retail `main.dol` and compares every table byte for byte with the built-in one), so a retail disc plays exactly
-  as before.
-* **Any other `main.dol`**: every table below is read at its address through the DOL's section table, turned into the game's host type once
-  (the typed byte-swap of the build-time extractor: big-endian members swapped, bit-fields taken from the top of their byte or halfword as
-  CodeWarrior allocates them; texts and the font stay what the game expects), checked, and used as **the original** of that table. A table
-  that fails its check stays the built-in one; the reason is printed (`[doldata] Monsters: the disc's table is not used (...)`) and shown in
-  the Developer tab. The other tables are still read.
-* No disc image (`--dump-data` without `--disc`, tools): the built-in data.
+`pc_main.c` opens the disc image, then calls `port_doldata_start_check`: the disc's `main.dol` is decoded table by table (below) and the
+cut-scene block is read (`events.md`).
+
+* Every table is read at its address through the DOL's section table, turned into the game's host type once (big-endian members swapped,
+  bit-fields taken from the top of their byte or halfword as CodeWarrior allocates them; texts and the font stay what the game expects),
+  checked, and becomes **the original** of that table: the game's writable copies (`port_data_tables.c`, `text_host.c`) are filled from it.
+* **No fallback.** When a table fails its check (or the cut-scenes cannot be read), the game does not start: exit status 1 and the message
+  below on stderr; when nobody sees stderr (started from Explorer or a shortcut, `port_console_present()`), also in a message box, as for
+  "Cannot open the game disc image" (`crash-reports.md`, "Exit paths"). Example (a monster's growth class set to 15):
+
+      The game data on this disc image cannot be used: the table "Monsters" of its main.dol (0x80175540) fails its check: monster 5:
+      growth class 15, energy 2 or speed 1 is out of range (0-11, 0-12, 0-4). Use an image of your own Yu-Gi-Oh! The Falsebound Kingdom
+      disc (USA, GYFEA4), unchanged or edited with the toolkit.
+
+  When more than one table fails, the first one is named with its reason and the others are listed ("Other tables that fail: ...").
+  Each failing table also gets a `[doldata] <table>: the disc's table fails its check: <reason>` line in the log.
+* The retail `main.dol` (SHA-1 `1fad2150196a99221f9f52bf748eb25b17076825`) prints nothing. Another one prints one line:
+  `[doldata] the disc's main.dol (not the retail one, SHA-1 ...): 17 of 17 tables read, 2 of them changed`.
+* "Changed" compares the SHA-1 of the table's bytes in the disc's `main.dol` with the retail game's (`k_tab` in `port_dol_data.c`: hashes,
+  not data).
+* An image edited by the toolkit (its Text & Data tab, `fk_data apply`, or its `.fkp` patch on your disc) always passes: the checks are the
+  toolkit's own accepted ranges.
 
 | Table | Address | Read as | Check (the toolkit's accepted ranges) |
 |---|---|---|---|
@@ -27,15 +46,18 @@ console played the changes. Now `port/src/port_dol_data.c` reads the `main.dol` 
 | monster growth, experience, marshal growth, affinity bonuses and thresholds | `0x801782A0`, `0x801781D8`, `0x80178750`, `0x8017876E`, `0x801788B8` | `GrowthRec`, `u16`, `u8`, `u16`, `u8` | none (every value is valid) |
 | arenas | `0x8015B230`, 20 x 0x990 | `ArenaDef` | fog type 0-5; fog distances, light positions and targets, camera positions and `cam_max` finite floats |
 | stages | `0x80167170`, 0xE3D0 | `StageTable` (27 stages and the three blank records) | as arenas |
-| missions and enemy armies | `0x80159118`, `0x80159D4C`, `0x8015A8F4` (22, 21, 10 x 0x8E) | `MissionDef[53]` | the counts at `0x8015AFFC` are 22, 21, 10; stage 0-26; unit limit 0-10; every enemy unit as below |
+| missions and enemy armies | `0x80159118`, `0x80159D4C`, `0x8015A8F4` (22, 21, 10 x 0x8E) | `MissionDef[53]`, then the three counts | the counts at `0x8015AFFC` are 22, 21, 10; stage 0-26; unit limit 0-10; every enemy unit as below |
 | start units | `0x8015B000`, 30 x 0x11 | `UnitSetup` | levels up to 99, monster ids 0-176 or 255, skill cards 0-60 or 255 |
 | debug duels | `0x8015AE80`, 20 x 0x13 | `BattleSetup` | variant 0-2, the opponent unit as above |
 | text bank | start table `0x800ECAA0` (4,791 x u32), glyph codes `0x800F157C` (179,360 x u16) | host-order copies | every message walked as the game's decoder walks it (below) |
 | font | `0x80148EBC`, 0x10084 bytes | the TPL bytes | a TPL whose images and palettes lie inside it (a trial conversion) |
+| skill card names (`skill_dev_names`) | pointer table `0x80178C14` (61 x u32), the names after it | `char[61][48]`, the game's `skill_dev_names` point at them | every pointer inside `main.dol`, every name shorter than 48 bytes |
 
-A unit value outside the toolkit's ranges is accepted where the built-in table has the same value at the same place (none does today; the
-rule is there so that a quirk of the retail data can never make a table fall back). The arrays of missions are read one by one: the 21-entry
-array is followed by two bytes of padding (handbook 4.5).
+Every value of the retail tables lies inside these ranges (checked 2026-10-29), so the retail disc needs no exception; until 2026-10-29 a
+value outside them was also accepted where the built-in table had the same value, which no longer exists. The arrays of missions are read
+one by one: the 21-entry array is followed by two bytes of padding (handbook 4.5). The mission counts are copied into the game's
+`mission_counts` (read-only in the toolkit; the check makes sure they are the arrays' sizes). The skill card names are not used by the game
+code (a developer table; two of them are Japanese, stored in Shift-JIS on the disc).
 
 **The text bank, whatever its layout.** The toolkit writes the bank in place (an edited message in its own room or in room freed by shorter
 edits), repacked in message order, or with identical messages and message endings stored once (the shared layout, about 44,900 bytes
@@ -43,93 +65,117 @@ freed), and its cut-scene code patch puts its tables into the freed end of the r
 table, and so does the port: the bank is copied whole (start table and the whole region, byte-swapped), and every one of the 4,791 entries
 is walked node by node as `text_get_message`/`text_expand_node` walk it, with every read bounded by the region, every reference node's target id
 below 4,791, references at most four deep and at most 4,096 nodes per message. Any failure (a start past the region, a message without an
-end mark, a reference to a message that does not exist or to itself) keeps the built-in bank. Text mods then append to the copy as before
+end mark, a reference to a message that does not exist or to itself) refuses the disc. Text mods then append to the copy as before
 (`text_host.c`).
 
-**What is not read from the disc:** the skill card names (`skill_dev_names`, a table of pointers the toolkit does not edit), the mission counts
-(read-only in the toolkit; checked, not used), code. The cut-scenes come from the disc through `port_events.c` (`events.md`).
+**The font** is copied once more when the game registers it (`asset_host.c`): the converted TPL points into that copy, which lives as long
+as the process. `font_image` is now only the token `text.c` passes to `asset_register` (4 bytes in the program).
+
+**What is not read from `main.dol`:** code (the port runs its own compiled code; it only looks for the console boot patch of the debug
+menu, `debug-menu.md`). Each decompiled unit's own constants (strings, float literals, lookup tables, archive offsets) are compiled in, as
+in every decompilation; the content scan lists them.
 
 ## The order
 
-**built-in < disc < data mods < cheats.** The disc's tables become the originals that `port_data_tables_reset` and `port_text_reset` copy
-into the tables the game reads; mods are installed on top of those copies (and an install starts with a reset, so disabling a mod goes back
-to the disc's values, not to the built-in ones); cheats work on the game's state on top of everything. A mod that sets `[monster.0] base_atk`
-wins over the disc for that member only; every other change of the disc stays.
+**disc < data mods < cheats.** The disc's tables are the originals that `port_data_tables_reset` and `port_text_reset` copy into the tables
+the game reads; mods are installed on top of those copies (and an install starts with a reset, so disabling a mod goes back to the disc's
+values); cheats work on the game's state on top of everything. A mod that sets `[monster.0] base_atk` wins over the disc for that member
+only; every other change of the disc stays.
 
-## Missions, start units and debug duels are now writable (and moddable)
+## Missions, start units and debug duels are writable (and moddable)
 
-The missions are reached by the game only through the pointer table `mission_defs` (`.data`); the port points its three entries at its own
-copy (`port_missions[53]`, `port_data_tables.c`) and the compiled arrays stay the built-in originals: no decomp edit. The start units and the
-debug duels are read by name, so `src/game/card_data_missions.inc` defines them with `CARD_DATA_RW`, which is `const` on the GameCube and
-nothing under `TARGET_PC` (decomp edit, below); the port saves the compiled values before the first reset.
+The missions are reached by the game only through the pointer table `mission_defs`; the port defines it and points its three entries at
+its own copy (`port_missions[53]`, `port_data_tables.c`). The start units, the debug duels and the mission counts are read by name; the PC
+copy of `card_data.c` declares them `extern` and `port_data_tables.c` defines them (writable). No decomp edit is needed any more for this:
+`card_data_missions.inc`'s `CARD_DATA_RW` guard (`const` on the GameCube, nothing under `TARGET_PC`, 2026-10-18) is not compiled on the PC
+now; it is harmless and could be dropped on the decomp side.
 
-The three are also **data-mod tables** now (the "Not done yet" item of stage 2), with the toolkit's member names so its edits files load as
-mods: `[mission.<story>.<n>]` (`stage`, `deploy_max`, `allowed`, `required`, `enemy.<0-7>.marshal_level`, `.marshal`,
-`.monster.<0-2>.level`, `.id`, `.skill`), `[start_unit.<story>.<n>]` (the unit members), `[debug_duel.<set>.<n>]` (`scene_arg`, `variant`,
-`foe.<unit members>`). `--dump-data` writes `mission.toml`, `start_unit.toml` and `debug_duel.toml` next to the other files.
-
-### Decomp edit (GameCube build byte-identical)
-
-`src/game/card_data_missions.inc`: a macro before the debug duels,
-
-    #ifdef TARGET_PC
-    #define CARD_DATA_RW
-    #else
-    #define CARD_DATA_RW const
-    #endif
-
-and `CARD_DATA_RW` instead of `const` on `debug_duels` (debug duels) and `start_units` (start units). Gate: `python configure.py && ninja`
-prints `build/GYFEA4/main.dol: OK`.
+The three are also **data-mod tables**, with the toolkit's member names so its edits files load as mods: `[mission.<story>.<n>]` (`stage`,
+`deploy_max`, `allowed`, `required`, `enemy.<0-7>.marshal_level`, `.marshal`, `.monster.<0-2>.level`, `.id`, `.skill`),
+`[start_unit.<story>.<n>]` (the unit members), `[debug_duel.<set>.<n>]` (`scene_arg`, `variant`, `foe.<unit members>`). `--dump-data`
+writes `mission.toml`, `start_unit.toml` and `debug_duel.toml` next to the other files.
 
 ## Switches and readouts
 
-* `PORT_DOLDATA=build`: the built-in tables, text and font for the run, whatever the disc (for comparisons); it also keeps the built-in
-  cut-scenes (as `PORT_EVENTS=build`, which still works on its own).
-* Developer tab, "Game data (the disc's main.dol)": where the data came from (no disc, forced, retail, changed), the SHA-1, the cut-scenes'
-  source and, for a changed `main.dol`, one row per table: from the disc (changed or the same as the built-in one) or built-in with the
-  reason.
-* `yugioh_fk --dump-data <dir> --disc <image>`: the tables and text of that image (the header of each file says so); without `--disc`,
-  the built-in ones as before.
+* There is no switch for other data: `PORT_DOLDATA=build` and `PORT_EVENTS=build` are gone with the built-in data.
+* Developer tab, "Game data (the disc's main.dol)": the retail or an edited `main.dol`, the SHA-1, the cut-scenes' source and, for an
+  edited one, one row per table: changed or as in the retail game.
+* `yugioh_fk --dump-data <dir> --disc <image>` (or `YUGIOH_DISC`): the tables and text of that image as mod files (the header of each file
+  says retail or edited), `events.bin`/`events.txt`, and `host/<table>.bin`, every table as the program holds it (host layout), for the
+  content scan. Without a disc it refuses ("--dump-data needs --disc"); a disc whose tables fail their checks is refused with the start
+  check's message. All of it is game content: keep it outside the repository.
+
+## Content scan
+
+`python port/tools/content_scan.py --dol <the disc's main.dol> [--host-tables <dir>/host] [--list] <release folder or files>`
+
+Looks for every run of 32 bytes or more in the release files (a folder: `yugioh_fk.exe`, every `.dll`, every file under `fonts/` and
+`data/`) that equals bytes of `main.dol`'s initialised data sections, in four forms: as they are (big-endian), every halfword swapped,
+every word swapped, and the host-layout tables `--dump-data` writes (`--host-tables`). Runs with too little information (one or two byte
+values, a period of at most 4 bytes, a counting sequence of bytes, halfwords or words: zero fill, ASCII tables, UTF-16 alphabets) are
+skipped. Each hit is reported with its `main.dol` address, the symbol of `config/GYFEA4/symbols.txt` and the unit of `splits.txt`, and
+classified: **CONTENT** (inside a game table, the text bank, the font, the event scripts, the cut-scene ids or the skill card names: a bug
+in a release) or **code** (anything else: a unit's own constants, which the decompiled code defines). Exit status 1 when there is a
+CONTENT hit. It reads `main.dol` and the files and prints only addresses, sizes and names.
+
+Results (2026-10-29, `<scratch>/review` builds, retail `main.dol`, host tables of the retail disc):
+
+| Build | `yugioh_fk.exe` (bytes) | CONTENT | code | DLLs, `fonts/` |
+|---|---|---|---|---|
+| before (the merged tree, `09730c40`) | 12,378,112 | 42 hits, 599,927 bytes: the text bank (index and glyph codes, 378 KB), the font (66 KB), the event scripts (25 KB) and their ids, every card table and the missions | 130 hits, 14,460 bytes | 2 code hits (SDL3: a THP Huffman table, Dawn: MSL's `ctype` table) |
+| after | 11,778,048 | **0** | 131 hits, 14,497 bytes | the same 2 |
+
+What the code hits are (after; every one is an array or literal the decompiled units define): HSD and SDK strings and constants (`pobj.c`,
+`texp.c`, `jobj.c`, `class.c`, `robj.c`, `tobj.c`, `video.c`, ...), `model.c`'s per-scene offset tables (`scene_offsets_battle*`,
+`scene_offsets_local*`, 4.7 KB) and display parameters, the sine tables (`sin.c` 4.1 KB, `sin_table.c`), `asset_path.c`'s ASCII-to-Shift-JIS
+table and archive names, `ui.c`'s layout bytes, `event.c`'s archive member offsets (`evt_scene_mrg_offsets`) and strings, the sound
+driver's volume and pitch curves (`sound_if.c` `snd_cue_stems`, `sd_stream.cpp`), float constants of `battle.c`, `hud.c`,
+`unit_8009C110.c`, `title.c`, MSL's `__lower_map`. None is table, text, font or script content; the largest single run is the 4,106-byte
+sine table.
 
 ## Tests
 
-Self test (`port_selftest_doldata.c`, 32 checks; the `main.dol` is the opened disc's, else `PORT_SELFTEST_DOL`, else
-`orig/GYFEA4/sys/main.dol`): SHA-1 test vectors; the retail `main.dol` is recognised and nothing is read; every table decoded from the retail
-`main.dol` (forced) equals the built-in one byte for byte; a changed copy made in the test (a monster's attack and growth class, an arena light,
-a mission's unit limit and enemy monster, a start unit, a debug duel, the experience table, and the text bank rewritten in reverse message order
-with shared runs kept shared) is read, the game's tables (through the game's own names and `mission_defs`) hold the disc's values and all 4,791
-messages read the same; the order (a data mod's member wins, the disc's other changes stay, a text mod wins, a reset goes back to the disc's
-values; without the disc the built-in ones are back); fallbacks (a growth class of 15, a message start past the region, a changed mission count,
-a broken font, fog type 9, monster id 200 in a start unit: each table falls back with its reason, the others are still read); the text checker
-(a reference to message 16383, a message off the end of the region, a message that references itself); an empty and a cut-off DOL; 60 randomly
-damaged copies load without a crash.
+Self test (`port_selftest_doldata.c`, 42 checks; the `main.dol` is the opened disc's and must be the retail one): SHA-1 test vectors; the
+retail `main.dol` is recognised, all 17 tables decode and pass their checks, the bytes of each table have the retail SHA-1 (none marked
+changed); **the decode against the retail values** without any copy of them: the SHA-1 of the mod-format dump of every table member
+(`port_data_dump`) and of all 4,791 messages (`port_text_dump`), and of the 61 skill card names, established from the last build that
+compiled the tables in (its `--dump-data` of the built-in tables and this build's dump of the retail disc are member for member the same);
+the font byte for byte, the mission counts, monster 0's attack and HP; a changed copy made in the test (a monster's attack and growth class,
+an arena light, a mission's unit limit and enemy monster, a start unit, a debug duel, the experience table, and the text bank rewritten in
+reverse message order with shared runs kept shared) is read, the game's tables (through the game's own names and `mission_defs`) hold the
+disc's values and all 4,791 messages read the same; the order (a data mod's member wins, the disc's other changes stay, a text mod wins, a
+reset goes back to the disc's values); refusals (a growth class of 15, a message start past the region, a changed mission count, a broken
+font, fog type 9, monster id 200 in a start unit, a skill card name outside `main.dol`: each table is refused with its reason, the others
+are still read, and the start check names the first with its reason and lists the others); the start check accepts the retail `main.dol`;
+the text checker (a reference to message 16383, a message off the end of the region, a message that references itself); an empty and a
+cut-off DOL; 60 randomly damaged copies load without a crash. `port_selftest_moddata.c` "table values" compares every member of the
+monsters, marshals and skill cards and the plain tables with the disc's bytes a second, independent way (it used to need `PORT_SELFTEST_DOL`;
+it now always runs on the disc).
 
-## Verification (2026-10-18)
+## Verification (2026-10-29, R1)
 
-Build `<scratch>/review` (x64, clang-cl); every run windowed, muted, `PORT_WINDOW_POS=2080,100`, scratch card, settings and crash folder.
+Build `<scratch>/review` (x64, clang-cl, RelWithDebInfo); every run windowed, muted, `PORT_WINDOW_POS=2080,100`, scratch card, settings and
+crash folders under `<scratch>/work/r1data`.
 
 | Check | Result |
 |---|---|
-| Self test, retail disc, blank settings | 1,476 PASS, 0 failures (main: 1,444) |
-| `--dump-data`, retail | the 13 files of before byte-identical (with and without `--disc`); three new files (`mission`, `start_unit`, `debug_duel`) |
-| Screenshots, retail disc (title frames 1000/1200/1400, battle demo `PORT_SEED=1` frames 2600/3400/4200, challenge Marshal Select, formation, monster grid, INFO) | pixel-identical to the build before |
-| `--dump-data --disc <patched>` against `fk_data dump` of the same image | 53,852 members and 4,787 messages equal (the port's 187 `basic_effect` values have no toolkit counterpart); the same on the retail image and on the cut-scene-number test image |
-| Patched image (monster 0 name, HP, ATK, growth class 2 levels 1-5, a 217-character message forcing the shared layout, arena 4 night lights, mission 0.0 unit limit and enemy unit, a start unit, a debug duel) | the log reports 16 of 16 tables read, 7 changed; Team Make Up shows "Azure Doom Dragon (Test)" with HP 3328 / ATK 5404 against 2812 / 5039 |
-| Arena 4 night lights red (battle demo `PORT_SEED=1`, an image with only that change) | the ground and the monsters are lit red in the same scene as the retail run |
-| A data mod (`[monster.0] name`, `base_atk`) over the patched image | the mod's name and attack, the disc's HP |
-| Cut-scene number test image (`<scratch>/files/cutscene_number_test/`) | the opening shows its edited line ("SIC Domino Labs. This is the place!", message 2511, from the disc's shared text bank) and the new cut-scene 51 (id 9100/0) plays its three lines |
+| Self test, default 4:3 window | 1,663 PASS, `[selftest] 0 failure(s)` (1,653 before: the doldata checks went from 36 to 42 and the "table values" checks from 3 to 7, since they now run on the disc without `PORT_SELFTEST_DOL`; one events check renamed) |
+| Self test, `--window 1280x720 --aspect wide` | 1,665 PASS, 0 failures (1,655 before, the same +10) |
+| `playability_flows.py win` | `mission 1 won: the Team Make Up menu of mission 2 (mission = 1, gold 2873)`, `mission 2 map: 6 bases, 1,1,0,1,1,1`, 0 failed (as before) |
+| `--dump-data --disc <retail>` against the old build's `--dump-data` (built-in tables) | all 16 files byte-identical (every table, `text.toml`, `events.bin`, `events.txt`); the new `host/` folder holds the 17 tables |
+| A toolkit edit (`fk_data apply`: monster 0 HP 3328, ATK 5404, message 183 "Azure Doom Dragon (Test)") | `[doldata] ... 17 of 17 tables read, 2 of them changed`; challenge Team Make Up, INFO of monster 0 at level 80: "Azure Doom Dragon (Test)", HP 4240, ATK 7443 (retail disc: "Blue-Eyes White Dragon (Azrael)", 2812, 5039) |
+| The cut-scene number test image (`<scratch>/files/cutscene_number_test/`) | `--dump-data`: 17 of 17 tables, 1 changed; `[events]` the code patch, 52 cut-scenes |
+| A disc with monster 5's growth class set to 15 | exit status 1, the start check's message on stderr (above), no crash report; `--dump-data` on it refuses with the same message |
+| `--dump-data` without a disc | exit status 1, "--dump-data needs --disc <GYFEA4 image> (or YUGIOH_DISC): the program has no game data of its own." |
+| GameCube build (`python configure.py && ninja` in the worktree, `event.c` edited) | `build/GYFEA4/main.dol: OK` |
 
-| Developer tab readout (scripted menu, frame capture) | "16 of 16 tables from the disc, 7 of them changed", one row per table; the seven edited tables marked changed, the others "same as built-in" |
-
-Not verified: a person using the Developer tab (it was driven by the menu script); images made by other editors than the toolkit; Dolphin
-(not run: the edits are the toolkit's, which were checked in Dolphin when the Text & Data tab was made). With the first patched image the battle
-demo of `PORT_SEED=1` picks another battle (mission 1, arena 5, morning instead of mission 4, arena 4, night), presumably because the changed
-missions or growth rows change the demo's random draws (not investigated); the red-light check therefore used an image with only the light change.
+Not verified: the message box itself (the runs had stderr, so only the log line was shown; the box is the same call as the disc-open
+failure's); a person using the Developer tab readout after this change; images made by other editors than the toolkit; Linux.
 
 ## Seeing the edits on PC (for testers)
 
 Make a patched image with the toolkit (Text & Data tab, or `fk_data apply <your iso> <edits.toml> --out-iso <new.iso>`), or apply a `.fkp`
-patch to your own disc (`fk_isotool patch --disc <your iso> --out <new.iso> --patch <mod.fkp>`), and start the port on it: `yugioh_fk --disc <new.iso>`. The log's `[doldata]` line says how many
-tables were read from the disc and how many of them changed; the Developer tab lists them. A changed monster name shows in challenge mode's
-Team Make Up (NEW GAME, CHALLENGE, any level and hero, a marshal, the first slot); a changed arena light in any battle in that arena at that time
-of day. To compare with the retail data on the same image, start it with `PORT_DOLDATA=build`.
+patch to your own disc (`fk_isotool patch --disc <your iso> --out <new.iso> --patch <mod.fkp>`), and start the port on it:
+`yugioh_fk --disc <new.iso>`. The log's `[doldata]` line says how many tables changed; the Developer tab lists them. A changed monster name
+shows in challenge mode's Team Make Up (NEW GAME, CHALLENGE, any level and hero, a marshal, the first slot); a changed arena light in any
+battle in that arena at that time of day.

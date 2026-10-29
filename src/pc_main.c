@@ -36,9 +36,10 @@
  *   --effects c|stub     run the decompiled effect modules (default) or stub every effect (effects.mode, PORT_EFFECTS;
  *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; port/docs/effects.md).
  *   --mods-dir <dir>     folder of mods instead of 'mods' next to the executable (mods.dir, PORT_MODS_DIR; port/docs/mods.md).
- *   --dump-data <dir>    write the game's data tables and text bank as TOML files in the format of a data mod (port/docs/mods.md,
- *                        "Stage 2"), then exit. No window; with --disc <image>, the tables and text of that image's main.dol
- *                        (port/docs/dol-data.md), else the built-in ones.
+ *   --dump-data <dir>    write the game's data tables and text bank of the disc image (--disc or YUGIOH_DISC) as TOML files in the
+ *                        format of a data mod (port/docs/mods.md, "Stage 2"), and the tables in the program's own layout as
+ *                        <dir>/host/<table>.bin (for port/tools/content_scan.py), then exit. No window. Every table comes from the
+ *                        image's main.dol (port/docs/dol-data.md); the program has no game data of its own.
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
  *   --start-mission <m>  test hook (port/docs/mission-select.md): build the state the earlier missions of a story leave and start
  *                        mission <m> from the title: y05, s12, j03 or STORY:N (STORY 1..3), options ",levels=auto|keep|N,rewards=0|1,
@@ -76,6 +77,7 @@
 #include "port_mission_select.h"
 #include "port_mods.h"
 #include "port_mods_data.h"
+#include "port_dol_data.h"
 #include "port_mouse.h"
 #include "port_settings.h"
 #include "win_console.h"
@@ -158,22 +160,29 @@ int main(int argc, char* argv[])
     }
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--dump-data") == 0) {
-            int j, n, opened = 0;
+            const char* image = disc;
+            char msg[1200];
+            int j, n;
 
-            /* the tables and the text bank, no window; with --disc, those of the image's main.dol (port/docs/dol-data.md) */
+            /* the tables and the text bank of the image's main.dol, no window (port/docs/dol-data.md) */
             for (j = 1; j + 1 < argc; j++) {
                 if (strcmp(argv[j], "--disc") == 0) {
-                    if (!aurora_dvd_open(argv[j + 1])) {
-                        fprintf(stderr, "Cannot open the game disc image: %s\n", argv[j + 1]);
-                        return 1;
-                    }
-                    opened = 1;
+                    image = argv[j + 1];
                 }
             }
-            n = port_moddata_dump_dir(argv[i + 1]);
-            if (opened) {
-                aurora_dvd_close();
+            if (image == NULL || !aurora_dvd_open(image)) {
+                fprintf(stderr, "Cannot open the game disc image%s%s. --dump-data needs --disc <GYFEA4 image> (or YUGIOH_DISC): the program "
+                                "has no game data of its own.\n",
+                        image != NULL ? ": " : "", image != NULL ? image : "");
+                return 1;
             }
+            if (!port_doldata_start_check(msg, sizeof(msg))) {
+                fprintf(stderr, "%s\n", msg);
+                aurora_dvd_close();
+                return 1;
+            }
+            n = port_moddata_dump_dir(argv[i + 1]);
+            aurora_dvd_close();
             printf("[mods] wrote %d file(s) to %s\n", n, argv[i + 1]);
             return n > 0 ? 0 : 1;
         }
@@ -441,6 +450,27 @@ int main(int argc, char* argv[])
         port_menu_shutdown();
         aurora_shutdown();
         return 1;
+    }
+    /* The game data: every table, the text bank, the font and the cut-scenes come from the disc's main.dol (the program has none of its
+     * own, port/docs/dol-data.md). A table that fails its check stops here, with the table and the reason. */
+    port_crash_set_phase("reading the game data from the disc's main.dol");
+    {
+        char msg[1200];
+
+        if (!port_doldata_start_check(msg, sizeof(msg))) {
+            fprintf(stderr, "%s\n", msg);
+            if (!port_console_present()) { /* started from Explorer: nobody would see the line above */
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Yu-Gi-Oh! The Falsebound Kingdom", msg, aurora_get_window());
+            }
+            /* the same teardown as for a disc image that does not open */
+            port_crash_set_phase("shutting down after the disc's game data failed its check");
+            aurora_dvd_close();
+            port_flight_shutdown();
+            port_mouse_shutdown();
+            port_menu_shutdown();
+            aurora_shutdown();
+            return 1;
+        }
     }
     port_crash_set_phase("running the game: mods, OSInit, game_init, then the frame loop (the game frame says how far it got)");
     port_mods_init(opt.selftest); /* the overlay callbacks, and the mods folder unless this is the self test */

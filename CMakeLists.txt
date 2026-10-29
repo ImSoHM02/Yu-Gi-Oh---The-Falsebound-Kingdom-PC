@@ -58,21 +58,27 @@ file(GLOB HSD_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/sysdolphin/baselib/*.c")
 # math.c and debug.c use CodeWarrior inline asm / MSL internals; the generator
 # writes patched copies (rules in tools/gen_pc_sources.py, no decomp edits). battle.c gets the cheats' battle hooks (the eight
 # places where it lowers a monster's hit points, every store of a monster's energy, the two places that add experience) and
-# map.c the cheats' map hooks (the clock tick, the movement step) (port/docs/cheats.md).
+# map.c the cheats' map hooks (the clock tick, the movement step) (port/docs/cheats.md). card_data.c is compiled without its
+# mission tables (card_data_missions.inc): they are read from the disc's main.dol at start (port/docs/dol-data.md).
 set(GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/battle.c" "${GEN_DIR}/src/game/map.c"
-            "${GEN_DIR}/src/sysdolphin/baselib/debug.c" "${GEN_DIR}/include/sound/driver_state.h")
+            "${GEN_DIR}/src/game/card_data.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c" "${GEN_DIR}/include/sound/driver_state.h")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_command(
   OUTPUT ${GEN_OUT}
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py" "${GEN_DIR}"
   DEPENDS "${DECOMP_ROOT}/src/game/math.c" "${DECOMP_ROOT}/src/game/battle.c" "${DECOMP_ROOT}/src/game/map.c"
-          "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
+          "${DECOMP_ROOT}/src/game/card_data.c" "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
           "${DECOMP_ROOT}/include/sound/driver_state.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py"
-  COMMENT "Generating PC copies of math.c, battle.c, map.c, debug.c and the sound driver state header")
+  COMMENT "Generating PC copies of math.c, battle.c, map.c, card_data.c, debug.c and the sound driver state header")
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/effect\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/map\\.c$")
+list(FILTER GAME_SRC EXCLUDE REGEX "/card_data\\.c$")
+# card_tables.c is data only (the arenas, stages, monsters, marshals, skill cards, growth, experience and card numbers): the PC build
+# reads every one of those tables from the disc's main.dol at start instead (src/port_dol_data.c), so the unit is not compiled and the
+# executable carries no game content (port/docs/dol-data.md, release blocker R1).
+list(FILTER GAME_SRC EXCLUDE REGEX "/card_tables\\.c$")
 list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
 # Units the port replaces (see port_runtime below): dvd_host.c includes the decomp's dvd_file.c itself with
 # its one asynchronous SDK call redirected, asset_host.c includes asset_path.c with two calls redirected so that
@@ -109,7 +115,7 @@ else ()
 endif ()
 
 add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/battle.c"
-  "${GEN_DIR}/src/game/map.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
+  "${GEN_DIR}/src/game/map.c" "${GEN_DIR}/src/game/card_data.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
 set_target_properties(decomp_game PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_link_libraries(decomp_game PUBLIC decomp_env)
 # main.c is `void main(void)` with the frame loop inside; the port supplies its own
@@ -134,12 +140,9 @@ set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/tobj.c" PROPE
 # (port/docs/debug-menu.md).
 set_source_files_properties("${DECOMP_ROOT}/src/game/sys_init.c" PROPERTIES COMPILE_DEFINITIONS "scene_switch=port_boot_scene_switch")
 
-# The static data tables of card_tables.c (monsters, marshals, skill cards, growth, experience, card numbers, arenas, stages) are
-# const there. The port defines the names the game reads as writable arrays that start as copies of the originals
-# (src/port_data_tables.c), so data mods can change them and the game code needs no edit: the definitions in card_tables.c are
-# renamed here to port_rom_*, and nothing else in the decomp refers to those names.
-set_source_files_properties("${DECOMP_ROOT}/src/game/card_tables.c" PROPERTIES COMPILE_DEFINITIONS
-  "arena_defs=port_rom_arenas;stage_table=port_rom_stages;monster_defs=port_rom_monsters;marshal_defs=port_rom_marshals;exp_table=port_rom_exp;monster_growth=port_rom_growth;marshal_growth=port_rom_marshal_growth;affinity_bonus=port_rom_affinity;affinity_thresholds=port_rom_affinity_thresholds;skill_defs=port_rom_skills;skill_dev_names=port_rom_skill_names;monster_card_numbers=port_rom_card_numbers")
+# The static data tables the game reads by name (`monster_defs`, `arena_defs`, `mission_defs`, `start_units`, ...) are defined by the
+# port as writable arrays (src/port_data_tables.c), filled from the disc's main.dol at start (src/port_dol_data.c); the decomp's
+# card_tables.c and the tables of card_data.c are not compiled (above).
 
 # The event script player (event.c) reads its commands and their offset table through the two DOL symbols below; the port
 # defines them as writable copies (src/port_events.c) so that a mod can provide a replacement block (port/docs/mods.md).
@@ -317,21 +320,9 @@ if (WIN32)
   target_link_libraries(port_runtime PUBLIC winmm)
 endif ()
 
-# Game data tables that the decomp declares but does not define (text bank, event scripts), read out
-# of the user's own main.dol at build time and byte-swapped per declared element type. The generated
-# C file lives in the build directory and is game content: it is never committed.
-set(PORT_DOL "${DECOMP_ROOT}/orig/GYFEA4/sys/main.dol" CACHE FILEPATH "The user's own GYFEA4 (USA) main.dol")
-set(DOL_DATA_GEN "${CMAKE_CURRENT_BINARY_DIR}/dol_data/dol_data_gen.c")
-add_custom_command(
-  OUTPUT "${DOL_DATA_GEN}"
-  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/extract_dol_data.py"
-          --dol "${PORT_DOL}" --root "${DECOMP_ROOT}" --out "${DOL_DATA_GEN}"
-  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/extract_dol_data.py" "${CMAKE_CURRENT_SOURCE_DIR}/tools/dol_data.toml"
-          "${DECOMP_ROOT}/config/GYFEA4/symbols.txt" "${DECOMP_ROOT}/src/game/text.c"
-          "${DECOMP_ROOT}/src/game/event.c" "${PORT_DOL}"
-  COMMENT "Extracting game data tables from main.dol")
-add_library(port_dol_data STATIC EXCLUDE_FROM_ALL "${DOL_DATA_GEN}")
-target_link_libraries(port_dol_data PUBLIC decomp_env)
+# The tables the decomp declares but does not define (the text bank, the font, the event scripts: dtk-extracted data in the console
+# build) are read from the disc image's main.dol at start (src/port_dol_data.c, src/port_events.c), like every other game table: the
+# build reads no main.dol and the executable carries no game content (port/docs/dol-data.md).
 
 # Type-description archive loader and its host test. The descriptor tables are generated from the DAT_*
 # annotations of the decomp headers (tools/gen_dat_types.py, input tools/dat_types.toml) into the build
@@ -371,10 +362,6 @@ endif ()
 # The game executable (x64, links against Aurora)
 # ---------------------------------------------------------------------------
 if (AURORA_LIBS)
-  if (NOT EXISTS "${PORT_DOL}")
-    message(FATAL_ERROR "main.dol not found at ${PORT_DOL}. The port reads game data tables from your own "
-                        "GYFEA4 (USA) main.dol: put it at orig/GYFEA4/sys/main.dol or pass -DPORT_DOL=<path>.")
-  endif ()
   # A windowed program (no console window of its own; SDL's WinMain calls Aurora's main). Log output goes to the
   # pipe or terminal the parent passes (src/win_console.c).
   add_executable(yugioh_fk WIN32 src/pc_main.c src/crash_handler.c src/win_console.c)
@@ -382,7 +369,7 @@ if (AURORA_LIBS)
   if (WIN32)
     target_link_libraries(yugioh_fk PRIVATE dbghelp)
   endif ()
-  target_link_libraries(yugioh_fk PRIVATE decomp_effects decomp_game decomp_sound port_runtime port_menu port_glue port_sdk port_dol_data ${AURORA_LIBS})
+  target_link_libraries(yugioh_fk PRIVATE decomp_effects decomp_game decomp_sound port_runtime port_menu port_glue port_sdk ${AURORA_LIBS})
   if (MSVC)
     target_link_options(yugioh_fk PRIVATE /errorlimit:0)   # list every unresolved symbol, not the first 20
   endif ()
