@@ -202,110 +202,128 @@ that looks like an attack effect; the notes list the ones that need another look
 
 | module | gallery: frames until it ended | seen in play (starts) | picture on PC | note |
 |---|---|---|---|---|
-| b000 | 181 | not seen | effect drawn |  |
-| b001 | 153 | not seen | effect drawn |  |
-| b003 | 233 | not seen | effect drawn |  |
-| b008 | 161 | not seen | effect drawn |  |
-| b012 | 177 | not seen | effect drawn |  |
-| b014 | 120 | not seen | effect drawn |  |
-| b018 | 166 | not seen | effect drawn | first shot: black band under the arena floor (camera at the floor's edge?) (2026-10-11: not a depth copy; see "MSAA and depth copies") |
-| b020 | 119 | not seen | effect drawn |  |
-| b021 | 159 | not seen | effect drawn |  |
-| b024 | 124 | not seen | effect drawn |  |
-| b029 | 178 | not seen | effect drawn |  |
-| b030 | 139 | not seen | effect drawn |  |
-| b032 | 191 | not seen | effect drawn |  |
-| b033 | 193 | not seen | effect drawn |  |
-| b034 | 171 | not seen | effect drawn |  |
-| b036 | 174 | not seen | effect drawn |  |
-| b037 | 144 | not seen | effect drawn |  |
-| b038 | 146 | 16 | effect drawn |  |
-| b039 | 73 | 14 | effect drawn |  |
-| b041 | 150 | not seen | effect drawn |  |
-| b042 | 280 | not seen | effect drawn |  |
-| b043 | 226 | not seen | effect drawn |  |
-| b044 | 98 | not seen | effect drawn |  |
-| b046 | 133 | 9 | effect drawn |  |
-| b047 | 80 | not seen | effect drawn | black ground band in the later shots (camera low over the sand, ground not drawn below the horizon?) (2026-10-11: not a depth copy; see "MSAA and depth copies") |
-| b049 | 80 | not seen | effect drawn | black ground band, as b047 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
-| b050 | 80 | 6 | effect drawn | black ground band, as b047 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
-| b051 | 80 | not seen | effect drawn |  |
-| b052 | 98 | not seen | effect drawn |  |
-| b054 | 82 | 16 | effect drawn |  |
-| b055 | 80 | 7 | effect drawn |  |
-| b056 | 78 | 2 | effect drawn |  |
-| b057 | 94 | not seen | effect drawn |  |
-| b058 | 75 | 8 | effect drawn |  |
-| b059 | 100 | not seen | effect drawn |  |
-| b060 | 128 | not seen | effect drawn |  |
-| b061 | 78 | 17 | effect drawn |  |
-| b062 | 80 | 4 | effect drawn |  |
-| b063 | 80 | not seen | effect drawn |  |
-| b064 | 90 | 5 | effect drawn |  |
-| b065 | 77 | 3 | effect drawn |  |
-| b066 | 76 | 13 | effect drawn |  |
-| b067 | 82 | 6 | effect drawn |  |
-| b068 | 80 | not seen | effect drawn |  |
-| b071 | 82 | not seen | effect drawn |  |
-| b072 | 78 | not seen | effect drawn |  |
-| b073 | 145 | 3 | effect drawn |  |
-| b074 | 130 | not seen | effect drawn |  |
-| b075 | 85 | not seen | effect drawn |  |
-| b076 | 90 | 2 | effect drawn |  |
-| b077 | 103 | not seen | effect drawn |  |
-| b080 | 140 | not seen | effect drawn | no visible change in the three shots (a screen-copy blur: needs a closer look) |
-| b081 | 110 | 15 | effect drawn | blur: the screen-copy path (it crashed on its first real run, fixed: fx_blur_step) |
-| b083 | 78 | not seen | effect drawn |  |
-| b086 | 92 | not seen | effect drawn |  |
-| b087 | 148 | not seen | effect drawn |  |
-| b089 | 118 | not seen | effect drawn |  |
-| b090 | 140 | not seen | effect drawn |  |
-| b092 | 211 | not seen | effect drawn |  |
-| b094 | 110 | not seen | effect drawn |  |
-| b095 | 90 | not seen | effect drawn |  |
-| b098 | 154 | 1 | effect drawn |  |
-| b101 | 147 | 1 | effect drawn |  |
-| b103 | 81 | 13 | effect drawn |  |
-| b104 | 140 | not seen | effect drawn |  |
-| b108 | 102 | not seen | effect drawn |  |
-| b109 | 76 | not seen | effect drawn |  |
-| b111 | 78 | not seen | effect drawn | (2026-10-14: the black ground band and sky strip of the first gallery were the camera-shake harness mistake, "Camera shake modules"; started with the 3D camera selected it is the console's picture) |
-| b112 | 72 | not seen | effect drawn | (2026-10-14: the band of the first gallery was the camera b111 left behind, "Camera shake modules"; b112 does not move the camera itself) |
-| b113 | 75 | 1 | effect drawn | (2026-10-14: as b112, the camera of the module before it in the gallery) |
-| b114 | 150 | not seen | effect drawn |  |
-| b116 | 219 | not seen | effect drawn |  |
-| b119 | 185 | not seen | effect drawn | hand-written NonMatching draft: ran (ticks 185), nothing visible in the three shots |
-| b121 | 118 | not seen | effect drawn |  |
-| b127 | 183 | not seen | effect drawn |  |
-| b131 | 90 | not seen | effect drawn |  |
-| b133 | 111 | not seen | effect drawn |  |
-| b134 | 101 | not seen | effect drawn |  |
-| b135 | 171 | not seen | effect drawn |  |
-| b139 | 200 | not seen | effect drawn |  |
-| b140 | 150 | not seen | effect drawn |  |
-| b142 | 154 | 1 | effect drawn |  |
-| b144 | 100 | 20 | effect drawn |  |
-| b145 | 150 | not seen | effect drawn |  |
-| b146 | 175 | not seen | effect drawn |  |
-| b148 | 88 | not seen | effect drawn | (2026-10-14: the camera was the HUD camera's pose, "Camera shake modules"; fixed) |
-| b153 | 171 | not seen | effect drawn |  |
-| b154 | 78 | not seen | effect drawn |  |
-| b155 | 100 | not seen | effect drawn |  |
-| b156 | 141 | not seen | effect drawn |  |
-| b158 | 136 | not seen | effect drawn |  |
-| b165 | 111 | not seen | effect drawn | (2026-10-14: as b148, fixed) |
-| b166 | 130 | not seen | effect drawn |  |
-| b167 | 131 | 12 | effect drawn |  |
-| b168 | 131 | not seen | effect drawn |  |
-| b169 | 131 | not seen | effect drawn |  |
-| b170 | 161 | not seen | effect drawn |  |
-| b171 | 161 | not seen | effect drawn |  |
-| b172 | 181 | not seen | effect drawn |  |
-| b173 | 181 | not seen | effect drawn |  |
-| b174 | 80 | not seen | effect drawn |  |
-| b175 | 121 | not seen | effect drawn |  |
-| b176 | 152 | not seen | effect drawn |  |
-| z310 | never ends (fade) | not seen | effect drawn | the black fade never ends by itself (as designed); shown at 400 frames |
+| b000 | 181 | not seen | white-blue spark gathers at the attacker, then a big white-blue cloud with crackling lightning over the target | 2026-10-30 gallery: frames 12-120: everything below the horizon black (suspect, sheet_01 b000_1..5) |
+| b001 | 153 | not seen | nothing for about 3 s, then an orange fire burst on the target |  |
+| b003 | 233 | not seen | white sparkle at the attacker, a thin orange fire beam, then a fire explosion with blue puffs on the target |  |
+| b008 | 161 | not seen | a blue lightning storm: crackling blue bolts and glowing orbs arc from the attacker to the target inside a pale ring |  |
+| b012 | 177 | not seen | a long orange flame jet from the attacker that ends in a fire blast on the target |  |
+| b014 | 120 | not seen | camera cut to a close view of the attacker ("GUARD"), then a white-yellow starburst flash on the target |  |
+| b018 | 166 | not seen | white star flashes on the target, then blue light trails with glowing heads curve out from the attacker inside pale rings | first shot: black band under the arena floor (camera at the floor's edge?) (2026-10-11: not a depth copy; see "MSAA and depth copies") |
+| b020 | 119 | not seen | violet sparks gather, then violet bubbles and a big violet-white flash on the target |  |
+| b021 | 159 | not seen | green sparks, then a green bubble with curling green light trails and rings around the target |  |
+| b024 | 124 | not seen | violet starbursts with small rings, then a big golden-orange starburst on the target |  |
+| b029 | 178 | not seen | a violet orb at the attacker, then a white starburst in pink rings, violet sparks and a green starburst |  |
+| b030 | 139 | not seen | a pink bubble at the attacker, then pink glowing spheres and rings swell over the target (floor tinted pink) |  |
+| b032 | 191 | not seen | pink-white sparkles at the attacker, then a yellow-green starburst inside a glassy green sphere on the target |  |
+| b033 | 193 | not seen | pink mist at the attacker, a pink beam, then pink-white puffs on the target |  |
+| b034 | 171 | not seen | white-pink sparkles at the attacker fly across, then white starbursts in a grey glassy shell and an orange starburst |  |
+| b036 | 174 | not seen | white-blue frost mist, a thin icy beam, frost clouds on the target, then a fire jet |  |
+| b037 | 144 | not seen | a blue-white ice beam into a frosty burst on the target |  |
+| b038 | 146 | 16 | a magenta beam, then a large magenta glow and haze around the target |  |
+| b039 | 73 | 14 | a white flash fills the screen, then orange embers rise on the target (short, about 80 frames) |  |
+| b041 | 150 | not seen | camera swings round, a row of pale rings flies to the target, a white-pink starburst on it |  |
+| b042 | 280 | not seen | violet sparks at the attacker, then a long violet mist beam to the target |  |
+| b043 | 226 | not seen | a broad white-yellow flame blast that billows over the target, a green spark at the end |  |
+| b044 | 98 | not seen | a white flash on the target, a small pink starburst, grey dust (short, about 90 frames) |  |
+| b046 | 133 | 9 | green sparks on the attacker, then a huge green ray burst that floods the screen |  |
+| b047 | 80 | not seen | a white-pink star blast with blue and orange rays on the target (short, about 70 frames) | black ground band in the later shots (camera low over the sand, ground not drawn below the horizon?) (2026-10-11: not a depth copy; see "MSAA and depth copies") |
+| b049 | 80 | not seen | a dark violet-blue energy ball with a white core bursts on the target (short) | black ground band, as b047 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
+| b050 | 80 | 6 | a white flash at the attacker, then a fiery yellow-orange explosion on the target (short) | black ground band, as b047 (2026-10-11: not a depth copy; see "MSAA and depth copies") |
+| b051 | 80 | not seen | a puff of grey dust and flying debris on the target (short: a physical hit) |  |
+| b052 | 98 | not seen | a white starburst on the target (short: a physical hit) |  |
+| b054 | 82 | 16 | a white-blue starburst with light streaks at the attacker, a thin spark rising on the target (short) |  |
+| b055 | 80 | 7 | a big white glowing sun flash, then falling red sparks on the target (short) |  |
+| b056 | 78 | 2 | only a few small orange sparks on the target (short physical hit; hardly visible at these times) |  |
+| b057 | 94 | not seen | a small white flash and sparks on the target (short physical hit) |  |
+| b058 | 75 | 8 | a spray of orange sparks on the target (short physical hit) |  |
+| b059 | 100 | not seen | an orange-white spark burst with streaks on the target (short physical hit) |  |
+| b060 | 128 | not seen | a small white spark, then a grey dust puff on the target (physical hit) |  |
+| b061 | 78 | 17 | a scatter of orange sparks on the target (short physical hit) |  |
+| b062 | 80 | 4 | a grey dust cloud with debris and an orange spark (short physical hit) |  |
+| b063 | 80 | not seen | a bright white-yellow flash, then falling orange sparks (short physical hit) |  |
+| b064 | 90 | 5 | white dust and sparks burst on both monsters (short physical hit) |  |
+| b065 | 77 | 3 | a white spark, then a ring of orange sparks scattering round the target (short) |  |
+| b066 | 76 | 13 | camera cut, then a stream of golden sparks on the target (short physical hit) |  |
+| b067 | 82 | 6 | a pink-white spark flash and a grey dust cloud with debris (short physical hit) |  |
+| b068 | 80 | not seen | a trail of golden sparks rising on the target (short physical hit) |  |
+| b071 | 82 | not seen | blue-white sparkles at the attacker, a white starburst on the target (short) |  |
+| b072 | 78 | not seen | a small flash on the target, then a pink smoke puff (short) |  |
+| b073 | 145 | 3 | blue sparkles at the attacker, then a faint blue wire-like net of ribbon rings and sparkles over the target |  |
+| b074 | 130 | not seen | a white starburst with a pink streak falling on the target, dust after |  |
+| b075 | 85 | not seen | a scatter of orange sparks on the target (short physical hit) |  |
+| b076 | 90 | 2 | a white-gold starburst, then a spray of red-pink streaks from the target (short) |  |
+| b077 | 103 | not seen | a white starburst, then red motes scattering round the target (short) |  |
+| b080 | 140 | not seen | a blue-white glow on the attacker, then a pink arcing trail and blue sparkles on the target from about frame 90 | no visible change in the three shots (a screen-copy blur: needs a closer look) |
+| b081 | 110 | 15 | a white glow on the attacker, a white starburst on the target, green sparkles after | blur: the screen-copy path (it crashed on its first real run, fixed: fx_blur_step) |
+| b083 | 78 | not seen | a big white flash, then orange sparks fly up (short) |  |
+| b086 | 92 | not seen | a pink streak on the target, then a white-yellow flash |  |
+| b087 | 148 | not seen | a blue spark, then a broad blue ray burst with blue rings shooting from the attacker into a white flash on the target |  |
+| b089 | 118 | not seen | yellow-green sparks, then bright green starbursts in a pale ring on the target |  |
+| b090 | 140 | not seen | hardly anything: a faint red haze on the target late in the effect (camera moves) |  |
+| b092 | 211 | not seen | a blue orb flies across, then a blue starburst inside a glassy green-blue shell on the target |  |
+| b094 | 110 | not seen | hardly anything: a short spark rising on the target (short) |  |
+| b095 | 90 | not seen | a white glowing orb, then a spray of pink-red spikes on the target (short) |  |
+| b098 | 154 | 1 | sparks, then orange glowing orbs on curving trails swirl into a golden ringed burst on the target |  |
+| b101 | 147 | 1 | cyan sparks, a green starburst in a ring, then green light trails curve into green bubbles on the target |  |
+| b103 | 81 | 13 | a dust puff at the attacker, a column of orange flame bits on the target (short) |  |
+| b104 | 140 | not seen | white starbursts with flying white blades slashing across the target |  |
+| b108 | 102 | not seen | a white flash on the target, grey dust at the attacker (short physical hit) |  |
+| b109 | 76 | not seen | a white flash on the target, golden sparks after (short) |  |
+| b111 | 78 | not seen | a white-blue star flash on the target, golden sparks (short) | (2026-10-14: the black ground band and sky strip of the first gallery were the camera-shake harness mistake, "Camera shake modules"; started with the 3D camera selected it is the console's picture) |
+| b112 | 72 | not seen | a white flash and a pale shell over the target, red sparks (short) | (2026-10-14: the band of the first gallery was the camera b111 left behind, "Camera shake modules"; b112 does not move the camera itself) |
+| b113 | 75 | 1 | a small white spark and a rising spark trail on the target (short) | (2026-10-14: as b112, the camera of the module before it in the gallery) |
+| b114 | 150 | not seen | a pink streak and pink sparks, then an icy cyan beam with a frosty burst at the attacker's end |  |
+| b116 | 219 | not seen | green sparks and a green starburst in a ring, then huge green ray bursts fill the screen |  |
+| b119 | 185 | not seen | from about frame 90: a white-blue puff, then a frosty white-blue cloud on the target with cyan streaks | hand-written NonMatching draft: ran (ticks 185), nothing visible in the three shots |
+| b121 | 118 | not seen | a blue-violet spark star, then a broad blue ray beam with rings from the attacker into a white flash on the target |  |
+| b127 | 183 | not seen | sparks at the attacker, a fire bolt, then a fire explosion on the target |  |
+| b131 | 90 | not seen | a row of pale rings flies across, then a spray of pink-white sparks on the target |  |
+| b133 | 111 | not seen | a blue orb grows into a white-blue starburst in a ring, then blue lightning streams and blue orbs reach the target |  |
+| b134 | 101 | not seen | a blue starburst at the attacker, blue lightning streams and blue orbs fly to the target |  |
+| b135 | 171 | not seen | (starts late) a blue starburst with lightning streams, then blue orbs on the target |  |
+| b139 | 200 | not seen | white sparks, then a broad green mist beam across that billows on the target |  |
+| b140 | 150 | not seen | an icy cyan crystal burst at the attacker, then a cyan frost beam |  |
+| b142 | 154 | 1 | a cyan frost beam from the attacker opens into a big icy crystal cloud |  |
+| b144 | 100 | 20 | a spray of pink streaks and a white-pink flash on the target (short) |  |
+| b145 | 150 | not seen | golden sparks at the attacker, a golden spark star on the target |  |
+| b146 | 175 | not seen | a white streak, then violet ribbon rings and violet motes swirl up round the target |  |
+| b148 | 88 | not seen | a dust trail, then an orange flame-winged burst on the target (short) | (2026-10-14: the camera was the HUD camera's pose, "Camera shake modules"; fixed) |
+| b153 | 171 | not seen | a blue starburst on the target, then blue light trails loop round both inside big blue bubbles |  |
+| b154 | 78 | not seen | a pale water ring on the ground, then blue sparkles rise on the target (short) |  |
+| b155 | 100 | not seen | a water ring, then a blue-white lightning burst on the target (short) |  |
+| b156 | 141 | not seen | a pink starburst in a pale ring, then pink-white lightning and pink orbs on the target |  |
+| b158 | 136 | not seen | a violet starburst with violet light trails curving to the target into violet ringed bubbles, green trails after |  |
+| b165 | 111 | not seen | a white-orange spark flash on the target (short physical hit) | (2026-10-14: as b148, fixed) |
+| b166 | 130 | not seen | a white starburst at the attacker, then golden flame columns on the target |  |
+| b167 | 131 | 12 | a white spark, then a white flash with pink streaks on the target (short) |  |
+| b168 | 131 | not seen | a small spark, then a white-yellow spark burst on the target |  |
+| b169 | 131 | not seen | a fiery orange explosion with rays on the target, then a white-blue sparkle burst |  |
+| b170 | 161 | not seen | an orange spark, then golden starbursts inside an orange glassy shell on the target |  |
+| b171 | 161 | not seen | a cyan glow at the attacker, then a cyan starburst inside a glassy green shell on the target, orange sparks after |  |
+| b172 | 181 | not seen | white-blue sparkles gather at the attacker, a blue beam, then blue light balls inside glassy shells on the target |  |
+| b173 | 181 | not seen | the same as b172 (white-blue sparkles, beam, blue balls in glassy shells), ending in an orange fire flash |  |
+| b174 | 80 | not seen | orange sparks scatter on the target (short physical hit) |  |
+| b175 | 121 | not seen | pink petals, a pink orb, then huge pink and golden ray bursts and a golden comet to the target |  |
+| b176 | 152 | not seen | a white flash on the target with a pale splash, then pink-white streaks (ends at about frame 150) |  |
+| z310 | never ends (fade) | not seen | the screen fades to black and stays black | the black fade never ends by itself (as designed); shown at 400 frames |
+
+**Looks of all 233 modules (2026-10-30, lane EFXLOOK).** The "picture on PC" column above now holds each module's look from a new gallery
+run; the table of all 233 (the 129 modules that are not in this table included) is in the handbook, 3.7 "What each module shows". The run:
+the merged build of `eb048f0c` with a local, uncommitted change of `port_fx_gallery.c`'s shot list to 12, 30, 60, 90, 120, 160 frames
+(so b080/b097/b119-style late parts show), battle demo seeds 3 and 5 (5 and 7 for the 11 modules whose battle ended while they ran),
+default masks; z008, z020, z168 and z171 with the recipe of "Split-screen openings in the gallery" below (scratch start-unit mods: the
+Battleguards 51/62 with mask `100,7`, Dark Magician 24 and Dark Magician Girl 34 with `100,3`, the Gemini Elves 170/171 with `100,3`,
+the Harpie Ladies 167-169 with `100,7`; seed 5). All four then show their monsters in the opening; in z168 only the first of the three
+panes shows its Harpie Lady, the other two stay streaked (the demo's battle may not have fielded all three; not followed up). Shots and
+labelled contact sheets (6 shots per module, 8 modules per sheet): `<scratch>/work/efxlook/best/<module>_<n>.png`, `sheets/sheet_NN.png`,
+`sheetsK/` for the four split-screen runs (scratch, game content, not committed); scripts in the main checkout's
+`build/cw/worker_tools/efxlook/`. Pictures that may be PC bugs (none checked against Dolphin):
+* b000: frames 12 to 120 (`b000_1` to `_5`), everything below the horizon is black while the funnel runs (the camera stays in place;
+  b018's black band of 2026-10-11 looked similar).
+* b011: frames 12 and 30 (`b011_1`, `_2`), the lower half dark blue (it clears by frame 60).
+* b136: frames 90 to 160 (`b136_4` to `_6`), the smoke stream is flat opaque black with hard edges.
+* b161: frame 120 (`b161_5`), thin black hair-like lines inside the full-screen white flash.
+Nearly empty at every shot: b056, b090, b094 (short physical hits that draw only a few sparks; likely as designed).
 
 ## What is not verified
 
