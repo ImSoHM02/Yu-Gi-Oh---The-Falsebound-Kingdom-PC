@@ -14,7 +14,8 @@ cover what a declaration cannot say. This tool reads them with clang:
     -DDAT_ANNOTATIONS (the macros then expand to btf_decl_tag attributes whose
     text the dump prints);
   * the GameCube layout comes from an i686 compile (clang's i686-pc-windows-msvc
-    layout equals the PowerPC EABI layout for these types, which the spike's
+    layout, or i686-pc-linux-gnu -malign-double on Linux, see target_args,
+    equals the PowerPC EABI layout for these types, which the spike's
     selfcheck showed), the host layout is left to the C compiler: the generated C
     uses offsetof()/sizeof() for it. Both come from a probe translation unit whose
     enumerators are __builtin_offsetof/sizeof expressions, which the text dump

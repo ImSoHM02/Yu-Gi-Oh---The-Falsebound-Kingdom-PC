@@ -318,11 +318,14 @@ static void symbolise(void* const* frames, int count)
     out_s("Stack with symbols (dladdr: functions the executable exports; addr2line -f -e <file> <offset> for the rest):\n");
     for (i = 0; i < count; i++) {
         Dl_info info;
+        /* frames after the first are return addresses: the call is the byte before (a call to a noreturn function such as abort() is
+         * often a function's last instruction, so the return address itself is already the next function) */
+        const char* at = (const char*)frames[i] - (i > 0 ? 1 : 0);
 
         out_s("  #");
         out_dec2((unsigned)i);
         out_s(" ");
-        if (dladdr(frames[i], &info) != 0 && info.dli_sname != NULL) {
+        if (dladdr(at, &info) != 0 && info.dli_sname != NULL) {
             out_s(info.dli_sname);
             out_s("+");
             out_hex((uint64_t)((uintptr_t)frames[i] - (uintptr_t)info.dli_saddr), 1);

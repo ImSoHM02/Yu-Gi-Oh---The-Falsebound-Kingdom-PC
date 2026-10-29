@@ -352,7 +352,9 @@ with the window it overlaps and with the nearest one it touches, a piece stickin
   (shops, other battle layouts) may have a window that straddles a third.
 * A first-person check of how it feels: the pillarboxed menus and pictures are a design choice (aspect kept); filling the bars
   (a blurred copy of the picture, an extended background) is possible later.
-* Linux and macOS builds: `port_symbol_name` and the call-chain helper are Windows only (diagnostics); nothing else is.
+* Linux and macOS builds: on Linux `port_symbol_name` and the call-chain helper use `dladdr()`/`backtrace()` (`crash_handler_posix.c`;
+  only functions the executable exports have names, static ones print `?`); the PrintWindow screenshot (`--shot`, F12) is Windows
+  only and writes nothing elsewhere (`linux.md`). macOS: none of them.
 
 ## Files
 

@@ -13,6 +13,9 @@ uses a local checkout instead (a warning when its HEAD is not the pin; --aurora 
 file: the program takes every game table, the text, the font and the cut-scenes from the disc image at
 start (port/docs/dol-data.md). Nothing is installed: the MSVC environment is captured from vcvarsall.bat
 (tools/vcenv.py).
+
+On Linux (port/docs/linux.md) the same commands use clang and clang++ from PATH (or $CC/$CXX) and no MSVC environment; the
+build directory defaults to ~/fbk-linux/build.
 """
 import argparse
 import os
@@ -30,6 +33,8 @@ CLANG_CL = r"C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/Llvm
 
 
 def default_build_dir() -> str:
+    if os.name != "nt":
+        return os.environ.get("PORT_BUILD_DIR", str(Path.home() / "fbk-linux/build"))
     local = os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))
     return os.environ.get("PORT_BUILD_DIR", str(Path(local) / "Temp/ps/fbk64"))
 
@@ -69,12 +74,17 @@ def main() -> int:
     ap.add_argument("rest", nargs=argparse.REMAINDER)
     args = ap.parse_args()
 
-    env = msvc_env("x64")
+    if os.name == "nt":
+        env = msvc_env("x64")
+        cc = cxx = CLANG_CL
+    else:
+        env = dict(os.environ)
+        cc, cxx = env.get("CC", "clang"), env.get("CXX", "clang++")
     build = Path(args.build_dir)
 
     if args.action == "configure":
         cmd = ["cmake", "-S", str(PORT_DIR), "-B", str(build), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-               f"-DCMAKE_C_COMPILER={CLANG_CL}", f"-DCMAKE_CXX_COMPILER={CLANG_CL}"]
+               f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}"]
         if args.aurora is not None:
             if args.aurora:
                 check_aurora_checkout(args.aurora)

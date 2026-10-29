@@ -133,7 +133,10 @@ arguments and a missing `--disc` path both exit with status 1 and no report (the
 * A crash from Explorer with a read-only install folder (the fallback was tested by the self test with a blocked folder, not with a real read-only
   `Program Files` install).
 * A heap corruption crash with the heap lock held by the crashed thread (the watchdog ends the process after 20 s; not provoked).
-* Other platforms: the file is Windows-only (`#ifdef _WIN32`); elsewhere the handler is a no-op as before.
+* Other platforms: `crash_handler.c` is Windows-only (`#ifdef _WIN32`). Linux has its own reporter, `crash_handler_posix.c` (2026-10-30,
+  `linux.md` "Crash reports"): fatal signals on an alternate stack, the same report text and folders, `backtrace()` and `dladdr()`
+  for the stack. Its abort path wrote a report on Linux (Aurora's fatal error at start-up, `linux.md`); a SIGSEGV in the game was
+  not provoked (the game does not run there yet). macOS and the rest: a no-op as before.
 * The no-disc message box (2026-10-21): shown only when stderr goes nowhere; every test run has stderr, so the box itself was not seen.
   Start `yugioh_fk.exe` from Explorer with no `YUGIOH_DISC` to see it.
 * The Vulkan start-up crash itself: not reproducible with a healthy driver; Aurora's fallback from a failed first backend was run with

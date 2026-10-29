@@ -408,7 +408,8 @@ target_link_libraries(archive_test PRIVATE port_dat decomp_game decomp_env)
 if (MSVC)
   target_link_options(archive_test PRIVATE /FORCE:UNRESOLVED)
 else ()
-  target_link_options(archive_test PRIVATE -Wl,--unresolved-symbols=ignore-all)
+  # (not position independent: in a PIE, GNU ld leaves an ignored symbol as a PLT entry the loader refuses)
+  target_link_options(archive_test PRIVATE -no-pie -Wl,--unresolved-symbols=ignore-all)
 endif ()
 
 # ---------------------------------------------------------------------------
