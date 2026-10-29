@@ -90,7 +90,7 @@ table. The table of layouts (`port_mods_layouts.c`, `g_layouts`, printed by the 
 | `Model/LOCAL00..29.MRG` | 20 each | position `i` in the stage's placements (`StageDef.place`) | `g_stage_scene_offsets[stage]` | the same |
 | `Model/SCENE.MRG` | 24 | the event script's model id (below 0x18) | `evt_scene_mrg_offsets[id+1] - evt_scene_mrg_offsets[id]` | `event.c:255` |
 | `Texture/PICTURE.MRG` | 188 on the disc (0..187); up to 256 accepted | the **monster id**; 0xBB is the blank picture | 0x1240 bytes (a 96x96 CMPR TPL) | `asset_path.c` `asset_load` case 1 |
-| `Texture/MINIMAP.MRG` | 23 | the stage id | 0x1240 | case 2 |
+| `Texture/MINIMAP.MRG` | 23 on the disc (0..22); up to 28 accepted | the stage id (23..28: the minimaps of new stages, `new-maps.md`) | 0x1240 | case 2 (ids below 0x17; the port's `asset_load` reads 23..28 when a mod gives the record) |
 | `Texture/SYSTEM.MRG` | 7 | 0 icon, 1 loc_eff, 2 worldmap, 3 build, 4 loading, 5 title, 6 demo | `asset_system_offsets` | case 0 |
 | `Texture/EVENT.MRG` | 9 | position in `asset_event_offsets` (ids 0x17, 0x19, 0x65, 0xCA..0xCE, 0x190) | table | case 3, `event.c:319` |
 | `Texture/EFFECT.MRG` | 1 | 0 | `asset_effect_offsets` | case 4 |
@@ -331,7 +331,8 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `affinity_thresholds` | none | `value` (5) | affinity difference thresholds |
 | `arena` | 0..19 | `ArenaDef` | scenery placements, fog, lights of three stories, battle camera paths |
 | `stage` | 0..26 | `StageDef` | the same for the map stages (the three blank records behind them are not a table) |
-| `mission` | story 0..2 (or `yugi`, `seto`, `joey`), mission 0..21 / 0..20 / 0..9, and new missions after those | `MissionDef` | since 2026-10-18 (`dol-data.md`): `stage`, `deploy_max`, `allowed`, `required`, `enemy.0..7` (units); since 2026-10-30 a mission after the story's last retail one, with `script` and `title`, is a **new mission** ([new-missions.md](new-missions.md)) |
+| `new_stage` | 23..28 | a new map stage | `donor`, `scenery.<piece>`, `base.<n>.*` and the `stage` members; `new-maps.md` |
+| `mission` | story 0..2 (or `yugi`, `seto`, `joey`), mission 0..21 / 0..20 / 0..9, and new missions after those | `MissionDef` | since 2026-10-18 (`dol-data.md`): `stage` (0..28: 27 and 28 are new stages, `new-maps.md`), `deploy_max`, `allowed`, `required`, `enemy.0..7` (units); since 2026-10-30 a mission after the story's last retail one, with `script` and `title`, is a **new mission** ([new-missions.md](new-missions.md)) |
 | `start_unit` | story 0..2, unit 0..9 | `UnitSetup` | `marshal_level`, `marshal`, `monster.0..2` with `level`, `id`, `skill` |
 | `debug_duel` | set 0..1, entry 0..9 | `BattleSetup` | `scene_arg`, `variant`, `foe` (a unit) |
 | `text` | message ids | a string | the text bank (below) |
@@ -374,7 +375,7 @@ or A's lookup finds A itself): a way to reuse a model without touching the archi
 
 **Ids that do not exist** (a monster 187 or more, a stage 27, a skill 61) are refused: the tables have a fixed size; new monsters are added
 with `[new_monster.<key>]` (stage 3)
-(`docs/new-monsters.md`).
+(`docs/new-monsters.md`), new map stages with `[new_stage.<id>]` (`new-maps.md`).
 
 ### Renamed keys (2026-10-26)
 

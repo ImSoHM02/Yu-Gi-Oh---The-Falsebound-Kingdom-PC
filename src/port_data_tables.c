@@ -26,12 +26,14 @@
 #include <game/card.h>
 #include <game/marshal.h>
 #include <game/scene_def.h>
+#include <game/map_types.h>
 
 #include "port_dol_data.h"
 #include "port_events.h"
 #include "port_fx_skin.h"
 #include "port_missions.h"
 #include "port_monsters.h"
+#include "port_stages.h"
 #include "port_text.h"
 
 /* ---- the writable tables the game reads (their originals are the disc's, port_dol_data.c) ----------------------------------- */
@@ -172,6 +174,7 @@ void port_data_tables_reset(void)
     copy_original(start_units, PDT_START_UNIT, sizeof(start_units));
     copy_original(debug_duels, PDT_DEBUG_DUEL, sizeof(debug_duels));
     port_monsters_reset();
+    port_stages_reset(); /* the base rows and scenery offset tables of stages 23..29 (new stages of mods, port_stages.h) */
 }
 
 void port_data_tables_init(void)
@@ -558,7 +561,7 @@ static const PortDataField k_unit_fields[] = {
 static const StructDef k_unit_sd = SD(k_unit_fields);
 
 static const PortDataField k_mission_fields[] = {
-    F_SCALAR(K_U8, MissionDef, "stage", stage, RANGE(0, STAGE_DEF_COUNT - 1)),
+    F_SCALAR(K_U8, MissionDef, "stage", stage, RANGE(0, PORT_STAGE_ID_LAST)), /* the disc's stages 0..26, and the new stages 27 and 28 of mods (port_stages.h) */
     F_SCALAR(K_U8, MissionDef, "deploy_max", deploy_max, RANGE(0, 10)),
     F_SCALAR(K_U16, MissionDef, "allowed", allowed, NR),
     F_SCALAR(K_U16, MissionDef, "required", required, NR),
@@ -1265,6 +1268,98 @@ static int resolve_new_monster(Walk* w, char** seg, int nseg, const PortTomlValu
 }
 
 /*
+ * `[new_stage.<id>]` (port_stages.h, port/docs/new-maps.md): id 23..28; `donor = <stage>` (optional: the retail stage, 0..26, whose StageDef
+ * and base row it starts as a copy of), `scenery.<piece> = "<file>"` or a reference "local:<stage>:<piece>" / "battle:<arena>:<piece>"
+ * (the HSD archive of placement 0..19), every member of `[stage.N]` (place.*, env.*), and `base.<0..7>.<member>` (MapStageNode: x, y, z,
+ * radius, type, heading). The members are written into the stage's own memory when the set is installed, after the donor copy.
+ */
+static const PortDataField k_stage_node_fields[] = {
+    F_SCALAR(K_F32, MapStageNode, "x", x, NR),
+    F_SCALAR(K_F32, MapStageNode, "y", y, NR),
+    F_SCALAR(K_F32, MapStageNode, "z", z, NR),
+    F_SCALAR(K_U8, MapStageNode, "radius", radius, NR),
+    F_SCALAR(K_U8, MapStageNode, "type", type, NR),
+    F_SCALAR(K_S16, MapStageNode, "heading", heading, NR),
+};
+static const StructDef k_stage_node_sd = SD(k_stage_node_fields);
+
+static int resolve_new_stage(Walk* w, char** seg, int nseg, const PortTomlValue* value, PortDataEditList* out, char* err, size_t err_size,
+                             int before)
+{
+    static const TableDef k_newstage_table = { "new_stage", NULL, sizeof(StageDef), 0, { 0, 0 }, NULL, "new stage" };
+    long id = -1, piece = -1;
+    int i, attr = -1;
+
+    if (nseg < 2 || !parse_index(seg[1], &id) || id < PORT_STAGE_NEW_FIRST || id > PORT_STAGE_NEW_LAST) {
+        snprintf(err, err_size, "[new_stage.<id>]: the id is %d to %d (27 and 28 are free; 23 to 26 are the retail game's unused stages)",
+                 PORT_STAGE_NEW_FIRST, PORT_STAGE_NEW_LAST);
+        return 0;
+    }
+    if (nseg < 3) {
+        snprintf(err, err_size, "new_stage.%ld: a member name is missing (donor, scenery.<piece>, base.<n>.<member>, place.*, env.*)", id);
+        return 0;
+    }
+    if (strcmp(seg[2], "donor") == 0) {
+        if (nseg != 3 || value->kind != PTOML_INT || value->i < 0 || value->i > PORT_STAGE_DONOR_LAST) {
+            snprintf(err, err_size, "new_stage.%ld.donor needs a retail stage, 0 to %d (its scenery placements, lights, fog and bases are copied)", id,
+                     PORT_STAGE_DONOR_LAST);
+            return 0;
+        }
+        attr = PORT_NEWSTAGE_ATTR_DONOR;
+    } else if (strcmp(seg[2], "scenery") == 0) {
+        if (nseg != 4 || !parse_index(seg[3], &piece) || piece >= PORT_STAGE_PIECES) {
+            snprintf(err, err_size, "new_stage.%ld.scenery needs the placement it fills, 0 to %d (scenery.0 = \"ground.dat\")", id, PORT_STAGE_PIECES - 1);
+            return 0;
+        }
+        if (value->kind != PTOML_STR || value->s[0] == '\0') {
+            snprintf(err, err_size, "new_stage.%ld.scenery.%ld needs a file of the mod (an HSD archive) or a reference \"local:<stage>:<piece>\"", id, piece);
+            return 0;
+        }
+        attr = PORT_NEWSTAGE_ATTR_SCENERY;
+    }
+    if (attr >= 0) {
+        PortDataEdit* e = edit_new(out);
+
+        e->kind = PORT_EDIT_NEWSTAGE;
+        e->stage_id = (int)id;
+        e->stage_attr = attr;
+        e->stage_piece = (int)piece;
+        e->ivalue = value->kind == PTOML_INT ? value->i : 0;
+        if (value->kind == PTOML_STR) {
+            e->text = dup_str(value->s);
+        }
+        if (attr == PORT_NEWSTAGE_ATTR_DONOR) {
+            snprintf(e->key, sizeof(e->key), "new_stage.%ld.donor", id);
+        } else {
+            snprintf(e->key, sizeof(e->key), "new_stage.%ld.scenery.%ld", id, piece);
+        }
+        return 1;
+    }
+    w->table = &k_newstage_table;
+    snprintf(w->canon, sizeof(w->canon), "new_stage.%ld", id);
+    if (strcmp(seg[2], "base") == 0) {
+        long n;
+
+        if (nseg < 5 || !parse_index(seg[3], &n) || n >= 8) {
+            snprintf(err, err_size, "new_stage.%ld.base needs a base 0 to 7 and a member (base.0.x = 480; members x, y, z, radius, type, heading)", id);
+            return 0;
+        }
+        canon_append(w, ".base.%ld", n);
+        if (!walk(w, &k_stage_node_sd, (uint8_t*)port_stage_nodes((int)id) + (size_t)n * sizeof(MapStageNode), seg + 4, nseg - 4, value)) {
+            out->n = before;
+            return 0;
+        }
+    } else if (!walk(w, &k_stage_sd, (uint8_t*)port_stage_def((int)id), seg + 2, nseg - 2, value)) {
+        out->n = before;
+        return 0;
+    }
+    for (i = before; i < out->n; i++) {
+        out->v[i].stage_id = (int)id;
+    }
+    return 1;
+}
+
+/*
  * Effect skins (mods stage 3b, port_fx_skin.h): `[effect_skin.<name>]` with `texture.<n> = "<picture.png>"` (n = an image of the battle
  * effect texture set, 0..65), `tint = [r, g, b]` or `[r, g, b, a]` (0..255, 255 = unchanged), `hue = <degrees>` (-180..180),
  * `tint_screen`, `basic`, `special` (true/false). Checked here for form; the pictures are read and checked when the mod is scanned
@@ -1445,6 +1540,9 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
     }
     if (strcmp(seg[0], "effect_skin") == 0) {
         return resolve_effect_skin(seg, nseg, value, out, err, err_size);
+    }
+    if (strcmp(seg[0], "new_stage") == 0) {
+        return resolve_new_stage(&w, seg, nseg, value, out, err, err_size, before);
     }
     if (strcmp(seg[0], "text") == 0) {
         long id;

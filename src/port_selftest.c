@@ -230,6 +230,7 @@ int port_selftest(void)
     failures += port_selftest_doldata(); /* port_selftest_doldata.c */
     failures += port_selftest_monsters(); /* port_selftest_monsters.c */
     failures += port_selftest_newmission(); /* port_selftest_newmission.c */
+    failures += port_selftest_stages(); /* port_selftest_stages.c */
     failures += port_selftest_fxskin(); /* port_selftest_fxskin.c */
     failures += port_selftest_display(); /* port_selftest_display.c */
     failures += port_selftest_framegen(); /* port_selftest_framegen.c */

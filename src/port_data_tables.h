@@ -38,7 +38,14 @@ typedef enum PortDataEditKind {
     PORT_EDIT_SKINREF, /* a monster's skin (mods stage 3b): monster `ivalue` (or new monster `mon_key`) uses skin `text` ("" = none) */
     PORT_EDIT_MISSION, /* a new mission's script (port_missions.h): `ivalue` = story * 256 + mission, `text` its host path, after the scan's
                           check (port_mods_data.c) */
+    PORT_EDIT_NEWSTAGE, /* an attribute of a new map stage (port_stages.h): stage `stage_id`, its donor or scenery piece `stage_piece` */
 } PortDataEditKind;
+
+/* Attributes of a new stage (PORT_EDIT_NEWSTAGE). */
+enum {
+    PORT_NEWSTAGE_ATTR_DONOR,   /* ivalue: the retail stage it starts as a copy of */
+    PORT_NEWSTAGE_ATTR_SCENERY, /* text: host path of the piece's HSD archive (ivalue = its size), or a reference "local:S:P" / "battle:A:P" */
+};
 
 /* Attributes of a new monster (PORT_EDIT_NEWMON). */
 enum {
@@ -75,6 +82,11 @@ typedef struct PortDataEdit {
     char skin[48];
     int skin_attr;
     int skin_index;
+    /* New stages (port_stages.h): the stage id, the attribute (PORT_NEWSTAGE_ATTR_*) and the scenery piece (0..19); stage_id is 0 for
+     * every other edit (new stage ids start at 23). A member edit of a new stage is a plain PORT_EDIT_FIELD into the stage's memory. */
+    int stage_id;
+    int stage_attr;
+    int stage_piece;
     int line;          /* line in the source file */
     char file[48];     /* source file name inside the mod's data folder */
 } PortDataEdit;

@@ -332,6 +332,15 @@ static void state_line(char* buf, size_t size, int frame)
         }
         put(&p, end, " nodes=%d units=%d,%d mask=%x script=%d,%d,%d,%d", (int)m->node_count, (int)m->player_units, (int)m->enemy_units,
             (unsigned)m->player_node_mask, (int)hs->mode, (int)hs->pc, (int)hs->sp, (int)hs->wait);
+        /* the stage (MapScene.stage, the mission table's stage_id) and the arena of the next battle (new-maps.md: a new stage's grid picks it) */
+        put(&p, end, " stage=%d,%d arena=%d", (int)m->stage, (int)m->stage_id, (int)m->battle_arena);
+        /* the units' heights (MapUnit.y, from the terrain under them, map_terrain_at) */
+        for (side = 0; side < 2; side++) {
+            put(&p, end, " uy%d=", side);
+            for (i = 0; i < 8; i++) {
+                put(&p, end, "%s%.1f", i == 0 ? "" : ",", g_map_units[side][i].y);
+            }
+        }
         for (side = 0; side < 2; side++) {
             put(&p, end, " u%d=", side);
             for (i = 0; i < 8; i++) {

@@ -1,0 +1,194 @@
+/*
+ * New map stages on the PC: the stage table entries. See port_stages.h and port/docs/new-maps.md.
+ *
+ * Nothing here changes how the game reads a stage: map_build_bases still reads map_stage_nodes[stage], model_load_scene still reads
+ * Model/LOCAL%02d.MRG and cuts it with g_stage_scene_offsets[stage], stage_def_get still indexes the stage table. This file only fills
+ * those places for the ids the mods define, and puts them back.
+ */
+#include "port_stages.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <game/map.h>
+#include <game/marshal.h>
+#include <game/scene_def.h>
+
+extern StageTable stage_table;              /* port_data_tables.c: the game's stage table (the disc's, then the mods') */
+extern uint32_t* g_stage_scene_offsets[30]; /* model.c: per stage, the 21 offsets of Model/LOCALnn.MRG */
+extern uint32_t* g_arena_scene_offsets[20]; /* model.c: per arena, the 21 offsets of Model/BATTLEnn.MRG */
+
+#define FIRST_SAVED 23 /* rows and offset tables 23..29 are saved and put back */
+#define N_SAVED (MAP_STAGE_NODE_ROWS - FIRST_SAVED)
+
+static int g_saved;
+static MapStageNode g_rows[N_SAVED][8];
+static uint32_t g_offsets[N_SAVED][PORT_STAGE_PIECES + 1];
+static unsigned char g_defined[MAP_STAGE_NODE_ROWS];
+
+typedef char assert_stage_ids[(PORT_STAGE_NEW_LAST < MAP_STAGE_NODE_ROWS && (PORT_STAGE_NEW_LAST + 1) * sizeof(StageDef) <= sizeof(StageTable)) ? 1 : -1];
+
+static void save_originals(void)
+{
+    int i, k;
+
+    if (g_saved) {
+        return;
+    }
+    g_saved = 1;
+    for (i = 0; i < N_SAVED; i++) {
+        int id = FIRST_SAVED + i;
+
+        if (id < 25) {
+            memcpy(g_rows[i], map_stage_nodes[id], sizeof(g_rows[i])); /* the retail rows of stages 23 and 24 (no base) */
+        } else {
+            for (k = 0; k < 8; k++) { /* past the console's table: the same "no base" rows as 23 and 24 */
+                memset(&g_rows[i][k], 0, sizeof(MapStageNode));
+                g_rows[i][k].radius = 10;
+                g_rows[i][k].type = 0xFF;
+            }
+        }
+        memcpy(g_offsets[i], g_stage_scene_offsets[id], sizeof(g_offsets[i]));
+    }
+}
+
+void port_stages_reset(void)
+{
+    int i;
+
+    save_originals();
+    for (i = 0; i < N_SAVED; i++) {
+        memcpy(map_stage_nodes[FIRST_SAVED + i], g_rows[i], sizeof(g_rows[i]));
+        memcpy(g_stage_scene_offsets[FIRST_SAVED + i], g_offsets[i], sizeof(g_offsets[i]));
+    }
+    memset(g_defined, 0, sizeof(g_defined));
+}
+
+/* The disc's offset table of a stage or arena: the saved copy for the ids a mod may take over. */
+static const uint32_t* disc_offsets(int battle, int n)
+{
+    save_originals();
+    if (battle) {
+        return g_arena_scene_offsets[n];
+    }
+    return n >= FIRST_SAVED ? g_offsets[n - FIRST_SAVED] : g_stage_scene_offsets[n];
+}
+
+int port_stages_parse_ref(const char* text, char* path, size_t path_size, uint32_t* off, uint32_t* size, char* why, size_t why_size)
+{
+    int battle, n, piece, used = 0;
+    const uint32_t* t;
+
+    if (strncmp(text, "local:", 6) == 0) {
+        battle = 0;
+    } else if (strncmp(text, "battle:", 7) == 0) {
+        battle = 1;
+    } else {
+        snprintf(why, why_size, "\"%s\" is neither a file of the mod nor a reference (local:<stage>:<piece> or battle:<arena>:<piece>)", text);
+        return 0;
+    }
+    if (sscanf(text + (battle ? 7 : 6), "%d:%d%n", &n, &piece, &used) != 2 || text[(battle ? 7 : 6) + used] != '\0') {
+        snprintf(why, why_size, "\"%s\": a reference is %s:<%s>:<piece>, both numbers decimal", text, battle ? "battle" : "local",
+                 battle ? "arena" : "stage");
+        return 0;
+    }
+    if (n < 0 || n > (battle ? 18 : PORT_STAGE_DONOR_LAST) || piece < 0 || piece >= PORT_STAGE_PIECES) {
+        snprintf(why, why_size, "\"%s\": the %s is 0 to %d and the piece 0 to %d", text, battle ? "arena" : "stage", battle ? 18 : PORT_STAGE_DONOR_LAST,
+                 PORT_STAGE_PIECES - 1);
+        return 0;
+    }
+    t = disc_offsets(battle, n);
+    if (t[piece + 1] <= t[piece]) {
+        snprintf(why, why_size, "\"%s\": piece %d of Model/%s%02d.MRG is empty on the disc", text, piece, battle ? "BATTLE" : "LOCAL", n);
+        return 0;
+    }
+    snprintf(path, path_size, "Model/%s%02d.MRG", battle ? "BATTLE" : "LOCAL", n);
+    *off = t[piece];
+    *size = t[piece + 1] - t[piece];
+    return 1;
+}
+
+void* port_stage_def(int id)
+{
+    if (id < PORT_STAGE_NEW_FIRST || id > PORT_STAGE_NEW_LAST) {
+        return NULL;
+    }
+    return (uint8_t*)&stage_table + (size_t)id * sizeof(StageDef); /* as stage_def_get: 27 and 28 lie in the blank records */
+}
+
+void* port_stage_nodes(int id)
+{
+    if (id < PORT_STAGE_NEW_FIRST || id > PORT_STAGE_NEW_LAST) {
+        return NULL;
+    }
+    return map_stage_nodes[id];
+}
+
+int port_stage_defined(int id)
+{
+    return id >= 0 && id < MAP_STAGE_NODE_ROWS && g_defined[id];
+}
+
+void port_stages_check_missions(void)
+{
+    extern const MissionDef* mission_defs[3]; /* port_data_tables.c */
+    extern u8 mission_counts[3];
+    int st, m;
+
+    for (st = 0; st < 3; st++) {
+        for (m = 0; mission_defs[st] != NULL && m < mission_counts[st]; m++) {
+            int id = mission_defs[st][m].stage;
+
+            if (id > PORT_STAGE_DONOR_LAST && !port_stage_defined(id)) {
+                printf("[mods] mission %c%02d is played on stage %d, which no installed mod defines ([new_stage.%d]): the map has no bases and "
+                       "no scenery\n",
+                       "ysj"[st], m + 1, id, id);
+            }
+        }
+    }
+}
+
+void port_stages_define(const PortNewStagePlan* p)
+{
+    StageDef* sd = (StageDef*)port_stage_def(p->id);
+    int i, pieces = 0;
+
+    if (sd == NULL) {
+        return;
+    }
+    save_originals();
+    if (p->donor >= 0 && p->donor <= PORT_STAGE_DONOR_LAST) {
+        memcpy(sd, &stage_table.stage[p->donor], sizeof(StageDef));
+        if (p->donor < FIRST_SAVED) {
+            memcpy(map_stage_nodes[p->id], map_stage_nodes[p->donor], sizeof(map_stage_nodes[0]));
+        } else {
+            memcpy(map_stage_nodes[p->id], g_rows[p->donor - FIRST_SAVED], sizeof(map_stage_nodes[0]));
+        }
+    } else {
+        memset(sd, 0, sizeof(*sd));
+        memcpy(map_stage_nodes[p->id], g_rows[0], sizeof(map_stage_nodes[0])); /* stage 23's row: no base */
+    }
+    for (i = 0; i < PORT_STAGE_PIECES; i++) {
+        ModelPlacement* pl = &sd->place[i];
+        int had = pl->model_id != MODEL_ID_NONE;
+
+        if (p->piece[i].kind == PORT_PIECE_NONE) {
+            pl->model_id = MODEL_ID_NONE; /* nothing in the archive for it: the slot stays empty */
+            continue;
+        }
+        pieces++;
+        /* the stage's own model ids (5000 + 100 * stage + piece, as the retail stages): model_load_scene reloads the scenery only when an
+         * id differs from what the slots hold, so a new stage never shares the ids of the stage it was copied from */
+        pl->model_id = (uint16_t)(5000 + 100 * p->id + i);
+        if (!had) {
+            /* a placement the donor did not use: shown in the three times of day, with fog (the usual retail flags) */
+            pl->flags_e = 0x2B;
+            pl->flags_f = 0xC0;
+        }
+    }
+    memcpy(g_stage_scene_offsets[p->id], p->offsets, sizeof(p->offsets));
+    g_defined[p->id] = 1;
+    printf("[mods] new stage %d (\"%s\"): %s, %d scenery piece(s), Model/LOCAL%02d.MRG 0x%X bytes\n", p->id, p->mod_name,
+           p->donor >= 0 ? "starts as a copy of a retail stage" : "starts empty", pieces, p->id, (unsigned)p->offsets[PORT_STAGE_PIECES]);
+}
