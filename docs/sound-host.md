@@ -141,6 +141,9 @@ ends; `PORT_TRACE_SND=2` adds a state dump of the streams and voices every 100 A
 frame count, acquired and running voices, the driver's reads and the slowest one.
 
 ## Not verified / next
+(2026-10-29: the battle's hit and attack sounds play since the effect modules run their C, all 233 of them; `audio.md`, "The battle's own
+sounds". The first item below is of its date.)
+
 
 * Run in the game (the first battle, the title, the hero select and the map): the common bank, the title jingle, the menu
   sounds, the story's and the battle's music (a stream pair that starts at volume 0, and the four-voice map music), the

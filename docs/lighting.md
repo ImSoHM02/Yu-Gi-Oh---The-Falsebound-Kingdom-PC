@@ -259,6 +259,8 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 
 * The Team Make Up previews, the story map's 3D and the first battle were not compared with Dolphin (no input source for
   Dolphin, see above); they use the same material, channel and light code as the title and the battle demo, which do match.
+* (2026-10-29: the effect modules all run their C now, so the item below is of its date. Arena 6 by night, the castle rooftop, was
+  compared with Dolphin on 2026-10-29 and matches: `release-checklist.md` D2.)
 * Effects of skills and hits: the effect modules are stubs, so a skill that darkens the arena (the arena and the monsters are
   blended to a dark colour by `battle.c`) leaves a dark frame with nothing drawn on it for a short while (seen in the first
   battle, once in a 14,000-frame run, and in demos: a dark frame range per skill). That is the missing effect, not the lighting.

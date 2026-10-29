@@ -319,6 +319,8 @@ sees their event, and the cues play. The battle demo with `PORT_SEED=1` starts 2
 mixed dumps are identical in 122 of 143 seconds, and in the other 21 (the attacks) the stub run is silent. Attacks whose module is not complete yet are
 still silent.
 
+(2026-10-29: every attack has its module now, all 233 run their C.)
+
 ## Not verified
 
 * A listening test (no one listened; the machine was in use by the user for another game and Discord during the runs, and all
