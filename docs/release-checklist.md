@@ -12,8 +12,8 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 34 |
-| open | 8 |
+| done | 35 |
+| open | 7 |
 | owner | 18 |
 | console | 3 |
 
@@ -63,7 +63,7 @@ and mods only next to the exe (done 2026-10-29), R8 Aurora pinned (done 2026-10-
 | # | Issue | Status | Next |
 |---|---|---|---|
 | K1 | Y15: JAKHUD falls at 08:59:44 before any team can reach it; the story run needs `--assist 14:1` | console | the owner's test guide in `known-issues.md` (Dolphin or a console, story 1 mission 15: note when Bakura leaves and when JAKHUD falls). If the console holds JAKHUD, the PC is slow somewhere (clock or unit speed) |
-| K2 | Dark Magician (z020) and Gemini Elf (z171) opening picture shows only streaks in the effect gallery | open (low) | use either monster's special in a real battle (Yugi's story has Dark Magician); if the streaks show there too, compare with Dolphin and look at the slot-3 screen copy |
+| K2 | Dark Magician (z020) and Gemini Elf (z171) opening picture shows only streaks in the effect gallery | done (2026-10-30): gallery only, not a PC bug | in battles where the monsters themselves use the special (the battle demo with a data mod that puts them in the player's start units) both pictures show the two monsters, and so does the gallery started from them (`effects.md`, "Split-screen openings in the gallery"); the streaks were the overlay over an empty picture. Screens in `<scratch>/review/files/k2/`. Not compared with the console (not needed for the verdict); a story battle with the player choosing the special was not played |
 | K3 | Vulkan start-up crash after an AMD driver update | done (environmental; `--gpu-backend` lets a player pick another API) | none |
 
 ## Checks for the owner's screen

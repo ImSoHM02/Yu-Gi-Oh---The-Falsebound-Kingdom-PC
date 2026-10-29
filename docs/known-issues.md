@@ -64,20 +64,31 @@ PC is too slow somewhere (clock or unit speed): tell the port lane the two clock
 original bug (handbook 7.1). On the console the stores land in the AX output buffers; on PC they hit whatever follows the array. Skipped
 on PC under `TARGET_PC` (playability.md, "Bug found by the story run"). Nothing visible was traced to it before the fix.
 
-## 2026-10-18: Dark Magician (z020) and Gemini Elf (z171) opening picture shows only streaks in the effect gallery - OPEN, low priority
+## 2026-10-18: Dark Magician (z020) and Gemini Elf (z171) opening picture shows only streaks in the effect gallery - CLOSED (2026-10-30): the gallery's doing, not a PC bug
 
 **What happened.** Both special effects open with a picture of the attacking monsters (each drawn with its own camera into one half of
-the screen, copied into texture slot 3 by `efb_tex_capture`) that splits into two halves sliding away. In the effect gallery
-(`PORT_FX_GALLERY_MODS=z020,z042,z132,z171`, battle demo seed 5) both pictures show only blue, purple and cyan vertical streaks, at 12
-and 30 frames after the start. The rest of both effects draws and both end by themselves (z020 after 429 frames, z171 after 260).
+the screen, copied into texture slot 3 by `efb_tex_capture`), and the two halves slide in from above and below. In the effect gallery
+(`PORT_FX_GALLERY_MODS=z020,z042,z132,z171`, battle demo seed 5) both pictures showed only blue, purple and cyan vertical streaks, at 12
+and 30 frames after the start. The rest of both effects drew and both ended by themselves (z020 after 429 frames, z171 after 260).
 
-**What is known.** The gallery starts the modules from whichever monster attacks in the demo battle, not from Dark Magician or the
-Gemini Elves. The picture code only has cameras for its own model ids (z020: 0x306, 0x22/0x371, 0x2D1); for other ids the original
-leaves the camera undefined and the PC build uses the first case's values, so the picture may simply show nothing useful here. It can
-also be a PC problem with the screen copy into the slot-3 texture. Not compared with the console.
+**Cause.** The gallery started the modules for whichever monster stood first on the demo's player side (target mask `c` = 1). Both
+modules take their models from that mask by model id (z020: Dark Magician Girl 0x306 and one of the three casters 0x22, 0x2D1, 0x371;
+z171: the elves 0x36A and 0x36B) and draw only those. With none of them in the mask nothing is drawn, the screen copy is empty, and
+what remains is the module's coloured overlay on each half (texture 0x3E, cyan to violet): the streaks.
 
-**To check.** Use Dark Magician's or a Gemini Elf's special attack in a real battle: the halves should show the monsters. If they show
-the same streaks, compare with Dolphin (`effects.md`, "Console comparison") and look at the slot-3 copy path.
+**Evidence (2026-10-30, lane K2, review build of 36f12d42).** A scratch data mod put Dark Magician (24), Dark Magician Girl (34) and
+monster 159 (the third member of the debug duel with the two) at level 60, or the two Gemini Elves (170, 171) and monster 37 at level 40, into the five start units the
+battle demo draws its player team from (`[start_unit.0.0]`..`[start_unit.0.4]`). In the demo battle the computer player used the
+special itself (battle phase 0x2B, the linked special), and the in-app shots 6, 12, 20 and 30 frames after the start show Dark Magician
+Girl in the left half and Dark Magician in the right half, and the red-haired elf on the left and the brown-haired elf on the right,
+sliding in under the overlay; the beams, sparks and bursts follow as in the gallery. Started from the same team with
+`PORT_FX_GALLERY_ARGS=100,3` (both monsters in the mask), the gallery shows the same pictures; with the old mask 1 and no mod it shows
+the streaks again. Screens: `<scratch>/review/files/k2/` (`z020_battle_*`, `z171_battle_*`, `z0*_gallery_with_mod.png`,
+`z020_gallery_old_streaks.png`); the scripts and the two mods are in the main checkout's `build/cw/worker_tools/k2/`. So the slot-3
+screen copy works on the PC for these modules, and no port change was needed.
+
+**Not checked.** A story battle in which the player picks the special (the demo's computer player used it; the battle code and the
+effect start are the same). Not compared with Dolphin: the console picture was not needed for the verdict.
 
 ## 2026-10-14: Blue-Eyes White Dragon's beam is split: the effect around the beam does not aim at the target (user report) - FIXED (2026-10-14), to check on the user's screen
 

@@ -431,6 +431,24 @@ selected, ticks it in the 3D pass and requires that the 3D camera got the HUD ca
 `n == 0` (both ends of a bolt at the same point: `battle_model_attach_pos` finds no handle) and traps on the host, where the console's `divw` by zero does not trap. It does not happen with valid handles (the gallery ran b160 in a battle),
 but it is a divide that would crash the PC build if a bolt's ends ever coincided.
 
+## Split-screen openings in the gallery (2026-10-30, lane K2): run them from their own monsters
+
+z008, z020, z168 and z171 open with a picture of their own monsters (handbook, the "split screen" opening). z020 and z171 take their
+models from the attacker mask (`c`) by model id, and the first frame draws just those into slot 3 (z008 and z168 draw by model id too;
+their starts were not read for this). Started from any other
+monster, as the gallery does with its default mask `c` = 1, the picture is empty and only the module's overlay shows (z020 and z171:
+cyan and violet vertical streaks; `known-issues.md`, entry of 2026-10-18). To see the real picture, give the demo's player side those
+monsters with a scratch data mod (`[start_unit.0.0]`..`[start_unit.0.4]`, the units the battle demo picks from; levels above the
+special's `fx.req_level` if the demo should also use the special by itself) and name every one in the mask:
+
+    PORT_FX_GALLERY=<dir> PORT_FX_GALLERY_MODS=z020 PORT_FX_GALLERY_ARGS=100,3 PORT_SEED=5 PORT_TURBO=1         yugioh_fk --mods-dir <scratch mods> --card-dir <scratch> --windowed --mute --frames 8000
+
+with monsters 24 and 34 (Dark Magician and Dark Magician Girl) for z020, 170 and 171 for z171 (mask 3: monsters 0 and 1 of side 0),
+the two Battleguards for z008 and the three Harpie Ladies for z168 (mask 7). Both z020 and z171 then show their two monsters, the same
+as in a battle where the monsters use the special themselves; the scripts and mods of the check are in the main checkout's
+`build/cw/worker_tools/k2/` (`gal.sh`, `k2_demo.py`: the battle demo with shots N frames after a special starts). z008 and z168 were
+not run this way.
+
 ## Immediate GX in the module self test (2026-10-14, effect run 12)
 
 The flare modules (b035, b048, b096, b151: `fx_flare_draw`) grab the screen into texture slot 3 unconditionally (`fx_quad_texture` mode 4: `efb_tex_capture`,
