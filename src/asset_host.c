@@ -44,6 +44,7 @@
 
 #include "port_debug.h"
 #include "port_dol_data.h"
+#include "port_mods.h"
 #include "tpl_convert.h"
 
 #include <game/card.h>
@@ -60,13 +61,17 @@ static uint8_t* g_font_bytes; /* the disc's font bytes the converted table point
 DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest, s32 size, s32 offset,
                              DvdRequestCallback callback, void* user);
 int asset_register_decomp(u8 kind, u8 sub, char* name, TplPalette* table);
+s32 asset_load_decomp(u8 kind, u8 sub, int id);
 
-/* The game's loader, unchanged (src/game/asset_path.c), with two calls redirected. */
+/* The game's loader, unchanged (src/game/asset_path.c), with two calls redirected and asset_load wrapped (the minimaps of new stages,
+ * below). */
 #define dvd_request_queue port_asset_queue
 #define asset_register asset_register_decomp
+#define asset_load asset_load_decomp
 #include "../../src/game/asset_path.c"
 #undef dvd_request_queue
 #undef asset_register
+#undef asset_load
 
 static int tpl_trace_enabled(void)
 {
@@ -305,6 +310,20 @@ static TplPalette* port_font_table(void)
 const uint8_t* port_font_bytes(void)
 {
     return g_font_bytes;
+}
+
+/*
+ * The minimap of a stage is record `stage` of Texture/MINIMAP.MRG (asset kind 2). The game's asset_load takes only the 23 retail records (ids
+ * below 0x17); for a stage of 23 or more whose record a mod gives (an appended record, a new stage's minimap: port/docs/new-maps.md) the
+ * same read is queued here, through the game's own asset_load_file and with the offset and size the game uses for the others. Without such
+ * a record the call goes to the game's function as before (it loads nothing for those ids).
+ */
+s32 asset_load(u8 kind, u8 sub, int id)
+{
+    if (kind == 2 && id >= 0x17 && id < 0x20 && asset_load_mode.mode != 0 && port_mods_live_record_mod(asset_archive_names[2], (uint32_t)id) != NULL) {
+        return asset_load_file(kind, sub, (char*)asset_archive_names[2], NULL, 0x1240, (u32)id * 0x1240);
+    }
+    return asset_load_decomp(kind, sub, id);
 }
 
 int asset_register(u8 kind, u8 sub, char* name, TplPalette* table)

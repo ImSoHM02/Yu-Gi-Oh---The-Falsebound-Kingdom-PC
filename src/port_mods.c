@@ -23,6 +23,7 @@
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_misc.h>
 #include <aurora/dvd.h>
+#include <dolphin/dvd.h>
 #include <game/thp.h>
 
 #include "port_data_tables.h"
@@ -32,6 +33,7 @@
 #include "port_mods_layouts.h"
 #include "port_mods_validate.h"
 #include "port_settings.h"
+#include "port_stages.h"
 
 #define MAX_MODS 128
 #define MAX_FILES_PER_MOD 20000
@@ -146,7 +148,8 @@ struct PortModScan {
 typedef struct IdxRecord {
     uint32_t index, start, room;
     uint64_t size;
-    char* host;
+    char* host;        /* the loose file, or "disc:<path>" for bytes of a disc file (a new stage's scenery reference, port_stages.h) */
+    uint32_t disc_off; /* "disc:" records: the first byte in that file */
     int mod; /* position in the load order */
 } IdxRecord;
 
@@ -1068,6 +1071,65 @@ static void note_monster_plan(void* user, const char* line)
     add_conflict((PortModIndex*)user, "%s", line);
 }
 
+/*
+ * The scenery pieces of a new stage (port_stages.h) as records of Model/LOCALnn.MRG at the offsets of the stage's plan (the offset table
+ * the stage gets when the set is installed): a mod's own file, or "disc:<path>" with the piece's place in a disc archive (a reference,
+ * read from the disc when the game reads the record). They go on top of a record a mod put there (a conflict line says so).
+ */
+static void add_stage_records(PortModIndex* idx, const PortNewStagePlan* p)
+{
+    char game_path[32], akey[160];
+    const PortArchiveLayout* layout;
+    IdxArchive* a;
+    int i, k;
+
+    snprintf(game_path, sizeof(game_path), "Model/LOCAL%02d.MRG", p->id);
+    layout = port_layout_find(game_path);
+    if (layout == NULL || port_path_key(game_path, akey, sizeof(akey)) == 0) {
+        return;
+    }
+    a = find_archive(idx, akey);
+    if (a == NULL) {
+        GROW(idx->arch, idx->n_arch, idx->cap_arch);
+        a = &idx->arch[idx->n_arch++];
+        memset(a, 0, sizeof(*a));
+        copy_str(a->key, sizeof(a->key), akey);
+        a->layout = layout;
+    }
+    for (k = 0; k < a->n; k++) { /* records a mod put there by file: the stage's own layout replaces the disc's */
+        add_conflict(idx, "%s record %u (\"%s\"): new_stage.%d gives the stage its own scenery, so this record is not used", layout->path,
+                     a->recs[k].index, idx->mod_name[a->recs[k].mod], p->id);
+        idx->win[a->recs[k].mod]--;
+        free(a->recs[k].host);
+    }
+    a->n = 0;
+    for (i = 0; i < PORT_STAGE_PIECES; i++) {
+        const PortStagePiece* pc = &p->piece[i];
+        IdxRecord* r;
+        char host[64];
+
+        if (pc->kind == PORT_PIECE_NONE) {
+            continue;
+        }
+        GROW(a->recs, a->n, a->cap);
+        r = &a->recs[a->n++];
+        memset(r, 0, sizeof(*r));
+        r->index = (uint32_t)i;
+        r->start = p->offsets[i];
+        r->room = p->offsets[i + 1] - p->offsets[i];
+        r->size = pc->size;
+        if (pc->kind == PORT_PIECE_DISC) {
+            snprintf(host, sizeof(host), "disc:%s", pc->disc_path);
+            r->host = xstrdup(host);
+            r->disc_off = pc->disc_off;
+        } else {
+            r->host = xstrdup(pc->host);
+        }
+        r->mod = p->piece_mod[i];
+        idx->win[r->mod]++;
+    }
+}
+
 static int rec_cmp(const void* a, const void* b)
 {
     const IdxRecord* x = (const IdxRecord*)a;
@@ -1237,6 +1299,11 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
             add_monster_record(idx, "Texture/PICTURE.MRG", (uint32_t)p->id + 1, p->picture, p->picture_size, p->mod_pos, p->key);
         }
     }
+    /* new stages (port_stages.h): their scenery pieces as records of their Model/LOCALnn.MRG */
+    port_dataset_plan_stages(idx->data, note_monster_plan, idx);
+    for (i = 0; i < port_dataset_stage_count(idx->data); i++) {
+        add_stage_records(idx, port_dataset_stage(idx->data, i));
+    }
     /* drop archives that ended with no record, sort the others, find the length they need */
     for (i = 0, k = 0; i < idx->n_arch; i++) {
         IdxArchive* a = &idx->arch[i];
@@ -1396,6 +1463,36 @@ int32_t port_mods_virtual_length(const char* game_path, int32_t real_length)
     return real_length;
 }
 
+/* Reads bytes of a disc file for a "disc:" record (a new stage's scenery reference): the game's read of the record is served from the
+ * file the reference names. Main thread, inside the loader's read (dvd_host.c), like the loose files. */
+static uint64_t read_disc(const char* path, uint64_t off, uint8_t* dst, uint64_t n)
+{
+    DVDFileInfo fi;
+    uint8_t* tmp;
+    uint64_t got = 0;
+    s32 r;
+
+    if (!DVDOpen(path, &fi)) {
+        return 0;
+    }
+    if (off < fi.length) {
+        if (n > fi.length - off) {
+            n = fi.length - off;
+        }
+        tmp = (uint8_t*)malloc((size_t)n + 32);
+        if (tmp != NULL) {
+            r = DVDReadPrio(&fi, tmp, (s32)n, (s32)off, 2);
+            if (r > 0) {
+                got = (uint64_t)r < n ? (uint64_t)r : n;
+                memcpy(dst, tmp, (size_t)got);
+            }
+            free(tmp);
+        }
+    }
+    DVDClose(&fi);
+    return got;
+}
+
 /* Copies n bytes of a record from the loose file (zero past its end) to dst. */
 static void copy_loose(const IdxRecord* r, uint64_t rel, uint8_t* dst, uint64_t n)
 {
@@ -1403,7 +1500,16 @@ static void copy_loose(const IdxRecord* r, uint64_t rel, uint8_t* dst, uint64_t 
     uint64_t take = n < avail ? n : avail;
     uint64_t got = 0;
 
-    if (take > 0) {
+    if (take > 0 && strncmp(r->host, "disc:", 5) == 0) {
+        got = read_disc(r->host + 5, r->disc_off + rel, dst, take);
+        if (got < take) {
+            static int warned_disc;
+
+            if (warned_disc++ < 8) {
+                fprintf(stderr, "[mods] cannot read %s (offset %llu) for a scenery reference\n", r->host + 5, (unsigned long long)(r->disc_off + rel));
+            }
+        }
+    } else if (take > 0) {
         SDL_IOStream* io = SDL_IOFromFile(r->host, "rb");
 
         if (io != NULL) {

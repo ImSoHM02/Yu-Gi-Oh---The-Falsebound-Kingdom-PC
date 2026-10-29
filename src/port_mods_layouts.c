@@ -92,9 +92,11 @@ static void layouts_init(void)
                "monster picture (96x96 CMPR); index = monster id, as for MONSTER.MRG (monster_from_card_number of the card number); "
                "index 0xBB is the blank picture, 0..0xB1 are registered by the card menu's preload",
                "src/game/asset_path.c asset_load case 1: offset index * 0x1240, size 0x1240; index > 0xBB returns 0");
-    add_layout("Texture/MINIMAP.MRG", 0x1240, NULL, 23, 23, PORT_REC_TPL,
-               "minimap picture; index = the stage id (< 0x17)",
-               "src/game/asset_path.c asset_load case 2: offset id * 0x1240, size 0x1240");
+    add_layout("Texture/MINIMAP.MRG", 0x1240, NULL, 23, 29, PORT_REC_TPL,
+               "minimap picture (90x90 CMPR, one pixel per terrain cell); index = the stage id: 0..22 on the disc, 23..28 appended for new "
+               "stages (port/docs/new-maps.md)",
+               "src/game/asset_path.c asset_load case 2: offset id * 0x1240, size 0x1240 (ids below 0x17; the port's asset_load in asset_host.c "
+               "reads 23..28 when a mod gives the record)");
     add_layout("Texture/EVENT.MRG", 0, asset_event_offsets, 9, 9, PORT_REC_TPL,
                "event picture; index = position in the table: ids 0x17, 0x19, 0x65, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0x190 -> 0..8",
                "src/game/asset_path.c asset_load case 3 (asset_event_offsets) and event.c (evt_texture_mrg_offsets, the same offsets)");

@@ -80,6 +80,16 @@ int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user);
 int port_dataset_monster_count(const PortDataSet* s);
 const PortNewMonPlan* port_dataset_monster(const PortDataSet* s, int i);
 
+/*
+ * New stages (port_stages.h): what the set's `[new_stage.<id>]` entries define, per stage id (the donor, the scenery pieces and the offset
+ * table they make). Installing the set defines the stages; the mod loader serves the pieces as records of Model/LOCALnn.MRG at those
+ * offsets (a mod's file, or the bytes of the disc archive a reference names).
+ */
+struct PortNewStagePlan;
+int port_dataset_plan_stages(PortDataSet* s, PortDataNoteFn msg, void* user);
+int port_dataset_stage_count(const PortDataSet* s);
+const struct PortNewStagePlan* port_dataset_stage(const PortDataSet* s, int i);
+
 #ifdef __cplusplus
 }
 #endif

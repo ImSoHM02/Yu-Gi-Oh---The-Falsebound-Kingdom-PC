@@ -20,6 +20,7 @@
 #include "port_mods_fs.h"
 #include "port_mods_validate.h"
 #include "port_monsters.h"
+#include "port_stages.h"
 #include "port_fx_skin.h"
 #include "port_text.h"
 #include "port_toml.h"
@@ -186,10 +187,9 @@ static void scan_events(const char* dir, const char* dir_canon, const char* name
  * Model/MONSTER.MRG (an HSD archive of at most 0x80000 bytes, the record's room) or Texture/PICTURE.MRG (a TPL of at most 0x1240 bytes).
  * Returns 1 and puts the host path into the edit's text and the size into ivalue, or 0 (a refusal went to msg).
  */
-static int check_newmon_file(const char* mod_canon, const char* mod_dir, PortDataEdit* e, PortModDataMsgFn msg, void* user)
+static int check_record_file(const char* mod_canon, const char* mod_dir, PortDataEdit* e, int model, size_t room, const char* archive,
+                             PortModDataMsgFn msg, void* user)
 {
-    const int model = e->mon_attr == PORT_NEWMON_ATTR_MODEL;
-    const size_t room = model ? 0x80000u : 0x1240u;
     char full[900], canon[900];
     SDL_PathInfo info;
     PortRecordCheck chk;
@@ -211,7 +211,7 @@ static int check_newmon_file(const char* mod_canon, const char* mod_dir, PortDat
     }
     if (info.size == 0 || info.size > room) {
         note(msg, user, 2, "data/%s line %d: %s: %s has %llu bytes; a %s record holds 1 to %u", e->file, e->line, e->key, e->text,
-             (unsigned long long)info.size, model ? "Model/MONSTER.MRG" : "Texture/PICTURE.MRG", (unsigned)room);
+             (unsigned long long)info.size, archive, (unsigned)room);
         return 0;
     }
     bytes = SDL_LoadFile(full, &n);
@@ -237,6 +237,36 @@ static int check_newmon_file(const char* mod_canon, const char* mod_dir, PortDat
     memcpy(e->text, canon, strlen(canon) + 1);
     e->ivalue = (int64_t)n;
     return 1;
+}
+
+static int check_newmon_file(const char* mod_canon, const char* mod_dir, PortDataEdit* e, PortModDataMsgFn msg, void* user)
+{
+    const int model = e->mon_attr == PORT_NEWMON_ATTR_MODEL;
+
+    return check_record_file(mod_canon, mod_dir, e, model, model ? 0x80000u : 0x1240u, model ? "Model/MONSTER.MRG" : "Texture/PICTURE.MRG", msg,
+                             user);
+}
+
+/*
+ * A scenery piece of a new stage (`scenery.<n> = "..."`, port_stages.h): a file of the mod, checked like a record of a scene archive (an
+ * HSD archive that fits the scene buffer), or a reference to a piece of a disc archive ("local:<stage>:<piece>", "battle:<arena>:<piece>"),
+ * whose size the game's own offset tables give. Returns 1 (text = the canonical host path or the reference as written, ivalue = the size)
+ * or 0 (a refusal went to msg).
+ */
+static int check_stage_piece(const char* mod_canon, const char* mod_dir, PortDataEdit* e, PortModDataMsgFn msg, void* user)
+{
+    if (strncmp(e->text, "local:", 6) == 0 || strncmp(e->text, "battle:", 7) == 0) {
+        char path[32], why[200];
+        uint32_t off, size;
+
+        if (!port_stages_parse_ref(e->text, path, sizeof(path), &off, &size, why, sizeof(why))) {
+            note(msg, user, 2, "data/%s line %d: %s: %s", e->file, e->line, e->key, why);
+            return 0;
+        }
+        e->ivalue = size;
+        return 1;
+    }
+    return check_record_file(mod_canon, mod_dir, e, 1, PORT_STAGE_SCENE_ROOM, "Model/LOCALnn.MRG scenery", msg, user);
 }
 
 /*
@@ -370,6 +400,13 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
                 problems++;
                 continue;
             }
+            if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_NEWSTAGE && d->edits.v[first].stage_attr == PORT_NEWSTAGE_ATTR_SCENERY &&
+                !check_stage_piece(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
+                free(d->edits.v[first].text);
+                d->edits.n = first;
+                problems++;
+                continue;
+            }
             if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_SKIN && d->edits.v[first].skin_attr == PORT_SKIN_ATTR_TEXTURE &&
                 !check_skin_picture(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
                 free(d->edits.v[first].text);
@@ -436,6 +473,9 @@ struct PortDataSet {
     int planned;  /* the new monsters' ids are decided (port_dataset_plan_monsters) */
     int n_mons;
     PortNewMonPlan mons[PORT_NEWMON_MAX];
+    int stages_planned; /* the new stages are planned (port_dataset_plan_stages) */
+    int n_stages;
+    PortNewStagePlan stages[PORT_STAGE_NEW_LAST - PORT_STAGE_NEW_FIRST + 1];
 };
 
 PortDataSet* port_dataset_new(void)
@@ -728,6 +768,119 @@ static void print_line(void* user, const char* line)
     printf("[mods] %s\n", line);
 }
 
+/* ---- new stages: what the set defines ------------------------------------------------------------------------------- */
+
+int port_dataset_plan_stages(PortDataSet* s, PortDataNoteFn msg, void* user)
+{
+    char line[400];
+    int id, i;
+
+    if (s == NULL) {
+        return 0;
+    }
+    if (s->stages_planned) {
+        return s->n_stages;
+    }
+    s->stages_planned = 1;
+    s->n_stages = 0;
+    for (id = PORT_STAGE_NEW_FIRST; id <= PORT_STAGE_NEW_LAST; id++) {
+        PortNewStagePlan* p = &s->stages[s->n_stages];
+        uint32_t cur = 0;
+        int any = 0;
+
+        memset(p, 0, sizeof(*p));
+        p->id = id;
+        p->donor = -1;
+        for (i = 0; i < s->n; i++) {
+            const SetEdit* d = &s->v[i];
+
+            if (d->e.stage_id != id) {
+                continue;
+            }
+            if (!any) {
+                p->mod_pos = d->mod_pos;
+                snprintf(p->mod_name, sizeof(p->mod_name), "%s", d->mod_name);
+            }
+            any = 1;
+            if (d->e.kind != PORT_EDIT_NEWSTAGE) {
+                continue;
+            }
+            if (d->e.stage_attr == PORT_NEWSTAGE_ATTR_DONOR) {
+                p->donor = (int)d->e.ivalue;
+                p->mod_pos = d->mod_pos;
+                snprintf(p->mod_name, sizeof(p->mod_name), "%s", d->mod_name);
+            } else if (d->e.stage_attr == PORT_NEWSTAGE_ATTR_SCENERY && d->e.stage_piece >= 0 && d->e.stage_piece < PORT_STAGE_PIECES) {
+                PortStagePiece* pc = &p->piece[d->e.stage_piece];
+                char why[200];
+
+                memset(pc, 0, sizeof(*pc));
+                if (strncmp(d->e.text, "local:", 6) == 0 || strncmp(d->e.text, "battle:", 7) == 0) {
+                    if (!port_stages_parse_ref(d->e.text, pc->disc_path, sizeof(pc->disc_path), &pc->disc_off, &pc->size, why, sizeof(why))) {
+                        continue; /* checked when the mod was scanned */
+                    }
+                    pc->kind = PORT_PIECE_DISC;
+                } else {
+                    pc->kind = PORT_PIECE_FILE;
+                    pc->host = d->e.text;
+                    pc->size = (uint32_t)d->e.ivalue;
+                }
+                p->piece_mod[d->e.stage_piece] = d->mod_pos;
+            }
+        }
+        if (!any) {
+            continue;
+        }
+        /* the offset table: the pieces one after the other in placement order, each on a 32-byte boundary (as in the disc's archives) */
+        for (i = 0; i < PORT_STAGE_PIECES; i++) {
+            uint32_t room = (p->piece[i].size + 31u) & ~31u;
+
+            p->offsets[i] = cur;
+            if (p->piece[i].kind == PORT_PIECE_NONE) {
+                continue;
+            }
+            if (room < 0x20 || cur + room > PORT_STAGE_SCENE_ROOM) {
+                snprintf(line, sizeof(line),
+                         "new_stage.%d.scenery.%d (\"%s\"): the stage's scenery would not fit the game's scene buffer (0x%X bytes); this piece is "
+                         "left out",
+                         id, i, p->mod_name, (unsigned)PORT_STAGE_SCENE_ROOM);
+                if (msg != NULL) {
+                    msg(user, line);
+                }
+                memset(&p->piece[i], 0, sizeof(p->piece[i]));
+                continue;
+            }
+            cur += room;
+        }
+        p->offsets[PORT_STAGE_PIECES] = cur;
+        s->n_stages++;
+    }
+    return s->n_stages;
+}
+
+int port_dataset_stage_count(const PortDataSet* s)
+{
+    return s != NULL ? s->n_stages : 0;
+}
+
+const PortNewStagePlan* port_dataset_stage(const PortDataSet* s, int i)
+{
+    return s != NULL && i >= 0 && i < s->n_stages ? &s->stages[i] : NULL;
+}
+
+/* New stages (port_stages.h): defined before the members are written, so a mod's place.*, env.* and base.* edits land on the copy. */
+static void define_new_stages(const PortDataSet* s)
+{
+    int i;
+
+    if (s == NULL) {
+        return;
+    }
+    port_dataset_plan_stages((PortDataSet*)s, print_line, NULL); /* a no-op when the resolve already planned the set */
+    for (i = 0; i < s->n_stages; i++) {
+        port_stages_define(&s->stages[i]);
+    }
+}
+
 /* ---- installing ----------------------------------------------------------------------------------------------------- */
 
 static const PortDataSet* g_live;
@@ -837,6 +990,7 @@ void port_dataset_install(const PortDataSet* s)
     port_text_reset();
     port_events_reset();
     define_new_monsters(s);
+    define_new_stages(s);
     for (i = 0; s != NULL && i < s->n; i++) {
         const PortDataEdit* e = &s->v[i].e;
 
@@ -856,6 +1010,9 @@ void port_dataset_install(const PortDataSet* s)
         }
         if (e->kind == PORT_EDIT_SKIN || e->kind == PORT_EDIT_SKINREF) {
             continue; /* install_skins */
+        }
+        if (e->kind == PORT_EDIT_NEWSTAGE) {
+            continue; /* define_new_stages */
         }
         if (e->kind == PORT_EDIT_FIELD) {
             port_data_apply_field(e);
