@@ -6,7 +6,10 @@ State: **a data mod can add missions to a story after its last retail one** on P
 Code: `port/src/port_missions.c/.h` (the counts, the ending, the script names and titles, the save clamp), the `[mission.*]` entries in
 `port/src/port_data_tables.c`, the scan, plan and install in `port/src/port_mods_data.c`, the scripts served as files in
 `port/src/port_mods.c` (`add_mission_script`), the generated `hub.c` and `map.c` (`port/tools/gen_pc_sources.py`, `HUB_RULES` and two
-`MAP_RULES`), the text index in `port/src/text_host.c`, `port/src/port_selftest_newmission.c`. Tools: `port/tools/make_mission_mod.py`
+`MAP_RULES`), the text index in `port/src/text_host.c`, `port/src/port_selftest_newmission.c`; since NMPOLISH also the keys, icons, save
+record and Apply check in `port_missions.c`, the text blocks and script rewrite in `port_mods_data.c` (`place_text_block`,
+`port_dataset_rewrite_script`) and `port_mods.c` (`renumber_script_text`), the save hooks in `port_monsters.c`, the hub icon rule of
+`gen_pc_sources.py`, `port/src/port_selftest_nmpolish.c`. Tools: `port/tools/make_mission_mod.py`
 (a demo mission from a blank skeleton), `port/tools/newmission_flows.py`, `port/tools/story_run.py --mods-dir/--script`.
 **Decomp edits: none.**
 
@@ -99,8 +102,11 @@ place that holds a message id in 0x4000..0x7FFF is rewritten the same way:
 | other opcodes | none carries a message id (handbook 3.3: 26's page, 35's "has joined" and 39's results use fixed messages) | |
 
 The scripts rewritten are the mod's new-mission scripts (`script = ...`) and its whole-file mission scripts (`files/y01.lsc` ...
-`j11.lsc`, 0x4130 bytes). A local id the mod names but does not fill, past its block, becomes message 1 (the bank's space message, what an id no text fills reads as anyway); a mod with no own lines has all its local ids read so. 0xFFFF
-(none) and the retail ids stay. The title (`title = "..."`) is a message of its own per mission and needs no id.
+`j11.lsc`, 0x4130 bytes). A local id the mod names but does not fill, past its block, becomes message 1 (the bank's space message, what
+an id no text fills reads as anyway); a mod with no own lines has all its local ids read so. 0xFFFF (none) and the retail ids stay. The
+rewritten file is served from memory; a script without a local id is served from its file as before. The title (`title = "..."`) is a
+message of its own per mission and needs no id. The log names every block after the first (`[mods] text: "ModB"'s own lines
+0x4000..0x4009 are messages 0x400A..0x4013`), and `--dump-data` lists them all.
 
 Not renumbered: a mod's `events.bin` (its `talk` commands keep their ids; the first mod with local lines keeps its ids, so an events mod
 that is also that mod works) and a mod that fills another mod's local ids (a translation of a mission mod has to replace the whole mod).
@@ -149,7 +155,7 @@ What fixes a story's length, and what each place needs:
 | PC: mission select (Cheats tab), `--start-mission` | `port_mission_select.c` | the counts, the script names, the list | count-driven; the list names a new mission `y23 (mod): <its first victory condition>`; `--start-mission y23` is accepted only while the mod is installed | |
 | PC: `story_run.py`, `story_goals.py` | `MISSIONS = [22, 21, 10]`, goals from the disc's script dump of that number | | `--to` past the retail count, `--mods-dir`, `--script N=<file.lsc>` (the goals of a new mission from its own script) | |
 | PC: cheats "Win the current mission now" | reads the running script | | works on a new mission (its own win block) | |
-| PC: `--dump-data` | the retail rows | | new missions are not dumped | |
+| PC: `--dump-data` | the retail rows | | the disc's tables as before, then `new_content.toml`: every installed new mission (key, title, own icons, table members, its script's host path) and new stage (base names, bases, `StageDef`), and each mod's block of own lines; `--no-mods` and `--mods-dir` as for a run | |
 | PC: the disc check (`dol-data.md`) | counts 22, 21, 10 required on the disc | | unchanged (new missions come only from mods) | |
 
 Checked beliefs of the brief: the hub treats mission index 22 / 21 / 10 (one past the last `MissionDef`) as the ending, in two places, with
@@ -201,6 +207,25 @@ Build `<scratch>/review` (x64, clang-cl). Runs: `PORT_WINDOW_POS=2080,100`, wind
 | `newmission_flows.py hub` | the Cheats tab's `mission:y23` op starts the new mission from the title; the hub shows the mod's title and its lines with Yugi's portrait; Team Make Up opens; START starts the map; the briefing window shows the mod's victory and defeat conditions (screenshots `hub_title.png`, `hub_2.png`, `map_briefing.png`) |
 | `newmission_flows.py spec` | `--start-mission y23` without the mod: exit 2, "'y23' is not a mission (y01..y22, ...)"; with it: accepted |
 | `newmission_flows.py clamp` | LOAD GAME without the mod of the save made in y23: the world map menu of **y22**, START plays it; the log has the `[save]` line |
+
+### Verification of the polish (2026-10-30, lane NMPOLISH)
+
+Build `<scratch>/review` (x64, clang-cl). Runs: `PORT_WINDOW_POS=2080,100`, windowed, muted, unpaced, scratch card, settings and mods folders
+under `<scratch>/work/nmpolish/` (not kept); the mods written by `make_mission_mod.py` (ModA: Yugi's 23 with lines "A: ...", ModB: Yugi's 24
+with `--first 23 --text-prefix "B: "`, ModC: another Yugi's 23) and `make_stage_mod.py --mission y01`. Scripts in the main checkout's
+`build/cw/worker_tools/nmpolish/`.
+
+| Check | Result |
+|---|---|
+| `--selftest` | **1,809 PASS, 0 failures** (1,760 before; `port_selftest_nmpolish.c` adds 49: the `key`, `icon.*` and `base.<n>.name/desc` entries and their refusals; base names of new stages and their defaults; two mods that both write 0x4000.. (their blocks, no conflict, the overflow refused), their scripts read through the game's loader with win_msg, lose_msg and opcode 22 rewritten (a new mission's and a whole-file y05.lsc), the mission select's names; keys (default, explicit, another mod's key ignored); icons; the save record and the keyed clamp through `port_save_image_out`/`_in` (same mods, a changed later mission, another mod's mission at the index, no mods, finished stories continuing or staying finished, a retail clear-data save continuing, no record, a damaged record); Apply now's check in the map, the hub at the ending and the title) |
+| `newmission_flows.py hub --mission y23` and `--mission y24`, ModA and ModB together | y23's hub shows "A: One fort in the west still holds out." (ModA's 0x4003), y24's "B: One fort ..." (ModB's own 0x4003, now message 0x400D); both hubs draw retail icon 1 and the mission's own icon 20 at (400, 300) (`hub_y24_icons_2.png`: the green region pictures at both places) |
+| `newmission_flows.py keyclamp` (save in ModA's y23 at its world map menu; LOAD GAME with ModC, then with ModA+ModB) | with ModC: the world map menu of **y22**, log `[save] The save is at mission 23 of Yugi's story, a new mission that the installed mods do not have or have changed: it continues at mission 22` and the same text as a message (`[menu]` line); with ModA+ModB: y23 as saved, no `[save]` line |
+| `newmission_flows.py basenames` (y01 on stage 27) | the unit list's bases tab shows "Iron Keep", "River Camp", "Western Mill", "Forest Watch"; Y opens the status window in full with the description "The enemy's stronghold behind its walls. Take it to win." (`basenames_desc.png`) |
+| `--help`, `-h`, `/?`, `--version`, `--windowed --mute --help` with `PORT_DISC_DIALOG=cancel`, no disc anywhere | each prints and exits 0 in about 60 ms with no `[disc]` line (a dialog would have been answered and logged); `--verify-disc` and `--dump-data` without a disc: their message, exit 1, no dialog. Control: a plain start with the same environment logs `[disc] file dialog answered by PORT_DISC_DIALOG: cancel` |
+| `--dump-data` with ModA, ModB and the stage mod | the disc's tables byte for byte the same as with `--no-mods`, plus `new_content.toml` with `[mission.yugi.22]`, `[mission.yugi.23]` (keys, titles, icons, members) and `[new_stage.27]` (base names, bases, StageDef), and the two text blocks |
+
+Not run in the game: Apply now refused while in a mission (the menu path; its check is in the self test), a new mission of Seto or Joey
+with renumbered text, and an events mod together with renumbered text.
 
 ## Tier 2: new map shapes
 

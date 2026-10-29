@@ -97,6 +97,10 @@ of the HSD material drew black here, so the sky is lit with a white ambient and 
 
 Not compared with a run of the build before the lane pixel by pixel; the decomp edit changes only the array's size on the PC.
 
+**Base names (2026-10-30, NMPOLISH):** with `make_stage_mod.py --mission y01` (it now writes `base.<n>.name` and `.desc`), the unit list's
+bases tab on stage 27 shows the four names and the full status window the description; without them a new stage's bases are "Base 1" to
+"Base 8" (self test). Scratch screenshots `<scratch>/work/nmpolish/runs/basenames_*.png`.
+
 ## The mod format (a modder's view)
 
     mods/MyStage/

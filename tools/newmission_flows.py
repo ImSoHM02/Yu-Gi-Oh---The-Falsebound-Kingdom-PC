@@ -224,6 +224,10 @@ def basenames(out, mods):
         for k in (1, 2, 3):
             p.press('DOWN', after=200)
             g.shot(os.path.join(out, 'basenames_%d.png' % k))
+        for k in (1, 2, 3):
+            p.press('UP', after=60)
+        p.press('Y', after=240)        # the status window opens in full: its COMMENT is the base's description
+        g.shot(os.path.join(out, 'basenames_desc.png'))
         check(True, 'basenames: the bases tab of the unit list (screenshots basenames_0..3.png)')
         g.hold('', 3)
     except (TimeoutError, RuntimeError) as e:
