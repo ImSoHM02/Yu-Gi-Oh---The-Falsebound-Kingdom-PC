@@ -191,7 +191,7 @@ arena 5. Upstream suggestion: `fixup/msaa_crash_fog/aurora_msaa_depth_copy.diff`
 
 ## 2026-10-11: crash reports are lost when the game is started from Explorer - FIXED (2026-10-11), to check on the user's screen
 
-Reports are now written to `crash/crash-<date>-<time>.txt` next to the exe (`%LOCALAPPDATA%\yugioh_fk\crash` when that folder cannot be written), as well as to stderr, with the stack
+Reports are now written to `crash/crash-<date>-<time>.txt` next to the exe (`%LOCALAPPDATA%\yugioh_fk\crash` when that folder cannot be written; since 2026-10-29 `crash\` in the per-user folder, `crash-reports.md`), as well as to stderr, with the stack
 (module+offset and symbols), the game frame and scene, the settings, the command line and the last 256 lines of Aurora's log; the process error mode keeps the Windows Error Reporting dialog off.
 `PORT_CRASH_TEST=av|thread|abort|stack|crt|div[@frame]` crashes on purpose (developer-only). Details: `crash-reports.md`. The Help tab names the folder (text only).
 

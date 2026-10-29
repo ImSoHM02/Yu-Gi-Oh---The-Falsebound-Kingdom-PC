@@ -31,11 +31,13 @@ PLAYING
 
 WHERE THINGS ARE
 
-- Settings: yugioh_fk.ini, and mods: the mods folder, both next to yugioh_fk.exe. If that folder cannot be
-  written to (for example under Program Files), they go to a per-user folder shown on the Help tab instead.
-- Saves (the memory card): %APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\USA\
-- Crash reports: the crash folder next to yugioh_fk.exe, or %LOCALAPPDATA%\yugioh_fk\crash\ when that
-  folder cannot be written to. The Help tab shows which one.
+- Settings (yugioh_fk.ini) and mods (the mods folder): next to yugioh_fk.exe. If that folder cannot be
+  written to (for example under Program Files), they go to the per-user folder
+  %APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\ instead.
+- Saves (the memory card): the USA folder in that per-user folder.
+- Crash reports: the crash folder next to yugioh_fk.exe, or the crash folder in the per-user folder when
+  the game's own folder cannot be written to.
+- The Help tab shows every folder in use.
 
 IF THE GAME CRASHES
 
