@@ -53,5 +53,12 @@ int port_selftest_gxcopy(void)
         check(depth_none, "with MSAA off a depth copy goes to Aurora as before");
     }
     port_gx_copy_set_msaa_for_test(0);
+    /* the copy sources that need an offscreen pass (port/docs/lighting.md cause 6): only those past the PC's 640x480 EFB */
+    check(port_gx_copy_needs_offscreen(0, 0, 512, 512) && port_gx_copy_needs_offscreen(0, 0, 256, 481) &&
+              port_gx_copy_needs_offscreen(600, 0, 64, 64),
+          "a copy source below row 480 or right of column 640 (the shadow map's 0 0 512 512) is drawn offscreen");
+    check(!port_gx_copy_needs_offscreen(0, 0, 640, 480) && !port_gx_copy_needs_offscreen(0, 0, 256, 256) &&
+              !port_gx_copy_needs_offscreen(320, 240, 320, 240),
+          "and one inside it (screen captures, 256x256 shadow maps) is copied from the EFB as before");
     return failures;
 }

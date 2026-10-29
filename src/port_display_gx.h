@@ -101,6 +101,14 @@ void port_display_hud_force_end(void);
  * already lies on pixel borders is left as it is. For sub-viewports; port_GXSetViewport applies it. */
 void port_display_snap_viewport(int fb_w, int fb_h, float* left, float* top, float* width, float* height);
 
+/* An offscreen render pass of w x h logical pixels (the shadow map: its 512 rows do not fit the PC's 480-row EFB; port_gx_copy.c
+ * starts and ends it, port/docs/lighting.md cause 6). While it is open, viewports and scissors map 1:1 to it. _end does nothing when
+ * none is open; _end_stray closes one that is still open at the end of a frame (Aurora aborts on that) and logs it. */
+void port_display_offscreen_begin(int w, int h);
+void port_display_offscreen_end(void);
+int port_display_offscreen_active(void);
+void port_display_offscreen_end_stray(void);
+
 /* A draw that is not a prim (a model's display list) happened: traced in PORT_TRACE_HUD frames. */
 void port_display_note_draw(const char* what);
 

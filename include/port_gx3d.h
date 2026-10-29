@@ -350,7 +350,8 @@ static inline void pgx_GXSetTexCopyDst(u16 w, u16 h, GXTexFmt fmt, GXBool mip)
 #define GXInitTlutObj pgx_GXInitTlutObj
 #define GXLoadTlut pgx_GXLoadTlut
 #define GXLoadTexMtxImm pgx_GXLoadTexMtxImm
-#undef GXCopyTex /* the shim redirected these two to port_GX* (port/src/port_gx_copy.c); the wrappers call those */
+#undef GXCopyTex /* the shim redirected these three to port_GX* (port/src/port_gx_copy.c); the wrappers call those */
+#undef GXSetTexCopySrc
 #undef GXSetTexCopyDst
 #define GXCopyTex pgx_GXCopyTex
 #define GXSetTexCopySrc pgx_GXSetTexCopySrc
