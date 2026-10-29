@@ -30,6 +30,7 @@
 #include "port_dol_data.h"
 #include "port_events.h"
 #include "port_fx_skin.h"
+#include "port_missions.h"
 #include "port_monsters.h"
 #include "port_text.h"
 
@@ -67,8 +68,11 @@ GAME_STATIC_ASSERT(assert_sizeof_PortBattleSetup, sizeof(PortBattleSetup) == 0x1
 
 #define MISSION_TOTAL (22 + 21 + 10)
 static const int k_mission_rows[3] = { 22, 21, 10 };
-static const int k_mission_first[3] = { 0, 22, 43 };
-MissionDef port_missions[MISSION_TOTAL];
+/* the disc's 53 missions are one array per story here, each followed by room for the new missions of mods (port_missions.h) */
+static const int k_retail_first[3] = { 0, 22, 43 };
+#define MISSION_ROOM(s) (k_mission_rows[s] + PORT_NEW_MISSION_MAX)
+static const int k_mission_first[3] = { 0, 22 + PORT_NEW_MISSION_MAX, 22 + 21 + 2 * PORT_NEW_MISSION_MAX };
+MissionDef port_missions[MISSION_TOTAL + 3 * PORT_NEW_MISSION_MAX];
 const MissionDef* mission_defs[3];
 u8 mission_counts[3];
 UnitSetup start_units[3][10];
@@ -88,6 +92,25 @@ static void copy_original(void* dst, int table, size_t n)
 }
 
 static int g_tables_ready;
+
+/* A new mission before a mod fills it in (port/docs/new-missions.md): no enemy army (a marshal of 0xFF is an empty unit, as in the retail
+ * tables), every unit of the player allowed, up to eight of them, the hero's unit (marshal slot 0) required, stage 0. */
+static void blank_mission(MissionDef* m)
+{
+    int u, k;
+
+    memset(m, 0, sizeof(*m));
+    m->deploy_max = 8;
+    m->allowed = 0xFFFF;
+    m->required = 0x0001;
+    for (u = 0; u < ARMY_SLOTS; u++) {
+        m->enemy[u].marshal = 0xFF;
+        for (k = 0; k < ARMY_MONSTERS; k++) {
+            m->enemy[u].monster[k].id = 0xFF;
+            memset(m->enemy[u].monster[k].skill, 0xFF, sizeof(m->enemy[u].monster[k].skill));
+        }
+    }
+}
 
 /* A new monster's member edits are resolved against this scratch definition (and card number 0) and moved onto its id when the
  * mods are installed (port_data_apply_newmon_field). */
@@ -128,15 +151,24 @@ void port_data_tables_reset(void)
         monster_card_numbers[i] = card_numbers != NULL && i < MONSTER_COUNT ? card_numbers[i] : 9999;
     }
     monster_card_numbers[MONSTER_NONE] = card_numbers != NULL ? card_numbers[MONSTER_COUNT] : 0;
-    copy_original(port_missions, PDT_MISSION, sizeof(port_missions));
-    for (i = 0; i < 3; i++) {
-        mission_defs[i] = &port_missions[k_mission_first[i]];
-    }
-    /* the counts after the missions (port_dol_data.h); the check made sure they are the arrays' sizes */
     counts = (const u8*)port_doldata_table(PDT_MISSION);
     for (i = 0; i < 3; i++) {
+        int m;
+
+        mission_defs[i] = &port_missions[k_mission_first[i]];
+        if (counts != NULL) {
+            memcpy(&port_missions[k_mission_first[i]], counts + sizeof(MissionDef) * (size_t)k_retail_first[i],
+                   sizeof(MissionDef) * (size_t)k_mission_rows[i]);
+        } else {
+            memset(&port_missions[k_mission_first[i]], 0, sizeof(MissionDef) * (size_t)k_mission_rows[i]);
+        }
+        for (m = k_mission_rows[i]; m < MISSION_ROOM(i); m++) {
+            blank_mission(&port_missions[k_mission_first[i] + m]);
+        }
+        /* the counts after the missions (port_dol_data.h); the check made sure they are the arrays' sizes */
         mission_counts[i] = counts != NULL ? counts[sizeof(MissionDef) * MISSION_TOTAL + i] : 0;
     }
+    port_missions_reset(); /* no new missions: the counts above are the game's */
     copy_original(start_units, PDT_START_UNIT, sizeof(start_units));
     copy_original(debug_duels, PDT_DEBUG_DUEL, sizeof(debug_duels));
     port_monsters_reset();
@@ -209,6 +241,7 @@ typedef struct TableDef {
     const char* what;   /* for messages */
     const int* rows;    /* ndim 2: != NULL when the rows of each first id differ (the missions: 22, 21, 10); element (a, b) is then */
     const int* first;   /* element first[a] + b of `base` */
+    int extra_rows;     /* ndim 2 with rows: ids past rows[a] that are accepted too (the missions: room for new missions, port_missions.h) */
 } TableDef;
 
 /* bit-field access */
@@ -551,8 +584,9 @@ static const TableDef k_tables[] = {
     { "affinity_thresholds", affinity_thresholds, 5, 0, { 0, 0 }, &k_affinity_thresholds_sd, "affinity thresholds" },
     { "arena", arena_defs, sizeof(ArenaDef), 1, { ARENA_DEF_COUNT, 0 }, &k_arena_sd, "arena" },
     { "stage", &stage_table, sizeof(StageDef), 1, { STAGE_DEF_COUNT, 0 }, &k_stage_sd, "stage" },
-    { "mission", port_missions, sizeof(MissionDef), 2, { 3, 22 }, &k_mission_sd, "mission (story 0..2, mission 0..21 / 0..20 / 0..9)", k_mission_rows,
-      k_mission_first },
+    { "mission", port_missions, sizeof(MissionDef), 2, { 3, 22 }, &k_mission_sd,
+      "mission (story 0..2 or yugi, seto, joey; mission 0..21 / 0..20 / 0..9, and new missions after those)", k_mission_rows, k_mission_first,
+      PORT_NEW_MISSION_MAX },
     { "start_unit", start_units, sizeof(UnitSetup), 2, { 3, 10 }, &k_unit_sd, "start unit (story 0..2, unit 0..9)" },
     { "debug_duel", debug_duels, sizeof(PortBattleSetup), 2, { 2, 10 }, &k_debug_duel_sd, "debug duel (set 0..1, entry 0..9)" },
 };
@@ -1057,13 +1091,42 @@ done:
     return ok;
 }
 
+/* The stories by name in [mission.<story>.<n>] and [start_unit.<story>.<n>]: yugi 0, seto (or kaiba) 1, joey 2. */
+static int story_alias(const char* s)
+{
+    if (strcmp(s, "yugi") == 0) {
+        return 0;
+    }
+    if (strcmp(s, "seto") == 0 || strcmp(s, "kaiba") == 0) {
+        return 1;
+    }
+    if (strcmp(s, "joey") == 0) {
+        return 2;
+    }
+    return -1;
+}
+
 static int parse_id_segment(Walk* w, const TableDef* t, const char* s, int dim, int* out)
 {
     long v;
 
+    if (dim == 0 && t->ndim == 2 && (strcmp(t->name, "mission") == 0 || strcmp(t->name, "start_unit") == 0) && story_alias(s) >= 0) {
+        *out = story_alias(s);
+        return 1;
+    }
     if (!parse_index(s, &v)) {
         return werr(w, "[%s...]: \"%s\" is not an id number (decimal or 0x..); this table is selected by %d id(s) in the section name, for example [%s.%s]",
                     t->name, s, t->ndim, t->name, t->ndim == 2 ? "1.2" : "1");
+    }
+    if (dim == 1 && t->extra_rows > 0 && t->rows != NULL) {
+        int room = t->rows[w->id[0]] + t->extra_rows;
+
+        if (v >= room) {
+            return werr(w, "%s %d.%ld does not exist: story %d has %d missions (0 to %d) and room for %d new ones after them (%d to %d)", t->name,
+                        w->id[0], v, w->id[0], t->rows[w->id[0]], t->rows[w->id[0]] - 1, t->extra_rows, t->rows[w->id[0]], room - 1);
+        }
+        *out = (int)v;
+        return 1;
     }
     if (v >= t->dims[dim]) {
         return werr(w, "%s %ld does not exist: the %s table has %d entries (0 to %d)", t->name, v, t->name, t->dims[dim], t->dims[dim] - 1);
@@ -1090,6 +1153,40 @@ static uint8_t* table_elem(const TableDef* t, int a, int b)
         return base + i * t->elem_size;
     }
     return base;
+}
+
+/*
+ * The two members only a new mission has (port/docs/new-missions.md): `script = "<file>"`, its mission script (a path inside the mod's
+ * folder, checked when the mod is scanned: port_mods_data.c), and `title = "..."`, the title the hub shows (a message after the retail bank,
+ * port_mission_title_msg_id). A retail mission's script is replaced as a whole file (files/y01.lsc) and its title through [text].
+ */
+static int resolve_mission_extra(Walk* w, const char* member, const PortTomlValue* value)
+{
+    int story = w->id[0], mission = w->id[1];
+    int retail = w->table->rows[story];
+    char what[64];
+
+    snprintf(what, sizeof(what), "mission.%d.%d.%s", story, mission, member);
+    if (mission < retail) {
+        return werr(w, "%s: only a new mission (%d and up in story %d) has a %s; a retail mission's script is replaced as a whole file "
+                       "(files/%c%02d.lsc) and its title is message 0x%X ([text])",
+                    what, retail, story, member, "ysj"[story], mission + 1, (story == 0 ? 0x658 : story == 1 ? 0x66F : 0x685) + mission);
+    }
+    if (strcmp(member, "title") == 0) {
+        return add_text_edit(w, port_mission_title_msg_id(story, mission), value, what, NULL, 0);
+    }
+    if (value->kind != PTOML_STR || value->s[0] == '\0') {
+        return werr(w, "%s needs the path of the mission script inside the mod's folder (a string)", what);
+    }
+    {
+        PortDataEdit* e = edit_new(w->out);
+
+        e->kind = PORT_EDIT_MISSION;
+        e->ivalue = story * 256 + mission;
+        e->text = dup_str(value->s);
+        snprintf(e->key, sizeof(e->key), "%s", what);
+    }
+    return 1;
 }
 
 /*
@@ -1358,8 +1455,10 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
             snprintf(err, err_size, "[text] and [text.wide] hold message ids as keys (183 = \"...\"), got \"%s.%s\"", section, key);
             return 0;
         }
-        if (id < 4 || id >= port_text_message_count()) {
-            snprintf(err, err_size, "text message %ld does not exist (4 to %d; 0 to 3 are the game's own control messages)", id, port_text_message_count() - 1);
+        if ((id < 4 || id >= port_text_message_count()) && (id < PORT_MSG_MOD_FIRST || id > PORT_MSG_MOD_LAST)) {
+            snprintf(err, err_size, "text message %ld does not exist (4 to %d; 0 to 3 are the game's own control messages; %d to %d are free "
+                                    "for a mod's own lines, such as a new mission's)",
+                     id, port_text_message_count() - 1, PORT_MSG_MOD_FIRST, PORT_MSG_MOD_LAST);
             return 0;
         }
         snprintf(what, sizeof(what), "text %ld", id);
@@ -1393,6 +1492,9 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
             return 0;
         }
         used++;
+    }
+    if (strcmp(t->name, "mission") == 0 && nseg == used + 1 && (strcmp(seg[used], "script") == 0 || strcmp(seg[used], "title") == 0)) {
+        return resolve_mission_extra(&w, seg[used], value);
     }
     if (strcmp(t->name, "monster") == 0 && nseg == used + 1 && strcmp(seg[used], "effect_skin") == 0) {
         char owner[40];

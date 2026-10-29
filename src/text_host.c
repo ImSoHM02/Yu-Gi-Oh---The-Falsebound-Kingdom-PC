@@ -19,6 +19,7 @@
 #include <game/text.h>
 
 #include "port_dol_data.h"
+#include "port_missions.h"
 #include "port_text.h"
 
 /* The DOL's bank: the bank of the disc image's main.dol (port_dol_data.h; any layout the editor wrote, the message starts say where each
@@ -27,9 +28,13 @@ static const u32* rom_index;
 static const u16* rom_blob;
 
 #define PORT_MSG_COUNT (0x4ADC / 4)
-/* Messages after the retail bank: the eight texts of each new monster id (port_monsters.c, mods stage 3). */
+/* Messages after the retail bank: the eight texts of each new monster id (port_monsters.c, mods stage 3), from PORT_MSG_COUNT; then the
+ * titles of new missions (port_missions.h); 0x4000..0x7FFF are free for a mod's own lines ([text]). The index covers every 16-bit id, so
+ * an id a script names that no text has reads as the space message instead of past the table (text_get_message does not check its id). */
 #define PORT_MSG_EXTRA (68 * 8)
-#define PORT_MSG_TOTAL (PORT_MSG_COUNT + PORT_MSG_EXTRA)
+#define PORT_MSG_TOTAL 0x10000
+_Static_assert(PORT_MSG_MISSION_TITLE_FIRST == PORT_MSG_COUNT + PORT_MSG_EXTRA, "the new missions' titles follow the new monsters' texts");
+_Static_assert(PORT_MSG_MISSION_TITLE_FIRST + PORT_MSG_MISSION_TITLE_COUNT <= PORT_MSG_MOD_FIRST, "the titles lie below the mods' own ids");
 #define PORT_BLOB_COUNT (0x57940 / 2)
 #define PORT_BLOB_EXTRA 0x80000 /* spare u16 for override texts (1 MB) */
 

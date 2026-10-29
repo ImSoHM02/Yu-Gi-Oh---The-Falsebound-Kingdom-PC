@@ -43,6 +43,7 @@
 
 #include "file_convert.h"
 #include "port_cheats.h"
+#include "port_missions.h"
 #include "script_layout.h"
 
 extern const MissionDef* mission_defs[3]; /* card_data.c: the missions of the three stories (the port's copy, port_data_tables.c) */
@@ -53,6 +54,7 @@ extern TitleState title_state;           /* title.c: not static under TARGET_PC 
 #define CMD_SLOTS 0x400
 #define TITLE_HERO_SELECT 14 /* TitleState.state of the hero select (the three models, sel[2]) */
 #define TITLE_NEW_GAME 18
+#define MS_NAMES (22 + PORT_NEW_MISSION_MAX) /* the longest story with every new mission it can have */
 
 static struct {
     int pending;
@@ -65,8 +67,8 @@ static struct {
     u8 offer_saved;    /* story_clear before we raised it */
     char message[240];
     PortMissionReport report;
-    char names[STORY_COUNT][24][80];
-    int names_ready[STORY_COUNT];
+    char names[STORY_COUNT][MS_NAMES][80];
+    int names_ready[STORY_COUNT]; /* the mission count the names were made for (mods can add missions: port_missions.h), 0 = none */
 } g;
 
 static void say(const char* fmt, ...)
@@ -100,13 +102,14 @@ static void script_name(int story, int mission, char* out, int size)
     static const char k_letter[STORY_COUNT] = { 'y', 's', 'j' };
 
     snprintf(out, (size_t)size, "%c%02d.lsc", k_letter[story], mission + 1);
+    port_mission_script_name(story, mission, out, (size_t)size); /* a new mission of a mod has its own file */
 }
 
 /* Reads mission script `mission` of `story` from the disc (a mod's replacement included) and converts it to host order, as the game's
  * loader does (dvd_host.c). Returns a malloc block of sizeof(MissionScript) or NULL. */
 static MissionScript* load_script(int story, int mission)
 {
-    char name[16];
+    char name[40];
     DVDFileInfo fi;
     MissionScript* sc;
 
@@ -206,10 +209,10 @@ void port_ms_mission_name(int story, int mission, char* out, int size)
     if (mission < 0 || mission >= port_ms_mission_count(story)) {
         return;
     }
-    if (!g.names_ready[story]) {
+    if (g.names_ready[story] != port_ms_mission_count(story)) {
         int m;
 
-        for (m = 0; m < port_ms_mission_count(story) && m < 24; m++) {
+        for (m = 0; m < port_ms_mission_count(story) && m < MS_NAMES; m++) {
             MissionScript* sc = load_script(story, m);
             char text[64];
 
@@ -220,13 +223,12 @@ void port_ms_mission_name(int story, int mission, char* out, int size)
                 }
                 free(sc);
             }
-            script_name(story, m, file, sizeof(file));
-            file[3] = '\0';
+            snprintf(file, sizeof(file), "%c%02d%s", "ysj"[story], m + 1, m >= port_missions_retail_count(story) ? " (mod)" : "");
             snprintf(g.names[story][m], sizeof(g.names[story][m]), "%s%s%s", file, text[0] != '\0' ? ": " : "", text);
         }
-        g.names_ready[story] = 1;
+        g.names_ready[story] = port_ms_mission_count(story);
     }
-    snprintf(out, (size_t)size, "%s", mission < 24 ? g.names[story][mission] : "");
+    snprintf(out, (size_t)size, "%s", mission < MS_NAMES ? g.names[story][mission] : "");
 }
 
 static int ms_trace(void)

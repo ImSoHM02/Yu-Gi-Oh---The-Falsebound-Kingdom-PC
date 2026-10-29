@@ -15,7 +15,9 @@
 
 #include "port_data_tables.h"
 #include "port_dol_data.h"
+#include "file_convert.h"
 #include "port_events.h"
+#include "port_missions.h"
 #include "port_mods.h"
 #include "port_mods_fs.h"
 #include "port_mods_validate.h"
@@ -240,6 +242,41 @@ static int check_newmon_file(const char* mod_canon, const char* mod_dir, PortDat
 }
 
 /*
+ * A new mission's script (`[mission.<story>.<n>] script = "..."`, port/docs/new-missions.md): a path inside the mod's folder, exactly the
+ * size of a mission script (0x4130 bytes, MissionScript: the loader converts it by that layout, as a whole-file override of y01.lsc).
+ * Returns 1 and puts the host path into the edit's text and the size into `blob_size`, or 0 (a refusal went to msg).
+ */
+static int check_mission_script(const char* mod_canon, const char* mod_dir, PortDataEdit* e, PortModDataMsgFn msg, void* user)
+{
+    char full[900], canon[900];
+    SDL_PathInfo info;
+
+    if (!port_mods_rel_path_ok(e->text)) {
+        note(msg, user, 2, "data/%s line %d: %s: \"%s\" is not a usable path inside the mod's folder", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    snprintf(full, sizeof(full), "%s/%s", mod_dir, e->text);
+    if (!SDL_GetPathInfo(full, &info) || info.type != SDL_PATHTYPE_FILE) {
+        note(msg, user, 2, "data/%s line %d: %s: the file %s does not exist", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    if (!port_fs_canonical(full, canon, sizeof(canon)) || !port_fs_within(mod_canon, canon)) {
+        note(msg, user, 2, "data/%s line %d: %s: %s is a link that leaves the mod's folder", e->file, e->line, e->key, e->text);
+        return 0;
+    }
+    if (info.size != PORT_LSC_SIZE) {
+        note(msg, user, 2, "data/%s line %d: %s: %s has %llu bytes; a mission script has exactly %u (0x%X)", e->file, e->line, e->key, e->text,
+             (unsigned long long)info.size, (unsigned)PORT_LSC_SIZE, (unsigned)PORT_LSC_SIZE);
+        return 0;
+    }
+    free(e->text);
+    e->text = (char*)xalloc(strlen(canon) + 1);
+    memcpy(e->text, canon, strlen(canon) + 1);
+    e->blob_size = (size_t)info.size;
+    return 1;
+}
+
+/*
  * A picture of an effect skin (`texture.<n> = "..."`, mods stage 3b): a PNG inside the mod's folder, at most PORT_FX_SKIN_FILE_MAX bytes,
  * width and height powers of two from 4 to 1024. It is decoded and encoded as the GX texture now, so a bad file is refused with its line
  * and installing the set reads nothing. Returns 1 (the edit's blob holds the texture, ivalue = width << 16 | height, text the host path)
@@ -365,6 +402,13 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
             if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_NEWMON &&
                 (d->edits.v[first].mon_attr == PORT_NEWMON_ATTR_MODEL || d->edits.v[first].mon_attr == PORT_NEWMON_ATTR_PICTURE) &&
                 !check_newmon_file(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
+                free(d->edits.v[first].text);
+                d->edits.n = first;
+                problems++;
+                continue;
+            }
+            if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_MISSION &&
+                !check_mission_script(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
                 free(d->edits.v[first].text);
                 d->edits.n = first;
                 problems++;
@@ -722,6 +766,72 @@ const PortNewMonPlan* port_dataset_monster(const PortDataSet* s, int i)
     return s != NULL && i >= 0 && i < s->n_mons ? &s->mons[i] : NULL;
 }
 
+/* ---- new missions -------------------------------------------------------------------------------------------------- */
+
+static const SetEdit* mission_script(const PortDataSet* s, int story, int mission)
+{
+    int i;
+
+    for (i = 0; s != NULL && i < s->n; i++) {
+        if (s->v[i].e.kind == PORT_EDIT_MISSION && s->v[i].e.ivalue == story * 256 + mission) {
+            return &s->v[i];
+        }
+    }
+    return NULL;
+}
+
+int port_dataset_plan_missions(const PortDataSet* s, int story, PortDataNoteFn msg, void* user)
+{
+    int retail = port_missions_retail_count(story);
+    int n = 0, i;
+
+    if (s == NULL || retail == 0) {
+        return 0;
+    }
+    while (n < PORT_NEW_MISSION_MAX && mission_script(s, story, retail + n) != NULL) {
+        n++;
+    }
+    for (i = 0; msg != NULL && i < s->n; i++) {
+        const PortDataEdit* e = &s->v[i].e;
+        char line[300];
+
+        if (e->kind == PORT_EDIT_MISSION && (int)(e->ivalue >> 8) == story && (int)(e->ivalue & 0xFF) > retail + n) {
+            snprintf(line, sizeof(line), "%s (\"%s\", %s line %d): story %d's new missions end at mission %d (no script for mission %d), so this "
+                     "one is not added", e->key, s->v[i].mod_name, e->file, e->line, story, retail + n - 1, retail + n);
+            msg(user, line);
+        }
+    }
+    return n;
+}
+
+int port_dataset_mission_script(const PortDataSet* s, int story, int k, const char** host, uint64_t* size, int* mod_pos)
+{
+    const SetEdit* se = mission_script(s, story, port_missions_retail_count(story) + k);
+
+    if (se == NULL) {
+        return 0;
+    }
+    *host = se->e.text;
+    *size = (uint64_t)se->e.blob_size;
+    *mod_pos = se->mod_pos;
+    return 1;
+}
+
+static void install_missions(const PortDataSet* s)
+{
+    int story;
+
+    for (story = 0; story < PORT_STORIES; story++) {
+        int n = port_dataset_plan_missions(s, story, NULL, NULL);
+
+        port_missions_set_new(story, n);
+        if (n > 0) {
+            printf("[mods] story %d has %d new mission(s) after its %d retail ones; its ending is now mission %d\n", story, n,
+                   port_missions_retail_count(story), port_missions_retail_count(story) + n + 1);
+        }
+    }
+}
+
 static void print_line(void* user, const char* line)
 {
     (void)user;
@@ -857,6 +967,9 @@ void port_dataset_install(const PortDataSet* s)
         if (e->kind == PORT_EDIT_SKIN || e->kind == PORT_EDIT_SKINREF) {
             continue; /* install_skins */
         }
+        if (e->kind == PORT_EDIT_MISSION) {
+            continue; /* install_missions */
+        }
         if (e->kind == PORT_EDIT_FIELD) {
             port_data_apply_field(e);
         } else if (e->kind == PORT_EDIT_EVENTS) {
@@ -875,6 +988,7 @@ void port_dataset_install(const PortDataSet* s)
     g_live = s;
     (void)text_failed;
     install_skins(s);
+    install_missions(s);
     port_monsters_log();
     port_monsters_sanitize_game(); /* Apply now: no formation keeps an id that lost its definition */
 }

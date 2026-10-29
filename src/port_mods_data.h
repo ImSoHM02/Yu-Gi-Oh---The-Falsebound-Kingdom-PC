@@ -80,6 +80,15 @@ int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user);
 int port_dataset_monster_count(const PortDataSet* s);
 const PortNewMonPlan* port_dataset_monster(const PortDataSet* s, int i);
 
+/*
+ * New missions (port/docs/new-missions.md): `[mission.<story>.<n>]` with `script = "<file>"` for n = the story's retail count and up. A story
+ * gets the new missions that follow its last retail one without a gap: the first n without a script ends the list, and a script after
+ * that gap is not used (a line to `msg`). The mod loader serves each script at port_mission_new_script_path; installing the set raises the
+ * story's mission count. Returns the number of new missions of `story`; the k-th one's (0-based) file through port_dataset_mission_script.
+ */
+int port_dataset_plan_missions(const PortDataSet* s, int story, PortDataNoteFn msg, void* user);
+int port_dataset_mission_script(const PortDataSet* s, int story, int k, const char** host, uint64_t* size, int* mod_pos);
+
 #ifdef __cplusplus
 }
 #endif

@@ -27,6 +27,7 @@
 
 #include "port_data_tables.h"
 #include "port_debug.h"
+#include "port_missions.h"
 #include "port_mods_data.h"
 #include "port_mods_fs.h"
 #include "port_mods_layouts.h"
@@ -1063,6 +1064,41 @@ static void add_monster_record(PortModIndex* idx, const char* game_path, uint32_
     idx->win[mod]++;
 }
 
+/*
+ * A new mission's script (port/docs/new-missions.md) as a whole file at the disc path the game's hub and map scene ask for
+ * (port_mission_new_script_path: "newmission/y23.lsc" and so on). The disc has no file there, so nothing of the disc is replaced.
+ */
+static void add_mission_script(PortModIndex* idx, const char* game_path, const char* host, uint64_t size, int mod)
+{
+    char key[160];
+    IdxWhole* w = NULL;
+    int k;
+
+    if (host == NULL || port_path_key(game_path, key, sizeof(key)) == 0) {
+        return;
+    }
+    for (k = 0; k < idx->n_whole; k++) {
+        if (strcmp(idx->whole[k].key, key) == 0) {
+            w = &idx->whole[k];
+            break;
+        }
+    }
+    if (w != NULL) {
+        add_conflict(idx, "%s: the new mission of \"%s\" replaces the file \"%s\" put there", game_path, idx->mod_name[mod], idx->mod_name[w->mod]);
+        idx->win[w->mod]--;
+        free(w->rel);
+        free(w->host);
+    } else {
+        GROW(idx->whole, idx->n_whole, idx->cap_whole);
+        w = &idx->whole[idx->n_whole++];
+    }
+    copy_str(w->key, sizeof(w->key), key);
+    w->rel = xstrdup(game_path);
+    w->host = xstrdup(host);
+    w->size = size;
+    w->mod = mod;
+}
+
 static void note_monster_plan(void* user, const char* line)
 {
     add_conflict((PortModIndex*)user, "%s", line);
@@ -1235,6 +1271,22 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
         }
         if (p->picture != NULL) {
             add_monster_record(idx, "Texture/PICTURE.MRG", (uint32_t)p->id + 1, p->picture, p->picture_size, p->mod_pos, p->key);
+        }
+    }
+    /* new missions: their scripts as files at the paths the game's hub and map scene ask for (port_missions.h) */
+    for (i = 0; i < PORT_STORIES; i++) {
+        int n = port_dataset_plan_missions(idx->data, i, note_monster_plan, idx);
+
+        for (j = 0; j < n; j++) {
+            const char* host = NULL;
+            uint64_t size = 0;
+            int mod_pos = 0;
+            char path[40];
+
+            if (port_dataset_mission_script(idx->data, i, j, &host, &size, &mod_pos)) {
+                port_mission_new_script_path(i, port_missions_retail_count(i) + j, path, sizeof(path));
+                add_mission_script(idx, path, host, size, mod_pos);
+            }
         }
     }
     /* drop archives that ended with no record, sort the others, find the length they need */
