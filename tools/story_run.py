@@ -992,6 +992,7 @@ class BattleAI:
         self.stats = {}
         self.hold_pad = ''
         self.hold_until = 0
+        self.phase5_at = None
 
     def count(self, k):
         self.stats[k] = self.stats.get(k, 0) + 1
@@ -1087,9 +1088,17 @@ class BattleAI:
         if not bat:
             return 'A_SPAM' if (n % 40) < 4 else ''
         phase = bat[0]
+        if phase != 5:
+            self.phase5_at = None
+        elif self.phase5_at is None:
+            self.phase5_at = s.f
         if s.f < self.wait_until:
             return ''
         if phase == 5 and s.get('bact'):
+            # a press on the frame the phase becomes 5 is lost (battle_turn_step's case 2/3/4 sets phase 5 and returns without reading
+            # the pad), so the first press comes one frame later; a lost press would otherwise cross off a command that is enabled
+            if s.f <= self.phase5_at:
+                return ''
             key = (bat[1], bat[2], bat[3])
             if key != self.turn_key:
                 self.turn_key = key
@@ -1100,6 +1109,11 @@ class BattleAI:
                 self.tried.add(self.plan[0])
                 self.plan = None
             self.plan = self.decide(s)
+            if self.plan is None:
+                # every command was crossed off (a monster under status 0x40 has only attack and one other entry enabled): start over
+                self.count('turn_retry')
+                self.tried = set()
+                self.plan = self.decide(s)
             if self.plan is None:
                 return ''
             if self.verbose:
