@@ -15,10 +15,14 @@ extern "C" {
 void port_CARDInit(void);
 
 s32 CARDFormatAsync(s32 chan, CARDCallback callback);
+
+/* CARDClose with the SDK's results (compat.c): the SDK only checks the channel, Aurora also wants the file open. */
+s32 port_CARDClose(CARDFileInfo* fileInfo);
 #ifdef __cplusplus
 }
 #endif
 
 #define CARDInit() port_CARDInit()
+#define CARDClose(fileInfo) port_CARDClose(fileInfo)
 
 #endif

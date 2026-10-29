@@ -21,6 +21,7 @@
 #undef GXSetArray
 #undef GXCallDisplayList
 #undef CARDInit
+#undef CARDClose
 
 /* PORT_TRACE_GX3D (port_gx3d.h): the display list calls show where each model's state applies. */
 extern int port_gx3d_active;
@@ -145,7 +146,21 @@ void port_CARDInit(void)
     char path[512];
 
     CARDInit("GYFE", "A4"); /* the card folder is Aurora's user path: card.dir (--card-dir) moves it, port_card.c */
+    port_card_ensure_slot_a();
     if (port_card_slot_a_path(path, (int)sizeof(path))) {
         printf("[card] slot A: %s\n", path);
     }
+}
+
+/* The SDK's CARDClose checks only the channel and returns READY; Aurora's returns NOFILE for a file that is no longer open. The game closes
+ * the file it has just deleted (LOAD GAME, a damaged save, Delete: save_card_delete, then save_card_close), and save_card_close has no case
+ * for NOFILE, so on Aurora the title stayed on "deleted" for ever. */
+s32 port_CARDClose(CARDFileInfo* fileInfo)
+{
+    s32 res = CARDClose(fileInfo);
+
+    if (res == CARD_RESULT_NOFILE) {
+        res = CARD_RESULT_READY;
+    }
+    return res;
 }
