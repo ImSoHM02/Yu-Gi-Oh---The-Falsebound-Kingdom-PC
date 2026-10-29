@@ -12,10 +12,10 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 34 |
+| done | 36 |
 | open | 8 |
-| owner | 18 |
-| console | 3 |
+| owner | 20 |
+| console | 1 |
 
 Rows with two statuses are counted under the first. The H rows (the owner's hands) count as owner.
 
@@ -105,9 +105,11 @@ where the entry says so (wide, 4x, MSAA 8x, 144 fps).
 |---|---|---|---|---|
 | D1 | Title screen (models, logo, lighting) | done | 2026-10-08 (`lighting.md` "Results") and 2026-10-29 ("Checks run for this list"): the same picture; only the PUSH START pulse and the edges of the animated models differ | none |
 | D2 | Battle arenas of the title's battle demo: arena 5 by day and dusk, arena 2 (beach) and arena 1 by day (earlier, `lighting.md`, `effects.md` "Console comparison"); arena 6 by night, the castle rooftop (2026-10-29, "Checks run for this list": the same picture, the first night arena compared) | done for those | `<scratch>/review/files/rr1/sheet_battle_s1.png` | the other arenas and times of day by the same recipe (`build/cw/worker_tools/rr1/README.txt`), when wanted |
-| D3 | The map scene of mission 1 at its start | console | not compared: Dolphin cannot be given input here (`lighting.md` "Comparison with Dolphin": no `SendInput`, a hand-made `.dtm` crashed), and the map needs NEW GAME and the story's dialogues | a console-side input source: a correct Dolphin `.dtm`, or an `[OnFrame]` code cave that writes the pad status from a schedule in a function that has not run before the patch is applied (the effect-start recipe's lesson); or the owner looks at both |
-| D4 | The first battle of mission 1 (its arena, the HUD) | console | same as D3: needs the story's input on Dolphin. The arenas themselves are compared through the demo (D2) | as D3 |
-| D5 | Shadow edges: in the night castle pair with the same camera (PC frame 2735, Dolphin dump 2844) the monsters' floor shadows differ at their edges by a few pixels (an offset or a different softness); the shadow areas themselves agree | open (low) | `<scratch>/review/files/rr1/crop_shadow.png` (PC, Dolphin, difference x6); frames in `<scratch>/work/rr1/pc/s15/frame_02735.png`, `<scratch>/work/rr1/dol/a6n_s1/f002844.png` | compare the shadow map pass (bias, texel snap, filter) on a still frame; the monsters' animation phase also differs a little, so a still scene (the debug PREVIEW) is the cleaner test |
+| D3 | The map scene of mission 1 at its start | done | 2026-10-30 (CONSOLE34, `lighting.md` "Mission 1 against the console"): the same pad per frame on both (GLITCH2's `slowfight` tape), PC shots against Dolphin frame dumps: map entry, briefing, map idle with its HUD, the base panel, the march, the contact dialogue. Two PC bugs found and fixed: the window palette byte-swapped (every window pink instead of translucent lavender; `ui.c`, TARGET_PC) and the full-width HUD labels missing (TEAM, COMMENT, ITEM...; `gen_pc_sources.py`). After the fixes the same picture apart from D6 and D7; the console's map fades in 62 frames later (disc time, its own). Sheet `<scratch>/review/files/console34/sheet_d3.png` | D6, D7 |
+| D4 | The first battle of mission 1 (its arena, the HUD) | done | 2026-10-30 (CONSOLE34, same section): arena before the first command, the command menu, the status plates, an attack and its hit effect: the same picture; the console's battle starts 28 frames later and its menu later still, so rolls and animation phases differ from there (its own). The PC's long shadow streaks are D5 | D5 |
+| D5 | Shadow edges and streaks: in the night castle pair (PC frame 2735, Dolphin dump 2844) the floor shadows differ at their edges by a few pixels; in mission 1's first battle (2026-10-30, same pose on both, PC 11165-11193 against console +28) the PC draws three thin shadow lines and a wedge from the marshal to the screen edge that the console does not draw | open | `<scratch>/review/files/console34/08_shadow_streaks.png`, `<scratch>/review/files/rr1/crop_shadow.png`; trace of the shadow pass in `lighting.md` "Mission 1 against the console", item 5 | dump the shadow copy texture on both at that frame (Dolphin `DumpEFBTarget`; the PC's resolved texture) and check the 2-pixel border the game keeps clear |
+| D6 | Textured GX lines (the HUD panels' ruled lines, the selection frames, the route line): faint dotted lines on the PC. Aurora adds the line texture offset to t instead of s and expands lines perpendicular to their direction (GX: along x or y, offset on the lower or right side) | owner | `lighting.md` "Mission 1 against the console", item 3: an experiment in the review build's Aurora copy made them the console's pixel for pixel (`build/cw/worker_tools/console34/aurora_lines_exp.py`) | the owner: report upstream, or add a patch step to the Aurora pin (R8 has none) |
+| D7 | The stick clamp: Aurora's `PADClamp` rescales the stick before the SDK's clamp, so some diagonals come out one unit different from the console (mission 1: the camera rests 7.7 world units to the side after the order) | owner | `lighting.md` same section, item 4; `glitchbot.md` "Not done / limits" | the owner: keep Aurora's rescale for real pads, or the SDK's clamp (exact console behaviour for tapes and TAS work) |
 
 ## Documentation out of date (found while sweeping)
 

@@ -106,4 +106,9 @@ rolls from the D = 0 sample's states and fits the damage as `trunc(P j / 10000) 
 
 * Save loads were not compared with the console (a console save needs a console memory card; the PC's saves are PC-native).
 * `gb_dolphin.py` drives buttons and the main stick only; the pad table holds 287 entries (a periodic press is one entry).
+  `--dump-range A-B` (CONSOLE34) keeps only the frame dumps A..B; dumping slows Dolphin to about 25 frames a second.
+* A diagonal stick is not the same on both (CONSOLE34, 2026-10-30): Aurora's `PADClamp` rescales the stick before the SDK's clamp, so
+  some diagonal inputs come out one unit different (`LX=127 LY=83`: PC 49,28, console 48,28). The state stays in step (the RNG does
+  not see the pointer), but the map pointer and the camera drift (mission 1: 7.7 world units after one order). Buttons and straight
+  pushes are exact. [lighting.md](lighting.md) "Mission 1 against the console", item 4.
 * The `enemy` search uses `--start-mission`, so the cleared-story bonus is 0.
