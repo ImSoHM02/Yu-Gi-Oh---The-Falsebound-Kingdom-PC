@@ -151,8 +151,9 @@ results and a fourth begun (day 2; the A-spam player loses monsters). No crash. 
   past the pointer-free `GameData` of 0x114C bytes: the start of the player's `ArmySlot[0]`. On x64 its first two fields are host
   pointers (`marshal_def`, `marshal_rec`), so those bytes in the file are addresses of the process that saved (a second save of the same game
   changed exactly 9 bytes: the checksum and those pointer bytes). The slot is rebuilt by `army_slot_build` before anything reads it, and the flow
-  proves that ASSEMBLE TEAM, the first user, works right after a load of a file whose slot 0 holds another process's pointers. Not changed
-  (zeroing them would change the checksum's input, in game code); a reader that wants a clean file can ignore bytes 0x114C to 0x1160 of the payload.
+  proves that ASSEMBLE TEAM, the first user, works right after a load of a file whose slot 0 holds another process's pointers. (Version 1,
+  2026-10-09. Since save version 2, 2026-10-16, `port_save_image_out` writes zeros there before the checksum: "Memory card edge cases
+  (2026-10-30)" below.)
 * **No data and bad data**, each through LOAD GAME from the title: no card folder, and an empty folder, give the game's "no data" message
   (`msg64d`, state 0x23); a payload byte flipped (the checksum catches it) and a changed version give the game's "data cannot be loaded"
   message (`msg651`); a truncated file (0x2040 bytes) gives the game's card-error message (`msg63c`, card result -5). In all five cases A closes the
@@ -487,6 +488,79 @@ Later playthroughs:
 * Stories 1 and 2 above ran before the fix. Story 1 was played again with the fix as a check (run `yugi_fix`): all 22 missions won and the
   ending (390,370 frames, 88 battles, gold 47,451 at the end), with every invariant held.
 
+## Memory card edge cases (2026-10-30)
+
+Release checklist rows P6 (slot B, a full card) and R10 (the bytes past the payload). `port/tools/card_flows.py` runs 30 cases (81
+checks), each with a fresh scratch card folder: it builds the card (dummy files of a made-up game `01-GZZE-dummyNNN.gci` with zero
+bodies, a save, a damaged save), starts the game with `--autoplay` and either `--start-mission y02` (Team Make Up, B, then Z at the world
+map menu) or the title (LOAD GAME, or NEW GAME and STORY), presses A on each of the game's messages, and checks the text id on screen,
+the files on the card afterwards and that the game runs on. The autoplay state line's `save=` field now ends in `shown<id>`, the text
+id on screen (`SaveCtx.shown_message`; `msg` is the last id a card step chose, which the flow may override). All 81 checks pass on the
+review build; the screenshots are in `<scratch>/review/files/cardedge/` (outside the repository), named `<case>_<n>_<text id>.png`, and the
+tool's output is `card_flows_output.txt` there.
+
+How the card behaves on PC: Aurora keeps each slot as a folder of GCI files (`<card dir>/USA/Card A`, `Card B`) and gives it the size of
+a 2043-block card (2048 blocks of 8 KiB less the 5 system blocks) with 127 directory entries; other games' GCI files count. The game uses
+slot A only (`SaveCtx.chan` is always 0). Its three card flows (save at the world map menu, LOAD GAME, and the card check of NEW GAME)
+map each card result to a message (handbook 3.10).
+
+| Case | What the game showed (text id, screenshot) | Card afterwards |
+|---|---|---|
+| `save_ok`: an empty card | 0x645 "PRESS THE A BUTTON TO BEGIN SAVING DATA..." (`save_ok_1_645`), 0x647 "SAVE SUCCESSFUL." | the save, 24,640 bytes; nothing in slot B |
+| `slotb_save`: a file in slot B | the same | slot B's file untouched |
+| `slotb_load`: a save in slot B only, slot A empty | 0x64D, no data (`slotb_load_1_64d`) | unchanged |
+| `slotb_only`: a save in slot B, **no slot A folder** | before the fix 0x639 "NO MEMORY CARD IN SLOT A." on every save (`slotb_only_before_fix_639`); now 0x645, 0x647 | slot A made and saved to; slot B untouched |
+| `slotb_only_load`: the same, LOAD GAME | 0x64D | unchanged |
+| `full_blocks`: one dummy of 2041 blocks (2 free) | 0x641 "THERE IS NOT ENOUGH FREE SPACE ON THE MEMORY CARD IN SLOT A. AT LEAST 1 FREE FILE AND 3 FREE BLOCKS ARE REQUIRED TO SAVE..." (`full_blocks_1_641`), A: "Continue without saving", back at the menu | no save file; the dummy untouched |
+| `full_files`: 127 one-block dummies (no free entry) | 0x641 (`full_files_1_641`) | the same |
+| `edge_blocks`, `edge_files`: exactly 3 free blocks; 126 dummies | 0x645, 0x647 | the save |
+| `full_overwrite`: 3 free blocks and the game's own save | 0x644, the overwrite question (No selected; LEFT, A), 0x647 | the save rewritten |
+| `full_load`: a full card without a save | 0x64D | unchanged |
+| `too_many_files`: 128 dummies (more than a real card holds) | 0x63B "THE MEMORY CARD IN SLOT A IS CORRUPTED AND NEEDS TO BE FORMATTED." with Format / Continue without saving (`too_many_files_1_63b`); A on Continue | unchanged |
+| `too_many_format`: the same, Format | 0x63D "PRESS THE A BUTTON TO BEGIN FORMATTING...", 0x64C "FORMAT SUCCESSFUL.", then 0x645, 0x647 | **nothing erased** (Aurora's format of a folder only re-opens it); the save is written as a 129th file, so the next start finds the card corrupted again |
+| `load_ok`, `load_v1`: the save; a version 1 file made from it (the console roster, two x64 pointers past its payload) | 0x64E, then the world map menu; the same game (`GameData` CRC 76337981, mission, gold), the log's "a version 1 save ... was converted" | unchanged |
+| `load_empty` | 0x64D | |
+| `load_corrupt`, `load_version`: a payload byte flipped; version 3 | 0x651 "THE Yu-Gi-Oh! The Falsebound Kingdom DATA ON THE MEMORY CARD IN SLOT A IS CORRUPT AND MUST BE DELETED." with Delete / Continue without saving (`load_corrupt_1_651`); A on Continue: the title menu | unchanged |
+| `load_delete`: the same, Delete | 0x654 (deleting), 0x656 "DELETE SUCCESSFUL." (`load_delete_3_656`), A: the title menu. **Before the fix the title stayed on 0x656 for ever** (`load_delete_before_fix_656_stuck`, below) | the file moved to `Card A/_deleted/` (Aurora keeps deleted files there) |
+| `load_truncated`, `truncated_save`: the save cut to 0x2040 bytes | 0x63C "THE MEMORY CARD IN SLOT A IS DAMAGED AND CANNOT BE USED." (`load_truncated_1_63c`, `truncated_save_1_63c`); card result -5 | unchanged; nothing can be saved until the file is removed |
+| `small_save`, `small_load`: a well-formed file of the game's name with 1 block | save: 0x644, then 0x648 "SAVE FAILED." (`small_save_2_648`); load: 0x64F "LOAD FAILED." (`small_load_1_64f`); CARD_RESULT_LIMIT | unchanged |
+| `corrupt_overwrite`: a damaged save, then SAVE | 0x644, 0x647: the game overwrites it (it does not read it first) | a good save |
+| `new_empty` (NEW GAME, STORY) | no message, on to the story choice | |
+| `new_full` | 0x641, then 0x63A "GAME PROGRESS CANNOT BE SAVED. START GAME ANYWAY?" Yes / No (No selected: A goes back) (`new_full_2_63a`) | |
+| `new_corrupt` | 0x643 "DATA FOR THIS GAME ALREADY EXISTS. SAVING DURING THE GAME WILL OVERWRITE SAVED DATA..." (`new_corrupt_1_643`): the check does not read the file | |
+| `new_truncated`, `new_too_many` | 0x63C, then 0x63A; 0x63B, then 0x63A | |
+| `tail` (R10): the bytes past the payload of a save | the 0x18 bytes at 0x1988..0x19A0 (the start of `ArmySlot[0]` on x64) and the rest of the 0x1C00-byte area are zero | |
+
+No case crashed, loaded garbage or wrote a damaged file. `playability_flows.py saveload` on the same build passes (mission 1 won, saved,
+loaded in a second process, ASSEMBLE TEAM and mission 2's map) and its file's tail is zero too.
+
+**Bugs found and fixed (port only):**
+* **LOAD GAME, Delete on a damaged save hung the title** on "DELETE SUCCESSFUL." with no way out. The game closes the file it has just
+  deleted (`save_card_delete`, then `save_card_close`). The SDK's `CARDClose` checks only the channel and returns READY; Aurora's returns
+  NOFILE for a file that is not open any more, and `save_card_close` has no case for NOFILE, so it returned "busy" on every frame (the run
+  before the fix sat in state 0xB with card result -4 for 378 frames, through four A presses). `port_CARDClose` (`port/src/compat.c`,
+  through `port/include/dolphin/card.h`) returns READY for NOFILE, as the SDK would.
+* **A card in slot B alone meant no card in slot A.** Aurora creates slot A's folder only when neither slot has one, so with only
+  `Card B` present every save said "NO MEMORY CARD IN SLOT A." and nothing could ever be saved. `port_card_ensure_slot_a`
+  (`port/src/port_card.c`, called after CARDInit) creates an empty slot A and re-mounts it, as a first start does; the log says so.
+  The game still never reads slot B: a player who has a save there moves it to `Card A`.
+
+**R10.** Already done: since save version 2 (2026-10-16) `port_save_image_out` (`port/src/port_monsters.c`) writes zeros past
+`GAMEDATA_SAVE_SIZE` before the checksum (the self test's "zeros past the payload" fills them with 0xAB first). The load copies the whole
+`data_size` back, so a loaded game's `slot[0]` starts with zeros until `army_slot_build` fills it, as it did with another process's
+pointers in version 1. `load_v1` shows a version 1 file with pointer bytes there still loads. `gci_check.py` now prints the version 2
+tail (it printed the version 1 offsets).
+
+**What Aurora does differently, left as it is:**
+* A malformed GCI file in the slot's folder (a size that does not match its block count, as the truncated save) makes the whole card
+  "damaged" (card result -5, 0x63C) for saving and loading, also when the file is another game's; the log names it (`Invalid GCI file
+  size: '<path>'`). On a console a damaged file shows as a broken card, which the game offers to format. Removing the file fixes it.
+* Format erases nothing on PC. Only reachable with more than 127 files in the folder, which a real card cannot hold.
+
+**Not verified:** the console's own messages for these cases (no Dolphin run: another lane holds Dolphin; the console results for the
+real-card cases are read from the decomp's card code instead, handbook 3.10); a card folder removed or made read-only while the game
+runs; a save interrupted half-way (Aurora writes in place).
+
 ## The soaks, and the one crash they found
 
 `playability_flows.py soak` pushes random input for N frames: with the chance `--chaos` per slot it sends a random button or a stick push for 4 to 20
@@ -573,9 +647,9 @@ Off by default: nothing here is on in a normal run, and there is no warp or chea
   owners, `GameData` CRC), not against Dolphin frames.
 * All three stories are played to their endings with cheats (story 1 with one assist, Y15), and two later playthroughs (Joey's story
   after Seto's, S21 with its super-boss branch after Yugi's). Not played: Y22 in a later playthrough (its super-boss branch); the
-  stories without cheats beyond y01, y02 and s02 ("Without cheats"); saving to slot B; a full card; a save written by a GameCube (not
-  read, by decision).
+  stories without cheats beyond y01, y02 and s02 ("Without cheats"); a save written by a GameCube (not read, by decision). Slot B and
+  full cards: "Memory card edge cases (2026-10-30)" (what is still not verified is listed there).
 * Y15 on the console (can JAKHUD be held? known-issues.md has a test guide).
 * Real-time play by a human (all of this ran scripted; one paced soak ran in real time).
 * A scripted flow once diverged from the others (a battle took another number of frames) and was never reproduced in nine repeats.
-* The 0x14 bytes of host pointers in the save file (above).
+* The bytes of host pointers in the save file: zeroed since save version 2 ("Memory card edge cases (2026-10-30)").

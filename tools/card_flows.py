@@ -324,13 +324,13 @@ def main():
             chk.check(not os.path.exists(card_b(card)) or not os.listdir(card_b(card)), 'save_ok: nothing is written to slot B')
 
     def case_tail():
+        """R10: the bytes past the payload (the start of ArmySlot[0], host pointers) are zero in the file, and so is the rest of the area."""
+        from gci_check import V2_SAVE_SIZE, V2_FILE_SIZE
         d = good()
-        size = int(os.environ.get('CARD_SAVE_SIZE', '0'), 0)
-        if size:
-            tail = d[PAYLOAD + size:PAYLOAD + ((size + 0x1F) & ~0x1F)]
-            chk.check(tail == bytes(len(tail)), 'tail: the %d bytes after the payload are zero' % len(tail))
-        rest = d[PAYLOAD + 0x1160:]
-        print('  tail: %d bytes after body 0x4400+0x1160, %d nonzero' % (len(rest), sum(1 for b in rest if b)))
+        tail = d[PAYLOAD + V2_SAVE_SIZE:PAYLOAD + V2_FILE_SIZE]
+        chk.check(len(tail) == V2_FILE_SIZE - V2_SAVE_SIZE and not any(tail),
+                  'tail: the 0x%X bytes past the payload (0x%X..0x%X) are zero' % (len(tail), V2_SAVE_SIZE, V2_FILE_SIZE))
+        chk.check(not any(d[PAYLOAD + V2_FILE_SIZE:]), 'tail: the rest of the 0x1C00-byte area is zero')
 
     cases = {
         'save_ok': case_save_ok,
