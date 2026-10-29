@@ -6,18 +6,22 @@ docs/game-engine.md), its lines of text are written here, and the mission table 
 (a stage, marshals, monsters). The output is a mod folder for the PC build's mods/ folder:
 
     <out>/<name>/mod.ini
-    <out>/<name>/data/mission.toml           the [mission.<story>.<n>] entry: script, title, stage, the enemy army
-    <out>/<name>/data/text.toml              the mission's own lines (message ids 0x4000 and up)
+    <out>/<name>/data/mission.toml           the [mission.<story>.<n>] entry: script, key, title, its own hub icon, stage, the enemy army
+    <out>/<name>/data/text.toml              the mission's own lines (message ids 0x4000 and up: the mod's own, renumbered per mod at load)
     <out>/<name>/missions/<y|s|j><NN>.lsc    the mission script (0x4130 bytes, big-endian as on the disc)
 
   make_mission_mod.py --out <mods dir>                         the demo: Yugi's story gets mission 23 (y23) after his last one
   make_mission_mod.py --out <mods dir> --skeleton              the bare skeleton: a base each, no dialogue (the "New mission" start)
   make_mission_mod.py --out <mods dir> --count 2               two new missions (the second one a copy of the first)
   make_mission_mod.py --out <mods dir> --story seto            the same for another story (yugi, seto, joey)
+  make_mission_mod.py --out <mods dir> --name B --first 23 --text-prefix "B: "
+                                                               a second mod with Yugi's mission 24, after the first mod's 23; its
+                                                               lines also start at 0x4000 (each mod's own lines get their own range)
 
 The demo, "The Western Fort" (stage 0, a retail map): the player's army starts in base 1, the enemy holds base 0 with one team and sends
 a second one out; bases 2 and 3 are villages. Taking base 0 wins; the hero's team beaten, base 1 lost or the time limit loses. Taking
-village 2 first plays a short line (a side event).
+village 2 first plays a short line (a side event). The mission has a key (`<name>-<y|s|j><NN>`, what a save remembers it by) and a hub
+location icon of its own (icon 20, shown by the hub part with opcode 37).
 """
 import argparse
 import os
@@ -108,7 +112,7 @@ class Script:
     def ret(self):                                    # 30
         self.op(30, [])
 
-    def icon_show(self, icon):                        # 37 (the hub picture's location icons 0..19)
+    def icon_show(self, icon):                        # 37 (the hub picture's location icons: 0..19 retail, 20..31 the mission's own)
         self.op(37, [(2, 1, icon)])
 
     def end_mission(self, won):                       # 39
@@ -268,7 +272,7 @@ def demo(story, number, bare=False):
           lambda s: s.enemy_ai(1, 1, 0, 0)]        # enemy 1 attacks the nearest player base or unit
     if bare:
         return finish(s, setup=ai + [lambda s: s.fade(True), lambda s: s.scene(True), lambda s: s.briefing(), lambda s: s.scene(False)])
-    hub = [lambda s: s.icon_show(1), say(MSG + 3), say(MSG + 4)]
+    hub = [lambda s: s.icon_show(1), lambda s: s.icon_show(OWN_ICON), say(MSG + 3), say(MSG + 4)]
     setup = ai + [lambda s: s.scene(True), lambda s: s.load_portrait(hero), lambda s: s.wait(0), lambda s: s.camera_base(0, 1),
                   lambda s: s.fade(True), say(MSG + 5), lambda s: s.camera_base(1, 30), say(MSG + 6), lambda s: s.clear(),
                   lambda s: s.briefing(), lambda s: s.scene(False)]
@@ -292,24 +296,32 @@ TEXTS = [
 ]
 
 
+OWN_ICON = 20                       # the mission's own hub icon (icon.20.* in its entry): at (400, 300) with the picture of retail icon 5
+OWN_ICON_AT = (400, 300, 12)
+
+
 def toml_str(t):
     return '"' + t.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
 
-def write_mod(out: Path, name: str, story: int, count: int, bare: bool):
+def write_mod(out: Path, name: str, story: int, count: int, bare: bool, first=None, prefix=""):
     root = out / name
     (root / "data").mkdir(parents=True, exist_ok=True)
     (root / "missions").mkdir(parents=True, exist_ok=True)
     (root / "mod.ini").write_text("name = %s\nauthor = port test\nversion = 1\ndescription = %d new mission(s) after the last one of "
                                   "story %d (port/docs/new-missions.md)\n" % (name, count, story), encoding="utf-8")
     lines = ["# New missions after the last retail one (port/docs/new-missions.md)."]
+    first = RETAIL[story] if first is None else first
     for k in range(count):
-        n = RETAIL[story] + k
+        n = first + k
         fname = "%s%02d.lsc" % ("ysj"[story], n + 1)
         (root / "missions" / fname).write_bytes(demo(story, n + 1, bare).build())
         lines += ["", "[mission.%s.%d]" % (["yugi", "seto", "joey"][story], n),
                   'script = "missions/%s"' % fname,
-                  "title = %s" % toml_str("The Western Fort" + (" %d" % (k + 1) if count > 1 else "")),
+                  'key = "%s-%s"' % (name, fname[:3]),
+                  "title = %s" % toml_str(prefix + "The Western Fort" + (" %d" % (k + 1) if count > 1 else "")),
+                  "icon.%d.x = %d" % (OWN_ICON, OWN_ICON_AT[0]), "icon.%d.y = %d" % (OWN_ICON, OWN_ICON_AT[1]),
+                  "icon.%d.image = %d" % (OWN_ICON, OWN_ICON_AT[2]),
                   "stage = 0", "deploy_max = 8", "allowed = 0xFFFF", "required = 0x0001",
                   "enemy.0.marshal = 20", "enemy.0.marshal_level = 55",
                   "enemy.0.monster.0.id = 27", "enemy.0.monster.0.level = 55",
@@ -319,9 +331,9 @@ def write_mod(out: Path, name: str, story: int, count: int, bare: bool):
                   "enemy.1.monster.0.id = 70", "enemy.1.monster.0.level = 50",
                   "enemy.1.monster.1.id = 71", "enemy.1.monster.1.level = 48"]
     (root / "data" / "mission.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    text = ["# The mission's own lines: message ids 0x4000 and up are free for mods.", "[text]"]
+    text = ["# The mission's own lines: message ids 0x4000 and up are the mod's own (each mod's get their own range at load).", "[text]"]
     for i, t in enumerate(TEXTS):
-        text.append("0x%04X = %s" % (MSG + i, toml_str(t)))
+        text.append("0x%04X = %s" % (MSG + i, toml_str(prefix + t)))
     (root / "data" / "text.toml").write_text("\n".join(text) + "\n", encoding="utf-8")
     print("wrote %s (%d mission(s))" % (root, count))
     return root
@@ -334,8 +346,13 @@ def main():
     ap.add_argument("--story", default="yugi", choices=sorted(STORY))
     ap.add_argument("--count", type=int, default=1)
     ap.add_argument("--skeleton", action="store_true", help="the bare skeleton: no dialogue")
+    ap.add_argument("--first", type=int, default=None, help="the first new mission's index (default: the story's retail count)")
+    ap.add_argument("--text-prefix", default="", help="put this before every line and the title (to tell two mods apart)")
     a = ap.parse_args()
-    write_mod(Path(a.out), a.name, STORY[a.story], max(1, a.count), a.skeleton)
+    if a.first is not None and a.first < RETAIL[STORY[a.story]]:
+        raise SystemExit("--first: the story's retail missions are 0..%d; a new mission is %d or later" % (RETAIL[STORY[a.story]] - 1,
+                                                                                                         RETAIL[STORY[a.story]]))
+    write_mod(Path(a.out), a.name, STORY[a.story], max(1, a.count), a.skeleton, a.first, a.text_prefix)
     return 0
 
 

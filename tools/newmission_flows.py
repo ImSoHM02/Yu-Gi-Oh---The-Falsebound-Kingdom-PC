@@ -8,6 +8,15 @@
     python port/tools/newmission_flows.py clamp --out <dir> --card <card>   LOAD GAME, without mods, of a save made in the new mission
                                                                               (a story_run.py start save): the game continues at the
                                                                               story's last retail mission, and START plays it
+    python port/tools/newmission_flows.py hub --mission y24 ...              the same hub flow for another new mission (two mission mods:
+                                                                              each mission's hub shows its own lines and its own icon)
+    python port/tools/newmission_flows.py keyclamp --out <dir> --mods <A> --mods-b <B>
+                                                                              a save made in mod A's y23 (the world map menu), loaded with
+                                                                              mod B's y23 at that index: it continues at y22 with the
+                                                                              [save] line; loaded with A again: y23
+    python port/tools/newmission_flows.py basenames --out <dir> --mods <stage mod>   y01 on a new stage (make_stage_mod.py --mission
+                                                                              y01): the map's unit list on its bases tab shows the base
+                                                                              names and descriptions of the stage entry (screenshots)
 
 The mods folder is one that make_mission_mod.py wrote (Yugi's story with one new mission). Each flow is one process, unpaced and muted,
 windowed at PORT_WINDOW_POS (2080,100 by default), with its own card and settings under --out. Paths: YUGIOH_EXE, YUGIOH_DISC
@@ -49,20 +58,31 @@ def at_world_menu(s):
     return s.scene == 5 and s.get('hub', '').startswith('0,')
 
 
-def hub(out, mods):
-    g = start(out, 'hub', ['--mods-dir', mods])
+def parse_mission(m):
+    return 'ysj'.index(m[0].lower()), int(m[1:]) - 1
+
+
+def hub(out, mods, mission='y23'):
+    story, index = parse_mission(mission)
+    tag = '' if mission == 'y23' else '_' + mission
+    g = start(out, 'hub' + tag, ['--mods-dir', mods])
     try:
         g.pending.append('CHEAT on')
         g.wait_until(lambda s: s.f >= 600, what='the title screen')
-        g.pending.append('CHEAT mission:y23,levels=auto')
+        g.pending.append('CHEAT mission:%s,levels=auto' % mission)
         s = g.wait_until(lambda s: s.scene == 5, max_frames=4000, what='the hub after the jump')
-        check(int(s.get('story', -1)) == 0 and int(s.get('mission', -1)) == 22,
-              'hub: the Cheats tab\'s mission op starts y23, the new mission (story %s, mission index %s)' % (s.get('story'), s.get('mission')))
+        check(int(s.get('story', -1)) == story and int(s.get('mission', -1)) == index,
+              'hub: the Cheats tab\'s mission op starts %s, the new mission (story %s, mission index %s)' % (mission, s.get('story'), s.get('mission')))
         g.wait(40)
-        g.shot(os.path.join(out, 'hub_title.png'))          # the hub's mission title (the mod's `title`)
+        g.shot(os.path.join(out, 'hub%s_title.png' % tag))          # the hub's mission title (the mod's `title`)
         for k in range(4):
             g.wait(60)
-            g.shot(os.path.join(out, 'hub_%d.png' % k))
+            g.shot(os.path.join(out, 'hub%s_%d.png' % (tag, k)))
+        for k in range(6):
+            g.wait(5)        # the location icons blink with a 30-frame period: six shots 5 frames apart see every phase
+            g.shot(os.path.join(out, 'hub%s_icons_%d.png' % (tag, k)))
+        if mission != 'y23':
+            return
         s = g.press_until(lambda s: s.scene == 1, 'A', every=30, max_frames=40000, what='Team Make Up')
         check(int(s.get('mission', -1)) == 22, 'hub: the new mission\'s hub part ran to its end: Team Make Up opens (%s)' % s.get('own'))
         g.hold('', 60)
@@ -130,16 +150,106 @@ def clamp(out, card_from):
     check('[save] the save is at mission 23 of story 0' in log, 'clamp: the log says why (the [save] line)')
 
 
+def keyclamp(out, mods_a, mods_b):
+    """A save in mod A's y23 at its world map menu; LOAD GAME with mod B (another y23 at that index), then with mod A again."""
+    import story_run  # noqa: E402
+
+    card = os.path.join(out, 'keyclamp_card')
+    g = start(out, 'keyclamp_save', ['--mods-dir', mods_a])
+    try:
+        p = story_run.Player(g, story_run.Recorder(), 20000, print)
+        g.pending.append('CHEAT on')
+        p.until(lambda s: s.f >= 600, what='the title screen')
+        g.pending.append('CHEAT mission:y23,levels=auto')
+        p.until(lambda s: s.scene == 5, max_frames=4000, what='the hub after the jump')
+        p.until(lambda s: s.scene == 1, 'A', every=30, max_frames=40000, what='Team Make Up')
+        story_run.leave_team_menu(p)
+        s = story_run.save_at_world_menu(p)
+        check(int(s.get('mission', -1)) == 22, 'keyclamp: saved at the world map menu of mod A\'s y23 (mission index %s)' % s.get('mission'))
+        g.hold('', 3)
+    except (TimeoutError, RuntimeError) as e:
+        check(False, 'keyclamp save: %s' % e)
+    finally:
+        if not g.finished:
+            g.quit()
+    shutil.rmtree(card, ignore_errors=True)
+    shutil.copytree(os.path.join(out, 'keyclamp_save', 'card'), card)
+    for name, mods, want in (('keyclamp_b', mods_b, 21), ('keyclamp_a', mods_a, 22)):
+        g = start(out, name, ['--mods-dir', mods], card_from=card)
+        try:
+            p = story_run.Player(g, story_run.Recorder(), 20000, print)
+            story_run.load_from_title(p)
+            s = p.s
+            check(int(s.get('story', -1)) == 0 and int(s.get('mission', -1)) == want,
+                  '%s: LOAD GAME with %s gives the world map menu of mission index %s (want %d)' % (name, os.path.basename(mods), s.get('mission'), want))
+            g.hold('', 120)
+            g.shot(os.path.join(out, name + '_world_menu.png'))
+            g.hold('', 3)
+        except (TimeoutError, RuntimeError) as e:
+            check(False, '%s: %s' % (name, e))
+        finally:
+            if not g.finished:
+                g.quit()
+    log_b = open(os.path.join(out, 'keyclamp_b.log'), encoding='utf-8', errors='replace').read()
+    log_a = open(os.path.join(out, 'keyclamp_a.log'), encoding='utf-8', errors='replace').read()
+    check('[save] The save is at mission 23 of Yugi\'s story' in log_b and '[menu] The save is at mission 23' in log_b,
+          'keyclamp: with mod B the log has the [save] line and the message was shown (the [menu] toast line)')
+    check('[save] The save is at mission' not in log_a, 'keyclamp: with mod A the save loads as it was (no [save] line)')
+
+
+def basenames(out, mods):
+    """y01 on a new stage: Z opens the unit list and the status window, RIGHT twice the bases tab; the status window shows the base's name
+    and, once it has opened, its description."""
+    import story_run  # noqa: E402
+
+    g = start(out, 'basenames', ['--mods-dir', mods])
+    try:
+        p = story_run.Player(g, story_run.Recorder(), 20000, print)
+        g.pending.append('CHEAT on')
+        p.until(lambda s: s.f >= 600, what='the title screen')
+        g.pending.append('CHEAT mission:y01,levels=auto')
+        p.until(lambda s: s.scene == 5, max_frames=4000, what='the hub after the jump')
+        p.until(lambda s: s.scene == 1, 'A', every=30, max_frames=40000, what='Team Make Up')
+        story_run.leave_team_menu(p)
+        story_run.start_mission(p)
+        p.until(lambda s: s.scene == 6, max_frames=3000, what='the map scene')
+        p.until(lambda s: s.scene == 6 and popup_active(s), 'A', every=45, max_frames=8000, what='the briefing window')
+        p.hold('', 60)
+        p.until(lambda s: s.scene == 6 and not popup_active(s), 'A', every=45, max_frames=3000, what='the briefing closed')
+        p.hold('', 400)
+        p.press('Z', after=60)
+        p.press('RIGHT', after=30)
+        p.press('RIGHT', after=200)
+        g.shot(os.path.join(out, 'basenames_0.png'))
+        for k in (1, 2, 3):
+            p.press('DOWN', after=200)
+            g.shot(os.path.join(out, 'basenames_%d.png' % k))
+        check(True, 'basenames: the bases tab of the unit list (screenshots basenames_0..3.png)')
+        g.hold('', 3)
+    except (TimeoutError, RuntimeError) as e:
+        check(False, 'basenames: %s' % e)
+        g.shot(os.path.join(out, 'basenames_timeout.png'))
+    finally:
+        if not g.finished:
+            g.quit()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('flow', choices=('hub', 'spec', 'clamp'))
+    ap.add_argument('flow', choices=('hub', 'spec', 'clamp', 'keyclamp', 'basenames'))
     ap.add_argument('--out', required=True)
     ap.add_argument('--mods', help='a mods folder with the new mission (make_mission_mod.py)')
+    ap.add_argument('--mods-b', help='keyclamp: a mods folder with another mod\'s y23')
+    ap.add_argument('--mission', default='y23', help='hub: the new mission to start (y23, y24, s22 ...)')
     ap.add_argument('--card', help='clamp: a card folder with a save made in the new mission')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     if a.flow == 'hub':
-        hub(a.out, a.mods)
+        hub(a.out, a.mods, a.mission)
+    elif a.flow == 'keyclamp':
+        keyclamp(a.out, a.mods, a.mods_b)
+    elif a.flow == 'basenames':
+        basenames(a.out, a.mods)
     elif a.flow == 'spec':
         spec(a.out, a.mods)
     else:
