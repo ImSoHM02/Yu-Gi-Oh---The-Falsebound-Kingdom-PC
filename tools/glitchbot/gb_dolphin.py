@@ -2,7 +2,7 @@
 """A glitch bot replay on the console, in Dolphin (port/docs/glitchbot.md, "PC and console"): the same pad per frame and the HSD_Rand state
 logged every frame, to compare with the PC's trace.
 
-    gb_dolphin.py run.fkr --name N [--seconds S] [--frames F] [--speed 0]
+    gb_dolphin.py run.fkr --name N [--seconds S] [--frames F] [--speed 0] [--dump K [--dump-range A-B]]
 
 Dolphin is started only through the guard launcher of the main checkout (build/cw/worker_tools/dolphin_userdir/launch.ps1: scratch user
 folder, render window on monitor 2, muted, stopped by PID); `--speed 0` runs it unthrottled (emulated time is unchanged). The patches
@@ -240,7 +240,9 @@ def main():
     ap.add_argument('--frames', type=int, help='only the first F frames of the replay')
     ap.add_argument('--speed', default='0', help='Dolphin EmulationSpeed (0 = unthrottled, 1 = real time)')
     ap.add_argument('--dump', type=int, default=0, help='keep every N-th Dolphin frame dump (in-app frame dumps, PNG) in the out folder')
+    ap.add_argument('--dump-range', help='A-B: keep only the dumps numbered A..B (Dolphin counts every presented frame from power-on)')
     a = ap.parse_args()
+    dlo, dhi = (int(v) for v in a.dump_range.split('-')) if a.dump_range else (0, 1 << 62)
     meta, tape = gb.load_replay(a.replay)
     if meta.get('movie') != 'on':
         print('note: the replay was recorded without the opening movie; the console always plays it')
@@ -310,7 +312,7 @@ def main():
         for f in (fs if final else fs[:-2]):
             n = int(re.search(r'framedump_(\d+)', f).group(1))
             try:
-                if a.dump and n % a.dump == 0:
+                if a.dump and n % a.dump == 0 and dlo <= n <= dhi:
                     shutil.move(f, os.path.join(out, 'd%06d.png' % n))
                 else:
                     os.remove(f)
