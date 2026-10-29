@@ -5,8 +5,9 @@
 # build (configure.py + ninja) does not know about this directory.
 #
 #   cmake -S port -B <short build dir> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo ^
-#         -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl ^
-#         -DPORT_AURORA_DIR=<path to an Aurora checkout>
+#         -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+#
+# Aurora is downloaded at the pinned commit (port/cmake/AuroraPin.cmake); -DPORT_AURORA_DIR=<checkout> uses a local checkout instead.
 #
 # Run from a developer environment (vcvars64.bat, or vcvars32.bat for 32-bit
 # without Aurora). Keep the build directory path short: abseil and Dawn object
@@ -17,14 +18,32 @@ project(yugioh_fk_port LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
 
-set(PORT_AURORA_DIR "" CACHE PATH "Aurora checkout (https://github.com/encounter/aurora); empty = build without Aurora headers")
-option(PORT_ENABLE_AURORA "Link Aurora (needs PORT_AURORA_DIR)" ON)
+set(PORT_AURORA_DIR "" CACHE PATH "Aurora checkout (https://github.com/encounter/aurora) for Aurora work; empty = the pinned commit (port/cmake/AuroraPin.cmake)")
+option(PORT_ENABLE_AURORA "Link Aurora" ON)
 
 get_filename_component(DECOMP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
 # ---------------------------------------------------------------------------
 # Aurora
 # ---------------------------------------------------------------------------
+# Pinned (release blocker R8, port/docs/link-bringup.md "Aurora pin"): without PORT_AURORA_DIR the build downloads the commit named
+# in port/cmake/AuroraPin.cmake and checks its hash; with PORT_AURORA_DIR it uses that checkout and warns when its HEAD differs.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/AuroraPin.cmake")
+port_pin_aurora_downloads()
+if (PORT_AURORA_DIR)
+  port_check_aurora_checkout("${PORT_AURORA_DIR}")
+else ()
+  # SOURCE_SUBDIR names a folder without a CMakeLists.txt, so MakeAvailable only downloads; add_subdirectory below adds it.
+  FetchContent_Declare(aurora
+    URL "${PORT_AURORA_URL}"
+    URL_HASH SHA256=${PORT_AURORA_SHA256}
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+    SOURCE_SUBDIR port-populate-only)
+  FetchContent_MakeAvailable(aurora)
+  set(PORT_AURORA_DIR "${aurora_SOURCE_DIR}")   # normal variable: every use below reads the fetched tree
+  message(STATUS "port: Aurora ${PORT_AURORA_COMMIT} (pinned) in ${PORT_AURORA_DIR}")
+endif ()
+
 set(AURORA_LIBS "")
 set(AURORA_INCLUDE "")
 if (PORT_AURORA_DIR)
@@ -47,6 +66,7 @@ if (PORT_ENABLE_AURORA AND PORT_AURORA_DIR)
     list(APPEND AURORA_LIBS aurora::dvd)
   endif ()
   include("${PORT_AURORA_DIR}/cmake/AuroraCopyRuntimeDLLs.cmake")
+  port_check_aurora_downloads()
 endif ()
 
 # ---------------------------------------------------------------------------
@@ -311,7 +331,7 @@ if (AURORA_LIBS)
   # The flight recorder (port/docs/flight-recorder.md): a ring of the last seconds of presented frames, read back from the GPU through
   # Aurora's encoder-task extension point. It includes ONE Aurora-internal header (lib/webgpu/gpu.hpp, for the texture the picture is
   # resolved into), so it is tied to this Aurora version. Like the menu it is its own library: C++20, no decomp prelude or header shims.
-  add_library(port_flight STATIC src/port_flight.cpp src/port_flight_save.cpp src/port_menu_flight.cpp)
+  add_library(port_flight STATIC src/port_flight.cpp src/port_flight_save.cpp src/port_menu_flight.cpp src/port_gpu_info.cpp)
   set_target_properties(port_flight PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
   target_include_directories(port_flight PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${PORT_AURORA_DIR}/lib")
   target_link_libraries(port_flight PUBLIC aurora::core PRIVATE aurora::gx)

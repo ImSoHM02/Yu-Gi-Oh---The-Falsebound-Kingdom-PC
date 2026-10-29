@@ -178,7 +178,7 @@ controller mapping files) go there too. `port_card.c`; the effective path is pri
 Developer tab. Aurora's `CARDSetBasePath` would have been the card-only call, but it builds its path from `aurora::g_gameName`, a
 4-byte array that `aurora_dvd_open` fills without a terminator and that `get_card_region` reads with `strlen`: on this build it
 silently fell back to the default location (found by running it), so it is not used. Aurora's caches (`dawn_cache.db`,
-`pipeline_cache.db`) stay in the default folder. Default: empty (Aurora's own location).
+`pipeline_cache.db`) stay in the default folder unless the test hook `PORT_CACHE_DIR=<dir>` moves them (2026-10-29, `port_card.c`: a run with an empty shader cache that leaves the player's own alone). Default: empty (Aurora's own location).
 
 ## Test hooks
 

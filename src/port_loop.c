@@ -76,6 +76,41 @@
         }                                         \
     } while (0)
 
+/* PORT_FRAME_TIMES=<file>: one line per live frame with the time from aurora_begin_frame to the end of aurora_end_frame, the time since
+ * the previous frame's end, and Aurora's pipeline counters (pipelines still compiling, pipelines made so far). Aurora compiles pipelines
+ * on a worker thread and skips a draw whose pipeline is not ready, so a cold shader cache shows as queued pipelines (late draws) more
+ * than as long frames. Used to compare the shader compilers (link-bringup.md, "Making a release"). */
+static void frame_times_note(int frame, uint64_t work_ns)
+{
+    static FILE* f;
+    static int tried;
+    static uint64_t last;
+    const AuroraStats* as;
+    uint64_t now = port_clock_ns();
+
+    if (!tried) {
+        const char* path = getenv("PORT_FRAME_TIMES");
+
+        tried = 1;
+        if (path != NULL && path[0] != '\0') {
+            f = fopen(path, "w");
+            if (f != NULL) {
+                fprintf(f, "frame work_ms interval_ms queued_pipelines created_pipelines\n");
+            }
+        }
+    }
+    if (f == NULL) {
+        return;
+    }
+    as = aurora_get_stats();
+    fprintf(f, "%d %.3f %.3f %u %u\n", frame, (double)work_ns * 1e-6, last != 0 ? (double)(now - last) * 1e-6 : 0.0,
+            as != NULL ? as->queuedPipelines : 0u, as != NULL ? as->createdPipelines : 0u);
+    if (frame % 60 == 0) {
+        fflush(f);
+    }
+    last = now;
+}
+
 /* PORT_TRACE_EVT=1: the event script player's position and window texts whenever they change (a bad message id
  * or a script that goes wrong shows up as the last line before a crash). */
 extern u8 port_evt_code[]; /* the event script commands the player reads (port_events.c) */
@@ -733,6 +768,7 @@ int port_run_game(const PortRunOptions* opt)
             aurora_end_frame();
             port_flight_present_end(port_clock_ns() - live_t0);
             port_menu_frame_end();
+            frame_times_note(game_frame, port_clock_ns() - live_t0);
         }
         TRACE0("after end_frame");
         port_ff_tick_end(ff_mode, ff_mode == PORT_FF_SILENT ? ff_shown : 1);

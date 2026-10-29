@@ -756,12 +756,15 @@ extern "C" void port_flight_define_settings(void)
     }
 }
 
+extern "C" void port_gpu_log_info(void); /* port_gpu_info.cpp */
+
 extern "C" void port_flight_init(void)
 {
     if (g_inited) {
         return;
     }
     g_inited = true;
+    port_gpu_log_info(); /* the first port code after aurora_initialize that has Aurora's internals at hand: backend, HLSL compiler */
     const aurora::gfx::EncoderTaskDescriptor d{ .label = "Flight recorder", .callback = task_cb, .userdata = nullptr, .afterSubmit = after_cb };
 
     g_task = aurora::gfx::register_encoder_task_type(d);
