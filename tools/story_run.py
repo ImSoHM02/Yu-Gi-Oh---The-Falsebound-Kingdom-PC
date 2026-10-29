@@ -21,6 +21,12 @@ screen, order and battle goes through the game's own code.
 
 Paths: YUGIOH_EXE (the build), YUGIOH_DISC, FK_SCRIPT (the toolkit's fk_script, default next to the exe). The run is unpaced, muted and
 windowed on the second monitor (PORT_WINDOW_POS=2080,100), with its own card folder, settings file and crash folder under --out.
+
+New missions of mods (port/docs/new-missions.md): `--mods-dir <mods>` runs every process with those mods, `--to` can then go past the
+retail count, and `--script N=<file.lsc>` reads mission N's goals from the mod's script instead of the disc's (the disc's file of that
+number is the story's ending, or nothing):
+
+    python port/tools/story_run.py --out <dir> --from 21 --to 22 --mods-dir <mods> --script 22=<mods>/NewMissionDemo/missions/y23.lsc
 """
 import argparse
 import json
@@ -887,11 +893,13 @@ def win_now_ok(s):
     return bool(v) and v.split(',')[-1] == '1'
 
 
-def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None, win=False, entry=None, smart=None, protect=False, economy=False):
+def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, out=None, win=False, entry=None, smart=None, protect=False, economy=False,
+                 script_txt=None):
     """From the map scene to the next Team Make Up menu (won: mission + 1) or the retry (lost: mission unchanged). With `win` the cheat
     "Win the current mission now" is used as soon as the game offers it (and again every 600 frames if the script's win block returned
-    without ending the mission); the teams are still sent out by MapAI meanwhile."""
-    path = story_goals.script_path(dump_dir, story, mission) if dump_dir else None
+    without ending the mission); the teams are still sent out by MapAI meanwhile. `script_txt`: the goals come from this dump (a mod's
+    new mission) instead of the disc's script of that number."""
+    path = script_txt or (story_goals.script_path(dump_dir, story, mission) if dump_dir else None)
     goals = story_goals.goals_of(path) if path else []
     lose = story_goals.lose_bases(path) if path else []
     only = None
@@ -1242,6 +1250,9 @@ def run_mission(args, story, mission, results):
         mods, what = make_assist_mod(args, story, mission, args.assist[mission])
         extra += ['--mods-dir', mods]
         entry['assist'] = what
+    elif args.mods_dir:
+        extra += ['--mods-dir', args.mods_dir]   # new missions of mods (new-missions.md)
+        entry['mods'] = args.mods_dir
     g = autoplay.start(extra, log_path=log_path, env_extra=env, card=card, exe=args.exe)
     lines = []
 
@@ -1307,6 +1318,7 @@ def run_mission(args, story, mission, results):
                 g.shot(os.path.join(args.shots, 's%d_m%02d_t%d_map.png' % (story, mission, tries)))
             smart = BattleAI(p, verbose=args.verbose) if args.battle == 'smart' else None
             s = play_mission(p, story, mission, args.dump_dir, verbose=args.verbose, out=args.out, win=win, entry=entry, smart=smart,
+                             script_txt=args.script_txt.get(mission),
                              protect=args.protect == 'on' or (args.protect == 'auto' and 'invincible' not in args.cheats),
                              economy=args.economy == 'on' or (args.economy == 'auto' and 'invincible' not in args.cheats))
             if smart is not None:
@@ -1429,6 +1441,9 @@ def main():
     ap.add_argument('--joey-from', default=None, metavar='CARD_DIR',
                     help='story 2, mission 0: load this card folder (a clear-data save of a finished story) and pick Joey at the hero '
                          'select the game opens (boot_joey); otherwise --jump starts Joey through the mission select')
+    ap.add_argument('--mods-dir', default=None, help='run every process with this mods folder (new missions of mods, new-missions.md)')
+    ap.add_argument('--script', action='append', default=[], metavar='N=FILE.lsc',
+                    help='mission N\'s goals from this mission script (a mod\'s new mission) instead of the disc\'s file of that number')
     ap.add_argument('--report', action='store_true', help='print the results table of <out> and stop')
     args = ap.parse_args()
     args.out = os.path.abspath(args.out)
@@ -1455,6 +1470,13 @@ def main():
         args.dump_dir = story_goals.dump_scripts(fk, iso, os.path.join(args.out, 'scripts'))
     else:
         print('fk_script not found (%s): the teams go for the nearest enemy base instead of the scripts\' win conditions' % fk)
+    args.script_txt = {}
+    for a in args.script:
+        m_, path_ = a.split('=', 1)
+        txt = os.path.join(args.out, 'scripts_mod', 'm%02d.txt' % int(m_))
+        os.makedirs(os.path.dirname(txt), exist_ok=True)
+        subprocess.run([fk, 'dump', path_, '--no-raw', '-o', txt], check=True, stdout=subprocess.DEVNULL)
+        args.script_txt[int(m_)] = txt
     last = args.last if args.last is not None else MISSIONS[args.story] - 1
     res_path = os.path.join(args.out, 'results.json')
     results = json.load(open(res_path)) if os.path.exists(res_path) else []

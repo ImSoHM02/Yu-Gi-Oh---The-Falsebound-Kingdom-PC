@@ -87,7 +87,8 @@ only; every other change of the disc stays.
 ## Missions, start units and debug duels are writable (and moddable)
 
 The missions are reached by the game only through the pointer table `mission_defs`; the port defines it and points its three entries at
-its own copy (`port_missions[53]`, `port_data_tables.c`). The start units, the debug duels and the mission counts are read by name; the PC
+its own copy (`port_missions`, `port_data_tables.c`: each story's retail missions, followed since 2026-10-30 by room for 16 new missions of
+mods, [new-missions.md](new-missions.md)). The start units, the debug duels and the mission counts are read by name; the PC
 copy of `card_data.c` declares them `extern` and `port_data_tables.c` defines them (writable). No decomp edit is needed any more for this:
 `card_data_missions.inc`'s `CARD_DATA_RW` guard (`const` on the GameCube, nothing under `TARGET_PC`, 2026-10-18) is not compiled on the PC
 now; it is harmless and could be dropped on the decomp side.
