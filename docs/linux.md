@@ -16,6 +16,7 @@ never do, so the game was only started with no display at all, where Aurora stop
 | `--dump-data` (every table, the text bank and the event scripts decoded from the disc's `main.dol`, written as mod files) | 33 files, SHA-1 identical to Windows | reference |
 | `--verify-disc` (SHA-1 of the whole image through nod) | DIFFERS, `4668698...`, 60 s | DIFFERS, `4668698...`, 67 s (the owner's image, `disc.md`) |
 | `--selftest` | does not start: Aurora finds no surface (below) | **1,760 PASS / 0 FAIL** (`<scratch>/review6`) |
+| Struct layouts: every header of `include/game`, `include/sysdolphin/baselib`, `include/sound` compiled alone with clang's record layout dump, SysV against MSVC bit-field rules (`-mms-bitfields`) | 450 records, the same under both rules (only glibc's `FILE` differs); the only `long` fields (8 bytes here, 4 on Windows) are the SDK's AXFX and AX aux structs, run-time only and unused by the port (silent reverb stand-in, the aux callback is never called) | (MSVC rules) |
 | Crash report on `abort()` | written to stderr and `PORT_CRASH_DIR` (Aurora's fatal "Error creating window") | (Windows reporter unchanged) |
 
 The headless start, in order: Aurora tries Vulkan, OpenGL ES and Null, each fails with "Failed to create surface", then
@@ -41,7 +42,9 @@ python3 src/port/tools/pcbuild.py --build-dir ~/fbk-linux/build build all -j 4
 on an 8 GB machine. `-DSDL_UNIX_CONSOLE_BUILD=ON` is needed only when the X11 and Wayland headers are missing: SDL then has only its
 `dummy` and `offscreen` video drivers, so that build can never open a window (useful for headless checks, useless for playing).
 
-Timings (WSL2, 6 cores, `-j 4`, from scratch with the downloads): TIMINGS. The executable is static apart from glibc,
+Timings (WSL2, 6 cores, `-j 4`, from scratch through `pcbuild.py`): configure 145 s (with the downloads of Aurora, Dawn,
+SDL3, nod and the libraries), build 123 s for 1,148 steps; the build folder is 660 MB, `yugioh_fk` 88 MB (RelWithDebInfo, debug
+info inside). The executable is static apart from glibc,
 libstdc++, libgcc and the zlib-ng the build makes (`libz.so.1`, found through the RUNPATH): Dawn, SDL3, nod and abseil are linked in.
 Vulkan is loaded at run time (`libvulkan.so.1` and Mesa's drivers were installed; lavapipe is the CPU device WSL would use).
 
@@ -108,5 +111,5 @@ Aurora change, not a port one.
 * The game on Linux: boot, the title, the self test, sound, input, a real desktop (X11 or Wayland), a real GPU.
 * The SIGSEGV path of the crash reporter (only `abort()` happened); the alternate stack on a stack overflow.
 * GCC as the compiler (only clang was used; the decomp relies on clang's acceptance of a few CodeWarrior forms).
-* Behaviour that depends on `long` being 64 bits on Linux (32 on Windows): the decomp uses `s32`/`u32` (`int`); the port's `long`
-  locals are `strtol`/`ftell` results. Nothing found, nothing tested.
+* Behaviour that depends on `long` being 64 bits on Linux (32 on Windows) outside struct layouts (checked above): the decomp uses
+  `s32`/`u32` (`int`); the port's `long` locals are `strtol`/`ftell` results. Nothing found, nothing run.
