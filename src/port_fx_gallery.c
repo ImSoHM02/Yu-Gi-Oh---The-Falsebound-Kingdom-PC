@@ -10,17 +10,27 @@
  *   PORT_FX_GALLERY_MAX=<n>      most game frames one module may run (default 400)
  *   PORT_FX_GALLERY_AFTER=<n>    game frames the battle scene must have run before the first start (default 240; 66 starts at the
  *                                same battle tick as the console comparison's code cave, `--effect-after 60`)
+ *   PORT_FX_GALLERY_SHOTS=12,30,60,90  frames after the start at which shots are taken (default 12,30,60; at most 16)
  *   PORT_FX_GALLERY_HUDCAM=1     start the module with the HUD camera selected, as the gallery did until 2026-10-14 (shows the
  *                                camera-shake modules' "camera below the ground": a harness mistake, effects.md "Camera shake modules")
  *
  * It waits for a battle (scene 3) that has run for a while, runs each module when no effect is running, takes shots 12, 30 and
- * 60 frames after the start and prints one line per module: how it started, how many entry calls it took to finish and why.
+ * 60 frames after the start (or at PORT_FX_GALLERY_SHOTS) and prints one line per module: how it started, how many entry calls it took to finish and why.
  * Use it with the battle demo (PORT_SEED=<n>, PORT_TURBO=1, --frames). The module's start goes through the game's own
  * loader calls (effect_module_load, effect_start_simple), the same as the battle's.
+ *
+ * Shader cache: Aurora compiles a new pipeline in the background and skips the draws that need it until it is ready. A module's
+ * first run with a cold cache (a new build, another graphics API, PORT_CACHE_DIR empty) therefore loses whole draws for some
+ * frames, and in turbo that is many game frames: the ground drawn black, a missing beam or HUD (effects.md, "Effect look suspects").
+ * The gallery prints each shot taken while pipelines were still compiling and the count of such frames per module; run it
+ * a second time for pictures to judge.
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdbool.h> /* <aurora/gfx.h> uses bool */
 #include <string.h>
+
+#include <aurora/gfx.h>
 
 #include <game/camera.h>
 #include <game/effect_module.h>
@@ -30,8 +40,9 @@
 #include "port_loop.h"
 #include "port_screenshot.h"
 
-#define SHOT_COUNT 3
-static const int shot_after[SHOT_COUNT] = { 12, 30, 60 };
+#define SHOT_MAX 16
+static int shot_count = 3;
+static int shot_after[SHOT_MAX] = { 12, 30, 60 };
 
 static int gallery_ready;
 static const char* gallery_dir;
@@ -44,7 +55,23 @@ static int scene3_since = -1;
 static int running_slot = -1;
 static int running_index = -1;
 static int start_frame;
-static int pending_shots;
+static unsigned pending_shots;
+static int compiling_frames; /* frames of the running module with pipelines still compiling */
+
+static unsigned pipelines_queued(void)
+{
+    const AuroraStats* as = aurora_get_stats();
+
+    return as != NULL ? as->queuedPipelines : 0u;
+}
+
+static void print_compiling(void)
+{
+    if (compiling_frames > 0) {
+        printf("[fxgallery] %s: pipelines were compiling in %d of its frames (draws skipped; rerun with a warm shader cache)\n",
+               list[running_index]->name, compiling_frames);
+    }
+}
 
 static void gallery_init(void)
 {
@@ -85,6 +112,19 @@ static void gallery_init(void)
     if ((v = getenv("PORT_FX_GALLERY_AFTER")) != NULL) {
         start_after = atoi(v);
     }
+    if ((v = getenv("PORT_FX_GALLERY_SHOTS")) != NULL && v[0] != '\0') {
+        shot_count = 0;
+        while (*v != '\0' && shot_count < SHOT_MAX) {
+            char* end;
+            long n = strtol(v, &end, 10);
+
+            if (end == v) {
+                break;
+            }
+            shot_after[shot_count++] = (int)n;
+            v = (*end == ',') ? end + 1 : end;
+        }
+    }
     printf("[fxgallery] %d modules, first %d, masks b=%X c=%X, create argument %d, into %s\n", list_count, next_module, arg_b, arg_c,
            arg_create, gallery_dir);
 }
@@ -112,11 +152,15 @@ void port_fx_gallery_frame(int frame, int scene)
         /* still running? the loader frees the slot when the entry returns 5 */
         if (effect_slot_age(running_slot) < 0 || effect_slot_status(running_slot) == 0) {
             printf("[fxgallery] %s: finished after %d frames\n", list[running_index]->name, frame - start_frame);
+            print_compiling();
             running_slot = -1;
         } else if (frame - start_frame >= max_frames) {
             printf("[fxgallery] %s: still running after %d frames, stopped\n", list[running_index]->name, max_frames);
+            print_compiling();
             effect_slot_free(running_slot);
             running_slot = -1;
+        } else if (pipelines_queued() > 0) {
+            compiling_frames++;
         }
         return;
     }
@@ -148,6 +192,7 @@ void port_fx_gallery_frame(int frame, int scene)
         }
         start_frame = frame;
         pending_shots = 0;
+        compiling_frames = 0;
         if (slot < 0) {
             printf("[fxgallery] %s: finished inside the start call (the create call returned 5)\n", m->name);
             return;
@@ -165,10 +210,16 @@ const char* port_fx_gallery_shot_due(int frame)
     if (gallery_dir == NULL || running_slot < 0) {
         return NULL;
     }
-    for (i = 0; i < SHOT_COUNT; i++) {
-        if (frame - start_frame == shot_after[i] && !(pending_shots & (1 << i))) {
-            pending_shots |= 1 << i;
+    for (i = 0; i < shot_count; i++) {
+        if (frame - start_frame == shot_after[i] && !(pending_shots & (1u << i))) {
+            unsigned queued = pipelines_queued();
+
+            pending_shots |= 1u << i;
             snprintf(path, sizeof(path), "%s/%s_%d.png", gallery_dir, list[running_index]->name, i + 1);
+            if (queued > 0) {
+                printf("[fxgallery] %s_%d: taken while %u pipelines were compiling (some draws missing)\n", list[running_index]->name,
+                       i + 1, queued);
+            }
             return path;
         }
     }
