@@ -47,6 +47,8 @@
 #include <game/event.h>
 #include <game/hub.h>
 #include <sysdolphin/baselib/controller.h>
+#include <sysdolphin/baselib/random.h>
+#include <dolphin/vi.h>
 
 #include "port_cheats.h"
 #include "port_fastfwd.h"
@@ -136,6 +138,9 @@ static void state_line(char* buf, size_t size, int frame)
         (int)g_sys.fade_level, (int)g_sys.started, movie_get_cur_frame());
     put(&p, end, " story=%d mission=%d gold=%u gd=%08x", (int)g_game.story, (int)g_game.mission, (unsigned)g_game.gold,
         game_data_crc());
+    /* the outcome random generator's state (HSD_Rand's seed, the word at 0x802849B8 on the console) and the virtual retrace count: the
+     * generator steps once per retrace and once per draw, so two lines tell how many values the frame drew (tools/rng_predict.py) */
+    put(&p, end, " rng=%08x,%u", (unsigned)*HSD_RandSeedPtr, (unsigned)VIGetRetraceCount());
     /* the cheats (cheats.md), only once they have been switched on: enabled, invincible, one-hit, hit point losses undone, first-hit defeats,
      * actions; and hold-to-fast-forward while it is on: the ticks per group */
     {
@@ -296,6 +301,7 @@ static void state_line(char* buf, size_t size, int frame)
 
         put(&p, end, " map=%d,%d day=%d,%d,%d,%d left=%d mflags=%x,%x,%x", (int)m->mode, (int)m->phase, (int)m->day, (int)m->hour, (int)m->minute,
             (int)m->second, (int)m->time_left, (unsigned)m->flags, (unsigned)m->flags2, (unsigned)m->cannon_flags);
+        put(&p, end, " mgold=%d", (int)m->gold); /* the scene's own gold counter (GameData's gold is written from it when the map ends) */
         put(&p, end, " hover=%d.%d.%d sel=%d,%d,%d ptr=%.1f,%.1f dest=%.1f,%.1f menu=%d,%d,%d selq=%d,%d,%d", (int)m->hover_side, (int)m->hover_unit,
             (int)m->hover_count, (int)m->sel_player, (int)m->sel_enemy, (int)m->sel_node, m->pointer.pos.x, m->pointer.pos.z, m->pointer.dest.x,
             m->pointer.dest.z, (int)m->menu_base, (int)m->menu_slot, (int)m->menu_kind, (int)m->sel_count, (int)m->sel_side, (int)m->sel_unit);
@@ -346,6 +352,29 @@ static void state_line(char* buf, size_t size, int frame)
             for (i = 0; i < 8; i++) {
                 u = &g_map_units[side][i];
                 put(&p, end, "%s%x:%.1f:%.1f:%d", i == 0 ? "" : ",", (unsigned)u->flags, u->x, u->z, (int)u->base);
+            }
+        }
+        /* glitchbot.md (the wall invariant): the switched-on units whose centre the game's own lookup map_terrain_at puts in a 0x63 cell,
+           as uwall=side.unit,... (only when there is one; the positions above are rounded to 0.1, which cannot tell an edge) */
+        {
+            int any = 0;
+
+            for (side = 0; side < 2; side++) {
+                for (i = 0; i < 8; i++) {
+                    Vec c;
+
+                    u = &g_map_units[side][i];
+                    if (!(u->flags & 1)) {
+                        continue;
+                    }
+                    c.x = u->x;
+                    c.y = 0.0f;
+                    c.z = u->z;
+                    if (map_terrain_at(&c) == 0x63) {
+                        put(&p, end, "%s%d.%d", any ? "," : " uwall=", side, i);
+                        any = 1;
+                    }
+                }
             }
         }
         /* the marshal of each unit (MapUnit.id), per side, and each base's garrison (unit indices in the order of the base menu's team
@@ -696,6 +725,54 @@ void port_autoplay_frame(int game_frame)
             } else {
                 printf("@T none\n");
             }
+            fflush(stdout);
+        } else if (_strnicmp(s, "ROSTER", 6) == 0) {
+            /* ROSTER (glitchbot.md): the rolled stats of both sides' teams, read from GameData's rosters, as one line
+               "@R side.team:marshal:level/id:level:hp:atk:def:energy:initiative/... ..." for every team with a marshal (unlocked or not:
+               NEW GAME fills locked slots too). Read only; any scene. */
+            static char rbuf[16384];
+            char* q = rbuf;
+            char* qend = rbuf + sizeof(rbuf);
+            int side, k, j;
+
+            put(&q, qend, "@R");
+            for (side = 0; side < SIDE_COUNT; side++) {
+                for (k = 0; k < MARSHAL_SLOTS; k++) {
+                    const Formation* f = formation_get(side, k);
+                    const MarshalRec* mr = marshal_rec_get(side, k);
+
+                    if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT) {
+                        continue;
+                    }
+                    put(&q, qend, " %d.%d:%d:%d", side, k, (int)f->marshal, exp_to_level(mr->exp));
+                    for (j = 0; j < ARMY_MONSTERS; j++) {
+                        const MonsterRoster* r = MON_IS_ROSTER(f->monster[j]) ? roster_get(side, f->monster[j]) : NULL;
+
+                        if (r == NULL) {
+                            put(&q, qend, "/-");
+                        } else {
+                            put(&q, qend, "/%d:%d:%d:%d:%d:%d:%d", (int)f->monster[j], exp_to_level(r->exp), (int)r->hp, (int)r->atk, (int)r->def,
+                                (int)r->energy, (int)r->initiative);
+                        }
+                    }
+                }
+            }
+            /* every grown roster entry (above level 1) by monster id: g<side>=id:level:hp:atk:def,... (NEW GAME grows all three
+               stories' start units, mission_setup_enemy the enemy army, before any formation shows them) */
+            for (side = 0; side < SIDE_COUNT; side++) {
+                int any = 0;
+
+                MON_FOR_ROSTER(j) {
+                    const MonsterRoster* r = roster_get(side, j);
+
+                    if (r != NULL && exp_to_level(r->exp) > 1) {
+                        put(&q, qend, "%s%d:%d:%d:%d:%d", any ? "," : (side == 0 ? " g0=" : " g1="), j, exp_to_level(r->exp), (int)r->hp,
+                            (int)r->atk, (int)r->def);
+                        any = 1;
+                    }
+                }
+            }
+            printf("%s\n", rbuf);
             fflush(stdout);
         } else if (_strnicmp(s, "FF ", 3) == 0) {
             port_ff_test_force(s[3] == '1' ? 1 : (s[3] == '0' ? 0 : -1));
