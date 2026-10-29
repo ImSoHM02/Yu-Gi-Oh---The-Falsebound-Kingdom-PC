@@ -61,6 +61,7 @@
  *                        port/docs/mouse.md).
  *   --debug-menu         start in the original game's developer debug menu (scene -1) instead of the title (dev.debug_menu_boot,
  *                        PORT_DEBUG_MENU=1; port/docs/debug-menu.md).
+ *   --help, --version    print the options (or the version) and exit before anything else: no settings, no disc, no dialog, no window.
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
  *                        stereo, 16 bit; valid at any point of the run, also with PORT_TURBO=1 and --mute).
  */
@@ -159,14 +160,75 @@ static void parse_shots(PortRunOptions* opt, const char* list)
     }
 }
 
+/* --help: the options of the comment at the top of this file, short. Printed before anything else runs (no settings, no disc, no window). */
+static const char k_usage[] =
+    "Usage: yugioh_fk [options]\n"
+    "\n"
+    "Yu-Gi-Oh! The Falsebound Kingdom for the PC. It needs your own disc image of the USA version (GYFEA4).\n"
+    "None of the options is needed for a normal run.\n"
+    "\n"
+    "Disc and data:\n"
+    "  --disc <path>          the disc image (else YUGIOH_DISC, the setting disc.path, then a file dialog)\n"
+    "  --verify-disc          hash the disc image, compare it with the retail disc and exit (no window, no dialog)\n"
+    "  --dump-data <dir>      write the disc's tables and text as mod files (and what the installed mods add) and exit\n"
+    "  --settings <path>      the settings file (default yugioh_fk.ini next to the program or in the per-user folder)\n"
+    "  --set key=value        any setting, for this run only\n"
+    "  --card-dir <dir>       the memory card folder\n"
+    "  --mods-dir <dir>       the mods folder\n"
+    "  --no-mods              run without mods\n"
+    "\n"
+    "Display and sound:\n"
+    "  --windowed, --fullscreen   a window, or borderless fullscreen\n"
+    "  --window WxH           the window's size\n"
+    "  --window-pos X,Y       the window's position (PORT_WINDOW_POS)\n"
+    "  --aspect 4:3|wide|stretch, --hud-anchor edges|center\n"
+    "  --gpu-backend auto|d3d12|vulkan|d3d11\n"
+    "  --mute                 no sound\n"
+    "  --mouse, --no-mouse    the experimental mouse on or off\n"
+    "\n"
+    "Developer and test options:\n"
+    "  --developer            show the settings menu's Developer tab\n"
+    "  --debug-menu           start in the game's own debug menu\n"
+    "  --start-mission <m>    start mission y05, s12, j03 ... from the title (checked once the disc is read)\n"
+    "  --selftest             run the self test and exit\n"
+    "  --frames <n>, --seconds <s>, --log-every <n>, --autoplay, --input-script <s>, --settings-script <s>,\n"
+    "  --menu-script <s>, --shot-dir <dir>, --shot <f,...>, --audio-wav <path>, --effects c|stub, --movie-file <path>,\n"
+    "  --debug-clear, --debug-prims, --debug-models, --skip-prim-flush, --skip-text\n"
+    "\n"
+    "  --help                 this text;  --version  the program's version\n";
+
+/* --help, -h, -?, /? and --version print and exit at once: before the settings, the disc (no dialog can open) and the window. */
+static int print_and_exit(int argc, char* argv[])
+{
+    int i;
+
+    for (i = 1; i < argc; i++) {
+        const char* a = argv[i];
+
+        if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0 || strcmp(a, "-?") == 0 || strcmp(a, "/?") == 0) {
+            printf("%s", k_usage);
+            return 1;
+        }
+        if (strcmp(a, "--version") == 0) {
+            printf("yugioh_fk %s\n", PORT_VERSION_STRING);
+            return 1;
+        }
+        if ((strcmp(a, "--disc") == 0 || strcmp(a, "--settings") == 0 || strcmp(a, "--set") == 0) && i + 1 < argc) {
+            i++; /* a value, even one that reads like an option */
+        }
+    }
+    return 0;
+}
+
 /* --dump-data and --verify-disc: no window, no dialog; the disc in the usual order without the dialog (port_disc.h). */
 static int tool_main(int argc, char* argv[])
 {
     const char* cli = NULL;
     const char* dump = NULL;
+    const char* mods_dir = NULL;
     const char* image;
     PortDiscSource src;
-    int verify = 0, i;
+    int verify = 0, no_mods = 0, i;
     char msg[1600];
 
     for (i = 1; i < argc; i++) {
@@ -178,11 +240,22 @@ static int tool_main(int argc, char* argv[])
             dump = argv[++i];
         } else if (strcmp(argv[i], "--verify-disc") == 0) {
             verify = 1;
+        } else if (strcmp(argv[i], "--mods-dir") == 0 && i + 1 < argc) {
+            mods_dir = argv[++i];
+        } else if (strcmp(argv[i], "--no-mods") == 0) {
+            no_mods = 1;
         }
     }
     port_disc_define_settings();
+    port_mods_define_settings();
     port_settings_load();
     port_settings_apply_env();
+    if (mods_dir != NULL && !set_cli("mods.dir", mods_dir)) {
+        return 2;
+    }
+    if (no_mods || (getenv("PORT_MODS") != NULL && strcmp(getenv("PORT_MODS"), "0") == 0)) {
+        set_cli("mods.enabled", "false");
+    }
     image = port_disc_tool_path(cli, getenv("YUGIOH_DISC"), &src);
     if (image == NULL) {
         fprintf(stderr, "Cannot open the game disc image. %s needs --disc <GYFEA4 image> (or YUGIOH_DISC, or disc.path in %s): the program "
@@ -214,7 +287,15 @@ static int tool_main(int argc, char* argv[])
         fprintf(stderr, "%s\n", msg);
         return 1;
     }
-    i = port_moddata_dump_dir(dump);
+    i = port_moddata_dump_dir(dump); /* the disc's own tables, before any mod is installed */
+    if (i > 0) {
+        /* then what the installed mods add (new missions, new stages): new_content.toml (with --no-mods or none installed it says so) */
+        port_mods_init(0);
+        if (port_moddata_dump_new(dump) > 0) {
+            i++;
+        }
+        port_mods_shutdown();
+    }
     aurora_dvd_close();
     printf("[mods] wrote %d file(s) to %s\n", i, dump);
     return i > 0 ? 0 : 1;
@@ -236,6 +317,9 @@ int main(int argc, char* argv[])
 
     port_attach_console();
     setvbuf(stdout, NULL, _IONBF, 0);
+    if (print_and_exit(argc, argv)) {
+        return 0;
+    }
     if (argc >= 2 && strcmp(argv[1], "--framegen-offline") == 0) {
         return port_framegen_offline_main(argc - 2, argv + 2); /* re-pairs a flight recording, no window, no disc (port/docs/frame-rate.md) */
     }

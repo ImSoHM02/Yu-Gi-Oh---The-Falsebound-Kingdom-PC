@@ -36,10 +36,20 @@ typedef enum PortDataEditKind {
     PORT_EDIT_NEWMON, /* an attribute of a new monster (mods stage 3): its donor, id, model or picture file (`mon_attr`) */
     PORT_EDIT_SKIN,   /* an attribute of an effect skin (mods stage 3b, port_fx_skin.h): `skin`, `skin_attr`, `skin_index` */
     PORT_EDIT_SKINREF, /* a monster's skin (mods stage 3b): monster `ivalue` (or new monster `mon_key`) uses skin `text` ("" = none) */
-    PORT_EDIT_MISSION, /* a new mission's script (port_missions.h): `ivalue` = story * 256 + mission, `text` its host path, after the scan's
-                          check (port_mods_data.c) */
+    PORT_EDIT_MISSION, /* an attribute of a new mission (port_missions.h): `ivalue` = story * 256 + mission, `mission_attr` which one: its
+                          script (`text` its host path after the scan's check, port_mods_data.c, and `mission_key` the default key), its
+                          key (`text`), or a member of one of its own hub icons (`mission_icon`, the value in `mission_value`) */
     PORT_EDIT_NEWSTAGE, /* an attribute of a new map stage (port_stages.h): stage `stage_id`, its donor or scenery piece `stage_piece` */
 } PortDataEditKind;
+
+/* Attributes of a new mission (PORT_EDIT_MISSION). The icon members keep the value in `mission_value`. */
+enum {
+    PORT_MISSION_ATTR_SCRIPT,     /* text: host path of the script; mission_key: "<mod folder>/<script path>", the default key */
+    PORT_MISSION_ATTR_KEY,        /* text: the mission's key */
+    PORT_MISSION_ATTR_ICON_X,     /* hub icon `mission_icon` (20..31): x on the 640 x 480 hub picture */
+    PORT_MISSION_ATTR_ICON_Y,
+    PORT_MISSION_ATTR_ICON_IMAGE, /* the icon's picture, 1..19 */
+};
 
 /* Attributes of a new stage (PORT_EDIT_NEWSTAGE). */
 enum {
@@ -87,6 +97,12 @@ typedef struct PortDataEdit {
     int stage_id;
     int stage_attr;
     int stage_piece;
+    /* New missions (port_missions.h): the attribute (PORT_MISSION_ATTR_*), the hub icon (20..31) and its value, and the default key of a
+     * script edit (set when the mod is scanned). */
+    int mission_attr;
+    int mission_icon;
+    int mission_value;
+    char mission_key[112];
     int line;          /* line in the source file */
     char file[48];     /* source file name inside the mod's data folder */
 } PortDataEdit;
@@ -130,6 +146,10 @@ void port_data_apply_newmon_field(const PortDataEdit* e, int id);
 /* Writes every table in the mod file format ("[monster.0]" sections), so that loading the output as a mod changes nothing.
  * `only` limits it to one table name (NULL = all). Returns the number of sections written. */
 int port_data_dump(FILE* f, const char* only);
+/* The members of one mission (a new mission's too) and of a new stage (its base rows as base.<n>.*, then its StageDef), as dump_struct
+ * writes a table element: for --dump-data's file of what the installed mods add. */
+void port_data_dump_mission(FILE* f, int story, int mission);
+void port_data_dump_new_stage(FILE* f, int id);
 
 /* Reads one member by its path ("monster.42.base_hp") for the self test and tools. Returns 1 and the value, or 0. */
 int port_data_get_int(const char* path, int64_t* value);
