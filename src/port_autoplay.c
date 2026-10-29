@@ -703,6 +703,54 @@ void port_autoplay_frame(int game_frame)
                 printf("@T none\n");
             }
             fflush(stdout);
+        } else if (_strnicmp(s, "ROSTER", 6) == 0) {
+            /* ROSTER (glitchbot.md): the rolled stats of both sides' teams, read from GameData's rosters, as one line
+               "@R side.team:marshal:level/id:level:hp:atk:def:energy:initiative/... ..." for every team with a marshal (unlocked or not:
+               NEW GAME fills locked slots too). Read only; any scene. */
+            static char rbuf[16384];
+            char* q = rbuf;
+            char* qend = rbuf + sizeof(rbuf);
+            int side, k, j;
+
+            put(&q, qend, "@R");
+            for (side = 0; side < SIDE_COUNT; side++) {
+                for (k = 0; k < MARSHAL_SLOTS; k++) {
+                    const Formation* f = formation_get(side, k);
+                    const MarshalRec* mr = marshal_rec_get(side, k);
+
+                    if (f == NULL || mr == NULL || f->marshal >= MARSHAL_COUNT) {
+                        continue;
+                    }
+                    put(&q, qend, " %d.%d:%d:%d", side, k, (int)f->marshal, exp_to_level(mr->exp));
+                    for (j = 0; j < ARMY_MONSTERS; j++) {
+                        const MonsterRoster* r = MON_IS_ROSTER(f->monster[j]) ? roster_get(side, f->monster[j]) : NULL;
+
+                        if (r == NULL) {
+                            put(&q, qend, "/-");
+                        } else {
+                            put(&q, qend, "/%d:%d:%d:%d:%d:%d:%d", (int)f->monster[j], exp_to_level(r->exp), (int)r->hp, (int)r->atk, (int)r->def,
+                                (int)r->energy, (int)r->initiative);
+                        }
+                    }
+                }
+            }
+            /* every grown roster entry (above level 1) by monster id: g<side>=id:level:hp:atk:def,... (NEW GAME grows all three
+               stories' start units, mission_setup_enemy the enemy army, before any formation shows them) */
+            for (side = 0; side < SIDE_COUNT; side++) {
+                int any = 0;
+
+                MON_FOR_ROSTER(j) {
+                    const MonsterRoster* r = roster_get(side, j);
+
+                    if (r != NULL && exp_to_level(r->exp) > 1) {
+                        put(&q, qend, "%s%d:%d:%d:%d:%d", any ? "," : (side == 0 ? " g0=" : " g1="), j, exp_to_level(r->exp), (int)r->hp,
+                            (int)r->atk, (int)r->def);
+                        any = 1;
+                    }
+                }
+            }
+            printf("%s\n", rbuf);
+            fflush(stdout);
         } else if (_strnicmp(s, "FF ", 3) == 0) {
             port_ff_test_force(s[3] == '1' ? 1 : (s[3] == '0' ? 0 : -1));
         } else if (_strnicmp(s, "QUIT", 4) == 0) {
