@@ -753,9 +753,9 @@ void draw_help_files()
     section("Files");
     ImGui::PushTextWrapPos(0.0f);
     if (port_paths_portable()) {
-        ImGui::TextDisabled("Portable: the settings and mods are next to the game's executable.");
+        ImGui::TextDisabled("Portable: the settings and mods go next to the game's executable unless moved by a setting or flag.");
     } else {
-        ImGui::TextDisabled("The game's folder cannot be written: the settings and mods are in your user folder.");
+        ImGui::TextDisabled("The game's folder cannot be written: the settings and mods go to your user folder unless moved by a setting or flag.");
     }
     ImGui::TextWrapped("Settings file: %s", port_settings_path());
     ImGui::TextWrapped("Mods folder: %s", port_mods_ui_dir());
@@ -1257,7 +1257,11 @@ void run_script(int frame)
         case OP_DEBUGMENU: port_debug_menu_request((PortDebugMenuRequest)it.a); break;
         case OP_DISC: /* the Help tab's buttons */
             if (it.a == 0) {
-                port_disc_change_begin(aurora_get_window());
+                if (getenv("PORT_DISC_DIALOG") == nullptr) {
+                    printf("[menu] disc=change needs PORT_DISC_DIALOG (a script never opens a real file dialog)\n");
+                } else {
+                    port_disc_change_begin(aurora_get_window());
+                }
             } else {
                 port_disc_verify_begin(port_disc_path());
             }

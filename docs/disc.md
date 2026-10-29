@@ -105,7 +105,10 @@ ops (`shot`, `debugmenu=`) are unchanged. `--selftest` turns developer mode on (
   "(message box not shown: test run)".
 * `PORT_NO_MESSAGE_BOX=1`: the start-up message boxes' text goes to stderr only.
 * `PORT_NO_DIALOG=1`: never open the dialog.
-* `--menu-script disc=change` and `disc=verify`: the Help tab's two buttons.
+* `--menu-script disc=change` and `disc=verify`: the Help tab's two buttons (`disc=change` only logs when `PORT_DISC_DIALOG` is not set:
+  a script never opens a real dialog).
+* `PORT_USER_DIR=<folder>`: stands in for the per-user folder (settings, mods, crash fallback; not the memory card, which follows
+  `card.dir`), so that a read-only-folder test never writes into the player's own folder.
 
 ## Verification (2026-10-29)
 
