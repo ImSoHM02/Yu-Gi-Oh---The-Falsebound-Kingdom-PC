@@ -459,7 +459,7 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
                 continue;
             }
             if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_MISSION &&
-                !check_mission_script(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
+                d->edits.v[first].mission_attr == PORT_MISSION_ATTR_SCRIPT && !check_mission_script(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
                 free(d->edits.v[first].text);
                 d->edits.n = first;
                 problems++;

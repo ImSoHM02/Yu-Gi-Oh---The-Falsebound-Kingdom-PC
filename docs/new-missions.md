@@ -86,7 +86,7 @@ Backward compatible: a mod written before them loads unchanged.
 
 ### Text renumbering
 
-At load, in load order, every mod whose `[text]` fills ids of 0x4000..0x7FFF gets a block of the shared range 0x4000..0x7FFE: the first
+At load, in load order, every mod whose `[text]` fills ids of 0x4000..0x7FFF gets a block of the shared range 0x4000..0x7FFF: the first
 such mod keeps its ids (block 0x4000 on), the next one's block starts after the first's highest local id, and so on (a block is as long as
 the mod's highest local id - 0x4000 + 1). The mod's local line L becomes message `block + (L - 0x4000)`. Then, in that mod's scripts, every
 place that holds a message id in 0x4000..0x7FFF is rewritten the same way:
@@ -99,13 +99,13 @@ place that holds a message id in 0x4000..0x7FFF is rewritten the same way:
 | other opcodes | none carries a message id (handbook 3.3: 26's page, 35's "has joined" and 39's results use fixed messages) | |
 
 The scripts rewritten are the mod's new-mission scripts (`script = ...`) and its whole-file mission scripts (`files/y01.lsc` ...
-`j11.lsc`, 0x4130 bytes). A local id the mod names but does not fill, past its block, becomes 0x7FFF (no mod fills it: a space). 0xFFFF
+`j11.lsc`, 0x4130 bytes). A local id the mod names but does not fill, past its block, becomes message 1 (the bank's space message, what an id no text fills reads as anyway); a mod with no own lines has all its local ids read so. 0xFFFF
 (none) and the retail ids stay. The title (`title = "..."`) is a message of its own per mission and needs no id.
 
 Not renumbered: a mod's `events.bin` (its `talk` commands keep their ids; the first mod with local lines keeps its ids, so an events mod
 that is also that mod works) and a mod that fills another mod's local ids (a translation of a mission mod has to replace the whole mod).
 Retail ids (4..4790) work as before: two mods that change the same retail message are a conflict, the later wins. If the blocks of all
-mods do not fit 0x4000..0x7FFE, the local lines of the mod that does not fit are not used (a line in the log and the Mods tab).
+mods do not fit 0x4000..0x7FFF, the local lines of the mod that does not fit are not used (a line in the log and the Mods tab).
 
 ### Mission keys
 
