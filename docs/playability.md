@@ -417,6 +417,76 @@ map `1,1,0,1,1,1`, as before).
     python port/tools/story_run.py --out <dir> --story 2 --joey-from <clear-data save's card folder>   # Joey after a finished story
     python port/tools/story_run.py --out <dir> --cheats none [--battle smart|plain] [--economy on] [--protect on]
 
+## Regression run, 2026-10-30
+
+All three stories were played again to their endings on the merged build of `a11684e7` (NEWMAP), with the same tool and cheats (`onehit,invincible`)
+as on 2026-10-22. The run checks that retail play survived what changed since then:
+
+* every table, the text, the font and the event scripts are now read from the disc at start (R1);
+* the new start-up, disc check and per-user folders (STARTUP);
+* packaging;
+* the hub's ending check and script names now go through `port_missions.c` (NEWMISSION);
+* `map_stage_nodes` has 30 rows (NEWMAP).
+
+The runs are in `<scratch>/work/storyreg/<run>` (outside the repository). Two stories ran at a time, unpaced, muted and windowed on monitor 2.
+
+**Result: retail play is unchanged.** Every mission was won, every ending came after its story's last mission, and every invariant held.
+There was no crash, no game softlock and no wrong ending. The one finding was a bug in the tool's battle player (below), now fixed.
+
+| Story | Result | Frames, battles (2026-10-22) | Real time |
+|---|---|---|---|
+| 1 Yugi | y01-Y22 won (Y15 with the `--assist 14:1` mod as before); the ending after Y22, the clear-data save, the title | 374,922, 88 (292,338, 83) | 33 min |
+| 2 Seto | s01-S21 won; the ending after S21, the clear-data save, the title | 419,254, 97 (437,836, 97) | 31 min |
+| 3 Joey (`--joey-from` Seto's clear-data save) | j01-j10 won (j07 needed the tool fix); the ending after j10, the title | 151,674, 48 (147,914, 47) | 15 min |
+
+Invariants over all 53 missions:
+
+* the GameData CRC after LOAD GAME equals the one at the save, every time;
+* `mission` goes up by exactly one per win, and after the last mission it reaches the story's count;
+* the AX voices stay within 64: 64 acquired, 57 to 64 parked, at most 24 running, and 2 or fewer after every mission;
+* every process exited cleanly and no crash report was written.
+
+Rows that differ from 2026-10-22 by more than normal variation:
+
+| Mission | 2026-10-30 | 2026-10-22 | Why |
+|---|---|---|---|
+| Y21 (bus terminal) | won, 115,873 frames, 8 battles, owned 43 | won, 29,433 frames, 3 battles, owned 42 | the route planner changed after story 1's run (walk-simulated routes, made for S20 on the same map). The slower route meets more enemies, and one more monster joins. S20 on that map: 114,634 now, 134,450 then |
+| Y22 | gold 47,442, owned 43 | 45,534, 42 | carried over from Y21's extra battles |
+| j07 | two softlocks, then won (12,923 frames, 6 battles) after the tool fix | won, 14,726, 6 | the tool (below) |
+
+Everything else is within normal variation. The battle player is not frame-exact against the 2026-10-22 runs, because its rules and the
+routes changed after story 1's run.
+
+* Frames per mission are within about 15 percent (Y05 17,670 against 20,289; j05 26,593 against 20,745, with one more battle).
+* Battles per mission are within one.
+* Gold at the end of each story is within 0.5 percent, Y21 aside (Seto 55,046 against 54,978; Joey 76,839 against 76,765).
+* The rosters are the same (Seto 43 monsters and 9 marshals, Joey 62 and 6).
+* The highest running voice count is lower in Y16 and Y18 (16 and 19, against 35 and 31).
+
+Later playthroughs:
+
+* S21 with Yugi cleared (`--jump cleared=1`) was won in 12,531 frames and 3 battles, **the same frame count as on 2026-10-22**, then the
+  ending and the title.
+* j01 and j02, started from **Yugi's** clear-data save (`--joey-from`, with the Cheats tab's hero offer), were won.
+* From either story's clear-data save, Joey's start monsters came in at levels 32-33 (+30). So the clear bits of both stories were saved.
+* j08 to j10, started through the mission select (`--jump cleared=2`, before the fix): j08 and j09 were won, and j10 hit the same softlock as j07.
+
+**Finding: a tool bug, fixed in `story_run.py`.** j07 stopped twice at the same frame (29,540; the run is deterministic) and j10 once.
+
+* The cause is a player monster under status 6 (`battle_mon_status_mask` bit 0x40). For it, the game's command menu enables only Attack and
+  the 0x800 entry (handbook, the computer player's rules).
+* The battle player pressed A on the very frame that phase 5 began. The game does not read the pad on that frame (`battle_turn_step`'s
+  case 2 sets phase 5 and returns), so the A was lost.
+* The player then crossed Attack off as refused, and guard (R) and B were refused as disabled. With nothing left to try, it never pressed
+  again.
+* It was found with a diagnostic state-line field (not committed): the popups, the HUD fades, the menu's enabled mask and the buttons
+  `battle_turn_step` saw.
+* The fix: the first press comes one frame after phase 5 begins, and a turn whose commands were all crossed off starts over (counted as
+  `turn_retry`). With it, j07 to j10 and Joey's ending were won.
+* It is not a game bug: on the console a player holds a button for several frames.
+* Stories 1 and 2 above ran before the fix. Story 1 was played again with the fix as a check (run `yugi_fix`): all 22 missions won and the
+  ending (390,370 frames, 88 battles, gold 47,451 at the end), with every invariant held.
+
 ## The soaks, and the one crash they found
 
 `playability_flows.py soak` pushes random input for N frames: with the chance `--chaos` per slot it sends a random button or a stick push for 4 to 20
