@@ -15,7 +15,9 @@ not the retail one; a table that failed its check fell back to the built-in copy
 ## What happens at start
 
 `pc_main.c` opens the disc image, then calls `port_doldata_start_check`: the disc's `main.dol` is decoded table by table (below) and the
-cut-scene block is read (`events.md`).
+cut-scene block is read (`events.md`). Since 2026-10-29 both are part of `port_disc_open` (`disc.md`), after the header check (`GYFEA4`),
+for whichever source named the image (`--disc`, `YUGIOH_DISC`, `disc.path` or the start-up dialog); a refused image is followed by a
+fresh read for the next one.
 
 * Every table is read at its address through the DOL's section table, turned into the game's host type once (big-endian members swapped,
   bit-fields taken from the top of their byte or halfword as CodeWarrior allocates them; texts and the font stay what the game expects),

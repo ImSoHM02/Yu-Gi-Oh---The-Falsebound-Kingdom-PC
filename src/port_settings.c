@@ -9,9 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include "port_paths.h"
 
 #define MAX_SETTINGS 224 /* display, audio, menu and mouse settings plus the 40-odd key and pad bindings of the controls tab */
 #define MAX_PENDING 192
@@ -41,7 +39,7 @@ static int g_count;
 static Pending g_pending[MAX_PENDING];
 static int g_pending_count;
 static unsigned g_generation = 1;
-static char g_path[512];
+static char g_path[1100];
 
 /* ---- helpers --------------------------------------------------------------------------------------- */
 
@@ -501,22 +499,8 @@ const char* port_settings_path(void)
         if (env != NULL && env[0] != '\0') {
             snprintf(g_path, sizeof(g_path), "%s", env);
         } else {
-#ifdef _WIN32
-            char exe[MAX_PATH];
-            DWORD n = GetModuleFileNameA(NULL, exe, (DWORD)sizeof(exe));
-
-            if (n > 0 && n < sizeof(exe)) {
-                char* slash = strrchr(exe, '\\');
-
-                if (slash != NULL) {
-                    slash[1] = '\0';
-                    snprintf(g_path, sizeof(g_path), "%syugioh_fk.ini", exe);
-                }
-            }
-#endif
-            if (g_path[0] == '\0') {
-                snprintf(g_path, sizeof(g_path), "yugioh_fk.ini");
-            }
+            /* next to the executable, or the per-user folder when that one is read-only (port_paths.h, release blocker R7) */
+            snprintf(g_path, sizeof(g_path), "%s%s", port_paths_base(), PORT_SETTINGS_FILE_NAME);
         }
     }
     return g_path;
@@ -524,7 +508,7 @@ const char* port_settings_path(void)
 
 int port_settings_load(void)
 {
-    FILE* f = fopen(port_settings_path(), "r");
+    FILE* f = port_fopen_utf8(port_settings_path(), "r");
     char line[STR_MAX + 128]; /* a long string setting (mods.order) fits one line */
     int lineno = 0;
 
@@ -572,7 +556,7 @@ int port_settings_load(void)
 
 int port_settings_save(void)
 {
-    FILE* f = fopen(port_settings_path(), "w");
+    FILE* f = port_fopen_utf8(port_settings_path(), "w");
     const char* group = "";
     int i;
 

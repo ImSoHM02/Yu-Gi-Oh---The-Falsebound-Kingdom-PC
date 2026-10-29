@@ -10,6 +10,7 @@
  *   install  makes a resolved index the live set: its whole files become Aurora DVD overlay files, its records are patched
  *            into reads by the host loader (dvd_host.c).
  */
+#include "port_paths.h"
 #include "port_mods.h"
 
 #include <ctype.h>
@@ -1606,9 +1607,11 @@ static const char* mods_dir(void)
     if (s != NULL && s[0] != '\0') {
         copy_str(dir, sizeof(dir), s);
     } else {
-        const char* base = SDL_GetBasePath();
+        /* next to the executable, or in the per-user folder when the executable's folder is read-only (port_paths.h, release
+         * blocker R7) */
+        const char* base = port_paths_base();
 
-        snprintf(dir, sizeof(dir), "%smods", base != NULL ? base : "./");
+        snprintf(dir, sizeof(dir), "%smods", base[0] != '\0' ? base : "./");
     }
     for (c = dir; *c != '\0'; c++) {
         if (*c == '\\') {

@@ -86,3 +86,17 @@ const PortDebugRestartSwitch* port_debug_restart_switch(int index)
 {
     return index >= 0 && index < port_debug_restart_count() ? &k_restart[index] : NULL;
 }
+
+/* ---- developer mode (--developer) ------------------------------------------------------------------------------------------------ */
+
+static int g_developer;
+
+int port_developer_mode(void)
+{
+    return g_developer;
+}
+
+void port_developer_set_mode(int on)
+{
+    g_developer = on != 0;
+}

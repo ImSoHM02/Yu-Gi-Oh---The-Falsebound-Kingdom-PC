@@ -3,8 +3,18 @@
  * through the port's own main loop (port_loop.c). The original main() (src/game/main.c, compiled here
  * as game_main_original) is not called.
  *
- * Command line (debug and bring-up options; none is needed for a normal run beyond the disc):
- *   --disc <path>        GameCube disc image of the USA version (iso, rvz, ...); default $YUGIOH_DISC.
+ * Command line (debug and bring-up options; none is needed for a normal run):
+ *   --disc <path>        GameCube disc image of the USA version (GYFEA4; iso, gcm, rvz, wia, wbfs, ciso, gcz, nfs, tgc). The order is
+ *                        --disc, then $YUGIOH_DISC, then the setting disc.path, then a file dialog whose pick is saved as disc.path
+ *                        (port/docs/disc.md). A --disc or YUGIOH_DISC image that does not open or fails the checks (header GYFEA4, the
+ *                        game data of its main.dol) ends the run with status 1; a bad disc.path or dialog pick opens the dialog
+ *                        (again); Cancel ends the run with status 0. Scripted runs (--selftest, --frames, --seconds, --input-script,
+ *                        --autoplay, PORT_NO_DIALOG=1) never open the dialog. Test hook: PORT_DISC_DIALOG="<path>|...|cancel".
+ *   --verify-disc        hash the whole decoded disc image (the order above, no dialog), compare it with the retail disc's SHA-1,
+ *                        print the result and exit: status 0 when it matches, 3 when it differs (a warning only), 1 when it cannot
+ *                        be read. No window.
+ *   --developer          show the settings menu's Developer tab and menu and enable the developer hotkeys (the flight recorder's
+ *                        save key). Without it they are hidden; dev.* values in the settings file still apply.
  *   --frames <n>         stop after n game frames (30 per second).
  *   --seconds <s>        stop after s seconds in the frame loop.
  *   --log-every <n>      print a status line every n game frames (default 60, 0 = never).
@@ -31,12 +41,15 @@
  *                        capture=SLOT:kb|pad, ...; see port_menu.h and port/docs/settings-menu.md).
  *   --card-dir <dir>    memory card folder for both slots instead of Aurora's default location (card.dir, PORT_CARD_DIR). Test
  *                        runs use it so that they never touch a real save. Created if missing.
- *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or $PORT_SETTINGS).
+ *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or in the per-user folder when the
+ *                        executable's folder cannot be written and holds no yugioh_fk.ini; or $PORT_SETTINGS; port_paths.h).
  *   --mute               no audio output (same as PORT_AUDIO=0). The mixer still runs when a dump is requested.
  *   --effects c|stub     run the decompiled effect modules (default) or stub every effect (effects.mode, PORT_EFFECTS;
  *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; port/docs/effects.md).
- *   --mods-dir <dir>     folder of mods instead of 'mods' next to the executable (mods.dir, PORT_MODS_DIR; port/docs/mods.md).
- *   --dump-data <dir>    write the game's data tables and text bank of the disc image (--disc or YUGIOH_DISC) as TOML files in the
+ *   --mods-dir <dir>     folder of mods instead of 'mods' next to the settings file's default place (mods.dir, PORT_MODS_DIR;
+ *                        port/docs/mods.md).
+ *   --dump-data <dir>    write the game's data tables and text bank of the disc image (--disc, YUGIOH_DISC or disc.path; never a
+ *                        dialog) as TOML files in the
  *                        format of a data mod (port/docs/mods.md, "Stage 2"), and the tables in the program's own layout as
  *                        <dir>/host/<table>.bin (for port/tools/content_scan.py), then exit. No window. Every table comes from the
  *                        image's main.dol (port/docs/dol-data.md); the program has no game data of its own.
@@ -63,9 +76,12 @@
 
 #include "crash_handler.h"
 #include "port_audio.h"
+#include "port_debug.h"
 #include "port_debug_menu.h"
 #include "port_autoplay.h"
 #include "port_card.h"
+#include "port_data_tables.h"
+#include "port_disc.h"
 #include "effect_modules.h"
 #include "port_display.h"
 #include "port_fastfwd.h"
@@ -79,6 +95,7 @@
 #include "port_mods_data.h"
 #include "port_dol_data.h"
 #include "port_mouse.h"
+#include "port_paths.h"
 #include "port_settings.h"
 #include "win_console.h"
 
@@ -142,11 +159,75 @@ static void parse_shots(PortRunOptions* opt, const char* list)
     }
 }
 
+/* --dump-data and --verify-disc: no window, no dialog; the disc in the usual order without the dialog (port_disc.h). */
+static int tool_main(int argc, char* argv[])
+{
+    const char* cli = NULL;
+    const char* dump = NULL;
+    const char* image;
+    PortDiscSource src;
+    int verify = 0, i;
+    char msg[1600];
+
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--disc") == 0 && i + 1 < argc) {
+            cli = argv[++i];
+        } else if (strcmp(argv[i], "--settings") == 0 && i + 1 < argc) {
+            port_settings_set_path(argv[++i]);
+        } else if (strcmp(argv[i], "--dump-data") == 0 && i + 1 < argc) {
+            dump = argv[++i];
+        } else if (strcmp(argv[i], "--verify-disc") == 0) {
+            verify = 1;
+        }
+    }
+    port_disc_define_settings();
+    port_settings_load();
+    port_settings_apply_env();
+    image = port_disc_tool_path(cli, getenv("YUGIOH_DISC"), &src);
+    if (image == NULL) {
+        fprintf(stderr, "Cannot open the game disc image. %s needs --disc <GYFEA4 image> (or YUGIOH_DISC, or disc.path in %s): the program "
+                        "has no game data of its own.\n",
+                dump != NULL ? "--dump-data" : "--verify-disc", port_settings_path());
+        return 1;
+    }
+    printf("[disc] %s (from %s)\n", image, port_disc_source_name(src));
+    if (verify) {
+        PortDiscVerify v;
+        char id[6], title[65];
+
+        if (!port_disc_read_id(image, id, title, msg, sizeof(msg))) {
+            fprintf(stderr, "%s\n", msg);
+            return 1;
+        }
+        printf("[disc] header: %.6s%s\n", id, port_disc_check_id(id, title, msg, sizeof(msg)) ? " (the USA version)" : "");
+        if (msg[0] != '\0') {
+            printf("[disc] %s\n", msg);
+        }
+        switch (port_disc_verify_run(image, &v)) {
+        case PORT_DISC_VERIFY_MATCH: printf("[disc] verify: MATCH: %s\n", v.msg); return 0;
+        case PORT_DISC_VERIFY_DIFFERS: printf("[disc] verify: DIFFERS: %s\n", v.msg); return 3;
+        default: fprintf(stderr, "[disc] verify: ERROR: %s\n", v.msg); return 1;
+        }
+    }
+    /* the tables and the text bank of the image's main.dol (port/docs/dol-data.md) */
+    if (!port_disc_open(image, msg, sizeof(msg))) {
+        fprintf(stderr, "%s\n", msg);
+        return 1;
+    }
+    i = port_moddata_dump_dir(dump);
+    aurora_dvd_close();
+    printf("[mods] wrote %d file(s) to %s\n", i, dump);
+    return i > 0 ? 0 : 1;
+}
+
 int main(int argc, char* argv[])
 {
     AuroraConfig config = { 0 };
     PortRunOptions opt = { 0 };
-    const char* disc = getenv("YUGIOH_DISC");
+    const char* disc_cli = NULL;
+    const char* disc_env = getenv("YUGIOH_DISC");
+    const char* start_mission_env = NULL;
+    const char* start_mission_cli = NULL;
     const char* window_pos = getenv("PORT_WINDOW_POS");
     const char* input_script = NULL;
     const char* audio_wav = NULL;
@@ -158,33 +239,9 @@ int main(int argc, char* argv[])
     if (argc >= 2 && strcmp(argv[1], "--framegen-offline") == 0) {
         return port_framegen_offline_main(argc - 2, argv + 2); /* re-pairs a flight recording, no window, no disc (port/docs/frame-rate.md) */
     }
-    for (i = 1; i + 1 < argc; i++) {
-        if (strcmp(argv[i], "--dump-data") == 0) {
-            const char* image = disc;
-            char msg[1200];
-            int j, n;
-
-            /* the tables and the text bank of the image's main.dol, no window (port/docs/dol-data.md) */
-            for (j = 1; j + 1 < argc; j++) {
-                if (strcmp(argv[j], "--disc") == 0) {
-                    image = argv[j + 1];
-                }
-            }
-            if (image == NULL || !aurora_dvd_open(image)) {
-                fprintf(stderr, "Cannot open the game disc image%s%s. --dump-data needs --disc <GYFEA4 image> (or YUGIOH_DISC): the program "
-                                "has no game data of its own.\n",
-                        image != NULL ? ": " : "", image != NULL ? image : "");
-                return 1;
-            }
-            if (!port_doldata_start_check(msg, sizeof(msg))) {
-                fprintf(stderr, "%s\n", msg);
-                aurora_dvd_close();
-                return 1;
-            }
-            n = port_moddata_dump_dir(argv[i + 1]);
-            aurora_dvd_close();
-            printf("[mods] wrote %d file(s) to %s\n", n, argv[i + 1]);
-            return n > 0 ? 0 : 1;
+    for (i = 1; i < argc; i++) {
+        if ((strcmp(argv[i], "--dump-data") == 0 && i + 1 < argc) || strcmp(argv[i], "--verify-disc") == 0) {
+            return tool_main(argc, argv);
         }
     }
     port_install_crash_handler();
@@ -205,6 +262,7 @@ int main(int argc, char* argv[])
     port_mods_define_settings();
     port_effects_define_settings();
     port_debug_menu_define_settings();
+    port_disc_define_settings();
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {
             port_settings_set_path(argv[i + 1]);
@@ -212,16 +270,14 @@ int main(int argc, char* argv[])
     }
     port_settings_load();
     port_settings_apply_env();
+    printf("[paths] %s: settings %s, per-user folder %s, crash reports %s\n",
+           port_paths_portable() ? "portable (next to the executable)" : "the executable's folder cannot be written: per-user folder",
+           port_settings_path(), port_paths_user_dir(), port_crash_report_dir());
     {
-        const char* start_env = getenv("PORT_START_MISSION"); /* the same as --start-mission */
+        const char* start_env = getenv("PORT_START_MISSION"); /* the same as --start-mission; checked once the disc's tables are read */
 
         if (start_env != NULL && start_env[0] != '\0') {
-            char err[200];
-
-            if (!port_ms_request_text(start_env, err, sizeof(err))) {
-                fprintf(stderr, "PORT_START_MISSION: %s\n", err);
-                return 2;
-            }
+            start_mission_env = start_env;
         }
     }
     {
@@ -265,7 +321,9 @@ int main(int argc, char* argv[])
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--disc") == 0 && i + 1 < argc) {
-            disc = argv[++i];
+            disc_cli = argv[++i];
+        } else if (strcmp(argv[i], "--developer") == 0) {
+            port_developer_set_mode(1);
         } else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
             opt.max_frames = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
@@ -278,6 +336,7 @@ int main(int argc, char* argv[])
             opt.debug_clear = 1;
         } else if (strcmp(argv[i], "--selftest") == 0) {
             opt.selftest = 1;
+            port_developer_set_mode(1); /* the self test checks the Developer tab too (port_selftest_menu.c, port_selftest_startup.c) */
         } else if (strcmp(argv[i], "--input-script") == 0 && i + 1 < argc) {
             input_script = argv[++i];
         } else if (strcmp(argv[i], "--skip-prim-flush") == 0) {
@@ -322,12 +381,7 @@ int main(int argc, char* argv[])
                 return 2;
             }
         } else if (strcmp(argv[i], "--start-mission") == 0 && i + 1 < argc) {
-            char err[200];
-
-            if (!port_ms_request_text(argv[++i], err, sizeof(err))) {
-                fprintf(stderr, "%s\n", err);
-                return 2;
-            }
+            start_mission_cli = argv[++i]; /* checked once the disc's tables are read (the mission counts come from the disc) */
         } else if (strcmp(argv[i], "--no-mods") == 0) {
             set_cli("mods.enabled", "false");
         } else if (strcmp(argv[i], "--no-mouse") == 0) {
@@ -389,7 +443,7 @@ int main(int argc, char* argv[])
     }
     port_audio_configure(mute || opt.selftest, audio_wav);
 
-    config.appName = "Yu-Gi-Oh! The Falsebound Kingdom";
+    config.appName = PORT_APP_NAME; /* names Aurora's per-user folder, which port_paths.c uses too */
     config.logCallback = port_log;
     config.logLevel = LOG_INFO;
     config.mem1Size = MEM1_DEFAULT_SIZE;
@@ -432,54 +486,62 @@ int main(int argc, char* argv[])
     port_menu_init();
     port_flight_init(); /* the flight recorder's GPU task (it records only when dev.flight_enabled is on) */
 
-    port_crash_set_phase("opening the disc image");
-    if (disc == NULL || !aurora_dvd_open(disc)) {
-        char msg[1200];
-
-        snprintf(msg, sizeof(msg), "Cannot open the game disc image%s%s. Pass --disc <GYFEA4 image> or set YUGIOH_DISC.",
-                 disc != NULL ? ": " : "", disc != NULL ? disc : "");
-        fprintf(stderr, "%s\n", msg);
-        if (!port_console_present()) { /* started from Explorer: nobody would see the line above */
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Yu-Gi-Oh! The Falsebound Kingdom", msg, aurora_get_window());
-        }
-        /* the same teardown as a normal exit for what is already running: the flight recorder's collector thread must be
-         * joined before the process exits (port/docs/crash-reports.md, "Exit paths") */
-        port_crash_set_phase("shutting down after the disc image could not be opened");
-        port_flight_shutdown();
-        port_mouse_shutdown();
-        port_menu_shutdown();
-        aurora_shutdown();
-        return 1;
-    }
-    /* The game data: every table, the text bank, the font and the cut-scenes come from the disc's main.dol (the program has none of its
-     * own, port/docs/dol-data.md). A table that fails its check stops here, with the table and the reason. */
-    port_crash_set_phase("reading the game data from the disc's main.dol");
+    /* The disc (port/docs/disc.md): --disc, YUGIOH_DISC, disc.path, then a file dialog. Each image is opened and checked: its header
+     * (GYFEA4) and its game data (every table, the text bank, the font and the cut-scenes come from the disc's main.dol: the program has
+     * none of its own, port/docs/dol-data.md). */
+    port_crash_set_phase("opening the disc image and reading the game data from its main.dol");
     {
-        char msg[1200];
+        const char* no_dialog = getenv("PORT_NO_DIALOG");
+        int scripted = opt.selftest || input_script != NULL || port_autoplay_active() || opt.max_frames > 0 || opt.max_seconds > 0 ||
+                       (no_dialog != NULL && strcmp(no_dialog, "0") != 0);
+        PortDiscStart st = port_disc_startup(disc_cli, disc_env, !scripted, aurora_get_window());
 
-        if (!port_doldata_start_check(msg, sizeof(msg))) {
-            fprintf(stderr, "%s\n", msg);
-            if (!port_console_present()) { /* started from Explorer: nobody would see the line above */
-                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Yu-Gi-Oh! The Falsebound Kingdom", msg, aurora_get_window());
-            }
-            /* the same teardown as for a disc image that does not open */
-            port_crash_set_phase("shutting down after the disc's game data failed its check");
+        if (st != PORT_DISC_START_OK) {
+            /* the same teardown as a normal exit for what is already running: the flight recorder's collector thread must be
+             * joined before the process exits (port/docs/crash-reports.md, "Exit paths") */
+            port_crash_set_phase(st == PORT_DISC_START_CANCELLED ? "shutting down: no disc image was chosen"
+                                                                 : "shutting down after the disc image could not be used");
             aurora_dvd_close();
             port_flight_shutdown();
             port_mouse_shutdown();
             port_menu_shutdown();
             aurora_shutdown();
-            return 1;
+            return st == PORT_DISC_START_CANCELLED ? 0 : 1;
         }
     }
     port_crash_set_phase("running the game: mods, OSInit, game_init, then the frame loop (the game frame says how far it got)");
     port_mods_init(opt.selftest); /* the overlay callbacks, and the mods folder unless this is the self test */
+    /* --start-mission / PORT_START_MISSION: the mission counts are the disc's (R1, port/docs/dol-data.md), so the request is checked only
+     * now that the accepted disc's tables are in the game's tables (port_mods_init -> port_data_tables_init), whichever source named the
+     * disc and after any refused image. The environment's first, then the flag's (the flag wins), as before; the same messages and status 2. */
+    {
+        const char* specs[2] = { start_mission_env, start_mission_cli };
+        int k;
+
+        port_data_tables_init(); /* a no-op after port_mods_init */
+        for (k = 0; k < 2; k++) {
+            char err[200];
+
+            if (specs[k] != NULL && !port_ms_request_text(specs[k], err, sizeof(err))) {
+                fprintf(stderr, "%s%s\n", k == 0 ? "PORT_START_MISSION: " : "", err);
+                port_crash_set_phase("shutting down after a --start-mission request that names no mission");
+                port_mods_shutdown();
+                aurora_dvd_close();
+                port_flight_shutdown();
+                port_mouse_shutdown();
+                port_menu_shutdown();
+                aurora_shutdown();
+                return 2;
+            }
+        }
+    }
     /* On the console the boot ROM has set up the arena before main(); Aurora does it in OSInit. */
     OSInit();
 
     code = port_run_game(&opt);
     port_crash_set_phase("shutting down after the game ended");
     port_flight_shutdown(); /* before the menu and Aurora: waits for the render thread */
+    port_disc_shutdown();   /* a "Verify disc" still running */
     port_mouse_shutdown();
     port_menu_shutdown();
     port_mods_shutdown();

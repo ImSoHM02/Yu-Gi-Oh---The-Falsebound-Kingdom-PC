@@ -22,11 +22,11 @@ patch and no decomp edit.
 | **Enhancements** | frame rate (30, 60, 90, 120, 144, 165, 240, display, unlimited; the game's logic stays at 30 ticks per second and the frames in between are interpolated: `frame-rate.md`), interpolation on or off, a line with the frames per second being shown; battle effects (`effects.mode`: the decompiled effect modules or the stub, `effects.md`); a paragraph about fast forward (its settings are in Controls) | frame rate live |
 | **Cheats** | the master switch "Enable cheats" (this run only, off at every start, nothing on the tab is saved in the settings file); gold (set, add, maximum); monster levels (all owned monsters, the teams' monsters, or one from a list with names, levels and stats); marshal levels (all unlocked, or one); invincible (the player's monsters never lose hit points) and one-hit wins (the first hit defeats an enemy monster) for battles; counters of what they did; the tab says that gold and levels are written into the game and saved with it. Details, the hook and the verification in `cheats.md` | live (the actions run when the button is pressed) |
 | **Mods** | the mods of the mods folder in load order: a checkbox (enable), up and down arrows (order), the number of whole files and records, a count of refused files; the selected mod's `mod.ini` text (name, version, author, description) and its refusals and warnings (a file over its game buffer, a record over its room, a path that leaves the mod's folder); the conflicts between mods; **Open mods folder** (the system's file manager), **Rescan**, **Apply now**, **Reset load order**; a line with what is loaded this run. Order and enabled state are saved at once (`mods.order`, `mods.disabled`); **Apply now** installs them for files the game opens from then on (models and pictures already in memory stay until their scene is loaded again; a restart applies everything). Details in `mods.md` | live (apply now); mods folder read at start |
-| **Developer** | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
-| **Help** | version (`git describe` at build time), the keys, a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`), the settings file path, and the folder crash reports go to (text only, `crash-reports.md`) | |
+| **Developer** (only with `--developer`, 2026-10-29) | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
+| **Help** | version (`git describe` at build time); **Game disc** (2026-10-29, `disc.md`): the disc image in use, where it came from (command line, environment, `disc.path`, picked at this start), whether its `main.dol` is the retail one or edited, **Change disc...** (a file dialog; the pick's header is checked and it is saved as `disc.path` for the next start) and **Verify disc** (the whole image against the retail disc in the background, a progress bar, a warning only); **Files**: portable or per-user, the settings file, the mods folder, the saves (memory card slot A) and the folder crash reports go to (text only, `crash-reports.md`); the keys (the flight recorder key only with `--developer`); a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`) | |
 
 The menu bar has Settings (Graphics, Audio, Controls, Save settings now), Enhancements, Cheats (the master switch and the page), Mods (says how many mods are loaded), Developer
-(overlay, Take screenshot) and Help; each opens or focuses the matching tab of the window. The window can be moved, resized and closed with its
+(overlay, Take screenshot; only with `--developer`) and Help; each opens or focuses the matching tab of the window. The window can be moved, resized and closed with its
 X (the bar stays). A frame-rate overlay (`dev.overlay`) stays up when the menu is closed.
 
 Options that a command-line flag or a `PORT_*` variable forces for the run are **greyed out** with a tooltip that says which one
@@ -96,6 +96,7 @@ the frame generation layer presents the tick several times, and each presented f
 | `input.key.<slot>`, `input.pad.<slot>`, `input.deadzone`, `input.deadzone_c` | `input.md`, "Bindings as settings" | the default layout | `port_input.c` |
 | `mouse.enabled`, `mouse.cursor`, `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.x1`, `mouse.x2`, `mouse.hover_select`, `mouse.edge_pan`, `mouse.edge_pan_speed`, `mouse.wheel_zoom`, `mouse.zoom_step`, `mouse.drag_rotate`, `mouse.rotate_speed`, `mouse.battle_camera` | `mouse.md` | off (experimental), show, a, b, y, x, start, on, on, 1, on, 40, on, 1, on | `port_mouse.cpp` (the Controls tab's "Mouse (experimental)" section; `--mouse` / `PORT_MOUSE=1` and `--no-mouse` / `PORT_MOUSE=0` for `mouse.enabled`) |
 | `card.dir` | memory card folder (below) | empty | `port_card.c` |
+| `disc.path` | the disc image used when neither `--disc` nor `YUGIOH_DISC` names one; written by the start-up dialog and **Change disc...**; read at start (`disc.md`) | empty | `port_disc.c` |
 | `mods.enabled`, `mods.dir`, `mods.order`, `mods.disabled` | the mod loader (`mods.md`); `mods.dir` is read at start | on / empty / empty / empty | `port_mods.c` (the Mods tab) |
 
 A string setting can now hold 1023 characters (it was 255; `mods.order` lists every mod's folder name, and the settings file's line buffer grew with it).
@@ -141,6 +142,13 @@ game. "Reset controls to defaults" asks first.
 
 ## Developer tab
 
+**Only with `--developer`** (release blocker R13, 2026-10-29): without the flag the tab and the menu bar's Developer menu are not
+drawn, `--menu-script tab=developer` only logs "[menu] the Developer tab needs --developer", and the developer hotkeys do nothing
+(the flight recorder's save key; the recorder itself still records when `dev.flight_enabled` is set). Every `dev.*` value in the
+settings file keeps its effect (the overlay, the recorder, the debug-menu boot): only the controls are hidden. The Cheats tab is
+unchanged (off by default), as are the `PORT_*` test hooks, `--autoplay`, the effect gallery and the `--menu-script` ops `shot` and
+`debugmenu=`. `--selftest` turns developer mode on, and `menu_checks.py shots` passes `--developer`.
+
 * **Frame statistics**: the menu times each presented frame (`port_menu_frame_begin` / `_end`; at 30 Hz that is one per game tick, above 30 one per
   presented frame): frames per second over the
   last 30 frames, the period between frame starts (it includes the pacing sleep: about 33 ms paced, much less unpaced), the frame's
@@ -183,6 +191,7 @@ silently fell back to the default location (found by running it), so it is not u
 | `panel=0\|1` | hide or show the settings window (the bar stays) |
 | `key=<SDL key name>[:up\|:down]` | a synthetic key press, released two frames later (or only one of the two); with the menu open and `NavEnableKeyboard` the arrows and Enter drive the widgets |
 | `capture=<slot>:kb\|pad` | start a rebind (`a`, `start`, `dpad_up`, `lstick_left`, ... or `menu` for the menu key); the next key (or gamepad input) completes it |
+| `disc=change\|verify` | the Help tab's **Change disc...** and **Verify disc** (the dialog's answer comes from `PORT_DISC_DIALOG`, `disc.md`) |
 | `cancel`, `toast=<text>`, `shot` | cancel a rebind, show a toast, take a screenshot as the menu item does |
 | `vpad=attach\|detach\|down:<button>\|up:<button>` | a virtual SDL gamepad (SDL button names such as `back`, `a`, `dpdown`) |
 | `cheat=<op>` | the Cheats tab without the mouse: `on`, `off`, `invincible:0\|1`, `onehit:0\|1`, `gold_set:N`, `gold_add:N`, `monsters:all\|teams:LEVEL`, `monster:ID:LEVEL`, `marshals:all:LEVEL`, `marshal:SLOT:LEVEL` (the same ops are `--autoplay`'s `CHEAT <op>` line; `cheats.md`) |
@@ -232,6 +241,8 @@ from the person using the machine, so widgets are driven with the keyboard navig
 * High-DPI displays (the layout follows the window height in SDL window units); fonts other than Segoe UI and platforms other than
   Windows (the screenshot item needs Windows; the rest is cross-platform code that was only built here).
 * Fullscreen on the primary monitor (only the second monitor was used).
+* The Help tab's **Change disc...** with a real file dialog (every run answered it through `PORT_DISC_DIALOG`; owner check C10 in
+  `release-checklist.md`).
 * MSAA 2x had no effect I could tell from the title's own run-to-run animation noise (about 20,000 pixels differ between two
   identical runs; 4x changed 44,000 and 8x 49,000, at the edges), VSync's effect on tearing, and the internal resolution in every
   scene (the title, at 4:3 and at 16:9, was compared; 3x and 4x also differ from native, as they should).

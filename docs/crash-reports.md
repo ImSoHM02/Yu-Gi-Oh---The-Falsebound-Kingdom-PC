@@ -9,7 +9,7 @@ nothing: stderr went nowhere. Now the report goes to **a file** and to stderr.
 | Case | Folder |
 |---|---|
 | normal | `crash/` next to `yugioh_fk.exe` (made when the report is written); file name `crash-<yyyymmdd>-<hhmmss>.txt` |
-| the exe's folder cannot be written (a read-only install) | `%LOCALAPPDATA%\yugioh_fk\crash\` |
+| the exe's folder cannot be written (a read-only install) | `crash\` in the per-user folder, `%APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\crash\` (since 2026-10-29: the folder of the memory card and, in that case, of the settings and mods, `disc.md` "Where the port's own files go"; before, `%LOCALAPPDATA%\yugioh_fk\crash\`) |
 | `PORT_CRASH_DIR=<folder>` | exactly that folder, nothing else tried (developer and test use) |
 
 The choice is made at start-up (a probe file that deletes itself in the exe's folder); if the first folder still fails when the crash comes,
@@ -81,6 +81,20 @@ Since 2026-10-29 a second return of the same kind follows right after the disc o
 `dol-data.md`). When a table of the disc's `main.dol` fails its check, or its cut-scenes cannot be read, the port prints the message that
 names the table and the reason, shows it in the same message box when stderr goes nowhere, closes the disc, shuts down the flight recorder,
 the mouse, the menu and Aurora, and returns 1 (phase "shutting down after the disc's game data failed its check"). No crash report.
+
+Since 2026-10-29 (release blockers R2, R3, `disc.md`) both checks, and the header check (`GYFEA4`), are one step (`port_disc_startup`,
+phase "opening the disc image and reading the game data from its main.dol"), and the step has three ways out, each with the same teardown
+(the disc closed, the flight recorder, the mouse, the menu and Aurora shut down), and no crash report:
+
+| Case | Status | Message |
+|---|---|---|
+| `--disc` or `YUGIOH_DISC` names an image that does not open, is not GYFEA4 or fails the game data checks | 1 | stderr, and a message box when stderr goes nowhere (as before) |
+| a scripted run (`--selftest`, `--frames`, `--seconds`, `--input-script`, `--autoplay`, `PORT_NO_DIALOG=1`) with no image or a bad `disc.path` | 1 | the same |
+| the player cancels the file dialog (no image, or after a refused pick) | 0 | `[disc] no disc image chosen: the game ends` |
+
+A refused `disc.path` or dialog pick is not a way out: its reason is shown (a box, or stderr only with `PORT_DISC_DIALOG` or
+`PORT_NO_MESSAGE_BOX=1`) and the dialog opens again. Phases: "shutting down after the disc image could not be used", "shutting down: no
+disc image was chosen".
 
 ## Vulkan start-up crash (2026-10-21, environmental)
 

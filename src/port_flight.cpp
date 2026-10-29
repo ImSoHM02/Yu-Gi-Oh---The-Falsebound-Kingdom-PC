@@ -47,6 +47,7 @@
 #include <aurora/gfx.hpp>
 #include <imgui.h>
 
+#include "port_debug.h"
 #include "port_flight_internal.hpp"
 #include "port_menu.h"
 #include "port_settings.h"
@@ -1115,6 +1116,9 @@ extern "C" void port_flight_handle_event(const struct AuroraEvent* event)
     refresh_cfg();
     if (g_cfg.scancode == 0 || (int)event->sdl.key.scancode != g_cfg.scancode) {
         return;
+    }
+    if (!port_developer_mode()) {
+        return; /* a developer hotkey: only with --developer (release blocker R13); the recorder itself follows dev.flight_enabled */
     }
     if (port_menu_capturing()) {
         return; /* a rebind is waiting for this key */

@@ -246,10 +246,34 @@ endif ()
 # ---------------------------------------------------------------------------
 # Port-side glue and tests
 # ---------------------------------------------------------------------------
-add_library(port_glue STATIC src/compat.c src/hsd_glue.c src/gx_chan.c src/port_settings.c src/port_card.c src/port_debug.c src/port_display.c src/port_display_gx.c src/port_gx_copy.c)
+add_library(port_glue STATIC src/compat.c src/hsd_glue.c src/gx_chan.c src/port_settings.c src/port_paths.c src/port_card.c src/port_debug.c src/port_display.c src/port_display_gx.c src/port_gx_copy.c
+                             src/port_disc.c)
 target_link_libraries(port_glue PUBLIC decomp_env port_dat)
 if (AURORA_LIBS)
   target_link_libraries(port_glue PUBLIC ${AURORA_LIBS})
+endif ()
+# port_disc.c reads the disc header and hashes the whole disc through nod, the disc reader Aurora's DVD layer is built on
+# (release blockers R2 and R3, port/docs/release-checklist.md).
+# Aurora finds nod in its own directory scope (imported targets are not global), so the port looks the package up again.
+if (AURORA_LIBS AND PORT_AURORA_DVD AND NOT TARGET nod::nod)
+  include(FetchContent)
+  FetchContent_GetProperties(nod_prebuilt)
+  if (nod_prebuilt_POPULATED)
+    set(_port_saved_bsl "${BUILD_SHARED_LIBS}")
+    if (AURORA_NOD_LINKAGE STREQUAL "static")
+      set(BUILD_SHARED_LIBS OFF)
+    else ()
+      set(BUILD_SHARED_LIBS ON)
+    endif ()
+    find_package(nod CONFIG PATHS "${nod_prebuilt_SOURCE_DIR}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+    set(BUILD_SHARED_LIBS "${_port_saved_bsl}")
+  endif ()
+endif ()
+if (TARGET nod::nod)
+  target_link_libraries(port_glue PRIVATE nod::nod)
+  target_compile_definitions(port_glue PRIVATE PORT_HAVE_NOD=1)
+else ()
+  message(WARNING "nod not found: the disc header check and Verify disc are left out of this build")
 endif ()
 
 # SDK symbols that Aurora declares but does not define (OS threads and interrupts, reporting, VI
@@ -299,7 +323,7 @@ endif ()
 
 add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_ik.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/port_selftest_div.c src/port_selftest_battle_bits.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_framegen_inst.c src/port_framegen_offline.c src/port_fifo_tap.cpp src/port_shadow_gx.c src/port_selftest_framegen.c
                             src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_toml.c src/port_mods_validate.c src/port_events.c src/port_dol_data.c src/port_selftest_doldata.c src/port_data_tables.c src/text_host.c src/port_mods_data.c src/port_monsters.c src/port_fx_skin.c src/port_selftest_monsters.c src/port_selftest_fxskin.c src/port_selftest_moddata.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
-                            src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_gxcopy.c
+                            src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_startup.c src/port_selftest_gxcopy.c
                             src/port_fastfwd.c src/port_cheats.c src/port_cheats_world.c src/port_selftest_fastfwd.c src/port_selftest_cheats.c
                             src/port_selftest_cheats2.c src/port_debug_menu.c
                             src/port_mission_select.c src/port_selftest_missionsel.c)

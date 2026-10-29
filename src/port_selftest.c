@@ -234,6 +234,7 @@ int port_selftest(void)
     failures += port_selftest_framegen(); /* port_selftest_framegen.c */
     failures += port_selftest_flight(); /* port_selftest_flight.c */
     failures += port_selftest_crash();  /* port_selftest_crash.c */
+    failures += port_selftest_startup(); /* port_selftest_startup.c */
     failures += port_selftest_gxcopy(); /* port_selftest_gxcopy.c */
     failures += port_selftest_input(); /* port_selftest_input.c */
     failures += port_selftest_mouse(); /* port_selftest_mouse.c */
