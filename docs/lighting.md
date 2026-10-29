@@ -255,9 +255,80 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 | Story map ground | `fbkj_report/pc_story.png` (frames 8300 to 9100) | not available | grass ground, castle, road, lit; lights and fog come from the converted stage table |
 | First battle (forest clearing) | `fbkj_report/pc_story.png` (frames 9400 to 11000) | not available | arena, monsters, shadows, HUD |
 
+## Mission 1 against the console (2026-10-30, lane CONSOLE34; release checklist D3, D4)
+
+**How.** The same pad on both sides, frame by frame, from power-on: GLITCH2's `slowfight` tape ([glitchbot.md](glitchbot.md)), which
+stays in step with the console through NEW GAME, the hub, START, the map entry, an order and mission 1's first battle (the same
+`HSD_Rand` state on every frame up to 11,128, the frame before the battle). PC: `build/cw/worker_tools/console34/pcshots.py` replays the
+tape on the review build (`<scratch>/review4`) at `--window 640x480 --aspect 4:3`, MSAA off, `graphics.fps=30`, and takes autoplay `SHOT`s
+every 4 frames of the map (8392-11128) and every 2 of the battle (11129-12400). Console: `gb_dolphin.py --dump 1 --dump-range
+8300-12400` (Dolphin's raw 640x480 frame dumps; dump N is game frame N, 0.04 mean difference on a still frame). Moments are paired by
+state: a fade, a camera move or a menu opening, never a still picture (a still scene matches any offset). Sheets (game content, not in
+the repository): `<scratch>/review/files/console34/sheet_d3.png` (map) and `sheet_d4.png` (battle), numbered crops beside them; all frames
+in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
+
+| Moment (PC frame / console dump) | Mean abs diff (0-255) | Result |
+|---|---|---|
+| Map entry, loading mascot (8400 / 8400) | 0.04 | the same |
+| Briefing dialogue over the map (8600) | 3.9 | the same after fix 1; the console's map fades in 62 frames later (below) |
+| Map idle with its HUD: minimap, TIME LIMIT gauge, COMMAND / ICON MODE / CURSOR / CAMERA plates (9700 / 9700) | 4.2 | the same after fix 1; ruled lines see difference 3 |
+| The base panel (JAKHUD, team slots, TEAM and COMMENT, cursor frame) (10000 / 10000) | 4.6 | the same after fixes 1 and 2; its ruled lines and cursor frame see difference 3 |
+| The march, castle in view (10500 / 10500) | 7.6 | the 3D view is 10 px to the side: difference 4 |
+| Contact dialogue (10900 / 10907) | 2.6 | the same |
+| First battle: arena before the first command (11165 / 11193) | 5.6 | the same arena, lighting, fog, monsters and HUD; shadow streaks: difference 5 |
+| Command menu (11201 / 11249) | 5.4 | the same menu and status plates |
+| Attack and the hit's fire effect (11301 / 11344, 11381 / 11420) | 5.4, 6.7 | the same effect; animation phase and the battle's own rolls differ (the console's battle starts 28 frames later) |
+
+**Differences and their causes.**
+
+1. **PC bug, fixed: the window palette was byte-swapped** (every window, dialogue box, button plate and the minimap frame opaque pink on
+   the PC, translucent lavender on the console; crops `01`-`03`). `ui_frame_set_palette` and `ui_font_set_palette` store RGB5A3 entries into
+   the TPL's palette data with halfword stores; on the PC that data stays in the disc's big-endian order (user decision 2026-10-07), so
+   `0x386C` (purple, alpha 3/7) landed as `0x6C38` (pink, alpha 6/7). Fix: `src/game/ui.c` under `TARGET_PC` stores and reads the
+   entries as big-endian halfwords (`PAL_ENTRY`, the console expansion is the plain store; a guarded decomp edit, reported). The four
+   `get` functions are converted too, so `unit_8009C110.c`'s save-and-restore of the entries still round-trips. Pixel check: the CAMERA
+   plate (300,440) went from (194,60,128) to (131,110,132) against the console's (129,108,132).
+2. **PC bug, fixed: the full-width HUD labels were missing** (TEAM and COMMENT on the base panel; crops `04`, `05`). The decomp's sources are
+   UTF-8 and the console build passes them to the compiler as Shift-JIS (`sjiswrap`); the PC compiler kept the UTF-8 bytes, which the game's
+   Shift-JIS text code cannot draw. `port/tools/gen_pc_sources.py` now writes every non-ASCII character inside a string literal of a
+   generated unit as its Shift-JIS bytes (`\x82\x73...`). `map.c` has all 20 such literals of the PC-built game code (TEAM, COMMENT, ITEM,
+   ABILITY, BATTLEARTS, BATTLE-P, LIFE-P, ACTION-P, PROPERTY, ON SALE, CLOSED, the gold suffix `Ｇ`, `／`); `card_tables.c` has two more but
+   is not built for the PC (R1).
+3. **Aurora bug, not fixed: textured GX lines** (the panels' ruled double lines faint and dotted, the selection frame thin and hatched,
+   the TEAM COMMAND highlight; crops `06`, `07`). The game draws them as 2-pixel GX lines whose texture crosses the line's width through
+   the line texture offset (`docs/game-engine.md` 2.4). Aurora's line expansion (`lib/gx/shader.cpp`) adds the offset to t instead of s,
+   and expands perpendicular to the line with the offset on the left of its direction, where GX (and Dolphin) expand along x or y only
+   (wide lines up and down, tall lines left and right) and offset the lower or right side. Checked by an experiment in the review build's
+   Aurora copy (`console34/aurora_lines_exp.py`: offset on s, axis-aligned, lower/right side): the ruled lines and the cursor frame became
+   the console's pixel for pixel (frame 10000 rows 96-99 identical to a few units; mean difference 4.64 to 3.94), then the file was
+   restored. Aurora is pinned without patches (R8), so the fix is the owner's call: an upstream report, or a patch step in the pin.
+4. **Aurora difference, not fixed: the stick clamp** (the march's 3D view 10 px off; crop `09`). Aurora's `PADClamp`
+   (`lib/dolphin/pad/pad.cpp` `ClampStick`) rescales the stick by `max / (127 - min)` before the SDK's octagon clamp; the SDK's (and
+   the decomp's `PadClamp.c`) does not. For the same raw input the clamped value differs by one on some diagonals (`LX=127 LY=83`: PC 49,28,
+   console 48,28; four of the tape's 15 stick frames differ). The map pointer moves `0.3 * stick` a frame and the camera scrolls by the
+   pointer's overshoot at the screen edge, so the camera came to rest 7.7 world units (835.48 against 843.18) to the side; logged on both
+   sides (`console34/gb_dolphin_cam.py`, `_ptr.py`, `_stk.py` against a temporary autoplay print). For a real pad the rescale may be
+   intended (modern sticks reach 127, a GameCube stick about 100); for tapes and TAS work the PC's stick is not the console's. Buttons
+   and straight pushes are exact.
+5. **PC difference, open: long shadow streaks in the battle** (crop `08`). At the same moment (PC 11165-11193, console +28) the PC
+   draws three thin parallel shadow lines and a wedge from the marshal to the right edge of the screen; the console draws only the body
+   shadows. This is the "long wedge" of "Not verified" below (2026-10-14), now confirmed with the same pose on both. The shadow pass
+   (`PORT_TRACE_GX3D`, frame 11180) fills the 512x512 map white with a quad under the full scissor, draws the casters under the scissor
+   `2 2 508 508` and copies with clear; the streaks run to the screen edge as an edge-clamped texture does, so the suspect is the map's
+   border holding caster pixels (the inner scissor not applied on the PC, or the receivers' texture coordinates). Next: dump the shadow
+   copy on both (Dolphin `DumpEFBTarget`; the PC's resolved texture) at that frame.
+6. **The console's own behaviour: disc time at the map entry** (crop `10`). The loading mascot stays until frame 8480 on the console
+   (8420 on the PC) and the map fades in 62 frames later (8520 against 8460), while the script, the RNG and the presses stay on the same
+   frames. The battle's start is 28 frames later on the console (GLITCH2), and its command menu opens later still (PC 11201 matches dump
+   11249), so the battle's rolls and animation phases differ from there.
+7. **Noise:** texture filtering of the portraits (single pixels), the terrain's grain, the monsters' animation phase.
+
+The same tape and fixes were not run at other window sizes or with `display.aspect = wide` against the console (the console has only
+4:3).
+
 ## Not verified
 
-* The Team Make Up previews, the story map's 3D and the first battle were not compared with Dolphin (no input source for
+* (2026-10-30: the story map and the first battle are compared now, "Mission 1 against the console" above; the Team Make Up previews are still not.) The Team Make Up previews, the story map's 3D and the first battle were not compared with Dolphin (no input source for
   Dolphin, see above); they use the same material, channel and light code as the title and the battle demo, which do match.
 * (2026-10-29: the effect modules all run their C now, so the item below is of its date. Arena 6 by night, the castle rooftop, was
   compared with Dolphin on 2026-10-29 and matches: `release-checklist.md` D2.)

@@ -300,6 +300,44 @@ UNITS = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Shift-JIS string literals. The decomp's sources are UTF-8 and the console build hands them to the compiler as Shift-JIS
+# (sjiswrap), which is what the game's text code reads (map.c's full-width HUD labels: TEAM, COMMENT, ITEM, ABILITY, the
+# gold suffix and others). The PC compiler keeps the UTF-8 bytes, so those labels drew nothing. Every non-ASCII character
+# inside a string or character literal of a generated unit becomes its Shift-JIS bytes as hex escapes (the console build's
+# bytes); comments are left alone. An escape followed by a hex digit is closed with `" "` so the digit stays a character.
+# (CONSOLE34, 2026-10-30; map.c has all 20 such literals of the PC-compiled game code.)
+# ---------------------------------------------------------------------------
+_LEX = re.compile(r"""/\*.*?\*/|//[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""", re.S)
+_HEX = set("0123456789abcdefABCDEF")
+
+
+def _sjis_literal(lit: str) -> str:
+    out = []
+    after_escape = False
+    for ch in lit:
+        if ord(ch) > 127:
+            out.append("".join("\\x%02X" % b for b in ch.encode("cp932")))
+            after_escape = True
+            continue
+        if after_escape and ch in _HEX:
+            if lit[0] != '"':
+                raise SystemExit(f"character literal {lit!r}: a hex digit after a Shift-JIS character")
+            out.append('" "')
+        after_escape = False
+        out.append(ch)
+    return "".join(out)
+
+
+def sjis_literals(text: str) -> str:
+    def one(m):
+        tok = m.group(0)
+        if tok[0] == "/" or tok.isascii():
+            return tok
+        return _sjis_literal(tok)
+    return _LEX.sub(one, text)
+
+
 def generate(out_dir: Path) -> list:
     written = []
     for rel, rules in UNITS.items():
@@ -309,6 +347,7 @@ def generate(out_dir: Path) -> list:
             if n != rule.count:
                 raise SystemExit(f"{rel}: rule {i} ({rule.pattern.pattern[:50]!r}) found {n} anchor(s), expected {rule.count}")
             text = new
+        text = sjis_literals(text)
         dst = out_dir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         # Keep file/line context for diagnostics.
