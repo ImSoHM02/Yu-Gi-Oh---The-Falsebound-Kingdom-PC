@@ -28,16 +28,70 @@ sys.path.insert(0, os.path.join(gb.HERE, '..'))
 import story_play as sp  # noqa: E402
 
 
+def drive_slow(g, frames, margin=400, title_margin=150):
+    """NEW GAME with a margin of `margin` idle frames after every screen is up, so that the same tape still works where loads take
+    longer (the console): movie skipped, NEW GAME, Yugi, the first story segment (A every 30 frames), the world map menu, START, the
+    map intro (A every 40 frames), then idle."""
+    def title_state(s):
+        return int(s.get('title', '-1').split(',')[0])
+    # START skips the opening movie from its frame 240; the console starts the movie about 60 frames later, so the skip waits to 600
+    g.wait_until(lambda s: s.f >= 600, what='frame 600')
+    g.press('START')
+    g.wait_until(lambda s: s.scene == 8 and title_state(s) == 3, what='PUSH START after the movie')
+    g.wait(title_margin)
+    for _ in range(3):                         # PUSH START, NEW GAME, STORY (each screen up, then the margin)
+        before = title_state(g.state)
+        g.press('START' if _ == 0 else 'A')
+        g.wait_until(lambda s: title_state(s) != before, max_frames=3000, what='the next title screen')
+        g.wait(title_margin)
+    g.wait_until(lambda s: title_state(s) == 14, what='the hero select')
+    g.wait(title_margin)
+    g.press('A')                               # Yugi
+    g.press_until(lambda s: s.scene == 1, 'A', every=30, what='the Team Make Up menu')
+    g.wait(margin)
+    g.press_until(lambda s: s.scene == 5 and s.get('hub', '').startswith('0,'), 'B', every=60, what='the world map menu')
+    g.wait(margin + 200)
+    g.press('START')
+    g.wait_until(lambda s: s.scene == 6, what='the map scene')
+    g.wait(margin)
+    g.press_until(lambda s: s.map_mode == 0 and s.map_phase == 0 and s.get('hover', '0.0.0') != '0.0.0', 'A', every=40, what='the free cursor')
+    g.hold('', max(0, frames - g.state.f))
+
+
 def drive(g, driver, frames):
+    if driver == 'slow':
+        drive_slow(g, frames)
+        return
     if driver == 'title':
         g.hold('', frames)
         return
     if driver == 'newgame':
-        sp.SKIP_MOVIE = g.movie_on      # with the opening movie: START at its frame 240 skips it, then PUSH START
+        if g.movie_on:
+            # with the opening movie: START skips it at frame 600 (the console starts the movie about 60 frames later than the PC and
+            # ignores START before the movie's frame 240, so the PC's earliest skip at 420 would be lost there), then PUSH START
+            g.wait_until(lambda s: s.f >= 600, what='frame 600')
+            g.press('START', after=120)
+        sp.SKIP_MOVIE = False
         sp.boot_to_hub(g)
         sp.story_to_team_menu(g)
     elif driver.startswith('mission:'):
         g.press_until(lambda s: s.scene == 1, 'A', every=30, what='the Team Make Up menu after --start-mission')
+    elif driver == 'load':
+        # LOAD GAME of the card's save (story_run.py's load_from_title), then START at the world map menu
+        g.wait_until(lambda s: s.f >= 400, what='the title')
+        g.press('START', after=76)
+        g.press('DOWN', after=30)
+        g.press('A', after=120)
+        g.press('A', after=200)
+        g.press_until(lambda s: s.scene == 5 and s.get('hub', '').startswith('0,'), 'A', every=60, what='the world map menu')
+        g.wait(200)
+        g.press_until(lambda s: s.scene == 6, 'START', every=60, what='the map scene')
+        sp.map_intro(g)
+        try:
+            sp.march_and_fight(g, lambda s: s.f >= frames, max_frames=frames)
+        except (TimeoutError, RuntimeError) as e:
+            print('driver stopped: %s' % e)
+        return
     else:
         raise SystemExit('unknown driver %s' % driver)
     sp.team_menu_to_map(g)
@@ -56,13 +110,13 @@ def cmd_record(a):
         args = ['--start-mission', a.driver.split(':', 1)[1]]
     name = a.name or 'rec_' + os.path.splitext(os.path.basename(a.out))[0]
     t0 = time.time()
-    g = gb.start(name, args, movie='' if a.movie else 'none')
+    g = gb.start(name, args, movie='' if a.movie else 'none', card_from=a.card)
     g.movie_on = a.movie
     try:
         drive(g, a.driver, a.frames)
     finally:
         g.quit()
-    meta = {'rec_name': name, 'args': args, 'movie': 'on' if a.movie else 'none', 'driver': a.driver, 'card': None,
+    meta = {'rec_name': name, 'args': args, 'movie': 'on' if a.movie else 'none', 'driver': a.driver, 'card': a.card,
             'note': 'recorded %s by glitchbot.py record' % time.strftime('%Y-%m-%d %H:%M')}
     gb.save_replay(a.out, g.tape, meta)
     gb.save_trace(os.path.splitext(a.out)[0] + '.trace', g.trace)
@@ -144,9 +198,12 @@ def cmd_console(a):
     sys.path.insert(0, os.path.join(gb.ROOT, 'tools'))
     pc = [(r['f'], int(r['rng'], 16), r['ret'], r['scene']) for r in gb.load_trace(a.pc)]
     con = []
+    con_scene = []   # (frame, scene, title state)
     for l in open(a.console):
-        f, st, ret = l.split()
-        con.append((int(f), int(st, 16), int(ret)))
+        p = l.split()
+        con.append((int(p[0]), int(p[1], 16), int(p[2])))
+        if len(p) > 4:
+            con_scene.append((int(p[0]), int(p[3]), int(p[4])))
     cmap = {f: (st, ret) for f, st, ret in con}
     same = 0
     first = None
@@ -165,6 +222,33 @@ def cmd_console(a):
     ep = draw_events([(f, st, ret) for f, st, ret, sc in pc if f <= lim])
     ec = draw_events([x for x in con if x[0] <= lim])
     scene = {f: sc for f, st, ret, sc in pc}
+    # scene and title-state changes on both (the PC's title state from the recording's log)
+    pcs = []
+    meta_log = os.path.join(os.path.dirname(a.pc), '..', 'runs', 'rec_' + os.path.splitext(os.path.basename(a.pc))[0], 'log.txt')
+    if os.path.exists(meta_log):
+        for l in open(meta_log, encoding='utf-8', errors='replace'):
+            if l.startswith('@S '):
+                kv = dict(t.split('=', 1) for t in l.split()[1:] if '=' in t)
+                pcs.append((int(kv['f']), int(kv['scene']), int(kv.get('title', '-1').split(',')[0])))
+    if pcs and con_scene:
+        def changes(rows):
+            out, last = [], None
+            for f, sc, ts in rows:
+                if f > lim:
+                    break
+                if sc != 8:
+                    ts = -1      # the title state is only meaningful in the title scene
+                if (sc, ts) != last:
+                    out.append((f, sc, ts))
+                    last = (sc, ts)
+            return out
+        cp, cc = changes(pcs), changes(con_scene)
+        print('scene/title-state changes (frame scene.titlestate): PC %d, console %d' % (len(cp), len(cc)))
+        for k in range(min(a.show, max(len(cp), len(cc)))):
+            x = cp[k] if k < len(cp) else None
+            y = cc[k] if k < len(cc) else None
+            print('  PC %-16s console %-16s %s' % ('%d %d.%d' % x if x else '-', '%d %d.%d' % y if y else '-',
+                                                  'lag %+d' % (y[0] - x[0]) if x and y and x[1:] == y[1:] else ''))
     print('draw events: PC %d, console %d' % (len(ep), len(ec)))
     i = j = 0
     shown = 0
@@ -186,6 +270,7 @@ def main():
     p.add_argument('--name')
     p.add_argument('--frames', type=int, default=20000)
     p.add_argument('--movie', action='store_true', help='play the opening movie (needed to compare with the console)')
+    p.add_argument('--card', help='a card folder copied into the run (driver load: the save to load)')
     p = sub.add_parser('replay')
     p.add_argument('replay')
     p.add_argument('--runs', type=int, default=2)

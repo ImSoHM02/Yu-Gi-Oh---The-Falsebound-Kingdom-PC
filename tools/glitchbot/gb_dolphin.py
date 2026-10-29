@@ -40,6 +40,8 @@ LOG_CAVE = 0x80002A00
 PAD_CAVE = 0x80002B00
 FMT = 0x80002E00
 COUNTER = 0x80002E80
+PADV = 0x80002E84            # the pad value the cave wrote last (logged with the RNG line)
+PADN = 0x80002E88            # how many times the pad cave ran
 TABLE = 0x80001800          # up to PAD_CAVE's region start below LOG_CAVE: 0x1200 bytes, 288 entries of 16 bytes
 TABLE_END = 0x80002A00
 HOOK_FRAME = 0x8009D9A4      # dbg_nop3: blr
@@ -67,6 +69,19 @@ LOG_ASM = r'''
     lis r5, 0x8028
     lwz r5, 0x4700(r5)
     mr r6, r31
+    lis r12, 0x8000
+    lwz r9, 0x%(padv)04X(r12)
+    lis r12, 0x801C
+    lbz r8, -0x42D7(r12)
+    slwi r8, r8, 24
+    lis r12, 0x801D
+    lbz r10, 0x10B1(r12)
+    slwi r10, r10, 16
+    or r8, r8, r10
+    lis r12, 0x8019
+    lbz r10, 0x5F87(r12)
+    slwi r10, r10, 8
+    or r8, r8, r10
     lis r3, 0x8000
     ori r3, r3, 0x%(fmt)04X
     crclr 6
@@ -120,6 +135,11 @@ next:
     addi r6, r6, 16
     b loop
 apply:
+    lis r12, 0x8000
+    stw r9, 0x%(padv)04X(r12)
+    lwz r10, 0x%(padn)04X(r12)
+    addi r10, r10, 1
+    stw r10, 0x%(padn)04X(r12)
     srwi r10, r9, 16
     sth r10, 0(r31)
     srwi r10, r9, 8
@@ -219,6 +239,7 @@ def main():
     ap.add_argument('--seconds', type=int, default=300)
     ap.add_argument('--frames', type=int, help='only the first F frames of the replay')
     ap.add_argument('--speed', default='0', help='Dolphin EmulationSpeed (0 = unthrottled, 1 = real time)')
+    ap.add_argument('--dump', type=int, default=0, help='keep every N-th Dolphin frame dump (in-app frame dumps, PNG) in the out folder')
     a = ap.parse_args()
     meta, tape = gb.load_replay(a.replay)
     if meta.get('movie') != 'on':
@@ -239,20 +260,29 @@ def main():
     p = os.path.join(tpl, 'Config', 'Dolphin.ini')
     s = open(p, newline='').read()
     s = re.sub(r'EmulationSpeed = [0-9.]+', 'EmulationSpeed = %s' % a.speed, s)
+    if a.dump:
+        s += '\n[Movie]\nDumpFrames = True\nDumpFramesSilent = True\n'
     open(p, 'w', newline='').write(s)
+    if a.dump:
+        p = os.path.join(tpl, 'Config', 'GFX.ini')
+        g = open(p, newline='').read()
+        g = re.sub(r'\[Settings\]\r?\n', '[Settings]\nDumpFramesAsImages = True\nFrameDumpsResolutionType = 2\n', g, count=1)
+        open(p, 'w', newline='').write(g)
     open(os.path.join(tpl, 'Config', 'Logger.ini'), 'w', newline='\n').write(
         '[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\n[Options]\nVerbosity = 4\nWriteToFile = True\nWriteToConsole = False\nWriteToWindow = False\n')
     os.makedirs(os.path.join(tpl, 'Maps'), exist_ok=True)
     open(os.path.join(tpl, 'Maps', 'GYFEA4.map'), 'w', newline='\n').write(
         '.text section layout\n  %08x %06x %08x 0 OSReport\n' % (OSREPORT, 0x80, OSREPORT))
     patches = []
-    words = assemble(LOG_ASM % {'retrace': VIGETRETRACE, 'counter': COUNTER & 0xFFFF, 'fmt': FMT & 0xFFFF, 'osreport': OSREPORT})
+    words = assemble(LOG_ASM % {'retrace': VIGETRETRACE, 'counter': COUNTER & 0xFFFF, 'fmt': FMT & 0xFFFF, 'osreport': OSREPORT,
+                            'padv': PADV & 0xFFFF, 'padn': PADN & 0xFFFF})
     patches += [(LOG_CAVE + 4 * n, w) for n, w in enumerate(words)]
-    pw = assemble(PAD_ASM % {'padread': PADREAD, 'counter': COUNTER & 0xFFFF, 'table_hi': TABLE >> 16, 'table_lo': TABLE & 0xFFFF})
+    pw = assemble(PAD_ASM % {'padread': PADREAD, 'counter': COUNTER & 0xFFFF, 'table_hi': TABLE >> 16, 'table_lo': TABLE & 0xFFFF,
+                       'padv': PADV & 0xFFFF, 'padn': PADN & 0xFFFF})
     if PAD_CAVE + 4 * len(pw) > FMT:
         raise SystemExit('pad cave too long')
     patches += [(PAD_CAVE + 4 * n, w) for n, w in enumerate(pw)]
-    fmt = b'RNG %08x %08x %u %u\n\0'
+    fmt = b'RNG %08x %08x %u %u %08x %08x\n\0'
     fmt += b'\0' * (-len(fmt) % 4)
     patches += [(FMT + n, struct.unpack('>I', fmt[n:n + 4])[0]) for n in range(0, len(fmt), 4)]
     for n, (st, en, v, per, hold) in enumerate(ents):
@@ -272,17 +302,39 @@ def main():
     cmd = ['powershell.exe', '-NoProfile', '-File', os.path.join(tplroot, 'launch.ps1'), '-Scratch', scratch, '-Iso', gb.default_iso(),
            '-Seconds', str(a.seconds), '-Log', log]
     t0 = time.time()
-    subprocess.call(cmd)
+    proc = subprocess.Popen(cmd)
+    frames_dir = os.path.join(scratch, 'Dump', 'Frames')
+
+    def sweep(final):
+        fs = sorted(glob.glob(os.path.join(frames_dir, 'framedump_*.png')))
+        for f in (fs if final else fs[:-2]):
+            n = int(re.search(r'framedump_(\d+)', f).group(1))
+            try:
+                if a.dump and n % a.dump == 0:
+                    shutil.move(f, os.path.join(out, 'd%06d.png' % n))
+                else:
+                    os.remove(f)
+            except OSError:
+                pass
+    while proc.poll() is None:
+        time.sleep(0.5)
+        if a.dump:
+            sweep(False)
+    if a.dump:
+        sweep(True)
     for lp in glob.glob(os.path.join(scratch, 'Logs', '*.log')):
         shutil.copy(lp, out)
     rows = []
     for l in open(os.path.join(out, 'dolphin.log'), errors='replace'):
-        m = re.search(r'RNG ([0-9a-f]{8}) ([0-9a-f]{8}) (\d+) (\d+)', l)
+        m = re.search(r'RNG ([0-9a-f]{8}) ([0-9a-f]{8}) (\d+) (\d+) ([0-9a-f]{8}) ([0-9a-f]{8})', l)
         if m:
-            rows.append((int(m.group(4)) - 1, m.group(1), int(m.group(3))))
+            st = int(m.group(5), 16)
+            scene = (st >> 24) - 256 if st >> 31 else st >> 24
+            rows.append((int(m.group(4)) - 1, m.group(1), int(m.group(3)), scene, (st >> 16) & 0xFF, (st >> 8) & 0xFF, m.group(6)))
+    # frame, HSD_Rand state, retraces, g_sys.cur_scene, title state, the hub script pc (low byte), the pad value the cave wrote last
     with open(os.path.join(out, 'console.trace'), 'w', newline='\n') as f:
-        for fr, seed, ret in rows:
-            f.write('%d %s %d\n' % (fr, seed, ret))
+        for r in rows:
+            f.write('%d %s %d %d %d %d %s\n' % r)
     print('%d frames logged in %.0f s: %s' % (len(rows), time.time() - t0, os.path.join(out, 'console.trace')))
     shutil.rmtree(tplroot, ignore_errors=True)
 

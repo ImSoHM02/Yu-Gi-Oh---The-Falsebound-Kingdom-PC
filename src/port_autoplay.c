@@ -354,6 +354,29 @@ static void state_line(char* buf, size_t size, int frame)
                 put(&p, end, "%s%x:%.1f:%.1f:%d", i == 0 ? "" : ",", (unsigned)u->flags, u->x, u->z, (int)u->base);
             }
         }
+        /* glitchbot.md (the wall invariant): the switched-on units whose centre the game's own lookup map_terrain_at puts in a 0x63 cell,
+           as uwall=side.unit:id,... (only when there is one; the positions above are rounded to 0.1, which cannot tell an edge) */
+        {
+            int any = 0;
+
+            for (side = 0; side < 2; side++) {
+                for (i = 0; i < 8; i++) {
+                    Vec c;
+
+                    u = &g_map_units[side][i];
+                    if (!(u->flags & 1)) {
+                        continue;
+                    }
+                    c.x = u->x;
+                    c.y = 0.0f;
+                    c.z = u->z;
+                    if (map_terrain_at(&c) == 0x63) {
+                        put(&p, end, "%s%d.%d", any ? "," : " uwall=", side, i);
+                        any = 1;
+                    }
+                }
+            }
+        }
         /* the marshal of each unit (MapUnit.id), per side, and each base's garrison (unit indices in the order of the base menu's team
            tiles, '.' between them): story_run.py sends the one team a mission wants (Y13: Mai's team must be the one that beats Joey) */
         for (side = 0; side < 2; side++) {

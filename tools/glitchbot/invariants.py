@@ -290,6 +290,10 @@ class Checker:
                                                                                            s.get('mflags'), s.get('paused', '0')))
 
     def check_wall(self, path, s):
+        if s.get('uwall'):
+            # the game's own map_terrain_at puts these centres in a 0x63 cell (builds with the uwall= field)
+            self.hit('wall', path, s, 'units %s: centre in a 0x63 cell (map_terrain_at), stage %s' % (s.get('uwall'), s.get('stage')))
+            return
         st = s.ints('stage')
         if not st:
             return
@@ -307,7 +311,10 @@ class Checker:
                     continue
                 gx, gz = Terrain.cell(float(x), float(z))
                 self.count('unit positions')
-                if 0 <= gx < 90 and 0 <= gz < 90 and g[gz * 90 + gx] == 0x63:
+                # the state line rounds positions to 0.1: a centre within 0.05 of a cell edge may be in either cell; only a centre
+                # whose every candidate cell is 0x63 is reported
+                cands = set(Terrain.cell(float(x) + dx, float(z) + dz) for dx in (-0.05, 0.0, 0.05) for dz in (-0.05, 0.0, 0.05))
+                if all(0 <= cx < 90 and 0 <= cz < 90 and g[cz * 90 + cx] == 0x63 for cx, cz in cands):
                     self.hit('wall', path, s, 'unit %d.%d (flags %x) at (%s, %s): cell (%d, %d) is 0x63, map %d' % (side, i, f, x, z, gx, gz, st[0]))
 
 
