@@ -4,6 +4,7 @@
 #include "port_paths.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL_filesystem.h>
@@ -103,8 +104,22 @@ const char* port_paths_exe_dir(void)
 const char* port_paths_user_dir(void)
 {
     if (g_user[0] == '\0') {
-        char* pref = SDL_GetPrefPath(NULL, PORT_APP_NAME); /* the same call as Aurora's default userPath (aurora.cpp) */
+        const char* test = getenv("PORT_USER_DIR"); /* test hook: another per-user folder (not the memory card's: card.dir) */
+        char* pref;
 
+        if (test != NULL && test[0] != '\0') {
+            size_t n;
+
+            SDL_CreateDirectory(test);
+            snprintf(g_user, sizeof(g_user), "%s", test);
+            n = strlen(g_user);
+            if (n > 0 && g_user[n - 1] != '/' && g_user[n - 1] != '\\' && n + 1 < sizeof(g_user)) {
+                g_user[n] = '/';
+                g_user[n + 1] = '\0';
+            }
+            return g_user;
+        }
+        pref = SDL_GetPrefPath(NULL, PORT_APP_NAME); /* the same call as Aurora's default userPath (aurora.cpp) */
         if (pref != NULL) {
             snprintf(g_user, sizeof(g_user), "%s", pref);
             SDL_free(pref);

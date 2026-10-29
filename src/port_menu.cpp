@@ -795,6 +795,9 @@ void draw_help_tab()
     ImGui::Text("Version %s", PORT_VERSION_STRING);
     ImGui::TextDisabled("Dear ImGui %s   |   %s", IMGUI_VERSION, backend_name());
 
+    draw_help_disc();
+    draw_help_files();
+
     section("Keys");
     {
         const int sc = toggle_scancode();
@@ -818,9 +821,6 @@ void draw_help_tab()
                        "is adapted from the Super Smash Bros. Melee decompilation (doldecomp/melee); see CREDITS.md for the full "
                        "list.");
     ImGui::PopTextWrapPos();
-
-    draw_help_disc();
-    draw_help_files();
 }
 
 /* ---- panel and bar ---------------------------------------------------------------------------------------------- */

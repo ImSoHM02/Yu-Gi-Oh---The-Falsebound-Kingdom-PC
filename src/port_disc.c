@@ -575,8 +575,8 @@ void port_disc_verify_verdict(PortDiscVerifyState state, const char* sha1, uint6
     case PORT_DISC_VERIFY_DIFFERS:
         snprintf(msg, msg_size,
                  "Warning: the disc image differs from the retail disc (SHA-1 %s, %llu bytes; the retail disc's is %s, %llu bytes). The "
-                 "game still runs (its game data passed the start-up checks); a difference can be an edited image, a damaged one, or a "
-                 "dump whose unused filler areas were removed.",
+                 "game still runs as long as the image passes the start-up checks (its header and its game data); a difference can be an "
+                 "edited image, a damaged one, or a dump whose unused filler areas were removed.",
                  sha1, (unsigned long long)size, PORT_DISC_RETAIL_SHA1, (unsigned long long)PORT_DISC_RETAIL_SIZE);
         break;
     default:

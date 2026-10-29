@@ -267,6 +267,9 @@ int main(int argc, char* argv[])
     }
     port_settings_load();
     port_settings_apply_env();
+    printf("[paths] %s: settings %s, per-user folder %s, crash reports %s\n",
+           port_paths_portable() ? "portable (next to the executable)" : "the executable's folder cannot be written: per-user folder",
+           port_settings_path(), port_paths_user_dir(), port_crash_report_dir());
     {
         const char* start_env = getenv("PORT_START_MISSION"); /* the same as --start-mission */
 

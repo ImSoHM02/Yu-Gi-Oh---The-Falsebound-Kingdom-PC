@@ -12,6 +12,8 @@
  * subfolder too, so every per-user file of the game is in one place. The memory card's location is unchanged (existing saves are found).
  *
  * --settings / PORT_SETTINGS, mods.dir / --mods-dir / PORT_MODS_DIR, card.dir / --card-dir and PORT_CRASH_DIR still win.
+ * Test hook: PORT_USER_DIR=<folder> stands in for the per-user folder (the settings, mods and crash fallback; the memory card follows
+ * card.dir as before), so that a test never writes into the player's own folder.
  *
  * Plain C, SDL only.
  */

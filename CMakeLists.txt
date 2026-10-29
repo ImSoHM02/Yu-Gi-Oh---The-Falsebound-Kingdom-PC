@@ -254,9 +254,26 @@ if (AURORA_LIBS)
 endif ()
 # port_disc.c reads the disc header and hashes the whole disc through nod, the disc reader Aurora's DVD layer is built on
 # (release blockers R2 and R3, port/docs/release-checklist.md).
+# Aurora finds nod in its own directory scope (imported targets are not global), so the port looks the package up again.
+if (AURORA_LIBS AND PORT_AURORA_DVD AND NOT TARGET nod::nod)
+  include(FetchContent)
+  FetchContent_GetProperties(nod_prebuilt)
+  if (nod_prebuilt_POPULATED)
+    set(_port_saved_bsl "${BUILD_SHARED_LIBS}")
+    if (AURORA_NOD_LINKAGE STREQUAL "static")
+      set(BUILD_SHARED_LIBS OFF)
+    else ()
+      set(BUILD_SHARED_LIBS ON)
+    endif ()
+    find_package(nod CONFIG PATHS "${nod_prebuilt_SOURCE_DIR}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+    set(BUILD_SHARED_LIBS "${_port_saved_bsl}")
+  endif ()
+endif ()
 if (TARGET nod::nod)
   target_link_libraries(port_glue PRIVATE nod::nod)
   target_compile_definitions(port_glue PRIVATE PORT_HAVE_NOD=1)
+else ()
+  message(WARNING "nod not found: the disc header check and Verify disc are left out of this build")
 endif ()
 
 # SDK symbols that Aurora declares but does not define (OS threads and interrupts, reporting, VI
