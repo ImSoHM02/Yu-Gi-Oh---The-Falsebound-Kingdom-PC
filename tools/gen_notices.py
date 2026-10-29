@@ -9,7 +9,7 @@ inside nod.dll), from the upstream repositories at the pinned commits. Downloads
 (port/dist/) so it can be reviewed; port/tools/package.py checks that every shipped DLL and linked library has an entry.
 
 Bump this together with the Aurora pin: every version below must match port/cmake/AuroraPin.cmake and Aurora's own
-dependency versions (port/docs/release.md, "Bumping the pin").
+dependency versions (port/docs/link-bringup.md, "Aurora pin").
 """
 import argparse
 import io

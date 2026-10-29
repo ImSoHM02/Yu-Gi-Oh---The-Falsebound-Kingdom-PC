@@ -9,16 +9,65 @@ host replacements, effect-loader stub, audio) come next.
 From a plain shell at the repo root (nothing is installed; `tools/vcenv.py` captures the MSVC environment):
 
 ```
-python port/tools/pcbuild.py --aurora <aurora checkout> configure
+python port/tools/pcbuild.py configure          # Aurora at the pinned commit (below); --aurora <checkout> for Aurora work
 python port/tools/pcbuild.py build yugioh_fk
 python port/tools/pcbuild.py census          # exit status 1 while something is missing
 ```
 
 The build directory defaults to `%LOCALAPPDATA%/Temp/ps/fbk64` (short on purpose, see spike section 2); override with
-`--build-dir` or `PORT_BUILD_DIR`. Aurora is used where it is (`build/port-eval/aurora`, 77997d4) and not modified.
+`--build-dir` or `PORT_BUILD_DIR`. Aurora is downloaded at the pinned commit ("Aurora pin" below) and not modified.
 The build reads no game file (since 2026-10-29, release blocker R1): there is no `PORT_DOL` and no `--dol` any more (`pcbuild.py`
 still accepts `--dol` and ignores it). Every game table, the text bank, the font and the event scripts are read from the disc image
 at start (`dol-data.md`).
+
+## Aurora pin (release blocker R8, 2026-10-29)
+
+`port/cmake/AuroraPin.cmake` names the Aurora commit the port builds against, `77997d4591df5196bd81e5cc758a430864111988`
+(encounter/aurora `main` of 2026-10-02, "Allow null output pointers in CARDProbeEx (#261)"). Configured without `PORT_AURORA_DIR`, the
+build downloads GitHub's archive of that commit into `<build>/_deps/aurora-src` and checks its SHA-256. The checkout every build used
+before (`build/port-eval/aurora` in the main checkout: remote `https://github.com/encounter/aurora.git`, a shallow clone at that
+commit, `origin/main` the same, no local change, no untracked file) is byte for byte the archive (line endings aside), so the pin needs
+no patches.
+
+Aurora's own CMake pins its other dependencies, but four downloads carry no hash: the prebuilt Dawn (`v20260807.225922`), SDL3
+(`3.4.10`, encounter/sdl3-build) and nod (`v2.0.0-alpha.12`) packages and abseil (`20240722.0`). `port_pin_aurora_downloads()`
+declares those four first, with Aurora's URL and a `URL_HASH` (FetchContent keeps the first declaration of a name), so they are checked
+without touching Aurora. xxHash, fmt, zlib-ng, libpng, FreeType, Dear ImGui, SQLite, zstd and Tracy have hashes in Aurora already.
+Aurora prefers an installed copy (find_package, pkg-config) over its download for most of them; the port switches that search off
+(`CMAKE_DISABLE_FIND_PACKAGE_<name>` for absl, xxHash, fmt, PNG, Freetype, SQLite3, zstd, Tracy, BZip2 and PkgConfig; ZLIB stays
+searchable because libpng finds the fetched zlib-ng that way), and `port_check_aurora_downloads()` warns at configure time when any of
+them did not come from a pinned download, or when Aurora asks for other Dawn/SDL3/nod versions than the pin.
+
+`-DPORT_AURORA_DIR=<checkout>` (or `pcbuild.py --aurora <checkout>`, `PORT_AURORA_DIR`) still builds against a local checkout, for Aurora
+work; both CMake and `pcbuild.py` warn when its HEAD is not the pin or it has local changes. `pcbuild.py --aurora ""` clears a checkout
+an existing build folder remembers.
+
+**Bumping the pin:** set `PORT_AURORA_COMMIT` and `PORT_AURORA_SHA256` (download
+`https://github.com/encounter/aurora/archive/<commit>.tar.gz` and hash it); compare the new commit's
+`cmake/AuroraDependencyVersions.cmake` and `extern/CMakeLists.txt` with the old ones and update `PORT_PIN_*_VERSION` and the four
+hashes (GitHub shows each release asset's sha256; or hash the file FetchContent downloaded into `_deps/<name>-subbuild`); configure a
+fresh build folder (no warnings), rebuild, run the self test; then regenerate the notices (`gen_notices.py`, below) with the new versions.
+
+## Making a release
+
+1. Configure a fresh build folder `<build>` (a short path: MAX_PATH) without `PORT_AURORA_DIR`: `python port/tools/pcbuild.py --build-dir <build> configure`,
+   then `python port/tools/pcbuild.py --build-dir <build> build yugioh_fk`. Configure must print no `port:` warning.
+2. Self test of that build (`yugioh_fk.exe --selftest --windowed --mute --card-dir <scratch> --disc <image>`): 0 failures.
+3. If a dependency changed: `python port/tools/gen_notices.py --deps <build>/_deps` rewrites `port/dist/THIRD_PARTY_NOTICES.txt`
+   (texts from `_deps` and from upstream at the pinned commits; the versions are written in the script, keep them in step with the pin).
+   Review the diff and commit it.
+4. `python port/tools/package.py --build-dir <build> --out <folder> --disc <image> --zip [--pdb]`. It copies the exe, the DLLs it
+   loads (from its import table, plus `dxcompiler.dll` and `dxil.dll`, which Dawn loads at run time), the notices and the players'
+   readme (`port/dist/README.txt`) and nothing else, then fails on a DLL import that is neither shipped nor Windows or the Visual C++
+   runtime, on a shipped DLL or a library of the exe's link line (`build.ninja`) without a notices entry, and on any game content the
+   content scan (`dol-data.md`) finds; `--disc` also scans for the tables in host layout (written by `--dump-data` into a temporary folder
+   that is deleted). The scan needs the disc's `main.dol` (`--dol`, default `orig/GYFEA4/sys/main.dol` of the checkout).
+5. Run the packaged folder once (a copy, so the release folder stays as packaged) and its self test.
+
+The release needs the Visual C++ Redistributable (x64) on the player's PC (`MSVCP140.dll`, `MSVCP140_ATOMIC_WAIT.dll`,
+`VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`; the readme says so) and is not signed. `yugioh_fk.pdb` (43 MB, 11 MB zipped) is optional:
+with it next to the exe a crash report carries function names and source lines (`crash-reports.md`); without it only `module+offset`,
+which the PDB of the same build (keep it) turns into names later.
 
 ## Targets (`port/CMakeLists.txt`)
 

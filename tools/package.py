@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the release folder of the PC build (release blocker R6, port/docs/release.md).
+"""Make the release folder of the PC build (release blocker R6, port/docs/link-bringup.md "Making a release").
 
   package.py --build-dir <build dir> --out <folder> [--dol <main.dol>] [--disc <image>] [--pdb] [--zip] [--replace]
 
@@ -229,7 +229,7 @@ def main() -> int:
                 print(f"package: --dump-data failed (exit {dump.returncode}):\n{dump.stderr[-2000:]}", file=sys.stderr)
                 return 1
             scan += ["--host-tables", str(Path(tmp) / "host")]
-        result = subprocess.run(scan + [str(out)])
+        result = subprocess.run(scan + [str(out)] + ([str(out / "yugioh_fk.pdb")] if args.pdb else []))
     if result.returncode != 0:
         print("package: the content scan found game data in the release folder", file=sys.stderr)
         return 1
