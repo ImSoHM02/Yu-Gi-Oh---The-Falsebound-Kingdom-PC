@@ -177,6 +177,62 @@ Review sheets (game content, outside the repository): `<home>/AppData/Local/Temp
 settings: no difference), `a6_night_user_settings.png` (the user's settings, fog on and off: black both), `a6_night_bisect.png` and `a6_night_bisect2.png` (one setting at a time), `a6_scales.png`, `a6_windows.png`
 (which sizes break), `a6_shadowcopy_exp.png` (shadow copy dropped), `a6_snap_fix.png` (before and after the fix at 1366x768 and 4x wide).
 
+### 6. The shadow map is taller than the PC's EFB (long shadow streaks, shadows displaced) (2026-10-30, lane SHADOW; release checklist D5)
+
+**Symptom.** In mission 1's first battle, with the same pose on both sides, the PC drew three thin shadow lines and a wedge from
+the marshal to the screen edge that the console does not draw ("Mission 1 against the console", item 5, the old "long wedge" of
+2026-10-14); the wolf had a thin line to the left edge. In the night castle pair of the title's battle demo the floor shadows
+differed at their edges by a few pixels, and the streaks were there too (from the monsters at the back to the top right).
+
+**Cause.** The battle's shadow map is 512x512 (`light_shadow_create_default`): HSD's pass sets the viewport and scissor
+`0 0 512 512`, then the inner scissor `2 2 508 508`, and copies `0 0 512 512` (`GX_CTF_R4`, clear) (`docs/game-engine.md` 2.5).
+The console's EFB has up to 528 rows, so the pass fits. Aurora's EFB is the window's 640x480 frame (in the game's logical units):
+- the scissors and the copy rectangle are clamped to the frame (`map_logical_scissor`), so the bottom 32 rows of the map are
+  never drawn;
+- the copy then scales the 512x480 rectangle it has over the 512x512 texture (`resolve_pass_into`: `scale = rect / source size`).
+
+So the texture held the map stretched by 512/480 downwards: a caster drawn at map row y appeared at row 1.067 y, up to 34 rows
+(6.7 %) off at the bottom. Its bottom row was EFB row 479, inside the inner scissor, so where a caster crossed it the map's edge
+was dark. The shadow texture clamps to its edge (`makeShadowTObj`: `wrap_s = wrap_t = GX_CLAMP`), and every receiver point beyond
+that edge samples it, so each dark edge pixel became a line from the caster to the end of the floor.
+
+**Evidence.**
+- With the pass drawn into a 512x512 framebuffer of its own (the fix below), the streaks are gone at every frame of the battle
+  range and in the night castle demo, and nothing else in the picture changes. Only shadow pixels differ: mission 1's map frames
+  9700 and 10500 and battle frame 11141 are identical with the fix on and off.
+- The shadows now line up with the console. A dark-pixel mask of the floor (rows 240-390), PC shot against the Dolphin dump at the
+  best offset (the console's battle runs 26 to 40 frames later), over frames 11149-11197: IoU 0.40-0.53 before, 0.67-0.80 after.
+  At frame 11165 / dump 11193 the best shift between the masks is (0, 0); the rest is the monsters' animation phase.
+- Dolphin's own copy of the map at that moment: see "Shadow map dumps" below.
+
+**Fix (port, `port_gx_copy.c`, `port_display_gx.c`).** The shim sends `GXSetTexCopySrc` to `port_GXSetTexCopySrc`. A copy source
+that reaches below row 480 or right of column 640 cannot come from the PC's EFB. HSD's shadow pass sets its source before it draws
+(`HSD_ShadowInit`), so such a source opens an offscreen framebuffer of the source's extent (Aurora's `GXCreateFrameBuffer`, 512x512),
+and the copy that clears it (`HSD_ShadowEndRender`'s `GXCopyTex(..., GX_TRUE)`) closes it again (`GXRestoreFrameBuffer`). Aurora maps
+logical units 1:1 in an offscreen framebuffer, so the pass is drawn and copied exactly as on the console, at any window size,
+resolution or aspect.
+- While the pass is open, the display layer maps its render scissors 1:1 and does not snap its viewports (cause 5: the snap is
+  for the scaled EFB).
+- The blur's copy without clear (`light_shadow_prepass`, off in normal play) stays inside the pass.
+- A pass still open when the frame ends (a game that set such a source and never cleared it) is closed at `GXDrawDone` and logged
+  once (Aurora aborts on an open pass at the end of a frame).
+- `PORT_COPY_OFFSCREEN=0` turns the fix off for a comparison.
+- The self test checks which sources need the offscreen pass (`port_selftest_gxcopy.c`).
+
+Consequences:
+- The shadow map is now always the console's 512x512. Before, at internal resolution 2x to 4x, it was rendered at that scale, still
+  stretched. A sharper map than the console's would need an Aurora change: in an offscreen framebuffer, logical units are its
+  pixels and the copy rectangle is not scaled.
+- The pass has no multisampling (Aurora's offscreen passes are single-sampled), like the console's. It no longer clears the EFB's
+  top left 512x480 at its copy; the scene pass that follows clears and fills the frame as before (the pictures above are identical
+  outside the shadows).
+
+Checked (shots before and after, fix off and on in the same build, `<scratch>/review/files/shadow/`):
+- mission 1's map and first battle (the slowfight tape, 640x480);
+- the title's battle demo at seeds 15 (castle rooftop, night), 5, 2 and 1, 640x480;
+- seed 15 at 1366x768 wide (a cause 5 size), at 1280x720 wide with internal resolution 4x and MSAA 8x (the owner's settings), and
+  paced at `graphics.fps = 144` (frame generation; the 60 Hz display held it at two presents a tick, no crash, shots as at 30 fps).
+
 ## What was not wrong
 
 Checked by tracing and by experiment, so that nobody looks there again: Aurora's light, spot and distance attenuation, its
@@ -310,13 +366,14 @@ in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
    sides (`console34/gb_dolphin_cam.py`, `_ptr.py`, `_stk.py` against a temporary autoplay print). For a real pad the rescale may be
    intended (modern sticks reach 127, a GameCube stick about 100); for tapes and TAS work the PC's stick is not the console's. Buttons
    and straight pushes are exact.
-5. **PC difference, open: long shadow streaks in the battle** (crop `08`). At the same moment (PC 11165-11193, console +28) the PC
+5. **PC bug, fixed (2026-10-30, lane SHADOW: cause 6 above, the shadow map taller than the PC's EFB): long shadow streaks in the battle** (crop `08`). At the same moment (PC 11165-11193, console +28) the PC
    draws three thin parallel shadow lines and a wedge from the marshal to the right edge of the screen; the console draws only the body
    shadows. This is the "long wedge" of "Not verified" below (2026-10-14), now confirmed with the same pose on both. The shadow pass
    (`PORT_TRACE_GX3D`, frame 11180) fills the 512x512 map white with a quad under the full scissor, draws the casters under the scissor
    `2 2 508 508` and copies with clear; the streaks run to the screen edge as an edge-clamped texture does, so the suspect is the map's
    border holding caster pixels (the inner scissor not applied on the PC, or the receivers' texture coordinates). Next: dump the shadow
-   copy on both (Dolphin `DumpEFBTarget`; the PC's resolved texture) at that frame.
+   copy on both (Dolphin `DumpEFBTarget`; the PC's resolved texture) at that frame. (Done by lane SHADOW: the inner scissor is applied;
+   the bottom 32 rows of the map were missing and the copy stretched the rest.)
 6. **The console's own behaviour: disc time at the map entry** (crop `10`). The loading mascot stays until frame 8480 on the console
    (8420 on the PC) and the map fades in 62 frames later (8520 against 8460), while the script, the RNG and the presses stay on the same
    frames. The battle's start is 28 frames later on the console (GLITCH2), and its command menu opens later still (PC 11201 matches dump
@@ -337,7 +394,8 @@ The same tape and fixes were not run at other window sizes or with `display.aspe
   battle, once in a 14,000-frame run, and in demos: a dark frame range per skill). That is the missing effect, not the lighting.
 * Specular lighting (`RENDER_SPECULAR`, the second colour channel) is set up and drawn but no side by side showed a
   specular highlight to judge.
-* Shadow maps (battle) and the EFB copy textures they use draw; their softness and bias were not compared.
+* Shadow maps (battle) and the EFB copy textures they use draw; their softness and bias were not compared. (2026-10-30: their
+  placement and edges are compared now, cause 6; the console's own map was dumped, "Shadow map dumps" in cause 6.)
 * Night and dusk arenas were not shown by Dolphin in the runs made (its first two demos were both day), so only the day
   lighting is compared; the night and dusk records of the tables converted the same way and read back sane (selftest) and look
   plausible.
@@ -352,3 +410,4 @@ The same tape and fixes were not run at other window sizes or with `display.aspe
 * Long thin low-sun shadows (2026-10-14, Dolphin against PC, arena 1 by day with the same monsters, steered with `[OnFrame]` patches of the demo's random choices; `effects.md` "Console comparison"): the console draws thin
   long shadow lines of staffs and spears as the PC does, and compact body shadows. One long wedge on PC (the purple mage at game frames 2490 and 2610) has no console picture at the same camera; probably the
   shadow camera's rectangle following the monsters' spread, the game's own. Dusk arena 5 matched earlier. Not a PC bug as far as compared.
+  (2026-10-30: it was a PC bug, cause 6, the shadow map taller than the PC's EFB.)
