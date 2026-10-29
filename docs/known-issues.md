@@ -3,6 +3,29 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-30: draws missing while new pipelines compile (cold shader cache): black ground in effect gallery shots - OPEN, minor (harness and first play only)
+
+**What happened.** The effect look survey (EFXLOOK) showed b000 with everything below the horizon black for frames 12 to 120 and b011
+with a dark lower half for frames 12 and 30. Neither shows in a real battle or in a second gallery run.
+
+**Cause** (`effects.md`, "Effect look suspects"). Aurora compiles a pipeline it has not seen yet in the background and skips every
+draw that needs it until it is ready. An effect's point light gives the ground and the monsters new lighting pipelines, so on a cold
+cache they vanish for as long as the compile takes. In turbo (the gallery, autoplay) that is up to the whole effect: b000 had
+pipelines compiling in 180 of its 181 frames. It happens with `PORT_CACHE_DIR=<empty dir>` and on the first run of each graphics API
+(Vulkan and D3D11 have their own caches).
+
+**Player impact.** A first play paced at 30 fps on an empty cache showed no compiling frames during b000 and the right picture. A
+player may see a draw or two missing the first time an effect plays on a new machine, driver or graphics API, or during
+fast-forward. After that `pipeline_cache.db` holds the pipeline and Aurora warms it at the next start.
+
+**Done.** The gallery flags every shot taken while pipelines compile and the number of such frames per module (`port_fx_gallery.c`):
+judge only shots without the flag, or run the gallery twice.
+
+**What would remove it** (owner's call, not done): ship a seed cache. Aurora merges `initial_pipeline_cache.db` from the
+resources path (here, the current folder) into its cache at start and compiles every listed pipeline in the background
+(`pipeline_cache.cpp`, `pipeline_cache_seed_path`). The file holds GX pipeline configurations, not game data. A full gallery run would
+produce it. Another option is an Aurora option to block on pipelines the frame needs, which the port does not have.
+
 ## 2026-10-22: no special attack could ever be used on PC (battle flag bytes in the wrong bit order) - FIXED (2026-10-22)
 
 Found by the story runs' battle player (playability.md, "Story runs, part 2"): the command menu never enabled Z (special attack) for
