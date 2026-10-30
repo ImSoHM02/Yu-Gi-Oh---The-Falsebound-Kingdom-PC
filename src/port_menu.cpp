@@ -40,6 +40,7 @@
 #include "port_mods.h"
 #include "port_paths.h"
 #include "port_settings.h"
+#include "port_shadermsg.h"
 
 extern "C" void AuroraGetRenderSize(uint32_t* width, uint32_t* height); /* dolphin/gx/GXAurora.h: the content framebuffer */
 
@@ -562,6 +563,7 @@ void draw_graphics_tab()
     setting_bool("graphics.vsync");
     setting_enum("graphics.msaa");
     setting_enum("graphics.backend");
+    setting_bool("graphics.shader_message");
 
     section("This menu");
     setting_float("menu.scale", "Menu size", "%.0f%%", 100.0f);
@@ -581,7 +583,7 @@ void draw_graphics_tab()
         static const char* const keys[] = { "display.aspect", "display.hud_anchor", "display.fullscreen", "display.width",
                                             "display.height", "display.remember_window", "graphics.resolution",
                                             "graphics.filter", "graphics.vsync", "graphics.msaa", "graphics.backend",
-                                            "menu.scale" };
+                                            "graphics.shader_message", "menu.scale" };
 
         for (const char* k : keys) {
             if (!port_settings_overridden(k)) {
@@ -987,6 +989,46 @@ void draw_ff_indicator()
 
     dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 150), 4.0f * s);
     dl->AddText(ImVec2(p0.x + 8.0f * s, p0.y + 4.0f * s), ImGui::GetColorU32(g_accent), text);
+}
+
+/* "Preparing shaders 312 / 749" over a thin progress bar in the bottom right corner of the window while Aurora compiles pipelines
+ * (port_shadermsg.c decides when; graphics.shader_message; pipeline-seed.md "The shader message"). The window's corner: in widescreen
+ * that is the picture's corner, at 4:3 in a wider window the black bar's, where it covers nothing. */
+void draw_shader_message()
+{
+    PortShaderMsg m;
+
+    port_shadermsg_frame(&m);
+    if (!m.visible || m.alpha <= 0.0f || dev_hide_menu_for_shot()) {
+        return;
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    float s = ui_scale();
+    char text[64];
+    char widest[64];
+
+    snprintf(text, sizeof(text), "Preparing shaders  %u / %u", m.done, m.total);
+    snprintf(widest, sizeof(widest), "Preparing shaders  %u / %u", m.total, m.total); /* the box keeps its width as the count grows */
+    ImVec2 ts = ImGui::CalcTextSize(widest);
+    float pad = 8.0f * s, gap = 5.0f * s, bar_h = 3.0f * s, margin = 12.0f * s;
+    ImVec2 p1(io.DisplaySize.x - margin, io.DisplaySize.y - margin);
+    ImVec2 p0(p1.x - ts.x - 2.0f * pad, p1.y - ts.y - gap - bar_h - 2.0f * pad);
+    ImVec2 b0(p0.x + pad, p1.y - pad - bar_h);
+    ImVec2 b1(p1.x - pad, p1.y - pad);
+    float frac = m.total > 0 ? (float)m.done / (float)m.total : 0.0f;
+    ImVec4 text_col = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    ImVec4 bar_col = g_accent;
+
+    text_col.w *= m.alpha;
+    bar_col.w *= m.alpha;
+    dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, (int)(150.0f * m.alpha)), 4.0f * s);
+    dl->AddText(ImVec2(p0.x + pad, p0.y + pad), ImGui::GetColorU32(text_col), text);
+    dl->AddRectFilled(b0, b1, IM_COL32(255, 255, 255, (int)(40.0f * m.alpha)), bar_h * 0.5f);
+    if (frac > 0.0f) {
+        dl->AddRectFilled(b0, ImVec2(b0.x + (b1.x - b0.x) * (frac < 1.0f ? frac : 1.0f), b1.y), ImGui::GetColorU32(bar_col),
+                          bar_h * 0.5f);
+    }
 }
 
 void draw_toasts()
@@ -1588,6 +1630,7 @@ extern "C" void port_menu_frame_draw(int game_frame)
     }
     dev_draw_overlay();
     draw_ff_indicator();
+    draw_shader_message();
     draw_toasts();
 }
 

@@ -1,0 +1,86 @@
+Subject: gfx: count finished pipeline compiles and skipped draws in AuroraStats
+
+Port patch 0003 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001 and 0002 (port/cmake/AuroraPin.cmake,
+port/docs/link-bringup.md "Aurora pin"). Upstream: issue text and diff prepared for the owner to file (lane SHADERMSG, 2026-10-31).
+
+AuroraStats has queuedPipelines (compiles waiting or running right now) and createdPipelines (wgpu pipelines made so far, two for a
+pipeline with a prepass variant). Neither says how far a burst of compiles has got, nor whether the player is missing anything: the
+start-up warm-up of the pipeline cache queues every known configuration in the background, and a draw whose pipeline is not ready is
+skipped (PipelinePriority::Normal). Two counters, both since start and relaxed atomics like the existing ones:
+
+  finishedPipelines  queued pipelines whose compile finished, one per queue entry. A host shows "N of M" for the current burst as
+                     N = finished - finished_at_burst_start, M = N + queuedPipelines.
+  skippedDraws       draws skipped because their pipeline was not compiled yet (get_pipeline found none). A host can tell a
+                     background warm-up that costs nothing from one the player sees.
+
+The port uses them for a small "Preparing shaders N / M" overlay with a progress bar (port/docs/pipeline-seed.md). New fields go at
+the end of the struct; nothing else changes.
+diff --git a/include/aurora/gfx.h b/include/aurora/gfx.h
+index 94504b1..2d22372 100644
+--- a/include/aurora/gfx.h
++++ b/include/aurora/gfx.h
+@@ -26,6 +26,8 @@ typedef struct {
+   uint32_t lastIndexSize;
+   uint32_t lastStorageSize;
+   uint32_t lastTextureUploadSize;
++  uint32_t finishedPipelines; // since start: queued pipelines whose compile finished (with queuedPipelines: a progress count)
++  uint32_t skippedDraws;      // since start: draws skipped because their pipeline was not compiled yet
+ } AuroraStats;
+ 
+ const AuroraStats* aurora_get_stats();
+diff --git a/lib/gfx/pipeline_cache.cpp b/lib/gfx/pipeline_cache.cpp
+index 4dc6337..07078e1 100644
+--- a/lib/gfx/pipeline_cache.cpp
++++ b/lib/gfx/pipeline_cache.cpp
+@@ -333,6 +333,8 @@ static bool register_sdl_vfs() {
+ #if defined(__cpp_lib_atomic_ref)
+ static std::atomic_ref queuedPipelines{detail::resources().stats.queuedPipelines};
+ static std::atomic_ref createdPipelines{detail::resources().stats.createdPipelines};
++static std::atomic_ref finishedPipelines{detail::resources().stats.finishedPipelines};
++static std::atomic_ref skippedDraws{detail::resources().stats.skippedDraws};
+ #else
+ struct AtomicStatRef {
+   uint32_t& ref;
+@@ -348,6 +350,8 @@ struct AtomicStatRef {
+ };
+ static AtomicStatRef queuedPipelines{detail::resources().stats.queuedPipelines};
+ static AtomicStatRef createdPipelines{detail::resources().stats.createdPipelines};
++static AtomicStatRef finishedPipelines{detail::resources().stats.finishedPipelines};
++static AtomicStatRef skippedDraws{detail::resources().stats.skippedDraws};
+ #endif
+ 
+ template <typename PipelineConfig>
+@@ -428,9 +432,13 @@ static std::optional<PendingPipeline> take_pending_pipeline(PipelineRef hash) {
+ 
+ static void notify_pipeline_ready(bool queued, uint32_t pipelineCount) {
+   createdPipelines += pipelineCount;
+-  if (queued && --queuedPipelines == 0 && g_gpuCachePrunePending.exchange(false, std::memory_order_acq_rel)) {
+-    // Prune GPU cache entries after fully loading the pipeline cache.
+-    webgpu::cache_prune();
++  if (queued) {
++    const bool queueEmpty = --queuedPipelines == 0;
++    ++finishedPipelines;
++    if (queueEmpty && g_gpuCachePrunePending.exchange(false, std::memory_order_acq_rel)) {
++      // Prune GPU cache entries after fully loading the pipeline cache.
++      webgpu::cache_prune();
++    }
+   }
+   g_pipelineReadyCv.notify_all();
+ }
+@@ -1181,6 +1189,8 @@ void shutdown_pipeline_cache() {
+ 
+   queuedPipelines = 0;
+   createdPipelines = 0;
++  finishedPipelines = 0;
++  skippedDraws = 0;
+ }
+ 
+ void begin_pipeline_frame() {
+@@ -1202,6 +1212,7 @@ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
+   std::lock_guard guard{g_pipelineMutex};
+   const auto it = g_pipelines.find(ref);
+   if (it == g_pipelines.end() || !it->second.main) {
++    ++skippedDraws;
+     return false;
+   }
+   pipeline = it->second;
