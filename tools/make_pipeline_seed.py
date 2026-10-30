@@ -2,7 +2,7 @@
 """Regenerates the PC port's starter pipeline cache listing (port/data/pipeline_seed.txt; port/docs/pipeline-seed.md).
 
     python port/tools/make_pipeline_seed.py --exe <scratch>/review/yugioh_fk.exe --work <scratch>/work/pipeseed/gen [--runs boot,gallery,debug,...]
-        [--jobs 2] [--out port/data/pipeline_seed.txt] [--disc <iso>]
+        [--jobs 3] [--out port/data/pipeline_seed.txt] [--disc <iso>]
 
 Every run starts the game with an empty shader cache of its own (PORT_CACHE_DIR=<work>/<run>/cache), its own card and settings folders,
 windowed on the second monitor and muted, and lets Aurora record the pipelines the run draws with. The caches are then merged into the
@@ -13,10 +13,15 @@ Runs (all by default):
   boot       the opening movie, the title and the title's battle demo (no input, unpaced)
   gallery    the effect gallery over all 233 modules inside the battle demo (PORT_FX_GALLERY)
   gallery2   the gallery again with the effects aimed the other way (the enemy side's monsters act), another seed
-  debug      the game's own debug menu (--debug-menu, autoplay): PREVIEW of arenas 0-18 at each time of day (0-3), TEAM-EDIT, CHALLENGE,
-  events     the debug menu's EVENT row: every cut-scene (0-99) over the menu
-  story      NEW GAME from the title, the opening cut-scenes, the hub, mission 1's map with its battles (story_run.py, cheats on)
-  maps       --start-mission on a spread of missions: the map scene on other stages and at other times of day
+  debug      the game's own debug menu (--debug-menu, autoplay): PREVIEW of arenas 0-18 with both armies at each time of day (0-3),
+             TEAM-EDIT and CHALLENGE (the card menus)
+  yugi       Yugi's story from NEW GAME to the ending (story_run.py, cheats on, Y15 with --assist 14:1): cut-scenes, hub, every map and
+             its battles at the times of day the missions reach, the card save screens
+  seto       Seto's story the same way
+  joey       Joey's story, started through the mission select (--jump)
+
+Tried and left out (0 new pipelines over the runs above, 2026-10-30): every cut-scene of the debug menu's EVENT row, and five
+--start-mission maps without input.
 
 Rerun it whenever the Aurora pin changes or the renderer adds pipeline state (port/docs/pipeline-seed.md, "Regenerating").
 """
@@ -38,7 +43,7 @@ if not os.path.isfile(DEFAULT_DISC):  # a git worktree has no game/ folder: the 
     import autoplay
     DEFAULT_DISC = autoplay.DEFAULT_ISO
 POSITIONS = ['2080,100', '2500,300', '2300,200', '2900,500']
-ALL_RUNS = ['boot', 'gallery', 'gallery2', 'debug', 'events', 'story', 'maps']
+ALL_RUNS = ['boot', 'gallery', 'gallery2', 'debug', 'yugi', 'seto', 'joey']
 
 
 class Ctx:
@@ -64,7 +69,8 @@ def base_env(d, pos):
         if k.startswith('PORT_FX_GALLERY') or k in ('PORT_SEED', 'PORT_START_MISSION', 'PORT_DEBUG_MENU'):
             del env[k]
     env.update({'PORT_WINDOW_POS': pos, 'PORT_CACHE_DIR': os.path.join(d, 'cache'), 'PORT_USER_DIR': os.path.join(d, 'user'),
-                'PORT_SETTINGS': os.path.join(d, 'user', 'yugioh_fk.ini'), 'PORT_TURBO': '1'})
+                'PORT_SETTINGS': os.path.join(d, 'user', 'yugioh_fk.ini'), 'PORT_TURBO': '1',
+                'PORT_PIPELINE_SEED': '0'})  # the build's own seed stays out: record what the run draws with
     return env
 
 
@@ -183,54 +189,37 @@ def run_debug(ctx, d, pos):
     return ', '.join(done)
 
 
-def run_events(ctx, d, pos):
-    """The debug menu's EVENT row: every cut-scene of the event script player, over the menu (A pages through the text)."""
-    g = autoplay_game(ctx, d, pos, ['--debug-menu', '--movie-file', 'none'])
-    done = []
-    try:
-        g.wait_until(in_menu, max_frames=3000, what='the debug menu')
-        g.wait(30)
-        for e in range(100):
-            dbg_set(g, 9, e)
-            g.press('A', hold=4, after=4)
-            n = 0
-            while dbg(g.state)[1] and n < 4000:
-                g.press('A', hold=2, after=12)
-                n += 14
-            if dbg(g.state)[1]:
-                done.append(f'event {e} still running after {n} frames')
-                break
-        else:
-            done.append('events 0-99')
-    except (RuntimeError, TimeoutError) as ex:
-        done.append(f'stopped: {ex}')
-    finally:
-        if not g.finished:
-            g.quit()
-    return ', '.join(done)
-
-
-def run_story(ctx, d, pos):
-    out = os.path.join(d, 'story')
+def story(ctx, d, pos, args):
+    """story_run.py (playability.md, "Story runs"): every mission of a story in its own process, cheats on, with this run's cache."""
     env = base_env(d, pos)
     env['YUGIOH_EXE'] = ctx.exe
     env['YUGIOH_DISC'] = ctx.disc
-    cmd = [sys.executable, os.path.join(HERE, 'story_run.py'), '--out', out, '--from', '0', '--to', '2', '--cheats', 'onehit,invincible']
+    cmd = [sys.executable, os.path.join(HERE, 'story_run.py'), '--out', os.path.join(d, 'story')] + args
     t0 = time.time()
     with open(os.path.join(d, 'story_run.txt'), 'w', encoding='utf-8', errors='replace') as log:
-        code = subprocess.call(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=7200)
-    return f'story_run exit {code}, {time.time() - t0:.0f} s'
+        try:
+            code = subprocess.call(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=10800)
+        except subprocess.TimeoutExpired:
+            code = 'timeout'
+    lines = [x for x in open(os.path.join(d, 'story_run.txt'), encoding='utf-8', errors='replace') if x.startswith('[story_run] s')]
+    won = sum(1 for x in lines if ': won' in x)
+    return f'story_run exit {code}, {won} missions won of {len(lines)} processes, {time.time() - t0:.0f} s'
 
 
-def run_maps(ctx, d, pos):
-    notes = []
-    for m in ('y05', 'y12', 's03', 'j07', 'y20'):
-        code, secs = game(ctx, d, base_env(d, pos), ['--start-mission', m, '--frames', '9000', '--movie-file', 'none'], 1200)
-        notes.append(f'{m} exit {code}')
-    return ', '.join(notes)
+def run_yugi(ctx, d, pos):
+    return story(ctx, d, pos, ['--story', '0', '--assist', '14:1'])  # Y15 needs the assist (known-issues.md)
 
 
-RUNNERS = {'boot': run_boot, 'gallery': run_gallery, 'gallery2': run_gallery2, 'debug': run_debug, 'events': run_events, 'story': run_story, 'maps': run_maps}
+def run_seto(ctx, d, pos):
+    return story(ctx, d, pos, ['--story', '1'])
+
+
+def run_joey(ctx, d, pos):
+    return story(ctx, d, pos, ['--story', '2', '--jump'])  # Joey through the mission select (no clear-data save needed)
+
+
+RUNNERS = {'boot': run_boot, 'gallery': run_gallery, 'gallery2': run_gallery2, 'debug': run_debug, 'yugi': run_yugi, 'seto': run_seto,
+           'joey': run_joey}
 
 
 def main():
@@ -239,7 +228,7 @@ def main():
     ap.add_argument('--work', required=True, help='scratch folder: one sub-folder per run (deleted and remade)')
     ap.add_argument('--disc', default=os.environ.get('YUGIOH_DISC', DEFAULT_DISC))
     ap.add_argument('--runs', default=','.join(ALL_RUNS))
-    ap.add_argument('--jobs', type=int, default=2, help='runs at the same time (each its own window and cache)')
+    ap.add_argument('--jobs', type=int, default=3, help='runs at the same time (each its own window and cache)')
     ap.add_argument('--backend', default='', help='--gpu-backend for every run (the listing does not depend on it)')
     ap.add_argument('--gx-enum', help="GXEnum.h of the pinned Aurora (default: <exe folder>/_deps/aurora-src/include/dolphin/gx/GXEnum.h)")
     ap.add_argument('--out', default=os.path.join(REPO, 'port', 'data', 'pipeline_seed.txt'))
@@ -253,9 +242,6 @@ def main():
     for r in runs:
         if r not in RUNNERS:
             raise SystemExit(f'unknown run {r!r} (known: {", ".join(ALL_RUNS)})')
-    seed = os.path.join(os.path.dirname(ctx.exe), 'initial_pipeline_cache.db')
-    if not a.merge_only and os.path.exists(seed):
-        raise SystemExit(f'{seed} exists: a seeded run records the seed too. Move it away (or build without it) and run again')
 
     if not a.merge_only:
         notes = {}

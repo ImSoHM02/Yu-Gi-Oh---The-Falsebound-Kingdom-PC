@@ -550,6 +550,7 @@ int main(int argc, char* argv[])
     port_display_configure_aurora(&config); /* window size, position and fullscreen from the settings */
     port_card_configure_aurora(&config);    /* card.dir: Aurora's user path, so that a test run never touches the real card */
     port_menu_configure_aurora(&config);    /* the ImGui init callback: font, theme and input flags of the settings menu */
+    port_pipeline_seed_configure(&config);  /* PORT_PIPELINE_SEED=0: no starter pipeline cache (a test hook, pipeline-seed.md) */
 
     if (input_script != NULL) {
         char err[160];

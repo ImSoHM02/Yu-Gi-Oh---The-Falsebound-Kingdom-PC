@@ -8,6 +8,7 @@
 #include "port_pipeline_seed.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL_filesystem.h>
@@ -33,6 +34,23 @@ static void keep_path(const char* message)
     }
     memcpy(seed_path, a + 1, n);
     seed_path[n] = '\0';
+}
+
+void port_pipeline_seed_configure(AuroraConfig* config)
+{
+    /* Test hook: PORT_PIPELINE_SEED=0 points Aurora's resources path at a folder that does not exist, so the seed is not merged
+     * (make_pipeline_seed.py records the pipelines a run really draws with; the cold-cache measurements compare with and without). */
+    const char* env = getenv("PORT_PIPELINE_SEED");
+    static char path[512];
+    const char* base;
+
+    if (env == NULL || strcmp(env, "0") != 0) {
+        return;
+    }
+    base = SDL_GetBasePath();
+    snprintf(path, sizeof(path), "%sno-pipeline-seed/", base != NULL ? base : "");
+    config->resourcesPath = path;
+    printf("[gpu] starter pipeline cache off (PORT_PIPELINE_SEED=0)\n");
 }
 
 void port_pipeline_seed_note(const char* module, const char* message)
