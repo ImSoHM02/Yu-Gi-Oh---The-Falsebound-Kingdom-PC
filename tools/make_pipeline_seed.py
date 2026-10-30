@@ -13,8 +13,8 @@ Runs (all by default):
   boot       the opening movie, the title and the title's battle demo (no input, unpaced)
   gallery    the effect gallery over all 233 modules inside the battle demo (PORT_FX_GALLERY)
   gallery2   the gallery again with the effects aimed the other way (the enemy side's monsters act), another seed
-  debug      the game's own debug menu (--debug-menu, autoplay): PREVIEW of arenas 0-19 at each time of day, TEAM-EDIT, CHALLENGE,
-             the card screens, every cut-scene of the EVENT row
+  debug      the game's own debug menu (--debug-menu, autoplay): PREVIEW of arenas 0-18 at each time of day (0-3), TEAM-EDIT, CHALLENGE,
+  events     the debug menu's EVENT row: every cut-scene (0-99) over the menu
   story      NEW GAME from the title, the opening cut-scenes, the hub, mission 1's map with its battles (story_run.py, cheats on)
   maps       --start-mission on a spread of missions: the map scene on other stages and at other times of day
 
@@ -34,8 +34,11 @@ sys.path.insert(0, HERE)
 import pipeline_seed  # noqa: E402
 
 DEFAULT_DISC = os.path.join(REPO, 'game', 'Yu-Gi-Oh! - The Forbidden Kingdom.iso')
+if not os.path.isfile(DEFAULT_DISC):  # a git worktree has no game/ folder: the main checkout's (autoplay.py's default)
+    import autoplay
+    DEFAULT_DISC = autoplay.DEFAULT_ISO
 POSITIONS = ['2080,100', '2500,300', '2300,200', '2900,500']
-ALL_RUNS = ['boot', 'gallery', 'gallery2', 'debug', 'story', 'maps']
+ALL_RUNS = ['boot', 'gallery', 'gallery2', 'debug', 'events', 'story', 'maps']
 
 
 class Ctx:
@@ -155,14 +158,14 @@ def run_debug(ctx, d, pos):
         for t in (0, 1, 2, 3):
             dbg_set(g, 7, t)  # TIME
             g.press('A', hold=4, after=10)
-            for arena in range(20):
+            for arena in range(19):  # 19 (the empty arena) hangs on PC on the way in (known-issues.md, 2026-10-30): left out
                 dbg_set(g, 0, arena)  # PREVIEW: the arena and both armies at that time of day
                 g.press('A', hold=4)
                 g.wait_until(lambda s: s.scene == 0, max_frames=600, what=f'PREVIEW {arena}')
                 g.wait(120)
                 g.press_until(in_menu, 'START', every=20, max_frames=1200, what='back from PREVIEW')
                 g.wait(10)
-            done.append(f'time {t}: previews 0-19')
+            done.append(f'time {t}: previews 0-18')
         for row, name in ((1, 'TEAM-EDIT'), (2, 'CHALLENGE')):  # the card menus: in, look around, back with B
             dbg_set(g, row, 0)
             g.press('A', hold=4)
@@ -172,13 +175,22 @@ def run_debug(ctx, d, pos):
                 g.press(b, hold=3, after=40)
             g.press_until(in_menu, 'B', every=30, max_frames=3000, what=f'back from {name}')
             done.append(name)
-        for row, name in ((14, 'LOAD'), (15, 'SAVE')):  # the memory card screens
-            dbg_row(g, row)
-            g.press('A', hold=4, after=200)
-            g.press_until(lambda s: in_menu(s) and s.get('cardscr', '0') in ('0', ''), 'B', every=40, max_frames=3000, what=name)
-            g.wait(30)
-            done.append(name)
-        for e in range(100):  # EVENT: every cut-scene of the event script player, over the menu
+    except (RuntimeError, TimeoutError) as ex:
+        done.append(f'stopped: {ex}')
+    finally:
+        if not g.finished:
+            g.quit()
+    return ', '.join(done)
+
+
+def run_events(ctx, d, pos):
+    """The debug menu's EVENT row: every cut-scene of the event script player, over the menu (A pages through the text)."""
+    g = autoplay_game(ctx, d, pos, ['--debug-menu', '--movie-file', 'none'])
+    done = []
+    try:
+        g.wait_until(in_menu, max_frames=3000, what='the debug menu')
+        g.wait(30)
+        for e in range(100):
             dbg_set(g, 9, e)
             g.press('A', hold=4, after=4)
             n = 0
@@ -218,7 +230,7 @@ def run_maps(ctx, d, pos):
     return ', '.join(notes)
 
 
-RUNNERS = {'boot': run_boot, 'gallery': run_gallery, 'gallery2': run_gallery2, 'debug': run_debug, 'story': run_story, 'maps': run_maps}
+RUNNERS = {'boot': run_boot, 'gallery': run_gallery, 'gallery2': run_gallery2, 'debug': run_debug, 'events': run_events, 'story': run_story, 'maps': run_maps}
 
 
 def main():
