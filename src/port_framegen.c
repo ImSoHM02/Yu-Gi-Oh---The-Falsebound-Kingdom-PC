@@ -2668,6 +2668,7 @@ static void capture_append(void)
 
 void port_GXDrawDone(void)
 {
+    port_display_offscreen_end_stray(); /* Aurora aborts when a frame ends with an offscreen pass open (port_gx_copy.c) */
     if (!g.holding) {
         GXDrawDone();
         return;

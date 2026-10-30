@@ -79,6 +79,8 @@ static struct {
     int forced;        /* a port_display_hud_force_begin is open */
     int cursor;        /* inside the game's selection-cursor draw (port_display_hud_cursor_begin) */
     int defer_all;     /* PORT_DEFER_HUD=1: defer the prims of the HUD pass even when nothing is anchored (a test of the deferral) */
+    int off;           /* an offscreen pass is open (port_display_offscreen_begin): logical units are its pixels */
+    int off_w, off_h;  /* its size */
 } G = { .anchor = PORT_ANCHOR_TRACK };
 
 static int trace_display(void)
@@ -195,7 +197,9 @@ static void send_scissor(void)
      * that Aurora's own state (the copy source rectangles) follows the game. */
     GXSetScissor(G.sc[0], G.sc[1], G.sc[2], G.sc[3]);
     if (G.active || G.render_scissor_used) {
-        float sx = (float)G.fb_w / 640.0f, sy = (float)G.fb_h / 480.0f;
+        /* in an offscreen pass Aurora maps logical units 1:1 to its target, and so does this */
+        int lim_w = G.off ? G.off_w : G.fb_w, lim_h = G.off ? G.off_h : G.fb_h;
+        float sx = G.off ? 1.0f : (float)G.fb_w / 640.0f, sy = G.off ? 1.0f : (float)G.fb_h / 480.0f;
         float x0 = floorf((float)G.sc[0] * sx), x1 = ceilf((float)(G.sc[0] + G.sc[2]) * sx);
         float y0 = floorf((float)G.sc[1] * sy), y1 = ceilf((float)(G.sc[1] + G.sc[3]) * sy);
 
@@ -207,8 +211,8 @@ static void send_scissor(void)
             x0 = x0 < band0 ? band0 : x0;
             x1 = x1 > band1 ? band1 : x1;
         }
-        x1 = x1 > (float)G.fb_w ? (float)G.fb_w : x1;
-        y1 = y1 > (float)G.fb_h ? (float)G.fb_h : y1;
+        x1 = x1 > (float)lim_w ? (float)lim_w : x1;
+        y1 = y1 > (float)lim_h ? (float)lim_h : y1;
         if (x1 < x0) {
             x1 = x0;
         }
@@ -281,7 +285,7 @@ void port_display_snap_viewport(int fb_w, int fb_h, f32* left, f32* top, f32* wi
 
 static void snap_viewport(f32* left, f32* top, f32* width, f32* height)
 {
-    if (g_viewport_snap != 0) {
+    if (g_viewport_snap != 0 && !G.off) { /* an offscreen pass has no scale: its viewports are whole pixels already */
         port_display_snap_viewport(G.fb_w, G.fb_h, left, top, width, height);
     }
 }
@@ -331,6 +335,60 @@ void port_GXSetScissor(u32 left, u32 top, u32 width, u32 height)
     G.sc[0] = left, G.sc[1] = top, G.sc[2] = width, G.sc[3] = height;
     G.have_sc = 1;
     send_scissor();
+}
+
+/*
+ * The offscreen pass (port/docs/lighting.md cause 6). The console's EFB has 528 rows; the PC's is the window's 640x480 frame, so a
+ * pass that draws below row 480 (the shadow map: viewport, scissor and copy 0 0 512 512) lost its bottom 32 rows, and Aurora,
+ * which clamps the copy rectangle to the frame, stretched the 480 rows it had over the 512 of the texture: the shadows were
+ * displaced by up to 6 % of the map, and the map's bottom edge held caster pixels, which every receiver beyond it samples (clamp to
+ * edge) as long streaks. port_gx_copy.c opens such a pass in a framebuffer of its own (Aurora's GXCreateFrameBuffer) and closes it
+ * at the copy that clears it. It is drawn at the console's size: Aurora maps logical units 1:1 in an offscreen framebuffer.
+ */
+void port_display_offscreen_begin(int w, int h)
+{
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    port_hud_barrier();
+    if (G.off) {
+        GXRestoreFrameBuffer();
+    }
+    GXCreateFrameBuffer((u32)w, (u32)h);
+    G.off = 1;
+    G.off_w = w;
+    G.off_h = h;
+    if (trace_display()) {
+        printf("[display] offscreen pass %dx%d (frame %d)\n", w, h, G.frame);
+    }
+}
+
+void port_display_offscreen_end(void)
+{
+    if (!G.off) {
+        return;
+    }
+    port_hud_barrier();
+    GXRestoreFrameBuffer();
+    G.off = 0;
+}
+
+int port_display_offscreen_active(void)
+{
+    return G.off;
+}
+
+void port_display_offscreen_end_stray(void)
+{
+    static int logged;
+
+    if (G.off) {
+        if (!logged) {
+            logged = 1;
+            printf("[display] an offscreen pass (%dx%d) was still open at the end of frame %d: closed\n", G.off_w, G.off_h, G.frame);
+        }
+        port_display_offscreen_end();
+    }
 }
 
 /* Every draw of the game that is not a prim of the 2D layer starts with GXBegin: it must come after the prims waiting. */

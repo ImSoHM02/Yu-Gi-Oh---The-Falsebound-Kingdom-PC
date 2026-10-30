@@ -10,6 +10,11 @@
  * is not forwarded to Aurora: the destination texture stays as it was (see the doc for what that costs the player), and the
  * first occurrence per caller is logged. Every other copy, and every copy with MSAA off, goes through unchanged. The
  * upstream fix (a multisampled-depth variant of Aurora's depth conversion shader) is proposed in port/docs/effects.md.
+ *
+ * GXSetTexCopySrc comes here too: a copy source that reaches below row 480 or right of column 640 cannot come from the PC's EFB
+ * (the window's 640x480 frame; the console's EFB has 528 rows). HSD's shadow map pass sets its source (0 0 512 512) before it draws,
+ * so such a source opens an offscreen framebuffer of the source's extent, where the pass draws as on the console, and the copy that
+ * clears it closes it again (port_display_offscreen_begin, port/docs/lighting.md cause 6).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,10 +24,16 @@
 
 #include "crash_handler.h"
 #include "port_display.h"
+#include "port_display_gx.h"
 #include "port_loop.h" /* g_port_game_frame */
 
+#undef GXSetTexCopySrc
 #undef GXSetTexCopyDst
 #undef GXCopyTex
+
+/* The PC's EFB in the game's logical units (Aurora's configured framebuffer, the render mode's 640x480). */
+#define PC_EFB_W 640
+#define PC_EFB_H 480
 
 /* Aurora's gx::is_depth_format (lib/gx/gx.hpp). */
 static int is_depth_format(GXTexFmt fmt)
@@ -61,6 +72,26 @@ int port_gx_copy_would_skip(GXTexFmt fmt)
 void port_gx_copy_set_msaa_for_test(unsigned samples)
 {
     s_msaa_override = samples;
+}
+
+int port_gx_copy_needs_offscreen(u16 left, u16 top, u16 width, u16 height)
+{
+    return (unsigned)left + width > PC_EFB_W || (unsigned)top + height > PC_EFB_H;
+}
+
+void port_GXSetTexCopySrc(u16 left, u16 top, u16 width, u16 height)
+{
+    static int s_offscreen = -1; /* PORT_COPY_OFFSCREEN=0: draw such passes into the EFB as before (a comparison) */
+
+    if (s_offscreen < 0) {
+        const char* v = getenv("PORT_COPY_OFFSCREEN");
+
+        s_offscreen = !(v != NULL && v[0] == '0');
+    }
+    if (s_offscreen && port_gx_copy_needs_offscreen(left, top, width, height) && !port_display_offscreen_active()) {
+        port_display_offscreen_begin(left + width, top + height);
+    }
+    GXSetTexCopySrc(left, top, width, height);
 }
 
 void port_GXSetTexCopyDst(u16 width, u16 height, GXTexFmt fmt, GXBool mipmap)
@@ -102,7 +133,10 @@ void port_GXCopyTex(void* dest, GXBool clear)
                    msaa_samples(), dest, names[0], names[1], names[2], names[3]);
         }
         s_skip = 0;
-        return;
+    } else {
+        GXCopyTex(dest, clear);
     }
-    GXCopyTex(dest, clear);
+    if (clear) {
+        port_display_offscreen_end(); /* the copy that clears the pass ends it (nothing when no offscreen pass is open) */
+    }
 }
