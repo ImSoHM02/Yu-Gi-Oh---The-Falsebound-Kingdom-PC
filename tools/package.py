@@ -235,7 +235,8 @@ def main() -> int:
                 print(f"package: --dump-data failed (exit {dump.returncode}):\n{dump.stderr[-2000:]}", file=sys.stderr)
                 return 1
             scan += ["--host-tables", str(Path(tmp) / "host")]
-        result = subprocess.run(scan + [str(out)] + ([str(out / "yugioh_fk.pdb")] if args.pdb else []))
+        # the folder scan takes the exe, the DLLs, fonts/ and data/; the seed and the PDB are named
+        result = subprocess.run(scan + [str(out), str(out / SEED)] + ([str(out / "yugioh_fk.pdb")] if args.pdb else []))
     if result.returncode != 0:
         print("package: the content scan found game data in the release folder", file=sys.stderr)
         return 1
