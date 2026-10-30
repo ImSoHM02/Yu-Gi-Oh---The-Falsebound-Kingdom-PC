@@ -6,10 +6,12 @@
  * (AuroraStats, Aurora patch 0003): queuedPipelines (waiting or compiling now), finishedPipelines and skippedDraws (both since start).
  *
  * A burst starts when the queue stops being empty. Its numbers: done = finished - finished when the queue was last empty, total =
- * done + queued. The message shows once the burst has lasted SHOW_AFTER and either a draw was skipped in it or the rest is not about
- * to finish (at the rate so far, more than SHOW_MIN_LEFT left); a warm cache (all pipelines ready in about 0.35 s from Dawn's cache)
- * never shows it. After the queue empties it stays full for HOLD, then fades over FADE. A burst that starts again while it is still
- * up carries on with the same count.
+ * done + queued. The message shows once the burst has lasted SHOW_AFTER and either a draw was skipped in it (the player sees missing
+ * things) or, for a background warm-up that skips nothing, the rest is far from done (at the rate so far, more than SHOW_MIN_LEFT
+ * left). A warm cache never shows it: D3D12 and D3D11 have all 749 pipelines ready in 0.17-0.3 s from Dawn's cache; Vulkan takes 2.7
+ * to 3.9 s even then, but fast (about 240 done at 0.5 s, 1.1 s left), so the SHOW_MIN_LEFT rule leaves it out; a cold warm-up has
+ * 15 to 50 s left at 0.5 s. After the queue empties it stays full for HOLD, then fades over FADE. A burst that starts again while it
+ * is still up carries on with the same count.
  */
 #include "port_shadermsg.h"
 
@@ -25,7 +27,7 @@
 
 #define MS 1000000ull
 #define SHOW_AFTER (500 * MS)
-#define SHOW_MIN_LEFT (300 * MS)
+#define SHOW_MIN_LEFT (2000 * MS)
 #define HOLD (800 * MS)
 #define FADE (400 * MS)
 
@@ -266,7 +268,7 @@ int port_selftest_shadermsg(void)
     st_failures = 0;
     memset(&s, 0, sizeof(s));
 
-    /* a warm cache: 749 pipelines from Dawn's cache in about 0.35 s (21 frames) */
+    /* a warm D3D12 cache: 749 pipelines from Dawn's cache in about 0.3 s (18 frames; 0.35 s measured 2026-10-30) */
     first = run_burst(&s, &now, 0, 749, 749.0 / 21.0, 0, 1, &last, NULL, NULL);
     check(first < 0, "a warm cache (749 pipelines in 0.35 s) never shows it");
 
@@ -297,8 +299,12 @@ int port_selftest_shadermsg(void)
     first = run_burst(&s, &now, 1546, 36, 1.0, 0, 1, &last, NULL, NULL);
     check(first < 0, "a background burst about to finish does not show");
 
+    /* Vulkan's warm start: 749 pipelines, about 240 of them done at 0.5 s (1.1 s left at that rate), no skipped draws */
+    first = run_burst(&s, &now, 1582, 749, 240.0 / 30.0, 0, 1, &last, NULL, NULL);
+    check(first < 0, "a warm Vulkan start (about 240 of 749 done at 0.5 s) does not show");
+
     /* the setting off */
-    first = run_burst(&s, &now, 1582, 749, 8.0 / 60.0, 0, 0, &last, NULL, NULL);
+    first = run_burst(&s, &now, 2331, 749, 8.0 / 60.0, 0, 0, &last, NULL, NULL);
     check(first < 0, "graphics.shader_message off: never shown");
 
     check(port_settings_find("graphics.shader_message") != NULL &&
