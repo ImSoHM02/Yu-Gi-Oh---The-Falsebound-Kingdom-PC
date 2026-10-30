@@ -439,9 +439,9 @@ static void check_arena_masks(PortModData* d, PortModDataMsgFn msg, void* user)
             continue;
         }
         note(msg, user, 2,
-             "data/%s line %d: arena.%d: refused cursor masks (cursor_mask = [0x%X, 0x%X, 0x%X], cursor_mask_b = 0x%X, cursor_mask_c = 0x%X): %s, so every "
-             "battle there would hang; the arena keeps the disc's masks",
-             d->edits.v[first].file, d->edits.v[first].line, a, m[0], m[1], m[2], m[3], m[4], why);
+             "data/%s line %d: arena.%d: refused cursor masks (cursor_mask = [0x%X, 0x%X, 0x%X], cursor_mask_b = 0x%X, cursor_mask_c = 0x%X): %s: every "
+             "battle in arena %d would hang; the arena keeps the disc's masks",
+             d->edits.v[first].file, d->edits.v[first].line, a, m[0], m[1], m[2], m[3], m[4], why, a);
         for (i = k = 0; i < d->edits.n; i++) {
             if (arena_mask_edit(&d->edits.v[i], a, &which)) {
                 free(d->edits.v[i].text);

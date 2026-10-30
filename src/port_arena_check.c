@@ -17,6 +17,7 @@
 #include <game/scene_def.h>
 
 #include "file_convert.h"
+#include "port_data_tables.h"
 #include "port_dol_data.h"
 #include "script_layout.h"
 
@@ -224,7 +225,7 @@ int port_arena_mask_target(const void* target, int* which)
 
 int port_arena_fix_installed(void)
 {
-    ArenaDef* live = (ArenaDef*)arena_defs;
+    ArenaDef* live = (ArenaDef*)port_data_arena_defs(); /* not a cast of the const `arena_defs`: clang drops stores through that */
     int a, fixed = 0;
 
     for (a = 0; a < PORT_ARENA_COUNT; a++) {

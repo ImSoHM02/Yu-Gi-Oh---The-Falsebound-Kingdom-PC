@@ -58,8 +58,8 @@ static const PortScriptOp ops[] = {
     OP(29, 0, F(B, 2, NODE), F(B, 3, NONE), F(B, 4, NONE))
     /* 32: engage when marshal b3 is met by enemy unit b5; w6 / w8 branch targets */
     OP(32, 0, F(B, 3, NONE), F(B, 5, UNIT), F(W, 6, BRANCH), F(W, 8, BRANCH))
-    /* 33: engage near the point (s2, s4) within w6 against enemy unit b10; b11 heading; w12 / w14 targets */
-    OP(33, 0, F(S, 2, NONE), F(S, 4, NONE), F(W, 6, NONE), F(B, 10, UNIT), F(B, 11, NONE), F(W, 12, BRANCH), F(W, 14, BRANCH))
+    /* 33: engage near the point (s2, s4) within w6 against enemy unit b10; b11 the battle's arena (0xFF = the terrain's); w12 / w14 targets */
+    OP(33, 0, F(S, 2, NONE), F(S, 4, NONE), F(W, 6, NONE), F(B, 10, UNIT), F(B, 11, ARENA), F(W, 12, BRANCH), F(W, 14, BRANCH))
     /* 34: engage at base b2 with enemy unit b4; w6 / w8 targets */
     OP(34, 0, F(B, 2, NODE), F(B, 4, UNIT), F(W, 6, BRANCH), F(W, 8, BRANCH))
     /* 35: give monster w2 at level b5 (b4 0: create, 1 and 2: other roster changes), b6 show the popup */

@@ -126,6 +126,11 @@ static MonsterDef g_newmon_scratch;
  * those members and writes real values, so the copies below are used as they are and PORT_TABLE_FIX is gone. The self
  * test compares every member against the bytes of the user's main.dol: port_selftest_moddata.c "table values".)
  */
+void* port_data_arena_defs(void)
+{
+    return arena_defs;
+}
+
 void port_data_tables_reset(void)
 {
     const u16* card_numbers = (const u16*)port_doldata_table(PDT_CARD_NUMBER);

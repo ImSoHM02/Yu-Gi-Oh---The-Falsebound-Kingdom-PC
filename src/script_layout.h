@@ -28,6 +28,7 @@ typedef enum PortScriptSem {
     SEM_UNIT,   /* 0..7, a unit of a side */
     SEM_UNIT_ANY, /* 0..7, or 0xFF for any unit */
     SEM_NODE,   /* 0..7, a base of the mission */
+    SEM_ARENA,  /* the arena of a battle: 0xFF = the terrain's, else an arena that can hold a battle (port_arena_check.h) */
 } PortScriptSem;
 
 typedef enum PortScriptWidth {

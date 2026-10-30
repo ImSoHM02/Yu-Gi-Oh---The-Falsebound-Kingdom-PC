@@ -25,6 +25,7 @@
 #include <game/hub.h>
 
 #include "file_convert.h"
+#include "port_arena_check.h"
 #include "script_layout.h"
 
 /* Entries of the text message table (text_msg_index is 0x4ADC bytes of u32 offsets in config/GYFEA4/symbols.txt). */
@@ -452,6 +453,15 @@ static void check_script(const char* name, const uint8_t* s, const uint8_t* raw,
                         bad(name, i, "op %u base index %u", opn, v);
                     }
                     break;
+                case SEM_ARENA: {
+                    /* the mod loader refuses scripts with an arena no battle can use, strictly: so every disc script must pass the rule */
+                    char why[300];
+
+                    if (v != PORT_ENGAGE_TERRAIN && !port_arena_usable((int)v, why, sizeof(why))) {
+                        bad(name, i, "op %u arena %u: %s", opn, v, why);
+                    }
+                    break;
+                }
                 default:
                     break;
                 }

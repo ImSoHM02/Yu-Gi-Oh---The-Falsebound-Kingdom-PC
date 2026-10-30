@@ -103,6 +103,8 @@ int port_selftest_newmission(void);
 int port_selftest_nmpolish(void);
 /* New map stages: [new_stage.<id>] entries, references, a synthetic stage through the mod loader and the game's scene loader (port_selftest_stages.c). */
 int port_selftest_stages(void);
+/* Arena values that hang or crash a battle: the rule, the disc's grids and scripts, the mod loader's refusals (port_selftest_arena.c). */
+int port_selftest_arena(void);
 /* Effect skins and the basic-attack module choice (mods stage 3b): pictures, the format, install, keying, remap and tint (port_selftest_fxskin.c). */
 int port_selftest_fxskin(void);
 /* Valid synthetic records for the mod tests: a 96-byte TPL texture (one 8x8 I4 image) and a 360-byte HSD model archive (a joint tree with no

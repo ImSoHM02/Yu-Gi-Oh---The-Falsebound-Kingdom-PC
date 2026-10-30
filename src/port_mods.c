@@ -771,7 +771,7 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
             char why[640];
 
             if (!check_arena_values(key, full, size, why, sizeof(why))) {
-                mod_msg(m, 2, "files/%s: refused: %s", rel, why);
+                mod_msg(m, 2, "files/%s: %s", rel, why);
                 return;
             }
         }
