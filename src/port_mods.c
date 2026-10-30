@@ -27,6 +27,7 @@
 #include <game/thp.h>
 
 #include "file_convert.h"
+#include "port_arena_check.h"
 #include "port_data_tables.h"
 #include "port_debug.h"
 #include "port_missions.h"
@@ -540,6 +541,58 @@ static int check_archive_file(const char* full, uint64_t size, const PortArchive
     return ok;
 }
 
+/*
+ * Arena values in a terrain or mission script file (port_arena_check.h): a terrain cell whose id is no arena a battle can use (a cell
+ * that holds the disc's own value at that place is left alone), an engagement command naming such an arena. 1 = nothing to refuse.
+ */
+static int check_arena_values(const char* key, const char* full, uint64_t size, char* why, size_t why_size)
+{
+    PortFileKind kind = port_file_classify(key);
+    int terrain = kind == PORT_FILE_MAP_TERRAIN && size == PORT_TERRAIN_SIZE;
+    int script = kind == PORT_FILE_MISSION_SCRIPT && size == PORT_LSC_SIZE;
+    size_t n = 0;
+    uint8_t* bytes;
+    int ok = 1;
+
+    if (!terrain && !script) {
+        return 1;
+    }
+    bytes = (uint8_t*)SDL_LoadFile(full, &n);
+    if (bytes == NULL || n != (size_t)size) {
+        SDL_free(bytes);
+        snprintf(why, why_size, "cannot read the file (or it changed while scanning)");
+        return 0;
+    }
+    if (terrain) {
+        const uint8_t* disc = NULL;
+        int a = atoi(key + 3), b = atoi(key + 11), x = 0, z = 0, id = 0, bad;
+        char w[400];
+
+        if (strchr(key, '/') == NULL && a == b) { /* the game reads map<stage>_map_<stage>.dat from the disc's root */
+            disc = port_arena_disc_terrain(a);
+        }
+        bad = port_arena_check_terrain(bytes + PORT_TERRAIN_IDS_OFF, disc, &x, &z, &id, w, sizeof(w));
+        if (bad > 0) {
+            snprintf(why, why_size,
+                     "%d terrain cell%s hold%s an id no battle can use as its arena%s; the first is id %d (0x%02X) at column %d, row %d: %s (a cell's id "
+                     "is the arena of a battle fought on it: use an arena that can hold a battle, or 0x63 for a wall)",
+                     bad, bad == 1 ? "" : "s", bad == 1 ? "s" : "", disc != NULL ? " where the disc's file has another id" : "", id, id, x, z, w);
+            ok = 0;
+        }
+    } else {
+        char w[560];
+        int bad = port_arena_check_script(bytes, n, w, sizeof(w));
+
+        if (bad > 0) {
+            snprintf(why, why_size, "%d engagement command%s cannot start a battle; the first is %s", bad, bad == 1 ? "" : "s",
+                     w);
+            ok = 0;
+        }
+    }
+    SDL_free(bytes);
+    return ok;
+}
+
 static void add_file(WalkCtx* c, const char* full, uint64_t size)
 {
     PortMod* m = c->mod;
@@ -711,6 +764,14 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
 
             if (!port_mods_check_movie(full, size, why, sizeof(why))) {
                 mod_msg(m, 2, "files/%s: refused movie: %s", rel, why);
+                return;
+            }
+        }
+        {
+            char why[640];
+
+            if (!check_arena_values(key, full, size, why, sizeof(why))) {
+                mod_msg(m, 2, "files/%s: refused: %s", rel, why);
                 return;
             }
         }
@@ -889,6 +950,7 @@ PortModScan* port_mods_scan(const char* dir)
 
     memset(s, 0, sizeof(*s));
     memset(l, 0, sizeof(*l));
+    port_arena_snapshot_disc_terrain(); /* the disc's terrain grids, read before any mod's file can stand in for them */
     s->serial = ++g_scan_serial;
     copy_str(s->dir, sizeof(s->dir), dir != NULL ? dir : "");
     for (c = s->dir; *c != '\0'; c++) {
@@ -993,7 +1055,7 @@ static int list_has(const NameList* l, const char* name)
 
 static void add_conflict(PortModIndex* idx, const char* fmt, ...)
 {
-    char text[300];
+    char text[640];
     va_list ap;
 
     va_start(ap, fmt);
@@ -1210,6 +1272,49 @@ static void add_stage_records(PortModIndex* idx, const PortNewStagePlan* p)
     }
 }
 
+/*
+ * A new stage is played, so its terrain is held to the strict rule of port_arena_check.h: the file a mod gives it (already refused at the
+ * scan where it differs from the disc's and is unusable), or the disc's own (stage 25's debug grid holds ids up to 235). A grid that still
+ * has unusable ids gets a line among the conflicts: the stage needs a terrain of its own.
+ */
+static void check_stage_terrain(PortModIndex* idx, const PortNewStagePlan* p)
+{
+    char key[40], why[400];
+    const uint8_t* ids = NULL;
+    uint8_t* bytes = NULL;
+    const char* from = "the disc's";
+    int k, x = 0, z = 0, id = 0, bad;
+
+    snprintf(key, sizeof(key), "map%03d_map_%03d.dat", p->id, p->id);
+    for (k = 0; k < idx->n_whole; k++) {
+        if (strcmp(idx->whole[k].key, key) == 0) {
+            size_t n = 0;
+
+            bytes = (uint8_t*)SDL_LoadFile(idx->whole[k].host, &n);
+            if (bytes == NULL || n != PORT_TERRAIN_SIZE) {
+                SDL_free(bytes);
+                return;
+            }
+            ids = bytes + PORT_TERRAIN_IDS_OFF;
+            from = idx->mod_name[idx->whole[k].mod];
+            break;
+        }
+    }
+    if (ids == NULL) {
+        ids = port_arena_disc_terrain(p->id);
+    }
+    if (ids != NULL) {
+        bad = port_arena_check_terrain(ids, NULL, &x, &z, &id, why, sizeof(why));
+        if (bad > 0) {
+            add_conflict(idx,
+                         "new_stage.%d (\"%s\"): %d cell%s of the terrain %s (%s) hold%s an id no battle can use, the first id %d at column %d, row %d: "
+                         "%s; give the stage a terrain of its own (files/%s)",
+                         p->id, p->mod_name, bad, bad == 1 ? "" : "s", key, from, bad == 1 ? "s" : "", id, x, z, why, key);
+        }
+    }
+    SDL_free(bytes);
+}
+
 static int rec_cmp(const void* a, const void* b)
 {
     const IdxRecord* x = (const IdxRecord*)a;
@@ -1407,6 +1512,7 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     port_dataset_plan_stages(idx->data, note_monster_plan, idx);
     for (i = 0; i < port_dataset_stage_count(idx->data); i++) {
         add_stage_records(idx, port_dataset_stage(idx->data, i));
+        check_stage_terrain(idx, port_dataset_stage(idx->data, i));
     }
     /* drop archives that ended with no record, sort the others, find the length they need */
     for (i = 0, k = 0; i < idx->n_arch; i++) {
@@ -1753,6 +1859,7 @@ void port_mods_install(PortModIndex* idx)
     int n = idx != NULL ? idx->n_whole : 0;
     int i;
 
+    port_arena_snapshot_disc_terrain(); /* once, before the first overlay (a no-op after the first scan) */
     register_callbacks();
     if (n > 0 || g_overlay_has_files) {
         AuroraOverlayFile* files = (AuroraOverlayFile*)xrealloc(NULL, (size_t)(n > 0 ? n : 1) * sizeof(*files));

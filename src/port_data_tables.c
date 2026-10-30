@@ -28,6 +28,7 @@
 #include <game/scene_def.h>
 #include <game/map_types.h>
 
+#include "port_arena_check.h"
 #include "port_dol_data.h"
 #include "port_events.h"
 #include "port_fx_skin.h"
@@ -569,8 +570,18 @@ static const PortDataField k_mission_fields[] = {
 };
 static const StructDef k_mission_sd = SD(k_mission_fields);
 
+/* A duel's scene_arg is the battle's arena (debug_duel_setup writes it to debug variable 3, which battle_enter takes as the arena): every
+ * value the disc has can hold a battle, so the rule of port_arena_check.h refuses exactly the arenas that cannot. */
+static int valid_duel_arena(int64_t v)
+{
+    char why[300];
+
+    return port_arena_usable((int)v, why, sizeof(why));
+}
+
 static const PortDataField k_debug_duel_fields[] = {
-    F_SCALAR(K_U8, PortBattleSetup, "scene_arg", scene_arg, NR),
+    { .name = "scene_arg", .kind = FK_U8, .offset = (uint32_t)offsetof(PortBattleSetup, scene_arg), NR, .valid = valid_duel_arena,
+      .valid_what = "an arena that can hold a battle (0 to 18 on the retail disc: 19 has no camera position and hangs the battle, 20 and more crash it)" },
     F_SCALAR(K_U8, PortBattleSetup, "variant", variant, RANGE(0, 2)),
     F_SUB("foe", PortBattleSetup, foe, &k_unit_sd),
 };
