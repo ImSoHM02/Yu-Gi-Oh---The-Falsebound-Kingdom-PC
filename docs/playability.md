@@ -624,7 +624,7 @@ move; a file held open by another program; the save's name taken by another game
 (left, BROKEN). `card_flows.py` adds nine live cases (`aside_*`) and changes three: the game loads (`aside_load`, the GameData CRC of
 the good save) and saves (`aside_save`, overwrite) next to a set-aside file, a padded save, a wrong block count, an empty file, another
 file under the save's name, a collision, a failed move (0x63C as before, the notice says so), and the notice itself
-(`aside_notice`: one notice, none at the next start). Screenshots: `<scratch>/review/files/gciquar/` (`aside_notice_1_start.png`).
+(`aside_notice`: one notice, none at the next start). The whole run on the review build: 39 cases, 117 checks, all pass (the 30 older cases unchanged except the three truncated ones). Screenshots and the output: `<scratch>/review/files/gciquar/` (`aside_notice_1_start.png`, `card_flows_output.txt`).
 
 **Not verified.** A read-only card folder and a file another program holds are tested only in the self test (made-up folders), not in a
 live run; Linux and macOS (the `link` path and the case rule) are compiled in but not run; a card folder changed while the game runs
