@@ -70,7 +70,9 @@ def base_env(d, pos):
             del env[k]
     env.update({'PORT_WINDOW_POS': pos, 'PORT_CACHE_DIR': os.path.join(d, 'cache'), 'PORT_USER_DIR': os.path.join(d, 'user'),
                 'PORT_SETTINGS': os.path.join(d, 'user', 'yugioh_fk.ini'), 'PORT_TURBO': '1',
-                'PORT_PIPELINE_SEED': '0'})  # the build's own seed stays out: record what the run draws with
+                'PORT_PIPELINE_SEED': '0',  # the build's own seed stays out: record what the run draws with
+                # the window opens without taking focus from the user's foreground app (SDL reads both hints from the environment)
+                'SDL_WINDOW_ACTIVATE_WHEN_SHOWN': '0', 'SDL_WINDOW_ACTIVATE_WHEN_RAISED': '0'})
     return env
 
 

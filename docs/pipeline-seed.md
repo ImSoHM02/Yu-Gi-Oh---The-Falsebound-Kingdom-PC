@@ -97,7 +97,8 @@ python port/tools/make_pipeline_seed.py --exe <build>/yugioh_fk.exe --work <scra
 Run it from a build of the branch (the `debug` run reads the debug menu's row and values from the autoplay state line, `dbg=`). Every
 run sets `PORT_PIPELINE_SEED=0`, a test hook that points Aurora's resources path at a folder that does not exist, so the build's own
 seed is not merged and each cache holds only what that run drew with. Each run gets its own empty cache folder, card and settings,
-windowed on the second monitor and muted, three at a time (`--jobs`); then the caches are merged into `port/data/pipeline_seed.txt` in
+windowed on the second monitor without taking focus (`SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0`, `SDL_WINDOW_ACTIVATE_WHEN_RAISED=0`) and
+muted, three at a time (`--jobs`); then the caches are merged into `port/data/pipeline_seed.txt` in
 run order and the tool prints how many pipelines each run added. `--runs` picks runs, `--merge-only` re-merges the caches of an
 earlier `--work`. It takes about an hour (59 min on 2026-10-30); review the listing's diff and commit it.
 
@@ -137,8 +138,9 @@ maps. The debug menu's arena 19 hangs on the way into PREVIEW (`known-issues.md`
 AMD Radeon RX 6700 XT, Windows 10. "Cold" is an empty `PORT_CACHE_DIR` (no `pipeline_cache.db`, no `dawn_cache.db`); the GPU driver's
 own shader cache outside the game was not cleared, so a really new machine compiles slower than this (on Vulkan the second and third
 no-seed runs had a third of the first one's skipped draws). Skipped draws were counted with a measurement build whose Aurora logs
-every failed pipeline lookup and the queue length (`<scratch>/work/pipeseed/aur-instr`, never shipped; see the proposal below for a
-shippable form). With the seed off = `PORT_PIPELINE_SEED=0`.
+every failed pipeline lookup and the queue length (`build/cw/worker_tools/pipeseed/aurora_measure.patch` of the main checkout,
+applied to a copy of the pinned Aurora and built with `pcbuild.py --aurora <copy>`; never shipped; see the proposal below for a
+shippable form). The scripts are next to it (`measure.sh`, `skips.py`, `pace.py`, `startup.sh`). With the seed off = `PORT_PIPELINE_SEED=0`.
 
 **A player's first start** (paced at 30 fps: opening, title, the battle demo; 4,000 frames, 134 s):
 
@@ -167,7 +169,10 @@ EFXBUG found); the 4,561 draws the run skipped without the seed were all in the 
 | b136, z168, z310 | Vulkan | 3,922 in 108 frames | **0** |
 | b136, z168, z310 | D3D11 | 382,351 in 1,498 frames | 175,588 in 1,015 frames |
 
-GALALL
+**The whole gallery, unpaced, D3D12, cold cache, with the seed** (all 233 modules, targets `100,1`, seed 5; the first module waited
+for the warm-up, 49 s): 27 skipped draws in 19 frames over the 15-minute run, no module with a compiling frame; 6 pipelines were not in
+the seed and were compiled on first use. Without the seed the same kind of run (the generator's, cold) had compiling frames in 18 to 23
+modules, 819 such frames in all.
 
 On D3D11 one pipeline compile takes about 170 ms (FXC), so unpaced runs reach the modules long before the 127 s warm-up is through and
 each pipeline still missing costs the frames of its own compile. A player on D3D11 (Aurora's last fallback) can still see a draw or two
