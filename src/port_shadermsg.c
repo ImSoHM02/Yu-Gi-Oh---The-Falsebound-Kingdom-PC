@@ -165,7 +165,25 @@ void port_shadermsg_frame(PortShaderMsg* out)
     } else {
         enabled = !g_automated && port_settings_get_int("graphics.shader_message") != 0;
     }
-    step(&g_state, port_clock_ns(), read_counters(), enabled, out);
+    {
+        static int was_shown;
+        static uint64_t shown_ns;
+        uint64_t now = port_clock_ns();
+        Sample c = read_counters();
+
+        step(&g_state, now, c, enabled, out);
+        /* one line when it appears and one when it is gone (a player's log says what the start-up cost) */
+        if (out->visible && !was_shown) {
+            shown_ns = now;
+            printf("[port] shader message: shown after %.1f s of compiling, %u / %u pipelines, %u draws skipped so far\n",
+                   (double)(now - g_state.start_ns) * 1e-9, out->done, out->total, c.skipped - g_state.base_skipped);
+        } else if (!out->visible && was_shown) {
+            printf("[port] shader message: gone, %u pipelines in %.1f s from the burst's start (shown for %.1f s), %u draws skipped\n",
+                   g_state.total, (double)(now - g_state.start_ns) * 1e-9, (double)(now - shown_ns) * 1e-9,
+                   c.skipped - g_state.base_skipped);
+        }
+        was_shown = out->visible;
+    }
 }
 
 uint32_t port_shadermsg_skipped_draws(void)

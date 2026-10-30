@@ -1011,11 +1011,14 @@ void draw_shader_message()
     snprintf(text, sizeof(text), "Preparing shaders  %u / %u", m.done, m.total);
     snprintf(widest, sizeof(widest), "Preparing shaders  %u / %u", m.total, m.total); /* the box keeps its width as the count grows */
     ImVec2 ts = ImGui::CalcTextSize(widest);
-    float pad = 8.0f * s, gap = 5.0f * s, bar_h = 3.0f * s, margin = 12.0f * s;
+    /* One low line, text and bar side by side: it stays below the battle's corner status plates and attack names, which end at
+     * about 95% of the window's height (the menu's size follows the window's height as the game's picture does). */
+    float pad_x = 8.0f * s, pad_y = 3.0f * s, gap = 10.0f * s, bar_w = 90.0f * s, bar_h = 4.0f * s, margin = 6.0f * s;
     ImVec2 p1(io.DisplaySize.x - margin, io.DisplaySize.y - margin);
-    ImVec2 p0(p1.x - ts.x - 2.0f * pad, p1.y - ts.y - gap - bar_h - 2.0f * pad);
-    ImVec2 b0(p0.x + pad, p1.y - pad - bar_h);
-    ImVec2 b1(p1.x - pad, p1.y - pad);
+    ImVec2 p0(p1.x - pad_x - ts.x - gap - bar_w - pad_x, p1.y - ts.y - 2.0f * pad_y);
+    ImVec2 b0(p1.x - pad_x - bar_w, (p0.y + p1.y - bar_h) * 0.5f);
+    ImVec2 b1(p1.x - pad_x, b0.y + bar_h);
+    float pad = pad_x;
     float frac = m.total > 0 ? (float)m.done / (float)m.total : 0.0f;
     ImVec4 text_col = ImGui::GetStyleColorVec4(ImGuiCol_Text);
     ImVec4 bar_col = g_accent;
@@ -1023,7 +1026,7 @@ void draw_shader_message()
     text_col.w *= m.alpha;
     bar_col.w *= m.alpha;
     dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, (int)(150.0f * m.alpha)), 4.0f * s);
-    dl->AddText(ImVec2(p0.x + pad, p0.y + pad), ImGui::GetColorU32(text_col), text);
+    dl->AddText(ImVec2(p0.x + pad, p0.y + pad_y), ImGui::GetColorU32(text_col), text);
     dl->AddRectFilled(b0, b1, IM_COL32(255, 255, 255, (int)(40.0f * m.alpha)), bar_h * 0.5f);
     if (frac > 0.0f) {
         dl->AddRectFilled(b0, ImVec2(b0.x + (b1.x - b0.x) * (frac < 1.0f ? frac : 1.0f), b1.y), ImGui::GetColorU32(bar_col),
