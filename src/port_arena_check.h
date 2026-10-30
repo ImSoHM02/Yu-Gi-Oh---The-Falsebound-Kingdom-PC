@@ -9,7 +9,7 @@
  * bit hangs the game (retail arena 19, all masks 0). An arena number reaches the battle from four places a mod can change: the arena
  * table itself, the terrain grid of a map (map_terrain_at: the cell id under the engagement point is the arena, 0x11 is read as 3,
  * 0x63 is a wall no unit stands on), a mission script's engagement at a point (opcode 33, its byte 11; 0xFF = the terrain's), and the
- * challenge duels (debug_duel.<set>.<n>.scene_arg, written to the battle's arena variable by debug_duel_setup).
+ * card menu's debug duels (debug_duel.<set>.<n>.scene_arg, written to the battle's arena variable by debug_duel_setup).
  *
  * The rule: a value that differs from the disc's and would hang or crash a battle is refused. The disc's own values load back unchanged
  * (the debug-only map025 grid holds ids up to 235 and arena 19 keeps its zero masks); where the disc has nothing to compare with (a

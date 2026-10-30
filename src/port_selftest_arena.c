@@ -302,7 +302,7 @@ static void test_mods(void)
           "arena masks: an empty row 1, [0, 4, 0] outside the God-summon arenas and an empty cursor_mask_b are refused; [0, 1023, 0] is accepted");
     pos = find_mod(scan, "duel", &ui);
     check(pos >= 0 && ui.refused == 2 && msg_has(scan, pos, "scene_arg = 19") && msg_has(scan, pos, "scene_arg = 25"),
-          "duels: a challenge duel in arena 19 or 25 is refused, arena 12 is accepted");
+          "duels: a debug duel (the card menu's duels) in arena 19 or 25 is refused, arena 12 is accepted");
     pos = find_mod(scan, "terrain", &ui);
     check(pos >= 0 && ui.refused == 1 && msg_has(scan, pos, "2 terrain cells") && msg_has(scan, pos, "id 19 (0x13) at column 40, row 12"),
           "terrain: a new stage's terrain with ids 19 and 20 is refused (strict: the disc has no map027), the wall id is not counted");

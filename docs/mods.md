@@ -368,14 +368,48 @@ Members of `monster` (the decomp's names; ranges are the type's unless listed; t
 `fog_type`, `fog_color` = [r, g, b, a], `fog_start`, `fog_end`, `light.N` (8 lights: `flags`, `color`, `pos`, `interest`, `desc`)), and for arenas `cam_pos_a.i.j`
 (x, y, z), `cam_pos_b.i`, `cam_pos_c.i`, `cursor_mask`, `cursor_mask_b`, `cursor_mask_c`, `cam_max`. The exact list for a table is what `--dump-data` writes.
 
-**Arena values that hang the battle (2026-10-30, lane CONSOLEFX; not refused yet).** The battle's camera cursor loops until it finds a set
-bit (handbook 1.5.1, "Arena 19 hangs the game"), so an arena needs a bit among 0-9 in `cursor_mask.1` and a bit among 0-4 in
-`cursor_mask_b` and `cursor_mask_c`; with any of them empty every battle in that arena hangs at its start (or at the first camera
-change), as retail arena 19 does. The mod loader does not check this, and it does not check terrain ids either: a battle in the open takes
-the cell id at the engagement point as its arena (`map_terrain_at`, 0x11 read as 3), so a mod terrain (`mapNNN_map_NNN.dat`, a new
-stage's terrain) with cell id 19 hangs the battle there, and an id of 20 or more crashes it (`arena_def_get` returns NULL and
-`battle_build_arena` reads through it). A mission script's engage command can name the arena itself (its byte `CB_066c(0xB)` in `map.c`; 0xFF = the terrain's), with the same
-limits. Keep cursor masks as retail has them and terrain ids within 0-18 (and 0x63 for walls, which no unit stands on).
+**Arena values the mod loader refuses (2026-10-31, lane ARENACHECK; found by CONSOLEFX).** A battle hangs or crashes as it starts when
+its arena cannot hold one, and a mod can bring such an arena in four ways. The limits, all read from the code (`port/src/port_arena_check.c`
+lists the places):
+
+* **The arena's camera masks.** `battle_cam_setup` (battle.c) puts the cursor on column 3 of row 1 (column 2 in the God-summon arenas 14,
+  17 and 18), then steps it 0-9 times along row 1 and 0-2 times across the rows; each step of `battle_cam_cursor_step` loops until
+  `cursor_mask[row]` has the column's bit (columns 0-9, rows 0-2). Cursors 1 and 2 start at 0 and step by one over positions 0-4 of
+  `cursor_mask_b`/`_c`. So an arena hangs unless `cursor_mask.1` has a bit among 0-9, **some row has the start column's bit** (when
+  the first count is 0, 1 time in 10, the row steps keep the start column: `[0, 4, 0]` works in arenas 14, 17 and 18 and hangs
+  every other arena), and `cursor_mask_b` and `_c` each have a bit among 0-4. Bits 10-15 (5-15) are never read. After those
+  steps the cursor always sits on an allowed position, from which every later move (D-pad, diagonal) ends.
+* **A terrain cell's id.** A battle in the open takes the cell id under the engagement point as its arena (`map_terrain_at`, 0x11 read as
+  3; 0x63 is the wall, which `move_blocked` keeps every unit's middle off). Ids 0-18 work (on the retail disc), 19 hangs, 20 and more
+  crash (`arena_def_get` returns NULL and `battle_build_arena` reads through it).
+* **A mission script's engagement at a point** (opcode 33, byte 11, `CB_066c(0xB)` in `map.c`; 0xFF = the terrain's arena): the same
+  arena limits. (Opcode 34 takes the arena from a base type, `map_base_arena`, always 6-14.)
+* **A debug duel's `scene_arg`** (`debug_duel.<set>.<n>`, the card menu's duels): `debug_duel_setup` writes it to debug variable 3, which
+  `battle_enter` takes as the arena.
+
+**The rule.** A value is refused where it differs from the disc's and the battle could not use it; the disc's own values always load
+(the `--dump-data` output, a mod that re-writes arena 19's zero masks or the debug-only `map025` grid, which holds ids up to 235, as
+they are). Where the disc has nothing to compare with (a new stage's terrain `map026`-`map028`, a new mission's script) every value must
+be usable. "Usable" is judged by the disc's own arena table: an arena 0-19 whose masks pass the check above (on the retail disc, 0-18).
+In practice every retail value is usable except arena 19 and `map025`'s grid (the self test checks the 25 mission grids, the 56
+scripts and the 20 duels), so for scripts and duels the check is simply "0-18 or 0xFF".
+
+**Where and how** (each line goes to the log and to the mod's messages in the Mods tab, as the other refusals do):
+
+| What | Where it is refused | What is refused | Message (examples) |
+|---|---|---|---|
+| `[arena.<n>]` cursor masks | the scan of the mod's `data/` (after all of its files: the masks it leaves an arena with, over the disc's) | all of that mod's mask edits of that arena (the arena keeps the disc's masks) | `data/arena.toml line 2: arena.5: refused cursor masks (cursor_mask = [0x3FF, 0x0, 0x3FF], cursor_mask_b = 0x7, cursor_mask_c = 0x7): cursor_mask.1 allows no position 0 to 9, so the camera's cursor search never ends: every battle in arena 5 would hang; the arena keeps the disc's masks` |
+| two mods whose masks pass alone and hang together | the install (`port_arena_fix_installed`) | the arena gets the disc's masks back | `[mods] arena 9: the cursor masks the installed mods give it together are refused: no row of cursor_mask allows the start position 3, so the camera's cursor search can never end; the arena keeps the disc's masks` |
+| a terrain file `files/mapNNN_map_NNN.dat` | the scan of `files/` | the whole file (cells equal to the disc file's at the same place are not counted) | `files/map027_map_027.dat: 2 terrain cells hold an id no battle can use as its arena; the first is id 19 (0x13) at column 40, row 12: arena 19 would hang the battle: cursor_mask.1 allows no position 0 to 9, so the camera's cursor search never ends (a cell's id is the arena of a battle fought on it: use an arena that can hold a battle, or 0x63 for a wall)` |
+| a new stage that keeps an unusable grid (`[new_stage.25]` without its own terrain plays on the disc's `map025`) | the resolve, as a line among the conflicts (the mod brings no such value, so nothing is refused) | nothing; the line says to give the stage a terrain | `new_stage.25 ("c"): 1441 cells of the terrain map025_map_025.dat (the disc's) hold an id no battle can use, the first id 96 at column 0, row 0: ...; give the stage a terrain of its own (files/map025_map_025.dat)` |
+| a whole-file script `files/y01.lsc` ... `j10.lsc`, `dbg.lsc` | the scan of `files/` | the whole file | `files/y02.lsc: 1 engagement command cannot start a battle; the first is command 3 (offset 0x160), an engagement at a point (opcode 33), names arena 19: arena 19 would hang the battle: ... (byte 11 takes 0xFF for the terrain's arena, or an arena that can hold a battle)` |
+| a new mission's `script = "..."` | the scan of `data/` | the entry (as a script of the wrong size is) | `data/missions.toml line 2: mission.0.22.script: missions/bad.lsc: 1 engagement command cannot start a battle; the first is command 3 ... names arena 25: the game has arenas 0 to 19 only, so a battle in arena 25 would crash ...` |
+| `[debug_duel.<s>.<n>] scene_arg` | the entry's check, as an out-of-range value | the entry | `data/debug_duel.toml line 2: debug_duel.0.3.scene_arg = 19 is not an arena that can hold a battle (0 to 18 on the retail disc: 19 has no camera position and hangs the battle, 20 and more crash it)` |
+
+The script scan walks the 0x400 commands as the converter does (opcode 41's data record is skipped). The disc's terrain grids are read
+once, before the first mod is installed (a mod's file cannot stand in for them). Tests: `port_selftest_arena.c` (the rule, the disc's
+grids, the script scan, a retail round trip and each refusal through the mod loader) and the files self test's check of every disc
+script's arena byte (`SEM_ARENA` in `script_layout.c`). The toolkit checks the same values before it writes a mod.
 
 **The card number.** A monster's model and picture are found through its card number: the game turns the card number back into the first table position that
 holds it and uses that as the record index of `MONSTER.MRG` and `PICTURE.MRG` (stage 1, "The record index and the monster id"). Setting a **new, unused**

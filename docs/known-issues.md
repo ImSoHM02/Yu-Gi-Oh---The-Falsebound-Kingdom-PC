@@ -10,8 +10,9 @@ Found by lane PIPESEED (`prev19.py`), explained by lane CONSOLEFX. The main thre
 table decode is right), so the cursor search never ends unless both random step counts are 0 (1 entry in 30). Dolphin with the debug
 menu boot patch, `debug_var[0]` held at 19 and A pressed: the game stops at the scene hand-over, frame 630; with arena 18 it runs on
 (handbook 1.5.1, "Arena 19 hangs the game"). Not fixed on purpose (the game's own behaviour in a developer menu). Mods can reach the
-same loop, or a crash, through an arena's cursor masks, a terrain cell id of 19 or more, or a script's arena byte
-([mods.md](mods.md), "Arena values that hang the battle"); the mod loader does not refuse those yet.
+same loop, or a crash, through an arena's cursor masks, a terrain cell id of 19 or more, a script's arena byte or a debug duel's arena;
+since lane ARENACHECK (2026-10-31) the mod loader refuses each of those where it differs from the disc's value, and the toolkit checks
+them before it writes a mod ([mods.md](mods.md), "Arena values the mod loader refuses").
 
 ## 2026-10-30: draws missing while new pipelines compile (cold shader cache): black ground in effect gallery shots - OPEN, minor (harness and first play only)
 
