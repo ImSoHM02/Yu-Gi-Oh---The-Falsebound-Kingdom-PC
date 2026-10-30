@@ -383,8 +383,10 @@ in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
    b084, b092, b098, b105, b120, b146, b171, z047, z175 and the demo battle's own attacks, no `GX_LINES` and no points (handbook 2.4
    names the library bodies). Their gallery shots before and after the patch are the same, apart from the rocket sparks of b120 and
    z175 (wide strips whose texture crosses the line through the offset): before the patch nearly invisible, now solid
-   parallelograms, which is what the axis-aligned widening gives short diagonal segments (Dolphin's rule; not compared with a
-   console frame of those modules). The toolkit's model-viewer grid (`GX_LINES`, width 6, untextured) looks the same.
+   parallelograms, which is what the axis-aligned widening gives short diagonal segments (Dolphin's rule). Compared with the
+   console on 2026-10-30 (lane CONSOLEFX, [effects.md](effects.md) "Rocket sparks and b161's blur against the console"): with the
+   patch the sparks are the console's short orange-yellow dashes (median width 2.29 against 2.28 pixels for z175, 2.56 against
+   2.42 for b120); before it b120's were nearly invisible. The toolkit's model-viewer grid (`GX_LINES`, width 6, untextured) looks the same.
    Crops: `<scratch>/review/files/aurlines/`.
    One small difference stays: the minimap's route line steps down a row halfway on the console and not on the PC, before and after
    the patch; Aurora has no GX pixel-centre offset (Dolphin shifts every vertex by 7/12 - 1/2 pixel, `VertexShaderManager.cpp`

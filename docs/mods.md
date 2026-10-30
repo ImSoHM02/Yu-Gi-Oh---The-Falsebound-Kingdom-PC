@@ -368,6 +368,15 @@ Members of `monster` (the decomp's names; ranges are the type's unless listed; t
 `fog_type`, `fog_color` = [r, g, b, a], `fog_start`, `fog_end`, `light.N` (8 lights: `flags`, `color`, `pos`, `interest`, `desc`)), and for arenas `cam_pos_a.i.j`
 (x, y, z), `cam_pos_b.i`, `cam_pos_c.i`, `cursor_mask`, `cursor_mask_b`, `cursor_mask_c`, `cam_max`. The exact list for a table is what `--dump-data` writes.
 
+**Arena values that hang the battle (2026-10-30, lane CONSOLEFX; not refused yet).** The battle's camera cursor loops until it finds a set
+bit (handbook 1.5.1, "Arena 19 hangs the game"), so an arena needs a bit among 0-9 in `cursor_mask.1` and a bit among 0-4 in
+`cursor_mask_b` and `cursor_mask_c`; with any of them empty every battle in that arena hangs at its start (or at the first camera
+change), as retail arena 19 does. The mod loader does not check this, and it does not check terrain ids either: a battle in the open takes
+the cell id at the engagement point as its arena (`map_terrain_at`, 0x11 read as 3), so a mod terrain (`mapNNN_map_NNN.dat`, a new
+stage's terrain) with cell id 19 hangs the battle there, and an id of 20 or more crashes it (`arena_def_get` returns NULL and
+`battle_build_arena` reads through it). A mission script's engage command can name the arena itself (its byte `CB_066c(0xB)` in `map.c`; 0xFF = the terrain's), with the same
+limits. Keep cursor masks as retail has them and terrain ids within 0-18 (and 0x63 for walls, which no unit stands on).
+
 **The card number.** A monster's model and picture are found through its card number: the game turns the card number back into the first table position that
 holds it and uses that as the record index of `MONSTER.MRG` and `PICTURE.MRG` (stage 1, "The record index and the monster id"). Setting a **new, unused**
 card number changes nothing visible. Setting monster A's card number to **monster B's** makes A draw B's model and picture (B must come first in the table,

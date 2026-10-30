@@ -3,6 +3,16 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-30: the debug menu's PREVIEW (and BATTLE) of arena 19 hangs - NOT A PC BUG: the console hangs too
+
+Found by lane PIPESEED (`prev19.py`), explained by lane CONSOLEFX. The main thread spins in `battle_cam_cursor_step` (battle.c, called from
+`battle_cam_setup` in `battle_enter`): arena 19's `ArenaDef` has every camera cursor mask zero (read from the disc's `main.dol`, the PC's
+table decode is right), so the cursor search never ends unless both random step counts are 0 (1 entry in 30). Dolphin with the debug
+menu boot patch, `debug_var[0]` held at 19 and A pressed: the game stops at the scene hand-over, frame 630; with arena 18 it runs on
+(handbook 1.5.1, "Arena 19 hangs the game"). Not fixed on purpose (the game's own behaviour in a developer menu). Mods can reach the
+same loop, or a crash, through an arena's cursor masks, a terrain cell id of 19 or more, or a script's arena byte
+([mods.md](mods.md), "Arena values that hang the battle"); the mod loader does not refuse those yet.
+
 ## 2026-10-30: draws missing while new pipelines compile (cold shader cache): black ground in effect gallery shots - OPEN, minor (harness and first play only)
 
 **What happened.** The effect look survey (EFXLOOK) showed b000 with everything below the horizon black for frames 12 to 120 and b011

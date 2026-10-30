@@ -502,12 +502,43 @@ None is a PC rendering bug.
   `GX_PF_RGBA6_Z24`, `HSD_SetPixelFmt(1, 0)`) and the RGB5A3 copy keeps 3 bits of alpha below 0xE0, while Aurora keeps 8 bits in both, so
   faint alpha that the console rounds to 0 stays slightly black on PC. To check on Dolphin: an Obelisk basic attack, about 120 frames
   after the start: whether the near monsters turn into black silhouettes and thin black lines cross the white flash.
+  Checked 2026-10-30 (CONSOLEFX, next section): the console shows them too, and the alpha precision makes no measurable difference.
 * **z168 (Harpie Ladies): the panes fill one after another.** With all three Harpie Ladies fielded (167 to 169), the real battle shows
   pane 1's Harpie by frame 12, pane 2's from about frame 18 to 21 and pane 3's from about 25 to 27, then the white flash at frame 29.
   EFXLOOK's shots at 12 and 30 just missed panes 2 and 3.
 
 Shots for the owner (not committed): `<scratch>/review/files/efxbug/`. Scripts: `build/cw/worker_tools/efxbug/` (`fx_demo.py`, `run1.sh`,
 `gal.sh`, `galseeds.sh`, `sheet.py`).
+
+## Rocket sparks and b161's blur against the console (2026-10-30, lane CONSOLEFX)
+
+**How.** The title's battle demo on both sides with the module started the way the gallery does (masks `b=0x100 c=1`, variant 0):
+PC `PORT_FX_GALLERY` at 640x480 4:3, MSAA off, 30 fps, `_AFTER=60`, shots at chosen ticks; console through the effect cave of
+`build/cw/worker_tools/dolphin_ref/` (`mkpatch.py --effect`, `--effect-after 60`), every frame dumped over the module's run. The two
+demos do not show the same monsters or camera (PC seed 5 is arena 5 at dusk; the console steered to `--mission 1 --slot 0 --arena 5
+--tod 1` fields other monsters; PC seed 13 and the console's `--mission 0 --slot 1 --arena 1 --tod 0` share arena 1 by day, not the
+battle), so the comparison is of the effect's own look, not pixel for pixel. A console control run without a module shows the yellow
+trails and orange fire at dumps 2460-2530 of the arena-5 demo: they are the demo battle's own attack, not b120's. Scripts and their README:
+`build/cw/worker_tools/consolefx/`; crops for the owner: `<scratch>/review/files/consolefx/`.
+
+* **Rocket sparks (b120, z175; Aurora patch 0001, release checklist D6): the console's after the patch.** On the console the sparks
+  (`fx_rkt_sparks_step`'s textured wide line strips) are short solid orange-yellow dashes with a bright head. With 0001 the PC's are the
+  same; before it b120's were nearly invisible (crop `02`), and z175's short sparks at about tick 100 were missing too, while its long
+  rays at ticks 72-90 (another draw) looked the same before and after (crop `01`). Width of the added bright streaks (`sparkw.py`:
+  pixels at least 60 brighter than a frame before the sparks, streaks of 12 pixels or more and 3 times longer than wide, width = 4
+  sigma across): z175 console 2.28 px (331 streaks), PC with 0001 2.29 (111), before 2.42 (107); b120 console 2.42 (279), PC with
+  0001 2.56 (87), before 3.37 (32: only the few visible ones). The "solid parallelograms" of the AURLINES gallery shot are the same
+  dashes seen from a close camera.
+* **b161's blur in the flash: the console shows the same black.** In Dolphin the target turns into a black silhouette inside the white
+  flash with thin black lines radiating from it, as on the PC (crops `03`, `04`). The amount of black follows the target's size on
+  screen (PC seed 13: 3.3 % of the picture near black, the target close to the camera; console 1.1 %, a far target), not the alpha
+  precision: a test patch that converts RGB5A3 copies at the format's precision (alpha 0xE0 and more opaque with 5-bit colour,
+  otherwise 3-bit alpha with 4-bit colour, the console encoder's rule) gave 3.38 % against 3.34 % without it, within run-to-run
+  noise, and the same picture. A marker variant of it (every copy pixel opaque) turned 82 % of the frame black, so the conversion
+  did run on b161's copy: the copied alpha is in practice 0 or at least 0xE0. The patch was not kept (no visible gain, and it would
+  change every RGB5A3 copy); it is in `build/cw/worker_tools/consolefx/0002-rgb5a3-copy.patch.unused`. Seen but not followed: in
+  the flash the console's background goes fully white (mean luma 243) where the PC's leaves the far forest pale (226); the two
+  demos frame different scenes, so this is not a measured difference.
 
 ## Immediate GX in the module self test (2026-10-14, effect run 12)
 
