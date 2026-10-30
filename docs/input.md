@@ -137,7 +137,7 @@ The state line has numbers only: `f` frame, `scene` (`g_sys.cur_scene`, -2 = a c
 `gd` (CRC-32 of the part of `GameData` that a save holds, so that a load can be compared), `pad=buttons,trigger edges,e<err>,c<connected>,q<queue>`
 (what the HSD pad layer holds for port 0, to see whether a press arrived), per scene: the hub (`hub=mode,timer,ctx mode,
 pc,wait`; while an event script runs `evt=script,sel<window>,wait<frames>,cmd<group>.<command>.<argument>`: the hub's `pc` stays put for the whole
-script, so `evt` is what shows progress), the card dialogs (`save=state,sub,step,substep,msgId,choice,mode,cardResult`), the Team Make Up menu, the map scene (mode and
+script, so `evt` is what shows progress), the card dialogs (`save=state,sub,step,substep,msgId,choice,mode,cardResult,shownId`; `shown` is the text on screen), the Team Make Up menu, the map scene (mode and
 phase, clock, `mflags`, `popup`, cursor `ptr` and `dest`, `menu`, `sel`, every unit's flags, position and base, the monsters' hit points,
 the owner and position of every base, the script's pc) and the battle (phase, queue, hit points and energy of the six monsters). Nothing
 of the game's text or pictures. Standard input closing ends the autoplay (the pad is released and the run goes on); a normal run never

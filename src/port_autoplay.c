@@ -248,8 +248,9 @@ static void state_line(char* buf, size_t size, int frame)
         const SaveCtx* sc = (const SaveCtx*)save_get_ctx();
 
         if (sc != NULL) {
-            put(&p, end, " save=%d,%d,%d,%d,msg%x,choice%d,mode%d,card%d", (int)sc->state, (int)sc->sub, (int)sc->step, (int)sc->substep,
-                (unsigned)sc->message, (int)sc->choice, (int)sc->mode, (int)sc->card_result);
+            /* msg: the last message a card step chose; shown: the text id on screen (save_msg_draw) */
+            put(&p, end, " save=%d,%d,%d,%d,msg%x,choice%d,mode%d,card%d,shown%x", (int)sc->state, (int)sc->sub, (int)sc->step,
+                (int)sc->substep, (unsigned)sc->message, (int)sc->choice, (int)sc->mode, (int)sc->card_result, (unsigned)sc->shown_message);
         }
     }
     if (scene == 5) {

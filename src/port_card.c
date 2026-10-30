@@ -64,3 +64,30 @@ int port_card_slot_a_path(char* buf, int size)
     }
     return buf[0] != '\0';
 }
+
+int port_card_ensure_slot_a(void)
+{
+    char path[512];
+    SDL_PathInfo info;
+
+    if (!port_card_slot_a_path(path, (int)sizeof(path))) {
+        return 0;
+    }
+    if (SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY) {
+        return 1;
+    }
+    /* Aurora creates slot A's folder only when neither slot has one; with a card in slot B alone the game would say "NO MEMORY CARD IN
+     * SLOT A." (0x639) on every save and load, since it uses slot A only (SaveCtx.chan is always 0). A PC always has a card in slot A:
+     * an empty one, as Aurora gives a first start. */
+    if (!SDL_CreateDirectory(path)) {
+        fprintf(stderr, "[card] cannot create slot A's folder %s: %s\n", path, SDL_GetError());
+        return 0;
+    }
+    if (!aurora_card_remount(0)) {
+        fprintf(stderr, "[card] slot A's folder %s was created but could not be opened\n", path);
+        return 0;
+    }
+    printf("[card] slot A had no folder (a card in slot B only?): an empty card was made at %s; the game saves to and loads from slot A only\n",
+           path);
+    return 1;
+}

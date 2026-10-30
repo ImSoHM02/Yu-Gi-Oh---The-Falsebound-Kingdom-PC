@@ -31,6 +31,10 @@ const char* port_card_directory(void);
 /* After CARDInit: writes the path of slot A (the folder of GCI files) into buf; returns 1, or 0 when no card is available. */
 int port_card_slot_a_path(char* buf, int size);
 
+/* After CARDInit: makes sure slot A holds a card (its folder exists and is open), since the game uses slot A only; Aurora creates the folder
+ * only when no slot has one. Returns 1 when slot A is usable. */
+int port_card_ensure_slot_a(void);
+
 #ifdef __cplusplus
 }
 #endif
