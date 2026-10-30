@@ -88,7 +88,9 @@ no equivalent), and the self test of the reporter (`port_selftest_crash.c` check
 * The release folder (`package.py`) and the third-party notices are written for the Windows package (DLL names, `dxcompiler.dll`).
 * The pinned downloads (R8): `AuroraPin.cmake` pins the Windows packages only. On Linux Aurora downloads Dawn's and nod's Linux
   packages without a hash and builds SDL3 from source, and configure warns that `sdl3_prebuilt` is not pinned. A Linux release would
-  need those hashes too.
+  need those hashes too. The pinned Aurora itself is the same everywhere: CMake downloads and extracts it and applies the patches in
+  `port/cmake/aurora-patches/` with `git apply` (`link-bringup.md` "Aurora pin"), so git must be on the PATH, as it is for a clone
+  (2026-10-30; not run on Linux yet, the patch step uses only CMake commands and git).
 
 ## What is missing to run the game
 

@@ -75,6 +75,129 @@ function(port_check_aurora_downloads)
   endforeach ()
 endfunction()
 
+# ---------------------------------------------------------------------------------------------------------------------------
+# Patches on the pinned Aurora (port/cmake/aurora-patches/*.patch, applied in name order; port/docs/link-bringup.md "Aurora pin").
+# Each is a fix the port needs before upstream has it; each names its upstream report in its header.
+set(PORT_AURORA_PATCH_DIR "${CMAKE_CURRENT_LIST_DIR}/aurora-patches")
+
+# The patch files and a key over the pin and their contents. Editing, adding or removing a patch re-runs configure.
+function(port_aurora_patches out_files out_key)
+  file(GLOB _patches LIST_DIRECTORIES false CONFIGURE_DEPENDS "${PORT_AURORA_PATCH_DIR}/*.patch")
+  list(SORT _patches)
+  set(_key "aurora ${PORT_AURORA_COMMIT} sha256 ${PORT_AURORA_SHA256}\n")
+  foreach (_p IN LISTS _patches)
+    file(SHA256 "${_p}" _h)
+    get_filename_component(_n "${_p}" NAME)
+    string(APPEND _key "${_n} ${_h}\n")
+  endforeach ()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_patches})
+  set(${out_files} "${_patches}" PARENT_SCOPE)
+  set(${out_key} "${_key}" PARENT_SCOPE)
+endfunction()
+
+# git apply <args> <patch> in <dir>, as a plain patch tool: GIT_CEILING_DIRECTORIES stops git from finding a repository above <dir>
+# (inside one, git apply takes paths from that repository's root and skips files outside the current folder without an error).
+function(_port_git_apply dir patch rc_var out_var)
+  find_package(Git QUIET)
+  if (NOT GIT_FOUND)
+    message(FATAL_ERROR "port: git is needed to apply the Aurora patches in ${PORT_AURORA_PATCH_DIR} (any platform's git).")
+  endif ()
+  get_filename_component(_parent "${dir}" DIRECTORY)
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${_parent}"
+                          "${GIT_EXECUTABLE}" apply --whitespace=nowarn ${ARGN} "${patch}"
+                  WORKING_DIRECTORY "${dir}" RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
+  set(${rc_var} "${_rc}" PARENT_SCOPE)
+  set(${out_var} "${_out}" PARENT_SCOPE)
+endfunction()
+
+# The pinned Aurora with its patches, in <FETCHCONTENT_BASE_DIR>/aurora-src. The archive is downloaded once and its SHA-256 checked
+# on every (re)extraction; the tree carries a stamp (.port-aurora-pin) with the pin and every patch's hash, written only after all
+# patches applied. A tree whose stamp differs (a patch added, changed or removed, the pin bumped, an interrupted extraction, a tree
+# from before the patch step) is deleted and extracted again with fresh file times, so the build never keeps an old patch and
+# rebuilds everything that came from the old tree. A patch that does not apply stops configure.
+function(port_fetch_pinned_aurora out_dir)
+  set(_base "${FETCHCONTENT_BASE_DIR}")
+  if (NOT _base)
+    set(_base "${CMAKE_BINARY_DIR}/_deps")
+  endif ()
+  set(_src "${_base}/aurora-src")
+  set(_new "${_base}/aurora-src.new")
+  set(_archive "${_base}/aurora-${PORT_AURORA_COMMIT}.tar.gz")
+  port_aurora_patches(_patches _key)
+  set(${out_dir} "${_src}" PARENT_SCOPE)
+
+  if (EXISTS "${_src}/.port-aurora-pin")
+    file(READ "${_src}/.port-aurora-pin" _have)
+    if (_have STREQUAL _key)
+      return()
+    endif ()
+    message(STATUS "port: Aurora tree ${_src} is not the pin with the current patches; extracting it again")
+  endif ()
+
+  if (EXISTS "${_archive}")
+    file(SHA256 "${_archive}" _h)
+    if (NOT _h STREQUAL PORT_AURORA_SHA256)
+      file(REMOVE "${_archive}")
+    endif ()
+  endif ()
+  if (NOT EXISTS "${_archive}")
+    message(STATUS "port: downloading ${PORT_AURORA_URL}")
+    file(DOWNLOAD "${PORT_AURORA_URL}" "${_archive}.part" STATUS _st)
+    list(GET _st 0 _code)
+    if (NOT _code EQUAL 0)
+      file(REMOVE "${_archive}.part")
+      message(FATAL_ERROR "port: downloading Aurora ${PORT_AURORA_COMMIT} failed: ${_st}")
+    endif ()
+    file(SHA256 "${_archive}.part" _h)
+    if (NOT _h STREQUAL PORT_AURORA_SHA256)
+      file(REMOVE "${_archive}.part")
+      message(FATAL_ERROR "port: the Aurora archive's SHA-256 is ${_h}, the pin says ${PORT_AURORA_SHA256} (${PORT_AURORA_URL})")
+    endif ()
+    file(RENAME "${_archive}.part" "${_archive}")
+  endif ()
+
+  file(REMOVE_RECURSE "${_src}" "${_new}")
+  file(ARCHIVE_EXTRACT INPUT "${_archive}" DESTINATION "${_new}" TOUCH)
+  file(GLOB _top LIST_DIRECTORIES true "${_new}/*")
+  list(LENGTH _top _n)
+  if (NOT _n EQUAL 1 OR NOT IS_DIRECTORY "${_top}")
+    message(FATAL_ERROR "port: ${_archive} does not hold one top folder")
+  endif ()
+  foreach (_p IN LISTS _patches)
+    _port_git_apply("${_top}" "${_p}" _rc _out --verbose)
+    if (NOT _rc EQUAL 0)
+      message(FATAL_ERROR "port: Aurora patch ${_p} does not apply to Aurora ${PORT_AURORA_COMMIT}:\n${_out}\n"
+                          "Rebase the patch on the pin (port/docs/link-bringup.md \"Aurora pin\").")
+    endif ()
+    get_filename_component(_name "${_p}" NAME)
+    message(STATUS "port: applied Aurora patch ${_name}")
+  endforeach ()
+  file(WRITE "${_top}/.port-aurora-pin" "${_key}")
+  file(RENAME "${_top}" "${_src}")
+  file(REMOVE_RECURSE "${_new}")
+endfunction()
+
+# PORT_AURORA_DIR given: which of the port's patches the checkout has. It is never modified: a missing patch is a warning.
+function(port_check_aurora_checkout_patches dir)
+  port_aurora_patches(_patches _key)
+  foreach (_p IN LISTS _patches)
+    get_filename_component(_name "${_p}" NAME)
+    _port_git_apply("${dir}" "${_p}" _rc _out --check --reverse)
+    if (_rc EQUAL 0)
+      message(STATUS "port: Aurora checkout ${dir} has patch ${_name}")
+      continue()
+    endif ()
+    _port_git_apply("${dir}" "${_p}" _rc _out --check)
+    if (_rc EQUAL 0)
+      message(WARNING "port: PORT_AURORA_DIR=${dir} lacks the port's Aurora patch ${_name} (it applies: "
+                      "git -C <checkout> apply ${_p}).")
+    else ()
+      message(WARNING "port: PORT_AURORA_DIR=${dir}: the port's Aurora patch ${_name} neither applies nor is in it "
+                      "(the checkout differs from the pin there).")
+    endif ()
+  endforeach ()
+endfunction()
+
 # PORT_AURORA_DIR given: compare the checkout's HEAD with the pin (a warning, so local Aurora work still builds).
 function(port_check_aurora_checkout dir)
   find_package(Git QUIET)
@@ -92,7 +215,8 @@ function(port_check_aurora_checkout dir)
     message(WARNING "port: PORT_AURORA_DIR=${dir} is at ${_head}, the pin is ${PORT_AURORA_COMMIT} (port/cmake/AuroraPin.cmake). "
                     "Release builds use the pin: configure without PORT_AURORA_DIR.")
   elseif (_dirty)
-    message(WARNING "port: PORT_AURORA_DIR=${dir} is at the pinned commit but has local changes.")
+    message(WARNING "port: PORT_AURORA_DIR=${dir} is at the pinned commit but has local changes (the port's own Aurora patches "
+                    "count as such; which of them it has is reported next).")
   else ()
     message(STATUS "port: Aurora checkout ${dir} matches the pin ${PORT_AURORA_COMMIT}")
   endif ()

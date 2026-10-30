@@ -1,0 +1,61 @@
+Subject: gx: expand lines along x or y and put the line texture offset on S
+
+Port patch 0001 on Aurora 77997d4591df5196bd81e5cc758a430864111988 (port/cmake/AuroraPin.cmake, port/docs/link-bringup.md
+"Aurora pin"; release checklist D6). Upstream: issue text and diff prepared for the owner to file (lane AURLINES, 2026-10-30).
+
+GX (and Dolphin, VideoCommon/ShaderGenCommon.cpp GenerateLineOffset / GenerateVSLineExpansion) widens a line along one screen
+axis only: a line taller than wide grows left and right, any other (45 degrees included) up and down. The second vertex of each
+pair is the right or lower side and takes the line texture offset on S. Aurora expanded perpendicular to the line and put the
+offset on T, on the left of the line's direction, so textured lines (a texture whose columns are the line's cross profile,
+GXEnableTexOffsets + GXSetLineWidth(w, GX_TO_ONE)) sampled one column and came out faint and dotted or hatched. Points: the
+T offset goes to the lower row (Dolphin's is_bottom); Aurora gave it to the upper row. Widths keep Aurora's scaling (EFB pixels
+times the smaller render/logical scale, as Dolphin scales them with the internal resolution); the half-aspect bit stays unused,
+as in Dolphin.
+
+diff --git a/lib/gx/shader.cpp b/lib/gx/shader.cpp
+index 9dfbdac..7b18173 100644
+--- a/lib/gx/shader.cpp
++++ b/lib/gx/shader.cpp
+@@ -1036,12 +1036,13 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+         "\n    let viewport_scale = ubuf.render_viewport_size / max(ubuf.logical_viewport_size, vec2f(1.0));"
+         "\n    let point_size = ubuf.line_width * min(viewport_scale.x, viewport_scale.y);"
+         "\n    let x_sign = select(-1.0, 1.0, (vidx & 1u) != 0u);"
+-        "\n    let y_sign = select(-1.0, 1.0, vidx >= 2u);"
++        "\n    let y_sign = select(1.0, -1.0, vidx >= 2u);"
+         "\n    let offset_px = vec2f(x_sign, y_sign) * (point_size / 2.0);"
+         "\n    let offset_ndc = (offset_px * 2.0) / ubuf.render_viewport_size;"
+         "\n    out.pos = vec4f(clip.xy + offset_ndc * clip.w, clip.zw);";
+   } else {
+-    // GX_LINES / GX_LINESTRIP: expand line segment perpendicular to direction
++    // GX_LINES / GX_LINESTRIP: GX widens a line along x or y only, never perpendicular to it: a line that is taller than wide
++    // grows left and right, any other (45 degrees included) up and down. The odd vertices are the right or lower side.
+     vtxXfrAttrsPre +=
+         "\n    let clip_a = vec4f(mv_pos_a, 1.0) * ubuf.proj;"
+         "\n    let clip_b = vec4f(mv_pos_b, 1.0) * ubuf.proj;"
+@@ -1049,10 +1050,10 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+         "\n    let ndc_b = clip_b.xy / clip_b.w;"
+         "\n    let viewport_scale = ubuf.render_viewport_size / max(ubuf.logical_viewport_size, vec2f(1.0));"
+         "\n    let delta_px = (ndc_b - ndc_a) / 2.0 * ubuf.render_viewport_size;"
+-        "\n    let dir_px = select(vec2f(1.0, 0.0), normalize(delta_px), dot(delta_px, delta_px) > 1e-10);"
+-        "\n    let perp_px = vec2f(-dir_px.y, dir_px.x);"
++        "\n    let line_tall = abs(delta_px.y) > abs(delta_px.x);"
+         "\n    let line_width = ubuf.line_width * min(viewport_scale.x, viewport_scale.y);"
+-        "\n    let offset_px = perp_px * (line_width / 2.0) * select(-1.0, 1.0, (vidx & 1u) != 0u);"
++        "\n    let half_px = select(vec2f(0.0, -line_width / 2.0), vec2f(line_width / 2.0, 0.0), line_tall);"
++        "\n    let offset_px = half_px * select(-1.0, 1.0, (vidx & 1u) != 0u);"
+         "\n    let offset_ndc = (offset_px * 2.0) / ubuf.render_viewport_size;"
+         "\n    let clip_base = select(clip_a, clip_b, use_b);"
+         "\n    out.pos = vec4f(clip_base.xy + offset_ndc * clip_base.w, clip_base.zw);";
+@@ -1285,10 +1286,10 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+           "\n    }}",
+           i);
+     } else if (config.lineMode != 0) {
+-      // GX_LINES / GX_LINESTRIP: offset one axis for perpendicular side
++      // GX_LINES / GX_LINESTRIP: offset S on the right or lower side
+       vtxXfrAttrs += fmt::format(
+           "\n    if ((ubuf.line_texcoord_mask & (1u << {0})) != 0u && (vidx & 1u) != 0u) {{"
+-          "\n        tc{0}_proj.y += ubuf.line_tex_offset;"
++          "\n        tc{0}_proj.x += ubuf.line_tex_offset;"
+           "\n    }}",
+           i);
+     }
