@@ -86,7 +86,7 @@ static int turbo_enabled(void)
 }
 
 /* The length of one virtual retrace in host time: 1/60 s, divided by the fast-forward speed while hold-to-fast-forward is on. */
-uint64_t port_vi_period_ns(void)
+unsigned long long port_vi_period_ns(void) /* as port_vi.h says: uint64_t is unsigned long on Linux */
 {
     return PORT_VI_PERIOD_NS / (uint64_t)port_ff_speed();
 }

@@ -13,8 +13,8 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 | Status | Count |
 |---|---|
 | done | 40 |
-| open | 4 |
-| owner | 20 |
+| open | 3 |
+| owner | 21 |
 | console | 1 |
 
 Rows with two statuses are counted under the first. The H rows (the owner's hands) count as owner.
@@ -39,7 +39,7 @@ and mods only next to the exe (done 2026-10-29), R8 Aurora pinned (done 2026-10-
 | R11 | **Crash reports.** `crash/` next to the exe, the per-user folder's `crash\` as the fallback (`%LOCALAPPDATA%` until 2026-10-29, R7), stack with symbols, settings, log tail | done | `crash-reports.md` | owner check C7 below; Windows only |
 | R12 | **First run with no settings file.** 2026-10-29, review build, fresh folder: boots, plays the opening movie, reaches the title; no ini is written until a setting changes; Aurora logs "No bundled initial pipeline cache found" (shaders are compiled on first use) | done | `<scratch>/work/rr1/firstrun/log.txt` | optional: ship an initial pipeline cache to avoid first-run shader stutter (open, low) |
 | R13 | **Dev-only switches.** The Developer tab, the menu bar's Developer menu and the developer hotkeys (the flight recorder's save key) exist only with `--developer`; `dev.*` values in the ini keep their effect. The Cheats tab (off by default), the `PORT_*` test hooks, `--autoplay` and the effect gallery are unchanged. `--selftest` turns developer mode on; `menu_checks.py` passes `--developer` | done | `settings-menu.md` "Developer tab"; `disc.md` "The Developer tab"; runs t16, t17 | none |
-| R14 | Platforms: only Windows x64 was built and run. Crash reports, the PrintWindow screenshot and `port_symbol_name` are Windows only; everything else is portable code that was never built elsewhere | open | `display.md`, `crash-reports.md`, `settings-menu.md` "Not verified" | a Linux build first (Aurora supports it) |
+| R14 | Platforms. **Linux x64 builds** (2026-10-30, WSL2, clang 20.1.8, `pcbuild.py`): `yugioh_fk` and `archive_test` link; the descriptor generator, `archive_test` over every model archive, `--dump-data` (33 files) and `--verify-disc` give the same output as Windows. The game has **not run** on Linux: Aurora needs an X11 or Wayland surface, and the machine had neither the X11/Wayland headers for SDL nor a virtual display server (WSLg's would show the window on the desktop). Crash reports and `port_symbol_name` have a Linux version (`crash_handler_posix.c`); the PrintWindow screenshot is Windows only. macOS not tried | owner | `linux.md` | the owner installs the packages in `linux.md` "What is missing" (`sudo apt install xvfb` plus SDL's X11/Wayland headers), then a lane runs the self test under Xvfb |
 
 ## Feature targets
 

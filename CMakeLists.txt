@@ -216,7 +216,11 @@ target_compile_definitions(decomp_sound PRIVATE DVDReadAsyncPrio=port_snd_DVDRea
 # The generated header comes from the same custom command as math.c and debug.c.
 set_source_files_properties(${SOUND_WRAPPERS} PROPERTIES OBJECT_DEPENDS "${GEN_DIR}/include/sound/driver_state.h")
 # CodeWarrior accepts `case -1:` on an unsigned switch value; C++11 calls it a narrowing error.
-target_compile_options(decomp_sound PRIVATE $<$<BOOL:${MSVC}>:/clang:-Wno-c++11-narrowing>)
+if (MSVC)
+  target_compile_options(decomp_sound PRIVATE /clang:-Wno-c++11-narrowing)
+else ()
+  target_compile_options(decomp_sound PRIVATE -Wno-c++11-narrowing)
+endif ()
 
 # ---------------------------------------------------------------------------
 # Effect modules (the REL modules of effect/*_MODULE.MRG, decompiled in src/effect)
@@ -403,6 +407,9 @@ add_executable(archive_test src/archive_test.c ${AURORA_MTX_SRC})
 target_link_libraries(archive_test PRIVATE port_dat decomp_game decomp_env)
 if (MSVC)
   target_link_options(archive_test PRIVATE /FORCE:UNRESOLVED)
+else ()
+  # (not position independent: in a PIE, GNU ld leaves an ignored symbol as a PLT entry the loader refuses)
+  target_link_options(archive_test PRIVATE -no-pie -Wl,--unresolved-symbols=ignore-all)
 endif ()
 
 # ---------------------------------------------------------------------------
@@ -411,12 +418,26 @@ endif ()
 if (AURORA_LIBS)
   # A windowed program (no console window of its own; SDL's WinMain calls Aurora's main). Log output goes to the
   # pipe or terminal the parent passes (src/win_console.c).
-  add_executable(yugioh_fk WIN32 src/pc_main.c src/crash_handler.c src/win_console.c)
+  add_executable(yugioh_fk WIN32 src/pc_main.c src/crash_handler.c src/crash_handler_posix.c src/win_console.c)
   target_include_directories(yugioh_fk PRIVATE ${AURORA_INCLUDE})
   if (WIN32)
     target_link_libraries(yugioh_fk PRIVATE dbghelp)
+  elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # crash_handler_posix.c names stack frames with dladdr(): -rdynamic puts the executable's functions in its dynamic symbol table.
+    set_target_properties(yugioh_fk PROPERTIES ENABLE_EXPORTS ON)
+    set_source_files_properties(src/crash_handler_posix.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE=1)   # before the prelude's headers: dladdr, REG_RIP
+    find_package(Threads REQUIRED)
+    target_link_libraries(yugioh_fk PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
   endif ()
-  target_link_libraries(yugioh_fk PRIVATE decomp_effects decomp_game decomp_sound port_runtime port_menu port_glue port_sdk ${AURORA_LIBS})
+  if (MSVC)
+    target_link_libraries(yugioh_fk PRIVATE decomp_effects decomp_game decomp_sound port_runtime port_menu port_glue port_sdk ${AURORA_LIBS})
+  else ()
+    # The game and port libraries call each other both ways (game code calls port hooks, the port calls game functions). The MSVC linker
+    # searches every library again until nothing new resolves; GNU ld reads each archive once, so they go into one rescanned group.
+    target_link_libraries(yugioh_fk PRIVATE
+      "$<LINK_GROUP:RESCAN,decomp_effects,decomp_game,decomp_sound,port_runtime,port_menu,port_flight,port_glue,port_sdk,port_dat,port_png>"
+      ${AURORA_LIBS})
+  endif ()
   if (MSVC)
     target_link_options(yugioh_fk PRIVATE /errorlimit:0)   # list every unresolved symbol, not the first 20
   endif ()

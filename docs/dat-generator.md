@@ -15,7 +15,8 @@ From a plain shell, with the Aurora checkout (the same one the build uses):
 
 It writes `dat_types_gen.c` and `dat_types_gen.h` (plus the readable listing, which is the quickest way
 to review what a header change did). The MSVC environment is captured with `vcenv.py` unless the shell
-already has `INCLUDE` set; clang is Visual Studio's (`--clang` to override).
+already has `INCLUDE` set; clang is Visual Studio's (`--clang` to override). On Linux (`linux.md`) no MSVC environment is used:
+the host layout is `x86_64-pc-linux-gnu` and the GameCube layout `i686-pc-linux-gnu -malign-double` (same output as Windows, 2026-10-30).
 
 The CMake build does this itself: `port_dat` depends on a custom command that regenerates the files
 into `<build dir>/dat_gen/` when `tools/gen_dat_types.py`, `tools/dat_types.toml` or any header under
