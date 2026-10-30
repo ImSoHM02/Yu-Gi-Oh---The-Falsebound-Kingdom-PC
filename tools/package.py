@@ -6,7 +6,9 @@
 Copies exactly what a player needs and nothing else:
 
   yugioh_fk.exe, the DLLs it loads from its own folder (found from its import table, plus the two shader compiler DLLs
-  Dawn loads at run time), THIRD_PARTY_NOTICES.txt and README.txt (from port/dist/), and yugioh_fk.pdb (symbols for crash reports; --no-pdb leaves it out).
+  Dawn loads at run time), initial_pipeline_cache.db (Aurora's starter pipeline cache, GX pipeline configurations only:
+  port/docs/pipeline-seed.md), THIRD_PARTY_NOTICES.txt and README.txt (from port/dist/), and yugioh_fk.pdb (symbols for crash
+  reports; --no-pdb leaves it out).
 
 Fails (exit status 1, folder left for inspection) when
   * the program imports a DLL that is neither next to it nor a part of Windows or the Visual C++ runtime;
@@ -31,6 +33,7 @@ PORT = HERE.parent
 REPO = PORT.parent
 DIST = PORT / "dist"
 EXE = "yugioh_fk.exe"
+SEED = "initial_pipeline_cache.db"  # built from port/data/pipeline_seed.txt by the pipeline_seed target (pipeline-seed.md)
 
 # DLLs Dawn opens with LoadLibrary (not in any import table). The D3D12 backend needs both: Aurora asks for DXC, and without them Dawn
 # refuses the D3D12 device and the game ends up on Vulkan (link-bringup.md, "The shader compiler DLLs").
@@ -188,6 +191,8 @@ def main() -> int:
     build, out = args.build_dir.resolve(), args.out.resolve()
     if not (build / EXE).is_file():
         raise SystemExit(f"package: {build / EXE} not found (build the yugioh_fk target first)")
+    if not (build / SEED).is_file():
+        raise SystemExit(f"package: {build / SEED} not found (build the pipeline_seed target, part of the default build)")
     if not args.dol.is_file():
         raise SystemExit(f"package: {args.dol} not found: the content scan needs the disc's main.dol (--dol)")
 
@@ -205,7 +210,7 @@ def main() -> int:
         shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)
 
-    files = [EXE, *dlls]
+    files = [EXE, *dlls, SEED]
     for name in files:
         shutil.copy2(build / name, out / name)
     write_crlf(DIST / "THIRD_PARTY_NOTICES.txt", out / "THIRD_PARTY_NOTICES.txt")

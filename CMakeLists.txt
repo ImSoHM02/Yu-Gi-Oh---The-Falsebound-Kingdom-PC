@@ -350,7 +350,7 @@ endif ()
 
 add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_ik.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/port_selftest_div.c src/port_selftest_battle_bits.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_framegen_inst.c src/port_framegen_offline.c src/port_fifo_tap.cpp src/port_shadow_gx.c src/port_selftest_framegen.c
                             src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_toml.c src/port_mods_validate.c src/port_events.c src/port_dol_data.c src/port_selftest_doldata.c src/port_data_tables.c src/text_host.c src/port_mods_data.c src/port_monsters.c src/port_missions.c src/port_stages.c src/port_fx_skin.c src/port_selftest_monsters.c src/port_selftest_newmission.c src/port_selftest_nmpolish.c src/port_selftest_stages.c src/port_selftest_fxskin.c src/port_selftest_moddata.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
-                            src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_startup.c src/port_selftest_gxcopy.c
+                            src/port_mouse_game.c src/port_mouse_ui.c src/port_selftest_mouse.c src/port_selftest_flight.c src/port_selftest_crash.c src/port_selftest_startup.c src/port_selftest_gxcopy.c src/port_pipeline_seed.c
                             src/port_fastfwd.c src/port_cheats.c src/port_cheats_world.c src/port_selftest_fastfwd.c src/port_selftest_cheats.c
                             src/port_selftest_cheats2.c src/port_debug_menu.c
                             src/port_mission_select.c src/port_selftest_missionsel.c)
@@ -442,6 +442,21 @@ if (AURORA_LIBS)
     target_link_options(yugioh_fk PRIVATE /errorlimit:0)   # list every unresolved symbol, not the first 20
   endif ()
   aurora_copy_runtime_dlls(yugioh_fk)
+
+  # Aurora's starter pipeline cache (docs/pipeline-seed.md): the listing data/pipeline_seed.txt (GX pipeline configurations only) becomes
+  # initial_pipeline_cache.db next to the program. Aurora merges it into the player's pipeline_cache.db at start and compiles every listed
+  # pipeline in the background, so a first play does not skip draws while they compile. Regenerate the listing when the Aurora pin changes.
+  set(PIPELINE_SEED_LISTING "${CMAKE_CURRENT_SOURCE_DIR}/data/pipeline_seed.txt")
+  set(PIPELINE_SEED_DB "${CMAKE_CURRENT_BINARY_DIR}/initial_pipeline_cache.db")
+  add_custom_command(
+    OUTPUT "${PIPELINE_SEED_DB}"
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/pipeline_seed.py" build "${PIPELINE_SEED_LISTING}"
+            --gx-enum "${PORT_AURORA_DIR}/include/dolphin/gx/GXEnum.h" -o "${PIPELINE_SEED_DB}"
+    DEPENDS "${PIPELINE_SEED_LISTING}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/pipeline_seed.py" "${PORT_AURORA_DIR}/include/dolphin/gx/GXEnum.h"
+    COMMENT "Building initial_pipeline_cache.db (Aurora's starter pipeline cache)"
+    VERBATIM)
+  add_custom_target(pipeline_seed ALL DEPENDS "${PIPELINE_SEED_DB}")
+  add_dependencies(yugioh_fk pipeline_seed)   # building only the game (pcbuild.py build yugioh_fk, "Making a release") makes it too
 endif ()
 
 # ---------------------------------------------------------------------------

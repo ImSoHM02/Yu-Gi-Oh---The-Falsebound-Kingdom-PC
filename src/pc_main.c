@@ -97,6 +97,7 @@
 #include "port_dol_data.h"
 #include "port_mouse.h"
 #include "port_paths.h"
+#include "port_pipeline_seed.h"
 #include "port_settings.h"
 #include "win_console.h"
 
@@ -137,6 +138,7 @@ static void port_log(AuroraLogLevel level, const char* module, const char* messa
     (void)len;
     snprintf(line, sizeof(line), "[%s: %s;%s]", names[level], module, message);
     port_crash_log_line(line); /* the crash report's recent log (crash_handler.c) */
+    port_pipeline_seed_note(module, message); /* Aurora's word on the starter pipeline cache, for the self test (pipeline-seed.md) */
     fprintf(out, "[%s: %s;%s]\n", names[level], module, message);
     if (level == LOG_FATAL) {
         fflush(out);
