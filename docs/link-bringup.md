@@ -44,6 +44,7 @@ for Aurora work) nothing is applied or changed there: configure reports for each
 | Patch | What | Upstream |
 |---|---|---|
 | `0001-gx-lines.patch` | GX lines grow along x or y only (taller than wide: left and right; otherwise up and down), the line texture offset goes on S at the right or lower side; points take their T offset on the lower row; the half-aspect bit halves a wide line's vertical growth (`lighting.md` "Mission 1 against the console" item 3; release checklist D6) | issue text and PR diff ready for the owner (`<scratch>/review/files/aurlines/upstream.md`), not filed yet |
+| `0002-gx-pixel-center.patch` | GX's pixel centre: the console samples a pixel at 7/12 of its width and height, WebGPU at 1/2; every vertex moves 1/12 of a render pixel up and left after the line and point expansion, as Dolphin's `pixel_center_correction` does (`lighting.md` "Pixel centres against the console"; release checklist D8) | issue text and PR diff ready for the owner (`<scratch>/review/files/pixcenter/upstream.md`), not filed yet |
 
 A patch leaves the pin when upstream has the fix and the pin is bumped past it (delete the file; the stamp makes every build folder
 extract a clean tree).

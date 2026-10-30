@@ -389,8 +389,13 @@ in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
    2.42 for b120); before it b120's were nearly invisible. The toolkit's model-viewer grid (`GX_LINES`, width 6, untextured) looks the same.
    Crops: `<scratch>/review/files/aurlines/`.
    One small difference stays: the minimap's route line steps down a row halfway on the console and not on the PC, before and after
-   the patch; Aurora has no GX pixel-centre offset (Dolphin shifts every vertex by 7/12 - 1/2 pixel, `VertexShaderManager.cpp`
-   `pixel_center_correction`), a likely cause, not checked.
+   the patch. It is not the pixel centre (checked 2026-10-30, lane PIXCENTER, "Pixel centres against the console" below: patch 0002
+   leaves it as it was): the line's two ends are whole radar pixels plus half the sprite size (`(f32)(int)(hw + x / inv) + w / 2`,
+   `map_radar_update`), so a step halfway means the console's ends are one row apart and the PC's are not: the game's state, not the
+   rasterizer. The far end is the order's target, the map pointer's position when A was pressed (`target = pointer.dest =
+   pointer.pos`, no snap to the base), and the PC's pointer stops a little to the side of the console's (item 4, the stick clamp); a
+   target that differs by a fraction of a radar pixel crosses a whole row after the `(int)`. Most likely that; the target was not
+   logged on both sides at this order.
 4. **Aurora difference, not fixed: the stick clamp** (the march's 3D view 10 px off; crop `09`). Aurora's `PADClamp`
    (`lib/dolphin/pad/pad.cpp` `ClampStick`) rescales the stick by `max / (127 - min)` before the SDK's octagon clamp; the SDK's (and
    the decomp's `PadClamp.c`) does not. For the same raw input the clamped value differs by one on some diagonals (`LX=127 LY=83`: PC 49,28,
@@ -415,6 +420,64 @@ in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
 
 The same tape and fixes were not run at other window sizes or with `display.aspect = wide` against the console (the console has only
 4:3).
+
+## Pixel centres against the console (2026-10-30, lane PIXCENTER; Aurora patch 0002, release checklist D8)
+
+**What the console does.** With anti-aliasing off (this game: `GXNtsc480IntDf`, `aa` 0, every sample-pattern entry 6) the GameCube's
+rasterizer samples each pixel at about 7/12 of its width and height, not at 1/2: Dolphin's hardware test (hwtests `gxtest`, the
+pixel-centre loop: a primitive edge covers pixel 0 up to x = 0.583328, a viewport 2e-5 wide catches the sample between 0.583298 and
+0.583328) and Dolphin PR #306 (2014), whose authors read it as the 7th of a 12 x 12 sub-sample grid. Only x was measured on hardware;
+y is the same by Dolphin's model (the render mode gives one sample position for both axes). Dolphin compensates in its vertex shader:
+`pixel_center_correction = 7/12 - 1/2` of a render pixel (`VideoCommon/VertexShaderManager.cpp`; `VertexShaderGen.cpp` subtracts it
+from the clip position times w), so a 0.5-centred GPU covers and interpolates (texture coordinates, colours) as the console does.
+How sure: high for the x offset at native resolution (a hardware test, and the 1x numbers below agree to the hundredth of a pixel);
+y and the exact value (7/12 against 0.58331) rest on Dolphin's reading. The viewport: `GXSetViewport` puts the origin at `342 + left
++ wd / 2` (Aurora's own SDK uses 340 on both sides, the same picture); HSD's camera calls `GXSetViewportJitter(..., VIGetNextField())`
+only when the render mode has field rendering, which this game's has not, so no half-line jitter on either side (the port's
+`VIGetNextField` returns 0 and is never reached; the toolkit's model viewer returns 1 for its own camera). Not modelled by Dolphin's
+default settings and not by the port: the console's display copy filters vertically (`vi_status.vf = GX_TRUE`, the render mode's
+deflicker taps 8, 8, 10, 12, 10, 8, 8); Dolphin's dumps here show unfiltered edges (its "disable copy filter" default), and so the
+comparison below is against Dolphin, not the TV picture.
+
+**What Aurora did.** It maps the GX viewport to the render target's pixels (`xf_load_viewport`, `map_logical_viewport`) and lets
+WebGPU sample at pixel centres (0.5): every primitive and every texture lookup sat 1/12 pixel right of and below the console's.
+Measured before the patch: the PC picture is +0.05 to +0.11 px right and down of Dolphin's by phase correlation (map HUD, battle).
+
+**Patch 0002** (`port/cmake/aurora-patches/0002-gx-pixel-center.patch`, after 0001's line and point expansion in `lib/gx/shader.cpp`):
+`out.pos.xy += (-1, +1) * (2/12) / render_viewport_size * w`, 1/12 of a render pixel up and left, Dolphin's scaling (its default,
+vertex rounding off). A variant at 1/12 of a game pixel (1/6 render pixel at 2x) was measured too: the same at 1x, no better at 2x
+and 4x, and at 6x and above it would move pixel-aligned edges by half a render pixel, so not kept.
+
+**Numbers** (the `slowfight` tape re-recorded to 13,921 frames; PC shots at 640x480 4:3, MSAA off, warm pipeline cache; Dolphin 1x
+dumps of the same frames: 8400-10800 from AURLINES' run, 10780-12600 new. Each PC shot is paired with its closest dump in a window
+(map -3..+3, battle -5..+60, the console's battle runs 28-48 frames later), each variant on its own; "static" keeps a region only where
+the console's dumps n-2..n+2 are the same within 0.5, so the PC's shot timing cannot count. Mean absolute difference 0-255, share of
+pixels within 6 in every channel, residual shift x/y in pixels):
+
+| Scene, region | Pairs | Without 0002 | With 0002 |
+|---|---|---|---|
+| Map, whole picture (117 shots, pairing chosen on the unpatched run) | 117 | 5.16, 69.5 %, +0.05/+0.05 | 4.21, 76.1 %, 0.00/-0.01 |
+| Map, minimap (static) | 72 | 3.95, 84.6 % | 2.12, 91.6 % |
+| Map, TIME LIMIT gauge (static) | 88 | 3.43, 77.9 % | 2.00, 88.3 % |
+| Map, CURSOR / CAMERA plates (static) | 100 | 3.05, 85.2 % | 1.56, 91.8 % |
+| Map, prompt window and its text (static) | 38-40 | 4.27, 71.4 % | 1.14, 98.5 % |
+| Map, 3D view centre (static) | 32 | 7.62, 44.2 % | 7.43, 45.6 % |
+| Battle, whole picture | 144 | 7.33, 68.8 %, +0.10/+0.07 | 5.80, 77.4 %, 0.00/+0.01 |
+| Battle, arena (ground, monsters, shadows) | 144 | 8.53, 64.0 % | 6.50, 76.4 % |
+| Battle, status plates (static) | 101 | 3.50, 87.6 % | 2.09, 94.3 % |
+| Battle, the enemy's plate (static) | 56 | 12.84, 53.3 % | 10.64, 63.4 % |
+
+Most of the gain is texture sampling: a sprite drawn texel for texel is sampled 1/12 texel into the next texel on the console, which
+the patch reproduces. The minimap's route-line step is not a pixel-centre effect (item 3 above). Higher resolutions: 2x (1280x960
+window), 4x (`graphics.resolution=4x`, area filter, 1280x960) and widescreen (1280x720, `--aspect wide`), same frames with and
+without: gradient energy of the HUD regions 0.996-1.007 of the unpatched (no blur), no seam or gap in the panels' nine-patch frames,
+plates or minimap (crops), mean difference 0.3-1.6 at 2x and 4x; scaled down to 640x480 both are the same distance from the console
+(within 0.1). Screen copies: b161's blur in the battle demo (seed 13, its copy drawn back over the screen every frame) is the same
+picture, 1/12 px up and left (0.04-0.07 px measured), with no drift building over the 100 ticks shot; the shadow pass (an offscreen
+512x512 target since SHADOW) gets the same shift in its own pixels, as on the console; the table's battle arena row includes the
+shadows (residual shift 0.00). The
+toolkit's model viewer (grid of `GX_LINES`, monster 0x1C) differs by 0.18 mean, the grid lines 1/12 px over. Self test 1,811 PASS, 0
+failures. Crops: `<scratch>/review/files/pixcenter/`; scripts: `build/cw/worker_tools/pixcenter/`.
 
 ## Not verified
 
