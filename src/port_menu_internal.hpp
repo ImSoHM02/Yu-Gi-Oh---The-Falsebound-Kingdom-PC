@@ -58,6 +58,8 @@ float ui_scale();
 
 /* A short message at the bottom of the screen. */
 void toast(const char* fmt, ...);
+/* A toast shown for `seconds` from its first drawn frame (port_menu_notice). */
+void notice(const char* text, int seconds);
 
 /* A section heading inside a tab. */
 void section(const char* title);

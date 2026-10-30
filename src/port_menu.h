@@ -52,6 +52,9 @@ void port_menu_frame_end(void);
 
 /* A message at the bottom of the screen, from code outside the menu (the flight recorder). Main thread only. */
 void port_menu_toast(const char* text);
+/* A toast that stays `seconds` from the first frame it is drawn (a notice raised while the game starts up, before anything is on screen:
+ * the memory card's set-aside files, port_card_check.cpp). The text may hold line breaks. Main thread only. */
+void port_menu_notice(const char* text, int seconds);
 /* 1 while the Controls tab waits for a key to rebind: the key then belongs to the rebind. */
 int port_menu_capturing(void);
 /* One cheat action as --menu-script's cheat=<op> (port/docs/cheats.md), for --autoplay's CHEAT line. Returns 0, or -1 with a message in err. */

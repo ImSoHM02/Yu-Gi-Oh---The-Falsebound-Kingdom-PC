@@ -18,6 +18,11 @@ extern "C" void port_menu_toast(const char* text)
     menu::toast("%s", text);
 }
 
+extern "C" void port_menu_notice(const char* text, int seconds)
+{
+    menu::notice(text, seconds);
+}
+
 extern "C" int port_menu_capturing(void)
 {
     return menu::controls_capturing() ? 1 : 0;

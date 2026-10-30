@@ -35,6 +35,28 @@ int port_card_slot_a_path(char* buf, int size);
  * only when no slot has one. Returns 1 when slot A is usable. */
 int port_card_ensure_slot_a(void);
 
+/* Unreadable files on the card (port_card_check.cpp; port/docs/playability.md "Unreadable card files"). */
+typedef struct PortCardCheck {
+    int loaded;       /* files Aurora will load */
+    int moved;        /* files Aurora would refuse the whole card for, moved into <folder>/_unreadable/ */
+    int move_failed;  /* such files whose move failed: Aurora still refuses the card */
+    int unopenable;   /* files that cannot be opened or inspected (in use?): left in place, Aurora still refuses the card */
+    int too_many;     /* 1: more than 127 files would load, Aurora reports the card broken (a whole-card cause, left as it is) */
+    int folder_error; /* 1: the folder cannot be listed (a whole-card cause) */
+} PortCardCheck;
+
+/* Walks the GCI files of `folder` as Aurora's CardGciFolder::open does and moves every file it would refuse the whole card for into
+ * <folder>/_unreadable/ (its own name, or "<name> (n).gci" when taken; nothing is overwritten, deleted or changed). Logs each file; with
+ * `notify`, also tells the player (port_menu_notice) and keeps the summary for the menu. `out` may be NULL. */
+void port_card_check_folder(const char* folder, int notify, PortCardCheck* out);
+
+/* Before CARDInit (Aurora mounts slot A there): port_card_check_folder on slot A's folder, with notices. Slot B is not checked: the game
+ * never reads it, so a damaged file there harms nothing. */
+void port_card_check_slot_a(void);
+
+/* "" or a line for the menu: what the start-up check set aside, and where. */
+const char* port_card_set_aside_summary(void);
+
 #ifdef __cplusplus
 }
 #endif
