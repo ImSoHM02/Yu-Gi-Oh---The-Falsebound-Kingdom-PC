@@ -331,8 +331,8 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `affinity_thresholds` | none | `value` (5) | affinity difference thresholds |
 | `arena` | 0..19 | `ArenaDef` | scenery placements, fog, lights of three stories, battle camera paths |
 | `stage` | 0..26 | `StageDef` | the same for the map stages (the three blank records behind them are not a table) |
-| `new_stage` | 23..28 | a new map stage | `donor`, `scenery.<piece>`, `base.<n>.*` and the `stage` members; `new-maps.md` |
-| `mission` | story 0..2 (or `yugi`, `seto`, `joey`), mission 0..21 / 0..20 / 0..9, and new missions after those | `MissionDef` | since 2026-10-18 (`dol-data.md`): `stage` (0..28: 27 and 28 are new stages, `new-maps.md`), `deploy_max`, `allowed`, `required`, `enemy.0..7` (units); since 2026-10-30 a mission after the story's last retail one, with `script` and `title`, is a **new mission** ([new-missions.md](new-missions.md)) |
+| `new_stage` | 23..28 | a new map stage | `donor`, `scenery.<piece>`, `base.<n>.*` (with `base.<n>.name` and `.desc`, 2026-10-30) and the `stage` members; `new-maps.md` |
+| `mission` | story 0..2 (or `yugi`, `seto`, `joey`), mission 0..21 / 0..20 / 0..9, and new missions after those | `MissionDef` | since 2026-10-18 (`dol-data.md`): `stage` (0..28: 27 and 28 are new stages, `new-maps.md`), `deploy_max`, `allowed`, `required`, `enemy.0..7` (units); since 2026-10-30 a mission after the story's last retail one, with `script` and `title` (and `key`, `icon.<20..31>.*`), is a **new mission** ([new-missions.md](new-missions.md)) |
 | `start_unit` | story 0..2, unit 0..9 | `UnitSetup` | `marshal_level`, `marshal`, `monster.0..2` with `level`, `id`, `skill` |
 | `debug_duel` | set 0..1, entry 0..9 | `BattleSetup` | `scene_arg`, `variant`, `foe` (a unit) |
 | `text` | message ids | a string | the text bank (below) |
@@ -412,8 +412,9 @@ dump of every table, the whole text bank and the event block as one mod (45,543 
 without it.
 
 **New message ids (2026-10-30):** besides the bank's 4..4790, `[text]` takes the ids **0x4000 to 0x7FFF**, which the retail bank does not
-have: a mod's own lines, for example a new mission's dialogue and conditions ([new-missions.md](new-missions.md)). Two mods that use the same
-id are a text conflict as usual.
+have: a mod's own lines, for example a new mission's dialogue and conditions ([new-missions.md](new-missions.md)). Since NMPOLISH (2026-10-30)
+they are local to the mod: each mod's lines get their own block at load and the ids in its mission scripts are rewritten, so two mods that
+both use 0x4000 do not conflict (new-missions.md, "Text renumbering").
 
 **What a text can hold:** printable ASCII (letters, digits, punctuation, space) and `\n` for a line break, at most 250 characters, converted to the game's
 glyph codes by the game's own converter (`text_format_codes`), so it looks like the game's own ASCII text. Anything else is refused with the position of the

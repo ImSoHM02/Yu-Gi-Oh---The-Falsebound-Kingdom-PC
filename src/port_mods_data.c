@@ -299,6 +299,27 @@ static int check_mission_script(const char* mod_canon, const char* mod_dir, Port
              (unsigned long long)info.size, (unsigned)PORT_LSC_SIZE, (unsigned)PORT_LSC_SIZE);
         return 0;
     }
+    {
+        /* the mission's default key (port/docs/new-missions.md, "Mission keys"): "<mod folder>/<script path>", lower case, '/' */
+        const char* folder = mod_dir;
+        const char* p;
+        size_t k;
+
+        for (p = mod_dir; *p != '\0'; p++) {
+            if ((*p == '/' || *p == '\\') && p[1] != '\0') {
+                folder = p + 1;
+            }
+        }
+        snprintf(e->mission_key, sizeof(e->mission_key), "%s/%s", folder, e->text);
+        for (k = 0; e->mission_key[k] != '\0'; k++) {
+            char c = e->mission_key[k];
+
+            e->mission_key[k] = c == '\\' ? '/' : (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+        }
+        if (k > 0 && e->mission_key[k - 1] == '/') {
+            e->mission_key[k - 1] = '\0';
+        }
+    }
     free(e->text);
     e->text = (char*)xalloc(strlen(canon) + 1);
     memcpy(e->text, canon, strlen(canon) + 1);
@@ -438,7 +459,7 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
                 continue;
             }
             if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_MISSION &&
-                !check_mission_script(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
+                d->edits.v[first].mission_attr == PORT_MISSION_ATTR_SCRIPT && !check_mission_script(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
                 free(d->edits.v[first].text);
                 d->edits.n = first;
                 problems++;
@@ -520,6 +541,12 @@ struct PortDataSet {
     int stages_planned; /* the new stages are planned (port_dataset_plan_stages) */
     int n_stages;
     PortNewStagePlan stages[PORT_STAGE_NEW_LAST - PORT_STAGE_NEW_FIRST + 1];
+    /* the mods' own lines (port/docs/new-missions.md, "Text renumbering"): per load-order position the first message of the mod's block
+     * of 0x4000..0x7FFF (-1 = none) and its length; text_next is the first message no block holds yet */
+    int text_next;
+    int* text_base;
+    int* text_span;
+    int text_cap;
 };
 
 PortDataSet* port_dataset_new(void)
@@ -528,6 +555,7 @@ PortDataSet* port_dataset_new(void)
     int i;
 
     s->table_size = 1024;
+    s->text_next = PORT_MSG_MOD_FIRST;
     s->table = (int*)xalloc((size_t)s->table_size * sizeof(int));
     for (i = 0; i < s->table_size; i++) {
         s->table[i] = -1;
@@ -549,6 +577,8 @@ void port_dataset_free(PortDataSet* s)
     }
     free(s->v);
     free(s->table);
+    free(s->text_base);
+    free(s->text_span);
     free(s);
 }
 
@@ -609,17 +639,132 @@ static void copy_edit(PortDataEdit* dst, const PortDataEdit* src)
     }
 }
 
+static int is_local_text(const PortDataEdit* e)
+{
+    return e->kind == PORT_EDIT_TEXT && e->mon_key[0] == '\0' && e->ivalue >= PORT_MSG_MOD_FIRST && e->ivalue <= PORT_MSG_MOD_LAST;
+}
+
+/* Gives the mod at `mod_pos` its block of the mods' own lines: as long as its highest local id - 0x4000 + 1, after the blocks of the
+ * mods before it. Returns 0 when it does not fit (its local lines are then not used). */
+static int place_text_block(PortDataSet* s, const PortModData* d, const char* mod_name, int mod_pos, PortDataConflictFn conflict, void* user)
+{
+    int i, top = -1, span;
+
+    if (mod_pos < 0) {
+        return 0;
+    }
+    if (mod_pos >= s->text_cap) {
+        int cap = mod_pos + 16;
+
+        s->text_base = (int*)realloc(s->text_base, (size_t)cap * sizeof(int));
+        s->text_span = (int*)realloc(s->text_span, (size_t)cap * sizeof(int));
+        if (s->text_base == NULL || s->text_span == NULL) {
+            abort();
+        }
+        for (i = s->text_cap; i < cap; i++) {
+            s->text_base[i] = -1;
+            s->text_span[i] = 0;
+        }
+        s->text_cap = cap;
+    }
+    for (i = 0; i < d->edits.n; i++) {
+        if (is_local_text(&d->edits.v[i]) && (int)d->edits.v[i].ivalue > top) {
+            top = (int)d->edits.v[i].ivalue;
+        }
+    }
+    if (top < 0) {
+        return 1; /* no lines of its own: its scripts' local ids read as the space */
+    }
+    span = top - PORT_MSG_MOD_FIRST + 1;
+    if (s->text_next + span - 1 > PORT_MSG_MOD_LAST) {
+        char line[300];
+
+        snprintf(line, sizeof(line), "text: \"%s\" has its own lines up to 0x%X, which do not fit the room left for mods' lines (0x%X to 0x%X); "
+                                     "they are not used",
+                 mod_name, top, s->text_next, PORT_MSG_MOD_LAST);
+        if (conflict != NULL) {
+            conflict(user, line);
+        }
+        printf("[mods] %s\n", line);
+        return 0;
+    }
+    s->text_base[mod_pos] = s->text_next;
+    s->text_span[mod_pos] = span;
+    s->text_next += span;
+    if (s->text_base[mod_pos] != PORT_MSG_MOD_FIRST) {
+        printf("[mods] text: \"%s\"'s own lines 0x%X..0x%X are messages 0x%X..0x%X\n", mod_name, PORT_MSG_MOD_FIRST, top, s->text_base[mod_pos],
+               s->text_base[mod_pos] + span - 1);
+    }
+    return 1;
+}
+
+int port_dataset_text_map(const PortDataSet* s, int mod_pos, int id)
+{
+    if (id < PORT_MSG_MOD_FIRST || id > PORT_MSG_MOD_LAST) {
+        return id;
+    }
+    if (s == NULL || mod_pos < 0 || mod_pos >= s->text_cap || s->text_base[mod_pos] < 0 || id - PORT_MSG_MOD_FIRST >= s->text_span[mod_pos]) {
+        return 1; /* a local id the mod does not fill: the space message */
+    }
+    return s->text_base[mod_pos] + (id - PORT_MSG_MOD_FIRST);
+}
+
+int port_dataset_rewrite_script(const PortDataSet* s, int mod_pos, uint8_t* lsc, size_t size)
+{
+    int changed = 0, i;
+
+    if (size != PORT_LSC_SIZE) {
+        return 0;
+    }
+    /* the header's victory and defeat conditions (win_msg[3] at 0x9C, lose_msg[3] at 0xA2), then opcode 22's message (w2) */
+    for (i = 0; i < 6 + 0x400; i++) {
+        uint8_t* p;
+        int id, to;
+
+        if (i < 6) {
+            p = lsc + 0x9C + i * 2;
+        } else {
+            uint8_t* c = lsc + 0x130 + (size_t)(i - 6) * 16;
+
+            if (c[0] != 0 || c[1] != 22) {
+                continue;
+            }
+            p = c + 2;
+        }
+        id = (p[0] << 8) | p[1];
+        to = port_dataset_text_map(s, mod_pos, id);
+        if (to != id) {
+            p[0] = (uint8_t)(to >> 8);
+            p[1] = (uint8_t)to;
+            changed++;
+        }
+    }
+    return changed;
+}
+
 void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_name, int mod_pos, PortDataConflictFn conflict, void* user)
 {
-    int i;
+    int i, own_text;
 
     if (d == NULL) {
         return;
     }
+    own_text = place_text_block(s, d, mod_name, mod_pos, conflict, user);
     for (i = 0; i < d->edits.n; i++) {
         const PortDataEdit* e = &d->edits.v[i];
+        PortDataEdit moved;
         int* slot;
         SetEdit* se;
+
+        if (is_local_text(e)) {
+            if (!own_text) {
+                continue;
+            }
+            moved = *e;
+            moved.ivalue = port_dataset_text_map(s, mod_pos, (int)e->ivalue);
+            snprintf(moved.key, sizeof(moved.key), "text.%d", (int)moved.ivalue);
+            e = &moved;
+        }
 
         if (s->n * 2 >= s->table_size) {
             rehash(s);
@@ -813,7 +958,7 @@ static const SetEdit* mission_script(const PortDataSet* s, int story, int missio
     int i;
 
     for (i = 0; s != NULL && i < s->n; i++) {
-        if (s->v[i].e.kind == PORT_EDIT_MISSION && s->v[i].e.ivalue == story * 256 + mission) {
+        if (s->v[i].e.kind == PORT_EDIT_MISSION && s->v[i].e.mission_attr == PORT_MISSION_ATTR_SCRIPT && s->v[i].e.ivalue == story * 256 + mission) {
             return &s->v[i];
         }
     }
@@ -835,7 +980,8 @@ int port_dataset_plan_missions(const PortDataSet* s, int story, PortDataNoteFn m
         const PortDataEdit* e = &s->v[i].e;
         char line[300];
 
-        if (e->kind == PORT_EDIT_MISSION && (int)(e->ivalue >> 8) == story && (int)(e->ivalue & 0xFF) > retail + n) {
+        if (e->kind == PORT_EDIT_MISSION && e->mission_attr == PORT_MISSION_ATTR_SCRIPT && (int)(e->ivalue >> 8) == story &&
+            (int)(e->ivalue & 0xFF) > retail + n) {
             snprintf(line, sizeof(line), "%s (\"%s\", %s line %d): story %d's new missions end at mission %d (no script for mission %d), so this "
                      "one is not added", e->key, s->v[i].mod_name, e->file, e->line, story, retail + n - 1, retail + n);
             msg(user, line);
@@ -857,14 +1003,83 @@ int port_dataset_mission_script(const PortDataSet* s, int story, int k, const ch
     return 1;
 }
 
+const char* port_dataset_mission_key(const PortDataSet* s, int story, int k)
+{
+    int mission = port_missions_retail_count(story) + k;
+    const SetEdit* se = mission_script(s, story, mission);
+    int i;
+
+    if (se == NULL) {
+        return "";
+    }
+    /* an explicit key counts only from the mod whose script the mission uses */
+    for (i = 0; i < s->n; i++) {
+        const SetEdit* d = &s->v[i];
+
+        if (d->e.kind == PORT_EDIT_MISSION && d->e.mission_attr == PORT_MISSION_ATTR_KEY && d->e.ivalue == story * 256 + mission &&
+            d->mod_pos == se->mod_pos && d->e.text != NULL) {
+            return d->e.text;
+        }
+    }
+    return se->e.mission_key;
+}
+
+int port_dataset_mission_keys(const PortDataSet* s, int story, uint64_t keys[PORT_NEW_MISSION_MAX])
+{
+    int n = port_dataset_plan_missions(s, story, NULL, NULL), k;
+
+    for (k = 0; k < PORT_NEW_MISSION_MAX; k++) {
+        const char* key = k < n ? port_dataset_mission_key(s, story, k) : "";
+
+        keys[k] = key[0] != '\0' ? port_missions_key_hash(key) : 0;
+    }
+    return n;
+}
+
 static void install_missions(const PortDataSet* s)
 {
     int story;
 
     for (story = 0; story < PORT_STORIES; story++) {
-        int n = port_dataset_plan_missions(s, story, NULL, NULL);
+        int n = port_dataset_plan_missions(s, story, NULL, NULL), k, i;
 
         port_missions_set_new(story, n);
+        for (k = 0; k < n; k++) {
+            int mission = port_missions_retail_count(story) + k;
+            const SetEdit* se = mission_script(s, story, mission);
+
+            port_missions_set_key(story, k, port_dataset_mission_key(s, story, k));
+            printf("[mods] mission %c%02d (new, from \"%s\"): key \"%s\"\n", "ysj"[story], mission + 1, se->mod_name,
+                   port_missions_key(story, k));
+            /* its own hub icons, from the mod whose script it uses */
+            for (i = 0; i < s->n; i++) {
+                const SetEdit* d = &s->v[i];
+                int icon = d->e.mission_icon, x, y, image;
+
+                if (d->e.kind != PORT_EDIT_MISSION || d->e.ivalue != story * 256 + mission || d->mod_pos != se->mod_pos ||
+                    d->e.mission_attr != PORT_MISSION_ATTR_ICON_IMAGE) {
+                    continue;
+                }
+                x = y = 0;
+                image = d->e.mission_value;
+                {
+                    int j;
+
+                    for (j = 0; j < s->n; j++) {
+                        const SetEdit* o = &s->v[j];
+
+                        if (o->e.kind == PORT_EDIT_MISSION && o->e.ivalue == d->e.ivalue && o->mod_pos == se->mod_pos && o->e.mission_icon == icon) {
+                            if (o->e.mission_attr == PORT_MISSION_ATTR_ICON_X) {
+                                x = o->e.mission_value;
+                            } else if (o->e.mission_attr == PORT_MISSION_ATTR_ICON_Y) {
+                                y = o->e.mission_value;
+                            }
+                        }
+                    }
+                }
+                port_missions_set_icon(story, k, icon, x, y, image);
+            }
+        }
         if (n > 0) {
             printf("[mods] story %d has %d new mission(s) after its %d retail ones; its ending is now mission %d\n", story, n,
                    port_missions_retail_count(story), port_missions_retail_count(story) + n + 1);
@@ -1247,4 +1462,116 @@ int port_moddata_dump_dir(const char* dir)
         }
     }
     return files;
+}
+
+/* ---- --dump-data: what the installed mods add ----------------------------------------------------------------------------- */
+
+static void put_toml_text(FILE* f, int msg)
+{
+    char text[600];
+    int plain = 0;
+    const char* p;
+
+    if (port_text_decode(msg, text, sizeof(text), &plain) < 0) {
+        text[0] = '\0';
+    }
+    fputc('"', f);
+    for (p = text; *p != '\0'; p++) {
+        if (*p == '"' || *p == '\\') {
+            fputc('\\', f);
+            fputc(*p, f);
+        } else if (*p == '\n') {
+            fputs("\\n", f);
+        } else {
+            fputc(*p, f);
+        }
+    }
+    fputc('"', f);
+}
+
+int port_moddata_dump_new(const char* dir)
+{
+    static const char* const story_name[3] = { "yugi", "seto", "joey" };
+    const PortDataSet* s = g_live;
+    char path[900];
+    FILE* f;
+    int sections = 0, story, k, id, i;
+
+    snprintf(path, sizeof(path), "%s/new_content.toml", dir);
+    f = fopen(path, "wb");
+    if (f == NULL) {
+        fprintf(stderr, "cannot write %s\n", path);
+        return -1;
+    }
+    fprintf(f, "# What the installed mods add to the game, as the program installed them: their new missions and new stages, in the format of\n"
+               "# a mod's data/*.toml (port/docs/new-missions.md, new-maps.md). Generated by --dump-data; the disc's own tables are the other files.\n"
+               "# Message ids here are after the per-mod renumbering of the mods' own lines (0x4000..0x7FFF).\n\n");
+    for (i = 0; s != NULL && i < s->text_cap; i++) {
+        const char* mod = "?";
+        int j;
+
+        if (s->text_base[i] < 0) {
+            continue;
+        }
+        for (j = 0; j < s->n; j++) {
+            if (s->v[j].mod_pos == i) {
+                mod = s->v[j].mod_name;
+                break;
+            }
+        }
+        fprintf(f, "# text: the own lines 0x4000..0x%X of \"%s\" are messages 0x%X..0x%X\n", PORT_MSG_MOD_FIRST + s->text_span[i] - 1, mod,
+                s->text_base[i], s->text_base[i] + s->text_span[i] - 1);
+    }
+    fputc('\n', f);
+    for (story = 0; story < PORT_STORIES; story++) {
+        for (k = 0; k < port_missions_new_count(story); k++) {
+            int mission = port_missions_retail_count(story) + k;
+            const SetEdit* se = mission_script(s, story, mission);
+            char served[40];
+            int icon;
+
+            port_mission_new_script_path(story, mission, served, sizeof(served));
+            fprintf(f, "[mission.%s.%d]\n", story_name[story], mission);
+            fprintf(f, "# mission %c%02d, from the mod \"%s\", served as %s\n", "ysj"[story], mission + 1, se != NULL ? se->mod_name : "?", served);
+            fprintf(f, "# script: %s\n", se != NULL && se->e.text != NULL ? se->e.text : "?");
+            fprintf(f, "key = \"%s\"\n", port_missions_key(story, k));
+            fprintf(f, "title = ");
+            put_toml_text(f, port_mission_title_msg_id(story, mission));
+            fputc('\n', f);
+            for (icon = PORT_HUB_ICON_FIRST; icon <= PORT_HUB_ICON_LAST; icon++) {
+                int x, y, image;
+
+                if (port_mission_hub_icon(story, mission, icon, &x, &y, &image)) {
+                    fprintf(f, "icon.%d.x = %d\nicon.%d.y = %d\nicon.%d.image = %d\n", icon, x, icon, y, icon, image);
+                }
+            }
+            port_data_dump_mission(f, story, mission);
+            fputc('\n', f);
+            sections++;
+        }
+    }
+    for (id = PORT_STAGE_NEW_FIRST; id <= PORT_STAGE_NEW_LAST; id++) {
+        int n;
+
+        if (!port_stage_defined(id)) {
+            continue;
+        }
+        fprintf(f, "[new_stage.%d]\n", id);
+        for (n = 0; n < 8; n++) {
+            fprintf(f, "base.%d.name = ", n);
+            put_toml_text(f, port_stage_base_msg_id(id, n, 0));
+            fprintf(f, "\nbase.%d.desc = ", n);
+            put_toml_text(f, port_stage_base_msg_id(id, n, 1));
+            fputc('\n', f);
+        }
+        port_data_dump_new_stage(f, id);
+        fputc('\n', f);
+        sections++;
+    }
+    if (sections == 0) {
+        fprintf(f, "# The installed mods add no new mission and no new stage.\n");
+    }
+    fclose(f);
+    printf("[mods] wrote %s: %d new mission(s) and stage(s)\n", path, sections);
+    return 1;
 }

@@ -76,6 +76,18 @@ int port_stage_defined(int id);
 /* After a set is installed: a line in the log for every mission whose stage is a new stage id (27, 28) that no installed mod defines. */
 void port_stages_check_missions(void);
 
+/*
+ * Base names and descriptions (port/docs/new-maps.md). The map draws a base's name as message 0x856 + 8 * stage + node and its description
+ * as 0x90E + 8 * stage + node (seven places in map.c), which covers the retail stages 0-22 only: stage 23 and up would read other
+ * stages' texts. The generated map.c asks port_stage_base_msg instead: the retail formula for stages 0-22, and for stages 23-28 messages
+ * of their own after the new missions' titles, filled by `base.<n>.name` / `base.<n>.desc` of a [new_stage.<id>] entry. Without an entry
+ * a name reads "Base <n + 1>" and a description is the space message (text_host.c sets them at every reset).
+ */
+#define PORT_MSG_STAGE_BASE_FIRST (4791 + 68 * 8 + 3 * 16) /* after the new missions' titles (port_missions.h) */
+#define PORT_MSG_STAGE_BASE_COUNT ((PORT_STAGE_NEW_LAST - PORT_STAGE_NEW_FIRST + 1) * 16)
+int port_stage_base_msg_id(int stage, int node, int desc); /* the message of a new stage's base, -1 for a retail stage or a bad node */
+int port_stage_base_msg(int stage, int node, int desc);    /* what the generated map.c draws */
+
 #ifdef __cplusplus
 }
 #endif

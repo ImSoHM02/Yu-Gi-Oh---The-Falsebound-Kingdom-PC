@@ -53,6 +53,9 @@ void port_dataset_install(const PortDataSet* s);
 /* Writes every table and the text bank to <dir>/<table>.toml and <dir>/text.toml in the mod file format (the original game data, the
  * starting point of a data mod). Returns the number of files, or -1. */
 int port_moddata_dump_dir(const char* dir);
+/* Writes <dir>/new_content.toml: the new missions (key, title, table members, own hub icons) and new stages (base names, bases,
+ * StageDef) of the installed set, and each mod's block of own lines. Returns 1, or -1. */
+int port_moddata_dump_new(const char* dir);
 
 /* Does the live data hold an edit with this key ("monster.42.base_hp", "text.188")? For the self test. */
 int port_dataset_live_has(const char* key);
@@ -88,6 +91,20 @@ const PortNewMonPlan* port_dataset_monster(const PortDataSet* s, int i);
  */
 int port_dataset_plan_missions(const PortDataSet* s, int story, PortDataNoteFn msg, void* user);
 int port_dataset_mission_script(const PortDataSet* s, int story, int k, const char** host, uint64_t* size, int* mod_pos);
+/* The key of new mission k of `story` (its `key`, from the mod whose script it uses, or "<mod folder>/<script path>"), "" when none; all
+ * 16 key hashes of the story (0 past its new missions), returning the count, for the Mods tab's Apply check. */
+const char* port_dataset_mission_key(const PortDataSet* s, int story, int k);
+int port_dataset_mission_keys(const PortDataSet* s, int story, uint64_t keys[16]);
+
+/*
+ * The mods' own lines (port/docs/new-missions.md, "Text renumbering"): each mod's [text] ids 0x4000..0x7FFF get a block of their own when
+ * the mod is added to the set (in load order; the first mod keeps its ids). port_dataset_text_map gives the message a local id `id` of the
+ * mod at `mod_pos` is now (ids outside 0x4000..0x7FFF are returned as they are; a local id the mod does not fill gives 1, the space
+ * message); port_dataset_rewrite_script rewrites a mission script of that mod (PORT_LSC_SIZE bytes, the disc's byte order) in place: the
+ * header's win_msg/lose_msg and opcode 22's message id. Returns the number of ids changed.
+ */
+int port_dataset_text_map(const PortDataSet* s, int mod_pos, int id);
+int port_dataset_rewrite_script(const PortDataSet* s, int mod_pos, uint8_t* lsc, size_t size);
 
 /*
  * New stages (port_stages.h): what the set's `[new_stage.<id>]` entries define, per stage id (the donor, the scenery pieces and the offset

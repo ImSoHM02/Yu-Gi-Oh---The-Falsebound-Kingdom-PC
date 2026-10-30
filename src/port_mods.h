@@ -151,7 +151,9 @@ int port_mods_ui_conflict(int i, char* out, size_t size);
 /* Whether the settings differ from the installed set, what is installed, and the actions. */
 int port_mods_ui_pending(void);
 int port_mods_ui_installed(PortModIndexInfo* out); /* 0 when nothing was ever installed */
-void port_mods_ui_apply(void);
+/* Apply now: installs the listed mods. Refused (0, and the reason in `why`) while a game is in a mission index of its story that the
+ * change would give another mission (port_missions_apply_ok, port/docs/new-missions.md); `why` may be NULL. */
+int port_mods_ui_apply(char* why, size_t why_size);
 void port_mods_ui_rescan(void);
 
 /* mods.enabled is forced off for this run by --no-mods or PORT_MODS=0 (the menu greys its switch). */

@@ -413,7 +413,7 @@ static u8* rec_at(u8* data, int id)
     return data + GAME_OFFSETOF(GameData, player.roster) + (size_t)id * sizeof(MonsterRoster);
 }
 
-void port_save_image_out(u8* data, u32 size)
+static void write_monster_keys(u8* data, u32 size)
 {
     u8* keys = data + GAME_OFFSETOF(GameData, player.mon_key);
     u32 end = GAMEDATA_SAVE_SIZE;
@@ -431,6 +431,14 @@ void port_save_image_out(u8* data, u32 size)
     if (size > end) {
         memset(data + end, 0, size - end);
     }
+}
+
+void port_save_image_out(u8* data, u32 size)
+{
+    write_monster_keys(data, size);
+    /* the keys of the story's new missions, in the unused rest of the header block (port_missions.h): save_write's image has the header
+     * block (0x200 bytes) right before the data (src/game/save.c: header = area, data = area + 0x200) */
+    port_missions_record_write(data - (SAVEFILE_DATA_OFFSET - SAVEFILE_HEADER_OFFSET), data);
 }
 
 static uint64_t saved_hash(const u8* data, int slot)
@@ -523,7 +531,7 @@ static void remap_new_monsters(u8* data, int from_v1)
             }
         }
     }
-    port_save_image_out(data, GAMEDATA_SAVE_SIZE);
+    write_monster_keys(data, GAMEDATA_SAVE_SIZE);
     if (moved || dropped || fresh) {
         printf("[save] new monsters: %d moved to their current ids, %d removed (their mod is not installed), %d given a new record\n", moved,
                dropped, fresh);
@@ -571,7 +579,7 @@ int port_save_image_in(SaveCtx* ctx, u8* header, u8* data)
     }
     if (h->version == SAVEFILE_VERSION) {
         remap_new_monsters(data, 0);
-        port_missions_clamp_save(data); /* a save in a new mission whose mod is gone: port_missions.h */
+        port_missions_clamp_save_record(data, header); /* a save in a new mission that is gone or changed: port_missions.h */
     }
     return 1;
 }

@@ -1163,13 +1163,17 @@ static uint8_t* table_elem(const TableDef* t, int a, int b)
  * folder, checked when the mod is scanned: port_mods_data.c), and `title = "..."`, the title the hub shows (a message after the retail bank,
  * port_mission_title_msg_id). A retail mission's script is replaced as a whole file (files/y01.lsc) and its title through [text].
  */
-static int resolve_mission_extra(Walk* w, const char* member, const PortTomlValue* value)
+static int resolve_mission_extra(Walk* w, const char* member, const char* icon, const char* icon_member, const PortTomlValue* value)
 {
     int story = w->id[0], mission = w->id[1];
     int retail = w->table->rows[story];
-    char what[64];
+    char what[80];
 
-    snprintf(what, sizeof(what), "mission.%d.%d.%s", story, mission, member);
+    if (icon != NULL) {
+        snprintf(what, sizeof(what), "mission.%d.%d.%s.%s.%s", story, mission, member, icon, icon_member);
+    } else {
+        snprintf(what, sizeof(what), "mission.%d.%d.%s", story, mission, member);
+    }
     if (mission < retail) {
         return werr(w, "%s: only a new mission (%d and up in story %d) has a %s; a retail mission's script is replaced as a whole file "
                        "(files/%c%02d.lsc) and its title is message 0x%X ([text])",
@@ -1177,6 +1181,60 @@ static int resolve_mission_extra(Walk* w, const char* member, const PortTomlValu
     }
     if (strcmp(member, "title") == 0) {
         return add_text_edit(w, port_mission_title_msg_id(story, mission), value, what, NULL, 0);
+    }
+    if (strcmp(member, "key") == 0) {
+        char why[160];
+        PortDataEdit* e;
+
+        if (value->kind != PTOML_STR) {
+            return werr(w, "%s needs a string (1 to %d letters, digits, '_' and '-')", what, PORT_MISSION_KEY_MAX - 1);
+        }
+        if (!port_missions_key_ok(value->s, why, sizeof(why))) {
+            return werr(w, "%s: %s", what, why);
+        }
+        e = edit_new(w->out);
+        e->kind = PORT_EDIT_MISSION;
+        e->mission_attr = PORT_MISSION_ATTR_KEY;
+        e->ivalue = story * 256 + mission;
+        e->text = dup_str(value->s);
+        snprintf(e->key, sizeof(e->key), "%s", what);
+        return 1;
+    }
+    if (strcmp(member, "icon") == 0) {
+        long n;
+        int attr, lo = 0, hi;
+        PortDataEdit* e;
+
+        if (icon == NULL || !parse_index(icon, &n) || n < PORT_HUB_ICON_FIRST || n > PORT_HUB_ICON_LAST) {
+            return werr(w, "mission.%d.%d.icon needs an icon %d to %d and a member (icon.%d.x = 300; members x, y, image; the retail icons are "
+                           "0 to %d)",
+                        story, mission, PORT_HUB_ICON_FIRST, PORT_HUB_ICON_LAST, PORT_HUB_ICON_FIRST, PORT_HUB_ICON_FIRST - 1);
+        }
+        if (strcmp(icon_member, "x") == 0) {
+            attr = PORT_MISSION_ATTR_ICON_X;
+            hi = 639;
+        } else if (strcmp(icon_member, "y") == 0) {
+            attr = PORT_MISSION_ATTR_ICON_Y;
+            hi = 479;
+        } else if (strcmp(icon_member, "image") == 0) {
+            attr = PORT_MISSION_ATTR_ICON_IMAGE;
+            lo = 1;
+            hi = PORT_HUB_ICON_IMAGE_LAST;
+        } else {
+            return werr(w, "%s: an icon has the members x, y and image", what);
+        }
+        if (value->kind != PTOML_INT || value->i < lo || value->i > hi) {
+            return werr(w, "%s needs an integer from %d to %d%s", what, lo, hi,
+                        attr == PORT_MISSION_ATTR_ICON_IMAGE ? " (the pictures of the hub's retail location icons)" : " (the 640 x 480 hub picture)");
+        }
+        e = edit_new(w->out);
+        e->kind = PORT_EDIT_MISSION;
+        e->mission_attr = attr;
+        e->mission_icon = (int)n;
+        e->mission_value = (int)value->i;
+        e->ivalue = story * 256 + mission;
+        snprintf(e->key, sizeof(e->key), "mission.%d.%d.icon.%ld.%s", story, mission, n, icon_member);
+        return 1;
     }
     if (value->kind != PTOML_STR || value->s[0] == '\0') {
         return werr(w, "%s needs the path of the mission script inside the mod's folder (a string)", what);
@@ -1345,7 +1403,17 @@ static int resolve_new_stage(Walk* w, char** seg, int nseg, const PortTomlValue*
             return 0;
         }
         canon_append(w, ".base.%ld", n);
-        if (!walk(w, &k_stage_node_sd, (uint8_t*)port_stage_nodes((int)id) + (size_t)n * sizeof(MapStageNode), seg + 4, nseg - 4, value)) {
+        if (nseg == 5 && (strcmp(seg[4], "name") == 0 || strcmp(seg[4], "desc") == 0)) {
+            /* the base's name or description on the map: a message of the stage's own (port_stage_base_msg, port_stages.h) */
+            char what[64];
+            int desc = strcmp(seg[4], "desc") == 0;
+
+            snprintf(what, sizeof(what), "new_stage.%ld.base.%ld.%s", id, n, seg[4]);
+            if (!add_text_edit(w, port_stage_base_msg_id((int)id, (int)n, desc), value, what, NULL, 0)) {
+                out->n = before;
+                return 0;
+            }
+        } else if (!walk(w, &k_stage_node_sd, (uint8_t*)port_stage_nodes((int)id) + (size_t)n * sizeof(MapStageNode), seg + 4, nseg - 4, value)) {
             out->n = before;
             return 0;
         }
@@ -1591,8 +1659,17 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
         }
         used++;
     }
-    if (strcmp(t->name, "mission") == 0 && nseg == used + 1 && (strcmp(seg[used], "script") == 0 || strcmp(seg[used], "title") == 0)) {
-        return resolve_mission_extra(&w, seg[used], value);
+    if (strcmp(t->name, "mission") == 0 && nseg == used + 1 &&
+        (strcmp(seg[used], "script") == 0 || strcmp(seg[used], "title") == 0 || strcmp(seg[used], "key") == 0)) {
+        return resolve_mission_extra(&w, seg[used], NULL, NULL, value);
+    }
+    if (strcmp(t->name, "mission") == 0 && used < nseg && strcmp(seg[used], "icon") == 0) {
+        if (nseg != used + 3) {
+            snprintf(err, err_size, "mission.%d.%d.icon needs an icon and a member (icon.%d.x = 300; members x, y, image)", w.id[0], w.id[1],
+                     PORT_HUB_ICON_FIRST);
+            return 0;
+        }
+        return resolve_mission_extra(&w, seg[used], seg[used + 1], seg[used + 2], value);
     }
     if (strcmp(t->name, "monster") == 0 && nseg == used + 1 && strcmp(seg[used], "effect_skin") == 0) {
         char owner[40];
@@ -1736,6 +1813,31 @@ static void dump_struct(FILE* f, const StructDef* sd, const uint8_t* base, const
             }
         }
     }
+}
+
+void port_data_dump_mission(FILE* f, int story, int mission)
+{
+    if (story >= 0 && story < 3 && mission >= 0 && mission < MISSION_ROOM(story)) {
+        dump_struct(f, &k_mission_sd, (const uint8_t*)&port_missions[k_mission_first[story] + mission], "", story);
+    }
+}
+
+void port_data_dump_new_stage(FILE* f, int id)
+{
+    const uint8_t* sd = (const uint8_t*)port_stage_def(id);
+    const uint8_t* nodes = (const uint8_t*)port_stage_nodes(id);
+    int n;
+
+    if (sd == NULL || nodes == NULL) {
+        return;
+    }
+    for (n = 0; n < 8; n++) {
+        char prefix[24];
+
+        snprintf(prefix, sizeof(prefix), "base.%d.", n);
+        dump_struct(f, &k_stage_node_sd, nodes + (size_t)n * sizeof(MapStageNode), prefix, id);
+    }
+    dump_struct(f, &k_stage_sd, sd, "", id);
 }
 
 int port_data_dump(FILE* f, const char* only)

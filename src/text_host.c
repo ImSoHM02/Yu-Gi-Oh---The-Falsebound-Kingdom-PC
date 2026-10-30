@@ -20,6 +20,7 @@
 
 #include "port_dol_data.h"
 #include "port_missions.h"
+#include "port_stages.h"
 #include "port_text.h"
 
 /* The DOL's bank: the bank of the disc image's main.dol (port_dol_data.h; any layout the editor wrote, the message starts say where each
@@ -34,7 +35,8 @@ static const u16* rom_blob;
 #define PORT_MSG_EXTRA (68 * 8)
 #define PORT_MSG_TOTAL 0x10000
 _Static_assert(PORT_MSG_MISSION_TITLE_FIRST == PORT_MSG_COUNT + PORT_MSG_EXTRA, "the new missions' titles follow the new monsters' texts");
-_Static_assert(PORT_MSG_MISSION_TITLE_FIRST + PORT_MSG_MISSION_TITLE_COUNT <= PORT_MSG_MOD_FIRST, "the titles lie below the mods' own ids");
+_Static_assert(PORT_MSG_STAGE_BASE_FIRST == PORT_MSG_MISSION_TITLE_FIRST + PORT_MSG_MISSION_TITLE_COUNT, "the new stages' base texts follow the titles");
+_Static_assert(PORT_MSG_STAGE_BASE_FIRST + PORT_MSG_STAGE_BASE_COUNT <= PORT_MSG_MOD_FIRST, "the base texts lie below the mods' own ids");
 #define PORT_BLOB_COUNT (0x57940 / 2)
 #define PORT_BLOB_EXTRA 0x80000 /* spare u16 for override texts (1 MB) */
 
@@ -51,6 +53,34 @@ const u32 (*port_msg_index_ro)[] = (const u32 (*)[])port_msg_index;
 #include "../../src/game/text.c"
 #undef text_msg_index
 #undef text_bank
+
+static int text_to_codes(const char* s, uint16_t* out, int max, int style);
+
+/* The neutral names of the bases of new stages (port_stages.h): "Base 1" ... "Base 8" for every stage 23-28 until a mod's
+ * base.<n>.name replaces them; the descriptions stay the space message. One run of glyph codes per node, shared by the stages. */
+static void default_base_names(void)
+{
+    int node, st;
+
+    for (node = 0; node < 8; node++) {
+        uint16_t codes[16];
+        char name[16];
+        int n, i;
+
+        snprintf(name, sizeof(name), "Base %d", node + 1);
+        n = text_to_codes(name, codes, 16, 0);
+        if (n <= 0 || g_blob_used + n > PORT_BLOB_COUNT + PORT_BLOB_EXTRA) {
+            return;
+        }
+        for (i = 0; i < n; i++) {
+            port_msg_blob[g_blob_used + i] = (u16)((codes[i] & 0x3FFF) | (i == n - 1 ? 0x8000 : 0));
+        }
+        for (st = PORT_STAGE_NEW_FIRST; st <= PORT_STAGE_NEW_LAST; st++) {
+            port_msg_index[port_stage_base_msg_id(st, node, 0)] = (u32)g_blob_used;
+        }
+        g_blob_used += n;
+    }
+}
 
 void port_text_reset(void)
 {
@@ -71,6 +101,7 @@ void port_text_reset(void)
     }
     memcpy(port_msg_blob, rom_blob, (size_t)PORT_BLOB_COUNT * sizeof(u16));
     g_blob_used = PORT_BLOB_COUNT;
+    default_base_names();
 }
 
 int port_text_alias(int msg, int src)

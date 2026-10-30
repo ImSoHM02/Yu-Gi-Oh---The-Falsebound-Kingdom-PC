@@ -796,7 +796,7 @@ static void test_ui(void)
     port_mods_ui_rescan();
     check(port_mods_ui_count() == 6 && port_mods_ui_get(0, &m) && strcmp(m.name, "alpha") == 0 && m.enabled == 1, "menu: the six mods are listed in alphabetical order, enabled");
     check(port_mods_ui_pending() == 1, "menu: nothing installed yet - there is something to apply");
-    port_mods_ui_apply();
+    port_mods_ui_apply(NULL, 0);
     check(port_mods_ui_pending() == 0 && port_mods_ui_installed(&info) && info.active_mods == 6, "menu: after Apply nothing is pending and the installed set has six mods");
     check(port_mods_active() == 1, "menu: Apply installed the mods");
 
@@ -812,7 +812,7 @@ static void test_ui(void)
     check(port_mods_ui_get(0, &m) && strcmp(m.name, "beta") == 0 && m.enabled == 1 && port_settings_get_string("mods.disabled")[0] == '\0',
           "menu: enabling beta again (it is at position 0 now) empties mods.disabled");
     port_mods_ui_set_enabled(4, 0);
-    port_mods_ui_apply();
+    port_mods_ui_apply(NULL, 0);
     check(port_mods_ui_pending() == 0 && port_mods_ui_installed(&info) && info.active_mods == 5 && port_mods_live_whole_size("selftest/whole.bin") == 40,
           "menu: Apply installs the saved state (five mods active, alpha's new file is there)");
     port_mods_ui_reset_order();

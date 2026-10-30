@@ -26,6 +26,7 @@
 #include <dolphin/dvd.h>
 #include <game/thp.h>
 
+#include "file_convert.h"
 #include "port_data_tables.h"
 #include "port_debug.h"
 #include "port_missions.h"
@@ -168,6 +169,7 @@ typedef struct IdxWhole {
     char* host;
     uint64_t size;
     int mod;
+    uint8_t* mem; /* the file's bytes as served when they differ from the host file (a mission script with renumbered text ids), or NULL */
 } IdxWhole;
 
 struct PortModIndex {
@@ -1091,15 +1093,57 @@ static void add_mission_script(PortModIndex* idx, const char* game_path, const c
         idx->win[w->mod]--;
         free(w->rel);
         free(w->host);
+        free(w->mem);
     } else {
         GROW(idx->whole, idx->n_whole, idx->cap_whole);
         w = &idx->whole[idx->n_whole++];
     }
+    w->mem = NULL;
     copy_str(w->key, sizeof(w->key), key);
     w->rel = xstrdup(game_path);
     w->host = xstrdup(host);
     w->size = size;
     w->mod = mod;
+}
+
+/* A mission script of a mod (a new mission's, or a whole-file y01.lsc ... j11.lsc) with the mod's own text ids renumbered
+ * (port/docs/new-missions.md, "Text renumbering"): read into memory when an id changes, else served from its file as before. */
+static int is_mission_script_name(const char* rel)
+{
+    const char* b = strrchr(rel, '/');
+
+    b = b != NULL ? b + 1 : rel;
+    return strlen(b) == 7 && strchr("ysjYSJ", b[0]) != NULL && isdigit((unsigned char)b[1]) && isdigit((unsigned char)b[2]) && ieq(b + 3, ".lsc");
+}
+
+static void renumber_script_text(PortModIndex* idx, IdxWhole* w)
+{
+    uint8_t* buf;
+    SDL_IOStream* io;
+    int changed;
+
+    if (w->size != PORT_LSC_SIZE || w->mem != NULL) {
+        return;
+    }
+    buf = (uint8_t*)xrealloc(NULL, PORT_LSC_SIZE);
+    io = SDL_IOFromFile(w->host, "rb");
+    if (io == NULL || SDL_ReadIO(io, buf, PORT_LSC_SIZE) != PORT_LSC_SIZE) {
+        if (io != NULL) {
+            SDL_CloseIO(io);
+        }
+        free(buf);
+        return; /* opened later as a plain file; its open reports the error */
+    }
+    SDL_CloseIO(io);
+    changed = port_dataset_rewrite_script(idx->data, w->mod, buf, PORT_LSC_SIZE);
+    if (changed == 0) {
+        free(buf);
+        return;
+    }
+    w->mem = buf;
+    if (trace_on()) {
+        printf("[mods] %s of \"%s\": %d text id(s) renumbered\n", w->rel, idx->mod_name[w->mod], changed);
+    }
 }
 
 static void note_monster_plan(void* user, const char* line)
@@ -1250,10 +1294,12 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
                     idx->win[w->mod]--;
                     free(w->rel);
                     free(w->host);
+                    free(w->mem);
                 } else {
                     GROW(idx->whole, idx->n_whole, idx->cap_whole);
                     w = &idx->whole[idx->n_whole++];
                 }
+                w->mem = NULL;
                 copy_str(w->key, sizeof(w->key), e->key);
                 w->rel = xstrdup(e->rel);
                 w->host = xstrdup(e->host);
@@ -1351,6 +1397,12 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
             }
         }
     }
+    /* the mods' own text ids in their mission scripts (new missions and whole-file y01.lsc ...), now that every mod has its block */
+    for (i = 0; i < idx->n_whole; i++) {
+        if (is_mission_script_name(idx->whole[i].rel)) {
+            renumber_script_text(idx, &idx->whole[i]);
+        }
+    }
     /* new stages (port_stages.h): their scenery pieces as records of their Model/LOCALnn.MRG */
     port_dataset_plan_stages(idx->data, note_monster_plan, idx);
     for (i = 0; i < port_dataset_stage_count(idx->data); i++) {
@@ -1392,6 +1444,7 @@ void port_mods_index_free(PortModIndex* idx)
     for (i = 0; i < idx->n_whole; i++) {
         free(idx->whole[i].rel);
         free(idx->whole[i].host);
+        free(idx->whole[i].mem);
     }
     for (i = 0; i < idx->n_arch; i++) {
         for (j = 0; j < idx->arch[i].n; j++) {
@@ -1636,7 +1689,8 @@ typedef struct OvHandle {
 static void* ov_open(void* userdata)
 {
     const IdxWhole* w = (const IdxWhole*)userdata;
-    SDL_IOStream* io = SDL_IOFromFile(w->host, "rb");
+    /* an installed index is never freed (port_mods_index_free), so its bytes outlive the handle */
+    SDL_IOStream* io = w->mem != NULL ? SDL_IOFromConstMem(w->mem, (size_t)w->size) : SDL_IOFromFile(w->host, "rb");
     OvHandle* h;
 
     if (io == NULL) {
@@ -1831,19 +1885,35 @@ static void ensure_scan(void)
     }
 }
 
-static void apply_settings(void)
+/* Installs the mods the settings name. With `why` (the Mods tab's Apply now), refuses instead when a game is in a mission index that the
+ * new set would give another mission (port_missions_apply_ok): returns 0 and the reason. */
+static int apply_settings(char* why, size_t why_size)
 {
     PortModIndex* idx;
 
     ensure_scan();
     idx = port_mods_resolve(g_scan, port_settings_get_string("mods.order"), port_settings_get_string("mods.disabled"),
                             port_settings_get_int("mods.enabled"));
+    if (why != NULL) {
+        int n[PORT_STORIES], st;
+        uint64_t keys[PORT_STORIES][PORT_NEW_MISSION_MAX];
+
+        for (st = 0; st < PORT_STORIES; st++) {
+            n[st] = port_dataset_mission_keys(idx->data, st, keys[st]);
+        }
+        if (!port_missions_apply_ok(n, (const uint64_t(*)[PORT_NEW_MISSION_MAX])keys, why, why_size)) {
+            printf("[mods] %s\n", why);
+            port_mods_index_free(idx);
+            return 0;
+        }
+    }
     port_mods_install(idx);
     index_signature(idx, g_installed_sig, sizeof(g_installed_sig));
     g_installed_valid = 1;
     g_apply_count++;
     port_mods_index_info(idx, &g_installed_info);
     log_summary(idx, g_scan->dir);
+    return 1;
 }
 
 void port_mods_init(int selftest)
@@ -1859,7 +1929,7 @@ void port_mods_init(int selftest)
         printf("[mods] off (--no-mods, PORT_MODS=0 or mods.enabled): the game runs as on the disc\n");
         return;
     }
-    apply_settings();
+    apply_settings(NULL, 0);
 }
 
 void port_mods_shutdown(void)
@@ -2082,9 +2152,16 @@ int port_mods_ui_installed(PortModIndexInfo* out)
     return 1;
 }
 
-void port_mods_ui_apply(void)
+int port_mods_ui_apply(char* why, size_t why_size)
 {
-    apply_settings();
+    char tmp[300];
+
+    if (why == NULL) {
+        why = tmp;
+        why_size = sizeof(tmp);
+    }
+    why[0] = '\0';
+    return apply_settings(why, why_size);
 }
 
 void port_mods_ui_rescan(void)

@@ -192,3 +192,24 @@ void port_stages_define(const PortNewStagePlan* p)
     printf("[mods] new stage %d (\"%s\"): %s, %d scenery piece(s), Model/LOCAL%02d.MRG 0x%X bytes\n", p->id, p->mod_name,
            p->donor >= 0 ? "starts as a copy of a retail stage" : "starts empty", pieces, p->id, (unsigned)p->offsets[PORT_STAGE_PIECES]);
 }
+
+int port_stage_base_msg_id(int stage, int node, int desc)
+{
+    if (stage < PORT_STAGE_NEW_FIRST || stage > PORT_STAGE_NEW_LAST || node < 0 || node >= 8) {
+        return -1;
+    }
+    return PORT_MSG_STAGE_BASE_FIRST + (stage - PORT_STAGE_NEW_FIRST) * 16 + (desc ? 8 : 0) + node;
+}
+
+int port_stage_base_msg(int stage, int node, int desc)
+{
+    int id = port_stage_base_msg_id(stage, node, desc);
+
+    if (id >= 0) {
+        return id;
+    }
+    if (stage >= PORT_STAGE_NEW_FIRST && stage <= PORT_STAGE_NEW_LAST) {
+        return 1; /* not a base 0-7 of a new stage: the space message */
+    }
+    return stage * 8 + (desc ? 0x90E : 0x856) + node; /* the game's own formula (map.c) */
+}

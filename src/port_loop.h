@@ -99,6 +99,8 @@ int port_selftest_doldata(void);
 int port_selftest_monsters(void);
 /* New missions of mods: the retail answers, the entries, a set of mods with new missions, their scripts and titles, saves (port_selftest_newmission.c). */
 int port_selftest_newmission(void);
+/* Mission keys and the save clamp, per-mod text renumbering, new missions' hub icons, new stages' base names, Apply now (port_selftest_nmpolish.c). */
+int port_selftest_nmpolish(void);
 /* New map stages: [new_stage.<id>] entries, references, a synthetic stage through the mod loader and the game's scene loader (port_selftest_stages.c). */
 int port_selftest_stages(void);
 /* Effect skins and the basic-attack module choice (mods stage 3b): pictures, the format, install, keying, remap and tint (port_selftest_fxskin.c). */

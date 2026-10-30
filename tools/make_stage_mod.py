@@ -57,6 +57,12 @@ BASES = [  # world x, z, radius (x 10 units), node type (picks the base arena an
     (-780.0, -620.0, 8, 3),
     (720.0, 760.0, 8, 6),
 ]
+BASE_TEXTS = [  # the bases' names and descriptions on the map (base.<n>.name / .desc; without them a base is "Base <n + 1>")
+    ("Iron Keep", "The enemy's stronghold behind its walls.\nTake it to win."),
+    ("River Camp", "Our camp by the river."),
+    ("Western Mill", "A mill on the western fields."),
+    ("Forest Watch", "A watch post in the eastern woods."),
+]
 
 
 def world(i):
@@ -547,6 +553,9 @@ def main():
         y = h[cz][cx]
         t.append('base.%d.x = %.1f\nbase.%d.y = %.2f\nbase.%d.z = %.1f\nbase.%d.radius = %d\nbase.%d.type = %d\nbase.%d.heading = 0'
                  % (i, bx / 2.0, i, y, i, bz / 2.0, i, r, i, typ, i))
+        if i < len(BASE_TEXTS):
+            name, desc = BASE_TEXTS[i]
+            t.append('base.%d.name = "%s"\nbase.%d.desc = "%s"' % (i, name, i, desc.replace('\n', '\\n')))
     t.append('')
     if a.mission:
         story, n = parse_mission(a.mission)

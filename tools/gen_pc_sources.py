@@ -232,6 +232,20 @@ MAP_RULES = [
         r"(                sprintf\(buf, \"j%02d\.lsc\", g->mission \+ 1\);\n            \}\n)",
         lambda m: m.group(1) + "            port_mission_script_name(g->story, g->mission, buf, sizeof(buf));\n",
     ),
+    # New stages of mods (port/src/port_stages.c, port/docs/new-maps.md): a base's name is message 0x856 + 8 * stage + node and its
+    # description 0x90E + 8 * stage + node (seven places), which only covers the retail stages 0-22; port_stage_base_msg keeps that formula
+    # for them and gives stages 23-28 messages of their own.
+    Rule(
+        r"(#include <game/event\.h>\n)",
+        lambda m: m.group(1)
+        + "/* TARGET_PC (port/tools/gen_pc_sources.py): base names of new stages, port/src/port_stages.c. */\n"
+        + "int port_stage_base_msg(int stage, int node, int desc);\n",
+    ),
+    Rule(
+        r"g->stage \* 8 \+ (0x856|0x90E) \+ (g->[A-Za-z_0-9\[\]\.]+)",
+        lambda m: "port_stage_base_msg(g->stage, %s, %d)" % (m.group(2), 1 if m.group(1) == "0x90E" else 0),
+        count=7,
+    ),
 ]
 
 # ---------------------------------------------------------------------------
@@ -267,6 +281,33 @@ HUB_RULES = [
         lambda m: "text_get_message(0x28, buf, port_mission_title_msg(%d, h->mission, h->mission + %s))"
         % ({"0x658": 0, "0x66F": 1, "0x685": 2}[m.group(1)], m.group(1)),
         count=3,
+    ),
+    # A new mission's own location icons (icon.<20..31>.* of its entry): the draw loop tests bits 0-19 of icon_mask against the fixed
+    # table; here it also tests bits 20-31 and draws the current mission's own icon for each one it has (port_mission_hub_icon). Retail
+    # missions have none, so the loop draws what it drew before.
+    Rule(
+        r"(#include <game/hub\.h>\n)",
+        lambda m: m.group(1) + "int port_mission_hub_icon(int story, int mission, int icon, int* x, int* y, int* image);\n",
+    ),
+    Rule(
+        r"    ic = g_hub_icons;\n    i = 0;\n    for \(; i < HUB_ICON_COUNT; i\+\+, ic\+\+\) \{\n        if \(TestBit\(hh->icon_mask, i\)\) \{\n",
+        "    i = 0;\n"
+        "    for (; i < 32; i++) {\n"
+        "        HubIcon own;\n"
+        "        int ox, oy, oimg;\n"
+        "\n"
+        "        if (i < HUB_ICON_COUNT) {\n"
+        "            ic = &g_hub_icons[i];\n"
+        "        } else if (port_mission_hub_icon(hh->story, hh->mission, i, &ox, &oy, &oimg)) {\n"
+        "            own.x = (u16)ox;\n"
+        "            own.y = (u16)oy;\n"
+        "            own.image = (u8)oimg;\n"
+        "            own.pad = 0;\n"
+        "            ic = &own;\n"
+        "        } else {\n"
+        "            continue;\n"
+        "        }\n"
+        "        if (TestBit(hh->icon_mask, i)) {\n",
     ),
 ]
 

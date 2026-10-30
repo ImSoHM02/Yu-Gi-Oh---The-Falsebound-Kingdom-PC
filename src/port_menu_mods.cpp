@@ -116,8 +116,13 @@ void draw_mods_tab()
         ImGui::TextColored(accent(), "The list below differs from what is loaded.");
         ImGui::PopTextWrapPos();
         if (ImGui::Button("Apply now")) {
-            port_mods_ui_apply();
-            toast("Mods applied: files the game loads from now on use them");
+            char why[300];
+
+            if (port_mods_ui_apply(why, sizeof(why))) {
+                toast("Mods applied: files the game loads from now on use them");
+            } else {
+                toast("%s", why);
+            }
         }
         tooltip("Changes the mods for every file the game opens from now on. Models, pictures and files that are already in memory "
                 "keep their old contents until their scene is loaded again; a restart applies everything at once.");

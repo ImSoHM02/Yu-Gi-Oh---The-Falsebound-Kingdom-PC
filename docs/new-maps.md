@@ -27,7 +27,7 @@ The game has no "stage" record of its own: the stage id indexes seven places. Fa
 | Terrain | `mapNNN_map_NNN.dat` (`sprintf("map%003d_map_%003d.dat")`), read whole into arena + 0x148000 | 0xA120 bytes: 91 x 91 big-endian `f32` heights (row stride 0x16C), 90 x 90 terrain ids at +0x8164, 24 zero bytes; the map is always 90 x 90 cells of 32 units from -1440 | a whole file of the mod, `files/mapNNN_map_NNN.dat` (the mod loader takes exactly 0xA120 bytes, mods.md stage 1) | a new file on a rebuilt disc |
 | World file | `MAPnnnW.DAT`, read with every mission into a buffer nothing reads | 1236 bytes | `files/MAPnnnW.DAT` (zeros are fine); without it the read fails and nothing else happens (stage 26) | a new file, or nothing |
 | Minimap | record `stage` of `Texture/MINIMAP.MRG` (`asset_load(2, 0, stage)`, archive mode: offset `stage * 0x1240`) | 23 records; `asset_load` refuses ids from 0x17 | an appended record `files/Texture/MINIMAP.MRG/0NN.tpl` (90 x 90 CMPR TPL of 0x1240 bytes); the record layout accepts up to 28 and the port's `asset_load` reads ids 23-28 when a mod gives the record | the bound is code: needs a code patch |
-| Base names and descriptions | messages `0x856 + 8 * stage + node` and `0x90E + 8 * stage + node` (seven call sites in `map.c`) | stages 0-22 (184 messages each) | **not done**: stage 27 shows stage 4's base descriptions as its base names, and dialogue lines as descriptions (open question 1) | code patch |
+| Base names and descriptions | messages `0x856 + 8 * stage + node` and `0x90E + 8 * stage + node` (seven call sites in `map.c`) | stages 0-22 (184 messages each); stage 23 and up read other stages' texts | `base.<n>.name`, `base.<n>.desc` (generated `map.c`: the seven sites ask `port_stage_base_msg`; stages 23-28 have messages of their own, 5383 on; without an entry the name is "Base 1" ... "Base 8" and the description a space) | code patch |
 | Base pictures, base arena, defence tier | by node type: `BASE.MRG` image `type`, `map_base_arena`, `game_set_terrain_bonus` | 10 types (0-9) | a new stage chooses types | the same |
 | Battle arenas | `ArenaDef` 20 x 0x990, `Model/BATTLE00..19.MRG`; the map hands the arena as debug variable 3: the grid id at the engagement point (`map_terrain_at`, 0x11 read as 3), the base's node type, or opcode 33's byte | 20 arenas (17-19 not reachable from a map) | the stage's terrain ids pick among the retail arenas 0-5, 10, 15, 16 (or 6-9 and 11-13 through base types); new arenas are a separate job | the same |
 | Spark emitters, unit rings | `map_fx_update` by the id under the unit: 5 -> a, 2/3/0x11 -> b, 1 -> c; rings held at height 0 over id 2 | | from the terrain ids | the same |
@@ -97,6 +97,10 @@ of the HSD material drew black here, so the sky is lit with a white ambient and 
 
 Not compared with a run of the build before the lane pixel by pixel; the decomp edit changes only the array's size on the PC.
 
+**Base names (2026-10-30, NMPOLISH):** with `make_stage_mod.py --mission y01` (it now writes `base.<n>.name` and `.desc`), the unit list's
+bases tab on stage 27 shows the four names and the full status window the description; without them a new stage's bases are "Base 1" to
+"Base 8" (self test). Scratch screenshots `<scratch>/work/nmpolish/runs/basenames_*.png`.
+
 ## The mod format (a modder's view)
 
     mods/MyStage/
@@ -121,6 +125,8 @@ Not compared with a run of the build before the lane pixel by pixel; the decomp 
     base.0.radius = 13                # x 10 world units
     base.0.type = 5                   # node type 0-9 (arena, picture, defence tier); 255 = no base
     base.0.heading = 0                # degrees
+    base.0.name = "Iron Keep"        # the base's name on the map (the status window, the base list, the popups)
+    base.0.desc = "The enemy's last stronghold."   # its description (the status and base windows)
     place.9.flags_f = 0               # any StageDef member, as [stage.N]: place.<0-19>.*, env.<0-2>.*
     env.1.fog_end = 9000.0
 
@@ -137,6 +143,8 @@ Rules:
 * **Placements**: a placement with a piece gets the stage's own model id (5000 + 100 * stage + piece), so the game reloads the scenery when
   the stage changes; a placement the donor did not use gets the usual flags (shown at every time of day, fog: `flags_e = 0x2B`,
   `flags_f = 0xC0`); a placement without a piece is emptied. `place.*` entries apply after that.
+* **Base names**: `base.<n>.name` and `base.<n>.desc` are texts (strings or glyph codes, as `[text]`); a base without them is named
+  "Base <n + 1>" with an empty description (never another stage's text). Stages 23-26 without an entry get the same defaults.
 * **Bases**: `base.<n>.*` apply after the donor copy. A base row with type 255 ends the list (`node_count` is the first unused node).
   The mission's script decides owners, garrisons and facilities of nodes 0-7 (y01 has four).
 * **Several mods**: the usual rule (the later mod wins per entry; conflicts are listed). A stage entry's pieces replace any records a mod
@@ -161,9 +169,7 @@ its mod.
 
 ## Limits and open questions
 
-1. **Base names and descriptions** come from fixed formulas over the stage id: a new stage shows other messages. A small `TARGET_PC`
-   hook at the seven call sites in `map.c` (a macro the PC maps to appended messages, as the new monsters' texts) would fix it; it is a decomp
-   edit and text is NEWMISSION's, so it is left for the owner to decide.
+1. **Base names and descriptions**: done 2026-10-30 (NMPOLISH): `base.<n>.name`/`.desc`, through the generated `map.c`, no decomp edit.
 2. **More than two new stages** needs the stage table widened (`stage_def_get`'s bound and stride, `g_stage_scene_offsets[30]`, the
    minimap bound): the same kind of groundwork as the new monsters' `MON_*` macros. Taking over 23-26 gives six stage ids today.
 3. **Textures**: the generated scenery is vertex-coloured (a TObj writer is the next step for a less blocky look).
@@ -176,7 +182,6 @@ its mod.
 
 ## Suggested next lanes
 
-* base-name texts for new stages (the text hook; with NEWMISSION);
 * textured terrain scenery (TObj with a generated texture per terrain id) and imported models as pieces;
 * the toolkit's terrain painter and stage entry (above);
 * a stage table wide enough for a whole new story (`STAGE_*` macros like `MON_*`).
