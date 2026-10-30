@@ -40,6 +40,55 @@
  * file with PADRead redirected here. Enter is START, and Alt+Enter toggles fullscreen (port_display.c), so while Alt is held the
  * keyboard's START is not passed on: the toggle must not also press START in the game. Everything else is Aurora's PADRead.
  */
+static int virtual_active;     /* a virtual status is currently installed on port 0 */
+static PADStatus virtual_status; /* ... and that status (the script's or autoplay's values, before Aurora's PAD layer) */
+
+/*
+ * The stick clamp (input.md, "The stick clamp"; release checklist D7). The game clamps the sticks with the SDK's PADClamp
+ * (pad.c game_pad_adjust_sticks, through port_PADClamp_one). Aurora's PADClamp rescales a stick by max / (127 - min) first, which
+ * suits a real controller (modern sticks reach 127, a GameCube stick about 100) but makes a recorded or scripted input come out
+ * one unit off on some diagonals. So a stick pair that came from the injected status alone takes the SDK's exact clamp: the read
+ * notes, for port 0, which pairs equal the installed virtual status (no device and no mouse added anything), and the first clamp
+ * after the read (port 0: game_pad_adjust_sticks clamps the four ports in order right after HSD_PadRenewStatus) takes the note.
+ * --scripted-clamp aurora keeps Aurora's clamp for injected input too (tapes recorded before 2026-10-31).
+ */
+static int scripted_clamp_sdk = 1;
+static int clamp_note_pending;
+static int clamp_note_bits;
+
+void port_input_set_scripted_clamp(int sdk)
+{
+    scripted_clamp_sdk = sdk != 0;
+}
+
+int port_input_scripted_clamp(void)
+{
+    return scripted_clamp_sdk;
+}
+
+int port_input_take_sdk_clamp(void)
+{
+    int bits = clamp_note_pending ? clamp_note_bits : 0;
+
+    clamp_note_pending = 0;
+    clamp_note_bits = 0;
+    return bits;
+}
+
+static void note_clamp_source(const PADStatus* st)
+{
+    clamp_note_bits = 0;
+    if (scripted_clamp_sdk && virtual_active && st->err == PAD_ERR_NONE) {
+        if (st->stickX == virtual_status.stickX && st->stickY == virtual_status.stickY) {
+            clamp_note_bits |= PORT_SDK_CLAMP_MAIN;
+        }
+        if (st->substickX == virtual_status.substickX && st->substickY == virtual_status.substickY) {
+            clamp_note_bits |= PORT_SDK_CLAMP_C;
+        }
+    }
+    clamp_note_pending = 1;
+}
+
 u32 port_PADRead(PADStatus* status)
 {
     u32 r = PADRead(status);
@@ -57,6 +106,7 @@ u32 port_PADRead(PADStatus* status)
         port_mouse_pad_overlay(&status[0].button, &status[0].stickX, &status[0].stickY, &status[0].substickX, &status[0].substickY,
                                &status[0].triggerLeft, &status[0].triggerRight);
     }
+    note_clamp_source(&status[0]);
     return r;
 }
 
@@ -526,7 +576,6 @@ typedef struct ScriptEvent {
 
 static ScriptEvent script[SCRIPT_MAX_EVENTS];
 static int script_count;
-static int virtual_active; /* a virtual status is currently installed on port 0 */
 
 static const struct {
     const char* name;
@@ -691,6 +740,7 @@ void port_input_set_virtual(unsigned buttons, int lx, int ly, int cx, int cy, in
     st.triggerLeft = (u8)clamp_int(tl, 0, 255);
     st.triggerRight = (u8)clamp_int(tr, 0, 255);
     PADSetVirtualStatus(PAD_CHAN0, &st);
+    virtual_status = st;
     virtual_active = 1;
 }
 
@@ -737,6 +787,7 @@ void port_input_begin_frame(int game_frame)
     /* A scripted run owns the pad: between events a neutral status stays installed, so that a real keyboard or controller
      * (stick drift, a key pressed in another window) cannot change what the script does. */
     PADSetVirtualStatus(PAD_CHAN0, &st);
+    virtual_status = st;
     virtual_active = 1;
     (void)active;
 }
