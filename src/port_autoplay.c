@@ -275,6 +275,14 @@ static void state_line(char* buf, size_t size, int frame)
                 (int)ev->pc[2]);
         }
     }
+    if (scene == -1) {
+        /* the original debug menu (debug-menu.md): selected row, whether an event script runs over it (the EVENT row), and the 16 row
+         * values; make_pipeline_seed.py drives the menu through the pad */
+        put(&p, end, " dbg=%d,%d", (int)g_sys.debug_row, evt_state.pc != NULL);
+        for (i = 0; i < 16; i++) {
+            put(&p, end, ",%d", (int)g_sys.debug_var[i]);
+        }
+    }
     if (scene == 8) {
         /* the title menu: step and the four selections (first menu, second menu, hero, list); the mouse flows read them */
         put(&p, end, " title=%d,%d,%d,%d,%d", (int)title_state.state, (int)title_state.sel[0], (int)title_state.sel[1],

@@ -1,5 +1,7 @@
 # The Aurora version the port builds against, and the downloads Aurora's own CMake leaves without a hash (release blocker R8,
 # port/docs/link-bringup.md "Aurora pin"). Bump all of it together: a new Aurora commit usually comes with new Dawn/SDL3/nod tags.
+# A pin change also regenerates the starter pipeline cache (port/tools/make_pipeline_seed.py, port/docs/pipeline-seed.md): its
+# rows are Aurora's pipeline configuration bytes at this commit.
 #
 # Every value below can be checked from public sources: the Aurora archive is GitHub's tarball of that commit, the package
 # hashes are the sha256 digests GitHub lists for the release assets (and the ones the review build downloaded, 2026-10-29).

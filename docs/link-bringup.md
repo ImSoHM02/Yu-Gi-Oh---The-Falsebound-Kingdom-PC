@@ -67,7 +67,12 @@ an existing build folder remembers.
 `cmake/AuroraDependencyVersions.cmake` and `extern/CMakeLists.txt` with the old ones and update `PORT_PIN_*_VERSION` and the four
 hashes (GitHub shows each release asset's sha256; or hash the file FetchContent downloaded into `_deps/<name>-subbuild`); drop the
 patches upstream now has and rebase the others (configure fails on one that no longer applies); configure a fresh build folder (no
-warnings), rebuild, run the self test; then regenerate the notices (`gen_notices.py`, below) with the new versions.
+warnings), rebuild, run the self test; then regenerate the notices (`gen_notices.py`, below) with the new versions and the starter
+pipeline cache (`python port/tools/make_pipeline_seed.py --exe <build>/yugioh_fk.exe --work <scratch>`, about an hour;
+`pipeline-seed.md`): its rows are Aurora's pipeline configuration bytes, so a new `GXPipelineConfigVersion` or layout makes the old one
+useless (Aurora skips it; `pipeline_seed.py` refuses a database that does not fit its layout, update the layout there first). The
+port's own Aurora patches change only shader generation (`lib/gx/shader.cpp`), not the configuration, so a patch alone needs no
+new seed.
 
 ## Making a release
 
@@ -79,7 +84,8 @@ warnings), rebuild, run the self test; then regenerate the notices (`gen_notices
    Review the diff and commit it.
 4. `python port/tools/package.py --build-dir <build> --out <folder> --disc <image> --zip`. It copies the exe, `yugioh_fk.pdb`
    (every release carries it, owner's decision 2026-10-29; `--no-pdb` leaves it out), the DLLs the exe loads (from its import table,
-   plus `dxcompiler.dll` and `dxil.dll`, which Dawn loads at run time: below), the notices and the players'
+   plus `dxcompiler.dll` and `dxil.dll`, which Dawn loads at run time: below), `initial_pipeline_cache.db` (the starter pipeline cache
+the build makes from `port/data/pipeline_seed.txt`, `pipeline-seed.md`), the notices and the players'
    readme (`port/dist/README.txt`) and nothing else, then fails on a DLL import that is neither shipped nor Windows or the Visual C++
    runtime, on a shipped DLL or a library of the exe's link line (`build.ninja`) without a notices entry, and on any game content the
    content scan (`dol-data.md`) finds; `--disc` also scans for the tables in host layout (written by `--dump-data` into a temporary folder

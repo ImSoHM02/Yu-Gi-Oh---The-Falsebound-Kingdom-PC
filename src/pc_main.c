@@ -97,6 +97,7 @@
 #include "port_dol_data.h"
 #include "port_mouse.h"
 #include "port_paths.h"
+#include "port_pipeline_seed.h"
 #include "port_settings.h"
 #include "win_console.h"
 
@@ -137,6 +138,7 @@ static void port_log(AuroraLogLevel level, const char* module, const char* messa
     (void)len;
     snprintf(line, sizeof(line), "[%s: %s;%s]", names[level], module, message);
     port_crash_log_line(line); /* the crash report's recent log (crash_handler.c) */
+    port_pipeline_seed_note(module, message); /* Aurora's word on the starter pipeline cache, for the self test (pipeline-seed.md) */
     fprintf(out, "[%s: %s;%s]\n", names[level], module, message);
     if (level == LOG_FATAL) {
         fflush(out);
@@ -548,6 +550,7 @@ int main(int argc, char* argv[])
     port_display_configure_aurora(&config); /* window size, position and fullscreen from the settings */
     port_card_configure_aurora(&config);    /* card.dir: Aurora's user path, so that a test run never touches the real card */
     port_menu_configure_aurora(&config);    /* the ImGui init callback: font, theme and input flags of the settings menu */
+    port_pipeline_seed_configure(&config);  /* PORT_PIPELINE_SEED=0: no starter pipeline cache (a test hook, pipeline-seed.md) */
 
     if (input_script != NULL) {
         char err[160];

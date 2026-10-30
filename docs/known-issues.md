@@ -14,7 +14,7 @@ same loop, or a crash, through an arena's cursor masks, a terrain cell id of 19 
 since lane ARENACHECK (2026-10-31) the mod loader refuses each of those where it differs from the disc's value, and the toolkit checks
 them before it writes a mod ([mods.md](mods.md), "Arena values the mod loader refuses").
 
-## 2026-10-30: draws missing while new pipelines compile (cold shader cache): black ground in effect gallery shots - OPEN, minor (harness and first play only)
+## 2026-10-30: draws missing while new pipelines compile (cold shader cache): black ground in effect gallery shots - FIXED for players (2026-10-30, starter pipeline cache); D3D11 unpaced runs still lose some
 
 **What happened.** The effect look survey (EFXLOOK) showed b000 with everything below the horizon black for frames 12 to 120 and b011
 with a dark lower half for frames 12 and 30. Neither shows in a real battle or in a second gallery run.
@@ -23,19 +23,19 @@ with a dark lower half for frames 12 and 30. Neither shows in a real battle or i
 draw that needs it until it is ready. An effect's point light gives the ground and the monsters new lighting pipelines, so on a cold
 cache they vanish for as long as the compile takes. In turbo (the gallery, autoplay) that is up to the whole effect: b000 had
 pipelines compiling in 180 of its 181 frames. It happens with `PORT_CACHE_DIR=<empty dir>` and on the first run of each graphics API
-(Vulkan and D3D11 have their own caches).
+(the configurations are shared, but each API compiles its own shaders into `dawn_cache.db`).
 
-**Player impact.** A first play paced at 30 fps on an empty cache showed no compiling frames during b000 and the right picture. A
-player may see a draw or two missing the first time an effect plays on a new machine, driver or graphics API, or during
-fast-forward. After that `pipeline_cache.db` holds the pipeline and Aurora warms it at the next start.
+**Fix (lane PIPESEED, `pipeline-seed.md`).** The build ships a starter pipeline cache, `initial_pipeline_cache.db` next to
+`yugioh_fk.exe` (749 GX pipeline configurations from the title, both effect galleries, the debug menu's arena previews and the three
+stories; GX state only). Aurora merges it at every start and compiles it in the background, the title's pipelines first. Measured on a
+cold cache, paced as a player plays (title and battle demo, 134 s): skipped draws 4,364 to 0 on D3D12, 3,257 to 0 on Vulkan, 40,711 to
+0 on D3D11; warm-up 48 s, 25 s and 127 s; start-up a tenth of a second or so longer. Unpaced, b000 and b011 on D3D12: 265,541 skipped
+draws to 0.
 
-**Done.** The gallery flags every shot taken while pipelines compile and the number of such frames per module (`port_fx_gallery.c`):
-judge only shots without the flag, or run the gallery twice.
-
-**What would remove it** (owner's call, not done): ship a seed cache. Aurora merges `initial_pipeline_cache.db` from the
-resources path (here, the current folder) into its cache at start and compiles every listed pipeline in the background
-(`pipeline_cache.cpp`, `pipeline_cache_seed_path`). The file holds GX pipeline configurations, not game data. A full gallery run would
-produce it. Another option is an Aurora option to block on pipelines the frame needs, which the port does not have.
+**Left.** On D3D11 one compile takes about 170 ms, so an unpaced run (or a player who reaches a new effect within the first two minutes
+of the very first D3D11 start) can still miss draws: b000 and b011 unpaced 477,450 to 217,997. A mission, menu or effect variant no
+generator run reached is compiled on first use as before. The gallery now waits for Aurora's queue to empty before its first module, so
+its "pipelines were compiling" flag again means pipelines the module asked for.
 
 ## 2026-10-22: no special attack could ever be used on PC (battle flag bytes in the wrong bit order) - FIXED (2026-10-22)
 
