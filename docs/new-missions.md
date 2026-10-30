@@ -53,7 +53,8 @@ record and Apply check in `port_missions.c`, the text blocks and script rewrite 
   name (`yugi`, `seto` or `kaiba`, `joey`). `n` is the 0-based mission index: Yugi's retail missions are 0..21, Seto's 0..20, Joey's
   0..9, so the first new mission of each is 22, 21, 10. A story can have up to 16 new missions.
 * **`script`** (required for a new mission, refused on a retail one) is the path of the mission script inside the mod's folder. It is
-  checked when the mod is scanned (inside the folder, no link leaving it, exactly 0x4130 bytes) and served to the game at its own disc
+  checked when the mod is scanned (inside the folder, no link leaving it, exactly 0x4130 bytes, every engagement at a point (opcode 33)
+  naming 0xFF or an arena a battle can use, 0-18: [mods.md](mods.md), "Arena values the mod loader refuses") and served to the game at its own disc
   path, `newmission/y23.lsc` and so on, so no disc file is replaced. A retail mission's script is still replaced as a whole file
   (`files/y05.lsc`, [mods.md](mods.md) stage 1).
 * **`title`** (optional, a new mission only) is the title the hub shows. Without it the hub shows a blank title.

@@ -274,7 +274,18 @@ static void write_mods(void)
     put_pattern("mods/caps/files/y01.lsc", 0x4131, 1);
     put_pattern("mods/caps/files/Y02.LSC", 0x4130, 1);
     put_pattern("mods/caps/files/map000_map_000.dat", 0xA121, 1);
-    put_pattern("mods/caps/files/map001_map_001.dat", 0xA120, 1);
+    {
+        /* the exact size; terrain id 0 (a road) in every cell, since ids no battle can use are refused (port_selftest_arena.c) */
+        uint8_t* t = (uint8_t*)malloc(0xA120);
+        size_t i;
+
+        for (i = 0; i < 0xA120; i++) {
+            t[i] = (uint8_t)(1 + i);
+        }
+        memset(t + 0x8164, 0, 90 * 90);
+        put_file("mods/caps/files/map001_map_001.dat", t, 0xA120);
+        free(t);
+    }
     put_pattern("mods/caps/files/map002w.dat", 1237, 1);
     put_pattern("mods/caps/files/MAP003W.DAT", 1236, 1);
     put_pattern("mods/caps/files/effect/B_MODULE.MRG", 100, 1);

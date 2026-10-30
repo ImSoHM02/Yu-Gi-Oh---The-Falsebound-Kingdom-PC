@@ -23,6 +23,7 @@
 #include "port_mods_validate.h"
 #include "port_monsters.h"
 #include "port_stages.h"
+#include "port_arena_check.h"
 #include "port_fx_skin.h"
 #include "port_text.h"
 #include "port_toml.h"
@@ -300,6 +301,26 @@ static int check_mission_script(const char* mod_canon, const char* mod_dir, Port
         return 0;
     }
     {
+        /* a new mission has no retail script to compare with: every engagement must name an arena a battle can use (port_arena_check.h) */
+        size_t n = 0;
+        uint8_t* bytes = (uint8_t*)SDL_LoadFile(canon, &n);
+        char why[560];
+        int bad = 0;
+
+        if (bytes == NULL || n != PORT_LSC_SIZE) {
+            SDL_free(bytes);
+            note(msg, user, 2, "data/%s line %d: %s: cannot read %s", e->file, e->line, e->key, e->text);
+            return 0;
+        }
+        bad = port_arena_check_script(bytes, n, why, sizeof(why));
+        SDL_free(bytes);
+        if (bad > 0) {
+            note(msg, user, 2, "data/%s line %d: %s: %s: %d engagement command%s cannot start a battle; the first is %s", e->file, e->line, e->key,
+                 e->text, bad, bad == 1 ? "" : "s", why);
+            return 0;
+        }
+    }
+    {
         /* the mission's default key (port/docs/new-missions.md, "Mission keys"): "<mod folder>/<script path>", lower case, '/' */
         const char* folder = mod_dir;
         const char* p;
@@ -381,6 +402,57 @@ static int check_skin_picture(const char* mod_canon, const char* mod_dir, PortDa
     e->ivalue = ((int64_t)w << 16) | h;
     free(gx);
     return 1;
+}
+
+/* An edit of one of the camera cursor masks of `arena` (port_arena_check.h), with its index in *which. */
+static int arena_mask_edit(const PortDataEdit* e, int arena, int* which)
+{
+    return e->kind == PORT_EDIT_FIELD && e->mon_key[0] == '\0' && e->stage_id == 0 && port_arena_mask_target(e->target, which) == arena;
+}
+
+/*
+ * The camera cursor masks of the arenas this mod changes (port_arena_check.h), taken over the disc's in the mod's order: an arena whose
+ * masks would then hang every battle in it, and are not the disc's own, loses all of the mod's mask edits (it keeps the disc's masks).
+ */
+static void check_arena_masks(PortModData* d, PortModDataMsgFn msg, void* user)
+{
+    int a, i, k, which;
+
+    for (a = 0; a < PORT_ARENA_COUNT; a++) {
+        uint16_t m[PORT_ARENA_MASKS], disc[PORT_ARENA_MASKS];
+        char why[400];
+        int first = -1;
+
+        if (!port_arena_disc_masks(a, disc)) {
+            return; /* no disc table: nothing to compare with */
+        }
+        memcpy(m, disc, sizeof(m));
+        for (i = 0; i < d->edits.n; i++) {
+            if (arena_mask_edit(&d->edits.v[i], a, &which)) {
+                m[which] = (uint16_t)d->edits.v[i].ivalue;
+                if (first < 0) {
+                    first = i;
+                }
+            }
+        }
+        if (first < 0 || memcmp(m, disc, sizeof(m)) == 0 || port_arena_masks_ok(a, m, why, sizeof(why))) {
+            continue;
+        }
+        note(msg, user, 2,
+             "data/%s line %d: arena.%d: refused cursor masks (cursor_mask = [0x%X, 0x%X, 0x%X], cursor_mask_b = 0x%X, cursor_mask_c = 0x%X): %s: every "
+             "battle in arena %d would hang; the arena keeps the disc's masks",
+             d->edits.v[first].file, d->edits.v[first].line, a, m[0], m[1], m[2], m[3], m[4], why, a);
+        for (i = k = 0; i < d->edits.n; i++) {
+            if (arena_mask_edit(&d->edits.v[i], a, &which)) {
+                free(d->edits.v[i].text);
+                free(d->edits.v[i].codes);
+                free(d->edits.v[i].blob);
+                continue;
+            }
+            d->edits.v[k++] = d->edits.v[i];
+        }
+        d->edits.n = k;
+    }
 }
 
 PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* user)
@@ -495,6 +567,7 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
         scan_events(dir, dir_canon, names->events, d, msg, user);
     }
     free(names);
+    check_arena_masks(d, msg, user);
     for (i = 0; i < d->edits.n; i++) {
         if (d->edits.v[i].kind == PORT_EDIT_TEXT) {
             d->text_edits++;
@@ -1359,6 +1432,7 @@ void port_dataset_install(const PortDataSet* s)
     }
     g_live = s;
     (void)text_failed;
+    port_arena_fix_installed(); /* masks that hang a battle only in the combination of several mods (each passed its own check) */
     install_skins(s);
     install_missions(s);
     port_monsters_log();

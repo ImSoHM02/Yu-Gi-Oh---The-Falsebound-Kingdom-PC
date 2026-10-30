@@ -123,6 +123,10 @@ void port_data_tables_init(void);
 /* Puts every table back to the original contents: the disc's tables (port_dol_data.h); zeros when the disc's main.dol was not read. */
 void port_data_tables_reset(void);
 
+/* The writable arena table (ArenaDef[ARENA_DEF_COUNT]). The game's headers declare `arena_defs` const, and a store through a cast of that
+ * declaration may be dropped by the compiler (clang treats the object as constant), so port code that writes or re-reads it uses this. */
+void* port_data_arena_defs(void);
+
 /* ---- checking and applying edits -------------------------------------------------------------------------------- */
 
 /* The table names ("monster", "marshal", "skill", "growth", "exp", ...), for messages and documentation. */
