@@ -359,14 +359,36 @@ in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
    generated unit as its Shift-JIS bytes (`\x82\x73...`). `map.c` has all 20 such literals of the PC-built game code (TEAM, COMMENT, ITEM,
    ABILITY, BATTLEARTS, BATTLE-P, LIFE-P, ACTION-P, PROPERTY, ON SALE, CLOSED, the gold suffix `Ｇ`, `／`); `card_tables.c` has two more but
    is not built for the PC (R1).
-3. **Aurora bug, not fixed: textured GX lines** (the panels' ruled double lines faint and dotted, the selection frame thin and hatched,
+3. **Aurora bug, fixed by Aurora patch 0001 (2026-10-30, lane AURLINES): textured GX lines** (the panels' ruled double lines faint and dotted, the selection frame thin and hatched,
    the TEAM COMMAND highlight; crops `06`, `07`). The game draws them as 2-pixel GX lines whose texture crosses the line's width through
    the line texture offset (`docs/game-engine.md` 2.4). Aurora's line expansion (`lib/gx/shader.cpp`) adds the offset to t instead of s,
    and expands perpendicular to the line with the offset on the left of its direction, where GX (and Dolphin) expand along x or y only
    (wide lines up and down, tall lines left and right) and offset the lower or right side. Checked by an experiment in the review build's
    Aurora copy (`console34/aurora_lines_exp.py`: offset on s, axis-aligned, lower/right side): the ruled lines and the cursor frame became
    the console's pixel for pixel (frame 10000 rows 96-99 identical to a few units; mean difference 4.64 to 3.94), then the file was
-   restored. Aurora is pinned without patches (R8), so the fix is the owner's call: an upstream report, or a patch step in the pin.
+   restored. **Fixed (AURLINES):** the pin now applies patches (`link-bringup.md` "Aurora pin"), and
+   `port/cmake/aurora-patches/0001-gx-lines.patch` expands lines the way Dolphin's `GenerateLineOffset` does: the slope is compared in
+   render pixels (`|dy| > |dx|`: left and right, otherwise, 45 degrees included, up and down), the odd vertex of each pair is the right
+   or lower side and takes the line texture offset on s; points take their t offset on the lower row (Aurora had the upper one).
+   Widths stay in EFB pixels times the smaller render/logical scale (a 2-pixel line is 8 pixels at 4x, as Dolphin draws it at a higher
+   internal resolution; the line's texture spans its width, so a line kept at 2 render pixels would show only part of its cross
+   profile), and the same in widescreen, where the HUD is squeezed and the smaller (vertical) scale keeps lines as thick as the
+   4:3 picture's. Checked on the `slowfight` tape (re-recorded, 10,800 frames; Dolphin dumps 8400-10800): the ruled lines and the
+   selection frame (frame 10020: mean difference in the ruled-line rows 24.6 before, 7.9 after, the rest the map's dither behind the
+   translucent panel; pixel columns equal to a few units), the TEAM COMMAND highlight (9960 against the console's 9994: 16.5 to 7.4,
+   the frame's own animation phase), and the route line ("Where should the team go?", 10080: hatched stripes before, the console's
+   round dots after) are the console's; the untextured 3D base ring (10500) now has the console's axis-aligned widening. Also
+   checked at 2x (1280x960 window), at 4x and in widescreen (`--aspect wide`, 1280x720). Effect modules: a temporary count of line
+   and point draws in Aurora over the whole effect gallery (battle demo seed 5, all 233 modules) found line strips only, from b073,
+   b084, b092, b098, b105, b120, b146, b171, z047, z175 and the demo battle's own attacks, no `GX_LINES` and no points (handbook 2.4
+   names the library bodies). Their gallery shots before and after the patch are the same, apart from the rocket sparks of b120 and
+   z175 (wide strips whose texture crosses the line through the offset): before the patch nearly invisible, now solid
+   parallelograms, which is what the axis-aligned widening gives short diagonal segments (Dolphin's rule; not compared with a
+   console frame of those modules). The toolkit's model-viewer grid (`GX_LINES`, width 6, untextured) looks the same.
+   Crops: `<scratch>/review/files/aurlines/`.
+   One small difference stays: the minimap's route line steps down a row halfway on the console and not on the PC, before and after
+   the patch; Aurora has no GX pixel-centre offset (Dolphin shifts every vertex by 7/12 - 1/2 pixel, `VertexShaderManager.cpp`
+   `pixel_center_correction`), a likely cause, not checked.
 4. **Aurora difference, not fixed: the stick clamp** (the march's 3D view 10 px off; crop `09`). Aurora's `PADClamp`
    (`lib/dolphin/pad/pad.cpp` `ClampStick`) rescales the stick by `max / (127 - min)` before the SDK's octagon clamp; the SDK's (and
    the decomp's `PadClamp.c`) does not. For the same raw input the clamped value differs by one on some diagonals (`LX=127 LY=83`: PC 49,28,

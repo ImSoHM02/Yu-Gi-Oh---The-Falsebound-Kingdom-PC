@@ -26,8 +26,27 @@ at start (`dol-data.md`).
 (encounter/aurora `main` of 2026-10-02, "Allow null output pointers in CARDProbeEx (#261)"). Configured without `PORT_AURORA_DIR`, the
 build downloads GitHub's archive of that commit into `<build>/_deps/aurora-src` and checks its SHA-256. The checkout every build used
 before (`build/port-eval/aurora` in the main checkout: remote `https://github.com/encounter/aurora.git`, a shallow clone at that
-commit, `origin/main` the same, no local change, no untracked file) is byte for byte the archive (line endings aside), so the pin needs
-no patches.
+commit, `origin/main` the same, no local change, no untracked file) is byte for byte the archive (line endings aside).
+
+**Patches (2026-10-30, lane AURLINES).** Fixes the port needs before upstream has them are patch files in `port/cmake/aurora-patches/`
+(`NNNN-name.patch`, `git diff` format with `a/` and `b/` paths from Aurora's root, a free-text header saying what and why and where the
+upstream report is). `port_fetch_pinned_aurora()` (`AuroraPin.cmake`) replaces the FetchContent download of Aurora: it downloads the
+archive once to `<build>/_deps/aurora-<commit>.tar.gz`, checks its SHA-256, extracts it to `<build>/_deps/aurora-src` with fresh file
+times, applies every patch in name order with `git apply` (any platform's git; `GIT_CEILING_DIRECTORIES` keeps it from treating a
+repository around the build folder as its own) and writes a stamp, `_deps/aurora-src/.port-aurora-pin`, with the commit, the archive
+hash and every patch's SHA-256, last. Each configure compares that stamp with the patch files: when a patch was added, changed or
+removed (or the pin bumped, or an earlier extraction was interrupted) the tree is deleted and extracted again, so a build never keeps
+an old or missing patch, and everything compiled from the tree is rebuilt. The patch files are configure dependencies, so `cmake --build`
+re-runs configure after an edit. A patch that does not apply stops configure with git's message. With `PORT_AURORA_DIR` (a checkout
+for Aurora work) nothing is applied or changed there: configure reports for each patch whether the checkout has it (`git apply
+--check --reverse`), lacks it (a warning with the command that applies it) or differs from the pin at that place (a warning).
+
+| Patch | What | Upstream |
+|---|---|---|
+| `0001-gx-lines.patch` | GX lines grow along x or y only (taller than wide: left and right; otherwise up and down), the line texture offset goes on S at the right or lower side; points take their T offset on the lower row; the half-aspect bit halves a wide line's vertical growth (`lighting.md` "Mission 1 against the console" item 3; release checklist D6) | issue text and PR diff ready for the owner (`<scratch>/review/files/aurlines/upstream.md`), not filed yet |
+
+A patch leaves the pin when upstream has the fix and the pin is bumped past it (delete the file; the stamp makes every build folder
+extract a clean tree).
 
 Aurora's own CMake pins its other dependencies, but four downloads carry no hash: the prebuilt Dawn (`v20260807.225922`), SDL3
 (`3.4.10`, encounter/sdl3-build) and nod (`v2.0.0-alpha.12`) packages and abseil (`20240722.0`). `port_pin_aurora_downloads()`
@@ -45,8 +64,9 @@ an existing build folder remembers.
 **Bumping the pin:** set `PORT_AURORA_COMMIT` and `PORT_AURORA_SHA256` (download
 `https://github.com/encounter/aurora/archive/<commit>.tar.gz` and hash it); compare the new commit's
 `cmake/AuroraDependencyVersions.cmake` and `extern/CMakeLists.txt` with the old ones and update `PORT_PIN_*_VERSION` and the four
-hashes (GitHub shows each release asset's sha256; or hash the file FetchContent downloaded into `_deps/<name>-subbuild`); configure a
-fresh build folder (no warnings), rebuild, run the self test; then regenerate the notices (`gen_notices.py`, below) with the new versions.
+hashes (GitHub shows each release asset's sha256; or hash the file FetchContent downloaded into `_deps/<name>-subbuild`); drop the
+patches upstream now has and rebase the others (configure fails on one that no longer applies); configure a fresh build folder (no
+warnings), rebuild, run the self test; then regenerate the notices (`gen_notices.py`, below) with the new versions.
 
 ## Making a release
 

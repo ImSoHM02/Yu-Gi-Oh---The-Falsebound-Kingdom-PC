@@ -32,16 +32,12 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/AuroraPin.cmake")
 port_pin_aurora_downloads()
 if (PORT_AURORA_DIR)
   port_check_aurora_checkout("${PORT_AURORA_DIR}")
+  port_check_aurora_checkout_patches("${PORT_AURORA_DIR}")
 else ()
-  # SOURCE_SUBDIR names a folder without a CMakeLists.txt, so MakeAvailable only downloads; add_subdirectory below adds it.
-  FetchContent_Declare(aurora
-    URL "${PORT_AURORA_URL}"
-    URL_HASH SHA256=${PORT_AURORA_SHA256}
-    DOWNLOAD_EXTRACT_TIMESTAMP FALSE
-    SOURCE_SUBDIR port-populate-only)
-  FetchContent_MakeAvailable(aurora)
-  set(PORT_AURORA_DIR "${aurora_SOURCE_DIR}")   # normal variable: every use below reads the fetched tree
-  message(STATUS "port: Aurora ${PORT_AURORA_COMMIT} (pinned) in ${PORT_AURORA_DIR}")
+  # Downloaded, hash-checked and patched (port/cmake/aurora-patches) by AuroraPin.cmake; add_subdirectory below adds it.
+  port_fetch_pinned_aurora(_aurora_src)
+  set(PORT_AURORA_DIR "${_aurora_src}")   # normal variable: every use below reads the fetched tree
+  message(STATUS "port: Aurora ${PORT_AURORA_COMMIT} (pinned, patched) in ${PORT_AURORA_DIR}")
 endif ()
 
 set(AURORA_LIBS "")
