@@ -394,16 +394,22 @@ in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
    `map_radar_update`), so a step halfway means the console's ends are one row apart and the PC's are not: the game's state, not the
    rasterizer. The far end is the order's target, the map pointer's position when A was pressed (`target = pointer.dest =
    pointer.pos`, no snap to the base), and the PC's pointer stops a little to the side of the console's (item 4, the stick clamp); a
-   target that differs by a fraction of a radar pixel crosses a whole row after the `(int)`. Most likely that; the target was not
-   logged on both sides at this order.
-4. **Aurora difference, not fixed: the stick clamp** (the march's 3D view 10 px off; crop `09`). Aurora's `PADClamp`
-   (`lib/dolphin/pad/pad.cpp` `ClampStick`) rescales the stick by `max / (127 - min)` before the SDK's octagon clamp; the SDK's (and
-   the decomp's `PadClamp.c`) does not. For the same raw input the clamped value differs by one on some diagonals (`LX=127 LY=83`: PC 49,28,
-   console 48,28; four of the tape's 15 stick frames differ). The map pointer moves `0.3 * stick` a frame and the camera scrolls by the
-   pointer's overshoot at the screen edge, so the camera came to rest 7.7 world units (835.48 against 843.18) to the side; logged on both
-   sides (`console34/gb_dolphin_cam.py`, `_ptr.py`, `_stk.py` against a temporary autoplay print). For a real pad the rescale may be
-   intended (modern sticks reach 127, a GameCube stick about 100); for tapes and TAS work the PC's stick is not the console's. Buttons
-   and straight pushes are exact.
+   target that differs by a fraction of a radar pixel crosses a whole row after the `(int)`. **Confirmed 2026-10-31 (STICKCLAMP):** with
+   the SDK's clamp for the tape (item 4) the PC's route line steps from row 71 to row 70 at the console's column (x 78 at frame 10300,
+   x 80 at 10500, minimap crop 45,58-105,82, the same rows as Dolphin's dumps column for column); with Aurora's clamp it stays on row 71.
+4. **Aurora difference, fixed for injected input 2026-10-31 (lane STICKCLAMP, owner's choice): the stick clamp** (the march's 3D view
+   10 px off; crop `09`). Aurora's `PADClamp` (`lib/dolphin/pad/pad.cpp` `ClampStick`) rescales the stick by `max / (127 - min)` before
+   the SDK's octagon clamp; the SDK's (and the decomp's `PadClamp.c`) does not. For the same raw input the clamped value differed by one
+   on some diagonals (`LX=127 LY=83`, 106,69 after HSD's radial clamp: PC 49,28, console 48,28) and by much more on a part push
+   (`LX=64`: PC 31, console 49). The map pointer moves `0.3 * stick` a frame and the camera scrolls by the pointer's overshoot at the
+   screen edge, so the camera came to rest 7.7 world units (835.48 against 843.18) to the side. Now scripts, autoplay and the glitch
+   bot's tapes go through the SDK's own clamp and real devices keep Aurora's ([input.md](input.md) "The stick clamp"). Checked against
+   Dolphin with the `slowfight` tape (`build/cw/worker_tools/stickclamp/`, CONSOLE34's `gb_dolphin_stk.py`, `_cam.py`, `_ptr.py` and the
+   autoplay's `PORT_AUTOPLAY_PRECISE=1` fields): the clamped stick is the console's on all 79 stick frames (12 differed with Aurora's
+   clamp), the camera comes to rest at 843.17 (console 843.18; Aurora's clamp 835.48), and over the 2,099 map frames the camera focus
+   and the pointer stay within 0.004 units of the console's (a few float ulps from single roundings: the PC does not fuse multiply-adds as
+   the console's `fmadds` does). A tape re-recorded with the new clamp (14,140 frames, the driver steers on the state) is the same: 80
+   stick frames equal (15 differ with Aurora's), camera at rest 840.89 on both (Aurora's clamp 835.08).
 5. **PC bug, fixed (2026-10-30, lane SHADOW: cause 6 above, the shadow map taller than the PC's EFB): long shadow streaks in the battle** (crop `08`). At the same moment (PC 11165-11193, console +28) the PC
    draws three thin parallel shadow lines and a wedge from the marshal to the right edge of the screen; the console draws only the body
    shadows. This is the "long wedge" of "Not verified" below (2026-10-14), now confirmed with the same pose on both. The shadow pass

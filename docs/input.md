@@ -108,6 +108,46 @@ installs the combined status with `PADSetVirtualStatus(0, ...)` (Aurora's own ho
 the real keyboard and gamepad keep working in parallel) or removes it with `PADClearVirtualStatus(0)` when no event is
 active. HSD then derives its edges from successive reads exactly as with a human.
 
+## The stick clamp (2026-10-31, lane STICKCLAMP; release checklist D7)
+
+The game clamps the sticks itself: `game_pad_adjust_sticks` (`pad.c`, after `HSD_PadRenewStatus`) runs the SDK's `PADClamp` on each
+port (dead zone 15, an octagon of 72 for the main stick and 59 for the C stick; the triggers lose 30 and stop at 150). On the PC that
+call goes to `port_PADClamp_one` (`decomp_shims.c`, through a compile definition on `pad.c`), which has two clamps to choose from:
+
+* **Aurora's `PADClamp`** (`lib/dolphin/pad/pad.cpp`) first rescales the stick by `max / (127 - min)`, so that a modern stick's full
+  travel (127) lands on the octagon's edge. Kept for **real devices**: a gamepad, the keyboard's stick keys and the mouse's wheel and
+  drag (whose stick values are worked out for this clamp, `mouse.md`).
+* **The SDK's own clamp**, the decomp's `src/dolphin/pad/PadClamp.c` compiled under another name (`port/src/sdk_padclamp.c`, nothing
+  copied): the console's values. Used for **injected input**: `--input-script`, `--autoplay` (the glitch bot's tapes and replays,
+  `story_play.py`, every flow tool).
+
+How a stick is told apart: `port_PADRead` (the HSD read, `port_input.c`) compares port 0's main stick pair and C stick pair with the
+virtual status the script or autoplay installed (`PADSetVirtualStatus`). A pair that equals it came from the injected status alone (no
+device and no mouse added anything: Aurora's PAD layer sums the virtual status with the real sources) and takes the SDK's clamp; any
+other pair, and every port but 0, takes Aurora's. The note is taken by the first clamp after the read, which is port 0's
+(`game_pad_adjust_sticks` clamps the four ports in order right after the read). Without a script or autoplay nothing is noted.
+
+`--scripted-clamp aurora` gives injected input Aurora's clamp as before; the glitch bot passes it for tapes recorded before this change
+(`glitchbot.md`, "Replays"). Self test: "the SDK's clamp", "injected input ... takes the SDK's clamp on port 0" and five more in
+`port_selftest_input.c`.
+
+The difference: the raw 127,83 of mission 1's tape is 106,69 after HSD's own radial clamp to 127 (`HSD_PadClamp`, the defaults of
+`HSD_PadInit`), then 48,28 on the console and 49,28 through Aurora's clamp; a part push differs most (`LX=64`: 49 on the console, 31
+through Aurora's). A full push straight along an axis (72) and the buttons are the same in both (`lighting.md`, "Mission 1 against the
+console", item 4).
+
+**A GameCube controller through an adapter** (investigated 2026-10-31, nothing changed): SDL 3.4's HIDAPI GameCube driver (the Wii U
+adapter, and the PC-mode adapters with another vendor id) does not hand on the controller's raw bytes: it calibrates every axis from
+the range it has seen (starting at 128 +-88, widened by any value beyond) and maps that onto the full axis range. A GameCube stick
+(about +-100 from its centre) therefore reaches 127 on the PC like a modern stick, and Aurora's rescale is right for it: through SDL and
+Aurora a raw 100 comes out at 72, the console's edge too, and a raw 50 at 31 (console 35). Without the rescale the stick would be about
+1.3 times as fast as on the console and reach the edge at a raw 68. What differs is the dead zone: the port's `input.deadzone` (0.2441,
+per axis) zeroes SDL values up to 31, a raw value of about 24, where the console's ends at 15, and the first value past it is 10 rather
+than 1. Until the stick has once gone past 88 the calibration is narrower and the stick a little faster. A console-exact mode for such
+pads would need the raw bytes, which SDL does not expose (its calibration has no switch). The pads can be told apart (SDL reports
+`SDL_GAMEPAD_TYPE_GAMECUBE`), so the nearest change would be a dead zone of about 0.15 for that type (an SDL value of 19, a raw 15 as on the console); left to
+the owner.
+
 ## Autoplay: a controller process that plays from the game's state (2026-10-09, dev tool)
 
 A timed script (`--input-script`) breaks whenever the game takes a few frames more or less (a movie in front of the title, a fade, a
@@ -131,7 +171,9 @@ controller -> game, any number of:   SHOT <path>   screenshot of the frame that 
                                      and exactly one line that ends the frame:   PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
 ```
 
-Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen. Since 2026-10-30 (lane GLITCH1) it also has `rng=<state>,<retraces>` (the outcome generator `HSD_Rand`'s state through `HSD_RandSeedPtr`, the word at 0x802849B8 on the console, and `VIGetRetraceCount()`: two lines give the values a frame drew, for `tools/rng_predict.py` and `docs/speedrun-notes.md`) and, in the map scene, `mgold=` (the scene's own gold counter, which reaches `GameData` only when the map ends). Since 2026-10-30 (lane GLITCH2, [glitchbot.md](glitchbot.md)) the map scene also has `uwall=side.unit,...` when a switched-on unit's centre is in a 0x63 cell by the game's own `map_terrain_at` (absent otherwise).
+Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen. Since 2026-10-30 (lane GLITCH1) it also has `rng=<state>,<retraces>` (the outcome generator `HSD_Rand`'s state through `HSD_RandSeedPtr`, the word at 0x802849B8 on the console, and `VIGetRetraceCount()`: two lines give the values a frame drew, for `tools/rng_predict.py` and `docs/speedrun-notes.md`) and, in the map scene, `mgold=` (the scene's own gold counter, which reaches `GameData` only when the map ends). Since 2026-10-30 (lane GLITCH2, [glitchbot.md](glitchbot.md)) the map scene also has `uwall=side.unit,...` when a switched-on unit's centre is in a 0x63 cell by the game's own `map_terrain_at` (absent otherwise). With `PORT_AUTOPLAY_PRECISE=1` in the environment (2026-10-31,
+lane STICKCLAMP, for console comparisons) the map scene's line also has `camf=x,z` (the map camera's focus) and `ptrp=x,z` (the
+pointer's position) to four decimals; without it the line is as before, so traces recorded without it stay valid.
 
 The state line has numbers only: `f` frame, `scene` (`g_sys.cur_scene`, -2 = a change in progress), `stack`, `fade`, `mv` movie frame, `story`, `mission`, `gold`,
 `gd` (CRC-32 of the part of `GameData` that a save holds, so that a load can be compared), `pad=buttons,trigger edges,e<err>,c<connected>,q<queue>`

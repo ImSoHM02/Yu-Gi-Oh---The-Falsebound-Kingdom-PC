@@ -35,11 +35,14 @@ A replay starts at the process start (power-on); the start kind is part of its h
 folder copied in before the run (a save to load), the movie. Format:
 
     FKREPLAY 1
-    meta {"args": [...], "card": "<folder>|null", "movie": "on|none", "driver": "...", "rec_name": "..."}
+    meta {"args": [...], "card": "<folder>|null", "movie": "on|none", "driver": "...", "rec_name": "...", "clamp": "sdk"}
     <frames> TAB <pad> TAB <command>|<command>      one line per run of identical frames (the pad as in a PAD line: "A", "LX=100 LY=-20")
 
 Commands are the state-changing autoplay lines (`CHEAT`, `MOUSE`, `MBTN`, `WHEEL`); `SHOT`, `LOG`, `TERRAIN`, `ROSTER`, `QUIT` and `FF`
-are not recorded. The `.trace` next to it has one line per frame: `f scene rng retraces gd digest`, the digest an MD5 of the whole state
+are not recorded. `clamp` (2026-10-31, lane STICKCLAMP) is the stick clamp the tape's sticks were recorded with: `sdk`, the console's,
+for every tape recorded since (the game's default for injected input, [input.md](input.md) "The stick clamp"); a tape without it was
+recorded with Aurora's rescaling clamp, and `replay` starts the game with `--scripted-clamp aurora` for it (`gb_common.replay_args`), so
+old tapes still give their recording's trace. The `.trace` next to it has one line per frame: `f scene rng retraces gd digest`, the digest an MD5 of the whole state
 line. `replay` starts a fresh process per run and compares every frame with the recording's trace (first difference and the state-line
 fields that differ). Drivers: `newgame` (story_play.py's boot, the first story segment, mission 1 with team 0 sent to Makhad and the
 battles played with A), `load` (LOAD GAME of `--card`, START, the map), `mission:XNN` (`--start-mission`), `title` (no input), `slow` and
@@ -107,8 +110,13 @@ rolls from the D = 0 sample's states and fits the damage as `trunc(P j / 10000) 
 * Save loads were not compared with the console (a console save needs a console memory card; the PC's saves are PC-native).
 * `gb_dolphin.py` drives buttons and the main stick only; the pad table holds 287 entries (a periodic press is one entry).
   `--dump-range A-B` (CONSOLE34) keeps only the frame dumps A..B; dumping slows Dolphin to about 25 frames a second.
-* A diagonal stick is not the same on both (CONSOLE34, 2026-10-30): Aurora's `PADClamp` rescales the stick before the SDK's clamp, so
-  some diagonal inputs come out one unit different (`LX=127 LY=83`: PC 49,28, console 48,28). The state stays in step (the RNG does
-  not see the pointer), but the map pointer and the camera drift (mission 1: 7.7 world units after one order). Buttons and straight
-  pushes are exact. [lighting.md](lighting.md) "Mission 1 against the console", item 4.
+* A diagonal stick was not the same on both (CONSOLE34, 2026-10-30): Aurora's `PADClamp` rescales the stick before the SDK's clamp, so
+  some diagonal inputs came out one unit different (`LX=127 LY=83`: PC 49,28, console 48,28) and the map pointer and the camera drifted
+  (mission 1: 7.7 world units after one order). **Fixed 2026-10-31 (STICKCLAMP):** injected input takes the SDK's own clamp
+  ([input.md](input.md) "The stick clamp"); the `slowfight` tape gives the console's clamped stick on every stick frame and the
+  console's pointer and camera to a few thousandths of a unit ([lighting.md](lighting.md) "Mission 1 against the console", item 4).
+  Tapes recorded before replay with the old clamp (`"clamp"` above); replayed with the new one they part from their trace at the first
+  diagonal stick frame: the order's target moves 0.3 units, the marching team's path and the map clock's display fields follow, and
+  `gd` differs for 7 to 11 frames (the `mission:y01`, `newgame` and `slowfight` drivers, 12,000 to 21,326 frames); the RNG, the scenes
+  and the battles stay the same.
 * The `enemy` search uses `--start-mission`, so the cleared-story bonus is 0.
