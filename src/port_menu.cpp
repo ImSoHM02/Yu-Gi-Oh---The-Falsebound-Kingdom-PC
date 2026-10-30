@@ -444,9 +444,12 @@ void toast(const char* fmt, ...)
 
 void notice(const char* text, int seconds)
 {
+    std::string line(text);
+
     g_toasts.push_back({ text, 0, (uint64_t)(seconds > 0 ? seconds : 1) * 1000000000ull });
     trim_toasts();
-    printf("[menu] notice: %s\n", text);
+    std::replace(line.begin(), line.end(), '\n', ' '); /* one line in the log */
+    printf("[menu] notice: %s\n", line.c_str());
 }
 
 /* ---- Graphics ------------------------------------------------------------------------------------------------ */

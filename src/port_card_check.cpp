@@ -250,7 +250,7 @@ extern "C" void port_card_check_folder(const char* folder, int notify, PortCardC
     PortCardCheck r;
     std::memset(&r, 0, sizeof(r));
     std::error_code ec;
-    const fs::path dir = from_utf8(folder);
+    const fs::path dir = fs::path(from_utf8(folder)).make_preferred(); /* one kind of separator in the notices */
     const fs::path aside = dir / "_unreadable";
     const std::string save_disk = gci_filename(kGame, kMaker, kSaveName);
     std::vector<Item> items;
