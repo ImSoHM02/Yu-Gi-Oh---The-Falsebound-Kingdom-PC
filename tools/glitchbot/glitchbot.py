@@ -123,7 +123,7 @@ def cmd_record(a):
         drive(g, a.driver, a.frames)
     finally:
         g.quit()
-    meta = {'rec_name': name, 'args': args, 'movie': 'on' if a.movie else 'none', 'driver': a.driver, 'card': a.card,
+    meta = {'rec_name': name, 'args': args, 'movie': 'on' if a.movie else 'none', 'driver': a.driver, 'card': a.card, 'clamp': gb.CLAMP,
             'note': 'recorded %s by glitchbot.py record' % time.strftime('%Y-%m-%d %H:%M')}
     gb.save_replay(a.out, g.tape, meta)
     gb.save_trace(os.path.splitext(a.out)[0] + '.trace', g.trace)
@@ -159,7 +159,7 @@ def cmd_replay(a):
     for r in range(a.runs):
         name = (a.name or 'rep') + '_%d' % (r + 1)
         t0 = time.time()
-        g = gb.start(name, meta.get('args', []), card_from=meta.get('card'), movie='' if meta.get('movie') == 'on' else 'none',
+        g = gb.start(name, gb.replay_args(meta), card_from=meta.get('card'), movie='' if meta.get('movie') == 'on' else 'none',
                      turbo=not a.paced)
         try:
             gb.play_tape(g, tape)
