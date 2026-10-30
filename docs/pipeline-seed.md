@@ -94,29 +94,133 @@ producing a seed Aurora would skip.
 python port/tools/make_pipeline_seed.py --exe <build>/yugioh_fk.exe --work <scratch>/work/<task>/seed
 ```
 
-Run it from a build of the branch (the `debug` run needs the autoplay's debug menu line) with **no** `initial_pipeline_cache.db` next
-to the exe (it refuses otherwise: a seeded run would record the seed back). It starts each run with its own empty cache folder, card
-and settings, windowed on the second monitor and muted, three at a time (`--jobs`), then merges the caches into
-`port/data/pipeline_seed.txt` in run order and prints how many pipelines each run added. `--runs` picks runs, `--merge-only` re-merges
-the caches of an earlier `--work`. Review the listing's diff and commit it.
+Run it from a build of the branch (the `debug` run reads the debug menu's row and values from the autoplay state line, `dbg=`). Every
+run sets `PORT_PIPELINE_SEED=0`, a test hook that points Aurora's resources path at a folder that does not exist, so the build's own
+seed is not merged and each cache holds only what that run drew with. Each run gets its own empty cache folder, card and settings,
+windowed on the second monitor and muted, three at a time (`--jobs`); then the caches are merged into `port/data/pipeline_seed.txt` in
+run order and the tool prints how many pipelines each run added. `--runs` picks runs, `--merge-only` re-merges the caches of an
+earlier `--work`. It takes about an hour (59 min on 2026-10-30); review the listing's diff and commit it.
 
 **When:** whenever the Aurora pin changes (`link-bringup.md`, "Aurora pin"; release checklist R8), and when the port changes what it
-draws with (a new renderer path, a new GX state the port sets, a patch to Aurora's shader generation such as the GX line expansion).
+draws with (a new renderer path, a new GX state the port sets, a patch to Aurora's shader generation such as the GX line expansion of
+lane AURLINES).
 
-## Coverage
+## Coverage (2026-10-30)
 
-MEASUREMENTS
+The generator's run of 2026-10-30 (D3D12, three runs at a time):
 
-## Measured on a cold cache
+| Run | What it plays | Pipelines | New | Union | Time |
+|---|---|---|---|---|---|
+| boot | opening movie, title, two battle demos (12,000 frames, unpaced) | 86 | 86 | 86 | 70 s |
+| gallery | all 233 effect modules in the battle demo, targets `100,1`, seed 5 | 360 | 295 | 381 | 23 min |
+| gallery2 | the same aimed the other way (`1,100`), seed 11 | 343 | 32 | 413 | 23 min |
+| debug | debug menu PREVIEW of arenas 0-18 with both armies at times 0-3, TEAM-EDIT, CHALLENGE | 274 | 79 | 492 | 66 s |
+| yugi | Yugi's story from NEW GAME to the ending (21 missions won, Y15 with the assist) | 537 | 206 | 698 | 57 min |
+| seto | Seto's story (20 won) | 509 | 20 | 718 | 46 min |
+| joey | Joey's story through the mission select (9 won) | 390 | 31 | 749 | 22 min |
 
-MEASUREMENTS2
+749 pipelines: 748 GX and Aurora's one clear pipeline; `pipeline_seed.txt` is 765 KB, `initial_pipeline_cache.db` 3.1 MB. The new
+pipelines of the later runs are real material differences (TEV inputs, konst selectors, texture coordinates, vertex layouts; compared
+field by field with the nearest earlier configuration), not varying numbers such as alpha references, so the set is finite.
+
+**Saturation:** a second, independent set of the same kinds of runs earlier that day (the same galleries and debug menu, Yugi's story
+in three parts, Seto's whole story, Joey's first two missions, plus every cut-scene of the debug menu's EVENT row and five
+`--start-mission` maps) has **no** pipeline outside the 749. After Yugi's story, Seto's whole story adds 20 and Joey's 31. What can
+still be missing: a mission, effect variant or menu no run reached (Joey's three missions the scripted player lost, the creation
+arguments other than 0, mods' new content).
+
+Left out of the generator (0 new pipelines): the EVENT row (event 2 waits for an input the menu run does not give), the start-mission
+maps. The debug menu's arena 19 hangs on the way into PREVIEW (`known-issues.md`, 2026-10-30), so the run stops at 18.
+
+## Measured on a cold cache (2026-10-30)
+
+AMD Radeon RX 6700 XT, Windows 10. "Cold" is an empty `PORT_CACHE_DIR` (no `pipeline_cache.db`, no `dawn_cache.db`); the GPU driver's
+own shader cache outside the game was not cleared, so a really new machine compiles slower than this (on Vulkan the second and third
+no-seed runs had a third of the first one's skipped draws). Skipped draws were counted with a measurement build whose Aurora logs
+every failed pipeline lookup and the queue length (`<scratch>/work/pipeseed/aur-instr`, never shipped; see the proposal below for a
+shippable form). With the seed off = `PORT_PIPELINE_SEED=0`.
+
+**A player's first start** (paced at 30 fps: opening, title, the battle demo; 4,000 frames, 134 s):
+
+| API | Skipped draws, no seed | With the seed | Warm-up (all 749 compiled) |
+|---|---|---|---|
+| D3D12 (default) | 4,364 in 106 frames | **0** | 47.7 s |
+| Vulkan | 3,257 in 82 frames (reruns 1,182 and 1,141) | **0** (3 runs) | 25.3 s (reruns 8.0 and 8.4 s) |
+| D3D11 | 40,711 in 284 frames | **0** (2 runs) | 126.9 s |
+
+Warming does not skip draws itself: the title's and the demo's pipelines are first in the listing, and a pipeline a frame needs moves
+to the front of the queue. Frame pacing during the warm-up stayed at 33.3-33.4 ms per frame on every API (two early Vulkan runs with
+slow windows had them after the warm-up had finished, while another lane's game and Dolphin ran; a third pair on a quiet machine was
+33.4 ms with and without).
+
+**b000 and b011, paced** (the gallery inside the demo, D3D12): no compiling frame in either module with or without the seed (as
+EFXBUG found); the 4,561 draws the run skipped without the seed were all in the title and the demo's start.
+
+**Unpaced (the gallery, autoplay):** the harness case that showed the black ground.
+
+| Modules | API | Skipped draws, no seed | With the seed |
+|---|---|---|---|
+| b000, b011 | D3D12 | 265,541 in 773 frames (b000: 180 compiling frames) | **0** |
+| b000, b011 | Vulkan | 3,396 in 98 frames | **0** |
+| b000, b011 | D3D11 | 477,450 in 1,689 frames | 217,997 in 1,018 frames |
+| b136, z168, z310 (late in the listing) | D3D12 | 160,084 in 864 frames | 21 in 21 frames |
+| b136, z168, z310 | Vulkan | 3,922 in 108 frames | **0** |
+| b136, z168, z310 | D3D11 | 382,351 in 1,498 frames | 175,588 in 1,015 frames |
+
+GALALL
+
+On D3D11 one pipeline compile takes about 170 ms (FXC), so unpaced runs reach the modules long before the 127 s warm-up is through and
+each pipeline still missing costs the frames of its own compile. A player on D3D11 (Aurora's last fallback) can still see a draw or two
+missing in the first two minutes of the first start; after that, and on every later start, nothing.
+
+**Start-up:** the process time of a 30-frame run (three of each): D3D12 2.6-5.8 s cold with or without (noise), warm +0.03 to +0.1 s;
+Vulkan cold +0.24 to +0.44 s, warm +0.04 to +0.21 s; D3D11 cold -0.2 to +0.5 s, warm +0.1 to +0.3 s. The merge of 749 rows at each start
+is part of the warm number. A second start with a warm cache has all 749 pipelines ready 0.35 s after start (D3D12, Dawn's cache).
+
+The gallery waits for Aurora's queue to empty before its first module (`PORT_FX_GALLERY_WARM=0` turns that off, for the frame-exact
+console comparison), because its "pipelines were compiling" count reads Aurora's queue length, which includes the warm-up.
 
 ## The toolkit
 
-`fk_toolkit.exe` sits in the same build folder and starts Aurora the same way (`tk_main.cpp`, `config.appName = "fk_toolkit"`, no
-resources path), so it merges the same seed into its own cache (`%APPDATA%/fk_toolkit/`) and warms the game's pipelines in the
-background at every start. TOOLKIT
+`fk_toolkit.exe` sits in the same build folder and starts Aurora the same way (`tk_main.cpp`: no resources path, so the exe's
+folder), so it merges the same seed into its own cache (`%APPDATA%/fk_toolkit/`, no cache-folder option) and compiles the 749 game
+pipelines in the background at its first start on a machine (about 50 s on D3D12, its own draws first), then from Dawn's cache in a
+fraction of a second. It does not matter much: the model and stage views draw the game's models through the same GX state, so the
+seed is more likely to help them than hurt, and the release folder does not contain the toolkit (R6). Not run here, because a run
+would write into the owner's own toolkit cache. If the toolkit should not take it, the toolkit sets `config.resourcesPath` to a folder
+of its own (a toolkit repository change).
 
-## Not done
+## An Aurora change? (proposal, not done)
 
-* An Aurora option to block on the pipelines a frame needs (a stall instead of a skipped draw). PROPOSAL
+None is needed for players: paced, the seed leaves no skipped draw on any API. Two small changes would help the harness and D3D11, for
+the Aurora pin's patch step (lane AURLINES) or upstream:
+
+1. **A skipped-draw count in `AuroraStats`.** The gallery and the test runs can then report real skipped draws instead of reading
+   the queue length (which includes the warm-up). The measurement build did exactly this with log lines.
+
+   ```diff
+   --- a/include/aurora/gfx.h
+   +++ b/include/aurora/gfx.h
+   @@ typedef struct {
+      uint32_t lastStorageSize;
+      uint32_t lastTextureUploadSize;
+   +  uint32_t skippedDraws; /* since start: draws skipped because their pipeline was still compiling */
+    } AuroraStats;
+   --- a/lib/gfx/pipeline_cache.cpp
+   +++ b/lib/gfx/pipeline_cache.cpp
+   @@
+    static std::atomic_ref queuedPipelines{detail::resources().stats.queuedPipelines};
+    static std::atomic_ref createdPipelines{detail::resources().stats.createdPipelines};
+   +static std::atomic_ref skippedDraws{detail::resources().stats.skippedDraws};
+   (the same line in the AtomicStatRef branch)
+   @@ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
+      const auto it = g_pipelines.find(ref);
+      if (it == g_pipelines.end() || !it->second.main) {
+   +    ++skippedDraws;
+        return false;
+      }
+   ```
+
+2. **Block on a pipeline the frame needs during the warm-up** (`PipelinePriority::Blocking` for a draw whose pipeline is still in the
+   background queue, behind a config switch): a short stall instead of a skipped draw. Only D3D11 unpaced would gain; not worth a patch
+   on these numbers.

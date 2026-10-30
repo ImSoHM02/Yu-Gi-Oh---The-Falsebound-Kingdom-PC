@@ -11,6 +11,8 @@
  *   PORT_FX_GALLERY_AFTER=<n>    game frames the battle scene must have run before the first start (default 240; 66 starts at the
  *                                same battle tick as the console comparison's code cave, `--effect-after 60`)
  *   PORT_FX_GALLERY_SHOTS=12,30,60,90  frames after the start at which shots are taken (default 12,30,60; at most 16)
+ *   PORT_FX_GALLERY_WARM=0       do not wait for Aurora's pipeline queue before the first module (below; the first start is then
+ *                                exactly PORT_FX_GALLERY_AFTER frames into the battle, as before 2026-10-30)
  *   PORT_FX_GALLERY_HUDCAM=1     start the module with the HUD camera selected, as the gallery did until 2026-10-14 (shows the
  *                                camera-shake modules' "camera below the ground": a harness mistake, effects.md "Camera shake modules")
  *
@@ -23,7 +25,9 @@
  * first run with a cold cache (a new build, another graphics API, PORT_CACHE_DIR empty) therefore loses whole draws for some
  * frames, and in turbo that is many game frames: the ground drawn black, a missing beam or HUD (effects.md, "Effect look suspects").
  * The gallery prints each shot taken while pipelines were still compiling and the count of such frames per module; run it
- * a second time for pictures to judge.
+ * a second time for pictures to judge. With the starter pipeline cache (port/docs/pipeline-seed.md) Aurora compiles some 750
+ * pipelines in the background after start (8 to 130 s on a cold cache, by graphics API), which would count as "compiling" too:
+ * the first module waits until Aurora's queue is empty (at most 300 s), so the count means pipelines the modules asked for.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +35,7 @@
 #include <string.h>
 
 #include <aurora/gfx.h>
+#include <SDL3/SDL_timer.h>
 
 #include <game/camera.h>
 #include <game/effect_module.h>
@@ -63,6 +68,26 @@ static unsigned pipelines_queued(void)
     const AuroraStats* as = aurora_get_stats();
 
     return as != NULL ? as->queuedPipelines : 0u;
+}
+
+/* Before the first module: true while Aurora still compiles queued pipelines (the starter cache's warm-up, see the top). */
+static bool warm_wait(void)
+{
+    static Uint64 since;
+    const char* env = getenv("PORT_FX_GALLERY_WARM");
+
+    if (env != NULL && strcmp(env, "0") == 0) {
+        return false;
+    }
+    if (since == 0) {
+        since = SDL_GetTicks();
+        printf("[fxgallery] waiting for Aurora's pipeline queue to empty before the first module (%u queued)\n", pipelines_queued());
+    }
+    if (SDL_GetTicks() - since > 300000) {
+        printf("[fxgallery] still %u pipelines queued after 300 s: starting anyway\n", pipelines_queued());
+        return false;
+    }
+    return true;
 }
 
 static void print_compiling(void)
@@ -165,6 +190,9 @@ void port_fx_gallery_frame(int frame, int scene)
         return;
     }
     if (next_module >= list_count || frame - scene3_since < start_after || effect_slots_status(-1, -1) != 0) {
+        return;
+    }
+    if (next_module == 0 && pipelines_queued() > 0 && warm_wait()) {
         return;
     }
     {

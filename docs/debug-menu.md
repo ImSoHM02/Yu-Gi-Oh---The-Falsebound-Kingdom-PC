@@ -45,6 +45,10 @@ Good to know:
   (`mods/<Mod>/files/` mirrors the disc root, [mods.md](mods.md); a path the disc does not have adds a file.) Checked: ROUTE A,
   LOCAL-MAP 00 A shows mission 1's win and loss conditions on stage 0 and plays it.
 
+With `--autoplay`, the state line carries `dbg=<row>,<event running>,<16 row values>` while the menu is on screen (since
+2026-10-30; `make_pipeline_seed.py` drives the PREVIEW row with it, `pipeline-seed.md`). PREVIEW of arena 19 hangs on PC
+(`known-issues.md`, 2026-10-30).
+
 Test hook: `--menu-script "FRAME:debugmenu=open|leave|raw|rawleave"`. `raw` and `rawleave` make the console cheats' byte writes
 below at the start of that tick (same conditions, same bytes), so a PC run checks what the Gecko codes do.
 
