@@ -22,7 +22,7 @@ verified").
 | `--effects c\|stub`, `PORT_EFFECTS=c\|stub`, `--set effects.mode=stub`, Enhancements tab "Battle effects" | the decompiled modules (default) or the stub for every module. Applies to the next module load (a module is chosen when `effect_module_load` loads it) |
 | `PORT_EFFECT_STUB=b032,z061` | those modules fall back to the stub (bisecting) |
 | `PORT_TRACE_EFFECTS=1` (Developer tab "Effect modules"; `2` adds every tick) | one line per module load and unload, effect start (slot, module, `C` or `stub`, arguments, result, and the camera state the start saw) and end (entry calls), with the game frame: `[effects] f2582 start slot 3 b062 (b062) arg 0 b 0x2 c 0x400 -> 0 (camera slot 0, stack 0, model camera -1)`. A module that starts with another camera than the 3D one selected prints one `warning` line (see "Camera shake modules") |
-| `PORT_FX_GALLERY=<dir>` | developer tool, `port_fx_gallery.c`: runs the modules one by one inside a battle (use the battle demo, `PORT_SEED=<n> PORT_TURBO=1 --frames 150000`), takes three shots each (12, 30 and 60 frames after the start) into `<dir>/<module>_<n>.png` and prints one `[fxgallery]` line per module. `PORT_FX_GALLERY_MODS=b012,z310`, `_FIRST=<n>`, `_ARGS=<b>,<c>` (hex target masks, bit `side * 8 + monster`, default `100,1`), `_ARG=<n>`, `_MAX=<frames>`, `_AFTER=<n>` (game frames the battle scene runs before the first start, default 240), `_HUDCAM=1` (start the module with the HUD camera selected, the way the gallery did until 2026-10-14: reproduces the "camera below the ground" of the camera-shake modules) |
+| `PORT_FX_GALLERY=<dir>` | developer tool, `port_fx_gallery.c`: runs the modules one by one inside a battle (use the battle demo, `PORT_SEED=<n> PORT_TURBO=1 --frames 150000`), takes three shots each (12, 30 and 60 frames after the start) into `<dir>/<module>_<n>.png` and prints one `[fxgallery]` line per module. `PORT_FX_GALLERY_MODS=b012,z310`, `_FIRST=<n>`, `_ARGS=<b>,<c>` (hex target masks, bit `side * 8 + monster`, default `100,1`), `_ARG=<n>`, `_MAX=<frames>`, `_AFTER=<n>` (game frames the battle scene runs before the first start, default 240), `_HUDCAM=1` (start the module with the HUD camera selected, the way the gallery did until 2026-10-14: reproduces the "camera below the ground" of the camera-shake modules), `_SHOTS=12,30,60,90` (the shot frames after the start, at most 16; default 12,30,60). A shot taken while Aurora still compiles pipelines is flagged (`[fxgallery] b000_1: taken while 39 pipelines were compiling`), and so is each module that had such frames: those pictures miss whole draws, so run the gallery a second time ("Effect look suspects") |
 | `PORT_FX_FORCE_B=<n>` | developer tool (`effect_module_host.c`): every monster's basic attack (kind 0) runs the code of module `b<n>`, started by the battle's own code in its own context (target masks, camera, timing). The way to look at one module in a natural battle: `PORT_SEED=5 PORT_FX_FORCE_B=111`, first attack at game frame 2300 |
 
 ## Design
@@ -202,7 +202,7 @@ that looks like an attack effect; the notes list the ones that need another look
 
 | module | gallery: frames until it ended | seen in play (starts) | picture on PC | note |
 |---|---|---|---|---|
-| b000 | 181 | not seen | white-blue spark gathers at the attacker, then a big white-blue cloud with crackling lightning over the target | 2026-10-30 gallery: frames 12-120: everything below the horizon black (suspect, sheet_01 b000_1..5) |
+| b000 | 181 | not seen | white-blue spark gathers at the attacker, a blue beam into a white-blue burst on the target, glassy blue shells (screen-copy distortion) round it, then crackling lightning and a fading smoke cloud | 2026-10-30: right in a real battle with Blue-Eyes; EFXLOOK's black ground was draws skipped while their pipelines compiled (cold shader cache in turbo; "Effect look suspects") |
 | b001 | 153 | not seen | nothing for about 3 s, then an orange fire burst on the target |  |
 | b003 | 233 | not seen | white sparkle at the attacker, a thin orange fire beam, then a fire explosion with blue puffs on the target |  |
 | b008 | 161 | not seen | a blue lightning storm: crackling blue bolts and glowing orbs arc from the attacker to the target inside a pale ring |  |
@@ -314,10 +314,12 @@ the merged build of `eb048f0c` with a local, uncommitted change of `port_fx_gall
 default masks; z008, z020, z168 and z171 with the recipe of "Split-screen openings in the gallery" below (scratch start-unit mods: the
 Battleguards 51/62 with mask `100,7`, Dark Magician 24 and Dark Magician Girl 34 with `100,3`, the Gemini Elves 170/171 with `100,3`,
 the Harpie Ladies 167-169 with `100,7`; seed 5). All four then show their monsters in the opening; in z168 only the first of the three
-panes shows its Harpie Lady, the other two stay streaked (the demo's battle may not have fielded all three; not followed up). Shots and
+panes shows its Harpie Lady, the other two stay streaked (the demo's battle may not have fielded all three; resolved 2026-10-30:
+the panes fill one after another, see "Effect look suspects"). Shots and
 labelled contact sheets (6 shots per module, 8 modules per sheet): `<scratch>/work/efxlook/best/<module>_<n>.png`, `sheets/sheet_NN.png`,
 `sheetsK/` for the four split-screen runs (scratch, game content, not committed); scripts in the main checkout's
-`build/cw/worker_tools/efxlook/`. Pictures that may be PC bugs (none checked against Dolphin):
+`build/cw/worker_tools/efxlook/`. Pictures that may be PC bugs (none checked against Dolphin; verdicts of 2026-10-30 in "Effect look
+suspects" below: none is a PC rendering bug; b000 and b011 were a cold shader cache, b136, b161 and z168 are the game's own look):
 * b000: frames 12 to 120 (`b000_1` to `_5`), everything below the horizon is black while the funnel runs (the camera stays in place;
   b018's black band of 2026-10-11 looked similar).
 * b011: frames 12 and 30 (`b011_1`, `_2`), the lower half dark blue (it clears by frame 60).
@@ -466,6 +468,46 @@ the two Battleguards for z008 and the three Harpie Ladies for z168 (mask 7). Bot
 as in a battle where the monsters use the special themselves; the scripts and mods of the check are in the main checkout's
 `build/cw/worker_tools/k2/` (`gal.sh`, `k2_demo.py`: the battle demo with shots N frames after a special starts). z008 and z168 were
 not run this way.
+
+## Effect look suspects (2026-10-30, lane EFXBUG): a cold shader cache, and three looks of the game's own
+
+EFXLOOK's survey flagged b000, b011, b136, b161 and z168. Each was played in a real battle with its own monster (the K2 recipe: a
+scratch start-unit mod that fields the monster in all five of the demo's player units, autoplay shots N frames after the attack starts,
+battle phase 0x1A for a basic attack and 0x2B for a special; script `fx_demo.py` in the main checkout's `build/cw/worker_tools/efxbug/`,
+a copy of K2's `k2_demo.py` with `--phases`, `--acting` and `--trace`) and in the gallery with seed 3, the arena of EFXLOOK's shots.
+None is a PC rendering bug.
+
+* **b000 (Blue-Eyes) and b011 (Meteor Dragon): draws skipped while their pipelines compiled.** In a real battle, and in the gallery
+  run a second time, b000 shows its beam, the burst and the glassy shells, and b011 its fire ring and explosion over a normally lit
+  arena. EFXLOOK's black ground (b000, frames 12 to 120) and dark lower half (b011, frames 12 and 30) come back whenever the run starts
+  with a cold shader cache: `PORT_CACHE_DIR=<empty dir>` on D3D12, or the first run on Vulkan or D3D11 (each API has its own
+  cache). Aurora compiles a pipeline it has not seen in the background and skips every draw that needs it until it is ready
+  (`pipeline_cache.cpp`, `PipelinePriority::Normal`, "async skip draw"). An effect's own point light gives the ground and the
+  monsters new lighting pipelines, so they vanish, and the beam (b000), the HUD (D3D11) and the smoke (b136) go too. In turbo the game
+  runs many frames while the compile takes its real time: b000 had pipelines compiling in 180 of its 181 frames (30 to 39 waiting at
+  each shot). Paced at 30 fps with a cold cache the same start had none and looked right, so a player sees at most a frame or two the
+  first time an effect plays on a new machine or API; after that the cache (`pipeline_cache.db`) holds them and warms them at the next
+  start. The gallery now flags shots taken while pipelines compile (`port_fx_gallery.c`); `known-issues.md` has the entry and the fix
+  that would remove it altogether (a seed cache).
+* **b136 (Fiend Kraken): subtractive smoke, as the game asks.** The smoke stream is 128 sprites and a 24-row grid of a 32 x 32 CMPR
+  texture with blend mode 2 (`s_blend_modes[2]` = `GX_BM_SUBTRACT`, one, one: the frame minus the source), TEV colour 2 x texture x
+  material colour 0x10 (scale 2), alpha compare greater than 0. Each sprite takes up to 0x20 per channel off the frame, so a few layers
+  reach black, and the alpha compare cuts the sprites at the texture's 1-bit alpha edge: a flat black cloud with hard edges. Aurora's
+  subtract is the GX one (`ReverseSubtract`, one, one, `lib/gx/gx.cpp`); the real battle looks the same.
+* **b161 (Obelisk): the black lines are the blur's black layer.** `fx_blur_step` copies the screen into slot 3 and draws it back over
+  the flash in colour `c_blur` = (0, 0, 0, 0x80) with blend mode 0: TEV colour 2 x texture x 0 = black, alpha 2 x texture alpha x 0x80, so
+  it paints black wherever the copy's alpha is high. That is where the models are and, most likely, the thin rays (they blend additively,
+  and the blend raises the EFB alpha too; not traced per draw): the monsters show as black silhouettes in the flash, and the rays as black hair lines round them. It is the same in a real
+  battle and at 1x and window resolution. What the console may show differently is only the amount: its EFB alpha has 6 bits (pixel format
+  `GX_PF_RGBA6_Z24`, `HSD_SetPixelFmt(1, 0)`) and the RGB5A3 copy keeps 3 bits of alpha below 0xE0, while Aurora keeps 8 bits in both, so
+  faint alpha that the console rounds to 0 stays slightly black on PC. To check on Dolphin: an Obelisk basic attack, about 120 frames
+  after the start: whether the near monsters turn into black silhouettes and thin black lines cross the white flash.
+* **z168 (Harpie Ladies): the panes fill one after another.** With all three Harpie Ladies fielded (167 to 169), the real battle shows
+  pane 1's Harpie by frame 12, pane 2's from about frame 18 to 21 and pane 3's from about 25 to 27, then the white flash at frame 29.
+  EFXLOOK's shots at 12 and 30 just missed panes 2 and 3.
+
+Shots for the owner (not committed): `<scratch>/review/files/efxbug/`. Scripts: `build/cw/worker_tools/efxbug/` (`fx_demo.py`, `run1.sh`,
+`gal.sh`, `galseeds.sh`, `sheet.py`).
 
 ## Immediate GX in the module self test (2026-10-14, effect run 12)
 
