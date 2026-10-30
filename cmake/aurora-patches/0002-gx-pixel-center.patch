@@ -1,0 +1,31 @@
+Subject: gx: sample pixels at GX's 7/12 pixel centre (move vertices up and left by 1/12 render pixel)
+
+Port patch 0002 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001 (port/cmake/AuroraPin.cmake, port/docs/link-bringup.md
+"Aurora pin"; release checklist D8). Upstream: issue text and diff prepared for the owner to file (lane PIXCENTER, 2026-10-30).
+
+The GameCube's rasterizer samples a pixel (non-antialiased modes) at about 7/12 of its width and height, not at 1/2 as D3D, Vulkan
+and WebGPU do (Dolphin hwtests gxtest, pixel-centre test: the sample sits at x = 0.58331; Dolphin PR #306, 2014). So on the console
+every primitive covers pixels, and interpolates its texture coordinates and colours, as if it sat 1/12 pixel up and left of where a
+0.5-centred rasterizer puts it. Dolphin compensates in its vertex shader (VideoCommon/VertexShaderManager.cpp,
+pixel_center_correction = 7/12 - 1/2 of a render pixel; VertexShaderGen.cpp subtracts it from the clip position times w). This
+patch does the same after Aurora's line and point expansion: out.pos.xy += (-1, +1) * (2/12) / render_viewport_size * w.
+Measured in Yu-Gi-Oh! The Falsebound Kingdom (PC shots against Dolphin 1x frame dumps of the same tape frames): static HUD regions'
+mean difference to the console about halved (the button plates 3.05 to 1.56, the dialogue prompt 4.27 to 1.14, the minimap 3.95 to
+2.12, the battle's status plates 3.50 to 2.09), the whole map picture 5.16 to 4.21 and the battle's arena 8.53 to 6.50 (0-255); the
+PC's residual sub-pixel offset against the console (phase correlation) went from about +0.05 to +0.1 px right and down to 0.00.
+At 2x and 4x the offset is 1/24 and 1/48 of a game pixel: no visible change, no seam, no blur.
+diff --git a/lib/gx/shader.cpp b/lib/gx/shader.cpp
+--- a/lib/gx/shader.cpp
++++ b/lib/gx/shader.cpp
+@@ -1058,6 +1058,11 @@
+         "\n    let clip_base = select(clip_a, clip_b, use_b);"
+         "\n    out.pos = vec4f(clip_base.xy + offset_ndc * clip_base.w, clip_base.zw);";
+   }
++  // GX samples each pixel at 7/12 of its width and height (non-antialiased modes), WebGPU at 1/2, so on the console a primitive
++  // covers and interpolates as if it sat 1/12 pixel up and left of where Aurora put it. Move every vertex by that, in render
++  // pixels, as Dolphin does (VideoCommon/VertexShaderManager.cpp, pixel_center_correction).
++  vtxXfrAttrsPre +=
++      "\n    out.pos = vec4f(out.pos.xy + vec2f(-1.0, 1.0) * ((2.0 / 12.0) / ubuf.render_viewport_size) * out.pos.w, out.pos.zw);";
+   vtxXfrAttrsPre += fmt::format(
+       "\n    let nrm_tmp = vec4f({}, 0.0) * ubuf.nrm_mtx[in_pnmtxidx];"
+       "\n    let mv_nrm = select(nrm_tmp, normalize(nrm_tmp), dot(nrm_tmp, nrm_tmp) > 1e-10);",
