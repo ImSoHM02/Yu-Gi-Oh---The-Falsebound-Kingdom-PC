@@ -451,11 +451,11 @@ hud.c, map.c, model.c, save.c, sys_init.c, text.c. The site list is `docs/new-mo
 
 | What | Result |
 |---|---|
-| start-up to `game_init done` | 0.71 s without mods; 0.71 s with 68 new monsters; 1.76 s with 8,000 (every text; 10.8 s before the hash maps); **1.90 s at the cap** (9,809, 21 with own model and picture) |
+| start-up to `game_init done` | 0.71 s without mods; 0.71 s with 68 new monsters; 1.76 s with 8,000 (every text; 10.8 s before the hash maps); **1.01 s at the cap** (9,809, 21 with own model and picture; 1.90 s while the log printed one line per monster: since the follow-up it prints 50 and a summary line, every line with `PORT_TRACE_MODS=1`) |
 | memory (private bytes, 5 s after `game_init done`) | base build 738 MB; this build 750 MB without mods; **828 MB at the cap** |
 | save | 37 blocks, 303,168-byte GCI (v2: 3 blocks, 24,640) |
 | self test | 1,927 PASS, 0 FAIL (1,873 at the base) |
-| cap mod in challenge mode (`cap_flow.py --battle`) | the grid lists 9,986; the last row reached and back; monsters 9999 and 4096 (own models, past the old `index << 19` limit of 4,096) in one formation, the battle fields both and runs 149 phase changes to its end; shots `cap_*.png` |
+| cap mod in challenge mode (`cap_flow.py --battle`) | the grid lists 9,986 (cells of monsters that are neither owned nor seen show the game's "?" picture, as for their retail donors: the challenge owns a monster from the start only when its definition's `slot_mask` has bit 2, which donors 69 and 70 lack, so `cap_09804` and `cap_09805` copy that); the last row reached and back; monsters 9999 and 4096 (own models, past the old `index << 19` limit of 4,096) in one formation, the battle fields both and runs 149 phase changes to its end; shots `cap_*.png` |
 | save and load at the cap (`playability_flows.py saveload` with the cap mod installed) | mission 1 won, 37-block save, LOAD GAME in a new process: GameData equal (CRC up to the key table), mission 2 plays; loaded again without the mod: 9,809 removed, no crash |
 | a version 2 save of the base build (`migrate_flow.py`) | converted at start (notice shown, `_backup/A4-GYFE-Yu_Gi_Oh_FK.v2.gci`), LOAD GAME gives mission 1, gold 2,873 as saved, ASSEMBLE TEAM works |
 | the base build facing the version 3 file (`oldbuild_flow.py`) | the game's own message 0x651, the file unchanged |

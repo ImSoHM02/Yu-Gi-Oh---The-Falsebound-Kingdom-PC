@@ -13,6 +13,7 @@
 #include <game/card.h>
 #include <game/save.h>
 
+#include "port_debug.h"
 #include "port_text.h"
 
 /* The writable tables (port_data_tables.c): MONSTER_CAP definitions and MONSTER_CAP + 1 card numbers on PC. */
@@ -521,9 +522,14 @@ void port_monsters_assign_cards(int (*explicit_card)(void* user, const char* key
     }
 }
 
+/* One line per new monster up to LOG_EACH of them, then one summary line (count and id range); every line with PORT_TRACE_MODS (the
+ * Developer tab's mods trace, port_debug.h). */
+#define LOG_EACH 50
+
 void port_monsters_log(void)
 {
-    int i;
+    int i, n = 0, own = 0, lo = -1, hi = -1;
+    int all = port_debug(PORT_DBG_TRACE_MODS);
 
     for (i = 0; i < PORT_NEWMON_MAX; i++) {
         const NewMon* m = &g_mon[i];
@@ -531,10 +537,20 @@ void port_monsters_log(void)
         if (m->defined) {
             int id = PORT_NEWMON_FIRST + i;
 
+            lo = lo < 0 ? id : lo;
+            hi = id;
+            own += m->model_own || m->picture_own;
+            if (n++ >= LOG_EACH && !all) {
+                continue;
+            }
             printf("[mods] new monster %d (0x%02X) \"%s\" from \"%s\": donor %d, card number %u, hp %u atk %u def %u%s%s\n", id, id, m->key, m->mod,
                    m->donor, (unsigned)monster_card_numbers[id], (unsigned)monster_defs[id].base_hp, (unsigned)monster_defs[id].base_atk,
                    (unsigned)monster_defs[id].base_def, m->model_own ? ", own model" : "", m->picture_own ? ", own picture" : "");
         }
+    }
+    if (n > LOG_EACH && !all) {
+        printf("[mods] ... and %d more new monsters (%d in all, ids %d..%d, %d with an own model or picture; PORT_TRACE_MODS=1 lists every one)\n",
+               n - LOG_EACH, n, lo, hi, own);
     }
 }
 
