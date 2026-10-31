@@ -60,8 +60,8 @@ static uint8_t* g_font_bytes; /* the disc's font bytes the converted table point
 
 DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest, s32 size, s32 offset,
                              DvdRequestCallback callback, void* user);
-int asset_register_decomp(u8 kind, u8 sub, char* name, TplPalette* table);
-s32 asset_load_decomp(u8 kind, u8 sub, int id);
+int asset_register_decomp(u8 kind, AssetSub sub, char* name, TplPalette* table);
+s32 asset_load_decomp(u8 kind, AssetSub sub, int id);
 
 /* The game's loader, unchanged (src/game/asset_path.c), with two calls redirected and asset_load wrapped (the minimaps of new stages,
  * below). */
@@ -318,7 +318,7 @@ const uint8_t* port_font_bytes(void)
  * same read is queued here, through the game's own asset_load_file and with the offset and size the game uses for the others. Without such
  * a record the call goes to the game's function as before (it loads nothing for those ids).
  */
-s32 asset_load(u8 kind, u8 sub, int id)
+s32 asset_load(u8 kind, AssetSub sub, int id)
 {
     if (kind == 2 && id >= 0x17 && id < 0x20 && asset_load_mode.mode != 0 && port_mods_live_record_mod(asset_archive_names[2], (uint32_t)id) != NULL) {
         return asset_load_file(kind, sub, (char*)asset_archive_names[2], NULL, 0x1240, (u32)id * 0x1240);
@@ -326,7 +326,7 @@ s32 asset_load(u8 kind, u8 sub, int id)
     return asset_load_decomp(kind, sub, id);
 }
 
-int asset_register(u8 kind, u8 sub, char* name, TplPalette* table)
+int asset_register(u8 kind, AssetSub sub, char* name, TplPalette* table)
 {
     if ((void*)table == (void*)font_image) {
         table = port_font_table();
