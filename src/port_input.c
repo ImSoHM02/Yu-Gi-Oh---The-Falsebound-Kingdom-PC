@@ -8,7 +8,8 @@
  *   - the keyboard source needs bindings and has none by default (every key is PAD_KEY_INVALID): the bindings of the
  *     settings (input.key.*, default layout in input.md) are applied to port 0;
  *   - a gamepad keeps Aurora's mapping for its type unless a setting (input.pad.*) overrides an input; the deadzones come
- *     from the settings as well;
+ *     from the settings as well, on every port: input.deadzone_gc* for a GameCube controller (SDL_GAMEPAD_TYPE_GAMECUBE, an
+ *     adapter), input.deadzone* for any other pad;
  *   - PADSetVirtualStatus injects a status below PADRead (Aurora's own test hook), which the scripted input uses.
  * The menu rebinds by writing the settings; port_input_begin_frame applies a change at the next frame. Aurora's own
  * keyboard_bindings.dat is not used (the settings file is the one store).
@@ -173,6 +174,12 @@ static const PortSettingDef k_dead_defs[] = {
       "how far the main stick must move before the game sees it (a fraction of full travel); 0.24 is Aurora's own default" },
     { "input.deadzone_c", PORT_SETTING_FLOAT, "Gamepad", "C-stick deadzone", 0, 0.2441f, NULL, 0, 0, 0.0f, 0.6f, NULL,
       "the same for the C-stick" },
+    /* A GameCube controller through an adapter (SDL_GAMEPAD_TYPE_GAMECUBE): SDL calibrates its stick (about +-100 raw) onto the full
+     * axis, so 0.15 is a raw 15, the console's own dead zone (PADClamp takes 15 off each axis). input.md "A GameCube controller". */
+    { "input.deadzone_gc", PORT_SETTING_FLOAT, "Gamepad", "GameCube main stick deadzone", 0, 0.15f, NULL, 0, 0, 0.0f, 0.6f, NULL,
+      "the main stick deadzone for a GameCube controller through an adapter; 0.15 is the console's own" },
+    { "input.deadzone_gc_c", PORT_SETTING_FLOAT, "Gamepad", "GameCube C-stick deadzone", 0, 0.15f, NULL, 0, 0, 0.0f, 0.6f, NULL,
+      "the same for the GameCube controller's C-stick" },
 };
 
 void port_input_define_settings(void)
@@ -370,6 +377,38 @@ int port_input_pad_label(int slot, char* out, int size, int* is_default)
 
 static unsigned g_applied_generation;
 static int g_applied_valid;
+
+int port_input_pad_is_gamecube(int port)
+{
+    /* Aurora's PADGetControllerType returns SDL_GetGamepadType cast to its enum, whose order is SDL's (PAD_TYPE_GAMECUBE = 11). */
+    return PADGetControllerType((u32)port) == (PADControllerType)SDL_GAMEPAD_TYPE_GAMECUBE;
+}
+
+/* The deadzones of each port's controller, by its type. Aurora keeps them in the controller (GameController::m_deadZones, 8000 when
+ * it is added), not in the port, so a pad plugged in or moved to another port starts at Aurora's default: this runs every frame and
+ * writes only what differs. */
+static void apply_dead_zones(void)
+{
+    u32 chan;
+
+    for (chan = 0; chan < PAD_CHANMAX; chan++) {
+        PADDeadZones* dz = PADGetDeadZones(chan);
+        int gc;
+        u16 main, sub;
+
+        if (dz == NULL) {
+            continue;
+        }
+        gc = port_input_pad_is_gamecube((int)chan);
+        main = (u16)(port_settings_get_float(gc ? "input.deadzone_gc" : "input.deadzone") * 32767.0f);
+        sub = (u16)(port_settings_get_float(gc ? "input.deadzone_gc_c" : "input.deadzone_c") * 32767.0f);
+        if (!dz->useDeadzones || dz->stickDeadZone != main || dz->substickDeadZone != sub) {
+            dz->useDeadzones = true;
+            dz->stickDeadZone = main;
+            dz->substickDeadZone = sub;
+        }
+    }
+}
 static char g_applied_controller[96];
 static u32 g_applied_pad_count;
 
@@ -378,7 +417,6 @@ void port_input_apply_bindings(void)
     PADKeyButtonBinding kb[PAD_BUTTON_COUNT];
     PADKeyAxisBinding ka[PAD_AXIS_COUNT];
     int nb = 0, na = 0, i;
-    PADDeadZones* dz;
 
     for (i = 0; i < PAD_AXIS_COUNT; i++) {
         ka[i] = (PADKeyAxisBinding){ PAD_KEY_INVALID, (PADAxis)i, 0 };
@@ -442,22 +480,18 @@ void port_input_apply_bindings(void)
                 PADSetAxisMapping(PAD_CHAN0, am);
             }
         }
-        dz = PADGetDeadZones(PAD_CHAN0);
-        if (dz != NULL) {
-            dz->useDeadzones = true;
-            dz->stickDeadZone = (u16)(port_settings_get_float("input.deadzone") * 32767.0f);
-            dz->substickDeadZone = (u16)(port_settings_get_float("input.deadzone_c") * 32767.0f);
-        }
     }
+    apply_dead_zones();
     g_applied_generation = port_settings_generation();
     g_applied_valid = 1;
     snprintf(g_applied_controller, sizeof(g_applied_controller), "%s", port_input_controller_name());
     g_applied_pad_count = PADCount();
 }
 
-/* Apply again when the store changed or another controller appeared. */
+/* Apply again when the store changed or another controller appeared; the deadzones every frame (a pad swapped on a port). */
 static void refresh_bindings(void)
 {
+    apply_dead_zones();
     if (g_applied_valid && g_applied_generation == port_settings_generation() && g_applied_pad_count == PADCount() &&
         strcmp(g_applied_controller, port_input_controller_name()) == 0) {
         return;
@@ -532,6 +566,8 @@ void port_input_reset_defaults(void)
     }
     port_settings_reset("input.deadzone");
     port_settings_reset("input.deadzone_c");
+    port_settings_reset("input.deadzone_gc");
+    port_settings_reset("input.deadzone_gc_c");
 }
 
 static int g_blocked;

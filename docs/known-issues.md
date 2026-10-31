@@ -3,6 +3,13 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-31: a GameCube controller through an adapter had a wider dead zone than the console - FIXED (2026-10-31, lane PADCARD)
+
+The general stick deadzone (0.2441, Aurora's) zeroed a GameCube stick up to a raw ~24 of travel where the console's `PADClamp` takes
+15, so a slight push did nothing and the first value past it was 10. Pads SDL reports as GameCube controllers now take their own pair,
+`input.deadzone_gc` / `input.deadzone_gc_c`, default 0.15 (Controls tab). Tested with a virtual pad SDL classifies as one, not with a
+real adapter (release checklist H7). Values and design: [input.md](input.md), "A GameCube controller through an adapter".
+
 ## 2026-10-31: one malformed file made the whole memory card "damaged" - FIXED (2026-10-31, lane GCIQUAR)
 
 A GCI file Aurora cannot take (a cut-off or padded save, another game's broken file, an empty file, another file under the save's name)

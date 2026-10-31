@@ -85,6 +85,9 @@ void port_input_key_label(int slot, char* out, int size);
 int port_input_pad_label(int slot, char* out, int size, int* is_default);
 /* The controller on port 0 ("" without one). */
 const char* port_input_controller_name(void);
+/* 1 when the controller on `port` is a GameCube controller (SDL_GAMEPAD_TYPE_GAMECUBE: an adapter): it takes the deadzones
+ * input.deadzone_gc / input.deadzone_gc_c (default 0.15, the console's), every other pad input.deadzone / input.deadzone_c. */
+int port_input_pad_is_gamecube(int port);
 
 /* Binds a keyboard key (text as in the setting) or a gamepad input to a slot. Another slot that held the same key or the same
  * pad input gets this slot's previous binding (a swap); returns the label of that slot, or NULL when there was none. */

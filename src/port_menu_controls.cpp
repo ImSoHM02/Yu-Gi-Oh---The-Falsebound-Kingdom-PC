@@ -437,13 +437,19 @@ void draw_controls_tab()
     }
     setting_float("input.deadzone", nullptr, "%.0f%%", 100.0f);
     setting_float("input.deadzone_c", nullptr, "%.0f%%", 100.0f);
+    setting_float("input.deadzone_gc", nullptr, "%.0f%%", 100.0f);
+    setting_float("input.deadzone_gc_c", nullptr, "%.0f%%", 100.0f);
+    if (have_pad) {
+        ImGui::TextDisabled(port_input_pad_is_gamecube(0) ? "This controller is a GameCube controller: it uses the GameCube deadzones."
+                                                          : "This controller uses the first two deadzones; the GameCube ones are for a GameCube controller through an adapter.");
+    }
 
     ImGui::Spacing();
     if (ImGui::Button("Reset controls to defaults")) {
         ImGui::OpenPopup("Reset controls?");
     }
     if (ImGui::BeginPopupModal("Reset controls?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Every keyboard and gamepad binding, both deadzones and the mouse settings go back to their defaults.");
+        ImGui::TextUnformatted("Every keyboard and gamepad binding, the deadzones and the mouse settings go back to their defaults.");
         ImGui::Spacing();
         if (ImGui::Button("Reset")) {
             controls_cancel_capture();
