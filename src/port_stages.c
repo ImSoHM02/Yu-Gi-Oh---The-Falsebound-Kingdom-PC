@@ -300,8 +300,8 @@ void port_stages_define(const PortNewStagePlan* p)
 
         /* the retail stage's base names and descriptions (a mod's base.<n>.name / .desc, applied after this, replaces them) */
         for (node = 0; node < 8; node++) {
-            port_text_copy(port_stage_base_msg_id(p->id, node, 0), p->vanilla * 8 + 0x856 + node);
-            port_text_copy(port_stage_base_msg_id(p->id, node, 1), p->vanilla * 8 + 0x90E + node);
+            port_text_alias(port_stage_base_msg_id(p->id, node, 0), p->vanilla * 8 + 0x856 + node);
+            port_text_alias(port_stage_base_msg_id(p->id, node, 1), p->vanilla * 8 + 0x90E + node);
         }
         printf("[mods] new stage %d (\"%s\"): starts as retail stage %d by reference (its terrain%s, world file, scenery, bases and base texts), "
                "%d scenery piece(s), Model/LOCAL%02d.MRG 0x%X bytes\n",

@@ -49,8 +49,6 @@ int port_text_set(int msg, const char* utf8, const uint16_t* codes, int n_codes)
 /* The same with the glyph set to use for a text: wide = 0 the game's half-width ASCII glyphs (what names and dialogue use), wide = 1 the full-width
  * ASCII glyphs (24 pixels a letter, used by 39 messages of the retail bank, mostly headings). */
 int port_text_set_ex(int msg, const char* utf8, const uint16_t* codes, int n_codes, int wide);
-/* Message `dst` shows message `src`'s text (the index entry copied; a later set of `dst` replaces it). 0 for an id out of range. */
-int port_text_copy(int dst, int src);
 
 /* Message `msg` as text, glyphs that are not ASCII written as \u{NNNN} (the glyph code in hex). Returns the number of characters (or
  * -1 for a bad id); `plain` (when not NULL) is set to 1 when every glyph was plain ASCII. For tools and the self test. */
