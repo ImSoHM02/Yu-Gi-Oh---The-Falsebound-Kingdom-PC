@@ -1154,7 +1154,8 @@ static int route_leave(int side, int unit, int tkind, int tidx, int fallback)
     {
         char a[64];
 
-        printf("[routes] %s enemy %d: leaves base at (%.0f, %.0f) on route %d, to %s\n", g_label, unit, bx, bz, r->index, point_text(r, from, a, sizeof(a)));
+        printf("[routes] %s enemy %d: leaves base at (%.0f, %.0f) on route %d%s, to %s\n", g_label, unit, bx, bz, r->index,
+               fallback ? "" : " on its own (start \"mission\")", point_text(r, from, a, sizeof(a)));
     }
     return ok;
 }
