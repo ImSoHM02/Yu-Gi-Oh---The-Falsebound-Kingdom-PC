@@ -7,14 +7,22 @@ area that fixes it once it is fixed.
 
 Found by lane NEWMAPTEST on a toolkit stage whose compound wall is two cells thick: an enemy team pressed against the inside of the wall, a player team came at it from outside, both stopped at the two faces and still touched (the touch test uses the teams' radii, not the wall). Both teams were moving, so the battle point is their midpoint (`map_unit_check_contact`), here a wall cell: the map handed arena 0x63 to the battle and `battle_build_arena` read through `arena_def_get`'s NULL (access violation at frame 6020). The original does the same: the retail corridor maps 016 and 017 have wall cells with open ground on both sides at every corner (handbook 7.1; not seen in play). Since lane WALLFIGHT a midpoint on a cell no battle can use takes the nearest usable cell on the line between the teams, and `battle_enter` fights an arena with no `ArenaDef` in arena 0 with a log line ([new-maps.md](new-maps.md), "Walls and the battle's arena"). The repro now fights in arena 16 (the field outside the wall) and the battle ends; with a one-cell wall nothing changes.
 
+## 2026-10-31: a GameCube controller through an adapter had a wider dead zone than the console - FIXED (2026-10-31, lane PADCARD)
+
+The general stick deadzone (0.2441, Aurora's) zeroed a GameCube stick up to a raw ~24 of travel where the console's `PADClamp` takes
+15, so a slight push did nothing and the first value past it was 10. Pads SDL reports as GameCube controllers, and the Switch Online GameCube controller (057E:2073), now take their own pair,
+`input.deadzone_gc` / `input.deadzone_gc_c`, default 0.15 (Controls tab). Tested with a virtual pad SDL classifies as one, not with a
+real adapter (release checklist H7). Values and design: [input.md](input.md), "A GameCube controller through an adapter".
+
 ## 2026-10-31: one malformed file made the whole memory card "damaged" - FIXED (2026-10-31, lane GCIQUAR)
 
 A GCI file Aurora cannot take (a cut-off or padded save, another game's broken file, an empty file, another file under the save's name)
 made Aurora refuse the whole card folder: 0x63C "THE MEMORY CARD IN SLOT A IS DAMAGED AND CANNOT BE USED." on every save and load,
 without naming the file, and Format erases nothing on PC. Since lane GCIQUAR such a file is moved into `Card A/_unreadable/` before Aurora
-mounts the card, with a notice naming it and its new place ([playability.md](playability.md), "Unreadable card files"). Left as before:
-more than 127 files (a whole-card cause: the game offers Format, which does nothing on PC; proposal there), a file another program holds
-open, and a move that fails (the notice says the card cannot be used until the file is removed).
+mounts the card, with a notice naming it and its new place ([playability.md](playability.md), "Unreadable card files"). Left as before,
+with a notice: more than 127 files and a folder that cannot be listed (whole-card causes: since lane PADCARD the notice names the folder,
+and the count or the reason; nothing is moved, which files go is the player's choice; the game still offers Format, which does nothing
+on PC), a file another program holds open, and a move that fails (the notice says the card cannot be used until the file is removed).
 
 ## 2026-10-30: the debug menu's PREVIEW (and BATTLE) of arena 19 hangs - NOT A PC BUG: the console hangs too
 

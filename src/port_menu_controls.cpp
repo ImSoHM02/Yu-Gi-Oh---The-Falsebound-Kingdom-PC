@@ -437,13 +437,21 @@ void draw_controls_tab()
     }
     setting_float("input.deadzone", nullptr, "%.0f%%", 100.0f);
     setting_float("input.deadzone_c", nullptr, "%.0f%%", 100.0f);
+    setting_float("input.deadzone_gc", nullptr, "%.0f%%", 100.0f);
+    setting_float("input.deadzone_gc_c", nullptr, "%.0f%%", 100.0f);
+    if (have_pad) {
+        const int gc = port_input_pad_is_gamecube(0);
+        ImGui::TextDisabled("%s", gc == PORT_PAD_GAMECUBE_ADAPTER ? "This controller is a GameCube controller (through an adapter): it uses the GameCube deadzones."
+                                  : gc == PORT_PAD_GAMECUBE_NSO   ? "This controller is the Nintendo Switch Online GameCube controller: it uses the GameCube deadzones."
+                                                                  : "This controller uses the first two deadzones; the GameCube ones are for GameCube controllers (an adapter, or the Switch Online one).");
+    }
 
     ImGui::Spacing();
     if (ImGui::Button("Reset controls to defaults")) {
         ImGui::OpenPopup("Reset controls?");
     }
     if (ImGui::BeginPopupModal("Reset controls?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Every keyboard and gamepad binding, both deadzones and the mouse settings go back to their defaults.");
+        ImGui::TextUnformatted("Every keyboard and gamepad binding, the deadzones and the mouse settings go back to their defaults.");
         ImGui::Spacing();
         if (ImGui::Button("Reset")) {
             controls_cancel_capture();

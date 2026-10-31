@@ -41,8 +41,8 @@ typedef struct PortCardCheck {
     int moved;        /* files Aurora would refuse the whole card for, moved into <folder>/_unreadable/ */
     int move_failed;  /* such files whose move failed: Aurora still refuses the card */
     int unopenable;   /* files that cannot be opened or inspected (in use?): left in place, Aurora still refuses the card */
-    int too_many;     /* 1: more than 127 files would load, Aurora reports the card broken (a whole-card cause, left as it is) */
-    int folder_error; /* 1: the folder cannot be listed (a whole-card cause) */
+    int too_many;     /* 1: more than 127 files would load, Aurora reports the card broken (a whole-card cause: a notice, nothing moved) */
+    int folder_error; /* 1: the folder cannot be listed (a whole-card cause: a notice, nothing changed) */
 } PortCardCheck;
 
 /* Walks the GCI files of `folder` as Aurora's CardGciFolder::open does and moves every file it would refuse the whole card for into
@@ -54,7 +54,11 @@ void port_card_check_folder(const char* folder, int notify, PortCardCheck* out);
  * never reads it, so a damaged file there harms nothing. */
 void port_card_check_slot_a(void);
 
-/* "" or a line for the menu: what the start-up check set aside, and where. */
+/* The i-th notice text of the last port_card_check_folder (built also without `notify`, for the self test), or NULL past the last. */
+const char* port_card_check_notice(int i);
+
+/* "" or a line for the menu: what the start-up check set aside, and where, or why the card cannot be used (too many files, a folder that
+ * cannot be listed). */
 const char* port_card_set_aside_summary(void);
 
 #ifdef __cplusplus

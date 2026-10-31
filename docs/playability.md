@@ -580,7 +580,7 @@ remedy) erases nothing on PC. The player was stuck.
 | e | a file that cannot be opened: the mount fails (IOERROR) | left (another program may hold a good save), logged and named in a notice |
 | f | a file shorter than its 0x40-byte header (an empty file too): the mount fails (IOERROR) | **set aside** |
 | g | a header whose game, maker and name do not give the file's own name is skipped | nothing |
-| h | a 128th file that passed g: the card is BROKEN (-6, 0x63B "CORRUPTED AND NEEDS TO BE FORMATTED") | left (a whole-card cause), logged |
+| h | a 128th file that passed g: the card is BROKEN (-6, 0x63B "CORRUPTED AND NEEDS TO BE FORMATTED") | left (a whole-card cause), logged and a notice with the folder and the count |
 | i | 0 blocks in the header, or a size other than 0x40 + blocks x 0x2000 (cut off or padded): the mount fails (IOERROR) | **set aside** |
 | `openFile` | the game's `CARDOpen` of a file that is not on the card, when its disk name (`A4-GYFE-Yu_Gi_Oh_FK.gci`) is taken by an entry skipped in a, b, d or g (another game's header under the save's name, a folder, the name in other case on Windows): the card fails (IOERROR) for the rest of the run; `CARDCreate` answers EXIST | **set aside** |
 
@@ -608,23 +608,42 @@ until the file is removed." A file that cannot be opened: "... The card cannot b
 Help tab adds a line under the card folder ("1 unreadable file was set aside at start, in ..."). The log has a `[card]` line per file.
 Once moved, a file is not found again, so the notice comes once.
 
-**Whole-card causes, left as they are (proposal for the owner).** More than 127 files that pass step g: Aurora answers BROKEN and the
-game offers Format (0x63B), which on PC only re-opens the folder, so every start finds the same card (`too_many_files`,
-`too_many_format` above; a real card cannot hold that many). A folder that cannot be listed fails the mount too. Both are only logged
-today. Proposal: the same start-up notice for both, naming the folder and, for too many files, the count and "move some files out of the
-folder" (no file moved: which ones go is the player's choice, and none of them is damaged).
+**Whole-card causes: a notice, nothing moved** (owner's yes to the proposal, 2026-10-31, lane PADCARD). Two causes fail the mount as
+a whole without any file being damaged: more than 127 files that pass step g (Aurora answers BROKEN and the game offers Format, 0x63B,
+which on PC only re-opens the folder, so every start found the same card: `too_many_files`, `too_many_format` above; a real card cannot
+hold that many), and a slot A folder that cannot be listed (no permission, a failing drive). Both now get the same kind of start-up
+notice as a set-aside file, a line in the F1 menu's Help tab under the card folder and one `[card]` log line. Nothing is moved: none of
+the files is damaged, and which ones go is the player's choice. The notices (`port_card_check_folder`):
 
-**Tests.** The self test (`port_selftest_card.cpp`, 35 checks) builds folders of made-up files and checks each case against Aurora itself:
+    Memory card slot A holds too many files: 128 save files are in
+    <scratch>\work\padcard\flowcard\USA\Card A
+    and a memory card holds 127. Move some files out of that folder.
+    Until then the game will say the card is damaged. No file was moved.
+
+    Memory card slot A cannot be used: its folder
+    C:\...\unlistable
+    cannot be listed (Access is denied.).
+    The game will say the card is damaged until the folder can be read.
+
+The Help line: "The folder holds 128 save files, more than the 127 a card holds: move some out of it, or the game cannot use the card." or
+"The folder cannot be listed (<reason>): the game cannot use the card." (after the set-aside line when files were set aside too). The
+reason is the system's own message. A listing that stops part way (`directory_iterator::increment` fails) counts as a folder that cannot
+be listed. Screenshot: `<scratch>/review/files/padcard/too_many_notice_title.png`.
+
+**Tests.** The self test (`port_selftest_card.cpp`, 41 checks) builds folders of made-up files and checks each case against Aurora itself:
 it mounts every folder with Aurora's own `CardGciFolder` (its private header from the pinned checkout) before and after the check and
 opens the save as the game does; a refused card must be refused before and usable after, a good card usable both times with the same
 files. Cases: cut off, padded, a wrong block count, 0 blocks, empty, shorter than a header, another game's cut file; kept: this game's
 save, another game's valid file, a text file, an empty file with a non-canonical name, a Dolphin-style export name, `.GCI`, a renamed
 copy, a folder named `.gci`, `_deleted/`; a save next to a broken file; a second check; a name collision in `_unreadable/`; a failed
 move; a file held open by another program; the save's name taken by another game's file, by a folder and in other case; 128 valid files
-(left, BROKEN). `card_flows.py` adds nine live cases (`aside_*`) and changes three: the game loads (`aside_load`, the GameData CRC of
+(left, BROKEN, one notice with the folder and the count, every file still there), 127 valid files (no notice, Aurora mounts it) and a
+folder that cannot be listed (Windows: a folder whose DACL denies Everyone `FILE_LIST_DIRECTORY`; POSIX: mode 0 when not root; one
+notice with the folder and the reason, Aurora cannot mount it either) (PADCARD, 2026-10-31: 6 more checks). `card_flows.py` adds nine live cases (`aside_*`) and changes three: the game loads (`aside_load`, the GameData CRC of
 the good save) and saves (`aside_save`, overwrite) next to a set-aside file, a padded save, a wrong block count, an empty file, another
 file under the save's name, a collision, a failed move (0x63C as before, the notice says so), and the notice itself
-(`aside_notice`: one notice, none at the next start). The whole run on the review build: 39 cases, 117 checks, all pass (the 30 older cases unchanged except the three truncated ones). Screenshots and the output: `<scratch>/review/files/gciquar/` (`aside_notice_1_start.png`, `card_flows_output.txt`).
+(`aside_notice`: one notice, none at the next start). PADCARD adds `too_many_notice` (128 files: one notice with the folder and the
+count, no file moved, a screenshot at the title). The whole run on the review build: 39 cases, 117 checks, all pass (the 30 older cases unchanged except the three truncated ones). Screenshots and the output: `<scratch>/review/files/gciquar/` (`aside_notice_1_start.png`, `card_flows_output.txt`).
 
 **Not verified.** A read-only card folder and a file another program holds are tested only in the self test (made-up folders), not in a
 live run; Linux and macOS (the `link` path and the case rule) are compiled in but not run; a card folder changed while the game runs

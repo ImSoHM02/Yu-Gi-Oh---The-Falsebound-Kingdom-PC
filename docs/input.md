@@ -60,11 +60,17 @@ C-stick) each have two settings, a keyboard one and a gamepad one (`port_input.c
   L and R also a trigger axis, which then replaces the digital press); a stick direction accepts an axis or a button.
 * `input.deadzone`, `input.deadzone_c`: the deadzone of the main and C stick as a fraction of full travel (default 0.2441 =
   Aurora's 8000/32767; the keyboard has none).
+* `input.deadzone_gc`, `input.deadzone_gc_c`: the same for a GameCube controller through an adapter (SDL's
+  `SDL_GAMEPAD_TYPE_GAMECUBE`) or the Nintendo Switch Online GameCube controller (`057E:2073`), default 0.15, the console's own dead zone (since 2026-10-31, lane PADCARD; "A GameCube controller
+  through an adapter" below). Every other pad takes the first pair.
 
 `port_input_begin_frame` re-applies them to Aurora (`PADSetKeyButtonBindings`, `PADSetKeyAxisBindings`, `PADRestoreDefaultMapping` then
-`PADSetButtonMapping` and `PADSetAxisMapping` for the overrides, `PADGetDeadZones`) whenever the settings generation, the number of
+`PADSetButtonMapping` and `PADSetAxisMapping` for the overrides) whenever the settings generation, the number of
 controllers or the name of port 0's controller changes, so a rebind takes effect at the next frame and a controller plugged in later
-gets the saved overrides. Two inputs never share a key or a pad input through the menu: taking one swaps (`port_input_assign`).
+gets the saved overrides. The deadzones are written every frame, on all four ports (`apply_dead_zones`, only what differs): Aurora
+keeps them in the controller (`GameController::m_deadZones`, reached by `PADGetDeadZones(port)`; 8000 when a controller is added), not
+in the port, so a pad plugged in, swapped or moved to another port gets the pair of its type at the next frame. Two inputs never share a
+key or a pad input through the menu: taking one swaps (`port_input_assign`).
 `PADBlockInput` (Aurora) is what pauses the pad while the menu is open (`port_input_set_blocked`).
 
 Verification: `--selftest` drives all of it with real SDL key events and an **SDL virtual gamepad** (`SDL_AttachVirtualJoystick`, no
@@ -136,17 +142,60 @@ The difference: the raw 127,83 of mission 1's tape is 106,69 after HSD's own rad
 through Aurora's). A full push straight along an axis (72) and the buttons are the same in both (`lighting.md`, "Mission 1 against the
 console", item 4).
 
-**A GameCube controller through an adapter** (investigated 2026-10-31, nothing changed): SDL 3.4's HIDAPI GameCube driver (the Wii U
-adapter, and the PC-mode adapters with another vendor id) does not hand on the controller's raw bytes: it calibrates every axis from
-the range it has seen (starting at 128 +-88, widened by any value beyond) and maps that onto the full axis range. A GameCube stick
-(about +-100 from its centre) therefore reaches 127 on the PC like a modern stick, and Aurora's rescale is right for it: through SDL and
-Aurora a raw 100 comes out at 72, the console's edge too, and a raw 50 at 31 (console 35). Without the rescale the stick would be about
-1.3 times as fast as on the console and reach the edge at a raw 68. What differs is the dead zone: the port's `input.deadzone` (0.2441,
-per axis) zeroes SDL values up to 31, a raw value of about 24, where the console's ends at 15, and the first value past it is 10 rather
-than 1. Until the stick has once gone past 88 the calibration is narrower and the stick a little faster. A console-exact mode for such
-pads would need the raw bytes, which SDL does not expose (its calibration has no switch). The pads can be told apart (SDL reports
-`SDL_GAMEPAD_TYPE_GAMECUBE`), so the nearest change would be a dead zone of about 0.15 for that type (an SDL value of 19, a raw 15 as on the console); left to
-the owner.
+**A GameCube controller through an adapter** (investigated 2026-10-31; the dead zone changed the same day, lane PADCARD, the owner's
+yes): SDL 3.4's HIDAPI GameCube driver (the Wii U adapter, and the PC-mode adapters with another vendor id) does not hand on the
+controller's raw bytes: it calibrates every axis from the range it has seen (starting at 128 +-88, widened by any value beyond) and maps
+that onto the full axis range. A GameCube stick (about +-100 from its centre) therefore reaches 127 on the PC like a modern stick, and
+Aurora's rescale is right for it: through SDL and Aurora a raw 100 comes out at 72, the console's edge too, and a raw 50 at 31 (console
+35). Without the rescale the stick would be about 1.3 times as fast as on the console and reach the edge at a raw 68. Until the stick
+has once gone past 88 the calibration is narrower and the stick a little faster. A console-exact mode for such pads would need the raw
+bytes, which SDL does not expose (its calibration has no switch).
+
+What differed was the dead zone: the general `input.deadzone` (0.2441, per axis) zeroes SDL values up to 31, a raw value of about 24,
+where the console's ends at 15, and the first value past it is 10 rather than 1. SDL reports these pads as `SDL_GAMEPAD_TYPE_GAMECUBE`
+(Aurora's `PADGetControllerType` hands that on), so they now take their own pair, `input.deadzone_gc` and `input.deadzone_gc_c`
+(default 0.15: an SDL value of 19, a raw 15 as on the console), shown in the Controls tab under the general pair and reset by "Reset
+controls to defaults". A separate pair rather than a changed default, so that a player's own `input.deadzone` keeps meaning what it
+did for every other pad and a GameCube pad's choice is kept apart. The Nintendo Switch Online GameCube controller (Switch 2,
+`057E:2073`) takes the GameCube pair too (owner's yes, 2026-10-31): `port_input_pad_is_gamecube` tells it by vendor and product
+(`PADGetVidPid`) before the type, because Aurora's own `PADGetControllerTypeForIndex` expects SDL to call it a Switch Pro controller
+while SDL 3.4.10 gives a virtual `057E:2073` pad `SDL_GAMEPAD_TYPE_GAMECUBE` (Aurora logs type 11); either way it is recognised, and
+the Controls tab names it. Its stick is not the adapter's (no SDL calibration of raw bytes is known for it), so the table below is
+for the adapter; 0.15 is the same fraction of travel.
+
+The values near the edge of the dead zone (main stick X, measured by the self test with a virtual GameCube pad through Aurora's PAD
+layer and the game's clamp; raw = the stick's offset from its centre, SDL = the axis value SDL hands on, as -127..127, for a
+calibrated range of +-100; console = the SDK's `PADClamp` of the raw offset; "status" is what `PADRead` returns, "game" the value
+after the clamp):
+
+| Raw | SDL | PC 0.15 status / game | PC 0.2441 status / game | Console |
+|---|---|---|---|---|
+| 13 | 17 | 0 / 0 | 0 / 0 | 0 |
+| 15 | 19 | 0 / 0 | 0 / 0 | 0 |
+| 16 | 20 | 20 / 3 | 0 / 0 | 1 |
+| 17 | 22 | 22 / 4 | 0 / 0 | 2 |
+| 18 | 23 | 23 / 5 | 0 / 0 | 3 |
+| 20 | 25 | 25 / 6 | 0 / 0 | 5 |
+| 22 | 28 | 28 / 8 | 0 / 0 | 7 |
+| 24 | 30 | 30 / 9 | 0 / 0 | 9 |
+| 25 | 32 | 32 / 10 | 32 / 10 | 10 |
+| 28 | 36 | 36 / 13 | 36 / 13 | 13 |
+| 30 | 38 | 38 / 14 | 38 / 14 | 15 |
+| 35 | 44 | 44 / 18 | 44 / 18 | 20 |
+| 40 | 51 | 51 / 23 | 51 / 23 | 25 |
+| 50 | 64 | 64 / 31 | 64 / 31 | 35 |
+| 100 | 127 | 127 / 72 | 127 / 72 | 72 |
+
+At 0.15 the stick starts where the console's does (a raw 16) and the gap at the start of travel shrinks from raw 16-24 (the console
+already at 1 to 9, the PC at 0) to 1-2 units over raw 16-23; from raw 24 to 28 both are equal; past that Aurora's rescale (which the
+owner kept for real devices, "The stick clamp" above) runs up to 4 units under the console's until it meets it again at the edge. The
+self test (`test_gamecube_deadzone` in `port_selftest_menu.c`, 14 checks, and one in `test_virtual_gamepad`) attaches a virtual pad with the Wii U adapter's vendor
+`057E` and product `0337`, which SDL 3.4 classifies as `SDL_GAMEPAD_TYPE_GAMECUBE` (Aurora logs type 11), and an ordinary virtual pad
+on port 1 while the game runs: 0.15 on the GameCube pad, 0.2441 on the other, a push of 0.16 passes and 0.14 does not, the player's
+GameCube values win and change only that pad, `input.deadzone` changes only the other, reset gives 0.15 again; a virtual `057E:2073`
+pad (the Switch Online controller) takes 0.15 next to an ordinary pad that keeps 0.2441, and a push of 0.16 passes. Not tried with a
+real adapter or a real Switch Online controller (release checklist H7). Aurora's binding layer takes a held axis again only when it moves after a deadzone change (the test
+returns the stick to the centre first); a player who changes a deadzone in the menu with the stick held sees it at the next movement.
 
 ## Autoplay: a controller process that plays from the game's state (2026-10-09, dev tool)
 

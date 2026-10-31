@@ -16,13 +16,15 @@
  *   e. a file that cannot be opened fails the card (IOERROR);
  *   f. a file shorter than its 0x40-byte header fails the card (IOERROR): MOVED;
  *   g. a file whose header's game, maker and name do not give its own file name is skipped;
- *   h. a 128th file that passed g fails the card (BROKEN, MaxFiles = 127): a whole-card cause, left as it is (logged);
+ *   h. a 128th file that passed g fails the card (BROKEN, MaxFiles = 127): a whole-card cause, NOTICE only (no file is damaged, and
+ *      which ones go is the player's choice);
  *   i. a header with 0 blocks, or a size other than 0x40 + blocks * 0x2000, fails the card (IOERROR): MOVED.
  * And one more, at the first CARDOpen of a file that is not on the card (CardGciFolder::openFile): when the game's own file name (its save,
  * "A4-GYFE-Yu_Gi_Oh_FK.gci") is taken on the disk by an entry skipped in b, d or g, the card fails (IOERROR) for the rest of the run;
  * CARDCreate answers EXIST for it. Such an entry is MOVED too.
  * c and e are left (a file another program holds open is not damaged; moving it away would hide a good save): they are logged and named in
  * a notice. A failed move (a read-only folder, a file in use) also leaves the card as Aurora sees it, and the notice says so.
+ * A folder that cannot be listed fails the mount as a whole too: a notice names it and the reason, nothing is changed.
  */
 #include "port_card.h"
 
@@ -60,7 +62,8 @@ constexpr const char* kGame = "GYFE";
 constexpr const char* kMaker = "A4";
 constexpr const char* kSaveName = "Yu_Gi_Oh_FK";
 
-std::string g_summary; /* the menu's card line: what the start-up check set aside */
+std::string g_summary; /* the menu's card line: what the start-up check set aside, or why the card cannot be used */
+std::vector<std::string> g_last_notices; /* the notices of the last check (shown only with notify) */
 
 std::string to_utf8(const fs::path& p)
 {
@@ -263,9 +266,11 @@ extern "C" void port_card_check_folder(const char* folder, int notify, PortCardC
         }
         return; /* no card in the slot: Aurora reports NOCARD, nothing to check */
     }
+    std::string list_error; /* why the folder cannot be listed */
     fs::directory_iterator it{ dir, ec };
     if (ec) {
-        printf("[card] %s: cannot list the folder (%s); Aurora cannot mount it either (a whole-card error, left as it is)\n", folder,
+        list_error = ec.message();
+        printf("[card] %s: cannot list the folder (%s); Aurora cannot mount it either (a whole-card error: a notice, nothing changed)\n", folder,
                ec.message().c_str());
         r.folder_error = 1;
     }
@@ -303,7 +308,8 @@ extern "C" void port_card_check_folder(const char* folder, int notify, PortCardC
         }
     }
     if (ec && !r.folder_error) {
-        printf("[card] %s: listing the folder stopped (%s); Aurora's mount fails the same way (a whole-card error, left as it is)\n",
+        list_error = ec.message();
+        printf("[card] %s: listing the folder stopped (%s); Aurora's mount fails the same way (a whole-card error: a notice, nothing changed)\n",
                folder, ec.message().c_str());
         r.folder_error = 1;
     }
@@ -340,15 +346,25 @@ extern "C" void port_card_check_folder(const char* folder, int notify, PortCardC
     if (r.loaded > kMaxFiles) {
         r.too_many = 1;
         printf("[card] %s: %d files of the card would load, more than the 127 a card holds: Aurora reports the card broken (the game "
-               "offers to format it, which erases nothing on PC). Left as it is\n",
+               "offers to format it, which erases nothing on PC). Nothing moved: the player chooses which files go\n",
                folder, r.loaded);
     }
-    if (notify && r.moved > 0) {
-        g_summary = std::to_string(r.moved) + (r.moved == 1 ? " unreadable file was" : " unreadable files were") +
-                    " set aside at start, in " + to_utf8(aside);
+    std::string help;
+    if (r.moved > 0) {
+        help = std::to_string(r.moved) + (r.moved == 1 ? " unreadable file was" : " unreadable files were") + " set aside at start, in " +
+               to_utf8(aside);
+    }
+    if (r.folder_error) {
+        help += std::string(help.empty() ? "" : ". ") + "The folder cannot be listed (" + list_error + "): the game cannot use the card";
+    } else if (r.too_many) {
+        help += std::string(help.empty() ? "" : ". ") + "The folder holds " + std::to_string(r.loaded) +
+                " save files, more than the 127 a card holds: move some out of it, or the game cannot use the card";
     }
     if (notify) {
-        std::vector<std::string> notices;
+        g_summary = help;
+    }
+    std::vector<std::string> notices;
+    {
         for (const auto& item : items) {
             std::string t;
             if (!item.to.empty()) {
@@ -368,10 +384,22 @@ extern "C" void port_card_check_folder(const char* folder, int notify, PortCardC
             notices.push_back("Memory card slot A: " + std::to_string(more) + " more damaged files; the log names each one.\nSet aside in " +
                               to_utf8(aside));
         }
+        /* Whole-card causes: nothing is moved (no file is damaged; which ones go is the player's choice). */
+        if (r.folder_error) {
+            notices.push_back("Memory card slot A cannot be used: its folder\n" + to_utf8(dir) + "\ncannot be listed (" + list_error +
+                              ").\nThe game will say the card is damaged until the folder can be read.");
+        } else if (r.too_many) {
+            notices.push_back("Memory card slot A holds too many files: " + std::to_string(r.loaded) + " save files are in\n" +
+                              to_utf8(dir) + "\nand a memory card holds 127. Move some files out of that folder.\n"
+                              "Until then the game will say the card is damaged. No file was moved.");
+        }
+    }
+    if (notify) {
         for (const auto& t : notices) {
             port_menu_notice(t.c_str(), kNoticeSeconds);
         }
     }
+    g_last_notices = notices;
     if (out != nullptr) {
         *out = r;
     }
@@ -386,10 +414,15 @@ extern "C" void port_card_check_slot_a(void)
         return;
     }
     port_card_check_folder(path, 1, &r);
-    if (r.moved + r.move_failed + r.unopenable > 0) {
+    if (r.moved + r.move_failed + r.unopenable + r.too_many + r.folder_error > 0) {
         printf("[card] slot A checked before mounting: %d loaded, %d set aside, %d could not be moved, %d could not be opened\n", r.loaded,
                r.moved, r.move_failed, r.unopenable);
     }
+}
+
+extern "C" const char* port_card_check_notice(int i)
+{
+    return i >= 0 && (size_t)i < g_last_notices.size() ? g_last_notices[(size_t)i].c_str() : nullptr;
 }
 
 extern "C" const char* port_card_set_aside_summary(void)

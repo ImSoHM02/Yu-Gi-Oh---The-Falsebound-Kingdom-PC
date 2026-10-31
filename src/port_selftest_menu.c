@@ -27,6 +27,9 @@
 #include "port_menu.h"
 #include "port_settings.h"
 
+void port_PADClamp_one(PADStatus* status); /* decomp_shims.c: the game's clamp of one port (Aurora's for a device) */
+void port_sdk_PADClamp(PADStatus* status); /* sdk_padclamp.c: the console's PADClamp (the decomp's PadClamp.c) */
+
 static int failures;
 
 static void check(int ok, const char* what)
@@ -515,6 +518,10 @@ static void test_virtual_gamepad(void)
     port_settings_reset("input.deadzone");
     port_input_begin_frame(0);
     vaxis(joy, SDL_GAMEPAD_AXIS_LEFTY, 0.0f);
+    check(port_input_pad_is_gamecube(0) == 0 && PADGetDeadZones(PAD_CHAN0) != NULL &&
+              PADGetDeadZones(PAD_CHAN0)->stickDeadZone == (u16)(0.2441f * 32767.0f) &&
+              PADGetDeadZones(PAD_CHAN0)->substickDeadZone == (u16)(0.2441f * 32767.0f),
+          "an ordinary pad is not a GameCube controller and keeps the deadzones 0.2441 (input.deadzone, input.deadzone_c)");
 
     /* stick direction on a button: main stick up on the d-pad up button of the pad */
     port_input_assign(slot_index("lstick_up"), 1, "dpup");
@@ -542,6 +549,172 @@ static void test_virtual_gamepad(void)
     check(port_input_controller_name()[0] == '\0', "the controller is gone after it is detached");
 }
 
+/* A virtual joystick SDL classifies as a GameCube controller: the vendor and product of Nintendo's Wii U / Switch adapter. */
+static SDL_JoystickID attach_pad(const char* name, Uint16 vendor, Uint16 product, SDL_Joystick** joy)
+{
+    SDL_VirtualJoystickDesc desc;
+    SDL_JoystickID id;
+
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.vendor_id = vendor;
+    desc.product_id = product;
+    desc.name = name;
+    id = SDL_AttachVirtualJoystick(&desc);
+    *joy = id != 0 ? SDL_OpenJoystick(id) : NULL;
+    aurora_update();
+    aurora_update();
+    return id;
+}
+
+static void detach_pad(SDL_JoystickID id, SDL_Joystick* joy)
+{
+    if (joy != NULL) {
+        SDL_CloseJoystick(joy);
+    }
+    if (id != 0) {
+        SDL_DetachVirtualJoystick(id);
+    }
+    aurora_update();
+    aurora_update();
+}
+
+/* The main stick X the game works with after its clamp (Aurora's PADClamp for a device), for an SDL axis value. */
+static int game_stick_x(SDL_Joystick* joy, Sint16 sdl, int* status_x)
+{
+    PADStatus st;
+
+    /* Back to the centre first: Aurora's bindings take a held axis again only when it moves after a deadzone change. */
+    SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFTX, 0);
+    aurora_update();
+    SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFTX, sdl);
+    aurora_update();
+    st = read_pad();
+    *status_x = st.stickX;
+    port_PADClamp_one(&st);
+    return st.stickX;
+}
+
+static int console_stick_x(int raw)
+{
+    PADStatus st[PAD_CHANMAX];
+    int i;
+
+    memset(st, 0, sizeof(st));
+    for (i = 1; i < PAD_CHANMAX; i++) {
+        st[i].err = PAD_ERR_NO_CONTROLLER;
+    }
+    st[0].stickX = (s8)raw;
+    port_sdk_PADClamp(st);
+    return st[0].stickX;
+}
+
+/*
+ * A GameCube controller through an adapter (input.md "A GameCube controller through an adapter"): a virtual pad with the adapter's
+ * vendor and product is SDL_GAMEPAD_TYPE_GAMECUBE and takes input.deadzone_gc / _gc_c (0.15) while an ordinary pad on another port
+ * keeps 0.2441, also when they are plugged in while the game runs; the player's setting wins. Prints the raw-to-game table of input.md.
+ */
+static void test_gamecube_deadzone(void)
+{
+    SDL_Joystick* gjoy = NULL;
+    SDL_Joystick* ojoy = NULL;
+    SDL_JoystickID gid, oid;
+    PADDeadZones* dz;
+    const u16 gc = (u16)(0.15f * 32767.0f), std = (u16)(0.2441f * 32767.0f);
+    int sx, v, r;
+
+    aurora_set_background_input(true);
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    gid = attach_pad("Port selftest GameCube", 0x057E, 0x0337, &gjoy);
+    check(gid != 0 && gjoy != NULL && SDL_GetGamepadTypeForID(gid) == SDL_GAMEPAD_TYPE_GAMECUBE,
+          "a virtual pad with the adapter's vendor 057E and product 0337 is SDL_GAMEPAD_TYPE_GAMECUBE");
+    port_input_begin_frame(0); /* plugged in while the game runs: the next frame gives it its deadzones */
+    dz = PADGetDeadZones(PAD_CHAN0);
+    check(port_input_pad_is_gamecube(0) == 1 && dz != NULL && dz->useDeadzones && dz->stickDeadZone == gc && dz->substickDeadZone == gc,
+          "a GameCube controller on port 0 takes the GameCube deadzones (0.15 for both sticks)");
+    oid = attach_pad("Port selftest gamepad 2", 0, 0, &ojoy);
+    port_input_begin_frame(0);
+    dz = PADGetDeadZones(PAD_CHAN1);
+    check(oid != 0 && port_input_pad_is_gamecube(1) == 0 && dz != NULL && dz->stickDeadZone == std && dz->substickDeadZone == std &&
+              PADGetDeadZones(PAD_CHAN0)->stickDeadZone == gc,
+          "an ordinary pad plugged in next to it (port 1) keeps 0.2441, the GameCube controller on port 0 keeps 0.15");
+
+    if (gjoy != NULL && port_input_pad_is_gamecube(0)) {
+        game_stick_x(gjoy, (Sint16)(0.16f * 32767.0f), &sx);
+        check(sx != 0, "GameCube controller: a push of 0.16 passes the 0.15 deadzone");
+        game_stick_x(gjoy, (Sint16)(0.14f * 32767.0f), &sx);
+        check(sx == 0, "GameCube controller: a push of 0.14 is inside it");
+        port_settings_set_float("input.deadzone_gc", 0.3f);
+        port_settings_set_float("input.deadzone_gc_c", 0.35f);
+        port_input_begin_frame(0);
+        dz = PADGetDeadZones(PAD_CHAN0);
+        check(dz->stickDeadZone == (u16)(0.3f * 32767.0f) && dz->substickDeadZone == (u16)(0.35f * 32767.0f) &&
+                  PADGetDeadZones(PAD_CHAN1)->stickDeadZone == std,
+              "the player's GameCube deadzones win, and change only the GameCube controller");
+        game_stick_x(gjoy, (Sint16)(0.25f * 32767.0f), &sx);
+        check(sx == 0, "GameCube controller at 0.3: a push of 0.25 is inside it");
+        port_settings_set_float("input.deadzone", 0.4f);
+        port_input_begin_frame(0);
+        check(PADGetDeadZones(PAD_CHAN0)->stickDeadZone == (u16)(0.3f * 32767.0f) &&
+                  PADGetDeadZones(PAD_CHAN1)->stickDeadZone == (u16)(0.4f * 32767.0f),
+              "input.deadzone changes the ordinary pad only");
+        port_input_reset_defaults();
+        port_input_begin_frame(0);
+        check(PADGetDeadZones(PAD_CHAN0)->stickDeadZone == gc && PADGetDeadZones(PAD_CHAN0)->substickDeadZone == gc &&
+                  PADGetDeadZones(PAD_CHAN1)->stickDeadZone == std && port_settings_get_float("input.deadzone_gc") == 0.15f,
+              "reset to defaults: the GameCube deadzones are 0.15 again, the other pad's 0.2441");
+
+        /* The table of input.md: a raw GameCube stick offset (SDL calibrates about +-100 raw onto the full axis), the SDL value, the
+         * game's value after its clamp on the PC at 0.15 and at 0.2441, and the console's (the SDK's PADClamp of the raw offset). */
+        printf("[selftest] deadzone table: raw | SDL s8 | PC 0.15 status/game | PC 0.2441 status/game | console\n");
+        for (r = 10; r <= 100; r = r < 40 ? r + 1 : r == 40 ? 50 : r == 50 ? 100 : 101) {
+            const Sint16 sdl = (Sint16)((r * 32767 + 50) / 100);
+            int s15, g15, s24, g24;
+
+            g15 = game_stick_x(gjoy, sdl, &s15);
+            port_settings_set_float("input.deadzone_gc", 0.2441f);
+            port_input_begin_frame(0);
+            g24 = game_stick_x(gjoy, sdl, &s24);
+            port_settings_reset("input.deadzone_gc");
+            port_input_begin_frame(0);
+            printf("[selftest] deadzone table: %d | %d | %d/%d | %d/%d | %d\n", r, (int)((sdl * 127 + 16383) / 32767), s15, g15, s24, g24,
+                   console_stick_x(r));
+        }
+        v = game_stick_x(gjoy, 0, &sx);
+        (void)v;
+        check(console_stick_x(15) == 0 && console_stick_x(16) == 1, "the console's clamp: a raw 15 is 0, a raw 16 is 1");
+    }
+
+    detach_pad(oid, ojoy);
+    detach_pad(gid, gjoy);
+
+    /* The Nintendo Switch Online GameCube controller (057E:2073): a Switch Pro controller to SDL, told by vendor and product. */
+    gid = attach_pad("Port selftest NSO GameCube", 0x057E, 0x2073, &gjoy);
+    oid = attach_pad("Port selftest gamepad 3", 0, 0, &ojoy);
+    port_input_begin_frame(0);
+    dz = PADGetDeadZones(PAD_CHAN0);
+    check(gid != 0 && port_input_pad_is_gamecube(0) == PORT_PAD_GAMECUBE_NSO && dz != NULL && dz->stickDeadZone == gc &&
+              dz->substickDeadZone == gc,
+          "the Switch Online GameCube controller (057E:2073) takes the GameCube deadzones (0.15)");
+    dz = PADGetDeadZones(PAD_CHAN1);
+    check(oid != 0 && port_input_pad_is_gamecube(1) == 0 && dz != NULL && dz->stickDeadZone == std && dz->substickDeadZone == std,
+          "an ordinary pad next to it keeps 0.2441");
+    if (gjoy != NULL && port_input_pad_is_gamecube(0)) {
+        game_stick_x(gjoy, (Sint16)(0.16f * 32767.0f), &sx);
+        check(sx != 0, "Switch Online GameCube controller: a push of 0.16 passes the 0.15 deadzone");
+        game_stick_x(gjoy, 0, &sx);
+    }
+    detach_pad(oid, ojoy);
+    detach_pad(gid, gjoy);
+    port_input_reset_defaults();
+    port_input_begin_frame(0);
+    aurora_set_background_input(false);
+    check(port_input_controller_name()[0] == '\0', "both pads are gone after they are detached");
+}
+
 int port_selftest_menu(void)
 {
     char tmp[600];
@@ -559,6 +732,7 @@ int port_selftest_menu(void)
     test_capture();
     test_open_and_capture();
     test_virtual_gamepad();
+    test_gamecube_deadzone();
     test_script_and_hold();
     test_debug_and_card();
     port_settings_set_path(orig);
