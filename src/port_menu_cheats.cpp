@@ -14,6 +14,7 @@
 #include <imgui.h>
 
 #include "port_cheats.h"
+#include "port_monsters.h"
 #include "port_menu_internal.hpp"
 
 namespace menu {
@@ -43,10 +44,10 @@ void refresh_lists()
     g_list_ns = now;
     g_list_dirty = false;
     {
-        PortCheatsMonster tmp[200];
-        int n = port_cheats_monster_list(tmp, 200);
+        std::vector<PortCheatsMonster> tmp(PORT_NEWMON_LAST + 1); /* every roster id (16-bit ids: up to MONSTER_CAP) */
+        int n = port_cheats_monster_list(tmp.data(), (int)tmp.size());
 
-        g_roster.assign(tmp, tmp + std::min(n, 200));
+        g_roster.assign(tmp.begin(), tmp.begin() + std::max(0, std::min(n, (int)tmp.size())));
     }
     {
         PortCheatsMarshal tmp[16];

@@ -166,7 +166,7 @@ typedef struct Skin {
 
 static Skin g_skins[PORT_FX_SKIN_MAX];
 static int g_skin_count;
-static int16_t g_mon_skin[0x100];
+static int16_t g_mon_skin[MONSTER_CAP]; /* one per monster id (card.h) */
 static int g_mon_skin_ready;
 
 static void mon_skin_init(void)
@@ -174,7 +174,7 @@ static void mon_skin_init(void)
     int i;
 
     if (!g_mon_skin_ready) {
-        for (i = 0; i < 0x100; i++) {
+        for (i = 0; i < MONSTER_CAP; i++) {
             g_mon_skin[i] = -1;
         }
         g_mon_skin_ready = 1;
@@ -340,7 +340,7 @@ void port_fx_skin_set_flag(int skin, int attr, int on)
 void port_fx_skin_assign(int id, int skin)
 {
     mon_skin_init();
-    if (id >= 0 && id < 0x100) {
+    if (id >= 0 && id < MONSTER_CAP) {
         g_mon_skin[id] = (int16_t)(skin >= 0 && skin < g_skin_count ? skin : -1);
     }
 }
@@ -348,7 +348,7 @@ void port_fx_skin_assign(int id, int skin)
 int port_fx_skin_of_monster(int id)
 {
     mon_skin_init();
-    return id >= 0 && id < 0x100 ? g_mon_skin[id] : -1;
+    return id >= 0 && id < MONSTER_CAP ? g_mon_skin[id] : -1;
 }
 
 void port_fx_skins_log(void)
@@ -363,7 +363,7 @@ void port_fx_skins_log(void)
         int n = 0;
 
         users[0] = '\0';
-        for (id = 0; id < 0x100; id++) {
+        for (id = 0; id < MONSTER_CAP; id++) {
             if (g_mon_skin[id] == i) {
                 if (len + 8 < sizeof(users)) {
                     len += (size_t)snprintf(users + len, sizeof(users) - len, "%s%d", n ? ", " : "", id);

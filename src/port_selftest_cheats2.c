@@ -92,7 +92,7 @@ static int level_of(int id)
 
 static void test_off(void)
 {
-    PlayerData before;
+    static PlayerData before; /* about 280 KB with 16-bit ids: not on the stack */
     int held = skill_card_count();
     BattleMonster* mine = &g_battle.side[0].monster[0];
 
