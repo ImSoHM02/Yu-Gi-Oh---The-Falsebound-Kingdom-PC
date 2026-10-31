@@ -463,6 +463,10 @@ void port_cardjump_before_update(int game_frame)
         close_prompt();
         return;
     }
+    if (port_menu_is_open()) {
+        g.last_ns = now_ns(); /* the settings menu took the keyboard: the prompt waits (its pause starts again when it closes) */
+        return;
+    }
     if (g.open && now_ns() - g.last_ns >= CONFIRM_PAUSE_NS) {
         confirm_prompt(); /* a pause after the digits confirms them (none typed: closes) */
     }

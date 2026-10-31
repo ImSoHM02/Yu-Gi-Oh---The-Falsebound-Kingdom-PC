@@ -1128,7 +1128,7 @@ void draw_cardjump()
         group_digits(o.count, b, sizeof(b));
         snprintf(text, sizeof(text), "%s / %s", a, b);
         const ImVec2 ts = font->CalcTextSizeA(size, 1.0e30f, 0.0f, text);
-        const ImVec2 r = px(283.0f, 462.0f); /* under the scroll bar (x 29..283, y 440..460), right-aligned with it */
+        const ImVec2 r = px(283.0f, 465.0f); /* under the scroll bar (x 29..283, y 440..460) and the panel's frame, right-aligned with it */
         const ImVec2 p0(r.x - ts.x - 10.0f * unit, r.y);
         const ImVec2 p1(r.x, r.y + ts.y + 2.0f * unit);
 
