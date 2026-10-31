@@ -12,7 +12,7 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 49 |
+| done | 51 |
 | open | 3 |
 | owner | 20 |
 | console | 1 |
@@ -57,7 +57,8 @@ and mods only next to the exe (done 2026-10-29), R8 Aurora pinned (done 2026-10-
 | F10 | Audio (sound driver on the main thread, mixer, THP movie sound) | done | `audio.md`, `sound-host.md` | no listening test by a person (owner, H4); the `0x8nbb` loops, timed sequences, fades, pause and resume not exercised; `sound-host.md` carried a dated "the battle is silent" (U2) |
 | F11 | Cheats (Cheats tab, master switch off by default), mission select, story unlocks | done | `cheats.md`, `mission-select.md` | none for a release |
 | F12 | Crash reports | done | `crash-reports.md` | see R11 |
-| F13 | Mods: new battle arenas (`[new_arena.<id>]`: 19 takes over the empty retail arena, 20-49 are new; donor, `like`, scenery by file or reference, every arena member) and the arena check judging by each mod's own arenas (2026-10-31, NEWARENA) | done | `new-arenas.md`; self test 1,931 PASS; live runs: arena 19 from the debug menu (day and night) and a map, arena 20 from a challenge duel and a map, each battle played to its end | the toolkit's arena entry, terrain painter list and arena check (`new-arenas.md` "What the toolkit would need"); owner question: mods depending on another mod's arena |
+| F13 | Mods: new battle arenas (`[new_arena.<id>]`: 19 takes over the empty retail arena, 20-49 are new; donor, `like`, scenery by file or reference, every arena member) and the arena check judging by each mod's own arenas (2026-10-31, NEWARENA) | done | `new-arenas.md`; self test 1,931 PASS; live runs: arena 19 from the debug menu (day and night) and a map, arena 20 from a challenge duel and a map, each battle played to its end | the toolkit's arena entry, terrain painter list and arena check (`new-arenas.md` "What the toolkit would need") |
+| F14 | Mods: one mod using another mod's arenas: `requires = A, B` in `mod.ini` (folder names, else a unique `mod.ini` name); a mod's arena view takes its required mods' arenas; required mods load first; a cycle is listed and broken by the load order; entries naming the arenas of a required mod that is not installed or disabled are refused, the rest loads (2026-10-31, SHAREDARENA, the owner's yes) | done | `mods.md` "Requires", `new-arenas.md` "Arenas of required mods"; self test 2,016 PASS (12 new); live: an arena pack and a mission pack that requires it (open-field battles and a duel in arena 20), the pack removed and disabled (refusals, the game runs), the Mods tab's lines | the toolkit's `requires` field and arena lists (`new-arenas.md` "What the toolkit would need") |
 | F15 | Long monster grids (thousands of new monsters): card menu jumps (Page Up / Down, Home / End, a number prompt that follows the sort, Z with the main stick, a position line), setting `input.card_jumps` | done | `input.md` "Card menu jumps"; self test (49 checks); `jump_flow.py` in the challenge and the story's Team Make Up with the cap mod (9,986) and without mods (177), 2026-10-31 | real key presses and a real gamepad by a person (owner, H2) |
 
 ## Known issues (`known-issues.md`)

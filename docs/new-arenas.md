@@ -8,8 +8,9 @@ mode's duels. Without such a mod nothing changes: no file, no table entry, the r
 
 Code: `port/src/port_arenas.c` (the arena entries: the donor copy, the offset tables, `like`, reset), the `[new_arena.<id>]` entries in
 `port_data_tables.c` (`resolve_new_arena`), the plan of a set of mods and each mod's own view of the arena table in `port_mods_data.c`
-(`port_dataset_plan_arenas`, `arena_view_of`), the scenery records and the stand-in file in `port_mods.c` (`add_arena_records`), the
-judgement in `port_arena_check.c` (`port_arena_usable`, `PortArenaView`), the archive layouts in `port_mods_layouts.c`, the hooks in
+(`port_dataset_plan_arenas`, `arena_view_of`), the scenery records and the stand-in file in `port_mods.c` (`add_arena_records`; the
+`requires` line: `scan_all`, `order_by_requires` and the resolve's left-out entries), the judgement in `port_arena_check.c`
+(`port_arena_usable`, `PortArenaView`, `port_arena_view_borrow`, `port_arena_borrow_take`, the hints), the archive layouts in `port_mods_layouts.c`, the hooks in
 `port/tools/gen_pc_sources.py` (battle.c, map.c, card_data.c, model.c), `port_selftest_newarena.c`. **No decomp edit**: model.c is now
 compiled from the generator's copy (`model_host.c` includes it).
 
@@ -89,14 +90,43 @@ the table a battle will really meet:
 * **While a mod is scanned**, by the mod's own view: the disc's table with the mod's own arena entries (the masks it gives an arena over
   the disc's or its donor's, arena 19 taken over, the new arenas it defines, each with its `like`). So a mod may name its own arenas in
   its terrain files, whole-file scripts, new missions' scripts and duels, in any order of its files (its arena entries are read first).
-  A mod that names an arena it does not define is refused, even when another installed mod defines it: each mod is checked on its own,
-  so removing one mod can never leave another pointing at a missing or hanging arena.
+  The view also holds the arenas of the mods its `mod.ini` requires (below). A mod that names an arena neither it nor a mod it requires
+  defines is refused, even when another installed mod defines it (the message names that mod and says to add `requires`): each mod is
+  checked on its own and with what it declares it needs, so removing one mod can never leave another pointing at a missing or hanging
+  arena unnoticed.
 * **At the resolve**, a new stage's terrain is judged by the arenas the set's mods make usable.
 * **After the install**, by the live table (`--dump-data`, the self test).
 
 Masks that pass in every mod alone but hang in the combination (the per-member merge) are put right at the install: a retail arena gets
 the disc's masks back (as before), arena 19 and a new arena get the masks of the last mod that gave the arena its camera (a donor or
 masks), which passed that mod's own check.
+
+## Arenas of required mods (2026-10-31, SHAREDARENA)
+
+One mod may use another mod's arenas: an "arena pack" defines `[new_arena.20]` to `[new_arena.25]`, a "mission pack" says
+`requires = ArenaPack` in its `mod.ini` and paints those ids on its terrain, names them in its scripts' engagements and its duels. The
+line and its rules for names, load order and cycles are in [mods.md](mods.md), "Requires".
+
+* **The view** a mod is judged by: the disc's table, plus the arena entries of the mods it requires, plus its own. Before any mod's files
+  are checked, the scan reads every mod's own arena entries (`port_moddata_arena_prepass`: the same view the mod gets for itself, its
+  refused masks already back to the arena's start; a data file without the text `arena` is searched, not parsed). A required mod gives an arena from 19 up that is usable in its own view (exists,
+  masks that pass for its `like`), so its masks have passed the same checks; with several required mods that define the same arena, the
+  first on the line gives it to the view (at the install the later mod in the load order wins, as always: a conflict line). An arena the
+  mod has an entry of its own for (a `[new_arena]` entry, arena 19's masks) is never taken from a required mod. The view applies to the
+  terrain files, whole-file scripts, new missions' scripts and duels (`port_arena_view_borrow`); the set's view at the resolve and the
+  live table after the install are unchanged (they already hold every installed mod's arenas).
+* **What each entry takes:** a check that passes an arena taken from a required mod records it (`port_arena_borrow_take`, a bit per
+  arena), so every accepted file and data entry knows which required mods it depends on (`ModEntry.arena_borrow`,
+  `PortDataEdit.arena_borrow`).
+* **A required mod that is not installed:** the scan gives the mod a warning, and every entry naming an arena the mod cannot use is
+  refused with its usual message plus `the mod requires "ArenaPack", which is not installed`.
+* **A required mod that is disabled:** the scan accepted the entries (the mod is installed), so the resolve leaves out every file and
+  data entry that took an arena from it, with a warning and one line per entry on the mod (shown in the Mods tab after the scan's
+  lines). The rest of the mod loads: a refusal is per file or entry everywhere in the loader, and a mission pack's own stages, monsters
+  and text are still worth loading (a new stage whose terrain was left out plays on the terrain buffer as it was, as a stage without a
+  terrain file does: open-field battles in arena 0 in the live run below).
+* **No requires line:** the refusal names the mod that defines the arena: `... arena 20 is not defined (the mod has no [new_arena] entry
+  for it), so a battle in it would crash; "ArenaPack" defines arena 20: add `requires = ArenaPack` to this mod's mod.ini to use it`.
 
 Messages (examples): `files/map027_map_027.dat: 1 terrain cell holds an id no battle can use as its arena; the first is id 20 (0x14) at
 column 20, row 20: arena 20 is not defined (the mod has no [new_arena] entry for it), so a battle in it would crash ...`;
@@ -111,6 +141,10 @@ arena 1`.
 | `--selftest` | **1,931 PASS, 0 FAIL** (1,895 before the lane; `port_selftest_newarena.c` adds 36: the entries and their refusals, the hooks without a mod (`arena_def_get(20)` NULL, `like` the id itself, empty tables), the mods' own views (a mod repairing arena 19 or defining arena 20 names it in terrain, scripts, a new mission and a duel; masks alone repair arena 19; masks that still hang are refused with the terrain; a mod that does not define an arena may not name it; `like = 14` checks the masks against column 2), bad references, arena 19 and arena 20 through the mod loader (a file the disc does not have) and the game's own scene loader, `like`, the fallback, the way back; the layouts check skips `BATTLE20-49.MRG`) | |
 | debug menu BATTLE 19 after ROUTE, day and night (`--debug-menu`; test mod: `[new_arena.19]` donor 1, six pieces `battle:1:*`, a red night fog, a changed night light, an orange day fog) | both battles start, play and end (148 and 139 phase changes; before the lane a battle in arena 19 hung on its first frame); arena 1's forest under the red fog at night | `dbg19_battle0_fight.png`, `dbg19_battle2_fight.png` |
 | arena 20 (the same mod with id 20: like = the donor, 1) in the challenge mode's first duel (`[debug_duel.0.0]` and `[debug_duel.1.0] scene_arg = 20`) | `barena=20,3` (the battle's arena 20, trait terrain 3 = forest, as arena 1); starts, plays (70 phase changes) and ends | `duel20_battle1_*.png` |
+| SHAREDARENA `--selftest` (2026-10-31) | **2,016 PASS, 0 FAIL** (2,004 before; 12 new in `test_requires`: requires present (terrain, whole-file script, new mission, duel), by `mod.ini` name, no requires line (refused, with the hint), not installed, a cycle (both scan clean; the conflict line; broken by the order, both ways), the load order against the alphabetical order, the install with both mods, the required mod disabled (one line per entry, the entries left out, the mod's other duel loaded, five lines in the Mods tab)) | |
+| SHAREDARENA live: `ArenaPack` (arena 20: donor 1, six pieces of arena 1, a red night fog, an orange day fog) and `AMissionPack` (`requires = ArenaPack`; the generated stage 27 with every open cell 20; the first duels' `scene_arg = 20`); `AMissionPack` sorts first | log `1. ArenaPack 2. AMissionPack`, 0 refused, 0 conflicts; y04 on stage 27, team 0 to (300, 317): two open-field battles `barena=20,3` handed over by the map as `arena=20`, both played to their end; the challenge duel `barena=20,3` played to its end | `open20_map.png`, `open20_battle1_start.png`, `open20_battle1_fight.png`, `open20_battle2_fight.png`, `duel20_battle1_fight.png` |
+| SHAREDARENA live: `ArenaPack` removed, then disabled (`mods.disabled = ArenaPack`) | removed: the warning and 3 refusals on `AMissionPack` (terrain, two duels: `... the mod requires "ArenaPack", which is not installed`), the rest loads (stage 27, 8 records, 40 data edits); the same mission's battle `barena=0,0` (the stage keeps the terrain buffer as it was) played to its end. Disabled: the warning and 3 lines at the resolve, the duel in the disc's arena 1 (`barena=1,3`), played to its end. The Mods tab shows `Requires: ArenaPack (not installed)` and the lines | `gone_battle1_fight.png`, `dis_battle1_fight.png`, `modstab_arenapack_missing.png`, `modstab_arenapack_disabled.png` |
+| SHAREDARENA start-up cost (the extra read of every mod's arena entries) | time to `game_init done` with the 9,809-monster cap mod (`make_test_mod.py capmod`: a 1 MB `monsters.toml`, 43 files) plus `ArenaPack` and `AMissionPack`, three alternating runs each, 60 frames, windowed, muted (`time_start.py`): the merged build (a copy of `<scratch>/fbk`'s exe, without `requires`, so it refuses the mission pack's 3 entries) 1.210 / 0.995 / 0.970 s, this build 1.016 / 0.945 / 0.940 s (medians 0.995 and 0.945): the pre-pass is lost in the noise, far under 0.2 s (a data file without the text `arena` is searched, not parsed) | |
 | arena 20 and arena 19 reached from a new stage's terrain: the generated stage 27 (`make_stage_mod.py --mission y04`) with every open cell set to the arena id, `--start-mission y04`, team 0 sent from base 3 to (300, 317), the enemy's line of march | the teams meet in the open: two battles each, `barena=20,3` / `19,3`, the map handing over `arena=20` / `19`; every battle played to its end, the map back after each, no crash; 0 refused, 0 conflicts | `open20_map.png`, `open20_battle1_*.png`, `open20_battle2_fight.png`, `open19_battle*_fight.png` |
 
 Screenshots: `<scratch>/review/files/newarena/` (the port's own captures; game content, not committed). Runs windowed on monitor 2, muted, unpaced,
@@ -135,6 +169,11 @@ self test, the emitters were not looked at), Dolphin (new arenas are PC-only).
   the camera: positions and cursor masks with the mask rule (row 1 needs a position 0-9, some row the start column 3, or 2 for `like`
   14/17/18, `cursor_mask_b`/`_c` a position 0-4) checked as you edit; a preview render would use the donor's camera positions.
 * Writing it in the mod folder layout above (TKSYNC); the duels' `scene_arg` and opcode 33's byte offered from the same list.
+* **Requires (SHAREDARENA):** a `requires` field in the mod-folder output (`mod.ini`'s `requires = A, B`, folder names), set when the
+  mod uses another mod's arenas; the painter's and the duel/engagement lists then offer the arenas of the mods it requires (read from
+  their `data/*.toml` `[new_arena]` entries, shown with the mod's name), and the toolkit's arena check takes them into the mod's view by
+  the rule above (an arena the mod defines itself wins; masks must pass for the arena's `like`). Without the field, an arena of another
+  installed mod is shown as unavailable with the hint to add it.
 
 ## Limits and open questions
 
@@ -142,8 +181,9 @@ self test, the emitters were not looked at), Dolphin (new arenas are PC-only).
    scheme for the new arenas (the ids only have to be unique among scenery slots).
 2. **The debug menu's PREVIEW and BATTLE rows** offer arenas 0-19 (`debug_max[0]` and `[3]` are 0x14 in `unit_8009C110.c`): a new arena
    is reached from a map, a script engagement or a duel, not from the menu (arena 19 is).
-3. **Each mod is judged on its own**: a mod cannot name an arena another mod defines. Owner question: should a mod be allowed to depend
-   on another mod's arena (a dependency line in `mod.ini`, judged at the install)?
+3. **Each mod is judged on its own** and with the mods its `mod.ini` requires: a mod names another mod's arena only through
+   `requires` (SHAREDARENA, above). A required mod's own requirements do not count (no chain): a mod that uses arenas of two packs
+   names both.
 4. **The map's status windows** use the raw cell id as the trait terrain (handbook 7.1); a new arena's cell gets its `like` arena's
    raw id there, so it shows what the same retail cell would show (not the battle's terrain).
 5. **`like` of a God-summon arena** (14, 17, 18) also takes their tint of scenery slots 0x14 and 0x15 and their camera centre and

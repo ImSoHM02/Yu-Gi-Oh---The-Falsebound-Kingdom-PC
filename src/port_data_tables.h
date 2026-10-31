@@ -116,6 +116,9 @@ typedef struct PortDataEdit {
     int mission_icon;
     int mission_value;
     char mission_key[112];
+    /* The arenas (bit a: arena a) the entry names that come from mods its mod requires (port/docs/new-arenas.md, "Arenas of required
+     * mods"): the edit is left out when such a mod is disabled. Set when the mod is scanned. */
+    uint64_t arena_borrow;
     int line;          /* line in the source file */
     char file[48];     /* source file name inside the mod's data folder */
 } PortDataEdit;

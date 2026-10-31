@@ -80,6 +80,7 @@ typedef struct PortModUi {
     int warnings;
     int winning;            /* entries (files and records) of this mod that win over other mods */
     int messages;           /* refusals and warnings, see port_mods_ui_message */
+    char requires_line[256]; /* mod.ini's requires line as the scan found it ("ArenaPack, Other (not installed)"), "" for none */
 } PortModUi;
 
 /* The mods of a scan, alphabetically (the load order is the index's); `winning` and `enabled` are only filled by the menu's view. */
@@ -117,6 +118,12 @@ void port_mods_index_info(const PortModIndex* index, PortModIndexInfo* out);
 
 /* One conflict as a line of text; returns 0 when `i` is out of range. */
 int port_mods_index_conflict(const PortModIndex* index, int i, char* out, size_t size);
+
+/* The load-order position of the mod with this folder name, or -1. The resolve's own lines on a mod (a required mod that is disabled:
+ * port/docs/mods.md, "Requires"), level as port_mods_scan_message; the menu shows them after the mod's scan messages. */
+int port_mods_index_position(const PortModIndex* index, const char* name);
+int port_mods_index_note_count(const PortModIndex* index, int position);
+int port_mods_index_note(const PortModIndex* index, int position, int note, int* level, char* out, size_t size);
 
 /* Does the live set hold the whole-file override `game_path` (and how big is it)? For the self test: returns the size or -1. */
 int64_t port_mods_live_whole_size(const char* game_path);

@@ -26,8 +26,11 @@ typedef struct PortDataSet PortDataSet;
 /* Receives the scan's notes (level 0), warnings (1) and refusals (2) for the mod's message list. */
 typedef void (*PortModDataMsgFn)(void* user, int level, const char* text);
 
-/* Reads `<mod_dir>/data`. NULL when the mod has no data folder. Never fails otherwise: problems go to `msg`. */
-PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* user);
+struct PortArenaView;
+
+/* Reads `<mod_dir>/data`. NULL when the mod has no data folder. Never fails otherwise: problems go to `msg`. `req` (may be NULL): the
+ * arenas the mod takes from the mods it requires (the entries with a `borrowed` mark, port_arena_check.h), judged with its own. */
+PortModData* port_moddata_scan(const char* mod_dir, const struct PortArenaView* req, PortModDataMsgFn msg, void* user);
 void port_moddata_free(PortModData* d);
 
 /* Edits that passed the checks, split into table members and text messages. */
@@ -41,6 +44,13 @@ void port_dataset_free(PortDataSet* s);
  * replaces it; `conflict` gets one line for it (also when the same mod sets a member twice). */
 typedef void (*PortDataConflictFn)(void* user, const char* line);
 void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_name, int mod_pos, PortDataConflictFn conflict, void* user);
+/* The same, leaving out the edits that name an arena of `drop_arenas` (bit a: arena a) taken from a required mod that is not loaded. */
+void port_dataset_add_mod_ex(PortDataSet* s, const PortModData* d, const char* mod_name, int mod_pos, uint64_t drop_arenas, PortDataConflictFn conflict,
+                             void* user);
+/* The mod's edits that name an arena of `arenas` taken from a required mod: calls `fn` with each one's place ("data/x.toml line 3:
+ * debug_duel.0.0.scene_arg") and the arenas it names among them. Returns how many. */
+typedef void (*PortModDataBorrowFn)(void* user, const char* where, uint64_t arenas);
+int port_moddata_borrowing(const PortModData* d, uint64_t arenas, PortModDataBorrowFn fn, void* user);
 
 /* Winning edits of mod position `mod_pos`. */
 int port_dataset_wins(const PortDataSet* s, int mod_pos);
@@ -125,9 +135,13 @@ int port_dataset_plan_arenas(PortDataSet* s, PortDataNoteFn msg, void* user);
 int port_dataset_arena_count(const PortDataSet* s);
 const struct PortNewArenaPlan* port_dataset_arena(const PortDataSet* s, int i);
 
-/* The mod's own view of the arena table (port_arena_check.h), what its files are judged by when the mod is scanned; NULL for no data. */
-struct PortArenaView;
+/* The mod's own view of the arena table (port_arena_check.h): the disc's with the mod's own arena entries; NULL for no data. */
 const struct PortArenaView* port_moddata_arena_view(const PortModData* d);
+/* What the mod's files are judged by when it is scanned: its own view with the arenas of the mods it requires; NULL for no data. */
+const struct PortArenaView* port_moddata_judge_view(const PortModData* d);
+/* The mod's own view from its arena entries alone ([arena.N] and [new_arena.N] in any data file; nothing reported), and touch[a] = 1
+ * where the mod has an entry for arena a (19 and up): what a mod that requires it may take. 0 (and the disc's view) without data. */
+int port_moddata_arena_prepass(const char* mod_dir, struct PortArenaView* v, uint8_t touch[]);
 /* The arenas the set's mods make usable over the disc's (each mod's own view), for the resolve's checks; NULL when no mod has data. */
 const struct PortArenaView* port_dataset_arena_view(const PortDataSet* s);
 

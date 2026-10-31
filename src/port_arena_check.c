@@ -97,6 +97,77 @@ void port_arena_view_end(void)
     g_view_on = 0;
 }
 
+void port_arena_view_borrow(PortArenaView* v, const uint8_t* touch, const PortArenaView* req)
+{
+    int a;
+
+    if (req == NULL) {
+        return;
+    }
+    for (a = PORT_ARENA_NEW_FIRST; a < PORT_ARENA_IDS; a++) {
+        if (req->borrowed[a] && !(touch != NULL && touch[a])) {
+            v->exists[a] = 1;
+            v->like[a] = req->like[a];
+            memcpy(v->masks[a], req->masks[a], sizeof(v->masks[a]));
+            v->borrowed[a] = req->borrowed[a];
+        }
+    }
+}
+
+/* ---- arenas of required mods: what a check used, and the hints of a refusal ---------------------------------------------- */
+
+typedef char port_arena_ids_fit_a_mask[PORT_ARENA_IDS <= 64 ? 1 : -1]; /* g_borrow_used has one bit per arena id */
+
+static uint64_t g_borrow_used;
+static char g_hint[PORT_ARENA_IDS][240];
+static char g_last_hint[240];
+
+void port_arena_borrow_reset(void)
+{
+    g_borrow_used = 0;
+    g_last_hint[0] = '\0';
+}
+
+uint64_t port_arena_borrow_take(void)
+{
+    uint64_t v = g_borrow_used;
+
+    g_borrow_used = 0;
+    return v;
+}
+
+void port_arena_hint_set(int arena, const char* text)
+{
+    if (arena >= 0 && arena < PORT_ARENA_IDS) {
+        snprintf(g_hint[arena], sizeof(g_hint[arena]), "%s", text != NULL ? text : "");
+    }
+}
+
+void port_arena_hints_clear(void)
+{
+    memset(g_hint, 0, sizeof(g_hint));
+    g_last_hint[0] = '\0';
+}
+
+const char* port_arena_last_hint(void)
+{
+    return g_last_hint;
+}
+
+/* A refusal of `arena`: the scanned mod's hint for it, if any, goes after the reason. Returns 0. */
+static int refuse_with_hint(int arena, char* why, size_t why_size)
+{
+    if (arena >= 0 && arena < PORT_ARENA_IDS && g_hint[arena][0] != '\0') {
+        size_t n = strlen(why);
+
+        snprintf(g_last_hint, sizeof(g_last_hint), "%s", g_hint[arena]);
+        if (n < why_size) {
+            snprintf(why + n, why_size - n, "; %s", g_hint[arena]);
+        }
+    }
+    return 0;
+}
+
 /* The live table: the disc's arenas as the installed mods left them, and the new arenas they define. */
 static int live_arena(int arena, uint16_t m[PORT_ARENA_MASKS])
 {
@@ -145,14 +216,17 @@ int port_arena_usable(int arena, char* why, size_t why_size)
     if (!exists) {
         snprintf(why, why_size, "arena %d is not defined (%s), so a battle in it would crash", arena,
                  g_view_on ? "the mod has no [new_arena] entry for it" : "no installed mod has a [new_arena] entry for it");
-        return 0;
+        return refuse_with_hint(arena, why, why_size);
     }
     if (!port_arena_masks_ok(like, m, why, why_size)) {
         char inner[300];
 
         snprintf(inner, sizeof(inner), "%s", why);
         snprintf(why, why_size, "arena %d would hang the battle: %s", arena, inner);
-        return 0;
+        return refuse_with_hint(arena, why, why_size);
+    }
+    if (g_view_on && g_view.borrowed[arena]) {
+        g_borrow_used |= (uint64_t)1 << arena; /* the arena of a required mod */
     }
     return 1;
 }

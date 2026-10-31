@@ -34,7 +34,7 @@ ImVec4 level_color(int level)
 void draw_mod_details(int position)
 {
     PortModUi m;
-    char line[320];
+    char line[512]; /* a message holds up to 480 characters (mod_msg) */
 
     if (!port_mods_ui_get(position, &m)) {
         return;
@@ -53,6 +53,9 @@ void draw_mod_details(int position)
         ImGui::PopTextWrapPos();
     }
     ImGui::TextDisabled("Folder: %s", m.path);
+    if (m.requires_line[0] != '\0') {
+        ImGui::TextDisabled("Requires: %s", m.requires_line);
+    }
     ImGui::TextDisabled("%d whole-file override(s), %d record override(s), %d table edit(s) and %d text edit(s) found; %d of its changes win over other mods.",
                         m.whole_files, m.records, m.data_edits, m.text_edits, m.winning);
     if (m.messages > 0) {
@@ -261,7 +264,7 @@ void draw_mods_tab()
     }
 
     {
-        char line[320];
+        char line[512]; /* a message holds up to 480 characters (mod_msg) */
 
         if (port_mods_ui_conflict(0, line, sizeof(line))) {
             section("Conflicts");
