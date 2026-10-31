@@ -35,6 +35,7 @@
 #include "port_mods_fs.h"
 #include "port_props_build.h"
 #include "port_stages.h"
+#include "port_texref.h"
 
 extern uint32_t* g_arena_scene_offsets[20]; /* model.c */
 extern uint32_t* g_stage_scene_offsets[30]; /* model.c */
@@ -461,6 +462,9 @@ int port_props_check_asset(const char* mod_canon, const char* mod_dir, PortDataE
         ok = 0;
     } else {
         ok = port_props_asset_info(b, size, &info, sub, sizeof(sub));
+        if (ok && a.kind == ASSET_FILE) {
+            ok = port_texref_check(b, size, NULL, sub, sizeof(sub)); /* its texture references, if any (port_texref.h) */
+        }
         free(b);
     }
     if (r > 0 && strlen(e->text) < sizeof(g_info_cache[0].text)) {
@@ -718,6 +722,14 @@ static int build_group(const PortPropsPlan* p, const Place* pl, const Group* g, 
         if (as[k].bytes == NULL) {
             snprintf(why, why_size, "cannot read %s", p->assets[g->assets[k]].text);
             goto done;
+        }
+        if (p->assets[g->assets[k]].kind == ASSET_FILE) { /* a file of the mod: its texture references take the disc's pixels now */
+            char sub[300];
+
+            if (port_texref_fill(as[k].bytes, as[k].size, p->assets[g->assets[k]].text, sub, sizeof(sub)) < 0) {
+                snprintf(why, why_size, "%s: %s", p->assets[g->assets[k]].text, sub);
+                goto done;
+            }
         }
     }
     for (i = 0; i < g->n_props; i++) {

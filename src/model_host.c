@@ -55,6 +55,7 @@
 #include "dat_types_gen.h"
 #include "port_debug.h"
 #include "port_props_build.h"
+#include "port_texref.h"
 
 /* The calls that leave the game's loader redirected (declarations come from the headers model.c includes). */
 #define HSD_ArchiveParse port_HSD_ArchiveParse
@@ -184,6 +185,15 @@ s32 port_HSD_ArchiveParse(HSD_Archive* archive, u8* src, size_t file_size)
         return -1;
     }
     archives_collect(archive, src, size);   /* whatever lived in this memory is gone */
+    {
+        /* a mod's texture references take the disc's pixels before the conversion (port_texref.h); the mod's scan checked them */
+        char what[48], why[300];
+
+        snprintf(what, sizeof(what), "scene archive of %u bytes", (unsigned)size);
+        if (port_texref_fill((uint8_t*)src, size, what, why, sizeof(why)) < 0) {
+            printf("[texref] %s: %s (the slots keep the archive's own pixels)\n", what, why);
+        }
+    }
 
     ctx = dat_open(src, size, 0);
     if (ctx == NULL) {
