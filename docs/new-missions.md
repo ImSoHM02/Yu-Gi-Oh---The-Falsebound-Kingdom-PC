@@ -151,7 +151,7 @@ What fixes a story's length, and what each place needs:
 | hub picture | `Texture/SYSTEM.MRG` record 2 (worldmap), one picture for every story | the map behind the hub | unchanged (a record mod replaces it for every story) | the same |
 | enemy levels of a later playthrough | `mission_setup_enemy`: +30 per set bit 0..2 of `story_clear` | | unchanged: a new mission gets them (verified, below) | unchanged |
 | won-mission fanfare | `map_script_step` opcode 39: nine (story, mission) pairs play no fanfare | | new missions are not in the list: they play it | the same |
-| the save | `GameData.mission` (u8, `0x25E`), `story`, `story_clear` | a story position | no layout change (save version 2 stays); the keys of the story's new missions in the header block's unused bytes; a save whose mission changed is clamped at load (below) | no change needed |
+| the save | `GameData.mission` (u8, `0x25E`), `story`, `story_clear` | a story position | no layout change (save version 2 stayed; version 3 since the larger monster list, `monster-limit.md`); the keys of the story's new missions in the header block's unused bytes; a save whose mission changed is clamped at load (below) | no change needed |
 | memory card icons, endings | `icon/card_{y,s,j}.bin` by story; ending events 8010/0, /10, /20 by story (hub mode 9) | per story, not per mission | unchanged | unchanged |
 | the event scripts | 51 ids, no free room (handbook 3.4) | cut-scenes a new mission can start | a mod's `events.bin` in the `FKEV` format adds scripts with new ids ([mods.md](mods.md) stage 2) | the toolkit's code patch (tables moved into the text region's freed end) |
 | PC: mission select (Cheats tab), `--start-mission` | `port_mission_select.c` | the counts, the script names, the list | count-driven; the list names a new mission `y23 (mod): <its first victory condition>`; `--start-mission y23` is accepted only while the mod is installed | |
@@ -244,7 +244,7 @@ Everything that has one entry per story, or tests the three stories by number:
 | cleared stories | `GameData.story_clear` (u8: Yugi 1, Seto 2, Joey 4); `mission_setup_enemy` and `game_next_hero_setup` add 30 levels per set bit 0..2 (`STORY_COUNT` loops); opcode 63 tests "any bit" | a fourth bit (free) and the loops over 4; whether a new story counts for +30 is a design choice |
 | missions | `mission_defs[3]`, `mission_counts[3]` | a fourth array and count (PC: one more part of `port_missions`) |
 | start units | `start_units[3][10]` (`UnitSetup`, `0x8015B000`); start unit 0 is the hero | a fourth row |
-| marshal records | `GameData.player.marshals[3][10]` (8 bytes each, in the saved payload) | a fourth row: **a PC save version bump** (3), converting version 2 files the way stage 3 converted version 1 |
+| marshal records | `GameData.player.marshals[3][10]` (8 bytes each, in the saved payload) | a fourth row: **a PC save version bump** (the next after version 3), converting older files the way the monster limit converts version 2 (`monster-limit.md` 6.4) |
 | hero select | `title_update` / `title_draw_hud` (`title.c`, state 14): two or three entries (`(story_clear & 3) == 3`), the three hero models (monster ids 0xB8..0xBA, title models), the pick animation, `sel[2]` wrap | a fourth entry, its model and the rule that offers it |
 | LOAD GAME | state 8: STORY / CHALLENGE only with bit 4 (Joey's story cleared); state 19: a finished story opens the hero select | where challenge mode unlocks |
 | script letters | `hub.c`, `map.c`: `y`, `s`, `j` | a fourth letter (PC: the generated copies) |
