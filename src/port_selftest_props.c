@@ -433,6 +433,73 @@ static void test_mods(void)
     port_mods_scan_free(scan);
 }
 
+/* The limits per place (props, monsters) and the budget (the scene buffer, here made small). */
+static void test_limits(void)
+{
+    static char text[200000];
+    char path[700];
+    PortModScan* scan;
+    PortModIndex* idx;
+    int i, n, left = 0, mons = 0;
+
+    n = snprintf(text, sizeof(text), "[props.arena.6]\n");
+    for (i = 0; i < PORT_PROPS_PER_PLACE + 8; i++) {
+        n += snprintf(text + n, sizeof(text) - (size_t)n, "prop.%d.asset = \"battle:6:0\"\nprop.%d.pos = [%d, 0, 0]\n", i, i, i);
+    }
+    put_text("l/many/data/props.toml", text);
+    n = snprintf(text, sizeof(text), "[props.arena.7]\n");
+    for (i = 0; i < PORT_PROPS_MONSTERS_PER_PLACE + 2; i++) {
+        n += snprintf(text + n, sizeof(text) - (size_t)n, "prop.%d.asset = \"monster:30\"\nprop.%d.pos = [%d, 0, 0]\n", i, i, 20 * i);
+    }
+    put_text("l/mons/data/props.toml", text);
+    put_text("l/budget/data/props.toml", "[props.arena.6]\nprop.0.asset = \"battle:6:0\"\nprop.1.asset = \"battle:6:2\"\nprop.1.group = 1\n");
+    snprintf(path, sizeof(path), "%s/l", g_tmp);
+    scan = port_mods_scan(path);
+
+    idx = port_mods_resolve(scan, "many|mons", "budget", 1);
+    {
+        int pos = port_mods_index_position(idx, "many"), k, level;
+        char line[700];
+
+        for (k = 0; pos >= 0 && k < port_mods_index_note_count(idx, pos); k++) {
+            if (port_mods_index_note(idx, pos, k, &level, line, sizeof(line)) && strstr(line, "props, the limit") != NULL) {
+                left++;
+            }
+        }
+        pos = port_mods_index_position(idx, "mons");
+        for (k = 0; pos >= 0 && k < port_mods_index_note_count(idx, pos); k++) {
+            if (port_mods_index_note(idx, pos, k, &level, line, sizeof(line)) && strstr(line, "monster props, the limit") != NULL) {
+                mons++;
+            }
+        }
+    }
+    check(left == 8, "limits: past 512 props on a place, each extra prop is left out with a line (8 of 520)");
+    check(mons == 2, "limits: past 16 monster props on a place, each extra monster is left out with a line (2 of 18)");
+    port_mods_index_free(idx);
+
+    {
+        const uint32_t* t = port_props_disc_offsets(1, 6);
+
+        port_props_test_budget(t[20] + 0x10000); /* room for the disc's pieces and a small group, not for the castle */
+        idx = port_mods_resolve(scan, "budget", "many|mons", 1);
+        check(note_has(idx, "budget", "pass the scene buffer"), "budget: a group past the scene buffer is left out with a line, the small one is placed");
+        port_mods_install(idx);
+        {
+            const ArenaDef* ad = arena_def_get(6);
+            int k, g = 0;
+
+            for (k = 0; k < 20; k++) {
+                g += ad->place[k].model_id >= PORT_PROPS_MODEL_ID_FIRST;
+            }
+            check(g == 1 && port_mods_virtual_length("Model/BATTLE06.MRG", 0) <= (int32_t)(t[20] + 0x10000),
+                  "budget: the place's archive stays within the budget (one group placed)");
+        }
+        port_mods_install(NULL);
+        port_props_test_budget(0);
+    }
+    port_mods_scan_free(scan);
+}
+
 /* The free placements of every retail place, as port/docs/props.md lists them. */
 static void test_free_placements(void)
 {
@@ -487,6 +554,7 @@ int port_selftest_props(void)
     test_format();
     test_free_placements();
     test_mods();
+    test_limits();
 
     port_mods_install(NULL);
     port_fs_remove_tree(g_tmp);

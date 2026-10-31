@@ -130,6 +130,9 @@ void port_props_dump(FILE* f);
 /* For the self test: the live plan's group with this model id (props, shared assets, archive bytes); 0 when none. */
 int port_props_group_stats(int model_id, int* props, int* assets, uint32_t* bytes);
 
+/* For the self test: a smaller budget than the scene buffer (0 = the buffer's size again). */
+void port_props_test_budget(uint32_t bytes);
+
 /* The scene buffer (model.c's model_load_scene reads the place's archive into it). */
 uint8_t* port_scene_buffer(void);
 

@@ -988,6 +988,13 @@ void port_props_place_at(const PortPropsPlan* p, int i, int* battle, int* id)
 
 /* ---- the layout of a place ---------------------------------------------------------------------------------------------------- */
 
+static uint32_t g_budget = PORT_SCENE_BUFFER_SIZE; /* the place's archive must fit the scene buffer */
+
+void port_props_test_budget(uint32_t bytes)
+{
+    g_budget = bytes != 0 ? bytes : PORT_SCENE_BUFFER_SIZE;
+}
+
 static int g_next_model_id = PORT_PROPS_MODEL_ID_FIRST;
 
 static int next_model_id(void)
@@ -1089,9 +1096,9 @@ int port_props_layout(PortPropsPlan* p, int i, int like, const PortPropsPiece ba
             uint64_t old = taken[at] < 0 ? (base[at].size + 31u) & ~31u : 0;
             uint64_t add = (g->size + 31u) & ~31u;
 
-            if (total - old + add > PORT_SCENE_BUFFER_SIZE) {
+            if (total - old + add > g_budget) {
                 notef(note, user, g->mod_pos, 2, "%s.group.%d: the place's scenery would pass the scene buffer (%u of %u bytes); the group is left out",
-                      pn, g->index, (unsigned)(total - old + add), (unsigned)PORT_SCENE_BUFFER_SIZE);
+                      pn, g->index, (unsigned)(total - old + add), (unsigned)g_budget);
                 continue;
             }
             total = total - old + add;
