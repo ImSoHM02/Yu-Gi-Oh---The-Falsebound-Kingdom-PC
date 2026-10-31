@@ -1,10 +1,78 @@
 # Linux build (2026-10-30, release checklist R14)
 
 The PC port builds and links on Linux x64 (Ubuntu 26.04 in WSL2, clang 20.1.8, the same Aurora pin as Windows). The parts that
-need no window run and agree with the Windows build byte for byte. **The game itself has not run on Linux yet:** Aurora needs a
-window surface (X11 or Wayland), the build machine had no virtual display server and no X11/Wayland development headers, and
-installing them needs `sudo` (see "What is missing"). WSLg would show a real window on the Windows desktop, which test runs must
-never do, so the game was only started with no display at all, where Aurora stops at once.
+need no window run and agree with the Windows build byte for byte. **Since 2026-10-31 the game runs on Linux** under a private
+X server (Xvfb) on Mesa's lavapipe (Vulkan on the CPU): the self test passes (1,868 / 0, every check Windows has apart from 27
+Windows-only ones), and a scripted run goes from the opening movie through the title, NEW GAME, the first story dialogue, Team
+Make Up and the map of mission 1 into the first battle and back to the map, with the decompiled effect modules (see "Running the
+game"). A real Linux desktop, a real GPU and audible sound are not tried yet.
+
+## Running the game (2026-10-31, lane LINUXRUN)
+
+Packages installed in the owner's WSL (Ubuntu 26.04, `apt-get install -y` as root, owner's permission of 2026-10-31):
+`xvfb` 21.1.22, `libx11-dev` 1.8.13, `libxext-dev` 1.3.4, `libxrandr-dev` 1.5.4, `libxcursor-dev` 1.2.3, `libxfixes-dev` 6.0.0,
+`libxi-dev` 1.8.2, `libxss-dev` 1.2.3, `libxtst-dev` 1.2.5, `libxkbcommon-dev` 1.13.1, `libwayland-dev` 1.24.0, `wayland-protocols`
+1.47, `libdecor-0-dev` 0.2.5, `libegl-dev`/`libgl-dev` 1.7.0, `libdrm-dev` 2.4.131, `libgbm-dev` and `mesa-vulkan-drivers` 26.0.8,
+`libasound2-dev` 1.2.15.3, `libpulse-dev` 17.0, `libpipewire-0.3-dev` 1.6.2, `libudev-dev` 259.9, `libdbus-1-dev` 1.16.2 (apt added
+their dependencies, among them `zlib1g-dev`, `libglib2.0-dev` and `libxcb1-dev`). Configure without `-DSDL_UNIX_CONSOLE_BUILD`
+(137 s from scratch), build `yugioh_fk` (130 s, `-j 4`).
+
+The run command (scripts in the lane's scratch folder `xrun.sh`, `xboot.sh`):
+
+```
+env -u WAYLAND_DISPLAY -u DISPLAY xvfb-run -a -n 99 -s "-screen 0 1280x960x24" \
+  env SDL_VIDEODRIVER=x11 PORT_ALLOW_CPU_ADAPTER=1 PORT_CACHE_DIR=<scratch>/cache PORT_CRASH_DIR=<scratch>/crash \
+  ./yugioh_fk --selftest --mute --windowed --card-dir <scratch>/card --settings <scratch>/yugioh_fk.ini --mods-dir <scratch>/mods \
+  --disc <image>
+```
+
+The wrapper checks inside the session that `DISPLAY` is Xvfb's (`:99`), never WSLg's `:0`, and puts the kill timeout inside the
+session so that `xvfb-run` still stops its server. The disc was read in place from `/mnt/f` (fast enough: the self test takes 12 s).
+
+| Check | Linux (lavapipe) | Windows (same commit, `<scratch>/review6`) |
+|---|---|---|
+| `--selftest` | **1,868 PASS / 0 FAIL**, 12 s | 1,895 PASS / 0 FAIL, 37 s |
+| Boot run (`--autoplay`, opening movie to the first battle and back, unpaced) | 13,959 game frames in 350 s, no error | (story runs, `playability.md`) |
+| The same, paced | 14,109 frames in 486 s; 30 presents per second at the default settings; game frames median 33.3 ms, 90th percentile 38.5 ms; in the battle the presents cost 34 ms on the CPU device and the rate drops to 28-29 | |
+| Device | Vulkan, `llvmpipe (LLVM 21.1.8, 256 bits) (CPU)`, surface RGBA8Unorm, Mailbox | |
+| Sound | SDL has only ALSA (below); WSL has no ALSA card: `[audio] cannot open the playback device ... (running silent)`, the game goes on | |
+| Effects | the decompiled modules run (a monster's special attack is drawn in the battle frames) | |
+
+The 27 Windows-only checks: the crash reporter's self test (22: the Windows reporter, the Error Reporting dialog), file names
+that differ only in case (3: case-insensitive on Windows, the card check's "save name in other case") and a file held open by
+another program (2: Windows file locking). Every other PASS line is the same on both.
+
+Frames (the flight recorder's, 640 x 480, `half`): `<scratch>/review/files/linuxrun/` (game content, not for the repository):
+`01_opening_movie`, `01b_title`, `02_hub_first_dialogue`, `03_team_make_up`, `04_map_intro`, `05_map_free_cursor`,
+`06_map_orders_given`, `07_battle_start`, `08`-`10_battle_later_a`-`c`, `11_map_after_battle`. They are taken with the autoplay
+command `FLIGHT` (`input.md`) and `--set dev.flight_enabled=true --set dev.flight_seconds=1 --set dev.screenshot_dir=<scratch>/shots`.
+
+Problems found and fixed (each its own commit; Windows self test unchanged at 1,895 / 0):
+
+* **No device under Xvfb.** Aurora skips CPU adapters, so Vulkan refused lavapipe and Aurora went on to OpenGL ES on llvmpipe, which
+  crashed in Mesa (`libgallium` SIGSEGV in Dawn's `PipelineGL::InitializeBase`, the first pipeline). `PORT_ALLOW_CPU_ADAPTER=1`
+  (test hook, `port_display.c`) sets `AuroraConfig.allowCpuAdapter`. Off by default: a machine with a real GPU never needs it.
+* **The effect modules ran as stubs.** The modules' work areas must be below 4 GB (`effect_host.c`); only Windows had an allocator for
+  that. Linux now maps them with `mmap` at the same fixed addresses (`MAP_FIXED_NOREPLACE`).
+* **The cheats' battle hooks were missing.** `port/CMakeLists.txt` compiled the decomp's `battle.c` next to the generated copy; both
+  defined the same 176 symbols in one library and the linker took the first member it met: the generated one with MSVC, the decomp's
+  with GNU ld. Only the generated copy is compiled now.
+* **No battle or event cue sound.** `snd_play_in_group` passes `0x9000 | index` to `sd_play_a`, which the C header declares with an
+  `int` and `sd_group.cpp` defines with a `u8` (as the console code does; the callee keeps the low byte). The Windows x64 ABI leaves
+  the narrowing to the callee, as the console does; under System V clang's callee assumes the caller narrowed, so on Linux it read
+  slot 0x9000 + index and played nothing. The generated `sound_if.c` passes the low byte (`gen_pc_sources.py`). A scan of the decomp
+  for other functions defined with a narrow parameter and declared wider found only views already limited to the console build
+  (`event.c`'s `asset_load`, `battle.c`'s `cam_fx_start`) and `sd_script_run_ok`, whose only caller passes a value that fits.
+
+Problems left:
+
+* **SDL's PulseAudio, PipeWire and Wayland are off.** `AuroraPin.cmake` sets `CMAKE_DISABLE_FIND_PACKAGE_PkgConfig` so that Aurora
+  does not pick up libraries of the build machine; SDL, built from source on Linux, then finds none of the libraries it looks up with
+  pkg-config: its drivers are `x11` (video) and `alsa` (audio) only. On a desktop with only PulseAudio or PipeWire and no ALSA
+  bridge the game would be silent, and on Wayland it needs XWayland. Turning pkg-config back on for Linux would also let Aurora
+  take the system's zlib, libpng, FreeType, SQLite and zstd: an owner decision (it touches R8, the pinned downloads).
+* configure now warns that `zlib` did not come from the pinned download: the system's `zlib1g-dev` (pulled in by the packages
+  above) is found by `find_package(ZLIB)`, which the pin leaves open on purpose (libpng finds the fetched zlib-ng through it).
 
 ## What was run (2026-10-30, WSL2 on the owner's PC, 6 cores, 8 GB)
 
@@ -15,7 +83,7 @@ never do, so the game was only started with no display at all, where Aurora stop
 | `archive_test --all --scan-models --no-stock --check-extents --tpl` (every model archive and TPL through the descriptor loader) | 197 lines, identical to Windows apart from paths, one pointer value and the timing; same host-layout digest `0xD7E887DFDBBAEE30` | reference |
 | `--dump-data` (every table, the text bank and the event scripts decoded from the disc's `main.dol`, written as mod files) | 33 files, SHA-1 identical to Windows | reference |
 | `--verify-disc` (SHA-1 of the whole image through nod) | DIFFERS, `4668698...`, 60 s | DIFFERS, `4668698...`, 67 s (the owner's image, `disc.md`) |
-| `--selftest` | does not start: Aurora finds no surface (below) | **1,760 PASS / 0 FAIL** (`<scratch>/review6`) |
+| `--selftest` | did not start then: Aurora found no surface (below; runs since 2026-10-31, above) | **1,760 PASS / 0 FAIL** (`<scratch>/review6`) |
 | Struct layouts: every header of `include/game`, `include/sysdolphin/baselib`, `include/sound` compiled alone with clang's record layout dump, SysV against MSVC bit-field rules (`-mms-bitfields`) | 450 records, the same under both rules (only glibc's `FILE` differs); the only `long` fields (8 bytes here, 4 on Windows) are the SDK's AXFX and AX aux structs, run-time only and unused by the port (silent reverb stand-in, the aux callback is never called) | (MSVC rules) |
 | Crash report on `abort()` | written to stderr and `PORT_CRASH_DIR` (Aurora's fatal "Error creating window") | (Windows reporter unchanged) |
 
@@ -83,18 +151,19 @@ no equivalent), and the self test of the reporter (`port_selftest_crash.c` check
 ## Disabled or different on Linux
 
 * The screenshot (`--shot`, F12, autoplay's screenshots, the frame generation shots, the Developer tab's button): `port_screenshot_png`
-  is a PrintWindow capture of the window, Windows only; elsewhere it writes nothing and reports failure. The flight recorder's own frames (read back from the GPU) are portable.
+  is a PrintWindow capture of the window, Windows only; elsewhere it writes nothing and reports failure. The flight recorder's own frames (read back from the GPU) are portable;
+  the autoplay command `FLIGHT` saves them from a script (2026-10-31).
 * `win_console.c` (attaching to the parent's console) does nothing; stdout and stderr are the terminal's.
 * The release folder (`package.py`) and the third-party notices are written for the Windows package (DLL names, `dxcompiler.dll`).
 * The pinned downloads (R8): `AuroraPin.cmake` pins the Windows packages only. On Linux Aurora downloads Dawn's and nod's Linux
   packages without a hash and builds SDL3 from source, and configure warns that `sdl3_prebuilt` is not pinned. A Linux release would
   need those hashes too. The pinned Aurora itself is the same everywhere: CMake downloads and extracts it and applies the patches in
   `port/cmake/aurora-patches/` with `git apply` (`link-bringup.md` "Aurora pin"), so git must be on the PATH, as it is for a clone
-  (2026-10-30; not run on Linux yet, the patch step uses only CMake commands and git).
+  (2026-10-30; ran on Linux 2026-10-31: a fresh configure applied patches 0001 to 0003).
 
-## What is missing to run the game
+## What was missing to run the game (installed 2026-10-31, "Running the game")
 
-On the build machine (needs `sudo`, which this run did not have):
+On the build machine (needs `sudo`):
 
 * to make SDL able to open a window: `libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev
   libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libgl-dev libdrm-dev libgbm-dev`, sound:
@@ -110,8 +179,10 @@ Aurora change, not a port one.
 
 ## Not verified
 
-* The game on Linux: boot, the title, the self test, sound, input, a real desktop (X11 or Wayland), a real GPU.
-* The SIGSEGV path of the crash reporter (only `abort()` happened); the alternate stack on a stack overflow.
+* The game on a real Linux desktop (X11 or Wayland), on a real GPU (only lavapipe), with audible sound (WSL has no ALSA card and SDL
+  has no PulseAudio or PipeWire, above), with a real keyboard, mouse or pad (only scripted input), fullscreen and frame rates above 30.
+* The alternate stack on a stack overflow. (The SIGSEGV path ran on 2026-10-31: Mesa's crash on a worker thread gave a full report
+  with the faulting address, "reading", and the stack with Dawn's symbol names.)
 * GCC as the compiler (only clang was used; the decomp relies on clang's acceptance of a few CodeWarrior forms).
 * Behaviour that depends on `long` being 64 bits on Linux (32 on Windows) outside struct layouts (checked above): the decomp uses
   `s32`/`u32` (`int`); the port's `long` locals are `strtol`/`ftell` results. Nothing found, nothing run.

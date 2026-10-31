@@ -428,6 +428,9 @@ void test_battle_banks()
         }
         if (port_ax_running_voices() > before) {
             started++;
+        } else {
+            printf("[selftest] battle bank 0x%X (group %d): sound 0 started no voice (%u running before, %u after)\n", banks[g - 1], g,
+                   (unsigned)before, (unsigned)port_ax_running_voices());
         }
         /* Wait for the sound to end plus a short gap, so that each can be told apart in a dump. */
         for (int i = 0; i < 1000 && port_ax_running_voices() > before; i++) {

@@ -229,6 +229,16 @@ void port_display_configure_aurora(AuroraConfig* config)
             config->desiredBackend = (AuroraBackend)atoi(raw);
         }
     }
+    {
+        /* test hook: PORT_ALLOW_CPU_ADAPTER=1 lets Aurora take a CPU device (Mesa's lavapipe for Vulkan, WARP for D3D12), which it
+         * otherwise skips. Headless Linux runs under Xvfb have no other device; without it Aurora goes on to OpenGL ES on llvmpipe,
+         * which crashes in Mesa while building the first pipeline (linux.md, 2026-10-31). */
+        const char* cpu = getenv("PORT_ALLOW_CPU_ADAPTER");
+
+        if (cpu != NULL && cpu[0] == '1') {
+            config->allowCpuAdapter = true;
+        }
+    }
     g_d.applied_width = g_d.width;
     g_d.applied_height = g_d.height;
     g_d.applied_fullscreen = g_d.fullscreen;

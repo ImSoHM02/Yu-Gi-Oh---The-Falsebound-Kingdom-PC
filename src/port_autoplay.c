@@ -15,6 +15,8 @@
  *                                                CHEAT <op>    a cheat action as --menu-script's cheat=<op> (cheats.md: on, gold_set:N, monsters:all:99, ...)
  *                                                FF <0|1|auto>  forces hold-to-fast-forward down / up, or back to the real key (fast-forward.md)
  *                                                TERRAIN       prints the map's 90 x 90 terrain id grid as "@T <hex>" (map scene only)
+ *                                                FLIGHT        saves the flight recorder's frames (flight-recorder.md; needs dev.flight_enabled),
+ *                                                              the capture that also works where SHOT does not (Linux, linux.md)
  *                                                QUIT          the game leaves its loop after this frame
  *                                                and then exactly one line that ends the frame:
  *                                                PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
@@ -59,6 +61,7 @@
 
 #include "port_cheats.h"
 #include "port_fastfwd.h"
+#include "port_flight.h"
 #include "port_input.h"
 #include "port_menu.h"
 #include "port_mouse.h"
@@ -723,6 +726,8 @@ void port_autoplay_frame(int game_frame)
                 path[--n] = '\0';
             }
             printf("[autoplay] screenshot %s: %s\n", path, port_screenshot_png(path) ? "ok" : "failed");
+        } else if (_strnicmp(s, "FLIGHT", 6) == 0) {
+            printf("[autoplay] flight recorder save: %s\n", port_flight_save_now() ? "started" : "refused (off, unavailable or busy)");
         } else if (_strnicmp(s, "LOG ", 4) == 0) {
             printf("[autoplay] %s", s + 4);
             if (strchr(s, '\n') == NULL) {
