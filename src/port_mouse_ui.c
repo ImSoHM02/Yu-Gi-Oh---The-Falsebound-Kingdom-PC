@@ -345,7 +345,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
 
             row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (card_menu.h) */
             if (row != m->grid_top) {
-                m->grid_top = (u8)row;
+                m->grid_top = (u16)row; /* u16 on the PC: thousands of rows with many new monsters */
                 cursor_sound();
             }
             wheel = 0; /* taken */
@@ -423,7 +423,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
 
             row = row < 0 ? 0 : (row > CARD_GRID_LAST ? CARD_GRID_LAST : row); /* the grid's last first row (card_menu.h) */
             if (row != m->grid_top) {
-                m->grid_top = (u8)row;
+                m->grid_top = (u16)row; /* u16 on the PC: thousands of rows with many new monsters */
                 cursor_sound();
             }
         }
@@ -441,7 +441,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
                 f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
                 scroll = (int)(f * (float)CARD_GRID_LAST + 0.5f);
                 if (scroll != m->grid_top) {
-                    m->grid_top = (u8)scroll;
+                    m->grid_top = (u16)scroll;
                 }
             }
             r->suppress = 1;

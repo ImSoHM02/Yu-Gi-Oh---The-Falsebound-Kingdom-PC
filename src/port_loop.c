@@ -61,6 +61,7 @@
 #include "port_framegen.h"
 #include "port_input.h"
 #include "port_menu.h"
+#include "port_cardjump.h"
 #include "port_mouse.h"
 #include "port_mouse_game.h"
 #include "port_mission_select.h"
@@ -449,6 +450,7 @@ int port_loop_pump_events(void)
         port_flight_handle_event(event);  /* the flight recorder's save key */
         port_ff_handle_event(event);      /* the fast-forward key (port_fastfwd.c) */
         port_mouse_handle_event(event);   /* the pointer leaving the window */
+        port_cardjump_handle_event(event); /* the card menu's jump keys (port_cardjump.c) */
         switch (event->type) {
         case AURORA_EXIT:
             g_window_closed = 1;
@@ -660,7 +662,9 @@ int port_run_game(const PortRunOptions* opt)
             } else if (cam_select(0)) {
                 port_mouse_game_hover(game_frame); /* menus that follow the pointer: the item under it is selected before the scene reads it */
                 port_debug_menu_tick(game_frame);  /* the original debug menu (scene -1): Developer tab requests, START leaves it */
+                port_cardjump_before_update(game_frame); /* the card menu's jump keys, on the game's own grid state */
                 scene_update(); /* scene update */
+                port_cardjump_after_update(); /* ... and Z with the main stick, after the game used the same pad */
                 gx_sync(game_frame, "scene update");
             }
             frame_begin();

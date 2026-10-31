@@ -413,6 +413,12 @@ void draw_controls_tab()
     setting_bool("mouse.battle_camera");
     setting_enum("mouse.cursor");
 
+    section("Card menu jumps");
+    setting_bool("input.card_jumps");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("In the monster grid of Team Make Up and the challenge: Page Up / Page Down a screen, Home / End the first and last entry, typing a number goes to the first entry that reaches it in the active sort (Enter or a 1.5 s pause confirms, Esc cancels); Z with the main stick pages ten times as far (up, down) or goes to the first or last entry (left, right). A key bound to a game input keeps its job.");
+    ImGui::PopTextWrapPos();
+
     section("Bindings");
     ImGui::TextDisabled("Keyboard and gamepad bind separately. The game reads port 1 only.");
     {

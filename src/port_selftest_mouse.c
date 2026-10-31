@@ -1579,6 +1579,12 @@ static void test_stage3_screens(void)
         m->grid_top = 3;
         port_mouse_ui_resolve(&v, &r);
         check(m->grid_top == 5, "card menu, grid: the wheel scrolls the list over the header too");
+        m->list_count = 9986; /* a grid of thousands of rows (new monsters): the wheel and the scroll bar keep the 16-bit first row */
+        m->grid_top = 300;
+        port_mouse_inject_wheel(-2.0f);
+        port_mouse_ui_resolve(&v, &r);
+        check(m->grid_top == 302, "card menu, grid of 9,986: the wheel scrolls from first row 300 to 302 (no 8-bit wrap)");
+        m->list_count = ROSTER_COUNT;
         m->mode[0] = 3;
         port_mouse_ui_test_card_rect(9, 0, &x, &y, &w, &h);
         v = ui_view(x + 12.0f, y + 12.0f, 1);

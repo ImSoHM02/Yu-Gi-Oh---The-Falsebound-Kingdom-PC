@@ -41,6 +41,8 @@
 #include "port_paths.h"
 #include "port_settings.h"
 #include "port_shadermsg.h"
+#include "port_cardjump.h"
+#include "port_mouse.h"
 
 extern "C" void AuroraGetRenderSize(uint32_t* width, uint32_t* height); /* dolphin/gx/GXAurora.h: the content framebuffer */
 
@@ -829,6 +831,11 @@ void draw_help_tab()
     }
     ImGui::BulletText("%s: show or hide this menu (rebind it in Controls)", key);
     ImGui::BulletText("Alt+Enter or F11: fullscreen");
+    if (port_settings_get_int("input.card_jumps")) {
+        ImGui::BulletText("Monster grid (Team Make Up, challenge): Page Up / Page Down a screen, Home / End the first and last entry, type a "
+                          "number to go to it (Enter or a short pause confirms, Esc cancels); gamepad: Z with the main stick pages ten "
+                          "times as far (up, down) or goes to the first or last entry (left, right)");
+    }
     if (port_developer_mode()) {
         ImGui::BulletText("%s: save the flight recorder's last seconds of frames to a folder (Developer tab; off by default, it keeps frames in memory)",
                           port_settings_get_string("dev.flight_key"));
@@ -1052,6 +1059,81 @@ void draw_shader_message()
     if (frac > 0.0f) {
         dl->AddRectFilled(b0, ImVec2(b0.x + (b1.x - b0.x) * (frac < 1.0f ? frac : 1.0f), b1.y), ImGui::GetColorU32(bar_col),
                           bar_h * 0.5f);
+    }
+}
+
+/* 9986 -> "9,986" */
+void group_digits(int v, char* out, size_t size)
+{
+    char raw[16];
+    std::string s;
+
+    snprintf(raw, sizeof(raw), "%d", v);
+    const int n = (int)strlen(raw);
+    for (int i = 0; i < n; i++) {
+        if (i > 0 && raw[i - 1] != '-' && (n - i) % 3 == 0) {
+            s += ',';
+        }
+        s += raw[i];
+    }
+    snprintf(out, size, "%s", s.c_str());
+}
+
+/* The card menu jumps (port_cardjump.c): the number prompt over the middle of the monster grid, and for a grid longer than the retail
+ * one the entry under the cursor and the list's length under the game's scroll bar. Placed in the card menu's 4:3 picture (always in
+ * the middle of the window, mouse.md) and sized with it. */
+void draw_cardjump()
+{
+    PortCardJumpOverlay o;
+    float ww = 0.0f, wh = 0.0f;
+
+    port_cardjump_overlay(&o);
+    if ((!o.prompt && !o.indicator) || dev_hide_menu_for_shot()) {
+        return;
+    }
+    port_mouse_window_size(&ww, &wh);
+    if (ww <= 0.0f || wh <= 0.0f) {
+        return;
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float kx = io.DisplaySize.x / ww, ky = io.DisplaySize.y / wh;
+    const int aspect = (int)port_display_aspect();
+    /* a point of the game's 640 x 480 screen (y down) in ImGui's pixels */
+    auto px = [&](float sx, float sy) {
+        float wx = 0.0f, wy = 0.0f;
+
+        port_mouse_view_to_window(sx - 320.0f, 240.0f - sy, ww, wh, aspect, &wx, &wy);
+        return ImVec2(wx * kx, wy * ky);
+    };
+    const float unit = (px(0.0f, 480.0f).y - px(0.0f, 0.0f).y) / 480.0f; /* pixels per screen unit */
+
+    if (o.prompt) {
+        const float size = 24.0f * unit;
+        const ImVec2 ts = font->CalcTextSizeA(size, 1.0e30f, 0.0f, o.text);
+        const ImVec2 c = px(156.0f, 280.0f); /* the grid's middle (cells x 29..283, y 120..440) */
+        const ImVec2 p0(c.x - ts.x * 0.5f - 14.0f * unit, c.y - ts.y * 0.5f - 9.0f * unit);
+        const ImVec2 p1(c.x + ts.x * 0.5f + 14.0f * unit, c.y + ts.y * 0.5f + 9.0f * unit);
+
+        dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 210), 6.0f * unit);
+        dl->AddRect(p0, p1, ImGui::GetColorU32(g_accent), 6.0f * unit, 0, 2.0f * unit);
+        dl->AddText(font, size, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), IM_COL32(255, 255, 255, 255), o.text);
+    }
+    if (o.indicator) {
+        char a[16], b[16], text[48];
+        const float size = 15.0f * unit;
+
+        group_digits(o.entry, a, sizeof(a));
+        group_digits(o.count, b, sizeof(b));
+        snprintf(text, sizeof(text), "%s / %s", a, b);
+        const ImVec2 ts = font->CalcTextSizeA(size, 1.0e30f, 0.0f, text);
+        const ImVec2 r = px(283.0f, 462.0f); /* under the scroll bar (x 29..283, y 440..460), right-aligned with it */
+        const ImVec2 p0(r.x - ts.x - 10.0f * unit, r.y);
+        const ImVec2 p1(r.x, r.y + ts.y + 2.0f * unit);
+
+        dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 150), 3.0f * unit);
+        dl->AddText(font, size, ImVec2(p0.x + 5.0f * unit, p0.y + 1.0f * unit), IM_COL32(255, 255, 255, 230), text);
     }
 }
 
@@ -1659,6 +1741,7 @@ extern "C" void port_menu_frame_draw(int game_frame)
     dev_draw_overlay();
     draw_ff_indicator();
     draw_shader_message();
+    draw_cardjump();
     draw_toasts();
 }
 

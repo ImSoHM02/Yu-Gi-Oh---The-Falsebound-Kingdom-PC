@@ -101,6 +101,7 @@
 #include "port_paths.h"
 #include "port_pipeline_seed.h"
 #include "port_shadermsg.h"
+#include "port_cardjump.h"
 #include "port_settings.h"
 #include "win_console.h"
 
@@ -341,6 +342,7 @@ int main(int argc, char* argv[])
     /* Settings: defaults, then the file, then PORT_* variables, then the flags below (each overrides the one before). */
     port_display_define_settings();
     port_shadermsg_define_settings();
+    port_cardjump_define_settings();
     port_framegen_define_settings();
     port_card_define_settings();
     port_audio_define_settings();

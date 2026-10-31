@@ -57,6 +57,13 @@
 #include <sysdolphin/baselib/random.h>
 #include <dolphin/vi.h>
 
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
+#include <aurora/aurora.h>
+
+#include "port_cardjump.h"
 #include "port_cheats.h"
 #include "port_fastfwd.h"
 #include "port_input.h"
@@ -325,6 +332,15 @@ static void state_line(char* buf, size_t size, int frame)
             put(&p, end, " grid=%d,%d,%d", (int)c->list_count, cell < CARD_LIST_ROOM ? (int)c->list[cell] : -1, pos);
             if (f != NULL) {
                 put(&p, end, " fmon=%d,%d,%d", (int)f->monster[0], (int)f->monster[1], (int)f->monster[2]);
+            }
+        }
+        {
+            /* the card menu jumps' number prompt (port_cardjump.c): up, and the digits typed (-1 none); only while it is up */
+            int jp = 0, jv = -1;
+
+            port_cardjump_state(&jp, &jv);
+            if (jp) {
+                put(&p, end, " jump=%d,%d", jp, jv);
             }
         }
     }
@@ -713,6 +729,35 @@ void port_autoplay_frame(int game_frame)
             }
         } else if (_strnicmp(s, "WHEEL ", 6) == 0) {
             port_mouse_inject_wheel((float)atof(s + 6));
+        } else if (_strnicmp(s, "KEY ", 4) == 0) {
+            /* KEY <SDL key name>: a press and release of a keyboard key as SDL events (read at the next event pump), for the keys that
+               are not pad inputs (the card menu jumps: PageDown, End, 5, Return, Escape...) */
+            char* name = s + 4;
+            size_t n = strlen(name);
+            SDL_Scancode sc;
+
+            while (n > 0 && (name[n - 1] == '\n' || name[n - 1] == '\r' || name[n - 1] == ' ')) {
+                name[--n] = '\0';
+            }
+            sc = SDL_GetScancodeFromName(name);
+            if (sc == SDL_SCANCODE_UNKNOWN) {
+                printf("[autoplay] KEY: unknown key name '%s'\n", name);
+            } else {
+                int k;
+
+                for (k = 0; k < 2; k++) {
+                    SDL_Event e;
+
+                    SDL_zero(e);
+                    e.type = k == 0 ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+                    e.key.timestamp = SDL_GetTicksNS();
+                    e.key.windowID = SDL_GetWindowID(aurora_get_window());
+                    e.key.scancode = sc;
+                    e.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
+                    e.key.down = k == 0;
+                    SDL_PushEvent(&e);
+                }
+            }
         } else if (_strnicmp(s, "SHOT ", 5) == 0) {
             char* path = s + 5;
             size_t n = strlen(path);
