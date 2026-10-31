@@ -97,6 +97,18 @@ static void put(char** p, char* end, const char* fmt, ...) __attribute__((format
 
 #include <stdarg.h>
 
+/* PORT_AUTOPLAY_PRECISE=1: extra full-precision fields for console comparisons (read once) */
+static int precise_fields(void)
+{
+    static int v = -1;
+
+    if (v < 0) {
+        const char* e = getenv("PORT_AUTOPLAY_PRECISE");
+        v = e != NULL && e[0] == '1';
+    }
+    return v;
+}
+
 static void put(char** p, char* end, const char* fmt, ...)
 {
     va_list ap;
@@ -468,6 +480,11 @@ static void state_line(char* buf, size_t size, int frame)
            are on the screen (view space, y up) */
         put(&p, end, " pscr=%.1f,%.1f cam=%.3f,%.3f,%.1f", m->pointer.screen_x, m->pointer.screen_y, g_map_camera.yaw, g_map_camera.pitch,
             g_map_camera.distance);
+        /* console comparisons (lighting.md "Mission 1 against the console"): the camera focus and the pointer at full precision, only
+           with PORT_AUTOPLAY_PRECISE=1 so that the state line and the glitch bot's traces stay as they are otherwise */
+        if (precise_fields()) {
+            put(&p, end, " camf=%.4f,%.4f ptrp=%.4f,%.4f", g_map_camera.focus[0], g_map_camera.focus[2], m->pointer.pos.x, m->pointer.pos.z);
+        }
         for (side = 0; side < 2; side++) {
             put(&p, end, " us%d=", side);
             for (i = 0; i < 8; i++) {

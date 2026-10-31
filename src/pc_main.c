@@ -23,6 +23,8 @@
  *   --debug-clear        diagnostic: clear the screen to blue instead of black.
  *   --selftest           after game_init, check the DVD loader and the effect stub (port_selftest.c) and exit.
  *   --input-script <s>   scripted pad input, injected below PADRead: "FRAME:INPUTS[/HOLD],..." (see port_input.h).
+ *   --scripted-clamp sdk|aurora  the stick clamp of injected input (scripts, autoplay): the SDK's exact clamp (default) or
+ *                        Aurora's rescaling one (glitch bot tapes recorded before 2026-10-31; input.md "The stick clamp").
  *   --skip-prim-flush    diagnostic: draw no prims at all.
  *   --debug-prims        diagnostic: draw test rectangles through the game's own prim functions (direct and queued).
  *   --debug-models       diagnostic: cycle every model of MONSTER.MRG through model slot 0x10 (port_debug_models.c).
@@ -193,8 +195,8 @@ static const char k_usage[] =
     "  --debug-menu           start in the game's own debug menu\n"
     "  --start-mission <m>    start mission y05, s12, j03 ... from the title (checked once the disc is read)\n"
     "  --selftest             run the self test and exit\n"
-    "  --frames <n>, --seconds <s>, --log-every <n>, --autoplay, --input-script <s>, --settings-script <s>,\n"
-    "  --menu-script <s>, --shot-dir <dir>, --shot <f,...>, --audio-wav <path>, --effects c|stub, --movie-file <path>,\n"
+    "  --frames <n>, --seconds <s>, --log-every <n>, --autoplay, --input-script <s>, --scripted-clamp sdk|aurora,\n"
+    "  --settings-script <s>, --menu-script <s>, --shot-dir <dir>, --shot <f,...>, --audio-wav <path>, --effects c|stub, --movie-file <path>,\n"
     "  --debug-clear, --debug-prims, --debug-models, --skip-prim-flush, --skip-text\n"
     "\n"
     "  --help                 this text;  --version  the program's version\n";
@@ -425,6 +427,14 @@ int main(int argc, char* argv[])
             port_developer_set_mode(1); /* the self test checks the Developer tab too (port_selftest_menu.c, port_selftest_startup.c) */
         } else if (strcmp(argv[i], "--input-script") == 0 && i + 1 < argc) {
             input_script = argv[++i];
+        } else if (strcmp(argv[i], "--scripted-clamp") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+
+            if (strcmp(v, "sdk") != 0 && strcmp(v, "aurora") != 0) {
+                fprintf(stderr, "--scripted-clamp: expected sdk or aurora, got \"%s\"\n", v);
+                return 2;
+            }
+            port_input_set_scripted_clamp(strcmp(v, "sdk") == 0);
         } else if (strcmp(argv[i], "--skip-prim-flush") == 0) {
             opt.skip_prim_flush = 1;
         } else if (strcmp(argv[i], "--debug-prims") == 0) {

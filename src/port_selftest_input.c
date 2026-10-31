@@ -160,6 +160,90 @@ static void test_keyboard(void)
 }
 
 u32 port_PADRead(PADStatus* status); /* port_input.c: HSD's pad read, with START withheld while Alt is held */
+void port_PADClamp_one(PADStatus* status); /* decomp_shims.c: the game's PADClamp of one entry */
+void port_sdk_PADClamp(PADStatus* status); /* sdk_padclamp.c: the decomp's PadClamp.c */
+
+/* The clamp of one entry by a four-entry clamp function, as port_PADClamp_one does it. */
+static PADStatus clamp_by(PADStatus raw, void (*clamp)(PADStatus*))
+{
+    PADStatus s[PAD_CHANMAX];
+    int i;
+
+    memset(s, 0, sizeof(s));
+    for (i = 1; i < PAD_CHANMAX; i++) {
+        s[i].err = PAD_ERR_NO_CONTROLLER;
+    }
+    s[0] = raw;
+    clamp(s);
+    return s[0];
+}
+
+/* One pad read and the game's clamp of port 0 and then port 1 (the same values), as game_pad_adjust_sticks does after
+ * HSD_PadRenewStatus. Returns the raw read too. */
+static PADStatus read_and_clamp(PADStatus* p0, PADStatus* p1)
+{
+    PADStatus st[PAD_CHANMAX];
+
+    port_PADRead(st);
+    st[PAD_CHAN0].button = 0;
+    *p0 = st[PAD_CHAN0];
+    port_PADClamp_one(p0);
+    *p1 = st[PAD_CHAN0];
+    port_PADClamp_one(p1);
+    return st[PAD_CHAN0];
+}
+
+static int same_sticks(const PADStatus* a, const PADStatus* b)
+{
+    return a->stickX == b->stickX && a->stickY == b->stickY && a->substickX == b->substickX && a->substickY == b->substickY;
+}
+
+/* The stick clamp (input.md, "The stick clamp"): injected input gets the SDK's exact clamp, a device Aurora's rescaling one. The
+ * values: CONSOLE34's tape frame, raw 127,83, is 106,69 after HSD's radial clamp to 127, then the console's 48,28 or Aurora's 49,28. */
+static void test_clamp(void)
+{
+    char err[16];
+    PADStatus raw, a, b, want;
+
+    memset(&raw, 0, sizeof(raw));
+    raw.stickX = 106;
+    raw.stickY = 69;
+    raw.substickX = -127;
+    raw.substickY = 83;
+    raw.triggerLeft = 200;
+    a = clamp_by(raw, port_sdk_PADClamp);
+    check(a.stickX == 48 && a.stickY == 28 && a.substickX == -38 && a.substickY == 23 && a.triggerLeft == 150,
+          "the SDK's clamp (decomp PadClamp.c): stick 106,69 is 48,28, C stick -127,83 is -38,23, trigger 200 is 150");
+    b = clamp_by(raw, PADClamp);
+    check(b.stickX == 49 && b.stickY == 28 && b.substickX == -38 && b.substickY == 22 && b.triggerLeft == 150,
+          "Aurora's clamp rescales first: stick 49,28, C stick -38,22, the trigger the same");
+
+    port_input_set_virtual(0, 106, 69, -127, 83, 0, 0);
+    raw = read_and_clamp(&a, &b);
+    check(raw.stickX == 106 && raw.stickY == 69 && raw.substickX == -127 && raw.substickY == 83, "the injected values arrive unchanged");
+    want = clamp_by(raw, port_sdk_PADClamp);
+    check(same_sticks(&a, &want) && a.stickX == 48, "injected input (autoplay, a script, a tape) takes the SDK's clamp on port 0");
+    want = clamp_by(raw, PADClamp);
+    check(same_sticks(&b, &want) && b.stickX == 49, "the note is taken once: the next entry clamped (port 1) gets Aurora's");
+    port_input_set_scripted_clamp(0);
+    read_and_clamp(&a, &b);
+    check(a.stickX == 49 && a.stickY == 28, "--scripted-clamp aurora: injected input takes Aurora's clamp (tapes recorded before 2026-10-31)");
+    port_input_set_scripted_clamp(1);
+
+    aurora_update();
+    key(SDL_SCANCODE_A, true); /* the keyboard's stick left, added to the injected value: a device changed the main stick */
+    raw = read_and_clamp(&a, &b);
+    want = clamp_by(raw, PADClamp);
+    check(raw.stickX != 106 && a.stickX == want.stickX && a.stickY == want.stickY, "a stick pair a device changed takes Aurora's clamp");
+    want = clamp_by(raw, port_sdk_PADClamp);
+    check(a.substickX == want.substickX && a.substickY == want.substickY && a.substickY == 23, "the untouched C stick keeps the SDK's");
+    key(SDL_SCANCODE_A, false);
+    aurora_update();
+
+    port_input_set_script("", err, sizeof(err)); /* removes the virtual status */
+    read_and_clamp(&a, &b);
+    check(port_input_take_sdk_clamp() == 0 && a.stickX == 0 && a.stickY == 0, "without injected input nothing is noted");
+}
 
 static void test_alt_enter(void)
 {
@@ -200,5 +284,6 @@ int port_selftest_input(void)
     test_script();
     test_keyboard();
     test_alt_enter();
+    test_clamp();
     return failures;
 }

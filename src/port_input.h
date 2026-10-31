@@ -47,6 +47,16 @@ int port_input_script_events(void);
  * calls it once per frame after port_input_begin_frame; an all-zero call leaves a neutral status installed. */
 void port_input_set_virtual(unsigned buttons, int lx, int ly, int cx, int cy, int tl, int tr);
 
+/* The stick clamp for injected input (input.md, "The stick clamp"): a stick pair of port 0 that came from the script or autoplay
+ * alone is clamped with the SDK's exact PADClamp, a real device's with Aurora's (which rescales first). port_PADRead notes the
+ * source; port_input_take_sdk_clamp returns the PORT_SDK_CLAMP_* bits of the last read once (0 afterwards and for the other ports)
+ * and is called by port_PADClamp_one for the first entry it clamps after a read. --scripted-clamp aurora sets 0 (old tapes). */
+#define PORT_SDK_CLAMP_MAIN 1
+#define PORT_SDK_CLAMP_C 2
+void port_input_set_scripted_clamp(int sdk);
+int port_input_scripted_clamp(void);
+int port_input_take_sdk_clamp(void);
+
 /* ---- rebinding (the menu's Controls tab) --------------------------------------------------------------------------- */
 
 typedef enum PortInputSlotKind {

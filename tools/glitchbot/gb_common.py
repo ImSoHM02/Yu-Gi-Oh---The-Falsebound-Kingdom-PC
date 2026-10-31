@@ -115,8 +115,23 @@ def trace_row(s):
 # ---- the replay file ---------------------------------------------------------------------------------------------------------
 #
 #   FKREPLAY 1
-#   meta {"args": [...], "card": "<folder or null>", "movie": "none", "note": "..."}
+#   meta {"args": [...], "card": "<folder or null>", "movie": "none", "clamp": "sdk", "note": "..."}
 #   <count> <TAB> <pad> <TAB> <command>|<command>...      one line per run of identical frames (commands only on a run of 1)
+#
+# "clamp" is the stick clamp the game gave the tape's injected sticks (port/docs/input.md, "The stick clamp"): "sdk" (the console's,
+# the game's default since 2026-10-31) for tapes recorded since; a tape without it was recorded with Aurora's rescaling clamp and is
+# replayed with --scripted-clamp aurora, so that it still gives its recording's trace.
+
+CLAMP = 'sdk'
+
+
+def replay_args(meta):
+    """The game arguments of a replay: its own, and --scripted-clamp aurora for a tape recorded before 2026-10-31 (no "clamp")."""
+    a = list(meta.get('args', []))
+    if meta.get('clamp', 'aurora') != 'sdk':
+        a += ['--scripted-clamp', 'aurora']
+    return a
+
 
 def save_replay(path, tape, meta):
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
