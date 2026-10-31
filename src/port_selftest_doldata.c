@@ -181,6 +181,62 @@ static void test_sha1(void)
     free(big);
 }
 
+/* A host UnitSetup back into the console's 0x11 bytes (monster ids are 16-bit on PC: a retail id fits a byte). */
+static void enc_unit(const UnitSetup* u, uint8_t* b)
+{
+    int k, s;
+
+    b[0] = u->marshal_exp;
+    b[1] = u->marshal;
+    for (k = 0; k < ARMY_MONSTERS; k++) {
+        b[2 + 5 * k] = u->monster[k].exp;
+        b[3 + 5 * k] = (uint8_t)u->monster[k].id;
+        for (s = 0; s < 3; s++) {
+            b[4 + 5 * k + s] = u->monster[k].skill[s];
+        }
+    }
+}
+
+/* The decoded missions, start units and debug duels, written back in the console's layout, equal the main.dol's bytes (the decoders copy
+ * field by field into the host layout: port/docs/monster-limit.md 3.3). */
+static void test_unit_tables(void)
+{
+    static const uint32_t addr[3] = { 0x80159118u, 0x80159D4Cu, 0x8015A8F4u };
+    static const int rows[3] = { 22, 21, 10 };
+    const MissionDef* mt = (const MissionDef*)port_doldata_table(PDT_MISSION);
+    const UnitSetup* su = (const UnitSetup*)port_doldata_table(PDT_START_UNIT);
+    const BattleSetup* dd = (const BattleSetup*)port_doldata_table(PDT_DEBUG_DUEL);
+    uint8_t b[0x8E];
+    int s, i, e, first = 0, ok = mt != NULL && su != NULL && dd != NULL;
+
+    for (s = 0; ok && s < 3; s++) {
+        for (i = 0; i < rows[s]; i++) {
+            const MissionDef* m = &mt[first + i];
+
+            b[0] = m->stage;
+            b[1] = m->deploy_max;
+            put16(b + 2, m->allowed);
+            put16(b + 4, m->required);
+            for (e = 0; e < ARMY_SLOTS; e++) {
+                enc_unit(&m->enemy[e], b + 6 + 0x11 * e);
+            }
+            ok &= memcmp(b, port_dol_at(g_dol, g_size, addr[s] + (uint32_t)i * 0x8E, 0x8E), 0x8E) == 0;
+        }
+        first += rows[s];
+    }
+    for (i = 0; ok && i < 30; i++) {
+        enc_unit(&su[i], b);
+        ok &= memcmp(b, port_dol_at(g_dol, g_size, 0x8015B000u + (uint32_t)i * 0x11, 0x11), 0x11) == 0;
+    }
+    for (i = 0; ok && i < 20; i++) {
+        b[0] = dd[i].scene_arg;
+        b[1] = dd[i].variant;
+        enc_unit(&dd[i].foe, b + 2);
+        ok &= memcmp(b, port_dol_at(g_dol, g_size, 0x8015AE80u + (uint32_t)i * 0x13, 0x13), 0x13) == 0;
+    }
+    check(ok, "doldata: the missions, start units and debug duels, written back in the console's layout, equal the main.dol's bytes field by field");
+}
+
 static void test_retail(void)
 {
     int t, n, all_taken = 1, none_changed = 1, raw_ok = 1;
@@ -238,6 +294,7 @@ static void test_retail(void)
     }
     check(port_doldata_font() != NULL && memcmp(port_doldata_font(), port_dol_at(g_dol, g_size, 0x80148EBCu, 0x10084u), 0x10084u) == 0,
           "doldata: the font is the retail main.dol's TPL, byte for byte");
+    test_unit_tables();
     check(mission_counts[0] == 22 && mission_counts[1] == 21 && mission_counts[2] == 10, "doldata: the mission counts are the disc's (22, 21, 10)");
     /* one decode on its own */
     {
