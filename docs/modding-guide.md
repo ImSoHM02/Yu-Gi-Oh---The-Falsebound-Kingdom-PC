@@ -198,7 +198,9 @@ that names an arena no battle can use, stage 29 or more, scenery larger than the
 
 * Units walk in straight lines: a gate in a wall must lie on the straight line between the bases on either side, or units stay stuck at
   the wall.
-* Keep walls one cell thick. Walls stop units but not fights, and a fight across a wall two cells thick can crash the battle.
+* Walls stop units but not fights: two teams can touch across a wall. The battle is then fought on the nearest open ground between
+  them, whatever the wall's thickness. (The original game crashed when such a fight landed on a wall cell, which is why a terrain
+  for a patched disc should keep walls one cell thick.)
 * Keep heights below about 150 units: on higher ground the map camera ends up inside the hill.
 * The Scripts tab's Map view does not show a new stage's bases yet: place a new mission's units by base number (`base` mode), not by
   dropping them on the map.
@@ -215,12 +217,38 @@ The 20 battle arenas (scenery, fog, the lights of three times of day, the battle
 **Refused:** values that would hang or crash a battle as it starts. The battle camera's cursor masks must leave the camera somewhere to
 go (row 1 needs a position 0 to 9, some row the start position, masks B and C a position 0 to 4); if two mods' masks only hang
 together, the arena keeps the disc's. Wherever a battle takes its arena from a value (a terrain cell, a script's engagement command,
-a card-menu duel), the value must be an arena that can hold a battle: 0 to 18 (arena 19 has no camera and hangs; 20 and more crash), or
-0xFF for "the terrain's".
+a card-menu duel), the value must be an arena that can hold a battle: 0 to 18, an arena your own mod defines (19 or 20 to 49,
+below), or 0xFF for "the terrain's". Retail arena 19 has no camera and hangs, and there is no arena past 49.
+
+### New arenas
+
+A mod can add arenas 20 to 49 next to the retail ones, and take over the empty arena 19. A new arena starts as a copy of a retail arena
+(its **donor**) or empty, takes scenery pieces from files of its own or from any retail arena or map, and every `[arena.<n>]` member:
+
+    MyArena/
+      data/arena.toml
+      arena/rocks.dat                   a scenery piece of its own (a scene archive), any folder inside the mod
+
+    # data/arena.toml
+    [new_arena.20]
+    donor = 1                           # start as a copy of arena 1 (scenery, lights, fog, camera)
+    like = 1                            # behave like arena 1 where the game treats arenas specially (default: the donor)
+    scenery.0 = "battle:1:0"            # piece 0 of arena 1's scenery
+    scenery.1 = "arena/rocks.dat"       # a piece of your own
+    scenery.2 = "local:5:3"             # a piece of a map stage's scenery
+    env.2.fog_color = [200, 40, 40, 255]
+
+Use it by its number: terrain cells of a stage, byte 11 of a script's engagement at a point, a new mission's script, or a challenge
+duel's `scene_arg`. **like** picks the retail arena whose special cases it takes: the forest's trait terrain, the water rings on the map,
+or the God arenas' (14, 17, 18) tint and camera. Without a donor the arena has no camera, so give it the cursor masks and camera
+positions yourself. **Refused:** ids 0 to 18 (change those with `[arena.<n>]`) and past 49; a donor past 18; a piece that is not a scene
+archive, or an empty reference; masks that would hang the battle. Pieces past the scene buffer (about 1.8 MB for all of them) are left
+out with a message. A mod can only name its own new arenas. When two mods define the same arena, the later one wins entry by entry, and the Mods tab lists the conflict. Not in the
+toolkit yet: write `data/arena.toml` by hand. Full reference: [new-arenas.md](new-arenas.md).
 
 ## New monsters
 
-Up to 68 monsters can be added without replacing one. Each starts as a copy of a roster monster, its **donor** (stats, texts, model,
+Up to 9,809 monsters (all mods together) can be added without replacing one. Each starts as a copy of a roster monster, its **donor** (stats, texts, model,
 picture, sounds, attack effect); the mod changes what it wants.
 
     MyMonsters/
@@ -236,23 +264,29 @@ picture, sounds, attack effect); the mod changes what it wants.
     base_atk = 3210
     special1_name = "Drake Blast"
     book_order = 200                      # where the card menu sorts it
-    # id = 0xC0                           # a fixed id, for a script that gives the monster
+    # id = 5000                           # a fixed id, for a script that gives the monster
     # model = "monsters/drake/model.dat"
     # picture = "monsters/drake/picture.tpl"
 
 Every member of `[monster.N]` works here. Without `id` the game gives the lowest free id when it loads the mods, so ids can change when
-mods are added or removed; saves find the monster by its key. In challenge mode a monster is owned from the start when its donor is; in
-a story, a script gives it: `give mode=monster id=0xC0 level=1 popup=0` in a mission script, with a fixed `id`.
+mods are added or removed; saves find the monster by its key. Fixed ids run from 187 to 9999, except 255, 439, 530 and 531, which are
+reserved: pick a range of your own (for example 5000 to 5099) so mods rarely clash. `book_order`, the number in the grid cell and the
+default sort, can be 0 to 9999. A monster with its own `model` gets a card number of its own: the `card_number` you give if no other
+monster has it, otherwise a free one (card numbers are not saved). In challenge mode a monster is owned from the start when its donor is; in
+a story, a script gives it: `give mode=monster id=0xC0 level=1 popup=0` in a mission script, with a fixed `id`. Start units, mission enemies and challenge duels may also use a new monster's id when an installed mod defines it (otherwise that entry is skipped with a log line).
 
 **With the toolkit:** the New monsters tab: **New monster…** (pick the donor), key, id (automatic or fixed), texts, every member, a model
 (the Import tab's **New monster** button, or a `.dat` file) and a picture (a PNG); its checks show what the game would refuse. The
-Scripts tab then knows every new monster with a fixed id by name. **Open mod folder…** reads a mod's new monsters back.
+Scripts tab then knows every new monster with a fixed id by name. **Open mod folder…** reads a mod's new monsters back. The toolkit
+still offers only ids 187 to 254 and writes scripts in the one-byte form; ids above 254 in the tab and in scripts come with its next
+update. Scripts name monsters by id: the give command takes any id, while the remove and enemy-squad commands store a byte and use an
+extended form for ids above 254.
 
-**Refused:** a key that is not 1 to 47 letters, digits, `_` and `-`; a donor that is not a roster monster (0 to 176); an id outside 0xBB
-to 0xFE or one another monster already holds; a model or picture larger than its room or unreadable; any member the tables refuse.
-**Not possible yet:** new monsters in a mission's enemy army or a story's start units (a script's enemy squad command can field them),
-their own sounds, and battle combinations and fusions with them. **Saves:** removing a monster's mod takes it out of the roster and
-the formations of a save; the rest of the save loads.
+**Refused:** a key that is not 1 to 47 letters, digits, `_` and `-`; a donor that is not a roster monster (0 to 176); an id outside 187
+to 9999, a reserved id, or one another monster already holds; a model or picture larger than its room or unreadable; any member the tables refuse.
+**Not possible yet:** their own sounds, and battle combinations and fusions with them. **Saves:** removing a monster's mod takes it out of the roster and
+the formations of a save; the rest of the save loads. Saves are 37 blocks since the larger monster list: an older save is converted
+when the game starts, and the original is kept in `Card A/_backup/`.
 
 ## Attack effects and effect skins
 
@@ -288,16 +322,18 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
 ## Limits
 
 * Mods are data only: no new program code, no new effects, no new commands for scripts or cut-scenes.
-* 68 new monsters, 16 new missions a story, six new or replaced map stages (23 to 28), 255 cut-scenes, the mod's own message numbers
-  0x4000 to 0x7FFF.
-* New monsters cannot join enemy armies or start units through the tables, and borrow their donor's sounds.
+* 9,809 new monsters, 31 new arenas (19 to 49), 16 new missions a story, six new or replaced map stages (23 to 28), 255 cut-scenes,
+  the mod's own message numbers 0x4000 to 0x7FFF.
+* New monsters borrow their donor's sounds.
 * The hub map's picture is the disc's; a new mission can add location icons with the disc's icon pictures.
 * A file that changes a table's layout is not possible; files the game reads into fixed buffers keep their sizes.
 
 ## Coming
 
-* New arenas, and arena 19 made usable.
-* More new monsters than 68.
+* The toolkit: new arenas (an arena editor, the stage painter offering arenas 19 to 49), and new monster ids above 254 in the New
+  monsters tab and in scripts.
+* Faster ways through a long monster grid in the card menu (page and jump keys).
+* One mod using another mod's arenas.
 
 ## Full references
 
