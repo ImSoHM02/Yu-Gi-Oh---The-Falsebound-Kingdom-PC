@@ -5,7 +5,9 @@ need no window run and agree with the Windows build byte for byte. **Since 2026-
 X server (Xvfb) on Mesa's lavapipe (Vulkan on the CPU): the self test passes (1,868 / 0, every check Windows has apart from 27
 Windows-only ones), and a scripted run goes from the opening movie through the title, NEW GAME, the first story dialogue, Team
 Make Up and the map of mission 1 into the first battle and back to the map, with the decompiled effect modules (see "Running the
-game"). A real Linux desktop, a real GPU and audible sound are not tried yet.
+game"). **Since 2026-10-31 (lane LINUXAUDIO) SDL has its PipeWire, PulseAudio and Wayland backends** next to X11 and ALSA: the
+game's sound reached private PipeWire and PulseAudio servers, and it ran on a headless Wayland compositor (see "Sound and
+Wayland"). A real Linux desktop, a real GPU and sound on real speakers are not tried yet.
 
 ## Running the game (2026-10-31, lane LINUXRUN)
 
@@ -35,7 +37,7 @@ session so that `xvfb-run` still stops its server. The disc was read in place fr
 | Boot run (`--autoplay`, opening movie to the first battle and back, unpaced) | 13,959 game frames in 350 s, no error | (story runs, `playability.md`) |
 | The same, paced | 14,109 frames in 486 s; 30 presents per second at the default settings; game frames median 33.3 ms, 90th percentile 38.5 ms; in the battle the presents cost 34 ms on the CPU device and the rate drops to 28-29 | |
 | Device | Vulkan, `llvmpipe (LLVM 21.1.8, 256 bits) (CPU)`, surface RGBA8Unorm, Mailbox | |
-| Sound | SDL has only ALSA (below); WSL has no ALSA card: `[audio] cannot open the playback device ... (running silent)`, the game goes on | |
+| Sound | SDL had only ALSA then (since LINUXAUDIO also PipeWire and PulseAudio, "Sound and Wayland"); WSL has no ALSA card: `[audio] cannot open the playback device ... (running silent)`, the game goes on | |
 | Effects | the decompiled modules run (a monster's special attack is drawn in the battle frames) | |
 
 The 27 Windows-only checks: the crash reporter's self test (22: the Windows reporter, the Error Reporting dialog), file names
@@ -66,13 +68,68 @@ Problems found and fixed (each its own commit; Windows self test unchanged at 1,
 
 Problems left:
 
-* **SDL's PulseAudio, PipeWire and Wayland are off.** `AuroraPin.cmake` sets `CMAKE_DISABLE_FIND_PACKAGE_PkgConfig` so that Aurora
-  does not pick up libraries of the build machine; SDL, built from source on Linux, then finds none of the libraries it looks up with
-  pkg-config: its drivers are `x11` (video) and `alsa` (audio) only. On a desktop with only PulseAudio or PipeWire and no ALSA
-  bridge the game would be silent, and on Wayland it needs XWayland. Turning pkg-config back on for Linux would also let Aurora
-  take the system's zlib, libpng, FreeType, SQLite and zstd: an owner decision (it touches R8, the pinned downloads).
-* configure now warns that `zlib` did not come from the pinned download: the system's `zlib1g-dev` (pulled in by the packages
-  above) is found by `find_package(ZLIB)`, which the pin leaves open on purpose (libpng finds the fetched zlib-ng through it).
+* SDL's PulseAudio, PipeWire and Wayland were off, and configure warned that `zlib` was the system's (`zlib1g-dev`), because
+  `AuroraPin.cmake` switched pkg-config off for the whole build. Both settled on 2026-10-31 without unpinning anything ("Sound and
+  Wayland" below).
+
+## Sound and Wayland (2026-10-31, lane LINUXAUDIO)
+
+**What changed** (`port/cmake/AuroraPin.cmake`, `port/cmake/sdl-system-libs.cmake`; `link-bringup.md` "Aurora pin" has the details):
+pkg-config is turned back on only in SDL's own directory scope (a file CMake runs at SDL's `project()` call), so SDL finds the
+system's sound and window libraries, while Aurora's scope keeps it off and zlib-ng, libpng, FreeType, SQLite, zstd and the others
+still come from their downloads. Aurora's first `find_package(ZLIB)` is answered by a placeholder in CMake's redirect folder, so the
+system zlib is no longer taken (no `Found ZLIB` in the configure log; `zlib`, `libpng`, `Freetype`, `sqlite3`, `zstd` all "Fetching").
+The port's log names the drivers SDL took: `[audio] playback device '...': 48000 Hz, 2 channels (SDL driver pulseaudio)` and
+`[gpu] backend Vulkan; SDL video driver wayland; ...` (Windows: `windows`).
+
+SDL's configure summary on the WSL machine (the dev packages of "Running the game"), before and after:
+
+| | Before | After |
+|---|---|---|
+| Audio drivers | `alsa(dynamic) disk dummy` | `alsa(dynamic) disk dummy pipewire(dynamic) pulseaudio(dynamic)` |
+| Video drivers | `dummy offscreen x11(dynamic)` | `dummy kmsdrm(dynamic) offscreen wayland(dynamic) x11(dynamic)` |
+| Options that changed | | `SDL_PULSEAUDIO`, `SDL_PIPEWIRE`, `SDL_WAYLAND`, `SDL_WAYLAND_LIBDECOR`, `SDL_KMSDRM` (each with its `_SHARED`), `SDL_DBUS` |
+
+pkg-config found libpipewire-0.3 1.6.2, libpulse 17.0, wayland-client/-egl/-cursor, egl, xkbcommon 1.13.1, libdecor-0 0.2.5, libdrm
+and gbm; not found (optional): jack, sndio, fribidi, libthai, libunwind, libusb-1.0. Every backend is loaded at run time: the
+executable's `NEEDED` list is the same as before (`libz.so.1`, `libm`, `libstdc++`, `libgcc_s`, `libc`, the loader) and names
+`libpulse.so.0`, `libpipewire-0.3.so.0`, `libwayland-client.so.0`, `libdecor-0.so.0`, `libxkbcommon.so.0`, `libasound.so.2` and
+`libdbus-1.so.3` only as strings, so a machine without them still starts. `libz.so.1` is now the build's zlib-ng (found through the
+RUNPATH, as on 2026-10-30 before `zlib1g-dev` was installed); a Linux release folder would ship it or rely on the system's
+`libz.so.1` (zlib-ng is built in zlib-compatible mode).
+
+**Test packages** (WSL, `apt-get install -y --no-install-recommends` as root, owner's permission for the Linux test run):
+`pulseaudio` and `pulseaudio-utils` 1:17.0+dfsg1-2ubuntu4, `weston` 14.0.2-5, `pipewire` and `pipewire-bin` 1.6.2-1ubuntu1.2,
+`wireplumber` 0.5.13-1ubuntu1.1; apt added their dependencies (among them `libasound2-plugins`, which routes ALSA's default device
+through PulseAudio when a server answers, and FFmpeg, FreeRDP and GStreamer libraries). Their per-user autostart units (`pulseaudio`,
+`pipewire`, `wireplumber`) were disabled again with `systemctl --global disable`, so no sound server starts next to WSLg's.
+
+**How the checks ran** (scripts `la_*.sh` in the lane's scratch folder; nothing reached the owner's desktop or speakers): every run
+has an environment without `DISPLAY`, `WAYLAND_DISPLAY`, `PULSE_SERVER` (WSLg sets it to `/mnt/wslg/PulseServer`, the Windows
+speakers) and the session bus, and `XDG_RUNTIME_DIR` points at a private folder (WSL's `/run/user/<uid>` holds links to WSLg's
+Wayland socket and PulseAudio folder). The sound servers and the compositor were private instances on sockets in that folder:
+
+```
+pulseaudio -n --daemonize=no --use-pid-file=no --exit-idle-time=-1 --disable-shm=yes \
+  --load="module-native-protocol-unix socket=<rt>/pulse/la.sock auth-anonymous=1" \
+  --load="module-null-sink sink_name=la_null rate=48000 channels=2"   # checked first: pactl info, one sink, la_null
+parecord --device=la_null.monitor --file-format=wav monitor.wav     # the sink's monitor, while the game runs
+pipewire & wireplumber &     # a pipewire.conf.d fragment adds a support.null-audio-sink node "la_null"; no pipewire-pulse
+pw-record -P stream.capture.sink=true --target la_null monitor.wav
+weston --backend=headless --renderer=pixman --socket=la-wayland-1 --width=1280 --height=960 --idle-time=0 --no-config
+```
+
+| Check | Result |
+|---|---|
+| `--selftest` under Xvfb (`SDL_AUDIO_DRIVER=dummy`) | **1,977 PASS / 0 FAIL**, 11 s (Windows, same commit, `<scratch>/review4`: 2,004 / 0) |
+| Sound, `SDL_AUDIO_DRIVER=pulseaudio`, unmuted, 45 s under Xvfb | `[audio] playback device 'LA_null': 48000 Hz, 2 channels (SDL driver pulseaudio)`; the null sink's monitor: silence for 14 s (loading), then RMS 1,700-7,600 through the opening movie and 1,900-3,000 on the title, 67% non-zero samples; the same levels as the game's own `PORT_AUDIO_WAV` dump over the same seconds |
+| Sound, `SDL_AUDIO_DRIVER=pipewire` | `... 'LA_null': 44100 Hz, 2 channels (SDL driver pipewire)`; the monitor recording: RMS 1,850-7,700 from second 15 on, 66% non-zero |
+| Sound, no `SDL_AUDIO_DRIVER`, only the PulseAudio server running (a PulseAudio-only desktop) | SDL took `pulseaudio` (its own order puts PipeWire first; no PipeWire server was running); the movie's sound on the monitor |
+| Wayland: headless Weston, `SDL_VIDEODRIVER=wayland`, no X server, `--autoplay` | `[gpu] backend Vulkan; SDL video driver wayland`, surface BGRA8Unorm, Mailbox; opening movie, title and NEW GAME to the hub's first dialogue (frame 1,351) in 36 s unpaced; flight recorder frames in `<scratch>/review/files/linuxaudio/` (`wayland_01_opening_movie`, `wayland_02_title`, `wayland_03_hub_first_dialogue`) |
+
+The recordings of both sinks (`pulse_null_sink_monitor.wav`, `pipewire_null_sink_monitor.wav`; game content, not for the
+repository) and the per-second levels (`sound_levels.txt`) are in the same folder. The line `[audio] overrun of 'ax' (queue 265 ms,
+dropped) at 0.24 s of audio` appears at the start of every unmuted run: the first audio arrives while the disc loads.
 
 ## What was run (2026-10-30, WSL2 on the owner's PC, 6 cores, 8 GB)
 
@@ -173,14 +230,18 @@ On the build machine (needs `sudo`):
   `env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1280x960x24" env SDL_VIDEODRIVER=x11 ./yugioh_fk --selftest --mute --windowed
   --card-dir <scratch> --settings <scratch>/yugioh_fk.ini --mods-dir <scratch>/mods --disc <image>`. Check first that `DISPLAY` points
   at the Xvfb server and not at WSLg's `:0`. Vulkan on lavapipe (`mesa-vulkan-drivers`, installed) is then the likely device.
+  Since SDL has PulseAudio and Wayland (2026-10-31), an unmuted run on WSL would also find WSLg's PulseAudio server (`PULSE_SERVER`,
+  the Windows speakers) and, without `SDL_VIDEODRIVER=x11`, WSLg's Wayland socket in `/run/user/<uid>`: unset `PULSE_SERVER` and point
+  `XDG_RUNTIME_DIR` at a private folder too ("Sound and Wayland").
 
 Alternatively Aurora could learn to render without a surface (an offscreen target when SDL's driver is `offscreen`); that is an
 Aurora change, not a port one.
 
 ## Not verified
 
-* The game on a real Linux desktop (X11 or Wayland), on a real GPU (only lavapipe), with audible sound (WSL has no ALSA card and SDL
-  has no PulseAudio or PipeWire, above), with a real keyboard, mouse or pad (only scripted input), fullscreen and frame rates above 30.
+* The game on a real Linux desktop (X11 or Wayland), on a real GPU (only lavapipe), with sound on real speakers (the sound went only
+  to private null sinks, "Sound and Wayland"), with a real keyboard, mouse or pad (only scripted input), fullscreen and frame rates
+  above 30. Wayland ran on a headless Weston only: window decorations (libdecor), scaling and a compositor on a GPU are untried.
 * The alternate stack on a stack overflow. (The SIGSEGV path ran on 2026-10-31: Mesa's crash on a worker thread gave a full report
   with the faulting address, "reading", and the stack with Dawn's symbol names.)
 * GCC as the compiler (only clang was used; the decomp relies on clang's acceptance of a few CodeWarrior forms).

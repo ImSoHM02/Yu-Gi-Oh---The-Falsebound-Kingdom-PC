@@ -55,9 +55,33 @@ Aurora's own CMake pins its other dependencies, but four downloads carry no hash
 declares those four first, with Aurora's URL and a `URL_HASH` (FetchContent keeps the first declaration of a name), so they are checked
 without touching Aurora. xxHash, fmt, zlib-ng, libpng, FreeType, Dear ImGui, SQLite, zstd and Tracy have hashes in Aurora already.
 Aurora prefers an installed copy (find_package, pkg-config) over its download for most of them; the port switches that search off
-(`CMAKE_DISABLE_FIND_PACKAGE_<name>` for absl, xxHash, fmt, PNG, Freetype, SQLite3, zstd, Tracy, BZip2 and PkgConfig; ZLIB stays
-searchable because libpng finds the fetched zlib-ng that way), and `port_check_aurora_downloads()` warns at configure time when any of
-them did not come from a pinned download, or when Aurora asks for other Dawn/SDL3/nod versions than the pin.
+(`CMAKE_DISABLE_FIND_PACKAGE_<name>` for absl, xxHash, fmt, PNG, Freetype, SQLite3, zstd, Tracy, BZip2 and PkgConfig), and
+`port_check_aurora_downloads()` warns at configure time when any of them did not come from a pinned download, or when Aurora asks for
+other Dawn/SDL3/nod versions than the pin.
+
+**SDL's system libraries and zlib (2026-10-31, lane LINUXAUDIO).** Two exceptions keep that search narrow instead of global:
+
+* *pkg-config inside SDL only.* Where Aurora builds SDL from source (Linux; Windows uses the pinned package), SDL finds PulseAudio,
+  PipeWire, Wayland, libdecor, xkbcommon, libdrm/gbm and D-Bus through pkg-config and loads them at run time (`*_SHARED`, `dlopen`).
+  `port_pin_aurora_downloads()` sets `CMAKE_PROJECT_SDL3_INCLUDE_BEFORE` to `port/cmake/sdl-system-libs.cmake`, which CMake runs at
+  SDL's own `project(SDL3)` call, in SDL's directory scope; it sets `CMAKE_DISABLE_FIND_PACKAGE_PkgConfig` back to false there only.
+  The variable is a directory-scope one, so Aurora's `extern/` scope, where the pkg-config fallbacks for zlib, libpng, FreeType, SQLite
+  and zstd live, still has it on, and those stay the downloads. (FreeType includes `FindPkgConfig` directly; it only asks for
+  `bzip2.pc` metadata, and BZip2 itself stays disabled.)
+* *zlib.* libpng and FreeType find Aurora's zlib-ng with `find_package(ZLIB)` through the config file Aurora writes into CMake's
+  redirect folder (`CMAKE_FIND_PACKAGE_REDIRECTS_DIR`, searched before any Find module), so ZLIB cannot simply be disabled. Aurora's
+  own `find_package(ZLIB)` comes before that file exists and took an installed zlib (Linux's `zlib1g-dev`; on Windows a vcpkg or
+  MSYS copy would do the same). `port_pin_aurora_downloads()` writes a placeholder `ZLIBConfig.cmake` there first (`ZLIB_FOUND`, no
+  target): Aurora's lookup finds no `ZLIB::ZLIB`, its pkg-config step is off, so it fetches zlib-ng and overwrites the file with its
+  own redirect. A fresh configure and a configure in place both end with Aurora's file. If a later Aurora stopped falling through, the
+  missing `zlib` download would show in `port_check_aurora_downloads()`'s warning.
+
+Checked 2026-10-31: on Windows (`<scratch>/review4` against `<scratch>/fbk`) the exe's link line is identical, `package.py` ships the same
+11 files, `SDL3.dll`, `webgpu_dawn.dll`, `nod.dll`, `dxcompiler.dll` and `dxil.dll` are byte-identical and `zlib1.dll`/`libpng16.dll`
+differ only by the PDB path of their build folder; no configure warning. On Linux SDL's summary went from `Audio drivers: alsa disk
+dummy` / `Video drivers: dummy offscreen x11` to `alsa disk dummy pipewire pulseaudio` / `dummy kmsdrm offscreen wayland x11`, and the
+executable needs no new shared library (`libz.so.1` is now the build's zlib-ng; `linux.md` "Sound and Wayland"). On Linux the
+two warnings about SDL remain: Aurora builds SDL from an unhashed source archive there (`linux.md`, "Disabled or different").
 
 `-DPORT_AURORA_DIR=<checkout>` (or `pcbuild.py --aurora <checkout>`, `PORT_AURORA_DIR`) still builds against a local checkout, for Aurora
 work; both CMake and `pcbuild.py` warn when its HEAD is not the pin or it has local changes. `pcbuild.py --aurora ""` clears a checkout

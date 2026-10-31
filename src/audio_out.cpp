@@ -205,6 +205,7 @@ bool open_device()
 {
     SDL_AudioSpec have;
     const char* name;
+    const char* driver;
 
     if (g_device != 0) {
         return true;
@@ -223,11 +224,15 @@ bool open_device()
     }
     name = SDL_GetAudioDeviceName(g_device);
     snprintf(g_device_name, sizeof(g_device_name), "%s", name != nullptr ? name : "?");
+    driver = SDL_GetCurrentAudioDriver(); /* Linux: pipewire, pulseaudio or alsa, the first SDL could use */
+    if (driver == nullptr) {
+        driver = "?";
+    }
     if (SDL_GetAudioDeviceFormat(g_device, &have, nullptr)) {
         g_device_rate = have.freq;
-        printf("[audio] playback device '%s': %d Hz, %d channels\n", g_device_name, have.freq, have.channels);
+        printf("[audio] playback device '%s': %d Hz, %d channels (SDL driver %s)\n", g_device_name, have.freq, have.channels, driver);
     } else {
-        printf("[audio] playback device '%s'\n", g_device_name);
+        printf("[audio] playback device '%s' (SDL driver %s)\n", g_device_name, driver);
     }
     SDL_ResumeAudioDevice(g_device);
     return true;
