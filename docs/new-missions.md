@@ -123,7 +123,7 @@ of another mod for the same mission is not used). The PC save stores the 64-bit 
   skeleton, with comments on every command it uses; `--skeleton` the bare skeleton (bases, placements, win and loss, no dialogue).
   The format is handbook 3.3 ([docs/game-engine.md](../../docs/game-engine.md)). The toolkit's `fk_script build` assembles a script from
   text too, and `fk_script check --new-mission` (or `--text <text.toml>`) accepts the mod's own ids 0x4000..0x7FFF; the toolkit's Scripts
-  tab has **New mission…** and writes the mod folder (below, "Toolkit").
+  tab has **New mission…** and writes the mod folder (below, "Toolkit"). A walkthrough for modders: [modding-guide.md](modding-guide.md).
 
 ## The demo mission ("The Western Fort")
 
