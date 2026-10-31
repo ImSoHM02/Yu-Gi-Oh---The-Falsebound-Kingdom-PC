@@ -122,7 +122,8 @@ of another mod for the same mission is not used). The PC save stores the 64-bit 
 * **Writing the script.** `python port/tools/make_mission_mod.py --out <mods>` writes a complete example (the demo below) from a blank
   skeleton, with comments on every command it uses; `--skeleton` the bare skeleton (bases, placements, win and loss, no dialogue).
   The format is handbook 3.3 ([docs/game-engine.md](../../docs/game-engine.md)). The toolkit's `fk_script build` assembles a script from
-  text too; its `check` still refuses message ids past the retail bank (below, "Toolkit").
+  text too, and its Scripts tab writes a new mission from a blank skeleton; `fk_script check --new-mission` (or `--text <text.toml>`)
+  takes the mission's own message ids (the toolkit's `SCRIPTS.md`). A walkthrough for modders: [modding-guide.md](modding-guide.md).
 
 ## The demo mission ("The Western Fort")
 

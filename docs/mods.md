@@ -1,5 +1,8 @@
 # Mods, stage 1: loose files and archive records
 
+A walkthrough for modders, by feature, by hand and with the toolkit: [modding-guide.md](modding-guide.md). This file is the full
+reference.
+
 State (2026-10-10): a modder drops folders into `mods/` next to `yugioh_fk.exe` (since 2026-10-29: in the per-user folder
 instead when the executable's folder cannot be written and holds no `yugioh_fk.ini`, `disc.md` "Where the port's own files go"; the
 Help tab names the folder in use). The game then uses their files instead of the
