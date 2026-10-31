@@ -124,7 +124,7 @@ weston --backend=headless --renderer=pixman --socket=la-wayland-1 --width=1280 -
 | `--selftest` under Xvfb (`SDL_AUDIO_DRIVER=dummy`) | **1,977 PASS / 0 FAIL**, 11 s (Windows, same commit, `<scratch>/review4`: 2,004 / 0) |
 | Sound, `SDL_AUDIO_DRIVER=pulseaudio`, unmuted, 45 s under Xvfb | `[audio] playback device 'LA_null': 48000 Hz, 2 channels (SDL driver pulseaudio)`; the null sink's monitor: silence for 14 s (loading), then RMS 1,700-7,600 through the opening movie and 1,900-3,000 on the title, 67% non-zero samples; the same levels as the game's own `PORT_AUDIO_WAV` dump over the same seconds |
 | Sound, `SDL_AUDIO_DRIVER=pipewire` | `... 'LA_null': 44100 Hz, 2 channels (SDL driver pipewire)`; the monitor recording: RMS 1,850-7,700 from second 15 on, 66% non-zero |
-| Sound, no `SDL_AUDIO_DRIVER`, only the PulseAudio server running (a PulseAudio-only desktop) | SDL tried PipeWire, found no server and took `pulseaudio`; the movie's sound on the monitor |
+| Sound, no `SDL_AUDIO_DRIVER`, only the PulseAudio server running (a PulseAudio-only desktop) | SDL took `pulseaudio` (its own order puts PipeWire first; no PipeWire server was running); the movie's sound on the monitor |
 | Wayland: headless Weston, `SDL_VIDEODRIVER=wayland`, no X server, `--autoplay` | `[gpu] backend Vulkan; SDL video driver wayland`, surface BGRA8Unorm, Mailbox; opening movie, title and NEW GAME to the hub's first dialogue (frame 1,351) in 36 s unpaced; flight recorder frames in `<scratch>/review/files/linuxaudio/` (`wayland_01_opening_movie`, `wayland_02_title`, `wayland_03_hub_first_dialogue`) |
 
 The recordings of both sinks (`pulse_null_sink_monitor.wav`, `pipewire_null_sink_monitor.wav`; game content, not for the
