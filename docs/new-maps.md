@@ -156,6 +156,11 @@ its mod.
 
 ## What the toolkit would need
 
+Done since (2026-10-30): the toolkit's **Stages** tab and `fk_stage` (`port/toolkit/STAGES.md`) paint terrain and heights, place bases
+with names, generate the scenery and minimap, check the stage and write it into a mod folder in the layout above (the entry file is
+`data/stage<id>.toml`). Still open from this list: lights and fog edited per stage (the tab copies a donor's), textures on the generated
+mesh. The list as this lane wrote it:
+
 * a **terrain painter and height editor** over the 90 x 90 grid: paint ids (with names: road, forest, water, wasteland, mountain, field,
   wall, the base-arena ids), raise and smooth heights on the 91 x 91 vertices, preview the diagonal split the game walks on;
 * a **base placer**: up to 8 bases (position, radius, type, heading) with the arena and defence tier the type gives, and the half-scale

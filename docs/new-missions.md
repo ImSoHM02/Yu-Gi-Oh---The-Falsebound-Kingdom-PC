@@ -122,7 +122,8 @@ of another mod for the same mission is not used). The PC save stores the 64-bit 
 * **Writing the script.** `python port/tools/make_mission_mod.py --out <mods>` writes a complete example (the demo below) from a blank
   skeleton, with comments on every command it uses; `--skeleton` the bare skeleton (bases, placements, win and loss, no dialogue).
   The format is handbook 3.3 ([docs/game-engine.md](../../docs/game-engine.md)). The toolkit's `fk_script build` assembles a script from
-  text too; its `check` still refuses message ids past the retail bank (below, "Toolkit").
+  text too, and `fk_script check --new-mission` (or `--text <text.toml>`) accepts the mod's own ids 0x4000..0x7FFF; the toolkit's Scripts
+  tab has **New mission…** and writes the mod folder (below, "Toolkit").
 
 ## The demo mission ("The Western Fort")
 
@@ -230,8 +231,8 @@ with renumbered text, and an events mod together with renumbered text.
 
 ## Tier 2: new map shapes
 
-Owned by the NEWMAP lane: [new-maps.md](new-maps.md) (stages, terrain, scenery, the mission table's `stage` range). A new mission uses a
-retail stage until then.
+Owned by the NEWMAP lane: [new-maps.md](new-maps.md) (stages, terrain, scenery, the mission table's `stage` range). Done 2026-10-30: a new
+mission may name a new stage (`stage = 27`), and the toolkit's Stages tab paints one (`port/toolkit/STAGES.md`).
 
 ## Tier 3: whole new stories (list only, nothing built)
 
@@ -262,6 +263,11 @@ changes. **PC:** possible with the generated copies of the decomp units above, a
 bump for the marshal records.
 
 ## Toolkit (not in this lane; `port/toolkit` is its own repo)
+
+Done since (2026-10-30): the Scripts tab's **New mission…** (blank skeleton, the Mission view for the table entry and lines, the Map
+view for placements), `fk_script check --new-mission`, and the Patch tab's **Mod folder…** writing `missions/`, `data/mission.toml` and
+`data/text.toml` (toolkit `README.md`, "Scripts tab" and "Patch tab"; `SCRIPTS.md`, "New missions"). The list below is the wish list
+this lane wrote before that work.
 
 * **New mission**: start from a blank skeleton (what `make_mission_mod.py --skeleton` writes: the five sections, a player and an enemy
   base, eight player and eight enemy placements in them, the hero-down, base-lost, time-up and base-taken conditions, win and loss
