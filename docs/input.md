@@ -197,6 +197,79 @@ pad (the Switch Online controller) takes 0.15 next to an ordinary pad that keeps
 real adapter or a real Switch Online controller (release checklist H7). Aurora's binding layer takes a held axis again only when it moves after a deadzone change (the test
 returns the stick to the centre first); a player who changes a deadzone in the menu with the stick held sees it at the next movement.
 
+## Card menu jumps (2026-10-31, lane JUMPLAYER)
+
+With new monsters the monster grid of the card menu (mode 4: Team Make Up in the story, scene 1, and the challenge, scene 2) can hold
+thousands of entries (9,986 with the cap mod: 3,329 rows); the game's own main stick pages 4 rows a repeat and needs 1,671 frames held
+(56 s) to reach the end. A port layer (`port/src/port_cardjump.c`) adds faster ways. It sets the game's own grid state between ticks
+(`CardMenu.grid_top`, 16-bit on the PC, `grid_row`, `grid_col`, within `card_grid_last()`) and plays the game's own sounds (0x9004, the
+grid's page step, when the grid scrolled; 0x9006, a D-pad step, when only the cursor moved; 0x900A when a number finds nothing). No pad
+input is faked and nothing in `src/` changed.
+
+| Input | What it does |
+|---|---|
+| Page Up / Page Down | a screen of rows (4), the cursor keeps its place on the screen; at the first or last screen the cursor goes to the top or bottom row |
+| Home / End | the first / the last entry |
+| digits (top row or keypad) | open a small prompt over the grid, "Go to No.: 52_"; Enter (or keypad Enter) or 1.5 s without a key confirms, Backspace deletes, Esc cancels |
+| Z + main stick up / down (gamepad) | the game's own page step, ten times as far: 40 rows a repeat (the end of a 9,986 grid in 175 frames held) |
+| Z + main stick left / right | the first / the last entry |
+
+**The number follows the active sort** (`sort_key[0]`, the key the list is sorted by; L and R change it): it goes to the first entry, in
+the list's own order, that reaches the number as the key orders. For the keys that sort lowest first (book order: `book_order`, the
+default; name order: `alpha_order`; level) that is the first value at or above the number; for the keys that sort highest first (HP, ATK,
+DEF, energy) the first at or below it, so the cursor lands where the number sits in the list (HP 600 lands on the first monster with 600
+or less). Entries whose value the grid does not show (not seen: the comparators sort them last) are skipped; past every value the jump
+goes to the last entry that shows one; when none does, the cursor stays and the game's refusal sound plays. The two keys the grid shows
+as icons (class, affinity) have no number: there the number is the entry's place in the list (1 = the first), and the prompt says "Go to
+entry". The prompt names the key ("No.", "Name No.", "Level", "HP", "ATK", "DEF", "Energy"). The number shown while X is held is the
+second key's; the jump still follows the first, which orders the list.
+
+**Where the cursor lands:** the grid scrolls only when the entry's row is not on the screen, then so that the row is the top one (or as far
+as the last first row allows). The layer writes only what the game's own D-pad and stick can reach (any cell of the visible rows, the first
+row 0 to `card_grid_last()`), so it never puts the cursor where the game's input could not; whether the entry may be picked stays the
+game's decision (`cmenu_build_text_page` disables DECIDE for a monster not owned or already in a formation).
+
+**When it acts:** only on the grid (mode 4 of scenes 1 and 2, not the ranking-only entry), never in the other card menu modes (formation,
+details, skills) or other scenes. Keys arrive as events and wait in a small queue (32) until the game itself takes input in the grid (the
+page fully in, `page_fade >= 0x80`, and the selection box at rest, `ui_box_moving(-1) == 0`, as `cmenu_update` checks); the queue and the
+prompt are dropped when the menu leaves the grid. The prompt waits while the settings menu is open. The gamepad combinations are read right
+after `scene_update`, from the pad the game just used: Z with a stick page the game made goes 36 rows further the same way (the game's own
+4 rows and its sound come first, so the bounds and the input gates are the game's); Z with the stick sideways (unused by the grid; only a
+push that is more sideways than vertical) goes to an end.
+
+**Why these inputs:** in mode 4 the game uses the D-pad (cursor), the main stick up and down (pages), L and R (the sort key; with X held the
+second key), X held (the second key's numbers), A (pick), B (back), Y (details) and the C stick (the 3D preview). Free are Z, START and the
+main stick sideways. Z alone does nothing there, so Z as a modifier changes nothing the game does; the stick sideways alone stays unused
+(only with Z, so a sloppy diagonal push while paging cannot jump). On the keyboard Page Up, Page Down, Home, End, the digits, Backspace and
+Esc have no default binding (the layout above); Enter is START, which the grid does not use, so Enter confirms the prompt (it also reaches
+the game as START, harmlessly). A key bound to a game input (`input.key.*`), the menu key, the fast-forward key or the flight recorder's key
+keeps its job and does not jump; the prompt's own keys (Enter, Backspace, Esc) work while it is up whatever they are bound to. Key
+combinations with Alt, Ctrl or the system key are left alone (Alt+Enter is fullscreen).
+
+**The mouse** (experimental, off by default, `mouse.md`) already scrolled the grid one row a wheel notch and by its scroll bar; both wrote
+`grid_top` as a byte (`(u8)row`), which wrapped past 255 rows with many new monsters. Fixed (16-bit); self test "the wheel scrolls from
+first row 300 to 302".
+
+**Drawing:** the game's own scroll bar (a thumb on a 222-unit track, `grid_top / card_grid_last()`) shows the position well enough as a
+fraction, but at thousands of rows one unit of the track is 15 rows. For a list longer than the retail one (more than 177 entries) a small
+line under the bar says the entry under the cursor and the list's length ("4,812 / 9,986"); with the retail list nothing is added, so the
+picture stays the game's own. The prompt and the line are drawn by the settings menu's overlay (`port_menu.cpp`, `draw_cardjump`), placed in
+the card menu's 4:3 picture (always in the middle of the window) and sized with it.
+
+**Setting:** `input.card_jumps` (Controls tab, "Card menu jumps", on by default; the Help tab lists the keys while it is on). On by default
+because none of the keys does anything else in that screen; the switch is there for a player who types digits or presses Z there by habit
+and wants the console's grid exactly.
+
+**Verification:** self test (`port_selftest_cardjump.c`, 49 checks): every jump's bounds on the retail grid and on 9,986 entries, the
+number in each kind of key (ascending, descending, the list place, the game's own book-order sort), the prompt through key events (typing,
+Backspace, Esc, Enter, the pause with a test clock, a digit bound to A, another mode, another scene, the setting off, a page still sliding
+in, keys in order), the gamepad step (Z with a page, without Z, at the end, sideways, a diagonal push). In the game
+(`build/cw/worker_tools/jumplayer/jump_flow.py`, `--autoplay` with `KEY`): the challenge and the story's first Team Make Up, each with the
+cap mod (9,986) and without mods (177): End, Home, Page Down and Up, typing 50 and Enter, Esc, 12 and the pause, HP 600 in the HP sort,
+Z with the stick (the end of 9,986 in 175 frames held; the stick alone reached row 784 in 400 frames), Z sideways to both ends, the
+stick sideways alone doing nothing, the wheel with the mouse on (challenge), nothing on the formation; once in a 16:9 window
+(`display.aspect = wide`) for the overlay's place. Not verified: real key presses and a real gamepad by a person.
+
 ## Autoplay: a controller process that plays from the game's state (2026-10-09, dev tool)
 
 A timed script (`--input-script`) breaks whenever the game takes a few frames more or less (a movie in front of the title, a fade, a
@@ -212,6 +285,8 @@ controller -> game, any number of:   SHOT <path>   screenshot of the frame that 
                                      LOG <text>    printed as "[autoplay] <text>"
                                      MOUSE <x> <y>   the mouse goes to a point of the view space (x -320..320 across the 4:3 picture, y 240 at the top;
                                                      MOUSEPM x y in thousandths of the window), MBTN <1|2|3> <0|1> a button, WHEEL <notches> the wheel (mouse.md)
+                                     KEY <name>    a keyboard key pressed and released as SDL events (SDL key names: PageDown, End, 5, Return,
+                                                   Escape), read at the next event pump; for keys that are not pad inputs (the card menu jumps)
                                      CHEAT <op>    a cheat action, the text of --menu-script's cheat=<op> (on, gold_set:5000, monsters:all:99, ...; cheats.md)
                                      FF <0|1|auto> hold-to-fast-forward forced down / up, or back to the real key and button (fast-forward.md)
                                      TERRAIN       the map scene's 90 x 90 terrain id grid as one line "@T <hex>" (playability.md, "Story runs")
@@ -224,7 +299,9 @@ controller -> game, any number of:   SHOT <path>   screenshot of the frame that 
 
 Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen. Since 2026-10-30 (lane GLITCH1) it also has `rng=<state>,<retraces>` (the outcome generator `HSD_Rand`'s state through `HSD_RandSeedPtr`, the word at 0x802849B8 on the console, and `VIGetRetraceCount()`: two lines give the values a frame drew, for `tools/rng_predict.py` and `docs/speedrun-notes.md`) and, in the map scene, `mgold=` (the scene's own gold counter, which reaches `GameData` only when the map ends). Since 2026-10-30 (lane GLITCH2, [glitchbot.md](glitchbot.md)) the map scene also has `uwall=side.unit,...` when a switched-on unit's centre is in a 0x63 cell by the game's own `map_terrain_at` (absent otherwise). With `PORT_AUTOPLAY_PRECISE=1` in the environment (2026-10-31,
 lane STICKCLAMP, for console comparisons) the map scene's line also has `camf=x,z` (the map camera's focus) and `ptrp=x,z` (the
-pointer's position) to four decimals; without it the line is as before, so traces recorded without it stay valid.
+pointer's position) to four decimals; without it the line is as before, so traces recorded without it stay valid. Since 2026-10-31
+(lane JUMPLAYER) the card menu's line has `jump=1,<digits>` while the card menu jumps' number prompt is up (`<digits>` -1 before the
+first; absent otherwise).
 
 The state line has numbers only: `f` frame, `scene` (`g_sys.cur_scene`, -2 = a change in progress), `stack`, `fade`, `mv` movie frame, `story`, `mission`, `gold`,
 `gd` (CRC-32 of the part of `GameData` that a save holds, so that a load can be compared), `pad=buttons,trigger edges,e<err>,c<connected>,q<queue>`

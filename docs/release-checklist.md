@@ -58,6 +58,7 @@ and mods only next to the exe (done 2026-10-29), R8 Aurora pinned (done 2026-10-
 | F11 | Cheats (Cheats tab, master switch off by default), mission select, story unlocks | done | `cheats.md`, `mission-select.md` | none for a release |
 | F12 | Crash reports | done | `crash-reports.md` | see R11 |
 | F13 | Mods: new battle arenas (`[new_arena.<id>]`: 19 takes over the empty retail arena, 20-49 are new; donor, `like`, scenery by file or reference, every arena member) and the arena check judging by each mod's own arenas (2026-10-31, NEWARENA) | done | `new-arenas.md`; self test 1,931 PASS; live runs: arena 19 from the debug menu (day and night) and a map, arena 20 from a challenge duel and a map, each battle played to its end | the toolkit's arena entry, terrain painter list and arena check (`new-arenas.md` "What the toolkit would need"); owner question: mods depending on another mod's arena |
+| F15 | Long monster grids (thousands of new monsters): card menu jumps (Page Up / Down, Home / End, a number prompt that follows the sort, Z with the main stick, a position line), setting `input.card_jumps` | done | `input.md` "Card menu jumps"; self test (49 checks); `jump_flow.py` in the challenge and the story's Team Make Up with the cap mod (9,986) and without mods (177), 2026-10-31 | real key presses and a real gamepad by a person (owner, H2) |
 
 ## Known issues (`known-issues.md`)
 

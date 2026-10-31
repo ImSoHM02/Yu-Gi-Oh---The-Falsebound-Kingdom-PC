@@ -154,7 +154,7 @@ layout arithmetic around them). "Triggers" is what changing the selection does i
 |---|---|---|---|---|
 | Card menu mode 0, marshals (`cmenu_update`, `card_menu.c`) | `CardMenu.cur` 0..9, tiles valid when `marshal_is_unlocked(side, i)` and a formation | (304 + 72 (i / 5), 184 + 56 (i % 5)) 72 by 56 | sound 0x9006 (the preview and the stats are drawn from `cur` each frame) | hover, A, prompts |
 | mode 3 and 1, formation / unit view | `sel` 0..2 (slot = `cmenu_slot_order[sel]`) | (29 + 87 sel, 346) 80 by 80 | sound | hover, A |
-| mode 4, monster grid | `grid_col` column, `grid_row` row, `grid_top` first row (0..0x37) | (29 + 87 c, 120 + 80 r) 80 by 80; scroll bar (25, 432) 262 by 28 | sound | hover, wheel, bar drag, A |
+| mode 4, monster grid | `grid_col` column, `grid_row` row, `grid_top` first row (0..0x37 retail; 16-bit on the PC, up to `card_grid_last()` with new monsters, written as such since JUMPLAYER) | (29 + 87 c, 120 + 80 r) 80 by 80; scroll bar (25, 432) 262 by 28 | sound | hover, wheel, bar drag, A |
 | mode 2, 5, traits and skills of a monster | `skill_slot` 0..2 | (22, 254 + 28 r) 268 by 32 | sound | hover |
 | mode 6, the slot's skills | `skill_slot` | (317, 141 + 27 r) 254 by 27 | sound | hover, A |
 | mode 7, skill card list | `skill_row` row 0..14, `skill_top` first | (29, 29 + 27 r) 254 by 27; bar as above | sound | hover, wheel, bar, A |

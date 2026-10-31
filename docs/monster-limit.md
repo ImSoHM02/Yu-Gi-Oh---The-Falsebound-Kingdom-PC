@@ -269,6 +269,10 @@ menu needs a search, not a grid.
   layer that sets the game's own `grid_top` and cursor, not fake pad input) should add: mouse wheel and scroll-bar drag (the mouse UI
   layer exists), page jumps of 10 / 100 rows on a held shoulder, and "jump to number" (the sort key value) in the settings menu style.
   Without it the grid still works, slowly.
+  **Done (2026-10-31, lane JUMPLAYER, `input.md` "Card menu jumps"):** Page Up / Page Down, Home / End and a number prompt on the
+  keyboard ("Go to No.: 52_", following the active sort key), Z with the main stick on the gamepad (40 rows a repeat; sideways the first
+  and last entry), a position line under the scroll bar for a list longer than the retail one, setting `input.card_jumps`. The wheel and
+  the scroll bar (mouse) already scrolled; they wrote `grid_top` as a byte and wrapped past 255 rows (fixed). No decomp edit.
 - `book_order` / `alpha_order` stay `u8` (a mod sets 0..255; equal numbers sort by the next key). Optional: `u16` on PC in the
   `MonsterDef` host layout (the table is rebuilt at load) and a 4-digit cell; not needed for correctness.
 - Entering the card menu computes stats for every roster id (card_menu.c:1372): 10,000 `stats_compute` calls, a few ms.
@@ -470,4 +474,4 @@ the map and hub interpreters call it through `MON_SCRIPT_ID`); the Linux build.
 0x30000` page step and the one-row steps right after it) works on `CardMenu.grid_top` (`u16` on PC), `grid_row`, `grid_col` and the bound
 `CARD_GRID_LAST` (`card_grid_last()`, card_menu.h); the list is `CardMenu.list[0 .. list_count)` sorted by `cmenu_sort_list`. A port layer
 can set `grid_top`/`grid_row`/`grid_col` between game ticks (as the mouse UI layer does for other menus) and play the game's own cursor
-sound; no decomp edit is needed.
+sound; no decomp edit is needed. Built this way by JUMPLAYER (2026-10-31, `port_cardjump.c`; section 9).
