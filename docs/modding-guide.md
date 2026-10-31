@@ -10,7 +10,7 @@ crafted file can still crash it: install only mods you trust.
 Contents: [Getting started](#getting-started) · [Replacing files](#replacing-files) · [Models, pictures and other records](#models-pictures-and-other-records)
 · [Stats and tables](#stats-and-tables) · [Text](#text) · [Cut-scenes](#cut-scenes) · [Mission scripts](#mission-scripts) ·
 [New missions](#new-missions) · [New map stages](#new-map-stages) · [Arenas](#arenas) · [New monsters](#new-monsters) ·
-[Attack effects and effect skins](#attack-effects-and-effect-skins) · [Movies](#movies) · [Limits](#limits) · [Coming](#coming) ·
+[Attack effects and effect skins](#attack-effects-and-effect-skins) · [Movies](#movies) · [Limits](#limits) ·
 [Full references](#full-references)
 
 ## Getting started
