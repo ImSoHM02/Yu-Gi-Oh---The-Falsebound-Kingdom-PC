@@ -145,6 +145,17 @@ int port_moddata_arena_prepass(const char* mod_dir, struct PortArenaView* v, uin
 /* The arenas the set's mods make usable over the disc's (each mod's own view), for the resolve's checks; NULL when no mod has data. */
 const struct PortArenaView* port_dataset_arena_view(const PortDataSet* s);
 
+/* Props (port_props.h): the set's edits one by one (with the mod that gave each), and the plan made at the resolve. */
+struct PortDataEdit;
+#ifndef PORT_PROPS_PLAN_DEFINED
+#define PORT_PROPS_PLAN_DEFINED
+typedef struct PortPropsPlan PortPropsPlan;
+#endif
+int port_dataset_edit_count(const PortDataSet* s);
+const struct PortDataEdit* port_dataset_edit(const PortDataSet* s, int i, int* mod_pos, const char** mod_name);
+void port_dataset_set_props(PortDataSet* s, PortPropsPlan* p); /* the set owns the plan (freed with it) */
+PortPropsPlan* port_dataset_props(const PortDataSet* s);
+
 #ifdef __cplusplus
 }
 #endif

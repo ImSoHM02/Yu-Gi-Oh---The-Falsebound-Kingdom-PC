@@ -407,6 +407,24 @@ MODEL_RULES = [
         lambda m: m.group(1) + "u32* port_arena_scene_offsets(int index); /* TARGET_PC (port/tools/gen_pc_sources.py): port/src/port_arenas.c */\n",
     ),
     Rule(r"offsets = g_arena_scene_offsets\[index\];", "offsets = port_arena_scene_offsets(index);"),
+    # Props (port/docs/props.md): the scene archive is read into a host buffer of its own (port_scene_buffer, port/src/port_props.c,
+    # PORT_SCENE_BUFFER_SIZE bytes) instead of the 0x1D0000 bytes at arena + 0xB68000 that the card menu's PICTURE.MRG and the
+    # cut-scenes' models also use; nothing else addresses the scenery by its place in the arena.
+    Rule(
+        r"(extern u32\* g_stage_scene_offsets\[30\];[^\n]*\n)",
+        lambda m: m.group(1)
+        + "u8* port_scene_buffer(void); /* TARGET_PC (port/tools/gen_pc_sources.py): port/src/port_props.c */\n"
+        + "int port_model_scene_is_props(const void* scene_data); /* TARGET_PC: port/src/model_host.c */\n",
+    ),
+    Rule(r"game_arena_base \+ 0xB70000 - 0x8000, -1, 0, model_scene_load_done", "port_scene_buffer(), -1, 0, model_scene_load_done", count=2),
+    # A prop group's combined model has one model set per prop (so each copy's references resolve within the copy); model_attach_anim
+    # steps from one model set's joint tree to the next with `child`, which only holds for the first (every retail archive has one
+    # model set). For a props archive the trees are siblings under the root, as model_build_joints adds them: step with `next`.
+    Rule(
+        r"            cur = cur != NULL \? cur->child : NULL;\n        \}\n        if \(found\) \{",
+        "            cur = cur != NULL ? (port_model_scene_is_props(scene_data) ? cur->next : cur->child) : NULL; /* TARGET_PC: props */\n"
+        "        }\n        if (found) {",
+    ),
 ]
 
 

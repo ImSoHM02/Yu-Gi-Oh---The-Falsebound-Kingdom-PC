@@ -26,7 +26,7 @@ extern "C" {
 #define PORT_STAGE_ID_LAST 28   /* the highest stage a mission may name (MissionDef.stage) */
 #define PORT_STAGE_PIECES 20    /* scenery placements per stage (StageDef.place, model slots 0x14 + i) */
 #define PORT_STAGE_DONOR_LAST 26 /* the retail stages a new stage may start from */
-#define PORT_STAGE_SCENE_ROOM 0x1D0000u /* the scene archive's buffer (arena + 0xB68000, below the heap): model_load_scene */
+#define PORT_STAGE_SCENE_ROOM 0x2000000u /* the scene archive's buffer on the PC (port_props.h PORT_SCENE_BUFFER_SIZE; the console's: 0x1D0000 at arena + 0xB68000) */
 
 /* A scenery piece of a new stage: a file of the mod (an HSD archive) or a piece of a disc archive named by reference. */
 typedef struct PortStagePiece {

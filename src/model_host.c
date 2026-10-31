@@ -54,6 +54,7 @@
 #include "dat_convert.h"
 #include "dat_types_gen.h"
 #include "port_debug.h"
+#include "port_props_build.h"
 
 /* The calls that leave the game's loader redirected (declarations come from the headers model.c includes). */
 #define HSD_ArchiveParse port_HSD_ArchiveParse
@@ -81,6 +82,7 @@ typedef struct PortArchive {
     void* scene_data;        /* the converted root (a SceneData) */
     uint64_t host_bytes;
     int dead;                /* the game released the buffer; freed at the next parse */
+    int props;               /* a prop group's combined model (public symbol "props_group", port_props_build.h) */
 } PortArchive;
 
 static PortArchive* g_archives;
@@ -212,6 +214,7 @@ s32 port_HSD_ArchiveParse(HSD_Archive* archive, u8* src, size_t file_size)
     a->ctx = ctx;
     a->scene_data = scene;
     a->host_bytes = st->host_bytes;
+    a->props = dat_public(ctx, PORT_PROPS_MARKER) != 0xFFFFFFFFu;
     a->next = g_archives;
     g_archives = a;
     g_loaded++;
@@ -239,6 +242,19 @@ s32 port_HSD_ArchiveParse(HSD_Archive* archive, u8* src, size_t file_size)
     memcpy(archive->header.version, src + 0x14, 4);
     archive->data = src + sizeof(HSD_ArchiveHeader);
     archive->top_ptr = src;
+    return 0;
+}
+
+/* Is this converted scene_data a prop group's combined model? (the generated model_attach_anim steps between its model sets with `next`) */
+int port_model_scene_is_props(const void* scene_data)
+{
+    const PortArchive* a;
+
+    for (a = g_archives; a != NULL; a = a->next) {
+        if (a->scene_data == scene_data) {
+            return a->props;
+        }
+    }
     return 0;
 }
 

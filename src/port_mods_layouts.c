@@ -286,11 +286,12 @@ static const PortFileRule g_rules[] = {
       "the card menu reads the whole archive into arena + 0xB68000, 0x1D0000 bytes below the heap (arena + 0xD38000); "
       "the pictures are also read one by one at index * 0x1240",
       "src/game/card_menu.c:309, src/game/dvd_file.c:106" },
-    { "model/battle??.mrg", 0x1D0000, 0, 0,
-      "the whole file is read into arena + 0xB68000 (0x1D0000 bytes below the heap) and cut by the offset table g_arena_scene_offsets; "
+    { "model/battle??.mrg", 0x2000000, 0, 0,
+      "the whole file is read into the scene buffer (on the console arena + 0xB68000, 0x1D0000 bytes below the heap; on the PC a buffer of "
+      "its own, port_scene_buffer, 0x2000000 bytes) and cut by the offset table g_arena_scene_offsets; "
       "bytes past the table's last offset are never used",
       "src/game/model.c model_load_scene" },
-    { "model/local??.mrg", 0x1D0000, 0, 0,
+    { "model/local??.mrg", 0x2000000, 0, 0,
       "as BATTLEnn.MRG, with the offset table g_stage_scene_offsets", "src/game/model.c model_load_scene" },
     { "sd_intr/sectl.mrg", 0x10000, 0, 0,
       "the whole file is read into the cue array (256 slots of 0x100 bytes); single slots are read by range",

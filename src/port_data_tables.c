@@ -35,6 +35,7 @@
 #include "port_fx_skin.h"
 #include "port_missions.h"
 #include "port_monsters.h"
+#include "port_props.h"
 #include "port_stages.h"
 #include "port_text.h"
 
@@ -1726,6 +1727,9 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
     }
     if (strcmp(seg[0], "new_stage") == 0) {
         return resolve_new_stage(&w, seg, nseg, value, out, err, err_size, before);
+    }
+    if (strcmp(seg[0], "props") == 0) {
+        return port_props_resolve(seg, nseg, value, out, err, err_size); /* port_props.c */
     }
     if (strcmp(seg[0], "new_arena") == 0) {
         return resolve_new_arena(&w, seg, nseg, value, out, err, err_size, before);

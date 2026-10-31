@@ -41,6 +41,7 @@ typedef enum PortDataEditKind {
                           key (`text`), or a member of one of its own hub icons (`mission_icon`, the value in `mission_value`) */
     PORT_EDIT_NEWSTAGE, /* an attribute of a new map stage (port_stages.h): stage `stage_id`, its donor or scenery piece `stage_piece` */
     PORT_EDIT_NEWARENA, /* an attribute of a new battle arena (port_arenas.h): arena `arena_id`, its donor or scenery piece `arena_piece` */
+    PORT_EDIT_PROPS,    /* a member of a place's props (port_props.h): place `props_battle`/`props_id`, prop or group `props_index`, `props_attr` */
 } PortDataEditKind;
 
 /* Attributes of a new mission (PORT_EDIT_MISSION). The icon members keep the value in `mission_value`. */
@@ -119,6 +120,14 @@ typedef struct PortDataEdit {
     /* The arenas (bit a: arena a) the entry names that come from mods its mod requires (port/docs/new-arenas.md, "Arenas of required
      * mods"): the edit is left out when such a mod is disabled. Set when the mod is scanned. */
     uint64_t arena_borrow;
+    /* Props (port_props.h): the place (props_battle 1 = arena, 0 = stage; props_id), the prop or group index, the attribute
+     * (PORT_PROPS_ATTR_*) and a vector value (pos, rot, scale; show as 0/1). The key carries the mod's position once the set holds it,
+     * so the props of several mods add up instead of replacing each other. */
+    int props_battle;
+    int props_id;
+    int props_index;
+    int props_attr;
+    float props_vec[3];
     int line;          /* line in the source file */
     char file[48];     /* source file name inside the mod's data folder */
 } PortDataEdit;
