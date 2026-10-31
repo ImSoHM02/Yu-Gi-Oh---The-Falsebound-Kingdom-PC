@@ -36,8 +36,9 @@ extern "C" {
 #define PORT_ROUTE_REACH 16.0f     /* a point counts as reached within the unit's radius plus this (half a terrain cell) */
 #define PORT_ROUTE_STUCK_FRAMES 150 /* 5 s (30 Hz) without getting closer to the point: skip to the next one */
 
-enum { PORT_ROUTE_ATTR_POINTS, PORT_ROUTE_ATTR_WEIGHT, PORT_ROUTE_ATTR_AFTER };
+enum { PORT_ROUTE_ATTR_POINTS, PORT_ROUTE_ATTR_WEIGHT, PORT_ROUTE_ATTR_AFTER, PORT_ROUTE_ATTR_START };
 enum { PORT_ROUTE_AFTER_AI, PORT_ROUTE_AFTER_STAY, PORT_ROUTE_AFTER_LOOP };
+enum { PORT_ROUTE_START_AI, PORT_ROUTE_START_MISSION }; /* "ai": when its AI first sends it out; "mission": at once */
 
 typedef struct PortRoutePoint {
     float x, z;  /* map coordinates (world units, -1440..1440) */
@@ -49,6 +50,7 @@ typedef struct PortRoute {
     PortRoutePoint pt[PORT_ROUTE_MAX_POINTS];
     int weight;
     int after; /* PORT_ROUTE_AFTER_* */
+    int start; /* PORT_ROUTE_START_* */
     int index; /* its number in the mod (route.<index>), for messages */
 } PortRoute;
 
@@ -147,6 +149,7 @@ typedef struct PortRouteRun {
     int ended;     /* the mission script gave it new orders: the route is over for the mission (a finished route starts over after a
                       defeat; an ended one does not) */
     int arrived;   /* the base it was last seen entering (-1) */
+    int passing;   /* 1 + the base of its own side it is walking through (a "base:<n>" point passed, port_routes_passes); 0 = none */
     int laps;
     uint8_t ai[3]; /* ai_kind, ai_state, ai_target when the route started (the script changing them ends it) */
 } PortRouteRun;
@@ -172,6 +175,14 @@ typedef struct PortRouteOut {
     int ev[4], ev_point[4];
 } PortRouteOut;
 
+/* A "mission" route's team sitting in a base (`in_base`, not beaten) leaves it on its own: at the mission's start, after coming back from
+ * its headquarters, and when it was taken into a base on the way. 1 = send it out now. */
+int port_routes_wants_depart(const PortRouteRun* run, const PortRoute* r, int in_base, int beaten);
+
+/* The team touches base `base` (own: its own side's): 1 when it walks through instead of being taken in, because that base is its current
+ * "base:<n>" point and not the route's end (the last point of a "loop" route passes too). */
+int port_routes_passes(const PortRouteRun* run, const PortRoute* r, int base, int own);
+
 /* One frame of a unit on the map (pos/valid: the route's point positions this frame). */
 void port_routes_step(PortRouteRun* run, const PortRoute* r, const float (*pos)[2], const uint8_t* valid, const PortRouteView* v,
                       PortRouteCellFn cell, void* user, PortRouteOut* out);
@@ -183,6 +194,7 @@ void port_routes_frame(void);          /* every map frame (before map_input): no
 void port_routes_watch(int unit);      /* the top of map_enemy_ai's loop: beaten, back, the script's new orders */
 int port_routes_steer(int unit);       /* map_enemy_ai, a unit on the map: 1 = the route moved it (the AI's targeting is skipped) */
 int port_routes_leave(int side, int unit, int tkind, int tidx); /* map_unit_leave_base for the AI: toward the route's point */
+int port_routes_pass_base(int slot, int base); /* enter_node, unit slot (side * 8 + unit) touches `base`: 1 = it walks through */
 
 /* ---- the debug view (dev.route_view) ----------------------------------------------------------------------------------------- */
 

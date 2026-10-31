@@ -125,6 +125,11 @@ static void test_entries(void)
     check(refused_with("[enemy_route.y05.1]\nroute.0.weight = 0\n", "1 to 1000"), "routes: refused: weight 0");
     check(refused_with("[enemy_route.y05.1]\nroute.0.after = \"wander\"\n", "\"ai\""), "routes: refused: an unknown after rule");
     check(refused_with("[enemy_route.y05.1]\nroute.0.speed = 2\n", "unknown member"), "routes: refused: an unknown member");
+    check(refused_with("[enemy_route.y05.1]\nroute.0.start = \"now\"\n", "\"mission\""), "routes: refused: an unknown start rule");
+    check(resolve_text("[enemy_route.y05.1]\nroute.2.start = \"mission\"\nroute.3.start = \"ai\"\n", &l, err, sizeof(err)) == 0 && l.n == 2 &&
+              l.v[0].route_attr == PORT_ROUTE_ATTR_START && l.v[0].ivalue == PORT_ROUTE_START_MISSION && l.v[1].ivalue == PORT_ROUTE_START_AI,
+          "routes: start \"mission\" and \"ai\" are read");
+    port_data_edits_free(&l);
     check(refused_with("[enemy_route.y05.1]\npoints = [[0, 0]]\n", "route.<0-7>.points"), "routes: refused: points outside a route");
 
     check(port_routes_mission_name("y23", &story, &mission) && story == 0 && mission == 22 && port_routes_mission_name("S03", &story, &mission) &&
@@ -266,7 +271,7 @@ static void test_plan(void)
              "[enemy_route.y05.1]\nroute.0.points = [[-500, -500], [500, 500]]\n"
              "[enemy_route.y05.2]\nroute.0.points = [[176, 400]]\nroute.1.points = [[0, 0], [600, 16]]\nroute.1.weight = 4\n"
              "[enemy_route.y05.3]\nroute.0.points = [[0, 0]]\n"
-             "[enemy_route.y05.4]\nroute.0.points = [[0, 300], [400, 300], \"base:1\"]\nroute.0.after = \"stay\"\n"
+             "[enemy_route.y05.4]\nroute.0.points = [[0, 300], [400, 300], \"base:1\"]\nroute.0.after = \"stay\"\nroute.0.start = \"mission\"\n"
              "[enemy_route.y05.5]\nroute.0.points = [[0, 0]]\nroute.1.weight = 2\n"
              "[enemy_route.y40.0]\nroute.0.points = [[0, 0]]\n"
              "[enemy_route.y23.0]\nroute.0.points = [[0, 0]]\n"
@@ -301,8 +306,10 @@ static void test_plan(void)
           "plan: refused: a route with a point on a wall cell (176, 400); the unit's other route stays");
     check(plan_unit(p, 0, 4, 3) == NULL && has_note(0, 2, "enemy_route.y05.3", "unknown unit"), "plan: refused: an enemy unit the mission does not have");
     u = plan_unit(p, 0, 4, 4);
-    check(u != NULL && u->route[0].after == PORT_ROUTE_AFTER_STAY && has_note(0, 1, "enemy_route.y05.4.route.0", "crosses a wall cell"),
-          "plan: warning: a segment that crosses the wall column; the route is kept");
+    check(u != NULL && u->route[0].after == PORT_ROUTE_AFTER_STAY && u->route[0].start == PORT_ROUTE_START_MISSION &&
+              has_note(0, 1, "enemy_route.y05.4.route.0", "crosses a wall cell"),
+          "plan: warning: a segment that crosses the wall column; the route is kept (with its after and start rules)");
+    check(plan_unit(p, 0, 4, 2) != NULL && plan_unit(p, 0, 4, 2)->route[0].start == PORT_ROUTE_START_AI, "plan: start defaults to \"ai\"");
     check(plan_unit(p, 0, 4, 5) != NULL && plan_unit(p, 0, 4, 5)->n_routes == 1 && has_note(0, 2, "enemy_route.y05.5.route.1", "no points"),
           "plan: refused: a route with a weight and no points");
     check(plan_unit(p, 0, 39, 0) == NULL && has_note(0, 2, "enemy_route.y40.0", "unknown mission") && plan_unit(p, 0, 23, 0) == NULL &&
@@ -578,7 +585,65 @@ static void test_step(void)
         port_routes_step(&run, &rb, (const float(*)[2])pos, valid, &v, grid_cell, NULL, &out);
         check(run.next == 1 && out.event == PORT_ROUTE_EV_NONE, "step: the same arrival counts once");
     }
-    check(port_routes_steer(0) == 0 && port_routes_steer(7) == 0, "hooks: with no routes for the mission the AI runs as before");
+    /* start "mission" */
+    {
+        PortRoute rm = r;
+        PortRouteRun w;
+
+        rm.after = PORT_ROUTE_AFTER_AI;
+        rm.start = PORT_ROUTE_START_MISSION;
+        init_run(&run);
+        memset(&s, 0, sizeof(s));
+        s.x = -600;
+        s.z = 0;
+        s.moving = 0;
+        run_sim(&s, &run, &rm, 1);
+        check(run.state == PORT_ROUTE_RUN && run.next == 0 && s.moving == 1 && has_event(&s, PORT_ROUTE_EV_START, 0) &&
+                  !has_event(&s, PORT_ROUTE_EV_STOPPED, -1),
+              "start: a \"mission\" route's team standing on the map walks at once, to point 0");
+        init_run(&run);
+        memset(&s, 0, sizeof(s));
+        s.x = -600;
+        s.z = 0;
+        run_sim(&s, &run, &r, 1);
+        check(run.state == PORT_ROUTE_WAIT && s.moving == 0, "start: an \"ai\" route's standing team still waits for its AI");
+        init_run(&w);
+        check(port_routes_wants_depart(&w, &rm, 1, 0) && !port_routes_wants_depart(&w, &r, 1, 0) && !port_routes_wants_depart(&w, &rm, 0, 0) &&
+                  !port_routes_wants_depart(&w, &rm, 1, 1),
+              "start: a \"mission\" route sends its team out of its base on its own (not an \"ai\" route, not a team on the map, not a beaten one)");
+        w.state = PORT_ROUTE_RUN;
+        check(port_routes_wants_depart(&w, &rm, 1, 0), "start: a \"mission\" team taken into a base on the way leaves again on its own");
+        w.state = PORT_ROUTE_STAY;
+        check(!port_routes_wants_depart(&w, &rm, 1, 0), "start: a team that stays at its last point stays");
+        w.state = PORT_ROUTE_DONE;
+        check(!port_routes_wants_depart(&w, &rm, 1, 0), "start: after its route the AI decides");
+    }
+
+    /* walking through its own base */
+    {
+        PortRoute rb;
+        PortRouteRun w;
+
+        memset(&rb, 0, sizeof(rb));
+        rb.n = 3;
+        rb.pt[0].base = -1;
+        rb.pt[1].base = 3;
+        rb.pt[2].base = 1;
+        init_run(&w);
+        w.state = PORT_ROUTE_RUN;
+        w.next = 1;
+        check(port_routes_passes(&w, &rb, 3, 1), "own base: a base of its own side that is the current point is walked through");
+        check(!port_routes_passes(&w, &rb, 3, 0), "own base: an enemy or neutral base is the game's rule (capture, engagement)");
+        check(!port_routes_passes(&w, &rb, 2, 1), "own base: another own base on the way is the game's rule (garrison)");
+        w.next = 2;
+        check(!port_routes_passes(&w, &rb, 1, 1), "own base: the route's last point garrisons the team");
+        rb.after = PORT_ROUTE_AFTER_LOOP;
+        check(port_routes_passes(&w, &rb, 1, 1), "own base: ... except for a \"loop\" route, which goes on");
+        w.state = PORT_ROUTE_WAIT;
+        check(!port_routes_passes(&w, &rb, 1, 1), "own base: not before the route started");
+    }
+    check(port_routes_steer(0) == 0 && port_routes_steer(7) == 0 && port_routes_pass_base(9, 0) == 0,
+          "hooks: with no routes for the mission the AI and the bases run as before");
 }
 
 int port_selftest_routes(void)

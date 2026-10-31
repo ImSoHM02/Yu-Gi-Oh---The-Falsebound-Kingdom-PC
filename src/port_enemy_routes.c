@@ -122,7 +122,7 @@ int port_routes_resolve(char** seg, int nseg, const PortTomlValue* value, PortDa
     }
     snprintf(name, sizeof(name), "enemy_route.%s.%d", mission, unit);
     if (nseg != 6 || strcmp(seg[3], "route") != 0) {
-        snprintf(err, err_size, "%s: the entries are route.<0-7>.points, route.<0-7>.weight and route.<0-7>.after", name);
+        snprintf(err, err_size, "%s: the entries are route.<0-7>.points, route.<0-7>.weight, route.<0-7>.after and route.<0-7>.start", name);
         return 0;
     }
     if (!parse_small(seg[4], 0, PORT_ROUTE_MAX_ROUTES - 1, &r)) {
@@ -181,8 +181,19 @@ int port_routes_resolve(char** seg, int nseg, const PortTomlValue* value, PortDa
                                     "or \"loop\" (it walks the route again)", name, r);
             return 0;
         }
+    } else if (strcmp(seg[5], "start") == 0) {
+        attr = PORT_ROUTE_ATTR_START;
+        if (value->kind == PTOML_STR && strcmp(value->s, "ai") == 0) {
+            iv = PORT_ROUTE_START_AI;
+        } else if (value->kind == PTOML_STR && strcmp(value->s, "mission") == 0) {
+            iv = PORT_ROUTE_START_MISSION;
+        } else {
+            snprintf(err, err_size, "%s.route.%d.start is \"ai\" (the route starts when the unit's own AI first sends it out, the default) or "
+                                    "\"mission\" (the team leaves at once when the mission starts)", name, r);
+            return 0;
+        }
     } else {
-        snprintf(err, err_size, "%s.route.%d: unknown member \"%s\" (points, weight, after)", name, r, seg[5]);
+        snprintf(err, err_size, "%s.route.%d: unknown member \"%s\" (points, weight, after, start)", name, r, seg[5]);
         return 0;
     }
     if (out->n >= out->cap) {
@@ -330,6 +341,17 @@ static void restart_progress(PortRouteRun* run)
     run->idle = 0;
 }
 
+int port_routes_wants_depart(const PortRouteRun* run, const PortRoute* r, int in_base, int beaten)
+{
+    return r->start == PORT_ROUTE_START_MISSION && in_base && !beaten && (run->state == PORT_ROUTE_WAIT || run->state == PORT_ROUTE_RUN);
+}
+
+int port_routes_passes(const PortRouteRun* run, const PortRoute* r, int base, int own)
+{
+    return own && run->state == PORT_ROUTE_RUN && run->next < r->n && r->pt[run->next].base == base &&
+           (run->next < r->n - 1 || r->after == PORT_ROUTE_AFTER_LOOP);
+}
+
 void port_routes_step(PortRouteRun* run, const PortRoute* r, const float (*pos)[2], const uint8_t* valid, const PortRouteView* v,
                       PortRouteCellFn cell, void* user, PortRouteOut* out)
 {
@@ -340,9 +362,11 @@ void port_routes_step(PortRouteRun* run, const PortRoute* r, const float (*pos)[
     out->action = PORT_ROUTE_PASS;
     out->point = run->next;
     if (run->state == PORT_ROUTE_WAIT) {
-        if (!v->moving || v->arriving) {
-            return; /* a route starts when the unit's own AI first sends it somewhere */
+        if (v->arriving || (!v->moving && r->start != PORT_ROUTE_START_MISSION)) {
+            return; /* an "ai" route starts when the unit's own AI first sends it somewhere */
         }
+        /* a "mission" route's team standing on the map walks at once */
+        out->walk = !v->moving;
         run->state = PORT_ROUTE_RUN;
         run->next = run->restart ? port_routes_resume(pos, valid, r->n, 0, v->x, v->z, cell, user) : 0;
         run->restart = 0;
@@ -398,7 +422,7 @@ void port_routes_step(PortRouteRun* run, const PortRoute* r, const float (*pos)[
         restart_progress(run);
         emit(out, PORT_ROUTE_EV_RESUME, run->next);
         out->walk = !v->moving;
-    } else if (!v->moving) {
+    } else if (!v->moving && !out->walk) { /* (out->walk here: a "mission" route just started on a standing team) */
         /* the game stopped it: its step ended on a wall cell (or the map's border) and could not be undone, or its own arrival test
          * fired on the point (a team just out of a base, whose circle already touches it) */
         if (run->next < r->n) {
@@ -665,6 +689,8 @@ PortRoutePlan* port_routes_plan(const PortDataSet* s, const PortRoutePlanEnv* en
                 has_points[f->route_index] = 1;
             } else if (f->route_attr == PORT_ROUTE_ATTR_WEIGHT) {
                 r->weight = (int)f->ivalue;
+            } else if (f->route_attr == PORT_ROUTE_ATTR_START) {
+                r->start = (int)f->ivalue;
             } else {
                 r->after = (int)f->ivalue;
             }
@@ -857,6 +883,8 @@ static void snapshot_ai(PortRouteRun* run, const MapUnit* u)
     run->ai[2] = u->ai_target;
 }
 
+static int route_leave(int side, int unit, int tkind, int tidx, int fallback);
+
 void port_routes_watch(int unit)
 {
     const MapUnit* u;
@@ -883,6 +911,7 @@ void port_routes_watch(int unit)
         run->beaten = 0;
         run->restart = 1;
         run->engaged = 0;
+        run->passing = 0;
         run->state = PORT_ROUTE_WAIT;
         return;
     }
@@ -892,6 +921,12 @@ void port_routes_watch(int unit)
         run->ended = 1;
         printf("[routes] %s enemy %d: the mission script gave it new orders (AI kind %d, state %d, target %d); the route ends and its AI takes over\n",
                g_label, unit, u->ai_kind, u->ai_state, u->ai_target);
+        return;
+    }
+    /* a "mission" route does not wait for the AI: out of its base now (the mission's first frame of play, back from its headquarters, or
+     * taken into a base on the way); no room on that side: again next frame. The AI's in-base branch then sees a unit on the map. */
+    if (port_routes_wants_depart(run, &g_ru[unit]->route[run->route], !(u->flags & 1) && u->base < 8, (u->flags & 0x10) != 0)) {
+        route_leave(1, unit, 0xFF, 0xFF, 0);
     }
 }
 
@@ -978,6 +1013,14 @@ int port_routes_steer(int unit)
     v.can_move = (s32)ctx->pc == ctx->entry_b && u->timer == 0;
     v.arriving = (u->flags & 8) != 0;
     v.base = u->base;
+    if (run->passing > 0) {
+        const MapUnit* b = &g_map_units[2][run->passing - 1];
+        float dx = b->x - u->x, dz = b->z - u->z;
+
+        if (sqrtf(dx * dx + dz * dz) >= u->radius + b->radius) {
+            run->passing = 0; /* out of the base it walked through: the game's rule again */
+        }
+    }
     route_positions(r, pos, valid);
     was = run->state;
     port_routes_step(run, r, (const float(*)[2])pos, valid, &v, live_cell, NULL, &out);
@@ -1012,7 +1055,41 @@ int port_routes_steer(int unit)
     return 0;
 }
 
-int port_routes_leave(int side, int unit, int tkind, int tidx)
+int port_routes_pass_base(int slot, int base)
+{
+    const PortRoute* r;
+    PortRouteRun* run;
+    const MapNode* node;
+    int unit = slot - 8;
+    char a[64];
+
+    if (!g_any || unit < 0 || unit >= PORT_ROUTE_UNITS || g_ru[unit] == NULL || base < 0 || base >= 8) {
+        return 0;
+    }
+    run = &g_run[unit];
+    if (run->passing == base + 1) {
+        return 1; /* still crossing the base it walks through */
+    }
+    r = &g_ru[unit]->route[run->route];
+    node = (const MapNode*)g_map_units[2][base].data;
+    if (!port_routes_passes(run, r, base, node != NULL && node->owner == 1)) {
+        return 0; /* the game's rule: taken in (garrison, capture or an engagement) */
+    }
+    printf("[routes] %s enemy %d: walks through its own base %d (%s)\n", g_label, unit, base, point_text(r, run->next, a, sizeof(a)));
+    run->next++;
+    if (run->next >= r->n) {
+        run->next = 0; /* only a "loop" route passes its last point */
+        run->laps++;
+    }
+    run->passing = base + 1;
+    restart_progress(run);
+    return 1;
+}
+
+/* Out of its base toward the route's next point. `fallback`: the AI asked (port_routes_leave): when there is no room on that side, or no
+ * point left, the team leaves toward the AI's target (tkind, tidx) instead; 0: the route sends it on its own (a "mission" route): it
+ * stays when there is no room, and tries again the next frame. */
+static int route_leave(int side, int unit, int tkind, int tidx, int fallback)
 {
     const PortRouteUnit* ru;
     const PortRoute* r;
@@ -1044,7 +1121,7 @@ int port_routes_leave(int side, int unit, int tkind, int tidx)
         from++; /* a point that is the base it leaves counts as reached */
     }
     if (from >= r->n) {
-        return map_unit_leave_base((u8)side, (u8)unit, (u8)tkind, (u8)tidx);
+        return fallback ? map_unit_leave_base((u8)side, (u8)unit, (u8)tkind, (u8)tidx) : 0;
     }
     keep_x = u->target_x;
     keep_z = u->target_z;
@@ -1054,6 +1131,9 @@ int port_routes_leave(int side, int unit, int tkind, int tidx)
     if (!ok) {
         u->target_x = keep_x;
         u->target_z = keep_z;
+        if (!fallback) {
+            return 0;
+        }
         ok = map_unit_leave_base((u8)side, (u8)unit, (u8)tkind, (u8)tidx); /* toward the AI's target; the route steers it from the next frame */
         if (!ok) {
             return 0;
@@ -1077,6 +1157,11 @@ int port_routes_leave(int side, int unit, int tkind, int tidx)
         printf("[routes] %s enemy %d: leaves base at (%.0f, %.0f) on route %d, to %s\n", g_label, unit, bx, bz, r->index, point_text(r, from, a, sizeof(a)));
     }
     return ok;
+}
+
+int port_routes_leave(int side, int unit, int tkind, int tidx)
+{
+    return route_leave(side, unit, tkind, tidx, 1);
 }
 
 int port_routes_state_text(char* out, size_t size)

@@ -297,7 +297,15 @@ MAP_RULES = [
         lambda m: m.group(1)
         + "/* TARGET_PC (port/tools/gen_pc_sources.py): enemy routes of mods, port/src/port_enemy_routes.c. */\n"
         + "void port_routes_mission_start(void);\nvoid port_routes_frame(void);\nvoid port_routes_watch(int unit);\n"
-        + "int port_routes_steer(int unit);\nint port_routes_leave(int side, int unit, int tkind, int tidx);\n",
+        + "int port_routes_steer(int unit);\nint port_routes_leave(int side, int unit, int tkind, int tidx);\n"
+        + "int port_routes_pass_base(int slot, int base);\n",
+    ),
+    # enter_node: a routed enemy team walks through a base of its own side that is its current "base:<n>" point (not the route's end)
+    # instead of being taken in.
+    Rule(
+        r"(        if \(vec_circles_touch\(\(Vec\*\) &p->x, \(Vec\*\) &g_map_units\[2\]\[k\]\.x, p->radius, g_map_units\[2\]\[k\]\.radius\) != 0)\) \{\n"
+        r"(            p->flags &= ~2;\n            p->flags \|= 8;\n)",
+        lambda m: m.group(1) + " && !port_routes_pass_base(slot, k)) {\n" + m.group(2),
     ),
     Rule(
         r"(    if \(resume == 0\) \{\n        g->flags = 0;\n)",
