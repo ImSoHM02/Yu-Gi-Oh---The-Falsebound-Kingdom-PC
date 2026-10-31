@@ -12,7 +12,7 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 47 |
+| done | 48 |
 | open | 3 |
 | owner | 19 |
 | console | 1 |
@@ -68,6 +68,7 @@ and mods only next to the exe (done 2026-10-29), R8 Aurora pinned (done 2026-10-
 | K3 | Vulkan start-up crash after an AMD driver update | done (environmental; `--gpu-backend` lets a player pick another API) | none |
 | K4 | Draws missing while new pipelines compile on a cold shader cache (b000's black ground in the gallery) | done (2026-10-30, lane PIPESEED): a starter pipeline cache of 749 GX configurations ships next to the exe; a player's first start (paced, cold cache) skips 0 draws on D3D12, Vulkan and D3D11 (4,364, 3,257 and 40,711 before); warm-up 48 s, 25 s, 127 s in the background (`pipeline-seed.md`) | regenerate with every Aurora pin change (R8); D3D11 unpaced runs still lose draws during its 127 s warm-up; since 2026-10-31 a player sees "Preparing shaders N / M" in the bottom right corner while a warm-up or a burst of new pipelines lasts over half a second (`graphics.shader_message`, `pipeline-seed.md` "The shader message") |
 | K5 | The debug menu's PREVIEW of arena 19 (the empty arena) hangs on the way in | done (2026-10-30, lane CONSOLEFX): the game's own bug, not the PC's: arena 19's camera cursor masks are all zero and the cursor search never ends; Dolphin stops at the same point. Left as it is (developer menu only); since ARENACHECK (2026-10-31) the mod loader refuses the values that reach the same loop | `known-issues.md` "the debug menu's PREVIEW (and BATTLE) of arena 19 hangs"; handbook 1.5.1 |
+| K6 | A battle between two moving teams whose midpoint is a wall cell crashed in `battle_build_arena` (arena 0x63, no `ArenaDef`): found on a mod stage with walls two cells thick; the original's own bug, reachable at the corridor corners of the retail maps 016/017 (handbook 7.1) | done (2026-10-31, lane WALLFIGHT): the battle takes the nearest usable cell on the line between the teams (the midpoint otherwise, so retail battles keep their arena), and `battle_enter` fights an arena with no `ArenaDef` in arena 0 with a log line; the repro fights in arena 16 and ends (`new-maps.md` "Walls and the battle's arena") | a toolkit warning for walls more than one cell thick is optional now (the rule makes them safe) |
 
 ## Checks for the owner's screen
 
