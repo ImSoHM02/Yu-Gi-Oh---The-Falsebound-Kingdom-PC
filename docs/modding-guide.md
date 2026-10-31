@@ -294,6 +294,13 @@ default sort, can be 0 to 9999. A monster with its own `model` gets a card numbe
 monster has it, otherwise a free one (card numbers are not saved). In challenge mode a monster is owned from the start when its donor is; in
 a story, a script gives it: `give mode=monster id=0xC0 level=1 popup=0` in a mission script, with a fixed `id`. Start units, mission enemies and challenge duels may also use a new monster's id when an installed mod defines it (otherwise that entry is skipped with a log line).
 
+**Long monster grids.** With many new monsters the Team Make Up and challenge grid gets long (9,986 entries with every id used).
+Page Up / Page Down move a screen, Home / End go to the first and last monster, and typing a number goes to it in the active sort: in
+book order the cell number (`book_order`), in level order the level, and in HP, ATK, DEF and energy order (highest first) the first
+monster at or below it. Enter or a short pause confirms, Esc cancels. On a gamepad, Z with the main stick up or down pages ten times as
+far, and Z with the stick sideways goes to the first or last monster. Give new monsters distinct `book_order` values so the grid's
+numbers, and "go to number", stay useful. Settings: Controls > Card menu jumps.
+
 **With the toolkit:** the New monsters tab: **New monster…** (pick the donor), key, id (automatic or fixed), texts, every member, a model
 (the Import tab's **New monster** button, or a `.dat` file) and a picture (a PNG); its checks show what the game would refuse. The
 Scripts tab then knows every new monster with a fixed id by name. **Open mod folder…** reads a mod's new monsters back. The toolkit
@@ -349,9 +356,8 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
 
 ## Coming
 
-* The toolkit: new arenas (an arena editor, the stage painter offering arenas 19 to 49), and new monster ids above 254 in the New
-  monsters tab and in scripts.
-* Faster ways through a long monster grid in the card menu (page and jump keys).
+* The toolkit: new arenas (an arena editor, the stage painter offering arenas 19 to 49 and the arenas of required mods, `requires`
+  in its mod-folder output), and new monster ids above 254 in the New monsters tab and in scripts.
 
 ## Full references
 
@@ -361,4 +367,7 @@ For every member, rule and message, in the game's documentation folder (`port/do
   skins (stage 3b), and the arena values the game refuses.
 * `new-missions.md`: new missions, keys, hub icons, text numbering and saves.
 * `new-maps.md`: new map stages, the terrain format, pieces and bases.
+* `new-arenas.md`: new arenas, `like`, the arena check and the arenas of required mods.
+* `monster-limit.md`: the monster ids, reserved ids, card numbers and the save format behind the 9,809-monster limit.
+* `input.md`: the card menu jumps ("Card menu jumps").
 * The toolkit's own guides: `README.md` ("Making a mod" and each tab), `SCRIPTS.md`, `EVENTS.md`, `DATA.md`, `IMPORT.md`, `STAGES.md`.
