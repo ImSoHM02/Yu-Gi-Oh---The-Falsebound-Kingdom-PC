@@ -11,7 +11,8 @@ decomp-side fix would need (see port/docs/spike-report.md).
 
 Usage: gen_pc_sources.py <out_dir>
 Writes <out_dir>/src/game/math.c, <out_dir>/src/game/battle.c, <out_dir>/src/game/map.c,
-<out_dir>/src/game/card_data.c, <out_dir>/src/game/hub.c, <out_dir>/src/sysdolphin/baselib/debug.c and
+<out_dir>/src/game/card_data.c, <out_dir>/src/game/hub.c, <out_dir>/src/game/sound_if.c,
+<out_dir>/src/sysdolphin/baselib/debug.c and
 <out_dir>/include/sound/driver_state.h.
 """
 import re
@@ -249,6 +250,20 @@ MAP_RULES = [
 ]
 
 # ---------------------------------------------------------------------------
+# src/game/sound_if.c: snd_play_in_group hands its int sound to the driver's sd_play_a, whose C prototype (sound/driver.h) takes an
+# int while sd_group.cpp defines it with a u8 (the console caller passes the int untruncated; the callee keeps the low byte). The
+# battle and event cues pass 0x9000 | index. Under the Windows x64 ABI the callee narrows the argument itself, as on the console;
+# under the System V ABI clang's callee assumes the caller already did, so on Linux sd_play_a saw slot 0x9000 + index and no cue
+# sound played (LINUXRUN, 2026-10-31). The call passes the low byte, which is what the callee keeps on the console.
+# ---------------------------------------------------------------------------
+SOUND_IF_RULES = [
+    Rule(
+        r"sd_play_a\(group, sound\);",
+        "sd_play_a(group, sound & 0xFF); /* TARGET_PC: the u8 the callee keeps (gen_pc_sources.py) */",
+    ),
+]
+
+# ---------------------------------------------------------------------------
 # src/game/hub.c (the story hub between missions): new missions of mods (port/src/port_missions.c, port/docs/new-missions.md). The hub
 # treats mission 22 / 21 / 10 (one past the last MissionDef of Yugi's, Seto's and Joey's story) as the story's ending, in two places, loads
 # the script "y%02d.lsc" of mission + 1 and shows the title message 0x658 / 0x66F / 0x685 + mission. Here the ending is the mission index
@@ -336,6 +351,7 @@ UNITS = {
     "src/game/map.c": MAP_RULES,
     "src/game/card_data.c": CARD_DATA_RULES,
     "src/game/hub.c": HUB_RULES,
+    "src/game/sound_if.c": SOUND_IF_RULES,
     "src/sysdolphin/baselib/debug.c": DEBUG_RULES,
     "include/sound/driver_state.h": SOUND_STATE_RULES,
 }

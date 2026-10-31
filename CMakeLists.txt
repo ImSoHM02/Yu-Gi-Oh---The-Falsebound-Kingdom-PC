@@ -79,16 +79,17 @@ file(GLOB HSD_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/sysdolphin/baselib/*.c")
 # ask port_missions.c for a story's ending, a new mission's script and its title (new missions of mods, port/docs/new-missions.md).
 set(GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/battle.c" "${GEN_DIR}/src/game/map.c"
-            "${GEN_DIR}/src/game/card_data.c" "${GEN_DIR}/src/game/hub.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c"
-            "${GEN_DIR}/include/sound/driver_state.h")
+            "${GEN_DIR}/src/game/card_data.c" "${GEN_DIR}/src/game/hub.c" "${GEN_DIR}/src/game/sound_if.c"
+            "${GEN_DIR}/src/sysdolphin/baselib/debug.c" "${GEN_DIR}/include/sound/driver_state.h")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_command(
   OUTPUT ${GEN_OUT}
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py" "${GEN_DIR}"
   DEPENDS "${DECOMP_ROOT}/src/game/math.c" "${DECOMP_ROOT}/src/game/battle.c" "${DECOMP_ROOT}/src/game/map.c"
-          "${DECOMP_ROOT}/src/game/card_data.c" "${DECOMP_ROOT}/src/game/hub.c" "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
+          "${DECOMP_ROOT}/src/game/card_data.c" "${DECOMP_ROOT}/src/game/hub.c" "${DECOMP_ROOT}/src/game/sound_if.c"
+          "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
           "${DECOMP_ROOT}/include/sound/driver_state.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py"
-  COMMENT "Generating PC copies of math.c, battle.c, map.c, card_data.c, hub.c, debug.c and the sound driver state header")
+  COMMENT "Generating PC copies of math.c, battle.c, map.c, card_data.c, hub.c, sound_if.c, debug.c and the sound driver state header")
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
 # The decomp's battle.c was compiled next to the generated copy until 2026-10-31: both defined the same 176 symbols in one library
 # and the linker took whichever member it met first (the generated one with MSVC, the decomp's with GNU ld, so the cheats' battle
@@ -98,6 +99,8 @@ list(FILTER GAME_SRC EXCLUDE REGEX "/effect\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/map\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/card_data\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/hub\\.c$")
+# sound_if.c: snd_play_in_group passes sd_play_a the low byte of its sound (the callee's u8; System V callees do not narrow it).
+list(FILTER GAME_SRC EXCLUDE REGEX "/sound_if\\.c$")
 # card_tables.c is data only (the arenas, stages, monsters, marshals, skill cards, growth, experience and card numbers): the PC build
 # reads every one of those tables from the disc's main.dol at start instead (src/port_dol_data.c), so the unit is not compiled and the
 # executable carries no game content (port/docs/dol-data.md, release blocker R1).
@@ -138,7 +141,8 @@ else ()
 endif ()
 
 add_library(decomp_game STATIC ${GAME_SRC} ${HSD_SRC} "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/battle.c"
-  "${GEN_DIR}/src/game/map.c" "${GEN_DIR}/src/game/card_data.c" "${GEN_DIR}/src/game/hub.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
+  "${GEN_DIR}/src/game/map.c" "${GEN_DIR}/src/game/card_data.c" "${GEN_DIR}/src/game/hub.c" "${GEN_DIR}/src/game/sound_if.c"
+  "${GEN_DIR}/src/sysdolphin/baselib/debug.c")
 set_target_properties(decomp_game PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_link_libraries(decomp_game PUBLIC decomp_env)
 # main.c is `void main(void)` with the frame loop inside; the port supplies its own
