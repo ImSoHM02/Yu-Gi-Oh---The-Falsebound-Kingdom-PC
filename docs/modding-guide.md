@@ -260,6 +260,15 @@ the gate and then either along the west road or over the river bridge, in any `.
 * The mod loader refuses a point on a wall cell, a point off the map, an unknown mission or unit, and warns about a line between two points
   that crosses a wall. `Settings > Developer > Show enemy routes` draws the routes over the map (the one each team took in yellow).
 
+**With the toolkit:** Scripts tab, pick the mission, **Map** view, **Enemy routes**: pick an enemy unit beside the map (an empty slot of
+the army is greyed), click on the map to add points (a click on a line inserts one), drag them, drop one into a base to make it
+`"base:<n>"`, and set each route's weight, after and start rule. The checks run as you edit: the game's refusals (a point on a wall, a
+bad weight, too many routes or points) and its warning (a line through a wall), and warnings the game does not give: the way from the
+unit's start, lines that end at a base point, and a line that passes a base close enough to take the team in (a ring marks it). The map
+marks what each base point does (walks through, garrisoned, enters) and whether the team waits for its AI. **Add routes to the patch**,
+then **Mod folder…**: every mission's routes go into one `data/routes.toml` (a game mission by its script name, a new mission by its
+`key`; the toolkit offers to set one); the `.fkp` and the patched image refuse routes. **Open from a mod folder…** reads them back.
+
 Every rule and message: `enemy-routes.md`.
 
 ## Arenas
