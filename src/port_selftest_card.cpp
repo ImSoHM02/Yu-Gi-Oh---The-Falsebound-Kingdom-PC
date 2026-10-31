@@ -299,6 +299,56 @@ extern "C" int port_selftest_card(void)
         PortCardCheck r = run(g_root / "missing");
         check(r.loaded == 0 && r.moved == 0 && r.folder_error == 0 && !has(g_root / "missing"), "no card folder: nothing made, nothing moved");
     }
+    { /* the start-up conversion of an older save (port/docs/monster-limit.md 6.4): a version 2 file of three blocks */
+        fs::path d = fresh("migrate");
+        std::vector<unsigned char> v2 = save();
+        const uint16_t key = 0x4C6B; /* the checksum of an all-zero payload: 0 XOR the key */
+        uint16_t version = 2;
+        char backup[600];
+
+        v2[0x40 + 0x4400 + 0x10] = 7; /* some data: a skill card slot */
+        v2[0x40 + 0x4400 + 0x11] = 7; /* (a halfword of two equal bytes keeps the checksum endian-neutral) */
+        std::memcpy(&v2[0x40 + 0x4200], &key, 2);
+        std::memcpy(&v2[0x40 + 0x4202], &version, 2);
+        {
+            uint16_t sum = 0, h;
+            for (size_t i = 0; i < 0x19A0; i += 2) {
+                std::memcpy(&h, &v2[0x40 + 0x4400 + i], 2);
+                sum ^= h;
+            }
+            sum ^= key;
+            std::memcpy(&v2[0x40 + 0x4200], &sum, 2);
+        }
+        put(d / kSave, v2);
+        const auto s = d.u8string();
+        const char* folder = reinterpret_cast<const char*>(s.c_str());
+        const int r1 = port_card_migrate_save(folder, 0, backup, (int)sizeof(backup));
+        const std::vector<unsigned char> now = get(d / kSave);
+        const fs::path b = d / "_backup" / "A4-GYFE-Yu_Gi_Oh_FK.v2.gci";
+        check(r1 == 1 && has(b) && get(b) == v2 && std::string(backup).find("_backup") != std::string::npos,
+              "migration: a version 2 save is copied to _backup/A4-GYFE-Yu_Gi_Oh_FK.v2.gci with its bytes unchanged");
+        uint16_t nv = 0;
+        if (now.size() > 0x40 + 0x4204) {
+            std::memcpy(&nv, &now[0x40 + 0x4202], 2);
+        }
+        check(now.size() == 0x40 + 37 * 0x2000 && now[0x38] == 0 && now[0x39] == 37 && nv == 3 && std::memcmp(now.data(), v2.data(), 0x38) == 0 &&
+                  !has(d / "A4-GYFE-Yu_Gi_Oh_FK.tmp"),
+              "migration: the save becomes a version 3 file of 37 blocks (GCI header kept, block count 37), no temporary file left");
+        check(aurora_view(d).usable() && aurora_view(d).open == 0 && run(d).moved == 0,
+              "migration: Aurora mounts the converted card and opens the save; the unreadable-file check keeps it");
+        check(port_card_migrate_save(folder, 0, nullptr, 0) == 0 && get(d / kSave) == now, "migration: a second start leaves the converted file alone");
+        /* a damaged older save is left as it is, without a backup */
+        fs::path d2 = fresh("migrate_bad");
+        v2[0x40 + 0x4400 + 0x20] ^= 1;
+        put(d2 / kSave, v2);
+        const auto s2 = d2.u8string();
+        check(port_card_migrate_save(reinterpret_cast<const char*>(s2.c_str()), 0, nullptr, 0) == -1 && get(d2 / kSave) == v2 && !has(d2 / "_backup"),
+              "migration: a version 2 save whose checksum fails is left as it is (the game reports it damaged), no backup made");
+        /* a second conversion never overwrites the first backup */
+        put(d / kSave, get(b));
+        check(port_card_migrate_save(folder, 0, nullptr, 0) == 1 && has(d / "_backup" / "A4-GYFE-Yu_Gi_Oh_FK.v2 (2).gci") && get(b) == get(d / "_backup" / "A4-GYFE-Yu_Gi_Oh_FK.v2 (2).gci"),
+              "migration: a later conversion keeps the earlier backup and numbers its own (v2 (2).gci)");
+    }
 
     fs::remove_all(g_root, ec);
     return failures;

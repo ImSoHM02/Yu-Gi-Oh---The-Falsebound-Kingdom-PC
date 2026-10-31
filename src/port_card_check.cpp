@@ -45,6 +45,8 @@
 #endif
 
 extern "C" void port_menu_notice(const char* text, int seconds); /* port_menu.h (C++ menu library) */
+extern "C" int port_save_file_convert(const uint8_t* img, size_t size, uint8_t** out, size_t* out_size, int* old_version, char* why,
+                                      size_t why_size); /* port_monsters.h */
 
 namespace fs = std::filesystem;
 
@@ -377,6 +379,111 @@ extern "C" void port_card_check_folder(const char* folder, int notify, PortCardC
     }
 }
 
+/*
+ * The game's save in an older layout (port/docs/monster-limit.md 6.4): the game reads a save at its own size and writes into the file
+ * without resizing it, so a file of an earlier PC build (save version 1 or 2: three blocks) or of a build with another monster cap cannot
+ * be read or saved by this one. Before the card mounts it is rebuilt as a version 3 file of this build's size (port_save_file_convert):
+ * the original is copied to "<folder>/_backup/<name>.v<version>.gci" first (never overwritten: " (n)" when the name is taken), the new
+ * file is written next to it as "<name>.tmp" and renamed over it. A file that cannot be converted (damaged, an unknown version) is left as
+ * it is: the game then says what it says today.
+ */
+extern "C" int port_card_migrate_save(const char* folder, int notify, char* backup_out, int backup_size)
+{
+    std::error_code ec;
+    const fs::path dir = fs::path(from_utf8(folder)).make_preferred();
+    const std::string name = gci_filename(kGame, kMaker, kSaveName);
+    const fs::path file = dir / from_utf8(name);
+    if (backup_out != nullptr && backup_size > 0) {
+        backup_out[0] = '\0';
+    }
+    if (name.empty() || !fs::is_regular_file(file, ec)) {
+        return 0;
+    }
+    std::vector<uint8_t> bytes;
+    {
+        SDL_IOStream* io = SDL_IOFromFile(to_utf8(file).c_str(), "rb");
+        if (io == nullptr) {
+            return 0;
+        }
+        const Sint64 n = SDL_GetIOSize(io);
+        if (n > (Sint64)kHeaderSize && n < (Sint64)(64u << 20)) {
+            bytes.resize((size_t)n);
+            if (SDL_ReadIO(io, bytes.data(), bytes.size()) != bytes.size()) {
+                bytes.clear();
+            }
+        }
+        SDL_CloseIO(io);
+    }
+    if (bytes.size() <= kHeaderSize) {
+        return 0;
+    }
+    uint8_t* out = nullptr;
+    size_t out_size = 0;
+    int version = 0;
+    char why[200];
+    const int r = port_save_file_convert(bytes.data() + kHeaderSize, bytes.size() - kHeaderSize, &out, &out_size, &version, why, sizeof(why));
+    if (r == 0) {
+        return 0;
+    }
+    if (r < 0) {
+        printf("[card] %s: the save (version %d) is not converted: %s; left as it is\n", folder, version, why);
+        return -1;
+    }
+    /* 1. the backup */
+    const fs::path backups = dir / "_backup";
+    fs::path backup;
+    fs::create_directory(backups, ec);
+    for (int k = 1; k < 1000 && backup.empty(); k++) {
+        const std::string b = name.substr(0, name.size() - 4) + ".v" + std::to_string(version) + (k > 1 ? " (" + std::to_string(k) + ")" : "") + ".gci";
+        const fs::path p = backups / from_utf8(b);
+        if (!fs::exists(fs::symlink_status(p, ec))) {
+            backup = p;
+        }
+    }
+    if (backup.empty() || !fs::copy_file(file, backup, fs::copy_options::none, ec) || ec) {
+        printf("[card] %s: the save (version %d) needs converting, but its backup in %s could not be written (%s); left as it is\n", folder, version,
+               to_utf8(backups).c_str(), ec ? ec.message().c_str() : "no free name");
+        free(out);
+        return -1;
+    }
+    /* 2. the new file: the GCI header with the new block count, then the converted image */
+    std::vector<uint8_t> gci(kHeaderSize + out_size);
+    std::memcpy(gci.data(), bytes.data(), kHeaderSize);
+    const unsigned blocks = (unsigned)(out_size / kBlockSize);
+    gci[0x38] = (uint8_t)(blocks >> 8);
+    gci[0x39] = (uint8_t)blocks;
+    std::memcpy(gci.data() + kHeaderSize, out, out_size);
+    free(out);
+    const fs::path tmp = dir / from_utf8(name.substr(0, name.size() - 4) + ".tmp");
+    bool written = false;
+    {
+        SDL_IOStream* io = SDL_IOFromFile(to_utf8(tmp).c_str(), "wb");
+        if (io != nullptr) {
+            written = SDL_WriteIO(io, gci.data(), gci.size()) == gci.size();
+            written = SDL_CloseIO(io) && written;
+        }
+    }
+    if (written) {
+        fs::rename(tmp, file, ec); /* replaces the old file (MoveFileEx with MOVEFILE_REPLACE_EXISTING on Windows) */
+        written = !ec;
+    }
+    if (!written) {
+        fs::remove(tmp, ec);
+        printf("[card] %s: the save could not be rewritten; the original is unchanged (a copy is in %s)\n", folder, to_utf8(backup).c_str());
+        return -1;
+    }
+    printf("[card] %s: the save (version %d, %zu bytes) was converted to version 3 for the larger monster list (%u blocks); the old file is in %s\n",
+           folder, version, bytes.size(), blocks, to_utf8(backup).c_str());
+    if (backup_out != nullptr && backup_size > 0) {
+        std::snprintf(backup_out, (size_t)backup_size, "%s", to_utf8(backup).c_str());
+    }
+    if (notify) {
+        const std::string t = "Your save was converted for the larger monster list.\nA copy of the old file is in " + to_utf8(backups);
+        port_menu_notice(t.c_str(), kNoticeSeconds);
+    }
+    return 1;
+}
+
 extern "C" void port_card_check_slot_a(void)
 {
     char path[512];
@@ -386,6 +493,7 @@ extern "C" void port_card_check_slot_a(void)
         return;
     }
     port_card_check_folder(path, 1, &r);
+    port_card_migrate_save(path, 1, nullptr, 0);
     if (r.moved + r.move_failed + r.unopenable > 0) {
         printf("[card] slot A checked before mounting: %d loaded, %d set aside, %d could not be moved, %d could not be opened\n", r.loaded,
                r.moved, r.move_failed, r.unopenable);
