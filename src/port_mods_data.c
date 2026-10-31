@@ -1212,6 +1212,32 @@ void port_dataset_counts(const PortDataSet* s, int* field_edits, int* text_edits
     }
 }
 
+void port_dataset_each(const PortDataSet* s, int kind, PortDataEachFn fn, void* user)
+{
+    int i;
+
+    for (i = 0; s != NULL && i < s->n; i++) {
+        if ((int)s->v[i].e.kind == kind) {
+            fn(user, &s->v[i].e, s->v[i].mod_pos, s->v[i].mod_name);
+        }
+    }
+}
+
+int port_dataset_find_int(const PortDataSet* s, const char* key, int64_t* value)
+{
+    int* slot;
+
+    if (s == NULL || s->n == 0) {
+        return 0;
+    }
+    slot = find_slot((PortDataSet*)s, key); /* reads only */
+    if (*slot < 0 || s->v[*slot].e.kind != PORT_EDIT_FIELD) {
+        return 0;
+    }
+    *value = s->v[*slot].e.ivalue;
+    return 1;
+}
+
 /* ---- new monsters: the ids of the set ------------------------------------------------------------------------------- */
 
 /* The edit `new_monster.<key>.<member>` of the set, through the set's hash of keys (one lookup instead of a walk over every edit: the walk
@@ -1856,6 +1882,9 @@ void port_dataset_install(const PortDataSet* s)
         }
         if (e->kind == PORT_EDIT_MISSION) {
             continue; /* install_missions */
+        }
+        if (e->kind == PORT_EDIT_ROUTE) {
+            continue; /* the routes the resolve planned (port_routes_plan), installed by port_mods_install */
         }
         if (e->kind == PORT_EDIT_NEWSTAGE) {
             continue; /* define_new_stages */

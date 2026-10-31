@@ -239,6 +239,7 @@ int port_selftest(void)
     failures += port_selftest_newarena(); /* port_selftest_newarena.c */
     failures += port_selftest_props(); /* port_selftest_props.c */
     failures += port_selftest_engage(); /* port_selftest_engage.c */
+    failures += port_selftest_routes(); /* port_selftest_routes.c */
     failures += port_selftest_fxskin(); /* port_selftest_fxskin.c */
     failures += port_selftest_display(); /* port_selftest_display.c */
     failures += port_selftest_framegen(); /* port_selftest_framegen.c */

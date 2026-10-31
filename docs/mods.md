@@ -328,9 +328,10 @@ A TOML subset (the files also load in any TOML 1.0 reader; the port's reader is 
 
 * comments (`#`), `[table.header]` sections, `key = value` lines, dotted keys (`trait.1.kind = 3`);
 * integers (`1200`, `1_200`, `0x4B0`, `0o17`, `0b101`, `-5`), floats (`2.5`, `1e3`), `true`/`false`, `"strings"` (the TOML escapes: `\n`, `\t`,
-  `\\`, `\"`, `\uXXXX`) and `'literal strings'`, arrays of those on one or several lines;
+  `\\`, `\"`, `\uXXXX`) and `'literal strings'`, arrays of those on one or several lines, whose items may themselves be arrays of
+  those (one level, since 2026-11-01: an enemy route's `points = [[100, -300], "base:2"]`, [enemy-routes.md](enemy-routes.md));
 * **not supported** (refused with a message): arrays of tables (`[[x]]`), inline tables (`{ ... }`), multi-line strings (use `\n`), dates, quoted
-  keys, nested arrays, `nan`/`inf`. A key set twice in a table, or a table defined twice, is an error, as in TOML.
+  keys, arrays nested deeper than one level, `nan`/`inf`. A key set twice in a table, or a table defined twice, is an error, as in TOML.
 * A file is read as UTF-8 and must be at most 8 MB; at most 64 files per mod are read; a folder or file that is a link leaving the mod's folder is
   refused.
 
@@ -361,6 +362,7 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `stage` | 0..26 | `StageDef` | the same for the map stages (the three blank records behind them are not a table) |
 | `new_stage` | 23..28 | a new map stage | `donor`, `scenery.<piece>`, `base.<n>.*` (with `base.<n>.name` and `.desc`, 2026-10-30) and the `stage` members; `new-maps.md` |
 | `props` | `arena.0..49`, `stage.0..28` | the props of a place | `prop.<n>.asset` (`battle:<a>:<p>`, `local:<s>:<p>`, `scene:<n>`, `monster:<id>` or a file of the mod), `.part`, `.pos`, `.rot`, `.scale`, `.group`; `group.<g>.place`, `.replace`, `.show`, `.fog`, `.shadow`. Each group becomes one combined model in a free placement; the props of several mods add up. Refused at the scan: an asset the disc does not have, a missing or bad file, bad ids and values; left out at the resolve (a line in the Mods tab): a part the asset lacks or that cannot stand alone, a placement that holds a piece without `replace`, no free placement, the scene buffer (32 MB), the limits (512 props, 16 monsters, 2,048 meshes, 8,192 joints per place); [props.md](props.md) |
+| `enemy_route` | mission (`y01`..`y38`, `s01`..`s37`, `j01`..`j26`, or a new mission's key), enemy unit 0..7 | an enemy unit's routes (2026-11-01) | `route.<0-7>.points` (1 to 32 points, `[x, z]` or `"base:<0-7>"`), `route.<r>.weight` (1..1000), `route.<r>.after` (`"ai"`, `"stay"`, `"loop"`), `route.<r>.start` (`"ai"`, `"mission"`: the team leaves its base on its own); a `"base:<n>"` point on a base of the enemy's own side is walked through (not the last point of a route that does not loop); a unit's routes come from the last mod in the load order that gives it any. Refused when scanned: a bad name, unit or route number, a point not of those forms or outside -1408..1408, a weight, after or start rule out of range; refused when the set is resolved (a message on the mod in the Mods tab): an unknown mission or unit (the unit's routes), a point on a wall cell of the mission's stage (that route), a route without points; a warning: a line between two points that crosses a wall cell. [enemy-routes.md](enemy-routes.md) |
 | `mission` | story 0..2 (or `yugi`, `seto`, `joey`), mission 0..21 / 0..20 / 0..9, and new missions after those | `MissionDef` | since 2026-10-18 (`dol-data.md`): `stage` (0..28: 27 and 28 are new stages, `new-maps.md`), `deploy_max`, `allowed`, `required`, `enemy.0..7` (units); since 2026-10-30 a mission after the story's last retail one, with `script` and `title` (and `key`, `icon.<20..31>.*`), is a **new mission** ([new-missions.md](new-missions.md)) |
 | `start_unit` | story 0..2, unit 0..9 | `UnitSetup` | `marshal_level`, `marshal`, `monster.0..2` with `level`, `id`, `skill` |
 | `debug_duel` | set 0..1, entry 0..9 | `BattleSetup` | `scene_arg`, `variant`, `foe` (a unit) |

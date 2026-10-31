@@ -215,6 +215,44 @@ that names an arena no battle can use, stage 29 or more, scenery larger than the
   dropping them on the map.
 * Give every base the script sets up an owner, an attitude (0 to 5) and its gold: the Map view sets only the owner and the kind, so
   type `attitude=` and `value=` on the base's `.node` line (a neutral base: `owner=other`, `attitude=2`).
+* Enemy teams can take a way round walls you lay out for them: see Enemy routes, next.
+
+## Enemy routes
+
+The game finds no paths: an enemy team walks straight at its target, and one that hits a wall stays there for the rest of the mission. A
+mod can give an enemy team **routes**, lists of points it walks through in turn, and several routes per team, one chosen at random when
+the mission starts.
+
+A worked example: in a mission y23 the enemy's unit 1 sits in a walled keep at (900, -900) whose only gate is in the south wall at
+x 864 to 960. Straight at the player's camp in the south-west, it would stop at the keep's inner corner. Give it two ways out, through
+the gate and then either along the west road or over the river bridge, in any `.toml` file of the mod's `data/` folder:
+
+    [enemy_route.y23.1]
+    route.0.points = [[912, -700], [912, -560], [-600, -500], [-900, 200], "base:1"]
+    route.1.points = [[912, -700], [912, -560], [944, -150], [600, 600], "base:1"]
+    route.1.weight = 2          # twice as likely as route 0 (default weight 1)
+
+* `y23` names the mission as its script file is named (`y05`, `s03`, `j10`; a new mission may also be named by its `key`), `1` the enemy
+  unit (`enemy.1` of the mission table, 0 to 7).
+* A point is `[x, z]` in map units (-1408 to 1408; x east, z south; a terrain cell is 32 units, the map starts at -1440) or
+  `"base:<n>"`, base n's position. Up to 8 routes a unit, up to 32 points a route.
+* The team starts its route when its own AI first sends it out, leaves its base on the side toward the first point, and walks point to
+  point with the game's own speed and collisions. Here the first two points take it through the gate: put a point just inside and one just
+  outside a gate, each in the middle of it.
+* A team whose AI keeps it at home (a garrison) never starts such a route: give the route `route.<n>.start = "mission"` and the team
+  leaves its base on its own as soon as the mission's play starts (and again whenever it ends up in a base on the way, or comes back after
+  a defeat). The route the team took decides, so routes of one team may differ in this.
+* After the last point its own AI takes over (`route.<n>.after = "ai"`, the default); `"stay"` makes it stand at the last point, `"loop"`
+  walks the route again (a patrol).
+* A `"base:<n>"` point on a base of the enemy's own side is walked through: the team touches it and goes on to its next point (as the
+  route's last point it garrisons there instead, unless the route loops). On a player or neutral base the team enters it (here it attacks
+  the camp). Any other base a route's line passes close to is entered too, so keep lines clear of bases.
+* On the way it fights whatever it meets, as usual; a team that survives goes on from the nearest remaining point it can see. A team that
+  makes no progress for 5 seconds goes on to its next point. A beaten team that comes back walks its route again.
+* The mod loader refuses a point on a wall cell, a point off the map, an unknown mission or unit, and warns about a line between two points
+  that crosses a wall. `Settings > Developer > Show enemy routes` draws the routes over the map (the one each team took in yellow).
+
+Every rule and message: `enemy-routes.md`.
 
 ## Arenas
 
@@ -430,6 +468,7 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
   the mod's own message numbers 0x4000 to 0x7FFF.
 * Props, per place and all mods together: 512 props, 16 of them monsters, 2,048 meshes and 8,192 joints; one group per free placement;
   the place's scenery (its pieces and the groups' models) within 32 MB.
+* Enemy routes: 8 routes an enemy unit, 32 points a route, weights 1 to 1000; enemy units only.
 * New monsters borrow their donor's sounds.
 * The hub map's picture is the disc's; a new mission can add location icons with the disc's icon pictures.
 * A file that changes a table's layout is not possible; files the game reads into fixed buffers keep their sizes.
@@ -444,6 +483,7 @@ For every member, rule and message, in the game's documentation folder (`port/do
 * `new-maps.md`: new map stages, the terrain format, pieces and bases.
 * `new-arenas.md`: new arenas, `like`, the arena check and the arenas of required mods.
 * `props.md`: props, the combined models, the free placements of every retail place, the limits and the checks.
+* `enemy-routes.md`: enemy routes, the random choice, what a team does after a battle or when stuck, and the checks.
 * `monster-limit.md`: the monster ids, reserved ids, card numbers and the save format behind the 9,809-monster limit.
 * `input.md`: the card menu jumps ("Card menu jumps").
 * The toolkit's own guides: `README.md` ("Making a mod" and each tab), `SCRIPTS.md`, `EVENTS.md`, `DATA.md`, `IMPORT.md`, `STAGES.md`.

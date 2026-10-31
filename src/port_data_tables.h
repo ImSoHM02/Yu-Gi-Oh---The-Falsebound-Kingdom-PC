@@ -42,6 +42,7 @@ typedef enum PortDataEditKind {
     PORT_EDIT_NEWSTAGE, /* an attribute of a new map stage (port_stages.h): stage `stage_id`, its donor or scenery piece `stage_piece` */
     PORT_EDIT_NEWARENA, /* an attribute of a new battle arena (port_arenas.h): arena `arena_id`, its donor or scenery piece `arena_piece` */
     PORT_EDIT_PROPS,    /* a member of a place's props (port_props.h): place `props_battle`/`props_id`, prop or group `props_index`, `props_attr` */
+    PORT_EDIT_ROUTE,    /* an attribute of an enemy unit's route (port_enemy_routes.h): `route_mission`, `route_unit`, `route_index`, `route_attr` */
 } PortDataEditKind;
 
 /* Attributes of a new mission (PORT_EDIT_MISSION). The icon members keep the value in `mission_value`. */
@@ -117,6 +118,13 @@ typedef struct PortDataEdit {
     int mission_icon;
     int mission_value;
     char mission_key[112];
+    /* Enemy routes (port_enemy_routes.h): the mission as the section names it ("y05", or a new mission's key, lower case), the enemy unit
+     * (0..7), the route (0..7) and the attribute (PORT_ROUTE_ATTR_*); the points are in `blob` (PortRoutePoint[], `ivalue` of them), a
+     * weight or an `after` rule in `ivalue`. */
+    char route_mission[48];
+    int route_unit;
+    int route_index;
+    int route_attr;
     /* The arenas (bit a: arena a) the entry names that come from mods its mod requires (port/docs/new-arenas.md, "Arenas of required
      * mods"): the edit is left out when such a mod is disabled. Set when the mod is scanned. */
     uint64_t arena_borrow;

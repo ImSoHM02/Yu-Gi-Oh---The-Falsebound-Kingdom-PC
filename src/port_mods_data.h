@@ -56,6 +56,13 @@ int port_moddata_borrowing(const PortModData* d, uint64_t arenas, PortModDataBor
 int port_dataset_wins(const PortDataSet* s, int mod_pos);
 void port_dataset_counts(const PortDataSet* s, int* field_edits, int* text_edits);
 
+/* Calls `fn` for every edit of the set whose kind is `kind` (PortDataEditKind), with the mod that gave it (the enemy routes' plan). */
+struct PortDataEdit;
+typedef void (*PortDataEachFn)(void* user, const struct PortDataEdit* e, int mod_pos, const char* mod_name);
+void port_dataset_each(const PortDataSet* s, int kind, PortDataEachFn fn, void* user);
+/* The value of the set's table member edit `key` ("mission.0.22.stage"): 1 and *value, or 0 when no mod of the set sets it. */
+int port_dataset_find_int(const PortDataSet* s, const char* key, int64_t* value);
+
 /* Makes `s` (NULL = the originals) the live data: tables and text bank back to the originals, then the set applied. Main thread.
  * Objects the game already built from the old data (a roster, a loaded scene) keep what they copied. */
 void port_dataset_install(const PortDataSet* s);
