@@ -139,3 +139,156 @@ animation of its own (not written in this lane: the generated water of stage 27 
 | not rebuilt | the 156 shore polygons (hand work) |
 
 Stage 1 the same way: 99.23% of the cells, 99.29% of the pixels.
+
+In the game (below, "Tests"): the same rebuild as a mod's piece (stage 26 = stage 3 by reference with the rebuilt ground, both textures
+by reference) against the disc's own ground at the same frames: 90 to 97% of the pixels identical, mean difference 0.01 to 0.15 of
+255, the rest one-step shading differences (the normals: the modeller's against central differences) and the 0.6% hand edits.
+
+## Part 2: texture references
+
+A mod's own scene archive may say that a texture slot takes its pixels from an image of the disc. The game fills them in when it reads
+the archive, so no disc pixels are ever in a mod. Code: `port/src/port_texref.c` (`port_texref.h` has the format).
+
+### The format (in the archive)
+
+    public symbol "texture_refs" -> u32 count                          1 .. 64
+                                    { u32 image;    pointer to the slot, an HSD_ImageDesc of this archive
+                                      u32 source;   pointer to "local:<stage>:<piece>" or "battle:<arena>:<piece>"
+                                      u32 index;    the image's number in that piece
+                                      u32 reserved; 0 } [count]
+
+* **The slot declares the image:** its `HSD_ImageDesc` has the expected width, height, format, mipmap flag and maxLOD, and its
+  `image_ptr` points at an area of the archive of exactly `GXGetTexBufferSize(width, height, format, mipmap, maxLOD + 1)` bytes (zeros by
+  convention) that holds no pointer. The image must match exactly; a mismatch is refused.
+* **Image numbers:** every `HSD_ImageDesc` once, in draw-tree order: model set 0 first; in a joint its DObjs in list order, each DObj's
+  material's TObjs in list order; then the joint's children depth first, then its next joint. Instance, particle and spline joints hold
+  no DObj; images only a material animation names (texture swaps) are not numbered. Stage 3's ground (`local:3:5`): 0 the 1024 x 512
+  atlas, 1 the 256 x 256 overview; its forest (`local:3:6`): 0 the canopy, 1 the second canopy texture, 2 the trunk strip.
+* **Palettes are refused** (C4, C8, C14X2 on the slot or the source): their colours are a separate object (the TObj's TLUT
+  description), which a reference does not carry. No retail ground, forest or water texture uses one.
+* **Mipmaps are handled:** a mipmapped source (the water's I8 ripples) is copied whole, every level, into a slot that declares the same
+  mipmap flag and maxLOD. A TObj's LOD description is the mod's own (copy the numbers of the source's).
+* **Where it works:** every scene archive the game reads through its scene loader (stage pieces, arena pieces, a whole `LOCALnn.MRG` or
+  `BATTLEnn.MRG` replacement's records, monster models) is filled in `model_host.c` just before the converter reads it; a prop's own file
+  (`props.md`) is filled when its group's combined model is built (`port_props.c`). Every such file is checked when the mod is scanned
+  (`port_mods_check_hsd`, `port_props_check_asset`).
+
+**Why in the archive, not beside it in the entry:** the archive then carries its own declaration and works unchanged wherever a file
+of the mod can go (a stage piece, an arena piece, a record of a scene archive, a prop), with one check in the one place every model
+archive is checked; an entry beside it would need a key per use (scenery, props, records) and slot numbers that only make sense with the
+archive in hand. **Why the slot is reserved in the file:** the record's size, the scene archive's layout and the scene buffer's budget
+stay what the file says, so the layout code needs no disc read, a partial read of a record still works, and the fill is a plain copy
+over bytes that hold nothing else. The zeros cost file size (256 KB for an atlas) but compress to nothing in a zip.
+
+### The checks (Mods tab and log)
+
+| Check | When | Line (examples from the live run, `mods_tab_checks.png`) |
+|---|---|---|
+| a slot of another size or format | scan: the file is refused | `new_stage.27.scenery.5: refused stage/wrong_size.dat: texture reference 0: the slot declares 512 x 512 CMPR, but image 0 of local:3:5 is 1024 x 512 CMPR` |
+| an empty piece, a piece the disc does not have, a source that is no scenery piece | scan | `texture reference 0: "local:3:18": piece 18 of Model/LOCAL03.MRG is empty on the disc` |
+| an image the source lacks | scan | `texture reference 0: local:3:5: it has 2 image(s), numbered 0 to 1; there is no image 5` |
+| a palette slot or source | scan | `... the slot is in the palette format C8; palette formats are refused (their colours are a separate object, ...)` |
+| a pixel area with pointers, overlapping the table, two references on the same pixels, a damaged table | scan | `... the slot's pixel area (0x..., 32 bytes) holds pointers or other objects of the archive; it must be an area of its own (zeros)` |
+| each filled texture | load (log) | `[texref] scene archive of 820400 bytes: texture 0 filled from image 0 of local:3:5 (1024 x 512 CMPR, 262144 bytes)` |
+| a fill that fails at load (the disc changed since the scan) | load (log) | `[texref] scene archive of ... bytes: ... (the slots keep the archive's own pixels)` |
+
+## Part 3: a new stage started from a retail stage
+
+    [new_stage.28]
+    vanilla = 3                                          # retail stage 0 to 22 (23-26 have no map)
+    base.2.x = 150.0                                     # the mod's changes on top, as for any new stage
+    base.2.z = 120.0
+    base.2.y = 20.94                                     # a moved base needs the terrain's height at its new place
+    base.2.name = "Moved Keep"
+    terrain.cells = [[30, 50, 30, 89, 99], [40, 41, 0]]  # [row, column, id] or [row0, column0, row1, column1, id]: cells 0..89
+    terrain.heights = [[45, 45, 30.0]]                   # the same for grid points 0..90, heights in world units
+
+| Part | By reference to the retail stage | The mod overrides with |
+|---|---|---|
+| `StageDef` (placements, flags, lights, fog) | yes (as `donor`) | `place.*`, `env.*` |
+| base geometry (row of `map_stage_nodes`) | yes | `base.<n>.x/y/z/radius/type/heading` |
+| base names and descriptions | yes (the new stage's messages show the retail ones) | `base.<n>.name`, `base.<n>.desc` |
+| scenery pieces 0-19 | every piece the mod does not give, as `local:<stage>:<piece>` | `scenery.<n>` (a file or another reference) |
+| terrain (`mapNNN_map_NNN.dat`) | yes, served from memory | the patch (`terrain.cells`, `terrain.heights`); or a whole file of its own (the patch then goes on that) |
+| world file (`MAPnnnW.DAT`) | yes | a file of its own |
+| minimap (record of `Texture/MINIMAP.MRG`) | yes, a `disc:` record of the retail stage's minimap | `files/Texture/MINIMAP.MRG/0NN.tpl`; a patch of cells without one gets a warning (the minimap does not show the changes) |
+| missions, saves | as any new stage (`new-missions.md`): a mission names the stage with `[mission.<s>.<n>] stage = 28` | |
+
+Not by reference: the terrain patch is applied once when the set of mods is resolved (the patched file is in memory, 41 KB); the retail
+stage's own entries stay untouched, so the retail stage and the new one can be played side by side. The patch is applied in list order,
+cells then heights; a cell id must be one a battle can use (as in a terrain file); a later mod's list replaces an earlier mod's list for
+the same stage (one key each). Code: `port_stages.c` (snapshot of the retail terrain and world files, the patch, the base texts),
+`port_mods_data.c` (`port_dataset_plan_stages`: the pieces by reference), `port_mods.c` (`add_vanilla_files`), `port_data_tables.c`
+(`resolve_terrain_patch`).
+
+### The checks (Mods tab and log)
+
+| Check | When | Line |
+|---|---|---|
+| `vanilla` naming a stage without a map (23-26) or out of range | scan: the entry is refused | `new_stage.28.vanilla needs a retail stage with a map, 0 to 22 (...)` |
+| a patch entry outside the grid, reversed corners, a short entry, a height out of range, an unknown member | scan | `new_stage.26.terrain.cells entry 1: rows and columns are whole numbers 0 to 89 (the 90 x 90 cells)` |
+| a cell id no battle can use (as `port_arena_terrain_id_ok` judges) | scan | `new_stage.28.terrain.cells entry 2: id 19: ...` |
+| changed cells with the retail minimap | resolve: a warning on the mod | `new_stage.25: the minimap is stage 3's and does not show the 1 changed cell rectangle(s); give the stage its own (files/Texture/MINIMAP.MRG/025.tpl)` |
+| a patch with no terrain to go on (no `vanilla`, no terrain file) | resolve: a refusal line on the mod | `new_stage.27: the terrain patch has no terrain to go on (...); it is not applied` |
+| the stage defined | install (log) | `[mods] new stage 28 ("Vanilla28"): starts as retail stage 3 by reference (its terrain with the mod's patch, world file, scenery, bases and base texts), 14 scenery piece(s), ...` and `[mods] new_stage.28 ("Vanilla28"): terrain patch: 2 cell rectangle(s) and 0 height rectangle(s), 46 cells and grid points written` |
+
+## Tests
+
+| Check | Result | Screenshots (`<scratch>/review/files/vground/`, the port's own captures) |
+|---|---|---|
+| `--selftest` | **2,181 PASS, 0 FAIL**; `port_selftest_vground.c` adds 30: stage 3's ground numbered (2 images, their sizes), a slot filled byte for byte from the disc's atlas, the model archive check passing it; refusals of another size, another format, an empty piece, a stage that does not exist, a source that is no scenery piece, an image the source lacks, a palette slot, a pixel area holding a pointer; an archive without references; the entries of `vanilla` and the patch and their refusals (a stage without a map, a cell outside the grid, an unusable id, reversed corners, a short entry, a height out of range, an unknown member); a stage 27 piece with a reference loaded through the game's scene loader with the disc's atlas in its slot; the mismatched mod's Mods-tab line; stage 28 = stage 3 (every piece by reference, its placements with stage 28's model ids, its bases with two moved, the terrain with only the patch changed, its world file, its minimap as record 28, base 1's name and description stage 3's, the mod's base name); a mod without these features adds no terrain, world file or minimap | |
+| **stage 27**, generated by the recipe from a painted terrain (fields, a road, a river, three forests, hills, two mountain massifs, a brown field) with stage 3's tiles by reference, its own overview made from the terrain, a forest piece and two river layers with references to stage 3's piece 6 and stage 7's pieces 2 and 4, stage 3's sky, base models and pointer by reference; Yugi's first mission (`[mission.0.0] stage = 27`, start hour 9, 17, 21) | the map loads and plays; 8 texture fills logged; 37 of 8,100 cells on a fallback square | `s27day_*.png`, `s27eve_*.png`, `s27night_*.png` (`map`, `zoom0`, `pan1`-`pan4`) |
+| retail stage 3 with the same mission and the same views, day and night | the reference look | `s3day_*.png`, `s3night_*.png` |
+| **stage 28 = stage 3 by reference**, nothing changed, the same mission and views | **pixel for pixel identical** to stage 3 in all 6 views | `s28plain_*.png` |
+| stage 28 with two bases moved and a wall row of changed cells (and a forest patch): a team ordered from base 1 south across the wall | it stops at z = -480.0, the wall's edge, and stays (300 frames x 12); on the unchanged stage 28 the same order walks on to (608, -24.5); the moved bases stand at their new places on the ground; the minimap warning in the log | `s28wall_map.png`, `s28wall_wall_stop.png`, `s28bases_pan1.png`, `s28bases_pan2.png` |
+| **stage 3's ground rebuilt by the recipe** (stage 26 = stage 3 by reference, scenery.5 the rebuilt ground, atlas and overview by reference) against the disc's ground | 90-97% of the pixels identical, mean difference 0.01-0.15 of 255 | `s26rebuilt_*.png` |
+| a mod without these features (retail stage 3 with a mission redirect) on the merged build before the lane and on this build | pixel for pixel identical in all 6 views | `s3day_mainbuild_*.png` |
+| the Mods tab with a mod of refusals (a wrong size, an empty piece, an image the source lacks, `vanilla = 25`, a cell outside the grid) and a patch without a minimap | "5 refused" and each line; the warning | `mods_tab_checks.png` |
+
+Runs windowed on monitor 2, muted, unpaced, with a scratch card, cache and settings, build `<scratch>/review`. Drivers and the generator:
+`<scratch>/work/vground/tools/` (`make_vground_mods.py`, `make_runs.py`, `vgplay.py`, `shotcmp.py`, `make_checks_mod.py`, `modstab.py`; the
+mods are scratch, with references only). Not run: Dolphin (all of this is PC-only); a texture reference in a prop's own file live (the
+self test covers the fill path of stage pieces; props' fill is the same function, not run live); an arena piece with references live;
+`battle:` sources live; the decomp build (no decomp source changed).
+
+## What the toolkit would need
+
+(Not in this lane; the toolkit is its own repository.)
+
+* **The generator rules** (Part 1): per cell the corner materials by majority of the grid point's cells, ties by the source stage's
+  priority (the table above), forest cells as the forest square, water not counted (or as the beach where the source stage does that);
+  then the source stage's tile table (pattern -> square and rotation), falling back to any atlas square whose corners fit, then to the
+  plain square. Read the tile table, the corner classes and the UV values from the user's disc for the chosen source stage (as
+  `fit.py`, `tilemap.py`, `imgcorners.py`, `vgen.py uv_table` do); ship no disc numbers beyond the rules. Warn on patterns the source never
+  shows (a chessboard of two materials, three materials at a cell, a pair with no transition squares: road against mountain on stage 3)
+  and offer to fix them (widen a region by a cell).
+* **The ground archive:** one joint (`ROOT_OPA | OPA | LIGHTING`), one DObj, rendermode 0x2035, ambient 0x808080, diffuse 0xB3B3B3; TEX0 a
+  1024 x 512 CMPR slot referencing `local:<source>:5` image 0, flags 0x30010, blending 1.0, clamp; TEX1 the overview, 256 x 256 CMPR, flags
+  0x30010, blending 0.5, scale (1, -1, 1), translation (0, 1, 0); a 91 x 91 position grid (y = h / 2), per-vertex normals, TEX1 UV per grid
+  point ((x + 720) / 1440, (720 - z) / 1440), TEX0 UV per square corner; one quad per cell (SE, SW, NW, NE), all `GX_INDEX16`.
+* **The overview** (the modder's own picture): the tiles' colours softly blended between corner materials, a grain, blurred about 2
+  pixels, forests darkened to about 0.45, water as the beach (or the river bed), a dark spot under each base; 256 x 256 CMPR, row = z.
+  A paint-over layer in the editor is the natural next step.
+* **Forests:** the canopy as the 0.5 contour of the forest share of each grid point blurred over a cell (marching squares), 8 model units
+  over the ground inside, 2 at the outline, the source's piece 6 textures by reference (images 0, 1: repeats 30 and 4, blending 1.0 and
+  0.5), a skirt of 2-unit quads with image 2 along the outline.
+* **Water:** sea layers at y = -0.1 and -0.2, river layers at y = -1, flat meshes over the water's area with the source's textures by
+  reference (stage 7's pieces 2 and 4 for a river, a sea stage's pieces 1 and 3 for a sea), the retail materials (`XLU | NO_ZUPDATE`,
+  joint `ROOT_XLU | XLU`, the PE description and TObj numbers of the source); rivers as strips along a smooth centre line; terrain
+  heights -8 in the bed rising over 2 to 3 cells. Still to write: the scrolling material animations (the retail water scrolls its
+  textures over 14,400 frames; the generated water is still).
+* **The vanilla-start workflow:** pick a retail stage (0-22), see its terrain, bases and pieces; paint changes as a patch (store only the
+  changed rectangles, `terrain.cells` / `terrain.heights`), move bases with their `y` taken from the terrain, rename bases, swap pieces;
+  warn when cells change and the minimap is still the retail one (offer to generate one); write `[new_stage.<id>] vanilla = <stage>`.
+* **Image numbers** for references: list a piece's images in the order above with size, format and mipmaps, so a slot can be declared
+  to match; refuse palette images.
+
+## Limits
+
+* The generated ground matches the retail look rule for rule, but not the modeller's hand work: plain squares turned by hand (1% on
+  stage 3, a pattern on 14, 18 and 22), hand-edited cells (0.6%), the shore polygons that round a coast, and the retail forest and water
+  meshes' exact outlines.
+* Generated water does not move yet (no material animation written).
+* Texture references take scenery pieces (`local:`, `battle:`) as sources; monsters, cut-scene models and TPL textures are not offered.
+* Palette textures cannot be referenced.
+* `vanilla` takes stages 0-22; a vanilla stage's pieces can be replaced but not removed (give a piece of the mod's own to change one).
