@@ -10,7 +10,7 @@ crafted file can still crash it: install only mods you trust.
 Contents: [Getting started](#getting-started) · [Replacing files](#replacing-files) · [Models, pictures and other records](#models-pictures-and-other-records)
 · [Stats and tables](#stats-and-tables) · [Text](#text) · [Cut-scenes](#cut-scenes) · [Mission scripts](#mission-scripts) ·
 [New missions](#new-missions) · [New map stages](#new-map-stages) · [Arenas](#arenas) · [New monsters](#new-monsters) ·
-[Attack effects and effect skins](#attack-effects-and-effect-skins) · [Movies](#movies) · [Limits](#limits) · [Coming](#coming) ·
+[Attack effects and effect skins](#attack-effects-and-effect-skins) · [Movies](#movies) · [Limits](#limits) ·
 [Full references](#full-references)
 
 ## Getting started
@@ -176,9 +176,11 @@ A story can get up to 16 missions after its last one (Yugi's 22, Kaiba's 21, Joe
     0x4000 = "Take the lone tower."
 
 **With the toolkit:** Scripts tab, **New mission…** writes a blank, working mission (a base each, eight units each, the four usual
-conditions) for a story; the Mission view edits its table entry, enemy army, own lines, key and hub icons; the Map view places units.
-The script list then shows the new mission next to the story's ending under the same number (Yugi's ending `Y23.lsc` and a new
-`y23.lsc`): in the game the ending moves after the new missions. Write it with **Mod folder…** only.
+conditions) for a story; the Mission view edits its table entry, enemy army (new monsters with a fixed id included), own lines, key
+(pre-filled from the mod's name and the mission, `MyMod-y23`) and hub icons; the Map view places units on the mission's stage, also a
+new stage of the Stages tab or of the mod folder the mission came from, and sets each base's owner, attitude and gold. The script list
+then shows the new mission next to the story's ending under the same number (Yugi's ending `Y23.lsc` and a new `y23.lsc`), and the
+ending's row says it now comes after the new missions. Write it with **Mod folder…** only.
 **Refused:** a script of the wrong size, one that names an unusable arena, a mission after a gap (a 24 without a 23), more than 16 a
 story. **Saves:** a save made in a new mission that is later removed or replaced continues at the last mission before it that still
 matches, with a message; a finished story continues into new missions installed later.
@@ -196,7 +198,9 @@ A mod can paint new maps: stages 27 and 28 are free, 23 to 26 replace the disc's
 A mission plays on it with `stage = 27` in its `[mission.<story>.<n>]`.
 
 **With the toolkit:** the Stages tab paints terrain and heights, places the eight bases with their names, generates the scenery and the
-minimap, checks the stage live and writes all of it (its guide `STAGES.md`). **Refused:** a terrain of the wrong size, a terrain cell
+minimap, checks the stage live and writes all of it (its guide `STAGES.md`). Its terrain list offers your mod's own arenas and those of
+the mods it requires; its walk check warns about a wall on the straight line between two bases (units walk straight) and ground higher
+than 150 units (the map camera ends up inside the hill). **Refused:** a terrain of the wrong size, a terrain cell
 that names an arena no battle can use, stage 29 or more, scenery larger than the stage's room (pieces past it are left out).
 
 **Painting a stage that plays well** (not checked yet):
@@ -248,8 +252,13 @@ duel's `scene_arg`. **like** picks the retail arena whose special cases it takes
 or the God arenas' (14, 17, 18) tint and camera. Without a donor the arena has no camera, so give it the cursor masks and camera
 positions yourself. **Refused:** ids 0 to 18 (change those with `[arena.<n>]`) and past 49; a donor past 18; a piece that is not a scene
 archive, or an empty reference; masks that would hang the battle. Pieces past the scene buffer (about 1.8 MB for all of them) are left
-out with a message. When two mods define the same arena, the later one wins entry by entry, and the Mods tab lists the conflict. Not in the
-toolkit yet: write `data/arena.toml` by hand. Full reference: [new-arenas.md](new-arenas.md).
+out with a message. When two mods define the same arena, the later one wins entry by entry, and the Mods tab lists the conflict. Full
+reference: [new-arenas.md](new-arenas.md).
+
+**With the toolkit:** the New arenas tab: **New arena…** (a free id 19 to 49 and the donor), **like**, the scenery placements (a piece
+of a retail arena or stage by reference, or a scene archive of your own), every fog, light and camera member, the cursor mask rule
+checked as you edit (column 2 for a `like` of 14, 17 or 18). **Add required mod…** reads another mod's arenas and puts its folder name
+into `requires`. The Stages painter, the Scripts checker and the challenge duels of Text & Data then take your arenas.
 
 **Another mod's arenas.** A mod names its own arenas, and the arenas of the mods its `mod.ini` requires. An "arena pack" defines the
 arenas; a "mission pack" with `requires = ArenaPack` paints them on its terrain and uses them in its scripts and duels:
@@ -303,10 +312,10 @@ numbers, and "go to number", stay useful. Settings: Controls > Card menu jumps.
 
 **With the toolkit:** the New monsters tab: **New monster…** (pick the donor), key, id (automatic or fixed), texts, every member, a model
 (the Import tab's **New monster** button, or a `.dat` file) and a picture (a PNG); its checks show what the game would refuse. The
-Scripts tab then knows every new monster with a fixed id by name. **Open mod folder…** reads a mod's new monsters back. The toolkit
-still offers only ids 187 to 254 and writes scripts in the one-byte form; ids above 254 in the tab and in scripts come with its next
-update. Scripts name monsters by id: the give command takes any id, while the remove and enemy-squad commands store a byte and use an
-extended form for ids above 254.
+Scripts tab then knows every new monster with a fixed id by name. **Open mod folder…** reads a mod's new monsters back. Ids run from
+187 to 9999 (the id picker shows the reserved ids as unavailable). Scripts name monsters by id: the give command takes any id, while
+the remove and enemy-squad commands store a byte and use an extended form for ids above 255, which the Scripts tab writes and reads for
+you. Start units, mission enemies and challenge duels in Text & Data take a new monster with a fixed id too (mod folder only).
 
 **Refused:** a key that is not 1 to 47 letters, digits, `_` and `-`; a donor that is not a roster monster (0 to 176); an id outside 187
 to 9999, a reserved id, or one another monster already holds; a model or picture larger than its room or unreadable; any member the tables refuse.
@@ -353,11 +362,6 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
 * New monsters borrow their donor's sounds.
 * The hub map's picture is the disc's; a new mission can add location icons with the disc's icon pictures.
 * A file that changes a table's layout is not possible; files the game reads into fixed buffers keep their sizes.
-
-## Coming
-
-* The toolkit: new arenas (an arena editor, the stage painter offering arenas 19 to 49 and the arenas of required mods, `requires`
-  in its mod-folder output), and new monster ids above 254 in the New monsters tab and in scripts.
 
 ## Full references
 
