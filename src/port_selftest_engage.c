@@ -146,7 +146,7 @@ int port_selftest_engage(void)
     /* battle_enter's guard */
     check(port_battle_arena_guard(5) == 5 && port_battle_arena_guard(16) == 16 && port_battle_arena_guard(17) == 17, "engage guard: arenas 5, 16, 17 unchanged");
     check(port_battle_arena_guard(PORT_TERRAIN_WALL) == 0, "engage guard: arena 0x63 (no ArenaDef) is fought in arena 0");
-    check(port_battle_arena_guard(19) == 0, "engage guard: arena 19 (masks that hang) is fought in arena 0 without a mod");
+    check(port_battle_arena_guard(19) == 19, "engage guard: arena 19 has an ArenaDef and is left alone (its hang is the game's own, K5)");
     check(port_battle_arena_guard(20) == 0 && port_battle_arena_guard(-1) == 0 && port_battle_arena_guard(255) == 0, "engage guard: arenas 20 (undefined), -1, 255 are fought in arena 0");
 
     return failures;

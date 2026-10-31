@@ -9,8 +9,9 @@
  *   - port_engage_arena: a midpoint whose cell cannot hold a battle takes the nearest cell that can along the line between the two units
  *     (one-unit steps from the midpoint, the player unit's side first at equal distance); a midpoint on a usable cell is left alone, so
  *     every battle the original can fight keeps its arena;
- *   - port_battle_arena_guard: battle_enter's last line of defence: an arena with no ArenaDef, or with masks that hang the camera, is
- *     replaced by arena 0 (or the first usable one) with a log line.
+ *   - port_battle_arena_guard: battle_enter's last line of defence: an arena with no ArenaDef (arena_def_get NULL) is replaced by
+ *     arena 0 (or the first usable one) with a log line. Retail arena 19 has an ArenaDef and keeps hanging the camera search, as on the
+ *     console (known-issues.md K5: left as the game's own).
  * Hooks in the generated map.c and battle.c (port/tools/gen_pc_sources.py). Plain C.
  */
 #ifndef PORT_ENGAGE_H

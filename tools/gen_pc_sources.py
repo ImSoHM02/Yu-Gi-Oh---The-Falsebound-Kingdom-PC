@@ -206,9 +206,8 @@ EFFECT_RULES = [
     Rule(r"switch \(b->arena\) \{", "switch (port_arena_like(b->arena)) {"),
     Rule(r"\barena_id == (0x[0-9A-F]+)", r"port_arena_like(arena_id) == \g<1>", count=4),
     Rule(r"b->arena (==|!=) (0x[0-9A-F]+|\d+)\b", r"port_arena_like(b->arena) \g<1> \g<2>", count=5),
-    # An arena with no ArenaDef (arena_def_get NULL: the wall id 0x63 from a map, any id past the table) or with camera masks that hang
-    # (retail arena 19) never reaches battle_build_arena: battle_enter takes arena 0 instead, with a log line (port/src/port_engage.c,
-    # lane WALLFIGHT).
+    # An arena with no ArenaDef (arena_def_get NULL: the wall id 0x63 from a map, any id past the table, an undefined new arena) never
+    # reaches battle_build_arena: battle_enter takes arena 0 instead, with a log line (port/src/port_engage.c, lane WALLFIGHT).
     Rule(
         r"(#include <sysdolphin/baselib/random\.h>\n)",
         lambda m: m.group(1) + "/* TARGET_PC (port/tools/gen_pc_sources.py): an arena no battle can use, port/src/port_engage.c. */\nint port_battle_arena_guard(int arena);\n",

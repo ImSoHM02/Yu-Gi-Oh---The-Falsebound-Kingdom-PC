@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 
+#include <game/card_data.h>
 #include <game/map.h>
 
 #include "port_arena_check.h"
@@ -94,17 +95,18 @@ int port_battle_arena_guard(int arena)
     char why[300];
     int a;
 
-    if (port_arena_usable(arena, why, sizeof(why))) {
-        return arena;
+    if (arena_def_get(arena) != NULL) {
+        return arena; /* an arena the battle can build (arena 19's masks still hang it: the game's own, known-issues.md K5) */
     }
+    port_arena_usable(arena, why, sizeof(why)); /* only for the reason in the log line */
     for (a = 0; a < PORT_ARENA_COUNT; a++) {
         char w2[300];
 
         if (port_arena_usable(a, w2, sizeof(w2))) {
-            printf("[arena] battle_enter was handed arena %d: %s; the battle is fought in arena %d instead\n", arena, why, a);
+            printf("[arena] battle_enter was handed arena %d, which has no ArenaDef (%s); the battle is fought in arena %d instead\n", arena, why, a);
             return a;
         }
     }
-    printf("[arena] battle_enter was handed arena %d: %s; no arena can hold the battle\n", arena, why);
+    printf("[arena] battle_enter was handed arena %d, which has no ArenaDef (%s); no arena can hold the battle\n", arena, why);
     return arena;
 }
