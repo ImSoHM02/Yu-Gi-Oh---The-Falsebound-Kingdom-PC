@@ -260,6 +260,22 @@ of a retail arena or stage by reference, or a scene archive of your own), every 
 checked as you edit (column 2 for a `like` of 14, 17 or 18). **Add required mod…** reads another mod's arenas and puts its folder name
 into `requires`. The Stages painter, the Scripts checker and the challenge duels of Text & Data then take your arenas.
 
+The tab edits the arena in a 3D view drawn the way a battle draws it, at morning, day or night:
+
+* **Placements.** Click a piece (or pick it in the Outliner) and move or turn it with the handles, or type its place and turn; they are
+  written as the same `place.<n>.pos` and `place.<n>.rot_deg` members, in whole units and whole degrees (the battle draws scenery at its
+  own size, so a placement has no scale). Grid, ground and angle snapping, several pieces at once, duplicate, undo and redo.
+* **Pieces from the disc.** The Assets browser shows every arena piece, stage piece, base building (named by its type), cut-scene model
+  and monster with a thumbnail, and your mod's own scene archives; drag a piece into the view or double-click it to fill a placement.
+  A placement takes a whole arena or stage piece or a file of your own; it lists a piece's single meshes too, but placing those (and
+  monsters or cut-scene models) waits for props.
+* **Overlays.** Where the six monsters stand in a battle (pick monsters to see them there); the battle camera's positions, which you can
+  drag, with a grid of their cursor-mask cells and a **Look through it** view: the camera where the battle puts it (a grid position sets
+  only the direction from the camera's centre; the battle keeps the eye 160 units from it, more in the God arenas), the game's field of
+  view and its 4:3 picture; the eight lights as markers you can drag, with their type and colour; the fog of the time of day, live.
+* **The game's arenas** 0 to 18 can be shown read only, as a reference. A meter under the view counts the scenery bytes against the
+  0x1D0000-byte buffer.
+
 **Another mod's arenas.** A mod names its own arenas, and the arenas of the mods its `mod.ini` requires. An "arena pack" defines the
 arenas; a "mission pack" with `requires = ArenaPack` paints them on its terrain and uses them in its scripts and duels:
 
