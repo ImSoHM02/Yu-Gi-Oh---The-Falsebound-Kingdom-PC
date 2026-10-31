@@ -23,13 +23,18 @@ in progress). Inside:
 
     mods/
       MyMod/
-        mod.ini        optional: name = ..., author = ..., version = ..., description = ...  (# starts a comment)
+        mod.ini        optional: name = ..., author = ..., version = ..., description = ..., requires = ...  (# starts a comment)
         files/         files and records that replace the disc's, at their disc paths
         data/          table, text and other edits (*.toml files, read in alphabetical order) and data/events.bin
         ...            any other folders the data files name (missions/, monsters/, skins/, a stage's pieces)
 
 `data/*.toml` files are TOML: `[section]` headers and `key = value` lines, numbers in decimal or `0x..`, strings in quotes, `#`
 comments.
+
+**Mods that build on other mods.** `requires = ArenaPack, OtherMod` in `mod.ini` names the mods yours needs, by folder name (or by
+their `mod.ini` name when no folder has that name). A mod it requires always loads before it. Today the line lets your mod use the new
+arenas of the mods it names ([Arenas](#arenas)); a mod it names that is not installed or is switched off is listed on your mod in the
+Mods tab, with the entries that needed it.
 
 **Load order.** Several mods can be installed. The Mods tab lists them in load order with a checkbox each and arrows to move them;
 where two mods change the same file, record or value, **the lower one in the list wins**, and every such conflict is listed. A newly
@@ -218,7 +223,7 @@ The 20 battle arenas (scenery, fog, the lights of three times of day, the battle
 go (row 1 needs a position 0 to 9, some row the start position, masks B and C a position 0 to 4); if two mods' masks only hang
 together, the arena keeps the disc's. Wherever a battle takes its arena from a value (a terrain cell, a script's engagement command,
 a card-menu duel), the value must be an arena that can hold a battle: 0 to 18, an arena your own mod defines (19 or 20 to 49,
-below), or 0xFF for "the terrain's". Retail arena 19 has no camera and hangs, and there is no arena past 49.
+below), an arena of a mod your `mod.ini` requires, or 0xFF for "the terrain's". Retail arena 19 has no camera and hangs, and there is no arena past 49.
 
 ### New arenas
 
@@ -243,8 +248,22 @@ duel's `scene_arg`. **like** picks the retail arena whose special cases it takes
 or the God arenas' (14, 17, 18) tint and camera. Without a donor the arena has no camera, so give it the cursor masks and camera
 positions yourself. **Refused:** ids 0 to 18 (change those with `[arena.<n>]`) and past 49; a donor past 18; a piece that is not a scene
 archive, or an empty reference; masks that would hang the battle. Pieces past the scene buffer (about 1.8 MB for all of them) are left
-out with a message. A mod can only name its own new arenas. When two mods define the same arena, the later one wins entry by entry, and the Mods tab lists the conflict. Not in the
+out with a message. When two mods define the same arena, the later one wins entry by entry, and the Mods tab lists the conflict. Not in the
 toolkit yet: write `data/arena.toml` by hand. Full reference: [new-arenas.md](new-arenas.md).
+
+**Another mod's arenas.** A mod names its own arenas, and the arenas of the mods its `mod.ini` requires. An "arena pack" defines the
+arenas; a "mission pack" with `requires = ArenaPack` paints them on its terrain and uses them in its scripts and duels:
+
+    mods/
+      ArenaPack/data/arena.toml          [new_arena.20] ... [new_arena.25]
+      MissionPack/mod.ini                requires = ArenaPack
+      MissionPack/files/map027_map_027.dat   terrain cells holding 20 to 25
+
+The arena pack loads first, whatever the order in the list. Without the line, another mod's arena is refused as if it did not exist,
+and the message names the mod that defines it ("add `requires = ArenaPack`"). When the arena pack is not installed, or is switched
+off in the Mods tab, the mission pack's entries that use its arenas are refused (a terrain file, a script, a duel; each with a line
+saying the arena pack is not installed or is disabled) and the rest of the mission pack loads. Two mods that require each other both
+load; the Mods tab lists the cycle.
 
 ## New monsters
 
@@ -333,7 +352,6 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
 * The toolkit: new arenas (an arena editor, the stage painter offering arenas 19 to 49), and new monster ids above 254 in the New
   monsters tab and in scripts.
 * Faster ways through a long monster grid in the card menu (page and jump keys).
-* One mod using another mod's arenas.
 
 ## Full references
 

@@ -27,14 +27,15 @@ record room, path escapes, effect code, and every frame of a replacement movie);
     <folder of yugioh_fk.exe>/
       mods/                             (or the folder you pass with --mods-dir)
         MyMod/
-          mod.ini                       optional: name, author, version, description
+          mod.ini                       optional: name, author, version, description, requires
           files/                        mirrors the disc
             Model/MONSTER.MRG/042.dat   record 42 of Model/MONSTER.MRG: the model of monster 42
             Texture/PICTURE.MRG/042.tpl record 42 of Texture/PICTURE.MRG: its picture
             Movie/fka_opmv.thp          a whole file: replaces the opening movie
 
 * The folder name is the mod's name. A folder whose name starts with `.` or `_` is ignored (a place for work in progress).
-* `mod.ini` is `key = value` lines (`name`, `author`, `version`, `description`; `#` and `;` start comments). The menu shows them.
+* `mod.ini` is `key = value` lines (`name`, `author`, `version`, `description`, `requires`; `#` and `;` start comments). The menu shows
+  them. `requires` names the mods this one builds on ("Requires" below).
 * `files/` mirrors the disc: `files/y01.lsc`, `files/Model/MONSTER.MRG/042.dat`. Upper and lower case do not matter, slashes can be
   either kind. `python port/tools/make_test_mod.py --disc <iso> list` prints the disc's files.
 * A **file** at `files/<disc path>` replaces that whole file. A **folder** named like an archive (`files/Model/MONSTER.MRG/`) holds
@@ -136,7 +137,7 @@ Several mods can be installed. The settings keep the order and the enabled state
 |---|---|
 | `mods.enabled` | `true` (default): load mods. `--no-mods` or `PORT_MODS=0` turn it off for one run (the menu greys the switch) |
 | `mods.dir` | the mods folder, empty = `mods` next to the executable (or in the per-user folder, as `yugioh_fk.ini`: `disc.md`); `--mods-dir <path>` / `PORT_MODS_DIR`; read at start |
-| `mods.order` | mod folder names separated by `\|`, **first loaded first**; mods not in the list follow alphabetically, so a newly installed mod loads last and wins |
+| `mods.order` | mod folder names separated by `\|`, **first loaded first**; mods not in the list follow alphabetically, so a newly installed mod loads last and wins; a mod always loads after the mods its `mod.ini` requires ("Requires" below) |
 | `mods.disabled` | folder names separated by `\|` that are installed but not loaded |
 
 Where two mods change the same file or record, **the later mod in the order wins**, and every such place is logged
@@ -146,6 +147,29 @@ folder name with a `|` in it is ignored (a message says so); the settings value 
 
 The index is built once at start (`port_mods_resolve`: disc path to override, archive to sorted records), so the per-read check is a
 lookup by path and a walk over the few records of that archive; with no mods installed the hooks return at once.
+
+### Requires (2026-10-31, SHAREDARENA)
+
+    requires = ArenaPack, OtherMod      # mod.ini: the mods this one builds on, separated by commas; several lines add up
+
+* **Names.** A mod is identified by its folder name (what `mods.order`, `mods.disabled` and the new missions' keys use), in any case.
+  A name no folder has is matched against the `mod.ini` `name` of exactly one mod (kept as that mod's folder name from then on).
+  Quotes around a name are allowed; a name twice counts once; at most 16 names; the mod itself is not used (a warning).
+* **What it does today:** the mod may name the new arenas (and arena 19 taken over) of the mods it names ([new-arenas.md](new-arenas.md),
+  "Arenas of required mods"). The line is generic: later features can use it the same way.
+* **Load order.** Every mod loads after the mods it requires, whatever `mods.order` or the alphabetical order says: the resolve walks
+  the order and places a mod's required mods (in the order of its line) before it. The Mods tab shows the real order. **A cycle**
+  (A requires B, B requires A) is broken where the walk meets it: the mod that comes first in the order is placed after the other one,
+  and a line among the conflicts names the cycle (`requires: a cycle ("CycA" -> "CycB" -> "CycA"): "CycB" loads before "CycA", which it
+  requires (the cycle is broken there, by the load order)`); the mod placed first gets a note. Both mods still use each other's arenas.
+* **Not installed** (no folder of that name): a warning on the mod at the scan (`requires "ArenaPack", which is not installed: the mod's
+  entries that name its arenas are refused`), and each entry that names an arena the mod cannot use is refused with its usual message
+  plus `the mod requires "ArenaPack", which is not installed`.
+* **Disabled** (installed but switched off in the Mods tab, `mods.disabled`): at the resolve, the entries that name its arenas are left
+  out, a warning and one refusal line per entry go on the mod (`requires "ArenaPack", which is disabled: 3 entries that name its arenas
+  are not loaded`; `files/map027_map_027.dat: names arena 20, which "ArenaPack" defines: not loaded (the mod requires "ArenaPack", which
+  is disabled)`). The rest of the mod loads: the granularity of every other refusal (a file, an entry).
+* The Mods tab shows the line under the mod's folder (`Requires: ArenaPack (not installed)`) and the resolve's lines after the scan's.
 
 ## The menu, flags and logs
 
@@ -397,10 +421,11 @@ lists the places):
 they are). Where the disc has nothing to compare with (a new stage's terrain `map026`-`map028`, a new mission's script) every value must
 be usable. "Usable" is judged by the effective arena table (2026-10-31, NEWARENA, [new-arenas.md](new-arenas.md) "The effective
 table"): while a mod is scanned, the disc's table with that mod's own arena entries (masks it gives an arena, arena 19 taken over with
-`[new_arena.19]`); an arena whose masks pass the check above. So a mod that repairs arena 19 may name it in its own files; on the
-retail disc without such a mod the usable arenas are 0-18, and every retail value is usable except arena 19 and `map025`'s grid (the
-self test checks the 25 mission grids, the 56 scripts and the 20 duels). Each mod is judged on its own: another mod's repair does not
-count.
+`[new_arena.19]`) and the arenas of the mods its `mod.ini` requires ("Requires" above); an arena whose masks pass the check above. So a
+mod that repairs arena 19 may name it in its own files; on the retail disc without such a mod the usable arenas are 0-18, and every
+retail value is usable except arena 19 and `map025`'s grid (the self test checks the 25 mission grids, the 56 scripts and the 20 duels).
+Each mod is judged on its own: another mod's repair counts only when the mod requires it (without the line the refusal says which mod
+defines the arena: `` "ArenaPack" defines arena 20: add `requires = ArenaPack` to this mod's mod.ini to use it ``).
 
 **Where and how** (each line goes to the log and to the mod's messages in the Mods tab, as the other refusals do):
 
@@ -413,6 +438,7 @@ count.
 | a whole-file script `files/y01.lsc` ... `j10.lsc`, `dbg.lsc` | the scan of `files/` | the whole file | `files/y02.lsc: 1 engagement command cannot start a battle; the first is command 3 (offset 0x160), an engagement at a point (opcode 33), names arena 19: arena 19 would hang the battle: ... (byte 11 takes 0xFF for the terrain's arena, or an arena that can hold a battle)` |
 | a new mission's `script = "..."` | the scan of `data/` | the entry (as a script of the wrong size is) | `data/missions.toml line 2: mission.0.22.script: missions/bad.lsc: 1 engagement command cannot start a battle; the first is command 3 ... names arena 25: the game has arenas 0 to 19 only, so a battle in arena 25 would crash ...` |
 | `[debug_duel.<s>.<n>] scene_arg` | the entry's check, as an out-of-range value | the entry | `data/debug_duel.toml line 2: debug_duel.0.3.scene_arg = 19 is not an arena that can hold a battle (0 to 18 on the retail disc: 19 has no camera position and hangs the battle, 20 and more crash it)` |
+| any of the above naming an arena of a required mod that is disabled | the resolve | the file or entry | `files/map027_map_027.dat: names arena 20, which "ArenaPack" defines: not loaded (the mod requires "ArenaPack", which is disabled)` |
 
 The script scan walks the 0x400 commands as the converter does (opcode 41's data record is skipped). The disc's terrain grids are read
 once, before the first mod is installed (a mod's file cannot stand in for them). Tests: `port_selftest_arena.c` (the rule, the disc's
