@@ -58,6 +58,9 @@ enum {
 enum {
     PORT_NEWSTAGE_ATTR_DONOR,   /* ivalue: the retail stage it starts as a copy of */
     PORT_NEWSTAGE_ATTR_SCENERY, /* text: host path of the piece's HSD archive (ivalue = its size), or a reference "local:S:P" / "battle:A:P" */
+    PORT_NEWSTAGE_ATTR_VANILLA, /* ivalue: the retail stage (0..22) it starts as, by reference (port/docs/vanilla-ground.md) */
+    PORT_NEWSTAGE_ATTR_CELLS,   /* blob: PortTerrainPatch[ivalue], cell ids (terrain.cells) */
+    PORT_NEWSTAGE_ATTR_HEIGHTS, /* blob: PortTerrainPatch[ivalue], grid point heights (terrain.heights) */
 };
 
 /* Attributes of a new arena (PORT_EDIT_NEWARENA). */

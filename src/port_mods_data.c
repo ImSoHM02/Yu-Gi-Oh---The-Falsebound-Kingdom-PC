@@ -1607,6 +1607,7 @@ int port_dataset_plan_stages(PortDataSet* s, PortDataNoteFn msg, void* user)
         memset(p, 0, sizeof(*p));
         p->id = id;
         p->donor = -1;
+        p->vanilla = -1;
         for (i = 0; i < s->n; i++) {
             const SetEdit* d = &s->v[i];
 
@@ -1629,10 +1630,41 @@ int port_dataset_plan_stages(PortDataSet* s, PortDataNoteFn msg, void* user)
                 if (fill_piece(&p->piece[d->e.stage_piece], &d->e)) {
                     p->piece_mod[d->e.stage_piece] = d->mod_pos;
                 }
+            } else if (d->e.stage_attr == PORT_NEWSTAGE_ATTR_VANILLA) {
+                p->vanilla = (int)d->e.ivalue;
+                p->mod_pos = d->mod_pos;
+                snprintf(p->mod_name, sizeof(p->mod_name), "%s", d->mod_name);
+            } else if (d->e.stage_attr == PORT_NEWSTAGE_ATTR_CELLS && d->e.blob != NULL) {
+                p->cells = (const PortTerrainPatch*)d->e.blob;
+                p->n_cells = (int)d->e.ivalue;
+                p->patch_mod = d->mod_pos;
+            } else if (d->e.stage_attr == PORT_NEWSTAGE_ATTR_HEIGHTS && d->e.blob != NULL) {
+                p->heights = (const PortTerrainPatch*)d->e.blob;
+                p->n_heights = (int)d->e.ivalue;
+                p->patch_mod = d->mod_pos;
             }
         }
         if (!any) {
             continue;
+        }
+        if (p->vanilla >= 0) {
+            /* a retail stage by reference: its StageDef and bases (as a donor), and every piece the mod does not give as a disc reference */
+            p->donor = p->vanilla;
+            for (i = 0; i < PORT_STAGE_PIECES; i++) {
+                char ref[32], why[200];
+                PortStagePiece* pc = &p->piece[i];
+
+                if (pc->kind != PORT_PIECE_NONE) {
+                    continue;
+                }
+                snprintf(ref, sizeof(ref), "local:%d:%d", p->vanilla, i);
+                if (port_stages_parse_ref(ref, pc->disc_path, sizeof(pc->disc_path), &pc->disc_off, &pc->size, why, sizeof(why))) {
+                    pc->kind = PORT_PIECE_DISC;
+                    p->piece_mod[i] = p->mod_pos;
+                } else {
+                    memset(pc, 0, sizeof(*pc)); /* an empty piece of the retail stage: its placement stays empty, as there */
+                }
+            }
         }
         layout_pieces(p->piece, p->offsets, "new_stage", "stage", id, p->mod_name, msg, user);
         s->n_stages++;

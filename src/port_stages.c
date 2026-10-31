@@ -14,8 +14,11 @@
 #include <game/map.h>
 #include <game/marshal.h>
 #include <game/scene_def.h>
+#include <dolphin/dvd.h>
 
+#include "file_convert.h"
 #include "port_props.h"
+#include "port_text.h"
 
 extern StageTable stage_table;              /* port_data_tables.c: the game's stage table (the disc's, then the mods') */
 extern uint32_t* g_stage_scene_offsets[30]; /* model.c: per stage, the 21 offsets of Model/LOCALnn.MRG */
@@ -151,6 +154,107 @@ void port_stages_check_missions(void)
     }
 }
 
+/* ---- retail stages by reference (`vanilla`) ---------------------------------------------------------------------------------- */
+
+#define WORLD_MAX 4096
+static uint8_t g_disc_terrain[PORT_STAGE_VANILLA_LAST + 1][PORT_TERRAIN_SIZE];
+static uint8_t g_disc_world[PORT_STAGE_VANILLA_LAST + 1][WORLD_MAX];
+static uint32_t g_disc_world_size[PORT_STAGE_VANILLA_LAST + 1];
+static unsigned char g_disc_has_terrain[PORT_STAGE_VANILLA_LAST + 1];
+static int g_disc_snap;
+
+static int read_whole(const char* name, uint8_t* dst, uint32_t max, uint32_t* got)
+{
+    DVDFileInfo fi;
+    int ok = 0;
+
+    if (!DVDOpen(name, &fi)) {
+        return 0;
+    }
+    if (fi.length > 0 && fi.length <= max && DVDReadPrio(&fi, dst, (s32)fi.length, 0, 2) == (s32)fi.length) {
+        *got = fi.length;
+        ok = 1;
+    }
+    DVDClose(&fi);
+    return ok;
+}
+
+void port_stages_snapshot_disc(void)
+{
+    int s;
+
+    if (g_disc_snap) {
+        return;
+    }
+    for (s = 0; s <= PORT_STAGE_VANILLA_LAST; s++) {
+        char name[32];
+        uint32_t n = 0;
+
+        snprintf(name, sizeof(name), "map%03d_map_%03d.dat", s, s);
+        if (read_whole(name, g_disc_terrain[s], PORT_TERRAIN_SIZE, &n) && n == PORT_TERRAIN_SIZE) {
+            g_disc_has_terrain[s] = 1;
+            g_disc_snap = 1; /* a disc without any terrain file (none open yet) is asked again next time */
+        }
+        snprintf(name, sizeof(name), "MAP%03dW.DAT", s);
+        if (read_whole(name, g_disc_world[s], WORLD_MAX, &n)) {
+            g_disc_world_size[s] = n;
+        }
+    }
+}
+
+const uint8_t* port_stages_disc_terrain(int stage)
+{
+    port_stages_snapshot_disc();
+    return stage >= 0 && stage <= PORT_STAGE_VANILLA_LAST && g_disc_has_terrain[stage] ? g_disc_terrain[stage] : NULL;
+}
+
+const uint8_t* port_stages_disc_world(int stage, uint32_t* size)
+{
+    port_stages_snapshot_disc();
+    if (stage < 0 || stage > PORT_STAGE_VANILLA_LAST || g_disc_world_size[stage] == 0) {
+        return NULL;
+    }
+    *size = g_disc_world_size[stage];
+    return g_disc_world[stage];
+}
+
+static void put_be32(uint8_t* p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)v;
+}
+
+int port_stages_patch_terrain(uint8_t* terrain, const PortNewStagePlan* p)
+{
+    int i, r, c, n = 0;
+
+    for (i = 0; i < p->n_cells; i++) {
+        const PortTerrainPatch* e = &p->cells[i];
+
+        for (r = e->r0; r <= e->r1 && r < 90; r++) {
+            for (c = e->c0; c <= e->c1 && c < 90; c++) {
+                terrain[0x8164 + r * 90 + c] = (uint8_t)e->value; /* the id grid: row z, column x (handbook 4.6) */
+                n++;
+            }
+        }
+    }
+    for (i = 0; i < p->n_heights; i++) {
+        const PortTerrainPatch* e = &p->heights[i];
+        uint32_t bits;
+
+        memcpy(&bits, &e->value, 4);
+        for (r = e->r0; r <= e->r1 && r < 91; r++) {
+            for (c = e->c0; c <= e->c1 && c < 91; c++) {
+                put_be32(terrain + r * 0x16C + c * 4, bits); /* 91 x 91 big-endian heights, row stride 0x16C */
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
 void port_stages_define(const PortNewStagePlan* p)
 {
     StageDef* sd = (StageDef*)port_stage_def(p->id);
@@ -191,6 +295,20 @@ void port_stages_define(const PortNewStagePlan* p)
     }
     memcpy(g_stage_scene_offsets[p->id], p->offsets, sizeof(p->offsets));
     g_defined[p->id] = 1;
+    if (p->vanilla >= 0 && p->vanilla <= PORT_STAGE_VANILLA_LAST) {
+        int node;
+
+        /* the retail stage's base names and descriptions (a mod's base.<n>.name / .desc, applied after this, replaces them) */
+        for (node = 0; node < 8; node++) {
+            port_text_copy(port_stage_base_msg_id(p->id, node, 0), p->vanilla * 8 + 0x856 + node);
+            port_text_copy(port_stage_base_msg_id(p->id, node, 1), p->vanilla * 8 + 0x90E + node);
+        }
+        printf("[mods] new stage %d (\"%s\"): starts as retail stage %d by reference (its terrain%s, world file, scenery, bases and base texts), "
+               "%d scenery piece(s), Model/LOCAL%02d.MRG 0x%X bytes\n",
+               p->id, p->mod_name, p->vanilla, p->n_cells || p->n_heights ? " with the mod's patch" : "", pieces, p->id,
+               (unsigned)p->offsets[PORT_STAGE_PIECES]);
+        return;
+    }
     printf("[mods] new stage %d (\"%s\"): %s, %d scenery piece(s), Model/LOCAL%02d.MRG 0x%X bytes\n", p->id, p->mod_name,
            p->donor >= 0 ? "starts as a copy of a retail stage" : "starts empty", pieces, p->id, (unsigned)p->offsets[PORT_STAGE_PIECES]);
 }

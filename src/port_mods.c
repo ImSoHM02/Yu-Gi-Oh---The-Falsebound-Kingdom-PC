@@ -1155,6 +1155,7 @@ PortModScan* port_mods_scan(const char* dir)
     memset(s, 0, sizeof(*s));
     memset(l, 0, sizeof(*l));
     port_arena_snapshot_disc_terrain(); /* the disc's terrain grids, read before any mod's file can stand in for them */
+    port_stages_snapshot_disc();        /* the retail stages' terrain and world files, for `vanilla` (port_stages.h) */
     s->serial = ++g_scan_serial;
     copy_str(s->dir, sizeof(s->dir), dir != NULL ? dir : "");
     for (c = s->dir; *c != '\0'; c++) {
@@ -1597,6 +1598,160 @@ static void add_stage_records(PortModIndex* idx, const PortNewStagePlan* p)
     add_scene_records(idx, game_path, what, p->piece, p->piece_mod, p->offsets);
 }
 
+static IdxWhole* find_whole(PortModIndex* idx, const char* game_path)
+{
+    char key[160];
+    int k;
+
+    if (port_path_key(game_path, key, sizeof(key)) == 0) {
+        return NULL;
+    }
+    for (k = idx->n_whole - 1; k >= 0; k--) { /* the later entry of a path is the one served */
+        if (strcmp(idx->whole[k].key, key) == 0) {
+            return &idx->whole[k];
+        }
+    }
+    return NULL;
+}
+
+static IdxWhole* add_whole_mem(PortModIndex* idx, const char* game_path, const char* what, uint8_t* mem, uint64_t size, int mod)
+{
+    IdxWhole* w;
+
+    GROW(idx->whole, idx->n_whole, idx->cap_whole);
+    w = &idx->whole[idx->n_whole++];
+    memset(w, 0, sizeof(*w));
+    port_path_key(game_path, w->key, sizeof(w->key));
+    w->rel = xstrdup(game_path);
+    w->host = xstrdup(what);
+    w->size = size;
+    w->mem = mem;
+    w->mod = mod;
+    return w;
+}
+
+/*
+ * A new stage started from a retail one (`vanilla`, port/docs/vanilla-ground.md) and a terrain patch: the stage's terrain, world file and
+ * minimap served by reference to the retail stage's, unless a mod gives its own file. The terrain is the retail stage's (or the mod's own
+ * file) with the patch on top, in memory; the world file the retail stage's bytes; the minimap a "disc:" record of Texture/MINIMAP.MRG
+ * (the retail record), which no longer shows the terrain once cells are patched (a line says so).
+ */
+static void add_vanilla_files(PortModIndex* idx, const PortNewStagePlan* p)
+{
+    char path[48], what[96];
+    IdxWhole* w;
+    const uint8_t* base = NULL;
+    uint8_t* own = NULL;
+    uint8_t* mem;
+    int written;
+
+    if (p->vanilla < 0 && p->n_cells == 0 && p->n_heights == 0) {
+        return;
+    }
+    snprintf(path, sizeof(path), "map%03d_map_%03d.dat", p->id, p->id);
+    w = find_whole(idx, path);
+    if (w != NULL) {
+        size_t n = 0;
+
+        if (w->mem != NULL && w->size == PORT_TERRAIN_SIZE) {
+            base = w->mem;
+        } else {
+            own = (uint8_t*)SDL_LoadFile(w->host, &n);
+            if (own != NULL && n == PORT_TERRAIN_SIZE) {
+                base = own;
+            }
+        }
+    } else if (p->vanilla >= 0) {
+        base = port_stages_disc_terrain(p->vanilla);
+    }
+    if (base == NULL) {
+        if (p->n_cells || p->n_heights) {
+            add_note(idx, p->patch_mod, 2, "new_stage.%d: the terrain patch has no terrain to go on (no vanilla stage, no files/%s of the mod); it is not applied",
+                     p->id, path);
+        }
+        SDL_free(own);
+    } else {
+        mem = (uint8_t*)xrealloc(NULL, PORT_TERRAIN_SIZE);
+        memcpy(mem, base, PORT_TERRAIN_SIZE);
+        SDL_free(own);
+        written = port_stages_patch_terrain(mem, p);
+        if (w != NULL) {
+            free(w->mem);
+            w->mem = mem; /* the mod's own terrain with the patch */
+            w->size = PORT_TERRAIN_SIZE;
+        } else {
+            snprintf(what, sizeof(what), "(stage %d's terrain by reference%s)", p->vanilla, p->n_cells || p->n_heights ? ", patched" : "");
+            add_whole_mem(idx, path, what, mem, PORT_TERRAIN_SIZE, p->mod_pos);
+        }
+        if (p->n_cells || p->n_heights) {
+            printf("[mods] new_stage.%d (\"%s\"): terrain patch: %d cell rectangle(s) and %d height rectangle(s), %d cells and grid points written\n", p->id,
+                   p->mod_name, p->n_cells, p->n_heights, written);
+        }
+    }
+    if (p->vanilla < 0) {
+        return;
+    }
+    snprintf(path, sizeof(path), "MAP%03dW.DAT", p->id);
+    if (find_whole(idx, path) == NULL) {
+        uint32_t n = 0;
+        const uint8_t* wb = port_stages_disc_world(p->vanilla, &n);
+
+        if (wb != NULL) {
+            mem = (uint8_t*)xrealloc(NULL, n);
+            memcpy(mem, wb, n);
+            snprintf(what, sizeof(what), "(stage %d's world file by reference)", p->vanilla);
+            add_whole_mem(idx, path, what, mem, n, p->mod_pos);
+        }
+    }
+    {
+        const char* mm = "Texture/MINIMAP.MRG";
+        char akey[160];
+        IdxArchive* a;
+        const PortArchiveLayout* layout = port_layout_find(mm);
+        int k, have = 0;
+
+        if (layout == NULL || port_path_key(mm, akey, sizeof(akey)) == 0) {
+            return;
+        }
+        a = find_archive(idx, akey);
+        for (k = 0; a != NULL && k < a->n; k++) {
+            have |= a->recs[k].index == (uint32_t)p->id;
+        }
+        if (have) {
+            return; /* the mod's own minimap */
+        }
+        if (p->n_cells) {
+            add_note(idx, p->patch_mod, 1,
+                     "new_stage.%d: the minimap is stage %d's and does not show the %d changed cell rectangle(s); give the stage its own "
+                     "(files/Texture/MINIMAP.MRG/%03d.tpl)",
+                     p->id, p->vanilla, p->n_cells, p->id);
+        }
+        if (a == NULL) {
+            GROW(idx->arch, idx->n_arch, idx->cap_arch);
+            a = &idx->arch[idx->n_arch++];
+            memset(a, 0, sizeof(*a));
+            copy_str(a->key, sizeof(a->key), akey);
+            a->layout = layout;
+        }
+        GROW(a->recs, a->n, a->cap);
+        {
+            IdxRecord* r = &a->recs[a->n++];
+            char host[64];
+
+            memset(r, 0, sizeof(*r));
+            r->index = (uint32_t)p->id;
+            r->start = (uint32_t)p->id * 0x1240u;
+            r->room = 0x1240u;
+            r->size = 0x1240u;
+            snprintf(host, sizeof(host), "disc:%s", mm);
+            r->host = xstrdup(host);
+            r->disc_off = (uint32_t)p->vanilla * 0x1240u;
+            r->mod = p->mod_pos;
+            idx->win[r->mod]++;
+        }
+    }
+}
+
 static void add_arena_records(PortModIndex* idx, const PortNewArenaPlan* p)
 {
     char game_path[32], what[40], key[160];
@@ -1830,7 +1985,15 @@ static void check_stage_terrain(PortModIndex* idx, const PortNewStagePlan* p)
         if (strcmp(idx->whole[k].key, key) == 0) {
             size_t n = 0;
 
-            bytes = (uint8_t*)SDL_LoadFile(idx->whole[k].host, &n);
+            if (idx->whole[k].mem != NULL) { /* a terrain served from memory (a retail stage's by reference, a patched one) */
+                n = (size_t)idx->whole[k].size;
+                bytes = (uint8_t*)SDL_malloc(n ? n : 1);
+                if (bytes != NULL) {
+                    memcpy(bytes, idx->whole[k].mem, n);
+                }
+            } else {
+                bytes = (uint8_t*)SDL_LoadFile(idx->whole[k].host, &n);
+            }
             if (bytes == NULL || n != PORT_TERRAIN_SIZE) {
                 SDL_free(bytes);
                 return;
@@ -1885,7 +2048,17 @@ static const uint8_t* route_terrain(void* user, int stage)
         for (k = 0; k < r->idx->n_whole; k++) {
             if (strcmp(r->idx->whole[k].key, key) == 0) {
                 size_t n = 0;
-                uint8_t* bytes = (uint8_t*)SDL_LoadFile(r->idx->whole[k].host, &n);
+                uint8_t* bytes = NULL;
+
+                if (r->idx->whole[k].mem != NULL) { /* served from memory (port/docs/vanilla-ground.md) */
+                    n = (size_t)r->idx->whole[k].size;
+                    bytes = (uint8_t*)SDL_malloc(n ? n : 1);
+                    if (bytes != NULL) {
+                        memcpy(bytes, r->idx->whole[k].mem, n);
+                    }
+                } else {
+                    bytes = (uint8_t*)SDL_LoadFile(r->idx->whole[k].host, &n);
+                }
 
                 if (bytes != NULL && n == PORT_TERRAIN_SIZE) {
                     r->grid[stage] = bytes;
@@ -2234,6 +2407,7 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
         port_arena_view_begin(v);
         for (i = 0; i < port_dataset_stage_count(idx->data); i++) {
             add_stage_records(idx, port_dataset_stage(idx->data, i));
+            add_vanilla_files(idx, port_dataset_stage(idx->data, i)); /* `vanilla` and terrain patches (port/docs/vanilla-ground.md) */
             check_stage_terrain(idx, port_dataset_stage(idx->data, i));
         }
         port_arena_view_end();
@@ -2666,6 +2840,7 @@ void port_mods_install(PortModIndex* idx)
     int i;
 
     port_arena_snapshot_disc_terrain(); /* once, before the first overlay (a no-op after the first scan) */
+    port_stages_snapshot_disc();
     register_callbacks();
     if (n > 0 || g_overlay_has_files) {
         AuroraOverlayFile* files = (AuroraOverlayFile*)xrealloc(NULL, (size_t)(n > 0 ? n : 1) * sizeof(*files));

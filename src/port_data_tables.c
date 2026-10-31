@@ -1458,6 +1458,103 @@ static const PortDataField k_stage_node_fields[] = {
 };
 static const StructDef k_stage_node_sd = SD(k_stage_node_fields);
 
+/* `terrain.cells = [[row, column, id], [row0, column0, row1, column1, id], ...]` (cells 0..89, inclusive rectangles) and `terrain.heights`
+ * the same with grid points 0..90 and a height in world units: a new stage's terrain patch (port/docs/vanilla-ground.md). */
+static int resolve_terrain_patch(char** seg, int nseg, long id, const PortTomlValue* value, PortDataEditList* out, char* err, size_t err_size)
+{
+    int heights, i, k, last;
+    PortTerrainPatch* items;
+    PortDataEdit* e;
+
+    if (nseg != 4 || (strcmp(seg[3], "cells") != 0 && strcmp(seg[3], "heights") != 0)) {
+        snprintf(err, err_size, "new_stage.%ld.terrain has two members: cells and heights (terrain.cells = [[row, column, id], ...])", id);
+        return 0;
+    }
+    heights = strcmp(seg[3], "heights") == 0;
+    last = heights ? 90 : 89;
+    if (value->kind != PTOML_ARRAY || value->n_items < 1 || value->n_items > PORT_TERRAIN_PATCH_MAX) {
+        snprintf(err, err_size, "new_stage.%ld.terrain.%s needs a list of 1 to %d entries, each [row, column, %s] or [row0, column0, row1, column1, %s]",
+                 id, seg[3], PORT_TERRAIN_PATCH_MAX, heights ? "height" : "id", heights ? "height" : "id");
+        return 0;
+    }
+    items = (PortTerrainPatch*)calloc((size_t)value->n_items, sizeof(PortTerrainPatch));
+    if (items == NULL) {
+        snprintf(err, err_size, "out of memory");
+        return 0;
+    }
+    for (i = 0; i < value->n_items; i++) {
+        const PortTomlValue* it = &value->items[i];
+        int n = it->kind == PTOML_ARRAY ? it->n_items : 0;
+        long v[4];
+        double val;
+        char why[300];
+
+        if (n != 3 && n != 5) {
+            snprintf(err, err_size, "new_stage.%ld.terrain.%s entry %d: [row, column, %s] or [row0, column0, row1, column1, %s]", id, seg[3], i + 1,
+                     heights ? "height" : "id", heights ? "height" : "id");
+            free(items);
+            return 0;
+        }
+        for (k = 0; k < n - 1; k++) {
+            if (it->items[k].kind != PTOML_INT || it->items[k].i < 0 || it->items[k].i > last) {
+                snprintf(err, err_size, "new_stage.%ld.terrain.%s entry %d: rows and columns are whole numbers 0 to %d (%s)", id, seg[3], i + 1, last,
+                         heights ? "the 91 x 91 grid points" : "the 90 x 90 cells");
+                free(items);
+                return 0;
+            }
+        }
+        v[0] = (long)it->items[0].i;
+        v[1] = (long)it->items[1].i;
+        v[2] = n == 5 ? (long)it->items[2].i : v[0];
+        v[3] = n == 5 ? (long)it->items[3].i : v[1];
+        if (v[2] < v[0] || v[3] < v[1]) {
+            snprintf(err, err_size, "new_stage.%ld.terrain.%s entry %d: the second corner (row %ld, column %ld) comes before the first", id, seg[3], i + 1,
+                     v[2], v[3]);
+            free(items);
+            return 0;
+        }
+        if (heights) {
+            const PortTomlValue* h = &it->items[n - 1];
+
+            val = h->kind == PTOML_INT ? (double)h->i : h->kind == PTOML_FLOAT ? h->f : NAN;
+            if (!isfinite(val) || fabs(val) > 10000.0) {
+                snprintf(err, err_size, "new_stage.%ld.terrain.heights entry %d: a height is a number from -10000 to 10000 (world units)", id, i + 1);
+                free(items);
+                return 0;
+            }
+        } else {
+            const PortTomlValue* c = &it->items[n - 1];
+
+            if (c->kind != PTOML_INT || c->i < 0 || c->i > 255) {
+                snprintf(err, err_size, "new_stage.%ld.terrain.cells entry %d: a cell id is a whole number 0 to 255", id, i + 1);
+                free(items);
+                return 0;
+            }
+            if (!port_arena_terrain_id_ok((int)c->i, why, sizeof(why))) {
+                snprintf(err, err_size, "new_stage.%ld.terrain.cells entry %d: id %d: %s", id, i + 1, (int)c->i, why);
+                free(items);
+                return 0;
+            }
+            val = (double)c->i;
+        }
+        items[i].r0 = (uint8_t)v[0];
+        items[i].c0 = (uint8_t)v[1];
+        items[i].r1 = (uint8_t)v[2];
+        items[i].c1 = (uint8_t)v[3];
+        items[i].value = (float)val;
+    }
+    e = edit_new(out);
+    e->kind = PORT_EDIT_NEWSTAGE;
+    e->stage_id = (int)id;
+    e->stage_attr = heights ? PORT_NEWSTAGE_ATTR_HEIGHTS : PORT_NEWSTAGE_ATTR_CELLS;
+    e->stage_piece = -1;
+    e->ivalue = value->n_items;
+    e->blob = (uint8_t*)items;
+    e->blob_size = (size_t)value->n_items * sizeof(PortTerrainPatch);
+    snprintf(e->key, sizeof(e->key), "new_stage.%ld.terrain.%s", id, seg[3]);
+    return 1;
+}
+
 static int resolve_new_stage(Walk* w, char** seg, int nseg, const PortTomlValue* value, PortDataEditList* out, char* err, size_t err_size,
                              int before)
 {
@@ -1471,7 +1568,7 @@ static int resolve_new_stage(Walk* w, char** seg, int nseg, const PortTomlValue*
         return 0;
     }
     if (nseg < 3) {
-        snprintf(err, err_size, "new_stage.%ld: a member name is missing (donor, scenery.<piece>, base.<n>.<member>, place.*, env.*)", id);
+        snprintf(err, err_size, "new_stage.%ld: a member name is missing (donor, vanilla, scenery.<piece>, terrain.cells, terrain.heights, base.<n>.<member>, place.*, env.*)", id);
         return 0;
     }
     if (strcmp(seg[2], "donor") == 0) {
@@ -1491,6 +1588,17 @@ static int resolve_new_stage(Walk* w, char** seg, int nseg, const PortTomlValue*
             return 0;
         }
         attr = PORT_NEWSTAGE_ATTR_SCENERY;
+    } else if (strcmp(seg[2], "vanilla") == 0) {
+        if (nseg != 3 || value->kind != PTOML_INT || value->i < 0 || value->i > PORT_STAGE_VANILLA_LAST) {
+            snprintf(err, err_size,
+                     "new_stage.%ld.vanilla needs a retail stage with a map, 0 to %d (its terrain, world file, minimap, scenery, bases and base texts "
+                     "are taken by reference)",
+                     id, PORT_STAGE_VANILLA_LAST);
+            return 0;
+        }
+        attr = PORT_NEWSTAGE_ATTR_VANILLA;
+    } else if (strcmp(seg[2], "terrain") == 0) {
+        return resolve_terrain_patch(seg, nseg, id, value, out, err, err_size);
     }
     if (attr >= 0) {
         PortDataEdit* e = edit_new(out);
@@ -1505,6 +1613,8 @@ static int resolve_new_stage(Walk* w, char** seg, int nseg, const PortTomlValue*
         }
         if (attr == PORT_NEWSTAGE_ATTR_DONOR) {
             snprintf(e->key, sizeof(e->key), "new_stage.%ld.donor", id);
+        } else if (attr == PORT_NEWSTAGE_ATTR_VANILLA) {
+            snprintf(e->key, sizeof(e->key), "new_stage.%ld.vanilla", id);
         } else {
             snprintf(e->key, sizeof(e->key), "new_stage.%ld.scenery.%ld", id, piece);
         }

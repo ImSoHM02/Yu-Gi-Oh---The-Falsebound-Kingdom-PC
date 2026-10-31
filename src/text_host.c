@@ -237,6 +237,16 @@ int port_text_set(int msg, const char* utf8, const uint16_t* codes, int n_codes)
     return port_text_set_ex(msg, utf8, codes, n_codes, 0);
 }
 
+int port_text_copy(int dst, int src)
+{
+    port_text_init();
+    if (dst < 4 || dst >= PORT_MSG_TOTAL || src < 0 || src >= PORT_MSG_TOTAL) {
+        return 0;
+    }
+    port_msg_index[dst] = port_msg_index[src];
+    return 1;
+}
+
 int port_text_set_ex(int msg, const char* utf8, const uint16_t* codes, int n_codes, int wide)
 {
     uint16_t tmp[300];
