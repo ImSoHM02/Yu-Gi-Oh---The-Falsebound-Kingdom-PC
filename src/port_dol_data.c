@@ -570,6 +570,25 @@ static int unit_ok(const UnitSetup* u, char* why, size_t n, const char* who)
     return 1;
 }
 
+/* A unit of the console's 0x11 bytes into the host's UnitSetup, field by field (the host layout can differ: 16-bit monster ids on PC,
+ * port/docs/monster-limit.md 3.3). */
+static void dec_unit(const uint8_t* b, UnitSetup* u)
+{
+    int k, s;
+
+    u->marshal_exp = b[0];
+    u->marshal = b[1];
+    for (k = 0; k < ARMY_MONSTERS; k++) {
+        const uint8_t* m = b + 2 + 5 * k;
+
+        u->monster[k].exp = m[0];
+        u->monster[k].id = m[1]; /* 0xFF (none) stays 0xFF: the game tests the byte-wide value */
+        for (s = 0; s < 3; s++) {
+            u->monster[k].skill[s] = m[2 + s];
+        }
+    }
+}
+
 static const int k_mission_rows[3] = { 22, 21, 10 };
 
 static int dec_mission(const uint8_t* dol, size_t size, void* out, char* why, size_t n)
@@ -592,15 +611,25 @@ static int dec_mission(const uint8_t* dol, size_t size, void* out, char* why, si
         if (raw == NULL) {
             return fail(why, n, "main.dol does not hold the missions of story %d at 0x%08X", s, addr[s]);
         }
-        memcpy(&t[first], raw, (size_t)k_mission_rows[s] * 0x8E);
+        for (i = 0; i < k_mission_rows[s]; i++) {
+            const uint8_t* b = raw + (size_t)i * 0x8E;
+            MissionDef* d = &t[first + i];
+
+            memset(d, 0, sizeof(*d));
+            d->stage = b[0];
+            d->deploy_max = b[1];
+            d->allowed = (u16)be16(b + 2);
+            d->required = (u16)be16(b + 4);
+            for (e = 0; e < ARMY_SLOTS; e++) {
+                dec_unit(b + 6 + 0x11 * e, &d->enemy[e]);
+            }
+        }
         first += k_mission_rows[s];
     }
     memcpy(&t[MISSION_TOTAL], cnt, 3); /* the counts (mission_counts), after the missions */
     for (i = 0; i < MISSION_TOTAL; i++) {
         char who[64];
 
-        swap16_at((uint8_t*)&t[i] + 2);
-        swap16_at((uint8_t*)&t[i] + 4);
         if (t[i].stage >= STAGE_DEF_COUNT || t[i].deploy_max > 10) {
             return fail(why, n, "mission %d: stage %u (0-26) or unit limit %u (0-10) is out of range", i, t[i].stage, t[i].deploy_max);
         }
@@ -623,7 +652,10 @@ static int dec_start_unit(const uint8_t* dol, size_t size, void* out, char* why,
     if (raw == NULL) {
         return fail(why, n, "main.dol does not hold the start units at 0x8015B000");
     }
-    memcpy(out, raw, 3 * 10 * 0x11);
+    memset(out, 0, sizeof(UnitSetup) * 30);
+    for (i = 0; i < 30; i++) {
+        dec_unit(raw + (size_t)i * 0x11, (UnitSetup*)out + i);
+    }
     for (i = 0; i < 30; i++) {
         char who[48];
 
@@ -644,7 +676,14 @@ static int dec_debug_duel(const uint8_t* dol, size_t size, void* out, char* why,
     if (raw == NULL) {
         return fail(why, n, "main.dol does not hold the debug duels at 0x8015AE80");
     }
-    memcpy(out, raw, 2 * 10 * 0x13);
+    memset(out, 0, sizeof(BattleSetup) * 20);
+    for (i = 0; i < 20; i++) {
+        BattleSetup* d = (BattleSetup*)out + i;
+
+        d->scene_arg = raw[(size_t)i * 0x13];
+        d->variant = raw[(size_t)i * 0x13 + 1];
+        dec_unit(raw + (size_t)i * 0x13 + 2, &d->foe);
+    }
     for (i = 0; i < 20; i++) {
         char who[48];
 

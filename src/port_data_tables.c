@@ -68,7 +68,7 @@ typedef struct PortBattleSetup {
     u8 variant;
     UnitSetup foe;
 } PortBattleSetup;
-GAME_STATIC_ASSERT(assert_sizeof_PortBattleSetup, sizeof(PortBattleSetup) == 0x13);
+/* (0x13 bytes on the console; 16-bit monster ids make it larger on PC) */
 
 #define MISSION_TOTAL (22 + 21 + 10)
 static const int k_mission_rows[3] = { 22, 21, 10 };
@@ -155,11 +155,12 @@ void port_data_tables_reset(void)
         skill_dev_names[i] = g_skill_names[i];
     }
     /* PC layout of the card numbers (card_data.h): the retail monsters, then 9999 (none) for every new id, then the blank card at
-     * MONSTER_NONE, where the console has it at its MONSTER_NONE (0xBB), so monster_from_card_number still answers MONSTER_NONE for it */
+     * MONSTER_CAP, after the definitions as on the console (whose MONSTER_CAP is its MONSTER_NONE, 0xBB); monster_from_card_number answers
+     * MONSTER_CAP for it, which port_mon_picture reads as the blank picture */
     for (i = 0; i < MONSTER_CAP + 1; i++) {
         monster_card_numbers[i] = card_numbers != NULL && i < MONSTER_COUNT ? card_numbers[i] : 9999;
     }
-    monster_card_numbers[MONSTER_NONE] = card_numbers != NULL ? card_numbers[MONSTER_COUNT] : 0;
+    monster_card_numbers[MONSTER_CAP] = card_numbers != NULL ? card_numbers[MONSTER_COUNT] : 0;
     counts = (const u8*)port_doldata_table(PDT_MISSION);
     for (i = 0; i < 3; i++) {
         int m;
@@ -445,8 +446,8 @@ static const PortDataField k_monster_fields[] = {
     F_SCALAR(K_U8, MonsterDef, "initiative", initiative, NR),
     F_ARRAY(K_U8, MonsterDef, "aff", aff, 1, 3, NR),
     F_SCALAR(K_U8, MonsterDef, "unk9", unk9, NR),
-    F_SCALAR(K_U8, MonsterDef, "book_order", book_order, NR),
-    F_SCALAR(K_U8, MonsterDef, "alpha_order", alpha_order, NR),
+    F_SCALAR(K_U16, MonsterDef, "book_order", book_order, RANGE(0, 9999)), /* 16-bit on PC (card.h): 4-digit grid numbers */
+    F_SCALAR(K_U16, MonsterDef, "alpha_order", alpha_order, RANGE(0, 9999)),
     { .name = "fx_module", .kind = FK_BITS, .bits = 12, .get = get_MonsterDef_fx_module, .set = set_MonsterDef_fx_module, NR, .valid = valid_z_module,
       .valid_what = Z_MODULE_WHAT },
     F_BITS(MonsterDef, "fx_arg", fx_arg, 4, NR),
@@ -542,9 +543,11 @@ static const StructDef k_affinity_thresholds_sd = SD(k_affinity_thresholds_field
 /* -- missions, enemy armies, start units, debug duels (marshal.h, card_data.h). Member names as the toolkit's Text & Data tab writes them
  * (MissionDef's unk1, unk2, unk4 are deploy_max, allowed, required; UnitSetup's exp values are levels), so its edits files load as mods. -- */
 
+/* A roster monster, 0xFF (none), or the id of a new monster: whether a mod defines it is checked when the set is installed
+ * (port_data_apply_field), once the ids are planned. */
 static int valid_unit_monster(int64_t v)
 {
-    return v <= 0xB0 || v == 0xFF;
+    return v <= 0xB0 || v == 0xFF || (v <= 0xFFFF && port_monsters_id_usable((int)v));
 }
 
 static int valid_unit_skill(int64_t v)
@@ -554,8 +557,8 @@ static int valid_unit_skill(int64_t v)
 
 static const PortDataField k_unit_monster_fields[] = {
     F_SCALAR(K_U8, UnitSetupMonster, "level", exp, RANGE(0, MAX_LEVEL)),
-    { .name = "id", .kind = FK_U8, .offset = (uint32_t)offsetof(UnitSetupMonster, id), NR, .valid = valid_unit_monster,
-      .valid_what = "a playable monster (0 to 176) or 255 (none)" },
+    { .name = "id", .kind = FK_U16, .offset = (uint32_t)offsetof(UnitSetupMonster, id), NR, .valid = valid_unit_monster,
+      .valid_what = "a playable monster (0 to 176), 255 (none) or a new monster's id (187 to 9999, not a reserved id)" },
     { .name = "skill", .kind = FK_U8, .offset = (uint32_t)offsetof(UnitSetupMonster, skill), .ndims = 1, .dims = { 3 }, .strides = { 1 }, NR,
       .valid = valid_unit_skill, .valid_what = "a skill card (0 to 60) or 255 (none)" },
 };
@@ -682,6 +685,12 @@ static void write_leaf(const PortDataField* f, void* p, int64_t iv, double fv)
 void port_data_apply_field(const PortDataEdit* e)
 {
     if (e->kind == PORT_EDIT_FIELD && e->field != NULL && e->target != NULL && e->mon_key[0] == '\0') {
+        /* a unit's monster (start units, mission enemies, debug duels) may name a new monster only when an installed mod defines it */
+        if (e->field == &k_unit_monster_fields[1] && e->ivalue > 0xB0 && e->ivalue != 0xFF && !MON_IS_ROSTER((int)e->ivalue)) {
+            printf("[mods] %s = %lld (%s line %d): no installed mod defines a new monster with id %lld; not applied\n", e->key, (long long)e->ivalue,
+                   e->file, e->line, (long long)e->ivalue);
+            return;
+        }
         write_leaf(e->field, e->target, e->ivalue, e->fvalue);
     }
 }
@@ -1314,6 +1323,12 @@ static int resolve_new_monster(Walk* w, char** seg, int nseg, const PortTomlValu
                 snprintf(err, err_size, "new_monster.%s.%s needs an integer from %lld to %lld%s", seg[1], seg[2], (long long)lo, (long long)hi,
                          attr == PORT_NEWMON_ATTR_DONOR ? " (a roster monster whose definition, art and texts the new monster starts from)"
                                                          : " (the ids of new monsters)");
+                return 0;
+            }
+            if (attr == PORT_NEWMON_ATTR_ID && !port_monsters_id_usable((int)value->i)) {
+                snprintf(err, err_size, "new_monster.%s.id = %lld is a reserved id (255, 439, 530 and 531 are never given: the game reads 255 as "
+                                        "\"none\" in bytes, and the text formulas of the other three collide)",
+                         seg[1], (long long)value->i);
                 return 0;
             }
         } else if (value->kind != PTOML_STR || value->s[0] == '\0') {

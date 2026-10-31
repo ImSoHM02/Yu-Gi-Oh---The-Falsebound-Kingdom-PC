@@ -578,8 +578,8 @@ static void test_table_values(void)
     raw = dol_at(0x8017876E, 330);
     bad_p += raw == NULL ? 1 : table_bad_u16(&affinity_bonus[0][0][0], raw, 165);
     raw = dol_at(0x80179092, 2 * 0xBC);
-    /* PC layout: the retail monsters' card numbers, then the blank card (the console's entry 0xBB) at MONSTER_NONE (port_data_tables.c) */
-    bad_p += raw == NULL ? 1 : table_bad_u16(monster_card_numbers, raw, MONSTER_COUNT) + table_bad_u16(&monster_card_numbers[MONSTER_NONE], raw + 2 * MONSTER_COUNT, 1);
+    /* PC layout: the retail monsters' card numbers, then the blank card (the console's entry 0xBB) at MONSTER_CAP (port_data_tables.c) */
+    bad_p += raw == NULL ? 1 : table_bad_u16(monster_card_numbers, raw, MONSTER_COUNT) + table_bad_u16(&monster_card_numbers[MONSTER_CAP], raw + 2 * MONSTER_COUNT, 1);
     raw = dol_at(0x801782A0, 5 * 240);
     bad_p += raw == NULL ? 1 : table_bad_u8((const u8*)monster_growth, raw, 5 * 240);
     raw = dol_at(0x80178750, 30);
@@ -654,7 +654,8 @@ static void test_text(void)
      * build one by hand in the blob: message 211 = "expand 4 u16 of message 210 from its start" */
     {
         extern u32 port_msg_index[];
-        extern u16 port_msg_blob[];
+        extern u16 (*port_msg_blob_p)[];
+#define port_msg_blob (*port_msg_blob_p)
         uint16_t a[10], b2[10];
         int na, nb;
 
@@ -662,6 +663,7 @@ static void test_text(void)
         port_text_set(211, "placeholder", NULL, 0);
         port_msg_blob[port_msg_index[211]] = 0x4000 | 4;
         port_msg_blob[port_msg_index[211] + 1] = 0x8000 | 210;
+#undef port_msg_blob
         na = port_text_codes(211, a, 10);
         nb = port_text_codes(210, b2, 10);
         check(na == 4 && nb == 7 && memcmp(a, b2, 4 * sizeof(uint16_t)) == 0, "text: a reference node expands the first 4 glyphs of the message it names");

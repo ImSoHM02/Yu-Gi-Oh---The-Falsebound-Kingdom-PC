@@ -131,7 +131,9 @@ static unsigned game_data_crc(void)
     unsigned i;
     int k;
 
-    for (i = 0; i < GAMEDATA_SAVE_SIZE; i++) {
+    /* the saved payload up to the key table of new monsters: the save writes the keys into the file only, so the live table is zero until a
+     * load copies the file's keys back (a CRC over it would differ after any load with new monsters installed) */
+    for (i = 0; i < (unsigned)GAME_OFFSETOF(GameData, player.mon_key); i++) {
         crc ^= p[i];
         for (k = 0; k < 8; k++) {
             crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
@@ -311,6 +313,7 @@ static void state_line(char* buf, size_t size, int frame)
         {
             const Formation* f = formation_get(c->side, c->cur);
             int pos = -1, k;
+            int cell;
 
             for (k = 0; k < (int)c->list_count; k++) {
                 if (c->list[k] >= MONSTER_COUNT && c->list[k] != MONSTER_NONE) {
@@ -318,7 +321,8 @@ static void state_line(char* buf, size_t size, int frame)
                     break;
                 }
             }
-            put(&p, end, " grid=%d,%d,%d", (int)c->list_count, (int)c->list[(c->grid_col + (c->grid_top + c->grid_row) * 3) & 0xFF], pos);
+            cell = c->grid_col + (c->grid_top + c->grid_row) * 3;
+            put(&p, end, " grid=%d,%d,%d", (int)c->list_count, cell < CARD_LIST_ROOM ? (int)c->list[cell] : -1, pos);
             if (f != NULL) {
                 put(&p, end, " fmon=%d,%d,%d", (int)f->monster[0], (int)f->monster[1], (int)f->monster[2]);
             }

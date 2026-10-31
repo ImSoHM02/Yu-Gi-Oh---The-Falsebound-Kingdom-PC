@@ -36,6 +36,7 @@
 #include "port_mods_fs.h"
 #include "port_mods_layouts.h"
 #include "port_mods_validate.h"
+#include "port_monsters.h"
 #include "port_settings.h"
 #include "port_stages.h"
 
@@ -1102,51 +1103,35 @@ static IdxArchive* find_archive(PortModIndex* idx, const char* key)
 }
 
 /*
- * A new monster's own model or picture (mods stage 3) as a record of the archive the game reads it from: Model/MONSTER.MRG record `id`,
- * Texture/PICTURE.MRG record `id + 1` (port_monsters.c). It goes on top of a record a mod put at that index (a conflict line says so).
+ * A new monster's own model or picture (mods stage 3) as a file of its own at the path port_monsters_file_path gives
+ * ("Model/NEWMON/<id / 100>/<id>.dat", "Texture/NEWMON/<id / 100>/<id>.tpl"; port/docs/monster-limit.md 5.1, 5.2): no record of
+ * Model/MONSTER.MRG or Texture/PICTURE.MRG past the retail ones. The paths are distinct by construction (one id each), so only the files
+ * the mods put there themselves (the first `n_before` whole files) are looked at for a clash.
  */
-static void add_monster_record(PortModIndex* idx, const char* game_path, uint32_t index, const char* host, uint64_t size, int mod, const char* key)
+static void add_monster_file(PortModIndex* idx, int n_before, int id, int picture, const char* host, uint64_t size, int mod, const char* key)
 {
-    const PortArchiveLayout* layout = port_layout_find(game_path);
-    char akey[160];
-    IdxArchive* a;
-    IdxRecord* r = NULL;
-    uint32_t start, room;
+    char game_path[48], wkey[160];
+    IdxWhole* w;
     int k;
 
-    if (layout == NULL || host == NULL || !port_layout_span(layout, index, &start, &room) || port_path_key(game_path, akey, sizeof(akey)) == 0) {
-        add_conflict(idx, "new_monster.%s: %s has no record %u; its own file is not used", key, game_path, index);
+    if (host == NULL || !port_monsters_file_path(id, picture, game_path, sizeof(game_path)) || port_path_key(game_path, wkey, sizeof(wkey)) == 0) {
         return;
     }
-    a = find_archive(idx, akey);
-    if (a == NULL) {
-        GROW(idx->arch, idx->n_arch, idx->cap_arch);
-        a = &idx->arch[idx->n_arch++];
-        memset(a, 0, sizeof(*a));
-        copy_str(a->key, sizeof(a->key), akey);
-        a->layout = layout;
-    }
-    for (k = 0; k < a->n; k++) {
-        if (a->recs[k].index == index) {
-            r = &a->recs[k];
-            break;
+    for (k = 0; k < n_before; k++) {
+        if (strcmp(idx->whole[k].key, wkey) == 0) {
+            add_conflict(idx, "%s: new_monster.%s of \"%s\" replaces the file \"%s\" put there", game_path, key, idx->mod_name[mod],
+                         idx->mod_name[idx->whole[k].mod]);
+            idx->whole[k].key[0] = '\0'; /* never matched again; the overlay takes the later entry of a path */
         }
     }
-    if (r != NULL) {
-        add_conflict(idx, "%s record %u: new_monster.%s of \"%s\" replaces \"%s\"'s record", layout->path, index, key, idx->mod_name[mod],
-                     idx->mod_name[r->mod]);
-        idx->win[r->mod]--;
-        free(r->host);
-    } else {
-        GROW(a->recs, a->n, a->cap);
-        r = &a->recs[a->n++];
-    }
-    r->index = index;
-    r->start = start;
-    r->room = room;
-    r->size = size;
-    r->host = xstrdup(host);
-    r->mod = mod;
+    GROW(idx->whole, idx->n_whole, idx->cap_whole);
+    w = &idx->whole[idx->n_whole++];
+    w->mem = NULL;
+    copy_str(w->key, sizeof(w->key), wkey);
+    w->rel = xstrdup(game_path);
+    w->host = xstrdup(host);
+    w->size = size;
+    w->mod = mod;
     idx->win[mod]++;
 }
 
@@ -1536,16 +1521,17 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     for (i = 0; i < idx->n_mods; i++) {
         idx->win[i] += port_dataset_wins(idx->data, i);
     }
-    /* new monsters (stage 3): their ids, and their own model and picture files as records */
+    /* new monsters (stage 3): their ids, and their own model and picture files as files of their own */
     port_dataset_plan_monsters(idx->data, note_monster_plan, idx);
+    k = idx->n_whole;
     for (i = 0; i < port_dataset_monster_count(idx->data); i++) {
         const PortNewMonPlan* p = port_dataset_monster(idx->data, i);
 
         if (p->model != NULL) {
-            add_monster_record(idx, "Model/MONSTER.MRG", (uint32_t)p->id, p->model, p->model_size, p->mod_pos, p->key);
+            add_monster_file(idx, k, p->id, 0, p->model, p->model_size, p->mod_pos, p->key);
         }
         if (p->picture != NULL) {
-            add_monster_record(idx, "Texture/PICTURE.MRG", (uint32_t)p->id + 1, p->picture, p->picture_size, p->mod_pos, p->key);
+            add_monster_file(idx, k, p->id, 1, p->picture, p->picture_size, p->mod_pos, p->key);
         }
     }
     /* new missions: their scripts as files at the paths the game's hub and map scene ask for (port_missions.h) */
@@ -1708,6 +1694,37 @@ int64_t port_mods_live_whole_size(const char* game_path)
     for (i = 0; i < g_live->n_whole; i++) {
         if (strcmp(g_live->whole[i].key, key) == 0) {
             return (int64_t)g_live->whole[i].size;
+        }
+    }
+    return -1;
+}
+
+int64_t port_mods_live_whole_read(const char* game_path, void* buf, size_t max)
+{
+    char key[160];
+    int i;
+
+    if (g_live == NULL || port_path_key(game_path, key, sizeof(key)) == 0) {
+        return -1;
+    }
+    for (i = g_live->n_whole - 1; i >= 0; i--) { /* the later entry of a path wins, as in the overlay */
+        const IdxWhole* w = &g_live->whole[i];
+
+        if (strcmp(w->key, key) == 0) {
+            size_t n = (size_t)w->size < max ? (size_t)w->size : max;
+            SDL_IOStream* io;
+
+            if (w->mem != NULL) {
+                memcpy(buf, w->mem, n);
+                return (int64_t)n;
+            }
+            io = SDL_IOFromFile(w->host, "rb");
+            if (io == NULL) {
+                return -1;
+            }
+            n = SDL_ReadIO(io, buf, n);
+            SDL_CloseIO(io);
+            return (int64_t)n;
         }
     }
     return -1;

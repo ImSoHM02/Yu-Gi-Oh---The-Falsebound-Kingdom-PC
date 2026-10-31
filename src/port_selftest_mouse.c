@@ -1551,9 +1551,10 @@ static void test_stage3_screens(void)
        3D preview */
     {
         CardMenu* m = &g_cmenu;
-        CardMenu saved_card = *m;
+        static CardMenu saved_card; /* 1.7 MB with 16-bit ids: not on the stack */
         float x, y, w, h;
 
+        saved_card = *m;
         g_sys.cur_scene = SCENE_CARD_MENU_B;
         memset(m, 0, sizeof(*m));
         m->list_count = ROSTER_COUNT; /* the retail grid (card_menu.h CARD_GRID_LAST) */

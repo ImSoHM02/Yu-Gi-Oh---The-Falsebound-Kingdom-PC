@@ -57,6 +57,11 @@ void port_card_check_slot_a(void);
 /* The i-th notice text of the last port_card_check_folder (built also without `notify`, for the self test), or NULL past the last. */
 const char* port_card_check_notice(int i);
 
+/* After the check: the game's save in an older layout (save version 1 or 2, or 3 of another monster cap) is converted to this build's
+ * (port/docs/monster-limit.md 6.4), the original copied to <folder>/_backup/ first. 1 converted (the backup's path in `backup_out`,
+ * when given), 0 nothing to do, -1 left as it was (logged). With `notify`, a notice tells the player once. */
+int port_card_migrate_save(const char* folder, int notify, char* backup_out, int backup_size);
+
 /* "" or a line for the menu: what the start-up check set aside, and where, or why the card cannot be used (too many files, a folder that
  * cannot be listed). */
 const char* port_card_set_aside_summary(void);

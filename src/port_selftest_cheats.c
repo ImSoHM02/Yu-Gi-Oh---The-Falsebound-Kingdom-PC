@@ -96,7 +96,7 @@ static int setup_game(int ids[3])
 
 static void test_off_state(const int ids[3])
 {
-    PlayerData before;
+    static PlayerData before; /* about 280 KB with 16-bit ids: not on the stack */
     int slot5_zero;
     ArmySlot* s5 = army_slot_get(SIDE_PLAYER, 5);
 

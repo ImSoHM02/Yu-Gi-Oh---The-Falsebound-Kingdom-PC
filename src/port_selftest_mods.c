@@ -230,7 +230,7 @@ static void test_layouts(void)
         uint32_t s, r;
 
         check(m != NULL && port_layout_span(m, 42, &s, &r) && s == (42u << 19) && r == 0x80000, "layouts: MONSTER.MRG record 42 starts at 42 << 19 and has room for 0x80000 bytes");
-        check(m != NULL && !port_layout_span(m, 255, &s, &r) && port_layout_span(m, 254, &s, &r), "layouts: MONSTER.MRG accepts record indices up to 254 (appended past the 187 of the disc)");
+        check(m != NULL && !port_layout_span(m, 187, &s, &r) && port_layout_span(m, 186, &s, &r), "layouts: MONSTER.MRG accepts the disc's 187 records (new monsters' models are files of their own: port/docs/monster-limit.md 5.2)");
     }
     check(port_file_rule_find("Y05.LSC") != NULL && port_file_rule_find("Y05.LSC")->exact == 0x4130, "rules: mission scripts need exactly 0x4130 bytes");
     check(port_file_rule_find("effect/B_MODULE.MRG") != NULL && port_file_rule_find("effect/B_MODULE.MRG")->refuse, "rules: effect modules (code) are refused");
@@ -437,14 +437,14 @@ static void test_scan_and_order(void)
     check(m.records == 1 && m.refused == 1 && has_message(scan, t, 2, "no room"), "tabber: the offset table's empty slot (record 1) is refused, record 3 fits");
 
     port_mods_scan_get(scan, c, &m);
-    check(m.whole_files == 4 && m.records == 4 && m.refused == 11 && m.warnings == 0,
-          "caps: 4 whole files and 4 records accepted, 11 refused (sizes, code module, no room, past the last record, a record that is not a model archive)");
+    check(m.whole_files == 4 && m.records == 3 && m.refused == 12 && m.warnings == 0,
+          "caps: 4 whole files and 3 records accepted, 12 refused (sizes, code module, no room, past the last record (PICTURE.MRG 188 too), a record that is not a model archive)");
     check(has_message(scan, c, 2, "y01.lsc") && has_message(scan, c, 2, "map000_map_000.dat") && has_message(scan, c, 2, "map002w.dat"),
           "caps: scripts, terrain and world map files must have the layout's exact size");
     check(has_message(scan, c, 2, "effect/B_MODULE.MRG") && has_message(scan, c, 2, "code"), "caps: the effect module archive is refused as code");
     check(has_message(scan, c, 2, "card_y.bin") && has_message(scan, c, 2, "BATTLE00.MRG/008.dat") && has_message(scan, c, 2, "BATTLE01.MRG/000.dat"),
           "caps: the banner over its buffer, an empty table slot and a record over its room are refused");
-    check(has_message(scan, c, 2, "MONSTER.MRG/300.dat") && has_message(scan, c, 2, "MONSTER.MRG/042.dat") && has_message(scan, c, 2, "PICTURE.MRG/256.dat"),
+    check(has_message(scan, c, 2, "MONSTER.MRG/300.dat") && has_message(scan, c, 2, "MONSTER.MRG/042.dat") && has_message(scan, c, 2, "PICTURE.MRG/256.dat") && has_message(scan, c, 2, "PICTURE.MRG/188.dat"),
           "caps: MONSTER record 300 and PICTURE record 256 are past the last index; MONSTER record 42 with 0x80001 bytes is over its 0x80000");
     check(has_message(scan, c, 2, "MONSTER.MRG/044.dat") && has_message(scan, c, 2, "refused model archive"), "caps: a model record that does not convert is refused, with the reason");
 

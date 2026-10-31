@@ -329,7 +329,7 @@ static void box_init(Box* b)
     u8* image;
     u8* area;
 
-    b->mem = (u8*)calloc(1, sizeof(SaveCtx) + 0x8000);
+    b->mem = (u8*)calloc(1, sizeof(SaveCtx) + 0x4400 + GAMEDATA_SAVE_FILE_SIZE + 0x2000);
     b->ctx = (SaveCtx*)b->mem;
     b->ctx->icon_area_size = 0x4200;
     b->ctx->data_size = GAMEDATA_SAVE_FILE_SIZE;

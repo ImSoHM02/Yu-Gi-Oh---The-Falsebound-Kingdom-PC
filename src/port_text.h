@@ -31,8 +31,11 @@ int port_text_message_count(void);
 /* Back to the DOL's bank. */
 void port_text_reset(void);
 
-/* Messages after the retail bank (port_text_message_count() .. port_text_total_count() - 1) hold the texts of new monsters (mods stage 3,
- * port_monsters.c). port_text_alias points one of them at the glyph run of message `src` (a donor's text); port_text_set_ex replaces it. */
+/* Messages past the retail bank (up to port_text_total_count() - 1): the new missions' titles, the new stages' base texts, the mods' own
+ * lines (0x4000..0x7FFF), and from PORT_MSG_NEWMON_FIRST the eight texts of each new monster id (mods stage 3, port_monsters.c:
+ * PORT_MSG_NEWMON_FIRST + 8 * (id - 0xBB) + which; port/docs/monster-limit.md 5.4). port_text_alias points one of them at the glyph run of
+ * message `src` (a donor's text); port_text_set_ex replaces it. */
+#define PORT_MSG_NEWMON_FIRST 0x10000
 int port_text_total_count(void);
 int port_text_alias(int msg, int src);
 
