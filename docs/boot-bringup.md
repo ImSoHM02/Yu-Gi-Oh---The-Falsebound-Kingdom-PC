@@ -144,7 +144,7 @@ build (`prim-handles.md`, "Int-conversion audit").
   (THP reads).
 - The 24 MB MEM1 (`MEM1_DEFAULT_SIZE`) as the arena for 64-bit structures: converted model structs live in host memory
   (`model-archives.md`), so the HSD heap is what is left after the game's 0xD38000-byte reservation, XFBs and FIFO
-  (about 8 MB); no run, including 4000 frames of menus with models and the battle demo, ran out. If it does,
-  raise `config.mem1Size` in `pc_main.c`.
+  (about 8 MB); no run, including 4000 frames of menus with models and the battle demo, ran out. Props made it run out (a base building
+  costs about 14 KB of heap per copy), so since 2026-11-01 `config.mem1Size` in `pc_main.c` is 64 MB (about 48 MB of heap; `props.md`).
 - Effects: the modules that are not complete in C are still stubs in a battle (no picture and no hit sound for those attacks); the complete ones run (`effects.md`).
 - Soft reset (`OSResetSystem` exits the process).

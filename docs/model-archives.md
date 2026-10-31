@@ -38,7 +38,8 @@ number of bytes that were read. Truncated archives still fail; the false failure
   archive (20.0% over the 187 MONSTER.MRG archives, 14.4 MB if all of them were loaded at once; a loaded model costs
   35 to 220 KB) and nothing addresses them by offset: every pointer into them is a host pointer made by the converter.
   The arena (reserved 0xD38000 bytes plus XFBs and FIFO, about 8 MB left for the HSD heap) is untouched by them, so
-  `config.mem1Size` stays at 24 MB; no run, the 4000-frame soaks and the all-models run included, got near the limit.
+  `config.mem1Size` stayed at 24 MB; no run, the 4000-frame soaks and the all-models run included, got near the limit. Since 2026-11-01
+  it is 64 MB (about 48 MB of HSD heap), for the joint trees of props ([props.md](props.md) "The budget").
 * **The raw buffer stays where the DVD loader read it** (the arena: slot `n` at `+0x170000 + (n << 19) - 0x8000`, the
   scenery at `+0xB70000 - 0x8000`, or a `game_alloc` block for loose files), big-endian and unmodified. The converted
   structs refer to it for every blob, so a set lives exactly as long as its buffer.

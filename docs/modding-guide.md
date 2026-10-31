@@ -251,7 +251,7 @@ Use it by its number: terrain cells of a stage, byte 11 of a script's engagement
 duel's `scene_arg`. **like** picks the retail arena whose special cases it takes: the forest's trait terrain, the water rings on the map,
 or the God arenas' (14, 17, 18) tint and camera. Without a donor the arena has no camera, so give it the cursor masks and camera
 positions yourself. **Refused:** ids 0 to 18 (change those with `[arena.<n>]`) and past 49; a donor past 18; a piece that is not a scene
-archive, or an empty reference; masks that would hang the battle. Pieces past the scene buffer (about 1.8 MB for all of them) are left
+archive, or an empty reference; masks that would hang the battle. Pieces past the scene buffer (32 MB for all of them) are left
 out with a message. When two mods define the same arena, the later one wins entry by entry, and the Mods tab lists the conflict. Full
 reference: [new-arenas.md](new-arenas.md).
 
@@ -273,6 +273,59 @@ and the message names the mod that defines it ("add `requires = ArenaPack`"). Wh
 off in the Mods tab, the mission pack's entries that use its arenas are refused (a terrain file, a script, a duel; each with a line
 saying the arena pack is not installed or is disabled) and the rest of the mission pack loads. Two mods that require each other both
 load; the Mods tab lists the cycle.
+
+## Props
+
+Props are disc assets placed by hand on an arena or a map stage, as many as you like within the limits below: arena and stage pieces,
+the base buildings, cut-scene models, monsters, single meshes of a piece, or scene archives of your own, each with a position, a turn
+and a scale per axis. They work on the retail arenas (0 to 18) and stages (0 to 22) as well as on new ones. Props are grouped; each
+group fills one free scenery placement of the place, and its props share the assets they use (twenty copies of a building cost one
+building):
+
+    MyProps/
+      data/props.toml
+      props/rock.dat                    a prop of your own (a scene archive), any folder inside the mod
+
+    # data/props.toml
+    [props.arena.6]                     # props.arena.0-49, props.stage.0-28
+    prop.0.asset = "local:0:12"         # piece 12 of stage 0: a windmill village (a base building)
+    prop.0.pos = [100, 0, 100]          # world units
+    prop.0.rot = [0, 45, 0]             # degrees
+    prop.0.scale = 0.5                  # one number, or [x, y, z]
+    prop.1.asset = "local:0:12"         # a second copy of the same village
+    prop.1.pos = [-100, 0, 100]
+    prop.1.scale = [0.5, 0.8, 0.5]
+    prop.2.asset = "battle:6:2"         # arena 6's castle ...
+    prop.2.part = 3                     # ... only its mesh number 3
+    prop.2.group = 1
+    prop.3.asset = "monster:24"         # a monster (it plays its idle animation)
+    prop.3.pos = [0, 0, -120]
+    prop.3.group = 1
+    prop.4.asset = "props/rock.dat"
+    prop.4.group = 2
+    group.1.show = [false, true, true]  # day, evening, night (default: all three)
+    group.2.place = 9                   # the placement it fills (default: the first free one)
+    group.2.fog = false                 # default true
+    group.2.shadow = true               # default false
+
+**Assets:** `battle:<arena>:<piece>` (arenas 0 to 18), `local:<stage>:<piece>` (stages 0 to 26), `scene:<n>` (the 24 cut-scene models,
+0 to 23), `monster:<id>` (0 to 186), or a file of your mod. Arena pieces are modelled where they stand in their arena, so a piece at
+position 0 lands where its arena has it; the base buildings (`local:<stage>:10` to `17`) and monsters are modelled around their own
+centre. On a map stage the positions are the map's world units, and a prop at scale 1 has the size the map gives its own pieces. A battle
+is small: the monsters stand within about 100 units of the centre.
+
+**Placements:** a group takes a free placement (one without a piece; on a map 0 to 8 and 18, the others have fixed jobs). To put a group
+where a piece is, give `group.<g>.place` and `group.<g>.replace = true`; the piece is then left out. The free placements of every retail
+place are listed in [props.md](props.md).
+
+**Several mods** on one place add up: each mod's props are its own. When two mods ask for the same placement, the second group takes the
+next free one and the Mods tab lists the conflict.
+
+**Refused, with a line in the Mods tab:** an asset the disc does not have (an empty piece), a missing file or one that is not a scene
+archive; a part the asset does not have, or one that cannot stand alone (a mesh skinned to other joints); a placement that holds a piece
+without `replace`; a group with no free placement left; a place whose scenery would pass the scene buffer; props past the limits.
+
+**With the toolkit:** not yet; write the entries by hand. `--dump-data` writes the installed props into `new_content.toml`.
 
 ## New monsters
 
@@ -359,6 +412,8 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
 * Mods are data only: no new program code, no new effects, no new commands for scripts or cut-scenes.
 * 9,809 new monsters, 31 new arenas (19 to 49), 16 new missions a story, six new or replaced map stages (23 to 28), 255 cut-scenes,
   the mod's own message numbers 0x4000 to 0x7FFF.
+* Props, per place and all mods together: 512 props, 16 of them monsters, 2,048 meshes and 8,192 joints; one group per free placement;
+  the place's scenery (its pieces and the groups' models) within 32 MB.
 * New monsters borrow their donor's sounds.
 * The hub map's picture is the disc's; a new mission can add location icons with the disc's icon pictures.
 * A file that changes a table's layout is not possible; files the game reads into fixed buffers keep their sizes.
@@ -372,6 +427,7 @@ For every member, rule and message, in the game's documentation folder (`port/do
 * `new-missions.md`: new missions, keys, hub icons, text numbering and saves.
 * `new-maps.md`: new map stages, the terrain format, pieces and bases.
 * `new-arenas.md`: new arenas, `like`, the arena check and the arenas of required mods.
+* `props.md`: props, the combined models, the free placements of every retail place, the limits and the checks.
 * `monster-limit.md`: the monster ids, reserved ids, card numbers and the save format behind the 9,809-monster limit.
 * `input.md`: the card menu jumps ("Card menu jumps").
 * The toolkit's own guides: `README.md` ("Making a mod" and each tab), `SCRIPTS.md`, `EVENTS.md`, `DATA.md`, `IMPORT.md`, `STAGES.md`.

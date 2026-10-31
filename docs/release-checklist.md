@@ -12,7 +12,7 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 51 |
+| done | 52 |
 | open | 3 |
 | owner | 20 |
 | console | 1 |
@@ -60,6 +60,7 @@ and mods only next to the exe (done 2026-10-29), R8 Aurora pinned (done 2026-10-
 | F13 | Mods: new battle arenas (`[new_arena.<id>]`: 19 takes over the empty retail arena, 20-49 are new; donor, `like`, scenery by file or reference, every arena member) and the arena check judging by each mod's own arenas (2026-10-31, NEWARENA) | done | `new-arenas.md`; self test 1,931 PASS; live runs: arena 19 from the debug menu (day and night) and a map, arena 20 from a challenge duel and a map, each battle played to its end | the toolkit's arena entry, terrain painter list and arena check (`new-arenas.md` "What the toolkit would need") |
 | F14 | Mods: one mod using another mod's arenas: `requires = A, B` in `mod.ini` (folder names, else a unique `mod.ini` name); a mod's arena view takes its required mods' arenas; required mods load first; a cycle is listed and broken by the load order; entries naming the arenas of a required mod that is not installed or disabled are refused, the rest loads (2026-10-31, SHAREDARENA, the owner's yes) | done | `mods.md` "Requires", `new-arenas.md` "Arenas of required mods"; self test 2,016 PASS (12 new); live: an arena pack and a mission pack that requires it (open-field battles and a duel in arena 20), the pack removed and disabled (refusals, the game runs), the Mods tab's lines | the toolkit's `requires` field and arena lists (`new-arenas.md` "What the toolkit would need") |
 | F15 | Long monster grids (thousands of new monsters): card menu jumps (Page Up / Down, Home / End, a number prompt that follows the sort, Z with the main stick, a position line), setting `input.card_jumps` | done | `input.md` "Card menu jumps"; self test (49 checks); `jump_flow.py` in the challenge and the story's Team Make Up with the cap mod (9,986) and without mods (177), 2026-10-31 | real key presses and a real gamepad by a person (owner, H2) |
+| F16 | Mods: props, disc assets or files of a mod placed by hand on any arena (0-49) or map stage (0-28) with a position, a turn and a scale per axis (`[props.arena.<id>]`, `[props.stage.<id>]`), grouped into combined models that fill free placements; times of day, fog, shadow per group; single meshes; monsters; the scene buffer 32 MB on the PC (own host buffer), MEM1 64 MB (2026-11-01, PROPS) | done | `props.md`; self test 2,090 PASS (24 new); live: arena 20 with 49 props in a challenge duel, arenas 19 and 6 from above by day and night, the Riverlands stage by day, evening and night, frame time and heap measured | the toolkit's props editor (TKPROPS, `props.md` "What the toolkit would need"); Dolphin not applicable (PC only) |
 
 ## Known issues (`known-issues.md`)
 

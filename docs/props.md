@@ -56,9 +56,12 @@ Settled questions:
    placement a group replaces goes with it. Scenery slots (20-39) are never culled by bounds (`model_is_in_view` returns 1 for category 1),
    so the combined model's wide extent costs nothing. Inside one combined model every prop's opaque parts draw before any translucent
    part (`model_draw`: masks 5 then 2), which suits glows; the order between groups stays the placements' (the last placement first).
-6. **Model ids.** Each placed group gets a model id of its own from 10000 up (`PORT_PROPS_MODEL_ID_FIRST`, a counter that advances at
+6. **Model ids.** Each placed group gets a model id of its own from 10001 up (`PORT_PROPS_MODEL_ID_FIRST`, a counter that advances at
    every install), above every scenery id (0-7899, the pointer 8000) and `MODEL_ID_NONE` (9999), so `model_load_scene` reloads the slot
-   whenever a list changes (Apply now) and keeps it between battles otherwise.
+   whenever a list changes (Apply now) and keeps it between battles otherwise. **10000 is taken:** the scenery loop of the 3D pass draws a
+   slot holding model id `0x2710` as twelve quads of the main texture instead of a model (arena 10's screens, placement 2; handbook 4.6,
+   "Model id 10000 is not a model"). The first live runs used 10000 for the first group, which then never showed: found with the props
+   trace below and an overview camera.
 7. **`monster:<id>` works**: a monster record of `Model/MONSTER.MRG` is an archive like the others; its envelopes, IK chains and
    constraints resolve within its copy (2. above), and it plays its first animation set (its idle) in a loop, as the scenery slot plays
    any piece's. It is not frozen in one pose: a pose needs a frame of an animation set, and the slot plays the set. A monster costs its
@@ -111,7 +114,7 @@ props are all left out takes no placement.
 A group fills a **free placement**: one whose piece is empty in the place's archive, and that the place's code leaves to scenery:
 
 * battles: 0 to 18 (the battle always hides placement 19, `battle_build_arena`); not 0 and 1 in arenas 14, 17 and 18 and in a new arena
-  that is `like` one of them (they take the God-summon tint);
+  that is `like` one of them (they take the God-summon tint); not arena 10's placement 2 (its screens: model id 10000, drawn as quads);
 * maps: 0 to 8 and 18 (9 is the sky, 10 to 17 the base models, 19 the pointer).
 
 With `replace = true` and a `place`, a group may take an occupied placement of those ranges; the piece there is left out.
@@ -120,7 +123,7 @@ The free placements of the retail places (from the disc's offset tables, as the 
 
 | Arena | Free | Arena | Free |
 |---|---|---|---|
-| 0 | 8-18 | 10 | 2, 5-18 |
+| 0 | 8-18 | 10 | 5-18 (2 holds its screens: model id 10000) |
 | 1 | 5-18 | 11 | 8-18 |
 | 2 | 8-18 | 12 | 8-18 |
 | 3 | 5-18 | 13 | 8-18 |
@@ -150,22 +153,31 @@ A new arena or stage: every placement without a piece (of the ranges above).
 
 ## The budget
 
-On the console all pieces of a place share 0x1D0000 bytes at `arena + 0xB68000`, the last region of the reserved game arena below the
-HSD heap; the card menu reads `Texture/PICTURE.MRG` into the same bytes, and the cut-scene player allocates its `SCENE.MRG` models from
-the top of the arena down to `arena + 0xB68000` (`event.c`). On the PC the scene archive is read into **a host buffer of its own,
-0x2000000 bytes (32 MB, about 17 times the console's)** (`port_scene_buffer`, a generator rule on `model_load_scene`'s two reads); the card
-menu and the cut-scenes keep their arena bytes, which no longer overlap the scenery. Nothing else addresses the scenery by its place in the
-arena (the event player's own bound still tests `arena + 0xB68000`).
+**The scene buffer.** On the console all pieces of a place share 0x1D0000 bytes at `arena + 0xB68000`, the last region of the reserved
+game arena below the HSD heap; the card menu reads `Texture/PICTURE.MRG` into the same bytes, and the cut-scene player allocates its
+`SCENE.MRG` models from the top of the arena down to `arena + 0xB68000` (`event.c`). On the PC the scene archive is read into **a host
+buffer of its own, 0x2000000 bytes (32 MB, about 17 times the console's)** (`port_scene_buffer`, a generator rule on `model_load_scene`'s
+two reads); the card menu and the cut-scenes keep their arena bytes, which no longer overlap the scenery. Nothing else addresses the
+scenery by its place in the arena (the event player's own bound still tests `arena + 0xB68000`). Why 32 MB: the place's archive is read
+whole at every reload and converted (the converter's bookkeeping is about four times the data while it runs, the converted structs about a
+fifth of it afterwards, `model-archives.md`), and the textures go to the GPU; 32 MB is 17 of the largest retail places, a load of well
+under a second, and more than the limits below let props fill. The new arenas' and stages' own pieces share it
+(`PORT_STAGE_SCENE_ROOM`). A group that would pass it is left out with a line in the Mods tab.
 
-Why 32 MB: the place's archive is read whole at every reload and converted (the converter's bookkeeping is about four times the data while
-it runs, the converted structs about a fifth of it afterwards); the textures go to the GPU. 32 MB is 17 retail places at their largest and
-was measured (below). The new arenas' and stages' own pieces share the same limit (`PORT_STAGE_SCENE_ROOM`). What passes it is left out
-with a line in the Mods tab: a group that does not fit is not placed.
+**The game's heap.** Every prop is a joint tree of its own at run time, built from HSD objects of the game's heap (joints, meshes,
+materials, textures, animation objects). The heap is what MEM1 leaves after the game's 0xD38000-byte reservation: about 8 MB of the
+console's 24 MB, about 5.4 MB free in a battle. A base building costs about 14 KB of heap per copy (measured with the props trace below:
+226 more building copies took 3.2 MB), so 400 of them would have run the heap out. **MEM1 is 64 MB on the PC** (`pc_main.c`), which
+gives HSD about 48 MB; with 336 props (4,096 meshes) in arena 20 the heap still had 43 MB free.
 
-The other limits, per place, all mods together: **512 props** (`PORT_PROPS_PER_PLACE`), **16 monster props**, one group per free
-placement (at most 19 on an arena, 10 on a map); per prop 0.001 to 1000 of scale and at most 100,000 units from the centre. Each prop
-is a joint tree of its own at run time (HSD objects from the game's heap, an animation per copy): the limit keeps the heap and the
-frame time in bounds (measured below).
+**The frame time.** Each mesh of a prop is drawn every frame (HSD's material set-up and display list per mesh). The challenge duel in
+arena 20 (4,736 frames, unpaced, this machine): no props 3.4 ms a frame, 49 props (about 600 meshes) 5.6 ms, 336 props (4,096 meshes)
+19.4 ms: about 4 microseconds a mesh.
+
+**The limits**, per place, all mods together: **512 props** (`PORT_PROPS_PER_PLACE`), **16 monster props** (each animates a skeleton
+every tick), **2,048 meshes** (`PORT_PROPS_MESHES_PER_PLACE`: about 8 ms a frame at most, so a paced 60 frames a second keeps its
+headroom) and **8,192 joints** (`PORT_PROPS_JOINTS_PER_PLACE`: the heap); one group per free placement (at most 18 on an arena, 10 on a
+map); per prop 0.001 to 1000 of scale and at most 100,000 units from the centre. A part counts as one mesh and eight joints.
 
 ## The checks (Mods tab lines)
 
@@ -174,22 +186,86 @@ frame time in bounds (measured below).
 | a reference the disc lacks (an empty piece such as `local:0:18`, an arena above 18, `scene:24`, a monster record without a model) | scan | refused, the entry |
 | a file that is missing, outside the mod, not an HSD archive with `scene_data`, with external symbols, or larger than the buffer | scan | refused, the entry |
 | a bad id, member or value (`props.arena.50`, `prop.0.colour`, `scale = 0`, `show = [true, 1, true]`) | scan | refused, the entry |
-| a part the asset lacks, or one that cannot stand alone | plan | "... the prop is left out" |
-| a prop without an asset | plan | left out |
-| more than 512 props or 16 monsters on the place | plan | each extra prop left out |
-| a `place` that holds a piece without `replace`, the battle's placement 19, a map's fixed placement, a God-summon tint placement | plan | the group left out |
-| no free placement left | plan | the group left out |
-| the place's scenery past the scene buffer | plan | the group left out |
-| props on an arena 19-49 or a stage 27-28 that no installed mod defines | plan | a conflict line, the place's props left out |
+| a part the asset lacks, or one that cannot stand alone (skinned, under an IK joint, on an instance joint) | resolve | "... the prop is left out" |
+| a prop without a usable asset | resolve | a warning, left out |
+| more than 512 props, 16 monsters, 2,048 meshes or 8,192 joints on the place | resolve | each extra prop left out |
+| a `place` that holds a piece without `replace`, the battle's placement 19, a map's fixed placement, a God-summon tint placement, arena 10's placement 2 | resolve | the group left out |
+| no free placement left | resolve | the group left out |
+| the place's scenery past the scene buffer | resolve | the group left out |
+| props on an arena 19-49 or a stage 27-28 that no installed mod defines | resolve | a conflict line, the place's props left out |
+| two mods' groups asking for one placement | resolve | a conflict line; the second takes the first free placement |
 
 **Several mods on one place:** their props add up. Each mod's entries are its own (the set keys them by the mod), so two mods' `prop.0`
 are two props. Groups are placed in load order. Two groups asking for the same placement: the first keeps it, the second takes the first
-free placement, with one conflict line naming both.
+free placement, with one conflict line naming both. A mod's own record files for a retail scene archive stay the pieces of their
+placements when props lay the archive out again.
+
+## The log, the dump and the trace
+
+* At the resolve, per group: `[props] props.arena.20 group 0 ("PropsArena20"): 24 props from 4 assets (each read once), a combined model
+  of 182327 bytes`, and per asset its model sets, joints, meshes and animation set.
+* At the install: `... fills placement 5 as model 10001 (182327 bytes)`.
+* When the game reads the place's archive: `[props] built model 10001 for props.arena.20 placement 5: 24 props from 4 shared assets (each
+  loaded once), 182327 bytes` (the group's archive is built again from the plan when it is read; the last four are kept).
+* `--dump-data <dir>` adds the installed groups to `new_content.toml`: per group a comment with its props, shared assets (and how many
+  props use each), bytes, placement and model id, then its `[props.*]` entries.
+* `PORT_PROPS_TRACE=1` prints, once per loaded group, its slot, visibility, joint and mesh counts, animation set, the HSD heap's free bytes
+  and where each copy's root stands (a development aid).
+
+## How it is put together (for maintainers)
+
+* `port_props_resolve` (called by `port_data_resolve` for `[props.*]`) makes one `PORT_EDIT_PROPS` edit per entry;
+  `port_dataset_add_mod_ex` adds `#<load order position>` to the key so that the mods' props never replace each other.
+* The scan checks each asset entry (`port_props_check_asset`: the reference against the disc's offset tables, the file inside the mod,
+  both parsed by `port_props_asset_info`).
+* The resolve (`add_props_records`, `port_mods.c`) plans the set (`port_props_plan`: the groups, the assets read once each, every group
+  built once to check its parts and measure it), then lays each place out (`port_props_layout`) from its base pieces (the disc's, a new
+  arena's or stage's plan, records of mods) and serves the place's archive whole from records: the pieces as `disc:` references or files
+  at their new offsets, each group as a `props:<model id>` record that `port_props_record_read` builds when the game reads it.
+* The install (`port_props_install`, after the table edits and the new places' definitions) writes the offset tables and the groups'
+  placements (`port_props_reset` puts the retail tables back first). The retail places' disc tables are kept
+  (`port_props_disc_offsets`), and `port_stages_parse_ref` reads references through them.
+* `port_props_tick` (after `scene_update`, on the map only) hides and shows the stage's groups by the clock.
+* Two generator rules on `model.c` (`port/tools/gen_pc_sources.py`): the scene buffer, and `model_attach_anim` stepping between a props
+  archive's model sets with `next`.
 
 ## Tests
 
-See "Tests" at the end (filled in as the lane ran).
+| Check | Result | Screenshots (`<scratch>/review/files/props/`, the port's own captures) |
+|---|---|---|
+| `--selftest` | **2,090 PASS, 0 FAIL**; `port_selftest_props.c` adds 24: every member and its refusals; the free placements of every retail place; the scan's refusals (an empty piece, a missing file); a mod without props leaves arena 6's table and archive alone; the resolve's lines (a part the asset lacks, an occupied placement without `replace`, placement 19); three groups on arena 6 in free placements with their flags per time of day; 30 props sharing 2 assets; the combined model through the game's scene loader (one model set per prop, 20 castles from one description); the castle's bytes once; 5 single meshes of one DObj each; two Dark Magicians each skinned to its own joints; two mods on one placement (a conflict line, both placed); a stage group replacing the ground and one shown in the evening and at night (the tick hides it by day); the limits (8 of 520 props and 2 of 18 monsters left out) and the budget (the castle's group left out under a small budget) | |
+| arena 20 (donor 1, like 1), 49 props from three places in four groups (24 copies of four base buildings at three scales, 12 single meshes of arena 6's castle and a mirrored stretched one, 10 torches of arena 6 shown evening and night, two Dark Magicians), the challenge mode's first duel | the battle starts, plays (70 phase changes) and ends; each group built once (`24 props from 4 shared assets`) | `arena20_duel_start.png`, `arena20_duel_fight.png` |
+| the same props on arena 19 (taken over, donor 1) from above (the debug menu's PREVIEW with the camera positions raised), day and night | every group drawn: the building ring, the castle meshes, the Dark Magicians playing their idle; the evening-and-night group shown at night only | `arena19_50props_day.png`, `arena19_50props_night.png` |
+| retail arena 6 with 15 props (8 base buildings, a Dark Magician, 6 torches at night), PREVIEW from above | the props in placements 5-7 of arena 6 | `arena6_props_day.png`, `arena6_props_night.png` |
+| the first group invisible (model id 10000) | placement 5 empty while 6, 9, 10, 11 showed the same building: led to the model id finding above | `arena6_placements_5_hidden_by_id10000.png` |
+| the Riverlands stage (27, a copy of `newmaptest/Riverlands_mod` with its mission's start hour set to 9, 17 and 21), `--start-mission y23`, 30 props in three groups (a hamlet around the camp; three windmill villages and torches in the evening and at night; a monster and two forts by day) | by day the hamlet; in the evening and at night the villages north of the camp appear; the map plays on | `stage27_day.png`, `stage27_evening.png`, `stage27_night.png` |
+| frame time and heap | see "The budget" (3.4 / 5.6 / 19.4 ms a frame unpaced for 0 / 49 / 336 props; 43 MB of heap free with 336) | |
+| a mod without props (`[arena.6] env.0.fog_end` only) against no mod, PREVIEW of arena 6 | the night pictures are identical pixel for pixel; the day ones differ only in the sky's fog (the mod's own edit) | |
+
+Runs windowed on monitor 2, muted, unpaced, with a scratch card, cache and settings, build `<scratch>/review`. Drivers in
+`<scratch>/work/props/tools/` (`make_props_mods.py`, `arenaplay.py` with a `preview` flow, `stageplay.py`; the main checkout's
+`build/cw/worker_tools/` refused the write). Not run: Dolphin (props are PC-only), a group on a stage's ground placement in a live run
+(the self test covers it), props on a new stage 23-26 or 28, scene models (`scene:<n>`) and files of the mod in a live run (the self test
+reads files only through the scan), the card menu over a place with props (the card menu's arena bytes no longer overlap the scenery).
 
 ## What the toolkit would need
 
-See the section at the end.
+(Not in this lane; the toolkit is its own repository, TKPROPS after TK3D.)
+
+* **An asset browser that speaks the format's references**: `battle:<a>:<p>`, `local:<s>:<p>`, `scene:<n>`, `monster:<id>` (the
+  monster id, its record of `MONSTER.MRG`) and the mod's own files; and **parts** numbered as the game numbers them: model set 0 first, a
+  joint's own DObjs, then its children depth first (`model_for_each_pobj`'s order). Parts that cannot stand alone (skinned to other
+  joints, under an IK joint, on an instance joint) greyed out with the reason.
+* **Where things stand:** arena pieces are modelled where they stand in their arena (their origin is the arena's centre), the base
+  buildings and monsters around their own centre; show a prop's bounds and offer "move the pivot to the bounds' centre" as a position
+  offset, not as a change of the asset. On a map stage positions are world units and the piece is drawn at the map's scale 2. A battle is
+  small: its monsters stand within about 100 units of the centre and the camera 160 to 240 units out.
+* **Groups:** a list of groups per place with `place`, `replace`, `show` (day, evening, night), `fog`, `shadow`; the free placements of the
+  place (the table above, the fixed jobs of a map's placements, placement 19 of a battle, arena 10's placement 2, 0 and 1 of the God
+  arenas); a warning when a group asks for a placement another installed mod's group takes.
+* **The meters**: per place the props (512), monsters (16), meshes (2,048), joints (8,192) against the limits, and the place's archive
+  (its pieces plus each group's assets, each asset once per group) against 32 MB. A group's size is the sum of its distinct assets'
+  archive data plus about 100 bytes a prop.
+* **Writing** `data/props.toml` in the mod-folder output (TKSYNC), with `prop.<n>` numbers kept stable across edits.
+* **Units and walls:** props stop no unit; for a stage, write a prop's footprint as wall cells into the terrain (the plan's "blocks
+  units", on by default for buildings).
