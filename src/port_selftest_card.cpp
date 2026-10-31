@@ -24,7 +24,9 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <sddl.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -294,6 +296,55 @@ extern "C" int port_selftest_card(void)
         check(aurora_view(d).mount == -6, "too many: Aurora reports the card broken (CARD_RESULT_BROKEN), as before the check");
         check(r.too_many == 1 && r.moved == 0 && r.loaded == 128 && !has(d / "_unreadable"),
               "128 valid files: reported as a whole-card cause, nothing moved");
+        const char* n0 = port_card_check_notice(0);
+        const std::string folder(reinterpret_cast<const char*>(fs::path(d).make_preferred().u8string().c_str()));
+        check(n0 != nullptr && port_card_check_notice(1) == nullptr && std::strstr(n0, "too many files") != nullptr &&
+                  std::strstr(n0, "128 save files") != nullptr && std::strstr(n0, folder.c_str()) != nullptr &&
+                  std::strstr(n0, "Move some files out") != nullptr,
+              "128 valid files: one notice naming the folder and the count, asking to move some files out");
+        int count = 0;
+        for (const auto& e : fs::directory_iterator(d)) {
+            count += e.is_regular_file() ? 1 : 0;
+        }
+        check(count == 128, "128 valid files: all still in the folder after the notice");
+        fs::remove(d / "01-GZZE-d127.gci");
+        r = run(d);
+        check(r.too_many == 0 && r.loaded == 127 && port_card_check_notice(0) == nullptr && aurora_view(d).mount == 0,
+              "127 valid files: no notice, Aurora mounts the card");
+    }
+    { /* a folder that cannot be listed: a whole-card cause, a notice, nothing changed */
+        fs::path d = g_root / "unlistable";
+        std::error_code e2;
+        bool made = false;
+#ifdef _WIN32
+        /* Everyone is denied FILE_LIST_DIRECTORY (0x1) and allowed the rest, so the folder exists but FindFirstFile fails; it can still
+         * be deleted (DELETE is allowed). */
+        PSECURITY_DESCRIPTOR sd = nullptr;
+        if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(D;;0x1;;;WD)(A;;FA;;;WD)", SDDL_REVISION_1, &sd, nullptr)) {
+            SECURITY_ATTRIBUTES sa = { sizeof(sa), sd, FALSE };
+            made = CreateDirectoryW(d.wstring().c_str(), &sa) != 0;
+            LocalFree(sd);
+        }
+#else
+        made = geteuid() != 0 && mkdir(d.c_str(), 0) == 0; /* root lists any folder */
+#endif
+        if (made) {
+            PortCardCheck r = run(d);
+            const char* n0 = port_card_check_notice(0);
+            const std::string folder(reinterpret_cast<const char*>(fs::path(d).make_preferred().u8string().c_str()));
+            check(r.folder_error == 1 && r.loaded == 0 && r.moved == 0 && aurora_view(d).mount != 0,
+                  "an unlistable folder: Aurora cannot mount it, reported as a whole-card cause");
+            check(n0 != nullptr && port_card_check_notice(1) == nullptr && std::strstr(n0, "cannot be listed (") != nullptr &&
+                      std::strstr(n0, folder.c_str()) != nullptr,
+                  "an unlistable folder: one notice naming the folder and the reason");
+#ifndef _WIN32
+            chmod(d.c_str(), 0700);
+#endif
+            check(!has(d / "_unreadable"), "an unlistable folder: nothing made in it");
+            fs::remove(d, e2);
+        } else {
+            printf("[selftest] card: the unlistable folder case was skipped (cannot make one here)\n");
+        }
     }
     { /* no folder: nothing to do */
         PortCardCheck r = run(g_root / "missing");

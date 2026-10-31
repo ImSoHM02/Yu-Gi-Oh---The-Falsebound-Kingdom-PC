@@ -8,9 +8,10 @@ area that fixes it once it is fixed.
 A GCI file Aurora cannot take (a cut-off or padded save, another game's broken file, an empty file, another file under the save's name)
 made Aurora refuse the whole card folder: 0x63C "THE MEMORY CARD IN SLOT A IS DAMAGED AND CANNOT BE USED." on every save and load,
 without naming the file, and Format erases nothing on PC. Since lane GCIQUAR such a file is moved into `Card A/_unreadable/` before Aurora
-mounts the card, with a notice naming it and its new place ([playability.md](playability.md), "Unreadable card files"). Left as before:
-more than 127 files (a whole-card cause: the game offers Format, which does nothing on PC; proposal there), a file another program holds
-open, and a move that fails (the notice says the card cannot be used until the file is removed).
+mounts the card, with a notice naming it and its new place ([playability.md](playability.md), "Unreadable card files"). Left as before,
+with a notice: more than 127 files and a folder that cannot be listed (whole-card causes: since lane PADCARD the notice names the folder,
+and the count or the reason; nothing is moved, which files go is the player's choice; the game still offers Format, which does nothing
+on PC), a file another program holds open, and a move that fails (the notice says the card cannot be used until the file is removed).
 
 ## 2026-10-30: the debug menu's PREVIEW (and BATTLE) of arena 19 hangs - NOT A PC BUG: the console hangs too
 

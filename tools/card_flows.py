@@ -416,6 +416,25 @@ def main():
         run(lambda g: g.wait_until(lambda s: s.f >= 60, what='the first frames'), args=['--frames', '600'], log_path=log2, card=card)
         chk.check(notices(log2) == [], 'aside_notice: the next start finds nothing more (the notice is shown once)')
 
+    def case_too_many_notice():
+        """128 valid files: one start-up notice with the folder and the count, every file left where it is (a whole-card cause)."""
+        card = fresh(args.card)
+        fill(card_a(card), [1] * (MAX_FILES + 1))
+        log1 = os.path.join(args.work, 'too_many_notice.log')
+
+        def script(g):
+            g.wait_until(lambda s: s.f >= 400, what='the title')
+            shot(g, args.shots, 'too_many_notice_title.png')
+
+        run(script, args=['--frames', '3000'], log_path=log1, card=card)
+        n = notices(log1)
+        print('  too_many_notice: %s' % n)
+        chk.check(len(n) == 1 and 'too many files' in n[0] and '%d save files' % (MAX_FILES + 1) in n[0] and 'Card A' in n[0],
+                  'too_many_notice: one notice names the folder and the count')
+        files = [f for f in os.listdir(card_a(card)) if os.path.isfile(os.path.join(card_a(card), f))]
+        chk.check(len(files) == MAX_FILES + 1 and not os.path.exists(os.path.join(card_a(card), '_unreadable')),
+                  'too_many_notice: no file moved')
+
     def case_aside_fail():
         """_unreadable is a file, so nothing can be moved there: today's behaviour (0x63C) and a notice that says so."""
         def prep(c):
@@ -503,6 +522,7 @@ def main():
         'aside_collision': case_aside_collision,
         'aside_fail': case_aside_fail,
         'aside_notice': case_aside_notice,
+        'too_many_notice': case_too_many_notice,
     }
     if args.list:
         print(' '.join(cases))
