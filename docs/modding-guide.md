@@ -305,8 +305,8 @@ The tab edits the arena in a 3D view drawn the way a battle draws it, at morning
   own size, so a placement has no scale). Grid, ground and angle snapping, several pieces at once, duplicate, undo and redo.
 * **Pieces from the disc.** The Assets browser shows every arena piece, stage piece, base building (named by its type), cut-scene model
   and monster with a thumbnail, and your mod's own scene archives; drag a piece into the view or double-click it to fill a placement.
-  A placement takes a whole arena or stage piece or a file of your own; it lists a piece's single meshes too, but placing those (and
-  monsters or cut-scene models) waits for props.
+  A placement takes a whole arena or stage piece or a file of your own; single meshes, monsters and cut-scene models are placed as
+  props (see [Props](#props)).
 * **Overlays.** Where the six monsters stand in a battle (pick monsters to see them there); the battle camera's positions, which you can
   drag, with a grid of their cursor-mask cells and a **Look through it** view: the camera where the battle puts it (a grid position sets
   only the direction from the camera's centre; the battle keeps the eye 160 units from it, more in the God arenas), the game's field of
@@ -379,7 +379,16 @@ next free one and the Mods tab lists the conflict.
 archive; a part the asset does not have, or one that cannot stand alone (a mesh skinned to other joints); a placement that holds a piece
 without `replace`; a group with no free placement left; a place whose scenery would pass the scene buffer; props past the limits.
 
-**With the toolkit:** not yet; write the entries by hand. `--dump-data` writes the installed props into `new_content.toml`.
+**With the toolkit:** props on arenas are made in the **New arenas** tab, on the game's arenas 0 to 18 (pick one under **The game's**:
+its own pieces stay locked) and on the mod's new arenas. Switch the Assets browser to **Props** and place anything from it: whole pieces,
+a single mesh (the meshes that cannot stand alone are greyed with the reason), monsters, cut-scene models, or a model file of your own
+(**Add file…**, copied into `props/`). A drop puts the bottom middle of the model's box on the ground where you drop it, and the handles
+stand on its visible middle, so arena pieces modelled far from their origin land where you put them; the offset goes into `pos`. Move,
+turn and scale with the handles (snapping, duplicate, undo); the **Props** frame makes and names groups, moves props into them and sets
+each group's placement, replace, times of day, fog and shadow, with the arena's free placements listed. The checks above are made live,
+with a meter for each limit and the scene buffer. The mod folder output writes `data/props.toml` (prop numbers stay as they were made,
+group names as comments) and the model files; **Open mod folder…** reads them back. Props on map stages: not yet in the toolkit (write
+the entries by hand). `--dump-data` writes the installed props into `new_content.toml`.
 
 ## New monsters
 
