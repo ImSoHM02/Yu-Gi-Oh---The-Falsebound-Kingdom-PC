@@ -845,7 +845,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
             Group* g;
 
             if (pr->asset < 0) {
-                notef(note, user, mp->mod_pos, 2, "%s.prop.%d has no usable asset; the prop is left out", pn, pr->index);
+                notef(note, user, mp->mod_pos, 1, "%s.prop.%d has no usable asset; the prop is left out", pn, pr->index);
                 continue;
             }
             g = find_group(pl, mp->mod_pos, mp->mod_name, pr->group);
@@ -859,7 +859,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
     /* 3. per place: the limits, the assets read and checked, every group built once (its size) */
     for (i = 0; i < p->n_places; i++) {
         Place* pl = &p->places[i];
-        int total = 0, monsters = 0;
+        int total = 0, monsters = 0, meshes = 0, joints = 0;
 
         place_name(pl, pn, sizeof(pn));
         qsort(pl->groups, (size_t)pl->n_groups, sizeof(Group), cmp_group);
@@ -915,6 +915,19 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                     notef(note, user, g->mod_pos, 2, "%s.prop.%d: the place already has %d monster props, the limit; the prop is left out", pn,
                           pr->index, PORT_PROPS_MONSTERS_PER_PLACE);
                     continue;
+                }
+                {
+                    int pm = pr->part >= 0 ? 1 : a->info.dobjs, pj = pr->part >= 0 ? 8 : a->info.joints;
+
+                    if (meshes + pm > PORT_PROPS_MESHES_PER_PLACE || joints + pj > PORT_PROPS_JOINTS_PER_PLACE) {
+                        notef(note, user, g->mod_pos, 2,
+                              "%s.prop.%d: the place's props would pass %d meshes or %d joints (the frame time and the game's heap); the prop is "
+                              "left out",
+                              pn, pr->index, PORT_PROPS_MESHES_PER_PLACE, PORT_PROPS_JOINTS_PER_PLACE);
+                        continue;
+                    }
+                    meshes += pm;
+                    joints += pj;
                 }
                 total++;
                 monsters += a->monster;
