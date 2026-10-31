@@ -37,6 +37,7 @@
 #include "port_mods_layouts.h"
 #include "port_mods_validate.h"
 #include "port_monsters.h"
+#include "port_props.h"
 #include "port_settings.h"
 #include "port_stages.h"
 
@@ -1625,6 +1626,188 @@ static void add_arena_records(PortModIndex* idx, const PortNewArenaPlan* p)
     }
 }
 
+/* ---- props (port_props.h, port/docs/props.md) ------------------------------------------------------------------------------- */
+
+static void note_props(void* user, int pos, int level, const char* line)
+{
+    PortModIndex* idx = (PortModIndex*)user;
+
+    if (pos < 0) {
+        add_conflict(idx, "%s", line);
+    } else {
+        add_note(idx, pos, level, "%s", line);
+    }
+}
+
+/* A disc piece of a retail place as a piece (empty when the disc's piece is). */
+static void disc_piece(PortPropsPiece* pc, int battle, int id, int j)
+{
+    char ref[32], why[200];
+
+    memset(pc, 0, sizeof(*pc));
+    pc->mod = -1;
+    snprintf(ref, sizeof(ref), "%s:%d:%d", battle ? "battle" : "local", id, j);
+    if (port_stages_parse_ref(ref, pc->disc_path, sizeof(pc->disc_path), &pc->disc_off, &pc->size, why, sizeof(why))) {
+        pc->kind = PORT_PIECE_DISC;
+    }
+}
+
+static void plan_piece(PortPropsPiece* pc, const PortStagePiece* sp, int mod)
+{
+    memset(pc, 0, sizeof(*pc));
+    pc->kind = sp->kind;
+    pc->host = sp->host;
+    memcpy(pc->disc_path, sp->disc_path, sizeof(pc->disc_path));
+    pc->disc_off = sp->disc_off;
+    pc->size = sp->size;
+    pc->mod = mod;
+}
+
+/*
+ * The props of the set: planned (each group's combined model built once), then each place laid out again with its groups in free
+ * placements. The place's archive is then served whole from records: its pieces as references or files at the new offsets, the groups as
+ * "props:<model id>" records that the loader builds when the game reads them.
+ */
+static void add_props_records(PortModIndex* idx)
+{
+    PortPropsPlan* p = port_props_plan(idx->data, note_props, idx);
+    int i, j, k;
+
+    port_dataset_set_props(idx->data, p);
+    for (i = 0; i < port_props_place_count(p); i++) {
+        PortPropsPiece base[PORT_STAGE_PIECES], out[PORT_STAGE_PIECES];
+        uint32_t offsets[PORT_STAGE_PIECES + 1];
+        char game_path[32], akey[160];
+        int battle, id, like, found = 0, planned = 0, owner = -1;
+        IdxArchive* a;
+        const PortArchiveLayout* layout;
+
+        port_props_place_at(p, i, &battle, &id);
+        like = id;
+        snprintf(game_path, sizeof(game_path), "Model/%s%02d.MRG", battle ? "BATTLE" : "LOCAL", id);
+        if (battle && id >= PORT_ARENA_NEW_FIRST) {
+            for (k = 0; k < port_dataset_arena_count(idx->data); k++) {
+                const PortNewArenaPlan* ap = port_dataset_arena(idx->data, k);
+
+                if (ap->id == id) {
+                    for (j = 0; j < PORT_STAGE_PIECES; j++) {
+                        plan_piece(&base[j], &ap->piece[j], ap->piece_mod[j]);
+                    }
+                    like = ap->like;
+                    found = planned = 1;
+                }
+            }
+        } else if (!battle && id >= PORT_STAGE_NEW_FIRST) {
+            for (k = 0; k < port_dataset_stage_count(idx->data); k++) {
+                const PortNewStagePlan* sp = port_dataset_stage(idx->data, k);
+
+                if (sp->id == id) {
+                    for (j = 0; j < PORT_STAGE_PIECES; j++) {
+                        plan_piece(&base[j], &sp->piece[j], sp->piece_mod[j]);
+                    }
+                    found = planned = 1;
+                }
+            }
+        }
+        if (!found && ((battle && id < PORT_ARENA_NEW_FIRST) || (!battle && id <= PORT_STAGE_DONOR_LAST))) {
+            for (j = 0; j < PORT_STAGE_PIECES; j++) {
+                disc_piece(&base[j], battle, id, j);
+            }
+            found = 1;
+        }
+        if (!found) {
+            add_conflict(idx, "props.%s.%d: no installed mod defines %s %d ([new_%s.%d]); its props are left out", battle ? "arena" : "stage", id,
+                         battle ? "arena" : "stage", id, battle ? "arena" : "stage", id);
+            continue;
+        }
+        layout = port_layout_find(game_path);
+        if (layout == NULL || port_path_key(game_path, akey, sizeof(akey)) == 0) {
+            continue;
+        }
+        a = find_archive(idx, akey);
+        if (a != NULL && !planned) {
+            /* a retail place: the records mods put into its archive by file are its pieces */
+            for (k = 0; k < a->n; k++) {
+                const IdxRecord* r = &a->recs[k];
+
+                if (r->index < PORT_STAGE_PIECES) {
+                    PortPropsPiece* pc = &base[r->index];
+
+                    memset(pc, 0, sizeof(*pc));
+                    pc->kind = strncmp(r->host, "disc:", 5) == 0 ? PORT_PIECE_DISC : PORT_PIECE_FILE;
+                    if (pc->kind == PORT_PIECE_DISC) {
+                        snprintf(pc->disc_path, sizeof(pc->disc_path), "%s", r->host + 5);
+                        pc->disc_off = r->disc_off;
+                    } else {
+                        pc->host = r->host;
+                    }
+                    pc->size = (uint32_t)r->size;
+                    pc->mod = r->mod;
+                }
+            }
+        }
+        if (!port_props_layout(p, i, like, base, out, offsets, note_props, idx)) {
+            continue;
+        }
+        if (a == NULL) {
+            GROW(idx->arch, idx->n_arch, idx->cap_arch);
+            a = &idx->arch[idx->n_arch++];
+            memset(a, 0, sizeof(*a));
+            copy_str(a->key, sizeof(a->key), akey);
+            a->layout = layout;
+        }
+        /* the old records become pieces of the new layout (their host strings are copied before they are freed) */
+        {
+            IdxRecord* old = a->recs;
+            int n_old = a->n;
+            IdxRecord* recs = NULL;
+            int n = 0, cap = 0;
+
+            for (j = 0; j < PORT_STAGE_PIECES; j++) {
+                const PortPropsPiece* pc = &out[j];
+                IdxRecord* r;
+                char host[64];
+
+                if (pc->kind == PORT_PIECE_NONE) {
+                    continue;
+                }
+                GROW(recs, n, cap);
+                r = &recs[n++];
+                memset(r, 0, sizeof(*r));
+                r->index = (uint32_t)j;
+                r->start = offsets[j];
+                r->room = offsets[j + 1] - offsets[j];
+                r->size = pc->size;
+                if (pc->kind == PORT_PIECE_PROPS) {
+                    snprintf(host, sizeof(host), "props:%d", pc->model_id);
+                    r->host = xstrdup(host);
+                    owner = owner < 0 ? pc->mod : owner;
+                    idx->win[pc->mod]++;
+                } else if (pc->kind == PORT_PIECE_DISC) {
+                    snprintf(host, sizeof(host), "disc:%s", pc->disc_path);
+                    r->host = xstrdup(host);
+                    r->disc_off = pc->disc_off;
+                } else {
+                    r->host = xstrdup(pc->host);
+                }
+                r->mod = pc->mod;
+            }
+            for (j = 0; j < n; j++) {
+                if (recs[j].mod < 0) {
+                    recs[j].mod = owner; /* a disc piece moved by the layout: listed under the props' mod */
+                }
+            }
+            for (k = 0; k < n_old; k++) {
+                free(old[k].host);
+            }
+            free(old);
+            a->recs = recs;
+            a->n = n;
+            a->cap = cap;
+        }
+    }
+}
+
 /*
  * A new stage is played, so its terrain is held to the strict rule of port_arena_check.h: the file a mod gives it (already refused at the
  * scan where it differs from the disc's and is unusable), or the disc's own (stage 25's debug grid holds ids up to 235). A grid that still
@@ -1946,6 +2129,8 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     for (i = 0; i < port_dataset_arena_count(idx->data); i++) {
         add_arena_records(idx, port_dataset_arena(idx->data, i));
     }
+    /* props (port_props.h): every place with groups laid out again, after the new places' own records */
+    add_props_records(idx);
     /* drop archives that ended with no record, sort the others, find the length they need */
     for (i = 0, k = 0; i < idx->n_arch; i++) {
         IdxArchive* a = &idx->arch[i];
@@ -2213,7 +2398,9 @@ static void copy_loose(const IdxRecord* r, uint64_t rel, uint8_t* dst, uint64_t 
     uint64_t take = n < avail ? n : avail;
     uint64_t got = 0;
 
-    if (take > 0 && strncmp(r->host, "disc:", 5) == 0) {
+    if (take > 0 && strncmp(r->host, "props:", 6) == 0) {
+        got = port_props_record_read(atoi(r->host + 6), rel, dst, take); /* a prop group's combined model, built when it is read */
+    } else if (take > 0 && strncmp(r->host, "disc:", 5) == 0) {
         got = read_disc(r->host + 5, r->disc_off + rel, dst, take);
         if (got < take) {
             static int warned_disc;

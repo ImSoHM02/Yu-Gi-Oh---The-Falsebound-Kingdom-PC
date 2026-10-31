@@ -15,6 +15,8 @@
 #include <game/marshal.h>
 #include <game/scene_def.h>
 
+#include "port_props.h"
+
 extern StageTable stage_table;              /* port_data_tables.c: the game's stage table (the disc's, then the mods') */
 extern uint32_t* g_stage_scene_offsets[30]; /* model.c: per stage, the 21 offsets of Model/LOCALnn.MRG */
 extern uint32_t* g_arena_scene_offsets[20]; /* model.c: per arena, the 21 offsets of Model/BATTLEnn.MRG */
@@ -70,9 +72,9 @@ static const uint32_t* disc_offsets(int battle, int n)
 {
     save_originals();
     if (battle) {
-        return g_arena_scene_offsets[n];
+        return port_props_disc_offsets(1, n); /* arenas 0-18: props may lay a retail archive out anew (port_props.h) */
     }
-    return n >= FIRST_SAVED ? g_offsets[n - FIRST_SAVED] : g_stage_scene_offsets[n];
+    return n >= FIRST_SAVED ? g_offsets[n - FIRST_SAVED] : port_props_disc_offsets(0, n);
 }
 
 int port_stages_parse_ref(const char* text, char* path, size_t path_size, uint32_t* off, uint32_t* size, char* why, size_t why_size)

@@ -22,6 +22,7 @@
 #include "port_mods_fs.h"
 #include "port_mods_validate.h"
 #include "port_monsters.h"
+#include "port_props.h"
 #include "port_stages.h"
 #include "port_arena_check.h"
 #include "port_arenas.h"
@@ -703,6 +704,17 @@ PortModData* port_moddata_scan(const char* mod_dir, const PortArenaView* req, Po
                 problems++;
                 continue;
             }
+            if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_PROPS && d->edits.v[first].props_attr == PORT_PROPS_ATTR_ASSET) {
+                char why[400];
+
+                if (!port_props_check_asset(mod_canon, mod_dir, &d->edits.v[first], why, sizeof(why))) {
+                    note(msg, user, 2, "data/%s line %d: %s: %s", d->edits.v[first].file, d->edits.v[first].line, d->edits.v[first].key, why);
+                    free(d->edits.v[first].text);
+                    d->edits.n = first;
+                    problems++;
+                    continue;
+                }
+            }
             if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_SKIN && d->edits.v[first].skin_attr == PORT_SKIN_ATTR_TEXTURE &&
                 !check_skin_picture(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
                 free(d->edits.v[first].text);
@@ -837,6 +849,7 @@ struct PortDataSet {
     int* text_base;
     int* text_span;
     int text_cap;
+    PortPropsPlan* props; /* the props planned at the resolve (port_props.h), installed with the set */
 };
 
 PortDataSet* port_dataset_new(void)
@@ -875,7 +888,44 @@ void port_dataset_free(PortDataSet* s)
     free(s->table);
     free(s->text_base);
     free(s->text_span);
+    port_props_plan_free(s->props);
     free(s);
+}
+
+int port_dataset_edit_count(const PortDataSet* s)
+{
+    return s != NULL ? s->n : 0;
+}
+
+const PortDataEdit* port_dataset_edit(const PortDataSet* s, int i, int* mod_pos, const char** mod_name)
+{
+    if (s == NULL || i < 0 || i >= s->n) {
+        return NULL;
+    }
+    if (mod_pos != NULL) {
+        *mod_pos = s->v[i].mod_pos;
+    }
+    if (mod_name != NULL) {
+        *mod_name = s->v[i].mod_name;
+    }
+    return &s->v[i].e;
+}
+
+void port_dataset_set_props(PortDataSet* s, PortPropsPlan* p)
+{
+    if (s != NULL) {
+        if (s->props != p) {
+            port_props_plan_free(s->props);
+        }
+        s->props = p;
+    } else {
+        port_props_plan_free(p);
+    }
+}
+
+PortPropsPlan* port_dataset_props(const PortDataSet* s)
+{
+    return s != NULL ? s->props : NULL;
 }
 
 static uint32_t hash_key(const char* k)
@@ -1089,6 +1139,12 @@ void port_dataset_add_mod_ex(PortDataSet* s, const PortModData* d, const char* m
             e = &moved;
         }
 
+        if (e->kind == PORT_EDIT_PROPS) {
+            /* props of several mods add up (port/docs/props.md): each mod's entries are its own, the key says whose */
+            moved = *e;
+            snprintf(moved.key, sizeof(moved.key), "%s#%d", e->key, mod_pos);
+            e = &moved;
+        }
         if (s->n * 2 >= s->table_size) {
             rehash(s);
         }
@@ -1772,6 +1828,7 @@ void port_dataset_install(const PortDataSet* s)
 
     port_data_tables_init();
     port_data_tables_reset();
+    port_props_reset(); /* the retail places' offset tables back to the disc's (port_props.h) */
     port_text_reset();
     port_events_reset();
     define_new_monsters(s);
@@ -1806,6 +1863,9 @@ void port_dataset_install(const PortDataSet* s)
         if (e->kind == PORT_EDIT_NEWARENA) {
             continue; /* define_new_arenas */
         }
+        if (e->kind == PORT_EDIT_PROPS) {
+            continue; /* port_props_install */
+        }
         if (e->kind == PORT_EDIT_FIELD) {
             port_data_apply_field(e);
         } else if (e->kind == PORT_EDIT_EVENTS) {
@@ -1826,6 +1886,7 @@ void port_dataset_install(const PortDataSet* s)
     port_monsters_assign_cards(explicit_card, (void*)s);
     /* masks that hang a battle only in the combination of several mods (each passed its own check) */
     port_arena_fix_installed(s != NULL ? (const uint16_t(*)[PORT_ARENA_MASKS])s->arena_fallback : NULL, s != NULL ? s->arena_fallback_has : NULL);
+    port_props_install(s != NULL ? s->props : NULL); /* the props' placements and offset tables, after the placements' own member edits */
     install_skins(s);
     install_missions(s);
     port_monsters_log();
@@ -2047,6 +2108,7 @@ int port_moddata_dump_new(const char* dir)
     if (sections == 0) {
         fprintf(f, "# The installed mods add no new mission, no new stage and no new arena.\n");
     }
+    port_props_dump(f); /* the props' groups as installed (port_props.h) */
     fclose(f);
     printf("[mods] wrote %s: %d new mission(s), stage(s) and arena(s)\n", path, sections);
     return 1;

@@ -546,7 +546,10 @@ int main(int argc, char* argv[])
     config.appName = PORT_APP_NAME; /* names Aurora's per-user folder, which port_paths.c uses too */
     config.logCallback = port_log;
     config.logLevel = LOG_INFO;
-    config.mem1Size = MEM1_DEFAULT_SIZE;
+    /* MEM1: 64 MB instead of the console's 24 MB. The game reserves its 0xD38000-byte arena at the bottom and HSD takes the rest as its
+     * heap (HSD_OSInit), so the heap grows from about 8 MB to about 48 MB: room for the joint trees of props (port/docs/props.md: a base
+     * building costs about 14 KB of heap per copy). Nothing addresses MEM1 by its size (boot-bringup.md). */
+    config.mem1Size = 64u * 1024u * 1024u;
     config.mem2Size = ARAM_DEFAULT_SIZE; /* ARAM: the sound driver streams banks into it through ARQ */
     /* Window position in desktop coordinates ("X,Y"; a second monitor to the right of a 1920-wide primary starts
      * at X = 1920). --window-pos and PORT_WINDOW_POS override window.x / window.y of the settings. Without one, or

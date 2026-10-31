@@ -74,7 +74,7 @@ Rules:
   the special cases (trait terrain "none", no sparks on the map, the normal camera start). A `like` of 14, 17 or 18 also moves the
   camera cursor's start to column 2, so the arena's masks are checked against that column.
 * **Pieces**: a file (checked like a record of a scene archive) or a reference `battle:<arena 0-18>:<piece>` / `local:<stage
-  0-26>:<piece>` (an empty piece is refused). Laid out in placement order on 32-byte boundaries, at most 0x1D0000 bytes (the scene
+  0-26>:<piece>` (an empty piece is refused). Laid out in placement order on 32-byte boundaries, at most 0x2000000 bytes (32 MB on the PC, [props.md](props.md) "The budget"; the scene
   buffer battles and maps share; a piece past it is left out with a line).
 * **Placements**: a placement with a piece gets the arena's own model id (`100 * arena + piece`), a placement the donor did not use the
   usual flags (`flags_e = 0x2B`, `flags_f = 0xC0`), a placement without a piece is emptied. Member edits apply after that.
@@ -152,6 +152,13 @@ scratch card and cache, build `<scratch>/review`. Not run: an opcode 33 engageme
 it; no retail script names one), the map's spark emitters and water rings over a new arena's cells (`port_arena_like` is checked by the
 self test, the emitters were not looked at), Dolphin (new arenas are PC-only).
 
+## Props
+
+A new arena (and any retail one) can also take **props**: disc assets or files of the mod placed by hand with a position, a turn and a
+scale, grouped into combined models that fill the arena's free placements (`[props.arena.<id>]`, [props.md](props.md)). Props on arena 19
+or 20-49 need a mod of the set that defines the arena. A new arena's placements without a piece are free for props; placements 0 and 1
+are not when the arena is `like` 14, 17 or 18 (the God-summon tint), and placement 19 never (a battle hides it).
+
 ## What the toolkit would need
 
 (Not in this lane; the toolkit is its own repository.)
@@ -165,7 +172,7 @@ self test, the emitters were not looked at), Dolphin (new arenas are PC-only).
   mod's terrain files, whole-file scripts, new missions' scripts and duels before it writes the mod; another mod's arenas do not count.
 * **An arena entry** (`[new_arena.<id>]`): pick a free id (19-49; warn when another installed mod uses it), a donor, `like` (shown as
   what it changes: trait terrain, God-summon camera, shore sounds, map sparks and water), scenery pieces (own HSD file or a reference to a
-  retail arena's or stage's piece, with the piece's size against the 0x1D0000-byte scene buffer), lights and fog per time of day, and
+  retail arena's or stage's piece, with the piece's size against the 32 MB scene buffer), lights and fog per time of day, and
   the camera: positions and cursor masks with the mask rule (row 1 needs a position 0-9, some row the start column 3, or 2 for `like`
   14/17/18, `cursor_mask_b`/`_c` a position 0-4) checked as you edit; a preview render would use the donor's camera positions.
 * Writing it in the mod folder layout above (TKSYNC); the duels' `scene_arg` and opcode 33's byte offered from the same list.

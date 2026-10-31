@@ -23,7 +23,7 @@ The game has no "stage" record of its own: the stage id indexes seven places. Fa
 |---|---|---|---|---|
 | Scenery placements, lights, fog | `stage_table` `0x80167170` (`StageDef` 27 x 0x7A0, then three `BlankStageDef` of 0x750); `stage_def_get` accepts 0-29 | 27 records; ids 27-29 land in the blank block, and a whole id-29 record would end 0xF0 bytes past the table | `[new_stage.<id>]`: `donor`, `place.*`, `env.*` (written into the table at the id's place: 27 and 28 fit, 29 does not, so it is not offered) | ids 27 and 28: a `main.dol` data patch into the blank block; 23-26: their records exist |
 | Base geometry (position, radius, type, heading of 8 bases) | `map_stage_nodes` `0x80181540` (`.data`, 25 x 8 x 0x10), read by `map_build_bases` without a bound | 25 rows: stages 25 and up read past the table (`map_radar_blink`, then jump tables) | `base.<0..7>.<member>`; the PC table has 30 rows (the decomp edit), rows 25-29 start with no base | 23 and 24: rows exist (unused) and take a data patch; 25 and up need a code patch (a bigger table moved elsewhere) |
-| Scenery archive | `Model/LOCALnn.MRG` (on the disc for 0-29; 27-29 are 0 bytes), cut by `g_stage_scene_offsets[30]` -> `scene_offsets_localNN[21]` (`.data`) | 20 pieces, the whole file at most 0x1D0000 bytes (the scene buffer at arena + 0xB68000); every piece's jobs are fixed (handbook 4.6: 0-8 ground and scenery, 9 sky, 10-17 the base models, 18 unused, 19 the pointer) | `scenery.<piece> = "<file>"` or a reference `"local:<stage>:<piece>"` / `"battle:<arena>:<piece>"`; the port serves the pieces as records of the stage's `LOCALnn.MRG` and sets its offset table | a rebuilt disc with the new file and a `main.dol` data patch of the offset table |
+| Scenery archive | `Model/LOCALnn.MRG` (on the disc for 0-29; 27-29 are 0 bytes), cut by `g_stage_scene_offsets[30]` -> `scene_offsets_localNN[21]` (`.data`) | 20 pieces, the whole file at most 0x2000000 bytes on the PC (the scene buffer: 0x1D0000 bytes at arena + 0xB68000 on the console, a 32 MB buffer of its own on the PC, [props.md](props.md)); every piece's jobs are fixed (handbook 4.6: 0-8 ground and scenery, 9 sky, 10-17 the base models, 18 unused, 19 the pointer) | `scenery.<piece> = "<file>"` or a reference `"local:<stage>:<piece>"` / `"battle:<arena>:<piece>"`; the port serves the pieces as records of the stage's `LOCALnn.MRG` and sets its offset table | a rebuilt disc with the new file and a `main.dol` data patch of the offset table |
 | Terrain | `mapNNN_map_NNN.dat` (`sprintf("map%003d_map_%003d.dat")`), read whole into arena + 0x148000 | 0xA120 bytes: 91 x 91 big-endian `f32` heights (row stride 0x16C), 90 x 90 terrain ids at +0x8164, 24 zero bytes; the map is always 90 x 90 cells of 32 units from -1440 | a whole file of the mod, `files/mapNNN_map_NNN.dat` (the mod loader takes exactly 0xA120 bytes, mods.md stage 1) | a new file on a rebuilt disc |
 | World file | `MAPnnnW.DAT`, read with every mission into a buffer nothing reads | 1236 bytes | `files/MAPnnnW.DAT` (zeros are fine); without it the read fails and nothing else happens (stage 26) | a new file, or nothing |
 | Minimap | record `stage` of `Texture/MINIMAP.MRG` (`asset_load(2, 0, stage)`, archive mode: offset `stage * 0x1240`) | 23 records; `asset_load` refuses ids from 0x17 | an appended record `files/Texture/MINIMAP.MRG/0NN.tpl` (90 x 90 CMPR TPL of 0x1240 bytes); the record layout accepts up to 28 and the port's `asset_load` reads ids 23-28 when a mod gives the record | the bound is code: needs a code patch |
@@ -139,7 +139,7 @@ Rules:
   whole). 29 is refused (its record would end past the stage table). A mission may name stages 0-28.
 * **Pieces**: a file (an HSD archive, checked when the mod is scanned like a scene archive's record) or a reference to a piece of a disc
   archive, `local:<stage 0-26>:<piece>` or `battle:<arena 0-18>:<piece>` (an empty piece is refused). The pieces are laid out in placement
-  order on 32-byte boundaries; the whole must fit 0x1D0000 bytes (a piece past that is left out, with a log line).
+  order on 32-byte boundaries; the whole must fit the scene buffer, 32 MB on the PC (a piece past that is left out, with a log line).
 * **Placements**: a placement with a piece gets the stage's own model id (5000 + 100 * stage + piece), so the game reloads the scenery when
   the stage changes; a placement the donor did not use gets the usual flags (shown at every time of day, fog: `flags_e = 0x2B`,
   `flags_f = 0xC0`); a placement without a piece is emptied. `place.*` entries apply after that.
@@ -153,6 +153,14 @@ Rules:
 
 `[mods] mission y05 is played on stage 27, which no installed mod defines ...` in the log says that a mission names a new stage without
 its mod.
+
+## Props
+
+A new stage (and any retail one) can also take **props** (`[props.stage.<id>]`, [props.md](props.md)): disc assets or files of the mod
+placed by hand in the map's world units, grouped into combined models that fill the stage's free placements (0 to 8 and 18 without a
+piece; 9 is the sky, 10 to 17 the base models, 19 the pointer). The map reads only the day bits of a placement, so the groups' times of day
+(`group.<g>.show`) are applied by the port as the clock runs (07:00 day, 17:00 evening, 19:00 night). Props are scenery only: units are
+stopped by wall cells of the terrain, not by props.
 
 ## What the toolkit would need
 

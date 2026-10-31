@@ -16,6 +16,7 @@
  * The body below must follow main.c if that file changes; it is a deliberate copy because the original
  * loop has no hook points and may not be edited.
  */
+#include "port_props.h"
 #include "port_loop.h"
 
 #include <stdio.h>
@@ -664,6 +665,7 @@ int port_run_game(const PortRunOptions* opt)
                 port_debug_menu_tick(game_frame);  /* the original debug menu (scene -1): Developer tab requests, START leaves it */
                 port_cardjump_before_update(game_frame); /* the card menu's jump keys, on the game's own grid state */
                 scene_update(); /* scene update */
+                port_props_tick(); /* props: a map stage's groups shown by the clock's time of day (port_props.h) */
                 port_cardjump_after_update(); /* ... and Z with the main stick, after the game used the same pad */
                 gx_sync(game_frame, "scene update");
             }

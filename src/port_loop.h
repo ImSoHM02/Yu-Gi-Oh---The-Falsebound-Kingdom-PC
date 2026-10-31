@@ -108,6 +108,8 @@ int port_selftest_stages(void);
 int port_selftest_arena(void);
 /* New battle arenas: [new_arena.<id>] entries, the mod's own view of the arena table, arena 19 through the mod loader and the scene loader (port_selftest_newarena.c). */
 int port_selftest_newarena(void);
+/* Props: [props.*] entries, the combined models (shared assets, single meshes, model sets per prop), free placements, the budget (port_selftest_props.c). */
+int port_selftest_props(void);
 /* The arena of a battle point on a cell that has none (a wall) and battle_enter's guard (port_selftest_engage.c). */
 int port_selftest_engage(void);
 /* Effect skins and the basic-attack module choice (mods stage 3b): pictures, the format, install, keying, remap and tint (port_selftest_fxskin.c). */
