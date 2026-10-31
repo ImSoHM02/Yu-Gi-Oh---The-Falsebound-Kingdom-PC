@@ -197,7 +197,15 @@ static void test_mod(void)
     for (i = 0; i < port_mods_scan_count(scan); i++) {
         port_mods_scan_get(scan, i, &ui);
         if (strcmp(ui.name, "newmap") == 0) {
+            char text[300];
+            int lv, k, minimap_line = 0, stale_line = 0;
+
             check(ui.refused == 0 && ui.records == 1, "mod: the stage's own piece (an HSD archive) and the minimap record pass the scan");
+            for (k = 0; port_mods_scan_message(scan, i, k, &lv, text, sizeof(text)); k++) {
+                minimap_line |= strstr(text, "MINIMAP.MRG/027.tpl") != NULL && strstr(text, "the minimap of stage 27") != NULL;
+                stale_line |= strstr(text, "MINIMAP.MRG") != NULL && strstr(text, "may not reach") != NULL;
+            }
+            check(minimap_line && !stale_line, "mod: the Mods tab names record 27 of MINIMAP.MRG as stage 27's minimap (no 'range checks may not reach it' line)");
         } else {
             check(ui.refused == 2, "mod: a missing piece file and an empty disc piece are refused");
         }

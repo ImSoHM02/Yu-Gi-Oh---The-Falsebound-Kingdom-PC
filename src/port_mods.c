@@ -706,7 +706,12 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
                 mod_msg(m, 1, "files/%s: %s", rel, chk.text);
             }
         }
-        if (index >= layout->count) {
+        if (index >= layout->count && strcmp(layout->path, "Texture/MINIMAP.MRG") == 0) {
+            /* asset_host.c's asset_load reads records 23..28 for the new stages (port/docs/new-maps.md) */
+            mod_msg(m, 0, "files/%s: appends record %u past the %u records of the disc's file: the minimap of stage %u, drawn when the map "
+                          "of that stage is played",
+                    rel, index, layout->count, index);
+        } else if (index >= layout->count) {
             mod_msg(m, 0, "files/%s: appends record %u past the %u records of the disc's file; the game's own range checks may not "
                           "reach it yet",
                     rel, index, layout->count);
