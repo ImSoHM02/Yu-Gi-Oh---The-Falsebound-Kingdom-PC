@@ -206,6 +206,14 @@ EFFECT_RULES = [
     Rule(r"switch \(b->arena\) \{", "switch (port_arena_like(b->arena)) {"),
     Rule(r"\barena_id == (0x[0-9A-F]+)", r"port_arena_like(arena_id) == \g<1>", count=4),
     Rule(r"b->arena (==|!=) (0x[0-9A-F]+|\d+)\b", r"port_arena_like(b->arena) \g<1> \g<2>", count=5),
+    # An arena with no ArenaDef (arena_def_get NULL: the wall id 0x63 from a map, any id past the table) or with camera masks that hang
+    # (retail arena 19) never reaches battle_build_arena: battle_enter takes arena 0 instead, with a log line (port/src/port_engage.c,
+    # lane WALLFIGHT).
+    Rule(
+        r"(#include <sysdolphin/baselib/random\.h>\n)",
+        lambda m: m.group(1) + "/* TARGET_PC (port/tools/gen_pc_sources.py): an arena no battle can use, port/src/port_engage.c. */\nint port_battle_arena_guard(int arena);\n",
+    ),
+    Rule(r"\n    b->arena = arena;\n", "\n    arena = port_battle_arena_guard(arena);\n    b->arena = arena;\n"),
 ]
 
 # ---------------------------------------------------------------------------
@@ -268,6 +276,18 @@ MAP_RULES = [
     Rule(r"u->terrain == (\d)", r"port_arena_like(u->terrain) == \g<1>", count=4),
     Rule(r"map_terrain_at\(&(\w+)\) == 2", r"port_arena_like(map_terrain_at(&\g<1>)) == 2", count=3),
     Rule(r"game_set_terrain\((g_map_units\[[^\]]+\]\[[^\]]+\]\.terrain)\)", r"game_set_terrain(port_arena_like(\g<1>))", count=2),
+    # Walls and the battle's arena (port/src/port_engage.c, lane WALLFIGHT): two moving units that touch fight at the midpoint between
+    # them (map_unit_check_contact); when that point is on a cell no battle can use (the wall 0x63 across a corridor corner or a thick
+    # wall), the battle takes the nearest usable cell on the line between the units. The camera focus (battle_pos) stays the midpoint.
+    Rule(
+        r"(#include <game/event\.h>\n)",
+        lambda m: m.group(1) + "/* TARGET_PC (port/tools/gen_pc_sources.py): the arena of a battle point on a wall, port/src/port_engage.c. */\nint port_engage_arena(int arena, const float* a, const float* b);\n",
+    ),
+    Rule(
+        r"(vec_midpoint\(\(Vec\*\) &g_map_units\[0\]\[unit\]\.x, \(Vec\*\) &g_map_units\[1\]\[i\]\.x, \(Vec\*\) g->battle_pos\);\n\s*)"
+        r"g->battle_arena = map_terrain_at\(\(Vec\*\) g->battle_pos\);",
+        r"\g<1>g->battle_arena = port_engage_arena(map_terrain_at((Vec*) g->battle_pos), &g_map_units[0][unit].x, &g_map_units[1][i].x);",
+    ),
 ]
 
 # ---------------------------------------------------------------------------
