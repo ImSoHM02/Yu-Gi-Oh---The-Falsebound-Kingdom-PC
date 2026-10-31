@@ -230,7 +230,7 @@ static int first_empty(int battle, int id)
     int j;
 
     for (j = 0; j < 20; j++) {
-        if (t[j + 1] == t[j] && (battle ? j != 19 && (id < 14 || id == 15 || id == 16 || j >= 2) : j <= 8 || j == 18)) {
+        if (t[j + 1] == t[j] && (battle ? j != 19 && !(id == 10 && j == 2) && (id < 14 || id == 15 || id == 16 || j >= 2) : j <= 8 || j == 18)) {
             return j;
         }
     }
@@ -445,7 +445,7 @@ static void test_free_placements(void)
 
         line[0] = '\0';
         for (j = 0; j < 19; j++) {
-            if (t[j + 1] == t[j] && !((id == 14 || id == 17 || id == 18) && j < 2)) {
+            if (t[j + 1] == t[j] && !((id == 14 || id == 17 || id == 18) && j < 2) && !(id == 10 && j == 2)) {
                 n += snprintf(line + n, sizeof(line) - (size_t)n, "%d ", j);
                 used++;
             }

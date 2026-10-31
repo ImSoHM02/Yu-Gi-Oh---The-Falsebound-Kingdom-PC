@@ -29,6 +29,7 @@ typedef struct PortPropAssetInfo {
     int dobjs;     /* meshes (DObjs), numbered in draw-tree order: model set 0 first, a joint's own DObjs, then its children depth first */
     int anim_set;  /* the first animation set with frames (what a scenery slot plays), -1 = none */
     int has_refs;  /* envelopes, constraints or instance joints (references resolved through HSD's ID table) */
+    int anim_refs; /* joint animations that name a joint by its description (HSD_AObjDesc.obj_id) */
 } PortPropAssetInfo;
 
 /* Reads an asset's header and trees. 1 = usable as a prop; 0 with a reason. */

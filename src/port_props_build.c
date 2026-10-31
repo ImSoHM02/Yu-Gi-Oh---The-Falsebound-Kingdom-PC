@@ -292,6 +292,42 @@ static void shapeanim_len(const Arc* a, uint32_t j, float* max, int depth, int* 
     }
 }
 
+/* Animation objects that name a joint by its description (HSD_AObjDesc.obj_id: HSD_AObjLoadDesc looks it up in HSD's ID table when the
+ * animation is attached, and the joint's position then follows that joint, jobj.c HSD_JObjMakeMatrix). */
+static int aobj_ref(const Arc* a, uint32_t aobj)
+{
+    return aobj != NONE && ptr(a, aobj + 0xC) != NONE;
+}
+
+static int anim_refs(const Arc* a, uint32_t j, int depth, int* nodes)
+{
+    int n = 0;
+
+    for (; j != NONE && depth < MAX_DEPTH && ++*nodes < MAX_NODES; j = ptr(a, j + 4)) {
+        n += aobj_ref(a, ptr(a, j + 8));
+        n += anim_refs(a, ptr(a, j), depth + 1, nodes);
+    }
+    return n;
+}
+
+static int count_anim_refs(const Arc* a)
+{
+    int j, s, k, n = 0, nodes = 0;
+
+    for (s = 0; s < a->nsets; s++) {
+        for (j = 0; j < 9; j++) {
+            uint32_t e = list_at(a, ptr(a, a->set[s] + 4), j);
+
+            if (e == NONE) {
+                break;
+            }
+            n += anim_refs(a, e, 0, &nodes);
+        }
+        (void)k;
+    }
+    return n;
+}
+
 /* The first animation set with frames over all model sets (model_parse_archive: anim_length[j], then the first j != 0). */
 static int first_anim_set(const Arc* a)
 {
@@ -429,6 +465,7 @@ int port_props_asset_info(const uint8_t* bytes, uint32_t size, PortPropAssetInfo
     info->dobjs = w->dobjs;
     info->has_refs = w->refs;
     info->anim_set = first_anim_set(&a);
+    info->anim_refs = count_anim_refs(&a);
     free(w);
     arc_close(&a);
     if (info->joints == 0) {

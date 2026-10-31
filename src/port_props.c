@@ -22,6 +22,11 @@
 #include <game/map.h>
 #include <game/model.h>
 #include <game/scene_def.h>
+#include <sysdolphin/baselib/dobj.h>
+#include <sysdolphin/baselib/jobj.h>
+#include <sysdolphin/baselib/mobj.h>
+#include <sysdolphin/baselib/pobj.h>
+#include <sysdolphin/baselib/mtx.h>
 
 #include "port_arenas.h"
 #include "port_data_tables.h"
@@ -876,6 +881,10 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                         continue;
                     }
                     a->ok = port_props_asset_info(b, size, &a->info, why, sizeof(why)) ? 1 : -1;
+                    if (a->ok > 0) {
+                        printf("[props] asset %s: %d model set(s), %d joints, %d meshes, animation set %d, %d animation(s) naming a joint, refs %d\n",
+                               a->text, a->info.model_sets, a->info.joints, a->info.dobjs, a->info.anim_set, a->info.anim_refs, a->info.has_refs);
+                    }
                     if (a->ok < 0) {
                         notef(note, user, g->mod_pos, 2, "%s.prop.%d: %s: %s; the prop is left out", pn, pr->index, a->text, why);
                     }
@@ -986,6 +995,9 @@ static int placement_usable(const Place* pl, int like, int i)
         if (i == 19) {
             return 0;
         }
+        if (pl->id == 10 && i == 2) {
+            return 0; /* arena 10's screens: model id 0x2710, which scene_draw_3d draws as twelve quads of the main texture, not as a model */
+        }
         if ((like == 14 || like == 17 || like == 18) && i < 2) {
             return 0;
         }
@@ -1028,7 +1040,9 @@ int port_props_layout(PortPropsPlan* p, int i, int like, const PortPropsPiece ba
 
             if (!placement_usable(pl, like, r)) {
                 notef(note, user, g->mod_pos, 2, "%s.group.%d.place = %d: %s; the group is left out", pn, g->index, r,
-                      pl->battle ? (r == 19 ? "a battle always hides placement 19" : "placements 0 and 1 take the God-summon tint in this arena")
+                      pl->battle ? (r == 19 ? "a battle always hides placement 19"
+                                            : r == 2 && pl->id == 10 ? "arena 10's placement 2 holds its screens (model id 10000, drawn as quads)"
+                                                                     : "placements 0 and 1 take the God-summon tint in this arena")
                                  : "on a map placement 9 is the sky, 10 to 17 the base models and 19 the pointer");
                 continue;
             }
@@ -1274,11 +1288,53 @@ void port_props_install(PortPropsPlan* p)
 /* ---- the map's times of day ----------------------------------------------------------------------------------------------- */
 
 static unsigned char g_hidden[MODEL_SLOT_COUNT];
+static int g_traced[MODEL_SLOT_COUNT];
+
+/* PORT_PROPS_TRACE=1: once per loaded group, where its props' roots are in the world (a development aid). */
+static void trace_slots(void)
+{
+    static int on = -1;
+    int slot;
+
+    if (on < 0) {
+        on = SDL_getenv("PORT_PROPS_TRACE") != NULL;
+    }
+    if (!on) {
+        return;
+    }
+    for (slot = 0x14; slot < MODEL_SLOT_COUNT; slot++) {
+        ModelSlot* m = g_model_slots[slot];
+        int id = model_get_id(slot), k = 0;
+        HSD_JObj* w;
+
+        if (m == NULL || id < PORT_PROPS_MODEL_ID_FIRST || m->state < 0 || m->loading || m->jobj == NULL) {
+            continue;
+        }
+        if (g_traced[slot] == id) {
+            continue;
+        }
+        g_traced[slot] = id;
+        printf("[props] trace slot 0x%X model %d: visible %d, %d joints, %d pobjs, anim set %d (%u frames), heap free %d\n", slot, id,
+               model_get_visible_flag(slot), (int)m->joint_count, (int)m->pobj_count, (int)m->anim.set[0], (unsigned)m->anim_length[m->anim.set[0]],
+               (int)OSCheckHeap(HSD_GetHeap()));
+        for (w = m->jobj->child; w != NULL && k < 64; w = w->next, k++) {
+            Vec3 p = { 0, 0, 0 };
+
+            if (w->child != NULL) {
+                HSD_JObjSetupMatrix(w->child);
+                HSD_MtxGetTranslate(w->child->mtx, &p);
+            }
+            printf("[props]   copy %d: flags 0x%08X, root at (%.1f, %.1f, %.1f), root flags 0x%08X\n", k, (unsigned)w->flags, p.x, p.y, p.z,
+                   w->child != NULL ? (unsigned)w->child->flags : 0u);
+        }
+    }
+}
 
 void port_props_tick(void)
 {
     int slot, env, h;
 
+    trace_slots();
     if (g_live == NULL || g_sys.cur_scene != SCENE_MAP) {
         memset(g_hidden, 0, sizeof(g_hidden));
         return;

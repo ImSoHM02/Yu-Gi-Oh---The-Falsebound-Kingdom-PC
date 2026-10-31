@@ -44,7 +44,8 @@ struct PortStagePiece;
 #define PORT_PROPS_PER_PLACE 512     /* props per place, all mods together */
 #define PORT_PROPS_INDEX_MAX 4095    /* prop.<n>: n up to this */
 #define PORT_PROPS_MONSTERS_PER_PLACE 16 /* monster:<id> props per place (each animates its own skeleton every tick) */
-#define PORT_PROPS_MODEL_ID_FIRST 10000  /* model ids of the combined models: above the scenery's (0..8000) and MODEL_ID_NONE */
+#define PORT_PROPS_MODEL_ID_FIRST 10001  /* model ids of the combined models: above the scenery's (0..8000), MODEL_ID_NONE (9999) and
+                                          * 10000 (0x2710: the 3D pass draws arena 10's screens instead of a slot holding that id) */
 #define PORT_PROPS_MODEL_ID_LAST 65000
 
 /* Placement attributes (PortDataEdit.props_attr). */
