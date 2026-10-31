@@ -40,6 +40,10 @@ struct PortModData {
      * mod gives arena a (19 or a new arena) its camera (a donor or cursor masks), so the set may fall back to its masks */
     PortArenaView arena_view;
     uint8_t arena_own[PORT_ARENA_IDS];
+    /* arena_touch[a]: the mod has an entry for arena a (19 and up); judge_view: arena_view with the arenas of the mods it requires
+     * (port/docs/new-arenas.md, "Arenas of required mods"), what its files are judged by */
+    uint8_t arena_touch[PORT_ARENA_IDS];
+    PortArenaView judge_view;
 };
 
 static void* xalloc(size_t n)
@@ -435,12 +439,13 @@ static int arena_like_edit(const PortDataEdit* e, int arena)
  * edits (with `refuse`, the edits are dropped and the refusal goes to msg). A new arena exists in the view when the mod has an entry
  * for it. own[a] says the mod gives arena 19 or a new arena its camera (a donor or masks).
  */
-static void arena_view_of(PortDataEditList* edits, PortArenaView* v, uint8_t* own, int refuse, PortModDataMsgFn msg, void* user)
+static void arena_view_of(PortDataEditList* edits, PortArenaView* v, uint8_t* own, uint8_t* touch, int refuse, PortModDataMsgFn msg, void* user)
 {
     int a, i, k, which;
 
     port_arena_view_disc(v);
     memset(own, 0, PORT_ARENA_IDS);
+    memset(touch, 0, PORT_ARENA_IDS);
     for (a = 0; a < PORT_ARENA_IDS; a++) {
         uint16_t m[PORT_ARENA_MASKS], base[PORT_ARENA_MASKS];
         char why[400], keeps[80];
@@ -489,6 +494,9 @@ static void arena_view_of(PortDataEditList* edits, PortArenaView* v, uint8_t* ow
         if (a >= PORT_ARENA_NEW_FIRST && (donor >= 0 || first >= 0)) {
             own[a] = 1;
         }
+        if (a >= PORT_ARENA_NEW_FIRST && (defines || donor >= 0 || first >= 0)) {
+            touch[a] = 1; /* the mod's own entry: never taken from a mod it requires */
+        }
         if (first >= 0 && memcmp(m, base, sizeof(m)) != 0 && !port_arena_masks_ok(v->like[a], m, why, sizeof(why))) {
             if (refuse) {
                 note(msg, user, 2,
@@ -518,7 +526,7 @@ static void arena_view_of(PortDataEditList* edits, PortArenaView* v, uint8_t* ow
 
 static void check_arena_masks(PortModData* d, PortModDataMsgFn msg, void* user)
 {
-    arena_view_of(&d->edits, &d->arena_view, d->arena_own, 1, msg, user);
+    arena_view_of(&d->edits, &d->arena_view, d->arena_own, d->arena_touch, 1, msg, user);
 }
 
 /*
@@ -526,7 +534,7 @@ static void check_arena_masks(PortModData* d, PortModDataMsgFn msg, void* user)
  * any of its files), so that a duel's scene_arg or a new mission's script that names an arena the mod repairs or adds is judged by it,
  * whatever the order of the files. Problems are reported by the real pass.
  */
-static void arena_prepass(const char* dir, const char* dir_canon, const NameList* names, PortModData* d)
+static void arena_prepass(const char* dir, const char* dir_canon, const NameList* names, PortArenaView* v, uint8_t* own, uint8_t* touch)
 {
     PortDataEditList tmp;
     int i, e;
@@ -552,11 +560,48 @@ static void arena_prepass(const char* dir, const char* dir_canon, const NameList
         }
         port_toml_free(&doc);
     }
-    arena_view_of(&tmp, &d->arena_view, d->arena_own, 0, NULL, NULL);
+    arena_view_of(&tmp, v, own, touch, 0, NULL, NULL);
     port_data_edits_free(&tmp);
 }
 
-PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* user)
+/* The data folder's .toml files, sorted; NULL when the mod has no data folder (or it leaves the mod's folder, with `msg`). */
+static NameList* list_data_dir(const char* mod_dir, char* dir, size_t dir_size, char* mod_canon, char* dir_canon, size_t canon_size, PortModDataMsgFn msg,
+                               void* user)
+{
+    SDL_PathInfo info;
+    NameList* names;
+
+    snprintf(dir, dir_size, "%s/data", mod_dir);
+    if (!SDL_GetPathInfo(dir, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
+        return NULL;
+    }
+    if (!port_fs_canonical(mod_dir, mod_canon, canon_size) || !port_fs_canonical(dir, dir_canon, canon_size) || !port_fs_within(mod_canon, dir_canon)) {
+        note(msg, user, 2, "data: the data folder is a link that leaves the mod's folder");
+        return NULL;
+    }
+    names = (NameList*)xalloc(sizeof(*names));
+    SDL_EnumerateDirectory(dir, list_cb, names);
+    qsort(names->names, (size_t)names->n, sizeof(names->names[0]), name_cmp);
+    return names;
+}
+
+int port_moddata_arena_prepass(const char* mod_dir, PortArenaView* v, uint8_t touch[])
+{
+    char dir[700], mod_canon[700], dir_canon[700];
+    uint8_t own[PORT_ARENA_IDS];
+    NameList* names = list_data_dir(mod_dir, dir, sizeof(dir), mod_canon, dir_canon, sizeof(dir_canon), NULL, NULL);
+
+    if (names == NULL) {
+        port_arena_view_disc(v);
+        memset(touch, 0, PORT_ARENA_IDS);
+        return 0;
+    }
+    arena_prepass(dir, dir_canon, names, v, own, touch);
+    free(names);
+    return 1;
+}
+
+PortModData* port_moddata_scan(const char* mod_dir, const PortArenaView* req, PortModDataMsgFn msg, void* user)
 {
     char dir[700];
     char mod_canon[700], dir_canon[700];
@@ -565,18 +610,10 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
     PortModData* d;
     int i;
 
-    snprintf(dir, sizeof(dir), "%s/data", mod_dir);
-    if (!SDL_GetPathInfo(dir, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
+    names = list_data_dir(mod_dir, dir, sizeof(dir), mod_canon, dir_canon, sizeof(dir_canon), msg, user);
+    if (names == NULL) {
         return NULL;
     }
-    if (!port_fs_canonical(mod_dir, mod_canon, sizeof(mod_canon)) || !port_fs_canonical(dir, dir_canon, sizeof(dir_canon)) ||
-        !port_fs_within(mod_canon, dir_canon)) {
-        note(msg, user, 2, "data: the data folder is a link that leaves the mod's folder");
-        return NULL;
-    }
-    names = (NameList*)xalloc(sizeof(*names));
-    SDL_EnumerateDirectory(dir, list_cb, names);
-    qsort(names->names, (size_t)names->n, sizeof(names->names[0]), name_cmp);
     if (names->too_many) {
         note(msg, user, 1, "data: more than %d .toml files: the rest are ignored", MAX_DATA_FILES);
     }
@@ -584,8 +621,10 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
         note(msg, user, 0, "data: %d file(s) in the data folder are not .toml files and are ignored (for example %s)", names->skipped, names->skipped_first);
     }
     d = (PortModData*)xalloc(sizeof(*d));
-    arena_prepass(dir, dir_canon, names, d);
-    port_arena_view_begin(&d->arena_view); /* the mod's duels and new missions' scripts are judged by its own arenas */
+    arena_prepass(dir, dir_canon, names, &d->arena_view, d->arena_own, d->arena_touch);
+    d->judge_view = d->arena_view;
+    port_arena_view_borrow(&d->judge_view, d->arena_touch, req);
+    port_arena_view_begin(&d->judge_view); /* the mod's duels and new missions' scripts are judged by its own arenas and its required mods' */
     for (i = 0; i < names->n; i++) {
         char full[900], canon[900];
         PortToml doc;
@@ -614,10 +653,14 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
                 continue; /* a [table] header */
             }
             first = d->edits.n;
+            port_arena_borrow_reset();
             if (!port_data_resolve(en->table, en->key, &en->value, &d->edits, err, sizeof(err))) {
                 problems++;
                 if (problems <= MAX_PROBLEMS_PER_FILE) {
-                    note(msg, user, 2, "data/%s line %d: %s", names->names[i], en->line, err);
+                    /* an arena value's refusal names no reason of its own: the hint (the requires line) goes after it */
+                    const char* hint = port_arena_last_hint();
+
+                    note(msg, user, 2, "data/%s line %d: %s%s%s", names->names[i], en->line, err, hint[0] != '\0' ? "; " : "", hint);
                 }
                 continue;
             }
@@ -657,6 +700,13 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
                 problems++;
                 continue;
             }
+            {
+                uint64_t borrow = port_arena_borrow_take(); /* the arenas of required mods the entry names */
+
+                for (k = first; k < d->edits.n; k++) {
+                    d->edits.v[k].arena_borrow = borrow;
+                }
+            }
             accepted++;
         }
         if (problems > MAX_PROBLEMS_PER_FILE) {
@@ -674,6 +724,8 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
     free(names);
     check_arena_masks(d, msg, user);
     port_arena_view_end();
+    d->judge_view = d->arena_view; /* the masks the mod keeps, with its required mods' arenas */
+    port_arena_view_borrow(&d->judge_view, d->arena_touch, req);
     for (i = 0; i < d->edits.n; i++) {
         if (d->edits.v[i].kind == PORT_EDIT_TEXT) {
             d->text_edits++;
@@ -696,6 +748,38 @@ void port_moddata_free(PortModData* d)
 const PortArenaView* port_moddata_arena_view(const PortModData* d)
 {
     return d != NULL ? &d->arena_view : NULL;
+}
+
+const PortArenaView* port_moddata_judge_view(const PortModData* d)
+{
+    return d != NULL ? &d->judge_view : NULL;
+}
+
+int port_moddata_borrowing(const PortModData* d, uint64_t arenas, PortModDataBorrowFn fn, void* user)
+{
+    int i, n = 0;
+
+    if (d == NULL || arenas == 0) {
+        return 0;
+    }
+    for (i = 0; i < d->edits.n; i++) {
+        const PortDataEdit* e = &d->edits.v[i];
+        const PortDataEdit* prev = i > 0 ? &d->edits.v[i - 1] : NULL;
+        char where[240];
+
+        if ((e->arena_borrow & arenas) == 0) {
+            continue;
+        }
+        if (prev != NULL && prev->line == e->line && strcmp(prev->file, e->file) == 0 && prev->arena_borrow == e->arena_borrow) {
+            continue; /* one entry may make several edits */
+        }
+        snprintf(where, sizeof(where), "data/%s line %d: %s", e->file, e->line, e->key);
+        if (fn != NULL) {
+            fn(user, where, e->arena_borrow & arenas);
+        }
+        n++;
+    }
+    return n;
 }
 
 void port_moddata_counts(const PortModData* d, int* field_edits, int* text_edits)
@@ -945,6 +1029,12 @@ int port_dataset_rewrite_script(const PortDataSet* s, int mod_pos, uint8_t* lsc,
 
 void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_name, int mod_pos, PortDataConflictFn conflict, void* user)
 {
+    port_dataset_add_mod_ex(s, d, mod_name, mod_pos, 0, conflict, user);
+}
+
+void port_dataset_add_mod_ex(PortDataSet* s, const PortModData* d, const char* mod_name, int mod_pos, uint64_t drop_arenas, PortDataConflictFn conflict,
+                             void* user)
+{
     int i, own_text;
 
     if (d == NULL) {
@@ -975,6 +1065,9 @@ void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_
         int* slot;
         SetEdit* se;
 
+        if ((e->arena_borrow & drop_arenas) != 0) {
+            continue; /* it names an arena of a required mod that is not loaded */
+        }
         if (is_local_text(e)) {
             if (!own_text) {
                 continue;

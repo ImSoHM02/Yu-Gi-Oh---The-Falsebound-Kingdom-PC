@@ -45,6 +45,7 @@
 #define MAX_DEPTH 12
 #define MOD_MSG_MAX 64
 #define NAME_MAX_LEN 96
+#define MAX_REQUIRES 16 /* mods one `requires` line may name */
 
 /* ---- helpers -------------------------------------------------------------------------------------------------------- */
 
@@ -125,6 +126,7 @@ typedef struct ModEntry {
     uint32_t index;                  /* record index */
     uint32_t start;                  /* record: byte offset in the archive */
     uint32_t room;                   /* record: bytes the layout gives it */
+    uint64_t arena_borrow;           /* the arenas of required mods the file names (bit a: arena a), port_arena_check.h */
 } ModEntry;
 
 typedef struct PortMod {
@@ -141,6 +143,12 @@ typedef struct PortMod {
     int whole, records, refused, warned;
     PortModData* data;           /* the checked edits of data/*.toml, or NULL (stage 2) */
     int data_fields, data_text;  /* how many of them (members of tables, text messages) */
+    /* mod.ini's `requires` line (port/docs/mods.md, "Requires"): the mods it names, each one's position in the scan (-1: not installed),
+     * and per arena the 1-based place on that line of the mod whose arena entry it takes (0: none) */
+    char requires[MAX_REQUIRES][NAME_MAX_LEN];
+    int req_scan[MAX_REQUIRES];
+    int n_requires;
+    uint8_t borrowed[PORT_ARENA_IDS];
 } PortMod;
 
 struct PortModScan {
@@ -192,7 +200,16 @@ struct PortModIndex {
     int installed;
     unsigned scan_serial;
     PortDataSet* data;       /* the merged data edits of the enabled mods */
+    /* the resolve's own lines on a mod (a required mod that is disabled, the order a requires line changed), shown with its scan messages */
+    struct IdxNote* notes;
+    int n_notes, cap_notes;
 };
+
+typedef struct IdxNote {
+    int pos; /* load order position */
+    int level;
+    char text[480];
+} IdxNote;
 
 /* ---- statistics ---------------------------------------------------------------------------------------------------- */
 
@@ -281,7 +298,47 @@ static void trim_in_place(char* s)
     s[n] = '\0';
 }
 
-/* mod.ini: "key = value" lines (name, author, version, description), '#' or ';' comments, [sections] ignored. */
+/* A `requires` value: mod names separated by commas (several lines add up); a name twice counts once. */
+static void add_requires(PortMod* m, const char* value)
+{
+    const char* p = value;
+
+    while (*p != '\0') {
+        const char* end = strchr(p, ',');
+        size_t n = end != NULL ? (size_t)(end - p) : strlen(p);
+        char name[NAME_MAX_LEN];
+        int k, dup = 0;
+
+        if (n >= sizeof(name)) {
+            n = sizeof(name) - 1;
+        }
+        memcpy(name, p, n);
+        name[n] = '\0';
+        trim_in_place(name);
+        n = strlen(name);
+        if (n >= 2 && name[0] == '"' && name[n - 1] == '"') {
+            name[n - 1] = '\0';
+            memmove(name, name + 1, n - 1);
+            trim_in_place(name);
+        }
+        for (k = 0; k < m->n_requires; k++) {
+            dup |= ieq(m->requires[k], name);
+        }
+        if (name[0] != '\0' && !dup) {
+            if (m->n_requires < MAX_REQUIRES) {
+                copy_str(m->requires[m->n_requires++], NAME_MAX_LEN, name);
+            } else {
+                mod_msg(m, 1, "mod.ini: requires names more than %d mods: \"%s\" and the rest are not used", MAX_REQUIRES, name);
+            }
+        }
+        if (end == NULL) {
+            break;
+        }
+        p = end + 1;
+    }
+}
+
+/* mod.ini: "key = value" lines (name, author, version, description, requires), '#' or ';' comments, [sections] ignored. */
 static void parse_ini(PortMod* m, const char* path)
 {
     size_t size = 0;
@@ -337,6 +394,8 @@ static void parse_ini(PortMod* m, const char* path)
             copy_str(m->version, sizeof(m->version), eq + 1);
         } else if (ieq(key, "description")) {
             copy_str(m->description, sizeof(m->description), eq + 1);
+        } else if (ieq(key, "requires")) {
+            add_requires(m, eq + 1);
         }
     }
     free(text);
@@ -777,10 +836,12 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
         {
             char why[640];
 
+            port_arena_borrow_reset();
             if (!check_arena_values(key, full, size, why, sizeof(why))) {
                 mod_msg(m, 2, "files/%s: %s", rel, why);
                 return;
             }
+            e.arena_borrow = port_arena_borrow_take(); /* the arenas of required mods it names */
         }
         copy_str(e.key, sizeof(e.key), key);
     }
@@ -859,21 +920,16 @@ static void data_msg(void* user, int level, const char* text)
     mod_msg((PortMod*)user, level, "%s", text);
 }
 
-static void scan_mod(PortMod* m)
+/* `req`: the arenas the mod takes from the mods it requires (port_arena_check.h, `borrowed` marks), or NULL. */
+static void scan_mod(PortMod* m, const PortArenaView* req)
 {
     WalkCtx c;
     char files[640];
-    char ini[640];
     char mod_canon[640];
     char files_canon[640];
     SDL_PathInfo info;
 
-    snprintf(ini, sizeof(ini), "%s/mod.ini", m->path);
-    parse_ini(m, ini);
-    if (m->title[0] == '\0') {
-        copy_str(m->title, sizeof(m->title), m->name);
-    }
-    m->data = port_moddata_scan(m->path, data_msg, m);
+    m->data = port_moddata_scan(m->path, req, data_msg, m);
     if (m->data != NULL) {
         port_moddata_counts(m->data, &m->data_fields, &m->data_text);
     }
@@ -902,12 +958,14 @@ static void scan_mod(PortMod* m)
         /* the mod's terrain files and scripts are judged by its own view of the arena table: the disc's with the arenas the mod's
          * data/ folder repairs or adds (port_arena_check.h) */
         PortArenaView disc;
-        const PortArenaView* v = port_moddata_arena_view(m->data);
+        const PortArenaView* v = port_moddata_judge_view(m->data);
 
         if (v == NULL) {
             port_arena_view_disc(&disc);
+            port_arena_view_borrow(&disc, NULL, req);
             v = &disc;
         }
+        memcpy(m->borrowed, v->borrowed, sizeof(m->borrowed));
         port_arena_view_begin(v);
         walk_dir(&c, files, 0);
         port_arena_view_end();
@@ -915,6 +973,126 @@ static void scan_mod(PortMod* m)
     if (m->n_entries > 1) {
         qsort(m->entries, (size_t)m->n_entries, sizeof(ModEntry), entry_cmp);
     }
+}
+
+/* The scan position of the mod a requires line names: the folder name (any case), else the mod.ini name of exactly one mod; -1. */
+static int find_required(const PortModScan* s, const char* name)
+{
+    int i, found = -1, n = 0;
+
+    for (i = 0; i < s->n_mods; i++) {
+        if (ieq(s->mods[i].name, name)) {
+            return i;
+        }
+    }
+    for (i = 0; i < s->n_mods; i++) {
+        if (ieq(s->mods[i].title, name)) {
+            found = i;
+            n++;
+        }
+    }
+    return n == 1 ? found : -1;
+}
+
+/* A usable arena (19 and up) in a mod's own view: one a mod that requires it may name. */
+static int view_provides(const PortArenaView* v, int a)
+{
+    char why[300];
+
+    return a >= PORT_ARENA_NEW_FIRST && v->exists[a] && port_arena_masks_ok(v->like[a], v->masks[a], why, sizeof(why));
+}
+
+/*
+ * The requires lines of a scan (port/docs/new-arenas.md, "Arenas of required mods"): before any mod's files are checked, every mod's own
+ * arena entries are read; each mod is then scanned with the arenas its required mods define (the first on its line that defines an
+ * arena gives it), and a refusal of an arena it cannot name gets a hint: the required mod that is not installed, or the mod that
+ * defines the arena when the requires line does not name it.
+ */
+static void scan_all(PortModScan* s)
+{
+    PortArenaView* own = (PortArenaView*)xrealloc(NULL, (size_t)s->n_mods * sizeof(PortArenaView));
+    uint8_t touch[PORT_ARENA_IDS];
+    int i, k, a;
+
+    for (i = 0; i < s->n_mods; i++) {
+        PortMod* m = &s->mods[i];
+        char ini[640];
+
+        snprintf(ini, sizeof(ini), "%s/mod.ini", m->path);
+        parse_ini(m, ini);
+        if (m->title[0] == '\0') {
+            copy_str(m->title, sizeof(m->title), m->name);
+        }
+    }
+    for (i = 0; i < s->n_mods; i++) {
+        port_moddata_arena_prepass(s->mods[i].path, &own[i], touch);
+    }
+    for (i = 0; i < s->n_mods; i++) {
+        PortMod* m = &s->mods[i];
+        PortArenaView req;
+        char missing[400];
+        size_t mn = 0;
+
+        port_arena_view_disc(&req);
+        missing[0] = '\0';
+        for (k = 0; k < m->n_requires; k++) {
+            int r = find_required(s, m->requires[k]);
+
+            m->req_scan[k] = r;
+            if (r == i) {
+                mod_msg(m, 1, "mod.ini: requires names the mod itself (\"%s\"); not used", m->requires[k]);
+                m->req_scan[k] = -1;
+                continue;
+            }
+            if (r < 0) {
+                mod_msg(m, 1, "requires \"%s\", which is not installed: the mod's entries that name its arenas are refused", m->requires[k]);
+                if (mn < sizeof(missing)) {
+                    mn += (size_t)snprintf(missing + mn, sizeof(missing) - mn, "%s\"%s\"", mn > 0 ? ", " : "", m->requires[k]);
+                }
+                continue;
+            }
+            if (r >= 0 && !ieq(s->mods[r].name, m->requires[k])) {
+                copy_str(m->requires[k], NAME_MAX_LEN, s->mods[r].name); /* named by its mod.ini name: keep the folder name */
+            }
+            for (a = PORT_ARENA_NEW_FIRST; a < PORT_ARENA_IDS; a++) {
+                if (!req.borrowed[a] && view_provides(&own[r], a)) {
+                    req.exists[a] = 1;
+                    req.like[a] = own[r].like[a];
+                    memcpy(req.masks[a], own[r].masks[a], sizeof(req.masks[a]));
+                    req.borrowed[a] = (uint8_t)(k + 1);
+                }
+            }
+        }
+        port_arena_hints_clear();
+        for (a = PORT_ARENA_NEW_FIRST; a < PORT_ARENA_IDS; a++) {
+            char hint[240];
+            size_t hn = 0;
+            int j, others = 0;
+
+            hint[0] = '\0';
+            if (missing[0] != '\0') {
+                hn += (size_t)snprintf(hint, sizeof(hint), "the mod requires %s, which is not installed", missing);
+            }
+            for (j = 0; j < s->n_mods && others == 0; j++) {
+                int named = 0;
+
+                for (k = 0; k < m->n_requires; k++) {
+                    named |= m->req_scan[k] == j;
+                }
+                if (j != i && !named && view_provides(&own[j], a)) {
+                    others = 1;
+                    if (hn < sizeof(hint)) {
+                        snprintf(hint + hn, sizeof(hint) - hn, "%s\"%s\" defines arena %d: add `requires = %s` to this mod's mod.ini to use it", hn > 0 ? "; " : "",
+                                 s->mods[j].name, a, s->mods[j].name);
+                    }
+                }
+            }
+            port_arena_hint_set(a, hint);
+        }
+        scan_mod(m, &req);
+        port_arena_hints_clear();
+    }
+    free(own);
 }
 
 static int mod_name_cmp(const void* a, const void* b)
@@ -1001,9 +1179,7 @@ PortModScan* port_mods_scan(const char* dir)
         }
         s->n_mods = l->n;
         qsort(s->mods, (size_t)s->n_mods, sizeof(PortMod), mod_name_cmp);
-        for (i = 0; i < s->n_mods; i++) {
-            scan_mod(&s->mods[i]);
-        }
+        scan_all(s);
     }
     free(l);
     return s;
@@ -1083,6 +1259,135 @@ static void add_conflict(PortModIndex* idx, const char* fmt, ...)
     va_end(ap);
     GROW(idx->conflicts, idx->n_conflicts, idx->cap_conflicts);
     idx->conflicts[idx->n_conflicts++] = xstrdup(text);
+}
+
+static void add_note(PortModIndex* idx, int pos, int level, const char* fmt, ...)
+{
+    IdxNote* n;
+    va_list ap;
+
+    GROW(idx->notes, idx->n_notes, idx->cap_notes);
+    n = &idx->notes[idx->n_notes++];
+    n->pos = pos;
+    n->level = level;
+    va_start(ap, fmt);
+    vsnprintf(n->text, sizeof(n->text), fmt, ap);
+    va_end(ap);
+    if (level >= 1) {
+        printf("[mods] %s: %s: %s\n", idx->mod_name[pos], level == 2 ? "refused" : "warning", n->text);
+    }
+}
+
+/* "20" or "20, 21": the arenas of a mask. */
+static void arena_list(uint64_t arenas, char* out, size_t size)
+{
+    size_t n = 0;
+    int a;
+
+    out[0] = '\0';
+    for (a = 0; a < PORT_ARENA_IDS && n < size; a++) {
+        if (arenas & ((uint64_t)1 << a)) {
+            n += (size_t)snprintf(out + n, size - n, "%s%d", n > 0 ? ", " : "", a);
+        }
+    }
+}
+
+/*
+ * The load order with every mod after the mods it requires (port/docs/mods.md, "Requires"): a depth-first walk over `order` (the
+ * settings' order, then alphabetical) that places a mod's required mods before it, in the order of its requires line. A cycle is broken
+ * where the walk meets it: the requirement that leads back to a mod already being placed is not used for the order (one line among the
+ * conflicts). Disabled mods are ordered too (their place is kept).
+ */
+typedef struct OrderWalk {
+    const PortModScan* scan;
+    PortModIndex* idx;
+    const int* order;  /* scan positions in the order before this step */
+    int* out;
+    int n_out;
+    unsigned char* state; /* per scan position: 0 not placed, 1 being placed, 2 placed */
+    int* stack;
+    int depth;
+} OrderWalk;
+
+static void order_visit(OrderWalk* w, int j)
+{
+    const PortMod* m = &w->scan->mods[j];
+    int k;
+
+    if (w->state[j] == 2) {
+        return;
+    }
+    w->state[j] = 1;
+    w->stack[w->depth++] = j;
+    for (k = 0; k < m->n_requires; k++) {
+        int r = m->req_scan[k];
+
+        if (r < 0) {
+            continue;
+        }
+        if (w->state[r] == 1) {
+            char path[600];
+            size_t n = 0;
+            int d;
+
+            for (d = 0; d < w->depth && w->stack[d] != r; d++) {
+            }
+            for (; d < w->depth && n < sizeof(path); d++) {
+                n += (size_t)snprintf(path + n, sizeof(path) - n, "\"%s\" -> ", w->scan->mods[w->stack[d]].name);
+            }
+            if (n < sizeof(path)) {
+                snprintf(path + n, sizeof(path) - n, "\"%s\"", w->scan->mods[r].name);
+            }
+            add_conflict(w->idx, "requires: a cycle (%s): \"%s\" loads before \"%s\", which it requires (the cycle is broken there, by the load order)",
+                         path, m->name, w->scan->mods[r].name);
+            continue;
+        }
+        order_visit(w, r);
+    }
+    w->depth--;
+    w->state[j] = 2;
+    w->out[w->n_out++] = j;
+}
+
+static void order_by_requires(const PortModScan* scan, PortModIndex* idx)
+{
+    OrderWalk w;
+    int i, n = idx->n_mods;
+
+    if (n == 0) {
+        return;
+    }
+    memset(&w, 0, sizeof(w));
+    w.scan = scan;
+    w.idx = idx;
+    w.order = idx->mod_scan;
+    w.out = (int*)xrealloc(NULL, (size_t)n * sizeof(int));
+    w.state = (unsigned char*)xrealloc(NULL, (size_t)n);
+    w.stack = (int*)xrealloc(NULL, (size_t)n * sizeof(int));
+    memset(w.state, 0, (size_t)n);
+    for (i = 0; i < n; i++) {
+        order_visit(&w, idx->mod_scan[i]);
+    }
+    memcpy(idx->mod_scan, w.out, (size_t)n * sizeof(int));
+    free(w.out);
+    free(w.state);
+    free(w.stack);
+}
+
+typedef struct DropCtx {
+    PortModIndex* idx;
+    int pos;
+    const char* req;
+} DropCtx;
+
+static void note_dropped_edit(void* user, const char* where, uint64_t arenas)
+{
+    DropCtx* c = (DropCtx*)user;
+    char list[200];
+
+    arena_list(arenas, list, sizeof(list));
+    add_note(c->idx, c->pos, 2, "%s: names arena %s, which \"%s\" defines: not loaded (the mod requires \"%s\", which is disabled)", where, list, c->req,
+             c->req);
 }
 
 static void data_conflict(void* user, const char* line)
@@ -1376,6 +1681,7 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     NameList* ord = (NameList*)xrealloc(NULL, sizeof(*ord));
     NameList* dis = (NameList*)xrealloc(NULL, sizeof(*dis));
     unsigned char taken[MAX_MODS] = { 0 };
+    uint64_t* drop;
     int pos = 0;
     int i, j, k;
 
@@ -1406,6 +1712,7 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
             idx->mod_scan[pos++] = j;
         }
     }
+    order_by_requires(scan, idx); /* every mod after the mods it requires */
     for (i = 0; i < idx->n_mods; i++) {
         const PortMod* m = &scan->mods[idx->mod_scan[i]];
 
@@ -1415,6 +1722,60 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     }
     free(ord);
     free(dis);
+    /* a required mod that is disabled: the entries that name its arenas are left out (each with a line on the mod) */
+    drop = (uint64_t*)xrealloc(NULL, (size_t)(idx->n_mods + 1) * sizeof(uint64_t));
+    memset(drop, 0, (size_t)(idx->n_mods + 1) * sizeof(uint64_t));
+    for (i = 0; i < idx->n_mods; i++) {
+        const PortMod* m = &scan->mods[idx->mod_scan[i]];
+        int r, a, p;
+
+        if (!idx->mod_enabled[i]) {
+            continue;
+        }
+        for (k = 0; k < m->n_requires; k++) {
+            uint64_t arenas = 0;
+            int n_drop = 0;
+            DropCtx dc;
+
+            if ((r = m->req_scan[k]) < 0) {
+                continue; /* not installed: the scan refused what names its arenas */
+            }
+            for (p = 0; p < idx->n_mods && idx->mod_scan[p] != r; p++) {
+            }
+            if (p < idx->n_mods && idx->mod_enabled[p]) {
+                if (p > i) {
+                    add_note(idx, i, 0, "loads before \"%s\", which it requires: a cycle of requires lines (see the conflicts)", m->requires[k]);
+                }
+                continue;
+            }
+            for (a = PORT_ARENA_NEW_FIRST; a < PORT_ARENA_IDS; a++) {
+                if (m->borrowed[a] == k + 1) {
+                    arenas |= (uint64_t)1 << a;
+                }
+            }
+            for (j = 0; j < m->n_entries; j++) {
+                n_drop += (m->entries[j].arena_borrow & arenas) != 0;
+            }
+            dc.idx = idx;
+            dc.pos = i;
+            dc.req = m->requires[k];
+            n_drop += port_moddata_borrowing(m->data, arenas, NULL, NULL);
+            add_note(idx, i, 1, "requires \"%s\", which is disabled: %d entr%s that name its arenas %s not loaded", m->requires[k], n_drop,
+                     n_drop == 1 ? "y" : "ies", n_drop == 1 ? "is" : "are");
+            for (j = 0; j < m->n_entries; j++) {
+                if (m->entries[j].arena_borrow & arenas) {
+                    char list[200];
+
+                    arena_list(m->entries[j].arena_borrow & arenas, list, sizeof(list));
+                    add_note(idx, i, 2, "files/%s: names arena %s, which \"%s\" defines: not loaded (the mod requires \"%s\", which is disabled)",
+                             m->entries[j].rel, list, m->requires[k], m->requires[k]);
+                }
+            }
+            port_moddata_borrowing(m->data, arenas, note_dropped_edit, &dc);
+            idx->refused += n_drop;
+            drop[i] |= arenas;
+        }
+    }
 
     for (i = 0; i < idx->n_mods; i++) {
         const PortMod* m = &scan->mods[idx->mod_scan[i]];
@@ -1425,6 +1786,9 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
         for (j = 0; j < m->n_entries; j++) {
             const ModEntry* e = &m->entries[j];
 
+            if ((e->arena_borrow & drop[i]) != 0) {
+                continue; /* it names an arena of a required mod that is disabled */
+            }
             if (e->layout == NULL) {
                 /* a whole file: replaces what an earlier mod gave, and the records an earlier mod put into it */
                 IdxWhole* w = NULL;
@@ -1515,9 +1879,10 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
         const PortMod* m = &scan->mods[idx->mod_scan[i]];
 
         if (idx->mod_enabled[i] && m->data != NULL) {
-            port_dataset_add_mod(idx->data, m->data, idx->mod_name[i], i, data_conflict, idx);
+            port_dataset_add_mod_ex(idx->data, m->data, idx->mod_name[i], i, drop[i], data_conflict, idx);
         }
     }
+    free(drop);
     for (i = 0; i < idx->n_mods; i++) {
         idx->win[i] += port_dataset_wins(idx->data, i);
     }
@@ -1628,6 +1993,7 @@ void port_mods_index_free(PortModIndex* idx)
         free(idx->conflicts[i]);
     }
     free(idx->conflicts);
+    free(idx->notes);
     port_dataset_free(idx->data);
     free(idx->whole);
     free(idx->arch);
@@ -1659,6 +2025,44 @@ void port_mods_index_info(const PortModIndex* idx, PortModIndexInfo* out)
     out->records = records;
     out->conflicts = idx->n_conflicts;
     out->refused = idx->refused;
+}
+
+int port_mods_index_position(const PortModIndex* idx, const char* name)
+{
+    int i;
+
+    for (i = 0; idx != NULL && i < idx->n_mods; i++) {
+        if (ieq(idx->mod_name[i], name)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int port_mods_index_note_count(const PortModIndex* idx, int position)
+{
+    int i, n = 0;
+
+    for (i = 0; idx != NULL && i < idx->n_notes; i++) {
+        n += idx->notes[i].pos == position;
+    }
+    return n;
+}
+
+int port_mods_index_note(const PortModIndex* idx, int position, int note, int* level, char* out, size_t size)
+{
+    int i;
+
+    for (i = 0; idx != NULL && i < idx->n_notes; i++) {
+        if (idx->notes[i].pos == position && note-- == 0) {
+            if (level != NULL) {
+                *level = idx->notes[i].level;
+            }
+            snprintf(out, size, "%s", idx->notes[i].text);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int port_mods_index_conflict(const PortModIndex* idx, int i, char* out, size_t size)
@@ -2183,6 +2587,15 @@ static void fill_ui(const PortMod* m, PortModUi* out)
     out->refused = m->refused;
     out->warnings = m->warned;
     out->messages = m->n_msgs;
+    {
+        size_t n = 0;
+        int k;
+
+        for (k = 0; k < m->n_requires && n < sizeof(out->requires_line); k++) {
+            n += (size_t)snprintf(out->requires_line + n, sizeof(out->requires_line) - n, "%s%s%s", n > 0 ? ", " : "", m->requires[k],
+                                  m->req_scan[k] < 0 ? " (not installed)" : "");
+        }
+    }
 }
 
 int port_mods_scan_count(const PortModScan* scan)
@@ -2226,6 +2639,17 @@ int port_mods_ui_get(int position, PortModUi* out)
     fill_ui(&g_scan->mods[g_ui->mod_scan[position]], out);
     out->enabled = g_ui->mod_enabled[position];
     out->winning = g_ui->win[position];
+    {
+        /* the resolve's lines on the mod (a required mod that is disabled) follow its scan messages */
+        int i, level;
+        char text[8];
+
+        for (i = 0; port_mods_index_note(g_ui, position, i, &level, text, sizeof(text)); i++) {
+            out->messages++;
+            out->refused += level == 2;
+            out->warnings += level == 1;
+        }
+    }
     return 1;
 }
 
@@ -2235,7 +2659,10 @@ int port_mods_ui_message(int position, int message, int* level, char* out, size_
     if (position < 0 || position >= g_ui->n_mods) {
         return 0;
     }
-    return port_mods_scan_message(g_scan, g_ui->mod_scan[position], message, level, out, size);
+    if (port_mods_scan_message(g_scan, g_ui->mod_scan[position], message, level, out, size)) {
+        return 1;
+    }
+    return port_mods_index_note(g_ui, position, message - g_scan->mods[g_ui->mod_scan[position]].n_msgs, level, out, size);
 }
 
 static void join_names(char (*names)[NAME_MAX_LEN], const unsigned char* include, int n, char* out, size_t size)

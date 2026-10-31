@@ -53,6 +53,9 @@ void draw_mod_details(int position)
         ImGui::PopTextWrapPos();
     }
     ImGui::TextDisabled("Folder: %s", m.path);
+    if (m.requires_line[0] != '\0') {
+        ImGui::TextDisabled("Requires: %s", m.requires_line);
+    }
     ImGui::TextDisabled("%d whole-file override(s), %d record override(s), %d table edit(s) and %d text edit(s) found; %d of its changes win over other mods.",
                         m.whole_files, m.records, m.data_edits, m.text_edits, m.winning);
     if (m.messages > 0) {

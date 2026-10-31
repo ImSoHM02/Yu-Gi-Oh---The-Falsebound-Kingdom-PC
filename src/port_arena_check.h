@@ -56,11 +56,29 @@ typedef struct PortArenaView {
     uint8_t exists[PORT_ARENA_IDS];
     uint8_t like[PORT_ARENA_IDS]; /* the retail arena whose camera start column applies (port_arena_like) */
     uint16_t masks[PORT_ARENA_IDS][PORT_ARENA_MASKS];
+    /* 0, or k: the arena's entry comes from the k-th mod of the scanned mod's `requires` line (port/docs/new-arenas.md, "Arenas of
+     * required mods"); a check that passes such an arena is recorded (port_arena_borrow_take) */
+    uint8_t borrowed[PORT_ARENA_IDS];
 } PortArenaView;
 
 void port_arena_view_disc(PortArenaView* v);        /* the disc's own table (0 masks when it was not read) */
 void port_arena_view_begin(const PortArenaView* v); /* judge by `v` until port_arena_view_end (a copy is kept) */
 void port_arena_view_end(void);
+
+/* Adds the arenas a mod takes from the mods it requires to its view `v`: every arena of `req` with a `borrowed` mark, unless the mod
+ * itself has an entry for that arena (touch[a], may be NULL). */
+void port_arena_view_borrow(PortArenaView* v, const uint8_t* touch, const PortArenaView* req);
+
+/* The borrowed arenas (bit a: arena a) that checks passed since the last call (or port_arena_borrow_reset), judged by a view with
+ * `borrowed` marks: what the entry just checked needs from the mods it requires. */
+void port_arena_borrow_reset(void);
+uint64_t port_arena_borrow_take(void);
+
+/* A line added to the reason when an arena from 19 up is refused (the scanned mod's requires line, another mod that defines the arena);
+ * the last hint a refusal used, or "" (cleared by port_arena_borrow_reset). */
+void port_arena_hint_set(int arena, const char* text);
+void port_arena_hints_clear(void);
+const char* port_arena_last_hint(void);
 
 /* An arena a battle can be fought in, judged by the view above (or the live table): an arena that exists (0..19, or a new arena that
  * is defined) and masks that let the camera's cursor search end. */
