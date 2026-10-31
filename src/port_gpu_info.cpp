@@ -1,6 +1,6 @@
 /*
- * One log line at start with the graphics backend, SDL's video driver and the HLSL compiler Dawn really uses (port/docs/link-bringup.md, "Making a
- * release", "The shader compiler DLLs"). Aurora asks for Dawn's `use_dxc` toggle on Windows. On D3D12 the toggle stays on and Dawn
+ * One log line at start with the graphics backend, SDL's video driver and the HLSL compiler Dawn really uses
+ * (port/docs/link-bringup.md, "Making a release", "The shader compiler DLLs"). Aurora asks for Dawn's `use_dxc` toggle on Windows. On D3D12 the toggle stays on and Dawn
  * compiles HLSL with DXC (dxcompiler.dll and dxil.dll next to the program); if dxil.dll is missing, Dawn does not fall back to FXC:
  * the D3D12 device is refused ("DynamicLib.Open: dxil.dll") and Aurora goes on to Vulkan. D3D11 always compiles with FXC
  * (d3dcompiler_47.dll, part of Windows); Vulkan takes SPIR-V and needs no HLSL compiler. dawn::native::GetTogglesUsed lists the
