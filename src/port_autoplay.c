@@ -131,7 +131,9 @@ static unsigned game_data_crc(void)
     unsigned i;
     int k;
 
-    for (i = 0; i < GAMEDATA_SAVE_SIZE; i++) {
+    /* the saved payload up to the key table of new monsters: the save writes the keys into the file only, so the live table is zero until a
+     * load copies the file's keys back (a CRC over it would differ after any load with new monsters installed) */
+    for (i = 0; i < (unsigned)GAME_OFFSETOF(GameData, player.mon_key); i++) {
         crc ^= p[i];
         for (k = 0; k < 8; k++) {
             crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
