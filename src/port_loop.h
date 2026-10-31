@@ -106,6 +106,10 @@ int port_selftest_nmpolish(void);
 int port_selftest_stages(void);
 /* Arena values that hang or crash a battle: the rule, the disc's grids and scripts, the mod loader's refusals (port_selftest_arena.c). */
 int port_selftest_arena(void);
+/* New battle arenas: [new_arena.<id>] entries, the mod's own view of the arena table, arena 19 through the mod loader and the scene loader (port_selftest_newarena.c). */
+int port_selftest_newarena(void);
+/* The arena of a battle point on a cell that has none (a wall) and battle_enter's guard (port_selftest_engage.c). */
+int port_selftest_engage(void);
 /* Effect skins and the basic-attack module choice (mods stage 3b): pictures, the format, install, keying, remap and tint (port_selftest_fxskin.c). */
 int port_selftest_fxskin(void);
 /* Valid synthetic records for the mod tests: a 96-byte TPL texture (one 8x8 I4 image) and a 360-byte HSD model archive (a joint tree with no

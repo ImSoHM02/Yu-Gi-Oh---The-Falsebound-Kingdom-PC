@@ -3,6 +3,10 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-31: a battle across a wall two cells thick crashed (arena 0x63) - FIXED (2026-10-31, lane WALLFIGHT)
+
+Found by lane NEWMAPTEST on a toolkit stage whose compound wall is two cells thick: an enemy team pressed against the inside of the wall, a player team came at it from outside, both stopped at the two faces and still touched (the touch test uses the teams' radii, not the wall). Both teams were moving, so the battle point is their midpoint (`map_unit_check_contact`), here a wall cell: the map handed arena 0x63 to the battle and `battle_build_arena` read through `arena_def_get`'s NULL (access violation at frame 6020). The original does the same: the retail corridor maps 016 and 017 have wall cells with open ground on both sides at every corner (handbook 7.1; not seen in play). Since lane WALLFIGHT a midpoint on a cell no battle can use takes the nearest usable cell on the line between the teams, and `battle_enter` fights an arena with no `ArenaDef` in arena 0 with a log line ([new-maps.md](new-maps.md), "Walls and the battle's arena"). The repro now fights in arena 16 (the field outside the wall) and the battle ends; with a one-cell wall nothing changes.
+
 ## 2026-10-31: one malformed file made the whole memory card "damaged" - FIXED (2026-10-31, lane GCIQUAR)
 
 A GCI file Aurora cannot take (a cut-off or padded save, another game's broken file, an empty file, another file under the save's name)
@@ -21,7 +25,9 @@ menu boot patch, `debug_var[0]` held at 19 and A pressed: the game stops at the 
 (handbook 1.5.1, "Arena 19 hangs the game"). Not fixed on purpose (the game's own behaviour in a developer menu). Mods can reach the
 same loop, or a crash, through an arena's cursor masks, a terrain cell id of 19 or more, a script's arena byte or a debug duel's arena;
 since lane ARENACHECK (2026-10-31) the mod loader refuses each of those where it differs from the disc's value, and the toolkit checks
-them before it writes a mod ([mods.md](mods.md), "Arena values the mod loader refuses").
+them before it writes a mod ([mods.md](mods.md), "Arena values the mod loader refuses"). Since lane NEWARENA (2026-10-31) a mod can
+take arena 19 over (`[new_arena.19]`: scenery, lights, fog and a camera); with such a mod installed the debug menu's PREVIEW and BATTLE
+of arena 19 work, and the mod may name arena 19 in its own files ([new-arenas.md](new-arenas.md)). Without one the hang stays.
 
 ## 2026-10-30: draws missing while new pipelines compile (cold shader cache): black ground in effect gallery shots - FIXED for players (2026-10-30, starter pipeline cache); D3D11 unpaced runs still lose some
 

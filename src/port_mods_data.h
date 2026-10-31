@@ -116,6 +116,19 @@ int port_dataset_plan_stages(PortDataSet* s, PortDataNoteFn msg, void* user);
 int port_dataset_stage_count(const PortDataSet* s);
 const struct PortNewStagePlan* port_dataset_stage(const PortDataSet* s, int i);
 
+/* New arenas (port_arenas.h): the same for the set's `[new_arena.<id>]` entries; the pieces are served as records of
+ * Model/BATTLEnn.MRG. */
+struct PortNewArenaPlan;
+int port_dataset_plan_arenas(PortDataSet* s, PortDataNoteFn msg, void* user);
+int port_dataset_arena_count(const PortDataSet* s);
+const struct PortNewArenaPlan* port_dataset_arena(const PortDataSet* s, int i);
+
+/* The mod's own view of the arena table (port_arena_check.h), what its files are judged by when the mod is scanned; NULL for no data. */
+struct PortArenaView;
+const struct PortArenaView* port_moddata_arena_view(const PortModData* d);
+/* The arenas the set's mods make usable over the disc's (each mod's own view), for the resolve's checks; NULL when no mod has data. */
+const struct PortArenaView* port_dataset_arena_view(const PortDataSet* s);
+
 #ifdef __cplusplus
 }
 #endif

@@ -24,6 +24,7 @@
 #include "port_monsters.h"
 #include "port_stages.h"
 #include "port_arena_check.h"
+#include "port_arenas.h"
 #include "port_fx_skin.h"
 #include "port_text.h"
 #include "port_toml.h"
@@ -35,6 +36,10 @@
 struct PortModData {
     PortDataEditList edits;
     int field_edits, text_edits;
+    /* the mod's own view of the arena table (port_arena_check.h): what its terrain, scripts and duels are judged by; arena_own[a]: the
+     * mod gives arena a (19 or a new arena) its camera (a donor or cursor masks), so the set may fall back to its masks */
+    PortArenaView arena_view;
+    uint8_t arena_own[PORT_ARENA_IDS];
 };
 
 static void* xalloc(size_t n)
@@ -269,7 +274,8 @@ static int check_stage_piece(const char* mod_canon, const char* mod_dir, PortDat
         e->ivalue = size;
         return 1;
     }
-    return check_record_file(mod_canon, mod_dir, e, 1, PORT_STAGE_SCENE_ROOM, "Model/LOCALnn.MRG scenery", msg, user);
+    return check_record_file(mod_canon, mod_dir, e, 1, PORT_STAGE_SCENE_ROOM, e->kind == PORT_EDIT_NEWARENA ? "Model/BATTLEnn.MRG scenery" : "Model/LOCALnn.MRG scenery",
+                             msg, user);
 }
 
 /*
@@ -410,49 +416,144 @@ static int arena_mask_edit(const PortDataEdit* e, int arena, int* which)
     return e->kind == PORT_EDIT_FIELD && e->mon_key[0] == '\0' && e->stage_id == 0 && port_arena_mask_target(e->target, which) == arena;
 }
 
+/* A new arena's donor edit (`[new_arena.<a>] donor = n`): the arena starts as a copy of retail arena n, its camera included. */
+static int arena_donor_edit(const PortDataEdit* e, int arena)
+{
+    return e->kind == PORT_EDIT_NEWARENA && e->arena_id == arena && e->arena_attr == PORT_NEWARENA_ATTR_DONOR;
+}
+
+/* A new arena's `like = n`: the retail arena whose camera start column (and other arena tests) it takes. */
+static int arena_like_edit(const PortDataEdit* e, int arena)
+{
+    return e->kind == PORT_EDIT_NEWARENA && e->arena_id == arena && e->arena_attr == PORT_NEWARENA_ATTR_LIKE;
+}
+
 /*
- * The camera cursor masks of the arenas this mod changes (port_arena_check.h), taken over the disc's in the mod's order: an arena whose
- * masks would then hang every battle in it, and are not the disc's own, loses all of the mod's mask edits (it keeps the disc's masks).
+ * The mod's own view of the arena table (port_arena_check.h): the camera cursor masks of the arenas this mod changes, taken in the mod's
+ * order over the masks the arena starts with (the disc's; for arena 19 or a new arena with a donor, the donor's; for a new arena without
+ * one, none). An arena whose masks would then hang every battle in it, and are not the ones it starts with, loses all of the mod's mask
+ * edits (with `refuse`, the edits are dropped and the refusal goes to msg). A new arena exists in the view when the mod has an entry
+ * for it. own[a] says the mod gives arena 19 or a new arena its camera (a donor or masks).
  */
-static void check_arena_masks(PortModData* d, PortModDataMsgFn msg, void* user)
+static void arena_view_of(PortDataEditList* edits, PortArenaView* v, uint8_t* own, int refuse, PortModDataMsgFn msg, void* user)
 {
     int a, i, k, which;
 
-    for (a = 0; a < PORT_ARENA_COUNT; a++) {
-        uint16_t m[PORT_ARENA_MASKS], disc[PORT_ARENA_MASKS];
-        char why[400];
-        int first = -1;
+    port_arena_view_disc(v);
+    memset(own, 0, PORT_ARENA_IDS);
+    for (a = 0; a < PORT_ARENA_IDS; a++) {
+        uint16_t m[PORT_ARENA_MASKS], base[PORT_ARENA_MASKS];
+        char why[400], keeps[80];
+        int first = -1, donor = -1, like = -1, defines = 0;
 
-        if (!port_arena_disc_masks(a, disc)) {
-            return; /* no disc table: nothing to compare with */
+        for (i = 0; i < edits->n; i++) {
+            if (a >= PORT_ARENA_NEW_FIRST && edits->v[i].arena_id == a) {
+                defines = 1;
+            }
+            if (arena_donor_edit(&edits->v[i], a)) {
+                donor = (int)edits->v[i].ivalue;
+            }
+            if (arena_like_edit(&edits->v[i], a)) {
+                like = (int)edits->v[i].ivalue;
+            }
         }
-        memcpy(m, disc, sizeof(m));
-        for (i = 0; i < d->edits.n; i++) {
-            if (arena_mask_edit(&d->edits.v[i], a, &which)) {
-                m[which] = (uint16_t)d->edits.v[i].ivalue;
+        if (defines) {
+            v->like[a] = (uint8_t)(like >= 0 ? like : donor >= 0 ? donor : 19); /* as port_dataset_plan_arenas */
+        }
+        if (donor >= 0) {
+            if (!port_arena_disc_masks(donor, base)) {
+                return; /* no disc table: nothing to compare with */
+            }
+            snprintf(keeps, sizeof(keeps), "the masks of its donor, arena %d", donor);
+        } else if (a < PORT_ARENA_COUNT) {
+            if (!port_arena_disc_masks(a, base)) {
+                return;
+            }
+            snprintf(keeps, sizeof(keeps), "the disc's masks");
+        } else {
+            memset(base, 0, sizeof(base));
+            snprintf(keeps, sizeof(keeps), "no camera position, so nothing may name it");
+        }
+        memcpy(m, base, sizeof(m));
+        for (i = 0; i < edits->n; i++) {
+            if (arena_mask_edit(&edits->v[i], a, &which)) {
+                m[which] = (uint16_t)edits->v[i].ivalue;
                 if (first < 0) {
                     first = i;
                 }
             }
         }
-        if (first < 0 || memcmp(m, disc, sizeof(m)) == 0 || port_arena_masks_ok(a, m, why, sizeof(why))) {
+        if (a >= PORT_ARENA_COUNT) {
+            v->exists[a] = (uint8_t)defines;
+        }
+        if (a >= PORT_ARENA_NEW_FIRST && (donor >= 0 || first >= 0)) {
+            own[a] = 1;
+        }
+        if (first >= 0 && memcmp(m, base, sizeof(m)) != 0 && !port_arena_masks_ok(v->like[a], m, why, sizeof(why))) {
+            if (refuse) {
+                note(msg, user, 2,
+                     "data/%s line %d: %s.%d: refused cursor masks (cursor_mask = [0x%X, 0x%X, 0x%X], cursor_mask_b = 0x%X, cursor_mask_c = 0x%X): "
+                     "%s: every battle in arena %d would hang; the arena keeps %s",
+                     edits->v[first].file, edits->v[first].line, edits->v[first].arena_id != 0 ? "new_arena" : "arena", a, m[0], m[1], m[2], m[3],
+                     m[4], why, a, keeps);
+                for (i = k = 0; i < edits->n; i++) {
+                    if (arena_mask_edit(&edits->v[i], a, &which)) {
+                        free(edits->v[i].text);
+                        free(edits->v[i].codes);
+                        free(edits->v[i].blob);
+                        continue;
+                    }
+                    edits->v[k++] = edits->v[i];
+                }
+                edits->n = k;
+            }
+            memcpy(m, base, sizeof(m));
+            if (donor < 0 && a >= PORT_ARENA_NEW_FIRST) {
+                own[a] = 0;
+            }
+        }
+        memcpy(v->masks[a], m, sizeof(m));
+    }
+}
+
+static void check_arena_masks(PortModData* d, PortModDataMsgFn msg, void* user)
+{
+    arena_view_of(&d->edits, &d->arena_view, d->arena_own, 1, msg, user);
+}
+
+/*
+ * Before the mod's entries are checked: its own view of the arena table from its arena entries alone ([arena.N] and [new_arena.N] in
+ * any of its files), so that a duel's scene_arg or a new mission's script that names an arena the mod repairs or adds is judged by it,
+ * whatever the order of the files. Problems are reported by the real pass.
+ */
+static void arena_prepass(const char* dir, const char* dir_canon, const NameList* names, PortModData* d)
+{
+    PortDataEditList tmp;
+    int i, e;
+
+    memset(&tmp, 0, sizeof(tmp));
+    for (i = 0; i < names->n; i++) {
+        char full[900], canon[900], err[320];
+        SDL_PathInfo info;
+        PortToml doc;
+
+        snprintf(full, sizeof(full), "%s/%s", dir, names->names[i]);
+        if (!SDL_GetPathInfo(full, &info) || info.type != SDL_PATHTYPE_FILE || !port_fs_canonical(full, canon, sizeof(canon)) ||
+            !port_fs_within(dir_canon, canon) || !port_toml_load_file(full, MAX_FILE_BYTES, &doc, err, sizeof(err))) {
             continue;
         }
-        note(msg, user, 2,
-             "data/%s line %d: arena.%d: refused cursor masks (cursor_mask = [0x%X, 0x%X, 0x%X], cursor_mask_b = 0x%X, cursor_mask_c = 0x%X): %s: every "
-             "battle in arena %d would hang; the arena keeps the disc's masks",
-             d->edits.v[first].file, d->edits.v[first].line, a, m[0], m[1], m[2], m[3], m[4], why, a);
-        for (i = k = 0; i < d->edits.n; i++) {
-            if (arena_mask_edit(&d->edits.v[i], a, &which)) {
-                free(d->edits.v[i].text);
-                free(d->edits.v[i].codes);
-                free(d->edits.v[i].blob);
+        for (e = 0; e < doc.n_entries; e++) {
+            const PortTomlEntry* en = &doc.entries[e];
+
+            if (en->key[0] == '\0' || en->table == NULL || (strncmp(en->table, "arena", 5) != 0 && strncmp(en->table, "new_arena", 9) != 0)) {
                 continue;
             }
-            d->edits.v[k++] = d->edits.v[i];
+            port_data_resolve(en->table, en->key, &en->value, &tmp, err, sizeof(err));
         }
-        d->edits.n = k;
+        port_toml_free(&doc);
     }
+    arena_view_of(&tmp, &d->arena_view, d->arena_own, 0, NULL, NULL);
+    port_data_edits_free(&tmp);
 }
 
 PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* user)
@@ -483,6 +584,8 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
         note(msg, user, 0, "data: %d file(s) in the data folder are not .toml files and are ignored (for example %s)", names->skipped, names->skipped_first);
     }
     d = (PortModData*)xalloc(sizeof(*d));
+    arena_prepass(dir, dir_canon, names, d);
+    port_arena_view_begin(&d->arena_view); /* the mod's duels and new missions' scripts are judged by its own arenas */
     for (i = 0; i < names->n; i++) {
         char full[900], canon[900];
         PortToml doc;
@@ -537,7 +640,9 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
                 problems++;
                 continue;
             }
-            if (d->edits.n == first + 1 && d->edits.v[first].kind == PORT_EDIT_NEWSTAGE && d->edits.v[first].stage_attr == PORT_NEWSTAGE_ATTR_SCENERY &&
+            if (d->edits.n == first + 1 &&
+                ((d->edits.v[first].kind == PORT_EDIT_NEWSTAGE && d->edits.v[first].stage_attr == PORT_NEWSTAGE_ATTR_SCENERY) ||
+                 (d->edits.v[first].kind == PORT_EDIT_NEWARENA && d->edits.v[first].arena_attr == PORT_NEWARENA_ATTR_SCENERY)) &&
                 !check_stage_piece(mod_canon, mod_dir, &d->edits.v[first], msg, user)) {
                 free(d->edits.v[first].text);
                 d->edits.n = first;
@@ -568,6 +673,7 @@ PortModData* port_moddata_scan(const char* mod_dir, PortModDataMsgFn msg, void* 
     }
     free(names);
     check_arena_masks(d, msg, user);
+    port_arena_view_end();
     for (i = 0; i < d->edits.n; i++) {
         if (d->edits.v[i].kind == PORT_EDIT_TEXT) {
             d->text_edits++;
@@ -585,6 +691,11 @@ void port_moddata_free(PortModData* d)
     }
     port_data_edits_free(&d->edits);
     free(d);
+}
+
+const PortArenaView* port_moddata_arena_view(const PortModData* d)
+{
+    return d != NULL ? &d->arena_view : NULL;
 }
 
 void port_moddata_counts(const PortModData* d, int* field_edits, int* text_edits)
@@ -614,6 +725,17 @@ struct PortDataSet {
     int stages_planned; /* the new stages are planned (port_dataset_plan_stages) */
     int n_stages;
     PortNewStagePlan stages[PORT_STAGE_NEW_LAST - PORT_STAGE_NEW_FIRST + 1];
+    int arenas_planned; /* the new arenas are planned (port_dataset_plan_arenas) */
+    int n_arenas;
+    PortNewArenaPlan arenas[PORT_ARENA_NEW_LAST - PORT_ARENA_NEW_FIRST + 1];
+    /* per arena (19 and the new ones): the masks of the last mod that gives it its camera, which passed that mod's own check; the
+     * install falls back to them when the mods' mask edits together would hang a battle (port_arena_fix_installed) */
+    uint16_t arena_fallback[PORT_ARENA_IDS][PORT_ARENA_MASKS];
+    uint8_t arena_fallback_has[PORT_ARENA_IDS];
+    /* the arenas the set's mods make usable, over the disc's (each mod's own view): what the resolve's checks of a new stage's terrain
+     * are judged by before the set is installed */
+    PortArenaView view;
+    int view_init;
     /* the mods' own lines (port/docs/new-missions.md, "Text renumbering"): per load-order position the first message of the mod's block
      * of 0x4000..0x7FFF (-1 = none) and its length; text_next is the first message no block holds yet */
     int text_next;
@@ -634,6 +756,11 @@ PortDataSet* port_dataset_new(void)
         s->table[i] = -1;
     }
     return s;
+}
+
+const PortArenaView* port_dataset_arena_view(const PortDataSet* s)
+{
+    return s != NULL && s->view_init ? &s->view : NULL;
 }
 
 void port_dataset_free(PortDataSet* s)
@@ -823,6 +950,24 @@ void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_
         return;
     }
     own_text = place_text_block(s, d, mod_name, mod_pos, conflict, user);
+    if (!s->view_init) {
+        port_arena_view_disc(&s->view);
+        s->view_init = 1;
+    }
+    for (i = 0; i < PORT_ARENA_IDS; i++) {
+        char why[300];
+
+        if (d->arena_own[i]) {
+            memcpy(s->arena_fallback[i], d->arena_view.masks[i], sizeof(s->arena_fallback[i]));
+            s->arena_fallback_has[i] = 1;
+        }
+        if (d->arena_view.exists[i] && port_arena_masks_ok(d->arena_view.like[i], d->arena_view.masks[i], why, sizeof(why)) &&
+            !(s->view.exists[i] && port_arena_masks_ok(s->view.like[i], s->view.masks[i], why, sizeof(why)))) {
+            s->view.exists[i] = 1; /* an arena this mod makes usable */
+            s->view.like[i] = d->arena_view.like[i];
+            memcpy(s->view.masks[i], d->arena_view.masks[i], sizeof(s->view.masks[i]));
+        }
+    }
     for (i = 0; i < d->edits.n; i++) {
         const PortDataEdit* e = &d->edits.v[i];
         PortDataEdit moved;
@@ -1166,11 +1311,60 @@ static void print_line(void* user, const char* line)
     printf("[mods] %s\n", line);
 }
 
-/* ---- new stages: what the set defines ------------------------------------------------------------------------------- */
+/* ---- new stages and arenas: what the set defines -------------------------------------------------------------------- */
+
+/* A scenery piece entry of the set (a new stage's or arena's `scenery.<n>`) as a piece: a file of a mod or a reference to a disc piece. */
+static int fill_piece(PortStagePiece* pc, const PortDataEdit* e)
+{
+    char why[200];
+
+    memset(pc, 0, sizeof(*pc));
+    if (strncmp(e->text, "local:", 6) == 0 || strncmp(e->text, "battle:", 7) == 0) {
+        if (!port_stages_parse_ref(e->text, pc->disc_path, sizeof(pc->disc_path), &pc->disc_off, &pc->size, why, sizeof(why))) {
+            return 0; /* checked when the mod was scanned */
+        }
+        pc->kind = PORT_PIECE_DISC;
+    } else {
+        pc->kind = PORT_PIECE_FILE;
+        pc->host = e->text;
+        pc->size = (uint32_t)e->ivalue;
+    }
+    return 1;
+}
+
+/* The offset table of a scene archive made of `piece`: the pieces one after the other in placement order, each on a 32-byte boundary
+ * (as in the disc's archives); a piece past the scene buffer is left out with a line. */
+static void layout_pieces(PortStagePiece* piece, uint32_t* offsets, const char* table, const char* noun, int id, const char* mod_name,
+                          PortDataNoteFn msg, void* user)
+{
+    char line[400];
+    uint32_t cur = 0;
+    int i;
+
+    for (i = 0; i < PORT_STAGE_PIECES; i++) {
+        uint32_t room = (piece[i].size + 31u) & ~31u;
+
+        offsets[i] = cur;
+        if (piece[i].kind == PORT_PIECE_NONE) {
+            continue;
+        }
+        if (room < 0x20 || cur + room > PORT_STAGE_SCENE_ROOM) {
+            snprintf(line, sizeof(line),
+                     "%s.%d.scenery.%d (\"%s\"): the %s's scenery would not fit the game's scene buffer (0x%X bytes); this piece is left out",
+                     table, id, i, mod_name, noun, (unsigned)PORT_STAGE_SCENE_ROOM);
+            if (msg != NULL) {
+                msg(user, line);
+            }
+            memset(&piece[i], 0, sizeof(piece[i]));
+            continue;
+        }
+        cur += room;
+    }
+    offsets[PORT_STAGE_PIECES] = cur;
+}
 
 int port_dataset_plan_stages(PortDataSet* s, PortDataNoteFn msg, void* user)
 {
-    char line[400];
     int id, i;
 
     if (s == NULL) {
@@ -1183,7 +1377,6 @@ int port_dataset_plan_stages(PortDataSet* s, PortDataNoteFn msg, void* user)
     s->n_stages = 0;
     for (id = PORT_STAGE_NEW_FIRST; id <= PORT_STAGE_NEW_LAST; id++) {
         PortNewStagePlan* p = &s->stages[s->n_stages];
-        uint32_t cur = 0;
         int any = 0;
 
         memset(p, 0, sizeof(*p));
@@ -1208,51 +1401,83 @@ int port_dataset_plan_stages(PortDataSet* s, PortDataNoteFn msg, void* user)
                 p->mod_pos = d->mod_pos;
                 snprintf(p->mod_name, sizeof(p->mod_name), "%s", d->mod_name);
             } else if (d->e.stage_attr == PORT_NEWSTAGE_ATTR_SCENERY && d->e.stage_piece >= 0 && d->e.stage_piece < PORT_STAGE_PIECES) {
-                PortStagePiece* pc = &p->piece[d->e.stage_piece];
-                char why[200];
-
-                memset(pc, 0, sizeof(*pc));
-                if (strncmp(d->e.text, "local:", 6) == 0 || strncmp(d->e.text, "battle:", 7) == 0) {
-                    if (!port_stages_parse_ref(d->e.text, pc->disc_path, sizeof(pc->disc_path), &pc->disc_off, &pc->size, why, sizeof(why))) {
-                        continue; /* checked when the mod was scanned */
-                    }
-                    pc->kind = PORT_PIECE_DISC;
-                } else {
-                    pc->kind = PORT_PIECE_FILE;
-                    pc->host = d->e.text;
-                    pc->size = (uint32_t)d->e.ivalue;
+                if (fill_piece(&p->piece[d->e.stage_piece], &d->e)) {
+                    p->piece_mod[d->e.stage_piece] = d->mod_pos;
                 }
-                p->piece_mod[d->e.stage_piece] = d->mod_pos;
             }
         }
         if (!any) {
             continue;
         }
-        /* the offset table: the pieces one after the other in placement order, each on a 32-byte boundary (as in the disc's archives) */
-        for (i = 0; i < PORT_STAGE_PIECES; i++) {
-            uint32_t room = (p->piece[i].size + 31u) & ~31u;
-
-            p->offsets[i] = cur;
-            if (p->piece[i].kind == PORT_PIECE_NONE) {
-                continue;
-            }
-            if (room < 0x20 || cur + room > PORT_STAGE_SCENE_ROOM) {
-                snprintf(line, sizeof(line),
-                         "new_stage.%d.scenery.%d (\"%s\"): the stage's scenery would not fit the game's scene buffer (0x%X bytes); this piece is "
-                         "left out",
-                         id, i, p->mod_name, (unsigned)PORT_STAGE_SCENE_ROOM);
-                if (msg != NULL) {
-                    msg(user, line);
-                }
-                memset(&p->piece[i], 0, sizeof(p->piece[i]));
-                continue;
-            }
-            cur += room;
-        }
-        p->offsets[PORT_STAGE_PIECES] = cur;
+        layout_pieces(p->piece, p->offsets, "new_stage", "stage", id, p->mod_name, msg, user);
         s->n_stages++;
     }
     return s->n_stages;
+}
+
+int port_dataset_plan_arenas(PortDataSet* s, PortDataNoteFn msg, void* user)
+{
+    int id, i;
+
+    if (s == NULL) {
+        return 0;
+    }
+    if (s->arenas_planned) {
+        return s->n_arenas;
+    }
+    s->arenas_planned = 1;
+    s->n_arenas = 0;
+    for (id = PORT_ARENA_NEW_FIRST; id <= PORT_ARENA_NEW_LAST; id++) {
+        PortNewArenaPlan* p = &s->arenas[s->n_arenas];
+        int any = 0, like = -1;
+
+        memset(p, 0, sizeof(*p));
+        p->id = id;
+        p->donor = -1;
+        for (i = 0; i < s->n; i++) {
+            const SetEdit* d = &s->v[i];
+
+            if (d->e.arena_id != id) {
+                continue;
+            }
+            if (!any) {
+                p->mod_pos = d->mod_pos;
+                snprintf(p->mod_name, sizeof(p->mod_name), "%s", d->mod_name);
+            }
+            any = 1;
+            if (d->e.kind != PORT_EDIT_NEWARENA) {
+                continue;
+            }
+            if (d->e.arena_attr == PORT_NEWARENA_ATTR_DONOR) {
+                p->donor = (int)d->e.ivalue;
+                p->mod_pos = d->mod_pos;
+                snprintf(p->mod_name, sizeof(p->mod_name), "%s", d->mod_name);
+            } else if (d->e.arena_attr == PORT_NEWARENA_ATTR_LIKE) {
+                like = (int)d->e.ivalue;
+            } else if (d->e.arena_attr == PORT_NEWARENA_ATTR_SCENERY && d->e.arena_piece >= 0 && d->e.arena_piece < PORT_ARENA_PIECES) {
+                if (fill_piece(&p->piece[d->e.arena_piece], &d->e)) {
+                    p->piece_mod[d->e.arena_piece] = d->mod_pos;
+                }
+            }
+        }
+        if (!any) {
+            continue;
+        }
+        p->like = like >= 0 ? like : p->donor >= 0 ? p->donor : 19; /* `like`, else the donor, else no special case (19) */
+        layout_pieces(p->piece, p->offsets, "new_arena", "arena", id, p->mod_name, msg, user);
+        s->n_arenas++;
+    }
+    return s->n_arenas;
+}
+
+int port_dataset_arena_count(const PortDataSet* s)
+{
+    return s != NULL ? s->n_arenas : 0;
+}
+
+const PortNewArenaPlan* port_dataset_arena(const PortDataSet* s, int i)
+{
+    return s != NULL && i >= 0 && i < s->n_arenas ? &s->arenas[i] : NULL;
 }
 
 int port_dataset_stage_count(const PortDataSet* s)
@@ -1276,6 +1501,20 @@ static void define_new_stages(const PortDataSet* s)
     port_dataset_plan_stages((PortDataSet*)s, print_line, NULL); /* a no-op when the resolve already planned the set */
     for (i = 0; i < s->n_stages; i++) {
         port_stages_define(&s->stages[i]);
+    }
+}
+
+/* New arenas (port_arenas.h): defined before the members are written, as the new stages. */
+static void define_new_arenas(const PortDataSet* s)
+{
+    int i;
+
+    if (s == NULL) {
+        return;
+    }
+    port_dataset_plan_arenas((PortDataSet*)s, print_line, NULL); /* a no-op when the resolve already planned the set */
+    for (i = 0; i < s->n_arenas; i++) {
+        port_arenas_define(&s->arenas[i]);
     }
 }
 
@@ -1389,6 +1628,7 @@ void port_dataset_install(const PortDataSet* s)
     port_events_reset();
     define_new_monsters(s);
     define_new_stages(s);
+    define_new_arenas(s);
     for (i = 0; s != NULL && i < s->n; i++) {
         const PortDataEdit* e = &s->v[i].e;
 
@@ -1415,6 +1655,9 @@ void port_dataset_install(const PortDataSet* s)
         if (e->kind == PORT_EDIT_NEWSTAGE) {
             continue; /* define_new_stages */
         }
+        if (e->kind == PORT_EDIT_NEWARENA) {
+            continue; /* define_new_arenas */
+        }
         if (e->kind == PORT_EDIT_FIELD) {
             port_data_apply_field(e);
         } else if (e->kind == PORT_EDIT_EVENTS) {
@@ -1432,7 +1675,8 @@ void port_dataset_install(const PortDataSet* s)
     }
     g_live = s;
     (void)text_failed;
-    port_arena_fix_installed(); /* masks that hang a battle only in the combination of several mods (each passed its own check) */
+    /* masks that hang a battle only in the combination of several mods (each passed its own check) */
+    port_arena_fix_installed(s != NULL ? (const uint16_t(*)[PORT_ARENA_MASKS])s->arena_fallback : NULL, s != NULL ? s->arena_fallback_has : NULL);
     install_skins(s);
     install_missions(s);
     port_monsters_log();
@@ -1642,10 +1886,19 @@ int port_moddata_dump_new(const char* dir)
         fputc('\n', f);
         sections++;
     }
+    for (id = PORT_ARENA_NEW_FIRST; id <= PORT_ARENA_NEW_LAST; id++) {
+        if (!port_arena_defined(id)) {
+            continue;
+        }
+        fprintf(f, "[new_arena.%d]\n", id);
+        port_data_dump_new_arena(f, id);
+        fputc('\n', f);
+        sections++;
+    }
     if (sections == 0) {
-        fprintf(f, "# The installed mods add no new mission and no new stage.\n");
+        fprintf(f, "# The installed mods add no new mission, no new stage and no new arena.\n");
     }
     fclose(f);
-    printf("[mods] wrote %s: %d new mission(s) and stage(s)\n", path, sections);
+    printf("[mods] wrote %s: %d new mission(s), stage(s) and arena(s)\n", path, sections);
     return 1;
 }

@@ -62,7 +62,7 @@
 /* model_is_in_view (the visibility test of a model's bounding sphere) projects with math_world_to_view, its only use in this unit; the
  * redirected version widens the accepted x range on a widescreen display (port_widescreen_game.c). */
 #define math_world_to_view port_cull_project
-#include "../../src/game/model.c"
+#include "src/game/model.c" /* the copy port/tools/gen_pc_sources.py writes (the new arenas' offset tables, port_arenas.c) */
 #undef HSD_ArchiveParse
 #undef HSD_ArchiveGetPublicAddress
 #undef game_free

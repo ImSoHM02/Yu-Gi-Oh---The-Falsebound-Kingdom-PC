@@ -31,7 +31,7 @@ The game has no "stage" record of its own: the stage id indexes seven places. Fa
 | Base pictures, base arena, defence tier | by node type: `BASE.MRG` image `type`, `map_base_arena`, `game_set_terrain_bonus` | 10 types (0-9) | a new stage chooses types | the same |
 | Battle arenas | `ArenaDef` 20 x 0x990, `Model/BATTLE00..19.MRG`; the map hands the arena as debug variable 3: the grid id at the engagement point (`map_terrain_at`, 0x11 read as 3), the base's node type, or opcode 33's byte | 20 arenas (17-19 not reachable from a map) | the stage's terrain ids pick among the retail arenas 0-5, 10, 15, 16 (or 6-9 and 11-13 through base types); a terrain whose ids no battle can use (19, 20 and more, other than the wall 0x63) is refused, and a new stage left on such a grid (25 on the disc's `map025`) gets a line among the conflicts ([mods.md](mods.md), "Arena values the mod loader refuses"); new arenas are a separate job | the same |
 | Spark emitters, unit rings | `map_fx_update` by the id under the unit: 5 -> a, 2/3/0x11 -> b, 1 -> c; rings held at height 0 over id 2 | | from the terrain ids | the same |
-| Walls | id 0x63 under a unit's centre (`move_blocked`) | | from the terrain ids | the same |
+| Walls | id 0x63 under a unit's centre (`move_blocked`); a battle point between two units can land on one (below, "Walls and the battle's arena") | | from the terrain ids | the same |
 | Map size, camera, border | camera eye clamped to +-1440, the pointer to 1440 - (2 + margin), units to 1408 - radius | fixed for every stage | the same | the same |
 | Music | the mission script's sound opcode | not per stage | NEWMISSION | |
 | Time of day | `StageDef.env[3]` (lights 0-2 and fog blended between 07:00, 17:00, 19:00) and the sky (placement 9, its frame set from the clock) | | `env.*` or the donor's | the same |
@@ -162,7 +162,8 @@ with names, generate the scenery and minimap, check the stage and write it into 
 mesh. The list as this lane wrote it:
 
 * a **terrain painter and height editor** over the 90 x 90 grid: paint ids (with names: road, forest, water, wasteland, mountain, field,
-  wall, the base-arena ids), raise and smooth heights on the 91 x 91 vertices, preview the diagonal split the game walks on;
+  wall, the base-arena ids, and the mod's own arenas 19-49: [new-arenas.md](new-arenas.md) "What the toolkit would need"), raise and
+  smooth heights on the 91 x 91 vertices, preview the diagonal split the game walks on;
 * a **base placer**: up to 8 bases (position, radius, type, heading) with the arena and defence tier the type gives, and the half-scale
   storage hidden;
 * a **stage entry** editor: donor, lights and fog per time of day, placements and their flags, pieces (own file or a reference to a
@@ -171,6 +172,15 @@ mesh. The list as this lane wrote it:
   textures on the mesh instead of vertex colours (an HSD texture object; not done here);
 * the **minimap** made from the painted grid;
 * writing all of it in the mod folder layout above (TKSYNC).
+
+## Walls and the battle's arena (2026-10-31, lane WALLFIGHT)
+
+A team that touches an enemy team fights it at a point the map picks (`map_unit_check_contact`): the midpoint when both teams are moving, else the position of the one standing still; the cell id there is the battle's arena. The movement code keeps every team's centre off the wall (0x63), but the touch test uses the teams' radii (10 x the leader's size nibble: 20 to 110 units), so two teams pressed against the two faces of a wall can touch through it, and the midpoint can be a wall cell. In the original that hands arena 0x63 to the battle and `battle_build_arena` crashes (handbook 7.1: the retail corridor maps 016 and 017 have such places at their corners; a mod stage with a wall two cells thick made it happen, frame 5990 of NEWMAPTEST's run). On the PC:
+
+* **The point rule** (`port_engage_arena`, `port/src/port_engage.c`, hooked into the generated `map.c`): a midpoint whose cell cannot hold a battle (the wall, or an id with no arena) takes the nearest cell that can along the line between the two teams, in one-unit steps from the midpoint outwards; at equal distance the player team's side. A midpoint on a usable cell is left alone, so every battle the original can fight keeps its arena. The camera still looks at the midpoint. Why this rule: it is the original's own choice (the point between the teams) moved off the wall by the least amount, and the arena it gives is ground one of the two teams really stands on, so the battle's trait terrain (Adept traits, the defence bonus) is that of a side of the wall. The log says when it acts: `[arena] engagement between (633, -531) and (640, -640): the point between them is on cell id 99 (the wall); the battle takes arena 16 from the nearest cell on the line between the units, at (636, -575)`.
+* **The guard** (`port_battle_arena_guard`, the generated `battle.c`'s `battle_enter`): an arena with no `ArenaDef` (`arena_def_get` NULL: the wall, an id past the table, an undefined new arena) is fought in arena 0, with a line `[arena] battle_enter was handed arena 99, which has no ArenaDef (...); the battle is fought in arena 0 instead`. The point rule makes this a last resort (a script that moves a unit onto a wall, say). The retail arena 19 has an `ArenaDef` and still hangs the camera search, as on the console ([known-issues.md](known-issues.md), K5: left as the game's own).
+
+A wall of any thickness is therefore safe; a modder who wants a battle across a wall to be fought on a given side paints that side's id next to the wall. Tests: `port_selftest_engage.c` (19 checks: synthetic grids with walls one and two cells thick, the tie, ids with no arena, a corner of the disc's map 016, the guard); live on the NEWMAPTEST stage with walls two cells thick (the battle in arena 16, played to its end, the map back) and one cell thick (arena 16 as before, the rule silent).
 
 ## Limits and open questions
 
