@@ -240,6 +240,7 @@ placements when props lay the archive out again.
 | the first group invisible (model id 10000) | placement 5 empty while 6, 9, 10, 11 showed the same building: led to the model id finding above | `arena6_placements_5_hidden_by_id10000.png` |
 | the Riverlands stage (27, a copy of `newmaptest/Riverlands_mod` with its mission's start hour set to 9, 17 and 21), `--start-mission y23`, 30 props in three groups (a hamlet around the camp; three windmill villages and torches in the evening and at night; a monster and two forts by day) | by day the hamlet; in the evening and at night the villages north of the camp appear; the map plays on | `stage27_day.png`, `stage27_evening.png`, `stage27_night.png` |
 | frame time and heap | see "The budget" (3.4 / 5.6 / 19.4 ms a frame unpaced for 0 / 49 / 336 props; 43 MB of heap free with 336) | |
+| the Mods tab with a mod of refusals (an empty piece, a missing file, part 999, an occupied placement, placement 19, an undefined arena 30) | the mod listed with "5 refused" and each line under it; arena 30 as the one conflict | `mods_tab_props_lines.png` |
 | a mod without props (`[arena.6] env.0.fog_end` only) against no mod, PREVIEW of arena 6 | the night pictures are identical pixel for pixel; the day ones differ only in the sky's fog (the mod's own edit) | |
 
 Runs windowed on monitor 2, muted, unpaced, with a scratch card, cache and settings, build `<scratch>/review`. Drivers in
