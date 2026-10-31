@@ -1011,7 +1011,7 @@ static int view_provides(const PortArenaView* v, int a)
 static void scan_all(PortModScan* s)
 {
     PortArenaView* own = (PortArenaView*)xrealloc(NULL, (size_t)s->n_mods * sizeof(PortArenaView));
-    uint8_t touch[PORT_ARENA_IDS];
+    uint8_t(*touch)[PORT_ARENA_IDS] = xrealloc(NULL, (size_t)s->n_mods * sizeof(*touch));
     int i, k, a;
 
     for (i = 0; i < s->n_mods; i++) {
@@ -1025,7 +1025,7 @@ static void scan_all(PortModScan* s)
         }
     }
     for (i = 0; i < s->n_mods; i++) {
-        port_moddata_arena_prepass(s->mods[i].path, &own[i], touch);
+        port_moddata_arena_prepass(s->mods[i].path, &own[i], touch[i]);
     }
     for (i = 0; i < s->n_mods; i++) {
         PortMod* m = &s->mods[i];
@@ -1073,7 +1073,7 @@ static void scan_all(PortModScan* s)
             if (missing[0] != '\0') {
                 hn += (size_t)snprintf(hint, sizeof(hint), "the mod requires %s, which is not installed", missing);
             }
-            for (j = 0; j < s->n_mods && others == 0; j++) {
+            for (j = 0; j < s->n_mods && others == 0 && !touch[i][a]; j++) { /* an arena the mod has an entry for is its own */
                 int named = 0;
 
                 for (k = 0; k < m->n_requires; k++) {
@@ -1093,6 +1093,7 @@ static void scan_all(PortModScan* s)
         port_arena_hints_clear();
     }
     free(own);
+    free(touch);
 }
 
 static int mod_name_cmp(const void* a, const void* b)

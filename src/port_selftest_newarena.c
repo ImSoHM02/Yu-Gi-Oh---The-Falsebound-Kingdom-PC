@@ -2,7 +2,7 @@
  * Self test of new battle arenas (port_arenas.h, port/docs/new-arenas.md): the [new_arena.<id>] entries and their refusals, the mod's own
  * view of the arena table (a mod that repairs arena 19 may name it in its terrain, scripts and duels; one that does not may not), a
  * synthetic arena 19 through the mod loader and the game's own scene loader, the fallback of masks that hang only in the combination of
- * several mods, and the way back to the disc's state. Synthetic mods in a scratch folder only. Called from port_selftest.c.
+ * several mods, the way back to the disc's state, and mods that use the arenas of the mods they require (`requires` in mod.ini). Synthetic mods in a scratch folder only. Called from port_selftest.c.
  */
 #include "port_loop.h"
 
@@ -23,6 +23,7 @@
 #include "port_arenas.h"
 #include "port_data_tables.h"
 #include "port_mods.h"
+#include "port_mods_data.h"
 #include "port_mods_fs.h"
 #include "port_toml.h"
 
@@ -389,6 +390,159 @@ static void test_fallback(void)
     port_mods_install(NULL);
 }
 
+/* Any message of a mod in the scan (every level) that holds `needle`. */
+static int any_msg_has(const PortModScan* scan, int pos, const char* needle)
+{
+    PortModUi ui;
+    char text[700];
+    int i, level;
+
+    port_mods_scan_get(scan, pos, &ui);
+    for (i = 0; i < ui.messages; i++) {
+        if (port_mods_scan_message(scan, pos, i, &level, text, sizeof(text)) && strstr(text, needle) != NULL) {
+            printf("[selftest]   %s: %s\n", ui.name, text);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The resolve's lines on a mod of level `level` that hold `needle`; returns how many. */
+static int note_count(const PortModIndex* idx, const char* mod, int level, const char* needle)
+{
+    char text[700];
+    int pos = port_mods_index_position(idx, mod), i, lv, n = 0;
+
+    for (i = 0; port_mods_index_note(idx, pos, i, &lv, text, sizeof(text)); i++) {
+        if (lv == level && strstr(text, needle) != NULL) {
+            printf("[selftest]   %s: %s\n", mod, text);
+            n++;
+        }
+    }
+    return n;
+}
+
+static int conflict_has(const PortModIndex* idx, const char* needle)
+{
+    char text[700];
+    int i;
+
+    for (i = 0; port_mods_index_conflict(idx, i, text, sizeof(text)); i++) {
+        if (strstr(text, needle) != NULL) {
+            printf("[selftest]   conflict: %s\n", text);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/*
+ * One mod using another mod's arenas (port/docs/new-arenas.md, "Arenas of required mods"): a `requires` line in mod.ini lets a mod name
+ * the arenas the required mods define; the required mod loads first; a required mod that is not installed or disabled leaves out the
+ * entries that name its arenas; a cycle is broken by the load order; an arena named without a requires line stays refused, with a hint.
+ */
+static void test_requires(void)
+{
+    static uint8_t lsc[PORT_LSC_SIZE];
+    uint8_t* t = (uint8_t*)calloc(1, PORT_TERRAIN_SIZE);
+    char path[700];
+    PortModScan* scan;
+    PortModUi ui;
+    int pos;
+
+    t[PORT_TERRAIN_IDS_OFF + 20 * 90 + 20] = 20;
+    memset(lsc, 0, sizeof(lsc));
+    CMD(4)[1] = 33;
+    CMD(4)[11] = 21;
+    /* ArenaPack: arenas 20 (from arena 1, one piece) and 21 (from arena 2); its mod.ini name is "The Arena Pack" */
+    put_text("rq/ArenaPack/mod.ini", "name = The Arena Pack\n");
+    put_text("rq/ArenaPack/data/arena.toml", "[new_arena.20]\ndonor = 1\nscenery.0 = \"battle:1:0\"\nenv.2.fog_end = 777.0\n[new_arena.21]\ndonor = 2\n");
+    /* AMissionPack (before ArenaPack in alphabetical order): requires it, paints arena 20, engages in arena 21, a new mission and a duel */
+    put_text("rq/AMissionPack/mod.ini", "name = Mission pack\nrequires = ArenaPack\n");
+    put_raw("rq/AMissionPack/files/map027_map_027.dat", t, PORT_TERRAIN_SIZE);
+    put_raw("rq/AMissionPack/files/y03.lsc", lsc, sizeof(lsc));
+    put_raw("rq/AMissionPack/missions/m21.lsc", lsc, sizeof(lsc));
+    put_text("rq/AMissionPack/data/missions.toml", "[mission.yugi.22]\nscript = \"missions/m21.lsc\"\n[debug_duel.1.4]\nscene_arg = 20\n[debug_duel.1.5]\nscene_arg = 3\n");
+    /* ByTitle: names ArenaPack by its mod.ini name */
+    put_text("rq/ByTitle/mod.ini", "requires = \"The Arena Pack\"\n");
+    put_text("rq/ByTitle/data/duel.toml", "[debug_duel.1.6]\nscene_arg = 21\n");
+    /* NoReq: names arena 20 without a requires line */
+    put_raw("rq/NoReq/files/map027_map_027.dat", t, PORT_TERRAIN_SIZE);
+    put_text("rq/NoReq/data/duel.toml", "[debug_duel.1.7]\nscene_arg = 20\n");
+    /* Missing: requires a mod that is not installed */
+    put_text("rq/Missing/mod.ini", "requires = GonePack\n");
+    put_raw("rq/Missing/files/map027_map_027.dat", t, PORT_TERRAIN_SIZE);
+    put_text("rq/Missing/data/duel.toml", "[debug_duel.1.8]\nscene_arg = 25\n");
+    /* CycA and CycB require each other; each defines an arena and names the other's */
+    put_text("rq/CycA/mod.ini", "requires = CycB\n");
+    put_text("rq/CycA/data/a.toml", "[new_arena.22]\ndonor = 1\n[debug_duel.0.6]\nscene_arg = 23\n");
+    put_text("rq/CycB/mod.ini", "requires = CycA\n");
+    put_text("rq/CycB/data/b.toml", "[new_arena.23]\ndonor = 1\n[debug_duel.0.7]\nscene_arg = 22\n");
+
+    snprintf(path, sizeof(path), "%s/rq", g_tmp);
+    scan = port_mods_scan(path);
+    pos = find_mod(scan, "AMissionPack", &ui);
+    check(pos >= 0 && ui.refused == 0 && ui.whole_files == 2 && strcmp(ui.requires_line, "ArenaPack") == 0,
+          "requires present: a mod may name the arenas of the mod it requires in its terrain, a script, a new mission and a duel");
+    pos = find_mod(scan, "ByTitle", &ui);
+    check(pos >= 0 && ui.refused == 0 && strcmp(ui.requires_line, "ArenaPack") == 0, "requires: a mod named by its mod.ini name (kept as its folder name)");
+    pos = find_mod(scan, "NoReq", &ui);
+    check(pos >= 0 && ui.refused == 2 && msg_has(scan, pos, "arena 20 is not defined") && msg_has(scan, pos, "add `requires = ArenaPack`") &&
+              msg_has(scan, pos, "scene_arg = 20"),
+          "no requires line: another mod's arena stays refused (terrain and duel), with a hint to add `requires`");
+    pos = find_mod(scan, "Missing", &ui);
+    check(pos >= 0 && ui.refused == 2 && any_msg_has(scan, pos, "requires \"GonePack\", which is not installed") &&
+              msg_has(scan, pos, "the mod requires \"GonePack\", which is not installed") && strstr(ui.requires_line, "GonePack (not installed)") != NULL,
+          "requires missing: a line on the mod, and its entries naming an arena it lacks are refused with \"requires ..., which is not installed\"");
+    check(find_mod(scan, "CycA", &ui) >= 0 && ui.refused == 0 && find_mod(scan, "CycB", &ui) >= 0 && ui.refused == 0,
+          "cycle: two mods that require each other may name each other's arenas");
+    {
+        PortModIndex* idx = port_mods_resolve(scan, "", "", 1);
+        int a = port_mods_index_position(idx, "ArenaPack"), m = port_mods_index_position(idx, "AMissionPack"),
+            ca = port_mods_index_position(idx, "CycA"), cb = port_mods_index_position(idx, "CycB");
+
+        check(a >= 0 && m >= 0 && a < m, "order: a required mod loads before the mod that needs it, whatever the alphabetical order");
+        check(cb < ca && conflict_has(idx, "requires: a cycle (\"CycA\" -> \"CycB\" -> \"CycA\")") && note_count(idx, "CycB", 0, "loads before \"CycA\"") == 1,
+              "cycle: reported, and broken by the load order (CycA first in the order, so CycB is placed before it)");
+        port_mods_index_free(idx);
+        idx = port_mods_resolve(scan, "CycB|CycA|AMissionPack|ArenaPack", "", 1);
+        check(port_mods_index_position(idx, "CycA") < port_mods_index_position(idx, "CycB") &&
+                  port_mods_index_position(idx, "ArenaPack") < port_mods_index_position(idx, "AMissionPack"),
+              "order: the same with mods.order naming them the other way round (the cycle broken the other way, the requirement still first)");
+        port_mods_index_free(idx);
+    }
+    {
+        PortModIndex* idx = port_mods_resolve(scan, "", "NoReq|Missing|ByTitle|CycA|CycB", 1);
+
+        port_mods_install(idx);
+        check(port_mods_live_whole_size("map027_map_027.dat") == PORT_TERRAIN_SIZE && port_mods_live_whole_size("y03.lsc") == PORT_LSC_SIZE &&
+                  port_dataset_live_has("debug_duel.1.4.scene_arg") && port_dataset_live_has("mission.0.22.script") && port_arena_defined(20) &&
+                  port_arena_usable(20, (char[300]){ 0 }, 300) && port_arena_usable(21, (char[300]){ 0 }, 300),
+              "install: the mission pack's terrain, script, mission and duel are live with the arena pack's arenas 20 and 21");
+        port_mods_install(NULL);
+    }
+    {
+        PortModIndex* idx = port_mods_resolve(scan, "", "ArenaPack|NoReq|Missing|ByTitle|CycA|CycB", 1);
+        PortModIndexInfo info;
+
+        check(note_count(idx, "AMissionPack", 1, "requires \"ArenaPack\", which is disabled: 4 entries") == 1 &&
+                  note_count(idx, "AMissionPack", 2, "which is disabled") == 4 && note_count(idx, "AMissionPack", 2, "files/map027_map_027.dat: names arena 20") == 1 &&
+                  note_count(idx, "AMissionPack", 2, "debug_duel.1.4.scene_arg: names arena 20") == 1,
+              "requires disabled: one line per entry naming its arenas (terrain, script, mission, duel) and a summary on the mod");
+        port_mods_install(idx);
+        port_mods_index_info(idx, &info);
+        check(port_mods_live_whole_size("map027_map_027.dat") < 0 && port_mods_live_whole_size("y03.lsc") < 0 && !port_dataset_live_has("debug_duel.1.4.scene_arg") &&
+                  !port_dataset_live_has("mission.0.22.script") && port_dataset_live_has("debug_duel.1.5.scene_arg") && !port_arena_defined(20),
+              "requires disabled: those entries are left out, the rest of the mod loads (its duel in arena 3)");
+        port_mods_install(NULL);
+        pos = port_mods_index_position(idx, "AMissionPack");
+        check(pos >= 0 && port_mods_index_note_count(idx, pos) == 5, "requires disabled: the Mods tab gets those five lines after the scan's");
+        port_mods_index_free(idx);
+    }
+    port_mods_scan_free(scan);
+    free(t);
+}
+
 int port_selftest_newarena(void)
 {
     char tmp[300];
@@ -407,6 +561,7 @@ int port_selftest_newarena(void)
     test_mods();
     test_new_ids();
     test_fallback();
+    test_requires();
 
     port_mods_install(NULL);
     port_fs_remove_tree(g_tmp);
