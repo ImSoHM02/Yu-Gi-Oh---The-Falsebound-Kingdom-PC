@@ -172,6 +172,8 @@ A story can get up to 16 missions after its last one (Yugi's 22, Kaiba's 21, Joe
 
 **With the toolkit:** Scripts tab, **New mission…** writes a blank, working mission (a base each, eight units each, the four usual
 conditions) for a story; the Mission view edits its table entry, enemy army, own lines, key and hub icons; the Map view places units.
+The script list then shows the new mission next to the story's ending under the same number (Yugi's ending `Y23.lsc` and a new
+`y23.lsc`): in the game the ending moves after the new missions. Write it with **Mod folder…** only.
 **Refused:** a script of the wrong size, one that names an unusable arena, a mission after a gap (a 24 without a 23), more than 16 a
 story. **Saves:** a save made in a new mission that is later removed or replaced continues at the last mission before it that still
 matches, with a message; a finished story continues into new missions installed later.
@@ -191,6 +193,17 @@ A mission plays on it with `stage = 27` in its `[mission.<story>.<n>]`.
 **With the toolkit:** the Stages tab paints terrain and heights, places the eight bases with their names, generates the scenery and the
 minimap, checks the stage live and writes all of it (its guide `STAGES.md`). **Refused:** a terrain of the wrong size, a terrain cell
 that names an arena no battle can use, stage 29 or more, scenery larger than the stage's room (pieces past it are left out).
+
+**Painting a stage that plays well** (not checked yet):
+
+* Units walk in straight lines: a gate in a wall must lie on the straight line between the bases on either side, or units stay stuck at
+  the wall.
+* Keep walls one cell thick. Walls stop units but not fights, and a fight across a wall two cells thick can crash the battle.
+* Keep heights below about 150 units: on higher ground the map camera ends up inside the hill.
+* The Scripts tab's Map view does not show a new stage's bases yet: place a new mission's units by base number (`base` mode), not by
+  dropping them on the map.
+* Give every base the script sets up an owner, an attitude (0 to 5) and its gold: the Map view sets only the owner and the kind, so
+  type `attitude=` and `value=` on the base's `.node` line (a neutral base: `owner=other`, `attitude=2`).
 
 ## Arenas
 
