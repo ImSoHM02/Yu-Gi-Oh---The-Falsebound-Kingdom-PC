@@ -306,7 +306,7 @@ of a retail arena or stage by reference, or a scene archive of your own), every 
 checked as you edit (column 2 for a `like` of 14, 17 or 18). **Add required mod…** reads another mod's arenas and puts its folder name
 into `requires`. The Stages painter, the Scripts checker and the challenge duels of Text & Data then take your arenas.
 
-The tab edits the arena in a 3D view drawn the way a battle draws it, at morning, day or night:
+The tab edits the arena in a 3D view drawn the way a battle draws it, by day, in the evening or at night:
 
 * **Placements.** Click a piece (or pick it in the Outliner) and move or turn it with the handles, or type its place and turn; they are
   written as the same `place.<n>.pos` and `place.<n>.rot_deg` members, in whole units and whole degrees (the battle draws scenery at its
