@@ -89,7 +89,9 @@ def flow_saveload(args, chk):
         g.wait(5)
     run(first, args=['--frames', str(args.max_frames)], log_path=args.log or None, card=card, movie=args.movie_arg)
     path = card + '/USA/Card A/A4-GYFE-Yu_Gi_Oh_FK.gci'
-    chk.check(os.path.exists(path) and os.path.getsize(path) == 24640, 'the card holds A4-GYFE-Yu_Gi_Oh_FK.gci of 24,640 bytes (0x40 + 3 blocks)')
+    # save version 3 (16-bit monster ids, port/docs/monster-limit.md 6.2): 0x40 + 37 blocks; builds before it wrote 3 blocks (24,640 bytes)
+    size = os.path.getsize(path) if os.path.exists(path) else -1
+    chk.check(size in (0x40 + 37 * 0x2000, 24640), 'the card holds A4-GYFE-Yu_Gi_Oh_FK.gci of %d bytes (0x40 + 37 blocks; 24,640 = 3 blocks before save version 3)' % size)
 
     def second(g):
         g.wait_until(lambda s: s.f >= 400, what='the title')

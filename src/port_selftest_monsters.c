@@ -781,6 +781,38 @@ static void test_saves(void)
     port_mods_scan_free(scan);
 }
 
+/* Unit tables (start units, mission enemies, debug duels) naming new monsters: accepted at the scan when the id can hold one, applied
+ * when an installed mod defines it, not applied (a log line) otherwise. */
+static void test_unit_ids(void)
+{
+    extern UnitSetup start_units[3][10];
+    char path[640];
+    PortModScan* scan;
+    PortModIndex* idx;
+    int a, b, keep2;
+
+    put_text("su/units/data/m.toml",
+             "[new_monster.su_mon]\ndonor = 6\nid = 5000\n"
+             "[start_unit.0.1]\nmonster.0.id = 5000\n"
+             "[start_unit.0.2]\nmonster.0.id = 6000\n");
+    put_text("su/bad/data/m.toml", "[start_unit.0.3]\nmonster.0.id = 439\n[start_unit.0.4]\nmonster.0.id = 0xBA\n");
+    snprintf(path, sizeof(path), "%s/su", g_tmp);
+    scan = port_mods_scan(path);
+    a = find_mod(scan, "units");
+    b = find_mod(scan, "bad");
+    check(a >= 0 && b >= 0 && has_message(scan, b, 2, "439") && has_message(scan, b, 2, "186") && !has_message(scan, a, 2, "5000"),
+          "unit ids: a unit monster may be a new monster's id (5000, 6000 accepted at the scan); a reserved id (439) and a model-only id (186) are refused");
+    port_mods_install(NULL);
+    keep2 = start_units[0][2].monster[0].id;
+    idx = port_mods_resolve(scan, "units|bad", "bad", 1);
+    port_mods_install(idx);
+    check(port_monsters_find("su_mon") == 5000 && start_units[0][1].monster[0].id == 5000 && start_units[0][2].monster[0].id == keep2,
+          "unit ids: a start unit takes the installed new monster 5000; 6000, which no installed mod defines, is not applied");
+    port_mods_install(NULL);
+    check(start_units[0][1].monster[0].id != 5000, "unit ids: without the mod the start unit is the disc's again");
+    port_mods_scan_free(scan);
+}
+
 int port_selftest_monsters(void)
 {
     char tmp[300];
@@ -797,6 +829,7 @@ int port_selftest_monsters(void)
     test_retail();
     test_mods();
     test_saves();
+    test_unit_ids();
     test_retail(); /* and everything is back */
 
     port_mods_install(NULL);

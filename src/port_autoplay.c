@@ -311,6 +311,7 @@ static void state_line(char* buf, size_t size, int frame)
         {
             const Formation* f = formation_get(c->side, c->cur);
             int pos = -1, k;
+            int cell;
 
             for (k = 0; k < (int)c->list_count; k++) {
                 if (c->list[k] >= MONSTER_COUNT && c->list[k] != MONSTER_NONE) {
@@ -318,7 +319,8 @@ static void state_line(char* buf, size_t size, int frame)
                     break;
                 }
             }
-            put(&p, end, " grid=%d,%d,%d", (int)c->list_count, (int)c->list[(c->grid_col + (c->grid_top + c->grid_row) * 3) & 0xFF], pos);
+            cell = c->grid_col + (c->grid_top + c->grid_row) * 3;
+            put(&p, end, " grid=%d,%d,%d", (int)c->list_count, cell < CARD_LIST_ROOM ? (int)c->list[cell] : -1, pos);
             if (f != NULL) {
                 put(&p, end, " fmon=%d,%d,%d", (int)f->monster[0], (int)f->monster[1], (int)f->monster[2]);
             }
