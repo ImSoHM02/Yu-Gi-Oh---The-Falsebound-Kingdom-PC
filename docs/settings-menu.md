@@ -85,6 +85,7 @@ the frame generation layer presents the tick several times, and each presented f
 | `menu.block_input` | pause the game's pad while the menu is open | on | `port_input_set_blocked` |
 | `menu.gamepad_open` | hold Back for a second to toggle the menu | on | `port_menu.cpp` |
 | `dev.overlay` | frame-rate overlay | off | `port_menu_dev.cpp` |
+| `dev.route_view` | draws the enemy routes of mods over the map (`PORT_ROUTE_VIEW=1` too; `enemy-routes.md` "The debug view") | off | `port_menu_dev.cpp`, `port_enemy_routes.c` |
 | `dev.screenshot_dir` | folder for Take screenshot (empty: `screenshots` next to the exe); the flight recorder's `flight/` folder goes here too | empty | `port_menu_dev.cpp` |
 | `dev.debug_menu_boot` | start in the original game's debug menu (scene -1) instead of the title (`debug-menu.md`; `--debug-menu`, `PORT_DEBUG_MENU=1`); restart only. The Developer tab's "The original debug menu" section also opens and leaves it while playing | off | `port_debug_menu.c` |
 | `dev.flight_enabled`, `dev.flight_seconds`, `dev.flight_scale`, `dev.flight_key` | the flight recorder (`flight-recorder.md`): on or off, seconds kept (1 to 20), size of a recorded frame (full / half / quarter), the save key | off / 3 / half / F10 | `port_flight.cpp` (the Developer tab's Flight recorder section, `port_menu_flight.cpp`) |
