@@ -517,6 +517,8 @@ static void state_line(char* buf, size_t size, int frame)
         /* phase, order head and position, the acting monster, side and monster of the info window, banner, skill slot, and the info window's page and row */
         put(&p, end, " bat=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)b->phase, (int)b->order_head, (int)b->order_pos, (int)b->acting, (int)b->unk3F4,
             (int)b->unk3F8, (int)b->banner, (int)b->skill_slot, (int)b->unk3FC, (int)b->info_row);
+        /* the battle's arena and the trait terrain battle_enter set from it (new arenas: port/docs/new-arenas.md) */
+        put(&p, end, " barena=%d,%d", (int)b->arena, game_get_terrain());
         /* the camera's viewpoint (column, row, target group, target group) and its depth at that viewpoint (mouse.md, "Battle camera") */
         put(&p, end, " bcam=%d,%d,%d,%d,%.2f", (int)b->cam_pos_idx[0], (int)b->cam_pos_idx[1], (int)b->cam_pos_idx[2], (int)b->cam_pos_idx[3],
             b->cam[b->cam_pos_idx[0] % 10][b->cam_pos_idx[1] % 3]);

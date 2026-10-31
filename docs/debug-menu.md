@@ -34,7 +34,8 @@ Good to know:
 - **A fresh game has empty armies.** BATTLE and PREVIEW use the current save state: right after start every army monster has 0 HP
   and the battle ends at once. Run ROUTE first (A), or LOAD a save, then BATTLE / PREVIEW / LOCAL-MAP.
 - **PREVIEW and BATTLE with arena 19 hang the game**, on the PC as on the console (Dolphin, 2026-10-30): arena 19's camera cursor
-  masks are all zero and `battle_cam_setup` searches them forever (handbook 1.5.1, "Arena 19 hangs the game"). Use 0 to 18.
+  masks are all zero and `battle_cam_setup` searches them forever (handbook 1.5.1, "Arena 19 hangs the game"). Use 0 to 18, or install
+  a mod that takes arena 19 over ([new-arenas.md](new-arenas.md); checked 2026-10-31: BATTLE 19 day and night play to the end).
 - **LOCAL-MAP needs `dbg.lsc`.** A map started from the menu loads the developers' own mission script `dbg.lsc`, which is not on
   the disc. Without it the map runs with no mission (on x64 this crashed: see "Decomp edit" below). With a mod that adds the file
   the row becomes a mission test: any mission script works, for example mission 1:

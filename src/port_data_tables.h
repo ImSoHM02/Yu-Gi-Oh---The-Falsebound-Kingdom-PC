@@ -40,6 +40,7 @@ typedef enum PortDataEditKind {
                           script (`text` its host path after the scan's check, port_mods_data.c, and `mission_key` the default key), its
                           key (`text`), or a member of one of its own hub icons (`mission_icon`, the value in `mission_value`) */
     PORT_EDIT_NEWSTAGE, /* an attribute of a new map stage (port_stages.h): stage `stage_id`, its donor or scenery piece `stage_piece` */
+    PORT_EDIT_NEWARENA, /* an attribute of a new battle arena (port_arenas.h): arena `arena_id`, its donor or scenery piece `arena_piece` */
 } PortDataEditKind;
 
 /* Attributes of a new mission (PORT_EDIT_MISSION). The icon members keep the value in `mission_value`. */
@@ -55,6 +56,13 @@ enum {
 enum {
     PORT_NEWSTAGE_ATTR_DONOR,   /* ivalue: the retail stage it starts as a copy of */
     PORT_NEWSTAGE_ATTR_SCENERY, /* text: host path of the piece's HSD archive (ivalue = its size), or a reference "local:S:P" / "battle:A:P" */
+};
+
+/* Attributes of a new arena (PORT_EDIT_NEWARENA). */
+enum {
+    PORT_NEWARENA_ATTR_DONOR,   /* ivalue: the retail arena it starts as a copy of */
+    PORT_NEWARENA_ATTR_SCENERY, /* text: host path of the piece's HSD archive (ivalue = its size), or a reference "battle:A:P" / "local:S:P" */
+    PORT_NEWARENA_ATTR_LIKE,    /* ivalue: the retail arena (0..19) it behaves like in the code's arena tests (port_arena_like) */
 };
 
 /* Attributes of a new monster (PORT_EDIT_NEWMON). */
@@ -97,6 +105,11 @@ typedef struct PortDataEdit {
     int stage_id;
     int stage_attr;
     int stage_piece;
+    /* New arenas (port_arenas.h): the arena id, the attribute (PORT_NEWARENA_ATTR_*) and the scenery piece (0..19); arena_id is 0 for
+     * every other edit (new arena ids start at 19). A member edit of a new arena is a plain PORT_EDIT_FIELD into the arena's memory. */
+    int arena_id;
+    int arena_attr;
+    int arena_piece;
     /* New missions (port_missions.h): the attribute (PORT_MISSION_ATTR_*), the hub icon (20..31) and its value, and the default key of a
      * script edit (set when the mod is scanned). */
     int mission_attr;
@@ -154,6 +167,7 @@ int port_data_dump(FILE* f, const char* only);
  * writes a table element: for --dump-data's file of what the installed mods add. */
 void port_data_dump_mission(FILE* f, int story, int mission);
 void port_data_dump_new_stage(FILE* f, int id);
+void port_data_dump_new_arena(FILE* f, int id); /* the members of a new arena ([new_arena.<id>], port_arenas.h) */
 
 /* Reads one member by its path ("monster.42.base_hp") for the self test and tools. Returns 1 and the value, or 0. */
 int port_data_get_int(const char* path, int64_t* value);

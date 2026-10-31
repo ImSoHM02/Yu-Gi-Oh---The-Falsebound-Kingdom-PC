@@ -235,6 +235,7 @@ int port_selftest(void)
     failures += port_selftest_nmpolish();   /* port_selftest_nmpolish.c */
     failures += port_selftest_stages(); /* port_selftest_stages.c */
     failures += port_selftest_arena();  /* port_selftest_arena.c */
+    failures += port_selftest_newarena(); /* port_selftest_newarena.c */
     failures += port_selftest_fxskin(); /* port_selftest_fxskin.c */
     failures += port_selftest_display(); /* port_selftest_display.c */
     failures += port_selftest_framegen(); /* port_selftest_framegen.c */

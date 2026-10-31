@@ -7,6 +7,7 @@
 #include "port_mods_layouts.h"
 
 #include "file_convert.h"
+#include "port_arenas.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -21,11 +22,11 @@ extern uint32_t evt_scene_mrg_offsets[25];  /* event.c: members of Model/SCENE.M
 extern uint32_t* g_arena_scene_offsets[20]; /* model.c: per arena, the 21 offsets of Model/BATTLEnn.MRG */
 extern uint32_t* g_stage_scene_offsets[30]; /* model.c: per stage, the 21 offsets of Model/LOCALnn.MRG */
 
-#define MAX_LAYOUTS 96
+#define MAX_LAYOUTS 128
 #define MAX_TEST_LAYOUTS 8
 
 static PortArchiveLayout g_layouts[MAX_LAYOUTS];
-static char g_battle_names[20][24];
+static char g_battle_names[PORT_ARENA_IDS][24];
 static char g_local_names[30][24];
 static int g_layout_count;
 static int g_base_count; /* rows before the test rows */
@@ -72,6 +73,13 @@ static void layouts_init(void)
                    "ArenaDef.place), loaded into model slot 0x14 + i",
                    "src/game/model.c model_load_scene / model_scene_load_done and the offset table g_arena_scene_offsets[arena]: the whole file is read, "
                    "member i = [t[i], t[i + 1])");
+    }
+    for (i = 20; i < PORT_ARENA_IDS; i++) {
+        snprintf(g_battle_names[i], sizeof(g_battle_names[i]), "Model/BATTLE%02d.MRG", i);
+        add_layout(g_battle_names[i], 0, port_arena_scene_offsets(i), 20, 20, PORT_REC_HSD,
+                   "scenery model i of a new battle arena of a mod ([new_arena.<id>], port/docs/new-arenas.md); not on the disc: the mod loader "
+                   "serves the file while a mod defines the arena",
+                   "src/game/model.c model_scene_load_done (generated copy: port_arena_scene_offsets(arena), port/src/port_arenas.c)");
     }
     for (i = 0; i < 30; i++) {
         snprintf(g_local_names[i], sizeof(g_local_names[i]), "Model/LOCAL%02d.MRG", i);
