@@ -200,7 +200,15 @@ A mission plays on it with `stage = 27` in its `[mission.<story>.<n>]`.
 **With the toolkit:** the Stages tab paints terrain and heights, places the eight bases with their names, generates the scenery and the
 minimap, checks the stage live and writes all of it (its guide `STAGES.md`). Its terrain list offers your mod's own arenas and those of
 the mods it requires; its walk check warns about a wall on the straight line between two bases (units walk straight) and ground higher
-than 150 units (the map camera ends up inside the hill). **Refused:** a terrain of the wrong size, a terrain cell
+than 150 units (the map camera ends up inside the hill).
+
+The stage can also be edited in 3D (View: **3D**), drawn the way the map draws it (every piece at scale 2, the donor's lights and fog at
+day, evening or night): the terrain and height brushes paint on the ground under the pointer; a base's model is dragged on the ground
+and turned by its heading with the handles, its radius drawn as a ring; scenery placements 1 to 8 take pieces of the disc from the
+asset browser and are moved and turned by hand (written as `place.<n>.pos.<k>` and `place.<n>.rot_deg.<k>`, whole units and degrees;
+the ground, the sky and the base models stay where the map puts them). **Look through the map camera** shows the stage as the player
+sees it: the game's own camera at a point you pick (a mission's map opens on a base, turned 180, pitched -60.2 degrees, 500 units
+away), with a warning where it would end up inside a hill. **Refused:** a terrain of the wrong size, a terrain cell
 that names an arena no battle can use, stage 29 or more, scenery larger than the stage's room (pieces past it are left out).
 
 **Painting a stage that plays well** (not checked yet):
@@ -252,6 +260,15 @@ the gate and then either along the west road or over the river bridge, in any `.
 * The mod loader refuses a point on a wall cell, a point off the map, an unknown mission or unit, and warns about a line between two points
   that crosses a wall. `Settings > Developer > Show enemy routes` draws the routes over the map (the one each team took in yellow).
 
+**With the toolkit:** Scripts tab, pick the mission, **Map** view, **Enemy routes**: pick an enemy unit beside the map (an empty slot of
+the army is greyed), click on the map to add points (a click on a line inserts one), drag them, drop one into a base to make it
+`"base:<n>"`, and set each route's weight, after and start rule. The checks run as you edit: the game's refusals (a point on a wall, a
+bad weight, too many routes or points) and its warning (a line through a wall), and warnings the game does not give: the way from the
+unit's start, lines that end at a base point, and a line that passes a base close enough to take the team in (a ring marks it). The map
+marks what each base point does (walks through, garrisoned, enters) and whether the team waits for its AI. **Add routes to the patch**,
+then **Mod folder…**: every mission's routes go into one `data/routes.toml` (a game mission by its script name, a new mission by its
+`key`; the toolkit offers to set one); the `.fkp` and the patched image refuse routes. **Open from a mod folder…** reads them back.
+
 Every rule and message: `enemy-routes.md`.
 
 ## Arenas
@@ -298,15 +315,15 @@ of a retail arena or stage by reference, or a scene archive of your own), every 
 checked as you edit (column 2 for a `like` of 14, 17 or 18). **Add required mod…** reads another mod's arenas and puts its folder name
 into `requires`. The Stages painter, the Scripts checker and the challenge duels of Text & Data then take your arenas.
 
-The tab edits the arena in a 3D view drawn the way a battle draws it, at morning, day or night:
+The tab edits the arena in a 3D view drawn the way a battle draws it, by day, in the evening or at night:
 
 * **Placements.** Click a piece (or pick it in the Outliner) and move or turn it with the handles, or type its place and turn; they are
   written as the same `place.<n>.pos` and `place.<n>.rot_deg` members, in whole units and whole degrees (the battle draws scenery at its
   own size, so a placement has no scale). Grid, ground and angle snapping, several pieces at once, duplicate, undo and redo.
 * **Pieces from the disc.** The Assets browser shows every arena piece, stage piece, base building (named by its type), cut-scene model
   and monster with a thumbnail, and your mod's own scene archives; drag a piece into the view or double-click it to fill a placement.
-  A placement takes a whole arena or stage piece or a file of your own; it lists a piece's single meshes too, but placing those (and
-  monsters or cut-scene models) waits for props.
+  A placement takes a whole arena or stage piece or a file of your own; single meshes, monsters and cut-scene models are placed as
+  props (see [Props](#props)).
 * **Overlays.** Where the six monsters stand in a battle (pick monsters to see them there); the battle camera's positions, which you can
   drag, with a grid of their cursor-mask cells and a **Look through it** view: the camera where the battle puts it (a grid position sets
   only the direction from the camera's centre; the battle keeps the eye 160 units from it, more in the God arenas), the game's field of
@@ -379,7 +396,16 @@ next free one and the Mods tab lists the conflict.
 archive; a part the asset does not have, or one that cannot stand alone (a mesh skinned to other joints); a placement that holds a piece
 without `replace`; a group with no free placement left; a place whose scenery would pass the scene buffer; props past the limits.
 
-**With the toolkit:** not yet; write the entries by hand. `--dump-data` writes the installed props into `new_content.toml`.
+**With the toolkit:** props on arenas are made in the **New arenas** tab, on the game's arenas 0 to 18 (pick one under **The game's**:
+its own pieces stay locked) and on the mod's new arenas. Switch the Assets browser to **Props** and place anything from it: whole pieces,
+a single mesh (the meshes that cannot stand alone are greyed with the reason), monsters, cut-scene models, or a model file of your own
+(**Add file…**, copied into `props/`). A drop puts the bottom middle of the model's box on the ground where you drop it, and the handles
+stand on its visible middle, so arena pieces modelled far from their origin land where you put them; the offset goes into `pos`. Move,
+turn and scale with the handles (snapping, duplicate, undo); the **Props** frame makes and names groups, moves props into them and sets
+each group's placement, replace, times of day, fog and shadow, with the arena's free placements listed. The checks above are made live,
+with a meter for each limit and the scene buffer. The mod folder output writes `data/props.toml` (prop numbers stay as they were made,
+group names as comments) and the model files; **Open mod folder…** reads them back. Props on map stages: not yet in the toolkit (write
+the entries by hand). `--dump-data` writes the installed props into `new_content.toml`.
 
 ## New monsters
 
