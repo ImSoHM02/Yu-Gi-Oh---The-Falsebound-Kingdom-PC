@@ -167,6 +167,8 @@ controller -> game, any number of:   SHOT <path>   screenshot of the frame that 
                                      FF <0|1|auto> hold-to-fast-forward forced down / up, or back to the real key and button (fast-forward.md)
                                      TERRAIN       the map scene's 90 x 90 terrain id grid as one line "@T <hex>" (playability.md, "Story runs")
                                      ROSTER        both sides' teams and grown monsters as one line "@R ..." (glitchbot.md)
+                                     FLIGHT        saves the flight recorder's frames (flight-recorder.md; with --set dev.flight_enabled=true),
+                                                   the capture that also works where SHOT does not (Linux, linux.md; 2026-10-31)
                                      QUIT          the game leaves its loop after this frame
                                      and exactly one line that ends the frame:   PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
 ```

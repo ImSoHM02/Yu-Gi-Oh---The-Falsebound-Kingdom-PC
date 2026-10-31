@@ -259,6 +259,8 @@ first; if it does not start, Aurora goes on through its own order, so a wrong ch
 Graphics tab lists it (restart needed) and its "Current state" line names the backend in use; the crash report records the setting.
 Test hook: `PORT_GPU_BACKEND_RAW=<AuroraBackend value>` asks for any backend, also one this build cannot start (`6` = OpenGL ES),
 which makes Aurora run its fallback path (window destroyed, next backend tried) as when a driver refuses Direct3D 12.
+`PORT_ALLOW_CPU_ADAPTER=1` (2026-10-31) lets Aurora take a CPU device, which it skips otherwise: Mesa's lavapipe for the headless
+Linux runs under Xvfb (`linux.md`), WARP on Windows (not tried).
 
 Why it exists: on 2026-10-21, after an AMD driver update and before a restart, `D3D12CreateDevice` failed with
 `DXGI_ERROR_UNSUPPORTED`, Aurora fell back to Vulkan and the process then called a null function pointer inside Aurora's own start-up
