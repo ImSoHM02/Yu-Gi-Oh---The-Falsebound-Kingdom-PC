@@ -13,8 +13,8 @@
  *   - The few pointers that point into the module's own work area (`w->beam.table = w->noise`) are real addresses, so
  *     the work areas (4 x 0x8000 bytes, the console's arena + 0x148000 + slot * 0x8000) are in the low 4 GB. One block
  *     is reserved at a fixed low address at the first use, with the self test's private work area after the slots.
- *     When Windows will not give one, the C modules are not used (port_effect_low_memory_ok() is 0 and the loader
- *     falls back to the stub).
+ *     When the system will not give one (VirtualAlloc on Windows, mmap elsewhere), the C modules are not used
+ *     (port_effect_low_memory_ok() is 0 and the loader falls back to the stub).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +22,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/mman.h>
 #endif
 
 #include "effect_modules.h"
@@ -47,7 +49,25 @@ static unsigned char* alloc_low(size_t size)
         }
     }
 #else
-    (void)size;
+    /* The same search with mmap. MAP_FIXED_NOREPLACE (Linux 4.17) fails instead of replacing a mapping that is already there;
+     * without it the address is only a hint, so the result is checked either way. */
+    uintptr_t base;
+#ifdef MAP_FIXED_NOREPLACE
+    const int fixed = MAP_FIXED_NOREPLACE;
+#else
+    const int fixed = 0;
+#endif
+
+    for (base = 0x10000000u; base < 0x70000000u; base += 0x01000000u) {
+        void* p = mmap((void*)base, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | fixed, -1, 0);
+
+        if (p != MAP_FAILED) {
+            if ((uintptr_t)p + size <= 0xFFFFFFFFu) {
+                return (unsigned char*)p;
+            }
+            munmap(p, size);
+        }
+    }
 #endif
     return NULL;
 }
