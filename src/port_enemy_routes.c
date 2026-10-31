@@ -354,6 +354,7 @@ void port_routes_step(PortRouteRun* run, const PortRoute* r, const float (*pos)[
     if (run->state == PORT_ROUTE_STAY) {
         if (v->moving && !v->arriving && r->n > 0 && valid[r->n - 1]) {
             set_target(out, pos, r->n - 1); /* the game's own arrival test stops it at the last point */
+            out->stop_there = 1;
         }
         return;
     }
@@ -387,7 +388,9 @@ void port_routes_step(PortRouteRun* run, const PortRoute* r, const float (*pos)[
         return;
     }
     run->arrived = -1;
-    reach = v->radius + fmaxf(PORT_ROUTE_REACH, 2.0f + 2.0f * v->step);
+    /* the unit's middle within half a cell: the walls stop a unit's middle, not its circle (move_blocked), so a big team still walks
+     * all the way through a gate before it turns */
+    reach = fmaxf(PORT_ROUTE_REACH, 2.0f + 2.0f * v->step);
     if (run->engaged) {
         /* after an engagement it survived: on from the nearest remaining point it can walk to */
         run->engaged = 0;
@@ -396,9 +399,12 @@ void port_routes_step(PortRouteRun* run, const PortRoute* r, const float (*pos)[
         emit(out, PORT_ROUTE_EV_RESUME, run->next);
         out->walk = !v->moving;
     } else if (!v->moving) {
-        /* the game stopped it: its step ended on a wall cell (or the map's border) and could not be undone */
+        /* the game stopped it: its step ended on a wall cell (or the map's border) and could not be undone, or its own arrival test
+         * fired on the point (a team just out of a base, whose circle already touches it) */
         if (run->next < r->n) {
-            emit(out, PORT_ROUTE_EV_STOPPED, run->next);
+            float dx = valid[run->next] ? pos[run->next][0] - v->x : FAR, dz = valid[run->next] ? pos[run->next][1] - v->z : 0.0f;
+
+            emit(out, dx * dx + dz * dz <= (v->radius + reach) * (v->radius + reach) ? PORT_ROUTE_EV_REACHED : PORT_ROUTE_EV_STOPPED, run->next);
             run->next++;
             restart_progress(run);
         }
@@ -420,6 +426,7 @@ again:
                 emit(out, PORT_ROUTE_EV_STAY, run->next);
                 if (r->n > 0 && valid[r->n - 1]) {
                     set_target(out, pos, r->n - 1);
+                    out->stop_there = 1;
                 } else {
                     out->walk = 0;
                 }
@@ -860,7 +867,7 @@ void port_routes_watch(int unit)
     }
     run = &g_run[unit];
     u = &g_map_units[1][unit];
-    if (run->state == PORT_ROUTE_IDLE || run->state == PORT_ROUTE_DONE) {
+    if (run->state == PORT_ROUTE_IDLE || run->ended) {
         return;
     }
     if (u->flags & 0x10) {
@@ -871,6 +878,8 @@ void port_routes_watch(int unit)
         return;
     }
     if (run->beaten) {
+        /* back in its headquarters (map_units_upkeep): the route starts over, also a finished one (the way out of a walled
+         * headquarters is the same as the first time) */
         run->beaten = 0;
         run->restart = 1;
         run->engaged = 0;
@@ -880,6 +889,7 @@ void port_routes_watch(int unit)
     if ((run->state == PORT_ROUTE_RUN || run->state == PORT_ROUTE_STAY) &&
         (run->ai[0] != u->ai_kind || run->ai[1] != u->ai_state || run->ai[2] != u->ai_target)) {
         run->state = PORT_ROUTE_DONE;
+        run->ended = 1;
         printf("[routes] %s enemy %d: the mission script gave it new orders (AI kind %d, state %d, target %d); the route ends and its AI takes over\n",
                g_label, unit, u->ai_kind, u->ai_state, u->ai_target);
     }
@@ -980,9 +990,13 @@ int port_routes_steer(int unit)
     if (out.action == PORT_ROUTE_TARGET) {
         u->target_x = out.tx;
         u->target_z = out.tz;
-        u->target_group = 0xFF; /* a point, as the player's move order to the pointer: the arrival test uses target_radius 1.0 */
+        u->target_group = 0xFF; /* a point, as the player's move order to the pointer */
         u->target_index = 0xFF;
-        u->target_radius = 1.0f;
+        /* the game's arrival test (map_units_move: circles of the unit's radius and target_radius touch) would stop the team as soon as
+         * its circle touches the point; the route layer decides instead (its middle within PORT_ROUTE_REACH), so the test is kept from
+         * firing (d < radius - radius never holds). Only the arrival test reads target_radius. The last point of a "stay" route keeps
+         * the player's move order value 1.0: the game stops the team there. */
+        u->target_radius = out.stop_there ? 1.0f : -u->radius;
         u->flags |= 4; /* the velocity is recomputed before the step */
         if (out.walk) {
             start_walking(u, unit);
@@ -1044,6 +1058,8 @@ int port_routes_leave(int side, int unit, int tkind, int tidx)
         if (!ok) {
             return 0;
         }
+    } else {
+        u->target_radius = -u->radius; /* as port_routes_steer sets it: the route layer decides when the point is reached */
     }
     if (run->state == PORT_ROUTE_WAIT) {
         run->state = PORT_ROUTE_RUN;

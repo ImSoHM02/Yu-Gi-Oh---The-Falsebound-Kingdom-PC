@@ -144,6 +144,8 @@ typedef struct PortRouteRun {
     int engaged;   /* it was in an engagement since the last step */
     int restart;   /* it came back from its headquarters after being beaten: resume over the whole route */
     int beaten;
+    int ended;     /* the mission script gave it new orders: the route is over for the mission (a finished route starts over after a
+                      defeat; an ended one does not) */
     int arrived;   /* the base it was last seen entering (-1) */
     int laps;
     uint8_t ai[3]; /* ai_kind, ai_state, ai_target when the route started (the script changing them ends it) */
@@ -162,6 +164,8 @@ typedef struct PortRouteOut {
     int action;  /* PORT_ROUTE_PASS: the game's AI decides; HOLD: skip the AI, change nothing; TARGET: skip the AI, walk to (tx, tz) */
     float tx, tz;
     int walk;    /* set the unit walking (it stood: the game stopped it) */
+    int stop_there; /* TARGET is the last point of a "stay" route: the game's own arrival test may stop the unit there (else the route
+                       layer decides when a point is reached and the game's test is kept from firing) */
     int event;   /* PORT_ROUTE_EV_* for the log (the last one of the step) */
     int point;   /* the point the event is about */
     int n_ev;    /* every event of the step in order (a point reached and the hand-back can come in one step) */
