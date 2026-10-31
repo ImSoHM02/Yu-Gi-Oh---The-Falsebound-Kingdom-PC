@@ -12,7 +12,7 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 46 |
+| done | 47 |
 | open | 3 |
 | owner | 19 |
 | console | 1 |
@@ -57,6 +57,7 @@ and mods only next to the exe (done 2026-10-29), R8 Aurora pinned (done 2026-10-
 | F10 | Audio (sound driver on the main thread, mixer, THP movie sound) | done | `audio.md`, `sound-host.md` | no listening test by a person (owner, H4); the `0x8nbb` loops, timed sequences, fades, pause and resume not exercised; `sound-host.md` carried a dated "the battle is silent" (U2) |
 | F11 | Cheats (Cheats tab, master switch off by default), mission select, story unlocks | done | `cheats.md`, `mission-select.md` | none for a release |
 | F12 | Crash reports | done | `crash-reports.md` | see R11 |
+| F13 | Long monster grids (thousands of new monsters): card menu jumps (Page Up / Down, Home / End, a number prompt that follows the sort, Z with the main stick, a position line), setting `input.card_jumps` | done | `input.md` "Card menu jumps"; self test (49 checks); `jump_flow.py` in the challenge and the story's Team Make Up with the cap mod (9,986) and without mods (177), 2026-10-31 | real key presses and a real gamepad by a person (owner, H2) |
 
 ## Known issues (`known-issues.md`)
 
