@@ -9,7 +9,7 @@
  *     settings (input.key.*, default layout in input.md) are applied to port 0;
  *   - a gamepad keeps Aurora's mapping for its type unless a setting (input.pad.*) overrides an input; the deadzones come
  *     from the settings as well, on every port: input.deadzone_gc* for a GameCube controller (SDL_GAMEPAD_TYPE_GAMECUBE, an
- *     adapter), input.deadzone* for any other pad;
+ *     adapter, or the Switch Online GameCube controller 057E:2073), input.deadzone* for any other pad;
  *   - PADSetVirtualStatus injects a status below PADRead (Aurora's own test hook), which the scripted input uses.
  * The menu rebinds by writing the settings; port_input_begin_frame applies a change at the next frame. Aurora's own
  * keyboard_bindings.dat is not used (the settings file is the one store).
@@ -380,8 +380,20 @@ static int g_applied_valid;
 
 int port_input_pad_is_gamecube(int port)
 {
+    u32 vid = 0, pid = 0;
+
+    /* The Nintendo Switch Online GameCube controller (Switch 2), told by its vendor and product first: Aurora's own
+     * PADGetControllerTypeForIndex expects SDL to call it a Switch Pro controller, while SDL 3.4.10 gives a virtual 057E:2073 pad
+     * SDL_GAMEPAD_TYPE_GAMECUBE; either way it is this one. Owner's decision 2026-10-31. */
+    PADGetVidPid((u32)port, &vid, &pid);
+    if (vid == 0x057E && pid == 0x2073) {
+        return PORT_PAD_GAMECUBE_NSO;
+    }
     /* Aurora's PADGetControllerType returns SDL_GetGamepadType cast to its enum, whose order is SDL's (PAD_TYPE_GAMECUBE = 11). */
-    return PADGetControllerType((u32)port) == (PADControllerType)SDL_GAMEPAD_TYPE_GAMECUBE;
+    if (PADGetControllerType((u32)port) == (PADControllerType)SDL_GAMEPAD_TYPE_GAMECUBE) {
+        return PORT_PAD_GAMECUBE_ADAPTER;
+    }
+    return 0;
 }
 
 /* The deadzones of each port's controller, by its type. Aurora keeps them in the controller (GameController::m_deadZones, 8000 when
@@ -399,7 +411,7 @@ static void apply_dead_zones(void)
         if (dz == NULL) {
             continue;
         }
-        gc = port_input_pad_is_gamecube((int)chan);
+        gc = port_input_pad_is_gamecube((int)chan) != 0;
         main = (u16)(port_settings_get_float(gc ? "input.deadzone_gc" : "input.deadzone") * 32767.0f);
         sub = (u16)(port_settings_get_float(gc ? "input.deadzone_gc_c" : "input.deadzone_c") * 32767.0f);
         if (!dz->useDeadzones || dz->stickDeadZone != main || dz->substickDeadZone != sub) {

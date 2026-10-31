@@ -440,8 +440,10 @@ void draw_controls_tab()
     setting_float("input.deadzone_gc", nullptr, "%.0f%%", 100.0f);
     setting_float("input.deadzone_gc_c", nullptr, "%.0f%%", 100.0f);
     if (have_pad) {
-        ImGui::TextDisabled(port_input_pad_is_gamecube(0) ? "This controller is a GameCube controller: it uses the GameCube deadzones."
-                                                          : "This controller uses the first two deadzones; the GameCube ones are for a GameCube controller through an adapter.");
+        const int gc = port_input_pad_is_gamecube(0);
+        ImGui::TextDisabled("%s", gc == PORT_PAD_GAMECUBE_ADAPTER ? "This controller is a GameCube controller (through an adapter): it uses the GameCube deadzones."
+                                  : gc == PORT_PAD_GAMECUBE_NSO   ? "This controller is the Nintendo Switch Online GameCube controller: it uses the GameCube deadzones."
+                                                                  : "This controller uses the first two deadzones; the GameCube ones are for GameCube controllers (an adapter, or the Switch Online one).");
     }
 
     ImGui::Spacing();

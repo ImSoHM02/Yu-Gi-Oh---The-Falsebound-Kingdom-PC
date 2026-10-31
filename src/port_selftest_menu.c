@@ -690,6 +690,25 @@ static void test_gamecube_deadzone(void)
 
     detach_pad(oid, ojoy);
     detach_pad(gid, gjoy);
+
+    /* The Nintendo Switch Online GameCube controller (057E:2073): a Switch Pro controller to SDL, told by vendor and product. */
+    gid = attach_pad("Port selftest NSO GameCube", 0x057E, 0x2073, &gjoy);
+    oid = attach_pad("Port selftest gamepad 3", 0, 0, &ojoy);
+    port_input_begin_frame(0);
+    dz = PADGetDeadZones(PAD_CHAN0);
+    check(gid != 0 && port_input_pad_is_gamecube(0) == PORT_PAD_GAMECUBE_NSO && dz != NULL && dz->stickDeadZone == gc &&
+              dz->substickDeadZone == gc,
+          "the Switch Online GameCube controller (057E:2073) takes the GameCube deadzones (0.15)");
+    dz = PADGetDeadZones(PAD_CHAN1);
+    check(oid != 0 && port_input_pad_is_gamecube(1) == 0 && dz != NULL && dz->stickDeadZone == std && dz->substickDeadZone == std,
+          "an ordinary pad next to it keeps 0.2441");
+    if (gjoy != NULL && port_input_pad_is_gamecube(0)) {
+        game_stick_x(gjoy, (Sint16)(0.16f * 32767.0f), &sx);
+        check(sx != 0, "Switch Online GameCube controller: a push of 0.16 passes the 0.15 deadzone");
+        game_stick_x(gjoy, 0, &sx);
+    }
+    detach_pad(oid, ojoy);
+    detach_pad(gid, gjoy);
     port_input_reset_defaults();
     port_input_begin_frame(0);
     aurora_set_background_input(false);
