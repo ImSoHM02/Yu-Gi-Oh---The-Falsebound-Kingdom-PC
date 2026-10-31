@@ -200,7 +200,15 @@ A mission plays on it with `stage = 27` in its `[mission.<story>.<n>]`.
 **With the toolkit:** the Stages tab paints terrain and heights, places the eight bases with their names, generates the scenery and the
 minimap, checks the stage live and writes all of it (its guide `STAGES.md`). Its terrain list offers your mod's own arenas and those of
 the mods it requires; its walk check warns about a wall on the straight line between two bases (units walk straight) and ground higher
-than 150 units (the map camera ends up inside the hill). **Refused:** a terrain of the wrong size, a terrain cell
+than 150 units (the map camera ends up inside the hill).
+
+The stage can also be edited in 3D (View: **3D**), drawn the way the map draws it (every piece at scale 2, the donor's lights and fog at
+day, evening or night): the terrain and height brushes paint on the ground under the pointer; a base's model is dragged on the ground
+and turned by its heading with the handles, its radius drawn as a ring; scenery placements 1 to 8 take pieces of the disc from the
+asset browser and are moved and turned by hand (written as `place.<n>.pos.<k>` and `place.<n>.rot_deg.<k>`, whole units and degrees;
+the ground, the sky and the base models stay where the map puts them). **Look through the map camera** shows the stage as the player
+sees it: the game's own camera at a point you pick (a mission's map opens on a base, turned 180, pitched -60.2 degrees, 500 units
+away), with a warning where it would end up inside a hill. **Refused:** a terrain of the wrong size, a terrain cell
 that names an arena no battle can use, stage 29 or more, scenery larger than the stage's room (pieces past it are left out).
 
 **Painting a stage that plays well** (not checked yet):
@@ -298,7 +306,7 @@ of a retail arena or stage by reference, or a scene archive of your own), every 
 checked as you edit (column 2 for a `like` of 14, 17 or 18). **Add required mod…** reads another mod's arenas and puts its folder name
 into `requires`. The Stages painter, the Scripts checker and the challenge duels of Text & Data then take your arenas.
 
-The tab edits the arena in a 3D view drawn the way a battle draws it, at morning, day or night:
+The tab edits the arena in a 3D view drawn the way a battle draws it, by day, in the evening or at night:
 
 * **Placements.** Click a piece (or pick it in the Outliner) and move or turn it with the handles, or type its place and turn; they are
   written as the same `place.<n>.pos` and `place.<n>.rot_deg` members, in whole units and whole degrees (the battle draws scenery at its
