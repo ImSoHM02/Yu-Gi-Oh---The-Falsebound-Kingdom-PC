@@ -545,9 +545,20 @@ static void arena_prepass(const char* dir, const char* dir_canon, const NameList
         SDL_PathInfo info;
         PortToml doc;
 
+        size_t n = 0;
+        char* text;
+        int parsed;
+
         snprintf(full, sizeof(full), "%s/%s", dir, names->names[i]);
-        if (!SDL_GetPathInfo(full, &info) || info.type != SDL_PATHTYPE_FILE || !port_fs_canonical(full, canon, sizeof(canon)) ||
-            !port_fs_within(dir_canon, canon) || !port_toml_load_file(full, MAX_FILE_BYTES, &doc, err, sizeof(err))) {
+        if (!SDL_GetPathInfo(full, &info) || info.type != SDL_PATHTYPE_FILE || info.size > MAX_FILE_BYTES || !port_fs_canonical(full, canon, sizeof(canon)) ||
+            !port_fs_within(dir_canon, canon) || (text = (char*)SDL_LoadFile(full, &n)) == NULL) {
+            continue;
+        }
+        /* only a file with an [arena.N] or [new_arena.N] table can hold arena entries: the others are not parsed (the scan reads every
+         * mod's files once more for this when mods are installed, so a big monster or text file costs a search, not a parse) */
+        parsed = strstr(text, "arena") != NULL && port_toml_parse(text, n, &doc, err, sizeof(err));
+        SDL_free(text);
+        if (!parsed) {
             continue;
         }
         for (e = 0; e < doc.n_entries; e++) {

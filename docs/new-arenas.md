@@ -109,7 +109,7 @@ line and its rules for names, load order and cycles are in [mods.md](mods.md), "
 
 * **The view** a mod is judged by: the disc's table, plus the arena entries of the mods it requires, plus its own. Before any mod's files
   are checked, the scan reads every mod's own arena entries (`port_moddata_arena_prepass`: the same view the mod gets for itself, its
-  refused masks already back to the arena's start). A required mod gives an arena from 19 up that is usable in its own view (exists,
+  refused masks already back to the arena's start; a data file without the text `arena` is searched, not parsed). A required mod gives an arena from 19 up that is usable in its own view (exists,
   masks that pass for its `like`), so its masks have passed the same checks; with several required mods that define the same arena, the
   first on the line gives it to the view (at the install the later mod in the load order wins, as always: a conflict line). An arena the
   mod has an entry of its own for (a `[new_arena]` entry, arena 19's masks) is never taken from a required mod. The view applies to the
