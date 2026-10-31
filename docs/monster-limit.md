@@ -460,11 +460,11 @@ hud.c, map.c, model.c, save.c, sys_init.c, text.c. The site list is `docs/new-mo
 | a version 2 save of the base build (`migrate_flow.py`) | converted at start (notice shown, `_backup/A4-GYFE-Yu_Gi_Oh_FK.v2.gci`), LOAD GAME gives mission 1, gold 2,873 as saved, ASSEMBLE TEAM works |
 | the base build facing the version 3 file (`oldbuild_flow.py`) | the game's own message 0x651, the file unchanged |
 | a 68-monster mod of the old format | the same ids 187..254 as before |
+| no mods, against the base build `e7530f1b` (`pix_flow.py`, paced, `PORT_SEED=1`) | **pixel-identical** in all 16 pairs: the battle demo at game frames 1000, 1600, 2200, 2800, 3400, 4000, 4200; the challenge's marshal select, formation, monster grid, grid moved and far down, a monster picked (3D preview), two detail pages; the first map with the free cursor |
 
 **Not verified in the game:** a real version 1 file (no pre-stage-3 build was built; the self test converts synthetic version 1 images,
 at start and at a load); the script escape through a mission script (the self test checks `port_script_mon` on synthetic commands, and
-the map and hub interpreters call it through `MON_SCRIPT_ID`); no-mod pixel comparisons against the base build (the stage 3 method); the
-Linux build.
+the map and hub interpreters call it through `MON_SCRIPT_ID`); the Linux build.
 
 **Where a card-menu jump layer hooks in** (step 5, its own lane): the grid input of `cmenu_update` (`card_menu.c`, mode 4: the `rep &
 0x30000` page step and the one-row steps right after it) works on `CardMenu.grid_top` (`u16` on PC), `grid_row`, `grid_col` and the bound
