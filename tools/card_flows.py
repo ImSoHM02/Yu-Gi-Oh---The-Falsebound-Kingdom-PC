@@ -9,6 +9,10 @@ damaged save, starts `yugioh_fk.exe --autoplay --start-mission y02` (or the titl
 loads from the title, and checks what the game showed (its SaveCtx message id on the state line), what is on the card afterwards and that
 the game is still running. Screenshots (in-app, `SHOT`) go to --shots. Uses autoplay.py's YUGIOH_EXE, YUGIOH_DISC, PORT_WINDOW_POS.
 
+Files Aurora would refuse the whole card for (a cut-off or padded file, a wrong block count, an empty file, another file under the save's
+name) are set aside into `Card A/_unreadable/` before the card is mounted (port_card_check.cpp; playability.md "Unreadable card files"): the
+`aside_*` cases and the `*_truncated` ones check that the game then works with the rest of the card, and what the notice says.
+
 Dummy files are GCI files of a made-up game (`01-GZZE-dummyNNN.gci`, zero bodies) whose block counts fill the 2043-block card of Aurora's
 GCI folder (CardGciFolder: 2048 blocks of 8 KiB less the 5 system blocks, 127 directory entries).
 """
@@ -65,6 +69,22 @@ def fill(folder, blocks_list):
 def save_of(card, slot='A'):
     p = os.path.join(card_a(card) if slot == 'A' else card_b(card), SAVE_NAME)
     return open(p, 'rb').read() if os.path.exists(p) else None
+
+
+def aside_of(card, name=SAVE_NAME):
+    """A file set aside into slot A's _unreadable/ folder, or None."""
+    p = os.path.join(card_a(card), '_unreadable', name)
+    return open(p, 'rb').read() if os.path.isfile(p) else None
+
+
+def notices(log_path):
+    """The notices the run raised (port_menu_notice), each as one line."""
+    out = []
+    if os.path.exists(log_path):
+        for line in open(log_path, encoding='utf-8', errors='replace'):
+            if line.startswith('[menu] notice: '):
+                out.append(line[len('[menu] notice: '):].strip())
+    return out
 
 
 def save_fields(s):
@@ -140,8 +160,9 @@ def fresh(card):
     return card
 
 
-def run_save_case(args, chk, tag, prepare, expect_msgs, expect_file, left=(), frames=30000):
-    """`prepare(card)` builds the card; the save's messages must include each of `expect_msgs` (hex ids); `expect_file` True/False/None."""
+def run_save_case(args, chk, tag, prepare, expect_msgs, expect_file, left=(), frames=30000, aside=()):
+    """`prepare(card)` builds the card; the save's messages must include each of `expect_msgs` (hex ids); `expect_file` True/False/None.
+    `aside`: names of other files the start-up check must have moved into _unreadable/ (unchanged in size)."""
     card = fresh(args.card)
     prepare(card)
     before = {n: os.path.getsize(os.path.join(card_a(card), n)) for n in (os.listdir(card_a(card)) if os.path.isdir(card_a(card)) else [])}
@@ -164,8 +185,11 @@ def run_save_case(args, chk, tag, prepare, expect_msgs, expect_file, left=(), fr
     elif expect_file is False:
         chk.check(data is None, '%s: no save file was created' % tag)
     after = {n: os.path.getsize(os.path.join(card_a(card), n)) for n in os.listdir(card_a(card))} if os.path.isdir(card_a(card)) else {}
-    others = {n: v for n, v in before.items() if n != SAVE_NAME}
+    others = {n: v for n, v in before.items() if n != SAVE_NAME and n not in aside}
     chk.check(all(after.get(n) == v for n, v in others.items()), '%s: the other files on the card are untouched (%d)' % (tag, len(others)))
+    for n in aside:
+        d = aside_of(card, n)
+        chk.check(n not in after and d is not None and len(d) == before.get(n), '%s: %s was set aside into _unreadable/' % (tag, n))
     return card, out
 
 
@@ -332,6 +356,88 @@ def main():
                   'tail: the 0x%X bytes past the payload (0x%X..0x%X) are zero' % (len(tail), V2_SAVE_SIZE, V2_FILE_SIZE))
         chk.check(not any(d[PAYLOAD + V2_FILE_SIZE:]), 'tail: the rest of the 0x1C00-byte area is zero')
 
+    def other(name, blocks, size=None):
+        """A file of the made-up game GZZE named `name` with `blocks` blocks, cut or padded to `size`."""
+        h = bytearray(0x40)
+        h[0:4] = b'GZZE'
+        h[4:6] = b'01'
+        h[6] = 0xFF
+        h[8:8 + len(name)] = name.encode()
+        struct.pack_into('>H', h, 0x38, blocks)
+        d = bytes(h) + bytes(blocks * BLOCK)
+        if size is not None:
+            d = (d + b'\xAB' * size)[:size]
+        return '01-GZZE-%s.gci' % name, d
+
+    def put(folder, name, data):
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name), 'wb') as f:
+            f.write(data)
+
+    def mixed(c):
+        """The game's good save, another game's valid file, a text file, and another game's cut-off file."""
+        put_save(card_a(c), good())
+        put(card_a(c), *other('valid', 2))
+        put(card_a(c), 'notes.txt', b'not a card file')
+        put(card_a(c), *other('broken', 4, 0x40 + BLOCK))
+
+    def wrong_blocks(d):
+        h = bytearray(d)
+        struct.pack_into('>H', h, 0x38, 4)  # 3 blocks of data, the header says 4
+        return bytes(h)
+
+    def case_aside_load():
+        out = run_load_ok(args, chk, 'aside_load', mixed)
+        c = args.card
+        chk.check(aside_of(c, '01-GZZE-broken.gci') is not None and os.path.exists(os.path.join(card_a(c), '01-GZZE-valid.gci')) and
+                  os.path.exists(os.path.join(card_a(c), 'notes.txt')) and save_of(c) == good(),
+                  'aside_load: only the cut-off file moved; the save, the valid file and the text file stay')
+        n = notices(os.path.join(args.work, 'aside_load.log'))
+        chk.check(len(n) == 1 and '01-GZZE-broken.gci' in n[0] and '_unreadable' in n[0], 'aside_load: one notice names the file and its new place')
+        return out
+
+    def case_aside_notice():
+        """The notice on screen: shots at the logo and at the title, then a second start finds nothing more."""
+        card = fresh(args.card)
+        mixed(card)
+        log1 = os.path.join(args.work, 'aside_notice.log')
+
+        def script(g):
+            g.wait_until(lambda s: s.f >= 90, what='the first frames')
+            shot(g, args.shots, 'aside_notice_1_start.png')
+            g.wait_until(lambda s: s.f >= 400, what='the title')
+            shot(g, args.shots, 'aside_notice_2_title.png')
+
+        run(script, args=['--frames', '3000'], log_path=log1, card=card)
+        n = notices(log1)
+        print('  aside_notice: %s' % n)
+        chk.check(len(n) == 1, 'aside_notice: the first start raises one notice')
+        log2 = os.path.join(args.work, 'aside_notice_again.log')
+        run(lambda g: g.wait_until(lambda s: s.f >= 60, what='the first frames'), args=['--frames', '600'], log_path=log2, card=card)
+        chk.check(notices(log2) == [], 'aside_notice: the next start finds nothing more (the notice is shown once)')
+
+    def case_aside_fail():
+        """_unreadable is a file, so nothing can be moved there: today's behaviour (0x63C) and a notice that says so."""
+        def prep(c):
+            put_save(card_a(c), good()[:0x2040])
+            put(card_a(c), '_unreadable', b'a file in the way')
+        out = run_load_case(args, chk, 'aside_fail', prep, '63c')
+        c = args.card
+        chk.check(len(save_of(c) or b'') == 0x2040, 'aside_fail: the file stays where it was')
+        n = notices(os.path.join(args.work, 'aside_fail.log'))
+        chk.check(len(n) == 1 and 'could not be moved' in n[0], 'aside_fail: the notice says the move failed and the card cannot be used')
+        return out
+
+    def case_aside_collision():
+        def prep(c):
+            put(os.path.join(card_a(c), '_unreadable'), SAVE_NAME, b'an older file')
+            put_save(card_a(c), good()[:0x2040])
+        out = run_load_case(args, chk, 'aside_collision', prep, '64d')
+        c = args.card
+        chk.check(aside_of(c) == b'an older file' and len(aside_of(c, 'A4-GYFE-Yu_Gi_Oh_FK (2).gci') or b'') == 0x2040,
+                  'aside_collision: the file already in _unreadable/ is untouched; the new one is "(2)"')
+        return out
+
     cases = {
         'save_ok': case_save_ok,
         'tail': case_tail,
@@ -363,24 +469,40 @@ def main():
         'load_empty': lambda: run_load_case(args, chk, 'load_empty', lambda c: os.makedirs(card_a(c)), '64d'),
         'load_corrupt': lambda: run_load_case(args, chk, 'load_corrupt', lambda c: put_save(card_a(c), flip(good(), PAYLOAD + 0x300)), '651'),
         'load_delete': lambda: run_load_delete(args, chk, 'load_delete', lambda c: put_save(card_a(c), flip(good(), PAYLOAD + 0x300))),
-        'load_truncated': lambda: run_load_case(args, chk, 'load_truncated', lambda c: put_save(card_a(c), good()[:0x2040]), '63c'),
+        # a cut-off save: before GCIQUAR 0x63C "DAMAGED AND CANNOT BE USED" (card result -5); now set aside, so the card is empty
+        'load_truncated': lambda: (lambda c: chk.check(len(aside_of(c) or b'') == 0x2040, 'load_truncated: the cut-off save is in _unreadable/'))(
+            (run_load_case(args, chk, 'load_truncated', lambda c: put_save(card_a(c), good()[:0x2040]), '64d'), args.card)[1]),
         'load_version': lambda: run_load_case(args, chk, 'load_version', lambda c: put_save(card_a(c), flip(good(), 0x40 + 0x4202, 1)), '651'),
         # NEW GAME's card check (save_flow_check): 0x63A is "GAME PROGRESS CANNOT BE SAVED. START GAME ANYWAY?" (No selected: A goes back)
         'new_empty': lambda: run_newgame_case(args, chk, 'new_empty', lambda c: os.makedirs(card_a(c)), []),
         'new_full': lambda: run_newgame_case(args, chk, 'new_full', lambda c: fill(card_a(c), [CARD_BLOCKS - 2]), ['641', '63a']),
         'new_corrupt': lambda: run_newgame_case(args, chk, 'new_corrupt', lambda c: put_save(card_a(c), flip(good(), PAYLOAD + 0x300)), ['643']),
-        'new_truncated': lambda: run_newgame_case(args, chk, 'new_truncated', lambda c: put_save(card_a(c), good()[:0x2040]), ['63c', '63a']),
+        'new_truncated': lambda: run_newgame_case(args, chk, 'new_truncated', lambda c: put_save(card_a(c), good()[:0x2040]), []),
         'new_too_many': lambda: run_newgame_case(args, chk, 'new_too_many', lambda c: fill(card_a(c), [1] * (MAX_FILES + 1)), ['63b', '63a']),
         # damaged saves
         'corrupt_overwrite': lambda: run_save_case(args, chk, 'corrupt_overwrite',
                                                    lambda c: put_save(card_a(c), flip(good(), PAYLOAD + 0x300)),
                                                    ['644', '647'], True, left=('644',)),
-        'truncated_save': lambda: (lambda r: chk.check(len(save_of(r[0]) or b'') == 0x2040, 'truncated_save: the damaged file is left as it was'))(
-            run_save_case(args, chk, 'truncated_save', lambda c: put_save(card_a(c), good()[:0x2040]), ['63c'], None)),
+        'truncated_save': lambda: (lambda r: chk.check(len(aside_of(r[0]) or b'') == 0x2040, 'truncated_save: the cut-off file is in _unreadable/'))(
+            run_save_case(args, chk, 'truncated_save', lambda c: put_save(card_a(c), good()[:0x2040]), ['645', '647'], True)),
         # a well-formed file of the game's name that is too small (1 block): the write and the read go past its end (CARD_RESULT_LIMIT)
         'small_save': lambda: (lambda r: chk.check(len(save_of(r[0]) or b'') == 0x2040, 'small_save: the file is left as it was'))(
             run_save_case(args, chk, 'small_save', lambda c: put_save(card_a(c), one_block(good())), ['644', '648'], None, left=('644',))),
         'small_load': lambda: run_load_case(args, chk, 'small_load', lambda c: put_save(card_a(c), one_block(good())), '64f'),
+        # files Aurora would refuse the whole card for are set aside before it mounts the card (port_card_check.cpp)
+        'aside_load': case_aside_load,
+        'aside_save': lambda: run_save_case(args, chk, 'aside_save', mixed, ['644', '647'], True, left=('644',), aside=('01-GZZE-broken.gci',)),
+        'aside_padded': lambda: (lambda r: chk.check(len(aside_of(r[0]) or b'') == SAVE_SIZE + 100, 'aside_padded: the padded save is in _unreadable/'))(
+            run_save_case(args, chk, 'aside_padded', lambda c: put_save(card_a(c), good() + b'\0' * 100), ['645', '647'], True)),
+        'aside_blocks': lambda: run_load_case(args, chk, 'aside_blocks', lambda c: put_save(card_a(c), wrong_blocks(good())), '64d'),
+        'aside_empty': lambda: run_save_case(args, chk, 'aside_empty', lambda c: (os.makedirs(card_a(c)), put(card_a(c), '01-GZZE-empty.gci', b'')),
+                                             ['645', '647'], True, aside=('01-GZZE-empty.gci',)),
+        # another game's file under the save's name: Aurora mounts the card, but the game's CARDOpen of its save fails it (card result -5)
+        'aside_taken': lambda: (lambda r: chk.check(aside_of(r[0]) == other('dummy', 3)[1], 'aside_taken: the other file is in _unreadable/'))(
+            run_save_case(args, chk, 'aside_taken', lambda c: put_save(card_a(c), other('dummy', 3)[1]), ['645', '647'], True)),
+        'aside_collision': case_aside_collision,
+        'aside_fail': case_aside_fail,
+        'aside_notice': case_aside_notice,
     }
     if args.list:
         print(' '.join(cases))

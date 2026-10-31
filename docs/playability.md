@@ -522,13 +522,13 @@ map each card result to a message (handbook 3.10).
 | `load_empty` | 0x64D | |
 | `load_corrupt`, `load_version`: a payload byte flipped; version 3 | 0x651 "THE Yu-Gi-Oh! The Falsebound Kingdom DATA ON THE MEMORY CARD IN SLOT A IS CORRUPT AND MUST BE DELETED." with Delete / Continue without saving (`load_corrupt_1_651`); A on Continue: the title menu | unchanged |
 | `load_delete`: the same, Delete | 0x654 (deleting), 0x656 "DELETE SUCCESSFUL." (`load_delete_3_656`), A: the title menu. **Before the fix the title stayed on 0x656 for ever** (`load_delete_before_fix_656_stuck`, below) | the file moved to `Card A/_deleted/` (Aurora keeps deleted files there) |
-| `load_truncated`, `truncated_save`: the save cut to 0x2040 bytes | 0x63C "THE MEMORY CARD IN SLOT A IS DAMAGED AND CANNOT BE USED." (`load_truncated_1_63c`, `truncated_save_1_63c`); card result -5 | unchanged; nothing can be saved until the file is removed |
+| `load_truncated`, `truncated_save`: the save cut to 0x2040 bytes | before lane GCIQUAR 0x63C "THE MEMORY CARD IN SLOT A IS DAMAGED AND CANNOT BE USED." (card result -5; nothing could be saved until the file was removed); since then the file is set aside at start (below), so LOAD GAME shows 0x64D and SAVE 0x645, 0x647 | the cut file in `Card A/_unreadable/` |
 | `small_save`, `small_load`: a well-formed file of the game's name with 1 block | save: 0x644, then 0x648 "SAVE FAILED." (`small_save_2_648`); load: 0x64F "LOAD FAILED." (`small_load_1_64f`); CARD_RESULT_LIMIT | unchanged |
 | `corrupt_overwrite`: a damaged save, then SAVE | 0x644, 0x647: the game overwrites it (it does not read it first) | a good save |
 | `new_empty` (NEW GAME, STORY) | no message, on to the story choice | |
 | `new_full` | 0x641, then 0x63A "GAME PROGRESS CANNOT BE SAVED. START GAME ANYWAY?" Yes / No (No selected: A goes back) (`new_full_2_63a`) | |
 | `new_corrupt` | 0x643 "DATA FOR THIS GAME ALREADY EXISTS. SAVING DURING THE GAME WILL OVERWRITE SAVED DATA..." (`new_corrupt_1_643`): the check does not read the file | |
-| `new_truncated`, `new_too_many` | 0x63C, then 0x63A; 0x63B, then 0x63A | |
+| `new_truncated`, `new_too_many` | no message since GCIQUAR (before: 0x63C, then 0x63A); 0x63B, then 0x63A | |
 | `tail` (R10): the bytes past the payload of a save | the 0x18 bytes at 0x1988..0x19A0 (the start of `ArmySlot[0]` on x64) and the rest of the 0x1C00-byte area are zero | |
 
 No case crashed, loaded garbage or wrote a damaged file. `playability_flows.py saveload` on the same build passes (mission 1 won, saved,
@@ -552,14 +552,83 @@ pointers in version 1. `load_v1` shows a version 1 file with pointer bytes there
 tail (it printed the version 1 offsets).
 
 **What Aurora does differently, left as it is:**
-* A malformed GCI file in the slot's folder (a size that does not match its block count, as the truncated save) makes the whole card
-  "damaged" (card result -5, 0x63C) for saving and loading, also when the file is another game's; the log names it (`Invalid GCI file
-  size: '<path>'`). On a console a damaged file shows as a broken card, which the game offers to format. Removing the file fixes it.
+* A malformed GCI file in the slot's folder made the whole card "damaged" (card result -5, 0x63C) for saving and loading, also when the file was another game's. Since 2026-10-31 such a file is set aside at start: "Unreadable card files" below.
 * Format erases nothing on PC. Only reachable with more than 127 files in the folder, which a real card cannot hold.
 
 **Not verified:** the console's own messages for these cases (no Dolphin run: another lane holds Dolphin; the console results for the
 real-card cases are read from the decomp's card code instead, handbook 3.10); a card folder removed or made read-only while the game
 runs; a save interrupted half-way (Aurora writes in place).
+
+## Unreadable card files (2026-10-31)
+
+Owner decision (2026-10-31): a file Aurora cannot take is set aside into `_unreadable/` inside the slot's card folder, with a one-time
+notice naming it and where it went; the rest of the card keeps working; nothing is ever deleted or changed.
+
+**Why.** Aurora mounts a slot by reading every GCI file in its folder (`CardGciFolder::open`, at `CARDInit` and `aurora_card_remount`).
+One file it refuses makes the whole mount fail, and every card call answers that error from then on: the game says "THE MEMORY CARD IN
+SLOT A IS DAMAGED AND CANNOT BE USED." (0x63C) on every save and load, without naming the file, and formatting the card (the console's
+remedy) erases nothing on PC. The player was stuck.
+
+**Aurora's rules** (`lib/card/CardGciFolder.cpp` at the pin; `open` and `openFile`), in its order, and what the port does with each:
+
+| Step | Aurora | Port |
+|---|---|---|
+| a | an entry whose extension is not exactly `.gci` is skipped | nothing |
+| b | a name other than the canonical `MM-GGGG-name.gci` (`is_gci_filename`: `gci_filename` of its own parts) is skipped | nothing |
+| c | an entry whose status cannot be read: the mount fails (IOERROR) | left, logged and named in a notice |
+| d | an entry that is not a regular file is skipped | nothing |
+| e | a file that cannot be opened: the mount fails (IOERROR) | left (another program may hold a good save), logged and named in a notice |
+| f | a file shorter than its 0x40-byte header (an empty file too): the mount fails (IOERROR) | **set aside** |
+| g | a header whose game, maker and name do not give the file's own name is skipped | nothing |
+| h | a 128th file that passed g: the card is BROKEN (-6, 0x63B "CORRUPTED AND NEEDS TO BE FORMATTED") | left (a whole-card cause), logged |
+| i | 0 blocks in the header, or a size other than 0x40 + blocks x 0x2000 (cut off or padded): the mount fails (IOERROR) | **set aside** |
+| `openFile` | the game's `CARDOpen` of a file that is not on the card, when its disk name (`A4-GYFE-Yu_Gi_Oh_FK.gci`) is taken by an entry skipped in a, b, d or g (another game's header under the save's name, a folder, the name in other case on Windows): the card fails (IOERROR) for the rest of the run; `CARDCreate` answers EXIST | **set aside** |
+
+Blocks beyond the card's 2043 are not a mount error (Aurora's free count stops at 0: the card reads as full, 0x641). Slot B is not
+checked: the game never reads it, so a damaged file there harms nothing.
+
+**How** (`port/src/port_card_check.cpp`). `port_CARDInit` calls `port_card_check_slot_a` before Aurora's `CARDInit`; it walks slot A's
+folder with the same steps (Aurora's own `aurora_card_gci_filename` for the names, SDL's file calls as Aurora's) and moves each file of f,
+i and `openFile` into `<slot folder>/_unreadable/` under its own name, or `<name> (2).gci`, `(3)`... when that is taken (a move that
+cannot replace: `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`, `link` + `unlink` elsewhere). `_unreadable/` and Aurora's own
+`_deleted/` are not scanned (step a). The other mount, `aurora_card_remount` in `port_card_ensure_slot_a`, only follows the creation of
+an empty slot A folder. A failed move (a read-only folder, a file in use, a file named `_unreadable`) leaves the file where it is: Aurora
+then refuses the card as before, and the log and the notice say so.
+
+**The notice.** A toast (the menu's bottom-of-screen message, `port_menu_notice`) that stays 20 seconds from its first drawn frame (the
+check runs before anything is on screen), one per file, at most four (then "N more damaged files; the log names each one"):
+
+    Memory card slot A: a damaged file was set aside.
+    01-GZZE-broken.gci (it is 8256 bytes but its header gives 4 blocks (32832 bytes): cut off or padded)
+    was moved to <scratch>\work\gciquar\card\USA\Card A\_unreadable\01-GZZE-broken.gci
+    The rest of the card can be used.
+
+A failed move: "Memory card slot A: <file> cannot be read (<reason>) and could not be moved to <folder> (<error>). The card cannot be used
+until the file is removed." A file that cannot be opened: "... The card cannot be used until it can be read or is removed." The F1 menu's
+Help tab adds a line under the card folder ("1 unreadable file was set aside at start, in ..."). The log has a `[card]` line per file.
+Once moved, a file is not found again, so the notice comes once.
+
+**Whole-card causes, left as they are (proposal for the owner).** More than 127 files that pass step g: Aurora answers BROKEN and the
+game offers Format (0x63B), which on PC only re-opens the folder, so every start finds the same card (`too_many_files`,
+`too_many_format` above; a real card cannot hold that many). A folder that cannot be listed fails the mount too. Both are only logged
+today. Proposal: the same start-up notice for both, naming the folder and, for too many files, the count and "move some files out of the
+folder" (no file moved: which ones go is the player's choice, and none of them is damaged).
+
+**Tests.** The self test (`port_selftest_card.cpp`, 35 checks) builds folders of made-up files and checks each case against Aurora itself:
+it mounts every folder with Aurora's own `CardGciFolder` (its private header from the pinned checkout) before and after the check and
+opens the save as the game does; a refused card must be refused before and usable after, a good card usable both times with the same
+files. Cases: cut off, padded, a wrong block count, 0 blocks, empty, shorter than a header, another game's cut file; kept: this game's
+save, another game's valid file, a text file, an empty file with a non-canonical name, a Dolphin-style export name, `.GCI`, a renamed
+copy, a folder named `.gci`, `_deleted/`; a save next to a broken file; a second check; a name collision in `_unreadable/`; a failed
+move; a file held open by another program; the save's name taken by another game's file, by a folder and in other case; 128 valid files
+(left, BROKEN). `card_flows.py` adds nine live cases (`aside_*`) and changes three: the game loads (`aside_load`, the GameData CRC of
+the good save) and saves (`aside_save`, overwrite) next to a set-aside file, a padded save, a wrong block count, an empty file, another
+file under the save's name, a collision, a failed move (0x63C as before, the notice says so), and the notice itself
+(`aside_notice`: one notice, none at the next start). The whole run on the review build: 39 cases, 117 checks, all pass (the 30 older cases unchanged except the three truncated ones). Screenshots and the output: `<scratch>/review/files/gciquar/` (`aside_notice_1_start.png`, `card_flows_output.txt`).
+
+**Not verified.** A read-only card folder and a file another program holds are tested only in the self test (made-up folders), not in a
+live run; Linux and macOS (the `link` path and the case rule) are compiled in but not run; a card folder changed while the game runs
+(Aurora reads it only at the mount).
 
 ## The soaks, and the one crash they found
 

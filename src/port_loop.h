@@ -70,6 +70,7 @@ int port_selftest_crash(void);
 /* The start-up: the order of the disc sources, the header check, the whole-image verdicts, the folder choice for the settings and
  * mods, the developer switch (port_selftest_startup.c). */
 int port_selftest_startup(void);
+int port_selftest_card(void); /* port_selftest_card.cpp */
 /* The EFB copy shim: depth-format copies are dropped with MSAA on (port_selftest_gxcopy.c). */
 int port_selftest_gxcopy(void);
 /* The input part (port_selftest_input.c) and the host audio part (port_selftest_snd.cpp). */

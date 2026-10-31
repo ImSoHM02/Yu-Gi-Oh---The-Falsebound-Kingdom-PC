@@ -145,6 +145,7 @@ void port_CARDInit(void)
 {
     char path[512];
 
+    port_card_check_slot_a(); /* before Aurora mounts slot A: files it would refuse the whole card for are set aside (port_card_check.cpp) */
     CARDInit("GYFE", "A4"); /* the card folder is Aurora's user path: card.dir (--card-dir) moves it, port_card.c */
     port_card_ensure_slot_a();
     if (port_card_slot_a_path(path, (int)sizeof(path))) {

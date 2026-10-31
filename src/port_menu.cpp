@@ -66,7 +66,8 @@ ImVec4 g_accent = ImVec4(0.96f, 0.76f, 0.26f, 1.0f);
 
 struct Toast {
     std::string text;
-    uint64_t expires_ns;
+    uint64_t expires_ns;  /* 0: not drawn yet, the clock starts at the first frame that shows it (notice) */
+    uint64_t duration_ns;
 };
 std::vector<Toast> g_toasts;
 
@@ -419,6 +420,15 @@ bool setting_float(const char* key, const char* label, const char* format, float
     return changed;
 }
 
+/* At most 4 toasts: the oldest short one goes first, so that a start-up notice is not pushed out before it was read. */
+void trim_toasts()
+{
+    while (g_toasts.size() > 4) {
+        auto it = std::find_if(g_toasts.begin(), g_toasts.end(), [](const Toast& t) { return t.duration_ns <= 3500000000ull; });
+        g_toasts.erase(it != g_toasts.end() ? it : g_toasts.begin());
+    }
+}
+
 void toast(const char* fmt, ...)
 {
     char buf[300];
@@ -427,11 +437,19 @@ void toast(const char* fmt, ...)
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    g_toasts.push_back({ buf, now_ns() + 3500000000ull });
-    if (g_toasts.size() > 4) {
-        g_toasts.erase(g_toasts.begin());
-    }
+    g_toasts.push_back({ buf, now_ns() + 3500000000ull, 3500000000ull });
+    trim_toasts();
     printf("[menu] %s\n", buf);
+}
+
+void notice(const char* text, int seconds)
+{
+    std::string line(text);
+
+    g_toasts.push_back({ text, 0, (uint64_t)(seconds > 0 ? seconds : 1) * 1000000000ull });
+    trim_toasts();
+    std::replace(line.begin(), line.end(), '\n', ' '); /* one line in the log */
+    printf("[menu] notice: %s\n", line.c_str());
 }
 
 /* ---- Graphics ------------------------------------------------------------------------------------------------ */
@@ -761,6 +779,9 @@ void draw_help_files()
     ImGui::TextWrapped("Mods folder: %s", port_mods_ui_dir());
     if (port_card_slot_a_path(card, (int)sizeof(card))) {
         ImGui::TextWrapped("Saves (memory card slot A): %s", card);
+        if (port_card_set_aside_summary()[0] != '\0') {
+            ImGui::TextWrapped("%s.", port_card_set_aside_summary());
+        }
     } else {
         ImGui::TextWrapped("Saves (memory card): %s", port_card_directory()[0] != '\0' ? port_card_directory() : port_paths_user_dir());
     }
@@ -996,7 +1017,8 @@ void draw_toasts()
     float s = ui_scale();
     float y = io.DisplaySize.y - 16.0f * s;
 
-    g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(), [now](const Toast& t) { return t.expires_ns <= now; }),
+    g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(),
+                                  [now](const Toast& t) { return t.expires_ns != 0 && t.expires_ns <= now; }),
                    g_toasts.end());
     if (dev_hide_menu_for_shot()) {
         return; /* the screenshot is the game alone; the toasts come back after it */
@@ -1011,6 +1033,9 @@ void draw_toasts()
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
         ImGui::TextUnformatted(g_toasts[i].text.c_str());
+        if (g_toasts[i].expires_ns == 0) {
+            g_toasts[i].expires_ns = now + g_toasts[i].duration_ns;
+        }
         y -= ImGui::GetWindowHeight() + 6.0f * s;
         ImGui::End();
     }

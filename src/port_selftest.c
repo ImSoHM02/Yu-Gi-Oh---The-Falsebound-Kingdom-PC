@@ -240,6 +240,7 @@ int port_selftest(void)
     failures += port_selftest_flight(); /* port_selftest_flight.c */
     failures += port_selftest_crash();  /* port_selftest_crash.c */
     failures += port_selftest_startup(); /* port_selftest_startup.c */
+    failures += port_selftest_card();    /* port_selftest_card.cpp */
     failures += port_selftest_gxcopy(); /* port_selftest_gxcopy.c */
     failures += port_selftest_pipeline_seed(); /* port_pipeline_seed.c */
     failures += port_selftest_input(); /* port_selftest_input.c */
