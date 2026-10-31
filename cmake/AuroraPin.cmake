@@ -6,6 +6,7 @@
 # Every value below can be checked from public sources: the Aurora archive is GitHub's tarball of that commit, the package
 # hashes are the sha256 digests GitHub lists for the release assets (and the ones the review build downloaded, 2026-10-29).
 include_guard(GLOBAL)
+set(PORT_PIN_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
 set(PORT_AURORA_COMMIT "77997d4591df5196bd81e5cc758a430864111988")   # encounter/aurora main, 2026-10-02 (#261)
 set(PORT_AURORA_URL "https://github.com/encounter/aurora/archive/${PORT_AURORA_COMMIT}.tar.gz")
@@ -45,10 +46,23 @@ macro(port_pin_aurora_downloads)
 
   # Aurora prefers an installed package over its pinned download for these (find_package / pkg-config). A copy from vcpkg or
   # MSYS on the build machine would then end up in the release with an unknown version, so the search is switched off.
-  # ZLIB stays searchable: libpng finds the fetched zlib-ng through find_package(ZLIB); port_check_aurora_downloads() checks it.
   foreach (_pkg absl xxHash fmt PNG Freetype SQLite3 zstd Tracy BZip2 PkgConfig)
     set(CMAKE_DISABLE_FIND_PACKAGE_${_pkg} TRUE)
   endforeach ()
+
+  # SDL built from source (Linux and other platforms without a pinned SDL package) finds the system's sound and window libraries
+  # (PulseAudio, PipeWire, Wayland, libdecor, xkbcommon, ...) through pkg-config, and loads them at run time. The file runs at
+  # SDL's project() call, in SDL's directory scope only, and turns pkg-config back on there; Aurora's scope keeps it off.
+  # No effect where SDL comes as the pinned package (Windows).
+  set(CMAKE_PROJECT_SDL3_INCLUDE_BEFORE "${PORT_PIN_CMAKE_DIR}/sdl-system-libs.cmake")
+
+  # zlib stays searchable, because libpng and FreeType find Aurora's fetched zlib-ng with find_package(ZLIB), through the config
+  # file Aurora writes into CMake's redirect directory. Aurora's own find_package(ZLIB) comes before that file exists and would
+  # take an installed zlib (Linux's zlib1g-dev, a vcpkg copy). A placeholder there answers that one call as found without a
+  # target, so Aurora goes on to its pinned zlib-ng download (pkg-config being off) and overwrites the file with its own.
+  file(WRITE "${CMAKE_FIND_PACKAGE_REDIRECTS_DIR}/ZLIBConfig.cmake"
+       "# port/cmake/AuroraPin.cmake: placeholder until Aurora fetches zlib-ng and writes its redirect here.\n"
+       "set(ZLIB_FOUND TRUE)\n")
 endmacro()
 
 # After add_subdirectory(aurora): every library the release links or ships must come from a pinned download.
