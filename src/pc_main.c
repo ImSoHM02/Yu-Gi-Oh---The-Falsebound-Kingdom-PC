@@ -100,6 +100,7 @@
 #include "port_mouse.h"
 #include "port_paths.h"
 #include "port_pipeline_seed.h"
+#include "port_shadermsg.h"
 #include "port_settings.h"
 #include "win_console.h"
 
@@ -339,6 +340,7 @@ int main(int argc, char* argv[])
 
     /* Settings: defaults, then the file, then PORT_* variables, then the flags below (each overrides the one before). */
     port_display_define_settings();
+    port_shadermsg_define_settings();
     port_framegen_define_settings();
     port_card_define_settings();
     port_audio_define_settings();
@@ -591,7 +593,11 @@ int main(int argc, char* argv[])
         const char* no_dialog = getenv("PORT_NO_DIALOG");
         int scripted = opt.selftest || input_script != NULL || port_autoplay_active() || opt.max_frames > 0 || opt.max_seconds > 0 ||
                        (no_dialog != NULL && strcmp(no_dialog, "0") != 0);
-        PortDiscStart st = port_disc_startup(disc_cli, disc_env, !scripted, aurora_get_window());
+        PortDiscStart st;
+
+        /* scripted runs and screenshot runs leave the shader message out (their pictures must not depend on the shader cache) */
+        port_shadermsg_set_automated(scripted || opt.shot_count > 0 || getenv("PORT_FX_GALLERY") != NULL);
+        st = port_disc_startup(disc_cli, disc_env, !scripted, aurora_get_window());
 
         if (st != PORT_DISC_START_OK) {
             /* the same teardown as a normal exit for what is already running: the flight recorder's collector thread must be

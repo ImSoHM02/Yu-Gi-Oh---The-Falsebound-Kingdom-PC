@@ -12,7 +12,7 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 45 |
+| done | 46 |
 | open | 3 |
 | owner | 19 |
 | console | 1 |
@@ -65,7 +65,7 @@ and mods only next to the exe (done 2026-10-29), R8 Aurora pinned (done 2026-10-
 | K1 | Y15: JAKHUD falls at 08:59:44 before any team can reach it; the story run needs `--assist 14:1` | console | the owner's test guide in `known-issues.md` (Dolphin or a console, story 1 mission 15: note when Bakura leaves and when JAKHUD falls). If the console holds JAKHUD, the PC is slow somewhere (clock or unit speed) |
 | K2 | Dark Magician (z020) and Gemini Elf (z171) opening picture shows only streaks in the effect gallery | done (2026-10-30): gallery only, not a PC bug | in battles where the monsters themselves use the special (the battle demo with a data mod that puts them in the player's start units) both pictures show the two monsters, and so does the gallery started from them (`effects.md`, "Split-screen openings in the gallery"); the streaks were the overlay over an empty picture. Screens in `<scratch>/review/files/k2/`. Not compared with the console (not needed for the verdict); a story battle with the player choosing the special was not played |
 | K3 | Vulkan start-up crash after an AMD driver update | done (environmental; `--gpu-backend` lets a player pick another API) | none |
-| K4 | Draws missing while new pipelines compile on a cold shader cache (b000's black ground in the gallery) | done (2026-10-30, lane PIPESEED): a starter pipeline cache of 749 GX configurations ships next to the exe; a player's first start (paced, cold cache) skips 0 draws on D3D12, Vulkan and D3D11 (4,364, 3,257 and 40,711 before); warm-up 48 s, 25 s, 127 s in the background (`pipeline-seed.md`) | regenerate with every Aurora pin change (R8); D3D11 unpaced runs still lose draws during its 127 s warm-up |
+| K4 | Draws missing while new pipelines compile on a cold shader cache (b000's black ground in the gallery) | done (2026-10-30, lane PIPESEED): a starter pipeline cache of 749 GX configurations ships next to the exe; a player's first start (paced, cold cache) skips 0 draws on D3D12, Vulkan and D3D11 (4,364, 3,257 and 40,711 before); warm-up 48 s, 25 s, 127 s in the background (`pipeline-seed.md`) | regenerate with every Aurora pin change (R8); D3D11 unpaced runs still lose draws during its 127 s warm-up; since 2026-10-31 a player sees "Preparing shaders N / M" in the bottom right corner while a warm-up or a burst of new pipelines lasts over half a second (`graphics.shader_message`, `pipeline-seed.md` "The shader message") |
 | K5 | The debug menu's PREVIEW of arena 19 (the empty arena) hangs on the way in | done (2026-10-30, lane CONSOLEFX): the game's own bug, not the PC's: arena 19's camera cursor masks are all zero and the cursor search never ends; Dolphin stops at the same point. Left as it is (developer menu only); since ARENACHECK (2026-10-31) the mod loader refuses the values that reach the same loop | `known-issues.md` "the debug menu's PREVIEW (and BATTLE) of arena 19 hangs"; handbook 1.5.1 |
 
 ## Checks for the owner's screen

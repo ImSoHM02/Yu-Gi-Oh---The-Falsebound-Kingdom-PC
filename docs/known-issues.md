@@ -44,7 +44,9 @@ draws to 0.
 **Left.** On D3D11 one compile takes about 170 ms, so an unpaced run (or a player who reaches a new effect within the first two minutes
 of the very first D3D11 start) can still miss draws: b000 and b011 unpaced 477,450 to 217,997. A mission, menu or effect variant no
 generator run reached is compiled on first use as before. The gallery now waits for Aurora's queue to empty before its first module, so
-its "pipelines were compiling" flag again means pipelines the module asked for.
+its "pipelines were compiling" flag again means pipelines the module asked for. Since 2026-10-31 (lane SHADERMSG) the player sees "Preparing shaders N /
+M" with a progress bar in the bottom right corner whenever compiling lasts over half a second (`pipeline-seed.md`, "The shader
+message"; setting `graphics.shader_message`).
 
 ## 2026-10-22: no special attack could ever be used on PC (battle flag bytes in the wrong bit order) - FIXED (2026-10-22)
 

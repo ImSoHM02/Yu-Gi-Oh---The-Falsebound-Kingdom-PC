@@ -5,6 +5,7 @@
  */
 #include "port_loop.h"
 #include "port_pipeline_seed.h"
+#include "port_shadermsg.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -243,6 +244,7 @@ int port_selftest(void)
     failures += port_selftest_card();    /* port_selftest_card.cpp */
     failures += port_selftest_gxcopy(); /* port_selftest_gxcopy.c */
     failures += port_selftest_pipeline_seed(); /* port_pipeline_seed.c */
+    failures += port_selftest_shadermsg(); /* port_shadermsg.c */
     failures += port_selftest_input(); /* port_selftest_input.c */
     failures += port_selftest_mouse(); /* port_selftest_mouse.c */
     failures += port_selftest_menu();  /* port_selftest_menu.c */

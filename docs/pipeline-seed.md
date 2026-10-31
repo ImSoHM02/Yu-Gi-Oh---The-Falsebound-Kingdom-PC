@@ -195,37 +195,71 @@ seed is more likely to help them than hurt, and the release folder does not cont
 would write into the owner's own toolkit cache. If the toolkit should not take it, the toolkit sets `config.resourcesPath` to a folder
 of its own (a toolkit repository change).
 
-## An Aurora change? (proposal, not done)
+## Aurora changes
 
-None is needed for players: paced, the seed leaves no skipped draw on any API. Two small changes would help the harness and D3D11, for
-the Aurora pin's patch step (lane AURLINES) or upstream:
+None is needed for players: paced, the seed leaves no skipped draw on any API. Two small changes help the harness and D3D11:
 
-1. **A skipped-draw count in `AuroraStats`.** The gallery and the test runs can then report real skipped draws instead of reading
-   the queue length (which includes the warm-up). The measurement build did exactly this with log lines.
-
-   ```diff
-   --- a/include/aurora/gfx.h
-   +++ b/include/aurora/gfx.h
-   @@ typedef struct {
-      uint32_t lastStorageSize;
-      uint32_t lastTextureUploadSize;
-   +  uint32_t skippedDraws; /* since start: draws skipped because their pipeline was still compiling */
-    } AuroraStats;
-   --- a/lib/gfx/pipeline_cache.cpp
-   +++ b/lib/gfx/pipeline_cache.cpp
-   @@
-    static std::atomic_ref queuedPipelines{detail::resources().stats.queuedPipelines};
-    static std::atomic_ref createdPipelines{detail::resources().stats.createdPipelines};
-   +static std::atomic_ref skippedDraws{detail::resources().stats.skippedDraws};
-   (the same line in the AtomicStatRef branch)
-   @@ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
-      const auto it = g_pipelines.find(ref);
-      if (it == g_pipelines.end() || !it->second.main) {
-   +    ++skippedDraws;
-        return false;
-      }
-   ```
+1. **A skipped-draw count in `AuroraStats`: done** (2026-10-31, lane SHADERMSG) as Aurora patch 0003
+   (`port/cmake/aurora-patches/0003-pipeline-progress-stats.patch`, `link-bringup.md` "Aurora pin"), together with a count of finished
+   pipelines: `AuroraStats.skippedDraws` and `AuroraStats.finishedPipelines`, both since start. `PORT_FRAME_TIMES` writes them as
+   its last two columns (`finished_pipelines skipped_draws`), the Developer tab shows the skipped draws, and the shader message below
+   uses both. The measurement build's log lines are no longer needed to count skipped draws.
 
 2. **Block on a pipeline the frame needs during the warm-up** (`PipelinePriority::Blocking` for a draw whose pipeline is still in the
    background queue, behind a config switch): a short stall instead of a skipped draw. Only D3D11 unpaced would gain; not worth a patch
    on these numbers.
+
+## The shader message (2026-10-31, lane SHADERMSG)
+
+Owner request of 2026-10-31: a message while shaders compile, with progress. While Aurora compiles pipelines for longer than half a
+second, a small line in the bottom right corner of the window says **"Preparing shaders 312 / 749"** with a thin progress bar beside
+it in the menu's accent colour, over a dark rounded box, in the settings menu's font. It is drawn with ImGui on top of the finished
+picture (`port_menu.cpp`, `draw_shader_message`, after the fast-forward indicator and before the toasts), sized by the menu's scale
+(the window's height), so it sits at the same place relative to the game at any resolution. It anchors to the window's corner: in
+widescreen that is the picture's corner; at 4:3 in a wider window it sits in the black bar. It steps aside for the Developer tab's
+screenshots like the toasts.
+
+**The numbers** come from Aurora patch 0003 ("Aurora changes" above). A burst starts when Aurora's queue stops being empty;
+`done = finishedPipelines - finishedPipelines when the queue was last empty`, `total = done + queuedPipelines`. At start that is the
+seed's warm-up (749 on a first start), later the few pipelines a new scene or effect needs. The total counts compile jobs (one per
+configuration and render target layout; the port's offscreen layout equals the scene's, so 749 at start).
+
+**When it shows** (`port_shadermsg.c`): once a burst has lasted 0.5 s and either a draw was skipped in it (the player is missing
+something) or, for a background warm-up that skips nothing, more than 2 s are left at the rate so far. After the queue empties it
+shows the full count for 0.8 s, then fades out over 0.4 s; a burst that starts again in that time continues the same count. A log
+line marks each appearance and disappearance (`[port] shader message: shown after 0.5 s of compiling, 22 / 749 pipelines, 0 draws
+skipped so far`, `... gone, 749 pipelines in 49.5 s ..., 0 draws skipped`).
+
+**Where:** the bottom right corner, one low line. Checked in in-app screenshots (`--shot`, `PORT_SHADER_MSG=demo`) over the title,
+the world map, mission 1's map HUD and its four battles at 1600x900 widescreen and 1280x960 4:3 (`<scratch>/review/files/shadermsg/`,
+game content, not in the repository): the map's minimap (top left), time limit (top right) and CURSOR / CAMERA plates (bottom left
+and centre) are clear of it; the battle has status plates in all four corners and the attack names above the bottom ones, all ending
+at about 95% of the window's height, so the message is one line low enough to stay below them (a first two-line box touched the
+bottom right plate). Every corner had something; the bottom right one has the most room.
+
+**Setting:** `graphics.shader_message` (Settings > Graphics > Rendering, "Show shader preparation", on by default; in "Reset graphics
+to defaults"). Off in scripted runs whatever the setting says (`--selftest`, `--frames`, `--seconds`, `--input-script`, `--autoplay`,
+`--shot`, `PORT_NO_DIALOG=1`, the effect gallery's `PORT_FX_GALLERY`, so also `make_pipeline_seed.py` and `story_run.py`), so their
+screenshots do not change. `PORT_SHADER_MSG=1` shows it there too (with the setting on), `0` never, `demo` always with a fixed
+"312 / 749" (for placement screenshots).
+
+**Measured** (AMD Radeon RX 6700 XT, Windows 10, paced, empty `PORT_CACHE_DIR`, `PORT_SHADER_MSG=1`; scripts in the main checkout's
+`build/cw/worker_tools/shadermsg/`):
+
+| API | First start with the seed | Warm restart | No seed (`PORT_PIPELINE_SEED=0`) |
+|---|---|---|---|
+| D3D12 | shown at 0.5 s (22 / 749), 749 / 749 at 49.5 s (41.6 s in a second run), gone 1.2 s later; 0 draws skipped | queue empty at 0.3 s: not shown | shown once at the title, 36 pipelines in 4.0 s (2,148 skipped draws in that burst); 4,170 in the 80 s run, the rest in bursts under 0.5 s |
+| Vulkan | shown at 0.5 s (23 / 749), 749 at 28.4 s; 0 skipped | 2.4-3.9 s to empty but about 240 done at 0.5 s: not shown (it was, for 3.4 s, with a first 0.3 s rule; hence 2 s) | never shown: 1,535 skipped draws, every burst under 0.5 s |
+| D3D11 | shown at 0.5 s (11 / 749), 749 at 117.7 s; 0 skipped | queue empty at 0.17 s: not shown | shown twice: 8 pipelines in 2.2 s (1,701 skipped), 39 in 7.4 s (17,153 skipped); 18,957 in the 150 s run |
+
+**Cost:** the frame's work time (`PORT_FRAME_TIMES`, frames 300-900 of the title, warm cache) with the message always shown
+(`demo`) against never: D3D12 6.84 / 6.91 ms against 6.82 / 6.92 (two more pairs 7.70 / 7.95 against 7.53 / 7.06: run-to-run noise
+of the same size both ways), Vulkan 5.51 / 5.50 against 5.48 / 5.47, D3D11 5.46 / 5.48 against 5.50 / 5.42. Hidden it reads three
+counters and returns.
+
+**Self test:** 13 checks (`port_selftest_shadermsg`): made-up counter sequences for a warm D3D12 cache, a warm Vulkan start, a slow
+warm-up (shows at 0.5 s with its own count, reaches 749 / 749, gone 1.2 s after the queue empties), short bursts with and without
+skipped draws, the setting off, the setting's definition, and Aurora's counters.
+
+**Not verified:** a real high-DPI display, a player's machine with a slower disk (the warm Vulkan start is the closest case: a warm
+restart that keeps a steady rate for more than about 2.5 s would show it), the fade on screen (its timing is in the self test), Linux.

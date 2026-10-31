@@ -191,8 +191,9 @@ void draw_developer_tab()
         const AuroraStats* a = aurora_get_stats();
 
         if (a != nullptr) {
-            ImGui::TextDisabled("Aurora: %u draw calls (%u merged), %u pipelines created, %u queued", a->drawCallCount,
-                                a->mergedDrawCallCount, a->createdPipelines, a->queuedPipelines);
+            ImGui::TextDisabled("Aurora: %u draw calls (%u merged), %u pipelines created, %u queued; %u draws skipped since start",
+                                a->drawCallCount, a->mergedDrawCallCount, a->createdPipelines, a->queuedPipelines,
+                                a->skippedDraws);
         }
     }
 
