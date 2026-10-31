@@ -24,6 +24,10 @@
 #include "port_mods_fs.h"
 #include "port_monsters.h"
 #include "port_text.h"
+#include "tpl_convert.h"
+
+#include <game/asset_path.h>
+void port_asset_picture_stats(unsigned* registered, int* live); /* asset_host.c */
 
 /* the writable tables (port_data_tables.c) */
 extern MonsterDef monster_defs[MONSTER_CAP];
@@ -296,22 +300,65 @@ static void test_mods(void)
     {
         int32_t real = 187 * 0x80000;
         uint8_t* buf = (uint8_t*)malloc(0x1240);
-        int got;
+        char mpath[48], ppath[48], name[0x80];
+        int64_t got;
 
-        check(port_monsters_model_own(id_o) && port_monsters_picture_own(id_o) && monster_card_number(id_o) == 9000 + (id_o - 0xBB) &&
+        check(port_monsters_model_own(id_o) && port_monsters_picture_own(id_o) && monster_card_number(id_o) == 1000 &&
                   monster_from_card_number(monster_card_number(id_o)) == id_o,
-              "own art: a monster with its own model gets a card number of its own (9000 + its slot), so the lookup finds its id");
-        check(port_mon_picture(id_o, id_o) == id_o + 1 && port_mon_picture(id_d, 6) == 6, "own art: its picture is record id + 1, a borrowed picture the donor's");
-        check(port_mods_virtual_length("Model/MONSTER.MRG", real) == (id_o + 1) * 0x80000 &&
-                  port_mods_virtual_length("Texture/PICTURE.MRG", 188 * 0x1240) == (id_o + 2) * 0x1240,
-              "own art: Model/MONSTER.MRG and Texture/PICTURE.MRG grow to hold the records");
+              "own art: a monster with its own model gets a card number of its own (the pool's first, 1000), so the lookup finds its id");
+        check(port_mon_picture(id_o, id_o) == -1 && port_mon_picture(id_d, 6) == 6,
+              "own art: its picture is no record of the archive (a file of its own), a borrowed picture is the donor's record");
+        check(port_mods_virtual_length("Model/MONSTER.MRG", real) == real && port_mods_virtual_length("Texture/PICTURE.MRG", 188 * 0x1240) == 188 * 0x1240,
+              "own art: Model/MONSTER.MRG and Texture/PICTURE.MRG keep the disc's length");
+        port_monsters_file_path(id_o, 0, mpath, sizeof(mpath));
+        port_monsters_file_path(id_o, 1, ppath, sizeof(ppath));
+        check(port_mods_live_whole_size(mpath) == (int64_t)hsd_n && port_mods_live_whole_size(ppath) == (int64_t)tpl_n,
+              "own art: its model and picture are files of their own (Model/NEWMON/.., Texture/NEWMON/..) of the mod's sizes");
+        check(port_mon_model_file(id_o, name, sizeof(name)) && strcmp(name, mpath) == 0 && !port_mon_model_file(id_d, name, sizeof(name)) &&
+                  !port_mon_model_file(6, name, sizeof(name)),
+              "own art: model_load reads that file for it, the console record for every other monster");
         memset(buf, 0xEE, 0x1240);
-        got = port_mods_patch_read("Texture/PICTURE.MRG", (id_o + 1) * 0x1240, buf, 0x1240);
-        check(got == 1 && memcmp(buf, tpl, tpl_n) == 0 && buf[0x123F] == 0, "own art: a read of its picture record gets the mod's file, zero padded");
-        memset(buf, 0xEE, 0x1240);
-        got = port_mods_patch_read("Model/MONSTER.MRG", id_o * 0x80000, buf, 0x1240);
-        check(got == 1 && memcmp(buf, hsd, hsd_n) == 0, "own art: a read of its model record gets the mod's archive");
+        got = port_mods_live_whole_read(ppath, buf, 0x1240);
+        check(got == (int64_t)tpl_n && memcmp(buf, tpl, tpl_n) == 0, "own art: a read of its picture file gets the mod's file");
         free(buf);
+    }
+    /* pictures on demand (asset_host.c): the donor's picture registered as the card menu's archive does (an entry that does not own its
+     * buffer), then the grid asks for the new monsters' pictures */
+    if (asset_find(1, 6) == NULL) {
+        uint8_t* be = (uint8_t*)malloc(tpl_n);
+        size_t need;
+        void* arena;
+        TplPalette* pal = NULL;
+        unsigned before, after;
+        int live;
+
+        memcpy(be, tpl, tpl_n);
+        need = port_tpl_struct_bytes(be, tpl_n, 0);
+        arena = need != 0 ? malloc(need) : NULL;
+        if (arena != NULL) {
+            pal = port_tpl_convert(be, tpl_n, 0, arena, need);
+        }
+        port_asset_picture_stats(&before, &live);
+        if (pal != NULL && asset_register(1, 6, NULL, pal)) {
+            TplDescriptor* dd = asset_get_image(1, (AssetSub)id_d, 0);
+            TplDescriptor* od = asset_get_image(1, (AssetSub)id_o, 0);
+
+            port_asset_picture_stats(&after, &live);
+            check(dd != NULL && dd == &pal->descriptors[0] && od != NULL && od != dd && after == before + 2 && live >= 2,
+                  "pictures: a borrowed picture is registered on the donor's member, an own picture from its file, the first time the game asks");
+            check(asset_get_image(1, (AssetSub)id_d, 0) == dd && (port_asset_picture_stats(&after, &live), after == before + 2),
+                  "pictures: the next ask finds the entry (no second registration)");
+            asset_release(1, (AssetSub)id_d);
+            asset_release(1, (AssetSub)id_o);
+            asset_release(1, 6);
+            port_asset_picture_stats(&after, &live);
+            check(live == 0 && asset_get_image(1, (AssetSub)id_d, 0) == NULL,
+                  "pictures: entries the game releases are gone; without the donor's member a borrowed picture is not registered");
+        } else {
+            check(0, "pictures: the synthetic TPL converts and registers");
+        }
+        free(arena);
+        free(be);
     }
 
     /* the order decides the automatic ids */
@@ -319,7 +366,12 @@ static void test_mods(void)
     port_mods_install(idx);
     check(port_monsters_find("artful") == 0xBB && port_monsters_find("drake") == 0xBC && port_monsters_find("fixed") == 0xF0,
           "plan: with zart first its monster gets 0xBB and the drake the next id; the fixed id stays");
-    check(port_mods_virtual_length("Model/MONSTER.MRG", 187 * 0x80000) == 0xBC * 0x80000, "own art: the record follows the monster to its new id");
+    {
+        char mpath[48];
+
+        port_monsters_file_path(0xBB, 0, mpath, sizeof(mpath));
+        check(port_mods_live_whole_size(mpath) == (int64_t)hsd_n, "own art: the file follows the monster to its new id");
+    }
     /* a disabled mod's monsters are gone, and the live formations that named them are emptied (Apply now) */
     {
         extern GameData g_game;

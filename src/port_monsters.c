@@ -41,10 +41,78 @@ typedef struct NewMon {
 
 static NewMon g_mon[PORT_NEWMON_MAX];
 static int g_count;
+static int g_next_free; /* no id below PORT_NEWMON_FIRST + g_next_free is free (the lowest-free search starts here) */
+
+/* Key hash -> slot (id - PORT_NEWMON_FIRST), open addressing, -1 = empty: port_monsters_find and the save's key remap look a monster up
+ * in one step instead of a walk over every id (port/docs/monster-limit.md section 10). */
+#define KEY_TABLE_SIZE 0x8000 /* a power of two, more than twice PORT_NEWMON_MAX */
+_Static_assert(KEY_TABLE_SIZE >= 2 * PORT_NEWMON_MAX, "the key table needs room");
+static int g_key_table[KEY_TABLE_SIZE];
+static int g_key_table_ready;
 
 static int is_new_id(int id)
 {
     return id >= PORT_NEWMON_FIRST && id <= PORT_NEWMON_LAST;
+}
+
+static void key_table_clear(void)
+{
+    int i;
+
+    for (i = 0; i < KEY_TABLE_SIZE; i++) {
+        g_key_table[i] = -1;
+    }
+    g_key_table_ready = 1;
+}
+
+/* The slot of the defined monster whose key hash is `h` (and whose key is `key`, when not NULL), -1 when none. */
+static int key_table_find(uint64_t h, const char* key)
+{
+    uint32_t i = (uint32_t)(h ^ (h >> 32)) & (KEY_TABLE_SIZE - 1);
+
+    if (!g_key_table_ready) {
+        return -1;
+    }
+    while (g_key_table[i] >= 0) {
+        const NewMon* m = &g_mon[g_key_table[i]];
+
+        if (m->hash == h && (key == NULL || strcmp(m->key, key) == 0)) {
+            return g_key_table[i];
+        }
+        i = (i + 1) & (KEY_TABLE_SIZE - 1);
+    }
+    return -1;
+}
+
+static void key_table_add(int slot)
+{
+    uint32_t i = (uint32_t)(g_mon[slot].hash ^ (g_mon[slot].hash >> 32)) & (KEY_TABLE_SIZE - 1);
+
+    if (!g_key_table_ready) {
+        key_table_clear();
+    }
+    while (g_key_table[i] >= 0) {
+        i = (i + 1) & (KEY_TABLE_SIZE - 1);
+    }
+    g_key_table[i] = slot;
+}
+
+/* Ids the game cannot use for a new monster (port/docs/monster-limit.md 3.2): 0xFF is the byte-wide "none" of scripts, rankings, unit tables
+ * and the asset wildcard; for 0x1B7, 0x212 and 0x213 a trait name's message formula gives the value of a description's (MON_MSG cannot tell
+ * them apart). */
+int port_monsters_id_usable(int id)
+{
+    return is_new_id(id) && id != 0xFF && id != 0x1B7 && id != 0x212 && id != 0x213;
+}
+
+int port_monsters_id_count(void)
+{
+    int id, n = 0;
+
+    for (id = PORT_NEWMON_FIRST; id <= PORT_NEWMON_LAST; id++) {
+        n += port_monsters_id_usable(id);
+    }
+    return n;
 }
 
 static NewMon* mon(int id)
@@ -77,7 +145,7 @@ int port_monsters_text_msg(int id, int which)
     if (mon(id) == NULL || which < 0 || which >= PORT_NEWMON_TEXTS) {
         return -1;
     }
-    return port_text_message_count() + (id - PORT_NEWMON_FIRST) * PORT_NEWMON_TEXTS + which;
+    return PORT_MSG_NEWMON_FIRST + (id - PORT_NEWMON_FIRST) * PORT_NEWMON_TEXTS + which; /* port_text.h */
 }
 
 /*
@@ -143,13 +211,13 @@ int port_mon_fx_b(int id)
     return art;
 }
 
+/* A new monster's own picture is a file of its own, which the port's asset_load and asset_get_image read (asset_host.c), never a record:
+ * here only the retail records (`sub` is not needed any more and stays for the call site). */
 int port_mon_picture(int sub, int index)
 {
-    const NewMon* m = mon(sub);
+    const NewMon* m;
 
-    if (m != NULL && m->picture_own) {
-        return sub + 1; /* records 0xBC..0xFF follow the blank one */
-    }
+    (void)sub;
     if (index >= 0 && index < MONSTER_COUNT) {
         return index;
     }
@@ -157,10 +225,27 @@ int port_mon_picture(int sub, int index)
         return MONSTER_COUNT; /* 0xBB: the blank picture, as the console's MONSTER_NONE */
     }
     m = mon(index);
-    if (m == NULL) {
+    if (m == NULL || m->picture_own) {
         return -1;
     }
-    return m->picture_own ? index + 1 : m->donor;
+    return m->donor;
+}
+
+/* The disc-style path of new monster `id`'s own model (picture = 0) or picture file, served by the mod loader (port_mods.c) as a file of
+ * its own (port/docs/monster-limit.md 5.1, 5.2): "Model/NEWMON/<id / 100>/<id>.dat", "Texture/NEWMON/<id / 100>/<id>.tpl" (folders of at
+ * most 100 files, so Aurora's overlay, which looks a name up among its folder's entries one by one, stays fast). 0 when it does not fit. */
+int port_monsters_file_path(int id, int picture, char* out, size_t size)
+{
+    int n = snprintf(out, size, picture ? "Texture/NEWMON/%02d/%d.tpl" : "Model/NEWMON/%02d/%d.dat", id / 100, id);
+
+    return n > 0 && (size_t)n < size;
+}
+
+int port_mon_model_file(int index, char* name, int size)
+{
+    const NewMon* m = mon(index);
+
+    return m != NULL && m->model_own && size > 0 && port_monsters_file_path(index, 0, name, (size_t)size);
 }
 
 /* ---- definitions ---------------------------------------------------------------------------------------------------- */
@@ -200,6 +285,8 @@ void port_monsters_reset(void)
 
     memset(g_mon, 0, sizeof(g_mon));
     g_count = 0;
+    g_next_free = 0;
+    key_table_clear();
     for (id = 0; id < 0x100; id++) {
         port_mon_fx_b_table[id] = id < MONSTER_COUNT ? (u8)id : PORT_FX_B_DONOR;
     }
@@ -213,14 +300,9 @@ void port_monsters_reset(void)
 
 int port_monsters_find(const char* key)
 {
-    int i;
+    int slot = key_table_find(port_monsters_key_hash(key), key);
 
-    for (i = 0; i < PORT_NEWMON_MAX; i++) {
-        if (g_mon[i].defined && strcmp(g_mon[i].key, key) == 0) {
-            return PORT_NEWMON_FIRST + i;
-        }
-    }
-    return -1;
+    return slot >= 0 ? PORT_NEWMON_FIRST + slot : -1;
 }
 
 int port_monsters_define(const char* key, int donor, int want_id, const char* mod, char* why, size_t why_size)
@@ -245,20 +327,25 @@ int port_monsters_define(const char* key, int donor, int want_id, const char* mo
                      PORT_NEWMON_LAST);
             return -1;
         }
+        if (!port_monsters_id_usable(want_id)) {
+            snprintf(why, why_size, "new_monster.%s: id %d is a reserved id", key, want_id);
+            return -1;
+        }
         if (g_mon[want_id - PORT_NEWMON_FIRST].defined) {
             snprintf(why, why_size, "new_monster.%s: id %d is taken by new_monster.%s", key, want_id, g_mon[want_id - PORT_NEWMON_FIRST].key);
             return -1;
         }
         id = want_id;
     } else {
-        for (w = PORT_NEWMON_FIRST; w <= PORT_NEWMON_LAST; w++) {
-            if (!g_mon[w - PORT_NEWMON_FIRST].defined) {
+        for (w = PORT_NEWMON_FIRST + g_next_free; w <= PORT_NEWMON_LAST; w++) {
+            if (!g_mon[w - PORT_NEWMON_FIRST].defined && port_monsters_id_usable(w)) {
                 id = w;
                 break;
             }
         }
+        g_next_free = (id >= 0 ? id : PORT_NEWMON_LAST + 1) - PORT_NEWMON_FIRST;
         if (id < 0) {
-            snprintf(why, why_size, "new_monster.%s: all %d ids of new monsters are taken", key, PORT_NEWMON_MAX);
+            snprintf(why, why_size, "new_monster.%s: all %d ids of new monsters are taken", key, port_monsters_id_count());
             return -1;
         }
     }
@@ -270,6 +357,7 @@ int port_monsters_define(const char* key, int donor, int want_id, const char* mo
     m->hash = port_monsters_key_hash(key);
     m->donor = donor;
     g_count++;
+    key_table_add(id - PORT_NEWMON_FIRST);
     /* the donor's definition, card number (so its model and picture) and texts; the mod's entries change them afterwards */
     monster_defs[id] = monster_defs[donor];
     monster_card_numbers[id] = monster_card_numbers[donor];
@@ -345,6 +433,68 @@ void port_monsters_set_model_own(int id, int own)
     }
 }
 
+/*
+ * Card numbers of the new monsters with a model of their own (port/docs/monster-limit.md 5.2). The game finds a model by card number
+ * (model_load(slot, card), then monster_from_card_number), so such a monster needs a number no other monster has. Numbers are 0..9998
+ * (9999 is "none"); the retail monsters hold 188 of them (at most 892), so 9,811 are free. In id order: the number the mod gives
+ * (`card_number`, from `explicit_card`) when it is free, else the lowest free number from 1000 upward, then from 0. A monster that borrows
+ * its donor's model keeps the donor's number (or the one its mod gives), shared on purpose. Saves store no card number, so the numbers may
+ * differ from run to run.
+ */
+void port_monsters_assign_cards(int (*explicit_card)(void* user, const char* key), void* user)
+{
+    static unsigned char used[9999];
+    int id, next = 1000, wrapped = 0;
+
+    memset(used, 0, sizeof(used));
+    for (id = 0; id <= MONSTER_CAP; id++) { /* the blank card follows the definitions */
+        const NewMon* m = mon(id);
+
+        if (m != NULL && m->model_own) {
+            continue;
+        }
+        if (monster_card_numbers[id] < 9999) {
+            used[monster_card_numbers[id]] = 1;
+        }
+    }
+    for (id = PORT_NEWMON_FIRST; id <= PORT_NEWMON_LAST; id++) {
+        const NewMon* m = mon(id);
+        int want;
+
+        if (m == NULL || !m->model_own) {
+            continue;
+        }
+        want = explicit_card != NULL ? explicit_card(user, m->key) : -1;
+        if (want >= 0 && want < 9999 && !used[want]) {
+            monster_card_numbers[id] = (u16)want;
+            used[want] = 1;
+            continue;
+        }
+        if (want >= 0) {
+            printf("[mods] new_monster.%s: card number %d is %s; the monster gets a free one (it has a model of its own, so its number must be "
+                   "its own)\n",
+                   m->key, want, want >= 9999 ? "\"none\"" : "taken by another monster");
+        }
+        while (used[next]) {
+            if (++next >= 9999) {
+                if (wrapped) {
+                    break;
+                }
+                next = 0;
+                wrapped = 1;
+            }
+        }
+        if (next >= 9999 || used[next]) {
+            printf("[mods] new_monster.%s: no free card number is left; it shows its donor's model\n", m->key);
+            port_monsters_set_model_own(id, 0);
+            monster_card_numbers[id] = monster_card_numbers[port_monsters_donor(id)];
+            continue;
+        }
+        monster_card_numbers[id] = (u16)next;
+        used[next] = 1;
+    }
+}
+
 void port_monsters_log(void)
 {
     int i;
@@ -398,6 +548,20 @@ int port_monsters_sanitize_game(void)
 }
 
 /* ---- saves (src/game/save.c, PC save version 2) --------------------------------------------------------------------- */
+
+/*
+ * The save menu's context (save_get_ctx, src/game/hud.c). On the console it sits in the arena with 0x7640 bytes after it for the file image
+ * (at most three blocks); the PC image grows with the roster (port/docs/monster-limit.md 6.3), so the context and the room for the whole
+ * file image (comment, icon, header, data, rounded up to the 8 KB sector) live in this host block. The game places the image after the
+ * context itself ((ctx + 1) rounded up to 32 bytes), as on the console.
+ */
+#define SAVE_IMAGE_ROOM ((SAVEFILE_DATA_OFFSET + ((GAMEDATA_SAVE_FILE_SIZE + 0x1FF) & ~0x1FF) + 0x1FFF) & ~0x1FFF)
+static u8 g_save_block[sizeof(SaveCtx) + 64 + SAVE_IMAGE_ROOM + 0x2000];
+
+void* port_save_ctx(void)
+{
+    return (void*)(((uintptr_t)g_save_block + 31) & ~(uintptr_t)31);
+}
 
 /*
  * The saved payload is the head of GameData up to player.slot (game_get_save_payload), in the PC build's own layout: the roster has a

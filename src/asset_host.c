@@ -45,6 +45,7 @@
 #include "port_debug.h"
 #include "port_dol_data.h"
 #include "port_mods.h"
+#include "port_monsters.h"
 #include "tpl_convert.h"
 
 #include <game/card.h>
@@ -62,16 +63,19 @@ DvdRequest* port_asset_queue(s32 id, s32 priority, const char* path, void* dest,
                              DvdRequestCallback callback, void* user);
 int asset_register_decomp(u8 kind, AssetSub sub, char* name, TplPalette* table);
 s32 asset_load_decomp(u8 kind, AssetSub sub, int id);
+TplDescriptor* asset_get_image_decomp(u8 kind, AssetSub sub, int index);
 
-/* The game's loader, unchanged (src/game/asset_path.c), with two calls redirected and asset_load wrapped (the minimaps of new stages,
- * below). */
+/* The game's loader, unchanged (src/game/asset_path.c), with two calls redirected and asset_load and asset_get_image wrapped (the minimaps
+ * of new stages and the pictures of new monsters, below). */
 #define dvd_request_queue port_asset_queue
 #define asset_register asset_register_decomp
 #define asset_load asset_load_decomp
+#define asset_get_image asset_get_image_decomp
 #include "../../src/game/asset_path.c"
 #undef dvd_request_queue
 #undef asset_register
 #undef asset_load
+#undef asset_get_image
 
 static int tpl_trace_enabled(void)
 {
@@ -196,10 +200,9 @@ static void port_tpl_loaded(DvdRequest* req, int ok)
 }
 
 /*
- * Host version of asset_on_picture_archive_loaded: the DvdRequestCallback of the PICTURE.MRG archive (178 members of 0x1240 bytes). Besides the
- * original's subs (0..0xB0 from members 0..0xB0, the blank 0xB1 from member 0xBB) it registers the new monsters of mods (mods
- * stage 3): sub = the id, member = the record the game's own picture lookup gives it (the donor's, or its own record after the
- * blank one, which the whole-file read includes because the mod loader makes the file that long).
+ * Host version of asset_on_picture_archive_loaded: the DvdRequestCallback of the PICTURE.MRG archive (188 members of 0x1240 bytes). It
+ * registers the original's subs (0..0xB0 from members 0..0xB0, the blank 0xB1 from member 0xBB). The pictures of new monsters (mods stage 3)
+ * are registered when the game first asks for them (asset_get_image below; port/docs/monster-limit.md 5.1).
  */
 static void port_picture_loaded(DvdRequest* req, int ok)
 {
@@ -209,8 +212,8 @@ static void port_picture_loaded(DvdRequest* req, int ok)
     if (ok != 0) {
         switch (kind) {
         case 0: {
-            uint8_t* members[0xB2 + (MONSTER_CAP - MONSTER_COUNT)];
-            u8 subs[0xB2 + (MONSTER_CAP - MONSTER_COUNT)];
+            uint8_t* members[0xB2];
+            u8 subs[0xB2];
             int n = 0;
             size_t total = 0;
             size_t used = 0;
@@ -222,19 +225,6 @@ static void port_picture_loaded(DvdRequest* req, int ok)
             }
             subs[n] = 0xB1;
             members[n++] = (uint8_t*)req->dest + 0xD54C0;
-            for (i = MONSTER_COUNT; i < MONSTER_CAP; i++) {
-                int rec;
-
-                if (!MON_IS_ROSTER(i)) {
-                    continue;
-                }
-                rec = port_mon_picture(i, monster_from_card_number(monster_card_number(i)));
-                if (rec < 0 || (s32)((rec + 1) * 0x1240) > req->size) {
-                    continue;
-                }
-                subs[n] = (u8)i;
-                members[n++] = (uint8_t*)req->dest + rec * 0x1240;
-            }
             for (i = 0; i < n; i++) {
                 total += port_tpl_struct_bytes(members[i], 0x1240, 0);
             }
@@ -320,10 +310,135 @@ const uint8_t* port_font_bytes(void)
  */
 s32 asset_load(u8 kind, AssetSub sub, int id)
 {
+    char path[48];
+
     if (kind == 2 && id >= 0x17 && id < 0x20 && asset_load_mode.mode != 0 && port_mods_live_record_mod(asset_archive_names[2], (uint32_t)id) != NULL) {
         return asset_load_file(kind, sub, (char*)asset_archive_names[2], NULL, 0x1240, (u32)id * 0x1240);
     }
+    /* a new monster's own picture (mods stage 3): its own file, read whole, the way the game reads a record (port/docs/monster-limit.md 5.1) */
+    if (kind == 1 && asset_load_mode.mode != 0 && port_monsters_picture_own(sub) && port_monsters_file_path(sub, 1, path, sizeof(path))) {
+        return asset_load_file(kind, sub, path, NULL, -1, 0);
+    }
     return asset_load_decomp(kind, sub, id);
+}
+
+/*
+ * Pictures of new monsters on demand (port/docs/monster-limit.md 5.1). The card menu reads Texture/PICTURE.MRG whole and registers the retail
+ * pictures; a new monster's picture is registered the first time the game asks for it and finds no entry at all (none loaded, none
+ * loading): a borrowed picture as a second entry on the donor's archive member (only when that member belongs to the archive, which
+ * owns it, never to an entry the game may free), an own picture read from its file into a block of its own. PIC_CACHE such entries at
+ * most: the one asked for the longest time ago is released first (the grid draws 12 cells, a battle or the map at most 6 monsters).
+ * Retail subs, and new monsters' pictures the game loaded itself (asset_load in the map and the battle), are not touched.
+ */
+#define PIC_CACHE 64
+typedef struct PicSlot {
+    int sub;
+    unsigned last;
+    const TplPalette* pal; /* NULL = free */
+} PicSlot;
+static PicSlot g_pic[PIC_CACHE];
+static unsigned g_pic_clock;
+static unsigned g_pic_registered; /* for the self test */
+
+static int newmon_sub(int sub)
+{
+    return sub >= MONSTER_COUNT && sub < MONSTER_CAP && MON_IS_ROSTER(sub);
+}
+
+static TplPalette* own_picture(int sub)
+{
+    static uint8_t buf[0x1240];
+    char path[48];
+    int64_t n;
+    size_t need, head;
+    TplAside* a;
+
+    if (!port_monsters_file_path(sub, 1, path, sizeof(path)) || (n = port_mods_live_whole_read(path, buf, sizeof(buf))) <= 0) {
+        return NULL;
+    }
+    need = port_tpl_struct_bytes(buf, (size_t)n, 0);
+    head = (need + 31u) & ~(size_t)31u;
+    a = need != 0 ? aside_alloc(head + (size_t)n) : NULL; /* structs and texels in one block, freed once no entry points into it */
+    if (a == NULL) {
+        return NULL;
+    }
+    memcpy(a->mem + head, buf, (size_t)n);
+    return port_tpl_convert(a->mem + head, (size_t)n, 0, a->mem, need);
+}
+
+static TplPalette* borrowed_picture(int sub)
+{
+    int rec = port_mon_picture(sub, monster_from_card_number(monster_card_number(sub)));
+    int retail = rec >= 0 && rec < ROSTER_COUNT ? rec : rec == MONSTER_COUNT ? ROSTER_COUNT : -1; /* member 0xBB is registered as 0xB1 */
+    AssetEntry* e = retail >= 0 ? asset_find_loaded(1, (AssetSub)retail) : NULL;
+
+    return e != NULL && !e->owns_buffer ? e->palette : NULL;
+}
+
+TplDescriptor* asset_get_image(u8 kind, AssetSub sub, int index)
+{
+    TplDescriptor* d = asset_get_image_decomp(kind, sub, index);
+    TplPalette* pal;
+    int i, victim = 0;
+
+    if (kind != 1 || !newmon_sub(sub)) {
+        return d;
+    }
+    if (d != NULL) {
+        for (i = 0; i < PIC_CACHE; i++) {
+            if (g_pic[i].pal != NULL && g_pic[i].sub == sub) {
+                g_pic[i].last = ++g_pic_clock;
+                break;
+            }
+        }
+        return d;
+    }
+    if (asset_load_mode.mode == 0 || asset_find(1, sub) != NULL) {
+        return NULL; /* the loose-file mode, or the game's own load of it is under way */
+    }
+    pal = port_monsters_picture_own(sub) ? own_picture(sub) : borrowed_picture(sub);
+    if (pal == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < PIC_CACHE; i++) {
+        if (g_pic[i].pal == NULL) {
+            victim = i;
+            break;
+        }
+        if (g_pic[i].last < g_pic[victim].last) {
+            victim = i;
+        }
+    }
+    if (g_pic[victim].pal != NULL) {
+        AssetEntry* e = asset_find_loaded(1, (AssetSub)g_pic[victim].sub);
+
+        if (e != NULL && e->palette == g_pic[victim].pal) {
+            asset_release(1, (AssetSub)g_pic[victim].sub); /* still ours (the game may have released it, or loaded its own since) */
+        }
+        g_pic[victim].pal = NULL;
+    }
+    if (!asset_register_decomp(1, sub, NULL, pal)) {
+        return NULL;
+    }
+    g_pic[victim].sub = sub;
+    g_pic[victim].pal = pal;
+    g_pic[victim].last = ++g_pic_clock;
+    g_pic_registered++;
+    return asset_get_image_decomp(kind, sub, index);
+}
+
+/* Self test: how many new monsters' pictures were registered on demand, and how many of them are registered now. */
+void port_asset_picture_stats(unsigned* registered, int* live)
+{
+    int i, n = 0;
+
+    for (i = 0; i < PIC_CACHE; i++) {
+        AssetEntry* e = g_pic[i].pal != NULL ? asset_find_loaded(1, (AssetSub)g_pic[i].sub) : NULL;
+
+        n += e != NULL && e->palette == g_pic[i].pal;
+    }
+    *registered = g_pic_registered;
+    *live = n;
 }
 
 int asset_register(u8 kind, AssetSub sub, char* name, TplPalette* table)

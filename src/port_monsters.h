@@ -63,6 +63,9 @@ int port_monsters_define(const char* key, int donor, int want_id, const char* mo
 
 /* The id of `key`, or -1. */
 int port_monsters_find(const char* key);
+/* Can a new monster have id `id` (a new id that is not reserved: port/docs/monster-limit.md 3.2)? How many such ids there are. */
+int port_monsters_id_usable(int id);
+int port_monsters_id_count(void);
 /* The key and the donor of new monster `id`, NULL / -1 when `id` is not a defined new monster. */
 const char* port_monsters_key(int id);
 int port_monsters_donor(int id);
@@ -73,12 +76,17 @@ int port_monsters_count(void);
 /* The message that holds text `which` of new monster `id` (after the retail text bank), -1 when `id` is not one. */
 int port_monsters_text_msg(int id, int which);
 
-/* Own model / picture: the bytes of the record (the mod's file, zero padded by the record layer), or none. A new monster with
- * its own model or picture gets a card number of its own (9000 + its slot) so that the game's lookup finds its id. */
+/* Own model / picture: a per-monster file the mod loader serves (port_mods.h), or none. A new monster with its own model gets a card
+ * number of its own (port_monsters_assign_cards) so that the game's lookup finds its id. */
 void port_monsters_set_card(int id, int card);
+/* Gives every new monster with its own model a card number of its own (the mod's, from `explicit_card`, when it is free; else the pool).
+ * Called once the set's edits are applied. */
+void port_monsters_assign_cards(int (*explicit_card)(void* user, const char* key), void* user);
 int port_monsters_picture_own(int id);
 void port_monsters_set_picture_own(int id, int own);
 int port_monsters_model_own(int id);
+/* The path at which the mod loader serves new monster `id`'s own model (picture = 0) or picture file; 0 when it does not fit `size`. */
+int port_monsters_file_path(int id, int picture, char* out, size_t size);
 void port_monsters_set_model_own(int id, int own);
 
 /* 64-bit FNV-1a of a key (never 0), what a save stores. */

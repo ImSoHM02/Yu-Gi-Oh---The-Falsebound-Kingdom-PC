@@ -120,6 +120,9 @@ int port_mods_index_conflict(const PortModIndex* index, int i, char* out, size_t
 
 /* Does the live set hold the whole-file override `game_path` (and how big is it)? For the self test: returns the size or -1. */
 int64_t port_mods_live_whole_size(const char* game_path);
+/* Reads the live set's whole file `game_path` (a mod's file, or a new monster's own picture) into `buf`, at most `max` bytes: the bytes
+ * read, or -1 when the live set has no such file. Main thread. */
+int64_t port_mods_live_whole_read(const char* game_path, void* buf, size_t max);
 /* The record of an archive in the live set: the mod's name for it, or NULL. */
 const char* port_mods_live_record_mod(const char* game_path, uint32_t record);
 

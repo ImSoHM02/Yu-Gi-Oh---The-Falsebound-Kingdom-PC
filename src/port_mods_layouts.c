@@ -60,7 +60,7 @@ static void layouts_init(void)
     }
     g_ready = 1;
 
-    add_layout("Model/MONSTER.MRG", 0x80000, NULL, 187, 255, PORT_REC_HSD,
+    add_layout("Model/MONSTER.MRG", 0x80000, NULL, 187, 187, PORT_REC_HSD,
                "monster model; index = monster id (the position of its card number in the card number table monster_card_numbers, "
                "the first match of monster_from_card_number): 0..0xB0 roster monsters, 0xB1..0xBA model-only entries",
                "src/game/model.c model_load: offset index << 19, 0x80000 bytes into the slot's buffer; index >= 0xBB releases the slot");
@@ -88,7 +88,7 @@ static void layouts_init(void)
     add_layout("Texture/SYSTEM.MRG", 0, asset_system_offsets, 7, 7, PORT_REC_TPL,
                "system texture file; index = the sub id of asset kind 0: 0 icon, 1 loc_eff, 2 worldmap, 3 build, 4 loading, 5 title, 6 demo",
                "src/game/asset_path.c asset_load case 0: asset_system_offsets[sub] .. asset_system_offsets[sub + 1]");
-    add_layout("Texture/PICTURE.MRG", 0x1240, NULL, 188, 256, PORT_REC_TPL,
+    add_layout("Texture/PICTURE.MRG", 0x1240, NULL, 188, 188, PORT_REC_TPL,
                "monster picture (96x96 CMPR); index = monster id, as for MONSTER.MRG (monster_from_card_number of the card number); "
                "index 0xBB is the blank picture, 0..0xB1 are registered by the card menu's preload",
                "src/game/asset_path.c asset_load case 1: offset index * 0x1240, size 0x1240; index > 0xBB returns 0");
