@@ -165,13 +165,14 @@ the menu; the port's screenshots include them. The Developer tab also says how m
 | retail mission unchanged | `--start-mission y04` without mods, the same inputs (seed 7) on the merged build `<scratch>/fbk` and this build: **9,010 autoplay state lines identical** (8,700 map frames, 3,039 different enemy unit states, a battle) |
 | Riverlands (stage 27, y23), E1 with two routes out of the walled keep's south gate (scratch copy of the NEWMAPTEST mod plus `data/routes.toml`, the example above) | seed 11: route 0 (west road): leaves the keep toward the gate, points 0-3, enters the Riverside Camp (base 1) and fights its garrison twice (battles 1 and 2), beaten. Seed 12: route 1 (river bridge): a team sent from the camp to (600, 600) meets it there (an open-field battle), E1 goes on to the camp (`after its engagement, at (380, 637): on to point 4 (base 1)`), attacks it, is beaten, comes back in the keep and walks route 1 again (four laps in the run, each through the gate) |
 | refusals | a scratch mod with a wall point, a crossing segment, unit 5, mission y30 and a point at x 1500: the five messages of the tables above in the log (the Mods tab's lines) |
+| `"stay"` and `"loop"` (seed 11) | E1 with `stay` after the gate and (912, -300): it stands at (912, -315) for the rest of the 12,000-frame run (state 3); with a six-point `loop` in front of the gate: 28 points reached, lap after lap. E0 with a route in the same run never started it: its AI keeps it in the keep (rule 1) |
 
 Screenshots (in-app, debug view on) in `<scratch>/review/files/enemyroutes/`: `s1_02_e1_route0_to_point2.png` (E1 out of the gate, the
 yellow route west, the red line to its point), `s1_03`/`s1_04` (on the west road), `s1_05_battle1.png` (the battle at the camp);
 `b2_01`..`b2_04` (route 1 over the bridge), `b2_05_battle1.png` (the battle on the way), `b2_08_e1_route1_to_point0.png` (back from the
 keep, on its route again).
 
-Not tested live: `"stay"` and `"loop"` (self test only), the script changing E1's orders mid-route, a key-named mission, routes on a
+Not tested live: the script changing a routed unit's orders mid-route (self test has no game state for it either), a key-named mission, routes on a
 retail mission, two mods with routes for one unit (self test only), Apply now during a mission, the Developer tab's checkbox (the runs
 used `PORT_ROUTE_VIEW=1`).
 
