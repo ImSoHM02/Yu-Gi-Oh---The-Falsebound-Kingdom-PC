@@ -29,6 +29,7 @@
 #include <game/map_types.h>
 
 #include "port_arena_check.h"
+#include "port_arenas.h"
 #include "port_dol_data.h"
 #include "port_events.h"
 #include "port_fx_skin.h"
@@ -181,6 +182,7 @@ void port_data_tables_reset(void)
     copy_original(debug_duels, PDT_DEBUG_DUEL, sizeof(debug_duels));
     port_monsters_reset();
     port_stages_reset(); /* the base rows and scenery offset tables of stages 23..29 (new stages of mods, port_stages.h) */
+    port_arenas_reset(); /* arena 19's scenery offset table and the new arenas of mods (port_arenas.h) */
 }
 
 void port_data_tables_init(void)
@@ -1342,6 +1344,77 @@ static int resolve_new_monster(Walk* w, char** seg, int nseg, const PortTomlValu
 }
 
 /*
+ * `[new_arena.<id>]` (port_arenas.h, port/docs/new-arenas.md): id 19 (the retail game's empty arena) to PORT_ARENA_NEW_LAST; `donor =
+ * <arena>` (optional: the retail arena, 0..18, whose ArenaDef it starts as a copy of), `scenery.<piece> = "<file>"` or a reference
+ * "battle:<arena>:<piece>" / "local:<stage>:<piece>" (the HSD archive of placement 0..19), and every member of `[arena.N]` (place.*,
+ * env.*, the camera). The members are written into the arena's own memory when the set is installed, after the donor copy.
+ */
+static int resolve_new_arena(Walk* w, char** seg, int nseg, const PortTomlValue* value, PortDataEditList* out, char* err, size_t err_size,
+                             int before)
+{
+    static const TableDef k_newarena_table = { "new_arena", NULL, sizeof(ArenaDef), 0, { 0, 0 }, NULL, "new arena" };
+    long id = -1, piece = -1;
+    int i, attr = -1;
+
+    if (nseg < 2 || !parse_index(seg[1], &id) || id < PORT_ARENA_NEW_FIRST || id > PORT_ARENA_NEW_LAST) {
+        snprintf(err, err_size, "[new_arena.<id>]: the id is %d to %d (19 is the retail game's empty arena)", PORT_ARENA_NEW_FIRST,
+                 PORT_ARENA_NEW_LAST);
+        return 0;
+    }
+    if (nseg < 3) {
+        snprintf(err, err_size, "new_arena.%ld: a member name is missing (donor, scenery.<piece>, place.*, env.*, cam_pos_a.*, cursor_mask ...)", id);
+        return 0;
+    }
+    if (strcmp(seg[2], "donor") == 0) {
+        if (nseg != 3 || value->kind != PTOML_INT || value->i < 0 || value->i > PORT_ARENA_DONOR_LAST) {
+            snprintf(err, err_size, "new_arena.%ld.donor needs a retail arena, 0 to %d (its scenery placements, lights, fog and camera are copied)",
+                     id, PORT_ARENA_DONOR_LAST);
+            return 0;
+        }
+        attr = PORT_NEWARENA_ATTR_DONOR;
+    } else if (strcmp(seg[2], "scenery") == 0) {
+        if (nseg != 4 || !parse_index(seg[3], &piece) || piece >= PORT_ARENA_PIECES) {
+            snprintf(err, err_size, "new_arena.%ld.scenery needs the placement it fills, 0 to %d (scenery.0 = \"ground.dat\")", id, PORT_ARENA_PIECES - 1);
+            return 0;
+        }
+        if (value->kind != PTOML_STR || value->s[0] == '\0') {
+            snprintf(err, err_size, "new_arena.%ld.scenery.%ld needs a file of the mod (an HSD archive) or a reference \"battle:<arena>:<piece>\"", id,
+                     piece);
+            return 0;
+        }
+        attr = PORT_NEWARENA_ATTR_SCENERY;
+    }
+    if (attr >= 0) {
+        PortDataEdit* e = edit_new(out);
+
+        e->kind = PORT_EDIT_NEWARENA;
+        e->arena_id = (int)id;
+        e->arena_attr = attr;
+        e->arena_piece = (int)piece;
+        e->ivalue = value->kind == PTOML_INT ? value->i : 0;
+        if (value->kind == PTOML_STR) {
+            e->text = dup_str(value->s);
+        }
+        if (attr == PORT_NEWARENA_ATTR_SCENERY) {
+            snprintf(e->key, sizeof(e->key), "new_arena.%ld.scenery.%ld", id, piece);
+        } else {
+            snprintf(e->key, sizeof(e->key), "new_arena.%ld.%s", id, seg[2]);
+        }
+        return 1;
+    }
+    w->table = &k_newarena_table;
+    snprintf(w->canon, sizeof(w->canon), "new_arena.%ld", id);
+    if (!walk(w, &k_arena_sd, (uint8_t*)port_arena_def((int)id), seg + 2, nseg - 2, value)) {
+        out->n = before;
+        return 0;
+    }
+    for (i = before; i < out->n; i++) {
+        out->v[i].arena_id = (int)id;
+    }
+    return 1;
+}
+
+/*
  * `[new_stage.<id>]` (port_stages.h, port/docs/new-maps.md): id 23..28; `donor = <stage>` (optional: the retail stage, 0..26, whose StageDef
  * and base row it starts as a copy of), `scenery.<piece> = "<file>"` or a reference "local:<stage>:<piece>" / "battle:<arena>:<piece>"
  * (the HSD archive of placement 0..19), every member of `[stage.N]` (place.*, env.*), and `base.<0..7>.<member>` (MapStageNode: x, y, z,
@@ -1628,6 +1701,9 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
     if (strcmp(seg[0], "new_stage") == 0) {
         return resolve_new_stage(&w, seg, nseg, value, out, err, err_size, before);
     }
+    if (strcmp(seg[0], "new_arena") == 0) {
+        return resolve_new_arena(&w, seg, nseg, value, out, err, err_size, before);
+    }
     if (strcmp(seg[0], "text") == 0) {
         long id;
         char what[48];
@@ -1854,6 +1930,15 @@ void port_data_dump_new_stage(FILE* f, int id)
         dump_struct(f, &k_stage_node_sd, nodes + (size_t)n * sizeof(MapStageNode), prefix, id);
     }
     dump_struct(f, &k_stage_sd, sd, "", id);
+}
+
+void port_data_dump_new_arena(FILE* f, int id)
+{
+    const uint8_t* ad = (const uint8_t*)port_arena_def(id);
+
+    if (ad != NULL) {
+        dump_struct(f, &k_arena_sd, ad, "", id);
+    }
 }
 
 int port_data_dump(FILE* f, const char* only)

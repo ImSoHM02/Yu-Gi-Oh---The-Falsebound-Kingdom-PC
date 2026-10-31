@@ -17,6 +17,7 @@
 #include <game/scene_def.h>
 
 #include "file_convert.h"
+#include "port_arenas.h"
 #include "port_data_tables.h"
 #include "port_dol_data.h"
 #include "script_layout.h"
@@ -66,16 +67,80 @@ int port_arena_disc_masks(int arena, uint16_t masks[PORT_ARENA_MASKS])
     return 1;
 }
 
+/* ---- the table a check judges by ------------------------------------------------------------------------------------------------ */
+
+static PortArenaView g_view;
+static int g_view_on;
+
+void port_arena_view_disc(PortArenaView* v)
+{
+    int a;
+
+    memset(v, 0, sizeof(*v));
+    for (a = 0; a < PORT_ARENA_COUNT && a < PORT_ARENA_IDS; a++) {
+        v->exists[a] = 1;
+        port_arena_disc_masks(a, v->masks[a]);
+    }
+}
+
+void port_arena_view_begin(const PortArenaView* v)
+{
+    g_view = *v;
+    g_view_on = 1;
+}
+
+void port_arena_view_end(void)
+{
+    g_view_on = 0;
+}
+
+/* The live table: the disc's arenas as the installed mods left them, and the new arenas they define. */
+static int live_arena(int arena, uint16_t m[PORT_ARENA_MASKS])
+{
+    const ArenaDef* d;
+
+    if (arena < PORT_ARENA_COUNT) {
+        d = (const ArenaDef*)port_data_arena_defs() + arena;
+    } else if (port_arena_defined(arena)) {
+        d = (const ArenaDef*)port_arena_def(arena);
+    } else {
+        return 0;
+    }
+    m[0] = d->cursor_mask[0];
+    m[1] = d->cursor_mask[1];
+    m[2] = d->cursor_mask[2];
+    m[3] = d->cursor_mask_b;
+    m[4] = d->cursor_mask_c;
+    return 1;
+}
+
 int port_arena_usable(int arena, char* why, size_t why_size)
 {
     uint16_t m[PORT_ARENA_MASKS];
+    int exists;
 
-    if (arena < 0 || arena >= PORT_ARENA_COUNT) {
-        snprintf(why, why_size, "the game has arenas 0 to 19 only, so a battle in arena %d would crash", arena);
+    if (arena < 0 || arena >= PORT_ARENA_IDS) {
+        if (PORT_ARENA_IDS > PORT_ARENA_COUNT) {
+            snprintf(why, why_size, "the game has arenas 0 to 19 and the mods' new arenas %d to %d only, so a battle in arena %d would crash",
+                     PORT_ARENA_COUNT, PORT_ARENA_IDS - 1, arena);
+        } else {
+            snprintf(why, why_size, "the game has arenas 0 to 19 only, so a battle in arena %d would crash", arena);
+        }
         return 0;
     }
-    if (!port_arena_disc_masks(arena, m)) {
-        return 1; /* no disc table (tools, a failed start): only the range is known */
+    if (g_view_on) {
+        exists = g_view.exists[arena];
+        memcpy(m, g_view.masks[arena], sizeof(m));
+    } else {
+        if (port_doldata_table(PDT_ARENA) == NULL) {
+            return arena < PORT_ARENA_COUNT; /* no disc table (tools, a failed start): only the range is known */
+        }
+        exists = live_arena(arena, m);
+    }
+    if (!exists) {
+        snprintf(why, why_size, "arena %d is not defined (%s), so a battle in it would crash", arena,
+                 g_view_on ? "the mod has no [new_arena] entry for it" : "no installed mod has a [new_arena] entry for it");
+        return 0;
     }
     if (!port_arena_masks_ok(arena, m, why, why_size)) {
         char inner[300];
@@ -223,29 +288,45 @@ int port_arena_mask_target(const void* target, int* which)
     return (int)(off / sizeof(ArenaDef));
 }
 
-int port_arena_fix_installed(void)
+int port_arena_fix_installed(const uint16_t (*fallback)[PORT_ARENA_MASKS], const uint8_t* has)
 {
-    ArenaDef* live = (ArenaDef*)port_data_arena_defs(); /* not a cast of the const `arena_defs`: clang drops stores through that */
     int a, fixed = 0;
 
-    for (a = 0; a < PORT_ARENA_COUNT; a++) {
+    for (a = 0; a < PORT_ARENA_IDS; a++) {
         uint16_t m[PORT_ARENA_MASKS], d[PORT_ARENA_MASKS];
-        char why[300];
+        char why[300], tmp[300];
+        ArenaDef* live;
+        const char* what;
 
-        m[0] = live[a].cursor_mask[0];
-        m[1] = live[a].cursor_mask[1];
-        m[2] = live[a].cursor_mask[2];
-        m[3] = live[a].cursor_mask_b;
-        m[4] = live[a].cursor_mask_c;
-        if (!port_arena_disc_masks(a, d) || memcmp(m, d, sizeof(m)) == 0 || port_arena_masks_ok(a, m, why, sizeof(why))) {
+        if (a < PORT_ARENA_COUNT) {
+            live = (ArenaDef*)port_data_arena_defs() + a; /* not a cast of the const `arena_defs`: clang drops stores through that */
+        } else if (port_arena_defined(a)) {
+            live = (ArenaDef*)port_arena_def(a);
+        } else {
             continue;
         }
-        printf("[mods] arena %d: the cursor masks the installed mods give it together are refused: %s; the arena keeps the disc's masks\n", a, why);
-        live[a].cursor_mask[0] = d[0];
-        live[a].cursor_mask[1] = d[1];
-        live[a].cursor_mask[2] = d[2];
-        live[a].cursor_mask_b = d[3];
-        live[a].cursor_mask_c = d[4];
+        m[0] = live->cursor_mask[0];
+        m[1] = live->cursor_mask[1];
+        m[2] = live->cursor_mask[2];
+        m[3] = live->cursor_mask_b;
+        m[4] = live->cursor_mask_c;
+        if (port_arena_masks_ok(a, m, why, sizeof(why))) {
+            continue;
+        }
+        if (fallback != NULL && has != NULL && has[a] && port_arena_masks_ok(a, fallback[a], tmp, sizeof(tmp))) {
+            memcpy(d, fallback[a], sizeof(d));
+            what = "the masks of the last mod that gives it its camera";
+        } else if (a < PORT_ARENA_COUNT && port_arena_disc_masks(a, d) && memcmp(m, d, sizeof(m)) != 0) {
+            what = "the disc's masks";
+        } else {
+            continue; /* the disc's own masks (arena 19), or nothing to go back to: no value that names the arena was accepted */
+        }
+        printf("[mods] arena %d: the cursor masks the installed mods give it together are refused: %s; the arena keeps %s\n", a, why, what);
+        live->cursor_mask[0] = d[0];
+        live->cursor_mask[1] = d[1];
+        live->cursor_mask[2] = d[2];
+        live->cursor_mask_b = d[3];
+        live->cursor_mask_c = d[4];
         fixed++;
     }
     return fixed;

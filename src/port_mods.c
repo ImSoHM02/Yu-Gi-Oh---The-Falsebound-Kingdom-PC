@@ -28,6 +28,7 @@
 
 #include "file_convert.h"
 #include "port_arena_check.h"
+#include "port_arenas.h"
 #include "port_data_tables.h"
 #include "port_debug.h"
 #include "port_missions.h"
@@ -891,7 +892,20 @@ static void scan_mod(PortMod* m)
     c.root_len = strlen(c.root);
     copy_str(c.root_canon, sizeof(c.root_canon), files_canon);
     g_walk_depth = 0;
-    walk_dir(&c, files, 0);
+    {
+        /* the mod's terrain files and scripts are judged by its own view of the arena table: the disc's with the arenas the mod's
+         * data/ folder repairs or adds (port_arena_check.h) */
+        PortArenaView disc;
+        const PortArenaView* v = port_moddata_arena_view(m->data);
+
+        if (v == NULL) {
+            port_arena_view_disc(&disc);
+            v = &disc;
+        }
+        port_arena_view_begin(v);
+        walk_dir(&c, files, 0);
+        port_arena_view_end();
+    }
     if (m->n_entries > 1) {
         qsort(m->entries, (size_t)m->n_entries, sizeof(ModEntry), entry_cmp);
     }
@@ -1214,18 +1228,19 @@ static void note_monster_plan(void* user, const char* line)
 }
 
 /*
- * The scenery pieces of a new stage (port_stages.h) as records of Model/LOCALnn.MRG at the offsets of the stage's plan (the offset table
- * the stage gets when the set is installed): a mod's own file, or "disc:<path>" with the piece's place in a disc archive (a reference,
- * read from the disc when the game reads the record). They go on top of a record a mod put there (a conflict line says so).
+ * The scenery pieces of a new stage (port_stages.h) or a new arena (port_arenas.h) as records of its scene archive (Model/LOCALnn.MRG,
+ * Model/BATTLEnn.MRG) at the offsets of its plan (the offset table it gets when the set is installed): a mod's own file, or
+ * "disc:<path>" with the piece's place in a disc archive (a reference, read from the disc when the game reads the record). They go on
+ * top of a record a mod put there (a conflict line says so).
  */
-static void add_stage_records(PortModIndex* idx, const PortNewStagePlan* p)
+static void add_scene_records(PortModIndex* idx, const char* game_path, const char* what, const PortStagePiece* piece, const int* piece_mod,
+                              const uint32_t* offsets)
 {
-    char game_path[32], akey[160];
+    char akey[160];
     const PortArchiveLayout* layout;
     IdxArchive* a;
     int i, k;
 
-    snprintf(game_path, sizeof(game_path), "Model/LOCAL%02d.MRG", p->id);
     layout = port_layout_find(game_path);
     if (layout == NULL || port_path_key(game_path, akey, sizeof(akey)) == 0) {
         return;
@@ -1238,15 +1253,15 @@ static void add_stage_records(PortModIndex* idx, const PortNewStagePlan* p)
         copy_str(a->key, sizeof(a->key), akey);
         a->layout = layout;
     }
-    for (k = 0; k < a->n; k++) { /* records a mod put there by file: the stage's own layout replaces the disc's */
-        add_conflict(idx, "%s record %u (\"%s\"): new_stage.%d gives the stage its own scenery, so this record is not used", layout->path,
-                     a->recs[k].index, idx->mod_name[a->recs[k].mod], p->id);
+    for (k = 0; k < a->n; k++) { /* records a mod put there by file: the scene's own layout replaces the disc's */
+        add_conflict(idx, "%s record %u (\"%s\"): %s gives it its own scenery, so this record is not used", layout->path, a->recs[k].index,
+                     idx->mod_name[a->recs[k].mod], what);
         idx->win[a->recs[k].mod]--;
         free(a->recs[k].host);
     }
     a->n = 0;
     for (i = 0; i < PORT_STAGE_PIECES; i++) {
-        const PortStagePiece* pc = &p->piece[i];
+        const PortStagePiece* pc = &piece[i];
         IdxRecord* r;
         char host[64];
 
@@ -1257,8 +1272,8 @@ static void add_stage_records(PortModIndex* idx, const PortNewStagePlan* p)
         r = &a->recs[a->n++];
         memset(r, 0, sizeof(*r));
         r->index = (uint32_t)i;
-        r->start = p->offsets[i];
-        r->room = p->offsets[i + 1] - p->offsets[i];
+        r->start = offsets[i];
+        r->room = offsets[i + 1] - offsets[i];
         r->size = pc->size;
         if (pc->kind == PORT_PIECE_DISC) {
             snprintf(host, sizeof(host), "disc:%s", pc->disc_path);
@@ -1267,9 +1282,27 @@ static void add_stage_records(PortModIndex* idx, const PortNewStagePlan* p)
         } else {
             r->host = xstrdup(pc->host);
         }
-        r->mod = p->piece_mod[i];
+        r->mod = piece_mod[i];
         idx->win[r->mod]++;
     }
+}
+
+static void add_stage_records(PortModIndex* idx, const PortNewStagePlan* p)
+{
+    char game_path[32], what[40];
+
+    snprintf(game_path, sizeof(game_path), "Model/LOCAL%02d.MRG", p->id);
+    snprintf(what, sizeof(what), "new_stage.%d", p->id);
+    add_scene_records(idx, game_path, what, p->piece, p->piece_mod, p->offsets);
+}
+
+static void add_arena_records(PortModIndex* idx, const PortNewArenaPlan* p)
+{
+    char game_path[32], what[40];
+
+    snprintf(game_path, sizeof(game_path), "Model/BATTLE%02d.MRG", p->id);
+    snprintf(what, sizeof(what), "new_arena.%d", p->id);
+    add_scene_records(idx, game_path, what, p->piece, p->piece_mod, p->offsets);
 }
 
 /*
@@ -1510,9 +1543,27 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     }
     /* new stages (port_stages.h): their scenery pieces as records of their Model/LOCALnn.MRG */
     port_dataset_plan_stages(idx->data, note_monster_plan, idx);
-    for (i = 0; i < port_dataset_stage_count(idx->data); i++) {
-        add_stage_records(idx, port_dataset_stage(idx->data, i));
-        check_stage_terrain(idx, port_dataset_stage(idx->data, i));
+    {
+        /* a new stage's terrain is judged by the arenas the set's mods make usable (arena 19 repaired, new arenas), not by the table
+         * of the set installed before */
+        PortArenaView disc;
+        const PortArenaView* v = port_dataset_arena_view(idx->data);
+
+        if (v == NULL) {
+            port_arena_view_disc(&disc);
+            v = &disc;
+        }
+        port_arena_view_begin(v);
+        for (i = 0; i < port_dataset_stage_count(idx->data); i++) {
+            add_stage_records(idx, port_dataset_stage(idx->data, i));
+            check_stage_terrain(idx, port_dataset_stage(idx->data, i));
+        }
+        port_arena_view_end();
+    }
+    /* new arenas (port_arenas.h): their scenery pieces as records of their Model/BATTLEnn.MRG */
+    port_dataset_plan_arenas(idx->data, note_monster_plan, idx);
+    for (i = 0; i < port_dataset_arena_count(idx->data); i++) {
+        add_arena_records(idx, port_dataset_arena(idx->data, i));
     }
     /* drop archives that ended with no record, sort the others, find the length they need */
     for (i = 0, k = 0; i < idx->n_arch; i++) {

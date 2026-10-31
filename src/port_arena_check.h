@@ -21,11 +21,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "port_arenas.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define PORT_ARENA_COUNT 20         /* arena_def_get accepts 0..19 */
+#define PORT_ARENA_COUNT 20         /* the disc's arena table: arena_def_get accepts 0..19 (the new arenas of mods follow, port_arenas.h) */
 #define PORT_ARENA_MASKS 5          /* cursor_mask[0..2], cursor_mask_b, cursor_mask_c */
 #define PORT_TERRAIN_CELLS 90       /* the id grid is 90 x 90 cells */
 #define PORT_TERRAIN_IDS_OFF 0x8164u /* the id grid's first byte in a terrain file (after the 91 x 91 heights) */
@@ -44,7 +46,23 @@ int port_arena_masks_ok(int arena, const uint16_t masks[PORT_ARENA_MASKS], char*
  * exist. */
 int port_arena_disc_masks(int arena, uint16_t masks[PORT_ARENA_MASKS]);
 
-/* An arena a battle can be fought in, judged by the disc's table: 0..19 and masks that let the camera's cursor search end. */
+/*
+ * The arena table a check judges by (port/docs/new-arenas.md, "The effective table"): per arena id whether it exists and its masks.
+ * While a mod is scanned it is that mod's own view (the disc's table with the mod's own arena edits: the masks it gives an arena, arena
+ * 19 or a new arena it defines), so a mod that repairs arena 19 or adds an arena may name it in its own terrain, scripts and duels.
+ * Otherwise it is the live table (the disc's with the installed mods' arenas).
+ */
+typedef struct PortArenaView {
+    uint8_t exists[PORT_ARENA_IDS];
+    uint16_t masks[PORT_ARENA_IDS][PORT_ARENA_MASKS];
+} PortArenaView;
+
+void port_arena_view_disc(PortArenaView* v);        /* the disc's own table (0 masks when it was not read) */
+void port_arena_view_begin(const PortArenaView* v); /* judge by `v` until port_arena_view_end (a copy is kept) */
+void port_arena_view_end(void);
+
+/* An arena a battle can be fought in, judged by the view above (or the live table): an arena that exists (0..19, or a new arena that
+ * is defined) and masks that let the camera's cursor search end. */
 int port_arena_usable(int arena, char* why, size_t why_size);
 
 /* A terrain id the map can hand to a battle: an id a battle can use as its arena (0x11 as 3), or the wall id. */
@@ -67,8 +85,10 @@ int port_arena_check_script(const uint8_t* lsc, size_t size, char* why, size_t w
 int port_arena_mask_target(const void* target, int* which);
 
 /* After a set of mods is installed: an arena whose masks the mods together leave unusable (each mod alone passed its own check) gets
- * the disc's masks back, with a line in the log. Returns the arenas restored. */
-int port_arena_fix_installed(void);
+ * the disc's masks back, with a line in the log; arena 19 and the new arenas, whose disc masks cannot hold a battle, get `fallback[a]`
+ * instead when `has[a]` (the masks of the last mod that gave the arena its camera, which passed that mod's own check). Returns the
+ * arenas restored. */
+int port_arena_fix_installed(const uint16_t (*fallback)[PORT_ARENA_MASKS], const uint8_t* has);
 
 #ifdef __cplusplus
 }

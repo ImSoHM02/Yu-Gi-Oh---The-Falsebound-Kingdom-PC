@@ -330,6 +330,7 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `affinity` | stat 0..2, value 0..10 | `bonus = [..5 values..]` | affinity bonuses |
 | `affinity_thresholds` | none | `value` (5) | affinity difference thresholds |
 | `arena` | 0..19 | `ArenaDef` | scenery placements, fog, lights of three stories, battle camera paths |
+| `new_arena` | 19 | a new battle arena | `donor`, `scenery.<piece>` and the `arena` members; 19 takes over the retail game's empty arena; [new-arenas.md](new-arenas.md) |
 | `stage` | 0..26 | `StageDef` | the same for the map stages (the three blank records behind them are not a table) |
 | `new_stage` | 23..28 | a new map stage | `donor`, `scenery.<piece>`, `base.<n>.*` (with `base.<n>.name` and `.desc`, 2026-10-30) and the `stage` members; `new-maps.md` |
 | `mission` | story 0..2 (or `yugi`, `seto`, `joey`), mission 0..21 / 0..20 / 0..9, and new missions after those | `MissionDef` | since 2026-10-18 (`dol-data.md`): `stage` (0..28: 27 and 28 are new stages, `new-maps.md`), `deploy_max`, `allowed`, `required`, `enemy.0..7` (units); since 2026-10-30 a mission after the story's last retail one, with `script` and `title` (and `key`, `icon.<20..31>.*`), is a **new mission** ([new-missions.md](new-missions.md)) |
@@ -390,9 +391,12 @@ lists the places):
 **The rule.** A value is refused where it differs from the disc's and the battle could not use it; the disc's own values always load
 (the `--dump-data` output, a mod that re-writes arena 19's zero masks or the debug-only `map025` grid, which holds ids up to 235, as
 they are). Where the disc has nothing to compare with (a new stage's terrain `map026`-`map028`, a new mission's script) every value must
-be usable. "Usable" is judged by the disc's own arena table: an arena 0-19 whose masks pass the check above (on the retail disc, 0-18).
-In practice every retail value is usable except arena 19 and `map025`'s grid (the self test checks the 25 mission grids, the 56
-scripts and the 20 duels), so for scripts and duels the check is simply "0-18 or 0xFF".
+be usable. "Usable" is judged by the effective arena table (2026-10-31, NEWARENA, [new-arenas.md](new-arenas.md) "The effective
+table"): while a mod is scanned, the disc's table with that mod's own arena entries (masks it gives an arena, arena 19 taken over with
+`[new_arena.19]`); an arena whose masks pass the check above. So a mod that repairs arena 19 may name it in its own files; on the
+retail disc without such a mod the usable arenas are 0-18, and every retail value is usable except arena 19 and `map025`'s grid (the
+self test checks the 25 mission grids, the 56 scripts and the 20 duels). Each mod is judged on its own: another mod's repair does not
+count.
 
 **Where and how** (each line goes to the log and to the mod's messages in the Mods tab, as the other refusals do):
 
