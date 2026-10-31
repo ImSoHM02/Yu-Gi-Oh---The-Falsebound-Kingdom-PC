@@ -34,7 +34,7 @@ ImVec4 level_color(int level)
 void draw_mod_details(int position)
 {
     PortModUi m;
-    char line[320];
+    char line[512]; /* a message holds up to 480 characters (mod_msg) */
 
     if (!port_mods_ui_get(position, &m)) {
         return;
@@ -264,7 +264,7 @@ void draw_mods_tab()
     }
 
     {
-        char line[320];
+        char line[512]; /* a message holds up to 480 characters (mod_msg) */
 
         if (port_mods_ui_conflict(0, line, sizeof(line))) {
             section("Conflicts");
