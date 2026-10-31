@@ -353,6 +353,37 @@ def cmd_newmonster(d, out: Path, script=False, own_art=False):
     print(f"  {mod}{' (y01.lsc gives monster 187)' if script else ''}{' (own model and picture)' if own_art else ''}")
 
 
+def cmd_capmod(d, out: Path, count: int, own_every: int):
+    """A mod with `count` new monsters (port/docs/monster-limit.md section 12: 9,809 fills every usable id). Donors cycle over the roster;
+    fixed ids 9999 (own model and picture: monster 4's), 4096 (own model: monster 6's) and 9000 (borrowed art); with own_every > 0 every
+    own_every-th automatic monster also gets an own model and picture (copies of monster (i % 177)'s records, shared files)."""
+    mod = out / "CapMonsters"
+    mod_ini(mod, f"Cap monsters ({count})", f"{count} new monsters for the 16-bit id limit test.")
+    files = {}
+
+    def art(src, picture=True):
+        if src not in files:
+            rec = d.read("Model/MONSTER.MRG", src << 19, 0x80000)
+            size = struct.unpack(">I", rec[:4])[0]
+            write(mod / "art", f"m{src:03d}.dat", rec[:size], quiet=True)
+            write(mod / "art", f"p{src:03d}.tpl", d.read("Texture/PICTURE.MRG", src * 0x1240, 0x1240), quiet=True)
+            files[src] = 1
+        return f'model = "art/m{src:03d}.dat"\n' + (f'picture = "art/p{src:03d}.tpl"\n' if picture else "")
+
+    fixed = {0: (9999, art(4)), 1: (4096, art(6, picture=False)), 2: (9000, "")}
+    lines = []
+    for i in range(count):
+        lines.append(f"[new_monster.cap_{i:05d}]\ndonor = {i % 0xB1}\nbase_hp = {1000 + i % 8000}\nbase_atk = {900 + i % 7000}\n"
+                     f"book_order = {i % 10000}\nname = \"Cap {i:05d}\"\n")
+        if i in fixed:
+            lines.append(f"id = {fixed[i][0]}\n{fixed[i][1]}")
+        elif own_every and i % own_every == 0:
+            lines.append(art(i % 0xB1))
+        lines.append("\n")
+    write(mod / "data", "monsters.toml", "".join(lines).encode(), quiet=True)
+    print(f"  {mod} ({count} new monsters, {len(files)} own model and picture files)")
+
+
 def cmd_newmonster_first(out: Path):
     mod = out / "AAA_NewMonFirst"
     mod_ini(mod, "New monster loaded first", "Defines one more new monster and loads before NewMonTest, so the Test Drake's id moves up by one.")
@@ -522,7 +553,9 @@ def main():
     ap.add_argument("--files", help="a folder of extracted disc files instead of --disc")
     ap.add_argument("--out")
     ap.add_argument("action", choices=["modelswap", "pictureswap", "movie", "texture", "all", "list", "datamod", "datamod2", "baddata", "badmodel", "eventmod",
-                                       "newmonster", "newmonster_first", "fxskin"])
+                                       "newmonster", "newmonster_first", "fxskin", "capmod"])
+    ap.add_argument("--count", type=int, default=9809, help="capmod: how many new monsters (9,809 fills every usable id)")
+    ap.add_argument("--own-every", type=int, default=500, help="capmod: every N-th monster gets its own model and picture (0: only the fixed ones)")
     ap.add_argument("--script", action="store_true", help="newmonster: y01.lsc gives the new monster at the start of Yugi's story (needs --disc)")
     ap.add_argument("--own-art", action="store_true", help="newmonster: its own model and picture (copies of monster 4's; needs --disc)")
     ap.add_argument("--monster", type=lambda s: int(s, 0), default=54, help="fxskin: the monster that gets the module and the skin (54, Celtic Guardian, attacks at game frame 1980 in the "
@@ -570,6 +603,8 @@ def main():
         cmd_newmonster(d, out, a.script, a.own_art)
     if a.action == "fxskin":
         cmd_fxskin(d, out, a.monster, a.texture, a.png)
+    if a.action == "capmod":
+        cmd_capmod(d, out, a.count, a.own_every)
     return 0
 
 

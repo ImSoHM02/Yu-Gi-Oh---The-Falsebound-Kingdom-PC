@@ -82,6 +82,8 @@ typedef void (*PortDataNoteFn)(void* user, const char* line);
 int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user);
 int port_dataset_monster_count(const PortDataSet* s);
 const PortNewMonPlan* port_dataset_monster(const PortDataSet* s, int i);
+/* The card number a mod gives new monster `key` (its `card_number` member), -1 when none. */
+int port_dataset_monster_card(const PortDataSet* s, const char* key);
 
 /*
  * New missions (port/docs/new-missions.md): `[mission.<story>.<n>]` with `script = "<file>"` for n = the story's retail count and up. A story

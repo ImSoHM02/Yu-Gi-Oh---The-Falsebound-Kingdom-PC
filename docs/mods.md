@@ -624,16 +624,18 @@ inside event commands (not range checked); that an effect module chosen through 
 
 # Mods, stage 3: new monsters
 
-State (2026-10-16): a data mod can **add monsters** to the game without replacing any: up to 68 of them, at ids 0xBB..0xFE (187..254).
+State (2026-10-16; 16-bit ids since 2026-10-31, `port/docs/monster-limit.md`): a data mod can **add monsters** to the game without replacing
+any: up to **9,809** of them, at ids 187..9999 (0xBB..0x270F) except the four reserved ids 255, 439, 530 and 531.
 A new monster starts as a copy of an existing monster (its **donor**) and borrows the donor's model, picture, sounds and basic-attack
 effect; the mod changes its stats and gives it its own name and texts, and may give it its own model and picture. It shows up in the
 card menu's monster grid (with the rest, sorted the same way), can be put into formations, shows in the 3D preview with its own stats,
 fights battles, is saved, and comes back after a load even when the mods change. A script can give it to the player (opcode 35).
 
-What made room for the ids is decomp groundwork (`docs/new-monsters.md`, user decisions of 2026-10-08 and 2026-10-16): on the PC build
-`MONSTER_NONE` (the empty formation slot) is 0xFF instead of 0xBB, ids stay 8-bit, and every place the game tests, loops over or stores
-a monster id goes through the `MON_*` macros of `include/game/card.h`, which are the original constants and expressions on the GameCube
-build (byte-identical objects) and ask this layer on the PC.
+What made room for the ids is decomp groundwork (`docs/new-monsters.md` sections 11 and 12, user decisions of 2026-10-08, 2026-10-16 and
+2026-10-31): on the PC build monster ids are 16-bit (`MonId`), `MONSTER_NONE` (the empty formation slot) is 0xFFFF instead of 0xBB, and
+every place the game tests, loops over or stores a monster id goes through the names of `include/game/card.h` (`MON_*`, `MonId`,
+`AssetSub`, `MON_SCRIPT_ID`), which are the original types, constants and expressions on the GameCube build (byte-identical objects)
+and ask this layer on the PC.
 
 Code: `port/src/port_monsters.c` (the table of defined ids, the hooks the game calls, the save hooks), the `[new_monster.<key>]`
 entries in `port_data_tables.c`, the id plan and install in `port_mods_data.c`, the own records in `port_mods.c` (`add_monster_record`),
@@ -680,14 +682,14 @@ save stores, so keep it stable and unique: start it with your mod's name. Every 
 | Entry | Value | Meaning |
 |---|---|---|
 | `donor` | 0..176 (a roster monster) | The monster the new one starts as: its `MonsterDef` (every member below), its card number (so its model and picture), its eight texts, and its sound bank, sound cues and basic-attack effect module |
-| `id` | 187..254 (0xBB..0xFE) | A fixed id. Without it the monster gets the lowest free id (below); use it when a script must name the monster |
+| `id` | 187..9999, not 255, 439, 530 or 531 | A fixed id. Without it the monster gets the lowest free id (below); use it when a script must name the monster. The four reserved ids are refused ("a reserved id"): the game reads 255 as "none" in its byte-wide fields, and for the other three a trait name's text formula gives the value of a description's. Take fixed ids from a range of your own (for example 5000..5099) so two mods rarely clash |
 | `model` | a path inside the mod's folder | Its own model: an HSD archive of at most 0x80000 bytes, the format of a `Model/MONSTER.MRG` record (stage 1). It is checked when the mod is scanned like such a record |
 | `picture` | a path inside the mod's folder | Its own card picture: a TPL of at most 0x1240 bytes, a `Texture/PICTURE.MRG` record (a 96x96 CMPR image) |
 | any member of `[monster.N]` | as in stage 2 | `base_hp`, `growth_class`, `slot_mask`, `aff`, `size_x`, `trait.1.kind`, `fx.eff_val`, `fx_module`, `card_number`, ... (the stage 2 table of monster members) |
 | `name`, `trait.N.name`, `special1_name`, `special1_desc`, `special2_name`, `special2_desc` | text | Its texts (the stage 2 text rules: ASCII and `\n`, at most 250 characters, or an array of glyph codes). The two descriptions exist for every new monster |
 
 Everything is checked when the mod is scanned, with the file and line of a refused entry: a key that is not a key, a donor that is not a
-roster monster, an id outside 187..254, an unknown member or a value out of range (stage 2), a model or picture path that is empty,
+roster monster, an id outside 187..9999 or a reserved one, an unknown member or a value out of range (stage 2), a model or picture path that is empty,
 absolute, leaves the mod's folder (`..`, a link) or does not exist, a file larger than its record or one that the record checks of stage 2
 refuse. A refused entry is not used; the key's other entries are.
 
@@ -706,12 +708,12 @@ later donor's, with every member edit on top).
 | | Where it comes from |
 |---|---|
 | stats, growth, traits, special attack, size, energy, icon, affinity, sort numbers (`book_order`, `alpha_order`) | its own `MonsterDef` (the donor's, changed by the mod) |
-| model | the donor's (through the donor's card number); with `model`, its own, as record `id` of `Model/MONSTER.MRG`, and it then gets a card number of its own, 9000 + (id - 187), unless the mod sets `card_number` |
-| card picture | the donor's; with `picture`, its own, as record `id + 1` of `Texture/PICTURE.MRG` (record 187 is the blank picture) |
+| model | the donor's (through the donor's card number); with `model`, its own, served as a file of its own (`Model/NEWMON/<id / 100>/<id>.dat`), and it then gets a card number of its own: the mod's `card_number` (0..9998) when no other monster has it, else the lowest free number from 1000 up (then from 0); card numbers are not saved, so they may change when the mods change |
+| card picture | the donor's; with `picture`, its own, served as a file of its own (`Texture/NEWMON/<id / 100>/<id>.tpl`): the card menu registers it when it first draws it, the map and the battle read it when they load the monster's picture |
 | sound bank, sound cues | the donor's (the battle intro waits for every monster's bank, so a monster needs one that exists) |
 | basic-attack effect | the donor's B module, or the one `basic_effect` names (stage 3b); its look can change with an effect skin (stage 3b). The effects are code: a new one is decompiled C, not a mod |
 | special-attack effect | `fx_module` of its own definition (the donor's unless changed): one of the 50 Z modules (stage 3b checks the number) |
-| texts | eight messages after the retail text bank (4,791 + 8 per id), first the donor's texts, replaced by the mod's |
+| texts | eight messages of its own (0x10000 + 8 * (id - 187) + which), first the donor's texts, replaced by the mod's |
 
 Note: the size of a monster in the 3D preview and on the map comes from `size_x/y/z` of its own definition, but the model's
 animations, joints and attachment points are the model's: a donor's basic-attack module run on another model plays the donor's
@@ -736,9 +738,12 @@ does nothing in a new game).
 
 ## Saves
 
-PC saves are PC-native (user decision 2026-10-08). With stage 3 the save format is **version 2**: the roster has a record for every id up
-to 254, and a table of the new monsters' keys (an 8-byte hash per id) is part of the saved data. The file is still three blocks
-(24,640 bytes on Aurora's card). On a load:
+PC saves are PC-native (user decision 2026-10-08). Since 2026-10-31 the save format is **version 3**: the roster has a record for every id
+up to 9999, formations and rankings hold 16-bit ids, and a table of the new monsters' keys (an 8-byte hash per id) is part of the saved
+data. The file is 37 blocks (303,168 bytes on Aurora's card, of its 2,043 blocks). An older save (version 1 or 2, three blocks) is
+converted when the game starts, before the card is mounted: the original is copied to `Card A/_backup/A4-GYFE-Yu_Gi_Oh_FK.v2.gci`
+(`.v1`, or a numbered copy when the name is taken; never overwritten) and a notice says so once. A damaged older file is left as it is
+(the game says it is damaged). On a load:
 
 * the same mods: nothing changes;
 * a monster whose key now has another id (mods added, removed or reordered): its roster record, its formation slots and its ranking
@@ -746,9 +751,10 @@ to 254, and a table of the new monsters' keys (an 8-byte hash per id) is part of
 * a monster whose mod is not installed: it leaves the roster, the formations (the slot is empty) and the rankings, and the rest of
   the save loads;
 * a monster that is installed but was not in the save: it gets the record a new game would give it (not owned);
-* a **version 1** save (made by a PC build before stage 3): converted (the roster moves into the larger layout, the empty formation slots
-  0xBB become 0xFF), and from then on saved as version 2. A version 2 save cannot be loaded by an older build (it refuses it with the
-  game's own message for a damaged save).
+* a **version 1 or 2** save (made by a PC build before 16-bit ids): converted at start (above; the roster moves into the larger layout,
+  the empty formation slots become 0xFFFF), and from then on saved as version 3. A version 3 save cannot be loaded by an older build (it
+  refuses it with the game's own message for a damaged save, and overwrites nothing unless the player saves again; such a save is
+  converted again by the next start of a newer build).
 
 The log says what happened: `[save] new monsters: 1 moved to their current ids, 0 removed (their mod is not installed), 1 given a new
 record`, `[save] a version 1 save (an earlier PC build) was converted to version 2`. The checksum of the original game covers the data,
@@ -764,7 +770,14 @@ so a damaged file is still refused as before.
 * **Battle combinations and fusion rules** (`battle.c` `battle_combo_*`, `cmenu_fusion_rules`) name retail ids; new monsters take part in
   none. Missions' enemy armies and start units (`card_data_missions.inc`) cannot name new monsters (those tables are `const` code-unit
   data, stage 2 "Not done yet"); opcode 41 (an enemy squad) can.
-* **More than 68 new monsters** needs 16-bit ids (`docs/new-monsters.md` 7.4; not planned).
+* **More than 9,809 new monsters** needs a new model key (card numbers past 9998) and a larger save (`port/docs/monster-limit.md` section 8).
+* **The monster grid** has 3,329 rows at the cap; the main stick pages it 4 rows per repeat, which is slow at that size (a jump layer is a
+  later lane).
+* **Scripts** name monsters by fixed id: opcode 35 (give) takes ids up to 9999 as they are; opcodes 36 (remove) and 41 (enemy squad) hold
+  a byte, so an id above 254 is written as the escape value 0xBA plus the id as a big-endian halfword in bytes the game does not read
+  (bytes 4..5 of opcode 36; bytes 22..23, 24..25, 26..27 of opcode 41's command pair for its three monsters).
+* **Unit tables** (`[start_unit.*]`, `[mission.*] enemy.<n>`, `[debug_duel.*]`): a monster `id` may be a new monster's when an installed
+  mod defines it (checked when the mods are installed; else the entry is not applied, with a log line), besides 0..176 and 255 (none).
 * **Ids are per set of mods**: a script that names a monster by number needs a fixed `id`; two mods that fix the same id cannot both add
   their monster (the later one is refused).
 * **The loose-file load mode** (`m%03d.dat`, `p%03d.tpl`; not used by the retail game or the port) reads a new monster's files by its

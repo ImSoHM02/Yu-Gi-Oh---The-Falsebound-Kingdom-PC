@@ -3,6 +3,16 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-10-31: saves become 37 blocks (save version 3, 16-bit monster ids); an older build cannot read them - BY DESIGN (lane MONLIMIT)
+
+With room for 9,809 new monsters ([monster-limit.md](monster-limit.md)) the save holds a roster record and a key for every id: the file
+grows from 3 to 37 blocks (303,168 bytes of Aurora's 2,043-block card). An older save (version 1 or 2) is converted when the game starts,
+before the card mounts; the original is kept in `Card A/_backup/` (never overwritten) and a notice says so once. A damaged older save is
+left as it is. A build from before 2026-10-31 shows the game's damaged-save message (0x651) for a version 3 save and changes nothing
+unless the player saves over it; the next start of a newer build converts that file again. Not verified with a real version 1 file
+(synthetic ones in the self test only). The card-menu grid has 3,329 rows with every new monster installed; the main stick pages 4 rows
+per repeat (a jump layer is a later lane).
+
 ## 2026-10-31: one malformed file made the whole memory card "damaged" - FIXED (2026-10-31, lane GCIQUAR)
 
 A GCI file Aurora cannot take (a cut-off or padded save, another game's broken file, an empty file, another file under the save's name)

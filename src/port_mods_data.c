@@ -610,7 +610,7 @@ struct PortDataSet {
     int live_count;
     int planned;  /* the new monsters' ids are decided (port_dataset_plan_monsters) */
     int n_mons;
-    PortNewMonPlan mons[PORT_NEWMON_MAX];
+    PortNewMonPlan* mons; /* PORT_NEWMON_MAX entries once planned (heap: about 2 MB at the 16-bit cap) */
     int stages_planned; /* the new stages are planned (port_dataset_plan_stages) */
     int n_stages;
     PortNewStagePlan stages[PORT_STAGE_NEW_LAST - PORT_STAGE_NEW_FIRST + 1];
@@ -649,6 +649,7 @@ void port_dataset_free(PortDataSet* s)
         free(s->v[i].e.blob);
     }
     free(s->v);
+    free(s->mons);
     free(s->table);
     free(s->text_base);
     free(s->text_span);
@@ -908,23 +909,45 @@ void port_dataset_counts(const PortDataSet* s, int* field_edits, int* text_edits
 
 /* ---- new monsters: the ids of the set ------------------------------------------------------------------------------- */
 
+/* The edit `new_monster.<key>.<member>` of the set, through the set's hash of keys (one lookup instead of a walk over every edit: the walk
+ * made the plan quadratic, about 10 s at 8,000 new monsters; port/docs/monster-limit.md section 10). */
+static const SetEdit* set_find(const PortDataSet* s, const char* key, const char* member)
+{
+    char k[sizeof(((PortDataEdit*)0)->key)];
+    int* slot;
+
+    if (s->n == 0 || snprintf(k, sizeof(k), "new_monster.%s.%s", key, member) >= (int)sizeof(k)) {
+        return NULL;
+    }
+    slot = find_slot((PortDataSet*)s, k); /* reads only */
+    return *slot >= 0 ? &s->v[*slot] : NULL;
+}
+
 static const SetEdit* newmon_attr(const PortDataSet* s, const char* key, int attr)
 {
-    int i;
+    static const char* const k_names[] = { [PORT_NEWMON_ATTR_DONOR] = "donor", [PORT_NEWMON_ATTR_ID] = "id", [PORT_NEWMON_ATTR_MODEL] = "model",
+                                           [PORT_NEWMON_ATTR_PICTURE] = "picture" };
+    const SetEdit* e;
 
-    for (i = 0; i < s->n; i++) {
-        if (s->v[i].e.kind == PORT_EDIT_NEWMON && s->v[i].e.mon_attr == attr && strcmp(s->v[i].e.mon_key, key) == 0) {
-            return &s->v[i];
-        }
+    if (attr < 0 || attr >= (int)(sizeof(k_names) / sizeof(k_names[0])) || k_names[attr] == NULL) {
+        return NULL;
     }
-    return NULL;
+    e = set_find(s, key, k_names[attr]);
+    return e != NULL && e->e.kind == PORT_EDIT_NEWMON && e->e.mon_attr == attr ? e : NULL;
+}
+
+int port_dataset_monster_card(const PortDataSet* s, const char* key)
+{
+    const SetEdit* e = s != NULL ? set_find(s, key, "card_number") : NULL;
+
+    return e != NULL && e->e.kind == PORT_EDIT_FIELD ? (int)e->e.ivalue : -1;
 }
 
 int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user)
 {
-    unsigned char taken[PORT_NEWMON_MAX];
+    unsigned char* taken;
     char line[400];
-    int pass, i, j;
+    int pass, i, j, next_free = 0;
 
     if (s == NULL) {
         return 0;
@@ -934,7 +957,13 @@ int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user)
     }
     s->planned = 1;
     s->n_mons = 0;
-    memset(taken, 0, sizeof(taken));
+    taken = (unsigned char*)xalloc(PORT_NEWMON_MAX);
+    if (s->mons == NULL) {
+        s->mons = (PortNewMonPlan*)xalloc((size_t)PORT_NEWMON_MAX * sizeof(PortNewMonPlan));
+    }
+    for (j = 0; j < PORT_NEWMON_MAX; j++) {
+        taken[j] = !port_monsters_id_usable(PORT_NEWMON_FIRST + j); /* the reserved ids are never given */
+    }
     for (pass = 0; pass < 2; pass++) {
         for (i = 0; i < s->n; i++) {
             const SetEdit* d = &s->v[i];
@@ -952,6 +981,13 @@ int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user)
             }
             if (fixed != NULL) {
                 id = (int)fixed->e.ivalue;
+                if (!port_monsters_id_usable(id)) {
+                    snprintf(line, sizeof(line), "new_monster.%s (\"%s\"): id %d is a reserved id; this one is not added", d->e.mon_key, d->mod_name, id);
+                    if (msg != NULL) {
+                        msg(user, line);
+                    }
+                    continue;
+                }
                 if (taken[id - PORT_NEWMON_FIRST]) {
                     snprintf(line, sizeof(line), "new_monster.%s (\"%s\"): id %d is taken by another new monster; this one is not added", d->e.mon_key,
                              d->mod_name, id);
@@ -961,11 +997,13 @@ int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user)
                     continue;
                 }
             } else {
-                for (j = 0; j < PORT_NEWMON_MAX && taken[j]; j++) {
+                /* automatic ids come after every fixed one is taken (pass 1), so the lowest free id only moves up */
+                for (j = next_free; j < PORT_NEWMON_MAX && taken[j]; j++) {
                 }
+                next_free = j;
                 if (j == PORT_NEWMON_MAX) {
                     snprintf(line, sizeof(line), "new_monster.%s (\"%s\"): all %d ids of new monsters are taken; this one is not added", d->e.mon_key,
-                             d->mod_name, PORT_NEWMON_MAX);
+                             d->mod_name, port_monsters_id_count());
                     if (msg != NULL) {
                         msg(user, line);
                     }
@@ -991,6 +1029,7 @@ int port_dataset_plan_monsters(PortDataSet* s, PortDataNoteFn msg, void* user)
             }
         }
     }
+    free(taken);
     /* entries of keys that no mod gives a donor */
     for (i = 0; i < s->n; i++) {
         const PortDataEdit* e = &s->v[i].e;
@@ -1287,9 +1326,10 @@ static int g_retired_count;
 
 /*
  * New monsters (mods stage 3): defined at the ids the set's plan gives them (port_dataset_plan_monsters, normally made when the mods
- * were resolved, so the mod loader already serves their own model and picture records at those ids). A monster with its own model gets
- * a card number of its own (9000 + its slot; a `card_number` entry of the mod replaces it), so the game's card-number lookup finds its id
- * and loads its record; without one it keeps the donor's card number and so the donor's model.
+ * were resolved, so the mod loader already serves their own model and picture files at those ids). A monster with its own model gets
+ * a card number of its own once every edit is applied (port_monsters_assign_cards: the mod's `card_number` when it is free, else one from
+ * the pool), so the game's card-number lookup finds its id and loads its file; without one it keeps the donor's card number and so the
+ * donor's model.
  */
 static void define_new_monsters(const PortDataSet* s)
 {
@@ -1310,7 +1350,6 @@ static void define_new_monsters(const PortDataSet* s)
         }
         if (p->model != NULL) {
             port_monsters_set_model_own(id, 1);
-            port_monsters_set_card(id, 9000 + (id - PORT_NEWMON_FIRST));
         }
         if (p->picture != NULL) {
             port_monsters_set_picture_own(id, 1);
@@ -1379,6 +1418,11 @@ static void install_skins(const PortDataSet* s)
     port_fx_skins_log();
 }
 
+static int explicit_card(void* user, const char* key)
+{
+    return port_dataset_monster_card((const PortDataSet*)user, key);
+}
+
 void port_dataset_install(const PortDataSet* s)
 {
     int i, text_failed = 0;
@@ -1432,6 +1476,7 @@ void port_dataset_install(const PortDataSet* s)
     }
     g_live = s;
     (void)text_failed;
+    port_monsters_assign_cards(explicit_card, (void*)s);
     port_arena_fix_installed(); /* masks that hang a battle only in the combination of several mods (each passed its own check) */
     install_skins(s);
     install_missions(s);

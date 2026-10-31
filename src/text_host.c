@@ -5,7 +5,7 @@
  * with its two bank tables redirected to writable copies:
  *
  *   text_msg_index (u32 message starts, in u16 units)  ->  port_msg_index
- *   text_bank (u16 glyph codes of all messages)   ->  port_msg_blob   (the DOL's blob plus room for override texts)
+ *   text_bank (u16 glyph codes of all messages)   ->  port_msg_blob   (the DOL's blob plus override texts; grows on demand)
  *
  * The DOL's own tables (read from the disc image's main.dol at start: port_dol_data.h) stay untouched and are the source of every reset. Overriding message N appends the new run of glyph codes to the blob and points port_msg_index[N] at it. The
  * game's decoder and the reference nodes inside other messages read the copies, so nothing else has to change.
@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include <dolphin/types.h>
+#include <game/card.h>
 #include <game/text.h>
 
 #include "port_dol_data.h"
@@ -29,27 +30,60 @@ static const u32* rom_index;
 static const u16* rom_blob;
 
 #define PORT_MSG_COUNT (0x4ADC / 4)
-/* Messages after the retail bank: the eight texts of each new monster id (port_monsters.c, mods stage 3), from PORT_MSG_COUNT; then the
- * titles of new missions (port_missions.h); 0x4000..0x7FFF are free for a mod's own lines ([text]). The index covers every 16-bit id, so
- * an id a script names that no text has reads as the space message instead of past the table (text_get_message does not check its id). */
+/* Messages after the retail bank: PORT_MSG_EXTRA reserved ids (until 2026-10-31 the texts of the 68 new monster ids of 8-bit ids; kept so
+ * the numbers below stay), the titles of new missions (port_missions.h), the base texts of new stages (port_stages.h); 0x4000..0x7FFF are
+ * free for a mod's own lines ([text]). The index covers every 16-bit id, so an id a script names that no text has reads as the space
+ * message instead of past the table (text_get_message does not check its id). From PORT_MSG_NEWMON_FIRST (0x10000) the eight texts of
+ * each new monster id (port_monsters.c, port/docs/monster-limit.md 5.4): message ids of monsters are `int` on every path the game takes. */
 #define PORT_MSG_EXTRA (68 * 8)
-#define PORT_MSG_TOTAL 0x10000
+#define PORT_MSG_TOTAL (PORT_MSG_NEWMON_FIRST + 8 * (MONSTER_CAP - MONSTER_COUNT))
 _Static_assert(PORT_MSG_MISSION_TITLE_FIRST == PORT_MSG_COUNT + PORT_MSG_EXTRA, "the new missions' titles follow the new monsters' texts");
 _Static_assert(PORT_MSG_STAGE_BASE_FIRST == PORT_MSG_MISSION_TITLE_FIRST + PORT_MSG_MISSION_TITLE_COUNT, "the new stages' base texts follow the titles");
 _Static_assert(PORT_MSG_STAGE_BASE_FIRST + PORT_MSG_STAGE_BASE_COUNT <= PORT_MSG_MOD_FIRST, "the base texts lie below the mods' own ids");
 #define PORT_BLOB_COUNT (0x57940 / 2)
-#define PORT_BLOB_EXTRA 0x80000 /* spare u16 for override texts (1 MB) */
+#define PORT_BLOB_EXTRA 0x80000 /* spare u16 for override texts at the start (1 MB); the blob grows past it when needed */
 
 u32 port_msg_index[PORT_MSG_TOTAL];
-u16 port_msg_blob[PORT_BLOB_COUNT + PORT_BLOB_EXTRA];
+/* The blob: one contiguous block (the index holds offsets into it). It grows by doubling; an outgrown block is kept, never freed, because
+ * the game may still hold a pointer into a message it is drawing (text_get_message returns one). */
+static u16* g_blob;
+static size_t g_blob_cap;
+u16 (*port_msg_blob_p)[];
+#define port_msg_blob (*port_msg_blob_p)
 static int g_blob_used = PORT_BLOB_COUNT;
 static int g_ready;
+
+/* Room for `n` more glyph codes; 0 when memory runs out. */
+static int blob_reserve(size_t n)
+{
+    size_t cap;
+    u16* p;
+
+    if (g_blob != NULL && (size_t)g_blob_used + n <= g_blob_cap) {
+        return 1;
+    }
+    cap = g_blob_cap != 0 ? g_blob_cap : (size_t)PORT_BLOB_COUNT + PORT_BLOB_EXTRA;
+    while ((size_t)g_blob_used + n > cap) {
+        cap *= 2;
+    }
+    p = (u16*)calloc(cap, sizeof(u16));
+    if (p == NULL) {
+        return 0;
+    }
+    if (g_blob != NULL) {
+        memcpy(p, g_blob, (size_t)g_blob_used * sizeof(u16)); /* the old block stays allocated (see above) */
+    }
+    g_blob = p;
+    g_blob_cap = cap;
+    port_msg_blob_p = (u16 (*)[])g_blob;
+    return 1;
+}
 
 /* text.c declares the index `extern const u32 text_msg_index[]` (the matched form); reach the writable copy through a
  * pointer to a const array so that declaration stays compatible. */
 const u32 (*port_msg_index_ro)[] = (const u32 (*)[])port_msg_index;
 #define text_msg_index (*port_msg_index_ro)
-#define text_bank port_msg_blob
+#define text_bank (*port_msg_blob_p)
 #include "../../src/game/text.c"
 #undef text_msg_index
 #undef text_bank
@@ -69,7 +103,7 @@ static void default_base_names(void)
 
         snprintf(name, sizeof(name), "Base %d", node + 1);
         n = text_to_codes(name, codes, 16, 0);
-        if (n <= 0 || g_blob_used + n > PORT_BLOB_COUNT + PORT_BLOB_EXTRA) {
+        if (n <= 0 || !blob_reserve((size_t)n)) {
             return;
         }
         for (i = 0; i < n; i++) {
@@ -90,7 +124,9 @@ void port_text_reset(void)
     if (!port_doldata_text(&rom_index, &rom_blob)) {
         /* the disc's main.dol was not read (the start check refuses to run the game then): an empty bank */
         memset(port_msg_index, 0, sizeof(port_msg_index));
-        memset(port_msg_blob, 0, sizeof(port_msg_blob));
+        g_blob_used = 0;
+        blob_reserve(PORT_BLOB_COUNT);
+        memset(g_blob, 0, g_blob_cap * sizeof(u16));
         port_msg_blob[0] = 0x8000;
         g_blob_used = PORT_BLOB_COUNT;
         return;
@@ -99,6 +135,8 @@ void port_text_reset(void)
     for (i = PORT_MSG_COUNT; i < PORT_MSG_TOTAL; i++) {
         port_msg_index[i] = rom_index[1]; /* an unused new-monster text reads as the space message until a monster is defined */
     }
+    g_blob_used = 0;
+    blob_reserve(PORT_BLOB_COUNT); /* the block of the last run is reused: a reset keeps its size */
     memcpy(port_msg_blob, rom_blob, (size_t)PORT_BLOB_COUNT * sizeof(u16));
     g_blob_used = PORT_BLOB_COUNT;
     default_base_names();
@@ -222,7 +260,7 @@ int port_text_set_ex(int msg, const char* utf8, const uint16_t* codes, int n_cod
     if (n <= 0 || n > 256 || codes == NULL) {
         return 0;
     }
-    if (g_blob_used + n > PORT_BLOB_COUNT + PORT_BLOB_EXTRA) {
+    if (!blob_reserve((size_t)n)) {
         return 0;
     }
     for (i = 0; i < n; i++) {

@@ -1,7 +1,9 @@
-# Raising the new-monster limit (design, 2026-10-31)
+# Raising the new-monster limit (design and as built, 2026-10-31)
 
-State: research and design only (lane MONRESEARCH, base `49001835`); nothing is implemented. Today a mod can add 68 monsters (ids
-0xBB..0xFE, 8-bit ids, `MONSTER_NONE` 0xFF on PC: `port/docs/mods.md` "Mods, stage 3"). The owner asked for a limit "as high as we can
+State: **implemented** (lane MONLIMIT, steps 1-4 and 6 of section 15; step 5, the card-menu jump layer, is a lane of its own). Section 17
+says what was built, every deviation from this design and the measurements; sections 1-16 are the design as written by MONRESEARCH (base
+`49001835`), kept as the reasoning. Owner's answers to section 14 (2026-10-31): cap 10,000, the migration with a backup, `book_order`
+16-bit, fixed ids in scripts for now. Before: a mod could add 68 monsters (ids 0xBB..0xFE, 8-bit ids, `MONSTER_NONE` 0xFF on PC). The owner asked for a limit "as high as we can
 go". This document gives the cap, every limit with its number, the id scheme, the save and mod format changes, the change list by file,
 the tests and the steps in commit order, precise enough to implement without repeating the search. The game-side site list (what the
 decomp code does with an id, with line numbers) is `docs/new-monsters.md` section 12; this file refers to it as **NM12.x**.
@@ -416,3 +418,56 @@ byte-identical to before (compare the `.o` files as phase 1 did); `equiv_check`,
 | Text decode ambiguity | three ids reserved (3.2) |
 | Event scripts naming new monsters | not possible (their ids are bytes in game content and they use the id itself for bank and module); unchanged from today |
 | Quadratic start-up | the hash maps of step 2, measured before the switch |
+
+## 17. As built (2026-10-31, lane MONLIMIT)
+
+Commits on the lane's branch, in order: the type layer (step 1), the groundwork at the 8-bit cap (step 2), the field-wise decoders
+(step 3), the switch with save version 3 and its converter (step 4), the start-up migration, then tests, tools and docs.
+
+**Decomp side.** Every edit is a type name or macro that is the original on the GameCube build, or a `TARGET_PC` block: all 486 compiled
+objects byte-identical to before after each step (`build/cw/worker_tools/monlimit/cmpobj.sh`), `main.dol: OK`, `233 files OK`,
+`equiv_check` 0 WARN, `behav_check` 0 HIT, `defuse_check` 0 HIT. Files: `include/game/` card.h, marshal.h, save.h, card_menu.h,
+asset_path.h, battle.h, hud.h, event.h, card_data.h; `src/game/` asset_path.c, battle.c, card_data.c, card_menu.c, event.c, hub.c,
+hud.c, map.c, model.c, save.c, sys_init.c, text.c. The site list is `docs/new-monsters.md` 12.8.
+
+**Deviations from the design, and why.**
+
+| Design | As built | Why |
+|---|---|---|
+| (not in the design) | `save.c` `save_checksum`: the halfword counter is an `int` on PC (`TARGET_PC` block) | the original counts in a `u16` compared with an `int`: at 37 blocks (0x2236E halfwords) the loop never ends. Found by the self test (a hang). Handbook 3.10 |
+| (not in the design) | the console size asserts of `MonsterDef`, `UnitSetup`, `MissionDef`, `BattleSetup`, `RankEntry` are `#ifndef TARGET_PC` | the descriptor generator compiles the headers for its GameCube-layout probe with `TARGET_PC` defined, where the asserts are active |
+| own files `Model/NEWMON/<id>.dat`, `Texture/NEWMON/<id>.tpl` | `Model/NEWMON/<id / 100>/<id>.dat`, `Texture/NEWMON/<id / 100>/<id>.tpl` | Aurora's overlay finds a name among its folder's entries one by one, also when it merges the overlay: 9,809 files in one folder would cost tens of millions of compares at every install |
+| pictures on demand through `asset_load` reading one record | map and battle: the `asset_load` wrapper reads an own picture's file whole (`asset_load_file`, size -1); the card menu: an `asset_get_image` wrapper registers a borrowed picture as a second entry on the donor's archive member (no copy; only when that entry belongs to the archive, never to an entry the game may free) and an own picture read from its file into one block of structs and texels; 64 entries, least recently asked first out | no copy for borrowed pictures; the block is freed by the existing "no entry points into it" rule |
+| card-number pool "in load order" | in id order; from 1000 up to 9998, then from 0 | the order only shows in the log (card numbers are not saved); 1000..9998 has 8,999 numbers, fewer than 9,809 |
+| text blob "growable" | grows by doubling and keeps every outgrown block | the game may hold a pointer into a message it is drawing (`text_get_message`) when Apply now grows the blob |
+| payload 279,472 bytes | 279,472 is the end of the payload; the checksummed size is 279,488 (rounded up to 32); file 296,960 bytes, 37 blocks, GCI 303,168, as designed | |
+| (not in the design) | a layout record in the header block at 0x1F0: "FKML", u16 cap, u16 version 3, u32 data size | a version 3 file of another cap cannot be told from its size alone (the size is rounded); the missions' record ends at 0x90 |
+| (not in the design) | the blank card sits at index `MONSTER_CAP` (`monster_from_card_number(0x378)` answers 10,000; `port_mon_picture` reads it as the blank picture) | `MONSTER_NONE` (0xFFFF) cannot index the table |
+| L / R page the grid 4 rows (section 9) | the **main stick** pages 4 rows per repeat (HSD's stick bits 0x10000 / 0x20000 in the repeat mask); L and R change the sort key | measured in the game: at the cap the stick reaches the last row in 1,671 frames held (56 s at 30 Hz) |
+| (orchestrator, 2026-10-31) | unit tables (`[start_unit.*]`, `[mission.*] enemy.<n>.monster.<k>.id`, `[debug_duel.*] foe`) accept a new monster's id: at the scan any usable id, at install only an id an installed mod defines (else not applied, with a log line); 0..176 and 255 as before | a new monster can join a start unit or an enemy army without a script |
+| (not in the design) | `port_autoplay.c` (the grid cell under the cursor without the 8-bit mask; the GameData CRC stops before the key table), the self tests' copies of `CardMenu` (1.7 MB) and `PlayerData` moved off the stack | test plumbing |
+
+**Measured** (review build `<scratch>/review4`, tools in `build/cw/worker_tools/monlimit/`):
+
+| What | Result |
+|---|---|
+| start-up to `game_init done` | 0.71 s without mods; 0.71 s with 68 new monsters; 1.76 s with 8,000 (every text; 10.8 s before the hash maps); **1.01 s at the cap** (9,809, 21 with own model and picture; 1.90 s while the log printed one line per monster: since the follow-up it prints 50 and a summary line, every line with `PORT_TRACE_MODS=1`) |
+| memory (private bytes, 5 s after `game_init done`) | base build 738 MB; this build 750 MB without mods; **828 MB at the cap** |
+| save | 37 blocks, 303,168-byte GCI (v2: 3 blocks, 24,640) |
+| self test | 1,927 PASS, 0 FAIL (1,873 at the base) |
+| cap mod in challenge mode (`cap_flow.py --battle`) | the grid lists 9,986 (cells of monsters that are neither owned nor seen show the game's "?" picture, as for their retail donors: the challenge owns a monster from the start only when its definition's `slot_mask` has bit 2, which donors 69 and 70 lack, so `cap_09804` and `cap_09805` copy that); the last row reached and back; monsters 9999 and 4096 (own models, past the old `index << 19` limit of 4,096) in one formation, the battle fields both and runs 149 phase changes to its end; shots `cap_*.png` |
+| save and load at the cap (`playability_flows.py saveload` with the cap mod installed) | mission 1 won, 37-block save, LOAD GAME in a new process: GameData equal (CRC up to the key table), mission 2 plays; loaded again without the mod: 9,809 removed, no crash |
+| a version 2 save of the base build (`migrate_flow.py`) | converted at start (notice shown, `_backup/A4-GYFE-Yu_Gi_Oh_FK.v2.gci`), LOAD GAME gives mission 1, gold 2,873 as saved, ASSEMBLE TEAM works |
+| the base build facing the version 3 file (`oldbuild_flow.py`) | the game's own message 0x651, the file unchanged |
+| a 68-monster mod of the old format | the same ids 187..254 as before |
+| no mods, against the base build `e7530f1b` (`pix_flow.py`, paced, `PORT_SEED=1`) | **pixel-identical** in all 16 pairs: the battle demo at game frames 1000, 1600, 2200, 2800, 3400, 4000, 4200; the challenge's marshal select, formation, monster grid, grid moved and far down, a monster picked (3D preview), two detail pages; the first map with the free cursor |
+
+**Not verified in the game:** a real version 1 file (no pre-stage-3 build was built; the self test converts synthetic version 1 images,
+at start and at a load); the script escape through a mission script (the self test checks `port_script_mon` on synthetic commands, and
+the map and hub interpreters call it through `MON_SCRIPT_ID`); the Linux build.
+
+**Where a card-menu jump layer hooks in** (step 5, its own lane): the grid input of `cmenu_update` (`card_menu.c`, mode 4: the `rep &
+0x30000` page step and the one-row steps right after it) works on `CardMenu.grid_top` (`u16` on PC), `grid_row`, `grid_col` and the bound
+`CARD_GRID_LAST` (`card_grid_last()`, card_menu.h); the list is `CardMenu.list[0 .. list_count)` sorted by `cmenu_sort_list`. A port layer
+can set `grid_top`/`grid_row`/`grid_col` between game ticks (as the mouse UI layer does for other menus) and play the game's own cursor
+sound; no decomp edit is needed.

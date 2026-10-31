@@ -557,19 +557,20 @@ static void apply_effect(const ScriptCmd* c, PortMissionReport* rep)
         marshal_set_unlocked(SIDE_PLAYER, (int)B(c, 3), 0);
     } else {
         int i;
+        int mon = MON_SCRIPT_ID(c, 3, (int)B(c, 3)); /* the script escape for ids past a byte (card.h) */
 
         for (i = 0; i < MARSHAL_SLOTS; i++) {
             Formation* f = formation_get(SIDE_PLAYER, i);
             int k;
 
             for (k = 0; f != NULL && k < ARMY_MONSTERS; k++) {
-                if (f->monster[k] == B(c, 3)) {
+                if (f->monster[k] == mon) {
                     f->monster[k] = MONSTER_NONE;
                 }
             }
         }
-        roster_set_formation(SIDE_PLAYER, (int)B(c, 3), 10);
-        monster_set_owned(SIDE_PLAYER, (int)B(c, 3), 0);
+        roster_set_formation(SIDE_PLAYER, mon, 10);
+        monster_set_owned(SIDE_PLAYER, mon, 0);
     }
     rep->removals++;
 }
