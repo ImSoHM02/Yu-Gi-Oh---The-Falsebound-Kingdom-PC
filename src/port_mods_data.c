@@ -422,6 +422,12 @@ static int arena_donor_edit(const PortDataEdit* e, int arena)
     return e->kind == PORT_EDIT_NEWARENA && e->arena_id == arena && e->arena_attr == PORT_NEWARENA_ATTR_DONOR;
 }
 
+/* A new arena's `like = n`: the retail arena whose camera start column (and other arena tests) it takes. */
+static int arena_like_edit(const PortDataEdit* e, int arena)
+{
+    return e->kind == PORT_EDIT_NEWARENA && e->arena_id == arena && e->arena_attr == PORT_NEWARENA_ATTR_LIKE;
+}
+
 /*
  * The mod's own view of the arena table (port_arena_check.h): the camera cursor masks of the arenas this mod changes, taken in the mod's
  * order over the masks the arena starts with (the disc's; for arena 19 or a new arena with a donor, the donor's; for a new arena without
@@ -438,7 +444,7 @@ static void arena_view_of(PortDataEditList* edits, PortArenaView* v, uint8_t* ow
     for (a = 0; a < PORT_ARENA_IDS; a++) {
         uint16_t m[PORT_ARENA_MASKS], base[PORT_ARENA_MASKS];
         char why[400], keeps[80];
-        int first = -1, donor = -1, defines = 0;
+        int first = -1, donor = -1, like = -1, defines = 0;
 
         for (i = 0; i < edits->n; i++) {
             if (a >= PORT_ARENA_NEW_FIRST && edits->v[i].arena_id == a) {
@@ -447,6 +453,12 @@ static void arena_view_of(PortDataEditList* edits, PortArenaView* v, uint8_t* ow
             if (arena_donor_edit(&edits->v[i], a)) {
                 donor = (int)edits->v[i].ivalue;
             }
+            if (arena_like_edit(&edits->v[i], a)) {
+                like = (int)edits->v[i].ivalue;
+            }
+        }
+        if (defines) {
+            v->like[a] = (uint8_t)(like >= 0 ? like : donor >= 0 ? donor : 19); /* as port_dataset_plan_arenas */
         }
         if (donor >= 0) {
             if (!port_arena_disc_masks(donor, base)) {
@@ -477,7 +489,7 @@ static void arena_view_of(PortDataEditList* edits, PortArenaView* v, uint8_t* ow
         if (a >= PORT_ARENA_NEW_FIRST && (donor >= 0 || first >= 0)) {
             own[a] = 1;
         }
-        if (first >= 0 && memcmp(m, base, sizeof(m)) != 0 && !port_arena_masks_ok(a, m, why, sizeof(why))) {
+        if (first >= 0 && memcmp(m, base, sizeof(m)) != 0 && !port_arena_masks_ok(v->like[a], m, why, sizeof(why))) {
             if (refuse) {
                 note(msg, user, 2,
                      "data/%s line %d: %s.%d: refused cursor masks (cursor_mask = [0x%X, 0x%X, 0x%X], cursor_mask_b = 0x%X, cursor_mask_c = 0x%X): "
@@ -949,9 +961,10 @@ void port_dataset_add_mod(PortDataSet* s, const PortModData* d, const char* mod_
             memcpy(s->arena_fallback[i], d->arena_view.masks[i], sizeof(s->arena_fallback[i]));
             s->arena_fallback_has[i] = 1;
         }
-        if (d->arena_view.exists[i] && port_arena_masks_ok(i, d->arena_view.masks[i], why, sizeof(why)) &&
-            !(s->view.exists[i] && port_arena_masks_ok(i, s->view.masks[i], why, sizeof(why)))) {
+        if (d->arena_view.exists[i] && port_arena_masks_ok(d->arena_view.like[i], d->arena_view.masks[i], why, sizeof(why)) &&
+            !(s->view.exists[i] && port_arena_masks_ok(s->view.like[i], s->view.masks[i], why, sizeof(why)))) {
             s->view.exists[i] = 1; /* an arena this mod makes usable */
+            s->view.like[i] = d->arena_view.like[i];
             memcpy(s->view.masks[i], d->arena_view.masks[i], sizeof(s->view.masks[i]));
         }
     }
@@ -1416,7 +1429,7 @@ int port_dataset_plan_arenas(PortDataSet* s, PortDataNoteFn msg, void* user)
     s->n_arenas = 0;
     for (id = PORT_ARENA_NEW_FIRST; id <= PORT_ARENA_NEW_LAST; id++) {
         PortNewArenaPlan* p = &s->arenas[s->n_arenas];
-        int any = 0;
+        int any = 0, like = -1;
 
         memset(p, 0, sizeof(*p));
         p->id = id;
@@ -1439,6 +1452,8 @@ int port_dataset_plan_arenas(PortDataSet* s, PortDataNoteFn msg, void* user)
                 p->donor = (int)d->e.ivalue;
                 p->mod_pos = d->mod_pos;
                 snprintf(p->mod_name, sizeof(p->mod_name), "%s", d->mod_name);
+            } else if (d->e.arena_attr == PORT_NEWARENA_ATTR_LIKE) {
+                like = (int)d->e.ivalue;
             } else if (d->e.arena_attr == PORT_NEWARENA_ATTR_SCENERY && d->e.arena_piece >= 0 && d->e.arena_piece < PORT_ARENA_PIECES) {
                 if (fill_piece(&p->piece[d->e.arena_piece], &d->e)) {
                     p->piece_mod[d->e.arena_piece] = d->mod_pos;
@@ -1448,6 +1463,7 @@ int port_dataset_plan_arenas(PortDataSet* s, PortDataNoteFn msg, void* user)
         if (!any) {
             continue;
         }
+        p->like = like >= 0 ? like : p->donor >= 0 ? p->donor : 19; /* `like`, else the donor, else no special case (19) */
         layout_pieces(p->piece, p->offsets, "new_arena", "arena", id, p->mod_name, msg, user);
         s->n_arenas++;
     }

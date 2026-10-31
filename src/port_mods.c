@@ -1298,11 +1298,35 @@ static void add_stage_records(PortModIndex* idx, const PortNewStagePlan* p)
 
 static void add_arena_records(PortModIndex* idx, const PortNewArenaPlan* p)
 {
-    char game_path[32], what[40];
+    char game_path[32], what[40], key[160];
+    int k;
 
     snprintf(game_path, sizeof(game_path), "Model/BATTLE%02d.MRG", p->id);
     snprintf(what, sizeof(what), "new_arena.%d", p->id);
     add_scene_records(idx, game_path, what, p->piece, p->piece_mod, p->offsets);
+    if (p->id < PORT_ARENA_DISC_COUNT || port_path_key(game_path, key, sizeof(key)) == 0) {
+        return; /* BATTLE00-19.MRG are on the disc (19 empty) */
+    }
+    for (k = 0; k < idx->n_whole; k++) {
+        if (strcmp(idx->whole[k].key, key) == 0) {
+            return; /* a mod put a whole file there: its records go on top of it */
+        }
+    }
+    /* the disc has no Model/BATTLE20.MRG and up: a 32-byte file of zeros stands in for it, so that the game's read opens a file whose
+     * length the records extend (model_scene_load_done takes a read under 0x20 bytes as failed) */
+    GROW(idx->whole, idx->n_whole, idx->cap_whole);
+    {
+        IdxWhole* w = &idx->whole[idx->n_whole++];
+
+        memset(w, 0, sizeof(*w));
+        copy_str(w->key, sizeof(w->key), key);
+        w->rel = xstrdup(game_path);
+        w->host = xstrdup("(the new arena's archive)");
+        w->size = 32;
+        w->mem = (uint8_t*)xrealloc(NULL, 32);
+        memset(w->mem, 0, 32);
+        w->mod = p->mod_pos;
+    }
 }
 
 /*

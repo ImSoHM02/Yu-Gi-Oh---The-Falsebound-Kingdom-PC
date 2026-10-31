@@ -12,7 +12,7 @@ Status: **done**; **open** (work for a lane); **owner** (needs the owner's decis
 
 | Status | Count |
 |---|---|
-| done | 46 |
+| done | 47 |
 | open | 3 |
 | owner | 19 |
 | console | 1 |
@@ -57,6 +57,7 @@ and mods only next to the exe (done 2026-10-29), R8 Aurora pinned (done 2026-10-
 | F10 | Audio (sound driver on the main thread, mixer, THP movie sound) | done | `audio.md`, `sound-host.md` | no listening test by a person (owner, H4); the `0x8nbb` loops, timed sequences, fades, pause and resume not exercised; `sound-host.md` carried a dated "the battle is silent" (U2) |
 | F11 | Cheats (Cheats tab, master switch off by default), mission select, story unlocks | done | `cheats.md`, `mission-select.md` | none for a release |
 | F12 | Crash reports | done | `crash-reports.md` | see R11 |
+| F13 | Mods: new battle arenas (`[new_arena.<id>]`: 19 takes over the empty retail arena, 20-49 are new; donor, `like`, scenery by file or reference, every arena member) and the arena check judging by each mod's own arenas (2026-10-31, NEWARENA) | done | `new-arenas.md`; self test 1,931 PASS; live runs: arena 19 from the debug menu (day and night) and a map, arena 20 from a challenge duel and a map, each battle played to its end | the toolkit's arena entry, terrain painter list and arena check (`new-arenas.md` "What the toolkit would need"); owner question: mods depending on another mod's arena |
 
 ## Known issues (`known-issues.md`)
 

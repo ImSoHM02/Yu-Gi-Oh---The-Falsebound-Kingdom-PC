@@ -330,7 +330,7 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `affinity` | stat 0..2, value 0..10 | `bonus = [..5 values..]` | affinity bonuses |
 | `affinity_thresholds` | none | `value` (5) | affinity difference thresholds |
 | `arena` | 0..19 | `ArenaDef` | scenery placements, fog, lights of three stories, battle camera paths |
-| `new_arena` | 19 | a new battle arena | `donor`, `scenery.<piece>` and the `arena` members; 19 takes over the retail game's empty arena; [new-arenas.md](new-arenas.md) |
+| `new_arena` | 19..49 | a new battle arena | `donor`, `like` (the retail arena it behaves like where the code tests an arena number), `scenery.<piece>` and the `arena` members; 19 takes over the retail game's empty arena, 20-49 are new; terrain cells, script engagements and duels of the same mod may name it; [new-arenas.md](new-arenas.md) |
 | `stage` | 0..26 | `StageDef` | the same for the map stages (the three blank records behind them are not a table) |
 | `new_stage` | 23..28 | a new map stage | `donor`, `scenery.<piece>`, `base.<n>.*` (with `base.<n>.name` and `.desc`, 2026-10-30) and the `stage` members; `new-maps.md` |
 | `mission` | story 0..2 (or `yugi`, `seto`, `joey`), mission 0..21 / 0..20 / 0..9, and new missions after those | `MissionDef` | since 2026-10-18 (`dol-data.md`): `stage` (0..28: 27 and 28 are new stages, `new-maps.md`), `deploy_max`, `allowed`, `required`, `enemy.0..7` (units); since 2026-10-30 a mission after the story's last retail one, with `script` and `title` (and `key`, `icon.<20..31>.*`), is a **new mission** ([new-missions.md](new-missions.md)) |
@@ -382,7 +382,8 @@ lists the places):
   steps the cursor always sits on an allowed position, from which every later move (D-pad, diagonal) ends.
 * **A terrain cell's id.** A battle in the open takes the cell id under the engagement point as its arena (`map_terrain_at`, 0x11 read as
   3; 0x63 is the wall, which `move_blocked` keeps every unit's middle off). Ids 0-18 work (on the retail disc), 19 hangs, 20 and more
-  crash (`arena_def_get` returns NULL and `battle_build_arena` reads through it).
+  crash (`arena_def_get` returns NULL and `battle_build_arena` reads through it), unless the mod itself takes 19 over or defines the
+  new arena (`[new_arena.<id>]`, 19-49, [new-arenas.md](new-arenas.md)).
 * **A mission script's engagement at a point** (opcode 33, byte 11, `CB_066c(0xB)` in `map.c`; 0xFF = the terrain's arena): the same
   arena limits. (Opcode 34 takes the arena from a base type, `map_base_arena`, always 6-14.)
 * **A debug duel's `scene_arg`** (`debug_duel.<set>.<n>`, the card menu's duels): `debug_duel_setup` writes it to debug variable 3, which
@@ -403,7 +404,7 @@ count.
 | What | Where it is refused | What is refused | Message (examples) |
 |---|---|---|---|
 | `[arena.<n>]` cursor masks | the scan of the mod's `data/` (after all of its files: the masks it leaves an arena with, over the disc's) | all of that mod's mask edits of that arena (the arena keeps the disc's masks) | `data/arena.toml line 2: arena.5: refused cursor masks (cursor_mask = [0x3FF, 0x0, 0x3FF], cursor_mask_b = 0x7, cursor_mask_c = 0x7): cursor_mask.1 allows no position 0 to 9, so the camera's cursor search never ends: every battle in arena 5 would hang; the arena keeps the disc's masks` |
-| two mods whose masks pass alone and hang together | the install (`port_arena_fix_installed`) | the arena gets the disc's masks back | `[mods] arena 9: the cursor masks the installed mods give it together are refused: no row of cursor_mask allows the start position 3, so the camera's cursor search can never end; the arena keeps the disc's masks` |
+| two mods whose masks pass alone and hang together | the install (`port_arena_fix_installed`) | the arena gets the disc's masks back (arena 19 and a new arena: the masks of the last mod that gave it its camera) | `[mods] arena 9: the cursor masks the installed mods give it together are refused: no row of cursor_mask allows the start position 3, so the camera's cursor search can never end; the arena keeps the disc's masks` |
 | a terrain file `files/mapNNN_map_NNN.dat` | the scan of `files/` | the whole file (cells equal to the disc file's at the same place are not counted) | `files/map027_map_027.dat: 2 terrain cells hold an id no battle can use as its arena; the first is id 19 (0x13) at column 40, row 12: arena 19 would hang the battle: cursor_mask.1 allows no position 0 to 9, so the camera's cursor search never ends (a cell's id is the arena of a battle fought on it: use an arena that can hold a battle, or 0x63 for a wall)` |
 | a new stage that keeps an unusable grid (`[new_stage.25]` without its own terrain plays on the disc's `map025`) | the resolve, as a line among the conflicts (the mod brings no such value, so nothing is refused) | nothing; the line says to give the stage a terrain | `new_stage.25 ("c"): 1441 cells of the terrain map025_map_025.dat (the disc's) hold an id no battle can use, the first id 96 at column 0, row 0: ...; give the stage a terrain of its own (files/map025_map_025.dat)` |
 | a whole-file script `files/y01.lsc` ... `j10.lsc`, `dbg.lsc` | the scan of `files/` | the whole file | `files/y02.lsc: 1 engagement command cannot start a battle; the first is command 3 (offset 0x160), an engagement at a point (opcode 33), names arena 19: arena 19 would hang the battle: ... (byte 11 takes 0xFF for the terrain's arena, or an arena that can hold a battle)` |

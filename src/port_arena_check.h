@@ -39,7 +39,7 @@ extern "C" {
 /* The column the battle camera's cursor starts on in `arena` (battle_cam_setup): 2 in arenas 14, 17 and 18, else 3. */
 int port_arena_start_column(int arena);
 
-/* 1 when battle_cam_cursor_step always ends in `arena` with these masks (cursor_mask[0..2], _b, _c), else 0 and the reason. */
+/* 1 when battle_cam_cursor_step always ends in `arena` (for a new arena: the retail arena it behaves like, port_arena_like) with these masks (cursor_mask[0..2], _b, _c), else 0 and the reason. */
 int port_arena_masks_ok(int arena, const uint16_t masks[PORT_ARENA_MASKS], char* why, size_t why_size);
 
 /* The disc's masks of `arena` (the arena table read from the disc's main.dol); 0 when the table was not read or the arena does not
@@ -54,6 +54,7 @@ int port_arena_disc_masks(int arena, uint16_t masks[PORT_ARENA_MASKS]);
  */
 typedef struct PortArenaView {
     uint8_t exists[PORT_ARENA_IDS];
+    uint8_t like[PORT_ARENA_IDS]; /* the retail arena whose camera start column applies (port_arena_like) */
     uint16_t masks[PORT_ARENA_IDS][PORT_ARENA_MASKS];
 } PortArenaView;
 

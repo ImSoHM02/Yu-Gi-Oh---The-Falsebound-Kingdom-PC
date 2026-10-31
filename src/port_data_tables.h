@@ -62,6 +62,7 @@ enum {
 enum {
     PORT_NEWARENA_ATTR_DONOR,   /* ivalue: the retail arena it starts as a copy of */
     PORT_NEWARENA_ATTR_SCENERY, /* text: host path of the piece's HSD archive (ivalue = its size), or a reference "battle:A:P" / "local:S:P" */
+    PORT_NEWARENA_ATTR_LIKE,    /* ivalue: the retail arena (0..19) it behaves like in the code's arena tests (port_arena_like) */
 };
 
 /* Attributes of a new monster (PORT_EDIT_NEWMON). */

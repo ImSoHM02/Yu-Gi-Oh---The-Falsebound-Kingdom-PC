@@ -16,9 +16,14 @@
 
 extern uint32_t* g_arena_scene_offsets[20]; /* model.c: per arena, the 21 offsets of Model/BATTLEnn.MRG */
 
+#define N_NEW (PORT_ARENA_NEW_LAST - PORT_ARENA_DISC_COUNT + 1) /* arenas past the disc's table: 20..49 */
+
 static int g_saved;
 static uint32_t g_offsets19[PORT_ARENA_PIECES + 1]; /* arena 19's offset table as compiled */
 static unsigned char g_defined[PORT_ARENA_IDS];
+static unsigned char g_like[PORT_ARENA_IDS];
+static ArenaDef g_new_defs[N_NEW];                           /* the ArenaDefs of arenas 20..49 */
+static uint32_t g_new_offsets[N_NEW][PORT_ARENA_PIECES + 1]; /* their offset tables */
 
 static void save_originals(void)
 {
@@ -29,16 +34,34 @@ static void save_originals(void)
     memcpy(g_offsets19, g_arena_scene_offsets[19], sizeof(g_offsets19));
 }
 
-static uint32_t* offsets_of(int id)
+uint32_t* port_arena_scene_offsets(int index)
 {
-    return id >= 0 && id < 20 ? g_arena_scene_offsets[id] : NULL;
+    if (index >= 0 && index < PORT_ARENA_DISC_COUNT) {
+        return g_arena_scene_offsets[index];
+    }
+    if (index >= PORT_ARENA_DISC_COUNT && index <= PORT_ARENA_NEW_LAST) {
+        return g_new_offsets[index - PORT_ARENA_DISC_COUNT];
+    }
+    return NULL;
 }
 
 void port_arenas_reset(void)
 {
+    int i, k;
+
     save_originals();
     memcpy(g_arena_scene_offsets[19], g_offsets19, sizeof(g_offsets19));
     memset(g_defined, 0, sizeof(g_defined));
+    memset(g_new_defs, 0, sizeof(g_new_defs));
+    memset(g_new_offsets, 0, sizeof(g_new_offsets));
+    for (i = 0; i < N_NEW; i++) {
+        for (k = 0; k < PORT_ARENA_PIECES; k++) {
+            g_new_defs[i].place[k].model_id = MODEL_ID_NONE;
+        }
+    }
+    for (i = 0; i < PORT_ARENA_IDS; i++) {
+        g_like[i] = (unsigned char)i;
+    }
 }
 
 void* port_arena_def(int id)
@@ -46,7 +69,20 @@ void* port_arena_def(int id)
     if (id < PORT_ARENA_NEW_FIRST || id > PORT_ARENA_NEW_LAST) {
         return NULL;
     }
-    return (ArenaDef*)port_data_arena_defs() + id; /* 19: the arena table's own (empty) record */
+    if (id < PORT_ARENA_DISC_COUNT) {
+        return (ArenaDef*)port_data_arena_defs() + id; /* 19: the arena table's own (empty) record */
+    }
+    return &g_new_defs[id - PORT_ARENA_DISC_COUNT];
+}
+
+const void* port_new_arena_def(int id)
+{
+    return id >= PORT_ARENA_DISC_COUNT && port_arena_defined(id) ? port_arena_def(id) : NULL;
+}
+
+int port_arena_like(int id)
+{
+    return id >= PORT_ARENA_NEW_FIRST && id <= PORT_ARENA_NEW_LAST && g_defined[id] ? g_like[id] : id;
 }
 
 int port_arena_defined(int id)
@@ -62,7 +98,7 @@ int port_arena_piece_model_id(int id, int piece)
 void port_arenas_define(const PortNewArenaPlan* p)
 {
     ArenaDef* ad = (ArenaDef*)port_arena_def(p->id);
-    uint32_t* offsets = offsets_of(p->id);
+    uint32_t* offsets = port_arena_scene_offsets(p->id);
     int i, pieces = 0;
 
     if (ad == NULL || offsets == NULL) {
@@ -96,6 +132,8 @@ void port_arenas_define(const PortNewArenaPlan* p)
     }
     memcpy(offsets, p->offsets, sizeof(p->offsets));
     g_defined[p->id] = 1;
-    printf("[mods] new arena %d (\"%s\"): %s, %d scenery piece(s), Model/BATTLE%02d.MRG 0x%X bytes\n", p->id, p->mod_name,
-           p->donor >= 0 ? "starts as a copy of a retail arena" : "starts empty", pieces, p->id, (unsigned)p->offsets[PORT_ARENA_PIECES]);
+    g_like[p->id] = (unsigned char)(p->like >= 0 && p->like < PORT_ARENA_DISC_COUNT ? p->like : 19);
+    printf("[mods] new arena %d (\"%s\"): %s, behaves like arena %d, %d scenery piece(s), Model/BATTLE%02d.MRG 0x%X bytes\n", p->id,
+           p->mod_name, p->donor >= 0 ? "starts as a copy of a retail arena" : "starts empty", g_like[p->id], pieces, p->id,
+           (unsigned)p->offsets[PORT_ARENA_PIECES]);
 }

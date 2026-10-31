@@ -157,7 +157,8 @@ its mod.
 ## What the toolkit would need
 
 * a **terrain painter and height editor** over the 90 x 90 grid: paint ids (with names: road, forest, water, wasteland, mountain, field,
-  wall, the base-arena ids), raise and smooth heights on the 91 x 91 vertices, preview the diagonal split the game walks on;
+  wall, the base-arena ids, and the mod's own arenas 19-49: [new-arenas.md](new-arenas.md) "What the toolkit would need"), raise and
+  smooth heights on the 91 x 91 vertices, preview the diagonal split the game walks on;
 * a **base placer**: up to 8 bases (position, radius, type, heading) with the arena and defence tier the type gives, and the half-scale
   storage hidden;
 * a **stage entry** editor: donor, lights and fog per time of day, placements and their flags, pieces (own file or a reference to a

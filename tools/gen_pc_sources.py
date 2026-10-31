@@ -11,7 +11,7 @@ decomp-side fix would need (see port/docs/spike-report.md).
 
 Usage: gen_pc_sources.py <out_dir>
 Writes <out_dir>/src/game/math.c, <out_dir>/src/game/battle.c, <out_dir>/src/game/map.c,
-<out_dir>/src/game/card_data.c, <out_dir>/src/game/hub.c, <out_dir>/src/sysdolphin/baselib/debug.c and
+<out_dir>/src/game/card_data.c, <out_dir>/src/game/hub.c, <out_dir>/src/game/model.c, <out_dir>/src/sysdolphin/baselib/debug.c and
 <out_dir>/include/sound/driver_state.h.
 """
 import re
@@ -195,6 +195,17 @@ EFFECT_RULES = [
         r"v = as->marshal\.exp \+ add;",
         r"v = as->marshal.exp + port_battle_exp_hook(side, 1, add);",
     ),
+    # New arenas of mods (port/src/port_arenas.c, port/docs/new-arenas.md): every place that tests the arena number (battle_enter's
+    # trait terrain switch, battle_build_arena's God-summon tint, battle_cam_setup's God-summon camera, the arena-2 sound cues) sees the
+    # retail arena a new arena behaves like (`like`); a retail arena is its own.
+    Rule(
+        r"(#include <sysdolphin/baselib/random\.h>\n)",
+        lambda m: m.group(1) + "/* TARGET_PC (port/tools/gen_pc_sources.py): new arenas of mods, port/src/port_arenas.c. */\nint port_arena_like(int id);\n",
+    ),
+    Rule(r"switch \(arena\) \{", "switch (port_arena_like(arena)) {"),
+    Rule(r"switch \(b->arena\) \{", "switch (port_arena_like(b->arena)) {"),
+    Rule(r"\barena_id == (0x[0-9A-F]+)", r"port_arena_like(arena_id) == \g<1>", count=4),
+    Rule(r"b->arena (==|!=) (0x[0-9A-F]+|\d+)\b", r"port_arena_like(b->arena) \g<1> \g<2>", count=5),
 ]
 
 # ---------------------------------------------------------------------------
@@ -246,6 +257,17 @@ MAP_RULES = [
         lambda m: "port_stage_base_msg(g->stage, %s, %d)" % (m.group(2), 1 if m.group(1) == "0x90E" else 0),
         count=7,
     ),
+    # New arenas of mods (port/src/port_arenas.c, port/docs/new-arenas.md): a terrain cell's id is the arena of a battle fought on it, and
+    # the map tests it in three places: the spark emitter under a unit (map_fx_update: 5, 2 and 3, 1), the rings held at height 0 over
+    # water (id 2: unit_rings_draw, pointer_ring_draw, map_draw_range_ring) and the trait terrain of the status windows
+    # (map_status_update, map_draw_unit_info hand the raw id to game_set_terrain). A new arena's cell behaves there like its `like`.
+    Rule(
+        r"(#include <game/event\.h>\n)",
+        lambda m: m.group(1) + "/* TARGET_PC (port/tools/gen_pc_sources.py): new arenas of mods, port/src/port_arenas.c. */\nint port_arena_like(int id);\n",
+    ),
+    Rule(r"u->terrain == (\d)", r"port_arena_like(u->terrain) == \g<1>", count=4),
+    Rule(r"map_terrain_at\(&(\w+)\) == 2", r"port_arena_like(map_terrain_at(&\g<1>)) == 2", count=3),
+    Rule(r"game_set_terrain\((g_map_units\[[^\]]+\]\[[^\]]+\]\.terrain)\)", r"game_set_terrain(port_arena_like(\g<1>))", count=2),
 ]
 
 # ---------------------------------------------------------------------------
@@ -327,6 +349,30 @@ CARD_DATA_RULES = [
         "extern BattleSetup debug_duels[2][10];\n"
         "extern UnitSetup start_units[3][10];\n",
     ),
+    # New arenas of mods (port/src/port_arenas.c, port/docs/new-arenas.md): arena_def_get returns NULL past 19 in the original; a new
+    # arena 20..49 that a mod defines is found in the port's table.
+    Rule(
+        r"(const ArenaDef\* arena_def_get\(int id\)\n\{\n)",
+        lambda m: m.group(1)
+        + "    if (id >= 20) { /* TARGET_PC (port/tools/gen_pc_sources.py): the new arenas of mods, port/src/port_arenas.c */\n"
+        + "        extern const void* port_new_arena_def(int id);\n"
+        + "\n"
+        + "        return (const ArenaDef*) port_new_arena_def(id);\n"
+        + "    }\n",
+    ),
+]
+
+# ---------------------------------------------------------------------------
+# src/game/model.c (compiled inside port/src/model_host.c): model_scene_load_done cuts a scene archive with the offset table of its
+# index, g_arena_scene_offsets[20] for arenas; a new arena 20..49 of a mod (port/src/port_arenas.c, port/docs/new-arenas.md) has its
+# table in the port.
+# ---------------------------------------------------------------------------
+MODEL_RULES = [
+    Rule(
+        r"(extern u32\* g_stage_scene_offsets\[30\];[^\n]*\n)",
+        lambda m: m.group(1) + "u32* port_arena_scene_offsets(int index); /* TARGET_PC (port/tools/gen_pc_sources.py): port/src/port_arenas.c */\n",
+    ),
+    Rule(r"offsets = g_arena_scene_offsets\[index\];", "offsets = port_arena_scene_offsets(index);"),
 ]
 
 
@@ -336,6 +382,7 @@ UNITS = {
     "src/game/map.c": MAP_RULES,
     "src/game/card_data.c": CARD_DATA_RULES,
     "src/game/hub.c": HUB_RULES,
+    "src/game/model.c": MODEL_RULES,
     "src/sysdolphin/baselib/debug.c": DEBUG_RULES,
     "include/sound/driver_state.h": SOUND_STATE_RULES,
 }

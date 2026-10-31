@@ -264,6 +264,100 @@ static void test_mods(void)
     free(t);
 }
 
+/* New arenas 20..49: the entries, `like`, the game's hooks (arena_def_get, the offset table, port_arena_like), a mod's own view, a new
+ * arena through the mod loader (a file the disc does not have) and the game's scene loader, and the way back. */
+static void test_new_ids(void)
+{
+    static uint8_t lsc[PORT_LSC_SIZE];
+    PortDataEdit e;
+    char err[400], path[700];
+    uint8_t* t = (uint8_t*)calloc(1, PORT_TERRAIN_SIZE);
+    PortModScan* scan;
+    PortModUi ui;
+    int pos, i;
+    const uint32_t r0 = (g_arena_scene_offsets[2][1] - g_arena_scene_offsets[2][0] + 31u) & ~31u;
+
+    check(resolve1("new_arena.20", "donor", "2", &e, err, sizeof(err)) && e.arena_id == 20 && resolve1("new_arena.49", "like", "14", &e, err, sizeof(err)) &&
+              e.arena_attr == PORT_NEWARENA_ATTR_LIKE && e.ivalue == 14,
+          "format: ids 20 to 49 are new arenas; like = 14 names the retail arena it behaves like");
+    check(!resolve1("new_arena.50", "donor", "2", &e, err, sizeof(err)) && strstr(err, "19 to 49") != NULL &&
+              !resolve1("new_arena.20", "like", "20", &e, err, sizeof(err)) && strstr(err, "0 to 19") != NULL,
+          "format: id 50 and a `like` that is no retail arena are refused");
+    check(arena_def_get(20) == NULL && arena_def_get(49) == NULL && port_arena_like(20) == 20 && port_arena_like(0x63) == 0x63 &&
+              port_arena_like(2) == 2 && port_arena_scene_offsets(20) != NULL && port_arena_scene_offsets(20)[20] == 0 &&
+              port_arena_scene_offsets(50) == NULL && port_arena_scene_offsets(19) == g_arena_scene_offsets[19],
+          "hooks without a mod: arena_def_get(20..49) is NULL as in the game, port_arena_like is the id itself, empty offset tables");
+
+    t[PORT_TERRAIN_IDS_OFF + 20 * 90 + 20] = 20;
+    memset(lsc, 0, sizeof(lsc));
+    CMD(5)[1] = 33;
+    CMD(5)[11] = 20;
+    /* new20: arena 20 from arena 2 (the sea shore), one piece, named by its terrain, a script and a duel */
+    put_text("nb/new20/data/arena.toml", "[new_arena.20]\ndonor = 2\nscenery.0 = \"battle:2:0\"\nenv.1.fog_end = 1234.0\n"
+                                         "[debug_duel.1.4]\nscene_arg = 20\n");
+    put_raw("nb/new20/files/map027_map_027.dat", t, PORT_TERRAIN_SIZE);
+    put_raw("nb/new20/files/y03.lsc", lsc, sizeof(lsc));
+    /* use20: names arena 20 without defining it */
+    put_raw("nb/use20/files/map027_map_027.dat", t, PORT_TERRAIN_SIZE);
+    put_text("nb/use20/data/duel.toml", "[debug_duel.1.4]\nscene_arg = 20\n");
+    /* like14: behaves like the God-summon arena 14 (camera start column 2), so masks without column 2 hang it */
+    put_text("nb/like14/data/arena.toml", "[new_arena.21]\ndonor = 1\nlike = 14\ncursor_mask = [0, 8, 0]\ncursor_mask_b = 1\ncursor_mask_c = 1\n");
+    snprintf(path, sizeof(path), "%s/nb", g_tmp);
+    scan = port_mods_scan(path);
+    pos = find_mod(scan, "new20", &ui);
+    check(pos >= 0 && ui.refused == 0 && ui.whole_files == 2, "view: a mod that defines arena 20 may name it in its terrain, a script and a duel");
+    pos = find_mod(scan, "use20", &ui);
+    check(pos >= 0 && ui.refused == 2 && msg_has(scan, pos, "arena 20 is not defined") && msg_has(scan, pos, "scene_arg = 20"),
+          "view: a mod that names arena 20 without defining it is refused (terrain and duel)");
+    pos = find_mod(scan, "like14", &ui);
+    check(pos >= 0 && ui.refused == 1 && msg_has(scan, pos, "new_arena.21: refused cursor masks") && msg_has(scan, pos, "start position 2"),
+          "view: an arena that behaves like arena 14 starts its camera on column 2, and masks without it are refused");
+    {
+        PortModIndex* idx = port_mods_resolve(scan, "new20", "use20|like14", 1);
+        const ArenaDef* a;
+        DVDFileInfo fi;
+        int opened, parsed = 0;
+
+        port_mods_install(idx);
+        a = arena_def_get(20);
+        check(a != NULL && a == (const ArenaDef*)port_arena_def(20) && port_arena_defined(20) && a->place[0].model_id == 2000 &&
+                  a->place[1].model_id == MODEL_ID_NONE && a->env[1].fog_end == 1234.0f && a->cam_max == arena_def_get(2)->cam_max,
+              "install: arena_def_get(20) finds the copy of arena 2 with its own model id (2000) and the mod's member edit");
+        check(port_arena_like(20) == 2 && port_arena_like(19) == 19, "install: arena 20 behaves like its donor (2: the shore's sounds, water on the map)");
+        check(port_arena_scene_offsets(20)[1] == r0 && port_arena_scene_offsets(20)[20] == r0 && port_mods_virtual_length("Model/BATTLE20.MRG", 32) == (int32_t)r0,
+              "install: arena 20's offset table holds its piece, and Model/BATTLE20.MRG is as long as the piece needs");
+        opened = DVDOpen("Model/BATTLE20.MRG", &fi);
+        if (opened) {
+            DVDClose(&fi);
+        }
+        check(opened, "install: Model/BATTLE20.MRG, which the disc does not have, opens");
+        for (i = 0x14; i < 0x28; i++) {
+            if (g_model_slots[i] == NULL) {
+                model_create(i);
+            }
+        }
+        check(model_load_scene(0, 20, 1) == 1, "loader: model_load_scene(BATTLE, 20) queues Model/BATTLE20.MRG");
+        port_dvd_pump();
+        for (i = 0x14; i < 0x28; i++) {
+            ModelSlot* s = g_model_slots[i];
+
+            if (s != NULL && !s->loading && s->state >= 0 && s->jobj != NULL) {
+                parsed |= 1 << (i - 0x14);
+            }
+        }
+        check(parsed == 1, "loader: model_scene_load_done cuts it with the new arena's table (arena 2's piece 0 into slot 0x14)");
+        port_mods_install(NULL);
+        opened = DVDOpen("Model/BATTLE20.MRG", &fi);
+        if (opened) {
+            DVDClose(&fi);
+        }
+        check(arena_def_get(20) == NULL && port_arena_like(20) == 20 && port_arena_scene_offsets(20)[20] == 0 && !opened,
+              "uninstall: arena 20 is gone again (arena_def_get NULL, no file)");
+    }
+    port_mods_scan_free(scan);
+    free(t);
+}
+
 /* Masks that hang only in the combination of several mods: arena 19 falls back to the masks of the last mod that gave it its camera. */
 static void test_fallback(void)
 {
@@ -311,6 +405,7 @@ int port_selftest_newarena(void)
 
     test_format();
     test_mods();
+    test_new_ids();
     test_fallback();
 
     port_mods_install(NULL);

@@ -77,18 +77,21 @@ file(GLOB HSD_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/sysdolphin/baselib/*.c")
 # map.c the cheats' map hooks (the clock tick, the movement step) (port/docs/cheats.md). card_data.c is compiled without its
 # mission tables (card_data_missions.inc): they are read from the disc's main.dol at start (port/docs/dol-data.md). hub.c and map.c
 # ask port_missions.c for a story's ending, a new mission's script and its title (new missions of mods, port/docs/new-missions.md).
+# battle.c, map.c, card_data.c and model.c (compiled inside src/model_host.c) ask port_arenas.c about the new arenas of mods
+# (port/docs/new-arenas.md).
 set(GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/battle.c" "${GEN_DIR}/src/game/map.c"
-            "${GEN_DIR}/src/game/card_data.c" "${GEN_DIR}/src/game/hub.c" "${GEN_DIR}/src/sysdolphin/baselib/debug.c"
-            "${GEN_DIR}/include/sound/driver_state.h")
+            "${GEN_DIR}/src/game/card_data.c" "${GEN_DIR}/src/game/hub.c" "${GEN_DIR}/src/game/model.c"
+            "${GEN_DIR}/src/sysdolphin/baselib/debug.c" "${GEN_DIR}/include/sound/driver_state.h")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_command(
   OUTPUT ${GEN_OUT}
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py" "${GEN_DIR}"
   DEPENDS "${DECOMP_ROOT}/src/game/math.c" "${DECOMP_ROOT}/src/game/battle.c" "${DECOMP_ROOT}/src/game/map.c"
-          "${DECOMP_ROOT}/src/game/card_data.c" "${DECOMP_ROOT}/src/game/hub.c" "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
+          "${DECOMP_ROOT}/src/game/card_data.c" "${DECOMP_ROOT}/src/game/hub.c" "${DECOMP_ROOT}/src/game/model.c"
+          "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
           "${DECOMP_ROOT}/include/sound/driver_state.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py"
-  COMMENT "Generating PC copies of math.c, battle.c, map.c, card_data.c, hub.c, debug.c and the sound driver state header")
+  COMMENT "Generating PC copies of math.c, battle.c, map.c, card_data.c, hub.c, model.c, debug.c and the sound driver state header")
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/effect\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/map\\.c$")
@@ -356,6 +359,8 @@ if (PORT_AURORA_DIR)
   set_source_files_properties(src/port_selftest_card.cpp PROPERTIES INCLUDE_DIRECTORIES "${PORT_AURORA_DIR}")
 endif ()
 target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
+# model_host.c includes the generated model.c (tools/gen_pc_sources.py: the new arenas' offset tables)
+set_source_files_properties(src/model_host.c PROPERTIES INCLUDE_DIRECTORIES "${GEN_DIR}" OBJECT_DEPENDS "${GEN_DIR}/src/game/model.c")
 
 # PNG pictures of mods (effect skins, port/docs/mods.md "Mods, stage 3b"): libpng is the copy Aurora builds for itself (aurora_gx links
 # PNG::PNG), so the port adds no dependency of its own. Its own small library, without the decomp prelude, so png.h sees plain headers.

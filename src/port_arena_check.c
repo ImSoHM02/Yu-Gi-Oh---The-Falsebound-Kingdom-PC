@@ -77,6 +77,9 @@ void port_arena_view_disc(PortArenaView* v)
     int a;
 
     memset(v, 0, sizeof(*v));
+    for (a = 0; a < PORT_ARENA_IDS; a++) {
+        v->like[a] = (uint8_t)a;
+    }
     for (a = 0; a < PORT_ARENA_COUNT && a < PORT_ARENA_IDS; a++) {
         v->exists[a] = 1;
         port_arena_disc_masks(a, v->masks[a]);
@@ -117,7 +120,7 @@ static int live_arena(int arena, uint16_t m[PORT_ARENA_MASKS])
 int port_arena_usable(int arena, char* why, size_t why_size)
 {
     uint16_t m[PORT_ARENA_MASKS];
-    int exists;
+    int exists, like;
 
     if (arena < 0 || arena >= PORT_ARENA_IDS) {
         if (PORT_ARENA_IDS > PORT_ARENA_COUNT) {
@@ -130,19 +133,21 @@ int port_arena_usable(int arena, char* why, size_t why_size)
     }
     if (g_view_on) {
         exists = g_view.exists[arena];
+        like = g_view.like[arena];
         memcpy(m, g_view.masks[arena], sizeof(m));
     } else {
         if (port_doldata_table(PDT_ARENA) == NULL) {
             return arena < PORT_ARENA_COUNT; /* no disc table (tools, a failed start): only the range is known */
         }
         exists = live_arena(arena, m);
+        like = port_arena_like(arena);
     }
     if (!exists) {
         snprintf(why, why_size, "arena %d is not defined (%s), so a battle in it would crash", arena,
                  g_view_on ? "the mod has no [new_arena] entry for it" : "no installed mod has a [new_arena] entry for it");
         return 0;
     }
-    if (!port_arena_masks_ok(arena, m, why, why_size)) {
+    if (!port_arena_masks_ok(like, m, why, why_size)) {
         char inner[300];
 
         snprintf(inner, sizeof(inner), "%s", why);
@@ -275,17 +280,31 @@ int port_arena_mask_target(const void* target, int* which)
     const uint8_t* p = (const uint8_t*)target;
     const uint8_t* base = (const uint8_t*)arena_defs;
     size_t off, in;
+    int arena = -1, a;
 
-    if (p < base || p >= base + sizeof(ArenaDef) * ARENA_DEF_COUNT) {
-        return -1;
+    if (p >= base && p < base + sizeof(ArenaDef) * ARENA_DEF_COUNT) {
+        off = (size_t)(p - base);
+        arena = (int)(off / sizeof(ArenaDef));
+        in = off % sizeof(ArenaDef);
+    } else {
+        for (a = PORT_ARENA_COUNT; a <= PORT_ARENA_NEW_LAST; a++) { /* the new arenas' own records (port_arenas.c) */
+            const uint8_t* d = (const uint8_t*)port_arena_def(a);
+
+            if (d != NULL && p >= d && p < d + sizeof(ArenaDef)) {
+                arena = a;
+                in = (size_t)(p - d);
+                break;
+            }
+        }
+        if (arena < 0) {
+            return -1;
+        }
     }
-    off = (size_t)(p - base);
-    in = off % sizeof(ArenaDef);
     if (in < offsetof(ArenaDef, cursor_mask) || in >= offsetof(ArenaDef, cursor_mask_c) + sizeof(u16)) {
         return -1;
     }
     *which = (int)((in - offsetof(ArenaDef, cursor_mask)) / sizeof(u16));
-    return (int)(off / sizeof(ArenaDef));
+    return arena;
 }
 
 int port_arena_fix_installed(const uint16_t (*fallback)[PORT_ARENA_MASKS], const uint8_t* has)
@@ -310,10 +329,10 @@ int port_arena_fix_installed(const uint16_t (*fallback)[PORT_ARENA_MASKS], const
         m[2] = live->cursor_mask[2];
         m[3] = live->cursor_mask_b;
         m[4] = live->cursor_mask_c;
-        if (port_arena_masks_ok(a, m, why, sizeof(why))) {
+        if (port_arena_masks_ok(port_arena_like(a), m, why, sizeof(why))) {
             continue;
         }
-        if (fallback != NULL && has != NULL && has[a] && port_arena_masks_ok(a, fallback[a], tmp, sizeof(tmp))) {
+        if (fallback != NULL && has != NULL && has[a] && port_arena_masks_ok(port_arena_like(a), fallback[a], tmp, sizeof(tmp))) {
             memcpy(d, fallback[a], sizeof(d));
             what = "the masks of the last mod that gives it its camera";
         } else if (a < PORT_ARENA_COUNT && port_arena_disc_masks(a, d) && memcmp(m, d, sizeof(m)) != 0) {

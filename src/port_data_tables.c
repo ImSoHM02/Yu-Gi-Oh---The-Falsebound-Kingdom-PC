@@ -588,7 +588,8 @@ static int valid_duel_arena(int64_t v)
 
 static const PortDataField k_debug_duel_fields[] = {
     { .name = "scene_arg", .kind = FK_U8, .offset = (uint32_t)offsetof(PortBattleSetup, scene_arg), NR, .valid = valid_duel_arena,
-      .valid_what = "an arena that can hold a battle (0 to 18 on the retail disc: 19 has no camera position and hangs the battle, 20 and more crash it)" },
+      .valid_what = "an arena that can hold a battle (0 to 18 on the retail disc: 19 has no camera position and hangs the battle, 20 and more crash it; "
+                    "arena 19 or a new arena 20 to 49 that the mod defines with [new_arena.<id>])" },
     F_SCALAR(K_U8, PortBattleSetup, "variant", variant, RANGE(0, 2)),
     F_SUB("foe", PortBattleSetup, foe, &k_unit_sd),
 };
@@ -1357,12 +1358,12 @@ static int resolve_new_arena(Walk* w, char** seg, int nseg, const PortTomlValue*
     int i, attr = -1;
 
     if (nseg < 2 || !parse_index(seg[1], &id) || id < PORT_ARENA_NEW_FIRST || id > PORT_ARENA_NEW_LAST) {
-        snprintf(err, err_size, "[new_arena.<id>]: the id is %d to %d (19 is the retail game's empty arena)", PORT_ARENA_NEW_FIRST,
-                 PORT_ARENA_NEW_LAST);
+        snprintf(err, err_size, "[new_arena.<id>]: the id is %d to %d (19 is the retail game's empty arena, 20 to %d are free)",
+                 PORT_ARENA_NEW_FIRST, PORT_ARENA_NEW_LAST, PORT_ARENA_NEW_LAST);
         return 0;
     }
     if (nseg < 3) {
-        snprintf(err, err_size, "new_arena.%ld: a member name is missing (donor, scenery.<piece>, place.*, env.*, cam_pos_a.*, cursor_mask ...)", id);
+        snprintf(err, err_size, "new_arena.%ld: a member name is missing (donor, like, scenery.<piece>, place.*, env.*, cam_pos_a.*, cursor_mask ...)", id);
         return 0;
     }
     if (strcmp(seg[2], "donor") == 0) {
@@ -1372,6 +1373,16 @@ static int resolve_new_arena(Walk* w, char** seg, int nseg, const PortTomlValue*
             return 0;
         }
         attr = PORT_NEWARENA_ATTR_DONOR;
+    } else if (strcmp(seg[2], "like") == 0) {
+        if (nseg != 3 || value->kind != PTOML_INT || value->i < 0 || value->i >= PORT_ARENA_DISC_COUNT) {
+            snprintf(err, err_size,
+                     "new_arena.%ld.like needs a retail arena, 0 to 19: the arena behaves like it wherever the game tests an arena number (the "
+                     "terrain bonus, the God-summon camera, the sea-shore sounds; on the map the sparks, the water and the status window); 19 = "
+                     "none of them",
+                     id);
+            return 0;
+        }
+        attr = PORT_NEWARENA_ATTR_LIKE;
     } else if (strcmp(seg[2], "scenery") == 0) {
         if (nseg != 4 || !parse_index(seg[3], &piece) || piece >= PORT_ARENA_PIECES) {
             snprintf(err, err_size, "new_arena.%ld.scenery needs the placement it fills, 0 to %d (scenery.0 = \"ground.dat\")", id, PORT_ARENA_PIECES - 1);

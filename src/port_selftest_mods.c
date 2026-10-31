@@ -186,6 +186,9 @@ static void test_layouts(void)
         uint32_t r;
 
         archives++;
+        if (strncmp(l->path, "Model/BATTLE", 12) == 0 && atoi(l->path + 12) >= 20) {
+            continue; /* the new arenas' archives (port/docs/new-arenas.md): served only while a mod defines the arena */
+        }
         if (!disc_length(l->path, &len)) {
             printf("[selftest] %s is not on the disc\n", l->path);
             found_ok = 0;
@@ -217,7 +220,7 @@ static void test_layouts(void)
         }
     }
     printf("[selftest] mods: %d archive layouts, %d records with room\n", archives, records);
-    check(found_ok, "layouts: every archive of the table is on the disc");
+    check(found_ok, "layouts: every archive of the table is on the disc (but the new arenas' Model/BATTLE20-49.MRG)");
     check(sizes_ok, "layouts: the original size each layout implies is the disc file's length (MONSTER, PICTURE, BATTLE, LOCAL, SCENE, SYSTEM, EVENT, ...)");
     check(spans_ok, "layouts: the records tile the file (stride layouts exactly, offset tables from 0 to the end); none lies past the file");
     check(port_layout_find("model\\monster.mrg") != NULL && port_layout_find("Model/MONSTER.MRG/") != NULL && port_layout_find("Model/NOPE.MRG") == NULL,
