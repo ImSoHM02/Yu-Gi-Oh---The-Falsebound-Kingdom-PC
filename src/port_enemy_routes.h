@@ -10,11 +10,13 @@
  *     route.0.points = [[912, -680], [912, -560], [-600, -540], "base:1"]
  *     route.0.weight = 2                       # 1..1000, default 1
  *     route.0.after = "ai"                     # after the last point: "ai" (default), "stay" or "loop"
+ *     route.0.start = "ai"                     # "ai" (default: when its AI sends it out) or "mission" (it leaves its base at once)
  *     route.1.points = [[912, -680], [944, -150], "base:1"]
  *
  * Hooks in the generated map.c (port/tools/gen_pc_sources.py): map_enter's fresh start (port_routes_mission_start), every map frame
  * (port_routes_frame), the top of map_enemy_ai's unit loop (port_routes_watch), its on-map branch (port_routes_steer) and its six calls
- * of map_unit_leave_base (port_routes_leave). Without a route for the mission every hook leaves the game as it is. Plain C.
+ * of map_unit_leave_base (port_routes_leave), and enter_node (port_routes_pass_base: a team walks through a base of its own side that is
+ * its current point). Without a route for the mission every hook leaves the game as it is. Plain C.
  */
 #ifndef PORT_ENEMY_ROUTES_H
 #define PORT_ENEMY_ROUTES_H

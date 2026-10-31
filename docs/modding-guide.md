@@ -239,8 +239,14 @@ the gate and then either along the west road or over the river bridge, in any `.
 * The team starts its route when its own AI first sends it out, leaves its base on the side toward the first point, and walks point to
   point with the game's own speed and collisions. Here the first two points take it through the gate: put a point just inside and one just
   outside a gate, each in the middle of it.
+* A team whose AI keeps it at home (a garrison) never starts such a route: give the route `route.<n>.start = "mission"` and the team
+  leaves its base on its own as soon as the mission's play starts (and again whenever it ends up in a base on the way, or comes back after
+  a defeat). The route the team took decides, so routes of one team may differ in this.
 * After the last point its own AI takes over (`route.<n>.after = "ai"`, the default); `"stay"` makes it stand at the last point, `"loop"`
-  walks the route again (a patrol). A `"base:<n>"` point is reached by entering that base (here it attacks the camp).
+  walks the route again (a patrol).
+* A `"base:<n>"` point on a base of the enemy's own side is walked through: the team touches it and goes on to its next point (as the
+  route's last point it garrisons there instead, unless the route loops). On a player or neutral base the team enters it (here it attacks
+  the camp). Any other base a route's line passes close to is entered too, so keep lines clear of bases.
 * On the way it fights whatever it meets, as usual; a team that survives goes on from the nearest remaining point it can see. A team that
   makes no progress for 5 seconds goes on to its next point. A beaten team that comes back walks its route again.
 * The mod loader refuses a point on a wall cell, a point off the map, an unknown mission or unit, and warns about a line between two points
