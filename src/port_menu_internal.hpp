@@ -105,6 +105,7 @@ int cheats_script_op(const char* text, bool run, char* err, int errlen);
 void dev_frame_begin(int game_frame);
 void dev_frame_end();
 void dev_draw_overlay(); /* the frame-rate overlay if dev.overlay is on */
+void dev_draw_route_view(); /* the enemy routes over the map if dev.route_view is on (port_enemy_routes.h) */
 void draw_flight_section(); /* the flight recorder's controls (port_menu_flight.cpp), drawn inside the Developer tab */
 void dev_request_screenshot();
 /* Once per drawn frame, before the menu is drawn: carries out a pending screenshot. */

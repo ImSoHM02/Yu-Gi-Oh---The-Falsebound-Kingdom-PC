@@ -110,6 +110,8 @@ int port_selftest_arena(void);
 int port_selftest_newarena(void);
 /* The arena of a battle point on a cell that has none (a wall) and battle_enter's guard (port_selftest_engage.c). */
 int port_selftest_engage(void);
+/* Enemy routes of mods: the format, the plan's refusals, the weighted choice, the step (port_selftest_routes.c). */
+int port_selftest_routes(void);
 /* Effect skins and the basic-attack module choice (mods stage 3b): pictures, the format, install, keying, remap and tint (port_selftest_fxskin.c). */
 int port_selftest_fxskin(void);
 /* Valid synthetic records for the mod tests: a 96-byte TPL texture (one 8x8 I4 image) and a 360-byte HSD model archive (a joint tree with no

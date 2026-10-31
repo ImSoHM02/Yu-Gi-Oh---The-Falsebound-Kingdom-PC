@@ -4,9 +4,10 @@
  * Supported: comments, [dotted.table.headers] with bare segments (letters, digits, '_' and '-': 42 and 0x2A are fine),
  * `key = value` lines with dotted bare keys, integers (decimal, 0x, 0o, 0b, a sign, '_' separators), floats (plain
  * decimal or exponent form), true/false, "basic strings" with the TOML escapes (\n, \t, \\, \", \uXXXX, \UXXXXXXXX),
- * 'literal strings', and arrays of those on one or several lines. Not supported, and refused with a message that names
- * the line: arrays of tables ([[x]]), inline tables ({ }), multi-line strings, dates, quoted keys, nested arrays, nan and
- * inf. A key set twice in one table is an error, as TOML says. Every file is read as UTF-8 (a BOM is skipped).
+ * 'literal strings', and arrays of those on one or several lines, whose items may be arrays of scalars themselves (one level:
+ * `points = [[100, -300], "base:2"]`, the enemy routes, port_enemy_routes.h). Not supported, and refused with a message that names
+ * the line: arrays of tables ([[x]]), inline tables ({ }), multi-line strings, dates, quoted keys, arrays nested deeper than one
+ * level, nan and inf. A key set twice in one table is an error, as TOML says. Every file is read as UTF-8 (a BOM is skipped).
  *
  * Everything is returned as a flat list of entries in file order; the entry's `table` is the dotted header path ("" before
  * the first header) and `key` the dotted key, so `[monster.42]` + `trait.1.kind = 3` is table "monster.42", key "trait.1.kind".
@@ -34,7 +35,7 @@ typedef struct PortTomlValue {
     int64_t i;                       /* PTOML_INT, PTOML_BOOL (0/1) */
     double f;                        /* PTOML_FLOAT */
     char* s;                         /* PTOML_STR: UTF-8, NUL-terminated (may hold an embedded NUL only if the file escaped it, which is refused) */
-    struct PortTomlValue* items;     /* PTOML_ARRAY: scalars only */
+    struct PortTomlValue* items;     /* PTOML_ARRAY: scalars, or arrays of scalars (one level) */
     int n_items;
 } PortTomlValue;
 

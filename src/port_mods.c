@@ -24,6 +24,7 @@
 #include <SDL3/SDL_misc.h>
 #include <aurora/dvd.h>
 #include <dolphin/dvd.h>
+#include <game/marshal.h>
 #include <game/thp.h>
 
 #include "file_convert.h"
@@ -31,6 +32,8 @@
 #include "port_arenas.h"
 #include "port_data_tables.h"
 #include "port_debug.h"
+#include "port_dol_data.h"
+#include "port_enemy_routes.h"
 #include "port_missions.h"
 #include "port_mods_data.h"
 #include "port_mods_fs.h"
@@ -200,6 +203,7 @@ struct PortModIndex {
     int installed;
     unsigned scan_serial;
     PortDataSet* data;       /* the merged data edits of the enabled mods */
+    PortRoutePlan* routes;   /* the enemy routes of the set, checked (port_enemy_routes.h) */
     /* the resolve's own lines on a mod (a required mod that is disabled, the order a requires line changed), shown with its scan messages */
     struct IdxNote* notes;
     int n_notes, cap_notes;
@@ -1668,6 +1672,114 @@ static void check_stage_terrain(PortModIndex* idx, const PortNewStagePlan* p)
     SDL_free(bytes);
 }
 
+/* ---- enemy routes: what the plan needs to know of the set (port_enemy_routes.h) ---- */
+
+typedef struct RouteEnv {
+    PortModIndex* idx;
+    uint8_t* grid[64];   /* terrain files read from mods, by stage (freed after the plan) */
+    int grid_tried[64];
+} RouteEnv;
+
+static void route_note(void* user, int mod_pos, int level, const char* text)
+{
+    RouteEnv* r = (RouteEnv*)user;
+
+    add_note(r->idx, mod_pos, level, "%s", text);
+}
+
+static const uint8_t* route_terrain(void* user, int stage)
+{
+    RouteEnv* r = (RouteEnv*)user;
+    char key[40];
+    int k;
+
+    if (stage < 0 || stage >= 64) {
+        return NULL;
+    }
+    if (!r->grid_tried[stage]) {
+        r->grid_tried[stage] = 1;
+        snprintf(key, sizeof(key), "map%03d_map_%03d.dat", stage, stage);
+        for (k = 0; k < r->idx->n_whole; k++) {
+            if (strcmp(r->idx->whole[k].key, key) == 0) {
+                size_t n = 0;
+                uint8_t* bytes = (uint8_t*)SDL_LoadFile(r->idx->whole[k].host, &n);
+
+                if (bytes != NULL && n == PORT_TERRAIN_SIZE) {
+                    r->grid[stage] = bytes;
+                } else {
+                    SDL_free(bytes);
+                }
+                break;
+            }
+        }
+    }
+    if (r->grid[stage] != NULL) {
+        return r->grid[stage] + PORT_TERRAIN_IDS_OFF;
+    }
+    return port_arena_disc_terrain(stage);
+}
+
+/* A mission's table member after the set's edits, else the disc's (retail missions) or a new mission's blank (stage 0, no enemy). */
+static int route_mission_value(const PortModIndex* idx, int story, int mission, const char* member, int field)
+{
+    char key[80];
+    int64_t v;
+    const MissionDef* disc = (const MissionDef*)port_doldata_table(PDT_MISSION);
+    int s, first = 0;
+
+    snprintf(key, sizeof(key), "mission.%d.%d.%s", story, mission, member);
+    if (port_dataset_find_int(idx->data, key, &v)) {
+        return (int)v;
+    }
+    if (mission >= port_missions_retail_count(story) || disc == NULL) {
+        return field < 0 ? 0 : 0xFF;
+    }
+    for (s = 0; s < story; s++) {
+        first += port_missions_retail_count(s);
+    }
+    return field < 0 ? disc[first + mission].stage : disc[first + mission].enemy[field].marshal;
+}
+
+static int route_stage(void* user, int story, int mission)
+{
+    return route_mission_value(((RouteEnv*)user)->idx, story, mission, "stage", -1);
+}
+
+static int route_marshal(void* user, int story, int mission, int unit)
+{
+    char member[32];
+
+    snprintf(member, sizeof(member), "enemy.%d.marshal", unit);
+    return route_mission_value(((RouteEnv*)user)->idx, story, mission, member, unit);
+}
+
+static void plan_routes(PortModIndex* idx, const int* new_missions)
+{
+    RouteEnv* r = (RouteEnv*)xrealloc(NULL, sizeof(*r));
+    PortRoutePlanEnv env;
+    int s, k;
+
+    memset(r, 0, sizeof(*r));
+    memset(&env, 0, sizeof(env));
+    r->idx = idx;
+    env.user = r;
+    env.note = route_note;
+    env.terrain = route_terrain;
+    env.mission_stage = route_stage;
+    env.enemy_marshal = route_marshal;
+    for (s = 0; s < PORT_STORIES && s < 3; s++) {
+        env.new_missions[s] = new_missions[s];
+        for (k = 0; k < new_missions[s] && k < 16; k++) {
+            env.new_keys[s][k] = port_dataset_mission_key(idx->data, s, k);
+        }
+    }
+    idx->routes = port_routes_plan(idx->data, &env);
+    for (k = 0; k < 64; k++) {
+        SDL_free(r->grid[k]);
+    }
+    free(r);
+}
+
 static int rec_cmp(const void* a, const void* b)
 {
     const IdxRecord* x = (const IdxRecord*)a;
@@ -1683,6 +1795,7 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     NameList* dis = (NameList*)xrealloc(NULL, sizeof(*dis));
     unsigned char taken[MAX_MODS] = { 0 };
     uint64_t* drop;
+    int new_missions[PORT_STORIES] = { 0 };
     int pos = 0;
     int i, j, k;
 
@@ -1904,6 +2017,7 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     for (i = 0; i < PORT_STORIES; i++) {
         int n = port_dataset_plan_missions(idx->data, i, note_monster_plan, idx);
 
+        new_missions[i] = n;
         for (j = 0; j < n; j++) {
             const char* host = NULL;
             uint64_t size = 0;
@@ -1946,6 +2060,8 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     for (i = 0; i < port_dataset_arena_count(idx->data); i++) {
         add_arena_records(idx, port_dataset_arena(idx->data, i));
     }
+    /* enemy routes (port_enemy_routes.h): checked against the missions, units and terrain the set will play */
+    plan_routes(idx, new_missions);
     /* drop archives that ended with no record, sort the others, find the length they need */
     for (i = 0, k = 0; i < idx->n_arch; i++) {
         IdxArchive* a = &idx->arch[i];
@@ -1996,6 +2112,7 @@ void port_mods_index_free(PortModIndex* idx)
     free(idx->conflicts);
     free(idx->notes);
     port_dataset_free(idx->data);
+    port_routes_plan_free(idx->routes);
     free(idx->whole);
     free(idx->arch);
     free(idx->mod_name);
@@ -2392,6 +2509,7 @@ void port_mods_install(PortModIndex* idx)
         idx->installed = 1;
     }
     port_dataset_install(idx != NULL ? idx->data : NULL); /* the tables and the text bank: originals plus the data edits */
+    port_routes_install(idx != NULL ? idx->routes : NULL); /* enemy routes, from the next mission start */
 }
 
 /* ---- settings and start-up ----------------------------------------------------------------------------------------- */

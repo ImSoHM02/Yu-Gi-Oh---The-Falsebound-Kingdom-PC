@@ -64,7 +64,7 @@ static void free_value(PortTomlValue* v)
 
     free(v->s);
     for (i = 0; i < v->n_items; i++) {
-        free(v->items[i].s);
+        free_value(&v->items[i]); /* an item may be an array itself (one level: an enemy route's points) */
     }
     free(v->items);
     memset(v, 0, sizeof(*v));
@@ -397,17 +397,19 @@ static int parse_scalar(Parser* ps, PortTomlValue* v)
         return fail(ps, "inline tables are not supported");
     }
     if (*ps->p == '[') {
-        return fail(ps, "nested arrays are not supported");
+        return fail(ps, "arrays nested more than one level deep are not supported");
     }
     return parse_number(ps, v);
 }
 
-static int parse_value(Parser* ps, PortTomlValue* v)
+/* `depth` 0: a key's value; 1: an item of an array, which may be an array of scalars itself (`[[100, -300], "base:2"]`, the points
+ * of an enemy route), as TOML allows; deeper nesting is refused. */
+static int parse_value_at(Parser* ps, PortTomlValue* v, int depth)
 {
     if (at_end(ps)) {
         return fail(ps, "a value is missing");
     }
-    if (*ps->p == '[') {
+    if (*ps->p == '[' && depth <= 1) {
         int cap = 0;
 
         ps->p++;
@@ -424,7 +426,7 @@ static int parse_value(Parser* ps, PortTomlValue* v)
                 return 1;
             }
             memset(&item, 0, sizeof(item));
-            if (!parse_scalar(ps, &item)) {
+            if (!parse_value_at(ps, &item, depth + 1)) {
                 free_value(&item);
                 return 0;
             }
@@ -456,6 +458,11 @@ static int parse_value(Parser* ps, PortTomlValue* v)
         }
     }
     return parse_scalar(ps, v);
+}
+
+static int parse_value(Parser* ps, PortTomlValue* v)
+{
+    return parse_value_at(ps, v, 0);
 }
 
 static int add_entry(PortToml* t, const char* table, char* key, PortTomlValue* v, int line)

@@ -31,6 +31,7 @@
 #include "port_arena_check.h"
 #include "port_arenas.h"
 #include "port_dol_data.h"
+#include "port_enemy_routes.h"
 #include "port_events.h"
 #include "port_fx_skin.h"
 #include "port_missions.h"
@@ -1729,6 +1730,9 @@ int port_data_resolve(const char* section, const char* key, const PortTomlValue*
     }
     if (strcmp(seg[0], "new_arena") == 0) {
         return resolve_new_arena(&w, seg, nseg, value, out, err, err_size, before);
+    }
+    if (strcmp(seg[0], "enemy_route") == 0) {
+        return port_routes_resolve(seg, nseg, value, out, err, err_size);
     }
     if (strcmp(seg[0], "text") == 0) {
         long id;

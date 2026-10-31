@@ -67,6 +67,7 @@
 
 #include "port_cardjump.h"
 #include "port_cheats.h"
+#include "port_enemy_routes.h"
 #include "port_fastfwd.h"
 #include "port_flight.h"
 #include "port_input.h"
@@ -534,6 +535,14 @@ static void state_line(char* buf, size_t size, int frame)
         put(&p, end, " nodepos=");
         for (i = 0; i < 8 && i < (int)m->node_count; i++) {
             put(&p, end, "%s%.0f:%.0f", i == 0 ? "" : ",", g_map_units[2][i].x, g_map_units[2][i].z);
+        }
+        {
+            /* enemy routes of mods (enemy-routes.md): unit:route:next point:state per unit on a route; absent without routes */
+            char routes[200];
+
+            if (port_routes_state_text(routes, sizeof(routes)) > 0) {
+                put(&p, end, " routes=%s", routes);
+            }
         }
     }
     if (scene == 3) {

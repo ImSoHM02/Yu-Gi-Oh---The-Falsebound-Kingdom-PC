@@ -1191,6 +1191,8 @@ const PortSettingDef k_menu_settings[] = {
       "hold the gamepad's Back (Select) button for one second to show or hide the menu; also lets the gamepad move around in it" },
     { "dev.overlay", PORT_SETTING_BOOL, "Developer", "Frame rate overlay", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
       "game frames per second, frame time and a graph of the last two seconds in a corner of the screen" },
+    { "dev.route_view", PORT_SETTING_BOOL, "Developer", "Show enemy routes", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
+      "draws the routes that mods give enemy teams over the map: every route grey, the one each team took yellow, its next point red" },
     { "dev.screenshot_dir", PORT_SETTING_STRING, "Developer", "Screenshot folder", 0, 0, "", 0, 0, 0, 0, nullptr,
       "where Take screenshot saves its PNG files; empty = a screenshots folder next to the game's executable" },
 };
@@ -1738,6 +1740,7 @@ extern "C" void port_menu_frame_draw(int game_frame)
         draw_bar();
         draw_panel();
     }
+    dev_draw_route_view();
     dev_draw_overlay();
     draw_ff_indicator();
     draw_shader_message();

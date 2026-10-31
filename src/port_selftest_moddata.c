@@ -239,7 +239,7 @@ static void test_toml(void)
     check(toml_fails("[[x]]\n", "arrays of tables"), "toml: arrays of tables are refused");
     check(toml_fails("a = { b = 1 }\n", "inline tables"), "toml: inline tables are refused");
     check(toml_fails("a = \"\"\"x\"\"\"\n", "multi-line"), "toml: multi-line strings are refused");
-    check(toml_fails("a = [[1], [2]]\n", "nested arrays"), "toml: nested arrays are refused");
+    check(toml_fails("a = [[[1]], [2]]\n", "nested more than one level"), "toml: arrays nested more than one level deep are refused");
     check(toml_fails("a = 1979-05-27\n", NULL), "toml: dates are refused");
     check(toml_fails("a = nan\n", "nan and inf") && toml_fails("a = inf\n", "nan and inf"), "toml: nan and inf are refused");
     check(toml_fails("\"a\" = 1\n", "quoted keys"), "toml: quoted keys are refused");

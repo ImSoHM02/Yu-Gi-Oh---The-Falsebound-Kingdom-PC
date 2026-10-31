@@ -18,8 +18,11 @@
 #include "port_card.h"
 #include "port_debug.h"
 #include "port_debug_menu.h"
+#include "port_display.h"
 #include "port_dol_data.h"
+#include "port_enemy_routes.h"
 #include "port_events.h"
+#include "port_mouse.h"
 #include "port_menu.h"
 #include "port_menu_internal.hpp"
 #include "port_screenshot.h"
@@ -149,6 +152,33 @@ extern "C" void port_menu_frame_stats(PortMenuFrameStats* out)
 
 namespace menu {
 
+/* The enemy routes of the mission's units on the map (dev.route_view or PORT_ROUTE_VIEW=1; enemy-routes.md "The debug view"): every
+ * route grey, the chosen one yellow, the point the team walks to and the line to it red. Drawn under the menu, also on screenshots. */
+void dev_draw_route_view()
+{
+    static PortRouteViewLine lines[2048];
+    float w = 0.0f, h = 0.0f;
+
+    if (!port_routes_view_on()) {
+        return;
+    }
+    port_mouse_window_size(&w, &h);
+    if (w <= 0.0f || h <= 0.0f) {
+        return;
+    }
+    const ImGuiIO& io = ImGui::GetIO();
+    const float sx = io.DisplaySize.x / w, sy = io.DisplaySize.y / h;
+    const int n = port_routes_view_lines(lines, 2048, w, h, (int)port_display_aspect());
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+
+    for (int i = 0; i < n; i++) {
+        const PortRouteViewLine& l = lines[i];
+        const ImU32 c = IM_COL32((l.rgba >> 24) & 0xFF, (l.rgba >> 16) & 0xFF, (l.rgba >> 8) & 0xFF, l.rgba & 0xFF);
+
+        dl->AddLine(ImVec2(l.ax * sx, l.ay * sy), ImVec2(l.bx * sx, l.by * sy), c, l.width * ui_scale());
+    }
+}
+
 void dev_draw_overlay()
 {
     if (!port_settings_get_int("dev.overlay") || g_shot_hide) { /* the screenshot is the game alone */
@@ -196,6 +226,10 @@ void draw_developer_tab()
                                 a->skippedDraws);
         }
     }
+
+    section("Enemy routes");
+    setting_bool("dev.route_view");
+    ImGui::TextDisabled("%d enemy unit(s) of the installed mods have routes (enemy-routes.md).", port_routes_installed());
 
     section("Tools");
     if (ImGui::Button("Take screenshot")) {
