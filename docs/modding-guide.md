@@ -207,6 +207,13 @@ you pick. Its terrain list offers your mod's own arenas and those of the mods it
 lacks, river cells as high as their banks, a wall on the straight line between two bases (units walk straight) and ground higher than
 150 units (the map camera ends up inside the hill).
 
+The game reads the terrain as cells, but you need not paint squares: the map shows the ground as the game draws it (the cell grid is an
+overlay you can switch on), the terrain brush is round (a size in cells, an optional rough edge like the retail field and forest edges),
+and roads, rivers and coasts are drawn as **curves** (clicks or a freehand line, on the map or on the ground in 3D, edited by their
+points). The curves are kept in the stage project; the mod gets the cells they make (a road's and a river's by their width, a coast's
+inside its shape) over the painted cells, a painted wall staying a wall. The river's water runs along the drawn line at the drawn width
+and a coast's shoreline is the drawn line, so the rivers and seas in the game follow what you drew.
+
 The stage can also be edited in 3D (View: **3D**), drawn the way the map draws it (every piece at scale 2, the donor's lights and fog at
 day, evening or night): the terrain and height brushes paint on the ground under the pointer; a base's model is dragged on the ground
 and turned by its heading with the handles, its radius drawn as a ring; scenery placements 1 to 8 take pieces of the disc from the
