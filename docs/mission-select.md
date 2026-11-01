@@ -104,6 +104,36 @@ Survey of the retail disc (self test, `[missionsel] survey` lines): all 53 missi
 (0 without one), no required unit needs the debug rule, and the marshal counts equal those of the scripted story run of 2026-10-21 at
 every mission of story 1 (playability.md, "Story runs"); its monster counts lie between the side-events-off and side-events-on counts.
 
+## Straight to a map or a battle (2026-11-01, TKTEST)
+
+Two command-line options start the game in the place a modder is working on (the toolkit's **Test in game…** passes them; both are
+checked once the disc and the mods are read, and a bad value ends the run with status 2 and the reason on stderr):
+
+    yugioh_fk --mods-dir <dir> --start-mission y01,map=1
+    yugioh_fk --mods-dir <dir> --start-battle 20,time=night        (PORT_START_BATTLE=... the same)
+
+**`map=1`** (an option of `--start-mission`) skips the mission's briefing and Team Make Up and starts its map. The state is built as
+above; then the mission's own hub part is run on paper like the earlier missions' (its gifts and removals, in order), the mission's units
+are deployed again with what it unlocked, and GameData flags 2 and 8 are set: the state a save made at that mission's world map menu
+holds. The hub then starts the script at its menu part (`hub_on_script_loaded`'s loaded-save path: `entry_a`, mode 2), and as soon as the
+world map menu takes input the port does what the menu's START does (`hub_update_menu`: the army check, sound `0x9002`,
+`HUBFLAG_START_MISSION`); `hub_update` deploys the armies and pushes the map. The map's own part of the script then runs (y01 on a new
+stage 27: its first window, "The resistance is about to engage...", about 1,500 frames after the start). If a deployed unit has no
+monsters, Team Make Up opens instead (the menu's own refusal). The briefing's script flags (opcode 28) are not kept, as a loaded save does
+not keep them. With a mod's `[mission.<story>.<n>] stage = <id>` (the toolkit's "Try it with") this lands on the mod's stage.
+
+**`--start-battle <arena>[,time=day|evening|night|0..2][,mission=<m>][,levels=auto|keep|N][,enemy=0..7]`** starts a battle on an arena:
+0-18, arena 19 when a mod repaired it, or a new arena 20-49 a mod defines (`port_arena_usable`, the same rule as the mod loader's;
+otherwise refused with its reason, for example "arena 25 is not defined (no installed mod has a [new_arena] entry for it), so a battle
+in it would crash"). The player's army is mission `<m>`'s (default y01, built as `--start-mission` builds it, levels matched by default),
+the opponent its enemy unit `enemy` (default 0, `mission_setup_enemy`), the time of day `time` (default day). The battle is the one the
+debug menu's BATTLE row starts (handbook 1.5.1): `debug_var[3]` the arena, `debug_var[7]` the time, terrain 7 as the ROUTE row leaves it,
+`scene_request_push(3, 0)` from scene -1. The run starts in the debug menu for it (`port_debug_menu.c`), because a battle entered from
+the title is the title's demo (`battle.c` tests the previous scene: the logos over the picture, START or two orders end it); the battle
+is on screen after about 150 frames, and its end goes back to the menu and on to the title.
+
+Self test: the text forms and refusals (`map=2`, arenas 19 and 20 without a mod, 50, a bad time, mission or enemy).
+
 ## Missions played (2026-10-21)
 
 Every row: a fresh card, `story_run.py --jump` (the game started with `--start-mission`, the state built, the mission's own briefing,
