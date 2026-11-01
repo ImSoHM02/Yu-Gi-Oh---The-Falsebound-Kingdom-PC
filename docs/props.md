@@ -283,6 +283,22 @@ reads files only through the scan), the card menu over a place with props (the c
   when a view loads, so the first frame of a heavy view loses no draws while Aurora's buffers grow, and `aurora_set_pipeline_wait`
   (the game uses 500 ms) if a cold first start of the toolkit should not draw views with pieces missing.
 
+* **Done (lane TKGLTF, 2026-11-01): static props from the modder's own glTF.** The toolkit's **Add glTF…** (the Assets tray's Mod line in
+  New arenas and Stages, and `fk_toolkit --gltf-prop`) writes a file of the mod, `props/<name>.dat`, that the game takes as it takes any
+  file of the mod (no game change): a big-endian HSD archive built from scratch with one public `scene_data` (`SceneData` with one
+  model set, no camera, no lights, no fog; `ModelSetDesc` without animations), no external symbols. Its root joint carries no transform
+  and only the ROOT draw bits; each glTF node with a mesh below it is a joint (Euler XYZ from the node's rotation, its scale, its
+  position times the scale, `JOBJ_CLASSICAL_SCALE` when a joint is stretched unevenly); each primitive is a DObj with an MObj built like
+  the scenery's (render mode `RENDER_DIFFUSE`, `| RENDER_VERTEX` with vertex colours, `| RENDER_TEX0`; ambient 0x808080, the base
+  colour as the diffuse colour, shininess 2; one TObj on `GX_TEXMAP0`/`GX_TG_TEX0`, `TEX_LIGHTMAP_DIFFUSE | TEX_COLORMAP_MODULATE`
+  (`| TEX_ALPHAMAP_MODULATE` with alpha), mip levels with the scenery's LOD description) and rigid PObjs (no envelopes; indexed
+  `GX_F32` positions and normals, `GX_RGBA8` colours, `GX_F32` texture coordinates; at most 65,535 vertices and 60,000 triangles per
+  PObj; triangle strips). A glTF BLEND material is `RENDER_XLU | RENDER_NO_ZUPDATE` (the translucent pass), MASK is `RENDER_XLU` with a
+  `HSD_PEDesc` alpha test at the cutoff (the texture-edge pass, as the scenery's own cut-outs, which test alpha == 255), OPAQUE the
+  opaque pass; single-sided meshes set `POBJ_CULLBACK` and their triangles are written clockwise (the game's front faces; glTF's are
+  counter-clockwise). Checked live: the converted cube, cut-out plane, translucent glass and vertex-coloured hierarchy on arena 20 and
+  on stage 27 by day and by night, battles played to their end, the Mods tab with no refusal; the display-list meter counts them as the
+  game does (`n_display * 32` per PObj).
 * **An asset browser that speaks the format's references**: `battle:<a>:<p>`, `local:<s>:<p>`, `scene:<n>`, `monster:<id>` (the
   monster id, its record of `MONSTER.MRG`) and the mod's own files; and **parts** numbered as the game numbers them: model set 0 first, a
   joint's own DObjs, then its children depth first (`model_for_each_pobj`'s order). Parts that cannot stand alone (skinned to other
