@@ -1,0 +1,10 @@
+# Auto detect text files and check them out with LF (the Aurora patches must keep LF to apply)
+* text=auto eol=lf
+
+# Explicitly declare text files
+*.py   text
+*.patch text eol=lf
+
+# Enforce platform-specific encodings
+*.bat  text eol=crlf
+*.sh   text eol=lf
