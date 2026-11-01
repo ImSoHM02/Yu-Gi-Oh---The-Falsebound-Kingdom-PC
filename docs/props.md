@@ -269,4 +269,4 @@ reads files only through the scan), the card menu over a place with props (the c
   archive data plus about 100 bytes a prop.
 * **Writing** `data/props.toml` in the mod-folder output (TKSYNC), with `prop.<n>` numbers kept stable across edits.
 * **Units and walls:** props stop no unit; for a stage, write a prop's footprint as wall cells into the terrain (the plan's "blocks
-  units", on by default for buildings).
+  units", on by default for buildings). Done in the toolkit (2026-11-01) for new stages; a retail stage's terrain cannot take them yet.
