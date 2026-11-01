@@ -273,9 +273,13 @@ reads files only through the scan), the card menu over a place with props (the c
 (Not in this lane; the toolkit is its own repository, TKPROPS after TK3D.)
 
 * **Since lane HEAVYPROPS (2026-11-01):** the toolkit builds on the same patched Aurora, so its 3D view no longer ends with many heavy
-  props (checked: 30 and 120 tree rings on arena 6 in the New arenas tab, `<scratch>/review/files/heavyprops/tk_*.png`). Still to do in the
-  toolkit: the display-list meter and limit (`FK_PROPS_DL_BYTES 8388608` next to `FK_PROPS_MESHES` in `tk_limits.h`, the rule under
-  "The meters" below, the game's line as its check); optionally `aurora_reserve_frame_buffers` with the scene's display-list bytes
+  props (checked: 30 and 120 tree rings on arena 6 in the New arenas tab, `<scratch>/review/files/heavyprops/tk_*.png`). **Done (lane
+  TKDLMETER, 2026-11-01):** the display-list meter and limit (`FK_PROPS_DL_BYTES 8388608` in `tk_limits.h`; per mesh the sum of
+  `n_display * 32` over its PObjs in the same walk as the game's, a whole asset all of them; checked after the props, monster, mesh and
+  joint limits, as `resolve` does), "Display lists N of 8 MB" on the tray's meters line of both tabs, and one Checks warning naming the
+  props left out (Go to selects the first). Checked against the game with the toolkit test's mod (`<scratch>/review/files/tkdlmeter/`):
+  the game's asset lines give the toolkit's 174,816 bytes for `battle:1:3` and 147,744 for `battle:6:2`, and on arena 20 (a castle mesh,
+  then 49 tree rings, then another castle mesh) both leave out exactly props 48 and 49 and keep the last mesh. Still open, optionally `aurora_reserve_frame_buffers` with the scene's display-list bytes
   when a view loads, so the first frame of a heavy view loses no draws while Aurora's buffers grow, and `aurora_set_pipeline_wait`
   (the game uses 500 ms) if a cold first start of the toolkit should not draw views with pieces missing.
 
