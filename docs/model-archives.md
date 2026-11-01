@@ -8,7 +8,7 @@ MONSTER.MRG model ids through the game's loader. The story path stopped at the f
 non-HSD file format: "Where it stops"; converted since, see `file-conversion.md`), the challenge path runs to the team editor and survives soaks of thousands of
 frames.
 
-## The hook (`src/model_host.c`, no edit of `src/game/model.c`)
+## The hook (`src/model_host.c`, no edit of `decomp/src/game/model.c`)
 
 Same wrapping as `dvd_host.c` and `asset_host.c`: the decomp file is compiled as part of the port's unit (included, not
 copied; `CMakeLists.txt` drops `model.c` from `decomp_game`) with four names redirected by macros:
@@ -58,7 +58,7 @@ number of bytes that were read. Truncated archives still fail; the false failure
 ## Annotated types (the generator's input, PC port rule 4)
 
 Roots in `tools/dat_types.toml`: `SceneData`, `TplPalette` (56 descriptors, the 57th, `PortSceneData`, is gone). In the
-game's headers (`include/game/`), every type the generator emits a descriptor for:
+game's headers (`decomp/include/game/`), every type the generator emits a descriptor for:
 
 * `model.h`: `SceneData` (**now four roots**: `ModelSetDesc** models DAT_TERMINATED(0)`, `SceneCamera* camera`,
   `SceneLightSet** lights DAT_TERMINATED(0)`, `SceneFogSet* fog`), `ModelSetDesc` (`joint`, `anim`, `matanim`,
@@ -66,14 +66,14 @@ game's headers (`include/game/`), every type the generator emits a descriptor fo
   added on 2026-10-08, `SceneLightSet` and `SceneFogSet` (`{ HSD_LightDesc* light / HSD_FogDesc* fog; void* anim DAT_UNTYPED }`:
   the animation lists of 83 light sets and 10 fogs are not worked out and stay reported as `untyped`).
 * `asset_path.h`: `TplPalette`, `TplDescriptor`, `TplImage`, `TplClut` (annotated on 2026-10-07).
-* `include/game/` has no other archive-resident struct on the model path: the joint, mobj, pobj, animation, camera, light
-  and fog descriptions come from the HSD headers (`src/sysdolphin/baselib/*.h`, 43 types, already annotated).
+* `decomp/include/game/` has no other archive-resident struct on the model path: the joint, mobj, pobj, animation, camera, light
+  and fog descriptions come from the HSD headers (`decomp/src/sysdolphin/baselib/*.h`, 43 types, already annotated).
 
-`SceneData` replaces the port's `PortSceneData` (`port/include/port_scene.h`, deleted): the archives store four pointers
+`SceneData` replaces the port's `PortSceneData` (`include/port_scene.h`, deleted): the archives store four pointers
 in all 601 files and the game only reads the first two, but the type now says what is there. The change is two members
 and two small structs in a header; the decomp build is unchanged (all 2,813 per-function `fuzzy_match_percent` values
 identical to the values before the edit, compared from `build/GYFEA4/report.json`; `rm -f build/GYFEA4/ok; python
-configure.py && ninja` prints `build/GYFEA4/main.dol: OK`; `tools/equiv_check.py --no-detail` keeps exactly the five
+decomp/configure.py && ninja` prints `build/GYFEA4/main.dol: OK`; `decomp/tools/equiv_check.py --no-detail` keeps exactly the five
 accepted WARNs `map_units_move`, `battle_build_arena`, `battle_setup_models`, `battle_update`, `battle_result`).
 
 Regression oracle for the converter: `archive_test --all --scan-models --no-stock --check-extents --tpl` prints the same
@@ -92,7 +92,7 @@ the 414 stage archives): the rest is unreachable residue, see `dat-generator.md`
   guess is only the fallback for arrays the game builds at run time (none seen). The selftest checks the same
   per archive: every indexed array of every PObj of all 186 MONSTER.MRG models and of two scenery archives has an
   extent and lies inside the raw image.
-* `port_GXCallDisplayList` (`include/dolphin/gx.h` shim, `src/compat.c`): Aurora copies a display list into its command
+* `port_GXCallDisplayList` (`decomp/include/dolphin/gx.h` shim, `src/compat.c`): Aurora copies a display list into its command
   stream at the call (so the list only has to be right then), and the shim counts calls whose list lies outside the data of
   a loaded archive: **0 of 414,090**.
 * **Aurora's command processor runs on its own thread** (`aurora::gx::fifo::worker_main`) and aborts the process on a
@@ -203,9 +203,9 @@ rule for vertex arrays, Aurora reads them so), but `get_shape_vertex_xyz`, `get_
 the CPU with `memcpy` and `u16`/`s16` loads, so every float was byte-swapped garbage: polygons thousands of units wide that moved with
 the blend weights. The arena's scenery (the forest around the plaza) is such a mesh.
 
-Fix: the three functions decode big-endian under `#ifdef TARGET_PC` (`src/sysdolphin/baselib/pobj.c`: `shape_be_f32`, `shape_be_u16`,
+Fix: the three functions decode big-endian under `#ifdef TARGET_PC` (`decomp/src/sysdolphin/baselib/pobj.c`: `shape_be_f32`, `shape_be_u16`,
 `shape_be_s16`; the console branch is the original text and `pobj.o` is byte-identical). It is the only CPU reader of a vertex array
-(`grep '->vertex' src/` finds the two `GXSetArray` calls and these three). Nothing else changed: the title frames before the demo
+(`grep '->vertex' decomp/src/` finds the two `GXSetArray` calls and these three). Nothing else changed: the title frames before the demo
 are pixel-identical, the demo from frame 2200 is now the arena (stone plaza, forest, shadows).
 
 Which archives have shape sets (`archive_test --scan-models --all` prints them): `BATTLE08.MRG` record 3 (arena 8) and `SCENE.MRG`
@@ -238,11 +238,11 @@ any archive that has them, so the first run through a scene that uses one shows 
 
 ## The game's IK and constraints on PC (2026-10-17)
 
-`port/src/port_selftest_ik.c` (part of `--selftest`) loads Dark Magician (MONSTER.MRG member 24) through `model_load`, plays
+`src/port_selftest_ik.c` (part of `--selftest`) loads Dark Magician (MONSTER.MRG member 24) through `model_load`, plays
 every animation set one frame at a time the way a battle does (`model_select_anim`, `model_set_anim_rate`, `model_jobj_anim_all`) and sets the joint
 matrices up in `HSD_JObjDispAll`'s order. It checks that the six constrained IK targets land on their goals in every frame, that
 the staff (joint 88) stays in the hand in sets 0 and 2-4, and that in set 1 (which throws the staff along the hidden joint 144,
-`docs/game-engine.md` 2.2) joint 144 meets the hand's grip at both hand-overs (frames 0 and 107, within 0.002): that only holds
+`decomp/docs/game-engine.md` 2.2) joint 144 meets the hand's grip at both hand-overs (frames 0 and 107, within 0.002): that only holds
 when the arm's IK solve matches the animation's, so it covers `resolveIKJoint1/2`, `HSD_RObjGetGlobalPosition`, RObj animations
 and the RObj/IK-hint conversion on x64.
 

@@ -9,9 +9,9 @@ step stops against a wall is never sent on again (`map_enemy_ai` only retargets 
 gate traps its own garrison at the inner corner for the whole mission. The handbook's `MAPnnnW.DAT` (103 points, loaded and never read)
 was checked for a cut route feature: it is one closed outline that fits no stage (handbook section 9, question 5), not a route.
 
-Code: `port/src/port_enemy_routes.c` / `.h` (the format, the plan, the step, the hooks, the debug view), `port/src/port_selftest_routes.c`,
-the rules at the end of `MAP_RULES` in `port/tools/gen_pc_sources.py`, the plan call in `port/src/port_mods.c` (`plan_routes`), the
-nested arrays in `port/src/port_toml.c`. No decomp edit.
+Code: `src/port_enemy_routes.c` / `.h` (the format, the plan, the step, the hooks, the debug view), `src/port_selftest_routes.c`,
+the rules at the end of `MAP_RULES` in `tools/gen_pc_sources.py`, the plan call in `src/port_mods.c` (`plan_routes`), the
+nested arrays in `src/port_toml.c`. No decomp edit.
 
 ## The format
 

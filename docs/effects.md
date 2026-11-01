@@ -1,10 +1,10 @@
 # Effect modules on PC
 
 The attacks, spells and hit flashes of a battle are code in 233 relocatable modules (`effect/B_MODULE.MRG`, `Z_MODULE.MRG`). The decomp
-rewrites them as C (`src/effect/<module>.c`, shared bodies in `src/effect/lib`, `docs/effect-lib.md`); the console loads one of them into the arena
+rewrites them as C (`decomp/src/effect/<module>.c`, shared bodies in `decomp/src/effect/lib`, `decomp/docs/effect-lib.md`); the console loads one of them into the arena
 with `OSLink` and calls `prolog`, the effect entry and `epilog` through offsets in its REL header. On the PC the loader is
-`port/src/effect_module_host.c`, and **every module whose C is complete runs its own decompiled code** (104 of the 233 on 2026-10-10, 111 after effect run 7 on
-2026-10-11: the ones `tools/module_bodies.py --status` shows with `none 0`; the 7 new ones are b006, b013, b143, b162, b163, b181 and b182). The others keep the old stub: their entry reports "finished" at once, so the battle
+`src/effect_module_host.c`, and **every module whose C is complete runs its own decompiled code** (104 of the 233 on 2026-10-10, 111 after effect run 7 on
+2026-10-11: the ones `decomp/tools/module_bodies.py --status` shows with `none 0`; the 7 new ones are b006, b013, b143, b162, b163, b181 and b182). The others keep the old stub: their entry reports "finished" at once, so the battle
 applies the hit immediately without a picture and without the hit sounds (`effect_slot_status` is what guards those, `audio.md`).
 
 **State on 2026-10-29:** all 233 modules have their decompiled C and run it on PC (the generator prints "233 complete modules, 0 not");
@@ -27,17 +27,17 @@ verified").
 
 ## Design
 
-**Which modules.** `port/tools/gen_effect_modules.py` runs at CMake configure time (so a module that becomes complete joins the build by itself
+**Which modules.** `tools/gen_effect_modules.py` runs at CMake configure time (so a module that becomes complete joins the build by itself
 when CMake reconfigures; the sources are configure dependencies). A module is complete when every `@text` marker of its source has a definition
 and `_prolog`, `_epilog` and `_unresolved` are defined (the same rule as `module_bodies.py --status`, checked against it on 2026-10-10: 104 and 104;
 it needs no disc). It writes into the build directory:
 
 * `effect/<m>.c`: a wrapper per module that defines `_prolog`, `_epilog` and `_unresolved` as `fxmod_<m>_prolog` and so on and includes
-  `src/effect/<m>.c` (the sources keep the retail names, `include/effect/effect.h`). The shared bodies are `static`; nothing else of the modules is
+  `decomp/src/effect/<m>.c` (the sources keep the retail names, `decomp/include/effect/effect.h`). The shared bodies are `static`; nothing else of the modules is
   global (`llvm-nm` on the library: only the 312 entry points and constants of the pools). No module has a writable static (every object of the
   library has an empty `.data` and `.bss`, checked with `llvm-readobj`), so the console's "a fresh image on every load" needs no copy: there is
   nothing to reset.
-* `effect_modules_gen.c`: the table `{name, kind, id, prolog, epilog, entry, &work_size}` (`port/src/effect_modules.h`). The mapping is the one in
+* `effect_modules_gen.c`: the table `{name, kind, id, prolog, epilog, entry, &work_size}` (`src/effect_modules.h`). The mapping is the one in
   `effect_module.c`: kind 0 is `B_MODULE.MRG` (names `b<id>`), kind 1 is `Z_MODULE.MRG` (`z<id>`), kind 2 would be `E_` (no such file on the disc), `id` is
   the slot number and the 3-digit part of the module name. `work_size` is `sizeof` of the struct that `_unresolved` takes.
 * `effect_layout_asserts.c`: compile-time asserts of the layout rules below (21 pool types with their console sizes, 4-byte texture pointers).
@@ -52,7 +52,7 @@ the largest is b032 with 0x4128 bytes of 0x8000.
 
 ## Layout: the effect structs keep the console layout
 
-**The problem (found with `port/tools/effect_views.py`).** The effect sources were laid out for 32-bit pointers. The work area of a module is seen
+**The problem (found with `tools/effect_views.py`).** The effect sources were laid out for 32-bit pointers. The work area of a module is seen
 through several struct types at once: the top-level work struct, "host" and "scratch" views made of the few fields a body uses and `u8 padN[]` fillers whose
 sizes are console offsets, and pool entries copied around. A pointer member (`GameTexBuf* tex`, about 750 of them) is 4 bytes there and 8 on x64,
 so two views that do not have the same pointers before a field put that field at different offsets, and one view then reads what the other wrote
@@ -63,16 +63,16 @@ families: b000, b001, b003, b008, b012, b032, b033, b034, b036, b038, b042, b043
 **The fix: no pointer member is 8 bytes.** Every pointer member of an effect struct is 32 bits wide on the PC, so every view has the console's layout
 by construction (and so does every future module, and the literal offsets of the sources hold):
 
-* Texture pointers (the 750): `port/include/port_effect_prelude.h` is force-included before every effect translation unit (not before the game's).
+* Texture pointers (the 750): `include/port_effect_prelude.h` is force-included before every effect translation unit (not before the game's).
   After the game headers it does `typedef GameTexBuf __attribute__((address_space(271))) PortFxTexObj; #define GameTexBuf PortFxTexObj`, which is clang's
   `__ptr32 __uptr`: `GameTexBuf*` is 4 bytes everywhere in the effect sources (members, parameters, locals), stored truncated and loaded
   zero-extended. **The value is a handle, not an address**: a module gets a texture from `asset_get_image` (the asset's `TplDescriptor`) or `fx_tex_slot_get` (a
   render texture), keeps it, compares it with NULL, copies it and hands it back to the game, never looking inside (checked: no `->` on a texture in
-  `src/effect`). The prelude redirects those functions and the three that consume a texture (`prim_set_tex_keep_mode`, `prim_set_tex`, `efb_tex_capture`) to
+  `decomp/src/effect`). The prelude redirects those functions and the three that consume a texture (`prim_set_tex_keep_mode`, `prim_set_tex`, `efb_tex_capture`) to
   inline wrappers that translate with `port_fx_tex_handle` / `port_fx_tex_real` (`effect_host.c`: a table of up to 8192 game pointers, handle =
   `0x100000 + 16 * index`, not an address that is mapped, so a module that did look inside would fault at once). A number that was never issued
   becomes NULL, is counted (`port_fx_tex_bad_count`) and printed (the first 8). No source edits.
-* The other pointer members are `u8* table`, `FxHist* hist`, `FxTail2* tails` in `include/effect/lib/fxlib.h` (8 declarations, marked `FX_P32`:
+* The other pointer members are `u8* table`, `FxHist* hist`, `FxTail2* tails` in `decomp/include/effect/lib/fxlib.h` (8 declarations, marked `FX_P32`:
   `__ptr32 __uptr` under `TARGET_PC`, empty otherwise). They only ever point into the module's own work area (`w->noise`, `w->hist`; `gen_effect_modules.py`
   checks at configure time that every store into such a member has the form `... = w->...` and fails the configure otherwise), so the work areas are in
   the low 4 GB.
@@ -98,20 +98,20 @@ by construction (and so does every future module, and the literal offsets of the
 
 ## Decomp-side edits (all small; GameCube objects unchanged except where stated)
 
-Checked by compiling every `src/effect/*.c` with the GameCube compiler (`mwcceppc` GC/1.3.2, the flags of `build.ninja`, the main checkout's tools read only,
+Checked by compiling every `decomp/src/effect/*.c` with the GameCube compiler (`mwcceppc` GC/1.3.2, the flags of `build.ninja`, the main checkout's tools read only,
 `gc_check.sh` in the worker tools) and comparing with the main checkout's objects: **213 of 233 objects are byte-identical**; the 20 that differ are exactly
 the modules that include the three bodies fixed below (none of them is a matched unit: a function that matches could not contain the bug). The decomp
-gate was run in the worktree (with copies, not junctions, of `orig/`, `build/compilers`, `build/tools`, `build/binutils` and `build/GYFEA4` from the main checkout):
-`rm -f build/GYFEA4/ok; python configure.py && ninja -j4` prints `233 files OK` and `build/GYFEA4/main.dol: OK`. The only tracked file it rewrote was
-`docs/progress/progress.svg` (the fuzzy-match figures moved with the three fixed bodies); it was not committed, the orchestrator's routine regenerates it.
+gate was run in the worktree (with copies, not junctions, of `decomp/orig/`, `build/compilers`, `build/tools`, `build/binutils` and `build/GYFEA4` from the main checkout):
+`rm -f build/GYFEA4/ok; python decomp/configure.py && ninja -j4` prints `233 files OK` and `build/GYFEA4/main.dol: OK`. The only tracked file it rewrote was
+`decomp/docs/progress/progress.svg` (the fuzzy-match figures moved with the three fixed bodies); it was not committed, the orchestrator's routine regenerates it.
 
 | File | Change | Why |
 |---|---|---|
-| `include/effect/lib/fxlib.h` | `FX_P32` macro (`__ptr32 __uptr` under `TARGET_PC`, empty otherwise) on 8 pointer members | 32-bit pointer members on the PC; same text for CodeWarrior |
-| `src/effect/b119.c` | `void* tex[3]` is `GameTexBuf* tex[3]` with three casts at `asset_get_image` | b119's own struct held 8-byte texture pointers; same code on the console |
-| `src/effect/lib/prim/fx_blur_step.inc` | `fx_tex_slot_get(3); efb_tex_capture(NULL, 0, 1);` is `efb_tex_capture(fx_tex_slot_get(3), 0, 1);` | **real bug**: the original passes the result of `fx_tex_slot_get` (still in r3) on to `efb_tex_capture`; the C passed NULL. It crashed the host in the first battle of mission 1 (b081), and `equiv_check` had not flagged it. Same asm as before for the console, one `li r3, 0` less |
-| `src/effect/lib/funnel/fx_fn_update.inc` | `FxFnUpdScratch.pad10` 0x1000 -> 0x14D4 | the original frame has 0x14E4 bytes between the scratch (`addi r30, r1, 0x10c`) and the saved registers (`stwu r1, -0x1600`); the bodies it passes the scratch to write that far. A stack-cookie failure on the host (b000, b172, b173) |
-| `src/effect/lib/funnel/fx_beam_step.inc` | `FxBeamScratch.rest` 0x6390 -> 0x63B0 | same, frame `stwu -0x65c0`, scratch at r1 + 0x200, saved registers at 0x65B0 (b008, b133 to b135, b156); the halo view is 0x6398 bytes |
+| `decomp/include/effect/lib/fxlib.h` | `FX_P32` macro (`__ptr32 __uptr` under `TARGET_PC`, empty otherwise) on 8 pointer members | 32-bit pointer members on the PC; same text for CodeWarrior |
+| `decomp/src/effect/b119.c` | `void* tex[3]` is `GameTexBuf* tex[3]` with three casts at `asset_get_image` | b119's own struct held 8-byte texture pointers; same code on the console |
+| `decomp/src/effect/lib/prim/fx_blur_step.inc` | `fx_tex_slot_get(3); efb_tex_capture(NULL, 0, 1);` is `efb_tex_capture(fx_tex_slot_get(3), 0, 1);` | **real bug**: the original passes the result of `fx_tex_slot_get` (still in r3) on to `efb_tex_capture`; the C passed NULL. It crashed the host in the first battle of mission 1 (b081), and `equiv_check` had not flagged it. Same asm as before for the console, one `li r3, 0` less |
+| `decomp/src/effect/lib/funnel/fx_fn_update.inc` | `FxFnUpdScratch.pad10` 0x1000 -> 0x14D4 | the original frame has 0x14E4 bytes between the scratch (`addi r30, r1, 0x10c`) and the saved registers (`stwu r1, -0x1600`); the bodies it passes the scratch to write that far. A stack-cookie failure on the host (b000, b172, b173) |
+| `decomp/src/effect/lib/funnel/fx_beam_step.inc` | `FxBeamScratch.rest` 0x6390 -> 0x63B0 | same, frame `stwu -0x65c0`, scratch at r1 + 0x200, saved registers at 0x65B0 (b008, b133 to b135, b156); the halo view is 0x6398 bytes |
 
 `effect_views.py` lists, besides the views, every cast of a stack object to a bigger view (`OVERRUN RISK`); after the two fixes it reports only
 `fx_fn_update` for `FxFnScratch` (0x2088 bytes, of which only the first 0x1088 are fields: its tail is `pad1088[0x1000]` padding), which is harmless.
@@ -138,7 +138,7 @@ read by nothing: the restore quad draws at the far plane whatever slot 2 holds, 
 battle demo (seed 15, paced, frames 2160 to 2700 every 20th: 28 screenshots, 90 copies dropped, the first at game frame 2158) is pixel-identical to the same run without it (`pixcmp.py`). MSAA off against MSAA 8x with the copy dropped differs only by anti-aliasing (`fbkfix_review/msaa_off_vs_8x.png`). If Aurora ever implements Z textures, the depth copy matters and the multisampled
 variant below is then needed.
 
-**The port-side fix** (`port/src/port_gx_copy.c`): the shim `<dolphin/gx.h>` redirects `GXSetTexCopyDst` and `GXCopyTex` to `port_GXSetTexCopyDst` / `port_GXCopyTex`. A copy whose destination
+**The port-side fix** (`src/port_gx_copy.c`): the shim `<dolphin/gx.h>` redirects `GXSetTexCopyDst` and `GXCopyTex` to `port_GXSetTexCopyDst` / `port_GXCopyTex`. A copy whose destination
 format is a depth format (`GX_TF_Z8/Z16/Z24X8`, `GX_CTF_Z4/Z8M/Z8L/Z16L`, Aurora's own list) while `graphics.msaa` is above off (the value Aurora was started with) is **not forwarded**; the first
 occurrence per caller is logged once (`[gx] depth-format EFB copy skipped (MSAA 2x; ...): dest ..., from efb_tex_capture <- ...`). Everything else, and every copy with MSAA off, goes through unchanged
 (the self test checks the predicate and the counter). `PORT_SKIP_DEPTH_COPY=1` forces the drop at any MSAA (Developer tab, restart switches). Verified: the battle demo with MSAA 2x and 8x
@@ -171,8 +171,8 @@ The existing effect test (the stub) forces the stub for the module it uses, so i
 
 ## Tools
 
-* `port/tools/gen_effect_modules.py` (configure time; `--list` prints the complete modules).
-* `port/tools/effect_views.py --build-dir <cmake build dir> [--modules b012 ...] [--jobs 8] [--out report.txt]`: the view check described above, the
+* `tools/gen_effect_modules.py` (configure time; `--list` prints the complete modules).
+* `tools/effect_views.py --build-dir <cmake build dir> [--modules b012 ...] [--jobs 8] [--out report.txt]`: the view check described above, the
   stack-overrun check, and a layout comparison of every effect struct between i686 and x86_64 (`0 ... differ` is the goal; 104 modules take about 4 minutes
   on 4 jobs). Run it after the decomp lane completes modules.
 * `PORT_FX_GALLERY` (above) and, in the worker tools folder, `seeds.sh` (battle demo over a range of seeds), `sheets.py` (contact sheets of the gallery shots),
@@ -350,8 +350,8 @@ Nearly empty at every shot: b056, b090, b094 (short physical hits that draw only
    returns 0 and the orb area stays unset, so the first ticks read an uninitialised area. The console has the same code path; it never happens in a battle because the
    file is loaded. Only the self test hit it.
 6. **Done (effect run 7, 2026-10-11, `run7/scan_r3.py`):** a scan of 2,718 call pairs found one more case in `fx_blur_step` (the model slot of
-   `battle_mon_model_slot` passed to `model_capture_simple`, fixed); `docs/effect-lib.md`, "Findings of the seventh C run". Original text: **`equiv_check` does not see an argument that the original takes from a result left in r3** (the `fx_blur_step` NULL). Worth a pass over the module bodies for
-   calls whose arguments are a literal NULL or 0 right after a call whose result is not used (the same grep found no other site in `src/effect` and `src/game`).
+   `battle_mon_model_slot` passed to `model_capture_simple`, fixed); `decomp/docs/effect-lib.md`, "Findings of the seventh C run". Original text: **`equiv_check` does not see an argument that the original takes from a result left in r3** (the `fx_blur_step` NULL). Worth a pass over the module bodies for
+   calls whose arguments are a literal NULL or 0 right after a call whose result is not used (the same grep found no other site in `decomp/src/effect` and `decomp/src/game`).
 7. **Done (effect run 7, `run7/scan_frames.py`):** no other scratch smaller than a view passed to it; 158 bodies keep the known 16-64 byte stack holes. Original text: Stack frames of the shared bodies that pass a stack scratch to bigger typed views: `effect_views.py` reports the views, but only a frame size from the asm
    tells the real size (the two fixed above came from there). Any new body of that shape should be compared with its `stwu` and the `addi rN, r1, K` of the scratch.
 8. The effect texture file is loaded by the battle scene; a module started outside a battle (the gallery needs one) gets NULL textures.
@@ -400,7 +400,7 @@ every 3rd 640x480 dump kept; one dump is one game frame, about 20 dumps per seco
    of the picture). On PC, b111 (and b097) show a close-up of the attacker from tick 27 on and then a camera **below the ground plane**: pale sky in the lower half, a dark band for the horizon, a tree
    trunk seen from underneath, the ground back-face culled (`pc_b111_zoom.png`). b112 and b138 on PC look like the console (no black half).
    * **Correlation:** the modules that read and restore the camera with the shake helpers `cam_get_eye`/`cam_get_interest` (save eye and interest at init) and `cam_set_eye`/`cam_set_interest` (write them back with a y
-     offset at the end of a 10-tick shake) are b014, b047, b070, b097, b111, b127, b148, b165, b166 (`grep -l cam_get_eye src/effect`), and they are the modules with the PC symptoms (b047 and b111 black half;
+     offset at the end of a 10-tick shake) are b014, b047, b070, b097, b111, b127, b148, b165, b166 (`grep -l cam_get_eye decomp/src/effect`), and they are the modules with the PC symptoms (b047 and b111 black half;
      b148 and b165 "camera left the monsters"; b097 here). b112 and b138 are not in the list. b049, b050, b113 (black half in earlier runs) are not in it either; they may have another camera path and were not run on the console.
    * **Suspected cause (confirmed 2026-10-14, but in the harness, not the module; see below):** the saved eye or interest is wrong or stale on PC (`cam_get_cobj(-1)` picks the camera by `g_cam_stack_depth`, `g_cur_model_cam` and `g_cur_cam_slot`, and the effect step runs inside
      the draw pass from the end of `sys_scene_get`'s function, `effect_update(-1, -1)`), so the write-back at the end of the shake puts the battle camera at a bad pose, and the battle keeps it until its next cut. Next step for the decomp lane: print
@@ -420,7 +420,7 @@ sides have different clocks and the frames do not line up). The other modules of
 
 ## Camera shake modules (2026-10-14): the "camera below the ground" was the gallery's mistake
 
-**Cause.** Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `cam_get_eye(-1, &w->shake.eye)` in `src/effect`; b127 does the same through its chain init but with slot 0, so it is not exposed)
+**Cause.** Ten modules (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166: `cam_get_eye(-1, &w->shake.eye)` in `decomp/src/effect`; b127 does the same through its chain init but with slot 0, so it is not exposed)
 save the camera's eye and interest in their create call, shake the camera for a number of ticks from some frame on and write the saved pose back when the shake ends (`cam_set_eye`/`cam_set_interest` with slot -1). With slot -1
 the game's helper `cam_get_cobj(-1)` picks "the camera in use": the HSD current camera while a camera is pushed, else the model camera while one plays, else `g_cur_cam_slot`. The game starts an effect inside the scene's
 update (`scene_update`, inside main.c's `if (cam_select(0))`), where `g_cur_cam_slot` is 0, the 3D camera. The gallery (`port_fx_gallery.c`) started modules from the top of `port_run_game`'s frame, where the last frame's 2D
@@ -556,14 +556,14 @@ redirects it (`port_fx_model_tex`) to hand out a texture handle like `asset_get_
 ## The aim of the effects (2026-10-14): `fx_sqrtf` returned infinity (user report: Blue-Eyes White Dragon's beam)
 
 **Report.** Blue-Eyes White Dragon's beam attack was split in two: the main beam in the middle aimed at the target, but the effect around the beam went off in a straight line. Blue-Eyes White Dragon is monsters 0, 172 and 173
-(text 183 + id: "Blue-Eyes White Dragon (Azrael)", "(Ibris)", "(Djibril)"; base 3000/2500); their basic attack is the funnel modules **b000, b172 and b173** (one source, `src/effect/lib/funnel/`, the three differ in nothing but the name:
+(text 183 + id: "Blue-Eyes White Dragon (Azrael)", "(Ibris)", "(Djibril)"; base 3000/2500); their basic attack is the funnel modules **b000, b172 and b173** (one source, `decomp/src/effect/lib/funnel/`, the three differ in nothing but the name:
 `fx_fn_update` and `fx_fn_update2`).
 
-**What the funnel is.** `fx_fn_update` builds the effect's aim from the two attachment points (`pitch rx = atan2(sqrt(dx*dx + dz*dz), dy)`, `heading ry = atan2(dx, dz)`, `docs/game-engine.md` 3.7 "Aim") and keeps the matrix of the effect, which is
+**What the funnel is.** `fx_fn_update` builds the effect's aim from the two attachment points (`pitch rx = atan2(sqrt(dx*dx + dz*dz), dy)`, `heading ry = atan2(dx, dz)`, `decomp/docs/game-engine.md` 3.7 "Aim") and keeps the matrix of the effect, which is
 used by the mesh band (`fx_fnband_draw`) and the two ring fans (`fx_rings2_draw`); the guide line (`fx_funnel_line` / `fx_fnline_draw`: the purple beam), the helices and the lattice are world-space points. So the beam went to the target
 while the mesh around it, drawn through the aim matrix, did not.
 
-**Cause.** `fx_sqrtf` (`include/effect/lib/fxlib.h`, the refined `sqrtf` of the original) calls the CodeWarrior intrinsic `__frsqrte`, which the effect library never declared (`src/game/math.c` declares it for itself). The effect build
+**Cause.** `fx_sqrtf` (`decomp/include/effect/lib/fxlib.h`, the refined `sqrtf` of the original) calls the CodeWarrior intrinsic `__frsqrte`, which the effect library never declared (`decomp/src/game/math.c` declares it for itself). The effect build
 ignores implicit declarations (`decomp_env`, `/clang:-Wno-implicit-function-declaration`), so clang assumed `int __frsqrte()`: the argument went in a register the callee does not read as a double argument and the result was taken from eax. `fx_sqrtf` returned
 infinity (`-inf` in a later build: it is whatever the register holds), `len` was infinite, and `atan2(len, dy)` gave exactly +-pi/2: **the pitch of every aim was +-90 degrees, whatever the height difference of the two monsters** (the heading is
 independent of the root and was right). The splines that normalise by a length (`fx_spline3`) got `inf / inf = NaN`. The error is there at 30 fps and at 144 with frame generation, in 4:3 and in wide: it is the effect's own numbers (checked: `PORT_FX_FORCE_B=0`
@@ -574,8 +574,8 @@ does take the pitch. With a debug hook that raised the target by 60 units the sy
 In the demo's own geometry (joint 0 of each monster, near the ground: the pitch is 0.6 to 6.5 degrees off level over ten target pairs of arena 1) the difference is small (sheets 02 to 04); it grows with the height difference of the two joints, which a big or flying monster has.
 
 **Fix** (commit `03970188` and the next). (1) `fxlib.h`: `extern f64 __frsqrte(f64 x);` (the GameCube objects are byte-identical: all 486 `.o` files of `ninja`, the 233 modules included, compared with a build without the line; `233 files OK`, `main.dol: OK`,
-objdiff report unchanged). (2) The module wrappers compile with `-Werror=implicit-function-declaration` (`port/CMakeLists.txt`, a source-file option that comes after `decomp_env`'s `-Wno-...`), so a body that calls a function without a prototype fails to build instead of
-returning garbage: a scan of all 126 modules with that warning found `__frsqrte` (in `fxlib.h`) and nothing else; `src/game` and `src/sysdolphin` have no implicit declaration either (`compile_survey.py --warn implicit-function-declaration`).
+objdiff report unchanged). (2) The module wrappers compile with `-Werror=implicit-function-declaration` (`CMakeLists.txt`, a source-file option that comes after `decomp_env`'s `-Wno-...`), so a body that calls a function without a prototype fails to build instead of
+returning garbage: a scan of all 126 modules with that warning found `__frsqrte` (in `fxlib.h`) and nothing else; `decomp/src/game` and `decomp/src/sysdolphin` have no implicit declaration either (`compile_survey.py --warn implicit-function-declaration`).
 `effect_layout_asserts.c` is excluded (it includes `fxlib.h` without the game declarations and never emits the inline bodies). (3) Self test (`port_selftest_effects.c`, `test_library_sqrt_and_aim`, 2 checks) on a generated probe unit
 (`effect_probe_gen.c`, `gen_effect_modules.py`: `port_fx_probe_sqrtf`, `port_fx_probe_aim`, compiled with the effect flags): `fx_sqrtf` of 25, 2, 1e6, 0 and -4, and `fx_beam_aim` for six lines (level, pitched down, pitched up, steep, straight up, diagonal) against
 `atan2` in double. **It fails on the build without the fix** (`fx_sqrtf(25) = -inf`, `rx = -16384` for every line) and passes with it. Self test: 1,298 PASS (1,296 before).
@@ -602,7 +602,7 @@ Review sheets: `%LOCALAPPDATA%/Temp/ps/fbkbeam_review/` (game content, not commi
 ## Effect skins and what a module asks of the models (2026-10-16, mods stage 3b)
 
 Mods can now choose a monster's basic-attack module (`basic_effect`) and give its attack effects a skin (textures of the battle effect
-set replaced, colours tinted): `port/docs/mods.md`, "Mods, stage 3b". The pieces on this side:
+set replaced, colours tinted): `docs/mods.md`, "Mods, stage 3b". The pieces on this side:
 
 * `effect_start` asks `port_fx_skin_effect_start` which battle monster the effect is for (the acting monster whose basic-attack or
   special-attack module is the one starting) and makes the slot's skin current around the start call and every tick

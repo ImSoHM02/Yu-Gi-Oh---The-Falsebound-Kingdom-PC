@@ -1,6 +1,6 @@
 # Raw big-endian game files: conversion at load (mission scripts, terrain, world map)
 
-State (2026-10-08): the three file kinds the plain loader (request category 4 of `src/game/dvd_file.c`) hands to the
+State (2026-10-08): the three file kinds the plain loader (request category 4 of `decomp/src/game/dvd_file.c`) hands to the
 game as raw big-endian images are converted to host layout once, in place, right after the read and before the request's
 callback. Story mode now runs from NEW GAME through the first mission's dialogues (about 40 messages, with the game's own
 text, portraits and backgrounds), the Team Make Up menu and the world map's menu into the first mission's map scene, and
@@ -10,9 +10,9 @@ payload bytes stay as they are, there are no byte-swap accessors in game code, a
 
 ## Inventory: every file the game reads from the disc
 
-The disc has 179 files (`orig/GYFEA4/files`). The game reads them through four paths: the asynchronous loader
+The disc has 179 files (`decomp/orig/GYFEA4/files`). The game reads them through four paths: the asynchronous loader
 (`dvd_request_queue` / `dvd_request_queue_simple`, `dvd_file.c`; request categories 0 to 5, `dvd_file.h`), the sound driver's own
-`DVDFastOpen`/`DVDReadAsyncPrio` calls (`src/sound/sd_loader.cpp`), the effect module loader (category 1) and the
+`DVDFastOpen`/`DVDReadAsyncPrio` calls (`decomp/src/sound/sd_loader.cpp`), the effect module loader (category 1) and the
 movie reader (category 5). `PORT_TRACE_DVD=1` prints every request of a run.
 
 | Files | Count | Read by | What the game does with the bytes | Class | Status |
@@ -55,7 +55,7 @@ conversion needs (0x4130, 0xA120, 1236 bytes: the mod loader refuses other sizes
 
 ## Mission scripts
 
-Layout (`include/game/map_types.h`, `MissionScript`): `ScriptHeader` (17 bytes), eight `ScriptNode` (0x11 bytes), three
+Layout (`decomp/include/game/map_types.h`, `MissionScript`): `ScriptHeader` (17 bytes), eight `ScriptNode` (0x11 bytes), three
 reward bytes, `win_msg[3]` and `lose_msg[3]` (u16 message ids, 0xFFFF = none), sixteen `ScriptPlacement` (8 bytes, s16 `x`,
 `z` at +4 and +6), two u16 entry points at 0x128 and 0x12A (the hub reads them as `*(u16*)&pad128[0]` and `[2]`, the map
 scene as `start_cmd`; 0xFFF0 and 0 mean "no entry" in the last script of each story), then 0x400 commands of 16 bytes
@@ -76,7 +76,7 @@ hub's reads are a subset of the map scene's for the opcodes they share (12, 13, 
 (location icons) exist only in the hub. Opcodes 15, 16, 17, 30, 31 read
 no argument and have no row; opcode 0 is the empty command that fills the unused part of every script. `tools/check_script_layout.py` re-derives the
 table from the two functions (with the macro forms above and the raw `arg` forms) and fails on any difference, so a decomp
-change of an interpreter cannot silently outdate it (`python port/tools/check_script_layout.py`; it also fails on a
+change of an interpreter cannot silently outdate it (`python tools/check_script_layout.py`; it also fails on a
 deliberately broken copy of the table, which was tried).
 
 Two shapes the table has to know:
@@ -130,7 +130,7 @@ the reader.
 
 ## THP movies (2026-10-09)
 
-The movie player (`src/game/thp.c`) reads a THP 1.0 file in pieces through the loader's request category 5 (the stream category,
+The movie player (`decomp/src/game/thp.c`) reads a THP 1.0 file in pieces through the loader's request category 5 (the stream category,
 `DVD_ID_CATEGORY_STREAM`), and every piece except the compressed components is a run of big-endian u32 words that the player copies into
 its own state or uses as a number. The hook calls `port_thp_convert_read` (`thp_convert.c`) right after the read, before the callback, for a
 category 5 request, with the request's own `path`, `offset` and `size` (not the 32-byte rounded length of the disc read). The file's place
@@ -164,7 +164,7 @@ movie (`thp_host.c`, `playability.md`).
 
 ## Run commands, screens and soaks
 
-Build as in `boot-bringup.md` (`pcbuild.py configure`, `build yugioh_fk`). `python port/tools/story_input.py` prints the
+Build as in `boot-bringup.md` (`pcbuild.py configure`, `build yugioh_fk`). `python tools/story_input.py` prints the
 `--input-script` that plays story mode into the map scene: a timetable (START, A, A, A at the title; A every 30 frames through
 the dialogues; B at the Team Make Up menu; START at the world map's menu; A every 40 frames to the map scene's first window; see
 its docstring for the frames). `PORT_TURBO=1` (new, `sdk_vi.c`, `boot-bringup.md`) skips the 30 Hz pacing of the virtual retrace.
@@ -174,7 +174,7 @@ frames instead of five minutes. Screenshots go to a directory outside the repo.
 
     yugioh_fk.exe --disc <iso> --selftest                       # includes the file checks: 0 failures
     PORT_TURBO=1 PORT_TRACE_DVD=1 yugioh_fk.exe --disc <iso> --frames 8300 --log-every 100 ^
-        --input-script <output of port/tools/story_input.py> ^
+        --input-script <output of tools/story_input.py> ^
         --shot-dir <dir> --shot 860,1100,1350,4050,6400,6750,7000,7200,8000,8300
 
 `PORT_TRACE_DVD=1` shows `[file] "y01.lsc": mission script, 397 multi-byte value(s) converted to host order` and the two map
@@ -230,7 +230,7 @@ Next blockers (none needs the scripts again):
 2. **Sending a team out and the first engagement: solved (2026-10-08, `team-departure-notes.md`).** The team never left because the
    scripted input never closed the base menu (the game's own `map_unit_leave_base` refuses to send a unit out while the base menu is in
    phase 0xA or 0xB; the order itself is accepted), and once it did, the battle stalled because the battle command menu table of
-   `battle.c` was a zero placeholder (fixed on the decomp side). `python port/tools/story_input.py --battle 30000` now plays the first
+   `battle.c` was a zero placeholder (fixed on the decomp side). `python tools/story_input.py --battle 30000` now plays the first
    team to the enemy castle, through the wolf event, the engagement (mode 9, scene 3 pushed over the map scene), a whole battle, the
    results, and back into the map scene (the three map files reload through the hook): the push, the pop and the re-entry are exercised.
 3. **THP movies: done (2026-10-09)**, see "THP movies" above. The first mission's opcode 12 is not a THP movie (an event script).
@@ -239,7 +239,7 @@ Next blockers (none needs the scripts again):
 
 ## Decomp-side findings (none edited; for decomp workers)
 
-1. `include/game/map_types.h`, `MissionScript`: `u8 pad128[2]` is read as a u16 by the hub (`hub.c:511-512`:
+1. `decomp/include/game/map_types.h`, `MissionScript`: `u8 pad128[2]` is read as a u16 by the hub (`hub.c:511-512`:
    `*(u16*)&script->pad128[0]` and `*(u16*)&script->pad128[2]`; the second index is past the array and is `start_cmd`). Both are command
    offsets (entry A and B); the last script of each story has 0xFFF0 and 0. A `u16 entry_a` member in front of `start_cmd` would say so.
    `pad12C[4]` holds `00 00 00 5A` in every script and nothing reads it.

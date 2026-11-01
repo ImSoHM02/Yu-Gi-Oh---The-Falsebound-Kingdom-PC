@@ -1,8 +1,8 @@
 # The prim buffer on 64-bit: 32-bit handles
 
-Decision (user, 2026-10-07): keep the prim buffer of `src/game/gxstate.c` byte-identical to the console and make
+Decision (user, 2026-10-07): keep the prim buffer of `decomp/src/game/gxstate.c` byte-identical to the console and make
 every pointer slot in it a 32-bit handle, under `#ifdef TARGET_PC`. This note is the design; the code carries the
-tag `/* PC: 32-bit handle, see port/docs/prim-handles.md */` at every guarded site (`grep -n "32-bit handle"`).
+tag `/* PC: 32-bit handle, see docs/prim-handles.md */` at every guarded site (`grep -n "32-bit handle"`).
 
 ## Why
 
@@ -26,7 +26,7 @@ those numbers moves. Keeping the records at their console size keeps every const
 Everything else in the records is already pointer-free (`GfxPrim` stays 0x10 bytes: bit-field word, link, `u64`
 `vtx_prog`; `GfxBucket` 8; `GfxPrimTex` 8; `GfxRectLayer` 0x18; `GfxQuadPrim` 0x40; `GfxRectPrim` 0x30). Typed structs
 that embed these (`FeatherPrim`, `BarPrim`, `GfxQuad4Prim`, `HudQuad*Prim`, `DrawQuadLayered`...) keep their console
-size because the embedded types do. `port/src/port_layout_check.c` re-enables the size asserts for exactly these
+size because the embedded types do. `src/port_layout_check.c` re-enables the size asserts for exactly these
 records at compile time (the prelude switches the decomp's own asserts off on 64-bit).
 
 Why offsets for links: every prim that is ever linked lies in the 0xC0000-byte buffer or is a bucket of the table
@@ -43,10 +43,10 @@ rewind (pause and disc error screens). 256 entries; overflow panics. The EFB cop
 
 ## Guarded sites
 
-`include/game/gxstate.h`: `GfxLink`, `GfxTexRef`, `GFX_LINK_*`; `GfxPrim.next`; `GfxPrimTex.tex`;
+`decomp/include/game/gxstate.h`: `GfxLink`, `GfxTexRef`, `GFX_LINK_*`; `GfxPrim.next`; `GfxPrimTex.tex`;
 `GfxRectLayer.tex`; `GfxBucket.next`; prototypes of the helpers.
 
-`src/game/gxstate.c`:
+`decomp/src/game/gxstate.c`:
 
 | Function | Change |
 |---|---|
@@ -69,7 +69,7 @@ below.
 
 ## Int-conversion audit (2026-10-08)
 
-Until now `port/CMakeLists.txt` built seven units with `-Wno-int-conversion` (clang's default error for a pointer
+Until now `CMakeLists.txt` built seven units with `-Wno-int-conversion` (clang's default error for a pointer
 stored into an integer), which would also have hidden a real pointer truncation. The flag is gone. To list what it hid,
 the seven units were compiled with the diagnostic on (`-Wno-everything -Wint-conversion`, `-fsyntax-only`, the build's
 other flags) before the edits: 29 sites, all of them in a prim link or texture slot.
@@ -88,7 +88,7 @@ So there was exactly one pointer store, the one already known, and 28 NULL store
 
 ```c
 #ifdef TARGET_PC
-    q.hdr.next = GFX_LINK_NULL; /* PC: 32-bit handle, see port/docs/prim-handles.md */
+    q.hdr.next = GFX_LINK_NULL; /* PC: 32-bit handle, see docs/prim-handles.md */
 #else
     q.hdr.next = NULL;
 #endif
@@ -96,11 +96,11 @@ So there was exactly one pointer store, the one already known, and 28 NULL store
 
 (the `#else` line is the old line, byte for byte; every edit is a pure insertion, the diff has no deleted lines, and
 stripping the `TARGET_PC` branches gives the previous text). With that no unit needs `-Wno-int-conversion`: clang's
-default error is active for all of `src/game`, so a new prim builder that stores a pointer or `NULL` into a handle slot
+default error is active for all of `decomp/src/game`, so a new prim builder that stores a pointer or `NULL` into a handle slot
 fails to compile on the PC until it gets the same guard (the decomp build is unaffected). The REL effect sources under
-`src/effect/` (`z310.c`, `b119.c`) have the same `q.hdr.next = NULL` stores; they are not part of the PC build yet and
+`decomp/src/effect/` (`z310.c`, `b119.c`) have the same `q.hdr.next = NULL` stores; they are not part of the PC build yet and
 need the guard when module code is pulled in. Other typed texture fields that look similar (`HudTrail.tex`,
-`HudSparks.tex`, `HudBillboards.tex` in `include/game/hud_fx.h`) are ordinary game structs with host pointers, not slots
+`HudSparks.tex`, `HudBillboards.tex` in `decomp/include/game/hud_fx.h`) are ordinary game structs with host pointers, not slots
 of the prim byte stream; the prim gets `gfx_tex_ref()` of them in `prim_set_tex_keep_mode` / `prim_set_tex`.
 
 Also noted: `DrawQuad`, `DrawRect` and `DrawQuadLayered` split `vtx_prog` into two `u32` halves (`vtx_prog_hi`, `vtx_prog_lo`) in
@@ -110,10 +110,10 @@ little-endian host.
 
 ## Checks
 
-* Decomp: `rm -f build/GYFEA4/ok; python configure.py && ninja -j4` prints `main.dol: OK`; per-function
-  `fuzzy_match_percent` identical to the snapshot before the change; `tools/equiv_check.py --no-detail` keeps exactly
+* Decomp: `rm -f build/GYFEA4/ok; python decomp/configure.py && ninja -j4` prints `main.dol: OK`; per-function
+  `fuzzy_match_percent` identical to the snapshot before the change; `decomp/tools/equiv_check.py --no-detail` keeps exactly
   the five known WARNs.
-* Port, compile time: `port/src/port_layout_check.c` (sizes and offsets of the records above).
+* Port, compile time: `src/port_layout_check.c` (sizes and offsets of the records above).
 * Port, run time: `yugioh_fk.exe --selftest` (21 further checks: handle round trips, texture refs, the texture block
   filled by the game's own `prim_set_tex_keep_mode` / `prim_set_tex`, three rectangles and a command queued through
   `gfx_submit` / `gfx_queue_color_update` and a table walk in the order of `gfx_replay_ot`, buffer advance of 0x30 and
@@ -122,7 +122,7 @@ little-endian host.
 
 ## `--debug-prims`
 
-A bring-up diagnostic in `port/src/port_debug_prims.c`. In the HUD pass, after the scene's 2D drawing and before the
+A bring-up diagnostic in `src/port_debug_prims.c`. In the HUD pass, after the scene's 2D drawing and before the
 fade overlay, it draws four untextured rectangles through the game's own functions: a red and a half transparent
 green one drawn at once with `gfx_draw_prim` (blend mode 0), and a yellow one (priority 10) and a blue one (priority 5)
 queued with `gfx_submit`, plus a type-9 command, then the pass walks the ordering table. Expected picture: the red

@@ -102,7 +102,7 @@ message"; setting `graphics.shader_message`).
 
 Found by the story runs' battle player (playability.md, "Story runs, part 2"): the command menu never enabled Z (special attack) for
 any monster, at any level, also for monsters whose special unlocks at their level (Joey's army after Seto's story: 67 monster entries
-have one). `BattleMonster` (`include/game/battle_types.h`) has four flag bytes that `battle.c` reads both through bit-fields
+have one). `BattleMonster` (`decomp/include/game/battle_types.h`) has four flag bytes that `battle.c` reads both through bit-fields
 (`sb.active = 1` when the special is unlocked) and as numbers (`status_b & 1` in `battle_special_ready`). MWCC puts the first bit-field of a
 byte in its top bit, clang in its bottom bit, so on PC `active` was bit 7 while the test read bit 0. Effects on PC until the fix:
 
@@ -116,8 +116,8 @@ byte in its top bit, clang in its bottom bit, so on PC `active` was bit 7 while 
 
 Fix: the bit-fields of the four bytes are declared in reverse under `TARGET_PC` (the console's members and order unchanged:
 `233 files OK`, `main.dol: OK`), so every bit is where the console has it. Check: `port_selftest_battle_bits.c` (19 checks: each
-bit-field alone against the console's bit, and the init's values read the way the code reads them). A scan of every union in `src/`
-and `include/` that has a plain member next to a struct of bit-fields found no other such pair in use
+bit-field alone against the console's bit, and the init's values read the way the code reads them). A scan of every union in `decomp/src/`
+and `decomp/include/` that has a plain member next to a struct of bit-fields found no other such pair in use
 (`build/cw/worker_tools/story2/bitscan.py`).
 
 ## 2026-10-21: crash at exit when started without `--disc` - FIXED (2026-10-21)
@@ -264,7 +264,7 @@ anchor change that is left.
 - in Team Make Up, with three monsters in a team, only with some models (three Blue-Eyes White Dragons): wing sets jumped between dragons for single frames;
 - on the title menu, when the user waits there.
 
-**Cause (confirmed by the user's own flight recording, `flight/20261011_124808`).** Frame generation (`port/docs/frame-rate.md`) paired this tick's matrix writes with
+**Cause (confirmed by the user's own flight recording, `flight/20261011_124808`).** Frame generation (`docs/frame-rate.md`) paired this tick's matrix writes with
 the previous tick's by stream identity. Models drawn from the same data give identical streams, so they were told apart only by the order they were drawn in. The game
 draws the three dragons in an order that changes (two of them swap places in the draw order about once a second), and the in-between frames then blended one dragon's matrices with
 another's: 5 of the recording's 92 ticks had a pairing swap (2819, 2842, 2843, 2846, 2879) and 156 matrix writes were refused as jumps.
@@ -316,7 +316,7 @@ Other arenas at those sizes were probably affected the same way where scenery li
 
 **Not issues in the same shot.**
 - The two logos (top left and bottom right) are drawn by the console's battle demo too.
-- The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art (see the HD texture packs idea in `port/docs/tool-ideas.md`).
+- The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art (see the HD texture packs idea in `docs/tool-ideas.md`).
 
 ## 2026-10-14: effect modules that save and restore the camera put it below the ground on PC - NOT A GAME BUG: the gallery's mistake, FIXED in the tool
 

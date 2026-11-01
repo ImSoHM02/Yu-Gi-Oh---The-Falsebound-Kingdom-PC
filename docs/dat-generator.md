@@ -11,7 +11,7 @@ generates them from the decomp headers.
 
 From a plain shell, with the Aurora checkout (the same one the build uses):
 
-    python port/tools/gen_dat_types.py --aurora <aurora checkout> --out-dir <dir> --listing <dir>/listing.txt
+    python tools/gen_dat_types.py --aurora <aurora checkout> --out-dir <dir> --listing <dir>/listing.txt
 
 It writes `dat_types_gen.c` and `dat_types_gen.h` (plus the readable listing, which is the quickest way
 to review what a header change did). The MSVC environment is captured with `vcenv.py` unless the shell
@@ -20,12 +20,12 @@ the host layout is `x86_64-pc-linux-gnu` and the GameCube layout `i686-pc-linux-
 
 The CMake build does this itself: `port_dat` depends on a custom command that regenerates the files
 into `<build dir>/dat_gen/` when `tools/gen_dat_types.py`, `tools/dat_types.toml` or any header under
-`include/` or `src/` changes. Nothing generated is checked in: the tables are a function of the
+`decomp/include/` or `decomp/src/` changes. Nothing generated is checked in: the tables are a function of the
 annotations, a checked-in copy could only go stale or be edited by hand, and a failed generation stops
 the build with a message naming the field at fault. (To review a generated file in a diff instead, point
 `--out-dir` at a source directory; nothing else changes.)
 
-    python port/tools/test_gen_dat_types.py      # 14 tests, a few seconds
+    python tools/test_gen_dat_types.py      # 14 tests, a few seconds
 
 `tools/dat_types.toml` is the whole input: the headers to include and the root types (`SceneData`, which has all
 four roots of a model archive since 2026-10-08, and `TplPalette`). Every type reachable from a root through pointers
@@ -35,7 +35,7 @@ versions (`dat_GXGetTexBufferSize` in `src/dat_helpers.c`).
 ## How it works
 
 1. **Declarations and annotations** come from clang's text AST dump of a translation unit that includes
-   the headers, compiled for `x86_64-pc-windows-msvc` with `-DDAT_ANNOTATIONS` (then `include/dat_macros.h`
+   the headers, compiled for `x86_64-pc-windows-msvc` with `-DDAT_ANNOTATIONS` (then `decomp/include/dat_macros.h`
    turns the `DAT_*` macros into `btf_decl_tag` attributes, and the dump prints their text). The dump
    is parsed in Python; the type strings clang prints (`f32 (*)[5]`, `struct (unnamed struct at ...)`)
    by a small parser (`parse_type`). The JSON dump was tried first and does not carry attribute
@@ -58,7 +58,7 @@ versions (`dat_GXGetTexBufferSize` in `src/dat_helpers.c`).
 The headers carry the annotations of the Melee project's `dat_macros.h`. The generator reads these
 (`DAT_COUNT`, `DAT_TERMINATED`, `DAT_EXTENT`, `DAT_IF`, `DAT_BLOB`, `DAT_TYPE`); `DAT_BIND`, `DAT_SCRIPT`
 and `DAT_ROOTS` are not supported (an error if one appears on a described field). Four macros were
-added for the port (documented in `include/dat_macros.h`; they expand to nothing in the console build):
+added for the port (documented in `decomp/include/dat_macros.h`; they expand to nothing in the console build):
 
 | Macro | Meaning |
 |---|---|
@@ -122,7 +122,7 @@ observable: shared arrays are aliased by whichever pointer reaches them first).
 
 ## Checks (`archive_test`, from the main checkout's disc files)
 
-    archive_test --files <orig/GYFEA4/files> --all --scan-models --no-stock --check-extents --tpl
+    archive_test --files <decomp/orig/GYFEA4/files> --all --scan-models --no-stock --check-extents --tpl
 
 * **Equivalence with the hand-written descriptors** the spike used: both converted all 601 model
   archives; a scratch comparison (not kept: it needed both tables) hashed the converted structs of
@@ -158,7 +158,7 @@ The spike left 26.5 % (MONSTER) and 18.5 % (stage containers) of the relocations
   nothing reads the others. The descriptor-generator task described them in a port-only type (`PortSceneData`):
   relocations explained go from 73.54 % to 73.73 % (MONSTER) and from 81.54 % to 83.05 % (containers) with no new
   contradiction; the 93 animation lists stay `untyped`. On 2026-10-08 (user permission for annotations in the
-  headers) the game's own `SceneData` in `include/game/model.h` got the two members and the types behind them
+  headers) the game's own `SceneData` in `decomp/include/game/model.h` got the two members and the types behind them
   (`SceneLightSet`, `SceneFogSet`) and `port_scene.h` was deleted.
 * The rest is data nothing points at: in MONSTER record 0, 8-byte chains `{next, NULL}` (some looping back
   to their head) and 12-byte joint-shaped nodes with NULL third pointers, the shape of empty `RObjAnimJoint`,

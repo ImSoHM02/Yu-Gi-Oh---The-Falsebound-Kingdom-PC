@@ -5,7 +5,7 @@ settings window with tabs, drawn with Dear ImGui over the running game. **F1 sho
 gamepad's Back (Select) button for one second does the same. The game keeps running behind it. Every option is a setting of the
 central store (`port_settings.h`, `display.md` "Settings"), applied live by the module that owns it and saved in `yugioh_fk.ini`.
 
-Code: `port/src/port_menu.cpp` (frame integration, theme, widgets, Graphics / Audio / Enhancements / Help),
+Code: `src/port_menu.cpp` (frame integration, theme, widgets, Graphics / Audio / Enhancements / Help),
 `port_menu_controls.cpp` (Controls, the rebinding capture and the fast-forward key and button), `port_menu_cheats.cpp` (Cheats and the `cheat=` script ops), `port_menu_mods.cpp` (Mods), `port_menu_dev.cpp` (Developer, overlay, screenshot),
 `port_menu_internal.hpp` (shared pieces and the "how to add an option" notes), `port_menu.h` (the C API the rest of the port
 calls); `port_debug.c/.h` (the trace switches), `port_card.c/.h` (the memory card folder), `port_input.c` (bindings),
@@ -47,7 +47,7 @@ the frame generation layer presents the tick several times, and each presented f
 * the menu is drawn at the window's resolution on top of the finished picture, never through the game's GX state, the widescreen
   projection hook or the HUD deferral (`display.md`); the picture does not change when it opens. Checked: the title's STORY /
   CHALLENGE screen (HUD anchored) at 16:9 wide and at 4:3 is pixel-identical when the menu was never opened and when it was opened and
-  closed again; with the menu open every pixel outside the bar and the window is identical too (`port/tools/menu_checks.py hud`);
+  closed again; with the menu open every pixel outside the bar and the window is identical too (`tools/menu_checks.py hud`);
 * nothing in the menu allocates game memory or runs game code; with the menu closed and no overlay `port_menu_frame_draw`
   returns at once (it still pumps the script, the gamepad shortcut and the settings autosave);
 * the font is Segoe UI from the system when it exists (else ImGui's default), built at the size for the window at start; the size
@@ -217,9 +217,9 @@ from the person using the machine, so widgets are driven with the keyboard navig
   text field keeping Space and Enter from the game, the toggle key (repeat ignored, rebound), the gamepad shortcut's timer, the
   script parser, the diagnostic switches, and a virtual gamepad for the gamepad paths (`input.md`).
 * Screenshots of every tab over the title, the first map's HUD and the battle demo (`PORT_SEED=1`), at 4:3 (1280x960) and 16:9
-  wide (1600x900), one contact sheet per tab (`port/tools/menu_checks.py shots`; the sheets of the 2026-10-09 run are in
+  wide (1600x900), one contact sheet per tab (`tools/menu_checks.py shots`; the sheets of the 2026-10-09 run are in
   `%LOCALAPPDATA%/Temp/ps/fbkn_shots/matrix/sheet_<tab>.png`: game content, not in the repository).
-* `port/tools/menu_checks.py audio` and `hud` repeat the volume and the pixel-identity checks below against a build without the
+* `tools/menu_checks.py audio` and `hud` repeat the volume and the pixel-identity checks below against a build without the
   menu (`--baseline-exe`).
 * The graphics options (`graphics.*`) were run live (`--settings-script`, 1x then back to window then VSync on, in one run) and from
   the command line: 1x, 3x, 4x and the area filter change the picture, 2x at a 1280x960 window is identical to the native

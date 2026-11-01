@@ -6,10 +6,10 @@ position, a turn and a scale per axis, as many as the limits below allow. The ga
 model that fills one of the place's 20 scenery placements, so it loads, draws, fogs and animates like any scenery piece. Without a
 mod that has props nothing changes (the scene archive is still read whole and cut by the disc's offset tables).
 
-Plan and owner rulings: [scene-editor-plan.md](scene-editor-plan.md). Code: `port/src/port_props_build.c` (the combined archive),
-`port/src/port_props.c` (entries, plan, layout, install, the map's time of day, the scene buffer, the dump), `add_props_records` in
-`port/src/port_mods.c` (the place's archive served from records), the generator rules for `model.c` in `port/tools/gen_pc_sources.py`,
-`port_model_scene_is_props` in `port/src/model_host.c`, `port/src/port_selftest_props.c`. **No decomp edit.**
+Plan and owner rulings: [scene-editor-plan.md](scene-editor-plan.md). Code: `src/port_props_build.c` (the combined archive),
+`src/port_props.c` (entries, plan, layout, install, the map's time of day, the scene buffer, the dump), `add_props_records` in
+`src/port_mods.c` (the place's archive served from records), the generator rules for `model.c` in `tools/gen_pc_sources.py`,
+`port_model_scene_is_props` in `src/model_host.c`, `src/port_selftest_props.c`. **No decomp edit.**
 
 ## The combined model (what had to be proved)
 
@@ -243,7 +243,7 @@ placements when props lay the archive out again.
   placements (`port_props_reset` puts the retail tables back first). The retail places' disc tables are kept
   (`port_props_disc_offsets`), and `port_stages_parse_ref` reads references through them.
 * `port_props_tick` (after `scene_update`, on the map only) hides and shows the stage's groups by the clock.
-* Two generator rules on `model.c` (`port/tools/gen_pc_sources.py`): the scene buffer, and `model_attach_anim` stepping between a props
+* Two generator rules on `model.c` (`tools/gen_pc_sources.py`): the scene buffer, and `model_attach_anim` stepping between a props
   archive's model sets with `next`.
 
 ## Tests

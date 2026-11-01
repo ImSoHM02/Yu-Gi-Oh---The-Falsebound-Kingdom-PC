@@ -3,14 +3,14 @@
 State: **a data mod can add missions to a story after its last retail one** on PC (tier 1 below, working and tested). New map shapes
 (tier 2) are a separate lane, [new-maps.md](new-maps.md). Whole new stories (tier 3) are listed here only: no code yet.
 
-Code: `port/src/port_missions.c/.h` (the counts, the ending, the script names and titles, the save clamp), the `[mission.*]` entries in
-`port/src/port_data_tables.c`, the scan, plan and install in `port/src/port_mods_data.c`, the scripts served as files in
-`port/src/port_mods.c` (`add_mission_script`), the generated `hub.c` and `map.c` (`port/tools/gen_pc_sources.py`, `HUB_RULES` and two
-`MAP_RULES`), the text index in `port/src/text_host.c`, `port/src/port_selftest_newmission.c`; since NMPOLISH also the keys, icons, save
+Code: `src/port_missions.c/.h` (the counts, the ending, the script names and titles, the save clamp), the `[mission.*]` entries in
+`src/port_data_tables.c`, the scan, plan and install in `src/port_mods_data.c`, the scripts served as files in
+`src/port_mods.c` (`add_mission_script`), the generated `hub.c` and `map.c` (`tools/gen_pc_sources.py`, `HUB_RULES` and two
+`MAP_RULES`), the text index in `src/text_host.c`, `src/port_selftest_newmission.c`; since NMPOLISH also the keys, icons, save
 record and Apply check in `port_missions.c`, the text blocks and script rewrite in `port_mods_data.c` (`place_text_block`,
 `port_dataset_rewrite_script`) and `port_mods.c` (`renumber_script_text`), the save hooks in `port_monsters.c`, the hub icon rule of
-`gen_pc_sources.py`, `port/src/port_selftest_nmpolish.c`. Tools: `port/tools/make_mission_mod.py`
-(a demo mission from a blank skeleton), `port/tools/newmission_flows.py`, `port/tools/story_run.py --mods-dir/--script`.
+`gen_pc_sources.py`, `src/port_selftest_nmpolish.c`. Tools: `tools/make_mission_mod.py`
+(a demo mission from a blank skeleton), `tools/newmission_flows.py`, `tools/story_run.py --mods-dir/--script`.
 **Decomp edits: none.**
 
 ## Quick start (for modders)
@@ -119,9 +119,9 @@ mods do not fit 0x4000..0x7FFF, the local lines of the mod that does not fit are
 A new mission's key is its `key`, or `<mod folder>/<script path>` (lower case, `/`), from the mod whose `script` the mission uses (a key
 of another mod for the same mission is not used). The PC save stores the 64-bit hash of the key of every new mission of the save's story
 (below, "Saves"). The retail missions have no key: they are always the same.
-* **Writing the script.** `python port/tools/make_mission_mod.py --out <mods>` writes a complete example (the demo below) from a blank
+* **Writing the script.** `python tools/make_mission_mod.py --out <mods>` writes a complete example (the demo below) from a blank
   skeleton, with comments on every command it uses; `--skeleton` the bare skeleton (bases, placements, win and loss, no dialogue).
-  The format is handbook 3.3 ([docs/game-engine.md](../../docs/game-engine.md)). The toolkit's `fk_script build` assembles a script from
+  The format is handbook 3.3 ([decomp/docs/game-engine.md](../decomp/docs/game-engine.md)). The toolkit's `fk_script build` assembles a script from
   text too, and `fk_script check --new-mission` (or `--text <text.toml>`) accepts the mod's own ids 0x4000..0x7FFF; the toolkit's Scripts
   tab has **New mission…** and writes the mod folder (below, "Toolkit"). A walkthrough for modders: [modding-guide.md](modding-guide.md).
 
@@ -164,7 +164,7 @@ Checked beliefs of the brief: the hub treats mission index 22 / 21 / 10 (one pas
 `y23`/`s22`/`j11` and the ending events 8010/0, 8010/10, 8010/20 (event ids `0x04C63AA0`, `0x04C63AAA`, `0x04C63AB4`) — confirmed; but the
 hub does **not** compare with `mission_counts`: it has its own constants. The hub picture has at most 20 icons — confirmed (the table and
 the draw loop are 20; the mask is a u32, so opcode 37 with an icon of 20 or more sets a bit nothing draws). Counts `u8[3]` at
-`0x8015AFFC`, pointer table `0x8018C380`, start units `UnitSetup[3][10]` at `0x8015B000` — confirmed (`config/GYFEA4/symbols.txt`).
+`0x8015AFFC`, pointer table `0x8018C380`, start units `UnitSetup[3][10]` at `0x8015B000` — confirmed (`decomp/config/GYFEA4/symbols.txt`).
 
 **Console verdict, tier 1:** possible, not tried. It needs a code patch (the two `cmpwi` triples of the hub), the counts, moved
 `MissionDef` arrays and their three pointers, a new disc file for the moved ending (the FST grows), and text through reused unused
@@ -232,7 +232,7 @@ with renumbered text, and an events mod together with renumbered text.
 ## Tier 2: new map shapes
 
 Owned by the NEWMAP lane: [new-maps.md](new-maps.md) (stages, terrain, scenery, the mission table's `stage` range). Done 2026-10-30: a new
-mission may name a new stage (`stage = 27`), and the toolkit's Stages tab paints one (`port/toolkit/STAGES.md`).
+mission may name a new stage (`stage = 27`), and the toolkit's Stages tab paints one (`toolkit/STAGES.md`).
 
 ## Tier 3: whole new stories (list only, nothing built)
 

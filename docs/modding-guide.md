@@ -599,7 +599,7 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
 
 ## Full references
 
-For every member, rule and message, in the game's documentation folder (`port/docs/`):
+For every member, rule and message, in the game's documentation folder (`docs/`):
 
 * `mods.md`: files and records (stage 1), tables, text, cut-scenes and the record checks (stage 2), new monsters (stage 3), effect
   skins (stage 3b), and the arena values the game refuses.

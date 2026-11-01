@@ -6,12 +6,12 @@ of a retail arena it starts from, any arena member changed, and a "behaves like"
 arena number. A mod that defines such an arena may name it in its terrain cells, its mission scripts' engagements and the challenge
 mode's duels. Without such a mod nothing changes: no file, no table entry, the retail game's arena 19 still hangs a battle.
 
-Code: `port/src/port_arenas.c` (the arena entries: the donor copy, the offset tables, `like`, reset), the `[new_arena.<id>]` entries in
+Code: `src/port_arenas.c` (the arena entries: the donor copy, the offset tables, `like`, reset), the `[new_arena.<id>]` entries in
 `port_data_tables.c` (`resolve_new_arena`), the plan of a set of mods and each mod's own view of the arena table in `port_mods_data.c`
 (`port_dataset_plan_arenas`, `arena_view_of`), the scenery records and the stand-in file in `port_mods.c` (`add_arena_records`; the
 `requires` line: `scan_all`, `order_by_requires` and the resolve's left-out entries), the judgement in `port_arena_check.c`
 (`port_arena_usable`, `PortArenaView`, `port_arena_view_borrow`, `port_arena_borrow_take`, the hints), the archive layouts in `port_mods_layouts.c`, the hooks in
-`port/tools/gen_pc_sources.py` (battle.c, map.c, card_data.c, model.c), `port_selftest_newarena.c`. **No decomp edit**: model.c is now
+`tools/gen_pc_sources.py` (battle.c, map.c, card_data.c, model.c), `port_selftest_newarena.c`. **No decomp edit**: model.c is now
 compiled from the generator's copy (`model_host.c` includes it).
 
 ## What an arena is made of (from the code)

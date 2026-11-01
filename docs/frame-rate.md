@@ -5,7 +5,7 @@ State (experimental, off by default): the game's logic, drawing and timing run e
 that tick's draw commands replayed with the camera and model matrices **interpolated** between the previous tick and this one. Rates:
 30 (the original, the default, the live path unchanged), 60, 90, 120, 144, 165, 240, `display` (the refresh of the monitor the window is on, paced by VSync)
 and `unlimited`; a fixed rate above the refresh of the monitor the window is on is capped to it (120 on a 59.94 Hz monitor presents at 59.94).
-One decomp file changed, for a bug that frame generation made visible (`src/sysdolphin/baselib/pobj.c`, `#ifdef TARGET_PC`: shape-animated meshes were read in the wrong byte order,
+One decomp file changed, for a bug that frame generation made visible (`decomp/src/sysdolphin/baselib/pobj.c`, `#ifdef TARGET_PC`: shape-animated meshes were read in the wrong byte order,
 which looked like a flickering floor in the battle demo; `model-archives.md`, "Shape animations"); no Aurora patch.
 
 ## Use
@@ -56,7 +56,7 @@ framegen_present_first: present now                  pumps the events and draws 
 The retrace still happens at the instant the sleep would have ended, the audio is still produced at the start of each wait, and the
 game's code runs in the same order and the same number of times, so the logic is untouched by construction (checked below).
 
-1. **Capture** (`port_GXDrawDone`, `port_fifo_tap.cpp`). `port/include/dolphin/gx.h` redirects the game's `GXDrawDone` (HSD's
+1. **Capture** (`port_GXDrawDone`, `port_fifo_tap.cpp`). `include/dolphin/gx.h` redirects the game's `GXDrawDone` (HSD's
    `HSD_VIGXSetDrawDone`, the last GX call of every game frame). In a held tick it flushes GX (`GXSetDrawDone`: the DRAWDONE command) and
    copies the FIFO buffer into the tick's capture, then empties the FIFO without processing it (`aurora::gx::fifo::get_buffer_*`,
    `clear_buffer`: three non-inline functions of Aurora's library, declared by hand), and calls the registered draw-done callback itself
@@ -216,7 +216,7 @@ all settled) 0.24 ms.
 | Live recordings of the title (tick 900) and two stretches of the battle demo (ticks 2750 and 3050) at 144, new and old pairing | no swaps in either; in the demo's stretches every block of identical models is matched by draw order (40,848 blocks, none by motion, none ambiguous: the draw order did not change); flicker-measure flags 2 / 43 / 12 (new) against 0 / 45 / 9 (old): the game's own effects and fades, not the pairing |
 | `--selftest` | all pass (801 checks, 779 on main plus the 22 new ones: the assignment against brute force, two to five models in every order, a mesh with no information, close and meeting models, nothing changed, a teleport, a model that appears or goes away, two sets of models, 80 models, 300 random scenes, and three models standing still while the camera dollies 14 units, matched again once the camera's motion is known: the two checks of that case fail with `PORT_FRAMEGEN_CAM=0`) |
 | `playability_flows.py win` at 144 Hz (unpaced, muted, MSAA off, scratch memory card) | passes: mission 1 won (10 battles), mission 2's map with 6 bases, 0 checks failed |
-| `python port/tools/test_flight_view.py` | the swap is reported on a version 1 recording (by draw order) and not on a version 2 recording (by motion); ambiguous blocks are reported and not judged |
+| `python tools/test_flight_view.py` | the swap is reported on a version 1 recording (by draw order) and not on a version 2 recording (by motion); ambiguous blocks are reported and not judged |
 
 ## Shadows (2026-10-11)
 
@@ -251,7 +251,7 @@ snapping again at the next tick (**jitter**: 30 Hz steps of the shadow against t
 (`fbkshd_review/k4_2890.png`, `flight_tick2890.png` of the development machine).
 
 **Fix** (`port_framegen.c`, `port_shadow_gx.c`; no decomp source changed). The shadow matrices are interpolated with the pass that renders their map:
-1. **Marked where the game makes them.** The stream cannot tell a shadow matrix from a UV matrix, so `port/CMakeLists.txt` compiles `tobj.c` with `HSD_CObjGetInvViewingMtxPtrDirect` redirected to `port_shadow_inv_view` (the one place that function is used in `tobj.c` is the shadow case); it only sets a flag, and the
+1. **Marked where the game makes them.** The stream cannot tell a shadow matrix from a UV matrix, so `CMakeLists.txt` compiles `tobj.c` with `HSD_CObjGetInvViewingMtxPtrDirect` redirected to `port_shadow_inv_view` (the one place that function is used in `tobj.c` is the shadow case); it only sets a flag, and the
    `GXLoadTexMtxImm` wrapper (`port_gx3d.h`) calls `port_texmtx_loaded` after every load, which gives the flagged matrix's values to `port_framegen_note_shadow_mtx`. A held tick keeps the values it was told (at most 64 distinct ones); the stream walker takes the XF writes of 12 words in 0x500..0x5FF
    that carry exactly such a value as `ShadowRec`s (kept apart from the position, normal and projection records, so the pairing of identical models, the camera estimate and the flight recorder are untouched).
 2. **Paired** like the other matrices (slot, the draw that follows, occurrence), then one partner per distinct value: every write that carries the same value takes the partner of the first one that found one, so that all receivers of one shadow move together (a mesh drawn in one tick only has no partner of its own).
@@ -406,7 +406,7 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `yugioh_fk.exe --framegen-offline <in pairs.bin> <out pairs.bin> [--no-inst] [--ticks]` | no window, no disc: re-pairs a flight recording's ticks with the code the game runs and writes the result as pairs.bin version 2 (put it next to the recording's presents.csv to look at it with `flight_view.py`); per-tick lines with `--ticks`, the time per tick at the end |
 | `PORT_FRAMEGEN_CAM=0\|1`, `_CAM_ROT`, `_CAM_TRANS` | the camera's motion on and off (the old per-matrix judgement), and the cut limits (30 degrees, 0.6 of the scene's distance) |
 | `PORT_FRAMEGEN_TRACE=3` | also the clusters of `(R, c)` the camera estimate finds in the sample (what stands still, what moves with the camera, what is far) |
-| the flight recorder (`flight-recorder.md`) | **a recorder for exactly what was presented**: the last N seconds of every presented frame (interpolated ones included) with the pairing of every tick (which write was paired with which, interpolated, stepped or refused, the draw order, the matrices of both ticks) and the timing of each present; F10 saves it, `port/tools/flight_view.py` measures flicker and reports pairing swaps of identical models. Developer tab, off by default |
+| the flight recorder (`flight-recorder.md`) | **a recorder for exactly what was presented**: the last N seconds of every presented frame (interpolated ones included) with the pairing of every tick (which write was paired with which, interpolated, stepped or refused, the draw order, the matrices of both ticks) and the timing of each present; F10 saves it, `tools/flight_view.py` measures flicker and reports pairing swaps of identical models. Developer tab, off by default |
 | `PORT_DISPLAY_HZ=<hz>` | overrides the display's refresh for the cap and for `display` (tests: lifts the cap on a slower monitor) |
 | `PORT_TRACE_DISPLAY=1` | prints the refresh of the display the window is on when it changes |
 | `PORT_TRACE_GX3D=<first>-<last>`, `PORT_DL_RANGE=<first>-<last>` (with `PORT_DL_FRAME`) | the GX state trace of those game frames, with texture, array and display-list hashes; and a bisect that draws only those display lists of each frame (`lighting.md`, `model-archives.md`) |
@@ -418,10 +418,10 @@ launcher), `story_shots.py` (story script plus in-between screenshots, `--live` 
 
 ## Files
 
-`port/src/port_framegen.c/.h` (everything above), `port_framegen_inst.c/.h` (blocks, groups, the matching of identical models), `port_framegen_offline.c` (`--framegen-offline`), `port_fifo_tap.cpp` (the three Aurora functions), `port_shadow_gx.c` (marks the shadow texture matrices; `tobj.c` is compiled with `HSD_CObjGetInvViewingMtxPtrDirect=port_shadow_inv_view`), `port_selftest_framegen.c`,
-`port_loop.c` (the tick calls, `port_loop_pump_events`, the summary), `sdk_vi.c` (the wait), `port/include/dolphin/gx.h` (`GXDrawDone` redirect),
+`src/port_framegen.c/.h` (everything above), `port_framegen_inst.c/.h` (blocks, groups, the matching of identical models), `port_framegen_offline.c` (`--framegen-offline`), `port_fifo_tap.cpp` (the three Aurora functions), `port_shadow_gx.c` (marks the shadow texture matrices; `tobj.c` is compiled with `HSD_CObjGetInvViewingMtxPtrDirect=port_shadow_inv_view`), `port_selftest_framegen.c`,
+`port_loop.c` (the tick calls, `port_loop_pump_events`, the summary), `sdk_vi.c` (the wait), `include/dolphin/gx.h` (`GXDrawDone` redirect),
 `port_display.c` (the display's refresh, VSync for `display` and for fullscreen), `port_menu.cpp` (the Enhancements tab), `port_screenshot.c` (`PORT_SHOT_DELAY_MS`),
-`gx3d_trace.c`, `compat.c`, `port_display_gx.c` and `port_gx3d.h` (trace additions), the flight recorder's hooks (`flight_publish_tick` and the call in `do_present`; `MatRec` gained `cand` and `why`, which only record what `pair_ticks` decided), `port_flight*.cpp`, `src/sysdolphin/baselib/pobj.c` (the shape-animation byte order, `#ifdef TARGET_PC`).
+`gx3d_trace.c`, `compat.c`, `port_display_gx.c` and `port_gx3d.h` (trace additions), the flight recorder's hooks (`flight_publish_tick` and the call in `do_present`; `MatRec` gained `cand` and `why`, which only record what `pair_ticks` decided), `port_flight*.cpp`, `decomp/src/sysdolphin/baselib/pobj.c` (the shape-animation byte order, `#ifdef TARGET_PC`).
 
 ## State and open points (2026-10-09)
 
@@ -440,7 +440,7 @@ matrices are interpolated with the shadow pass now ("Shadows" above). To check o
 
 1. **Closed 2026-10-10: the layout-sensitive difference in the game's lights** (map scene under an event dialog, story ticks about 7094 to 7900 and 9100: black ground in one build, too dark in another).
    Cause: the camera stack saved each light slot into `CamLightSave`, a console-sized byte blob, and read it back as a 64-bit `GameLight`, so the restore took each slot's `type` from the low byte of a pointer
-   into the light table (a link-layout constant) and dropped the sun or the ambient light. Fixed in `include/game/camera.h` under `TARGET_PC`; details, evidence and checks: `lighting.md`, cause 4.
+   into the light table (a link-layout constant) and dropped the sun or the ambient light. Fixed in `decomp/include/game/camera.h` under `TARGET_PC`; details, evidence and checks: `lighting.md`, cause 4.
    The 30 Hz path differs from the build before the fix only at those ticks (the fix), and the two former layouts now draw them identically.
    Still open from the same trace: `HSD_TExpSetReg` (`texp.c`) assembles TEV constants in an **uninitialised local array** (`GXColor reg[8]`), so some `GXSetTevColor` / `GXSetTevKColor` calls carry stack garbage in channels the TEV does not use (original code; harmless as far as seen).
 2. **The display-clocked regime (VSync with a rate at or above the refresh, fullscreen always) is not validated on an idle machine.** The numbers on the second monitor (1.7 presents per tick instead of 2, spacing deviation 10 to 11 ms) were taken while another game used 50 to 70 percent of the GPU;

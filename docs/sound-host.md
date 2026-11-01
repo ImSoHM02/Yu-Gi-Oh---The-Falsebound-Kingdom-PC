@@ -1,6 +1,6 @@
 # Host audio, driver side: the sound driver runs on the main thread
 
-State (2026-10-08): the Konami sound driver (`src/sound`, decompiled, unchanged) runs its own state machines on the
+State (2026-10-08): the Konami sound driver (`decomp/src/sound`, decompiled, unchanged) runs its own state machines on the
 main thread. The game's sound interface (`sound_if.c`, matched, unchanged) becomes ready by itself, the title's jingle wait
 ends by itself and sound effects play for the time their samples last. This document is the part of an audio backend that
 the driver's logic needs: the AX voice emulation, the completion queue, the byte order of the driver's files. The mixer
@@ -24,7 +24,7 @@ timing model described here is still what runs when nothing listens (muted and u
 Everything runs on the main thread. Aurora completes its own `DVDReadAsyncPrio` on a worker thread, and before this
 task the driver's header-read callbacks ran there (they only set flags, which is why `loaded` already worked); a
 bank load, which moves state between callbacks and the frame callback, could not have. The driver units are compiled
-with `DVDReadAsyncPrio` renamed to `port_snd_DVDReadAsyncPrio` (`port/CMakeLists.txt`, `target_compile_definitions`
+with `DVDReadAsyncPrio` renamed to `port_snd_DVDReadAsyncPrio` (`CMakeLists.txt`, `target_compile_definitions`
 on `decomp_sound`), which reads with `DVDReadPrio` (blocking on the worker, as the game's own loader in
 `dvd_host.c` does) and queues the callback. `OSDisableInterrupts` and friends stay plain flags (`sdk_os.c`): the
 driver's critical sections are mutually exclusive with the AX frame by construction, because both only run on the
@@ -81,14 +81,14 @@ AX frames; the selftest has a 28,000-sample voice end after 175 frames (0.875 s)
 
 ### The state header on x64 (generated, no decomp edit)
 
-The driver's state object (`SndState`, `include/sound/driver_state.h`) is laid out for 32-bit pointers, and the matched
+The driver's state object (`SndState`, `decomp/include/sound/driver_state.h`) is laid out for 32-bit pointers, and the matched
 code addresses it two ways: by member (`g_sd->voice[i]`) and by raw stride (`SND_ROW`, `SND_TAIL`, and
 `(char*)g_sd + i * 0x40` in `sd_voice_alloc`). On x64, `AXVPB* vpb` made `SndVoice` 0x48 bytes instead of 0x40, so the two
 ways found different records (voice `i` of one is not voice `i` of the other). `tools/gen_pc_sources.py` (the same
 mechanism that patches `math.c` and `debug.c`; each rule fails the build when its anchor is missing) writes a host copy
 of the header into the build directory that
 
-* replaces `AXVPB* vpb` with `SndVpbRef` (`port/include/port_snd_vpb.h`), a 32-bit handle (index + 1 into the voice
+* replaces `AXVPB* vpb` with `SndVpbRef` (`include/port_snd_vpb.h`), a 32-bit handle (index + 1 into the voice
   pool; null handles dereference to a zeroed stand-in, as a read near address 0 was harmless on the console), so
   `SndVoice` is 0x40 bytes again and the voice table keeps offset `0x30640` and stride `0x40`;
 * takes the padding of the row views from `offsetof(SndState, member)`. The members behind the four `DVDFileInfo`, the
@@ -121,8 +121,8 @@ wrong).
 is only set when its header is parsed, after the first ("start") event. On the PowerPC that is a division by zero that
 does not trap and that the parse overwrites; on x64 it traps. `AXInit` (which `sd_init` calls after clearing the
 state) seeds `stream[i].f30 = 1` through `port_snd_on_ax_init()`. Since 2026-10-15 the decomp also writes the driver's divisions whose divisor
-can be zero as `GAME_DIV`/`GAME_MOD`/`GAME_DIVU`/`GAME_MODU` (`include/game/gdiv.h`, which give the console's result under `TARGET_PC`; sites in
-`docs/game-engine.md` 7.1, "Division sites"), so this seed is no longer the only protection; the random range `sd_rand_range(lo, lo - 1)` is the
+can be zero as `GAME_DIV`/`GAME_MOD`/`GAME_DIVU`/`GAME_MODU` (`decomp/include/game/gdiv.h`, which give the console's result under `TARGET_PC`; sites in
+`decomp/docs/game-engine.md` 7.1, "Division sites"), so this seed is no longer the only protection; the random range `sd_rand_range(lo, lo - 1)` is the
 other driver site that can see a zero divisor (`port_selftest_snd.cpp`, `test_random_range`).
 
 ## Verification

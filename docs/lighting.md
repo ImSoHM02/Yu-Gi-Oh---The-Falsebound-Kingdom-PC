@@ -22,9 +22,9 @@ selected-monster pulse of the card menu (below).
 
 `GXSetChanCtrl` is fine (the SDK writes separate registers for the colour and alpha halves, as Aurora does).
 
-Fix, port side, no Aurora change: `port/src/gx_chan.c` keeps a shadow of the four registers and always hands Aurora the
+Fix, port side, no Aurora change: `src/gx_chan.c` keeps a shadow of the four registers and always hands Aurora the
 complete merged colour on `GX_COLOR0A0` / `GX_COLOR1A1`, for which both of Aurora's code paths agree. The shim
-`port/include/dolphin/gx.h` redirects `GXSetChanMatColor` and `GXSetChanAmbColor` to `port_GXSetChanMatColor` /
+`include/dolphin/gx.h` redirects `GXSetChanMatColor` and `GXSetChanAmbColor` to `port_GXSetChanMatColor` /
 `port_GXSetChanAmbColor` for every decomp source. The same change belongs upstream: in Aurora's two functions (the `id`
 is already `GX_COLOR0/1` or `GX_ALPHA0/1` there, `GX_COLOR0A0/1A1` recurse into both) the packed value written to
 `__gx->matColor[n]` / `ambColor[n]` should be merged with the register's previous value, for example
@@ -40,7 +40,7 @@ followed by `GXSetChanMatColor chan 2 00 00 00 00` in front of every draw.
 ### 2. The arena and stage tables are `u32` words that the game reads as bytes (missing arena and map ground, garbage lights)
 
 `ArenaDef[20]` (`.rodata 0x8015B230`, 0x990 bytes each) and the stage table (`0x80167170`, 0x7A0 bytes per record) had no
-recovered layout (the heading below describes the state before the fix), so `src/game/card_tables.c` defines them as `const u32 name[]` holding the console's big-endian words
+recovered layout (the heading below describes the state before the fix), so `decomp/src/game/card_tables.c` defines them as `const u32 name[]` holding the console's big-endian words
 as numbers. The game reads them through overlay structs (`ModelPlacement`, `ArenaEnv`/`ArenaLight` in battle.c,
 `StageRec` in map.c, `ArenaDef` in model.h): u8, u16, s16, u32 and f32 members at their byte offsets. On a
 little-endian host the bytes of every word are reversed, so:
@@ -52,9 +52,9 @@ little-endian host the bytes of every word are reversed, so:
 * the camera paths and masks of the arena (`cam_pos_*`, `cursor_mask*`, `cam_max`) were wrong.
 
 Fix (decomp side, replaces the first port-side workaround of `static_tables.c` and `card_data_host.c`, now deleted): the
-tables are typed C data. `include/game/scene_def.h` has the layouts (`ModelPlacement` with `u32 joint_mask[3]`,
+tables are typed C data. `decomp/include/game/scene_def.h` has the layouts (`ModelPlacement` with `u32 joint_mask[3]`,
 `SceneLight` 0x38, `SceneEnv` 0x1D0, `StageDef` 0x7A0, `ArenaDef` 0x990, `BlankStageDef` 0x750 and `StageTable`), and
-`src/game/card_tables.c` defines `ArenaDef arena_defs[20]` and `StageTable stage_table` with initialisers generated
+`decomp/src/game/card_tables.c` defines `ArenaDef arena_defs[20]` and `StageTable stage_table` with initialisers generated
 from the original bytes, so the host's own compiler lays the fields out in its byte order and `main.dol` is
 byte-identical (`data_check.py` clean). `battle.c`, `map.c`, `unit_8009C110.c` and `model.c` read them through
 the same types (the private `ArenaEnv`/`StageRec_b0b4` overlays are gone); `arena_def_get` and `stage_def_get` return
@@ -68,14 +68,14 @@ placement, nothing reads them, and `stage_def_get`'s bound of 30 is loose (ids 2
 that are not record starts). The block is part of the table's single object (the linker drops an unreferenced separate
 object, which an experiment showed), so the table is one `StageTable`.
 
-`port/src/port_selftest_tables.c` (`--selftest`) checks the 20 arenas and 27 stages for plausibility (model ids, light
+`src/port_selftest_tables.c` (`--selftest`) checks the 20 arenas and 27 stages for plausibility (model ids, light
 types, finite positions, fog ranges, camera paths), the console's flag bytes (arena 0, placement 0: `2B C0` at offsets 0xE
 and 0xF), a light and a model id from the literals, and that the stage table is one object of 0xE3D0 bytes ending in three
 empty records. `PORT_TRACE_TABLES=1 yugioh_fk.exe --disc <iso> --selftest` prints every placement and light (arena 0, for
 instance: an ambient light, a directional light at (1000, 2000, -500) and a point light, three stories with their fog colours
 and ranges).
 
-A grep of every initialised scalar array in `src/game` (not a proof) for the same pattern, a table that a reader casts to a
+A grep of every initialised scalar array in `decomp/src/game` (not a proof) for the same pattern, a table that a reader casts to a
 struct: the model offset tables of model.c (`u32[21]`), `gxstate.c`, `asset_path.c`, `thp.c` and the event tables are read at the
 type they are declared with; `card_tables.c`'s other tables are typed structs (`MonsterDef`, `SkillDef`...) whose initialisers give
 the right host layout. These two were the only u32 blobs read through overlays that the grep found; the placeholder data sweep of
@@ -83,7 +83,7 @@ the decomp side should look for more.
 
 ### 3. `tev.c` compares and copies `GXColor` through `u32` masks (stale red in the channel cache)
 
-`CompareRGB` and `CopyRGB` in `src/sysdolphin/baselib/tev.c` view a `GXColor` as a `u32` (0xRRGGBBAA on the console) and
+`CompareRGB` and `CopyRGB` in `decomp/src/sysdolphin/baselib/tev.c` view a `GXColor` as a `u32` (0xRRGGBBAA on the console) and
 mask `0xFFFFFF00`. On a little-endian host the same mask selects g, b and a: a change of the red component alone was
 not seen by the channel cache (`HSD_SetupChannel`) and `CopyRGB` kept the old red. Not the cause of the black surfaces,
 but it would have shown up as wrong tints for materials that differ only in red. Fixed in the decomp source under
@@ -105,7 +105,7 @@ code and data layout; an unused function flipped it.
 Cause: the event script player draws its models between a camera push and pop (`evt_draw_3d` in `event.c`, every frame
 while an event runs): `cam_push` (camera.c) saves the eight light slots, the event replaces the light set (slot 3 and up),
 and `cam_pop` restores each slot with `light_restore(i, &save->lights[i])`, which reads the record as a `GameLight*`. The
-record type `CamLightSave` (`include/game/camera.h`) was `u8 data[0x5C]; u8 type; u8 pad[3]`, the console's 0x60 bytes. On
+record type `CamLightSave` (`decomp/include/game/camera.h`) was `u8 data[0x5C]; u8 type; u8 pad[3]`, the console's 0x60 bytes. On
 64-bit `GameLight` holds pointers (`HSD_LightDesc`, two `HSD_WObjDesc`) and is 0xA0 bytes with `type` at 0x88, so the save
 copied only the first 0x60 bytes and the restore read every field past them, `type` among them, from the next record: slot
 i's `type` was byte 0x28 of slot i+1's copy, the low byte of `desc.u`. So
@@ -126,7 +126,7 @@ the address of a static array, fixed per link.
 Fix (decomp side, guarded, GameCube text unchanged): under `#ifdef TARGET_PC` `CamLightSave` has `GameLight`'s members up to
 `type` (`HSD_LightDesc desc; HSD_WObjDesc position, interest;` the parameter union, `u8 type`), so the save copies the same
 fields as on the console (everything before `shadow`) and the restore reads them at the right offsets. camera.c is unchanged.
-`port/src/port_selftest_lights.c` (`--selftest`) checks the offsets against `GameLight` at compile time and runs the event's
+`src/port_selftest_lights.c` (`--selftest`) checks the offsets against `GameLight` at compile time and runs the event's
 push, light swap and pop on the map's light set (ambient, sun, point): before the fix 2 of its 4 checks fail (ambient and
 point light), after it all pass.
 
@@ -136,7 +136,7 @@ outside the repository). The 30 Hz story run (21 ticks from 150 to 11800, `--bat
 the ticks with an event dialog over the map (7100 to 7900, 9100). Not compared with Dolphin (the scene needs input); the fix
 follows the console's semantics (all three map lights survive the pop, which is what the console's 0x60 byte copy does).
 No other game struct copies a pointer-bearing struct into a byte blob (grep of `*(Type*) ptr` copies and `u8 x[0x..]`
-members in `include/game`).
+members in `decomp/include/game`).
 
 ### 5. A sub-viewport with fractional edges leaves the shadow map's edge unrendered (battle scenery solid black at some sizes) (2026-10-11)
 
@@ -185,7 +185,7 @@ the marshal to the screen edge that the console does not draw ("Mission 1 agains
 differed at their edges by a few pixels, and the streaks were there too (from the monsters at the back to the top right).
 
 **Cause.** The battle's shadow map is 512x512 (`light_shadow_create_default`): HSD's pass sets the viewport and scissor
-`0 0 512 512`, then the inner scissor `2 2 508 508`, and copies `0 0 512 512` (`GX_CTF_R4`, clear) (`docs/game-engine.md` 2.5).
+`0 0 512 512`, then the inner scissor `2 2 508 508`, and copies `0 0 512 512` (`GX_CTF_R4`, clear) (`decomp/docs/game-engine.md` 2.5).
 The console's EFB has up to 528 rows, so the pass fits. Aurora's EFB is the window's 640x480 frame (in the game's logical units):
 - the scissors and the copy rectangle are clamped to the frame (`map_logical_scissor`), so the bottom 32 rows of the map are
   never drawn;
@@ -260,10 +260,10 @@ every GX state call the decomp makes in those frames: channels (`GXSetChanCtrl`,
 alpha inputs and ops, constants, K selects), texture generation, fog, cull, z, alpha compare, blend, matrices,
 projection, viewport, vertex descriptors and formats, `GXSetArray` (with the first bytes of the array and the extent
 the loader recorded) and each `GXCallDisplayList`. How it hooks in (nothing in the decomp is edited): the shim
-`<dolphin/gx.h>` includes `port/include/port_gx3d.h` after Aurora's header; every traced function becomes a macro for a
+`<dolphin/gx.h>` includes `include/port_gx3d.h` after Aurora's header; every traced function becomes a macro for a
 static inline wrapper that logs and then calls the real function (`GXSetChanMatColor` and `GXSetChanAmbColor` go through
 the port's merge first). `PORT_GX3D_TRACE` is defined for the decomp targets only and for C (not the sound driver's C++).
-The cost when the variable is not set is a load and a branch per call. `port/src/gx3d_trace.c` prints; `port_loop.c`
+The cost when the variable is not set is a load and a branch per call. `src/gx3d_trace.c` prints; `port_loop.c`
 calls `port_gx3d_begin_frame` once per game frame.
 
 Added 2026-10-09 (the shape-animation bug, `model-archives.md`): the trace also prints texture matrices (`GXLoadTexMtxImm`), texture
@@ -349,25 +349,25 @@ in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
 1. **PC bug, fixed: the window palette was byte-swapped** (every window, dialogue box, button plate and the minimap frame opaque pink on
    the PC, translucent lavender on the console; crops `01`-`03`). `ui_frame_set_palette` and `ui_font_set_palette` store RGB5A3 entries into
    the TPL's palette data with halfword stores; on the PC that data stays in the disc's big-endian order (user decision 2026-10-07), so
-   `0x386C` (purple, alpha 3/7) landed as `0x6C38` (pink, alpha 6/7). Fix: `src/game/ui.c` under `TARGET_PC` stores and reads the
+   `0x386C` (purple, alpha 3/7) landed as `0x6C38` (pink, alpha 6/7). Fix: `decomp/src/game/ui.c` under `TARGET_PC` stores and reads the
    entries as big-endian halfwords (`PAL_ENTRY`, the console expansion is the plain store; a guarded decomp edit, reported). The four
    `get` functions are converted too, so `unit_8009C110.c`'s save-and-restore of the entries still round-trips. Pixel check: the CAMERA
    plate (300,440) went from (194,60,128) to (131,110,132) against the console's (129,108,132).
 2. **PC bug, fixed: the full-width HUD labels were missing** (TEAM and COMMENT on the base panel; crops `04`, `05`). The decomp's sources are
    UTF-8 and the console build passes them to the compiler as Shift-JIS (`sjiswrap`); the PC compiler kept the UTF-8 bytes, which the game's
-   Shift-JIS text code cannot draw. `port/tools/gen_pc_sources.py` now writes every non-ASCII character inside a string literal of a
+   Shift-JIS text code cannot draw. `tools/gen_pc_sources.py` now writes every non-ASCII character inside a string literal of a
    generated unit as its Shift-JIS bytes (`\x82\x73...`). `map.c` has all 20 such literals of the PC-built game code (TEAM, COMMENT, ITEM,
    ABILITY, BATTLEARTS, BATTLE-P, LIFE-P, ACTION-P, PROPERTY, ON SALE, CLOSED, the gold suffix `Ｇ`, `／`); `card_tables.c` has two more but
    is not built for the PC (R1).
 3. **Aurora bug, fixed by Aurora patch 0001 (2026-10-30, lane AURLINES): textured GX lines** (the panels' ruled double lines faint and dotted, the selection frame thin and hatched,
    the TEAM COMMAND highlight; crops `06`, `07`). The game draws them as 2-pixel GX lines whose texture crosses the line's width through
-   the line texture offset (`docs/game-engine.md` 2.4). Aurora's line expansion (`lib/gx/shader.cpp`) adds the offset to t instead of s,
+   the line texture offset (`decomp/docs/game-engine.md` 2.4). Aurora's line expansion (`lib/gx/shader.cpp`) adds the offset to t instead of s,
    and expands perpendicular to the line with the offset on the left of its direction, where GX (and Dolphin) expand along x or y only
    (wide lines up and down, tall lines left and right) and offset the lower or right side. Checked by an experiment in the review build's
    Aurora copy (`console34/aurora_lines_exp.py`: offset on s, axis-aligned, lower/right side): the ruled lines and the cursor frame became
    the console's pixel for pixel (frame 10000 rows 96-99 identical to a few units; mean difference 4.64 to 3.94), then the file was
    restored. **Fixed (AURLINES):** the pin now applies patches (`link-bringup.md` "Aurora pin"), and
-   `port/cmake/aurora-patches/0001-gx-lines.patch` expands lines the way Dolphin's `GenerateLineOffset` does: the slope is compared in
+   `cmake/aurora-patches/0001-gx-lines.patch` expands lines the way Dolphin's `GenerateLineOffset` does: the slope is compared in
    render pixels (`|dy| > |dx|`: left and right, otherwise, 45 degrees included, up and down), the odd vertex of each pair is the right
    or lower side and takes the line texture offset on s; points take their t offset on the lower row (Aurora had the upper one).
    Widths stay in EFB pixels times the smaller render/logical scale (a 2-pixel line is 8 pixels at 4x, as Dolphin draws it at a higher
@@ -449,7 +449,7 @@ comparison below is against Dolphin, not the TV picture.
 WebGPU sample at pixel centres (0.5): every primitive and every texture lookup sat 1/12 pixel right of and below the console's.
 Measured before the patch: the PC picture is +0.05 to +0.11 px right and down of Dolphin's by phase correlation (map HUD, battle).
 
-**Patch 0002** (`port/cmake/aurora-patches/0002-gx-pixel-center.patch`, after 0001's line and point expansion in `lib/gx/shader.cpp`):
+**Patch 0002** (`cmake/aurora-patches/0002-gx-pixel-center.patch`, after 0001's line and point expansion in `lib/gx/shader.cpp`):
 `out.pos.xy += (-1, +1) * (2/12) / render_viewport_size * w`, 1/12 of a render pixel up and left, Dolphin's scaling (its default,
 vertex rounding off). A variant at 1/12 of a game pixel (1/6 render pixel at 2x) was measured too: the same at 1x, no better at 2x
 and 4x, and at 6x and above it would move pixel-aligned edges by half a render pixel, so not kept.

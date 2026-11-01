@@ -1,8 +1,8 @@
 # The glitch bot (lane GLITCH2, 2026-10-30, dev tool)
 
 Phase 2 of the glitch hunt: replays, an invariant checker and frame-offset searches on the PC build, driven through `--autoplay`
-([input.md](input.md), "Autoplay"). Game facts found with it are in `docs/speedrun-notes.md` section 6 and the handbook; this page
-is the tool. Everything is in `port/tools/glitchbot/` (Python, no game data in the repository; the tables it needs are read from the
+([input.md](input.md), "Autoplay"). Game facts found with it are in `decomp/docs/speedrun-notes.md` section 6 and the handbook; this page
+is the tool. Everything is in `tools/glitchbot/` (Python, no game data in the repository; the tables it needs are read from the
 user's disc at run time).
 
 | File | What |
@@ -68,7 +68,7 @@ Its patches are Dolphin `[OnFrame]` writes in the scratch folder (nothing on the
   which equals the PC's frame number `f`. Buttons and the main stick only.
 
 `console` prints the frames with the same RNG state, the scene and title-state changes of both with their lag, and the draw events of
-both matched in order. Results are in `docs/speedrun-notes.md` 6.1: in step through the title, NEW GAME, the hub, the world map, START,
+both matched in order. Results are in `decomp/docs/speedrun-notes.md` 6.1: in step through the title, NEW GAME, the hub, the world map, START,
 the map entry and the map play when every press lands after both builds are ready (driver `slow`: movie skip at frame 600, margins);
 the console's movie starts about 60 frames later, the hub's event script and the battle start take longer, so a tape made with the
 PC's tight timing (`newgame`) is lost on the console at the Team Make Up menu.

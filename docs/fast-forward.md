@@ -4,7 +4,7 @@ Hold a key (or a gamepad button) and the game runs faster; let go and it is back
 is not changed: it still runs its own 30 Hz ticks, in the same order, with the same retrace count per tick. What changes is how many of
 them the host runs in a second, and how many of them are drawn.
 
-Code: `port/src/port_fastfwd.c/.h` (key and gamepad state, the group logic, the settings), `port_loop.c` (one decision per tick),
+Code: `src/port_fastfwd.c/.h` (key and gamepad state, the group logic, the settings), `port_loop.c` (one decision per tick),
 `port_framegen.c` (`port_framegen_set_ff`, `_tick_discard`, `_present_now`), `sdk_vi.c` (`port_vi_period_ns`), `audio_out.cpp`
 (`port_audio_set_fastforward`), the menu (`port_menu_controls.cpp` the key and button rows, `port_menu.cpp` the indicator),
 `port_selftest_fastfwd.c`. No Aurora patch and no decomp edit.
@@ -96,7 +96,7 @@ the last group cleared it), so the first held-back tick is shown as it is and in
 
 ## Verification
 
-All on the PC build of this task (`port/tools/cheat_flows.py`, unpaced autoplay runs unless it says paced; the numbers are from the 2026-10-13 runs).
+All on the PC build of this task (`tools/cheat_flows.py`, unpaced autoplay runs unless it says paced; the numbers are from the 2026-10-13 runs).
 
 * `--selftest` (`port_selftest_fastfwd.c`, 66 checks): the settings and their clamps, the group logic for speeds 2, 4 and 8 (which ticks are silent, which one is shown,
   a speed changed in the middle of a group, a release in the middle of a group, a press again, a blocked tick, a silent tick shown after all), key events (the

@@ -56,7 +56,7 @@ Problems found and fixed (each its own commit; Windows self test unchanged at 1,
   (test hook, `port_display.c`) sets `AuroraConfig.allowCpuAdapter`. Off by default: a machine with a real GPU never needs it.
 * **The effect modules ran as stubs.** The modules' work areas must be below 4 GB (`effect_host.c`); only Windows had an allocator for
   that. Linux now maps them with `mmap` at the same fixed addresses (`MAP_FIXED_NOREPLACE`).
-* **The cheats' battle hooks were missing.** `port/CMakeLists.txt` compiled the decomp's `battle.c` next to the generated copy; both
+* **The cheats' battle hooks were missing.** `CMakeLists.txt` compiled the decomp's `battle.c` next to the generated copy; both
   defined the same 176 symbols in one library and the linker took the first member it met: the generated one with MSVC, the decomp's
   with GNU ld. Only the generated copy is compiled now.
 * **No battle or event cue sound.** `snd_play_in_group` passes `0x9000 | index` to `sd_play_a`, which the C header declares with an
@@ -74,7 +74,7 @@ Problems left:
 
 ## Sound and Wayland (2026-10-31, lane LINUXAUDIO)
 
-**What changed** (`port/cmake/AuroraPin.cmake`, `port/cmake/sdl-system-libs.cmake`; `link-bringup.md` "Aurora pin" has the details):
+**What changed** (`cmake/AuroraPin.cmake`, `cmake/sdl-system-libs.cmake`; `link-bringup.md` "Aurora pin" has the details):
 pkg-config is turned back on only in SDL's own directory scope (a file CMake runs at SDL's `project()` call), so SDL finds the
 system's sound and window libraries, while Aurora's scope keeps it off and zlib-ng, libpng, FreeType, SQLite, zstd and the others
 still come from their downloads. Aurora's first `find_package(ZLIB)` is answered by a placeholder in CMake's redirect folder, so the
@@ -141,7 +141,7 @@ dropped) at 0.24 s of audio` appears at the start of every unmuted run: the firs
 | `--dump-data` (every table, the text bank and the event scripts decoded from the disc's `main.dol`, written as mod files) | 33 files, SHA-1 identical to Windows | reference |
 | `--verify-disc` (SHA-1 of the whole image through nod) | DIFFERS, `4668698...`, 60 s | DIFFERS, `4668698...`, 67 s (the owner's image, `disc.md`) |
 | `--selftest` | did not start then: Aurora found no surface (below; runs since 2026-10-31, above) | **1,760 PASS / 0 FAIL** (`<scratch>/review6`) |
-| Struct layouts: every header of `include/game`, `include/sysdolphin/baselib`, `include/sound` compiled alone with clang's record layout dump, SysV against MSVC bit-field rules (`-mms-bitfields`) | 450 records, the same under both rules (only glibc's `FILE` differs); the only `long` fields (8 bytes here, 4 on Windows) are the SDK's AXFX and AX aux structs, run-time only and unused by the port (silent reverb stand-in, the aux callback is never called) | (MSVC rules) |
+| Struct layouts: every header of `decomp/include/game`, `decomp/include/sysdolphin/baselib`, `decomp/include/sound` compiled alone with clang's record layout dump, SysV against MSVC bit-field rules (`-mms-bitfields`) | 450 records, the same under both rules (only glibc's `FILE` differs); the only `long` fields (8 bytes here, 4 on Windows) are the SDK's AXFX and AX aux structs, run-time only and unused by the port (silent reverb stand-in, the aux callback is never called) | (MSVC rules) |
 | Crash report on `abort()` | written to stderr and `PORT_CRASH_DIR` (Aurora's fatal "Error creating window") | (Windows reporter unchanged) |
 
 The headless start, in order: Aurora tries Vulkan, OpenGL ES and Null, each fails with "Failed to create surface", then
@@ -158,10 +158,14 @@ Python 3.11 or later (3.14 here) for the generators.
 
 ```
 export PATH=<llvm>/bin:<ninja dir>:$PATH
-git clone <repository> src            # on WSL: the Linux file system, not /mnt/c or /mnt/f (several times faster)
-python3 src/port/tools/pcbuild.py --build-dir ~/fbk-linux/build configure [-DSDL_UNIX_CONSOLE_BUILD=ON]
-python3 src/port/tools/pcbuild.py --build-dir ~/fbk-linux/build build all -j 4
+git clone --recurse-submodules <port repository> src   # on WSL: the Linux file system, not /mnt/c or /mnt/f (several times faster)
+python3 src/tools/pcbuild.py --build-dir ~/fbk-linux/build configure [-DSDL_UNIX_CONSOLE_BUILD=ON]
+python3 src/tools/pcbuild.py --build-dir ~/fbk-linux/build build all -j 4
 ```
+
+The decomp comes in as the `decomp/` submodule (`git submodule update --init` when the clone was made without
+`--recurse-submodules`). Until the repository split of 2026-11-02 the port was the `port/` folder of the decomp's repository and these
+commands ran `src/port/tools/pcbuild.py`.
 
 `pcbuild.py` on Linux uses `clang`/`clang++` from `PATH` (or `$CC`/`$CXX`) and no MSVC environment. Keep `-j` at 4 or less
 on an 8 GB machine. `-DSDL_UNIX_CONSOLE_BUILD=ON` is needed only when the X11 and Wayland headers are missing: SDL then has only its
@@ -175,10 +179,10 @@ Vulkan is loaded at run time (`libvulkan.so.1` and Mesa's drivers were installed
 
 What changed for Linux (all in `port/`):
 
-* `port/tools/gen_dat_types.py`: the GameCube layout comes from clang's `i686-pc-linux-gnu -malign-double` (8-byte doubles and long
+* `tools/gen_dat_types.py`: the GameCube layout comes from clang's `i686-pc-linux-gnu -malign-double` (8-byte doubles and long
   longs in structs, as the MSVC i686 layout and the PowerPC EABI have) and the host layout from `x86_64-pc-linux-gnu`; no Windows
   headers needed. A stand-in `gnu/stubs-32.h` covers glibc's 32-bit headers when the multilib package is missing. Output identical.
-* `port/CMakeLists.txt`: the game and port libraries in one rescanned link group (`$<LINK_GROUP:RESCAN,...>`; they call each other
+* `CMakeLists.txt`: the game and port libraries in one rescanned link group (`$<LINK_GROUP:RESCAN,...>`; they call each other
   both ways, and GNU ld reads each archive once, where the MSVC linker rescans), `-rdynamic` for the crash reporter's symbol names,
   `-Wno-c++11-narrowing` for the sound driver and unresolved symbols ignored for `archive_test` (`-no-pie`: in a PIE GNU ld leaves
   them as PLT entries the loader refuses), as the MSVC options already did.
@@ -215,7 +219,7 @@ no equivalent), and the self test of the reporter (`port_selftest_crash.c` check
 * The pinned downloads (R8): `AuroraPin.cmake` pins the Windows packages only. On Linux Aurora downloads Dawn's and nod's Linux
   packages without a hash and builds SDL3 from source, and configure warns that `sdl3_prebuilt` is not pinned. A Linux release would
   need those hashes too. The pinned Aurora itself is the same everywhere: CMake downloads and extracts it and applies the patches in
-  `port/cmake/aurora-patches/` with `git apply` (`link-bringup.md` "Aurora pin"), so git must be on the PATH, as it is for a clone
+  `cmake/aurora-patches/` with `git apply` (`link-bringup.md` "Aurora pin"), so git must be on the PATH, as it is for a clone
   (2026-10-30; ran on Linux 2026-10-31: a fresh configure applied patches 0001 to 0003).
 
 ## What was missing to run the game (installed 2026-10-31, "Running the game")

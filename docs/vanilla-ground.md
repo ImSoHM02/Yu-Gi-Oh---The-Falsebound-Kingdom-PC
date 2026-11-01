@@ -6,7 +6,7 @@ recipe below, checked against the disc). On the PC a mod's own scene archive can
 (23-28) can **start as a retail stage** by reference (`vanilla = <stage>`): its terrain, world file, minimap, scenery and base texts,
 with the mod's changes on top.
 
-Game facts (what the pieces are, the mesh, the material, the tile rule) are in the handbook, `docs/game-engine.md` 4.6, "How a stage's
+Game facts (what the pieces are, the mesh, the material, the tile rule) are in the handbook, `decomp/docs/game-engine.md` 4.6, "How a stage's
 ground is built". This file adds what a generator needs beyond them, the PC formats, the checks and the tests.
 
 Related: [new-maps.md](new-maps.md) (what a stage is made of, `[new_stage.<id>]`), [props.md](props.md) (disc assets placed by hand),
@@ -332,7 +332,7 @@ by reference) against the disc's own ground at the same frames: 90 to 97% of the
 ## Part 2: texture references
 
 A mod's own scene archive may say that a texture slot takes its pixels from an image of the disc. The game fills them in when it reads
-the archive, so no disc pixels are ever in a mod. Code: `port/src/port_texref.c` (`port_texref.h` has the format).
+the archive, so no disc pixels are ever in a mod. Code: `src/port_texref.c` (`port_texref.h` has the format).
 
 ### The format (in the archive)
 

@@ -120,7 +120,7 @@ inventory (state, positions, what a change triggers) follows this table.
 
 ## Stage 2: how it works
 
-`port/src/port_mouse_ui.c` (new), called once per tick from `port_mouse_game_begin_tick` before the game reads the pad:
+`src/port_mouse_ui.c` (new), called once per tick from `port_mouse_game_begin_tick` before the game reads the pad:
 
 1. **The prompts of the last drawn frame are taken** (`port_mouse_ui_begin_tick`): the dialog text blocks (`ui_text_block_draw`: the card menu's and the battle's
    button rows) and the battle's target markers (`battle_draw_hud`) report what they laid out through two hooks under `#ifdef TARGET_PC`
@@ -201,7 +201,7 @@ on a row only selects; in phase 0xB (the monsters of the unit) the list is froze
 
 ### The pause screen, the side buttons and the right click
 
-The pause screen (START on the map: `src/game/main.c`, `pause_overlay_draw`) reads nothing but START, so **a left click anywhere on it is START** (`port_mouse_ui_resolve`
+The pause screen (START on the map: `decomp/src/game/main.c`, `pause_overlay_draw`) reads nothing but START, so **a left click anywhere on it is START** (`port_mouse_ui_resolve`
 answers `click_bits = START` while `sys_paused_get()` says paused). To pause with the mouse alone, `mouse.x2` (SDL's second side button, "Mouse 5" in the Controls table) is
 START by default, and `mouse.x1` is X. They are buttons 4 and 5 of the device layer (`PortMouseButtonState btn[5]`), bindable in the Controls table as `Mouse4` and
 `Mouse5` (the PAD layer's, and then this layer steps aside, as for the other three); the script items `M4` and `M5` and the autoplay `MBTN 4|5` inject them. A scripted
@@ -328,13 +328,13 @@ the mapping above for that button. "Reset controls to defaults" resets the mouse
   down for the hold), `M4`, `M5` (the side buttons, stage 3), `MW=<n>` (wheel notches, positive zooms in): `"120:MX=500+MY=500+M1/2,200:MW=2"`.
 * `--autoplay` lines: `MOUSE <x> <y>` (the view space), `MOUSEPM <x> <y>` (thousandths of the window), `MBTN <1..5> <0|1>`, `WHEEL <notches>`; the state line
   gained `pscr` (the pointer on the screen), `cam` (yaw, pitch, distance), `us0`, `us1`, `ns` (units and bases on the screen) and `title`.
-  `port/tools/autoplay.py` has `mouse`, `mouse_pm`, `mbtn`, `click`, `wheel`. Stage 2 added to the state line: `cardmenu=` for scenes 1 and 2 (mode, previous mode, slot, formation, grid column,
+  `tools/autoplay.py` has `mouse`, `mouse_pm`, `mbtn`, `click`, `wheel`. Stage 2 added to the state line: `cardmenu=` for scenes 1 and 2 (mode, previous mode, slot, formation, grid column,
   row and first row, skill row, first skill, skill list row, challenge), `prompts=` (icon:x:y:width:alpha:anchor of every button prompt the last frame drew), `marks=` (side:monster:x:y:anchor
   of the battle's target markers), `mwin=` (the map's windows: command window, garrison list, unit info, the input guard), `minfo=`, `mpanel=` (the map's button plates; stage 3 added
   the row's effective alpha as a sixth field) and `hubopt=`. Stage 3 added: `stk=` (the main stick, the C stick and the triggers as the game reads them), `mlist=` (the unit list: row step, rows of the tab,
   units per side, the status window's rectangle and monster, the HUD anchors of the tabs, rows and window), `bcam=` (a battle's viewpoint column, row, two target groups and the depth there), `paused=1`
   while the pause screen is up, and `cardmenu=` gained the monster list's sort key and the detail window's page.
-* `port/tools/mouse_flows.py map | menus | order | capture | challenge | hub | menus2 | info | unitlist | battlecam | pause | mission1 | m2save [--aspect wide --window 1600x900]`: the flows below (`challenge`, `hub`, `menus2`, `info` are stage 2: a whole challenge game by mouse, the story's world map and CONFIG window, the base menu, the unit info; `unitlist`, `battlecam`, `pause`, `mission1` and `m2save` are stage 3); `[check] PASS/FAIL` lines. The game, the card folder and the settings come from `YUGIOH_EXE`, `YUGIOH_CARD_DIR`, `PORT_SETTINGS`; screenshots go to `MOUSE_SHOTS`. Pass `--windowed --settings <scratch ini>` after the flow's name (they go to the game; the flows do not add them). (`capture`: with the settings menu open, an
+* `tools/mouse_flows.py map | menus | order | capture | challenge | hub | menus2 | info | unitlist | battlecam | pause | mission1 | m2save [--aspect wide --window 1600x900]`: the flows below (`challenge`, `hub`, `menus2`, `info` are stage 2: a whole challenge game by mouse, the story's world map and CONFIG window, the base menu, the unit info; `unitlist`, `battlecam`, `pause`, `mission1` and `m2save` are stage 3); `[check] PASS/FAIL` lines. The game, the card folder and the settings come from `YUGIOH_EXE`, `YUGIOH_CARD_DIR`, `PORT_SETTINGS`; screenshots go to `MOUSE_SHOTS`. Pass `--windowed --settings <scratch ini>` after the flow's name (they go to the game; the flows do not add them). (`capture`: with the settings menu open, an
   injected click does not reach the game's pad; after it closes it does.)
 * These events go through Aurora's router from a synthetic mouse source (`create_source`, `inject`): the same layers, the same capture rules as a
   real mouse. A scripted or `--autoplay` run is **hermetic**: real mouse events are ignored (a person moving the mouse over a test window cannot change
@@ -360,14 +360,14 @@ the mapping above for that button. "Reset controls to defaults" resets the mouse
 
 ## Decomp edits (stage 1: two, both under `#ifdef TARGET_PC`, the GameCube branch unchanged)
 
-1. `src/game/map.c`, `map_pointer_update` (map pointer): the eight literals `230.0f` / `-230.0f` / `50.0f` / `-150.0f` of its clamps are the macros `MAP_PTR_X_MAX`,
+1. `decomp/src/game/map.c`, `map_pointer_update` (map pointer): the eight literals `230.0f` / `-230.0f` / `50.0f` / `-150.0f` of its clamps are the macros `MAP_PTR_X_MAX`,
    `MAP_PTR_X_MIN`, `MAP_PTR_Y_MAX`, `MAP_PTR_Y_MIN` (on the GameCube they expand to the same literals, on PC to four `f32` variables of `port_mouse_game.c`), a call of
    `port_map_pointer_begin()` at the start and a block after the stick's movement that lets `port_map_mouse_pointer()` place the pointer and unlock it from a unit exactly as the
    stick does. Declarations are in the file under `TARGET_PC`.
-2. `src/game/title.c`: `static TitleState title_state` is not static on PC (the hover tables write its selection indices).
+2. `decomp/src/game/title.c`: `static TitleState title_state` is not static on PC (the hover tables write its selection indices).
 
 Gate for both: `build/GYFEA4/src/game/map.o` and `title.o` are **byte-identical** with and without the edits (compiled with the project's CodeWarrior; both
-units are not linked yet, so the DOL hash alone would not have shown a change), `rm -f build/GYFEA4/ok; python configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK` and
+units are not linked yet, so the DOL hash alone would not have shown a change), `rm -f build/GYFEA4/ok; python decomp/configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK` and
 `233 files OK`.
 
 ## What a person should check with a real mouse (stage 1)
@@ -407,17 +407,17 @@ units are not linked yet, so the DOL hash alone would not have shown a change), 
 
 ## Decomp edits (stage 2: two files, all under `#ifdef TARGET_PC`, the GameCube object unchanged)
 
-1. `src/game/ui.c`, `ui_text_block_draw` (the dialog text block): **a fix, not only a hook.** It read raw 8-byte slots (`pages = block + (page << 6)`,
+1. `decomp/src/game/ui.c`, `ui_text_block_draw` (the dialog text block): **a fix, not only a hook.** It read raw 8-byte slots (`pages = block + (page << 6)`,
    the flags byte at +7, the text pointer at +0) and a big-endian bit-field byte, so on x64 (16-byte `TextSlot`, host bit order) nothing was drawn: **the
    button prompts of the card menu and the battle's command menu were invisible on the PC build** (nothing reported it). Under `TARGET_PC` the two pages are copied
    from the typed slots into the console layout (`shadow[2][64]`, `texts[2][8]`) and the rest of the function reads that copy; plus a call of `port_text_prompt_note`
    per drawn row (box, icon, alpha) for the mouse. Five small blocks. **Since 2026-10-18** (game-code polishing lane D) both builds read the slots through
    `TextSlot* pages[2]` by member name (that is also what matched the original's unsigned compares), so the shadow copy is gone; only the
    `port_text_prompt_note` call is still under `TARGET_PC` (it passes `pages[k][s].style` and `.lit`).
-2. `src/game/battle.c`: a prototype and one call, `port_battle_marker_note(side, mon, x, y)` after `battle_draw_portrait_cell` in `battle_draw_hud`'s target-marker loop.
+2. `decomp/src/game/battle.c`: a prototype and one call, `port_battle_marker_note(side, mon, x, y)` after `battle_draw_portrait_cell` in `battle_draw_hud`'s target-marker loop.
 
 Gate: both objects compiled with the project's CodeWarrior with and without the edits are byte-identical (`gc_compare.py`), and the objects built by the gate in this
-worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; python configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK` and `233 files OK`.
+worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; python decomp/configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK` and `233 files OK`.
 
 ## What a person should check with a real mouse (stage 2)
 
@@ -466,9 +466,9 @@ worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; py
 
 ## Decomp edits (stage 3: none)
 
-No file of `src/`, `include/`, `config/`, `configure.py` or `tools/` was touched, so the GameCube build is byte-identical by construction (`git diff` against the start shows only port files and
-`docs/game-engine.md`). The facts learned about the game (the unit list, the build window and the base menu's phases, the battle camera and INFO, the card menu's shoulder buttons, which scene
-can pause) are in `docs/game-engine.md` (3.5, 3.6, 3.8, 1.4). The port-side C hooks for the mouse from stages 1 and 2 (`map.c`, `title.c`, `ui.c`, `battle.c`) are unchanged.
+No file of `decomp/src/`, `decomp/include/`, `decomp/config/`, `decomp/configure.py` or `decomp/tools/` was touched, so the GameCube build is byte-identical by construction (`git diff` against the start shows only port files and
+`decomp/docs/game-engine.md`). The facts learned about the game (the unit list, the build window and the base menu's phases, the battle camera and INFO, the card menu's shoulder buttons, which scene
+can pause) are in `decomp/docs/game-engine.md` (3.5, 3.6, 3.8, 1.4). The port-side C hooks for the mouse from stages 1 and 2 (`map.c`, `title.c`, `ui.c`, `battle.c`) are unchanged.
 
 ## What a person should check with a real mouse (stage 3)
 

@@ -6,7 +6,7 @@ says what was built, every deviation from this design and the measurements; sect
 16-bit, fixed ids in scripts for now. Before: a mod could add 68 monsters (ids 0xBB..0xFE, 8-bit ids, `MONSTER_NONE` 0xFF on PC). The owner asked for a limit "as high as we can
 go". This document gives the cap, every limit with its number, the id scheme, the save and mod format changes, the change list by file,
 the tests and the steps in commit order, precise enough to implement without repeating the search. The game-side site list (what the
-decomp code does with an id, with line numbers) is `docs/new-monsters.md` section 12; this file refers to it as **NM12.x**.
+decomp code does with an id, with line numbers) is `decomp/docs/new-monsters.md` section 12; this file refers to it as **NM12.x**.
 
 Measuring tools (site scan, script scan, save-size calculator, big test mods, start-up timer) are in the main checkout's
 `build/cw/worker_tools/monlimit/` (README there).
@@ -40,13 +40,13 @@ better grid UI).
 | 4 | card numbers (model key) | `u16`, 0..9,998, 188 used | 9,811 free | **9,811 own models** | card_tables.c:4429, model.c:409 |
 | 5 | model record offset `index << 19` (`s32`) | records 0..4,095 | per-monster virtual file (5.2) | 4,096 without the change | model.c:427 |
 | 6 | picture archive read whole into the scenery region | 406 records of 0x1240 | retail records only; new pictures per monster (5.1) | 218 new pictures without the change | asset_path.c:545-549 |
-| 7 | message index (`port_msg_index`) | 0x10000 entries; 68 x 8 new-monster texts at 4,791..5,334; 0x4000..0x7FFF mods' own lines | new block from 0x10000, 8 per id (5.4) | none (message ids are `int` on every monster path, NM12.6) | port/src/text_host.c:31-45 |
+| 7 | message index (`port_msg_index`) | 0x10000 entries; 68 x 8 new-monster texts at 4,791..5,334; 0x4000..0x7FFF mods' own lines | new block from 0x10000, 8 per id (5.4) | none (message ids are `int` on every monster path, NM12.6) | src/text_host.c:31-45 |
 | 8 | text blob spare | 0x80000 `u16` (1 MB), shared with every override text | grows on demand | about 2,600 monsters with every text given (about 200 glyphs each) | text_host.c:41 |
 | 9 | asset registry sub | `u8`, 0xFF wildcard | `u16` (`AssetSub`), 0xFF stays the wildcard | 0xFFFE | NM12.2 |
 | 10 | asset registry list | linked list, linear `asset_find` | lazy registration of new pictures (5.1) | heap and per-frame walks with thousands of entries | asset_path.c:596, 624-660 |
 | 11 | save image room in the arena | 0x7640 bytes after `SaveCtx` (image at most 0x6000, data at most 0x1C00) | host buffer (6.3) | about 277 ids (dense) without the change | NM12.6 |
 | 12 | save space check | `free_bytes >= 0x6000` | the file's real size (6.3) | any file above 3 blocks | save.c:691 |
-| 13 | save file | 3 blocks (v2, 24,640-byte GCI) | 37 blocks at 10,000 ids (303,168-byte GCI) | the 2043-block card, 127 files, shared with other games | 6.2, port/docs/playability.md:503 |
+| 13 | save file | 3 blocks (v2, 24,640-byte GCI) | 37 blocks at 10,000 ids (303,168-byte GCI) | the 2043-block card, 127 files, shared with other games | 6.2, docs/playability.md:503 |
 | 14 | card-menu grid | `grid_top` `u8`; 4 rows per L/R repeat | `u16`; a port jump layer (9) | 777 monsters (overflow); usability from about 1,000 | NM12.2, 12.6 |
 | 15 | grid number | `book_order` / `alpha_order` `u8` | unchanged (ties sort by the next key); optional `u16` (9) | - | card_menu.c:2941 |
 | 16 | mod scan and id plan | linear key lookups inside loops | hash maps (10) | measured: +0.8 s at 2,000, +3.3 s at 4,000, +10.4 s at 8,000 new monsters (quadratic) | 10 |
@@ -59,7 +59,7 @@ better grid UI).
 
 ### 3.1 Types and constants
 
-`include/game/card.h` gets two type names next to the `MON_*` macros (the GameCube side is the original type, so every object stays
+`decomp/include/game/card.h` gets two type names next to the `MON_*` macros (the GameCube side is the original type, so every object stays
 byte-identical):
 
 | Name | GameCube | PC | Used for |
@@ -300,43 +300,43 @@ Line numbers of `49001835`; the full site list with evidence is NM12.3-12.4 and 
 
 | File | Change |
 |---|---|
-| include/game/card.h | `MonId`, `AssetSub`, `MON_SCRIPT_ID`, `MON_SCRIPT_NONE`, `ASSET_SUB_BAD`, `CARD_LIST_ELEM` (both sides); PC: `MONSTER_NONE` 0xFFFF, `MONSTER_CAP` 10,000, `port_mon_flags[0x10000]`, `mon_flag` bound, `port_script_mon`, `port_mon_model_file` |
-| include/game/marshal.h | `Formation.monster`, `ArmySlotMonster.id` (the pad byte becomes part of the PC field: `#ifdef TARGET_PC MonId id; #else u8 id; u8 pad; #endif`), `UnitSetupMonster.id` |
-| include/game/save.h | `RankMonster.id`; PC `SAVEFILE_VERSION` 3 |
-| include/game/card_menu.h | `list` (`MonId`), `stats[0x10000]` (PC), `grid_top` (PC `u16`), `cmenu_draw_image*` `AssetSub sub` |
-| include/game/asset_path.h | `AssetEntry.sub` (`AssetSub`), 7 prototypes |
-| include/game/battle.h, hud.h (event.h) | 4 + 1 (+1) prototypes |
-| src/game/asset_path.c | 7 definitions, `ASSET_SUB_BAD` at :162, 254, 648, 670 |
-| src/game/battle.c | 4 definitions (:7748, 7754, 7819, 7825), `MonId id` at :4079 |
-| src/game/card_data.c | `MonId id` at :722; optional card-number index in `monster_from_card_number` |
-| src/game/card_menu.c | 2 definitions (:3057, 3062), `MonId id` at :3302, fusion (`TARGET_PC`: `&f->monster[slot]` instead of `pm[1]`, :1320-1343), `qsort` size :1426, 18 comparator reads |
-| src/game/hub.c | prototypes :52-54, `(AssetSub)` at :715, 717, `MON_SCRIPT_ID` at :680, 683, 686, 690, 691 |
-| src/game/hud.c | prototype :39, definition :2048, `save_get_ctx` (`TARGET_PC`) :730 |
-| src/game/map.c | `MON_SCRIPT_ID` at :1876, 1879, 1882, 1887, 1888, 1980 (3 operands); `MON_SCRIPT_NONE` at :1993, 2009, 2025 |
-| src/game/model.c | `TARGET_PC` block at :420-428 (own-model file) |
-| src/game/save.c | `TARGET_PC` space check at :691 |
-| src/game/event.c, sys_init.c, text.c | unit-local prototypes (event.c:29-30, sys_init.c:35, text.c:7-8) and `evt_draw_image` (event.c:1449) |
+| decomp/include/game/card.h | `MonId`, `AssetSub`, `MON_SCRIPT_ID`, `MON_SCRIPT_NONE`, `ASSET_SUB_BAD`, `CARD_LIST_ELEM` (both sides); PC: `MONSTER_NONE` 0xFFFF, `MONSTER_CAP` 10,000, `port_mon_flags[0x10000]`, `mon_flag` bound, `port_script_mon`, `port_mon_model_file` |
+| decomp/include/game/marshal.h | `Formation.monster`, `ArmySlotMonster.id` (the pad byte becomes part of the PC field: `#ifdef TARGET_PC MonId id; #else u8 id; u8 pad; #endif`), `UnitSetupMonster.id` |
+| decomp/include/game/save.h | `RankMonster.id`; PC `SAVEFILE_VERSION` 3 |
+| decomp/include/game/card_menu.h | `list` (`MonId`), `stats[0x10000]` (PC), `grid_top` (PC `u16`), `cmenu_draw_image*` `AssetSub sub` |
+| decomp/include/game/asset_path.h | `AssetEntry.sub` (`AssetSub`), 7 prototypes |
+| decomp/include/game/battle.h, hud.h (event.h) | 4 + 1 (+1) prototypes |
+| decomp/src/game/asset_path.c | 7 definitions, `ASSET_SUB_BAD` at :162, 254, 648, 670 |
+| decomp/src/game/battle.c | 4 definitions (:7748, 7754, 7819, 7825), `MonId id` at :4079 |
+| decomp/src/game/card_data.c | `MonId id` at :722; optional card-number index in `monster_from_card_number` |
+| decomp/src/game/card_menu.c | 2 definitions (:3057, 3062), `MonId id` at :3302, fusion (`TARGET_PC`: `&f->monster[slot]` instead of `pm[1]`, :1320-1343), `qsort` size :1426, 18 comparator reads |
+| decomp/src/game/hub.c | prototypes :52-54, `(AssetSub)` at :715, 717, `MON_SCRIPT_ID` at :680, 683, 686, 690, 691 |
+| decomp/src/game/hud.c | prototype :39, definition :2048, `save_get_ctx` (`TARGET_PC`) :730 |
+| decomp/src/game/map.c | `MON_SCRIPT_ID` at :1876, 1879, 1882, 1887, 1888, 1980 (3 operands); `MON_SCRIPT_NONE` at :1993, 2009, 2025 |
+| decomp/src/game/model.c | `TARGET_PC` block at :420-428 (own-model file) |
+| decomp/src/game/save.c | `TARGET_PC` space check at :691 |
+| decomp/src/game/event.c, sys_init.c, text.c | unit-local prototypes (event.c:29-30, sys_init.c:35, text.c:7-8) and `evt_draw_image` (event.c:1449) |
 
 ### 11.2 Port
 
 | File | Change |
 |---|---|
-| port/src/port_monsters.h/.c | `PORT_NEWMON_LAST` = `MONSTER_CAP - 1`, reserved ids, `is_new_id`; `port_mon_flags[0x10000]`; `port_mon_fx_b_table[MONSTER_CAP]`; text formula (5.4); the save hooks for v3 (`u16` formations and rankings: the byte accesses `u8* mons` / `u8* id` of `remap_new_monsters` become `u16`), heap arrays; `port_script_mon`, `port_mon_model_file`, the card-number pool |
-| port/src/port_mods_data.c/.h | id plan over the reserved-aware range, hash maps (10), card-number pool instead of 9,000 + slot, `PortDataSet.mons` sized `MONSTER_CAP` |
-| port/src/port_data_tables.c | `[new_monster] id` range; `UnitSetupMonster id` field `FK_U16` with range 0..9,999 or 255; `monster_card_numbers` size |
-| port/src/port_dol_data.c | `dec_mission`, `dec_start_unit`, the debug-duel decoder: field-wise copy into the PC `UnitSetup` layout (today a `memcpy` of console bytes), 0xFF kept |
-| port/src/text_host.c, port_text.h | the new block, `PORT_MSG_TOTAL`, growable blob |
-| port/src/asset_host.c | archive callback registers retail subs only; on-demand pictures, `asset_get_image` wrapper and cache (5.1) |
-| port/src/port_mods.c, port_mods_layouts.c | per-monster virtual files `Model/NEWMON/<id>.dat`, `Texture/NEWMON/<id>.tpl` (served like new missions' scripts); `MONSTER.MRG` / `PICTURE.MRG` `max_count` back to the retail counts |
-| port/src/port_card_check.cpp | the save migration (6.4) |
-| port/src/save (new `port_save_ctx`) | host `SaveCtx` + image buffer |
-| port/src/port_fx_skin.c | `g_mon_skin[MONSTER_CAP]` |
-| port/src/port_mission_select.c | opcode 36 replay through `port_script_mon` (:566) |
-| port/src/port_menu_cheats.cpp, port_cheats.c | dynamic monster lists (`tmp[200]`) |
-| port/src/port_autoplay.c | nothing (prints ints) |
-| port/src/port_selftest_monsters.c, `_cheats*`, `_moddata`, `_fxskin`, `_model`, `_tpl`, `_doldata` | expectations at the new cap (11 files reference the 8-bit constants) |
-| port/tools/make_test_mod.py, newmon_flows.py | `--count N`, the cap mod (12) |
-| port/docs/mods.md, new-monsters (decomp doc section 11 table) | the new ranges, the script escape, the save v3 notes |
+| src/port_monsters.h/.c | `PORT_NEWMON_LAST` = `MONSTER_CAP - 1`, reserved ids, `is_new_id`; `port_mon_flags[0x10000]`; `port_mon_fx_b_table[MONSTER_CAP]`; text formula (5.4); the save hooks for v3 (`u16` formations and rankings: the byte accesses `u8* mons` / `u8* id` of `remap_new_monsters` become `u16`), heap arrays; `port_script_mon`, `port_mon_model_file`, the card-number pool |
+| src/port_mods_data.c/.h | id plan over the reserved-aware range, hash maps (10), card-number pool instead of 9,000 + slot, `PortDataSet.mons` sized `MONSTER_CAP` |
+| src/port_data_tables.c | `[new_monster] id` range; `UnitSetupMonster id` field `FK_U16` with range 0..9,999 or 255; `monster_card_numbers` size |
+| src/port_dol_data.c | `dec_mission`, `dec_start_unit`, the debug-duel decoder: field-wise copy into the PC `UnitSetup` layout (today a `memcpy` of console bytes), 0xFF kept |
+| src/text_host.c, port_text.h | the new block, `PORT_MSG_TOTAL`, growable blob |
+| src/asset_host.c | archive callback registers retail subs only; on-demand pictures, `asset_get_image` wrapper and cache (5.1) |
+| src/port_mods.c, port_mods_layouts.c | per-monster virtual files `Model/NEWMON/<id>.dat`, `Texture/NEWMON/<id>.tpl` (served like new missions' scripts); `MONSTER.MRG` / `PICTURE.MRG` `max_count` back to the retail counts |
+| src/port_card_check.cpp | the save migration (6.4) |
+| src/save (new `port_save_ctx`) | host `SaveCtx` + image buffer |
+| src/port_fx_skin.c | `g_mon_skin[MONSTER_CAP]` |
+| src/port_mission_select.c | opcode 36 replay through `port_script_mon` (:566) |
+| src/port_menu_cheats.cpp, port_cheats.c | dynamic monster lists (`tmp[200]`) |
+| src/port_autoplay.c | nothing (prints ints) |
+| src/port_selftest_monsters.c, `_cheats*`, `_moddata`, `_fxskin`, `_model`, `_tpl`, `_doldata` | expectations at the new cap (11 files reference the 8-bit constants) |
+| tools/make_test_mod.py, newmon_flows.py | `--count N`, the cap mod (12) |
+| docs/mods.md, new-monsters (decomp doc section 11 table) | the new ranges, the script escape, the save v3 notes |
 
 ## 12. Tests the implementer adds
 
@@ -405,7 +405,7 @@ byte-identical to before (compare the `.o` files as phase 1 did); `equiv_check`,
    `grid_top` `u16`, the fusion block, save v3 with the space check and the start-up migration, `port_script_mon` with the escape.
    Self test and the cap mod run (12).
 5. **Card-menu jump layer** (if the owner wants it in this work, Q3).
-6. **Docs**: `port/docs/mods.md` (limits, reserved ids, the script escape, saves v3), `docs/new-monsters.md` section 11 table, the
+6. **Docs**: `docs/mods.md` (limits, reserved ids, the script escape, saves v3), `decomp/docs/new-monsters.md` section 11 table, the
    handbook's id table (4.1).
 
 ## 16. Risks
@@ -430,9 +430,9 @@ Commits on the lane's branch, in order: the type layer (step 1), the groundwork 
 
 **Decomp side.** Every edit is a type name or macro that is the original on the GameCube build, or a `TARGET_PC` block: all 486 compiled
 objects byte-identical to before after each step (`build/cw/worker_tools/monlimit/cmpobj.sh`), `main.dol: OK`, `233 files OK`,
-`equiv_check` 0 WARN, `behav_check` 0 HIT, `defuse_check` 0 HIT. Files: `include/game/` card.h, marshal.h, save.h, card_menu.h,
-asset_path.h, battle.h, hud.h, event.h, card_data.h; `src/game/` asset_path.c, battle.c, card_data.c, card_menu.c, event.c, hub.c,
-hud.c, map.c, model.c, save.c, sys_init.c, text.c. The site list is `docs/new-monsters.md` 12.8.
+`equiv_check` 0 WARN, `behav_check` 0 HIT, `defuse_check` 0 HIT. Files: `decomp/include/game/` card.h, marshal.h, save.h, card_menu.h,
+asset_path.h, battle.h, hud.h, event.h, card_data.h; `decomp/src/game/` asset_path.c, battle.c, card_data.c, card_menu.c, event.c, hub.c,
+hud.c, map.c, model.c, save.c, sys_init.c, text.c. The site list is `decomp/docs/new-monsters.md` 12.8.
 
 **Deviations from the design, and why.**
 

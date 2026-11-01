@@ -67,7 +67,7 @@ bumping the version; regenerating the seed with every pin change covers that too
 
 ## How the repository keeps it
 
-`port/data/pipeline_seed.txt` is the reviewable form: one block per pipeline, the fields of `gx::PipelineConfig` that differ from their
+`data/pipeline_seed.txt` is the reviewable form: one block per pipeline, the fields of `gx::PipelineConfig` that differ from their
 defaults, enum values by their GX names (prefix dropped), one line per array element:
 
 ```
@@ -81,8 +81,8 @@ gx 0e063591d44c7b06
   config depthFunc=ALWAYS blendMode=BLEND blendFacSrc=SRCALPHA blendFacDst=INVSRCALPHA dstAlpha=4294967295 depthCompare=1 colorUpdate=1
 ```
 
-`port/tools/pipeline_seed.py` holds the byte layout at the pin and converts both ways (`listing`, `build`, `check`, `count`); the enum
-names come from the pinned Aurora's `include/dolphin/gx/GXEnum.h`. The build turns the listing into `initial_pipeline_cache.db` next to
+`tools/pipeline_seed.py` holds the byte layout at the pin and converts both ways (`listing`, `build`, `check`, `count`); the enum
+names come from the pinned Aurora's `decomp/include/dolphin/gx/GXEnum.h`. The build turns the listing into `initial_pipeline_cache.db` next to
 `yugioh_fk.exe` (CMake target `pipeline_seed`, part of the default build and a dependency of `yugioh_fk`, so `pcbuild.py build
 yugioh_fk` makes it too); `package.py` ships it (R6) and its content scan runs over it. Writing a listing re-encodes every block and
 refuses a database whose blobs do not have the layout's size, so a pin change that moves the layout fails loudly in the tool instead of
@@ -91,14 +91,14 @@ producing a seed Aurora would skip.
 ## Regenerating
 
 ```
-python port/tools/make_pipeline_seed.py --exe <build>/yugioh_fk.exe --work <scratch>/work/<task>/seed
+python tools/make_pipeline_seed.py --exe <build>/yugioh_fk.exe --work <scratch>/work/<task>/seed
 ```
 
 Run it from a build of the branch (the `debug` run reads the debug menu's row and values from the autoplay state line, `dbg=`). Every
 run sets `PORT_PIPELINE_SEED=0`, a test hook that points Aurora's resources path at a folder that does not exist, so the build's own
 seed is not merged and each cache holds only what that run drew with. Each run gets its own empty cache folder, card and settings,
 windowed on the second monitor without taking focus (`SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0`, `SDL_WINDOW_ACTIVATE_WHEN_RAISED=0`) and
-muted, three at a time (`--jobs`); then the caches are merged into `port/data/pipeline_seed.txt` in
+muted, three at a time (`--jobs`); then the caches are merged into `data/pipeline_seed.txt` in
 run order and the tool prints how many pipelines each run added. `--runs` picks runs, `--merge-only` re-merges the caches of an
 earlier `--work`. It takes about an hour (59 min on 2026-10-30); review the listing's diff and commit it.
 
@@ -202,7 +202,7 @@ of its own (a toolkit repository change).
 None is needed for players: paced, the seed leaves no skipped draw on any API. Two small changes help the harness and D3D11:
 
 1. **A skipped-draw count in `AuroraStats`: done** (2026-10-31, lane SHADERMSG) as Aurora patch 0003
-   (`port/cmake/aurora-patches/0003-pipeline-progress-stats.patch`, `link-bringup.md` "Aurora pin"), together with a count of finished
+   (`cmake/aurora-patches/0003-pipeline-progress-stats.patch`, `link-bringup.md` "Aurora pin"), together with a count of finished
    pipelines: `AuroraStats.skippedDraws` and `AuroraStats.finishedPipelines`, both since start. `PORT_FRAME_TIMES` writes them as
    columns 6 and 7 (`finished_pipelines skipped_draws`; since lane HEAVYPROPS the per-frame buffer bytes and draw calls follow), the Developer tab shows the skipped draws, and the shader message below
    uses both. The measurement build's log lines are no longer needed to count skipped draws.
@@ -282,7 +282,7 @@ all pipelines of the seed (749 finished, 749 created: nothing outside it).
 render thread, each encoded as soon as it ends (`enqueue_pass`); a first try that waited in `aurora_end_frame` left the skips as they
 were (a diagnostic build showed the skipped pipelines still in the front queue when their pass was encoded).
 
-**The fix: Aurora patch 0005** (`port/cmake/aurora-patches/0005-gfx-frame-pipeline-wait.patch`). `aurora_set_pipeline_wait(ms)`:
+**The fix: Aurora patch 0005** (`cmake/aurora-patches/0005-gfx-frame-pipeline-wait.patch`). `aurora_set_pipeline_wait(ms)`:
 before a render pass is handed over, `wait_for_frame_pipelines` waits until the front queue is empty and the worker is not compiling
 one of its pipelines, within `ms` per frame in all. The warm-up's own background compiles are not waited for. The port sets 500 ms
 (`port_pipeline_wait_configure` after `aurora_initialize`; `PORT_PIPELINE_WAIT_MS` overrides it, 0 turns it off). With it, the same runs:

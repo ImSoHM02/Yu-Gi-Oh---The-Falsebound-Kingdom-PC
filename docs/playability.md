@@ -4,7 +4,7 @@ This document is the task's log: what plays now, what was fixed on the way, the 
 Test runs of the task all used `PORT_WINDOW_POS=2080,100` (the second monitor), `--mute` unless a test needed sound, and
 `--card-dir <home>/AppData/Local/Temp/ps/fbko_card` (never the real memory card). Screenshots and WAV dumps are game content and
 stay outside the repository (paths below). The scratch scripts are in `<home>/AppData/Local/Temp/ps/fbko_tools/` (not committed;
-the THP checks are in `port/tools/thp_checks/`).
+the THP checks are in `tools/thp_checks/`).
 
 What plays now, from the title screen with no diagnostic flag:
 
@@ -31,7 +31,7 @@ pillarboxed in 16:9. The picture and the sound are verified against independent 
 
 ### What was missing, and what was done
 
-The player (`src/game/thp.c`) is a state machine on a game thread, woken by DVD callbacks, that reads a THP file in pieces through the
+The player (`decomp/src/game/thp.c`) is a state machine on a game thread, woken by DVD callbacks, that reads a THP file in pieces through the
 loader's stream category, decodes one frame per logic tick with Aurora's `THPVideoDecode`, decodes the audio into a ring of six buffers,
 and mixes the ring into the AI's DMA buffers from the AI's interrupt callback. Five things stood between that code and a running movie;
 none needed a change of the original code except one pointer line:
@@ -52,7 +52,7 @@ none needed a change of the original code except one pointer line:
    right sample first, then left: the movie's channels come out right (verified).
 4. **`AIGetDMAStartAddr() + 0x80000000`** (a 32-bit physical address that cannot hold a host pointer): two lines of `thp.c` under
    `#ifdef TARGET_PC` call `port_AIGetDMAStartPtr()`, the register's host pointer. This is the task's only edit of a decomp source so far;
-   the GameCube text is unchanged (`strip_check.py`: `src/game/thp.c OK`).
+   the GameCube text is unchanged (`strip_check.py`: `decomp/src/game/thp.c OK`).
 5. **The picture** needed nothing: Aurora's `THPVideoDecode` writes the planes in the GameCube's I8 tile order, `movie_draw_frame` draws them with
    its own four-stage YUV to RGB TEV set-up through Aurora's GX, and the result matches ffmpeg's decode (below).
 
@@ -66,7 +66,7 @@ none needed a change of the original code except one pointer line:
 * **Sound against Dolphin and an independent decode**: `audio.md`, "THP: verification". Movie seconds 8 to 22 are the decode bit for bit
   (205 dB or more below the signal) and equal Dolphin's dump (correlation 1.00000, gain 1.0000, 74 to 95 dB below the signal); with the
   title jingle mixed in (seconds 24 to 30) the port's output minus the decode is the AX-only jingle to 1 LSB; the trial movie the same.
-* **Picture against ffmpeg** (`port/tools/thp_checks/cmp_frames.py`, screenshots of a 1280x960 window brought to 640x480): movie frames 25
+* **Picture against ffmpeg** (`tools/thp_checks/cmp_frames.py`, screenshots of a 1280x960 window brought to 640x480): movie frames 25
   and 285 (black) identical, 125 and 205 at 52 to 58 dB, 675 and 735 at 46 to 49 dB (luma 45 to 47 dB), 775 at 41 to 43 dB; the trial movie
   frames 75, 275, 675 at 42 to 50 dB. Frames 360 to 660 differ more (28 to 37 dB) because the title applies its own overlay there
   (`dbg_overlay_set`, drawn from the previous frame's snapshot, the pause screen's mechanism), which a plain decode does not show; not compared with
@@ -100,9 +100,9 @@ driver) through a real run (only `--selftest` can start the player in mode 0, an
 A timed `--input-script` breaks as soon as a fade, a movie or a random number moves the game by a few frames, and the story needs about
 60,000 frames of presses. `--autoplay` (`input.md`, "Autoplay") closes the loop instead: once per game frame the game prints one line of its
 state and takes one pad line back, at the PAD source (`PADSetVirtualStatus`), so the game runs its own input code on what the pad
-"sends". The controller is `port/tools/autoplay.py` (`Game`: `step`, `hold`, `wait`, `press`, `wait_until`, `press_until`, `shot`) and
-`port/tools/story_play.py` (boot to the hub, Team Make Up, the map scene; steer the map cursor; base menu orders; unit orders; battles).
-`port/tools/playability_flows.py` runs the task's scenarios and prints `[check] PASS/FAIL` lines (exit status 1 on a failure):
+"sends". The controller is `tools/autoplay.py` (`Game`: `step`, `hold`, `wait`, `press`, `wait_until`, `press_until`, `shot`) and
+`tools/story_play.py` (boot to the hub, Team Make Up, the map scene; steer the map cursor; base menu orders; unit orders; battles).
+`tools/playability_flows.py` runs the task's scenarios and prints `[check] PASS/FAIL` lines (exit status 1 on a failure):
 
 | Flow | What it does | Result of the last run (the final build of this task) |
 |---|---|---|
@@ -140,10 +140,10 @@ results and a fourth begun (day 2; the A-spam player loses monsters). No crash. 
 * **The file** (Aurora's card emulation, `<card-dir>/USA/Card A/A4-GYFE-Yu_Gi_Oh_FK.gci`): 24,640 bytes = the 0x40-byte GCI directory header
   (game `GYFE`, maker `A4`, file name `Yu_Gi_Oh_FK`, 3 blocks, comment at 0, icon at 0x40) + 0x6000 bytes: the two comment lines
   (`Yu-Gi-Oh!` / `The Falsebound Kingdom`), the banner and icon image (copied from the disc's `icon/card_y.bin`), the header at body offset
-  0x4200 (u16 checksum, u16 version 1), the payload at 0x4400: `GameData[0 .. 0x1160)`. `include/game/save.h` has the layout. **PC saves are
+  0x4200 (u16 checksum, u16 version 1), the payload at 0x4400: `GameData[0 .. 0x1160)`. `decomp/include/game/save.h` has the layout. **PC saves are
   PC-native** (user decision 2026-10-08): the header and the payload are in host (little-endian) byte order, so a GameCube save is not read
   and a PC save is not a GameCube save. The checksum (XOR of the payload's halfwords with 0x4C6B, `save_checksum`) was recomputed independently
-  from the file (`port/tools/gci_check.py`): it matches.
+  from the file (`tools/gci_check.py`): it matches.
 * **Round trip**: the second process loads the save of the first (a different address space) and the state is the same: `GameData`'s saved
   part has the same CRC-32 (`gd=79a0939d`, 0x114C bytes: mission, story, gold, roster, army formation), `mission` 1, gold 2,873, and the loaded
   game goes on through ASSEMBLE TEAM and START BATTLE into the mission 2 map with the same six bases.
@@ -161,16 +161,16 @@ results and a fourth begun (day 2; the A-spam player loses monsters). No crash. 
 
 ## Story runs: the whole of story 1 (2026-10-21)
 
-`port/tools/story_run.py` plays a story mission by mission, **one process per mission**: the game starts, LOAD GAME loads the save written
+`tools/story_run.py` plays a story mission by mission, **one process per mission**: the game starts, LOAD GAME loads the save written
 by the previous process (the start of this mission; the GameData CRC after the load is compared with the one at the save), the world map
 menu's START begins the mission, the map scene is played to its end, and at the next mission's Team Make Up menu the game is saved at the
 world map menu and the process quits. Mission 0 starts with NEW GAME and saves at once. Every save is copied to `<out>/saves/mNN/`
 (the start of mission NN), so `--from NN` resumes anywhere and one stuck mission does not block the rest (`--keep-going`).
 
-    python port/tools/story_run.py --out <scratch>/work/story1/run1 [--story 0|1|2] [--from N] [--to N]
+    python tools/story_run.py --out <scratch>/work/story1/run1 [--story 0|1|2] [--from N] [--to N]
                                    [--cheats onehit,invincible|none] [--assist MISSION:BASE] [--verbose]
-    python port/tools/story_run.py --out <scratch>/work/story1/run1 --report          # the table below, from <out>/results.json
-    python port/tools/story_run.py --out <dir> --story 1 --from 10 --to 10 --jump [OPTIONS]   # no save needed (below)
+    python tools/story_run.py --out <scratch>/work/story1/run1 --report          # the table below, from <out>/results.json
+    python tools/story_run.py --out <dir> --story 1 --from 10 --to 10 --jump [OPTIONS]   # no save needed (below)
 
 `--jump` (2026-10-21): a mission without a start save is started through the mission select (`--start-mission`,
 [mission-select.md](mission-select.md); `OPTIONS` as there, e.g. `levels=keep,side=0`), saved at its world map menu like a NEW GAME, and
@@ -180,7 +180,7 @@ New missions of mods (2026-10-30, [new-missions.md](new-missions.md)): `--mods-d
 then go past the story's retail count, and `--script N=<file.lsc>` takes mission N's goals from the mod's script (dumped with `fk_script`
 into `<out>/scripts_mod/`) instead of the disc's file of that number (which is the story's ending):
 
-    python port/tools/story_run.py --out <dir> --from 21 --to 22 --jump --mods-dir <mods> --script 22=<mods>/NewMissionDemo/missions/y23.lsc
+    python tools/story_run.py --out <dir> --from 21 --to 22 --jump --mods-dir <mods> --script 22=<mods>/NewMissionDemo/missions/y23.lsc
 
 Every run is unpaced (`PORT_TURBO=1`), muted, windowed at `PORT_WINDOW_POS=2080,100`, with its own card folder, settings file
 (`PORT_SETTINGS`) and crash folder under `--out`. It needs the toolkit's `fk_script` (next to `yugioh_fk.exe`, or `FK_SCRIPT`): the mission
@@ -188,14 +188,14 @@ scripts are dumped as text into `<out>/scripts/` (never into the repository).
 
 How the map scene is played (`MapAI` in story_run.py), all through the game's own screens:
 
-* **Goals from the scripts** (`port/tools/story_goals.py`): a condition of the mission's main loop whose block reaches `end_mission
+* **Goals from the scripts** (`tools/story_goals.py`): a condition of the mission's main loop whose block reaches `end_mission
   result=won` is a win condition: a base to capture (`if_base_owner ... owner=player`), an enemy unit to beat (`if_unit_down side=enemy`),
   a base to enter. Bases whose loss ends the mission are read the same way. When beating a unit only wins if one marshal's team did it
   (Y13: "Mai's team defeats Joey", tested with `if_battle_between marshal=0x04`), only that team is sent.
 * **Orders**: teams in a base through the base menu (TEAM COMMAND, the garrison tiles in the order of `MapNode.garrison`), teams on the map
   through the move order; one team stays in each base that must not fall while the army has three or more; an empty base that must not
   fall gets the fastest team (speed class from the state line).
-* **Routes on the terrain grid** (`port/tools/story_path.py`): units walk straight and stop at walls, and a team only leaves a base when the
+* **Routes on the terrain grid** (`tools/story_path.py`): units walk straight and stop at walls, and a team only leaves a base when the
   point at the base's edge toward its target is free ground (handbook 3.5, "Moving teams"). The tool asks the game for its 90 x 90 terrain
   grid (`--autoplay` command `TERRAIN`, read through `map_terrain_at`), plans an A* path, and orders each team to the farthest point of it that
   it can walk to in a straight line. A unit that has not moved for 600 frames steps aside to a free point nearby (two teams meeting head on
@@ -276,7 +276,7 @@ head on), and the clear-data question after the ending (No is the default; No th
 
 | Where | Bug | Fix | Check |
 |---|---|---|---|
-| `src/game/map.c` `map_enter` (decomp, `#ifdef TARGET_PC`) | on every return from a battle the map scene stores two bytes per player unit at `g_map_units[i][k]` with the stale `i` = 8 left by the model placement loop: the original's own bug (`mulli r0, r20, 0x1900`), harmless on the console (the bytes land in AXOut's `.bss`), but on PC the same index points 40 and more `MapUnit`s past the array into whatever the linker put there | the two stores are skipped when `i >= 3` (the console keeps the old speed classes too) | `main.dol: OK`, `233 files OK`; the story run returns from 83 battles without a crash |
+| `decomp/src/game/map.c` `map_enter` (decomp, `#ifdef TARGET_PC`) | on every return from a battle the map scene stores two bytes per player unit at `g_map_units[i][k]` with the stale `i` = 8 left by the model placement loop: the original's own bug (`mulli r0, r20, 0x1900`), harmless on the console (the bytes land in AXOut's `.bss`), but on PC the same index points 40 and more `MapUnit`s past the array into whatever the linker put there | the two stores are skipped when `i >= 3` (the console keeps the old speed classes too) | `main.dol: OK`, `233 files OK`; the story run returns from 83 battles without a crash |
 
 The decomp side: `map_enter` (96% fuzzy) carries the stale index on purpose; the fix only guards it.
 
@@ -407,7 +407,7 @@ player), and s19 (52,069 frames, 9 battles; the monsters of Seto's teams there h
 
 | Where | Bug | Fix | Check |
 |---|---|---|---|
-| `include/game/battle_types.h` `BattleMonster` (decomp header, `#ifdef TARGET_PC`) | the four flag bytes (`flags29`, `status_a`, `status_b`, `flags2C`) are written through bit-fields and read as numbers; clang allocates bit-fields from the bottom bit, MWCC from the top, so on PC `battle_special_ready` never saw a special attack as unlocked (player and computer player), every monster counted as guarding in two hit/status chances and the attack cards' damage, and the status tints read the wrong bits (known-issues.md) | the bit-fields declared in reverse under `TARGET_PC`, every bit in the console's place | `233 files OK`, `main.dol: OK`; `equiv_check` WARN 115; `behav_check` 0 HIT, 38 SOFT; `port_selftest_battle_bits.c` (19 checks); j08 with 22 special attacks |
+| `decomp/include/game/battle_types.h` `BattleMonster` (decomp header, `#ifdef TARGET_PC`) | the four flag bytes (`flags29`, `status_a`, `status_b`, `flags2C`) are written through bit-fields and read as numbers; clang allocates bit-fields from the bottom bit, MWCC from the top, so on PC `battle_special_ready` never saw a special attack as unlocked (player and computer player), every monster counted as guarding in two hit/status chances and the attack cards' damage, and the status tints read the wrong bits (known-issues.md) | the bit-fields declared in reverse under `TARGET_PC`, every bit in the console's place | `233 files OK`, `main.dol: OK`; `equiv_check` WARN 115; `behav_check` 0 HIT, 38 SOFT; `port_selftest_battle_bits.c` (19 checks); j08 with 22 special attacks |
 
 Tool problems fixed on the way (not game bugs): waypoints the game's walk does not reach (S20, above); the base menu keeps the command it
 was left on, so TEAM COMMAND is now chosen explicitly (`open_base_menu`); Joey's first mission without a save.
@@ -415,8 +415,8 @@ was left on, so TEAM COMMAND is now chosen explicitly (`open_base_menu`); Joey's
 Final build of the task: `--selftest` 1,651 checks, 0 failures; `playability_flows.py win` PASS (mission 1 won, gold 2,873, mission 2's
 map `1,1,0,1,1,1`, as before).
 
-    python port/tools/story_run.py --out <dir> --story 2 --joey-from <clear-data save's card folder>   # Joey after a finished story
-    python port/tools/story_run.py --out <dir> --cheats none [--battle smart|plain] [--economy on] [--protect on]
+    python tools/story_run.py --out <dir> --story 2 --joey-from <clear-data save's card folder>   # Joey after a finished story
+    python tools/story_run.py --out <dir> --cheats none [--battle smart|plain] [--economy on] [--protect on]
 
 ## Regression run, 2026-10-30
 
@@ -490,7 +490,7 @@ Later playthroughs:
 
 ## Memory card edge cases (2026-10-30)
 
-Release checklist rows P6 (slot B, a full card) and R10 (the bytes past the payload). `port/tools/card_flows.py` runs 30 cases (81
+Release checklist rows P6 (slot B, a full card) and R10 (the bytes past the payload). `tools/card_flows.py` runs 30 cases (81
 checks), each with a fresh scratch card folder: it builds the card (dummy files of a made-up game `01-GZZE-dummyNNN.gci` with zero
 bodies, a save, a damaged save), starts the game with `--autoplay` and either `--start-mission y02` (Team Make Up, B, then Z at the world
 map menu) or the title (LOAD GAME, or NEW GAME and STORY), presses A on each of the game's messages, and checks the text id on screen,
@@ -538,14 +538,14 @@ loaded in a second process, ASSEMBLE TEAM and mission 2's map) and its file's ta
 * **LOAD GAME, Delete on a damaged save hung the title** on "DELETE SUCCESSFUL." with no way out. The game closes the file it has just
   deleted (`save_card_delete`, then `save_card_close`). The SDK's `CARDClose` checks only the channel and returns READY; Aurora's returns
   NOFILE for a file that is not open any more, and `save_card_close` has no case for NOFILE, so it returned "busy" on every frame (the run
-  before the fix sat in state 0xB with card result -4 for 378 frames, through four A presses). `port_CARDClose` (`port/src/compat.c`,
-  through `port/include/dolphin/card.h`) returns READY for NOFILE, as the SDK would.
+  before the fix sat in state 0xB with card result -4 for 378 frames, through four A presses). `port_CARDClose` (`src/compat.c`,
+  through `include/dolphin/card.h`) returns READY for NOFILE, as the SDK would.
 * **A card in slot B alone meant no card in slot A.** Aurora creates slot A's folder only when neither slot has one, so with only
   `Card B` present every save said "NO MEMORY CARD IN SLOT A." and nothing could ever be saved. `port_card_ensure_slot_a`
-  (`port/src/port_card.c`, called after CARDInit) creates an empty slot A and re-mounts it, as a first start does; the log says so.
+  (`src/port_card.c`, called after CARDInit) creates an empty slot A and re-mounts it, as a first start does; the log says so.
   The game still never reads slot B: a player who has a save there moves it to `Card A`.
 
-**R10.** Already done: since save version 2 (2026-10-16) `port_save_image_out` (`port/src/port_monsters.c`) writes zeros past
+**R10.** Already done: since save version 2 (2026-10-16) `port_save_image_out` (`src/port_monsters.c`) writes zeros past
 `GAMEDATA_SAVE_SIZE` before the checksum (the self test's "zeros past the payload" fills them with 0xAB first). The load copies the whole
 `data_size` back, so a loaded game's `slot[0]` starts with zeros until `army_slot_build` fills it, as it did with another process's
 pointers in version 1. `load_v1` shows a version 1 file with pointer bytes there still loads. `gci_check.py` now prints the version 2
@@ -587,7 +587,7 @@ remedy) erases nothing on PC. The player was stuck.
 Blocks beyond the card's 2043 are not a mount error (Aurora's free count stops at 0: the card reads as full, 0x641). Slot B is not
 checked: the game never reads it, so a damaged file there harms nothing.
 
-**How** (`port/src/port_card_check.cpp`). `port_CARDInit` calls `port_card_check_slot_a` before Aurora's `CARDInit`; it walks slot A's
+**How** (`src/port_card_check.cpp`). `port_CARDInit` calls `port_card_check_slot_a` before Aurora's `CARDInit`; it walks slot A's
 folder with the same steps (Aurora's own `aurora_card_gci_filename` for the names, SDL's file calls as Aurora's) and moves each file of f,
 i and `openFile` into `<slot folder>/_unreadable/` under its own name, or `<name> (2).gci`, `(3)`... when that is taken (a move that
 cannot replace: `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`, `link` + `unlink` elsewhere). `_unreadable/` and Aurora's own
@@ -671,12 +671,12 @@ Symptom: the draw path of the Team Make Up menu (scene 1) read address 0x0000057
 (`unit_view`). Cause: `cmenu_draw_formations` passed `(ArmySlotMonster*)((u8*)&slot + sel * 0x24 + 0x10)`, the GameCube offsets. `ArmySlotMonster` holds two
 pointers, so on x64 it is 0x2C bytes and `ArmySlot.monster[]` starts at 0x18: the callee got a pointer off its record and read a pointer out of
 the middle of a monster's stats. The same class of mistake was fixed in region A with `ARMY_MON` and in `hud.c` with `HudMonView`; this
-call in the card menu unit was missed. Fix, `src/game/card_menu.c:2297`: `sel * sizeof(ArmySlotMonster) + GAME_OFFSETOF(ArmySlot, monster)`
+call in the card menu unit was missed. Fix, `decomp/src/game/card_menu.c:2297`: `sel * sizeof(ArmySlotMonster) + GAME_OFFSETOF(ArmySlot, monster)`
 instead of the literals. It is the same expression on the GameCube (0x24 and 0x10), and **`build/GYFEA4/src/game/card_menu.o` is
 byte-identical before and after** (`cmp`; `main.dol: OK`, `233 files OK`, `equiv_check` with the same 5 accepted WARNs in the game units).
 Because the edit is a plain `sizeof`/`offsetof` replacement (user decision 2026-10-08) it has no `TARGET_PC` guard, so `strip_check.py` reports the
 file as different from the reference (the change is outside any `TARGET_PC` block). The other raw `0x24` / `0x10` / `0x80` stride patterns in
-`src/game` were searched for: none left in the card menu unit, and the remaining `(u8*)` casts are pointer-free records.
+`decomp/src/game` were searched for: none left in the card menu unit, and the remaining `(u8*)` casts are pointer-free records.
 
 ### What the soaks cannot say
 
@@ -708,9 +708,9 @@ next A press selected LOAD GAME again); 278 G in the Team Make Up menu (a format
 |---|---|
 | `yugioh_fk.exe --autoplay` | the state line out, the pad line in (`input.md`); `evt=` (event script: script, window, command), `pad=` (what the HSD pad layer holds for port 0) and the map, battle and card menu fields |
 | `--movie-file <disc path>` or `none` (`PORT_MOVIE_FILE`) | the title's opening movie from another disc file, or none (the flows use `none`: a scripted run does not want 34 seconds of movie in front of the title) |
-| `port/tools/autoplay.py`, `story_play.py`, `playability_flows.py` | the controller, the story helpers, the flows above |
-| `port/tools/gci_check.py` | reads a PC card file: the GCI header, the comments, the version, and recomputes the checksum |
-| `port/tools/thp_checks/` | the movie checks: independent THP audio decode, frame comparison against ffmpeg (`FFMPEG` env var), WAV comparison against Dolphin's dump |
+| `tools/autoplay.py`, `story_play.py`, `playability_flows.py` | the controller, the story helpers, the flows above |
+| `tools/gci_check.py` | reads a PC card file: the GCI header, the comments, the version, and recomputes the checksum |
+| `tools/thp_checks/` | the movie checks: independent THP audio decode, frame comparison against ffmpeg (`FFMPEG` env var), WAV comparison against Dolphin's dump |
 | `--audio-wav <file>` | the AX or AI output as a WAV (`audio.md`) |
 
 Off by default: nothing here is on in a normal run, and there is no warp or cheat; every flow plays through the game's own screens.

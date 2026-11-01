@@ -1,6 +1,6 @@
 # Audio: the mixer behind the AX voices and the output to the device
 
-State (2026-10-08): the Konami sound driver (`src/sound`, decompiled, unchanged) now has a mixer behind its AX voices
+State (2026-10-08): the Konami sound driver (`decomp/src/sound`, decompiled, unchanged) now has a mixer behind its AX voices
 and an SDL3 output. What the console plays through the driver is mixed here: sound effects (one-shots), the streamed
 music (the title jingle, the story and battle music), with volume, pan and fades. The logic side (voices, banks, streams,
 fades, the driver's state machines on the virtual clock) is `sound-host.md` and did not change; this document is what was
@@ -21,7 +21,7 @@ Mixing only happens when something listens (a device or a dump). A muted, unpace
 arithmetic only (below), exactly as before this task, so soaks cost nothing extra.
 
 ```
-python port/tools/pcbuild.py ... build yugioh_fk
+python tools/pcbuild.py ... build yugioh_fk
 yugioh_fk.exe --disc <image> --input-script "150:START/3" --audio-wav title.wav          (title: START at frame 150 starts the jingle)
 ```
 
@@ -38,7 +38,7 @@ is bit for bit what it was before the settings existed.
   law as the driver's own volumes. Before 2026-10-09 the gain was applied to the float mix before the clip and the rounding; now it
   scales the 16-bit samples (rounded once more), which differs by at most one LSB.
 * **The music / sound-effect split is the sound driver's own classification of its voices.** Every voice in the driver's table
-  (`SndVoice::flags`, `include/sound/driver_state.h`) carries `SND_VF_STREAM_MASK` (0x180000: a streamed sound from `str.pac`: the
+  (`SndVoice::flags`, `decomp/include/sound/driver_state.h`) carries `SND_VF_STREAM_MASK` (0x180000: a streamed sound from `str.pac`: the
   title jingle, the map and battle music, the fanfares) or `SND_VF_GROUP_MASK` (0x600000: a one-shot of a group bank from
   `grp.pac`: menu sounds, attacks, hits, monster cries). `port_snd_voice_kinds` (`snd_host.cpp`) maps the driver's voice table to the AX
   voice indices; `port_ax_step` (`snd_ax.cpp`) renders a voice whose kind has a gain other than 1.0 into scratch buffers and adds
@@ -57,7 +57,7 @@ their sum equals the default dump to within 1 LSB (so every voice is in exactly 
 ## The pipeline
 
 ```
-sound driver (src/sound, unchanged)
+sound driver (decomp/src/sound, unchanged)
    |  AXVPB parameter blocks, sync flags, AXSetVoice*           (snd_ax.cpp: the AX API, 64 voices, the sync step)
    v
 DSP model, one AX frame (160 samples at 32 kHz = 5 ms) per port_ax_step()   (200 per second of virtual time)
@@ -192,7 +192,7 @@ The port now models the AI the way the console works (`snd_ai.cpp`), and `thp.c`
 ### THP: verification (2026-10-09)
 
 Done with the real opening movie and Dolphin's dump, from WAV dumps (`--audio-wav`) of the port and a reference decode written from the
-THP and DSP-ADPCM formats (not from Aurora's code): `port/tools/thp_checks/thp_audio_ref.py` decodes the movie's audio record of every frame (ffmpeg's `thp`
+THP and DSP-ADPCM formats (not from Aurora's code): `tools/thp_checks/thp_audio_ref.py` decodes the movie's audio record of every frame (ffmpeg's `thp`
 demuxer gives the same frames for the picture).
 
 | Check | Result |
@@ -243,7 +243,7 @@ count of "voices" from 7 to 42 over 4,000 frames was the acquired count and is n
 
 ### `ARStartDMA` for the sound driver
 
-Already right before this task: `port/include/dolphin/ar.h` turns `ARStartDMA` into `port_ARStartDMA(type, uintptr_t, aram,
+Already right before this task: `include/dolphin/ar.h` turns `ARStartDMA` into `port_ARStartDMA(type, uintptr_t, aram,
 len)` (`snd_host.cpp`), so the host pointer of `sd_init.cpp:225` is not truncated; the 0x640-byte silent block is
 copied to ARAM at `aram_chunk` at init, and every one-shot parks on it (the dumps are silent there). The `PC:` comment at
 that call is stale; it is a decomp comment and was left alone. `thp.c`'s `AIGetDMAStartAddr() + 0x80000000` is guarded under

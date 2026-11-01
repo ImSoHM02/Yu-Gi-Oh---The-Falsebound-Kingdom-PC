@@ -29,16 +29,16 @@ After the team met the wolf (map mode 3 event at about frame 9009, mode 9 engage
 phase 5 (the monster's command menu) for ever: A did nothing. `PORT_TRACE_BATTLE=1` (new, `port_loop.c`) showed the state machine
 stuck at `phase 0x05` with no change of any kind. In `battle_turn_step` phase 5 reads `battle_menu[0].e[i]`, and takes a pressed button
 only for entries with `e->name != NULL`. `battle_menu` is the original's 0x150-byte `.data` table at 0x8018C3E8 (4 rows of 7 entries
-`{ button mask, enabled, kind, pad, name, message index, pad }`), which `src/game/battle.c` declared as
+`{ button mask, enabled, kind, pad, name, message index, pad }`), which `decomp/src/game/battle.c` declared as
 `static BattleMenuRow battle_menu[4] = { 0 };` ("the .data table holds pointers and is left zero here": a layout placeholder from
 the coverage phase; battle.c is not linked in the decomp build, so nothing had ever used it). All names were NULL, so no command could
 be chosen.
 
-**The decomp edit** (`src/game/battle.c`, commit `22c6694`): the table is now defined with the original's contents, generated from the
+**The decomp edit** (`decomp/src/game/battle.c`, commit `22c6694`): the table is now defined with the original's contents, generated from the
 dtk asm of the unit (`lbl_8018C3E8`): names are `&effect_rodata_head[off]` (the ten Shift-JIS strings already in that file) and, in
 row 1, `battle_menu_skill_codes[0..2]` (the skills' glyph buffers; an `extern` declaration in front). The initializer lists the fields in order, so
 the `enabled:1, kind:7` bit-field byte comes out as 0x80 | kind on the console (MSB first) and right on the PC (LSB first). Nothing else
-changed. Match check: `python configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK`; `build/GYFEA4/report.json` before and
+changed. Match check: `python decomp/configure.py && ninja -j4` prints `build/GYFEA4/main.dol: OK`; `build/GYFEA4/report.json` before and
 after: all 2,813 functions identical in `fuzzy_match_percent`, no unit measure changed; `equiv_check.py --no-detail`: 243 OK, 52 NOTE,
 5 WARN (the same five as before: `map_units_move`, `battle_build_arena`, `battle_setup_models`, `battle_update`, `battle_result`).
 
@@ -70,12 +70,12 @@ day: the same run now shows the arena and lit monsters); the HUD panels, hit poi
 
 Build (build dir `<home>/AppData/Local/Temp/ps/fbki`; the first build takes a long time because of Aurora's dependencies):
 
-    python port/tools/pcbuild.py --build-dir "<home>/AppData/Local/Temp/ps/fbki" --aurora "<main checkout>/build/port-eval/aurora" configure
-    python port/tools/pcbuild.py --build-dir ... build yugioh_fk
+    python tools/pcbuild.py --build-dir "<home>/AppData/Local/Temp/ps/fbki" --aurora "<main checkout>/build/port-eval/aurora" configure
+    python tools/pcbuild.py --build-dir ... build yugioh_fk
 
 Run (the traces are environment variables; `PORT_TURBO=1` is the unpaced retrace):
 
-    python port/tools/story_input.py --battle 30000 > script.txt
+    python tools/story_input.py --battle 30000 > script.txt
     PORT_TURBO=1 PORT_TRACE_UI=1 PORT_TRACE_BATTLE=1 PORT_TRACE_MAP=300 yugioh_fk.exe --disc <iso> --frames 30000 --log-every 500 ^
         --input-script <contents of script.txt> --shot-dir <dir outside the repo> --shot 9400,12000,13500,29900
 
@@ -92,7 +92,7 @@ Run (the traces are environment variables; `PORT_TURBO=1` is the unpaced retrace
   offset (all access is by field), so this is fine. The `enabled`/`kind` bit-fields are LSB-first on the PC; only named access is used.
 * A battle in which the monsters spend all their energy ends with the foe still alive (8 hp here) and the results: the scripted
   A (attack) costs energy, so this is the game, not a bug. Use other commands to win.
-* No other zero data placeholder of that kind is left in `src/game/*.c` (grep for "left zero"/"placeholder"/"zero here").
+* No other zero data placeholder of that kind is left in `decomp/src/game/*.c` (grep for "left zero"/"placeholder"/"zero here").
 * The three cleanups of the task were done (commit `43c223f`): `gxstate_host.c` no longer pads the `gfx_draw_main_tex_fullscreen` record (the decomp
   does under `TARGET_PC`), its bad-vertex-program check is a counter and a log ("drawn anyway", the number is in the final summary
   line), and `model_host.c` no longer redirects `hsdInitClassInfo`. Regression runs afterwards: `--selftest` (0 failures), the challenge

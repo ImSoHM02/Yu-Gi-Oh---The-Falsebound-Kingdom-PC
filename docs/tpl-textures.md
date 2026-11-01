@@ -6,7 +6,7 @@ is the TPL case (`Texture/*.MRG`, the font), written 2026-10-08.
 
 ## The problem
 
-`src/game/asset_path.c` reads a TPL (magic `0x0020AF30`) into a buffer and relocates it in place with `tpl_unpack`:
+`decomp/src/game/asset_path.c` reads a TPL (magic `0x0020AF30`) into a buffer and relocates it in place with `tpl_unpack`:
 `TplPalette` (12 bytes: magic, count, descriptor table), `TplDescriptor` (8: image, clut), `TplImage` (0x24) and
 `TplClut` (0xC) hold 32-bit offsets that become 32-bit pointers. On the host the structs are wider (16, 16, 0x28, 0x10:
 the pointer slot is 8 bytes) and the file is big-endian, so the relocation cannot run: it fails on the magic, every
@@ -22,9 +22,9 @@ There are three ways a TPL reaches the registry, and the port handles all three:
 
 ## The converter
 
-`port/src/tpl_convert.c` (in `port_dat`) is a thin layer over `dat_convert.c`: `dat_open_flat_ex` +
+`src/tpl_convert.c` (in `port_dat`) is a thin layer over `dat_convert.c`: `dat_open_flat_ex` +
 `dat_convert_root(ctx, &T_TplPalette, 0)`, where `T_TplPalette` and the three types behind it are generated from the
-`DAT_*` annotations in `include/game/asset_path.h` (`port/docs/dat-generator.md`). Nothing about the TPL layout is
+`DAT_*` annotations in `decomp/include/game/asset_path.h` (`docs/dat-generator.md`). Nothing about the TPL layout is
 written down by hand. What it adds: `port_tpl_struct_bytes` (an upper bound of the host structs from the header's image
 count, 0 for anything that is not a plausible TPL: magic, count 1..4096, descriptor table inside the file) and the checks
 after the conversion (root is the first object of the arena, every image and palette has its data inside the file),
@@ -44,7 +44,7 @@ file image, which is what `GXInitTexObj` / `GXInitTlutObj` (Aurora) take.
 
 ## The hook (no edit of `asset_path.c`)
 
-`port/src/asset_host.c` compiles the decomp's `asset_path.c` as part of its own unit, the way `dvd_host.c` includes
+`src/asset_host.c` compiles the decomp's `asset_path.c` as part of its own unit, the way `dvd_host.c` includes
 `dvd_file.c` (`CMakeLists.txt` drops `asset_path.c` from `decomp_game`). Macros redirect two calls that the file makes
 or exports:
 
@@ -82,7 +82,7 @@ the length.
   past the file, data outside the file); SYSTEM members 0 and 2 loaded through `asset_load` and compared image by image
   with the raw bytes read from the disc; release and reload; the font pages; PICTURE.MRG through `asset_load_picture_archive` (members in
   place, member 0xB1 at 0xD54C0, reload).
-* `archive_test --files orig/GYFEA4/files --tpl`: all 293 TPL palettes in the 7 containers convert, 432 images, 6 palettes,
+* `archive_test --files decomp/orig/GYFEA4/files --tpl`: all 293 TPL palettes in the 7 containers convert, 432 images, 6 palettes,
   no data outside its TPL.
 * On screen (`--shot`): the fade's "Licensed by Nintendo" line (font, I4 glyphs) and the title scene's logo animation
   (two texture layers) and the copyright line (the title used to need the diagnostic flags `--assume-sound-ready` and

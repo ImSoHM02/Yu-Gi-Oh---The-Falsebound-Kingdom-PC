@@ -4,9 +4,9 @@ The Cheats tab's **Story** section (F1, Cheats, under the master switch "Enable 
 state that the earlier missions of that story leave, and offers Joey's story without finishing Yugi's and Seto's. A command-line
 switch does the same for tests. Like the rest of the Cheats tab nothing here is a setting: every run starts with it off.
 
-Code: `port/src/port_mission_select.c/.h` (the logic, no menu), `port/src/port_menu_story.cpp` (the section and its cheat ops),
-`port/src/port_selftest_missionsel.c`, `port/tools/story_run.py --jump` (plays a mission started this way). Game facts behind it are
-in [`docs/game-engine.md`](../../docs/game-engine.md) 3.1 ("Which stories are offered, exactly"), 3.3 (opcodes 35, 36, 42) and 3.10
+Code: `src/port_mission_select.c/.h` (the logic, no menu), `src/port_menu_story.cpp` (the section and its cheat ops),
+`src/port_selftest_missionsel.c`, `tools/story_run.py --jump` (plays a mission started this way). Game facts behind it are
+in [`decomp/docs/game-engine.md`](../decomp/docs/game-engine.md) 3.1 ("Which stories are offered, exactly"), 3.3 (opcodes 35, 36, 42) and 3.10
 ("What carries from one mission to the next").
 
 ## Unlocking the stories
@@ -159,7 +159,7 @@ options (levels matched, rewards and side events on, automatic playthrough). Run
 | j06 | 24, 5; 9,300 | won | 9,569 | 3 | 24, 5 | same |
 | j10 | 28, 6; 15,500 | won, the ending, `story_clear` 7, the title | 19,037 | 7 | | same |
 
-`port/tools/missionsel_flows.py` (all pass): `heroes` (with the switch the hero select lists Joey, RIGHT twice picks him, NEW GAME runs
+`tools/missionsel_flows.py` (all pass): `heroes` (with the switch the hero select lists Joey, RIGHT twice picks him, NEW GAME runs
 story 2, mission 0), `nooffer` (without it two heroes: RIGHT twice wraps to Yugi), `menu` (the Cheats tab drawn over the title with the
 Story section, then the section's op starts s05 from the title; the s05 briefing's gifts raised after the briefing), `hub` (a game of y01
 at its world map menu, then a jump to j03 from there).

@@ -3,21 +3,21 @@
 State: on the PC a data mod can **add a map stage** (ids 27 and 28) or take over one of the retail game's four unused stages (23 to 26):
 its own terrain, its own minimap, its own scenery models, its bases, and the lights and fog of a retail stage it starts from. A mission
 is pointed at it with the mission table (`[mission.<story>.<n>] stage = 27`). Without such a mod nothing changes. A generator,
-`port/tools/make_stage_mod.py`, writes a complete stage from scratch (no game file read): the prototype below.
+`tools/make_stage_mod.py`, writes a complete stage from scratch (no game file read): the prototype below.
 
-Mission scripts, the mission table entries, the hub, the texts and saves are the NEWMISSION lane's (`port/docs/new-missions.md`); this file
+Mission scripts, the mission table entries, the hub, the texts and saves are the NEWMISSION lane's (`docs/new-missions.md`); this file
 is about what makes a map a map.
 
-Code: `port/src/port_stages.c` (the stage table entries: base rows, offset tables, the donor copy, reset), the `[new_stage.<id>]` entries
+Code: `src/port_stages.c` (the stage table entries: base rows, offset tables, the donor copy, reset), the `[new_stage.<id>]` entries
 in `port_data_tables.c` (`resolve_new_stage`), the plan of a set of mods in `port_mods_data.c` (`port_dataset_plan_stages`), the scenery
 records in `port_mods.c` (`add_stage_records`, and `"disc:"` records for references), the minimap read in `asset_host.c` (`asset_load`),
-`port_selftest_stages.c`. One decomp edit, guarded: `map_stage_nodes` has 30 rows under `TARGET_PC` (`include/game/map.h`,
-`src/game/map.c`; the console build keeps 25 and still matches).
+`port_selftest_stages.c`. One decomp edit, guarded: `map_stage_nodes` has 30 rows under `TARGET_PC` (`decomp/include/game/map.h`,
+`decomp/src/game/map.c`; the console build keeps 25 and still matches).
 
 ## Part A: what a stage is made of
 
 The game has no "stage" record of its own: the stage id indexes seven places. Facts about the original game are in the handbook
-(`docs/game-engine.md` 4.6, "What a map stage is made of" and "Stages 23-26"); this table adds what a new stage needs.
+(`decomp/docs/game-engine.md` 4.6, "What a map stage is made of" and "Stages 23-26"); this table adds what a new stage needs.
 
 | Part | Where (symbol, address) | What it fixes | A new stage on the PC | On the console |
 |---|---|---|---|---|
@@ -66,7 +66,7 @@ Screenshots: `<scratch>/work/newmap/shots/b_stage23.png`, `b_stage24.png`, `b_st
 
 ## Part C: the prototype
 
-`python port/tools/make_stage_mod.py --out <mods dir> --mission y01` writes the mod `NewStage27`:
+`python tools/make_stage_mod.py --out <mods dir> --mission y01` writes the mod `NewStage27`:
 
 * a terrain of its own (hills, a mountain massif with snow, foothills (4), a river (2) with a road bridge, forests (1), fields (16), roads (0),
   and a walled compound (0x63, one cell thick) round the enemy headquarters with one gate), in the file's own layout and byte order;
@@ -164,7 +164,7 @@ stopped by wall cells of the terrain, not by props.
 
 ## What the toolkit would need
 
-Done since (2026-10-30): the toolkit's **Stages** tab and `fk_stage` (`port/toolkit/STAGES.md`) paint terrain and heights, place bases
+Done since (2026-10-30): the toolkit's **Stages** tab and `fk_stage` (`toolkit/STAGES.md`) paint terrain and heights, place bases
 with names, generate the scenery and minimap, check the stage and write it into a mod folder in the layout above (the entry file is
 `data/stage<id>.toml`). Still open from this list: lights and fog edited per stage (the tab copies a donor's), textures on the generated
 mesh. The list as this lane wrote it:
@@ -192,7 +192,7 @@ base texts, with a compact terrain patch `terrain.cells` / `terrain.heights` on 
 
 A team that touches an enemy team fights it at a point the map picks (`map_unit_check_contact`): the midpoint when both teams are moving, else the position of the one standing still; the cell id there is the battle's arena. The movement code keeps every team's centre off the wall (0x63), but the touch test uses the teams' radii (10 x the leader's size nibble: 20 to 110 units), so two teams pressed against the two faces of a wall can touch through it, and the midpoint can be a wall cell. In the original that hands arena 0x63 to the battle and `battle_build_arena` crashes (handbook 7.1: the retail corridor maps 016 and 017 have such places at their corners; a mod stage with a wall two cells thick made it happen, frame 5990 of NEWMAPTEST's run). On the PC:
 
-* **The point rule** (`port_engage_arena`, `port/src/port_engage.c`, hooked into the generated `map.c`): a midpoint whose cell cannot hold a battle (the wall, or an id with no arena) takes the nearest cell that can along the line between the two teams, in one-unit steps from the midpoint outwards; at equal distance the player team's side. A midpoint on a usable cell is left alone, so every battle the original can fight keeps its arena. The camera still looks at the midpoint. Why this rule: it is the original's own choice (the point between the teams) moved off the wall by the least amount, and the arena it gives is ground one of the two teams really stands on, so the battle's trait terrain (Adept traits, the defence bonus) is that of a side of the wall. The log says when it acts: `[arena] engagement between (633, -531) and (640, -640): the point between them is on cell id 99 (the wall); the battle takes arena 16 from the nearest cell on the line between the units, at (636, -575)`.
+* **The point rule** (`port_engage_arena`, `src/port_engage.c`, hooked into the generated `map.c`): a midpoint whose cell cannot hold a battle (the wall, or an id with no arena) takes the nearest cell that can along the line between the two teams, in one-unit steps from the midpoint outwards; at equal distance the player team's side. A midpoint on a usable cell is left alone, so every battle the original can fight keeps its arena. The camera still looks at the midpoint. Why this rule: it is the original's own choice (the point between the teams) moved off the wall by the least amount, and the arena it gives is ground one of the two teams really stands on, so the battle's trait terrain (Adept traits, the defence bonus) is that of a side of the wall. The log says when it acts: `[arena] engagement between (633, -531) and (640, -640): the point between them is on cell id 99 (the wall); the battle takes arena 16 from the nearest cell on the line between the units, at (636, -575)`.
 * **The guard** (`port_battle_arena_guard`, the generated `battle.c`'s `battle_enter`): an arena with no `ArenaDef` (`arena_def_get` NULL: the wall, an id past the table, an undefined new arena) is fought in arena 0, with a line `[arena] battle_enter was handed arena 99, which has no ArenaDef (...); the battle is fought in arena 0 instead`. The point rule makes this a last resort (a script that moves a unit onto a wall, say). The retail arena 19 has an `ArenaDef` and still hangs the camera search, as on the console ([known-issues.md](known-issues.md), K5: left as the game's own).
 
 A wall of any thickness is therefore safe; a modder who wants a battle across a wall to be fought on a given side paints that side's id next to the wall. Tests: `port_selftest_engage.c` (19 checks: synthetic grids with walls one and two cells thick, the tie, ids with no arena, a corner of the disc's map 016, the guard); live on the NEWMAPTEST stage with walls two cells thick (the battle in arena 16, played to its end, the map back) and one cell thick (arena 16 as before, the rule silent).

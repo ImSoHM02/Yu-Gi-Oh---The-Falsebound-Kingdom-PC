@@ -36,7 +36,7 @@ live. `a` below is the 4:3 picture's share of the screen width, computed from th
 
 ## The projection hook (3D, goal 3)
 
-`port/include/dolphin/gx.h` redirects `GXSetProjection`, `GXSetViewport`, `GXSetScissor`, `GXGetProjectionv` and `GXBegin` for every
+`include/dolphin/gx.h` redirects `GXSetProjection`, `GXSetViewport`, `GXSetScissor`, `GXGetProjectionv` and `GXBegin` for every
 decomp source to `port_GX*` (`port_display_gx.c`), the same way `GXSetChanMatColor` is. The shim keeps the projection as the game
 set it and sends Aurora a corrected one:
 
@@ -159,13 +159,13 @@ fixed; the first is the one that made it constant. A fourth, found later in the 
 4. **The selection cursor bridged two windows** (at every rate; the map's REPLENISH and HEALING garrison screens; found by the mouse flows, fixed 2026-10-14). The
    garrison screen has a window at the left edge (the base and its tiles, box (-307,-224)-(70,224)) and one at the right (the supply unit's message, (-16,-152)-(304,4)),
    8 units apart. The tile cursor (`hud_draw_tile_cursor`) draws two square pieces just outside the selected rectangle, 16 units, or 18 on the frames where the frame counter
-   modulo 20 is above 12 (7 of every 20; `docs/game-engine.md`, 2.4). The right piece reaches x = -19 at 16 and -17 at 18, and the right window's frame starts at -16: at
+   modulo 20 is above 12 (7 of every 20; `decomp/docs/game-engine.md`, 2.4). The right piece reaches x = -19 at 16 and -17 at 18, and the right window's frame starts at -16: at
    18 it came within the 2 units of touch margin. The two windows became one group of 541 prims, 613 units wide (more than 540: `center`), so for those 7 frames (and one more
    for the frame of patience, which holds a group for one frame only) everything on the screen, windows, text, tiles and the unit's picture, was drawn in the middle and
    then at the edges again, every 20 frames. `PORT_TRACE_HUD=<frame>-<last>` showed it: the prim lists of two frames differ only in the pieces' boxes (`hud_draw_tile_cursor`
    callers, 16 -> 18 units); `PORT_TRACE_HUD_ANCHOR` showed the merged group. The mouse's hit tests follow the last drawn frame, so a click right after a flip landed on
    the other state's window (the `facility2` flow had to wait for a settled anchor, `settled_at`, which is gone now).
-   **Fix:** the display layer knows which prims are the cursor's. `port/CMakeLists.txt` compiles `hud.c` with the definition renamed to
+   **Fix:** the display layer knows which prims are the cursor's. `CMakeLists.txt` compiles `hud.c` with the definition renamed to
    `port_hud_cursor_orig`, and the one function every caller reaches, `hud_draw_tile_cursor` in `port_widescreen_game.c`, brackets the original with
    `port_display_hud_cursor_begin/_end`; the prims submitted in between carry `PortHudPrim.cursor` (set in `gxstate_host.c`, `prim_hud_info`). `port_display_hud_assign`
    keeps those boxes out of the touch sweep, then attaches each to the window it overlaps most (the nearest one within the margin when it overlaps none, a group of its own
@@ -197,7 +197,7 @@ widescreen and edge anchoring on, `gxstate_host.c` copies each prim (as long as 
 that function, or the prim's tag, whichever is more; 0x200 at most) into a batch and draws the batch, in order, when something else needs the
 screen. The cached state setters that game code calls between prims (line width, colour and alpha update, depth mode, dither)
 are queued in the batch as commands and replayed in order. Everything else that draws or changes GX state runs
-`port_hud_barrier()` first (`port/include/port_hud_barrier.h`): the GX shims, the 37 traced GX wrappers in `port_gx3d.h`,
+`port_hud_barrier()` first (`include/port_hud_barrier.h`): the GX shims, the 37 traced GX wrappers in `port_gx3d.h`,
 `GXBegin`, display lists, EFB copies, `gfx_begin_frame`, `gfx_end_frame`, `gfx_invalidate_hsd_state`, `gfx_set_2d_state` and the pass boundaries
 (`port_loop.c` marks the 3D passes and the HUD pass with `port_display_set_pass`). In the first story mission the whole HUD pass of
 the map and of a battle is one batch (about 550 prims); `PORT_TRACE_HUD_FLUSH=1` prints each batch with what flushed it. The
@@ -335,7 +335,7 @@ with the window it overlaps and with the nearest one it touches, a piece stickin
   id and bounds: `display 2 bounds 1920,0 1920x1080`); a fullscreen start with `--window-pos 2080,100` lands there too.
   Dragging a window edge by hand was not done; SDL reports it through the same resize event.
 * The deferral (above): 12 deterministic frames pixel-identical with `PORT_DEFER_HUD=1` and without; the rest by eye.
-* No decomp or Aurora file changed (`git diff --stat` of `src/`, `include/`, `config/`, `tools/`, `docs/` is empty).
+* No decomp or Aurora file changed (`git diff --stat` of `decomp/src/`, `decomp/include/`, `decomp/config/`, `decomp/tools/`, `decomp/docs/` is empty).
 
 ## Not verified
 
@@ -360,7 +360,7 @@ with the window it overlaps and with the nearest one it touches, a piece stickin
 
 ## Files
 
-`port/src/port_settings.c/.h` (store), `port_display.c/.h` (window, modes, events, script), `port_display_gx.c/.h` (projection
-hook, HUD rule), `port_widescreen_game.c` (culling, the selection-cursor bracket), `port/include/port_hud_barrier.h`, `gxstate_host.c` (deferral),
-`port/include/dolphin/gx.h` and `port_gx3d.h` (shims, barriers), `port_selftest_display.c`, `port_input.c` (`port_PADRead`,
+`src/port_settings.c/.h` (store), `port_display.c/.h` (window, modes, events, script), `port_display_gx.c/.h` (projection
+hook, HUD rule), `port_widescreen_game.c` (culling, the selection-cursor bracket), `include/port_hud_barrier.h`, `gxstate_host.c` (deferral),
+`include/dolphin/gx.h` and `port_gx3d.h` (shims, barriers), `port_selftest_display.c`, `port_input.c` (`port_PADRead`,
 scripted pad), `crash_handler.c` (`port_symbol_name`, `port_stack_addresses`).

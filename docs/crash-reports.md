@@ -33,7 +33,7 @@ Not in the report: ordinary console output (`printf` of the port and the game is
 a pipe, which every scripted run's log reading depends on, so it was left out). The command line contains the path of the disc image; it is
 the user's own path, but look at it before posting a report.
 
-## How it is written (`port/src/crash_handler.c`)
+## How it is written (`src/crash_handler.c`)
 
 The writer runs inside an exception filter, possibly with the heap or the CRT locked by the thread that crashed. It therefore formats into a
 static buffer and writes with `WriteFile` (no allocation, no CRT stdio). The order is: everything that needs no heap (header, registers, the

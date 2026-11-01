@@ -1,10 +1,10 @@
 # Cut-scenes on PC: read from the disc image (2026-10-17)
 
-The cut-scene player (`src/game/event.c`) reads three tables: the offset table (`evt_offsets`), the commands (`evt_commands`) and
+The cut-scene player (`decomp/src/game/event.c`) reads three tables: the offset table (`evt_offsets`), the commands (`evt_commands`) and
 the ids (its own `.rodata`, `evt_ids`, plus the count 51). Before this change the port took the first two from the `main.dol` copied at
-configure time (`port/tools/extract_dol_data.py`, removed 2026-10-29) and the ids from the compiled C, so an image changed by the toolkit's Cut-scenes tab played
-the retail cut-scenes on PC. Now `port/src/port_events.c` reads all of it from the disc image's own `main.dol` at start (Aurora's
-`DVDGetDOLLocation`), retail or with the toolkit's code patch "More cut-scene numbers" (`port/toolkit/EVENTS.md`; handbook 3.4).
+configure time (`tools/extract_dol_data.py`, removed 2026-10-29) and the ids from the compiled C, so an image changed by the toolkit's Cut-scenes tab played
+the retail cut-scenes on PC. Now `src/port_events.c` reads all of it from the disc image's own `main.dol` at start (Aurora's
+`DVDGetDOLLocation`), retail or with the toolkit's code patch "More cut-scene numbers" (`toolkit/EVENTS.md`; handbook 3.4).
 
 ## How it works
 
@@ -25,7 +25,7 @@ the retail cut-scenes on PC. Now `port/src/port_events.c` reads all of it from t
 
 ## Decomp edits (all `#ifdef TARGET_PC`, GameCube objects byte-identical)
 
-`src/game/event.c`:
+`decomp/src/game/event.c`:
 
 * after `evt_ids`: the `extern` declarations of `port_evt_ids`, `port_evt_count`, `port_evt_light_ids` and three macros,
   `EVT_ID_TABLE`, `EVT_ID_COUNT`, `EVT_LIGHT_ID(s)` (on the GameCube `evt_ids`, `EVT_SCRIPT_COUNT`, `evt_ids[s]`; on PC

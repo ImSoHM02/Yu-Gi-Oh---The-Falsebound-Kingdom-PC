@@ -19,7 +19,7 @@ source has no default bindings (every key is `PAD_KEY_INVALID`).
 
 ## Default keyboard layout (port 0)
 
-`port_input_init()` (`port/src/port_input.c`, called from `pc_main.c` right after `aurora_initialize`) calls `PADInit()`
+`port_input_init()` (`src/port_input.c`, called from `pc_main.c` right after `aurora_initialize`) calls `PADInit()`
 (the game's own `HSD_PadInit` calls it again later: a no-op) and applies the bindings of the settings to port 0. Aurora's own
 `keyboard_bindings.dat` is no longer consulted for the result (the settings are the one store; before the menu the layout was
 only bound when that file did not define a keyboard). The defaults:
@@ -83,7 +83,7 @@ percent) and the controller going away.
 ## Alt+Enter and a scripted pad (2026-10-09, `display.md`)
 
 Enter is START and Alt+Enter toggles borderless fullscreen (F11 too). HSD's pad read goes through `port_PADRead`
-(`controller.c` is compiled with `PADRead` redirected, `port/CMakeLists.txt`), which withholds START while Alt is held, so the
+(`controller.c` is compiled with `PADRead` redirected, `CMakeLists.txt`), which withholds START while Alt is held, so the
 toggle does not also press START. A scripted run (`--input-script`) owns the pad: between its events a neutral virtual status
 stays installed, so a real keyboard or controller cannot change what the script does.
 
@@ -123,7 +123,7 @@ call goes to `port_PADClamp_one` (`decomp_shims.c`, through a compile definition
 * **Aurora's `PADClamp`** (`lib/dolphin/pad/pad.cpp`) first rescales the stick by `max / (127 - min)`, so that a modern stick's full
   travel (127) lands on the octagon's edge. Kept for **real devices**: a gamepad, the keyboard's stick keys and the mouse's wheel and
   drag (whose stick values are worked out for this clamp, `mouse.md`).
-* **The SDK's own clamp**, the decomp's `src/dolphin/pad/PadClamp.c` compiled under another name (`port/src/sdk_padclamp.c`, nothing
+* **The SDK's own clamp**, the decomp's `decomp/src/dolphin/pad/PadClamp.c` compiled under another name (`src/sdk_padclamp.c`, nothing
   copied): the console's values. Used for **injected input**: `--input-script`, `--autoplay` (the glitch bot's tapes and replays,
   `story_play.py`, every flow tool).
 
@@ -201,10 +201,10 @@ returns the stick to the centre first); a player who changes a deadzone in the m
 
 With new monsters the monster grid of the card menu (mode 4: Team Make Up in the story, scene 1, and the challenge, scene 2) can hold
 thousands of entries (9,986 with the cap mod: 3,329 rows); the game's own main stick pages 4 rows a repeat and needs 1,671 frames held
-(56 s) to reach the end. A port layer (`port/src/port_cardjump.c`) adds faster ways. It sets the game's own grid state between ticks
+(56 s) to reach the end. A port layer (`src/port_cardjump.c`) adds faster ways. It sets the game's own grid state between ticks
 (`CardMenu.grid_top`, 16-bit on the PC, `grid_row`, `grid_col`, within `card_grid_last()`) and plays the game's own sounds (0x9004, the
 grid's page step, when the grid scrolled; 0x9006, a D-pad step, when only the cursor moved; 0x900A when a number finds nothing). No pad
-input is faked and nothing in `src/` changed.
+input is faked and nothing in `decomp/src/` changed.
 
 | Input | What it does |
 |---|---|
@@ -277,7 +277,7 @@ different random number). `--autoplay` closes the loop without touching the game
 `port_input_begin_frame` and before the game reads the pad, the game prints one line of its state on **stdout** and waits for one
 answer on **stdin**, which becomes the virtual pad status at the PAD source (`port_input_set_virtual`, the same `PADSetVirtualStatus` an
 event of an input script uses). Nothing above `PADRead` changes and no game function is called by the tool; the program that answers
-is any process, in practice `port/tools/autoplay.py` (a Python class) and the helpers of `port/tools/story_play.py`.
+is any process, in practice `tools/autoplay.py` (a Python class) and the helpers of `tools/story_play.py`.
 
 ```
 game -> controller, once per frame:  @S f=123 scene=6 stack=1 fade=0/0 started=1 mv=-1 story=0 mission=0 gold=1000 gd=79a0939d map=0,0 ptr=... u0=... hp0=... nodeown=...
@@ -297,7 +297,7 @@ controller -> game, any number of:   SHOT <path>   screenshot of the frame that 
                                      and exactly one line that ends the frame:   PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
 ```
 
-Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen. Since 2026-10-30 (lane GLITCH1) it also has `rng=<state>,<retraces>` (the outcome generator `HSD_Rand`'s state through `HSD_RandSeedPtr`, the word at 0x802849B8 on the console, and `VIGetRetraceCount()`: two lines give the values a frame drew, for `tools/rng_predict.py` and `docs/speedrun-notes.md`) and, in the map scene, `mgold=` (the scene's own gold counter, which reaches `GameData` only when the map ends). Since 2026-10-30 (lane GLITCH2, [glitchbot.md](glitchbot.md)) the map scene also has `uwall=side.unit,...` when a switched-on unit's centre is in a 0x63 cell by the game's own `map_terrain_at` (absent otherwise). With `PORT_AUTOPLAY_PRECISE=1` in the environment (2026-10-31,
+Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen. Since 2026-10-30 (lane GLITCH1) it also has `rng=<state>,<retraces>` (the outcome generator `HSD_Rand`'s state through `HSD_RandSeedPtr`, the word at 0x802849B8 on the console, and `VIGetRetraceCount()`: two lines give the values a frame drew, for `decomp/tools/rng_predict.py` and `decomp/docs/speedrun-notes.md`) and, in the map scene, `mgold=` (the scene's own gold counter, which reaches `GameData` only when the map ends). Since 2026-10-30 (lane GLITCH2, [glitchbot.md](glitchbot.md)) the map scene also has `uwall=side.unit,...` when a switched-on unit's centre is in a 0x63 cell by the game's own `map_terrain_at` (absent otherwise). With `PORT_AUTOPLAY_PRECISE=1` in the environment (2026-10-31,
 lane STICKCLAMP, for console comparisons) the map scene's line also has `camf=x,z` (the map camera's focus) and `ptrp=x,z` (the
 pointer's position) to four decimals; without it the line is as before, so traces recorded without it stay valid. Since 2026-10-31
 (lane JUMPLAYER) the card menu's line has `jump=1,<digits>` while the card menu jumps' number prompt is up (`<digits>` -1 before the

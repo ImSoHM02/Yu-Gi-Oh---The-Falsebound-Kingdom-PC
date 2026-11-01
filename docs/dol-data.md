@@ -3,11 +3,11 @@
 **Since 2026-10-29 (release blocker R1, `release-checklist.md`) the PC executable carries no game data.** The decomp's `card_tables.c`
 (arenas, stages, monsters, marshals, skill cards, growth, experience, card numbers, the skill card names) is not compiled for the PC,
 `card_data.c` is compiled through a generated copy without `card_data_missions.inc` (missions, debug duels, start units, mission counts;
-`port/tools/gen_pc_sources.py`), and the build reads no `main.dol`: the build-time extractor (`extract_dol_data.py`, `dol_data.toml`, the
+`tools/gen_pc_sources.py`), and the build reads no `main.dol`: the build-time extractor (`extract_dol_data.py`, `dol_data.toml`, the
 generated `dol_data_gen.c` with the text bank, the font and the event scripts) and `PORT_DOL` are gone. Every table, the text bank, the
 font, the skill card names and the cut-scenes are read from the `main.dol` inside the opened disc image once at start
-(`port/src/port_dol_data.c`, `port/src/port_events.c`; Aurora's `DVDGetDOLLocation`), retail or edited. The content scan
-(`port/tools/content_scan.py`, below) checks a release for leftovers.
+(`src/port_dol_data.c`, `src/port_events.c`; Aurora's `DVDGetDOLLocation`), retail or edited. The content scan
+(`tools/content_scan.py`, below) checks a release for leftovers.
 
 History: from 2026-10-18 to 2026-10-29 the program had its own copy of every table and used the disc's only when the disc's `main.dol` was
 not the retail one; a table that failed its check fell back to the built-in copy. Both the copy and the fallback are gone.
@@ -110,13 +110,13 @@ writes `mission.toml`, `start_unit.toml` and `debug_duel.toml` next to the other
 
 ## Content scan
 
-`python port/tools/content_scan.py --dol <the disc's main.dol> [--host-tables <dir>/host] [--list] <release folder or files>`
+`python tools/content_scan.py --dol <the disc's main.dol> [--host-tables <dir>/host] [--list] <release folder or files>`
 
 Looks for every run of 32 bytes or more in the release files (a folder: `yugioh_fk.exe`, every `.dll`, every file under `fonts/` and
 `data/`) that equals bytes of `main.dol`'s initialised data sections, in four forms: as they are (big-endian), every halfword swapped,
 every word swapped, and the host-layout tables `--dump-data` writes (`--host-tables`). Runs with too little information (one or two byte
 values, a period of at most 4 bytes, a counting sequence of bytes, halfwords or words: zero fill, ASCII tables, UTF-16 alphabets) are
-skipped. Each hit is reported with its `main.dol` address, the symbol of `config/GYFEA4/symbols.txt` and the unit of `splits.txt`, and
+skipped. Each hit is reported with its `main.dol` address, the symbol of `decomp/config/GYFEA4/symbols.txt` and the unit of `splits.txt`, and
 classified: **CONTENT** (inside a game table, the text bank, the font, the event scripts, the cut-scene ids or the skill card names: a bug
 in a release) or **code** (anything else: a unit's own constants, which the decompiled code defines). Exit status 1 when there is a
 CONTENT hit. It reads `main.dol` and the files and prints only addresses, sizes and names.
@@ -170,7 +170,7 @@ crash folders under `<scratch>/work/r1data`.
 | The cut-scene number test image (`<scratch>/files/cutscene_number_test/`) | `--dump-data`: 17 of 17 tables, 1 changed; `[events]` the code patch, 52 cut-scenes |
 | A disc with monster 5's growth class set to 15 | exit status 1, the start check's message on stderr (above), no crash report; `--dump-data` on it refuses with the same message |
 | `--dump-data` without a disc | exit status 1, "--dump-data needs --disc <GYFEA4 image> (or YUGIOH_DISC): the program has no game data of its own." |
-| GameCube build (`python configure.py && ninja` in the worktree, `event.c` edited) | `build/GYFEA4/main.dol: OK` |
+| GameCube build (`python decomp/configure.py && ninja` in the worktree, `event.c` edited) | `build/GYFEA4/main.dol: OK` |
 
 Not verified: the message box itself (the runs had stderr, so only the log line was shown; the box is the same call as the disc-open
 failure's); a person using the Developer tab readout after this change; images made by other editors than the toolkit; Linux.

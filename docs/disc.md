@@ -1,7 +1,7 @@
 # The game disc and the port's own folders (2026-10-29)
 
 Release blockers R2 (picking the disc), R3 (the disc check), R7 (settings and mods when the executable's folder is read-only) and R13
-(the Developer tab behind a flag) of `release-checklist.md`. Code: `port/src/port_disc.c/.h`, `port/src/port_paths.c/.h`,
+(the Developer tab behind a flag) of `release-checklist.md`. Code: `src/port_disc.c/.h`, `src/port_paths.c/.h`,
 `pc_main.c`, the Help tab in `port_menu.cpp`; self test `port_selftest_startup.c`.
 
 ## Which disc image

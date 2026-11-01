@@ -5,11 +5,11 @@ and one-hit wins. Everything is **off by default**, nothing is applied until the
 or ticks a box, and **nothing on the page is kept in the settings file**: every run starts with cheats off. Gold and levels are written into the
 game's own data, so a game saved after using them keeps them (the tab says so).
 
-Code: `port/src/port_cheats.c/.h` (the logic, no menu), `port_menu_cheats.cpp` (the page and the `--menu-script` ops),
-`port/tools/gen_pc_sources.py` (the eight battle hooks, see below), `port_selftest_cheats.c`, `port/tools/cheat_flows.py` (a real battle).
+Code: `src/port_cheats.c/.h` (the logic, no menu), `port_menu_cheats.cpp` (the page and the `--menu-script` ops),
+`tools/gen_pc_sources.py` (the eight battle hooks, see below), `port_selftest_cheats.c`, `tools/cheat_flows.py` (a real battle).
 **Cheats v2** (2026-10-21: give monsters, unlock marshals, skill cards, the map clock, team speed, win now, damage multipliers, infinite
 energy, experience multiplier) is described in its own section at the end; its code is `port_cheats_world.c`, the battle part of
-`port_cheats.c`, `port_selftest_cheats2.c` and `port/tools/cheat_flows2.py`.
+`port_cheats.c`, `port_selftest_cheats2.c` and `tools/cheat_flows2.py`.
 
 ## What each one does
 
@@ -47,12 +47,12 @@ the game does that, exactly as after a level-up in a battle.
 
 ## The battle hook
 
-The battle code lowers hit points in eight places of `src/game/battle.c`. A cheat has to decide *before* the store, because the defeat
+The battle code lowers hit points in eight places of `decomp/src/game/battle.c`. A cheat has to decide *before* the store, because the defeat
 logic follows each store in the same function (`if (ts->stats.hp == 0) { rewards, score, defeat animation }`), so undoing a loss on the
 next tick would leave a monster defeated and rewarded, and applying a flag on the next tick would be a tick too late for a lethal hit.
 Heals (stores that raise the points) and the forced defeat of a whole side (`battle_exp_catch_up`) are not hooked.
 
-The hook is **not a decomp edit**. `port/tools/gen_pc_sources.py` writes a PC copy of `battle.c` into the build directory (as it does for
+The hook is **not a decomp edit**. `tools/gen_pc_sources.py` writes a PC copy of `battle.c` into the build directory (as it does for
 `math.c` and `debug.c`), replacing each store
 
 ```c
@@ -76,7 +76,7 @@ marshal levels (a locked marshal untouched); the names of every owned monster an
 "Shadow Specter", "Yugi"); the ops of `--menu-script`'s `cheat=` and `--autoplay`'s `CHEAT` line; the hook's decision table for both switches (every kind, both sides, a record that
 is not in the battle state), the counters, and the master switch.
 
-`python port/tools/cheat_flows.py battle --mode off|onehit|invincible|both` plays mission 1's first battle on the PC with the switches set through `--autoplay`'s `CHEAT` line and
+`python tools/cheat_flows.py battle --mode off|onehit|invincible|both` plays mission 1's first battle on the PC with the switches set through `--autoplay`'s `CHEAT` line and
 reads the six monsters' hit points of every frame from the state line (2026-10-13 runs):
 
 | Mode | Frames | Own side | Enemy wolf | Counters |
@@ -86,7 +86,7 @@ reads the six monsters' hit points of every frame from the state line (2026-10-1
 | invincible | 2,507 | 800 / 800 / 480 at the end, never a frame below the start | steps down as usual | 1 loss undone |
 | both | 783 | never a frame below the start | 750 straight to 0 | 1 and 1 |
 
-`python port/tools/cheat_flows.py progress` sets gold 5000, every monster to level 30, every unlocked marshal to level 30 and both battle switches on the mission's map, wins mission 1
+`python tools/cheat_flows.py progress` sets gold 5000, every monster to level 30, every unlocked marshal to level 30 and both battle switches on the mission's map, wins mission 1
 and checks that nothing was lost on the way: before the cheats the ten teams' monsters are level 1; after `monsters:all:30` (10 monsters) and `marshals:all:30` (3 unlocked marshals) every
 monster is 30; after the mission (7 first-hit defeats, 2 losses undone) the levels are still 30 (the experience copy is kept in step; by the code (`battle_mon_regrow`) a stale one would have been written back over the roster at the first
 result window) and the gold is 6,758 (5,000 plus the mission's prize). The Team Make Up menu shows Lv. 30 for the marshal and the three monsters (screenshots in
@@ -129,13 +129,13 @@ opened), in a battle, on the title and during a scene change, with the reason in
 
 ### The new hooks (no decomp edit)
 
-`port/tools/gen_pc_sources.py` gained:
+`tools/gen_pc_sources.py` gained:
 
 * `battle.c` (already generated for the v1 hook): one rule of 20 places `bm->energy = EFFECT_MAX0(v)` / `bm->energy = 0` (the acting
   monster: 19 costs and the flee), one of 2 places `bs->monster[lk].energy = EFFECT_MAX0(v)` (linked allies), one of 4 places
   `tm->energy = ...` (targets), and one rule each for `v = sl->stats.exp + bonus;` and `v = as->marshal.exp + add;`. Each counts its
   anchors, so a change of `battle.c` that moves one stops the build.
-* `map.c`, now also compiled from a generated copy (`port/CMakeLists.txt`; its `map_sphere_visible=port_on_screen_wide` definition
+* `map.c`, now also compiled from a generated copy (`CMakeLists.txt`; its `map_sphere_visible=port_on_screen_wide` definition
   moved to the generated path): the clock tick's `if (TestBit(g->flags, 0) == 0)` gains `&& !port_map_clock_frozen()`, and the two
   velocity lines of `map_units_move` multiply by `port_map_move_scale(s)`.
 
@@ -166,7 +166,7 @@ disc through the game's loader (53 of 53 maps have a win block; y01's is command
 experience through the generated `battle_add_exp` / `battle_add_marshal_exp` (x4 is exactly four times the gain with the affinity bonus); every
 script op.
 
-`python port/tools/cheat_flows2.py battle` (mission 1's first battle, unpaced, the same battle each run):
+`python tools/cheat_flows2.py battle` (mission 1's first battle, unpaced, the same battle each run):
 
 | Run | Result |
 |---|---|
