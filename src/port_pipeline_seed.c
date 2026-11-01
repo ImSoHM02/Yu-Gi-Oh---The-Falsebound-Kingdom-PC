@@ -12,6 +12,26 @@
 #include <string.h>
 
 #include <SDL3/SDL_filesystem.h>
+#include <aurora/gfx.h>
+
+/* The longest a frame waits for the pipelines its draws need (pipeline-seed.md "Waiting for a frame's pipelines"): a cold first start
+ * reaches a duel or a map while the warm-up still compiles; without the wait the first frames of the scene miss whatever needs a
+ * pipeline that is not ready (the floor, a monster, the menu's bars). */
+#define PIPELINE_WAIT_MS 500
+
+void port_pipeline_wait_configure(void)
+{
+    const char* env = getenv("PORT_PIPELINE_WAIT_MS");
+    int ms = env != NULL && env[0] != '\0' ? atoi(env) : PIPELINE_WAIT_MS;
+
+    if (ms < 0) {
+        ms = 0;
+    }
+    aurora_set_pipeline_wait((uint32_t)ms);
+    if (env != NULL) {
+        printf("[gpu] a frame waits up to %d ms for the pipelines its draws need (PORT_PIPELINE_WAIT_MS)\n", ms);
+    }
+}
 
 enum { SEED_UNKNOWN, SEED_MERGED, SEED_MISSING, SEED_REFUSED };
 
