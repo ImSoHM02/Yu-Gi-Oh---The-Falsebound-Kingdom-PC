@@ -276,6 +276,30 @@ joints and meshes with the cells, heights and river vertices under each bridge, 
 * **Units cross rivers anywhere.** The walk check (`move_blocked`) stops a unit only on the wall id 0x63, at the map's border or against a
   unit of its own side; river and water cells are open ground. A bridge is a look: it neither opens nor closes a way.
 
+**What the toolkit makes of it** (its Stages tab and `fk_stage`, branch `tk-beach`; the toolkit's `STAGES.md`, "Beaches and bridges", has
+the user's side). Both are derived from the painted cells (never painted into them) and go into everything the mod gets: the terrain file,
+the ground's tiles, the overview, the minimap and the checks.
+* *The beach:* field cells whose middle lies within the width (2.5 cells by default, plus 0.4, with a smooth noise of about 0.35 x the
+  width) of the smooth shoreline of the "Coasts" field above, and every field cell beside the water, become wasteland; a cell beside a
+  road, a mountain or any kind other than field, wasteland, forest, water or river stays field (the tiles of stage 3 have no road-sand
+  edge, and the game never puts one there); cells erased by hand stay. On a test coast: 100% of the coastal cells, 91% two cells in, 50%
+  at 2.5, 31% at three and none from 3.5, 2.6 cells deep walked inland (stage 3: 100, 87, 48, 25, 4%, 2.6). On a stage started from a
+  game stage only cells within the width plus two of a changed water cell get sand.
+* *The crossings:* a road painted across a river cuts the river's middle line ("Rivers" above) into two free ends; two ends up to 10 cells
+  apart that point at each other (about opposite, within 2.5 half-widths to the side) with mostly road between them are a crossing, and
+  the road cells within the half-width of the line between them become river cells (17 where the tile set gives 17 a square of its own,
+  as stage 7's, else the river's own id). A wide river's cut ends thin into forks, so road cells with river on both sides along the
+  river's own axis (its cells' main axis within 9 cells) are a crossing too. The river's direction at a crossing is its cells' main axis
+  (the thinned line bends towards a cut's sharp corner).
+* *The bridges:* `local:14:8` as a prop per crossing in the stage's own entry (group 19, placement 8, props 4032 on), its middle (the model
+  box's, read from the disc: (581.65, 551.7) model units from the piece's origin, 90.2 x 50) on the crossing: where the road's line (the
+  road cells joined to the crossing on the two banks) meets the river's; turned along the road; length = strip width / cos(a) + deck width x
+  tan(a) + two cells of bank (a the road's angle from square across the river), at least the game's (scale 1), at most twice; at the
+  higher bank's height. Checks warns past 30 degrees, past 1.5 times and when twice is too short.
+* In the game (stage 27 of the proof, `<scratch>/review/files/tkbeach/`): the props load from the stage's entry as any props (group 19 in
+  placement 8), both bridges stand where the tab shows them with the river running under them, and a team of Yugi's first mission walks
+  over the angled bridge along the road (14 units from its middle at the nearest).
+
 ### Proof: stage 3 rebuilt from its terrain
 
 `rebuild_check.py 3` (the tiles of stage 3 from stage 3's terrain, the parameters above, its tile table and UV table):
