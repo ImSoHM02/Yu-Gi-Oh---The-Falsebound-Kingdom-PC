@@ -438,7 +438,8 @@ a single mesh (the meshes that cannot stand alone are greyed with the reason), m
 stand on its visible middle, so arena pieces modelled far from their origin land where you put them; the offset goes into `pos`. Move,
 turn and scale with the handles (snapping, duplicate, undo); the **Props** frame makes and names groups, moves props into them and sets
 each group's placement, replace, times of day, fog and shadow, with the arena's free placements listed. The checks above are made live,
-with a meter for each limit and the scene buffer. The mod folder output writes `data/props.toml` (prop numbers stay as they were made,
+with a meter for each limit and the scene buffer on the Assets tray's top line, the display lists among them ("Display lists 7.8 of
+8 MB"): past 8 MB one warning names how many props the game would leave out and which, and **Go to** selects the first of them. The mod folder output writes `data/props.toml` (prop numbers stay as they were made,
 group names as comments) and the model files; **Open mod folder…** reads them back. `--dump-data` writes the installed props into
 `new_content.toml`.
 
