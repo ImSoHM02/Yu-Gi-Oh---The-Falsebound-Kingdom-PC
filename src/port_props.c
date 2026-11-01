@@ -1362,11 +1362,42 @@ static void trace_slots(void)
     }
 }
 
+/* PORT_SCENE_ANIM_TRACE=1: once a second on the map, the animation frame of every scenery slot that plays one (a development aid: the
+ * water's texture scrolls of port/docs/vanilla-ground.md, a prop group's animations). */
+static void trace_scene_anims(void)
+{
+    static int on = -1;
+    static unsigned tick;
+    int slot;
+
+    if (on < 0) {
+        on = SDL_getenv("PORT_SCENE_ANIM_TRACE") != NULL;
+    }
+    if (!on || g_sys.cur_scene != SCENE_MAP || (tick++ % 30) != 0) {
+        return;
+    }
+    for (slot = 0x14; slot < 0x28; slot++) {
+        const ModelSlot* m = g_model_slots[slot];
+        int set;
+
+        if (m == NULL || m->state < 0 || m->loading || m->jobj == NULL) {
+            continue;
+        }
+        set = m->anim.set[0];
+        if (set < 0 || set >= 9 || m->anim_length[set] == 0) {
+            continue;
+        }
+        printf("[scene] slot 0x%X (placement %d) model %d: animation set %d at frame %.1f of %u\n", slot, slot - 0x14, model_get_id(slot), set,
+               (double)m->anim.chan[0].frame, (unsigned)m->anim_length[set]);
+    }
+}
+
 void port_props_tick(void)
 {
     int slot, env, h;
 
     trace_slots();
+    trace_scene_anims();
     if (g_live == NULL || g_sys.cur_scene != SCENE_MAP) {
         memset(g_hidden, 0, sizeof(g_hidden));
         return;
