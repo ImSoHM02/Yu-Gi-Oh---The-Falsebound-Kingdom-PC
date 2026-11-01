@@ -114,15 +114,49 @@ forest cells' grid vertices (those whose four cells are all forest) by 8 model u
 skirt; textures by reference to the source stage's piece 6 (its images 0, 1 and 2). Approximate: the retail canopy is a modelled mesh
 whose outline is cut between grid points.
 
-### Water
+### Water (2026-11-01, follow-up: the river's look and its motion)
 
-The sea layers are flat meshes over the water cells only (their outline follows the coast), at y = -0.1 (piece 1: two I8 128 x 128
-textures, repeats 21 and 20, translucent material, diffuse 0x4C6666) and y = -0.2 (piece 3: CMPR 128 x 128 repeats 21 and 20 plus a
-64 x 64 I8 at the vertices' third UV set); both scroll their textures through material animations of 14,400 frames. The surf (piece 0)
-at y = 0.05 over the shore cells, 480 frames. A river (pieces 2 and 4) is the same at y = -1, repeats 2 to 5. The ground under water is
-absent on the sea stages (the background shows through the translucent layers only where no ground is), grass under a river. A
-generator can make flat layers over its water cells with the source stage's textures by reference; the scrolling needs a material
-animation of its own (not written in this lane: the generated water of stage 27 is still).
+**What gives the water its colour.** Each water layer colours itself: its material's diffuse colour, lit by the stage's lights, with its
+ripple textures on top. Nothing blue lies under it.
+* A **river** (pieces 2 and 4) has 128 x 128 **I8** (grey) ripple textures over diffuse 0x4C6666 (piece 2) and 0x404033 (piece 4). So a
+  retail river is a grey-brown band of sparkling ripples, not blue. The retail minimap paints it the same: stage 7's river cells
+  average (111, 105, 95). The overview paints the bed under it grey-brown: (84, 75, 67) on stage 7.
+* A **sea** (pieces 1 and 3) is blue-green because piece 3's ripples are **CMPR** (coloured) textures added to 0x4C6666. Nothing lies
+  under the sea: water cells have no ground.
+* The ground under a river shows only at the banks, where piece 4's mask fades it: the overview's grey-brown bed and the ground tile there.
+* The brightness follows the stage's lights. The generated river on stage 27, taken with stage 3's lights, was about 17 levels brighter
+  than stage 7's river. With stage 7's lights, the river's middle measures (98, 95, 82) against stage 7's own (99, 97, 82).
+
+**The river's two layers** (stage 7; both at y = -1, joint `ROOT_XLU | XLU | LIGHTING`, rendermode 0x60002075 = `XLU | NO_ZUPDATE |
+ALPHA_MAT | TEX0 | TEX1 | TEX2 | DIFFUSE | CONSTANT`, normals (0, 1, 0)):
+
+| | Piece 2 (the ripples, added) | Piece 4 (the water body) |
+|---|---|---|
+| mesh | a strip of 5 columns across the river (west bank, quarter, middle, quarter, east bank), one row of quads per 16 units of z, 59 model units wide | a strip of 2 columns (the banks), one quad per 16 units of z, 59 units wide |
+| TEX0 | ripples (I8, mipmapped), `0x30010` (diffuse lightmap, BLEND), blending 1.0, repeat 2 x 2, translation (0.8, 0.8); UV u = 0 .. 1 across, v = 1 - (z + 720) / 64 (one period every 32 units along) | ripples (I8, mipmapped), `0x70010` (ADD), repeat 2 x 21, translation (-1.267, 1.267); UV planar: u = (-x - 210) / 171.6, v = (z + 720) / 1440 |
+| TEX1 | ripples, `0x40010` (MODULATE), blending 0.5, repeat 2 x 2, translation (0, 1); the same UVs | ripples, `0x70010` (ADD), repeat 2 x 20, translation (-0.467, -0.467); UV the mirror (1 - u, 1 - v) |
+| TEX2 | a 64 x 64 I8 mask, `0x40010` (MODULATE), clamp; UV (0.016 .. 0.234, v) with v = 0.734 at the banks, 0.266 at the quarters, 0.016 in the middle: the ripples fade to about a quarter at the banks | the mask as alpha, `0x330010` (alpha MODULATE), blending 0.0, clamp; UV u alternating 0.994 / 0.756 by row, v = 0.997 at the west bank and 0.504 at the east bank: the east bank fades |
+| material | diffuse 0x4C6666, alpha 0.9999; PE description `19 00 00 00 01 01 01 05 03 07 00 07`: blend ONE + ONE (added to what is under it), z compare LEQUAL | diffuse 0x404033, alpha 0.999, no PE description (the usual alpha blend) |
+| animation | 480 frames, looped: TEX0 translation u and v from 0.3 to 0.8; TEX1 translation v from 0 to 1 | 14,400 frames, looped: TEX0 translation u from -1.3 to -0.3, v from 1.3 to 0.3, rotation Y held at pi; TEX1 translation u and v from -0.5 to 0.5 |
+
+**The sea and the surf** (stage 0, the same on 3, 4, 10, 13 and 15): piece 1 (y = -0.1) has two I8 ripple textures, repeats 21 and 20, diffuse
+0x4C6666, the additive PE, and scrolls over 14,400 frames: TEX0 translation u 0.3 to 1.3 and v -0.3 to -1.3, TEX1 u and v -0.5 to 0.5.
+Piece 3 (y = -0.2) has two CMPR ripple textures with `COLORMAP_ADD` and a 64 x 64 I8 at the third UV set. Over the same 14,400 frames
+its TEX0 goes u -1.3 to -0.3 and v 1.3 to 0.3, and its TEX1 goes u and v -0.5 to 1.5. The surf (piece 0, y = 0.05, three meshes along the
+coast) scrolls over 480 frames: TEX0 u and v 0 to 1, TEX1 u 0 to 1 and v 0 to -1, TEX2 (the foam band) u 0.33 to 2.33, 0 to 2 and 0.67 to
+2.67 on the three meshes. These looks need no fix, because the generator makes no sea yet. A generated sea takes the same layers, by
+reference to a sea stage's pieces 1, 3 and 0.
+
+**The animation's layout** (what the generator writes, `make_vground_mods.py` `matanim_list`): the model set's `matanim` is a one-entry
+list of `HSD_MatAnimJointDesc` (child 0, next 0, `matanim`). Its `HSD_MatAnimDesc` (one per DObj: next 0, `aobjdesc` 0, `texanim`,
+`renderanim` 0) leads to one `HSD_TexAnimDesc` per texture (next, `id` = the TObj's texture map 0..2, `aobjdesc`, no image or palette
+table). Each `HSD_AObjDesc` has flags `0x20000000` (loop), the end frame, and the track list. Each track is an `HSD_FObjDesc`: next,
+length, start frame 0, the type (`HSD_A_T_TRAU` 2, `TRAV` 3, `SCAU` 4, `SCAV` 5, `ROTX`-`ROTZ` 6-8, `BLEND` 9), frac 0 (floats). Its key
+stream (fobj.c) holds, per key, `op | (count - 1) << 4` (CON 1, LIN 2), a little-endian `f32` and the wait in frames as a 7-bit varint.
+A scroll is two keys: `LIN start, wait = end frame` then `LIN end, wait 0`. The retail streams pack the same keys in fixed point (frac
+`0x87`, `0x2D`, `0x4E` ...). The generator decodes them from the source piece (`matanim2.py`) and writes them as floats, with the same
+values. The scenery slot plays the first animation set with frames, one frame per tick (30 a second), looping at its end frame:
+`PORT_SCENE_ANIM_TRACE=1` prints each slot's frame once a second on the map.
 
 ### Proof: stage 3 rebuilt from its terrain
 
@@ -237,11 +271,12 @@ the same stage (one key each). Code: `port_stages.c` (snapshot of the retail ter
 | Check | Result | Screenshots (`<scratch>/review/files/vground/`, the port's own captures) |
 |---|---|---|
 | `--selftest` | **2,181 PASS, 0 FAIL**; `port_selftest_vground.c` adds 30: stage 3's ground numbered (2 images, their sizes), a slot filled byte for byte from the disc's atlas, the model archive check passing it; refusals of another size, another format, an empty piece, a stage that does not exist, a source that is no scenery piece, an image the source lacks, a palette slot, a pixel area holding a pointer; an archive without references; the entries of `vanilla` and the patch and their refusals (a stage without a map, a cell outside the grid, an unusable id, reversed corners, a short entry, a height out of range, an unknown member); a stage 27 piece with a reference loaded through the game's scene loader with the disc's atlas in its slot; the mismatched mod's Mods-tab line; stage 28 = stage 3 (every piece by reference, its placements with stage 28's model ids, its bases with two moved, the terrain with only the patch changed, its world file, its minimap as record 28, base 1's name and description stage 3's, the mod's base name); a mod without these features adds no terrain, world file or minimap | |
-| **stage 27**, generated by the recipe from a painted terrain (fields, a road, a river, three forests, hills, two mountain massifs, a brown field) with stage 3's tiles by reference, its own overview made from the terrain, a forest piece and two river layers with references to stage 3's piece 6 and stage 7's pieces 2 and 4, stage 3's sky, base models and pointer by reference; Yugi's first mission (`[mission.0.0] stage = 27`, start hour 9, 17, 21) | the map loads and plays; 8 texture fills logged; 37 of 8,100 cells on a fallback square | `s27day_*.png`, `s27eve_*.png`, `s27night_*.png` (`map`, `zoom0`, `pan1`-`pan4`) |
+| **stage 27**, generated by the recipe from a painted terrain (fields, a road, a river, three forests, hills, two mountain massifs, a brown field) with stage 3's tiles by reference, its own overview made from the terrain, a forest piece and two river layers with references to stage 3's piece 6 and stage 7's pieces 2 and 4 (and their animation), stage 3's sky, base models and pointer by reference; Yugi's first mission (`[mission.0.0] stage = 27`, start hour 9, 17, 21) | the map loads and plays; 8 texture fills logged; 37 of 8,100 cells on a fallback square | `s27day_*.png`, `s27eve_*.png`, `s27night_*.png` (`map`, `zoom0`, `pan1`-`pan4`) |
 | retail stage 3 with the same mission and the same views, day and night | the reference look | `s3day_*.png`, `s3night_*.png` |
 | **stage 28 = stage 3 by reference**, nothing changed, the same mission and views | **pixel for pixel identical** to stage 3 in all 6 views | `s28plain_*.png` |
 | stage 28 with two bases moved and a wall row of changed cells (and a forest patch): a team ordered from base 1 south across the wall | it stops at z = -480.0, the wall's edge, and stays (300 frames x 12); on the unchanged stage 28 the same order walks on to (608, -24.5); the moved bases stand at their new places on the ground; the minimap warning in the log | `s28wall_map.png`, `s28wall_wall_stop.png`, `s28bases_pan1.png`, `s28bases_pan2.png` |
 | **stage 3's ground rebuilt by the recipe** (stage 26 = stage 3 by reference, scenery.5 the rebuilt ground, atlas and overview by reference) against the disc's ground | 90-97% of the pixels identical, mean difference 0.01-0.15 of 255 | `s26rebuilt_*.png` |
+| **the river, follow-up**: close-ups of retail stage 7's river and stage 27's from the same height and angle, by day and at night (stage 27 with stage 7's lights, `donor = 7`), and two frames one second apart | the same grey-brown sparkling water with soft banks; the middle (98, 95, 82) against (99, 97, 82); in one second 62% (stage 27) and 71% (stage 7) of a river crop's pixels change; the trace shows both stages' pieces 2 and 4 playing 480 and 14,400 frames at 30 a second (`[scene] slot 0x16 (placement 2) model 7702: animation set 0 at frame 327.0 of 480`, stage 7 the same with model 5702) | `river_closeup_day_retail7_vs_s27.png`, `river_closeup_night_retail7_vs_s27.png`, `river_motion_1s_pairs.png` (top stage 7, bottom stage 27), `s7river_pan0*.png`, `s7river_night_pan0*.png`, `s27river_lights7_pan0*.png`, `s27river_lights7_night_pan0*.png`, `s27day_river_pan0*.png` (stage 3's lights), `s0sea_pan0*.png` (the retail sea and surf) |
 | a mod without these features (retail stage 3 with a mission redirect) on the merged build before the lane and on this build | pixel for pixel identical in all 6 views | `s3day_mainbuild_*.png` |
 | the Mods tab with a mod of refusals (a wrong size, an empty piece, an image the source lacks, `vanilla = 25`, a cell outside the grid) and a patch without a minimap | "5 refused" and each line; the warning | `mods_tab_checks.png` |
 
@@ -272,11 +307,13 @@ self test covers the fill path of stage pieces; props' fill is the same function
 * **Forests:** the canopy as the 0.5 contour of the forest share of each grid point blurred over a cell (marching squares), 8 model units
   over the ground inside, 2 at the outline, the source's piece 6 textures by reference (images 0, 1: repeats 30 and 4, blending 1.0 and
   0.5), a skirt of 2-unit quads with image 2 along the outline.
-* **Water:** sea layers at y = -0.1 and -0.2, river layers at y = -1, flat meshes over the water's area with the source's textures by
-  reference (stage 7's pieces 2 and 4 for a river, a sea stage's pieces 1 and 3 for a sea), the retail materials (`XLU | NO_ZUPDATE`,
-  joint `ROOT_XLU | XLU`, the PE description and TObj numbers of the source); rivers as strips along a smooth centre line; terrain
-  heights -8 in the bed rising over 2 to 3 cells. Still to write: the scrolling material animations (the retail water scrolls its
-  textures over 14,400 frames; the generated water is still).
+* **Water:** the layers of "Water" above, built as the retail ones: strips along a smooth centre line for a river (piece 2: 5
+  columns, piece 4: 2 columns), flat meshes over the water's area for a sea (pieces 1 and 3) and a band along the coast for the surf
+  (piece 0); the source's textures by reference (all three, the bank masks included), its TObj, material and PE numbers, its UV
+  rules, and its material animation decoded from the user's disc and written as float key streams (the layout above); terrain heights
+  -8 in a river's bed rising over 2 to 3 cells; the overview paints a river's bed grey-brown and the minimap a grey-brown band (never
+  blue: the retail rivers are grey-brown); the stage's lights decide the brightness, so a river next to stage 7's look takes stage
+  7's lights (`donor`).
 * **The vanilla-start workflow:** pick a retail stage (0-22), see its terrain, bases and pieces; paint changes as a patch (store only the
   changed rectangles, `terrain.cells` / `terrain.heights`), move bases with their `y` taken from the terrain, rename bases, swap pieces;
   warn when cells change and the minimap is still the retail one (offer to generate one); write `[new_stage.<id>] vanilla = <stage>`.
@@ -288,7 +325,7 @@ self test covers the fill path of stage pieces; props' fill is the same function
 * The generated ground matches the retail look rule for rule, but not the modeller's hand work: plain squares turned by hand (1% on
   stage 3, a pattern on 14, 18 and 22), hand-edited cells (0.6%), the shore polygons that round a coast, and the retail forest and water
   meshes' exact outlines.
-* Generated water does not move yet (no material animation written).
+* No generated sea yet (the layers and their animation are documented above; the river is generated).
 * Texture references take scenery pieces (`local:`, `battle:`) as sources; monsters, cut-scene models and TPL textures are not offered.
 * Palette textures cannot be referenced.
 * `vanilla` takes stages 0-22; a vanilla stage's pieces can be replaced but not removed (give a piece of the mod's own to change one).
