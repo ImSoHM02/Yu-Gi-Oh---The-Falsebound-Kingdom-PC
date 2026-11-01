@@ -464,7 +464,7 @@ without `replace`; a group with no free placement left; a place whose scenery wo
 its own pieces stay locked) and on the mod's new arenas. Set **Assets become** to **Props** (on the Inspector's **Tool** page, at the
 right) and place anything from the Assets browser: whole pieces,
 a single mesh (the meshes that cannot stand alone are greyed with the reason), monsters, cut-scene models, or a model file of your own
-(**Add file…**, copied into `props/`). A drop puts the bottom middle of the model's box on the ground where you drop it, and the handles
+(**Add file…**, copied into `props/`; or **Add glTF…**, below). A drop puts the bottom middle of the model's box on the ground where you drop it, and the handles
 stand on its visible middle, so arena pieces modelled far from their origin land where you put them; the offset goes into `pos`. Move,
 turn and scale with the handles (snapping, duplicate, undo); the **Props** frame (also on the Tool page) makes and names groups, moves
 props into them and sets
@@ -480,6 +480,21 @@ Props on map stages are made in the **Stages** tab's 3D view with the **Props** 
 stands the prop on the terrain. **Scatter** paints props of one or a few assets on the ground with a brush (radius, density, size range,
 random turn; **Erase** takes them out; one undo step per stroke; past a limit the stroke stops with the reason). Both tabs edit one set of
 props, so one mod folder gets one `data/props.toml`.
+
+**Models of your own from glTF:** in either tab, **Add glTF…** on the Assets tray's **Mod** line takes a `.gltf` (with its `.bin` and
+pictures) or a `.glb`, made in Blender or any other program, and converts it into a model file of the mod, `props/<name>.dat`, which it
+places as a prop; from then on it is an asset like the others (place it again, pick one of its meshes, scale it). It takes the node
+tree, the meshes with their base colour textures (PNG or JPEG, embedded or beside the file), base colour, vertex colours, alpha mode
+(opaque, cut out, translucent) and double-sidedness, and the model is lit like the game's scenery. It is static: animations, skins
+(drawn in their rest pose), morph targets, cameras and lights are left out, each with a line in the conversion report. **1 m of the
+model is 10 units** by default (a 1 m crate is 10 units; a base building is about 90 x 44 x 60, a monster about 25 tall); a picked
+file's **Scale** changes that, and **Textures** picks CMPR (opaque) or RGB5A3 (with alpha) by itself or one format for all. The report
+names each texture with its format and size, the display-list bytes the model costs every frame, and warnings for what the game would
+leave out (more than 2,048 meshes, 8,192 joints or 8 MB of display lists in one model). After an edit, **Re-import** (beside **Place**)
+converts the same file again and every prop that uses it shows the new model. The mod folder holds no path of your computer:
+`data/props.toml` keeps only the conversion's options as a comment the game skips (`# gltf "props/crate.dat" scale=10 ...`); the toolkit
+remembers where each file came from in its own user folder (and a stage project keeps it too), and for a mod folder from elsewhere
+Re-import asks for the glTF. From the command line: `fk_toolkit --gltf-prop crate.glb --prop-out crate.dat`.
 
 **Props that stop units:** props are scenery and stop no unit by themselves; units are stopped by wall cells of the terrain. On a new
 stage the Stages tab turns the footprint of a prop that **blocks units** (its box at its place, size and turn about the vertical) into
