@@ -58,7 +58,11 @@
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
  *   --start-mission <m>  test hook (port/docs/mission-select.md): build the state the earlier missions of a story leave and start
  *                        mission <m> from the title: y05, s12, j03 or STORY:N (STORY 1..3), options ",levels=auto|keep|N,rewards=0|1,
- *                        cleared=0..7" (PORT_START_MISSION). Replaces whatever game is in progress; no cheats switch needed.
+ *                        cleared=0..7,map=0|1" (PORT_START_MISSION). Replaces whatever game is in progress; no cheats switch needed.
+ *                        map=1 goes from the briefing straight to the mission's map (the first Team Make Up skipped).
+ *   --start-battle <a>   test hook (port/docs/mission-select.md): a battle on arena <a> (0..49, one the installed mods leave usable)
+ *                        from the title, options ",time=day|evening|night,mission=<m>,levels=auto|keep|N,enemy=0..7"
+ *                        (PORT_START_BATTLE). The battle's end goes back to the title.
  *   --mouse, --no-mouse  the experimental mouse on / off for the run (mouse.enabled, off by default; PORT_MOUSE=1 / 0;
  *                        port/docs/mouse.md).
  *   --debug-menu         start in the original game's developer debug menu (scene -1) instead of the title (dev.debug_menu_boot,
@@ -196,6 +200,7 @@ static const char k_usage[] =
     "  --developer            show the settings menu's Developer tab\n"
     "  --debug-menu           start in the game's own debug menu\n"
     "  --start-mission <m>    start mission y05, s12, j03 ... from the title (checked once the disc is read)\n"
+    "  --start-battle <a>     start a battle on arena <a> from the title (checked once the disc and the mods are read)\n"
     "  --selftest             run the self test and exit\n"
     "  --frames <n>, --seconds <s>, --log-every <n>, --autoplay, --input-script <s>, --scripted-clamp sdk|aurora,\n"
     "  --settings-script <s>, --menu-script <s>, --shot-dir <dir>, --shot <f,...>, --audio-wav <path>, --effects c|stub, --movie-file <path>,\n"
@@ -315,6 +320,8 @@ int main(int argc, char* argv[])
     const char* disc_env = getenv("YUGIOH_DISC");
     const char* start_mission_env = NULL;
     const char* start_mission_cli = NULL;
+    const char* start_battle_env = NULL;
+    const char* start_battle_cli = NULL;
     const char* window_pos = getenv("PORT_WINDOW_POS");
     const char* input_script = NULL;
     const char* audio_wav = NULL;
@@ -370,6 +377,10 @@ int main(int argc, char* argv[])
 
         if (start_env != NULL && start_env[0] != '\0') {
             start_mission_env = start_env;
+        }
+        start_env = getenv("PORT_START_BATTLE"); /* the same as --start-battle */
+        if (start_env != NULL && start_env[0] != '\0') {
+            start_battle_env = start_env;
         }
     }
     {
@@ -482,6 +493,8 @@ int main(int argc, char* argv[])
             }
         } else if (strcmp(argv[i], "--start-mission") == 0 && i + 1 < argc) {
             start_mission_cli = argv[++i]; /* checked once the disc's tables are read (the mission counts come from the disc) */
+        } else if (strcmp(argv[i], "--start-battle") == 0 && i + 1 < argc) {
+            start_battle_cli = argv[++i]; /* checked once the mods are installed (an arena from 19 up exists only through a mod) */
         } else if (strcmp(argv[i], "--no-mods") == 0) {
             set_cli("mods.enabled", "false");
         } else if (strcmp(argv[i], "--no-mouse") == 0) {
@@ -624,16 +637,21 @@ int main(int argc, char* argv[])
      * now that the accepted disc's tables are in the game's tables (port_mods_init -> port_data_tables_init), whichever source named the
      * disc and after any refused image. The environment's first, then the flag's (the flag wins), as before; the same messages and status 2. */
     {
-        const char* specs[2] = { start_mission_env, start_mission_cli };
+        const char* specs[4] = { start_mission_env, start_mission_cli, start_battle_env, start_battle_cli };
+        static const char* const env_names[4] = { "PORT_START_MISSION: ", "", "PORT_START_BATTLE: ", "" };
         int k;
 
         port_data_tables_init(); /* a no-op after port_mods_init */
-        for (k = 0; k < 2; k++) {
-            char err[200];
+        for (k = 0; k < 4; k++) {
+            char err[300];
+            int ok = 1;
 
-            if (specs[k] != NULL && !port_ms_request_text(specs[k], err, sizeof(err))) {
-                fprintf(stderr, "%s%s\n", k == 0 ? "PORT_START_MISSION: " : "", err);
-                port_crash_set_phase("shutting down after a --start-mission request that names no mission");
+            if (specs[k] != NULL) {
+                ok = k < 2 ? port_ms_request_text(specs[k], err, sizeof(err)) : port_ms_battle_request_text(specs[k], err, sizeof(err));
+            }
+            if (!ok) {
+                fprintf(stderr, "%s%s\n", env_names[k], err);
+                port_crash_set_phase("shutting down after a --start-mission or --start-battle request that cannot be started");
                 port_mods_shutdown();
                 aurora_dvd_close();
                 port_flight_shutdown();

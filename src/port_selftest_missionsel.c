@@ -202,6 +202,20 @@ int port_selftest_missionsel(void)
     port_ms_cancel();
     check(!port_ms_request_text("s22", err, sizeof(err)) && !port_ms_request_text("j11", err, sizeof(err)) && !port_ms_request_text("y5,bogus=1", err, sizeof(err)),
           "missionsel: s22, j11 and an unknown option refused");
+    check(port_ms_request_text("y05,map=1", err, sizeof(err)) && port_ms_pending() && !port_ms_request_text("y05,map=2", err, sizeof(err)),
+          "missionsel: --start-mission y05,map=1 queued, map=2 refused");
+    port_ms_cancel();
+    /* --start-battle: the arena must hold a battle in the live table (no mods in the self test: 0..18 only) */
+    check(port_ms_battle_request_text("3,time=night,mission=s02,levels=keep,enemy=1", err, sizeof(err)) && port_ms_battle_pending(),
+          "missionsel: --start-battle 3 with every option queued");
+    port_ms_cancel();
+    check(!port_ms_battle_pending() && port_ms_battle_request_text("18", err, sizeof(err)), "missionsel: cancel drops a battle; arena 18 accepted");
+    port_ms_cancel();
+    check(!port_ms_battle_request_text("19", err, sizeof(err)) && !port_ms_battle_request_text("20", err, sizeof(err)) &&
+              !port_ms_battle_request_text("50", err, sizeof(err)) && !port_ms_battle_request_text("x", err, sizeof(err)) &&
+              !port_ms_battle_request_text("3,time=noon", err, sizeof(err)) && !port_ms_battle_request_text("3,mission=j11", err, sizeof(err)) &&
+              !port_ms_battle_request_text("3,enemy=8", err, sizeof(err)) && !port_ms_battle_pending(),
+          "missionsel: --start-battle refuses arena 19 (it hangs), an undefined 20, 50, a non-number, a bad time, mission or enemy");
     port_cheats_set_enabled(0);
     p = plan(0, 3, PORT_MS_LEVEL_KEEP, 1);
     check(!port_ms_request(&p, 0) && !port_ms_pending(), "missionsel: the menu's request needs the cheats' master switch");
