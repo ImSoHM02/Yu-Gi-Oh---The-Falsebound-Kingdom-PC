@@ -169,7 +169,7 @@ the archive, so no disc pixels are ever in a mod. Code: `port/src/port_texref.c`
 * **Mipmaps are handled:** a mipmapped source (the water's I8 ripples) is copied whole, every level, into a slot that declares the same
   mipmap flag and maxLOD. A TObj's LOD description is the mod's own (copy the numbers of the source's).
 * **Where it works:** every scene archive the game reads through its scene loader (stage pieces, arena pieces, a whole `LOCALnn.MRG` or
-  `BATTLEnn.MRG` replacement's records, monster models) is filled in `model_host.c` just before the converter reads it; a prop's own file
+  `BATTLEnn.MRG` replacement's records; other model archives such as monster models go through the same loader, not tested) is filled in `model_host.c` just before the converter reads it; a prop's own file
   (`props.md`) is filled when its group's combined model is built (`port_props.c`). Every such file is checked when the mod is scanned
   (`port_mods_check_hsd`, `port_props_check_asset`).
 

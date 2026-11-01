@@ -225,6 +225,30 @@ that names an arena no battle can use, stage 29 or more, scenery larger than the
   type `attitude=` and `value=` on the base's `.node` line (a neutral base: `owner=other`, `attitude=2`).
 * Enemy teams can take a way round walls you lay out for them: see Enemy routes, next.
 
+### Vanilla grounds and stages started from a retail one
+
+**Start from a retail map:** `vanilla = 3` makes the new stage a copy of retail stage 3 by reference: its terrain, minimap, scenery,
+bases, base names and descriptions all come from your disc, and you write only what you change:
+
+    [new_stage.28]
+    vanilla = 3                                          # any retail stage 0 to 22
+    base.2.x = 150.0                                     # move a base (half the world position, as always)
+    base.2.z = 120.0
+    base.2.y = 20.94                                     # and give it the ground's height at its new place, or it floats
+    base.2.name = "Moved Keep"
+    terrain.cells = [[30, 50, 30, 89, 99], [40, 41, 0]]  # [row, column, id] or a rectangle [row0, column0, row1, column1, id]
+    terrain.heights = [[45, 45, 30.0]]                   # grid points 0 to 90, heights in world units
+
+Every piece you do not give stays the retail stage's (`scenery.<n>` replaces one). Changed cells change where units walk and fight, not
+the picture: the minimap stays the retail one unless you give your own (the Mods tab warns), and the ground mesh is the retail one.
+
+**A ground that looks like the game's own:** a mod's model archive can take a texture's pixels from your disc (a `texture_refs` table
+in the archive: "image 0 of `local:3:5`" is stage 3's tile atlas), so a generated ground wears the retail tiles with no game picture in
+your mod. The texture slot in your archive must declare the same size and format as the disc's image; palette textures cannot be
+referenced. How the retail grounds pick their tiles (and what a generator must do to match them) is in `vanilla-ground.md`; the toolkit
+does not generate such grounds yet. **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
+the piece lacks, `vanilla` naming a stage without a map (23 to 26), a patch cell outside the grid or with an id no battle can use.
+
 ## Enemy routes
 
 The game finds no paths: an enemy team walks straight at its target, and one that hits a wall stays there for the rest of the mission. A
@@ -495,6 +519,7 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
 * Props, per place and all mods together: 512 props, 16 of them monsters, 2,048 meshes and 8,192 joints; one group per free placement;
   the place's scenery (its pieces and the groups' models) within 32 MB.
 * Enemy routes: 8 routes an enemy unit, 32 points a route, weights 1 to 1000; enemy units only.
+* Texture references take the disc's scenery pieces as sources, 64 a file, no palette textures; a `vanilla` stage starts from one of the retail stages 0 to 22, and its pieces can be replaced but not removed.
 * New monsters borrow their donor's sounds.
 * The hub map's picture is the disc's; a new mission can add location icons with the disc's icon pictures.
 * A file that changes a table's layout is not possible; files the game reads into fixed buffers keep their sizes.
@@ -509,6 +534,7 @@ For every member, rule and message, in the game's documentation folder (`port/do
 * `new-maps.md`: new map stages, the terrain format, pieces and bases.
 * `new-arenas.md`: new arenas, `like`, the arena check and the arenas of required mods.
 * `props.md`: props, the combined models, the free placements of every retail place, the limits and the checks.
+* `vanilla-ground.md`: how the retail grounds are built, texture references, stages started from a retail one, and the checks.
 * `enemy-routes.md`: enemy routes, the random choice, what a team does after a battle or when stuck, and the checks.
 * `monster-limit.md`: the monster ids, reserved ids, card numbers and the save format behind the 9,809-monster limit.
 * `input.md`: the card menu jumps ("Card menu jumps").
