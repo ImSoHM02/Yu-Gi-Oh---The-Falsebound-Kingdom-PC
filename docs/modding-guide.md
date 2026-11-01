@@ -491,9 +491,10 @@ model is 10 units** by default (a 1 m crate is 10 units; a base building is abou
 file's **Scale** changes that, and **Textures** picks CMPR (opaque) or RGB5A3 (with alpha) by itself or one format for all. The report
 names each texture with its format and size, the display-list bytes the model costs every frame, and warnings for what the game would
 leave out (more than 2,048 meshes, 8,192 joints or 8 MB of display lists in one model). After an edit, **Re-import** (beside **Place**)
-converts the same file again and every prop that uses it shows the new model; the toolkit keeps the glTF's path as a comment in
-`data/props.toml` (`# gltf "props/crate.dat" = "..."`, the game skips it), so remove that line from a mod you share if the path should
-stay private. From the command line: `fk_toolkit --gltf-prop crate.glb --prop-out crate.dat`.
+converts the same file again and every prop that uses it shows the new model. The mod folder holds no path of your computer:
+`data/props.toml` keeps only the conversion's options as a comment the game skips (`# gltf "props/crate.dat" scale=10 ...`); the toolkit
+remembers where each file came from in its own user folder (and a stage project keeps it too), and for a mod folder from elsewhere
+Re-import asks for the glTF. From the command line: `fk_toolkit --gltf-prop crate.glb --prop-out crate.dat`.
 
 **Props that stop units:** props are scenery and stop no unit by themselves; units are stopped by wall cells of the terrain. On a new
 stage the Stages tab turns the footprint of a prop that **blocks units** (its box at its place, size and turn about the vertical) into
