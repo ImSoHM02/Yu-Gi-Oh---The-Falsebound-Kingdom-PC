@@ -29,6 +29,7 @@
 
 #include <dolphin/dvd.h>
 
+#include <game/battle.h>
 #include <game/card_data.h>
 #include <game/game.h>
 #include <game/map_types.h>
@@ -42,6 +43,8 @@
 #include <game/hub.h>
 
 #include "file_convert.h"
+#include "port_arena_check.h"
+#include "port_arenas.h"
 #include "port_cheats.h"
 #include "port_missions.h"
 #include "script_layout.h"
@@ -69,6 +72,13 @@ static struct {
     PortMissionReport report;
     char names[STORY_COUNT][MS_NAMES][80];
     int names_ready[STORY_COUNT]; /* the mission count the names were made for (mods can add missions: port_missions.h), 0 = none */
+    int want_map;      /* --start-mission ...,map=1: the request asks for the map straight after the briefing */
+    int go_map;        /* a jump with map=1 is on its way: skip the first Team Make Up and start the map from the world map menu */
+    int battle_pending; /* --start-battle: a battle on an arena from the title (port_ms_battle_request_text) */
+    int battle_arena;
+    int battle_time;
+    int battle_enemy;
+    int battle_active; /* the battle was pushed: its end (back in the debug menu) goes on to the title */
 } g;
 
 static void say(const char* fmt, ...)
@@ -1056,6 +1066,7 @@ int port_ms_request(const PortMissionPlan* plan, int from_cli)
     g.plan = *plan;
     g.from_cli = from_cli;
     g.pending = 1;
+    g.want_map = 0; /* --start-mission's map=1 sets it after this */
     say("Mission %c%02d queued: it starts as soon as the title or the world map menu is idle.", "ysj"[plan->story], plan->mission + 1);
     return 1;
 }
@@ -1068,6 +1079,7 @@ int port_ms_pending(void)
 void port_ms_cancel(void)
 {
     g.pending = 0;
+    g.battle_pending = 0;
     say("Mission select cancelled.");
 }
 
@@ -1079,6 +1091,7 @@ int port_ms_request_text(const char* spec, char* err, int errlen)
     char* tok;
     int story = -1;
     int mission = -1;
+    int map = 0;
 
     p.cleared = PORT_MS_CLEARED_AUTO;
     p.rewards = 1;
@@ -1112,12 +1125,55 @@ int port_ms_request_text(const char* spec, char* err, int errlen)
             p.cleared = atoi(tok + 8) & 7;
         } else if (strncmp(tok, "side=", 5) == 0) {
             p.side_events = atoi(tok + 5) != 0;
+        } else if (strcmp(tok, "map=1") == 0 || strcmp(tok, "map=0") == 0) {
+            map = tok[4] == '1';
         } else {
-            snprintf(err, (size_t)errlen, "--start-mission: unknown option '%s' (levels=auto|keep|N, rewards=0|1, cleared=0..7, side=0|1)", tok);
+            snprintf(err, (size_t)errlen, "--start-mission: unknown option '%s' (levels=auto|keep|N, rewards=0|1, cleared=0..7, side=0|1, map=0|1)",
+                     tok);
             return 0;
         }
     }
-    return port_ms_request(&p, 1);
+    if (!port_ms_request(&p, 1)) {
+        snprintf(err, (size_t)errlen, "--start-mission: %s", g.message);
+        return 0;
+    }
+    g.want_map = map;
+    return 1;
+}
+
+/* map=1: the state a save made at the chosen mission's world map menu holds. The mission's own hub part (the briefing) is run on paper
+ * as for the earlier missions (its gifts and removals, in order), the mission's units are deployed again with what it unlocked, and
+ * GameData flags 2 (the hub part is over) and 8 (Team Make Up was opened) are set: the hub then starts the script at its menu part
+ * (hub_on_script_loaded's loaded-save path, entry_a in mode 2), with no briefing and no Team Make Up, and go_map_frame starts the map.
+ * The briefing's script flags (opcode 28) are not kept, as a loaded save does not keep them (they live in the hub's script state). */
+static void skip_briefing(PortMissionReport* rep)
+{
+    MissionScript* sc = load_script(g.plan.story, g.plan.mission);
+    u16 mask = mission_get_required_mask();
+    int found = 0;
+    int i;
+
+    if (sc != NULL) {
+        Replay r;
+
+        memset(&r, 0, sizeof(r));
+        memset(r.flag_known, 1, sizeof(r.flag_known));
+        r.sc = sc;
+        r.rep = rep;
+        r.side_events = 1;
+        replay_hub(&r);
+        free(sc);
+    }
+    for (i = 0; i < MARSHAL_SLOTS; i++) {
+        marshal_set_army_slot(SIDE_PLAYER, i, 8);
+    }
+    for (i = 0; i < MARSHAL_SLOTS; i++) {
+        if ((mask & (1 << i)) && marshal_is_unlocked(SIDE_PLAYER, i)) {
+            marshal_set_army_slot(SIDE_PLAYER, i, found++);
+        }
+    }
+    rep->deployed = found;
+    game_set_flags(2 | 8);
 }
 
 static void run_request(void)
@@ -1134,6 +1190,9 @@ static void run_request(void)
         g.report = rep;
         return;
     }
+    if (g.want_map) {
+        skip_briefing(&rep);
+    }
     g.report = rep;
     if (from_title) {
         dbg_overlay_set(0);
@@ -1142,12 +1201,199 @@ static void run_request(void)
     snd_play(0x1036);
     g.raise_after_hub = rep.level; /* the monsters the mission's own hub part gives are raised too, once it is done */
     g.jumped = 1;
+    g.go_map = g.want_map;
+    g.want_map = 0;
     say("Mission %c%02d: %d earlier mission(s) replayed, %d monsters, %d marshals, %u gold, %d skill cards%s.", "ysj"[g.plan.story],
         g.plan.mission + 1, rep.missions_replayed, rep.owned, rep.marshals, rep.gold, rep.cards, rep.level > 0 ? ", army raised" : "");
     printf("[missionsel] %c%02d replayed=%d gifts=%d removals=%d loss_blocks=%d no_win=%d forced=%d owned=%d marshals=%d deployed=%d gold=%u cards=%d "
            "level=%d cleared=%d\n",
            "ysj"[g.plan.story], g.plan.mission + 1, rep.missions_replayed, rep.gifts, rep.removals, rep.loss_blocks, rep.no_win, rep.forced_units,
            rep.owned, rep.marshals, rep.deployed, rep.gold, rep.cards, rep.level, rep.cleared);
+}
+
+/* ---- map=1: from the briefing straight to the map ------------------------------------------------------------------------------ */
+
+/* hub.c's hub_army_ready (static there): every deployed unit with a marshal has at least one monster, the condition under which the
+ * world map menu's START starts the mission. */
+static int army_ready(void)
+{
+    int i;
+
+    for (i = 0; i < ARMY_SLOTS; i++) {
+        ArmySlot* a = army_slot_get(SIDE_PLAYER, i);
+        Formation* f;
+
+        if (a == NULL) {
+            continue;
+        }
+        f = formation_get(a->id >> 4, a->id & 0xF);
+        if (f != NULL && f->marshal < MARSHAL_COUNT && a->monster[0].id == MONSTER_NONE && a->monster[1].id == MONSTER_NONE &&
+            a->monster[2].id == MONSTER_NONE) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* After a jump with map=1: the hub part's skip record opens Team Make Up once (HUBFLAG_OPEN_CARDS with GameData flag 8); the request
+ * already deployed the mission's units, so that first opening is dropped, and as soon as the world map menu takes input (hub mode 0,
+ * flag 2 set, the 0x80 input guard over) the mission starts the way the menu's START does it (hub_update_menu: the army check, sound
+ * 0x9002, HUBFLAG_START_MISSION; hub_update then deploys the armies and pushes the map). */
+static void go_map_frame(void)
+{
+    u32 flags;
+
+    if (!g.go_map) {
+        return;
+    }
+    if (g_sys.cur_scene != SCENE_HUB) {
+        if (g_sys.cur_scene != SCENE_TRANSITION && g_sys.cur_scene != SCENE_TITLE) {
+            g.go_map = 0; /* left some other way (Team Make Up after all, the title) */
+        }
+        return;
+    }
+    flags = (u32)game_get_flags();
+    if ((g_hub.flags & HUBFLAG_OPEN_CARDS) && (flags & 8) && hub_get_script()->mode == 2) {
+        g_hub.flags &= ~HUBFLAG_OPEN_CARDS;
+        printf("[missionsel] map=1: the first Team Make Up skipped (the mission's units are deployed)\n");
+    }
+    if (g_hub.mode != 0 || hub_get_script()->mode != 2 || !(flags & 8) || !(flags & 2) || (flags & 0x80) || fade_frames_left(0) >= 0 ||
+        evt_is_running() != 0 || sys_paused_get() != 0) {
+        return;
+    }
+    g.go_map = 0;
+    if (!army_ready()) {
+        g_hub.flags |= HUBFLAG_OPEN_CARDS; /* a unit without monsters: Team Make Up after all, as the menu would say */
+        say("map=1: a deployed unit has no monsters: Team Make Up opens instead of the map.");
+        printf("[missionsel] map=1: a deployed unit has no monsters, Team Make Up opens\n");
+        return;
+    }
+    snd_play(0x9002);
+    g_hub.flags |= HUBFLAG_START_MISSION;
+    printf("[missionsel] map=1: the mission's map starts (stage %d)\n", (int)mission_get_stage());
+}
+
+/* ---- --start-battle: a battle on one arena ------------------------------------------------------------------------------------- */
+
+static int parse_mission_letter(const char* v, int* story, int* mission)
+{
+    *story = (v[0] == 'y' || v[0] == 'Y') ? 0 : (v[0] == 's' || v[0] == 'S') ? 1 : (v[0] == 'j' || v[0] == 'J') ? 2 : -1;
+    if (*story < 0 || v[1] < '0' || v[1] > '9') {
+        return 0;
+    }
+    *mission = atoi(v + 1) - 1;
+    return *mission >= 0 && *mission < port_ms_mission_count(*story);
+}
+
+int port_ms_battle_request_text(const char* spec, char* err, int errlen)
+{
+    PortMissionPlan p;
+    char buf[160];
+    char why[200];
+    char* opt;
+    char* tok;
+    char* end;
+    long arena;
+    int time = 0;
+    int enemy = 0;
+
+    p.story = 0;
+    p.mission = 0;
+    p.cleared = PORT_MS_CLEARED_AUTO;
+    p.rewards = 1;
+    p.level = PORT_MS_LEVEL_AUTO;
+    p.side_events = 1;
+    snprintf(buf, sizeof(buf), "%s", spec);
+    opt = strchr(buf, ',');
+    if (opt != NULL) {
+        *opt++ = '\0';
+    }
+    arena = strtol(buf, &end, 10);
+    if (buf[0] == '\0' || *end != '\0' || arena < 0 || arena >= PORT_ARENA_IDS) {
+        snprintf(err, (size_t)errlen, "--start-battle: '%s' is not an arena number (0..%d)", buf, PORT_ARENA_IDS - 1);
+        return 0;
+    }
+    if (!port_arena_usable((int)arena, why, sizeof(why))) {
+        snprintf(err, (size_t)errlen, "--start-battle: arena %ld cannot hold a battle: %s", arena, why);
+        return 0;
+    }
+    for (tok = opt != NULL ? strtok(opt, ",") : NULL; tok != NULL; tok = strtok(NULL, ",")) {
+        if (strncmp(tok, "time=", 5) == 0) {
+            const char* v = tok + 5;
+
+            time = strcmp(v, "day") == 0       ? 0
+                   : strcmp(v, "evening") == 0 ? 1
+                   : strcmp(v, "night") == 0   ? 2
+                   : (v[0] >= '0' && v[0] <= '2' && v[1] == '\0') ? v[0] - '0'
+                                                                   : -1;
+            if (time < 0) {
+                snprintf(err, (size_t)errlen, "--start-battle: time '%s' is not day, evening, night or 0..2", v);
+                return 0;
+            }
+        } else if (strncmp(tok, "mission=", 8) == 0) {
+            if (!parse_mission_letter(tok + 8, &p.story, &p.mission)) {
+                snprintf(err, (size_t)errlen, "--start-battle: '%s' is not a mission (y01..y%02d, s01..s%02d, j01..j%02d)", tok + 8,
+                         port_ms_mission_count(0), port_ms_mission_count(1), port_ms_mission_count(2));
+                return 0;
+            }
+        } else if (strncmp(tok, "levels=", 7) == 0) {
+            p.level = strcmp(tok + 7, "auto") == 0 ? PORT_MS_LEVEL_AUTO : strcmp(tok + 7, "keep") == 0 ? PORT_MS_LEVEL_KEEP : atoi(tok + 7);
+        } else if (strncmp(tok, "enemy=", 6) == 0 && tok[6] >= '0' && tok[6] <= '7' && tok[7] == '\0') {
+            enemy = tok[6] - '0';
+        } else {
+            snprintf(err, (size_t)errlen,
+                     "--start-battle: unknown option '%s' (time=day|evening|night, mission=<m>, levels=auto|keep|N, enemy=0..7)", tok);
+            return 0;
+        }
+    }
+    g.plan = p;
+    g.from_cli = 1;
+    g.battle_pending = 1;
+    g.battle_arena = (int)arena;
+    g.battle_time = time;
+    g.battle_enemy = enemy;
+    say("Battle on arena %d queued: it starts as soon as the title is idle.", g.battle_arena);
+    return 1;
+}
+
+int port_ms_battle_pending(void)
+{
+    return g.battle_pending;
+}
+
+/* The state of the plan's mission (port_ms_build: its start units, the earlier missions' gifts, the army level), its armies set up the
+ * way the hub does before the map (mission_setup_player, mission_setup_enemy), then the battle the debug menu's BATTLE row starts:
+ * debug_var[3] the arena, debug_var[7] the time of day, scene 3 pushed over the title (scene_enter: battle_enter(BATTLE_FROM_MENU, arena,
+ * time), as the BATTLE row pushes it from the debug menu the run started in (port_debug_menu.c: a battle entered from the title is the title's demo)); its end pops back to the menu and goes on to the title. Terrain and its bonus as the debug menu's ROUTE row leaves them (7). */
+static void run_battle(void)
+{
+    PortMissionReport rep;
+
+    g.battle_pending = 0;
+    if (g.offer_set) {
+        game_set_story_clear(g.offer_saved); /* the hero select's raised flag never outlives it */
+        g.offer_set = 0;
+    }
+    if (!port_ms_build(&g.plan, &rep)) {
+        g.report = rep;
+        return;
+    }
+    g.report = rep;
+    mission_setup_player();
+    mission_setup_enemy();
+    game_set_terrain(7);
+    game_set_terrain_bonus(7);
+    game_set_time_of_day(g.battle_time);
+    dbg_var_set(3, g.battle_arena);
+    dbg_var_set(7, g.battle_time);
+    battle_side_set_army_slot(SIDE_PLAYER, 0);
+    battle_side_set_army_slot(SIDE_OPPONENT, g.battle_enemy);
+    scene_request_push(3, 0); /* the BATTLE row's own request */
+    g.battle_active = 1;
+    say("Battle on arena %d (%s): the army of %c%02d against its enemy unit %d.", g.battle_arena,
+        g.battle_time == 0 ? "day" : g.battle_time == 1 ? "evening" : "night", "ysj"[g.plan.story], g.plan.mission + 1, g.battle_enemy);
+    printf("[missionsel] battle arena=%d time=%d mission=%c%02d enemy=%d owned=%d level=%d\n", g.battle_arena, g.battle_time,
+           "ysj"[g.plan.story], g.plan.mission + 1, g.battle_enemy, rep.owned, rep.level);
 }
 
 /* ---- story unlocks ------------------------------------------------------------------------------------------------------------- */
@@ -1224,7 +1470,18 @@ void port_ms_frame(int frame)
     } else if (g.jumped && g_sys.cur_scene != SCENE_HUB && g_sys.cur_scene != SCENE_TRANSITION && g_sys.cur_scene != SCENE_TITLE) {
         g.jumped = 0; /* left some other way */
     }
+    go_map_frame();
     if (g.pending && (g.from_cli || port_cheats_enabled()) && port_ms_unavailable() == NULL) {
         run_request();
+    }
+    if ((g.battle_pending || g.battle_active) && g_sys.cur_scene == SCENE_DEBUG_MENU && fade_frames_left(0) < 0 && sys_paused_get() == 0 &&
+        g_sys.save_busy == 0 && evt_is_running() == 0) {
+        if (g.battle_pending) {
+            run_battle();
+        } else {
+            g.battle_active = 0; /* the battle is over and popped back to the menu: on to the title, as the menu's START would */
+            printf("[missionsel] the battle is over: to the title\n");
+            scene_request_replace(SCENE_TITLE, 0);
+        }
     }
 }

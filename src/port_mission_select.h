@@ -75,6 +75,16 @@ void port_ms_cancel(void);
  * cleared=N". Returns 1 when the text is valid (and the request queued). */
 int port_ms_request_text(const char* spec, char* err, int errlen);
 
+/* --start-mission's option map=1 (port/docs/mission-select.md): after the mission's briefing the first Team Make Up is skipped (the
+ * request deployed the mission's units) and the mission's map starts as the world map menu's START starts it. */
+
+/* --start-battle <arena>[,time=day|evening|night|0..2][,mission=<m>][,levels=auto|keep|N][,enemy=0..7]: from the title, a battle on
+ * that arena (0..49; one the installed mods leave usable, port_arena_usable) with the army of mission <m> (default y01, built as
+ * --start-mission builds it) against that mission's enemy unit <enemy> (default 0), at that time of day (default day). The battle the
+ * debug menu's BATTLE row starts; its end goes back to the title. Returns 1 when the text is valid (and the request queued). */
+int port_ms_battle_request_text(const char* spec, char* err, int errlen);
+int port_ms_battle_pending(void);
+
 /* Builds the state of `plan` into GameData now, without changing the scene (the request calls this, then starts the hub). */
 int port_ms_build(const PortMissionPlan* plan, PortMissionReport* out);
 

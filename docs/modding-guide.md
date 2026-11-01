@@ -58,6 +58,13 @@ patch instead, where the toolkit can make one.
 **With the toolkit.** Every tab ends in the Patch tab's list; **Mod folder…** writes the list as a mod folder (the toolkit's README,
 "Making a mod"). To change a mod later, open its parts back in their tabs and write into the same folder again.
 
+**Trying a stage or an arena at once.** The toolkit's **Test in game…** (New arenas and Stages tabs) writes the mod into a test folder
+of the toolkit's own and starts `yugioh_fk.exe` (chosen once) with only that mod, in a save folder of its own, straight in the place: a
+new stage on its map through its "Try it with" mission (no briefing, no Team Make Up), an arena in a battle at the time of day the
+editor shows. The same starts work by hand: `yugioh_fk --mods-dir <folder> --start-mission y01,map=1` and
+`yugioh_fk --mods-dir <folder> --start-battle 20,time=night` (`mission-select.md`, "Straight to a map or a battle"); a value the game
+cannot start (an arena no installed mod defines, arena 19 unrepaired) ends the run with the reason.
+
 ## Replacing files
 
 Any file on the disc can be replaced by a file at the same path under `files/` (case and slash direction do not matter):

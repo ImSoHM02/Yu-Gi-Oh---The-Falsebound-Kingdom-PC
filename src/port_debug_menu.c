@@ -19,6 +19,7 @@
 #include <sysdolphin/baselib/controller.h>
 
 #include "port_dol_data.h"
+#include "port_mission_select.h"
 #include "port_settings.h"
 
 int sys_disc_error_get(void);
@@ -58,7 +59,14 @@ static int disc_has_boot_patch(void)
 void port_boot_scene_switch(int scene, int op)
 {
     if (scene == SCENE_TITLE && op == 0) {
-        if (port_settings_get_int("dev.debug_menu_boot") != 0) {
+        if (port_ms_battle_pending()) {
+            /* --start-battle: the debug menu's BATTLE row is the original's way into a battle on a chosen arena, and a battle entered
+             * from the title is the title's demo (battle.c tests the previous scene), so the run starts in the menu and the request
+             * pushes the battle from there (port_mission_select.c) */
+            printf("[port] --start-battle: starting in scene -1, the battle is pushed from there\n");
+            g_boot_active = 1;
+            scene = SCENE_DEBUG_MENU;
+        } else if (port_settings_get_int("dev.debug_menu_boot") != 0) {
             printf("[port] debug menu: starting in scene -1 instead of the title (dev.debug_menu_boot)\n");
             g_boot_active = 1;
             scene = SCENE_DEBUG_MENU;
