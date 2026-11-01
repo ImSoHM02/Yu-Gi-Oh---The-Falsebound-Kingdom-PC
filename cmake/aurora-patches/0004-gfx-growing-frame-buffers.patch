@@ -1,0 +1,789 @@
+Subject: gfx: per-frame vertex, uniform, index and storage buffers that grow instead of aborting
+
+Port patch 0004 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001-0003 (port/cmake/AuroraPin.cmake,
+port/docs/link-bringup.md "Aurora pin"). Lane HEAVYPROPS, 2026-11-01; port/docs/props.md "The per-frame buffers".
+
+A frame's vertex (5 MiB), uniform (24 MiB), index (2 MiB) and storage (8 MiB) buffers are ranges of a mapped staging
+buffer of fixed size. A push past the end of one calls ByteBuffer::resize on memory it does not own, which calls abort():
+the process ends with no message (seen in the port with 20 copies of a 175 KB display-list prop: index bytes 2.2 MB in one
+frame, abort in push from draw_prim's merge path, command_processor.cpp:524).
+
+Now:
+
+  * A GX draw asks for room first (reserve_draw: its vertex bytes, its exact index count, bounds for the vertex arrays it
+    pushes, a fog table and a uniform block). A draw that does not fit is left out whole (AuroraStats::droppedDraws) and
+    the bytes it wanted are counted. Any other push past the end returns an empty range instead of aborting.
+  * At the end of a frame, a buffer that did not fit or filled more than three quarters asks to grow: to at least twice
+    its size and half again what the frame wanted, up to 64 MiB (vertex, uniform, storage) or 32 MiB (index); the limits
+    keep the staging buffer (all regions plus the 24 MiB texture upload region) within WebGPU's default maxBufferSize of
+    256 MiB and the storage bindings within the default 128 MiB.
+  * begin_frame applies a growth: it waits for the render thread (render_worker::synchronize), makes the GPU buffers that
+    grow and the bind groups that name them again, and logs "Per-frame buffers grown to ...". Staging buffers follow one
+    by one when they are next acquired (a free, mapped buffer is unmapped, made again and mapped). A frame carries its
+    staging layout (FramePacket::bufferSizes), so the encoder copies from the right offsets.
+
+So a frame that needs more than the buffers hold loses the draws past the end once, and the next frames have room. A frame
+that needs more than the limits loses the rest every frame, with one warning. Frames that fit are unchanged: the starting
+sizes are the old constants and nothing grows below three quarters. AuroraStats gets droppedDraws, frameBufferGrowths and
+the four current sizes at the end of the struct.
+--- a/include/aurora/gfx.h
++++ b/include/aurora/gfx.h
+@@ -28,6 +28,12 @@
+   uint32_t lastTextureUploadSize;
+   uint32_t finishedPipelines; // since start: queued pipelines whose compile finished (with queuedPipelines: a progress count)
+   uint32_t skippedDraws;      // since start: draws skipped because their pipeline was not compiled yet
++  uint32_t droppedDraws;       // since start: draws left out because a per-frame buffer was full (it grows for the next frame)
++  uint32_t frameBufferGrowths; // since start: times the per-frame vertex, uniform, index or storage buffers grew
++  uint32_t vertexBufferSize;   // current sizes of the per-frame buffers, in bytes
++  uint32_t uniformBufferSize;
++  uint32_t indexBufferSize;
++  uint32_t storageBufferSize;
+ } AuroraStats;
+ 
+ const AuroraStats* aurora_get_stats();
+--- a/lib/gfx/encoding.cpp
++++ b/lib/gfx/encoding.cpp
+@@ -335,11 +335,7 @@
+   }
+ }
+ 
+-constexpr uint64_t VertexStagingOffset = 0;
+-constexpr uint64_t UniformStagingOffset = VertexStagingOffset + VertexBufferSize;
+-constexpr uint64_t IndexStagingOffset = UniformStagingOffset + UniformBufferSize;
+-constexpr uint64_t StorageStagingOffset = IndexStagingOffset + IndexBufferSize;
+-constexpr uint64_t TextureUploadStagingOffset = StorageStagingOffset + StorageBufferSize;
++// The staging buffer's regions follow the frame's own buffer sizes (they grow between frames).
+ 
+ constexpr uint32_t align_down_copy_offset(uint32_t value) noexcept { return value & ~3u; }
+ 
+@@ -374,11 +370,14 @@
+   const webgpu::gpu_prof::Zone zone{cmd, "Staging copies"};
+   const auto& highWater = op.highWater;
+   auto& res = resources();
+-  copy_staging_buffer_range(cmd, frame, frame.copied.verts, highWater.verts, VertexStagingOffset, res.vertexBuffer);
+-  copy_staging_buffer_range(cmd, frame, frame.copied.uniforms, highWater.uniforms, UniformStagingOffset,
++  const auto& layout = frame.bufferSizes;
++  copy_staging_buffer_range(cmd, frame, frame.copied.verts, highWater.verts, layout.offset(FrameBufferVertex),
++                            res.vertexBuffer);
++  copy_staging_buffer_range(cmd, frame, frame.copied.uniforms, highWater.uniforms, layout.offset(FrameBufferUniform),
+                             res.uniformBuffer);
+-  copy_staging_buffer_range(cmd, frame, frame.copied.indices, highWater.indices, IndexStagingOffset, res.indexBuffer);
+-  copy_staging_buffer_range(cmd, frame, frame.copied.storage, highWater.storage, StorageStagingOffset,
++  copy_staging_buffer_range(cmd, frame, frame.copied.indices, highWater.indices, layout.offset(FrameBufferIndex),
++                            res.indexBuffer);
++  copy_staging_buffer_range(cmd, frame, frame.copied.storage, highWater.storage, layout.offset(FrameBufferStorage),
+                             res.storageBuffer);
+ 
+   if constexpr (UseTextureBuffer) {
+@@ -387,7 +386,7 @@
+       const wgpu::TexelCopyBufferInfo buf{
+           .layout =
+               wgpu::TexelCopyBufferLayout{
+-                  .offset = item.buffer ? item.layout.offset : item.layout.offset + TextureUploadStagingOffset,
++                  .offset = item.buffer ? item.layout.offset : item.layout.offset + layout.offset(FrameBufferKindCount),
+                   .bytesPerRow = AURORA_ALIGN(item.layout.bytesPerRow, 256),
+                   .rowsPerImage = item.layout.rowsPerImage,
+               },
+--- a/lib/gfx/frame.cpp
++++ b/lib/gfx/frame.cpp
+@@ -49,6 +49,7 @@
+ 
+ std::array<wgpu::Buffer, StagingBufferCount> g_stagingBuffers;
+ std::array<std::atomic<BufferMapState>, StagingBufferCount> g_mappingStates;
++std::array<FrameBufferSizes, StagingBufferCount> g_stagingSizes; // the layout each staging buffer was made with
+ uint32_t g_frameIndex = UINT32_MAX;
+ 
+ std::array<FramePacket, FrameSlotCount> g_framePackets;
+@@ -221,7 +222,7 @@
+   }
+ 
+   g_stagingBuffers[slot].MapAsync(
+-      wgpu::MapMode::Write, 0, StagingBufferSize, wgpu::CallbackMode::AllowSpontaneous,
++      wgpu::MapMode::Write, 0, g_stagingSizes[slot].staging_size(), wgpu::CallbackMode::AllowSpontaneous,
+       [slot, releaseSlotOnCompletion](wgpu::MapAsyncStatus status, wgpu::StringView message) {
+         if (status == wgpu::MapAsyncStatus::CallbackCancelled || status == wgpu::MapAsyncStatus::Aborted) {
+           Log.warn("Buffer mapping {}: {}", magic_enum::enum_name(status), message);
+@@ -239,6 +240,89 @@
+         }
+       });
+ }
++
++void create_buffer(wgpu::Buffer& out, wgpu::BufferUsage usage, uint64_t size, const char* label) {
++  if (size <= 0) {
++    return;
++  }
++  const wgpu::BufferDescriptor descriptor{
++      .label = label,
++      .usage = usage,
++      .size = size,
++  };
++  out = g_device.CreateBuffer(&descriptor);
++}
++
++// The GPU side of one growable per-frame buffer, at the current size.
++void create_frame_buffer(int kind) {
++  const uint64_t size = g_resources.bufferSizes.size[kind];
++  switch (kind) {
++  case FrameBufferVertex:
++    create_buffer(g_resources.vertexBuffer,
++                  wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, size,
++                  "Shared Vertex Buffer");
++    break;
++  case FrameBufferUniform:
++    create_buffer(g_resources.uniformBuffer, wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst, size,
++                  "Shared Uniform Buffer");
++    break;
++  case FrameBufferIndex:
++    create_buffer(g_resources.indexBuffer, wgpu::BufferUsage::Index | wgpu::BufferUsage::CopyDst, size,
++                  "Shared Index Buffer");
++    break;
++  case FrameBufferStorage:
++    create_buffer(g_resources.storageBuffer, wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, size,
++                  "Shared Storage Buffer");
++    break;
++  default:
++    break;
++  }
++}
++
++// A staging buffer laid out for the current per-frame buffer sizes (unmapped).
++void create_staging_buffer(size_t slot) {
++  g_stagingSizes[slot] = g_resources.bufferSizes;
++  const auto label = fmt::format("Staging Buffer {}", slot);
++  create_buffer(g_stagingBuffers[slot], wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc,
++                g_stagingSizes[slot].staging_size(), label.c_str());
++}
++
++void create_static_bind_group() {
++  const std::array entries{
++      wgpu::BindGroupEntry{
++          .binding = 0,
++          .buffer = g_resources.vertexBuffer,
++      },
++      wgpu::BindGroupEntry{
++          .binding = 1,
++          .buffer = g_resources.storageBuffer,
++      },
++  };
++  const wgpu::BindGroupDescriptor bindGroupDescriptor{
++      .label = "Static bind group",
++      .layout = g_resources.staticBindGroupLayout,
++      .entryCount = entries.size(),
++      .entries = entries.data(),
++  };
++  g_resources.staticBindGroup = g_device.CreateBindGroup(&bindGroupDescriptor);
++}
++
++void create_uniform_bind_group() {
++  const std::array entries{
++      wgpu::BindGroupEntry{
++          .binding = 0,
++          .buffer = g_resources.uniformBuffer,
++          .size = gx::MaxUniformSize,
++      },
++  };
++  const wgpu::BindGroupDescriptor bindGroupDescriptor{
++      .label = "Uniform bind group",
++      .layout = g_resources.uniformBindGroupLayout,
++      .entryCount = entries.size(),
++      .entries = entries.data(),
++  };
++  g_resources.uniformBindGroup = g_device.CreateBindGroup(&bindGroupDescriptor);
++}
+ } // namespace
+ 
+ namespace detail {
+@@ -406,30 +490,16 @@
+   // For uniform & storage buffer offset alignments
+   g_device.GetLimits(&g_resources.limits);
+ 
+-  const auto createBuffer = [](wgpu::Buffer& out, wgpu::BufferUsage usage, uint64_t size, const char* label) {
+-    if (size <= 0) {
+-      return;
+-    }
+-    const wgpu::BufferDescriptor descriptor{
+-        .label = label,
+-        .usage = usage,
+-        .size = size,
+-    };
+-    out = g_device.CreateBuffer(&descriptor);
+-  };
+-  createBuffer(g_resources.uniformBuffer, wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst, UniformBufferSize,
+-               "Shared Uniform Buffer");
+-  createBuffer(g_resources.vertexBuffer,
+-               wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, VertexBufferSize,
+-               "Shared Vertex Buffer");
+-  createBuffer(g_resources.indexBuffer, wgpu::BufferUsage::Index | wgpu::BufferUsage::CopyDst, IndexBufferSize,
+-               "Shared Index Buffer");
+-  createBuffer(g_resources.storageBuffer, wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, StorageBufferSize,
+-               "Shared Storage Buffer");
++  g_resources.bufferSizes = {};
++  for (int kind = 0; kind < FrameBufferKindCount; ++kind) {
++    create_frame_buffer(kind);
++  }
++  g_resources.stats.vertexBufferSize = static_cast<uint32_t>(VertexBufferSize);
++  g_resources.stats.uniformBufferSize = static_cast<uint32_t>(UniformBufferSize);
++  g_resources.stats.indexBufferSize = static_cast<uint32_t>(IndexBufferSize);
++  g_resources.stats.storageBufferSize = static_cast<uint32_t>(StorageBufferSize);
+   for (size_t i = 0; i < g_stagingBuffers.size(); ++i) {
+-    const auto label = fmt::format("Staging Buffer {}", i);
+-    createBuffer(g_stagingBuffers[i], wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc, StagingBufferSize,
+-                 label.c_str());
++    create_staging_buffer(i);
+   }
+   for (auto& state : g_mappingStates) {
+     state.store(BufferMapState::Unmapped, std::memory_order_release);
+@@ -465,23 +535,7 @@
+         .entries = layoutEntries.data(),
+     };
+     g_resources.staticBindGroupLayout = g_device.CreateBindGroupLayout(&layoutDesc);
+-    const std::array entries{
+-        wgpu::BindGroupEntry{
+-            .binding = 0,
+-            .buffer = g_resources.vertexBuffer,
+-        },
+-        wgpu::BindGroupEntry{
+-            .binding = 1,
+-            .buffer = g_resources.storageBuffer,
+-        },
+-    };
+-    const wgpu::BindGroupDescriptor bindGroupDescriptor{
+-        .label = "Static bind group",
+-        .layout = g_resources.staticBindGroupLayout,
+-        .entryCount = entries.size(),
+-        .entries = entries.data(),
+-    };
+-    g_resources.staticBindGroup = g_device.CreateBindGroup(&bindGroupDescriptor);
++    create_static_bind_group();
+   }
+ 
+   {
+@@ -503,20 +557,7 @@
+         .entries = layoutEntries.data(),
+     };
+     g_resources.uniformBindGroupLayout = g_device.CreateBindGroupLayout(&layoutDesc);
+-    const std::array entries{
+-        wgpu::BindGroupEntry{
+-            .binding = 0,
+-            .buffer = g_resources.uniformBuffer,
+-            .size = gx::MaxUniformSize,
+-        },
+-    };
+-    const wgpu::BindGroupDescriptor bindGroupDescriptor{
+-        .label = "Uniform bind group",
+-        .layout = g_resources.uniformBindGroupLayout,
+-        .entryCount = entries.size(),
+-        .entries = entries.data(),
+-    };
+-    g_resources.uniformBindGroup = g_device.CreateBindGroup(&bindGroupDescriptor);
++    create_uniform_bind_group();
+   }
+ 
+   gx::initialize();
+@@ -620,21 +661,76 @@
+   }
+ }
+ 
++// Makes the per-frame buffers larger when the last frame asked for it (recording.cpp, end_recording). Between frames,
++// with the GX FIFO drained: waits for the render thread (it names the buffers when it encodes), then makes the GPU
++// buffers that grow and the bind groups that name them again. Staging buffers follow one by one as they are next used
++// (resize_staging_buffer); a submitted frame keeps its old buffers alive until the GPU is done with them.
++void grow_frame_buffers() {
++  FrameBufferSizes sizes = g_resources.bufferSizes;
++  if (!take_frame_buffer_growth(sizes)) {
++    return;
++  }
++  ZoneScopedN("Grow frame buffers");
++  render_worker::synchronize();
++  bool staticGroup = false;
++  bool uniformGroup = false;
++  for (int kind = 0; kind < FrameBufferKindCount; ++kind) {
++    if (sizes.size[kind] == g_resources.bufferSizes.size[kind]) {
++      continue;
++    }
++    g_resources.bufferSizes.size[kind] = sizes.size[kind];
++    create_frame_buffer(kind);
++    staticGroup = staticGroup || kind == FrameBufferVertex || kind == FrameBufferStorage;
++    uniformGroup = uniformGroup || kind == FrameBufferUniform;
++  }
++  if (staticGroup) {
++    create_static_bind_group();
++  }
++  if (uniformGroup) {
++    create_uniform_bind_group();
++  }
++  auto& stats = g_resources.stats;
++  ++stats.frameBufferGrowths;
++  stats.vertexBufferSize = static_cast<uint32_t>(sizes.size[FrameBufferVertex]);
++  stats.uniformBufferSize = static_cast<uint32_t>(sizes.size[FrameBufferUniform]);
++  stats.indexBufferSize = static_cast<uint32_t>(sizes.size[FrameBufferIndex]);
++  stats.storageBufferSize = static_cast<uint32_t>(sizes.size[FrameBufferStorage]);
++  Log.info("Per-frame buffers grown to vertex {} KiB, uniform {} KiB, index {} KiB, storage {} KiB",
++           sizes.size[FrameBufferVertex] / 1024, sizes.size[FrameBufferUniform] / 1024,
++           sizes.size[FrameBufferIndex] / 1024, sizes.size[FrameBufferStorage] / 1024);
++}
++
++// A free, mapped staging buffer made again for the current sizes, then mapped.
++bool resize_staging_buffer(size_t slot) {
++  g_stagingBuffers[slot].Unmap();
++  g_stagingBuffers[slot] = {};
++  g_mappingStates[slot].store(BufferMapState::Unmapped, std::memory_order_release);
++  create_staging_buffer(slot);
++  return wait_for_staging_buffer(slot);
++}
++
+ bool begin_frame() {
+   ZoneScoped;
+   // pace_frame_start();
++  grow_frame_buffers();
+   const size_t frameSlot = acquire_frame_slot();
+   const auto stagingSlot = acquire_mapped_staging_buffer();
+   if (!stagingSlot) {
+     g_frameSlots.release(frameSlot);
+     return false;
+   }
++  if (g_stagingSizes[*stagingSlot] != g_resources.bufferSizes && !resize_staging_buffer(*stagingSlot)) {
++    g_stagingSlots.release(*stagingSlot);
++    g_frameSlots.release(frameSlot);
++    return false;
++  }
+ 
+   auto& frame = g_framePackets[frameSlot];
+   frame = {};
+   frame.frameId = g_nextFrameId++;
+   frame.frameIndex = g_frameIndex;
+   frame.stagingBuffer = *stagingSlot;
++  frame.bufferSizes = g_stagingSizes[*stagingSlot];
+   size_t bufferOffset = 0;
+   const auto& stagingBuf = g_stagingBuffers[*stagingSlot];
+   const auto mapBuffer = [&](ByteBuffer& buf, uint64_t size) {
+@@ -644,10 +740,10 @@
+     buf = ByteBuffer{static_cast<u8*>(stagingBuf.GetMappedRange(bufferOffset, size)), static_cast<size_t>(size)};
+     bufferOffset += size;
+   };
+-  mapBuffer(frame.verts, VertexBufferSize);
+-  mapBuffer(frame.uniforms, UniformBufferSize);
+-  mapBuffer(frame.indices, IndexBufferSize);
+-  mapBuffer(frame.storage, StorageBufferSize);
++  mapBuffer(frame.verts, frame.bufferSizes.size[FrameBufferVertex]);
++  mapBuffer(frame.uniforms, frame.bufferSizes.size[FrameBufferUniform]);
++  mapBuffer(frame.indices, frame.bufferSizes.size[FrameBufferIndex]);
++  mapBuffer(frame.storage, frame.bufferSizes.size[FrameBufferStorage]);
+   if constexpr (UseTextureBuffer) {
+     mapBuffer(frame.textureUpload, TextureUploadSize);
+   }
+@@ -694,6 +790,7 @@
+     g_resources.stats.lastIndexSize = stats.lastIndexSize;
+     g_resources.stats.lastStorageSize = stats.lastStorageSize;
+     g_resources.stats.lastTextureUploadSize = stats.lastTextureUploadSize;
++    g_resources.stats.droppedDraws = stats.droppedDraws;
+     if (callback) {
+       callback(encoder, std::move(afterSubmitCallbacks));
+     }
+--- a/lib/gfx/frame.hpp
++++ b/lib/gfx/frame.hpp
+@@ -9,8 +9,6 @@
+ 
+ inline constexpr size_t FrameSlotCount = 2;
+ inline constexpr size_t StagingBufferCount = FrameSlotCount + 3;
+-inline constexpr uint64_t StagingBufferSize = UniformBufferSize + VertexBufferSize + IndexBufferSize +
+-                                              StorageBufferSize + (UseTextureBuffer ? TextureUploadSize : 0);
+ 
+ const wgpu::Buffer& staging_buffer(size_t slot);
+ 
+--- a/lib/gfx/frame_packet.hpp
++++ b/lib/gfx/frame_packet.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "pipeline_cache.hpp"
++#include "resources.hpp"
+ #include "types.hpp"
+ #include "tex_palette_conv.hpp"
+ #include "texture.hpp"
+@@ -203,6 +204,7 @@
+   uint64_t frameId = 0;
+   uint32_t frameIndex = 0;
+   size_t stagingBuffer = 0;
++  FrameBufferSizes bufferSizes; // the staging buffer's layout: the per-frame buffer sizes when the frame began
+   StagingHighWater copied;
+   AuroraStats stats{};
+ };
+--- a/lib/gfx/recording.cpp
++++ b/lib/gfx/recording.cpp
+@@ -18,6 +18,7 @@
+ #endif
+ #include "../window.hpp"
+ 
++#include <algorithm>
+ #include <array>
+ #include <cstring>
+ #include <new>
+@@ -228,6 +229,43 @@
+ 
+ FramePacket& current_frame_packet() { return g_recorder.frame(); }
+ 
++// Room in the per-frame buffers. A frame's vertex, uniform, index and storage buffers are ranges of a mapped staging
++// buffer and cannot grow while the frame records; what does not fit is left out, counted here, and begin_frame makes
++// the buffers larger before the next frame (take_frame_buffer_growth).
++std::array<uint64_t, FrameBufferKindCount> g_frameDenied{}; // bytes this frame wanted and did not get, per kind
++FrameBufferSizes g_growTo;                                  // sizes asked for by end_recording
++bool g_growPending = false;
++bool g_overflowWarned = false;
++uint32_t g_droppedDraws = 0; // since start
++
++ByteBuffer& frame_buffer(FramePacket& frame, int kind) {
++  switch (kind) {
++  case FrameBufferVertex:
++    return frame.verts;
++  case FrameBufferUniform:
++    return frame.uniforms;
++  case FrameBufferIndex:
++    return frame.indices;
++  default:
++    return frame.storage;
++  }
++}
++
++void note_push_overflow(const ByteBuffer& target, size_t wanted) {
++  auto& frame = current_frame_packet();
++  for (int kind = 0; kind < FrameBufferKindCount; ++kind) {
++    if (&frame_buffer(frame, kind) == &target) {
++      g_frameDenied[kind] += wanted;
++      if (!g_overflowWarned) {
++        g_overflowWarned = true;
++        Log.warn("A per-frame buffer is full ({} bytes, kind {}); data left out this frame, the buffers grow for the next",
++                 target.capacity(), kind);
++      }
++      return;
++    }
++  }
++}
++
+ RenderPassList& current_render_passes() { return g_recorder.passes(); }
+ 
+ StagingHighWater current_high_water(const FramePacket& frame) noexcept {
+@@ -272,7 +310,15 @@
+   pass.sealed = true;
+ }
+ 
+-Range push(ByteBuffer& target, const uint8_t* data, size_t length, size_t alignment) {
++// tail: bytes that must stay free after the data (the uniform buffer keeps room for a whole uniform block after its
++// last push: a dynamic-offset binding always covers gx::MaxUniformSize bytes, and finish appends that many).
++Range push(ByteBuffer& target, const uint8_t* data, size_t length, size_t alignment, size_t tail = 0) {
++  const size_t end = (alignment != 0 ? AURORA_ALIGN(target.size(), alignment) : target.size()) + length;
++  if (!target.can_hold(end + tail))
++    UNLIKELY {
++      note_push_overflow(target, end - target.size());
++      return {};
++    }
+   if (alignment != 0) {
+     const size_t begin = target.size();
+     const size_t alignedBegin = AURORA_ALIGN(begin, alignment);
+@@ -599,6 +645,37 @@
+   frame.stats.lastIndexSize = frame.indices.size();
+   frame.stats.lastStorageSize = frame.storage.size();
+   frame.stats.lastTextureUploadSize = frame.textureUpload.size();
++  frame.stats.droppedDraws = g_droppedDraws;
++
++  // A buffer grows when the frame did not fit or filled more than three quarters of it: to at least twice its size and
++  // half again what the frame wanted, within its limit.
++  for (int kind = 0; kind < FrameBufferKindCount; ++kind) {
++    const uint64_t capacity = frame.bufferSizes.size[kind];
++    const uint64_t wanted = frame_buffer(frame, kind).size() + g_frameDenied[kind];
++    g_frameDenied[kind] = 0;
++    if (wanted * 4 <= capacity * 3) {
++      continue;
++    }
++    uint64_t size = capacity * 2;
++    while (size < wanted + wanted / 2) {
++      size *= 2;
++    }
++    size = std::min(size, MaxFrameBufferSize[kind]);
++    if (!g_growPending) {
++      g_growTo = frame.bufferSizes;
++    }
++    if (size > g_growTo.size[kind]) {
++      g_growTo.size[kind] = size;
++      g_growPending = true;
++    } else if (size <= capacity && wanted > capacity) {
++      static bool s_limitWarned[FrameBufferKindCount];
++      if (!s_limitWarned[kind]) {
++        s_limitWarned[kind] = true;
++        Log.warn("A frame wants {} bytes of per-frame buffer {}, more than its limit of {}; the rest is left out",
++                 wanted, kind, capacity);
++      }
++    }
++  }
+ 
+   for (auto& array : gx::g_gxState.arrays) {
+     array.cachedRange = {};
+@@ -617,6 +694,22 @@
+   return recorded;
+ }
+ 
++bool take_frame_buffer_growth(FrameBufferSizes& sizes) noexcept {
++  if (!g_growPending) {
++    return false;
++  }
++  g_growPending = false;
++  g_overflowWarned = false;
++  bool grows = false;
++  for (int kind = 0; kind < FrameBufferKindCount; ++kind) {
++    if (g_growTo.size[kind] > sizes.size[kind]) {
++      sizes.size[kind] = g_growTo.size[kind];
++      grows = true;
++    }
++  }
++  return grows;
++}
++
+ void shutdown_recording() {
+   for (auto& pool : g_passSnapshotPools) {
+     pool = {};
+@@ -1163,7 +1256,9 @@
+   AURORA_ASSERT(!g_recorder.inOffscreen, "finish called while offscreen rendering is active");
+   if (g_recorder.currentRenderPass != UINT32_MAX) {
+     auto& frame = current_frame_packet();
+-    frame.uniforms.append_zeroes(gx::MaxUniformSize);
++    if (frame.uniforms.can_hold(frame.uniforms.size() + gx::MaxUniformSize)) {
++      frame.uniforms.append_zeroes(gx::MaxUniformSize);
++    }
+     auto& pass = frame.renderPasses[g_recorder.currentRenderPass];
+     pass.captureDepthSnapshot = true;
+     enqueue_pass(frame, g_recorder.currentRenderPass);
+@@ -1192,7 +1287,8 @@
+   if (!check_recording("push_uniform")) {
+     return {};
+   }
+-  return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment);
++  return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment,
++              gx::MaxUniformSize);
+ }
+ 
+ Range push_storage(const uint8_t* data, size_t length) {
+@@ -1203,6 +1299,39 @@
+   return push(current_frame_packet().storage, data, length, resources().limits.minStorageBufferOffsetAlignment);
+ }
+ 
++bool reserve_draw(size_t verts, size_t indices, size_t storage, size_t uniforms) {
++  if (!g_recorder.active()) {
++    return true; // the pushes warn
++  }
++  auto& frame = current_frame_packet();
++  const size_t wanted[FrameBufferKindCount] = {verts, uniforms + gx::MaxUniformSize, indices, storage};
++  bool full[FrameBufferKindCount];
++  bool fits = true;
++  for (int kind = 0; kind < FrameBufferKindCount; ++kind) {
++    const auto& buf = frame_buffer(frame, kind);
++    full[kind] = !buf.can_hold(buf.size() + wanted[kind]);
++    fits = fits && !full[kind];
++  }
++  if (fits)
++    LIKELY { return true; }
++  // Count what the draw would have taken, so the next sizes cover the whole frame: its vertices and indices (exact), and
++  // the storage and uniform bounds only when those buffers are the full ones (a fog table and a whole uniform block per
++  // draw are far above what a draw usually pushes).
++  for (int kind = 0; kind < FrameBufferKindCount; ++kind) {
++    if (full[kind] || kind == FrameBufferVertex || kind == FrameBufferIndex) {
++      g_frameDenied[kind] += wanted[kind];
++    }
++  }
++  ++g_droppedDraws;
++  if (!g_overflowWarned) {
++    g_overflowWarned = true;
++    Log.warn("The per-frame buffers are full (vertex {}, uniform {}, index {}, storage {} bytes); draws left out this "
++             "frame, the buffers grow for the next",
++             frame.verts.capacity(), frame.uniforms.capacity(), frame.indices.capacity(), frame.storage.capacity());
++  }
++  return false;
++}
++
+ Range push_texture_data(const uint8_t* data, u32 bytesPerRow, u32 rowsPerImage) {
+   // For CopyBufferToTexture, we need an alignment of 256 per row (see Dawn kTextureBytesPerRowAlignment)
+   const auto copyBytesPerRow = AURORA_ALIGN(bytesPerRow, 256);
+--- a/lib/gfx/recording.hpp
++++ b/lib/gfx/recording.hpp
+@@ -19,6 +19,11 @@
+ void shutdown_recording();
+ void increment_merged_draw_count() noexcept;
+ 
++struct FrameBufferSizes;
++// Sizes the per-frame buffers should grow to, because a frame did not fit or came close (end_recording decides).
++// Called between frames; false when nothing needs to grow.
++bool take_frame_buffer_growth(FrameBufferSizes& sizes) noexcept;
++
+ namespace testing {
+ void suppress_render_worker(bool suppress) noexcept;
+ void seed_offscreen_cache(uint32_t width, uint32_t height, wgpu::TextureFormat colorFormat,
+@@ -91,6 +96,11 @@
+ }
+ Range push_texture_data(const uint8_t* data, uint32_t bytesPerRow, uint32_t rowsPerImage);
+ 
++// Room in this frame's buffers for one draw's data (byte counts with the pushes' alignment included). false: the frame
++// cannot take it all, the caller leaves the draw out (counted in AuroraStats::droppedDraws), and the buffers grow before
++// the next frame. A push that does not fit without this check is left out too (empty range, a warning).
++bool reserve_draw(size_t verts, size_t indices, size_t storage, size_t uniforms);
++
+ template <typename DrawData>
+ void push_draw_command(DrawData data);
+ template <typename DrawData>
+--- a/lib/gfx/resources.hpp
++++ b/lib/gfx/resources.hpp
+@@ -4,13 +4,50 @@
+ 
+ namespace aurora::gfx {
+ inline constexpr bool UseTextureBuffer = true;
++// Starting sizes of the per-frame buffers. The vertex, uniform, index and storage buffers grow between frames when a frame
++// needs more (detail::Resources::bufferSizes), up to the Max* sizes below.
+ inline constexpr uint64_t UniformBufferSize = 25165824; // 24 MiB
+ inline constexpr uint64_t VertexBufferSize = 5242880;   // 5 MiB
+ inline constexpr uint64_t IndexBufferSize = 2097152;    // 2 MiB
+ inline constexpr uint64_t StorageBufferSize = 8388608;  // 8 MiB
+-inline constexpr uint64_t TextureUploadSize = 25165824; // 24 MiB
++inline constexpr uint64_t TextureUploadSize = 25165824; // 24 MiB (fixed: a larger upload takes a buffer of its own)
++// Growth limits. Vertex and storage data are bound as storage buffers (WebGPU's default maxStorageBufferBindingSize is
++// 128 MiB), and one staging buffer holds all five regions (default maxBufferSize 256 MiB): 64 + 64 + 32 + 64 + 24 MiB fits.
++inline constexpr uint64_t MaxUniformBufferSize = 67108864; // 64 MiB
++inline constexpr uint64_t MaxVertexBufferSize = 67108864;  // 64 MiB
++inline constexpr uint64_t MaxIndexBufferSize = 33554432;   // 32 MiB
++inline constexpr uint64_t MaxStorageBufferSize = 67108864; // 64 MiB
+ 
+ namespace detail {
++enum FrameBufferKind : uint8_t {
++  FrameBufferVertex,
++  FrameBufferUniform,
++  FrameBufferIndex,
++  FrameBufferStorage,
++  FrameBufferKindCount,
++};
++
++// Sizes of the growable per-frame buffers in FrameBufferKind order. Also the layout of a staging buffer: the four regions
++// in that order, then the texture upload region.
++struct FrameBufferSizes {
++  uint64_t size[FrameBufferKindCount] = {VertexBufferSize, UniformBufferSize, IndexBufferSize, StorageBufferSize};
++
++  [[nodiscard]] uint64_t offset(int kind) const noexcept {
++    uint64_t offset = 0;
++    for (int i = 0; i < kind; ++i) {
++      offset += size[i];
++    }
++    return offset;
++  }
++  [[nodiscard]] uint64_t staging_size() const noexcept {
++    return offset(FrameBufferKindCount) + (UseTextureBuffer ? TextureUploadSize : 0);
++  }
++  bool operator==(const FrameBufferSizes&) const = default;
++};
++
++inline constexpr uint64_t MaxFrameBufferSize[FrameBufferKindCount] = {MaxVertexBufferSize, MaxUniformBufferSize,
++                                                                      MaxIndexBufferSize, MaxStorageBufferSize};
++
+ struct Resources {
+   wgpu::Buffer vertexBuffer;
+   wgpu::Buffer uniformBuffer;
+@@ -22,6 +59,7 @@
+   wgpu::BindGroup uniformBindGroup;
+   wgpu::Limits limits;
+   AuroraStats stats{};
++  FrameBufferSizes bufferSizes; // current sizes of vertexBuffer, uniformBuffer, indexBuffer and storageBuffer
+ };
+ 
+ Resources& resources() noexcept;
+--- a/lib/gx/command_processor.cpp
++++ b/lib/gx/command_processor.cpp
+@@ -488,6 +488,39 @@
+   push_gx_draw(prim, fmt, vtxCount, vertRange, idxRange, numIndices);
+ }
+ 
++// The indices prepare_idx_buffer makes for a primitive (other primitives: a bound of three per vertex).
++static size_t idx_count(GXPrimitive prim, size_t vtxCount) noexcept {
++  switch (prim) {
++  case GX_QUADS:
++    return (vtxCount + 3) / 4 * 6;
++  case GX_TRIANGLES:
++    return vtxCount;
++  case GX_TRIANGLEFAN:
++  case GX_TRIANGLESTRIP:
++    return vtxCount < 3 ? vtxCount : 3 + (vtxCount - 3) * 3;
++  default:
++    return vtxCount * 3;
++  }
++}
++
++// Room in the frame's buffers for one draw before anything of it is pushed, so a draw is recorded whole or left out
++// whole when a buffer is full (the buffers grow for the next frame). Storage and uniforms are bounds: the vertex arrays
++// not pushed yet this frame, a fog range table, one uniform block; 256 bytes of alignment per push.
++static bool reserve_gx_draw(size_t vertBytes, size_t idxCount) noexcept {
++  const auto& state = g_gxState;
++  size_t storageBytes = 16384 * sizeof(f32) + 256;
++  for (int i = GX_VA_POS; i <= GX_VA_TEX7; ++i) {
++    if (state.vtxDesc[i] != GX_INDEX8 && state.vtxDesc[i] != GX_INDEX16) {
++      continue;
++    }
++    const auto& array = state.arrays[i];
++    if (array.cachedRange.size == 0) {
++      storageBytes += array.size + 256;
++    }
++  }
++  return gfx::reserve_draw(vertBytes + 4, idxCount * sizeof(u16) + 4, storageBytes, MaxUniformSize + 256);
++}
++
+ static void draw_prim(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, ByteReader& reader) noexcept {
+   ZoneScoped;
+   u32 vtxSize;
+@@ -507,6 +540,23 @@
+ 
+   // Push raw vertex data to buffer. Merged draws must remain contiguous with the previous range.
+   const auto vertexData = reader.take(totalVtxBytes);
++  size_t idxCount = 0;
++  if (canMerge) {
++    if (lastDraw->indexCount == 0 && prim != GX_TRIANGLES) {
++      idxCount += lastDraw->vtxCount; // the previous draw's triangle list
++    }
++    if (lastDraw->indexCount != 0 || prim != GX_TRIANGLES) {
++      idxCount += idx_count(prim, vtxCount);
++    }
++  } else if (prim != GX_TRIANGLES) {
++    idxCount = idx_count(prim, vtxCount);
++  }
++  if (!reserve_gx_draw(totalVtxBytes, idxCount))
++    UNLIKELY {
++      // Left out. The next draw does not merge with the last recorded one (it would count that one's indices again).
++      g_gxState.dirty |= DirtyImmediates;
++      return;
++    }
+   gfx::Range vertRange = gfx::push_verts(vertexData.data(), vertexData.size(), canMerge ? 0 : 4);
+ 
+   // Try to merge with previous draw call
+@@ -735,7 +785,6 @@
+     const size_t idxBytes = static_cast<size_t>(indexCount) * sizeof(u16);
+     // Index data is always host-endian; push it to the GPU buffer as-is
+     const auto indexData = reader.take(idxBytes);
+-    const gfx::Range idxRange = gfx::push_indices(indexData.data(), indexData.size(), 4);
+     u32 vtxSize;
+     if (g_gxState.lastVtxFmt == fmt) {
+       vtxSize = g_gxState.lastVtxSize;
+@@ -744,6 +793,10 @@
+     }
+     const u32 totalVtxBytes = vtxCount * vtxSize;
+     const auto vertexData = reader.take(totalVtxBytes);
++    if (!reserve_gx_draw(totalVtxBytes, indexCount)) {
++      return;
++    }
++    const gfx::Range idxRange = gfx::push_indices(indexData.data(), indexData.size(), 4);
+     const gfx::Range vertRange = gfx::push_verts(vertexData.data(), vertexData.size(), 4);
+     if (indexCount != 0) {
+       push_gx_draw(prim, fmt, vtxCount, vertRange, idxRange, indexCount);
+--- a/lib/internal.hpp
++++ b/lib/internal.hpp
+@@ -282,6 +282,9 @@
+ 
+   [[nodiscard]] uint8_t* data() noexcept { return m_data; }
+   [[nodiscard]] const uint8_t* data() const noexcept { return m_data; }
++  [[nodiscard]] size_t capacity() const noexcept { return m_capacity; }
++  // A buffer over memory it does not own (a mapped range) cannot grow past its capacity.
++  [[nodiscard]] bool can_hold(size_t size) const noexcept { return m_owned || size <= m_capacity; }
+   [[nodiscard]] size_t size() const noexcept { return m_length; }
+   [[nodiscard]] bool empty() const noexcept { return m_length == 0; }
+ 
