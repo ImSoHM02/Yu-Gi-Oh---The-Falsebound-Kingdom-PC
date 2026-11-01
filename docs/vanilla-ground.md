@@ -209,6 +209,27 @@ in turn, and their painted edges meet). The notches seen on the first generated 
 a forest cell always shows the forest floor (31), so the road cell's transition into field meets a square with no transition, along a
 hard edge, and the canopy's outline, lying inside the forest cells, leaves it in view. Retail never paints a road against a forest.
 
+**What the toolkit makes of it** (its Stages tab and `fk_stage`, branch `tk-vshapes`; the toolkit's own `STAGES.md` has the user's side):
+* *Rivers:* the river cells smoothed (blurred by 0.7 cells, cut at 0.5) and thinned to their middle line, split into lines between forks
+  and free ends (short spurs pruned, lines that meet two by two joined), each smoothed (a Gaussian of the larger of 1.5 cells and the
+  half-width) and resampled a cell apart; half-width 0.82 x the distance to the nearest non-river ground. Sections square to the line;
+  at a fork each arm is cut back until its banks clear its neighbours' (w / tan(a / 2)) and a fan from the fork's middle closes the
+  gap (bank vertices bank values, the middle the masks' middle values). Piece 4's planar UVs over the river's own x extent, as retail.
+  A river ending on the map (a road painted across it) narrows over its last two sections. Carve river beds lowers the grid points
+  along the smooth line (8 units below the banks over the strip, rising to the banks 0.6 cells past its edge); the overview paints the
+  bed under the strip.
+* *Coasts:* the shore field above (land blurred by 1 cell, cut at 0.3, signed distance in cells at the grid points, land points never
+  above 0). Each water cell with a point under 1 is ground: its two triangles cut along the field's 1 line, y = 0 on the shoreline
+  falling to -0.1 at 1, its corners' materials carried out from the nearest land. The sea covers what is beyond 1 (whole quads, cut
+  triangles along the line). The surf: the field's 0 contour chained, resampled every 18 to 19 units (closed coasts a multiple of six
+  quads), lines 1 to 3 found by climbing the field from each point (stopping where it stops rising, so the lines never cross in a bay),
+  three quads across with retail's UVs and mask.
+* *Forests:* the canopy cut at 0.57 of the forest cells blurred by 1 cell (a point among four forest cells always inside); the overview's
+  canopy shadow under the same outline. A forest cell next to another material than the one forests count as takes that transition.
+* Measured on a test stage (`vground_test.py`): a 45-degree river's sections lie within 15 degrees of square to it and turn with it; a
+  3-cell river's strip is 39 units wide; a fork is one mesh with a fan; the surf's u takes 1, 2/3, 1/3, 0; over a stair of single cells
+  95% of the shoreline's turns are under 12 degrees and none of its points sit on grid points.
+
 ### Proof: stage 3 rebuilt from its terrain
 
 `rebuild_check.py 3` (the tiles of stage 3 from stage 3's terrain, the parameters above, its tile table and UV table):
@@ -374,9 +395,11 @@ self test covers the fill path of stage pieces; props' fill is the same function
 ## Limits
 
 * The generated ground matches the retail look rule for rule, but not the modeller's hand work: plain squares turned by hand (1% on
-  stage 3, a pattern on 14, 18 and 22), hand-edited cells (0.6%), the shore polygons that round a coast, and the retail forest and water
-  meshes' exact outlines.
-* No generated sea yet (the layers and their animation are documented above; the river is generated).
+  stage 3, a pattern on 14, 18 and 22), hand-edited cells (0.6%), and the retail forest and water meshes' exact outlines (the toolkit
+  follows their measured rules: shorelines within about a tenth of a cell of retail's, canopy outlines within 0.1 to 0.2 cells; its forks'
+  fans and the surf's sharp-turn triangles are its own).
+* The scratch generator of this lane makes no sea (the layers and their animation are documented above; the toolkit makes the sea, the
+  surf and the shore).
 * Texture references take scenery pieces (`local:`, `battle:`) as sources; monsters, cut-scene models and TPL textures are not offered.
 * Palette textures cannot be referenced.
 * `vanilla` takes stages 0-22; a vanilla stage's pieces can be replaced but not removed (give a piece of the mod's own to change one).

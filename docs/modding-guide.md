@@ -246,8 +246,9 @@ the picture: the minimap stays the retail one unless you give your own (the Mods
 **A ground that looks like the game's own:** a mod's model archive can take a texture's pixels from your disc (a `texture_refs` table
 in the archive: "image 0 of `local:3:5`" is stage 3's tile atlas), so a generated ground wears the retail tiles with no game picture in
 your mod. The texture slot in your archive must declare the same size and format as the disc's image; palette textures cannot be
-referenced. How the retail grounds pick their tiles (and what a generator must do to match them) is in `vanilla-ground.md`; the toolkit
-does not generate such grounds yet. **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
+referenced. How the retail grounds pick their tiles, and how their rivers, coasts, surf and forests are shaped (smooth centre lines and
+shorelines over the cell grid), is in `vanilla-ground.md`; the toolkit's Stages tab generates such grounds and water from your painted
+cells (its `STAGES.md`). **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
 the piece lacks, `vanilla` naming a stage without a map (23 to 26), a patch cell outside the grid or with an id no battle can use.
 
 ## Enemy routes
