@@ -208,7 +208,8 @@ and turned by its heading with the handles, its radius drawn as a ring; scenery 
 asset browser and are moved and turned by hand (written as `place.<n>.pos.<k>` and `place.<n>.rot_deg.<k>`, whole units and degrees;
 the ground, the sky and the base models stay where the map puts them). **Look through the map camera** shows the stage as the player
 sees it: the game's own camera at a point you pick (a mission's map opens on a base, turned 180, pitched -60.2 degrees, 500 units
-away), with a warning where it would end up inside a hill. **Refused:** a terrain of the wrong size, a terrain cell
+away), with a warning where it would end up inside a hill. The **Props** tool places any number of models on the stage, one at a time
+or with a scatter brush, and buildings among them turn their footprint into wall cells (see Props below). **Refused:** a terrain of the wrong size, a terrain cell
 that names an arena no battle can use, stage 29 or more, scenery larger than the stage's room (pieces past it are left out).
 
 **Painting a stage that plays well** (not checked yet):
@@ -428,8 +429,22 @@ stand on its visible middle, so arena pieces modelled far from their origin land
 turn and scale with the handles (snapping, duplicate, undo); the **Props** frame makes and names groups, moves props into them and sets
 each group's placement, replace, times of day, fog and shadow, with the arena's free placements listed. The checks above are made live,
 with a meter for each limit and the scene buffer. The mod folder output writes `data/props.toml` (prop numbers stay as they were made,
-group names as comments) and the model files; **Open mod folder…** reads them back. Props on map stages: not yet in the toolkit (write
-the entries by hand). `--dump-data` writes the installed props into `new_content.toml`.
+group names as comments) and the model files; **Open mod folder…** reads them back. `--dump-data` writes the installed props into
+`new_content.toml`.
+
+Props on map stages are made in the **Stages** tab's 3D view with the **Props** tool, on a new stage or on one of the game's stages 0 to 22
+(pick it under **Reference**: its pieces and terrain stay read only), with the same browser, handles, groups, checks and meters. A drop
+stands the prop on the terrain. **Scatter** paints props of one or a few assets on the ground with a brush (radius, density, size range,
+random turn; **Erase** takes them out; one undo step per stroke; past a limit the stroke stops with the reason). Both tabs edit one set of
+props, so one mod folder gets one `data/props.toml`.
+
+**Props that stop units:** props are scenery and stop no unit by themselves; units are stopped by wall cells of the terrain. On a new
+stage the Stages tab turns the footprint of a prop that **blocks units** (its box at its place, size and turn about the vertical) into
+wall cells of the terrain file it writes: on by default for the game's buildings (every base building model), off for everything else,
+switched per prop. The cells follow the prop as it moves, turns, grows or goes, and the tab's walk check sees them (a building on the
+straight line between two bases stops a team sent from one to the other, as the game does). The toolkit keeps a prop's own setting as a
+comment, `# prop.<n>.blocks = true`, which the game skips. On the game's own stages the terrain is the disc's and cannot be changed by a
+mod, so props there stop no unit.
 
 ## New monsters
 
