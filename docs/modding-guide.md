@@ -197,10 +197,15 @@ A mod can paint new maps: stages 27 and 28 are free, 23 to 26 replace the disc's
 
 A mission plays on it with `stage = 27` in its `[mission.<story>.<n>]`.
 
-**With the toolkit:** the Stages tab paints terrain and heights, places the eight bases with their names, generates the scenery and the
-minimap, checks the stage live and writes all of it (its guide `STAGES.md`). Its terrain list offers your mod's own arenas and those of
-the mods it requires; its walk check warns about a wall on the straight line between two bases (units walk straight) and ground higher
-than 150 units (the map camera ends up inside the hill).
+**With the toolkit:** the Stages tab paints terrain and heights, places the eight bases with their names, makes the scenery and the
+minimap, checks the stage live and writes all of it (its guide `STAGES.md`). The stage looks like the game's own maps: its ground is made
+from a retail stage's tiles (pick the stage under **Tiles**) by the rule the retail grounds follow, with the retail forest, river, sea
+and surf over your cells, the retail sky, pointer and the retail building of each base's type, all by reference to your disc (see
+"Vanilla grounds" below). Its palette shows the tile set's own squares and offers only the kinds the set has a look for; the wall is a
+"Blocks units" layer that shows the ground round it, and a battle id the set has no square for (your mod's arenas) gets a ground look
+you pick. Its terrain list offers your mod's own arenas and those of the mods it requires; its checks warn about tile patterns the set
+lacks, river cells as high as their banks, a wall on the straight line between two bases (units walk straight) and ground higher than
+150 units (the map camera ends up inside the hill).
 
 The stage can also be edited in 3D (View: **3D**), drawn the way the map draws it (every piece at scale 2, the donor's lights and fog at
 day, evening or night): the terrain and height brushes paint on the ground under the pointer; a base's model is dragged on the ground
@@ -229,7 +234,8 @@ that names an arena no battle can use, stage 29 or more, scenery larger than the
 ### Vanilla grounds and stages started from a retail one
 
 **Start from a retail map:** `vanilla = 3` makes the new stage a copy of retail stage 3 by reference: its terrain, minimap, scenery,
-bases, base names and descriptions all come from your disc, and you write only what you change:
+bases, base names and descriptions all come from your disc, and you write only what you change. In the toolkit: Stages, **New > From a
+game stage…**; paint, move bases, place props and swap pieces, and the tab writes the patch below for you:
 
     [new_stage.28]
     vanilla = 3                                          # any retail stage 0 to 22
@@ -241,13 +247,17 @@ bases, base names and descriptions all come from your disc, and you write only w
     terrain.heights = [[45, 45, 30.0]]                   # grid points 0 to 90, heights in world units
 
 Every piece you do not give stays the retail stage's (`scenery.<n>` replaces one). Changed cells change where units walk and fight, not
-the picture: the minimap stays the retail one unless you give your own (the Mods tab warns), and the ground mesh is the retail one.
+the picture: the minimap stays the retail one unless you give your own (the Mods tab warns), and the ground mesh is the retail one. The
+toolkit gives a changed stage its own: the ground made again by the retail rule with the stage's own tiles (and its forest, river or sea
+where your changes touch them) and a minimap of the patched terrain in the retail colours; a prop that blocks units adds its footprint to
+`terrain.cells`.
 
 **A ground that looks like the game's own:** a mod's model archive can take a texture's pixels from your disc (a `texture_refs` table
 in the archive: "image 0 of `local:3:5`" is stage 3's tile atlas), so a generated ground wears the retail tiles with no game picture in
 your mod. The texture slot in your archive must declare the same size and format as the disc's image; palette textures cannot be
-referenced. How the retail grounds pick their tiles (and what a generator must do to match them) is in `vanilla-ground.md`; the toolkit
-does not generate such grounds yet. **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
+referenced. How the retail grounds pick their tiles is in `vanilla-ground.md`; the toolkit's Stages tab makes such grounds (and the
+forest, river, sea and surf pieces with their animations) for every new stage, and its Tiles tool picks a cell's square by hand where
+the rule's choice does not suit. **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
 the piece lacks, `vanilla` naming a stage without a map (23 to 26), a patch cell outside the grid or with an id no battle can use.
 
 ## Enemy routes
