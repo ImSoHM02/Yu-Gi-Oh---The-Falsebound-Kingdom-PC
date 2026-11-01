@@ -370,6 +370,8 @@ typedef struct Walk {
     const Arc* a;
     int set;           /* the model set being walked */
     int joints, dobjs, refs, nodes;
+    uint32_t dl_bytes; /* display-list bytes of every mesh (a PObj's display list is n_display blocks of 32 bytes) */
+    uint32_t f_dl_bytes; /* those of the part found */
     /* the part searched for (-1 = count only) and where it was found */
     int want;
     int found;
@@ -404,13 +406,15 @@ static void walk_joint(Walk* w, uint32_t j, int child_ix)
         int di = 0;
 
         for (d = ptr(a, j + 0x10); d != NONE && ++w->nodes < MAX_NODES; d = ptr(a, d + 4), di++) {
-            uint32_t p;
+            uint32_t p, dl = 0;
 
             for (p = ptr(a, d + 12); p != NONE && ++w->nodes < MAX_NODES; p = ptr(a, p + 4)) {
                 if ((rd(a, p + 12) >> 16 & POBJ_TYPE_MASK) == POBJ_ENVELOPE) {
                     w->refs = 1;
                 }
+                dl += (rd(a, p + 12) & 0xFFFFu) * 32u;
             }
+            w->dl_bytes += dl;
             if (w->want >= 0 && w->dobjs == w->want && !w->found) {
                 w->found = 1;
                 w->f_set = w->set;
@@ -419,6 +423,7 @@ static void walk_joint(Walk* w, uint32_t j, int child_ix)
                 memcpy(w->f_child_ix, w->child_ix, sizeof(w->child_ix));
                 w->f_dobj = d;
                 w->f_dobj_ix = di;
+                w->f_dl_bytes = dl;
             }
             w->dobjs++;
         }
@@ -463,6 +468,7 @@ int port_props_asset_info(const uint8_t* bytes, uint32_t size, PortPropAssetInfo
     info->model_sets = a.nsets;
     info->joints = w->joints;
     info->dobjs = w->dobjs;
+    info->dl_bytes = w->dl_bytes;
     info->has_refs = w->refs;
     info->anim_set = first_anim_set(&a);
     info->anim_refs = count_anim_refs(&a);
@@ -510,7 +516,7 @@ static int part_check(const Walk* w, int part, char* why, size_t why_size)
     return 1;
 }
 
-int port_props_part_ok(const uint8_t* bytes, uint32_t size, int part, char* why, size_t why_size)
+int port_props_part_ok(const uint8_t* bytes, uint32_t size, int part, uint32_t* dl_bytes, char* why, size_t why_size)
 {
     Arc a;
     Walk* w;
@@ -527,6 +533,9 @@ int port_props_part_ok(const uint8_t* bytes, uint32_t size, int part, char* why,
     }
     walk_all(w, &a, part);
     ok = part_check(w, part, why, why_size);
+    if (ok && dl_bytes != NULL) {
+        *dl_bytes = w->f_dl_bytes;
+    }
     free(w);
     arc_close(&a);
     return ok;

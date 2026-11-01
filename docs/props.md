@@ -174,10 +174,26 @@ gives HSD about 48 MB; with 336 props (4,096 meshes) in arena 20 the heap still 
 arena 20 (4,736 frames, unpaced, this machine): no props 3.4 ms a frame, 49 props (about 600 meshes) 5.6 ms, 336 props (4,096 meshes)
 19.4 ms: about 4 microseconds a mesh.
 
+**The geometry drawn every frame** (2026-11-01, lane HEAVYPROPS). Meshes are not the whole cost: Aurora copies every drawn display
+list into its per-frame vertex buffer each frame (and makes triangle indices for strips and fans), so a prop costs its display-list bytes
+every frame it is drawn, and scenery is never culled. Arena 1's tree ring (`battle:1:3`, 2 meshes, 174,816 display-list bytes,
+21,600 vertices) adds 170 KB of vertices and 84 KB of indices per copy to every frame (arena 1's own scenery is 0.93 MB and 0.54 MB).
+Aurora's buffers were 5 MiB of vertices and 2 MiB of indices per frame, and a frame past one ended the process (`abort()` in Aurora's
+`push`): 20 tree rings on arena 1 (2.2 MB of indices), 60 on stage 3, about 24 in the toolkit's 3D view ([known-issues.md](known-issues.md)).
+Since Aurora patch 0004 the buffers grow between frames (up to 64 MiB of vertices and 32 MiB of indices; a draw that does not fit is
+left out for that one frame), and the install asks Aurora for room for the heaviest place's props before they are drawn
+(`aurora_reserve_frame_buffers`: 5 MiB plus the place's display-list bytes of vertices, 2 MiB plus the same of indices), so props within
+the budget never lose a draw. The frame time grows about 0.8 ms per MB of display lists (arena 1 PREVIEW, unpaced, work time per frame:
+2.6 ms with no props, 4.6 with 15 tree rings, 11.5 with 60, 20 with 120; the patch's own room checks add 0.0 to 0.25 ms of that).
+
 **The limits**, per place, all mods together: **512 props** (`PORT_PROPS_PER_PLACE`), **16 monster props** (each animates a skeleton
 every tick), **2,048 meshes** (`PORT_PROPS_MESHES_PER_PLACE`: about 8 ms a frame at most, so a paced 60 frames a second keeps its
-headroom) and **8,192 joints** (`PORT_PROPS_JOINTS_PER_PLACE`: the heap); one group per free placement (at most 18 on an arena, 10 on a
-map); per prop 0.001 to 1000 of scale and at most 100,000 units from the centre. A part counts as one mesh and eight joints.
+headroom), **8 MB of display lists** (`PORT_PROPS_DL_BYTES_PER_PLACE`: about 7 ms a frame at most for the same reason, and well inside
+Aurora's buffer limits; a part counts its own mesh's display lists; 47 tree rings, 56 of arena 6's castle at 147,744 bytes; the base buildings, 3,584 to
+7,616 bytes, reach the 512 props first) and **8,192 joints**
+(`PORT_PROPS_JOINTS_PER_PLACE`: the heap); one group per free placement (at most 18 on an arena, 10 on a map); per prop 0.001 to 1000
+of scale and at most 100,000 units from the centre. A part counts as one mesh and eight joints. A group's shadow flag does not draw its
+geometry again (the per-frame bytes are the same with it).
 
 ## The checks (Mods tab lines)
 
@@ -189,6 +205,7 @@ map); per prop 0.001 to 1000 of scale and at most 100,000 units from the centre.
 | a part the asset lacks, or one that cannot stand alone (skinned, under an IK joint, on an instance joint) | resolve | "... the prop is left out" |
 | a prop without a usable asset | resolve | a warning, left out |
 | more than 512 props, 16 monsters, 2,048 meshes or 8,192 joints on the place | resolve | each extra prop left out |
+| more than 8 MB of display lists on the place | resolve | "... would pass 8 MB of display lists (the geometry drawn every frame); the prop is left out" |
 | a `place` that holds a piece without `replace`, the battle's placement 19, a map's fixed placement, a God-summon tint placement, arena 10's placement 2 | resolve | the group left out |
 | no free placement left | resolve | the group left out |
 | the place's scenery past the scene buffer | resolve | the group left out |
@@ -203,7 +220,7 @@ placements when props lay the archive out again.
 ## The log, the dump and the trace
 
 * At the resolve, per group: `[props] props.arena.20 group 0 ("PropsArena20"): 24 props from 4 assets (each read once), a combined model
-  of 182327 bytes`, and per asset its model sets, joints, meshes and animation set.
+  of 182327 bytes`, and per asset its model sets, joints, meshes (with their display-list bytes) and animation set.
 * At the install: `... fills placement 5 as model 10001 (182327 bytes)`.
 * When the game reads the place's archive: `[props] built model 10001 for props.arena.20 placement 5: 24 props from 4 shared assets (each
   loaded once), 182327 bytes` (the group's archive is built again from the plan when it is read; the last four are kept).
@@ -242,6 +259,8 @@ placements when props lay the archive out again.
 | frame time and heap | see "The budget" (3.4 / 5.6 / 19.4 ms a frame unpaced for 0 / 49 / 336 props; 43 MB of heap free with 336) | |
 | the Mods tab with a mod of refusals (an empty piece, a missing file, part 999, an occupied placement, placement 19, an undefined arena 30) | the mod listed with "5 refused" and each line under it; arena 30 as the one conflict | `mods_tab_props_lines.png` |
 | a mod without props (`[arena.6] env.0.fog_end` only) against no mod, PREVIEW of arena 6 | the night pictures are identical pixel for pixel; the day ones differ only in the sky's fog (the mod's own edit) | |
+| heavy props (lane HEAVYPROPS, build `<scratch>/review3`): 15 to 120 tree rings (`battle:1:3`) on arena 1, PREVIEW and two debug-menu duels; 60 on stage 3 (y04's map) | before: abort at 20 (arena) and on the map with 60 (crash reports `<scratch>/review/files/heavyprops/crash_before_*.txt`); after: no crash at any count, the duels play to their end (139 phase changes), 13 of 60 left out by the 8 MB budget with a line each, the buffers grown once before the first frame (no draw lost) | `<scratch>/review/files/heavyprops/game_*.png` |
+| `--selftest` after the lane | **2,152 PASS, 0 FAIL** (one new: 13 of 60 tree rings past the 8 MB budget) | |
 
 Runs windowed on monitor 2, muted, unpaced, with a scratch card, cache and settings, build `<scratch>/review`. Drivers in
 `<scratch>/work/props/tools/` (`make_props_mods.py`, `arenaplay.py` with a `preview` flow, `stageplay.py`; the main checkout's
@@ -252,6 +271,13 @@ reads files only through the scan), the card menu over a place with props (the c
 ## What the toolkit would need
 
 (Not in this lane; the toolkit is its own repository, TKPROPS after TK3D.)
+
+* **Since lane HEAVYPROPS (2026-11-01):** the toolkit builds on the same patched Aurora, so its 3D view no longer ends with many heavy
+  props (checked: 30 and 120 tree rings on arena 6 in the New arenas tab, `<scratch>/review/files/heavyprops/tk_*.png`). Still to do in the
+  toolkit: the display-list meter and limit (`FK_PROPS_DL_BYTES 8388608` next to `FK_PROPS_MESHES` in `tk_limits.h`, the rule under
+  "The meters" below, the game's line as its check); optionally `aurora_reserve_frame_buffers` with the scene's display-list bytes
+  when a view loads, so the first frame of a heavy view loses no draws while Aurora's buffers grow, and `aurora_set_pipeline_wait`
+  (the game uses 500 ms) if a cold first start of the toolkit should not draw views with pieces missing.
 
 * **An asset browser that speaks the format's references**: `battle:<a>:<p>`, `local:<s>:<p>`, `scene:<n>`, `monster:<id>` (the
   monster id, its record of `MONSTER.MRG`) and the mod's own files; and **parts** numbered as the game numbers them: model set 0 first, a
@@ -264,7 +290,9 @@ reads files only through the scan), the card menu over a place with props (the c
 * **Groups:** a list of groups per place with `place`, `replace`, `show` (day, evening, night), `fog`, `shadow`; the free placements of the
   place (the table above, the fixed jobs of a map's placements, placement 19 of a battle, arena 10's placement 2, 0 and 1 of the God
   arenas); a warning when a group asks for a placement another installed mod's group takes.
-* **The meters**: per place the props (512), monsters (16), meshes (2,048), joints (8,192) against the limits, and the place's archive
+* **The meters**: per place the props (512), monsters (16), meshes (2,048), display-list bytes (8 MB = 8,388,608: per whole-asset prop
+  the sum over every PObj of the draw tree of `n_display * 32`, per `part` that mesh's PObjs only; counted as the resolve walks them, group by
+  group, so the prop that passes is the first left out), joints (8,192) against the limits, and the place's archive
   (its pieces plus each group's assets, each asset once per group) against 32 MB. A group's size is the sum of its distinct assets'
   archive data plus about 100 bytes a prop.
 * **Writing** `data/props.toml` in the mod-folder output (TKSYNC), with `prop.<n>` numbers kept stable across edits.

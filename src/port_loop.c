@@ -81,7 +81,8 @@
 /* PORT_FRAME_TIMES=<file>: one line per live frame with the time from aurora_begin_frame to the end of aurora_end_frame, the time since
  * the previous frame's end, and Aurora's pipeline counters (pipelines still compiling, pipelines made so far). Aurora compiles pipelines
  * on a worker thread and skips a draw whose pipeline is not ready, so a cold shader cache shows as queued pipelines (late draws) more
- * than as long frames. Used to compare the shader compilers (link-bringup.md, "Making a release"). */
+ * than as long frames. The last columns are the bytes Aurora's per-frame buffers took (a frame or two behind: the render thread
+ * fills them in) and its draw calls. Used to compare the shader compilers (link-bringup.md, "Making a release"). */
 static void frame_times_note(int frame, uint64_t work_ns)
 {
     static FILE* f;
@@ -97,7 +98,8 @@ static void frame_times_note(int frame, uint64_t work_ns)
         if (path != NULL && path[0] != '\0') {
             f = fopen(path, "w");
             if (f != NULL) {
-                fprintf(f, "frame work_ms interval_ms queued_pipelines created_pipelines finished_pipelines skipped_draws\n");
+                fprintf(f, "frame work_ms interval_ms queued_pipelines created_pipelines finished_pipelines skipped_draws vertex_bytes "
+                           "index_bytes storage_bytes uniform_bytes draw_calls\n");
             }
         }
     }
@@ -105,9 +107,11 @@ static void frame_times_note(int frame, uint64_t work_ns)
         return;
     }
     as = aurora_get_stats();
-    fprintf(f, "%d %.3f %.3f %u %u %u %u\n", frame, (double)work_ns * 1e-6, last != 0 ? (double)(now - last) * 1e-6 : 0.0,
-            as != NULL ? as->queuedPipelines : 0u, as != NULL ? as->createdPipelines : 0u,
-            as != NULL ? as->finishedPipelines : 0u, as != NULL ? as->skippedDraws : 0u);
+    fprintf(f, "%d %.3f %.3f %u %u %u %u %u %u %u %u %u\n", frame, (double)work_ns * 1e-6,
+            last != 0 ? (double)(now - last) * 1e-6 : 0.0, as != NULL ? as->queuedPipelines : 0u,
+            as != NULL ? as->createdPipelines : 0u, as != NULL ? as->finishedPipelines : 0u, as != NULL ? as->skippedDraws : 0u,
+            as != NULL ? as->lastVertSize : 0u, as != NULL ? as->lastIndexSize : 0u, as != NULL ? as->lastStorageSize : 0u,
+            as != NULL ? as->lastUniformSize : 0u, as != NULL ? as->drawCallCount : 0u);
     if (frame % 60 == 0) {
         fflush(f);
     }

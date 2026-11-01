@@ -3,6 +3,32 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-11-01: many copies of a heavy prop ended the game and the toolkit's 3D view - FIXED (2026-11-01, lane HEAVYPROPS)
+
+Found by lane TKSTAGEPROPS: about 24 copies of arena 1's tree ring (`battle:1:3`, 175 KB of display lists) closed the toolkit's 3D view
+right after a frame. The game did the same: 20 copies on arena 1 (debug menu PREVIEW or BATTLE) and 60 on stage 3 (y04's map) ended it
+with `abort()` in Aurora's `push` (recording.cpp:285) from `draw_prim`'s merge path (command_processor.cpp:524), on the GX worker
+thread. Cause: a frame's vertex (5 MiB), index (2 MiB), uniform (24 MiB) and storage (8 MiB) buffers are ranges of a mapped staging
+buffer of fixed size, and a push past the end of one aborts; the index buffer filled first (2.2 MB with 20 tree rings: each copy adds
+170 KB of vertices and 84 KB of indices every frame it is drawn). Some of the runs before the fix showed no crash report and a hung
+window instead (the abort on the GX thread; not looked into further). Fixed by Aurora patch 0004 (the buffers grow between frames, a
+draw that does not fit is left out whole for that frame only), a display-list budget for props (8 MB per place, a Mods-tab line per prop
+past it) and a reservation of buffer room at install, so in-budget props never lose a frame ([props.md](props.md), "The budget";
+[link-bringup.md](link-bringup.md), "Aurora pin").
+
+## 2026-11-01: a cold first start drew the first frames of a duel or a map with pieces missing - FIXED (2026-11-01, lane HEAVYPROPS)
+
+Seen by the map test lane (the camp's fort, Team Make Up's HP bars) and the props lane (a duel's first command-menu frame: the floor black,
+the player's monster missing). Cause: on the very first start the starter cache's warm-up compiles 749 pipelines in the background for
+about 47 s (D3D12); a scene reached before it is through needs pipelines still in that queue; Aurora moves them to the front, but skips
+their draws until each is compiled. Paced, cold, straight into a duel from the debug menu 7 s after start: 665 draws skipped in 45 frames
+(16 to 22 in each of the duel's first 40 frames, 43 in the four frames the command menu opens); y04's map: 60 in six frames. Fixed by
+Aurora patch 0005 and the port's use of it: before a render pass is handed over for drawing, a frame waits up to 500 ms in all for the
+pipelines its draws asked for (`PORT_PIPELINE_WAIT_MS`, 0 = off). The same duel: 11 draws skipped in the first two frames (the first
+frame needs more than 500 ms of compiles, behind the scene's fade), longer frames instead (533, 270, 264, 150 and 204 ms, the warm-up's
+first minute only); the map: none skipped, one 125 ms frame ([pipeline-seed.md](pipeline-seed.md), "Waiting for a frame's pipelines").
+A warm start waits for nothing (ordinary duel and map runs: the same frames as before).
+
 ## 2026-10-31: a battle across a wall two cells thick crashed (arena 0x63) - FIXED (2026-10-31, lane WALLFIGHT)
 
 Found by lane NEWMAPTEST on a toolkit stage whose compound wall is two cells thick: an enemy team pressed against the inside of the wall, a player team came at it from outside, both stopped at the two faces and still touched (the touch test uses the teams' radii, not the wall). Both teams were moving, so the battle point is their midpoint (`map_unit_check_contact`), here a wall cell: the map handed arena 0x63 to the battle and `battle_build_arena` read through `arena_def_get`'s NULL (access violation at frame 6020). The original does the same: the retail corridor maps 016 and 017 have wall cells with open ground on both sides at every corner (handbook 7.1; not seen in play). Since lane WALLFIGHT a midpoint on a cell no battle can use takes the nearest usable cell on the line between the teams, and `battle_enter` fights an arena with no `ArenaDef` in arena 0 with a log line ([new-maps.md](new-maps.md), "Walls and the battle's arena"). The repro now fights in arena 16 (the field outside the wall) and the battle ends; with a one-cell wall nothing changes.

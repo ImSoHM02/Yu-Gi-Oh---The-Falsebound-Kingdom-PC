@@ -500,6 +500,34 @@ static void test_limits(void)
     port_mods_scan_free(scan);
 }
 
+/* The display-list budget: arena 1's tree ring (battle:1:3, 174,816 display-list bytes) fits 47 times into 8 MB. */
+static void test_dl_budget(void)
+{
+    static char text[40000];
+    char path[700], line[700];
+    PortModScan* scan;
+    PortModIndex* idx;
+    int i, n, k, level, pos, left = 0;
+
+    n = snprintf(text, sizeof(text), "[props.arena.1]\n");
+    for (i = 0; i < 60; i++) {
+        n += snprintf(text + n, sizeof(text) - (size_t)n, "prop.%d.asset = \"battle:1:3\"\nprop.%d.pos = [%d, 0, 0]\n", i, i, 10 * i);
+    }
+    put_text("h/heavy/data/props.toml", text);
+    snprintf(path, sizeof(path), "%s/h", g_tmp);
+    scan = port_mods_scan(path);
+    idx = port_mods_resolve(scan, "heavy", "", 1);
+    pos = port_mods_index_position(idx, "heavy");
+    for (k = 0; pos >= 0 && k < port_mods_index_note_count(idx, pos); k++) {
+        if (port_mods_index_note(idx, pos, k, &level, line, sizeof(line)) && strstr(line, "MB of display lists") != NULL) {
+            left++;
+        }
+    }
+    check(left == 13, "budget: past 8 MB of display lists on a place, each extra prop is left out with a line (13 of 60 tree rings)");
+    port_mods_index_free(idx);
+    port_mods_scan_free(scan);
+}
+
 /* The free placements of every retail place, as port/docs/props.md lists them. */
 static void test_free_placements(void)
 {
@@ -555,6 +583,7 @@ int port_selftest_props(void)
     test_free_placements();
     test_mods();
     test_limits();
+    test_dl_budget();
 
     port_mods_install(NULL);
     port_fs_remove_tree(g_tmp);
