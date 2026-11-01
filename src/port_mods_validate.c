@@ -14,6 +14,7 @@
 #include "dat_convert.h"
 #include "dat_types_gen.h"
 #include "port_mods_fs.h"
+#include "port_texref.h"
 #include "tpl_convert.h"
 
 #define HSD_HEADER_SIZE 0x20u
@@ -111,6 +112,13 @@ static void hsd_work(void* arg)
              (unsigned)st->unrelocated_ptr, (unsigned)st->relocated_scalar, (unsigned)st->reached_twice_as_different_type);
     }
     dat_close(ctx);
+    if (out->ok) {
+        char why[400];
+
+        if (!port_texref_check(buf, size, NULL, why, sizeof(why))) { /* texture references to disc images (port_texref.h) */
+            refuse(out, "%s", why);
+        }
+    }
 }
 
 void port_mods_check_hsd(const uint8_t* data, size_t len, size_t room, PortRecordCheck* out)

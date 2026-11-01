@@ -35,6 +35,7 @@
 #include "port_mods_fs.h"
 #include "port_props_build.h"
 #include "port_stages.h"
+#include "port_texref.h"
 
 extern uint32_t* g_arena_scene_offsets[20]; /* model.c */
 extern uint32_t* g_stage_scene_offsets[30]; /* model.c */
@@ -461,6 +462,9 @@ int port_props_check_asset(const char* mod_canon, const char* mod_dir, PortDataE
         ok = 0;
     } else {
         ok = port_props_asset_info(b, size, &info, sub, sizeof(sub));
+        if (ok && a.kind == ASSET_FILE) {
+            ok = port_texref_check(b, size, NULL, sub, sizeof(sub)); /* its texture references, if any (port_texref.h) */
+        }
         free(b);
     }
     if (r > 0 && strlen(e->text) < sizeof(g_info_cache[0].text)) {
@@ -718,6 +722,14 @@ static int build_group(const PortPropsPlan* p, const Place* pl, const Group* g, 
         if (as[k].bytes == NULL) {
             snprintf(why, why_size, "cannot read %s", p->assets[g->assets[k]].text);
             goto done;
+        }
+        if (p->assets[g->assets[k]].kind == ASSET_FILE) { /* a file of the mod: its texture references take the disc's pixels now */
+            char sub[300];
+
+            if (port_texref_fill(as[k].bytes, as[k].size, p->assets[g->assets[k]].text, sub, sizeof(sub)) < 0) {
+                snprintf(why, why_size, "%s: %s", p->assets[g->assets[k]].text, sub);
+                goto done;
+            }
         }
     }
     for (i = 0; i < g->n_props; i++) {
@@ -1350,11 +1362,42 @@ static void trace_slots(void)
     }
 }
 
+/* PORT_SCENE_ANIM_TRACE=1: once a second on the map, the animation frame of every scenery slot that plays one (a development aid: the
+ * water's texture scrolls of port/docs/vanilla-ground.md, a prop group's animations). */
+static void trace_scene_anims(void)
+{
+    static int on = -1;
+    static unsigned tick;
+    int slot;
+
+    if (on < 0) {
+        on = SDL_getenv("PORT_SCENE_ANIM_TRACE") != NULL;
+    }
+    if (!on || g_sys.cur_scene != SCENE_MAP || (tick++ % 30) != 0) {
+        return;
+    }
+    for (slot = 0x14; slot < 0x28; slot++) {
+        const ModelSlot* m = g_model_slots[slot];
+        int set;
+
+        if (m == NULL || m->state < 0 || m->loading || m->jobj == NULL) {
+            continue;
+        }
+        set = m->anim.set[0];
+        if (set < 0 || set >= 9 || m->anim_length[set] == 0) {
+            continue;
+        }
+        printf("[scene] slot 0x%X (placement %d) model %d: animation set %d at frame %.1f of %u\n", slot, slot - 0x14, model_get_id(slot), set,
+               (double)m->anim.chan[0].frame, (unsigned)m->anim_length[set]);
+    }
+}
+
 void port_props_tick(void)
 {
     int slot, env, h;
 
     trace_slots();
+    trace_scene_anims();
     if (g_live == NULL || g_sys.cur_scene != SCENE_MAP) {
         memset(g_hidden, 0, sizeof(g_hidden));
         return;

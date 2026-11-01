@@ -181,6 +181,13 @@ mesh. The list as this lane wrote it:
 * the **minimap** made from the painted grid;
 * writing all of it in the mod folder layout above (TKSYNC).
 
+## Vanilla grounds and stages started from a retail one (2026-11-01, lane VGROUND)
+
+[vanilla-ground.md](vanilla-ground.md): how the retail grounds are built (the tile rule, the overview, forests, water), texture references
+(a mod's archive takes a texture slot's pixels from a disc image, so a generated ground wears a retail stage's atlas with no disc pixels in
+the mod), and `vanilla = <stage>` (a new stage starts as a retail stage by reference: its terrain, world file, minimap, scenery, bases and
+base texts, with a compact terrain patch `terrain.cells` / `terrain.heights` on top).
+
 ## Walls and the battle's arena (2026-10-31, lane WALLFIGHT)
 
 A team that touches an enemy team fights it at a point the map picks (`map_unit_check_contact`): the midpoint when both teams are moving, else the position of the one standing still; the cell id there is the battle's arena. The movement code keeps every team's centre off the wall (0x63), but the touch test uses the teams' radii (10 x the leader's size nibble: 20 to 110 units), so two teams pressed against the two faces of a wall can touch through it, and the midpoint can be a wall cell. In the original that hands arena 0x63 to the battle and `battle_build_arena` crashes (handbook 7.1: the retail corridor maps 016 and 017 have such places at their corners; a mod stage with a wall two cells thick made it happen, frame 5990 of NEWMAPTEST's run). On the PC:
@@ -195,7 +202,8 @@ A wall of any thickness is therefore safe; a modder who wants a battle across a 
 1. **Base names and descriptions**: done 2026-10-30 (NMPOLISH): `base.<n>.name`/`.desc`, through the generated `map.c`, no decomp edit.
 2. **More than two new stages** needs the stage table widened (`stage_def_get`'s bound and stride, `g_stage_scene_offsets[30]`, the
    minimap bound): the same kind of groundwork as the new monsters' `MON_*` macros. Taking over 23-26 gives six stage ids today.
-3. **Textures**: the generated scenery is vertex-coloured (a TObj writer is the next step for a less blocky look).
+3. **Textures**: the generated scenery of `make_stage_mod.py` is vertex-coloured. Since 2026-11-01 (VGROUND) a ground can wear a retail
+   stage's own tile atlas by texture reference and follow the retail recipe: [vanilla-ground.md](vanilla-ground.md).
 4. **Unlit materials** (RENDER_DIFFUSE clear) with vertex colours drew black in this build; not investigated (Aurora's lighting channel
    or the HSD path); the generator uses lit materials everywhere.
 5. **The disc check** of `port_dol_data.c` still requires mission stages 0-26 in the disc's own table (a toolkit-edited disc cannot name
@@ -205,6 +213,6 @@ A wall of any thickness is therefore safe; a modder who wants a battle across a 
 
 ## Suggested next lanes
 
-* textured terrain scenery (TObj with a generated texture per terrain id) and imported models as pieces;
+* textured terrain scenery: done the retail way (VGROUND, [vanilla-ground.md](vanilla-ground.md)); imported models as pieces;
 * the toolkit's terrain painter and stage entry (above);
 * a stage table wide enough for a whole new story (`STAGE_*` macros like `MON_*`).

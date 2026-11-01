@@ -110,6 +110,8 @@ int port_selftest_arena(void);
 int port_selftest_newarena(void);
 /* Props: [props.*] entries, the combined models (shared assets, single meshes, model sets per prop), free placements, the budget (port_selftest_props.c). */
 int port_selftest_props(void);
+/* Texture references and stages started from a retail stage (port_selftest_vground.c, port/docs/vanilla-ground.md). */
+int port_selftest_vground(void);
 /* The arena of a battle point on a cell that has none (a wall) and battle_enter's guard (port_selftest_engage.c). */
 int port_selftest_engage(void);
 /* Enemy routes of mods: the format, the plan's refusals, the weighted choice, the step (port_selftest_routes.c). */

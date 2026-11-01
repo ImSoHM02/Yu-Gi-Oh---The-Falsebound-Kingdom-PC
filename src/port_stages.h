@@ -39,6 +39,18 @@ typedef struct PortStagePiece {
 
 enum { PORT_PIECE_NONE, PORT_PIECE_FILE, PORT_PIECE_DISC };
 
+/* A new stage started from a retail one (port/docs/vanilla-ground.md, "Starting from a retail stage"): `vanilla = <stage>` takes the
+ * retail stage's StageDef and base row (as `donor`), every scenery piece the mod does not give (by reference), its terrain (with the
+ * mod's patch on top), its world file, its minimap (while no cell changes) and its base names and descriptions (unless the mod gives
+ * them). The patch: rectangles of cells set to an id, rectangles of grid points set to a height, applied in list order. */
+#define PORT_STAGE_VANILLA_LAST 22  /* the retail stages with a map (23-26 have none) */
+#define PORT_TERRAIN_PATCH_MAX 4096 /* entries of one list */
+
+typedef struct PortTerrainPatch {
+    uint8_t r0, c0, r1, c1; /* inclusive; cells 0..89, or grid points 0..90 */
+    float value;            /* the cell id, or the height (world units, the terrain file's) */
+} PortTerrainPatch;
+
 /* What a set of mods defines for one new stage (port_dataset_plan_stages). */
 typedef struct PortNewStagePlan {
     int id;
@@ -48,7 +60,22 @@ typedef struct PortNewStagePlan {
     PortStagePiece piece[PORT_STAGE_PIECES];
     int piece_mod[PORT_STAGE_PIECES];       /* the mod that gave each piece */
     uint32_t offsets[PORT_STAGE_PIECES + 1]; /* the stage's offset table: piece i is [offsets[i], offsets[i + 1]) of Model/LOCALnn.MRG */
+    int vanilla;                            /* -1, or the retail stage it starts as (`vanilla`) */
+    const PortTerrainPatch* cells;          /* the terrain patch (the set's edits own the memory) */
+    int n_cells;
+    const PortTerrainPatch* heights;
+    int n_heights;
+    int patch_mod;                          /* the mod that gave the patch */
 } PortNewStagePlan;
+
+/* The disc's terrain file (PORT_TERRAIN_SIZE bytes) and world file of retail stage 0..PORT_STAGE_VANILLA_LAST, read once before any mod's
+ * file can stand in for them (port_stages_snapshot_disc, called with the arena check's snapshot); NULL when the disc has none. */
+void port_stages_snapshot_disc(void);
+const uint8_t* port_stages_disc_terrain(int stage);
+const uint8_t* port_stages_disc_world(int stage, uint32_t* size);
+
+/* Applies a plan's patch to a terrain file's bytes (big-endian heights, the id grid). Returns the cells and grid points written. */
+int port_stages_patch_terrain(uint8_t* terrain, const PortNewStagePlan* p);
 
 /*
  * A scenery reference: "local:<stage>:<piece>" (piece of Model/LOCALnn.MRG, stage 0-26) or "battle:<arena>:<piece>" (Model/BATTLEnn.MRG,
