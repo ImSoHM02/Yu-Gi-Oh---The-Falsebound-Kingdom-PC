@@ -860,6 +860,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
     for (i = 0; i < p->n_places; i++) {
         Place* pl = &p->places[i];
         int total = 0, monsters = 0, meshes = 0, joints = 0;
+        uint64_t dl = 0;
 
         place_name(pl, pn, sizeof(pn));
         qsort(pl->groups, (size_t)pl->n_groups, sizeof(Group), cmp_group);
@@ -870,6 +871,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
             for (j = 0; j < g->n_props; j++) {
                 Prop* pr = &g->props[j];
                 AssetRef* a = &p->assets[pr->asset];
+                uint32_t part_dl = 0;
 
                 if (!a->ok) {
                     uint32_t size;
@@ -882,8 +884,10 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                     }
                     a->ok = port_props_asset_info(b, size, &a->info, why, sizeof(why)) ? 1 : -1;
                     if (a->ok > 0) {
-                        printf("[props] asset %s: %d model set(s), %d joints, %d meshes, animation set %d, %d animation(s) naming a joint, refs %d\n",
-                               a->text, a->info.model_sets, a->info.joints, a->info.dobjs, a->info.anim_set, a->info.anim_refs, a->info.has_refs);
+                        printf("[props] asset %s: %d model set(s), %d joints, %d meshes (%u display-list bytes), animation set %d, %d "
+                               "animation(s) naming a joint, refs %d\n",
+                               a->text, a->info.model_sets, a->info.joints, a->info.dobjs, (unsigned)a->info.dl_bytes, a->info.anim_set,
+                               a->info.anim_refs, a->info.has_refs);
                     }
                     if (a->ok < 0) {
                         notef(note, user, g->mod_pos, 2, "%s.prop.%d: %s: %s; the prop is left out", pn, pr->index, a->text, why);
@@ -897,7 +901,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                     uint32_t size;
                     uint8_t* b = load_asset(a, &size);
                     char why[200];
-                    int ok = b != NULL && port_props_part_ok(b, size, pr->part, why, sizeof(why));
+                    int ok = b != NULL && port_props_part_ok(b, size, pr->part, &part_dl, why, sizeof(why));
 
                     free(b);
                     if (!ok) {
@@ -918,6 +922,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                 }
                 {
                     int pm = pr->part >= 0 ? 1 : a->info.dobjs, pj = pr->part >= 0 ? 8 : a->info.joints;
+                    uint32_t pd = pr->part >= 0 ? part_dl : a->info.dl_bytes;
 
                     if (meshes + pm > PORT_PROPS_MESHES_PER_PLACE || joints + pj > PORT_PROPS_JOINTS_PER_PLACE) {
                         notef(note, user, g->mod_pos, 2,
@@ -926,8 +931,16 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                               pn, pr->index, PORT_PROPS_MESHES_PER_PLACE, PORT_PROPS_JOINTS_PER_PLACE);
                         continue;
                     }
+                    if (dl + pd > PORT_PROPS_DL_BYTES_PER_PLACE) {
+                        notef(note, user, g->mod_pos, 2,
+                              "%s.prop.%d: the place's props would pass %u MB of display lists (the geometry drawn every frame); the prop "
+                              "is left out",
+                              pn, pr->index, (unsigned)(PORT_PROPS_DL_BYTES_PER_PLACE >> 20));
+                        continue;
+                    }
                     meshes += pm;
                     joints += pj;
+                    dl += pd;
                 }
                 total++;
                 monsters += a->monster;

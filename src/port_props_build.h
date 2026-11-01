@@ -30,13 +30,16 @@ typedef struct PortPropAssetInfo {
     int anim_set;  /* the first animation set with frames (what a scenery slot plays), -1 = none */
     int has_refs;  /* envelopes, constraints or instance joints (references resolved through HSD's ID table) */
     int anim_refs; /* joint animations that name a joint by its description (HSD_AObjDesc.obj_id) */
+    uint32_t dl_bytes; /* display-list bytes of all its meshes: about the vertex bytes one copy puts into Aurora's per-frame
+                        * buffers every frame it is drawn */
 } PortPropAssetInfo;
 
 /* Reads an asset's header and trees. 1 = usable as a prop; 0 with a reason. */
 int port_props_asset_info(const uint8_t* bytes, uint32_t size, PortPropAssetInfo* info, char* why, size_t why_size);
 
-/* Can mesh `part` of the asset stand alone? 1 = yes; 0 with a reason (no such mesh, a skinned mesh, a mesh under an IK joint ...). */
-int port_props_part_ok(const uint8_t* bytes, uint32_t size, int part, char* why, size_t why_size);
+/* Can mesh `part` of the asset stand alone? 1 = yes, and *dl_bytes (if not NULL) = the display-list bytes of that mesh; 0 with a
+ * reason (no such mesh, a skinned mesh, a mesh under an IK joint ...). */
+int port_props_part_ok(const uint8_t* bytes, uint32_t size, int part, uint32_t* dl_bytes, char* why, size_t why_size);
 
 typedef struct PortPropBuildItem {
     int asset;        /* index into the assets */
