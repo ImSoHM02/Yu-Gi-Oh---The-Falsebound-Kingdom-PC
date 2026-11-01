@@ -443,7 +443,8 @@ turn and scale with the handles (snapping, duplicate, undo); the **Props** frame
 props into them and sets
 each group's placement, replace, times of day, fog and shadow, with the arena's free placements listed. The checks above are made live
 (the Checks summary at the right end of the view bar, with **Go to** for each problem), with a meter for each limit and the scene buffer
-on the Assets tray's top line. The mod folder output writes `data/props.toml` (prop numbers stay as they were made,
+on the Assets tray's top line, the display lists among them ("Display lists 7.8 of
+8 MB"): past 8 MB one warning names how many props the game would leave out and which, and **Go to** selects the first of them. The mod folder output writes `data/props.toml` (prop numbers stay as they were made,
 group names as comments) and the model files; **Open mod folder…** reads them back. `--dump-data` writes the installed props into
 `new_content.toml`.
 
