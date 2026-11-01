@@ -582,6 +582,7 @@ int main(int argc, char* argv[])
     port_crash_set_phase("starting Aurora: window, graphics device and swapchain (Aurora, Dawn and the GPU driver; the only port "
                          "code here is the log callback and, at the end, the settings menu's ImGui setup)");
     aurora_initialize(argc, argv, &config);
+    port_pipeline_wait_configure(); /* a frame waits for the pipelines its draws need (pipeline-seed.md) */
     port_crash_set_phase("starting the port's layers: display, input, mouse, settings menu, flight recorder");
     port_display_init();
     port_input_init(); /* PAD layer up, the bindings of the settings (default layout in input.md) on port 0 */

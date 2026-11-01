@@ -104,7 +104,9 @@ earlier `--work`. It takes about an hour (59 min on 2026-10-30); review the list
 
 **When:** whenever the Aurora pin changes (`link-bringup.md`, "Aurora pin"; release checklist R8), and when the port changes what it
 draws with (a new renderer path, a new GX state the port sets, a patch to Aurora's shader generation such as the GX line expansion of
-lane AURLINES).
+lane AURLINES). Not needed for patches 0004 and 0005 (lane HEAVYPROPS): they change buffer sizes and when a frame is handed over, not a
+pipeline configuration, a shader or a bind group layout, so every row stays valid (checked: the seed merges 749 rows with none skipped,
+and a cold duel and map compile nothing outside it).
 
 ## Coverage (2026-10-30)
 
@@ -202,12 +204,13 @@ None is needed for players: paced, the seed leaves no skipped draw on any API. T
 1. **A skipped-draw count in `AuroraStats`: done** (2026-10-31, lane SHADERMSG) as Aurora patch 0003
    (`port/cmake/aurora-patches/0003-pipeline-progress-stats.patch`, `link-bringup.md` "Aurora pin"), together with a count of finished
    pipelines: `AuroraStats.skippedDraws` and `AuroraStats.finishedPipelines`, both since start. `PORT_FRAME_TIMES` writes them as
-   its last two columns (`finished_pipelines skipped_draws`), the Developer tab shows the skipped draws, and the shader message below
+   columns 6 and 7 (`finished_pipelines skipped_draws`; since lane HEAVYPROPS the per-frame buffer bytes and draw calls follow), the Developer tab shows the skipped draws, and the shader message below
    uses both. The measurement build's log lines are no longer needed to count skipped draws.
 
-2. **Block on a pipeline the frame needs during the warm-up** (`PipelinePriority::Blocking` for a draw whose pipeline is still in the
-   background queue, behind a config switch): a short stall instead of a skipped draw. Only D3D11 unpaced would gain; not worth a patch
-   on these numbers.
+2. **Wait for the pipelines a frame needs: done** (2026-11-01, lane HEAVYPROPS) as Aurora patch 0005, in another form than first
+   proposed: not a blocking lookup per draw but a wait, before each render pass is handed over for drawing, for every pipeline the
+   draws asked for, within a time per frame ("Waiting for a frame's pipelines" below). The numbers above were the title and the demo;
+   a duel or a map reached during the warm-up does skip draws, paced too.
 
 ## The shader message (2026-10-31, lane SHADERMSG)
 
@@ -263,3 +266,37 @@ skipped draws, the setting off, the setting's definition, and Aurora's counters.
 
 **Not verified:** a real high-DPI display, a player's machine with a slower disk (the warm Vulkan start is the closest case: a warm
 restart that keeps a steady rate for more than about 2.5 s would show it), the fade on screen (its timing is in the self test), Linux.
+
+## Waiting for a frame's pipelines (2026-11-01, lane HEAVYPROPS)
+
+**What was seen.** Twice a first run with an empty cache drew things missing for a moment: the camp's fort and Team Make Up's HP bars
+(the map test lane), and a duel's first command-menu frame with a black floor and the player's monster missing (the props lane). Both
+reached a scene within seconds of a cold start, while the seed's warm-up still ran (749 pipelines, about 47 s on D3D12). A draw whose
+pipeline is still in the warm-up's queue moves it to the front queue (`promote_pending_pipeline`) but is skipped until the worker has
+compiled it. Measured paced (30 frames a second, `PORT_TURBO=0` through the harness), D3D12, cold, the debug menu's BATTLE in arena 1
+7 s after start: **665 draws skipped in 45 frames**: 16 to 22 in each of the duel's first 40 frames, 43 in each of the four frames the
+command menu opens, 30 and 7 later. y04's map from `--start-mission`: 60 draws in six frames as Team Make Up opens. The skipped draws were
+all pipelines of the seed (749 finished, 749 created: nothing outside it).
+
+**Why a wait at the end of the frame was not enough.** A frame with copies (the battle's EFB copies) hands several render passes to the
+render thread, each encoded as soon as it ends (`enqueue_pass`); a first try that waited in `aurora_end_frame` left the skips as they
+were (a diagnostic build showed the skipped pipelines still in the front queue when their pass was encoded).
+
+**The fix: Aurora patch 0005** (`port/cmake/aurora-patches/0005-gfx-frame-pipeline-wait.patch`). `aurora_set_pipeline_wait(ms)`:
+before a render pass is handed over, `wait_for_frame_pipelines` waits until the front queue is empty and the worker is not compiling
+one of its pipelines, within `ms` per frame in all. The warm-up's own background compiles are not waited for. The port sets 500 ms
+(`port_pipeline_wait_configure` after `aurora_initialize`; `PORT_PIPELINE_WAIT_MS` overrides it, 0 turns it off). With it, the same runs:
+
+| Run (paced, cold, D3D12) | Skipped draws | Long frames |
+|---|---|---|
+| duel, no wait | 665 in 45 frames | none over 40 ms past the load |
+| duel, 500 ms | 11 in the first 2 frames (the first frame needs more than 500 ms of compiles) | 533 ms (the first duel frame, behind the fade), 270, 62, 264, 150 (the command menu opening), 204 ms |
+| duel, 5000 ms, waiting at the end of the frame only (first try) | 103 in 5 frames | 886 ms, then 45, 230, 185 and 158 ms |
+| map, no wait | 60 in 6 frames | none |
+| map, 500 ms | **0** | one 125 ms frame (Team Make Up opening) |
+
+So during the warm-up's first minute a player sees a short pause where pieces were missing; after the warm-up, and on every later
+start, nothing waits (ordinary duel and map runs with a warm cache: the same frames and screenshots as before the patch). A pipeline that
+is not in the seed (compiled on first use) also makes its frame wait, up to the compile time, instead of losing its draws for a few
+frames. Not measured: D3D11 and Vulkan (on D3D11 a compile takes about 170 ms, so a frame can wait for about three), and a machine whose
+first start takes longer to reach a scene.

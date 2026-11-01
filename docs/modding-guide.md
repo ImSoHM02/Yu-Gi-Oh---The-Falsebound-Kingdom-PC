@@ -197,10 +197,15 @@ A mod can paint new maps: stages 27 and 28 are free, 23 to 26 replace the disc's
 
 A mission plays on it with `stage = 27` in its `[mission.<story>.<n>]`.
 
-**With the toolkit:** the Stages tab paints terrain and heights, places the eight bases with their names, generates the scenery and the
-minimap, checks the stage live and writes all of it (its guide `STAGES.md`). Its terrain list offers your mod's own arenas and those of
-the mods it requires; its walk check warns about a wall on the straight line between two bases (units walk straight) and ground higher
-than 150 units (the map camera ends up inside the hill).
+**With the toolkit:** the Stages tab paints terrain and heights, places the eight bases with their names, makes the scenery and the
+minimap, checks the stage live and writes all of it (its guide `STAGES.md`). The stage looks like the game's own maps: its ground is made
+from a retail stage's tiles (pick the stage under **Tiles**) by the rule the retail grounds follow, with the retail forest, river, sea
+and surf over your cells, the retail sky, pointer and the retail building of each base's type, all by reference to your disc (see
+"Vanilla grounds" below). Its palette shows the tile set's own squares and offers only the kinds the set has a look for; the wall is a
+"Blocks units" layer that shows the ground round it, and a battle id the set has no square for (your mod's arenas) gets a ground look
+you pick. Its terrain list offers your mod's own arenas and those of the mods it requires; its checks warn about tile patterns the set
+lacks, river cells as high as their banks, a wall on the straight line between two bases (units walk straight) and ground higher than
+150 units (the map camera ends up inside the hill).
 
 The stage can also be edited in 3D (View: **3D**), drawn the way the map draws it (every piece at scale 2, the donor's lights and fog at
 day, evening or night): the terrain and height brushes paint on the ground under the pointer; a base's model is dragged on the ground
@@ -229,7 +234,8 @@ that names an arena no battle can use, stage 29 or more, scenery larger than the
 ### Vanilla grounds and stages started from a retail one
 
 **Start from a retail map:** `vanilla = 3` makes the new stage a copy of retail stage 3 by reference: its terrain, minimap, scenery,
-bases, base names and descriptions all come from your disc, and you write only what you change:
+bases, base names and descriptions all come from your disc, and you write only what you change. In the toolkit: Stages, **New > From a
+game stage…**; paint, move bases, place props and swap pieces, and the tab writes the patch below for you:
 
     [new_stage.28]
     vanilla = 3                                          # any retail stage 0 to 22
@@ -241,14 +247,18 @@ bases, base names and descriptions all come from your disc, and you write only w
     terrain.heights = [[45, 45, 30.0]]                   # grid points 0 to 90, heights in world units
 
 Every piece you do not give stays the retail stage's (`scenery.<n>` replaces one). Changed cells change where units walk and fight, not
-the picture: the minimap stays the retail one unless you give your own (the Mods tab warns), and the ground mesh is the retail one.
+the picture: the minimap stays the retail one unless you give your own (the Mods tab warns), and the ground mesh is the retail one. The
+toolkit gives a changed stage its own: the ground made again by the retail rule with the stage's own tiles (and its forest, river or sea
+where your changes touch them) and a minimap of the patched terrain in the retail colours; a prop that blocks units adds its footprint to
+`terrain.cells`.
 
 **A ground that looks like the game's own:** a mod's model archive can take a texture's pixels from your disc (a `texture_refs` table
 in the archive: "image 0 of `local:3:5`" is stage 3's tile atlas), so a generated ground wears the retail tiles with no game picture in
 your mod. The texture slot in your archive must declare the same size and format as the disc's image; palette textures cannot be
 referenced. How the retail grounds pick their tiles, and how their rivers, coasts, surf and forests are shaped (smooth centre lines and
-shorelines over the cell grid), is in `vanilla-ground.md`; the toolkit's Stages tab generates such grounds and water from your painted
-cells (its `STAGES.md`). **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
+shorelines over the cell grid), is in `vanilla-ground.md`; the toolkit's Stages tab makes such grounds (and the forest, river, sea and
+surf pieces with their animations, in those shapes) for every new stage, and its Tiles tool picks a cell's square by hand where the
+rule's choice does not suit. **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
 the piece lacks, `vanilla` naming a stage without a map (23 to 26), a patch cell outside the grid or with an id no battle can use.
 
 ## Enemy routes
@@ -532,7 +542,7 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
 * Mods are data only: no new program code, no new effects, no new commands for scripts or cut-scenes.
 * 9,809 new monsters, 31 new arenas (19 to 49), 16 new missions a story, six new or replaced map stages (23 to 28), 255 cut-scenes,
   the mod's own message numbers 0x4000 to 0x7FFF.
-* Props, per place and all mods together: 512 props, 16 of them monsters, 2,048 meshes and 8,192 joints; one group per free placement;
+* Props, per place and all mods together: 512 props, 16 of them monsters, 2,048 meshes, 8 MB of display lists (the geometry drawn every frame: 47 copies of arena 1's tree ring, far more of a small piece) and 8,192 joints; one group per free placement;
   the place's scenery (its pieces and the groups' models) within 32 MB.
 * Enemy routes: 8 routes an enemy unit, 32 points a route, weights 1 to 1000; enemy units only.
 * Texture references take the disc's scenery pieces as sources, 64 a file, no palette textures; a `vanilla` stage starts from one of the retail stages 0 to 22, and its pieces can be replaced but not removed.

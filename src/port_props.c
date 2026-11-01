@@ -16,6 +16,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_stdinc.h>
+#include <aurora/gfx.h>
 #include <dolphin/dvd.h>
 #include <dolphin/os.h>
 #include <game/game.h>
@@ -524,6 +525,7 @@ typedef struct Place {
     Group* groups;
     int n_groups, cap_groups;
     int laid;
+    uint64_t dl_bytes; /* display-list bytes of its props (PORT_PROPS_DL_BYTES_PER_PLACE) */
     uint32_t offsets[N_PIECES + 1];
 } Place;
 
@@ -872,6 +874,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
     for (i = 0; i < p->n_places; i++) {
         Place* pl = &p->places[i];
         int total = 0, monsters = 0, meshes = 0, joints = 0;
+        uint64_t dl = 0;
 
         place_name(pl, pn, sizeof(pn));
         qsort(pl->groups, (size_t)pl->n_groups, sizeof(Group), cmp_group);
@@ -882,6 +885,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
             for (j = 0; j < g->n_props; j++) {
                 Prop* pr = &g->props[j];
                 AssetRef* a = &p->assets[pr->asset];
+                uint32_t part_dl = 0;
 
                 if (!a->ok) {
                     uint32_t size;
@@ -894,8 +898,10 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                     }
                     a->ok = port_props_asset_info(b, size, &a->info, why, sizeof(why)) ? 1 : -1;
                     if (a->ok > 0) {
-                        printf("[props] asset %s: %d model set(s), %d joints, %d meshes, animation set %d, %d animation(s) naming a joint, refs %d\n",
-                               a->text, a->info.model_sets, a->info.joints, a->info.dobjs, a->info.anim_set, a->info.anim_refs, a->info.has_refs);
+                        printf("[props] asset %s: %d model set(s), %d joints, %d meshes (%u display-list bytes), animation set %d, %d "
+                               "animation(s) naming a joint, refs %d\n",
+                               a->text, a->info.model_sets, a->info.joints, a->info.dobjs, (unsigned)a->info.dl_bytes, a->info.anim_set,
+                               a->info.anim_refs, a->info.has_refs);
                     }
                     if (a->ok < 0) {
                         notef(note, user, g->mod_pos, 2, "%s.prop.%d: %s: %s; the prop is left out", pn, pr->index, a->text, why);
@@ -909,7 +915,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                     uint32_t size;
                     uint8_t* b = load_asset(a, &size);
                     char why[200];
-                    int ok = b != NULL && port_props_part_ok(b, size, pr->part, why, sizeof(why));
+                    int ok = b != NULL && port_props_part_ok(b, size, pr->part, &part_dl, why, sizeof(why));
 
                     free(b);
                     if (!ok) {
@@ -930,6 +936,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                 }
                 {
                     int pm = pr->part >= 0 ? 1 : a->info.dobjs, pj = pr->part >= 0 ? 8 : a->info.joints;
+                    uint32_t pd = pr->part >= 0 ? part_dl : a->info.dl_bytes;
 
                     if (meshes + pm > PORT_PROPS_MESHES_PER_PLACE || joints + pj > PORT_PROPS_JOINTS_PER_PLACE) {
                         notef(note, user, g->mod_pos, 2,
@@ -938,8 +945,17 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                               pn, pr->index, PORT_PROPS_MESHES_PER_PLACE, PORT_PROPS_JOINTS_PER_PLACE);
                         continue;
                     }
+                    if (dl + pd > PORT_PROPS_DL_BYTES_PER_PLACE) {
+                        notef(note, user, g->mod_pos, 2,
+                              "%s.prop.%d: the place's props would pass %u MB of display lists (the geometry drawn every frame); the prop "
+                              "is left out",
+                              pn, pr->index, (unsigned)(PORT_PROPS_DL_BYTES_PER_PLACE >> 20));
+                        continue;
+                    }
                     meshes += pm;
                     joints += pj;
+                    dl += pd;
+                    pl->dl_bytes = dl;
                 }
                 total++;
                 monsters += a->monster;
@@ -1315,6 +1331,21 @@ void port_props_install(PortPropsPlan* p)
         g_built[i].bytes = NULL;
     }
     (void)groups;
+    /* Room in Aurora's per-frame vertex and index buffers for the heaviest place's props on top of the starting sizes (5 and
+     * 2 MiB, more than any retail scene takes), before a frame draws them: otherwise the first frame that passes a buffer loses
+     * its last draws and the buffers grow for the next (Aurora patch 0004; props.md "The budget"). */
+    {
+        uint64_t max_dl = 0;
+
+        for (i = 0; p != NULL && i < p->n_places; i++) {
+            if (p->places[i].laid && p->places[i].dl_bytes > max_dl) {
+                max_dl = p->places[i].dl_bytes;
+            }
+        }
+        if (max_dl > 0) {
+            aurora_reserve_frame_buffers((uint32_t)((5u << 20) + max_dl), (uint32_t)((2u << 20) + max_dl));
+        }
+    }
 }
 
 /* ---- the map's times of day ----------------------------------------------------------------------------------------------- */

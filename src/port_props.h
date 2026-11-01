@@ -46,6 +46,10 @@ struct PortStagePiece;
 #define PORT_PROPS_MONSTERS_PER_PLACE 16 /* monster:<id> props per place (each animates its own skeleton every tick) */
 #define PORT_PROPS_MESHES_PER_PLACE 2048 /* meshes (DObjs) of all props of a place: each is drawn every frame (about 4 us each, props.md) */
 #define PORT_PROPS_JOINTS_PER_PLACE 8192 /* joints of all props of a place: each copy builds its own (the HSD heap) */
+#define PORT_PROPS_DL_BYTES_PER_PLACE (8u << 20) /* display-list bytes of all props of a place (a part: its mesh's), drawn every
+                                                  * frame: about 0.8 ms of frame time per MB, and they fill Aurora's per-frame
+                                                  * vertex and index buffers (which grow to 64 and 32 MiB, Aurora patch 0004;
+                                                  * props.md "The budget") */
 #define PORT_PROPS_MODEL_ID_FIRST 10001  /* model ids of the combined models: above the scenery's (0..8000), MODEL_ID_NONE (9999) and
                                           * 10000 (0x2710: the 3D pass draws arena 10's screens instead of a slot holding that id) */
 #define PORT_PROPS_MODEL_ID_LAST 65000

@@ -1,0 +1,133 @@
+Subject: gfx: optionally wait, at the end of a frame, for the pipelines its draws need
+
+Port patch 0005 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001-0004 (port/cmake/AuroraPin.cmake,
+port/docs/link-bringup.md "Aurora pin"). Lane HEAVYPROPS, 2026-11-01; port/docs/pipeline-seed.md "Waiting for a frame's
+pipelines".
+
+A draw whose pipeline is not compiled yet is recorded and then skipped when the frame is encoded (get_pipeline). With the
+starter pipeline cache, the warm-up compiles every known pipeline in the background (47 s on D3D12 on a cold first start);
+a draw that needs one still in the warm-up's queue moves it to the front queue, and its draws are skipped until the worker
+gets to it. A scene reached during the warm-up therefore starts with pieces missing for a moment: in the port, a cold
+first start that went straight into a duel (paced, 30 frames a second) skipped 16 to 22 draws in each of the duel's first
+40 frames (the floor, a monster) and 43 in four frames when the command menu opened.
+
+aurora_set_pipeline_wait(maxMs) (gfx.h, default 0 = unchanged behaviour): before a render pass is handed to the render
+thread (enqueue_pass: a frame with copies hands over several passes, each encoded at once, so a wait at the end of the
+frame comes too late for the earlier ones), wait_for_frame_pipelines waits until the front queue is empty and the worker
+is not compiling one of its pipelines (the worker marks whether its current pipeline came from the front queue), within
+maxMs per frame in all. Background warm-up compiles are not waited for. So a frame that needs a few pipelines is late by
+their compile time instead of missing their draws; past maxMs the draws are skipped as before.
+--- a/include/aurora/gfx.h
++++ b/include/aurora/gfx.h
+@@ -42,6 +42,10 @@
+ // shrink; the limits are 64 and 32 MiB). For a host that knows a scene's geometry before it is drawn: without it, the
+ // first frame that passes a buffer loses the draws past its end and the buffers grow for the next frame. Any thread.
+ void aurora_reserve_frame_buffers(uint32_t vertexBytes, uint32_t indexBytes);
++// The longest a frame waits, once its draws are recorded, for pipelines they need that are still compiling (0, the
++// default: no wait, such draws are skipped until their pipeline is ready). The warm-up's background compiles are not
++// waited for, only pipelines a draw asked for. Any thread.
++void aurora_set_pipeline_wait(uint32_t maxMs);
+ 
+ void aurora_enable_vsync(bool enabled);
+ 
+--- a/lib/gfx/pipeline_cache.cpp
++++ b/lib/gfx/pipeline_cache.cpp
+@@ -14,6 +14,7 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <chrono>
+ #include <condition_variable>
+ #include <deque>
+ #include <filesystem>
+@@ -89,6 +90,9 @@
+ static std::optional<uint64_t> g_pipelineLayoutKey;
+ static std::deque<PendingPipeline> g_pipelineQueue;
+ static std::deque<PendingPipeline> g_backgroundPipelineQueue;
++static bool g_compilingFront = false;                 // the worker compiles a pipeline of g_pipelineQueue (draws want it)
++static std::atomic<uint32_t> g_pipelineWaitMs{0};     // aurora_set_pipeline_wait
++static std::atomic<int64_t> g_frameWaitedNs{0};       // waited so far this frame (wait_for_frame_pipelines)
+ static absl::flat_hash_set<PipelineRef> g_pendingPipelines;
+ static std::atomic_bool g_gpuCachePrunePending = false;
+ 
+@@ -985,7 +989,8 @@
+       if (g_pipelineThreadEnd) {
+         break;
+       }
+-      auto& source = !g_pipelineQueue.empty() ? g_pipelineQueue : g_backgroundPipelineQueue;
++      g_compilingFront = !g_pipelineQueue.empty();
++      auto& source = g_compilingFront ? g_pipelineQueue : g_backgroundPipelineQueue;
+       pending = std::move(source.front());
+       source.pop_front();
+     }
+@@ -993,6 +998,7 @@
+     const auto pipelineCount = result.pipeline_count();
+     {
+       std::lock_guard lock{g_pipelineMutex};
++      g_compilingFront = false;
+       g_pipelines.try_emplace(pending.hash, std::move(result));
+       g_pendingPipelines.erase(pending.hash);
+       hasMore = !g_pipelineQueue.empty() || !g_backgroundPipelineQueue.empty();
+@@ -1194,6 +1200,7 @@
+ }
+ 
+ void begin_pipeline_frame() {
++  g_frameWaitedNs.store(0, std::memory_order_relaxed);
+   if (!g_hasPipelineThread) {
+     g_pipelinesPerFrame = 0;
+   }
+@@ -1208,6 +1215,23 @@
+   }
+ }
+ 
++void wait_for_frame_pipelines() {
++  const int64_t limitNs = int64_t{g_pipelineWaitMs.load(std::memory_order_relaxed)} * 1000000;
++  const int64_t leftNs = limitNs - g_frameWaitedNs.load(std::memory_order_relaxed);
++  if (leftNs <= 0 || !g_hasPipelineThread) {
++    return;
++  }
++  ZoneScoped;
++  const auto start = std::chrono::steady_clock::now();
++  {
++    std::unique_lock lock{g_pipelineMutex};
++    g_pipelineReadyCv.wait_for(lock, std::chrono::nanoseconds{leftNs},
++                               [] { return (g_pipelineQueue.empty() && !g_compilingFront) || g_pipelineThreadEnd; });
++  }
++  g_frameWaitedNs.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count(),
++                            std::memory_order_relaxed);
++}
++
+ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
+   std::lock_guard guard{g_pipelineMutex};
+   const auto it = g_pipelines.find(ref);
+@@ -1220,3 +1244,5 @@
+ }
+ 
+ } // namespace aurora::gfx
++
++void aurora_set_pipeline_wait(uint32_t maxMs) { aurora::gfx::g_pipelineWaitMs.store(maxMs, std::memory_order_relaxed); }
+--- a/lib/gfx/pipeline_cache.hpp
++++ b/lib/gfx/pipeline_cache.hpp
+@@ -36,6 +36,10 @@
+ void begin_pipeline_frame();
+ void end_pipeline_frame();
+ void rebuild_pipeline_cache();
++// Waits until no pipeline that a draw asked for is still compiling (the warm-up's background queue is not waited for),
++// within what is left of the frame's wait (aurora_set_pipeline_wait). Called before a render pass is handed to the
++// render thread for encoding.
++void wait_for_frame_pipelines();
+ 
+ PipelineRef find_pipeline(const gx::PipelineConfig& config, const RenderTargetLayout& layout);
+ PipelineRef find_pipeline(const clear::PipelineConfig& config, const RenderTargetLayout& layout);
+--- a/lib/gfx/recording.cpp
++++ b/lib/gfx/recording.cpp
+@@ -600,6 +600,9 @@
+ }
+ 
+ void enqueue_pass(FramePacket& frame, uint32_t passIndex) {
++  // The render thread encodes a pass as soon as it is handed over (a frame with copies has several): first let the
++  // pipelines its draws asked for finish compiling, within the frame's wait (aurora_set_pipeline_wait).
++  wait_for_frame_pipelines();
+   seal_pass(frame, passIndex);
+   const auto opIndex = static_cast<uint32_t>(frame.ops.size());
+   frame.ops.emplace_back(capture_frame_op(frame, FrameOpType::RenderPass, passIndex));
