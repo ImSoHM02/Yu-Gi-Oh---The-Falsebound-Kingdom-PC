@@ -158,6 +158,78 @@ A scroll is two keys: `LIN start, wait = end frame` then `LIN end, wait 0`. The 
 values. The scenery slot plays the first animation set with frames, one frame per tick (30 a second), looping at its end frame:
 `PORT_SCENE_ANIM_TRACE=1` prints each slot's frame once a second on the map.
 
+### The shapes of rivers, coasts, surf and forests (2026-11-01, lane TKVSHAPES)
+
+Measured on the disc with read-only scratch scripts (`<scratch>/work/tkvshapes/tools/`: `mesh.py` lists a piece's polygons, `plot.py`
+draws pieces over the terrain cells, `river_sections.py`, `river_width.py`, `river_edt.py`, `coast.py`, `shorefit.py`, `forestfit.py`,
+`forestedge.py`, `topdown.py` renders a ground's tiles from above). Distances are in cells (16 model units).
+
+**Rivers** (pieces 2 and 4 of stages 7, 8, 11, 13, 14):
+* A river is a strip along a **smooth centre line**, with one cross-section about every cell along it (spacing 13 to 19 model units,
+  mean 16 to 17) and each section **across the centre line** (67 to 90 degrees to it, most within 10 degrees of square), not along a grid
+  row. The centre line turns at most 6 degrees a section on stage 7 (13 degrees on 8 and 14).
+* The strip is centred on the river cells (ids 3, 17): its centre lies within 2.5 to 4 model units of the middle of the cells across it
+  (stage 13, with a lake, 7). It is **narrower than the river cells**: 0.82 x the width of the river cells measured as twice the distance
+  from the centre to the nearest cell that is not river (stage 7: strip 3.6 cells, cells 4.5; 11: 4.3 and 5.2; 14: 3.1 and 4.0). So the
+  ground of the outer river cells shows at the banks (grass, under the faded bank).
+* **Forks** (stages 8 and 11): the arms end in sections near the meeting point; their bank lines meet at shared corner vertices, and the
+  gap between the three end sections is closed with a handful of triangles (a fan; their UVs are hand-made: piece 4's mask v 0.50 to 1.0,
+  piece 2's ripples arbitrary). Nothing in the grid shows there.
+* Piece 4's TEX0 and TEX1 UVs are planar on every stage: u runs 0 to 1 over the river's own x extent (stage 7: (-x - 210) / 171.6; stage
+  11: 1 / 918 a unit), v = (z + 720) / 1440, TEX1 the mirror. Piece 2's ripples run u 0 to 1 across the strip and v along it.
+
+**Coasts** (stages 0, 3, 4, 10, 13, 15; the land cells are every cell that is not water, id 2):
+* Each coast has four lines parallel to a **smooth shoreline**: line 0 is the shoreline itself, lines 1, 2 and 3 lie 1, 2 and 3 cells
+  further out (stage 4: 1.3, 2.6 and 3.8). The shoreline touches the land cells' outer corners and bridges the notches between them: from
+  0 to 0.9 cells off the land cells' edge, median 0.4 to 0.6.
+* That shoreline is, within a tenth of a cell, the contour of the land cells blurred (a Gaussian of 1 cell) at the level 0.3: the
+  contour's distance to the retail line 0, median and 90th percentile, is 0.12 / 0.29 cells on stage 0, 0.13 / 0.50 on 3, 0.13 / 0.30 on 4
+  and 0.13 / 0.37 on 15, and lines 1 to 3 are its offsets 1, 2 and 3 cells out (0.10 to 0.18 median, stage 4 wider as said). A threshold
+  of 0.5 (the cells' own edge) is 4 times further off.
+* **The ground** (piece 5) goes past the land cells to line 1: polygons from the land cells' stair edge to line 0 at y = 0 and on to line
+  1 at y = -0.1 (the off-grid vertices: at y = 0 they lie 0 to 0.8 cells out, median 0.56; at y = -0.1 0.9 to 1.9, median 1.25).
+* **The sea** (pieces 1 and 3) is a 16-unit grid over the water whose inner edge is cut along line 1 (its off-grid vertices 0.9 to 1.9
+  cells out, median 1.3): the sea and the sunk ground meet there. Its normals are all straight up and it has no vertex colours; its
+  third UV set on piece 3 (the 64 x 64 I8, `0x30000` with blending 0) changes nothing.
+* **The surf** (piece 0) is a strip of three quads across, from line 0 to line 3, one quad about every 18 to 19 units along (12 to 29),
+  triangulated at sharp turns, at y = 0.05. TEX0 to TEX2 take one UV set: u = 1 - line / 3, v in thirds along the coast (a third more per
+  quad). The fourth set reads a 64 x 64 I8 mask as alpha (`0x330010`): v = 1.0 on line 0, 0.0 on line 1, 0.26 (stage 0) or 0.66 (3, 4) on
+  line 2 and 1.0 on line 3, u 0.008 / 0.229 by quad along. Its material is a lighter teal (diffuse 0x738C80), translucent.
+* **Why the sea is lighter near the shore and darker further out:** the sea's own layers are uniform. The surf's teal layer over them
+  is masked to be transparent on the shoreline, strongest one cell out and fading to nothing at three cells, with the foam band
+  added on top. Near the shore the sunk sand shows under the surf; past line 1 only the sea's diffuse 0x4C6666 with its ripples.
+
+**Forests** (piece 6): the canopy's outline (the trunk skirt) is a smooth curve slightly inside the forest cells: within 0.11 to 0.20
+cells (median) of the contour of the forest cells blurred by 1 cell at the level 0.55 to 0.6 (0.13 to 0.35 for the level 0.5). Retail
+forests are ringed by field: on the 13 forest stages only 64 forest cells (12 on stage 12, mostly id 15) of 18,500 touch a cell of
+another material, and those show the forest square too.
+
+**Diagonal borders.** The tile rule gives smooth diagonals on its own (a road drawn at 45 degrees shows the convex and concave squares
+in turn, and their painted edges meet). The notches seen on the first generated stages are at **roads painted against forest cells**:
+a forest cell always shows the forest floor (31), so the road cell's transition into field meets a square with no transition, along a
+hard edge, and the canopy's outline, lying inside the forest cells, leaves it in view. Retail never paints a road against a forest.
+
+**What the toolkit makes of it** (its Stages tab and `fk_stage`, branch `tk-vshapes`; the toolkit's own `STAGES.md` has the user's side):
+* *Rivers:* the river cells smoothed (blurred by 0.7 cells, cut at 0.5) and thinned to their middle line, split into lines between forks
+  and free ends (short spurs pruned, lines that meet two by two joined), each smoothed (a Gaussian of the larger of 1.5 cells and the
+  half-width) and resampled a cell apart; half-width 0.82 x the distance to the nearest non-river ground. Sections square to the line;
+  at a fork each arm is cut back until its banks clear its neighbours' (w / tan(a / 2)) and a fan from the fork's middle closes the
+  gap (bank vertices bank values, the middle the masks' middle values). Piece 4's planar UVs over the river's own x extent, as retail.
+  A river ending on the map (a road painted across it) narrows over its last two sections. Carve river beds lowers the grid points
+  along the smooth line (8 units below the banks over the strip, rising to the banks 0.6 cells past its edge); the overview paints the
+  bed under the strip.
+* *Coasts:* the shore field above (land blurred by 1 cell, cut at 0.3, signed distance in cells at the grid points, land points never
+  above 0). Each water cell with a point under 1 is ground: its two triangles cut along the field's 1 line, y = 0 on the shoreline
+  falling to -0.1 at 1, its corners' materials carried out from the nearest land. The sea covers what is beyond 1 (whole quads, cut
+  triangles along the line). The surf: the field's 0 contour chained, resampled every 18 to 19 units (closed coasts a multiple of six
+  quads), lines 1 to 3 found by climbing the field from each point (stopping where it stops rising, so the lines never cross in a bay),
+  three quads across with retail's UVs and mask.
+* *Forests:* the canopy cut at 0.57 of the forest cells blurred by 1 cell (a point among four forest cells always inside); the overview's
+  canopy shadow under the same outline. A forest cell next to another material than the one forests count as takes that transition.
+* Measured on a test stage (`vground_test.py`): a 45-degree river's sections lie within 15 degrees of square to it and turn with it; a
+  3-cell river's strip is 39 units wide; a fork is one mesh with a fan; the surf's u takes 1, 2/3, 1/3, 0; over a stair of single cells
+  95% of the shoreline's turns are under 12 degrees and none of its points sit on grid points.
+
 ### Proof: stage 3 rebuilt from its terrain
 
 `rebuild_check.py 3` (the tiles of stage 3 from stage 3's terrain, the parameters above, its tile table and UV table):
@@ -323,9 +395,11 @@ self test covers the fill path of stage pieces; props' fill is the same function
 ## Limits
 
 * The generated ground matches the retail look rule for rule, but not the modeller's hand work: plain squares turned by hand (1% on
-  stage 3, a pattern on 14, 18 and 22), hand-edited cells (0.6%), the shore polygons that round a coast, and the retail forest and water
-  meshes' exact outlines.
-* No generated sea yet (the layers and their animation are documented above; the river is generated).
+  stage 3, a pattern on 14, 18 and 22), hand-edited cells (0.6%), and the retail forest and water meshes' exact outlines (the toolkit
+  follows their measured rules: shorelines within about a tenth of a cell of retail's, canopy outlines within 0.1 to 0.2 cells; its forks'
+  fans and the surf's sharp-turn triangles are its own).
+* The scratch generator of this lane makes no sea (the layers and their animation are documented above; the toolkit makes the sea, the
+  surf and the shore).
 * Texture references take scenery pieces (`local:`, `battle:`) as sources; monsters, cut-scene models and TPL textures are not offered.
 * Palette textures cannot be referenced.
 * `vanilla` takes stages 0-22; a vanilla stage's pieces can be replaced but not removed (give a piece of the mod's own to change one).

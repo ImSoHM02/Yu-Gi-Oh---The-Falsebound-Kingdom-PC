@@ -255,9 +255,10 @@ where your changes touch them) and a minimap of the patched terrain in the retai
 **A ground that looks like the game's own:** a mod's model archive can take a texture's pixels from your disc (a `texture_refs` table
 in the archive: "image 0 of `local:3:5`" is stage 3's tile atlas), so a generated ground wears the retail tiles with no game picture in
 your mod. The texture slot in your archive must declare the same size and format as the disc's image; palette textures cannot be
-referenced. How the retail grounds pick their tiles is in `vanilla-ground.md`; the toolkit's Stages tab makes such grounds (and the
-forest, river, sea and surf pieces with their animations) for every new stage, and its Tiles tool picks a cell's square by hand where
-the rule's choice does not suit. **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
+referenced. How the retail grounds pick their tiles, and how their rivers, coasts, surf and forests are shaped (smooth centre lines and
+shorelines over the cell grid), is in `vanilla-ground.md`; the toolkit's Stages tab makes such grounds (and the forest, river, sea and
+surf pieces with their animations, in those shapes) for every new stage, and its Tiles tool picks a cell's square by hand where the
+rule's choice does not suit. **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
 the piece lacks, `vanilla` naming a stage without a map (23 to 26), a patch cell outside the grid or with an id no battle can use.
 
 ## Enemy routes
