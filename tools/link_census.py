@@ -2,7 +2,7 @@
 """Link census: which symbols do the host-compiled decomp units reference that
 nothing defines yet?
 
-  link_census.py <build dir of port/CMakeLists.txt>
+  link_census.py <build dir of CMakeLists.txt>
 
 Reads the objects of the decomp libraries (decomp_game, decomp_sound), the port libraries
 (port_glue, port_sdk, port_runtime, port_menu, port_dat), the objects of the yugioh_fk target itself

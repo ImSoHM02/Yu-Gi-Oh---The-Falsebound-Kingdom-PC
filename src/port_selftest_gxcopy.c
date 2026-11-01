@@ -1,7 +1,7 @@
 /*
  * Self test of the EFB copy shim (--selftest, called from port_selftest.c): a copy into a depth-format texture is dropped while
- * multisampling is on (Aurora aborts on it) and every other copy is left alone (port/src/port_gx_copy.c,
- * port/docs/effects.md "MSAA and depth copies"). The real abort needs a multisampled Aurora; the process-level check for that is a
+ * multisampling is on (Aurora aborts on it) and every other copy is left alone (src/port_gx_copy.c,
+ * docs/effects.md "MSAA and depth copies"). The real abort needs a multisampled Aurora; the process-level check for that is a
  * run of the battle demo with --set graphics.msaa=2x.
  */
 #include "port_loop.h"
@@ -53,7 +53,7 @@ int port_selftest_gxcopy(void)
         check(depth_none, "with MSAA off a depth copy goes to Aurora as before");
     }
     port_gx_copy_set_msaa_for_test(0);
-    /* the copy sources that need an offscreen pass (port/docs/lighting.md cause 6): only those past the PC's 640x480 EFB */
+    /* the copy sources that need an offscreen pass (docs/lighting.md cause 6): only those past the PC's 640x480 EFB */
     check(port_gx_copy_needs_offscreen(0, 0, 512, 512) && port_gx_copy_needs_offscreen(0, 0, 256, 481) &&
               port_gx_copy_needs_offscreen(600, 0, 64, 64),
           "a copy source below row 480 or right of column 640 (the shadow map's 0 0 512 512) is drawn offscreen");

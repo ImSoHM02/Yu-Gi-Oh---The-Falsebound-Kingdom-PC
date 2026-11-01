@@ -1,6 +1,6 @@
 /*
  * Display of the PC port: window, resolution, aspect ratio, widescreen projection and HUD anchoring.
- * See port_display.h and port/docs/display.md.
+ * See port_display.h and docs/display.md.
  */
 #include "port_display.h"
 
@@ -155,7 +155,7 @@ static void read_settings(void)
     /* The frame rate "display" is paced by VSync. A fullscreen swapchain is always presented with VSync: without it Aurora picks the
      * Mailbox mode, and in fullscreen on Windows every present of that mode waited about 25 ms for a free frame (measured on a 59 Hz
      * monitor: the game thread blocked in aurora_begin_frame, the logic fell to 26 ticks per second; with VSync a present costs
-     * 0.5 ms and the ticks stay at 30.0). port/docs/frame-rate.md, "Fullscreen and display pacing". */
+     * 0.5 ms and the ticks stay at 30.0). docs/frame-rate.md, "Fullscreen and display pacing". */
     g_d.vsync = port_settings_get_int("graphics.vsync") || port_framegen_wants_vsync() || g_d.fullscreen;
     g_d.resolution = port_settings_get_int("graphics.resolution");
     g_d.filter = port_settings_get_int("graphics.filter");

@@ -34,7 +34,7 @@ static const u16* rom_blob;
  * the numbers below stay), the titles of new missions (port_missions.h), the base texts of new stages (port_stages.h); 0x4000..0x7FFF are
  * free for a mod's own lines ([text]). The index covers every 16-bit id, so an id a script names that no text has reads as the space
  * message instead of past the table (text_get_message does not check its id). From PORT_MSG_NEWMON_FIRST (0x10000) the eight texts of
- * each new monster id (port_monsters.c, port/docs/monster-limit.md 5.4): message ids of monsters are `int` on every path the game takes. */
+ * each new monster id (port_monsters.c, docs/monster-limit.md 5.4): message ids of monsters are `int` on every path the game takes. */
 #define PORT_MSG_EXTRA (68 * 8)
 #define PORT_MSG_TOTAL (PORT_MSG_NEWMON_FIRST + 8 * (MONSTER_CAP - MONSTER_COUNT))
 _Static_assert(PORT_MSG_MISSION_TITLE_FIRST == PORT_MSG_COUNT + PORT_MSG_EXTRA, "the new missions' titles follow the new monsters' texts");
@@ -84,7 +84,7 @@ static int blob_reserve(size_t n)
 const u32 (*port_msg_index_ro)[] = (const u32 (*)[])port_msg_index;
 #define text_msg_index (*port_msg_index_ro)
 #define text_bank (*port_msg_blob_p)
-#include "../../src/game/text.c"
+#include "game/text.c" /* the decomp's, through its src/ on the include path */
 #undef text_msg_index
 #undef text_bank
 

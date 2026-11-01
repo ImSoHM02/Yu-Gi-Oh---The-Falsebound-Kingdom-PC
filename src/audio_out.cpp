@@ -3,7 +3,7 @@
  *
  * Producers hand over stereo 16-bit frames through a *source* (port_audio_source_open / _put). The sound driver's AX
  * mix (snd_ax.cpp, 32 kHz) is one source; the movie player's AI DMA buffers are meant to be a second one (see
- * port/docs/audio.md, "THP"). Each source has
+ * docs/audio.md, "THP"). Each source has
  *   - an SDL3 audio stream bound to the default playback device (SDL mixes the streams and converts to the device's
  *     rate and format), unless audio is muted or the run is unpaced (PORT_TURBO), and
  *   - an optional WAV dump (PORT_AUDIO_WAV), written whatever the mute and turbo settings are, so a run can be checked
@@ -460,7 +460,7 @@ extern "C" int port_audio_mixing(void)
 }
 
 /*
- * Hold-to-fast-forward (port_fastfwd.c, port/docs/fast-forward.md). The sound driver keeps running on the virtual retrace clock,
+ * Hold-to-fast-forward (port_fastfwd.c, docs/fast-forward.md). The sound driver keeps running on the virtual retrace clock,
  * which now goes N times faster than the host's, so mixing at that rate could not be played (the device takes one second of
  * sound per second). Instead nothing is mixed while the key is held: port_ax_step takes its arithmetic-only path, so the driver
  * sees exactly the state it would, and the output goes quiet. What was already queued at the device plays out (40 ms). When the

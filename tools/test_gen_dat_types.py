@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Tests of port/tools/gen_dat_types.py.
+"""Tests of tools/gen_dat_types.py.
 
-    python port/tools/test_gen_dat_types.py
+    python tools/test_gen_dat_types.py
 
 The type-string parser tests need nothing. The pipeline tests run clang (Visual Studio's, as
-vcenv.py finds it) over port/tools/test_data/dat_sample.h and a few deliberately wrong headers;
+vcenv.py finds it) over tools/test_data/dat_sample.h and a few deliberately wrong headers;
 they are skipped when clang cannot be found.
 """
 import re
@@ -129,8 +129,8 @@ class Pipeline(unittest.TestCase):
         env = g.build_env()
         for target in ("x86_64-pc-windows-msvc", "i686-pc-windows-msvc"):
             cmd = [g.find_clang(None), f"--target={target}", "-x", "c", "-std=gnu11", "-fms-extensions", "-fms-compatibility", "-fsyntax-only", "-Wno-everything",
-                   "-include", str(g.REPO / "port/include/port_prelude.h"),
-                   "-I", str(g.REPO / "port/src"), "-I", str(g.REPO / "include"), "-I", str(HERE / "test_data"), "-I", str(out), str(out / "dat_types_gen.c")]
+                   "-include", str(g.PORT_ROOT / "include/port_prelude.h"),
+                   "-I", str(g.PORT_ROOT / "src"), "-I", str(g.REPO / "include"), "-I", str(HERE / "test_data"), "-I", str(out), str(out / "dat_types_gen.c")]
             r = subprocess.run(cmd, capture_output=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace")[:2000])
 

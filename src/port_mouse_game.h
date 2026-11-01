@@ -1,5 +1,5 @@
 /*
- * The game side of the mouse: the map pointer and menu hover (port/docs/mouse.md). port_mouse.h is the device side.
+ * The game side of the mouse: the map pointer and menu hover (docs/mouse.md). port_mouse.h is the device side.
  */
 #ifndef PORT_MOUSE_GAME_H
 #define PORT_MOUSE_GAME_H

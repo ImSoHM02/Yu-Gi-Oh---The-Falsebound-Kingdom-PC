@@ -1,6 +1,6 @@
 /*
  * Hold-to-fast-forward: the key and gamepad state, the group logic that says which ticks are silent, and the settings
- * (port/docs/fast-forward.md). The pieces that act are elsewhere: port_loop.c asks port_ff_tick_begin once per tick and runs the
+ * (docs/fast-forward.md). The pieces that act are elsewhere: port_loop.c asks port_ff_tick_begin once per tick and runs the
  * silent ones without presenting them (port_framegen.c throws their GX commands away), sdk_vi.c divides the virtual retrace
  * period by port_ff_speed(), and audio_out.cpp stops mixing while port_audio_set_fastforward(1).
  */

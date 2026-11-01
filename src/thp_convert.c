@@ -1,5 +1,5 @@
 /*
- * Host-layout conversion of the THP movie files' own structures. See thp_convert.h and port/docs/file-conversion.md.
+ * Host-layout conversion of the THP movie files' own structures. See thp_convert.h and docs/file-conversion.md.
  */
 #include "thp_convert.h"
 

@@ -1,7 +1,7 @@
 /*
  * PNG reading for mod files (port_png.h). Uses libpng's simplified API; libpng is the copy Aurora already builds and links (aurora_gx
  * reads and writes PNG with it), so the port adds no third-party dependency of its own. Built in its own small library without the
- * decomp prelude (port/CMakeLists.txt, `port_png`), so png.h sees the plain host headers.
+ * decomp prelude (CMakeLists.txt, `port_png`), so png.h sees the plain host headers.
  */
 #include "port_png.h"
 

@@ -2,7 +2,7 @@
  * The Mods tab of the settings menu: the mods found in the mods folder in load order, enable and disable, move up and down,
  * the problems the scan found (refused files, warnings), the conflicts between mods, and the actions (apply, rescan, open the
  * folder). The mod loader itself is port_mods.c; this file only shows it and writes the order and the enabled state to the
- * settings (mods.order, mods.disabled). See port/docs/mods.md and port/docs/settings-menu.md, "Mods".
+ * settings (mods.order, mods.disabled). See docs/mods.md and docs/settings-menu.md, "Mods".
  */
 #include <cstdio>
 #include <cstring>
@@ -142,7 +142,7 @@ void draw_mods_tab()
 
     if (count == 0) {
         ImGui::TextDisabled("No mods found. A mod is a folder in the mods folder with an optional mod.ini and a 'files' folder that "
-                            "mirrors the disc (port/docs/mods.md).");
+                            "mirrors the disc (docs/mods.md).");
     } else if (ImGui::BeginTable("mods", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("On", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 2.2f);
         ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 2.0f);

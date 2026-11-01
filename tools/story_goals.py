@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What wins each mission, read from the mission scripts themselves (port/docs/playability.md, "Story runs").
+"""What wins each mission, read from the mission scripts themselves (docs/playability.md, "Story runs").
 
 A mission script's main loop (the commands behind the marker of mode 4, up to its skip record) is a list of conditions, each calling a
 block. A condition whose block reaches `end_mission result=won` (directly, through gotos, or through the blocks it calls) and never
@@ -9,7 +9,7 @@ an enemy unit to beat (`if_unit_down side=enemy`), a base to enter (`if_garrison
 The scripts are read as text from the toolkit's `fk_script dump` (a separate program, found next to yugioh_fk.exe in the build folder, or
 FK_SCRIPT); nothing of the disc is kept in the repository: the dumps go to the run's scratch folder.
 
-    python port/tools/story_goals.py <dump folder>          # prints the goals of every script
+    python tools/story_goals.py <dump folder>          # prints the goals of every script
 """
 import os
 import re

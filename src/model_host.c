@@ -6,8 +6,8 @@
  * pointer slots in place by adding the buffer's address, and then asks for the public symbol "scene_data". On the host
  * the structs are wider (8-byte pointers) and the file is big-endian, so that relocation cannot run (the stock parse
  * fails on the first word: "byte-order mismatch"). Per the user's decisions of 2026-10-07 the structs are rebuilt in
- * host layout at load from the type descriptors (port/src/dat_convert.c, descriptors generated from the DAT_*
- * annotations of include/game/model.h and the HSD headers, port/docs/dat-generator.md), typed fields are swapped once,
+ * host layout at load from the type descriptors (src/dat_convert.c, descriptors generated from the DAT_*
+ * annotations of include/game/model.h and the HSD headers, docs/dat-generator.md), typed fields are swapped once,
  * and display lists, vertex arrays, texels, palettes and keyframe streams stay big-endian inside the buffer for
  * Aurora. Nothing in the game's code changes: the decomp file is compiled as part of this unit (included below, not
  * copied; the same idea as dvd_host.c and asset_host.c) with these calls redirected:
@@ -64,7 +64,7 @@
 /* model_is_in_view (the visibility test of a model's bounding sphere) projects with math_world_to_view, its only use in this unit; the
  * redirected version widens the accepted x range on a widescreen display (port_widescreen_game.c). */
 #define math_world_to_view port_cull_project
-#include "src/game/model.c" /* the copy port/tools/gen_pc_sources.py writes (the new arenas' offset tables, port_arenas.c) */
+#include "src/game/model.c" /* the copy tools/gen_pc_sources.py writes (the new arenas' offset tables, port_arenas.c) */
 #undef HSD_ArchiveParse
 #undef HSD_ArchiveGetPublicAddress
 #undef game_free

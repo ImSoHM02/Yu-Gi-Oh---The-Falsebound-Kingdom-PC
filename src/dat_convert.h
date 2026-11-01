@@ -103,7 +103,7 @@ DatCtx* dat_open(uint8_t* file, size_t file_size, int in_place);
  */
 DatCtx* dat_open_flat(uint8_t* file, size_t file_size);
 /*
- * dat_open_flat with two additions for the runtime TPL loader (port/src/tpl_convert.c):
+ * dat_open_flat with two additions for the runtime TPL loader (src/tpl_convert.c):
  *   base  a pointer slot holds `base + offset` instead of `offset` (the font table in the DOL's .rodata keeps
  *         absolute GameCube addresses; `file` is then the bytes starting at address `base`);
  *   arena the converted structs are bump-allocated from arena[0..arena_size) (16-byte granules, first object at

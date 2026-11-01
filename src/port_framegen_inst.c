@@ -1,5 +1,5 @@
 /*
- * Frame generation: pairing of identical models. See port_framegen_inst.h and port/docs/frame-rate.md ("Identical models").
+ * Frame generation: pairing of identical models. See port_framegen_inst.h and docs/frame-rate.md ("Identical models").
  *
  * The idea, with three Blue-Eyes White Dragons in a team as the example:
  *

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Regenerates the PC port's starter pipeline cache listing (port/data/pipeline_seed.txt; port/docs/pipeline-seed.md).
+"""Regenerates the PC port's starter pipeline cache listing (data/pipeline_seed.txt; docs/pipeline-seed.md).
 
-    python port/tools/make_pipeline_seed.py --exe <scratch>/review/yugioh_fk.exe --work <scratch>/work/pipeseed/gen [--runs boot,gallery,debug,...]
-        [--jobs 3] [--out port/data/pipeline_seed.txt] [--disc <iso>]
+    python tools/make_pipeline_seed.py --exe <scratch>/review/yugioh_fk.exe --work <scratch>/work/pipeseed/gen [--runs boot,gallery,debug,...]
+        [--jobs 3] [--out data/pipeline_seed.txt] [--disc <iso>]
 
 Every run starts the game with an empty shader cache of its own (PORT_CACHE_DIR=<work>/<run>/cache), its own card and settings folders,
 windowed on the second monitor and muted, and lets Aurora record the pipelines the run draws with. The caches are then merged into the
@@ -23,7 +23,7 @@ Runs (all by default):
 Tried and left out (0 new pipelines over the runs above, 2026-10-30): every cut-scene of the debug menu's EVENT row, and five
 --start-mission maps without input.
 
-Rerun it whenever the Aurora pin changes or the renderer adds pipeline state (port/docs/pipeline-seed.md, "Regenerating").
+Rerun it whenever the Aurora pin changes or the renderer adds pipeline state (docs/pipeline-seed.md, "Regenerating").
 """
 import argparse
 import concurrent.futures
@@ -34,11 +34,13 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+from port_paths import DECOMP_ROOT, PORT_ROOT  # noqa: E402
+REPO = str(PORT_ROOT)
 import pipeline_seed  # noqa: E402
 
-DEFAULT_DISC = os.path.join(REPO, 'game', 'Yu-Gi-Oh! - The Forbidden Kingdom.iso')
+DEFAULT_DISC = next((p for p in (os.path.join(r, 'game', 'Yu-Gi-Oh! - The Forbidden Kingdom.iso') for r in (REPO, str(DECOMP_ROOT)))
+                     if os.path.exists(p)), os.path.join(REPO, 'game', 'Yu-Gi-Oh! - The Forbidden Kingdom.iso'))
 if not os.path.isfile(DEFAULT_DISC):  # a git worktree has no game/ folder: the main checkout's (autoplay.py's default)
     import autoplay
     DEFAULT_DISC = autoplay.DEFAULT_ISO
@@ -233,7 +235,7 @@ def main():
     ap.add_argument('--jobs', type=int, default=3, help='runs at the same time (each its own window and cache)')
     ap.add_argument('--backend', default='', help='--gpu-backend for every run (the listing does not depend on it)')
     ap.add_argument('--gx-enum', help="GXEnum.h of the pinned Aurora (default: <exe folder>/_deps/aurora-src/include/dolphin/gx/GXEnum.h)")
-    ap.add_argument('--out', default=os.path.join(REPO, 'port', 'data', 'pipeline_seed.txt'))
+    ap.add_argument('--out', default=os.path.join(REPO, 'data', 'pipeline_seed.txt'))
     ap.add_argument('--merge-only', action='store_true', help='do not run the game; merge the caches already in --work')
     a = ap.parse_args()
     ctx = Ctx(a)

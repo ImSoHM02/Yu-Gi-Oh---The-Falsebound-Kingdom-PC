@@ -1,10 +1,10 @@
 /*
- * New missions of mods (port/docs/new-missions.md): missions after the last retail one of a story.
+ * New missions of mods (docs/new-missions.md): missions after the last retail one of a story.
  *
  * The retail game fixes a story's length in two places: the mission counts (`mission_counts`, 22, 21, 10), which the tables, the title and
  * the map scene read, and three constants in the story hub (hub.c: mission 22, 21, 10 is the story's ending), plus the script names
  * (`y%02d.lsc` of mission + 1) and the mission titles (message 0x658 / 0x66F / 0x685 + mission). On the PC the hub and the map scene are
- * compiled through generated copies (port/tools/gen_pc_sources.py) that ask this layer instead:
+ * compiled through generated copies (tools/gen_pc_sources.py) that ask this layer instead:
  *
  *   - the ending is mission index == mission_counts[story] (the same as the constants for the retail counts);
  *   - a new mission's script is the mod's file, served at the disc path "newmission/<y|s|j><NN>.lsc"; the ending keeps its retail script
@@ -34,7 +34,7 @@ int port_missions_retail_count(int story);
 #define PORT_MSG_MISSION_TITLE_COUNT (PORT_STORIES * PORT_NEW_MISSION_MAX)
 int port_mission_title_msg_id(int story, int mission);
 
-/* Message ids a mod may fill with lines of its own ([text] 0x4000 = "..."): the retail bank has none of them (port/docs/new-missions.md). */
+/* Message ids a mod may fill with lines of its own ([text] 0x4000 = "..."): the retail bank has none of them (docs/new-missions.md). */
 #define PORT_MSG_MOD_FIRST 0x4000
 #define PORT_MSG_MOD_LAST 0x7FFF
 
@@ -69,7 +69,7 @@ int port_mission_hub_icon(int story, int mission, int icon, int* x, int* y, int*
 
 /* ---- keys ---------------------------------------------------------------------------------------------------------------- */
 
-/* A new mission's key (port/docs/new-missions.md, "Mission keys"): its `key = "..."` (1 to 47 letters, digits, '_' and '-'), or
+/* A new mission's key (docs/new-missions.md, "Mission keys"): its `key = "..."` (1 to 47 letters, digits, '_' and '-'), or
  * "<mod folder>/<script path>" in lower case. Saves store its 64-bit hash. */
 #define PORT_MISSION_KEY_MAX 48
 int port_missions_key_ok(const char* key, char* why, size_t why_size);
@@ -91,7 +91,7 @@ uint64_t port_missions_key_hash_at(int story, int k);           /* 0 when none *
 void port_missions_record_write(uint8_t* header_block, const uint8_t* data);
 
 /* A loaded save (the payload, PC layout) whose story position the installed missions do not have is brought back to one they have
- * (port/docs/new-missions.md, "Saves"): with the record of `header_block` (NULL, or a block without a valid record: by index, as before
+ * (docs/new-missions.md, "Saves"): with the record of `header_block` (NULL, or a block without a valid record: by index, as before
  * the keys) the save's new mission must have the key it was saved with, else the last earlier one that still has its key, else the
  * story's last retail mission; a finished story continues at its first new mission it has not played, or stays finished. Prints a
  * [save] line and shows a message when it changes something. Returns 1 when it changed the data (the checksum was checked before). */

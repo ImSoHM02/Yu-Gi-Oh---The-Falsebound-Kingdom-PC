@@ -1,5 +1,5 @@
 /*
- * The mod loader of the PC port, stage 1. See port_mods.h and port/docs/mods.md.
+ * The mod loader of the PC port, stage 1. See port_mods.h and docs/mods.md.
  *
  * Three steps, each usable on its own (the self test builds synthetic mods with them):
  *   scan     reads a folder of mods: mod.ini, and every file below <mod>/files, classified as a whole-file override or as a
@@ -147,7 +147,7 @@ typedef struct PortMod {
     int whole, records, refused, warned;
     PortModData* data;           /* the checked edits of data/*.toml, or NULL (stage 2) */
     int data_fields, data_text;  /* how many of them (members of tables, text messages) */
-    /* mod.ini's `requires` line (port/docs/mods.md, "Requires"): the mods it names, each one's position in the scan (-1: not installed),
+    /* mod.ini's `requires` line (docs/mods.md, "Requires"): the mods it names, each one's position in the scan (-1: not installed),
      * and per arena the 1-based place on that line of the mod whose arena entry it takes (0: none) */
     char requires[MAX_REQUIRES][NAME_MAX_LEN];
     int req_scan[MAX_REQUIRES];
@@ -436,7 +436,7 @@ static int entry_cmp(const void* a, const void* b)
  * each frame with the size the previous frame names (thp.c:507-531) and decodes as many audio samples as the frame says
  * (movie_decode_audio). A replacement movie is walked once here, at scan time: one whose buffers would not fit the arena, or whose
  * frames or sample counts would write past those buffers, is refused. Aurora's THPVideoDecode takes the picture size from the
- * frame's own data, which is not checked (port/docs/mods.md: only install mods you trust). */
+ * frame's own data, which is not checked (docs/mods.md: only install mods you trust). */
 #define MODS_GAME_ARENA_SIZE 0xD38000u /* game_arena_reserve (src/game/sys_init.c) */
 
 static uint32_t rd_be32(const uint8_t* p)
@@ -772,7 +772,7 @@ static void add_file(WalkCtx* c, const char* full, uint64_t size)
             }
         }
         if (index >= layout->count && strcmp(layout->path, "Texture/MINIMAP.MRG") == 0) {
-            /* asset_host.c's asset_load reads records 23..28 for the new stages (port/docs/new-maps.md) */
+            /* asset_host.c's asset_load reads records 23..28 for the new stages (docs/new-maps.md) */
             mod_msg(m, 0, "files/%s: appends record %u past the %u records of the disc's file: the minimap of stage %u, drawn when the map "
                           "of that stage is played",
                     rel, index, layout->count, index);
@@ -1008,7 +1008,7 @@ static int view_provides(const PortArenaView* v, int a)
 }
 
 /*
- * The requires lines of a scan (port/docs/new-arenas.md, "Arenas of required mods"): before any mod's files are checked, every mod's own
+ * The requires lines of a scan (docs/new-arenas.md, "Arenas of required mods"): before any mod's files are checked, every mod's own
  * arena entries are read; each mod is then scanned with the arenas its required mods define (the first on its line that defines an
  * arena gives it), and a refusal of an arena it cannot name gets a hint: the required mod that is not installed, or the mod that
  * defines the arena when the requires line does not name it.
@@ -1300,7 +1300,7 @@ static void arena_list(uint64_t arenas, char* out, size_t size)
 }
 
 /*
- * The load order with every mod after the mods it requires (port/docs/mods.md, "Requires"): a depth-first walk over `order` (the
+ * The load order with every mod after the mods it requires (docs/mods.md, "Requires"): a depth-first walk over `order` (the
  * settings' order, then alphabetical) that places a mod's required mods before it, in the order of its requires line. A cycle is broken
  * where the walk meets it: the requirement that leads back to a mod already being placed is not used for the order (one line among the
  * conflicts). Disabled mods are ordered too (their place is kept).
@@ -1416,7 +1416,7 @@ static IdxArchive* find_archive(PortModIndex* idx, const char* key)
 
 /*
  * A new monster's own model or picture (mods stage 3) as a file of its own at the path port_monsters_file_path gives
- * ("Model/NEWMON/<id / 100>/<id>.dat", "Texture/NEWMON/<id / 100>/<id>.tpl"; port/docs/monster-limit.md 5.1, 5.2): no record of
+ * ("Model/NEWMON/<id / 100>/<id>.dat", "Texture/NEWMON/<id / 100>/<id>.tpl"; docs/monster-limit.md 5.1, 5.2): no record of
  * Model/MONSTER.MRG or Texture/PICTURE.MRG past the retail ones. The paths are distinct by construction (one id each), so only the files
  * the mods put there themselves (the first `n_before` whole files) are looked at for a clash.
  */
@@ -1448,7 +1448,7 @@ static void add_monster_file(PortModIndex* idx, int n_before, int id, int pictur
 }
 
 /*
- * A new mission's script (port/docs/new-missions.md) as a whole file at the disc path the game's hub and map scene ask for
+ * A new mission's script (docs/new-missions.md) as a whole file at the disc path the game's hub and map scene ask for
  * (port_mission_new_script_path: "newmission/y23.lsc" and so on). The disc has no file there, so nothing of the disc is replaced.
  */
 static void add_mission_script(PortModIndex* idx, const char* game_path, const char* host, uint64_t size, int mod)
@@ -1485,7 +1485,7 @@ static void add_mission_script(PortModIndex* idx, const char* game_path, const c
 }
 
 /* A mission script of a mod (a new mission's, or a whole-file y01.lsc ... j11.lsc) with the mod's own text ids renumbered
- * (port/docs/new-missions.md, "Text renumbering"): read into memory when an id changes, else served from its file as before. */
+ * (docs/new-missions.md, "Text renumbering"): read into memory when an id changes, else served from its file as before. */
 static int is_mission_script_name(const char* rel)
 {
     const char* b = strrchr(rel, '/');
@@ -1631,7 +1631,7 @@ static IdxWhole* add_whole_mem(PortModIndex* idx, const char* game_path, const c
 }
 
 /*
- * A new stage started from a retail one (`vanilla`, port/docs/vanilla-ground.md) and a terrain patch: the stage's terrain, world file and
+ * A new stage started from a retail one (`vanilla`, docs/vanilla-ground.md) and a terrain patch: the stage's terrain, world file and
  * minimap served by reference to the retail stage's, unless a mod gives its own file. The terrain is the retail stage's (or the mod's own
  * file) with the patch on top, in memory; the world file the retail stage's bytes; the minimap a "disc:" record of Texture/MINIMAP.MRG
  * (the retail record), which no longer shows the terrain once cells are patched (a line says so).
@@ -1785,7 +1785,7 @@ static void add_arena_records(PortModIndex* idx, const PortNewArenaPlan* p)
     }
 }
 
-/* ---- props (port_props.h, port/docs/props.md) ------------------------------------------------------------------------------- */
+/* ---- props (port_props.h, docs/props.md) ------------------------------------------------------------------------------- */
 
 static void note_props(void* user, int pos, int level, const char* line)
 {
@@ -2050,7 +2050,7 @@ static const uint8_t* route_terrain(void* user, int stage)
                 size_t n = 0;
                 uint8_t* bytes = NULL;
 
-                if (r->idx->whole[k].mem != NULL) { /* served from memory (port/docs/vanilla-ground.md) */
+                if (r->idx->whole[k].mem != NULL) { /* served from memory (docs/vanilla-ground.md) */
                     n = (size_t)r->idx->whole[k].size;
                     bytes = (uint8_t*)SDL_malloc(n ? n : 1);
                     if (bytes != NULL) {
@@ -2407,7 +2407,7 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
         port_arena_view_begin(v);
         for (i = 0; i < port_dataset_stage_count(idx->data); i++) {
             add_stage_records(idx, port_dataset_stage(idx->data, i));
-            add_vanilla_files(idx, port_dataset_stage(idx->data, i)); /* `vanilla` and terrain patches (port/docs/vanilla-ground.md) */
+            add_vanilla_files(idx, port_dataset_stage(idx->data, i)); /* `vanilla` and terrain patches (docs/vanilla-ground.md) */
             check_stage_terrain(idx, port_dataset_stage(idx->data, i));
         }
         port_arena_view_end();

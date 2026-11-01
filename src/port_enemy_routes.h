@@ -1,5 +1,5 @@
 /*
- * Enemy routes of data mods (lane ENEMYROUTES, port/docs/enemy-routes.md).
+ * Enemy routes of data mods (lane ENEMYROUTES, docs/enemy-routes.md).
  *
  * The game has no paths: an enemy team walks a straight line at what its AI picked (map_enemy_ai, handbook 3.5), so a walled compound
  * traps it at a corner. A mod may give an enemy unit of a mission one or more routes, each a list of points; at mission start one route
@@ -13,7 +13,7 @@
  *     route.0.start = "ai"                     # "ai" (default: when its AI sends it out) or "mission" (it leaves its base at once)
  *     route.1.points = [[912, -680], [944, -150], "base:1"]
  *
- * Hooks in the generated map.c (port/tools/gen_pc_sources.py): map_enter's fresh start (port_routes_mission_start), every map frame
+ * Hooks in the generated map.c (tools/gen_pc_sources.py): map_enter's fresh start (port_routes_mission_start), every map frame
  * (port_routes_frame), the top of map_enemy_ai's unit loop (port_routes_watch), its on-map branch (port_routes_steer) and its six calls
  * of map_unit_leave_base (port_routes_leave), and enter_node (port_routes_pass_base: a team walks through a base of its own side that is
  * its current point). Without a route for the mission every hook leaves the game as it is. Plain C.

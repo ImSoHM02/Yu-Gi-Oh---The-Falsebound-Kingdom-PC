@@ -1,5 +1,5 @@
 /*
- * Aurora's starter pipeline cache (port/docs/pipeline-seed.md).
+ * Aurora's starter pipeline cache (docs/pipeline-seed.md).
  *
  * Aurora merges initial_pipeline_cache.db from its resources path (the program's folder: SDL_GetBasePath, so a shortcut or a command
  * line from another folder finds it too) into the player's pipeline_cache.db at start and compiles every listed pipeline in the

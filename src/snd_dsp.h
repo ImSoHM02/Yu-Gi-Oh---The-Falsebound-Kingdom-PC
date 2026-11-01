@@ -1,5 +1,5 @@
 /*
- * The DSP side of one AX voice (port/src/snd_ax.cpp owns the pool and the sync step, snd_mix.cpp the arithmetic).
+ * The DSP side of one AX voice (src/snd_ax.cpp owns the pool and the sync step, snd_mix.cpp the arithmetic).
  *
  * What the console's DSP holds for a voice is a copy of part of the AXPB (parameter block): the CPU edits its own
  * copy (AXVPB::pb), sets sync flags, and __AXSyncPBs copies the selected parts down at the end of an AX frame. The

@@ -66,6 +66,6 @@
 #define __fabsf(x) __builtin_fabsf(x)
 #define __fabs(x) __builtin_fabs(x)
 /* __frsqrte is declared by hand in src/game/math.c and used by its sqrtf; it is a
- * real function in port/src/compat.c (an exact PPC frsqrte estimate would go there). */
+ * real function in src/compat.c (an exact PPC frsqrte estimate would go there). */
 
 #endif

@@ -1,5 +1,5 @@
 /*
- * Frame generation: more presented frames than game ticks (port/docs/frame-rate.md).
+ * Frame generation: more presented frames than game ticks (docs/frame-rate.md).
  *
  * The game's logic and drawing stay at their original 30 Hz (two virtual retraces per tick). With a frame rate above 30 the
  * port holds back each tick's GX commands (the stream Aurora's GX calls write, a real GX hardware command stream), takes them
@@ -64,7 +64,7 @@ void port_framegen_wait(uint64_t deadline_ns);
 /* Unpaced runs (PORT_TURBO): the tick's remaining frames at once, at fixed positions between the two ticks. */
 void port_framegen_wait_turbo(void);
 
-/* GXDrawDone as the game calls it (port/include/dolphin/gx.h redirects it): takes the tick's commands instead of waiting for them. */
+/* GXDrawDone as the game calls it (include/dolphin/gx.h redirects it): takes the tick's commands instead of waiting for them. */
 void port_GXDrawDone(void);
 
 /* 1 while a tick is held back (the game is between port_framegen_tick_begin and port_framegen_tick_end). */

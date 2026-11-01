@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the release folder of the PC build (release blocker R6, port/docs/link-bringup.md "Making a release").
+"""Make the release folder of the PC build (release blocker R6, docs/link-bringup.md "Making a release").
 
   package.py --build-dir <build dir> --out <folder> [--dol <main.dol>] [--disc <image>] [--no-pdb] [--zip] [--replace]
 
@@ -7,13 +7,13 @@ Copies exactly what a player needs and nothing else:
 
   yugioh_fk.exe, the DLLs it loads from its own folder (found from its import table, plus the two shader compiler DLLs
   Dawn loads at run time), initial_pipeline_cache.db (Aurora's starter pipeline cache, GX pipeline configurations only:
-  port/docs/pipeline-seed.md), THIRD_PARTY_NOTICES.txt and README.txt (from port/dist/), and yugioh_fk.pdb (symbols for crash
+  docs/pipeline-seed.md), THIRD_PARTY_NOTICES.txt and README.txt (from dist/), and yugioh_fk.pdb (symbols for crash
   reports; --no-pdb leaves it out).
 
 Fails (exit status 1, folder left for inspection) when
   * the program imports a DLL that is neither next to it nor a part of Windows or the Visual C++ runtime;
-  * a shipped DLL, or a library on the program's link line (build.ninja), has no entry in port/dist/THIRD_PARTY_NOTICES.txt;
-  * the content scan (port/tools/content_scan.py) finds game data from the disc in the folder (--dol: the disc's main.dol,
+  * a shipped DLL, or a library on the program's link line (build.ninja), has no entry in dist/THIRD_PARTY_NOTICES.txt;
+  * the content scan (tools/content_scan.py) finds game data from the disc in the folder (--dol: the disc's main.dol,
     default orig/GYFEA4/sys/main.dol of the checkout; --disc adds the host-layout tables `yugioh_fk --dump-data` writes,
     kept in a temporary folder that is deleted afterwards).
 --zip also writes <folder>.zip (the folder's files at the top level of the archive).
@@ -30,10 +30,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PORT = HERE.parent
-REPO = PORT.parent
+sys.path.insert(0, str(HERE))
+from port_paths import DECOMP_ROOT, PORT_ROOT  # noqa: E402
+REPO = DECOMP_ROOT   # the decomp checkout (orig/ holds the disc's files)
 DIST = PORT / "dist"
 EXE = "yugioh_fk.exe"
-SEED = "initial_pipeline_cache.db"  # built from port/data/pipeline_seed.txt by the pipeline_seed target (pipeline-seed.md)
+SEED = "initial_pipeline_cache.db"  # built from data/pipeline_seed.txt by the pipeline_seed target (pipeline-seed.md)
 
 # DLLs Dawn opens with LoadLibrary (not in any import table). The D3D12 backend needs both: Aurora asks for DXC, and without them Dawn
 # refuses the D3D12 device and the game ends up on Vulkan (link-bringup.md, "The shader compiler DLLs").

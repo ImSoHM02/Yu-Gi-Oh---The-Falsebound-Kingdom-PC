@@ -1,5 +1,5 @@
 /*
- * What the mod loader knows about the game's files (port/docs/mods.md): the record layout of every archive the game
+ * What the mod loader knows about the game's files (docs/mods.md): the record layout of every archive the game
  * cuts into records, and the size rules of the whole files it reads into fixed buffers.
  *
  * Both tables are data about the game, each row citing the decomp site that fixes it. The record layouts of the

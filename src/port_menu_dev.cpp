@@ -1,7 +1,7 @@
 /*
  * The Developer tab and the frame-rate overlay: frame statistics, the PORT_TRACE_* switches that can be flipped while the
  * game runs, screenshots, and where the settings and the memory card live. See port_menu.h and
- * port/docs/settings-menu.md, "Developer".
+ * docs/settings-menu.md, "Developer".
  */
 #include <algorithm>
 #include <cstdio>
@@ -292,7 +292,7 @@ void draw_developer_tab()
         setting_bool("dev.debug_menu_boot");
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::TextWrapped("The scene underneath is entered again when you leave: that is how the game's own scene stack works. "
-                           "START leaves the menu and its PREVIEW scene. Every row is explained in port/docs/debug-menu.md.");
+                           "START leaves the menu and its PREVIEW scene. Every row is explained in docs/debug-menu.md.");
         ImGui::PopStyleColor();
     }
 

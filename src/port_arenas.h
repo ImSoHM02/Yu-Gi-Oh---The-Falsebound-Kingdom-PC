@@ -1,5 +1,5 @@
 /*
- * New battle arenas on the PC (port/docs/new-arenas.md): the arena table entries a data mod adds.
+ * New battle arenas on the PC (docs/new-arenas.md): the arena table entries a data mod adds.
  *
  * The game is sized for 20 arenas although only 0-18 can hold a battle: arena_def_get accepts 0-19, Model/BATTLE19.MRG is an empty
  * file and model.c has an offset table (21 zeros) for it, and arena 19's ArenaDef is all zeros (no scenery, no lights, no camera

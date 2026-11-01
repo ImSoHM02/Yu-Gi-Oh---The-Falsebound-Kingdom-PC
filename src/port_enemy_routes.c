@@ -1,5 +1,5 @@
 /*
- * Enemy routes of data mods (port_enemy_routes.h, port/docs/enemy-routes.md).
+ * Enemy routes of data mods (port_enemy_routes.h, docs/enemy-routes.md).
  */
 #include "port_enemy_routes.h"
 

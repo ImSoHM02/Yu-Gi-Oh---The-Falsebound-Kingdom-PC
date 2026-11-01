@@ -1,7 +1,7 @@
 /*
  * The Controls tab: rebinding of every GameCube input on the keyboard and the gamepad, the deadzones and the menu key.
  * The bindings are settings (port_input.c owns them and applies them to Aurora); this file is the UI and the capture of
- * "press the key you want". See port/docs/settings-menu.md, "Controls".
+ * "press the key you want". See docs/settings-menu.md, "Controls".
  *
  * The capture uses Aurora's own binding::capture_next: a layer above everything else that takes the next key, mouse button,
  * gamepad button or axis pull and reports it, so the press is not also seen by the game, by the menu's toggle or by ImGui.

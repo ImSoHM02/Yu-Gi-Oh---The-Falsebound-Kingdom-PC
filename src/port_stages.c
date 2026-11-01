@@ -1,5 +1,5 @@
 /*
- * New map stages on the PC: the stage table entries. See port_stages.h and port/docs/new-maps.md.
+ * New map stages on the PC: the stage table entries. See port_stages.h and docs/new-maps.md.
  *
  * Nothing here changes how the game reads a stage: map_build_bases still reads map_stage_nodes[stage], model_load_scene still reads
  * Model/LOCAL%02d.MRG and cuts it with g_stage_scene_offsets[stage], stage_def_get still indexes the stage table. This file only fills

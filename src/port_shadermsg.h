@@ -1,5 +1,5 @@
 /*
- * "Preparing shaders N / M": a small message with a progress bar while Aurora compiles render pipelines (port/docs/pipeline-seed.md,
+ * "Preparing shaders N / M": a small message with a progress bar while Aurora compiles render pipelines (docs/pipeline-seed.md,
  * "The shader message"). This module decides when it shows and what it says from Aurora's counters; the settings menu draws it
  * (port_menu.cpp, draw_shader_message).
  */

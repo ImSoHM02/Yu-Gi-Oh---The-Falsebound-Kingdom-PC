@@ -11,7 +11,7 @@
  *     so logic and rendering stay at 30 Hz. At 30 Hz each game frame is presented once, live, as it always was. With a
  *     frame rate above 30 the tick's GX commands are held back and the frame generation layer presents them more
  *     than once, with interpolated matrices, in the time the original spent waiting for the retraces
- *     (port_framegen.c, port/docs/frame-rate.md); the game's own code runs once per tick, in the same order.
+ *     (port_framegen.c, docs/frame-rate.md); the game's own code runs once per tick, in the same order.
  *
  * The body below must follow main.c if that file changes; it is a deliberate copy because the original
  * loop has no hook points and may not be edited.
@@ -331,7 +331,7 @@ static int gx_sync_enabled(void)
 }
 
 /*
- * PORT_SEED=<n> (diagnostic, port/docs/lighting.md): sets HSD's random number state to n at game frame PORT_SEED_FRAME
+ * PORT_SEED=<n> (diagnostic, docs/lighting.md): sets HSD's random number state to n at game frame PORT_SEED_FRAME
  * (default 1300, shortly before the idle title picks its battle demo's mission and time of day), so that the demo is
  * the same on every run and different seeds show different arenas. Used to put the same arena and time of day on
  * the screen as a Dolphin run for a side by side comparison.
@@ -422,7 +422,7 @@ static void draw_snapshot_quad(void)
 /*
  * gfx_end_frame(flush): walk the prims queued in an ordering table and draw them, then reset the pass
  * (gfx_invalidate_hsd_state). The prim buffer of gxstate.c keeps 32-bit handles in its byte stream on the host
- * (port/docs/prim-handles.md), so the walk is safe. Diagnostic mode --skip-prim-flush draws nothing but
+ * (docs/prim-handles.md), so the walk is safe. Diagnostic mode --skip-prim-flush draws nothing but
  * still resets the pass, so the game logic, the loader and the pacing can be observed without a renderer.
  * --skip-text skips only the fade text (a diagnostic from the time before TPL files were converted).
  */
@@ -874,7 +874,7 @@ int port_run_game(const PortRunOptions* opt)
             }
         }
         if (port_gx_copy_skipped() != 0) {
-            printf("[port] depth-format EFB copies dropped: %u (MSAA on or PORT_SKIP_DEPTH_COPY; port/docs/effects.md)\n", port_gx_copy_skipped());
+            printf("[port] depth-format EFB copies dropped: %u (MSAA on or PORT_SKIP_DEPTH_COPY; docs/effects.md)\n", port_gx_copy_skipped());
         }
         port_framegen_stats(&fs);
         if (fs.ticks != 0) {

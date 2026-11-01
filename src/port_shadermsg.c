@@ -1,5 +1,5 @@
 /*
- * When to show "Preparing shaders N / M" (port/docs/pipeline-seed.md, "The shader message").
+ * When to show "Preparing shaders N / M" (docs/pipeline-seed.md, "The shader message").
  *
  * Aurora compiles render pipelines on a worker thread: at start the whole known set in the background (the warm-up of the pipeline
  * cache and the starter cache), later any new one a frame needs, and it skips a draw until that draw's pipeline is ready. Its counters

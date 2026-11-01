@@ -1,5 +1,5 @@
 /*
- * The text bank of the game with text overrides (port/src/text_host.c; data mods, port/docs/mods.md "Stage 2").
+ * The text bank of the game with text overrides (src/text_host.c; data mods, docs/mods.md "Stage 2").
  *
  * The game's messages are runs of 16-bit glyph codes in two tables of main.dol (text_msg_index: where each message starts,
  * text_bank: the codes), read from the disc image at start (port_dol_data.h). text_host.c builds src/game/text.c with both names
@@ -33,7 +33,7 @@ void port_text_reset(void);
 
 /* Messages past the retail bank (up to port_text_total_count() - 1): the new missions' titles, the new stages' base texts, the mods' own
  * lines (0x4000..0x7FFF), and from PORT_MSG_NEWMON_FIRST the eight texts of each new monster id (mods stage 3, port_monsters.c:
- * PORT_MSG_NEWMON_FIRST + 8 * (id - 0xBB) + which; port/docs/monster-limit.md 5.4). port_text_alias points one of them at the glyph run of
+ * PORT_MSG_NEWMON_FIRST + 8 * (id - 0xBB) + which; docs/monster-limit.md 5.4). port_text_alias points one of them at the glyph run of
  * message `src` (a donor's text); port_text_set_ex replaces it. */
 #define PORT_MSG_NEWMON_FIRST 0x10000
 int port_text_total_count(void);

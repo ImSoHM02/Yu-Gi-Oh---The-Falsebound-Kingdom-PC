@@ -1,11 +1,11 @@
 /*
  * The game's static data tables, writable on the host, and the typed edits that data mods make to them
- * (port_data_tables.h, port/docs/mods.md "Stage 2").
+ * (port_data_tables.h, docs/mods.md "Stage 2").
  *
  * Contents:
  *   - the writable tables the game reads (`monster_defs` and the others), copies of the disc's tables (port_dol_data.c reads them from
  *     the disc image's main.dol at start; the decomp's card_tables.c and card_data_missions.inc are not compiled on PC, so the program
- *     has no copy of its own: port/docs/dol-data.md);
+ *     has no copy of its own: docs/dol-data.md);
  *   - the field tables: one row per member of MonsterDef, MarshalDef, SkillDef, GrowthRec, ArenaDef and StageDef, named like
  *     the decomp's members, with the type and the range a value must have;
  *   - the resolver (section + key + value -> checked edits), the writer, and the dump.
@@ -99,7 +99,7 @@ static void copy_original(void* dst, int table, size_t n)
 
 static int g_tables_ready;
 
-/* A new mission before a mod fills it in (port/docs/new-missions.md): no enemy army (a marshal of 0xFF is an empty unit, as in the retail
+/* A new mission before a mod fills it in (docs/new-missions.md): no enemy army (a marshal of 0xFF is an empty unit, as in the retail
  * tables), every unit of the player allowed, up to eight of them, the hero's unit (marshal slot 0) required, stage 0. */
 static void blank_mission(MissionDef* m)
 {
@@ -331,7 +331,7 @@ static int valid_z_module(int64_t v)
     return 0;
 }
 
-#define Z_MODULE_WHAT "a special-attack module (one of the 50 slots of Z_MODULE.MRG that hold one: 8, 9, 10, 20, 30, ..., 299, 310; port/docs/mods.md) or 4095 (none)"
+#define Z_MODULE_WHAT "a special-attack module (one of the 50 slots of Z_MODULE.MRG that hold one: 8, 9, 10, 20, 30, ..., 299, 310; docs/mods.md) or 4095 (none)"
 
 #define NR .has_range = 0
 #define RANGE(lo, hi) .has_range = 1, .min = (lo), .max = (hi)
@@ -1189,7 +1189,7 @@ static uint8_t* table_elem(const TableDef* t, int a, int b)
 }
 
 /*
- * The two members only a new mission has (port/docs/new-missions.md): `script = "<file>"`, its mission script (a path inside the mod's
+ * The two members only a new mission has (docs/new-missions.md): `script = "<file>"`, its mission script (a path inside the mod's
  * folder, checked when the mod is scanned: port_mods_data.c), and `title = "..."`, the title the hub shows (a message after the retail bank,
  * port_mission_title_msg_id). A retail mission's script is replaced as a whole file (files/y01.lsc) and its title through [text].
  */
@@ -1362,7 +1362,7 @@ static int resolve_new_monster(Walk* w, char** seg, int nseg, const PortTomlValu
 }
 
 /*
- * `[new_arena.<id>]` (port_arenas.h, port/docs/new-arenas.md): id 19 (the retail game's empty arena) to PORT_ARENA_NEW_LAST; `donor =
+ * `[new_arena.<id>]` (port_arenas.h, docs/new-arenas.md): id 19 (the retail game's empty arena) to PORT_ARENA_NEW_LAST; `donor =
  * <arena>` (optional: the retail arena, 0..18, whose ArenaDef it starts as a copy of), `scenery.<piece> = "<file>"` or a reference
  * "battle:<arena>:<piece>" / "local:<stage>:<piece>" (the HSD archive of placement 0..19), and every member of `[arena.N]` (place.*,
  * env.*, the camera). The members are written into the arena's own memory when the set is installed, after the donor copy.
@@ -1443,7 +1443,7 @@ static int resolve_new_arena(Walk* w, char** seg, int nseg, const PortTomlValue*
 }
 
 /*
- * `[new_stage.<id>]` (port_stages.h, port/docs/new-maps.md): id 23..28; `donor = <stage>` (optional: the retail stage, 0..26, whose StageDef
+ * `[new_stage.<id>]` (port_stages.h, docs/new-maps.md): id 23..28; `donor = <stage>` (optional: the retail stage, 0..26, whose StageDef
  * and base row it starts as a copy of), `scenery.<piece> = "<file>"` or a reference "local:<stage>:<piece>" / "battle:<arena>:<piece>"
  * (the HSD archive of placement 0..19), every member of `[stage.N]` (place.*, env.*), and `base.<0..7>.<member>` (MapStageNode: x, y, z,
  * radius, type, heading). The members are written into the stage's own memory when the set is installed, after the donor copy.
@@ -1459,7 +1459,7 @@ static const PortDataField k_stage_node_fields[] = {
 static const StructDef k_stage_node_sd = SD(k_stage_node_fields);
 
 /* `terrain.cells = [[row, column, id], [row0, column0, row1, column1, id], ...]` (cells 0..89, inclusive rectangles) and `terrain.heights`
- * the same with grid points 0..90 and a height in world units: a new stage's terrain patch (port/docs/vanilla-ground.md). */
+ * the same with grid points 0..90 and a height in world units: a new stage's terrain patch (docs/vanilla-ground.md). */
 static int resolve_terrain_patch(char** seg, int nseg, long id, const PortTomlValue* value, PortDataEditList* out, char* err, size_t err_size)
 {
     int heights, i, k, last;

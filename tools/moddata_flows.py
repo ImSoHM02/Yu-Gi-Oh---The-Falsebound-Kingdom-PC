@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""In-game proof of the data mods (port/docs/mods.md, "Stage 2"): plays the title into challenge mode with the pad (through --autoplay) and
+"""In-game proof of the data mods (docs/mods.md, "Stage 2"): plays the title into challenge mode with the pad (through --autoplay) and
 takes screenshots of the screens that show a monster's name and stats, with and without a data mod.
 
-    python port/tools/moddata_flows.py challenge --mods <mods dir> --out <shot dir> [--exe EXE] [--card DIR] [--ini FILE]
+    python tools/moddata_flows.py challenge --mods <mods dir> --out <shot dir> [--exe EXE] [--card DIR] [--ini FILE]
 
 The mods folder must hold the mods under test (make_test_mod.py datamod); pass an empty folder for the baseline. Everything runs
 windowed and muted on the second monitor (PORT_WINDOW_POS) with its own memory card folder and settings file. Nothing here touches

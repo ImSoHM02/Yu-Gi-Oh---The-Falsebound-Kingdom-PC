@@ -8,8 +8,8 @@ decomp sources: all adaptation is done by flags and by shim headers under
 port/include.
 
 Examples:
-  python port/tools/compile_survey.py --arch x64 --headers decomp
-  python port/tools/compile_survey.py --arch x86 --headers port --obj build/port-obj
+  python tools/compile_survey.py --arch x64 --headers decomp
+  python tools/compile_survey.py --arch x86 --headers port --obj build/port-obj
 """
 import argparse
 import collections
@@ -21,7 +21,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from vcenv import msvc_env  # noqa: E402
 
-REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from port_paths import DECOMP_ROOT, PORT_ROOT  # noqa: E402
+REPO = DECOMP_ROOT
 CLANG = r"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin\clang.exe"
 
 DIAG = re.compile(r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<sev>error|warning): (?P<msg>.*?)(?: \[(?P<flag>-W[\w-]+)\])?$")
@@ -45,7 +47,7 @@ def main():
     ap.add_argument("--headers", choices=["decomp", "port", "aurora"], default="decomp",
                     help="decomp: only include/ and src/; port: port/include shims first; "
                          "aurora: port/include, then Aurora's include/, then the decomp's")
-    ap.add_argument("--aurora", default=str(REPO / "build/port-eval/aurora"),
+    ap.add_argument("--aurora", default=str(PORT_ROOT / "build/port-eval/aurora"),
                     help="Aurora source checkout (for --headers aurora)")
     ap.add_argument("--files", choices=["game", "hsd", "all"], default="all")
     ap.add_argument("--obj", help="compile to objects in this directory instead of -fsyntax-only")
@@ -78,8 +80,8 @@ def main():
     ]
     inc = []
     if args.headers in ("port", "aurora"):
-        inc.append(str(REPO / "port/include"))
-        flags += ["-include", str(REPO / "port/include/port_prelude.h")]
+        inc.append(str(PORT_ROOT / "include"))
+        flags += ["-include", str(PORT_ROOT / "include/port_prelude.h")]
     if args.headers == "aurora":
         inc.append(str(Path(args.aurora) / "include"))
         flags.append("-DAURORA")

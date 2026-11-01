@@ -1,5 +1,5 @@
 /*
- * EFB copies into textures (GXSetTexCopyDst + GXCopyTex) and multisampling (port/docs/effects.md, "MSAA and depth copies").
+ * EFB copies into textures (GXSetTexCopyDst + GXCopyTex) and multisampling (docs/effects.md, "MSAA and depth copies").
  *
  * Aurora cannot copy the depth buffer of a multisampled EFB into a texture: the copy reaches its render worker thread, which logs
  * "Depth tex copies from multisampled EFB targets are not supported" at fatal level and aborts (lib/gfx/encoding.cpp, `Log.fatal`).
@@ -9,12 +9,12 @@
  * The shim <dolphin/gx.h> redirects GXSetTexCopyDst and GXCopyTex here for every decomp source. A depth-format copy with MSAA on
  * is not forwarded to Aurora: the destination texture stays as it was (see the doc for what that costs the player), and the
  * first occurrence per caller is logged. Every other copy, and every copy with MSAA off, goes through unchanged. The
- * upstream fix (a multisampled-depth variant of Aurora's depth conversion shader) is proposed in port/docs/effects.md.
+ * upstream fix (a multisampled-depth variant of Aurora's depth conversion shader) is proposed in docs/effects.md.
  *
  * GXSetTexCopySrc comes here too: a copy source that reaches below row 480 or right of column 640 cannot come from the PC's EFB
  * (the window's 640x480 frame; the console's EFB has 528 rows). HSD's shadow map pass sets its source (0 0 512 512) before it draws,
  * so such a source opens an offscreen framebuffer of the source's extent, where the pass draws as on the console, and the copy that
- * clears it closes it again (port_display_offscreen_begin, port/docs/lighting.md cause 6).
+ * clears it closes it again (port_display_offscreen_begin, docs/lighting.md cause 6).
  */
 #include <stdio.h>
 #include <stdlib.h>

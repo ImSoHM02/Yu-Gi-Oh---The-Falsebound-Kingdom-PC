@@ -1,5 +1,5 @@
 /*
- * The arena of a battle on a cell that has none (port_engage.h, port/docs/new-maps.md "Walls and the battle's arena").
+ * The arena of a battle on a cell that has none (port_engage.h, docs/new-maps.md "Walls and the battle's arena").
  */
 #include "port_engage.h"
 

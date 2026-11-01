@@ -1,5 +1,5 @@
 /*
- * Mission select and story unlocks (port/docs/mission-select.md): start any mission of any story with a state that the
+ * Mission select and story unlocks (docs/mission-select.md): start any mission of any story with a state that the
  * earlier missions of that story would have left, and offer the third hero without finishing the first two.
  *
  * The state is built by the game's own routines: NEW GAME's GameData set-up (game_data_init), the further-hero set-up of a
@@ -75,7 +75,7 @@ void port_ms_cancel(void);
  * cleared=N". Returns 1 when the text is valid (and the request queued). */
 int port_ms_request_text(const char* spec, char* err, int errlen);
 
-/* --start-mission's option map=1 (port/docs/mission-select.md): after the mission's briefing the first Team Make Up is skipped (the
+/* --start-mission's option map=1 (docs/mission-select.md): after the mission's briefing the first Team Make Up is skipped (the
  * request deployed the mission's units) and the mission's map starts as the world map menu's START starts it. */
 
 /* --start-battle <arena>[,time=day|evening|night|0..2][,mission=<m>][,levels=auto|keep|N][,enemy=0..7]: from the title, a battle on

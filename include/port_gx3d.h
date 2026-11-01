@@ -1,9 +1,9 @@
 /*
  * PORT_TRACE_GX3D: a trace of the GX state calls the decompiled game makes while it draws 3D (channels, lights,
  * TEV, fog, matrices, z and alpha modes), for comparing the state a scene reaches Aurora with against what the code
- * intends and against Dolphin (port/docs/lighting.md).
+ * intends and against Dolphin (docs/lighting.md).
  *
- * How it hooks in without touching the decomp: the shim <dolphin/gx.h> (port/include/dolphin/gx.h) includes this
+ * How it hooks in without touching the decomp: the shim <dolphin/gx.h> (include/dolphin/gx.h) includes this
  * header after Aurora's, and every traced GX function becomes a macro for a static inline wrapper below that logs and
  * then calls the real function. Only calls made from decomp sources (and port files that include <dolphin/gx.h>) are
  * seen; display lists are not decoded. The wrappers cost one load and one branch per call when the trace is off.
@@ -325,7 +325,7 @@ static inline void pgx_GXLoadTexMtxImm(f32 m[][4], u32 id, GXTexMtxType type)
                           m[1][0], m[1][1], m[1][2], m[1][3]);
     }
     GXLoadTexMtxImm(m, id, type);
-    port_texmtx_loaded(&m[0][0], id, (int)type); /* marks the shadow matrices for frame generation (port/src/port_shadow_gx.c) */
+    port_texmtx_loaded(&m[0][0], id, (int)type); /* marks the shadow matrices for frame generation (src/port_shadow_gx.c) */
 }
 static inline void pgx_GXCopyTex(void* dest, GXBool clear)
 {
@@ -350,7 +350,7 @@ static inline void pgx_GXSetTexCopyDst(u16 w, u16 h, GXTexFmt fmt, GXBool mip)
 #define GXInitTlutObj pgx_GXInitTlutObj
 #define GXLoadTlut pgx_GXLoadTlut
 #define GXLoadTexMtxImm pgx_GXLoadTexMtxImm
-#undef GXCopyTex /* the shim redirected these three to port_GX* (port/src/port_gx_copy.c); the wrappers call those */
+#undef GXCopyTex /* the shim redirected these three to port_GX* (src/port_gx_copy.c); the wrappers call those */
 #undef GXSetTexCopySrc
 #undef GXSetTexCopyDst
 #define GXCopyTex pgx_GXCopyTex
@@ -358,7 +358,7 @@ static inline void pgx_GXSetTexCopyDst(u16 w, u16 h, GXTexFmt fmt, GXBool mip)
 #define GXSetTexCopyDst pgx_GXSetTexCopyDst
 #define GXSetNumChans pgx_GXSetNumChans
 #define GXSetChanCtrl pgx_GXSetChanCtrl
-#undef GXSetChanAmbColor /* the shim redirected both to port_GXSetChan*Color (port/src/gx_chan.c); the wrappers call those */
+#undef GXSetChanAmbColor /* the shim redirected both to port_GXSetChan*Color (src/gx_chan.c); the wrappers call those */
 #undef GXSetChanMatColor
 #define GXSetChanAmbColor pgx_GXSetChanAmbColor
 #define GXSetChanMatColor pgx_GXSetChanMatColor
@@ -389,7 +389,7 @@ static inline void pgx_GXSetTexCopyDst(u16 w, u16 h, GXTexFmt fmt, GXBool mip)
 #define GXSetBlendMode pgx_GXSetBlendMode
 #define GXLoadNrmMtxImm pgx_GXLoadNrmMtxImm
 #define GXLoadPosMtxImm pgx_GXLoadPosMtxImm
-#undef GXSetProjection /* the shim redirected these two to port_GX* (port/src/port_display_gx.c); the wrappers call those */
+#undef GXSetProjection /* the shim redirected these two to port_GX* (src/port_display_gx.c); the wrappers call those */
 #undef GXSetViewport
 #define GXSetProjection pgx_GXSetProjection
 #define GXSetViewport pgx_GXSetViewport

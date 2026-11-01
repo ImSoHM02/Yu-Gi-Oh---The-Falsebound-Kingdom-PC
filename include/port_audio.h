@@ -1,7 +1,7 @@
 /*
  * Port-side audio host: the AX voice emulation and the completion queue that run the Konami sound driver's own
- * state machines on the main thread (port/docs/sound-host.md), the mixer behind the voices (snd_mix.cpp) and the
- * output (audio_out.cpp: SDL3 device, WAV dump). See port/docs/audio.md.
+ * state machines on the main thread (docs/sound-host.md), the mixer behind the voices (snd_mix.cpp) and the
+ * output (audio_out.cpp: SDL3 device, WAV dump). See docs/audio.md.
  */
 #ifndef PORT_AUDIO_H
 #define PORT_AUDIO_H
@@ -28,7 +28,7 @@ void port_audio_retrace(void);
 /*
  * The audio interface (snd_ai.cpp), ticked once per AX frame: the DMA plays the buffer the software programmed last, then the
  * registered DMA callback runs and programs the next (the SDK's AX registers port_ax_step; the movie player chains to it and
- * programs a mix of it with the movie's sound instead). See port/docs/audio.md, "THP".
+ * programs a mix of it with the movie's sound instead). See docs/audio.md, "THP".
  */
 void port_ai_tick(void);
 void port_ai_reset(void);              /* AXInit: DMA on, nothing programmed yet */

@@ -10,7 +10,7 @@
  * (include/game/effect_module.h), and swaps what a module IS: a table of host function pointers
  * (PortEffectModule, effect_modules.h) instead of an image in the arena.
  *
- * Which code a module has (port/docs/effects.md):
+ * Which code a module has (docs/effects.md):
  *   - a module whose src/effect/<m>.c is completely in C (tools/gen_effect_modules.py finds them at configure
  *     time) runs its decompiled code: port_effect_module_table, built from the wrappers in decomp_effects;
  *   - every other module, and every module that `--effects stub` / PORT_EFFECTS=stub / PORT_EFFECT_STUB=b032,z061
@@ -453,7 +453,7 @@ int effect_start(int kind, int id, int arg, s32 arg_b, s32 arg_c, EffectCallback
              * The game starts an effect inside the scene's update, where main.c has selected the 3D camera. A start with the HUD
              * camera selected (the top or the end of a frame) makes the camera-shake modules (b014, b047, b053, b070, b097, b111,
              * b148, b160, b165, b166) save the HUD camera's pose and later put it on the 3D camera: the battle then looks from below
-             * the ground. Nothing in the game does this; it is how the first gallery harness went wrong (port/docs/effects.md, "Camera shake modules").
+             * the ground. Nothing in the game does this; it is how the first gallery harness went wrong (docs/effects.md, "Camera shake modules").
              */
             static int warned;
 

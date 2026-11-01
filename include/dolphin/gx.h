@@ -12,14 +12,14 @@
  *  - GXWaitDrawDone and GXInitFogAdjTable (video.c, fog.c) are not declared by
  *    Aurora's headers.
  *  - GXSetChanMatColor / GXSetChanAmbColor(GX_COLOR0 / GX_ALPHA0 ...): per-component semantics of the SDK
- *    (port_GXSetChanMatColor and port_GXSetChanAmbColor, port/src/gx_chan.c, port/docs/lighting.md).
+ *    (port_GXSetChanMatColor and port_GXSetChanAmbColor, src/gx_chan.c, docs/lighting.md).
  *  - GXSetTexCopyDst / GXCopyTex: a copy of the EFB into a depth-format texture is dropped while multisampling is on, because
- *    Aurora aborts on it (port_GXSetTexCopyDst and port_GXCopyTex, port/src/port_gx_copy.c, port/docs/effects.md).
+ *    Aurora aborts on it (port_GXSetTexCopyDst and port_GXCopyTex, src/port_gx_copy.c, docs/effects.md).
  *  - GXSetTexCopySrc: a copy source below row 480 (the shadow map's 512x512) opens an offscreen framebuffer for the pass, which
- *    the clearing GXCopyTex closes (port_GXSetTexCopySrc, port/src/port_gx_copy.c, port/docs/lighting.md cause 6).
+ *    the clearing GXCopyTex closes (port_GXSetTexCopySrc, src/port_gx_copy.c, docs/lighting.md cause 6).
  *  - GXDrawDone: the game ends every frame with it (HSD_VIGXSetDrawDone). With a frame rate above 30 the port holds the tick's
  *    commands back and presents them more than once, so port_GXDrawDone takes them instead of waiting for them
- *    (port/src/port_framegen.c, port/docs/frame-rate.md); at 30 Hz it is Aurora's GXDrawDone.
+ *    (src/port_framegen.c, docs/frame-rate.md); at 30 Hz it is Aurora's GXDrawDone.
  */
 #ifndef PORT_DOLPHIN_GX_H
 #define PORT_DOLPHIN_GX_H
@@ -37,11 +37,11 @@ void GXWaitDrawDone(void);
 void GXInitFogAdjTable(GXFogAdjTable* table, u16 width, f32 projmtx[4][4]);
 
 /* The SDK updates only the RGB part of a channel's colour register for GX_COLOR0/1 and only the alpha part for
- * GX_ALPHA0/1 (HSD sets them in two calls); Aurora's versions overwrite the whole register. port/src/gx_chan.c. */
+ * GX_ALPHA0/1 (HSD sets them in two calls); Aurora's versions overwrite the whole register. src/gx_chan.c. */
 void port_GXSetChanMatColor(GXChannelID chan, GXColor color);
 void port_GXSetChanAmbColor(GXChannelID chan, GXColor color);
 
-/* Widescreen and HUD anchoring (port/src/port_display_gx.c, port/docs/display.md): projection, viewport and scissor go through
+/* Widescreen and HUD anchoring (src/port_display_gx.c, docs/display.md): projection, viewport and scissor go through
  * the display layer, which widens perspective cameras (Hor+) and places the 2D layer; with the 4:3 setting they pass through. */
 void port_GXSetProjection(f32 mtx[4][4], GXProjectionType type);
 void port_GXSetViewport(f32 left, f32 top, f32 width, f32 height, f32 nearz, f32 farz);
@@ -75,7 +75,7 @@ void port_gx_copy_set_msaa_for_test(unsigned samples); /* self test: 0 = the rea
 #define GXSetTexCopyDst port_GXSetTexCopyDst
 #define GXCopyTex port_GXCopyTex
 
-/* PORT_TRACE_GX3D: logging wrappers for the state calls of 3D drawing (port/include/port_gx3d.h, C only). */
+/* PORT_TRACE_GX3D: logging wrappers for the state calls of 3D drawing (include/port_gx3d.h, C only). */
 #include "port_gx3d.h"
 
 #endif

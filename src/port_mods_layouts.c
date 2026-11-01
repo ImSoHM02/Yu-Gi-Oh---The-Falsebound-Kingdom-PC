@@ -1,5 +1,5 @@
 /*
- * The mod loader's tables about the game's files. See port_mods_layouts.h and port/docs/mods.md.
+ * The mod loader's tables about the game's files. See port_mods_layouts.h and docs/mods.md.
  *
  * Every row says where in the decomp the layout is fixed. The offset tables of the archives are the game's own
  * (extern, defined in asset_path.c, model.c and event.c): they are read here, never copied.
@@ -77,9 +77,9 @@ static void layouts_init(void)
     for (i = 20; i < PORT_ARENA_IDS; i++) {
         snprintf(g_battle_names[i], sizeof(g_battle_names[i]), "Model/BATTLE%02d.MRG", i);
         add_layout(g_battle_names[i], 0, port_arena_scene_offsets(i), 20, 20, PORT_REC_HSD,
-                   "scenery model i of a new battle arena of a mod ([new_arena.<id>], port/docs/new-arenas.md); not on the disc: the mod loader "
+                   "scenery model i of a new battle arena of a mod ([new_arena.<id>], docs/new-arenas.md); not on the disc: the mod loader "
                    "serves the file while a mod defines the arena",
-                   "src/game/model.c model_scene_load_done (generated copy: port_arena_scene_offsets(arena), port/src/port_arenas.c)");
+                   "src/game/model.c model_scene_load_done (generated copy: port_arena_scene_offsets(arena), src/port_arenas.c)");
     }
     for (i = 0; i < 30; i++) {
         snprintf(g_local_names[i], sizeof(g_local_names[i]), "Model/LOCAL%02d.MRG", i);
@@ -102,7 +102,7 @@ static void layouts_init(void)
                "src/game/asset_path.c asset_load case 1: offset index * 0x1240, size 0x1240; index > 0xBB returns 0");
     add_layout("Texture/MINIMAP.MRG", 0x1240, NULL, 23, 29, PORT_REC_TPL,
                "minimap picture (90x90 CMPR, one pixel per terrain cell); index = the stage id: 0..22 on the disc, 23..28 appended for new "
-               "stages (port/docs/new-maps.md)",
+               "stages (docs/new-maps.md)",
                "src/game/asset_path.c asset_load case 2: offset id * 0x1240, size 0x1240 (ids below 0x17; the port's asset_load in asset_host.c "
                "reads 23..28 when a mod gives the record)");
     add_layout("Texture/EVENT.MRG", 0, asset_event_offsets, 9, 9, PORT_REC_TPL,
@@ -267,18 +267,18 @@ static const PortFileRule g_rules[] = {
     { "y??.lsc", 0x4140, PORT_LSC_SIZE, 0,
       "mission script read into the script buffer (arena + 0x152720, the next buffer starts 0x4140 bytes on); the file is 0x4130 "
       "bytes (sizeof(MissionScript)) and the port swaps its 16-bit fields by that layout, so no other size is converted",
-      "src/game/hud.c map_get_script / save_get_ctx; read at hub.c:156 and map.c:437; port/src/file_convert.c" },
+      "src/game/hud.c map_get_script / save_get_ctx; read at hub.c:156 and map.c:437; src/file_convert.c" },
     { "s??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/hud.c map_get_script" },
     { "j??.lsc", 0x4140, PORT_LSC_SIZE, 0, "mission script (see y??.lsc)", "src/game/hud.c map_get_script" },
     { "dbg.lsc", 0x4140, PORT_LSC_SIZE, 0, "debug mission script (see y??.lsc); not on the disc", "src/game/map.c:420" },
     { "map???_map_???.dat", 0xA120, PORT_TERRAIN_SIZE, 0,
       "terrain read into arena + 0x148000; the world map buffer starts 0xA120 bytes on; the port swaps the 8281 heights by the "
       "layout of exactly that size",
-      "src/game/hud.c map_get_terrain_file / map_get_world_file; port/src/file_convert.c" },
+      "src/game/hud.c map_get_terrain_file / map_get_world_file; src/file_convert.c" },
     { "map???w.dat", 0x600, PORT_WORLD_SIZE, 0,
       "world map file read into arena + 0x152120; the script buffer starts 0x600 bytes on; the file is 1236 bytes and the port "
       "swaps its 309 floats by that layout",
-      "src/game/hud.c map_get_world_file / map_get_script; port/src/file_convert.c" },
+      "src/game/hud.c map_get_world_file / map_get_script; src/file_convert.c" },
     { "icon/card_?.bin", 0x4000, 0, 0,
       "memory card banner and icons read into the save image's icon area (0x4000 bytes of banner and icons)",
       "src/game/save.c:258-262" },

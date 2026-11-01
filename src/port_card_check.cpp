@@ -1,5 +1,5 @@
 /*
- * Unreadable files on the memory card (owner decision 2026-10-31; port/docs/playability.md "Unreadable card files"). See port_card.h.
+ * Unreadable files on the memory card (owner decision 2026-10-31; docs/playability.md "Unreadable card files"). See port_card.h.
  *
  * Aurora keeps a card slot as a folder of GCI files and reads the whole folder when it mounts it (CardGciFolder::open, at CARDInit and
  * aurora_card_remount). One file it cannot take makes the open fail, and the whole card answers CARD_RESULT_IOERROR from then on: the game
@@ -408,7 +408,7 @@ extern "C" void port_card_check_folder(const char* folder, int notify, PortCardC
 }
 
 /*
- * The game's save in an older layout (port/docs/monster-limit.md 6.4): the game reads a save at its own size and writes into the file
+ * The game's save in an older layout (docs/monster-limit.md 6.4): the game reads a save at its own size and writes into the file
  * without resizing it, so a file of an earlier PC build (save version 1 or 2: three blocks) or of a build with another monster cap cannot
  * be read or saved by this one. Before the card mounts it is rebuilt as a version 3 file of this build's size (port_save_file_convert):
  * the original is copied to "<folder>/_backup/<name>.v<version>.gci" first (never overwritten: " (n)" when the name is taken), the new

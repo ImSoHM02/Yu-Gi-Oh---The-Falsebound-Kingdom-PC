@@ -1,5 +1,5 @@
 /*
- * The port's central settings store (port/docs/display.md, "Settings").
+ * The port's central settings store (docs/display.md, "Settings").
  *
  * One table of typed settings, each with a key ("display.aspect"), a default, a range and a label/group for a menu.
  * Modules register their settings once at start-up (port_display_init registers the display ones) and read them

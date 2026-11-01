@@ -1,5 +1,5 @@
 /*
- * The Cheats tab's "Story" section (port/docs/mission-select.md): unlock the third hero, mark stories as cleared, and start any mission
+ * The Cheats tab's "Story" section (docs/mission-select.md): unlock the third hero, mark stories as cleared, and start any mission
  * of any story. The logic is port_mission_select.c; this file is the page and the cheat ops (--menu-script cheat=..., --autoplay's CHEAT
  * line) that drive it in tests. It is drawn inside the Cheats tab, under its master switch. Nothing here is a setting.
  */

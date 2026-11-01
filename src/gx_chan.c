@@ -1,5 +1,5 @@
 /*
- * GXSetChanMatColor / GXSetChanAmbColor with the Dolphin SDK's per-component semantics (port/docs/lighting.md).
+ * GXSetChanMatColor / GXSetChanAmbColor with the Dolphin SDK's per-component semantics (docs/lighting.md).
  *
  * The SDK keeps one RGBA register per channel pair (XF registers 0x100A to 0x100D) and a call with GX_COLOR0 or
  * GX_COLOR1 updates only the RGB part of it, one with GX_ALPHA0 or GX_ALPHA1 only the alpha part; only

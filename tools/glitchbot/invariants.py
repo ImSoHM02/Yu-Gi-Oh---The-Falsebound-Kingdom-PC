@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Invariant checker over the state lines of --autoplay logs (port/docs/glitchbot.md, "Invariants").
+"""Invariant checker over the state lines of --autoplay logs (docs/glitchbot.md, "Invariants").
 
     invariants.py LOG [LOG ...] [--iso ISO] [--json out.json]
 

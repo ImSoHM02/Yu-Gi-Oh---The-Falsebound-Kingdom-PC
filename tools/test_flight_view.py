@@ -2,7 +2,7 @@
 """Test of flight_view.py on a synthetic recording (no game, no GPU): a square that moves smoothly and pops back once, and three identical
 models whose draw order swaps between two ticks. The pairing is recorded the way the first version made it (by draw order, pairs.bin version 1:
 the swap must be reported), the way the matching of identical models makes it (by motion, version 2: no swap, reported as matched by motion) and
-as an ambiguous match (not paired: not judged). Run: python port/tools/test_flight_view.py"""
+as an ambiguous match (not paired: not judged). Run: python tools/test_flight_view.py"""
 import csv
 import os
 import struct

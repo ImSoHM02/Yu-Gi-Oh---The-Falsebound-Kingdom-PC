@@ -2,7 +2,7 @@
  * Self test of the crash reporter (--selftest, called from port_selftest.c): the report writer is run exactly as the crash filter runs
  * it (same folder choice, same file naming, same text, stderr too) for a made-up access violation, without crashing. Checks the folder
  * fallback, the content of the report, the log ring, and that the process has the Windows Error Reporting dialog turned off.
- * A real crash is tested with PORT_CRASH_TEST (port/docs/crash-reports.md).
+ * A real crash is tested with PORT_CRASH_TEST (docs/crash-reports.md).
  */
 #include "port_loop.h"
 

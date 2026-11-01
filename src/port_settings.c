@@ -1,5 +1,5 @@
 /*
- * The port's central settings store. See port_settings.h and port/docs/display.md.
+ * The port's central settings store. See port_settings.h and docs/display.md.
  */
 #include "port_settings.h"
 

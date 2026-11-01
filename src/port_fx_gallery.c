@@ -1,5 +1,5 @@
 /*
- * Effect gallery (developer tool, port/docs/effects.md): runs the decompiled effect modules one after the other inside a
+ * Effect gallery (developer tool, docs/effects.md): runs the decompiled effect modules one after the other inside a
  * battle and takes screenshots, so every module can be looked at and a crash names the module.
  *
  *   PORT_FX_GALLERY=<dir>        turn it on; screenshots go to <dir>/<module>_<n>.png (Windows only)
@@ -25,7 +25,7 @@
  * first run with a cold cache (a new build, another graphics API, PORT_CACHE_DIR empty) therefore loses whole draws for some
  * frames, and in turbo that is many game frames: the ground drawn black, a missing beam or HUD (effects.md, "Effect look suspects").
  * The gallery prints each shot taken while pipelines were still compiling and the count of such frames per module; run it
- * a second time for pictures to judge. With the starter pipeline cache (port/docs/pipeline-seed.md) Aurora compiles some 750
+ * a second time for pictures to judge. With the starter pipeline cache (docs/pipeline-seed.md) Aurora compiles some 750
  * pipelines in the background after start (8 to 130 s on a cold cache, by graphics API), which would count as "compiling" too:
  * the first module waits until Aurora's queue is empty (at most 300 s), so the count means pipelines the modules asked for.
  */
@@ -207,7 +207,7 @@ void port_fx_gallery_frame(int frame, int scene)
          * frame, where the HUD camera (slot 1) is still selected from the last frame's 2D pass: the camera-shake modules
          * (b014, b047, b053, b070, b097, b111, b148, b160, b165, b166) read their eye and interest to restore them later
          * (cam_get_eye / cam_get_interest), would save the HUD camera's pose, and put it on the 3D camera when the shake ends
-         * (the camera below the ground that the first gallery runs showed; port/docs/effects.md, "Camera shake modules").
+         * (the camera below the ground that the first gallery runs showed; docs/effects.md, "Camera shake modules").
          * PORT_FX_GALLERY_HUDCAM=1 starts them the old way, to see that failure again (the loader prints a warning).
          */
         if (getenv("PORT_FX_GALLERY_HUDCAM") == NULL) {

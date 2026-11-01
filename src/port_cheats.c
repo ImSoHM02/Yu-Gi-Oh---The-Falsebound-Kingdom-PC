@@ -1,5 +1,5 @@
 /*
- * Cheats: see port_cheats.h and port/docs/cheats.md.
+ * Cheats: see port_cheats.h and docs/cheats.md.
  *
  * The data actions (gold, levels) call the game's own functions on the game's own data (GameData, g_game) and never touch
  * a raw address. The battle switches are consulted by port_battle_hp_hook, which battle.c calls (in the PC build's generated copy)

@@ -1,7 +1,7 @@
 /*
  * Input of the PC port: the bindings of the GameCube pad on port 0 (settings-driven, rebindable in the menu) and a scripted
  * input source for tests. Both feed Aurora's PAD layer (the SDL gamepad and keyboard sources below PADRead); nothing here
- * touches game state above PADRead. See port/docs/input.md.
+ * touches game state above PADRead. See docs/input.md.
  */
 #ifndef PORT_INPUT_H
 #define PORT_INPUT_H

@@ -1,6 +1,6 @@
 /*
  * New monsters: the table of defined ids, the game's hooks (card.h MON_*, save.c), and the bookkeeping of the data mods'
- * `[new_monster.<key>]` entries. See port_monsters.h and port/docs/mods.md "Mods, stage 3".
+ * `[new_monster.<key>]` entries. See port_monsters.h and docs/mods.md "Mods, stage 3".
  */
 #include "port_monsters.h"
 #include "port_missions.h"
@@ -47,7 +47,7 @@ static int g_count;
 static int g_next_free; /* no id below PORT_NEWMON_FIRST + g_next_free is free (the lowest-free search starts here) */
 
 /* Key hash -> slot (id - PORT_NEWMON_FIRST), open addressing, -1 = empty: port_monsters_find and the save's key remap look a monster up
- * in one step instead of a walk over every id (port/docs/monster-limit.md section 10). */
+ * in one step instead of a walk over every id (docs/monster-limit.md section 10). */
 #define KEY_TABLE_SIZE 0x8000 /* a power of two, more than twice PORT_NEWMON_MAX */
 _Static_assert(KEY_TABLE_SIZE >= 2 * PORT_NEWMON_MAX, "the key table needs room");
 static int g_key_table[KEY_TABLE_SIZE];
@@ -100,7 +100,7 @@ static void key_table_add(int slot)
     g_key_table[i] = slot;
 }
 
-/* Ids the game cannot use for a new monster (port/docs/monster-limit.md 3.2): 0xFF is the byte-wide "none" of scripts, rankings, unit tables
+/* Ids the game cannot use for a new monster (docs/monster-limit.md 3.2): 0xFF is the byte-wide "none" of scripts, rankings, unit tables
  * and the asset wildcard; for 0x1B7, 0x212 and 0x213 a trait name's message formula gives the value of a description's (MON_MSG cannot tell
  * them apart). */
 int port_monsters_id_usable(int id)
@@ -190,7 +190,7 @@ int port_mon_art(int id)
 }
 
 /*
- * The basic-attack effect module of each monster (mods stage 3b, `basic_effect`; port/docs/mods.md). Retail ids start as themselves (the
+ * The basic-attack effect module of each monster (mods stage 3b, `basic_effect`; docs/mods.md). Retail ids start as themselves (the
  * console's rule: monster n's basic attack is B_MODULE.MRG slot n); PORT_FX_B_DONOR (every new id) means "the module of the art donor",
  * so a new monster follows its donor, including a module a mod gave the donor. port_data_tables.c writes the table (`basic_effect` of
  * `[monster.N]` and `[new_monster.<key>]`).
@@ -235,7 +235,7 @@ int port_mon_picture(int sub, int index)
 }
 
 /* The disc-style path of new monster `id`'s own model (picture = 0) or picture file, served by the mod loader (port_mods.c) as a file of
- * its own (port/docs/monster-limit.md 5.1, 5.2): "Model/NEWMON/<id / 100>/<id>.dat", "Texture/NEWMON/<id / 100>/<id>.tpl" (folders of at
+ * its own (docs/monster-limit.md 5.1, 5.2): "Model/NEWMON/<id / 100>/<id>.dat", "Texture/NEWMON/<id / 100>/<id>.tpl" (folders of at
  * most 100 files, so Aurora's overlay, which looks a name up among its folder's entries one by one, stays fast). 0 when it does not fit. */
 int port_monsters_file_path(int id, int picture, char* out, size_t size)
 {
@@ -252,7 +252,7 @@ int port_mon_model_file(int index, char* name, int size)
 }
 
 /*
- * Monster operands of script opcodes 36 and 41 (MON_SCRIPT_ID, card.h; port/docs/monster-limit.md 4). A command is 16 bytes and keeps
+ * Monster operands of script opcodes 36 and 41 (MON_SCRIPT_ID, card.h; docs/monster-limit.md 4). A command is 16 bytes and keeps
  * leftover bytes the interpreters never read; the escape value 0xBA (a model-only retail id no script on the disc uses, measured) says
  * that the id is the big-endian halfword in such bytes: opcode 36's operand at 3 -> bytes 4..5; opcode 41's operands at 7, 12, 17 ->
  * bytes 22..23, 24..25, 26..27 of the command pair. Read byte by byte: the file converter leaves those bytes as they are on the disc.
@@ -461,7 +461,7 @@ void port_monsters_set_model_own(int id, int own)
 }
 
 /*
- * Card numbers of the new monsters with a model of their own (port/docs/monster-limit.md 5.2). The game finds a model by card number
+ * Card numbers of the new monsters with a model of their own (docs/monster-limit.md 5.2). The game finds a model by card number
  * (model_load(slot, card), then monster_from_card_number), so such a monster needs a number no other monster has. Numbers are 0..9998
  * (9999 is "none"); the retail monsters hold 188 of them (at most 892), so 9,811 are free. In id order: the number the mod gives
  * (`card_number`, from `explicit_card`) when it is free, else the lowest free number from 1000 upward, then from 0. A monster that borrows
@@ -593,7 +593,7 @@ int port_monsters_sanitize_game(void)
 
 /*
  * The save menu's context (save_get_ctx, src/game/hud.c). On the console it sits in the arena with 0x7640 bytes after it for the file image
- * (at most three blocks); the PC image grows with the roster (port/docs/monster-limit.md 6.3), so the context and the room for the whole
+ * (at most three blocks); the PC image grows with the roster (docs/monster-limit.md 6.3), so the context and the room for the whole
  * file image (comment, icon, header, data, rounded up to the 8 KB sector) live in this host block. The game places the image after the
  * context itself ((ctx + 1) rounded up to 32 bytes), as on the console.
  */
@@ -607,7 +607,7 @@ void* port_save_ctx(void)
 
 /*
  * The saved payload is the head of GameData up to player.slot (game_get_save_payload), in the PC build's own layout. Three layouts exist
- * (port/docs/monster-limit.md 6):
+ * (docs/monster-limit.md 6):
  *   version 1  PC builds before mods stage 3: the console's roster of 0xB1 records, 8-bit ids, 0xBB the empty formation slot, no keys;
  *   version 2  stage 3 with 8-bit ids: a roster of 0xFF records, 8-bit ids (0xFF empty), the key hashes of ids 0xBB..0xFE;
  *   version 3  16-bit ids: a roster of MONSTER_CAP records, RankEntry of 0x18 and Formation of 8 bytes with 16-bit ids (0xFFFF the empty

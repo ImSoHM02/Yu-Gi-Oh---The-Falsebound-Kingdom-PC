@@ -1,5 +1,5 @@
 /*
- * Self test of the mission select and the story unlocks (port_mission_select.c, port/docs/mission-select.md). Runs on the live
+ * Self test of the mission select and the story unlocks (port_mission_select.c, docs/mission-select.md). Runs on the live
  * GameData, title state, scene number and random state and puts them all back. Needs the disc (the mission scripts).
  */
 #include "port_mission_select.h"
@@ -151,7 +151,7 @@ int port_selftest_missionsel(void)
     check(game_get_story_clear() == 0 && game_get_story() == 2, "missionsel: j01 as a first playthrough");
 
     /* every mission of every story builds, deploys its required units and leaves a consistent army (the survey lines compare with a real
-     * run: port/docs/mission-select.md) */
+     * run: docs/mission-select.md) */
     {
         int bad = 0;
         int forced = 0;

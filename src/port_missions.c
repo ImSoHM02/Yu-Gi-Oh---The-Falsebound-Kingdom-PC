@@ -1,5 +1,5 @@
 /*
- * New missions of mods (port_missions.h, port/docs/new-missions.md).
+ * New missions of mods (port_missions.h, docs/new-missions.md).
  */
 #include "port_missions.h"
 

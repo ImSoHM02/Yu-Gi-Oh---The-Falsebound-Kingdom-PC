@@ -1,6 +1,6 @@
 /*
  * The audio interface (AI): the DMA that plays the last stage of the audio chain, modelled so that the movie player's
- * AI callback (thp.c) runs unchanged on top of the sound driver's AX frame. See port/docs/audio.md, "THP".
+ * AI callback (thp.c) runs unchanged on top of the sound driver's AX frame. See docs/audio.md, "THP".
  *
  * On the console the AI plays one buffer at a time out of main memory. When a buffer has been played the hardware starts
  * the one that the software programmed with AIInitDMA (its start and length registers) and raises an interrupt; the callback

@@ -6,7 +6,7 @@
  *   direct   built on the stack and drawn at once by gfx_draw_prim, the way the HUD helpers do it
  *   queued   copied into the prim buffer and linked into the ordering table by gfx_submit, drawn by the
  *            table walk (gfx_end_frame(1)); this exercises the 32-bit link handles, the bucket priorities and
- *            the type-9 command record (port/docs/prim-handles.md)
+ *            the type-9 command record (docs/prim-handles.md)
  *
  * Layout on the 640 x 480 HUD plane (origin at the centre): a red and a half transparent green rectangle
  * overlap on the left (direct, blend mode 0 = alpha blend); on the right a blue rectangle at priority 5 and a

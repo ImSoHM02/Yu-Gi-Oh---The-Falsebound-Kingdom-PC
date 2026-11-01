@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Plays a whole story with --autoplay, mission by mission, one process per mission (port/docs/playability.md, "Story runs").
+"""Plays a whole story with --autoplay, mission by mission, one process per mission (docs/playability.md, "Story runs").
 
-    python port/tools/story_run.py --out <scratch>/work/story1/run [--story 0] [--from N] [--to N] [--cheats onehit,invincible|none]
+    python tools/story_run.py --out <scratch>/work/story1/run [--story 0] [--from N] [--to N] [--cheats onehit,invincible|none]
 
 Each mission is its own process: the game is started, LOAD GAME loads the save written at the end of the previous process (the start of
 this mission), the hub's menu starts the mission, the map scene is played to the end (the teams are steered toward the mission's win
@@ -22,11 +22,11 @@ screen, order and battle goes through the game's own code.
 Paths: YUGIOH_EXE (the build), YUGIOH_DISC, FK_SCRIPT (the toolkit's fk_script, default next to the exe). The run is unpaced, muted and
 windowed on the second monitor (PORT_WINDOW_POS=2080,100), with its own card folder, settings file and crash folder under --out.
 
-New missions of mods (port/docs/new-missions.md): `--mods-dir <mods>` runs every process with those mods, `--to` can then go past the
+New missions of mods (docs/new-missions.md): `--mods-dir <mods>` runs every process with those mods, `--to` can then go past the
 retail count, and `--script N=<file.lsc>` reads mission N's goals from the mod's script instead of the disc's (the disc's file of that
 number is the story's ending, or nothing):
 
-    python port/tools/story_run.py --out <dir> --from 21 --to 22 --mods-dir <mods> --script 22=<mods>/NewMissionDemo/missions/y23.lsc
+    python tools/story_run.py --out <dir> --from 21 --to 22 --mods-dir <mods> --script 22=<mods>/NewMissionDemo/missions/y23.lsc
 """
 import argparse
 import json
@@ -966,7 +966,7 @@ def play_mission(p, story, mission, dump_dir, verbose=False, max_frames=400000, 
 
 
 class BattleAI:
-    """A battle player that uses the game's own commands the way a player would (port/docs/playability.md, "The battle player").
+    """A battle player that uses the game's own commands the way a player would (docs/playability.md, "The battle player").
 
     On each turn of a player monster (phase 5, the command menu; the state line's `bact=` names the acting monster and what the game's
     own menu builder battle_menu_row_build would enable for it) it picks, in this order, the first of:
@@ -1196,7 +1196,7 @@ def battle_play_plain(p, max_frames=30000):
 # ---- assisted missions -----------------------------------------------------------------------------------------------------------
 
 def make_assist_mod(args, story, mission, bases):
-    """A one-file mod (port/docs/mods.md, whole-file override) whose mission script no longer ends the mission when one of `bases` falls:
+    """A one-file mod (docs/mods.md, whole-file override) whose mission script no longer ends the mission when one of `bases` falls:
     each `if_base_owner base=<b> owner=enemy taken=L...` of the script's main loop becomes `taken=next`. Built with the toolkit's
     fk_script from the run's own dump; it lives in the run folder only. Used for a mission the scripted player cannot hold (Y15, see
     playability.md "Story runs"); the result says the mission was assisted."""

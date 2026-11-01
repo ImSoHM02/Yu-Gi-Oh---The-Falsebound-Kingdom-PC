@@ -1,5 +1,5 @@
 /*
- * Scan-time validation of the model and texture records a mod provides (port/docs/mods.md, "Stage 2": what the scan checks
+ * Scan-time validation of the model and texture records a mod provides (docs/mods.md, "Stage 2": what the scan checks
  * inside a record). The game's loaders trust their files; the port's converters (dat_convert.c for HSD archives, tpl_convert.c
  * for TPL textures) are the first code that reads a record's inside, so the scan runs them on the record exactly as the game's
  * read would deliver it (zero padded to the record's room) and refuses what they cannot convert or what the game could not use.

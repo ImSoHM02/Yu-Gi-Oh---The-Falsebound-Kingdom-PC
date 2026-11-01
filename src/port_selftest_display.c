@@ -207,7 +207,7 @@ static void test_hud_rule(void)
 }
 
 /*
- * Stability of the anchors from one frame to the next (port/docs/display.md, "Anchor changes"): an item drawn over a 3D object moves
+ * Stability of the anchors from one frame to the next (docs/display.md, "Anchor changes"): an item drawn over a 3D object moves
  * with the camera and must neither take an anchor of its own nor change the panels' anchors; an item that blinks next to a window must
  * not flip the window between two anchors. Each loop step is one frame (a HUD pass).
  */
@@ -355,7 +355,7 @@ static void test_hud_stability(void)
 }
 
 /*
- * The selection cursor (port/docs/display.md, "Anchor changes", cause 4). The base menu's REPLENISH and HEALING screens have a window at the
+ * The selection cursor (docs/display.md, "Anchor changes", cause 4). The base menu's REPLENISH and HEALING screens have a window at the
  * left edge (the garrison) and one at the right (the supply unit's message) 8 units apart. The cursor's pieces belong to the left window,
  * stick out of it, and pulse from 16 to 18 units for 7 frames of every 20 (hud.c hud_draw_tile_cursor: size 0x10, 0x12 when the frame
  * counter modulo 20 is above 12). At 18 the piece next to the right window came within the 2 units of the touch margin, so for those 7 frames

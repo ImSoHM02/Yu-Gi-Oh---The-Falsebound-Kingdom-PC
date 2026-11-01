@@ -7,7 +7,7 @@
  *  - The SDK's ARAM transfer calls take the main-memory side as a 32-bit address (`u32`). The sound driver
  *    passes real host pointers (the decomp's sources cast them to `uintptr_t`, PC port rule 2), which a `u32`
  *    parameter would truncate. ARStartDMA and ARQPostRequest are therefore macros for the port's own
- *    functions (port/src/snd_host.cpp), which take the address as `uintptr_t`:
+ *    functions (src/snd_host.cpp), which take the address as `uintptr_t`:
  *      - ARStartDMA copies between ARAM (a host buffer, `ARGetStorageAddress()`) and main memory at once;
  *      - ARQPostRequest does the copy at once too, but delivers the completion callback at the start of the
  *        next AX frame instead of inside the call (Aurora's own ARQPostRequest calls it before returning,

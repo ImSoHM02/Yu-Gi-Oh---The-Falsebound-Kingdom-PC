@@ -1,5 +1,5 @@
 /*
- * Host-layout conversion of the THP movie files' own structures (port/docs/file-conversion.md, "THP movies").
+ * Host-layout conversion of the THP movie files' own structures (docs/file-conversion.md, "THP movies").
  *
  * The movie player (src/game/thp.c) reads a THP 1.0 file in pieces through the game's loader (request category 5):
  *   - the 0x30-byte file header (MovieHeader),

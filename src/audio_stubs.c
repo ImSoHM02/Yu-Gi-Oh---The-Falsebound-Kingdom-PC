@@ -2,10 +2,10 @@
  * Silent stand-ins for the audio SDK that the sound driver (src/sound) calls and that Aurora does not provide: AXFX reverb
  * and ARGetBaseAddress.
  *
- * The AX voices, the AR/ARQ transfers and the driver's DVD reads are not here: port/src/snd_ax.cpp (AX voice emulation, driven by
- * the virtual retrace) and port/src/snd_host.cpp (DVD reads, ARAM copies, completions on the main thread) make the driver's own
- * state machines run, with the mixer behind them (snd_mix.cpp, audio_out.cpp; port/docs/audio.md). The AI (the audio DMA and
- * its callback, which the movie player hooks) is port/src/snd_ai.cpp.
+ * The AX voices, the AR/ARQ transfers and the driver's DVD reads are not here: src/snd_ax.cpp (AX voice emulation, driven by
+ * the virtual retrace) and src/snd_host.cpp (DVD reads, ARAM copies, completions on the main thread) make the driver's own
+ * state machines run, with the mixer behind them (snd_mix.cpp, audio_out.cpp; docs/audio.md). The AI (the audio DMA and
+ * its callback, which the movie player hooks) is src/snd_ai.cpp.
  *
  * What is left silent:
  *   - AXFX reverb: the driver sets up its reverb state and never feeds it (every aux volume it writes is 0).

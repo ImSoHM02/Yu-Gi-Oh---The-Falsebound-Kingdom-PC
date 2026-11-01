@@ -1,4 +1,4 @@
-# Input of port/tools/gen_dat_types.py: which archive types the PC port loads.
+# Input of tools/gen_dat_types.py: which archive types the PC port loads.
 #
 # `headers` are included, in this order, by the translation unit the generator
 # parses (decomp headers, found through the same include paths the port build
@@ -30,6 +30,6 @@ headers = [
 roots = ["SceneData", "TplPalette"]
 
 # Functions the annotations call (DAT_COUNT(GXGetTexBufferSize(...))) that the
-# generated code takes from port/src/dat_helpers.c instead of the SDK.
+# generated code takes from src/dat_helpers.c instead of the SDK.
 [functions]
 GXGetTexBufferSize = "dat_GXGetTexBufferSize"

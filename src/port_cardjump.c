@@ -1,5 +1,5 @@
 /*
- * Card menu jumps (port_cardjump.h; port/docs/input.md, "Card menu jumps").
+ * Card menu jumps (port_cardjump.h; docs/input.md, "Card menu jumps").
  *
  * The monster grid (card menu mode 4, card_menu.c cmenu_update) lists CardMenu.list[0 .. list_count) three to a row, four rows
  * visible from CardMenu.grid_top (0 .. card_grid_last()); the cursor is grid_col 0..2, grid_row 0..3. The game's own D-pad reaches

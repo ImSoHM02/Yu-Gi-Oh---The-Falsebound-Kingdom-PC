@@ -1,13 +1,13 @@
 /*
- * Marks the shadow texture matrices the game loads, for frame generation (port/docs/frame-rate.md, "Shadows").
+ * Marks the shadow texture matrices the game loads, for frame generation (docs/frame-rate.md, "Shadows").
  *
  * tobj.c (TObjSetupMtx, TEX_COORD_SHADOW) builds the matrix a shadow receiver reads its shadow map with as
  * `tobj->mtx * inverse(current camera view)` and loads it with GXLoadTexMtxImm into a post-transform texture matrix slot, where the
  * texture matrices of every UV scroll go too. The command stream does not tell the two apart, and the matrix has to be interpolated
  * with the shadow pass that renders the map, so it is marked where it is made: the one place in tobj.c that asks for the inverse
- * view is the shadow case, so port/CMakeLists.txt compiles tobj.c with HSD_CObjGetInvViewingMtxPtrDirect redirected to
+ * view is the shadow case, so CMakeLists.txt compiles tobj.c with HSD_CObjGetInvViewingMtxPtrDirect redirected to
  * port_shadow_inv_view (below), which only remembers that the next texture matrix load is a shadow matrix; the wrapper of
- * GXLoadTexMtxImm (port/include/port_gx3d.h) reports each load to port_texmtx_loaded, which hands that one to the frame
+ * GXLoadTexMtxImm (include/port_gx3d.h) reports each load to port_texmtx_loaded, which hands that one to the frame
  * generator (port_framegen_note_shadow_mtx). No decomp source is changed.
  */
 #include <dolphin/gx.h>

@@ -1,5 +1,5 @@
 /*
- * Self test of the vanilla-ground lane (port/docs/vanilla-ground.md): texture references (port_texref.h: the image numbering of a disc
+ * Self test of the vanilla-ground lane (docs/vanilla-ground.md): texture references (port_texref.h: the image numbering of a disc
  * piece, a slot filled from it, the refusals of a size or format mismatch, a bad source, an image the source lacks, a palette slot, a
  * pixel area that holds pointers; the scan's refusal with a Mods-tab line; a filled slot through the game's own scene loader) and new
  * stages started from a retail stage (`vanilla`: the entries and their refusals, the terrain patch, the world file and minimap by

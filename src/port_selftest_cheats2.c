@@ -1,5 +1,5 @@
 /*
- * Self test of cheats v2 (--selftest, after port_selftest_cheats.c; port/docs/cheats.md "Cheats v2"): monsters given the script's way,
+ * Self test of cheats v2 (--selftest, after port_selftest_cheats.c; docs/cheats.md "Cheats v2"): monsters given the script's way,
  * marshals unlocked through the game's unlock, skill cards up to the cap, the map clock held except on a time condition's minute (with
  * the generated clock tick itself), the team speed factor, the win block found and called the way the script calls it, and the battle
  * hooks (damage multipliers, infinite energy, the experience multiplier through the generated battle_add_exp / battle_add_marshal_exp).

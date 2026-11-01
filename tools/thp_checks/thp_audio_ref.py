@@ -2,7 +2,7 @@
 
 usage: thp_audio_ref.py FILE.thp OUT.npy [max_frames]
 Writes an int16 array of shape (samples, 2): column 0 = the record's first channel (its "left"), column 1 = its second, which is the
-order of a WAV dump of the port or of Dolphin (the AI buffer holds the pair right first; see port/docs/audio.md, "THP").
+order of a WAV dump of the port or of Dolphin (the AI buffer holds the pair right first; see docs/audio.md, "THP").
 """
 import struct, sys
 import numpy as np

@@ -1,5 +1,5 @@
 /*
- * The game's static data tables as the port sees them, and typed edits to them (data mods, stage 2; port/docs/mods.md).
+ * The game's static data tables as the port sees them, and typed edits to them (data mods, stage 2; docs/mods.md).
  *
  * On the console the tables are const data of main.dol (src/game/card_tables.c and card_data_missions.inc in the decomp:
  * monsters, marshals, skill cards, experience and growth, card numbers, arenas, stages, missions, start units, debug duels). The
@@ -58,7 +58,7 @@ enum {
 enum {
     PORT_NEWSTAGE_ATTR_DONOR,   /* ivalue: the retail stage it starts as a copy of */
     PORT_NEWSTAGE_ATTR_SCENERY, /* text: host path of the piece's HSD archive (ivalue = its size), or a reference "local:S:P" / "battle:A:P" */
-    PORT_NEWSTAGE_ATTR_VANILLA, /* ivalue: the retail stage (0..22) it starts as, by reference (port/docs/vanilla-ground.md) */
+    PORT_NEWSTAGE_ATTR_VANILLA, /* ivalue: the retail stage (0..22) it starts as, by reference (docs/vanilla-ground.md) */
     PORT_NEWSTAGE_ATTR_CELLS,   /* blob: PortTerrainPatch[ivalue], cell ids (terrain.cells) */
     PORT_NEWSTAGE_ATTR_HEIGHTS, /* blob: PortTerrainPatch[ivalue], grid point heights (terrain.heights) */
 };
@@ -128,7 +128,7 @@ typedef struct PortDataEdit {
     int route_unit;
     int route_index;
     int route_attr;
-    /* The arenas (bit a: arena a) the entry names that come from mods its mod requires (port/docs/new-arenas.md, "Arenas of required
+    /* The arenas (bit a: arena a) the entry names that come from mods its mod requires (docs/new-arenas.md, "Arenas of required
      * mods"): the edit is left out when such a mod is disabled. Set when the mod is scanned. */
     uint64_t arena_borrow;
     /* Props (port_props.h): the place (props_battle 1 = arena, 0 = stage; props_id), the prop or group index, the attribute

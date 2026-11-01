@@ -1,5 +1,5 @@
 /*
- * Props (port/docs/props.md): the combined model of one prop group, built as one big-endian HSD archive from the archives of its
+ * Props (docs/props.md): the combined model of one prop group, built as one big-endian HSD archive from the archives of its
  * assets. Pure byte work: no game state, no disc access (the caller reads the assets). The game then loads the result like any
  * scenery piece (model_scene_load_done -> model_parse_archive -> port_HSD_ArchiveParse), so the converter, the extents and the
  * lifetime rules of model_host.c apply unchanged.

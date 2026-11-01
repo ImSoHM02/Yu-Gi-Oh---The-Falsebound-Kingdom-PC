@@ -6,7 +6,7 @@
  * TplDescriptor, TplImage/TplClut) with 32-bit offsets that become 32-bit pointers. On the host the structs are
  * wider and the file's fields are big-endian, so that relocation cannot run (it fails on the magic, and on a
  * little-endian machine it would have no room for the pointers). Per the user's decisions of 2026-10-07 the structs
- * are rebuilt in host layout at load from the type descriptors (port/src/tpl_convert.c over dat_convert.c), typed
+ * are rebuilt in host layout at load from the type descriptors (src/tpl_convert.c over dat_convert.c), typed
  * fields are swapped once, and texel and palette bytes stay big-endian where they are, for Aurora.
  *
  * The decomp file is compiled as part of this unit (included below, not copied; the same idea as dvd_host.c),
@@ -71,7 +71,7 @@ TplDescriptor* asset_get_image_decomp(u8 kind, AssetSub sub, int index);
 #define asset_register asset_register_decomp
 #define asset_load asset_load_decomp
 #define asset_get_image asset_get_image_decomp
-#include "../../src/game/asset_path.c"
+#include "game/asset_path.c" /* the decomp's, through its src/ on the include path */
 #undef dvd_request_queue
 #undef asset_register
 #undef asset_load
@@ -202,7 +202,7 @@ static void port_tpl_loaded(DvdRequest* req, int ok)
 /*
  * Host version of asset_on_picture_archive_loaded: the DvdRequestCallback of the PICTURE.MRG archive (188 members of 0x1240 bytes). It
  * registers the original's subs (0..0xB0 from members 0..0xB0, the blank 0xB1 from member 0xBB). The pictures of new monsters (mods stage 3)
- * are registered when the game first asks for them (asset_get_image below; port/docs/monster-limit.md 5.1).
+ * are registered when the game first asks for them (asset_get_image below; docs/monster-limit.md 5.1).
  */
 static void port_picture_loaded(DvdRequest* req, int ok)
 {
@@ -304,7 +304,7 @@ const uint8_t* port_font_bytes(void)
 
 /*
  * The minimap of a stage is record `stage` of Texture/MINIMAP.MRG (asset kind 2). The game's asset_load takes only the 23 retail records (ids
- * below 0x17); for a stage of 23 or more whose record a mod gives (an appended record, a new stage's minimap: port/docs/new-maps.md) the
+ * below 0x17); for a stage of 23 or more whose record a mod gives (an appended record, a new stage's minimap: docs/new-maps.md) the
  * same read is queued here, through the game's own asset_load_file and with the offset and size the game uses for the others. Without such
  * a record the call goes to the game's function as before (it loads nothing for those ids).
  */
@@ -315,7 +315,7 @@ s32 asset_load(u8 kind, AssetSub sub, int id)
     if (kind == 2 && id >= 0x17 && id < 0x20 && asset_load_mode.mode != 0 && port_mods_live_record_mod(asset_archive_names[2], (uint32_t)id) != NULL) {
         return asset_load_file(kind, sub, (char*)asset_archive_names[2], NULL, 0x1240, (u32)id * 0x1240);
     }
-    /* a new monster's own picture (mods stage 3): its own file, read whole, the way the game reads a record (port/docs/monster-limit.md 5.1) */
+    /* a new monster's own picture (mods stage 3): its own file, read whole, the way the game reads a record (docs/monster-limit.md 5.1) */
     if (kind == 1 && asset_load_mode.mode != 0 && port_monsters_picture_own(sub) && port_monsters_file_path(sub, 1, path, sizeof(path))) {
         return asset_load_file(kind, sub, path, NULL, -1, 0);
     }
@@ -323,7 +323,7 @@ s32 asset_load(u8 kind, AssetSub sub, int id)
 }
 
 /*
- * Pictures of new monsters on demand (port/docs/monster-limit.md 5.1). The card menu reads Texture/PICTURE.MRG whole and registers the retail
+ * Pictures of new monsters on demand (docs/monster-limit.md 5.1). The card menu reads Texture/PICTURE.MRG whole and registers the retail
  * pictures; a new monster's picture is registered the first time the game asks for it and finds no entry at all (none loaded, none
  * loading): a borrowed picture as a second entry on the donor's archive member (only when that member belongs to the archive, which
  * owns it, never to an entry the game may free), an own picture read from its file into a block of its own. PIC_CACHE such entries at

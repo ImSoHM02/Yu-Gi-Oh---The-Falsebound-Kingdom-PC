@@ -1,5 +1,5 @@
 /*
- * Self test of the mouse (--selftest, called from port_selftest.c; port/docs/mouse.md): the screen mapping at the three display
+ * Self test of the mouse (--selftest, called from port_selftest.c; docs/mouse.md): the screen mapping at the three display
  * modes and several window sizes, the click state machine, injected events reaching the pad as buttons, triggers and C stick
  * values, what the settings menu captures, and the map pointer's placement and box. Events go through Aurora's input router
  * (synthetic mouse source, and a real SDL event through the pump), the same path a mouse takes.

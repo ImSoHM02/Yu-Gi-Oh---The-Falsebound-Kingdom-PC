@@ -6,7 +6,7 @@
  * Command line (debug and bring-up options; none is needed for a normal run):
  *   --disc <path>        GameCube disc image of the USA version (GYFEA4; iso, gcm, rvz, wia, wbfs, ciso, gcz, nfs, tgc). The order is
  *                        --disc, then $YUGIOH_DISC, then the setting disc.path, then a file dialog whose pick is saved as disc.path
- *                        (port/docs/disc.md). A --disc or YUGIOH_DISC image that does not open or fails the checks (header GYFEA4, the
+ *                        (docs/disc.md). A --disc or YUGIOH_DISC image that does not open or fails the checks (header GYFEA4, the
  *                        game data of its main.dol) ends the run with status 1; a bad disc.path or dialog pick opens the dialog
  *                        (again); Cancel ends the run with status 0. Scripted runs (--selftest, --frames, --seconds, --input-script,
  *                        --autoplay, PORT_NO_DIALOG=1) never open the dialog. Test hook: PORT_DISC_DIALOG="<path>|...|cancel".
@@ -40,33 +40,33 @@
  *   --settings-script S  test hook: "FRAME:key=value,..." sets settings at game frames (as a menu would), for example
  *                        "60:display.aspect=wide,120:display.fullscreen=true".
  *   --menu-script S      test hook: "FRAME:op[=arg],..." drives the settings menu (open, close, tab=graphics, key=NAME,
- *                        capture=SLOT:kb|pad, ...; see port_menu.h and port/docs/settings-menu.md).
+ *                        capture=SLOT:kb|pad, ...; see port_menu.h and docs/settings-menu.md).
  *   --card-dir <dir>    memory card folder for both slots instead of Aurora's default location (card.dir, PORT_CARD_DIR). Test
  *                        runs use it so that they never touch a real save. Created if missing.
  *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or in the per-user folder when the
  *                        executable's folder cannot be written and holds no yugioh_fk.ini; or $PORT_SETTINGS; port_paths.h).
  *   --mute               no audio output (same as PORT_AUDIO=0). The mixer still runs when a dump is requested.
  *   --effects c|stub     run the decompiled effect modules (default) or stub every effect (effects.mode, PORT_EFFECTS;
- *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; port/docs/effects.md).
+ *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; docs/effects.md).
  *   --mods-dir <dir>     folder of mods instead of 'mods' next to the settings file's default place (mods.dir, PORT_MODS_DIR;
- *                        port/docs/mods.md).
+ *                        docs/mods.md).
  *   --dump-data <dir>    write the game's data tables and text bank of the disc image (--disc, YUGIOH_DISC or disc.path; never a
  *                        dialog) as TOML files in the
- *                        format of a data mod (port/docs/mods.md, "Stage 2"), and the tables in the program's own layout as
- *                        <dir>/host/<table>.bin (for port/tools/content_scan.py), then exit. No window. Every table comes from the
- *                        image's main.dol (port/docs/dol-data.md); the program has no game data of its own.
+ *                        format of a data mod (docs/mods.md, "Stage 2"), and the tables in the program's own layout as
+ *                        <dir>/host/<table>.bin (for tools/content_scan.py), then exit. No window. Every table comes from the
+ *                        image's main.dol (docs/dol-data.md); the program has no game data of its own.
  *   --no-mods            run the game exactly as on the disc, whatever mods are installed (mods.enabled=false, PORT_MODS=0).
- *   --start-mission <m>  test hook (port/docs/mission-select.md): build the state the earlier missions of a story leave and start
+ *   --start-mission <m>  test hook (docs/mission-select.md): build the state the earlier missions of a story leave and start
  *                        mission <m> from the title: y05, s12, j03 or STORY:N (STORY 1..3), options ",levels=auto|keep|N,rewards=0|1,
  *                        cleared=0..7,map=0|1" (PORT_START_MISSION). Replaces whatever game is in progress; no cheats switch needed.
  *                        map=1 goes from the briefing straight to the mission's map (the first Team Make Up skipped).
- *   --start-battle <a>   test hook (port/docs/mission-select.md): a battle on arena <a> (0..49, one the installed mods leave usable)
+ *   --start-battle <a>   test hook (docs/mission-select.md): a battle on arena <a> (0..49, one the installed mods leave usable)
  *                        from the title, options ",time=day|evening|night,mission=<m>,levels=auto|keep|N,enemy=0..7"
  *                        (PORT_START_BATTLE). The battle's end goes back to the title.
  *   --mouse, --no-mouse  the experimental mouse on / off for the run (mouse.enabled, off by default; PORT_MOUSE=1 / 0;
- *                        port/docs/mouse.md).
+ *                        docs/mouse.md).
  *   --debug-menu         start in the original game's developer debug menu (scene -1) instead of the title (dev.debug_menu_boot,
- *                        PORT_DEBUG_MENU=1; port/docs/debug-menu.md).
+ *                        PORT_DEBUG_MENU=1; docs/debug-menu.md).
  *   --help, --version    print the options (or the version) and exit before anything else: no settings, no disc, no dialog, no window.
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
  *                        stereo, 16 bit; valid at any point of the run, also with PORT_TURBO=1 and --mute).
@@ -293,7 +293,7 @@ static int tool_main(int argc, char* argv[])
         default: fprintf(stderr, "[disc] verify: ERROR: %s\n", v.msg); return 1;
         }
     }
-    /* the tables and the text bank of the image's main.dol (port/docs/dol-data.md) */
+    /* the tables and the text bank of the image's main.dol (docs/dol-data.md) */
     if (!port_disc_open(image, msg, sizeof(msg))) {
         fprintf(stderr, "%s\n", msg);
         return 1;
@@ -334,7 +334,7 @@ int main(int argc, char* argv[])
         return 0;
     }
     if (argc >= 2 && strcmp(argv[1], "--framegen-offline") == 0) {
-        return port_framegen_offline_main(argc - 2, argv + 2); /* re-pairs a flight recording, no window, no disc (port/docs/frame-rate.md) */
+        return port_framegen_offline_main(argc - 2, argv + 2); /* re-pairs a flight recording, no window, no disc (docs/frame-rate.md) */
     }
     for (i = 1; i < argc; i++) {
         if ((strcmp(argv[i], "--dump-data") == 0 && i + 1 < argc) || strcmp(argv[i], "--verify-disc") == 0) {
@@ -560,7 +560,7 @@ int main(int argc, char* argv[])
     config.logCallback = port_log;
     config.logLevel = LOG_INFO;
     /* MEM1: 64 MB instead of the console's 24 MB. The game reserves its 0xD38000-byte arena at the bottom and HSD takes the rest as its
-     * heap (HSD_OSInit), so the heap grows from about 8 MB to about 48 MB: room for the joint trees of props (port/docs/props.md: a base
+     * heap (HSD_OSInit), so the heap grows from about 8 MB to about 48 MB: room for the joint trees of props (docs/props.md: a base
      * building costs about 14 KB of heap per copy). Nothing addresses MEM1 by its size (boot-bringup.md). */
     config.mem1Size = 64u * 1024u * 1024u;
     config.mem2Size = ARAM_DEFAULT_SIZE; /* ARAM: the sound driver streams banks into it through ARQ */
@@ -604,9 +604,9 @@ int main(int argc, char* argv[])
     port_menu_init();
     port_flight_init(); /* the flight recorder's GPU task (it records only when dev.flight_enabled is on) */
 
-    /* The disc (port/docs/disc.md): --disc, YUGIOH_DISC, disc.path, then a file dialog. Each image is opened and checked: its header
+    /* The disc (docs/disc.md): --disc, YUGIOH_DISC, disc.path, then a file dialog. Each image is opened and checked: its header
      * (GYFEA4) and its game data (every table, the text bank, the font and the cut-scenes come from the disc's main.dol: the program has
-     * none of its own, port/docs/dol-data.md). */
+     * none of its own, docs/dol-data.md). */
     port_crash_set_phase("opening the disc image and reading the game data from its main.dol");
     {
         const char* no_dialog = getenv("PORT_NO_DIALOG");
@@ -620,7 +620,7 @@ int main(int argc, char* argv[])
 
         if (st != PORT_DISC_START_OK) {
             /* the same teardown as a normal exit for what is already running: the flight recorder's collector thread must be
-             * joined before the process exits (port/docs/crash-reports.md, "Exit paths") */
+             * joined before the process exits (docs/crash-reports.md, "Exit paths") */
             port_crash_set_phase(st == PORT_DISC_START_CANCELLED ? "shutting down: no disc image was chosen"
                                                                  : "shutting down after the disc image could not be used");
             aurora_dvd_close();
@@ -633,7 +633,7 @@ int main(int argc, char* argv[])
     }
     port_crash_set_phase("running the game: mods, OSInit, game_init, then the frame loop (the game frame says how far it got)");
     port_mods_init(opt.selftest); /* the overlay callbacks, and the mods folder unless this is the self test */
-    /* --start-mission / PORT_START_MISSION: the mission counts are the disc's (R1, port/docs/dol-data.md), so the request is checked only
+    /* --start-mission / PORT_START_MISSION: the mission counts are the disc's (R1, docs/dol-data.md), so the request is checked only
      * now that the accepted disc's tables are in the game's tables (port_mods_init -> port_data_tables_init), whichever source named the
      * disc and after any refused image. The environment's first, then the flag's (the flag wins), as before; the same messages and status 2. */
     {

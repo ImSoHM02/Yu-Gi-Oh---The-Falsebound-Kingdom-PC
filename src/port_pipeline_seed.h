@@ -1,7 +1,7 @@
 #ifndef PORT_PIPELINE_SEED_H
 #define PORT_PIPELINE_SEED_H
 
-/* Aurora's starter pipeline cache, initial_pipeline_cache.db next to the program (port/docs/pipeline-seed.md). Aurora reads it by itself
+/* Aurora's starter pipeline cache, initial_pipeline_cache.db next to the program (docs/pipeline-seed.md). Aurora reads it by itself
  * at start; the port only listens to what Aurora says about it, for the self test. */
 
 #include <aurora/aurora.h>

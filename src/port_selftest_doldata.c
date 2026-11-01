@@ -1,5 +1,5 @@
 /*
- * Self test of the game data read from the disc's main.dol (port_dol_data.c, port/docs/dol-data.md): SHA-1, the decode of the retail
+ * Self test of the game data read from the disc's main.dol (port_dol_data.c, docs/dol-data.md): SHA-1, the decode of the retail
  * main.dol checked against the SHA-1 of its values (the program has no copy of the tables to compare with), a changed main.dol made here
  * (tables, a text bank in another layout), the refusal of a damaged table with its reason, and the order disc < data mods.
  *
@@ -198,7 +198,7 @@ static void enc_unit(const UnitSetup* u, uint8_t* b)
 }
 
 /* The decoded missions, start units and debug duels, written back in the console's layout, equal the main.dol's bytes (the decoders copy
- * field by field into the host layout: port/docs/monster-limit.md 3.3). */
+ * field by field into the host layout: docs/monster-limit.md 3.3). */
 static void test_unit_tables(void)
 {
     static const uint32_t addr[3] = { 0x80159118u, 0x80159D4Cu, 0x8015A8F4u };

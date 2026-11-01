@@ -1,5 +1,5 @@
 /*
- * Mouse support of the PC port (port/docs/mouse.md).
+ * Mouse support of the PC port (docs/mouse.md).
  *
  * The game knows only the GameCube pad. The mouse becomes something the game understands in three ways, all of them new layers
  * above Aurora's input router and none of them a change to the game's logic:

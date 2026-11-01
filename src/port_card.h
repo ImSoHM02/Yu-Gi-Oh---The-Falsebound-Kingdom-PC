@@ -35,7 +35,7 @@ int port_card_slot_a_path(char* buf, int size);
  * only when no slot has one. Returns 1 when slot A is usable. */
 int port_card_ensure_slot_a(void);
 
-/* Unreadable files on the card (port_card_check.cpp; port/docs/playability.md "Unreadable card files"). */
+/* Unreadable files on the card (port_card_check.cpp; docs/playability.md "Unreadable card files"). */
 typedef struct PortCardCheck {
     int loaded;       /* files Aurora will load */
     int moved;        /* files Aurora would refuse the whole card for, moved into <folder>/_unreadable/ */
@@ -58,7 +58,7 @@ void port_card_check_slot_a(void);
 const char* port_card_check_notice(int i);
 
 /* After the check: the game's save in an older layout (save version 1 or 2, or 3 of another monster cap) is converted to this build's
- * (port/docs/monster-limit.md 6.4), the original copied to <folder>/_backup/ first. 1 converted (the backup's path in `backup_out`,
+ * (docs/monster-limit.md 6.4), the original copied to <folder>/_backup/ first. 1 converted (the backup's path in `backup_out`,
  * when given), 0 nothing to do, -1 left as it was (logged). With `notify`, a notice tells the player once. */
 int port_card_migrate_save(const char* folder, int notify, char* backup_out, int backup_size);
 

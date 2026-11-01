@@ -1,5 +1,5 @@
 /*
- * Effect skins (mods, stage 3b; port/docs/mods.md "Mods, stage 3b: effect skins").
+ * Effect skins (mods, stage 3b; docs/mods.md "Mods, stage 3b: effect skins").
  *
  * A skin changes how the attack effects of the monsters that use it look, with no code in the mod: it replaces textures of the
  * battle effect texture set (Texture/EFFECT.MRG, `asset_get_image(4, 0, n)`, the only textures the effect modules ask for) with
@@ -110,7 +110,7 @@ int port_fx_skin_prim_copy_kind(const void* prim);
 void port_fx_skin_stats(unsigned* prims, unsigned* textures, unsigned* missing_points);
 void port_fx_skin_stats_reset(void);
 
-/* The effect prelude's notes on what a module asks of the models (port/docs/effects.md "What a module asks of the models"):
+/* The effect prelude's notes on what a module asks of the models (docs/effects.md "What a module asks of the models"):
  * attachment point `index` was given joint `joint` (battle_model_set_attach_joint / model_set_attach_joint), and attachment point `index` was asked for and
  * found or not (battle_model_attach_pos). Logged once per module and point when the running effect is foreign, or with PORT_TRACE_EFFECTS. */
 void port_fx_note_joint(int index, int joint, int ok);

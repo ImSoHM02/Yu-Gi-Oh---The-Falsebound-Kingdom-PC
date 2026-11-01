@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Makes a data mod that adds a new map stage to the PC build (port/docs/new-maps.md). Everything in it is generated here: the terrain
+"""Makes a data mod that adds a new map stage to the PC build (docs/new-maps.md). Everything in it is generated here: the terrain
 (heights and terrain ids), the minimap, and the scenery models (a height-field mesh coloured by terrain id, walls, trees, forts, a sky).
 It reads no game file and needs no disc.
 
-    python port/tools/make_stage_mod.py --out <mods dir> [--stage 27] [--name NewStage27] [--mission y01] [--pointer local:0:19]
+    python tools/make_stage_mod.py --out <mods dir> [--stage 27] [--name NewStage27] [--mission y01] [--pointer local:0:19]
 
     --stage     the stage id the mod defines: 27 or 28 (free), or 23 to 26 (the retail game's unused stages)
     --mission   also point that mission at the stage ([mission.<story>.<n>] stage = <id>): y01 .. y23, s01 .. s22, j01 .. j11
@@ -531,8 +531,8 @@ def main():
     write(os.path.join(mod, sdir, 'fort_large.dat'), fort_archive(44.0))
     write(os.path.join(mod, sdir, 'fort_small.dat'), fort_archive(28.0))
 
-    t = ['# Made by port/tools/make_stage_mod.py (seed %d): a new map stage, all of it generated.' % a.seed,
-         '# port/docs/new-maps.md describes every entry.',
+    t = ['# Made by tools/make_stage_mod.py (seed %d): a new map stage, all of it generated.' % a.seed,
+         '# docs/new-maps.md describes every entry.',
          '',
          '[new_stage.%d]' % sid,
          'donor = 0                              # lights and fog of the three times of day: stage 0\'s, from the disc\'s table',

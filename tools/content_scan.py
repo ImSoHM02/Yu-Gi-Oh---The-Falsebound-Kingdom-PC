@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Content scan of a PC release: does any file carry game data from the disc's main.dol? (port/docs/dol-data.md, "Content scan")
+"""Content scan of a PC release: does any file carry game data from the disc's main.dol? (docs/dol-data.md, "Content scan")
 
     content_scan.py --dol <main.dol> [--host-tables <dir>] [--list] <release folder or files...>
 
@@ -31,11 +31,13 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+from port_paths import DECOMP_ROOT, PORT_ROOT  # noqa: E402
+REPO = DECOMP_ROOT
 MIN_RUN = 32
 KEY = 16  # index window; with the files scanned every KEY bytes, any run of 2 * KEY - 1 bytes or more is found
 
-# Game content of main.dol (the ranges port/src/port_dol_data.c reads, plus the event scripts and the skill card names).
+# Game content of main.dol (the ranges src/port_dol_data.c reads, plus the event scripts and the skill card names).
 CONTENT = [
     (0x800ECAA0, 0x800ECAA0 + 0x4ADC, "text bank: message starts"),
     (0x800F157C, 0x800F157C + 0x57940, "text bank: glyph codes"),

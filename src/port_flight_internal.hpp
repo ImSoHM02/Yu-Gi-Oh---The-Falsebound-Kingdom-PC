@@ -25,7 +25,7 @@ enum EntryState : int {
  * the entry clears it (Aurora's after-submit callback when no read-back was started, the map callback when the mapping failed, the
  * collector thread once the pixels are copied). Every access to an entry from the render thread or the collector happens before that
  * clear, which is what makes it safe to toggle the recorder off or change the frame size while read-backs are in flight, and to shut
- * down (port/docs/flight-recorder.md, "Teardown"). */
+ * down (docs/flight-recorder.md, "Teardown"). */
 struct Entry {
     uint64_t seq = 0;          /* present number since the recorder was switched on */
     uint32_t tick = 0;

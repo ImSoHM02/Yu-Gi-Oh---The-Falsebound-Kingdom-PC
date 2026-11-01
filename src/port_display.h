@@ -1,6 +1,6 @@
 /*
  * Display of the PC port: window, resolution, aspect ratio, widescreen projection and HUD anchoring.
- * See port/docs/display.md. Every user-visible choice lives in the settings store (port_settings.h); this module
+ * See docs/display.md. Every user-visible choice lives in the settings store (port_settings.h); this module
  * registers the display keys, applies them at start-up and re-reads them whenever the store changes.
  */
 #ifndef PORT_DISPLAY_H

@@ -13,7 +13,7 @@
  *     the buffer AX programmed is readable through port_AIGetDMAStartPtr, which thp.c's TARGET_PC branch calls);
  *   - the picture: Aurora's THPVideoDecode writes the three planes in the GameCube's I8 tile order and movie_draw_frame draws
  *     them with the 4-stage YUV to RGB TEV set-up through Aurora's GX, like any other textured quad.
- * See port/docs/file-conversion.md ("THP movies") and port/docs/audio.md ("THP").
+ * See docs/file-conversion.md ("THP movies") and docs/audio.md ("THP").
  */
 #include "port_loop.h"
 

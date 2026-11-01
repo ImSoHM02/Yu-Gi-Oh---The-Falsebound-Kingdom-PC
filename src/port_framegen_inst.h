@@ -1,5 +1,5 @@
 /*
- * Frame generation: pairing of identical models (port/docs/frame-rate.md, "Identical models").
+ * Frame generation: pairing of identical models (docs/frame-rate.md, "Identical models").
  *
  * port_framegen.c pairs a tick's matrix writes with the previous tick's by stream identity: a write is identified by what it
  * is (position or normal matrix, slot) and the draw that follows it (a hash of the draw command and its first vertex bytes).

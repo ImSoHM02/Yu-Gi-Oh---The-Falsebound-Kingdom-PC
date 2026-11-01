@@ -1,5 +1,5 @@
 /*
- * Port-side virtual vertical retrace (see port/src/sdk_vi.c).
+ * Port-side virtual vertical retrace (see src/sdk_vi.c).
  */
 #ifndef PORT_VI_H
 #define PORT_VI_H

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Routes for the map scene's teams on the terrain grid (port/docs/playability.md, "Story runs").
+"""Routes for the map scene's teams on the terrain grid (docs/playability.md, "Story runs").
 
 The game moves a unit in a straight line at its target and stops it at ground it cannot enter (terrain id 0x63, map_terrain_at; the unit
 slides along one axis first), and a team only leaves a base when the point at the base's edge toward its target is free ground

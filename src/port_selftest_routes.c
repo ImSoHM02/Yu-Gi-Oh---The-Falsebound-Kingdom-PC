@@ -1,5 +1,5 @@
 /*
- * Self test of the enemy routes of mods (port_enemy_routes.h, port/docs/enemy-routes.md): the TOML points, the entries and their
+ * Self test of the enemy routes of mods (port_enemy_routes.h, docs/enemy-routes.md): the TOML points, the entries and their
  * refusals, the plan of a set of mods against a synthetic mission and terrain (unknown missions and units, wall points, crossing
  * warnings, the later mod's routes), the weighted choice and its determinism, the resume rule, and the step on a simulated team (points
  * in turn, a base point, the stuck skip, the stop by a wall, the resume after an engagement, the hand-back, "stay" and "loop").

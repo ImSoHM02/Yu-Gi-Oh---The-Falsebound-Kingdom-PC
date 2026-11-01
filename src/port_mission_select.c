@@ -1,5 +1,5 @@
 /*
- * Mission select and story unlocks: see port_mission_select.h and port/docs/mission-select.md.
+ * Mission select and story unlocks: see port_mission_select.h and docs/mission-select.md.
  *
  * How a mission's start state is built (port_ms_build):
  *

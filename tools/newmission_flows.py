@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Flows for new missions of mods (port/docs/new-missions.md), played with --autoplay.
+"""Flows for new missions of mods (docs/new-missions.md), played with --autoplay.
 
-    python port/tools/newmission_flows.py hub   --out <dir> --mods <mods>   the Cheats tab's mission op starts the new mission from the title:
+    python tools/newmission_flows.py hub   --out <dir> --mods <mods>   the Cheats tab's mission op starts the new mission from the title:
                                                                               its hub part (title, lines), Team Make Up, START, the map's
                                                                               briefing with the mod's conditions (screenshots)
-    python port/tools/newmission_flows.py spec  --out <dir> --mods <mods>   --start-mission y23: refused without the mod, accepted with it
-    python port/tools/newmission_flows.py clamp --out <dir> --card <card>   LOAD GAME, without mods, of a save made in the new mission
+    python tools/newmission_flows.py spec  --out <dir> --mods <mods>   --start-mission y23: refused without the mod, accepted with it
+    python tools/newmission_flows.py clamp --out <dir> --card <card>   LOAD GAME, without mods, of a save made in the new mission
                                                                               (a story_run.py start save): the game continues at the
                                                                               story's last retail mission, and START plays it
-    python port/tools/newmission_flows.py hub --mission y24 ...              the same hub flow for another new mission (two mission mods:
+    python tools/newmission_flows.py hub --mission y24 ...              the same hub flow for another new mission (two mission mods:
                                                                               each mission's hub shows its own lines and its own icon)
-    python port/tools/newmission_flows.py keyclamp --out <dir> --mods <A> --mods-b <B>
+    python tools/newmission_flows.py keyclamp --out <dir> --mods <A> --mods-b <B>
                                                                               a save made in mod A's y23 (the world map menu), loaded with
                                                                               mod B's y23 at that index: it continues at y22 with the
                                                                               [save] line; loaded with A again: y23
-    python port/tools/newmission_flows.py basenames --out <dir> --mods <stage mod>   y01 on a new stage (make_stage_mod.py --mission
+    python tools/newmission_flows.py basenames --out <dir> --mods <stage mod>   y01 on a new stage (make_stage_mod.py --mission
                                                                               y01): the map's unit list on its bases tab shows the base
                                                                               names and descriptions of the stage entry (screenshots)
 

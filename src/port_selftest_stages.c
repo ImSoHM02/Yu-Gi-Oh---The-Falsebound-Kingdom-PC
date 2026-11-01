@@ -1,5 +1,5 @@
 /*
- * Self test of new map stages (port_stages.h, port/docs/new-maps.md): the state without mods (the PC's extra base rows hold no base, the
+ * Self test of new map stages (port_stages.h, docs/new-maps.md): the state without mods (the PC's extra base rows hold no base, the
  * offset tables of the free ids are empty), `[new_stage.<id>]` entries and their refusals, scenery references, and a synthetic mod that
  * defines stage 27 from a file of its own and two references to the disc, installed through the mod loader: the stage's records, its
  * table entries, the game's own scene loader cutting Model/LOCAL27.MRG into the slots, the minimap record read by the game's asset

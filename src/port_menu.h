@@ -1,6 +1,6 @@
 /*
  * The in-game settings menu of the PC port: a Dear ImGui menu bar and settings window, in the style of the Harbour Masters
- * ports (Ship of Harkinian and friends). See port/docs/settings-menu.md.
+ * ports (Ship of Harkinian and friends). See docs/settings-menu.md.
  *
  * Built on Aurora's own ImGui integration: Aurora creates the ImGui context, calls ImGui::NewFrame in aurora_begin_frame and
  * renders the draw data on the swapchain after its present blit in aurora_end_frame, so the menu is drawn at window
@@ -37,7 +37,7 @@ void port_menu_init(void);
  * of a binding such as a, start, lstick_up, or menu for the menu key), cancel, toast=<text>, shot (the menu's Take screenshot),
  * vpad=attach|detach|down:<button>|up:<button> (a virtual SDL gamepad for runs without hardware; buttons by SDL name: back, a, dpdown),
  * cheat=<op> (the Cheats tab without the mouse: on, off, invincible:0|1, onehit:0|1, gold_set:N, gold_add:N, monsters:all|teams:LEVEL,
- * monster:ID:LEVEL, marshals:all:LEVEL, marshal:SLOT:LEVEL; port/docs/cheats.md).
+ * monster:ID:LEVEL, marshals:all:LEVEL, marshal:SLOT:LEVEL; docs/cheats.md).
  * Returns 0, or -1 with a message in err. */
 int port_menu_set_script(const char* text, char* err, int errlen);
 
@@ -57,7 +57,7 @@ void port_menu_toast(const char* text);
 void port_menu_notice(const char* text, int seconds);
 /* 1 while the Controls tab waits for a key to rebind: the key then belongs to the rebind. */
 int port_menu_capturing(void);
-/* One cheat action as --menu-script's cheat=<op> (port/docs/cheats.md), for --autoplay's CHEAT line. Returns 0, or -1 with a message in err. */
+/* One cheat action as --menu-script's cheat=<op> (docs/cheats.md), for --autoplay's CHEAT line. Returns 0, or -1 with a message in err. */
 int port_menu_cheat_op(const char* text, char* err, int errlen);
 /* 1 while a text field of the menu has the keyboard (ImGui's WantTextInput): keys are being typed, not pressed for the game. */
 int port_menu_text_input_wanted(void);

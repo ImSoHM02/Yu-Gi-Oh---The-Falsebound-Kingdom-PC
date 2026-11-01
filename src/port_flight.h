@@ -1,5 +1,5 @@
 /*
- * The flight recorder (port/docs/flight-recorder.md): keeps the last few seconds of every frame that was presented, with
+ * The flight recorder (docs/flight-recorder.md): keeps the last few seconds of every frame that was presented, with
  * the data that explains them, and writes them to a folder on a key press.
  *
  * Off by default (it keeps the frames in memory). When it is on, every present of the frame loop (the live 30 Hz path and

@@ -1,7 +1,7 @@
 /*
  * Self test of the flight recorder (--selftest, called from port_selftest.c): the ring, the eviction by age, the writer and its files
  * without a GPU; then real (empty) frames through the GPU capture, whose pixels are checked against the clear colour; and a GPU part
- * that cannot be created (the recorder says so and the frames go on). See port/docs/flight-recorder.md.
+ * that cannot be created (the recorder says so and the frames go on). See docs/flight-recorder.md.
  */
 #include "port_loop.h"
 
@@ -301,7 +301,7 @@ static void test_gpu_capture(void)
     port_settings_reset("dev.flight_scale");
 }
 
-/* ---- teardown races: toggling and shutting down with read-backs in flight (port/docs/flight-recorder.md, "Teardown") -------------------- */
+/* ---- teardown races: toggling and shutting down with read-backs in flight (docs/flight-recorder.md, "Teardown") -------------------- */
 
 /* Presents (without capturing) until nothing is retired and no capture is in flight any more, or `ms` have passed. */
 static int settle(uint32_t* tick, int ms)

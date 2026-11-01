@@ -1,6 +1,6 @@
 # The Aurora version the port builds against, and the downloads Aurora's own CMake leaves without a hash (release blocker R8,
-# port/docs/link-bringup.md "Aurora pin"). Bump all of it together: a new Aurora commit usually comes with new Dawn/SDL3/nod tags.
-# A pin change also regenerates the starter pipeline cache (port/tools/make_pipeline_seed.py, port/docs/pipeline-seed.md): its
+# docs/link-bringup.md "Aurora pin"). Bump all of it together: a new Aurora commit usually comes with new Dawn/SDL3/nod tags.
+# A pin change also regenerates the starter pipeline cache (tools/make_pipeline_seed.py, docs/pipeline-seed.md): its
 # rows are Aurora's pipeline configuration bytes at this commit.
 #
 # Every value below can be checked from public sources: the Aurora archive is GitHub's tarball of that commit, the package
@@ -61,7 +61,7 @@ macro(port_pin_aurora_downloads)
   # take an installed zlib (Linux's zlib1g-dev, a vcpkg copy). A placeholder there answers that one call as found without a
   # target, so Aurora goes on to its pinned zlib-ng download (pkg-config being off) and overwrites the file with its own.
   file(WRITE "${CMAKE_FIND_PACKAGE_REDIRECTS_DIR}/ZLIBConfig.cmake"
-       "# port/cmake/AuroraPin.cmake: placeholder until Aurora fetches zlib-ng and writes its redirect here.\n"
+       "# cmake/AuroraPin.cmake: placeholder until Aurora fetches zlib-ng and writes its redirect here.\n"
        "set(ZLIB_FOUND TRUE)\n")
 endmacro()
 
@@ -78,11 +78,11 @@ function(port_check_aurora_downloads)
   endforeach ()
   if (_missing)
     message(WARNING "port: these Aurora dependencies did not come from a pinned download (found on the build machine "
-                    "instead?): ${_missing}. A release built like this has unknown library versions (port/docs/link-bringup.md).")
+                    "instead?): ${_missing}. A release built like this has unknown library versions (docs/link-bringup.md).")
   endif ()
   foreach (_v DAWN SDL3 NOD)
     if (NOT "${AURORA_${_v}_VERSION}" STREQUAL "${PORT_PIN_${_v}_VERSION}")
-      message(WARNING "port: Aurora asks for ${_v} ${AURORA_${_v}_VERSION}, the pin in port/cmake/AuroraPin.cmake is "
+      message(WARNING "port: Aurora asks for ${_v} ${AURORA_${_v}_VERSION}, the pin in cmake/AuroraPin.cmake is "
                       "${PORT_PIN_${_v}_VERSION}: update the pin together with the Aurora commit.")
     endif ()
     if (NOT "${AURORA_${_v}_PROVIDER}" STREQUAL "package")
@@ -92,7 +92,7 @@ function(port_check_aurora_downloads)
 endfunction()
 
 # ---------------------------------------------------------------------------------------------------------------------------
-# Patches on the pinned Aurora (port/cmake/aurora-patches/*.patch, applied in name order; port/docs/link-bringup.md "Aurora pin").
+# Patches on the pinned Aurora (cmake/aurora-patches/*.patch, applied in name order; docs/link-bringup.md "Aurora pin").
 # Each is a fix the port needs before upstream has it; each names its upstream report in its header.
 set(PORT_AURORA_PATCH_DIR "${CMAKE_CURRENT_LIST_DIR}/aurora-patches")
 
@@ -183,7 +183,7 @@ function(port_fetch_pinned_aurora out_dir)
     _port_git_apply("${_top}" "${_p}" _rc _out --verbose)
     if (NOT _rc EQUAL 0)
       message(FATAL_ERROR "port: Aurora patch ${_p} does not apply to Aurora ${PORT_AURORA_COMMIT}:\n${_out}\n"
-                          "Rebase the patch on the pin (port/docs/link-bringup.md \"Aurora pin\").")
+                          "Rebase the patch on the pin (docs/link-bringup.md \"Aurora pin\").")
     endif ()
     get_filename_component(_name "${_p}" NAME)
     message(STATUS "port: applied Aurora patch ${_name}")
@@ -228,7 +228,7 @@ function(port_check_aurora_checkout dir)
   if (NOT _rc EQUAL 0)
     message(WARNING "port: could not read HEAD of PORT_AURORA_DIR=${dir}.")
   elseif (NOT _head STREQUAL PORT_AURORA_COMMIT)
-    message(WARNING "port: PORT_AURORA_DIR=${dir} is at ${_head}, the pin is ${PORT_AURORA_COMMIT} (port/cmake/AuroraPin.cmake). "
+    message(WARNING "port: PORT_AURORA_DIR=${dir} is at ${_head}, the pin is ${PORT_AURORA_COMMIT} (cmake/AuroraPin.cmake). "
                     "Release builds use the pin: configure without PORT_AURORA_DIR.")
   elseif (_dirty)
     message(WARNING "port: PORT_AURORA_DIR=${dir} is at the pinned commit but has local changes (the port's own Aurora patches "

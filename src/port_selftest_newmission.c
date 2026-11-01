@@ -1,5 +1,5 @@
 /*
- * Self test of new missions (port_missions.c, port/docs/new-missions.md): the retail answers without mods (the story's ending at
+ * Self test of new missions (port_missions.c, docs/new-missions.md): the retail answers without mods (the story's ending at
  * mission 22 / 21 / 10, the retail script names and titles, the counts), `[mission.<story>.<n>]` entries with `script` and `title`
  * (accepted after the retail missions, refused on a retail one, past the room, with a wrong-size file, after a gap), the counts and
  * ending a set of mods gives, the scripts served at their own disc paths, the blank defaults of a new mission, the mod's own message

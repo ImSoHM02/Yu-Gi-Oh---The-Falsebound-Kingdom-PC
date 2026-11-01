@@ -1,5 +1,5 @@
 /*
- * The original game's developer debug menu (scene -1) on PC (port/docs/debug-menu.md).
+ * The original game's developer debug menu (scene -1) on PC (docs/debug-menu.md).
  *
  * The retail main.dol still has the menu: scene_neg_update (input, unit_8009C110.c) and dbg_menu_draw (its HUD pass), a page of
  * 16 rows that each edit one GameSysState.debug_var value and start a scene, a cut-scene, a sound or the memory card screens.
@@ -48,7 +48,7 @@ int port_debug_menu_can_leave(void);      /* 1 when the debug menu or scene 0 is
 int port_debug_menu_pending(void);        /* the waiting request, PORT_DBGMENU_NONE if none */
 int port_debug_menu_boot_active(void);    /* 1 when this run started in the menu */
 
-/* game_init's scene switch goes through this (port/CMakeLists.txt compiles sys_init.c with scene_switch renamed). */
+/* game_init's scene switch goes through this (CMakeLists.txt compiles sys_init.c with scene_switch renamed). */
 void port_boot_scene_switch(int scene, int op);
 
 #ifdef __cplusplus

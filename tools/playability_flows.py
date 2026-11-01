@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The playability flows of port/docs/playability.md, as one tool: `win`, `lose`, `saveload`, `emptycard`, `soak`.
+"""The playability flows of docs/playability.md, as one tool: `win`, `lose`, `saveload`, `emptycard`, `soak`.
 
-    python port/tools/playability_flows.py win                 # boot, mission 1 won (both teams to Makhad), mission 2's map
-    python port/tools/playability_flows.py lose                # mission 1 lost, retried
-    python port/tools/playability_flows.py saveload            # win, save, quit, restart, LOAD GAME, compare
-    python port/tools/playability_flows.py emptycard           # LOAD GAME on an empty card, a corrupt, a truncated and a wrong-version file
-    python port/tools/playability_flows.py soak --frames 54000 --chaos 0.3 [--paced]
+    python tools/playability_flows.py win                 # boot, mission 1 won (both teams to Makhad), mission 2's map
+    python tools/playability_flows.py lose                # mission 1 lost, retried
+    python tools/playability_flows.py saveload            # win, save, quit, restart, LOAD GAME, compare
+    python tools/playability_flows.py emptycard           # LOAD GAME on an empty card, a corrupt, a truncated and a wrong-version file
+    python tools/playability_flows.py soak --frames 54000 --chaos 0.3 [--paced]
 
 Each flow starts `yugioh_fk.exe --autoplay` (YUGIOH_EXE, YUGIOH_DISC, `--card-dir`; unpaced and muted unless --paced) and drives it with
 story_play.py. They print what happened and exit non-zero when a check fails. Screenshots go to --shots (outside the repository).
@@ -89,7 +89,7 @@ def flow_saveload(args, chk):
         g.wait(5)
     run(first, args=['--frames', str(args.max_frames)], log_path=args.log or None, card=card, movie=args.movie_arg)
     path = card + '/USA/Card A/A4-GYFE-Yu_Gi_Oh_FK.gci'
-    # save version 3 (16-bit monster ids, port/docs/monster-limit.md 6.2): 0x40 + 37 blocks; builds before it wrote 3 blocks (24,640 bytes)
+    # save version 3 (16-bit monster ids, docs/monster-limit.md 6.2): 0x40 + 37 blocks; builds before it wrote 3 blocks (24,640 bytes)
     size = os.path.getsize(path) if os.path.exists(path) else -1
     chk.check(size in (0x40 + 37 * 0x2000, 24640), 'the card holds A4-GYFE-Yu_Gi_Oh_FK.gci of %d bytes (0x40 + 37 blocks; 24,640 = 3 blocks before save version 3)' % size)
 

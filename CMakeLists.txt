@@ -7,34 +7,39 @@
 #   cmake -S port -B <short build dir> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo ^
 #         -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
 #
-# Aurora is downloaded at the pinned commit (port/cmake/AuroraPin.cmake); -DPORT_AURORA_DIR=<checkout> uses a local checkout instead.
+# Aurora is downloaded at the pinned commit (cmake/AuroraPin.cmake); -DPORT_AURORA_DIR=<checkout> uses a local checkout instead.
 #
 # Run from a developer environment (vcvars64.bat, or vcvars32.bat for 32-bit
 # without Aurora). Keep the build directory path short: abseil and Dawn object
-# paths exceed MAX_PATH below a long project root (see port/docs/spike-report.md).
+# paths exceed MAX_PATH below a long project root (see docs/spike-report.md).
 cmake_minimum_required(VERSION 3.25)
 project(yugioh_fk_port LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
 
-set(PORT_AURORA_DIR "" CACHE PATH "Aurora checkout (https://github.com/encounter/aurora) for Aurora work; empty = the pinned commit (port/cmake/AuroraPin.cmake)")
+set(PORT_AURORA_DIR "" CACHE PATH "Aurora checkout (https://github.com/encounter/aurora) for Aurora work; empty = the pinned commit (cmake/AuroraPin.cmake)")
 option(PORT_ENABLE_AURORA "Link Aurora" ON)
 
-get_filename_component(DECOMP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+# The decomp (its src/, include/ and docs/): the decomp/ submodule, pinned to a commit; PORT_DECOMP_DIR points at another checkout.
+set(PORT_DECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/decomp" CACHE PATH "Decomp checkout (default: the decomp/ submodule)")
+get_filename_component(DECOMP_ROOT "${PORT_DECOMP_DIR}" ABSOLUTE)
+if (NOT EXISTS "${DECOMP_ROOT}/src/game/main.c")
+  message(FATAL_ERROR "No decomp sources in ${DECOMP_ROOT}: run `git submodule update --init` (or set PORT_DECOMP_DIR)")
+endif ()
 
 # ---------------------------------------------------------------------------
 # Aurora
 # ---------------------------------------------------------------------------
-# Pinned (release blocker R8, port/docs/link-bringup.md "Aurora pin"): without PORT_AURORA_DIR the build downloads the commit named
-# in port/cmake/AuroraPin.cmake and checks its hash; with PORT_AURORA_DIR it uses that checkout and warns when its HEAD differs.
+# Pinned (release blocker R8, docs/link-bringup.md "Aurora pin"): without PORT_AURORA_DIR the build downloads the commit named
+# in cmake/AuroraPin.cmake and checks its hash; with PORT_AURORA_DIR it uses that checkout and warns when its HEAD differs.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/AuroraPin.cmake")
 port_pin_aurora_downloads()
 if (PORT_AURORA_DIR)
   port_check_aurora_checkout("${PORT_AURORA_DIR}")
   port_check_aurora_checkout_patches("${PORT_AURORA_DIR}")
 else ()
-  # Downloaded, hash-checked and patched (port/cmake/aurora-patches) by AuroraPin.cmake; add_subdirectory below adds it.
+  # Downloaded, hash-checked and patched (cmake/aurora-patches) by AuroraPin.cmake; add_subdirectory below adds it.
   port_fetch_pinned_aurora(_aurora_src)
   set(PORT_AURORA_DIR "${_aurora_src}")   # normal variable: every use below reads the fetched tree
   message(STATUS "port: Aurora ${PORT_AURORA_COMMIT} (pinned, patched) in ${PORT_AURORA_DIR}")
@@ -74,11 +79,11 @@ file(GLOB HSD_SRC CONFIGURE_DEPENDS "${DECOMP_ROOT}/src/sysdolphin/baselib/*.c")
 # math.c and debug.c use CodeWarrior inline asm / MSL internals; the generator
 # writes patched copies (rules in tools/gen_pc_sources.py, no decomp edits). battle.c gets the cheats' battle hooks (the eight
 # places where it lowers a monster's hit points, every store of a monster's energy, the two places that add experience) and
-# map.c the cheats' map hooks (the clock tick, the movement step) (port/docs/cheats.md). card_data.c is compiled without its
-# mission tables (card_data_missions.inc): they are read from the disc's main.dol at start (port/docs/dol-data.md). hub.c and map.c
-# ask port_missions.c for a story's ending, a new mission's script and its title (new missions of mods, port/docs/new-missions.md).
+# map.c the cheats' map hooks (the clock tick, the movement step) (docs/cheats.md). card_data.c is compiled without its
+# mission tables (card_data_missions.inc): they are read from the disc's main.dol at start (docs/dol-data.md). hub.c and map.c
+# ask port_missions.c for a story's ending, a new mission's script and its title (new missions of mods, docs/new-missions.md).
 # battle.c, map.c, card_data.c and model.c (compiled inside src/model_host.c) ask port_arenas.c about the new arenas of mods
-# (port/docs/new-arenas.md).
+# (docs/new-arenas.md).
 set(GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/battle.c" "${GEN_DIR}/src/game/map.c"
             "${GEN_DIR}/src/game/card_data.c" "${GEN_DIR}/src/game/hub.c" "${GEN_DIR}/src/game/model.c" "${GEN_DIR}/src/game/sound_if.c"
@@ -86,7 +91,7 @@ set(GEN_OUT "${GEN_DIR}/src/game/math.c" "${GEN_DIR}/src/game/battle.c" "${GEN_D
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_command(
   OUTPUT ${GEN_OUT}
-  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py" "${GEN_DIR}"
+  COMMAND ${CMAKE_COMMAND} -E env "PORT_DECOMP_DIR=${DECOMP_ROOT}" ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py" "${GEN_DIR}"
   DEPENDS "${DECOMP_ROOT}/src/game/math.c" "${DECOMP_ROOT}/src/game/battle.c" "${DECOMP_ROOT}/src/game/map.c"
           "${DECOMP_ROOT}/src/game/card_data.c" "${DECOMP_ROOT}/src/game/hub.c" "${DECOMP_ROOT}/src/game/model.c"
           "${DECOMP_ROOT}/src/game/sound_if.c" "${DECOMP_ROOT}/src/sysdolphin/baselib/debug.c"
@@ -105,7 +110,7 @@ list(FILTER GAME_SRC EXCLUDE REGEX "/hub\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/sound_if\\.c$")
 # card_tables.c is data only (the arenas, stages, monsters, marshals, skill cards, growth, experience and card numbers): the PC build
 # reads every one of those tables from the disc's main.dol at start instead (src/port_dol_data.c), so the unit is not compiled and the
-# executable carries no game content (port/docs/dol-data.md, release blocker R1).
+# executable carries no game content (docs/dol-data.md, release blocker R1).
 list(FILTER GAME_SRC EXCLUDE REGEX "/card_tables\\.c$")
 list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
 # Units the port replaces (see port_runtime below): dvd_host.c includes the decomp's dvd_file.c itself with
@@ -113,7 +118,7 @@ list(FILTER HSD_SRC EXCLUDE REGEX "/debug\\.c$")
 # TPL files are converted to host layout, model_host.c includes model.c with the archive parse redirected so that
 # HSD model archives are converted to host layout, gxstate_host.c includes gxstate.c with one stack record padded
 # (gfx_draw_main_tex_fullscreen, see the file), effect_module_host.c stands in for the REL module loader, text_host.c includes text.c
-# with its two message tables redirected to writable copies (text overrides of data mods, port/docs/mods.md).
+# with its two message tables redirected to writable copies (text overrides of data mods, docs/mods.md).
 list(FILTER GAME_SRC EXCLUDE REGEX "/(dvd_file|asset_path|effect_module|model|gxstate|text)\\.c$")
 
 # Everything that compiles decomp headers or sources shares one interface target.
@@ -128,7 +133,7 @@ target_include_directories(decomp_env INTERFACE
   "${DECOMP_ROOT}/src/sysdolphin/baselib")   # generated debug.c includes "debug.h"
 target_compile_definitions(decomp_env INTERFACE
   TARGET_PC=1 AURORA=1 VERSION_GYFEA4 BUILD_VERSION=0 NDEBUG=1 _CRT_SECURE_NO_WARNINGS
-  PORT_GX3D_TRACE=1)   # PORT_TRACE_GX3D wrappers (port/include/port_gx3d.h); inert unless the environment variable is set
+  PORT_GX3D_TRACE=1)   # PORT_TRACE_GX3D wrappers (include/port_gx3d.h); inert unless the environment variable is set
 # The decomp was written for CodeWarrior's C: calls to functions with no prototype
 # are accepted there (and a few units rely on it, see the report). clang rejects
 # them; keep building so the rest can be measured, but tools/compile_survey.py
@@ -153,21 +158,21 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/main.c" PROPERTIES COMPILE_
 # pad.c calls PADClamp on a single PADStatus; the SDK function clamps four channels and overruns the local. The shim also picks the
 # clamp: Aurora's for a device, the SDK's own (src/sdk_padclamp.c compiles the decomp's PadClamp.c) for injected input (input.md).
 set_source_files_properties("${DECOMP_ROOT}/src/game/pad.c" PROPERTIES COMPILE_DEFINITIONS "PADClamp=port_PADClamp_one")
-# HSD's pad read goes through port_PADRead (port/src/port_input.c): no START while Alt is held (Alt+Enter is the fullscreen toggle).
+# HSD's pad read goes through port_PADRead (src/port_input.c): no START while Alt is held (Alt+Enter is the fullscreen toggle).
 set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/controller.c" PROPERTIES COMPILE_DEFINITIONS "PADRead=port_PADRead")
 # The map scene asks map_sphere_visible whether a unit is in view before it draws its marker; the test knows only the 4:3 picture.
-# The redirected version (port/src/port_widescreen_game.c) widens its x limit on a widescreen display.
+# The redirected version (src/port_widescreen_game.c) widens its x limit on a widescreen display.
 set_source_files_properties("${GEN_DIR}/src/game/map.c" PROPERTIES COMPILE_DEFINITIONS "map_sphere_visible=port_on_screen_wide")
-# The selection cursor (hud_draw_tile_cursor) is drawn by the wrapper in port/src/port_widescreen_game.c, which tells the display layer that the
-# prims it submits are the cursor's (they must not join two HUD windows into one group; port/docs/display.md, "Anchor changes").
+# The selection cursor (hud_draw_tile_cursor) is drawn by the wrapper in src/port_widescreen_game.c, which tells the display layer that the
+# prims it submits are the cursor's (they must not join two HUD windows into one group; docs/display.md, "Anchor changes").
 set_source_files_properties("${DECOMP_ROOT}/src/game/hud.c" PROPERTIES COMPILE_DEFINITIONS "hud_draw_tile_cursor=port_hud_cursor_orig")
 # tobj.c asks for the inverse of the current camera's view only when it builds a shadow receiver's texture matrix (TEX_COORD_SHADOW).
-# The redirected version (port/src/port_shadow_gx.c) marks the load that follows as a shadow matrix, which frame generation interpolates
-# with the shadow pass (port/docs/frame-rate.md, "Shadows").
+# The redirected version (src/port_shadow_gx.c) marks the load that follows as a shadow matrix, which frame generation interpolates
+# with the shadow pass (docs/frame-rate.md, "Shadows").
 set_source_files_properties("${DECOMP_ROOT}/src/sysdolphin/baselib/tobj.c" PROPERTIES COMPILE_DEFINITIONS "HSD_CObjGetInvViewingMtxPtrDirect=port_shadow_inv_view")
-# game_init's first scene switch (the title) goes through port_boot_scene_switch (port/src/port_debug_menu.c), which starts in the
+# game_init's first scene switch (the title) goes through port_boot_scene_switch (src/port_debug_menu.c), which starts in the
 # original debug menu (scene -1) instead when dev.debug_menu_boot is set: the PC form of the console patch li r3, 8 -> li r3, -1
-# (port/docs/debug-menu.md).
+# (docs/debug-menu.md).
 set_source_files_properties("${DECOMP_ROOT}/src/game/sys_init.c" PROPERTIES COMPILE_DEFINITIONS "scene_switch=port_boot_scene_switch")
 
 # The static data tables the game reads by name (`monster_defs`, `arena_defs`, `mission_defs`, `start_units`, ...) are defined by the
@@ -175,11 +180,11 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/sys_init.c" PROPERTIES COMP
 # card_tables.c and the tables of card_data.c are not compiled (above).
 
 # The event script player (event.c) reads its commands and their offset table through the two DOL symbols below; the port
-# defines them as writable copies (src/port_events.c) so that a mod can provide a replacement block (port/docs/mods.md).
+# defines them as writable copies (src/port_events.c) so that a mod can provide a replacement block (docs/mods.md).
 set_source_files_properties("${DECOMP_ROOT}/src/game/event.c" PROPERTIES COMPILE_DEFINITIONS
   "evt_commands=port_evt_code;evt_offsets=port_evt_offsets")
 
-# GfxPrim.next is a 32-bit handle on the PC (gxstate.h under TARGET_PC, port/docs/prim-handles.md). Every
+# GfxPrim.next is a 32-bit handle on the PC (gxstate.h under TARGET_PC, docs/prim-handles.md). Every
 # store of NULL into a link slot (`q.hdr.next = NULL`) and the one texture pointer stored into a layer slot
 # (`q.layer.tex`, title.c) has a guarded TARGET_PC form in the decomp source, so no file needs
 # -Wno-int-conversion any more: clang's default error for an integer-from-pointer conversion is active
@@ -188,9 +193,9 @@ set_source_files_properties("${DECOMP_ROOT}/src/game/event.c" PROPERTIES COMPILE
 
 # The Konami sound driver (src/sound, C++). It calls AX/AXFX/AR/ARQ/AI/DVD, of which Aurora has only AR/ARQ/DVD,
 # and those complete on the wrong thread or too early for the driver. The port provides a host audio
-# (port/docs/sound-host.md): AX voice emulation (src/snd_ax.cpp), DVD reads and ARAM copies with completions
+# (docs/sound-host.md): AX voice emulation (src/snd_ax.cpp), DVD reads and ARAM copies with completions
 # on the main thread (src/snd_host.cpp), AI/AXFX stand-ins (src/audio_stubs.c); the mixer behind the voices
-# (src/snd_mix.cpp) and the SDL3 output with its WAV dump (src/audio_out.cpp) are in port/docs/audio.md.
+# (src/snd_mix.cpp) and the SDL3 output with its WAV dump (src/audio_out.cpp) are in docs/audio.md.
 #
 # Two build-time adaptations, neither edits a decomp file:
 #   - the driver's state header is generated with a 32-bit voice handle and host-correct row views
@@ -208,7 +213,7 @@ set(SOUND_WRAPPERS "")
 foreach (src IN LISTS SOUND_SRC)
   get_filename_component(name "${src}" NAME)
   set(wrapper "${CMAKE_CURRENT_BINARY_DIR}/gen/sound/${name}")
-  file(GENERATE OUTPUT "${wrapper}" CONTENT "// Generated by port/CMakeLists.txt: ${name} with C linkage for every symbol.\nextern \"C\" {\n#include \"${src}\"\n}\n")
+  file(GENERATE OUTPUT "${wrapper}" CONTENT "// Generated by CMakeLists.txt: ${name} with C linkage for every symbol.\nextern \"C\" {\n#include \"${src}\"\n}\n")
   list(APPEND SOUND_WRAPPERS "${wrapper}")
 endforeach ()
 add_library(decomp_sound STATIC ${SOUND_WRAPPERS})
@@ -233,7 +238,7 @@ endif ()
 # Effect modules (the REL modules of effect/*_MODULE.MRG, decompiled in src/effect)
 # ---------------------------------------------------------------------------
 # Every module whose C source is complete runs on the host in place of the console's REL image
-# (port/docs/effects.md). The generator (tools/gen_effect_modules.py) decides which modules are complete, writes
+# (docs/effects.md). The generator (tools/gen_effect_modules.py) decides which modules are complete, writes
 # one wrapper per module that renames the retail entry points `_prolog`/`_epilog`/`_unresolved`, and the
 # (kind, id) table the loader (src/effect_module_host.c) looks modules up in. It runs at configure time, so
 # CMake reconfigures when a module source changes (a module that becomes complete joins the build by itself).
@@ -264,7 +269,7 @@ else ()
 endif ()
 # A call to a function with no prototype is an error in the effect modules (port rule 1). decomp_env silences the warning for the rest of
 # the decomp, but in an effect body an implicit `int __frsqrte()` made fx_sqrtf return infinity on the host and every effect that aims
-# from it (the funnel and beam families, the tails, the bolts) pointed level instead of at its target (port/docs/effects.md, "The
+# from it (the funnel and beam families, the tails, the bolts) pointed level instead of at its target (docs/effects.md, "The
 # aim of the effects"). The source-file option comes after decomp_env's -Wno-implicit-function-declaration, so it wins. (Only the module
 # wrappers: effect_layout_asserts.c includes fxlib.h without the game declarations and never emits the inline bodies.)
 set(EFFECT_MODULE_WRAPPERS ${PORT_EFFECT_WRAPPERS})
@@ -287,7 +292,7 @@ if (AURORA_LIBS)
   target_link_libraries(port_glue PUBLIC ${AURORA_LIBS})
 endif ()
 # port_disc.c reads the disc header and hashes the whole disc through nod, the disc reader Aurora's DVD layer is built on
-# (release blockers R2 and R3, port/docs/release-checklist.md).
+# (release blockers R2 and R3, docs/release-checklist.md).
 # Aurora finds nod in its own directory scope (imported targets are not global), so the port looks the package up again.
 if (AURORA_LIBS AND PORT_AURORA_DVD AND NOT TARGET nod::nod)
   include(FetchContent)
@@ -328,11 +333,11 @@ set_target_properties(port_sdk PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON)
 # The port's replacements of game units (host DVD loader, effect module stub) and its main loop.
 # The settings menu (Dear ImGui through Aurora's own integration). It is C++ and sees only Aurora, SDL, ImGui and the port's plain-C headers
 # (settings, input, audio, debug switches, card), not the decomp's shims: no decomp_env, so none of the game prelude or the
-# redirected <dolphin/*.h>. port/docs/settings-menu.md.
+# redirected <dolphin/*.h>. docs/settings-menu.md.
 set(VERSION_DIR "${CMAKE_CURRENT_BINARY_DIR}/version")
 file(MAKE_DIRECTORY "${VERSION_DIR}")
 add_custom_target(port_version
-  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_version.py" "${VERSION_DIR}/port_version.h" "${DECOMP_ROOT}"
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_version.py" "${VERSION_DIR}/port_version.h" "${CMAKE_CURRENT_SOURCE_DIR}"
   BYPRODUCTS "${VERSION_DIR}/port_version.h"
   COMMENT "Writing port_version.h (git describe)")
 if (AURORA_LIBS)
@@ -342,7 +347,7 @@ if (AURORA_LIBS)
   target_link_libraries(port_menu PUBLIC aurora::core)
   add_dependencies(port_menu port_version)
 
-  # The flight recorder (port/docs/flight-recorder.md): a ring of the last seconds of presented frames, read back from the GPU through
+  # The flight recorder (docs/flight-recorder.md): a ring of the last seconds of presented frames, read back from the GPU through
   # Aurora's encoder-task extension point. It includes ONE Aurora-internal header (lib/webgpu/gpu.hpp, for the texture the picture is
   # resolved into), so it is tied to this Aurora version. Like the menu it is its own library: C++20, no decomp prelude or header shims.
   add_library(port_flight STATIC src/port_flight.cpp src/port_flight_save.cpp src/port_menu_flight.cpp src/port_gpu_info.cpp)
@@ -369,7 +374,7 @@ target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat)
 # model_host.c includes the generated model.c (tools/gen_pc_sources.py: the new arenas' offset tables)
 set_source_files_properties(src/model_host.c PROPERTIES INCLUDE_DIRECTORIES "${GEN_DIR}" OBJECT_DEPENDS "${GEN_DIR}/src/game/model.c")
 
-# PNG pictures of mods (effect skins, port/docs/mods.md "Mods, stage 3b"): libpng is the copy Aurora builds for itself (aurora_gx links
+# PNG pictures of mods (effect skins, docs/mods.md "Mods, stage 3b"): libpng is the copy Aurora builds for itself (aurora_gx links
 # PNG::PNG), so the port adds no dependency of its own. Its own small library, without the decomp prelude, so png.h sees plain headers.
 add_library(port_png STATIC src/port_png.c)
 if (TARGET PNG::PNG)
@@ -386,7 +391,7 @@ endif ()
 
 # The tables the decomp declares but does not define (the text bank, the font, the event scripts: dtk-extracted data in the console
 # build) are read from the disc image's main.dol at start (src/port_dol_data.c, src/port_events.c), like every other game table: the
-# build reads no main.dol and the executable carries no game content (port/docs/dol-data.md).
+# build reads no main.dol and the executable carries no game content (docs/dol-data.md).
 
 # Type-description archive loader and its host test. The descriptor tables are generated from the DAT_*
 # annotations of the decomp headers (tools/gen_dat_types.py, input tools/dat_types.toml) into the build
@@ -401,7 +406,7 @@ if (PORT_AURORA_DIR)
 endif ()
 add_custom_command(
   OUTPUT "${DAT_GEN_DIR}/dat_types_gen.c" "${DAT_GEN_DIR}/dat_types_gen.h"
-  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dat_types.py" ${DAT_GEN_ARGS}
+  COMMAND ${CMAKE_COMMAND} -E env "PORT_DECOMP_DIR=${DECOMP_ROOT}" ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dat_types.py" ${DAT_GEN_ARGS}
           --listing "${DAT_GEN_DIR}/dat_types_listing.txt"
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dat_types.py" "${CMAKE_CURRENT_SOURCE_DIR}/tools/dat_types.toml"
           "${CMAKE_CURRENT_SOURCE_DIR}/include/port_prelude.h" ${DAT_GEN_HEADERS}
@@ -474,7 +479,7 @@ endif ()
 
 # ---------------------------------------------------------------------------
 # The Falsebound Kingdom Toolkit (viewer, extractor, importer, disc patcher; fk_isotool is its command-line twin): separate programs in
-# their own repository (port/toolkit/README.md), ignored by this repository. When it is checked out at port/toolkit it builds as part of this project; without it nothing changes.
+# their own repository (toolkit/README.md), ignored by this repository. When it is checked out at toolkit/ it builds as part of this project; without it nothing changes.
 # ---------------------------------------------------------------------------
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/toolkit/CMakeLists.txt")
   add_subdirectory(toolkit)

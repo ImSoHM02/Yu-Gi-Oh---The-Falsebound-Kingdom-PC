@@ -19,7 +19,7 @@
 #include "port_card.h"
 #include "port_loop.h"
 
-#include "lib/card/CardGciFolder.hpp" /* Aurora's GCI folder (the Aurora checkout is on this file's include path, port/CMakeLists.txt) */
+#include "lib/card/CardGciFolder.hpp" /* Aurora's GCI folder (the Aurora checkout is on this file's include path, CMakeLists.txt) */
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -350,7 +350,7 @@ extern "C" int port_selftest_card(void)
         PortCardCheck r = run(g_root / "missing");
         check(r.loaded == 0 && r.moved == 0 && r.folder_error == 0 && !has(g_root / "missing"), "no card folder: nothing made, nothing moved");
     }
-    { /* the start-up conversion of an older save (port/docs/monster-limit.md 6.4): a version 2 file of three blocks */
+    { /* the start-up conversion of an older save (docs/monster-limit.md 6.4): a version 2 file of three blocks */
         fs::path d = fresh("migrate");
         std::vector<unsigned char> v2 = save();
         const uint16_t key = 0x4C6B; /* the checksum of an all-zero payload: 0 XOR the key */

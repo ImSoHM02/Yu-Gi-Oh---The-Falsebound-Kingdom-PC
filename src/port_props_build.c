@@ -1,5 +1,5 @@
 /*
- * Props: the combined model of a prop group as one big-endian HSD archive (port_props_build.h, port/docs/props.md).
+ * Props: the combined model of a prop group as one big-endian HSD archive (port_props_build.h, docs/props.md).
  *
  * An HSD archive is a 0x20-byte header (file size, data size, relocation count, public count, extern count, version), the data block,
  * the relocation table (the data offsets of every pointer word; a pointer word holds a data offset until the parse relocates it), the

@@ -1,11 +1,11 @@
 /*
  * SndVpbRef: the host form of SndVoice::vpb (C++ only, pulled in by the generated host copy of
- * include/sound/driver_state.h; see the rules in port/tools/gen_pc_sources.py).
+ * include/sound/driver_state.h; see the rules in tools/gen_pc_sources.py).
  *
  * On the GameCube the voice table of the sound driver holds `AXVPB*` pointers. On x64 that member would
  * grow SndVoice from 0x40 to 0x48 bytes, and the driver's raw-stride code (`(char*)g_sd + i * 0x40`,
  * SND_ROW / SND_TAIL) would no longer find the voices that `g_sd->voice[i]` finds. SndVpbRef is a 32-bit
- * handle (index + 1 into the host AX voice pool of port/src/snd_ax.cpp, 0 = none) that converts to and
+ * handle (index + 1 into the host AX voice pool of src/snd_ax.cpp, 0 = none) that converts to and
  * from `AXVPB*` and dereferences with `->`, so the driver code keeps compiling unchanged and SndVoice
  * keeps its GameCube size.
  *

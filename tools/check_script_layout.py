@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the mission script opcode table (port/src/script_layout.c) against the interpreters that read the commands.
+"""Checks the mission script opcode table (src/script_layout.c) against the interpreters that read the commands.
 
 The table says which argument bytes of each opcode are 16-bit fields (swapped once at load by file_convert.c). It is
 derived from the reads of the two interpreters, and this tool re-derives it mechanically so that a change of either
@@ -13,11 +13,12 @@ For every `case N:` of the two switches the set of (offset, byte | 16-bit) reads
 interpreters must equal the table row of N (a field listed as S or W is a 16-bit read; S/W are only distinguished when
 the code reads that offset one way only). Opcodes with no read must have no row. Exit status 0 when they agree.
 
-  python port/tools/check_script_layout.py [--root <repo root>] [-v]
+  python tools/check_script_layout.py [--root <repo root>] [-v]
 """
 import argparse
 import collections
 import os
+from port_paths import DECOMP_ROOT, PORT_ROOT
 import re
 import sys
 
@@ -83,7 +84,7 @@ def interpreter_reads(root):
 
 
 def table_rows(root):
-    path = os.path.join(root, 'port/src/script_layout.c')
+    path = os.path.join(str(PORT_ROOT), 'src/script_layout.c')
     with open(path, encoding='utf-8') as f:
         text = strip_comments(f.read())
     rows = {}
@@ -98,7 +99,7 @@ def table_rows(root):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--root', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+    ap.add_argument('--root', default=str(DECOMP_ROOT), help='decomp checkout (default: the decomp/ submodule)')
     ap.add_argument('-v', '--verbose', action='store_true')
     args = ap.parse_args()
     root = os.path.abspath(args.root)

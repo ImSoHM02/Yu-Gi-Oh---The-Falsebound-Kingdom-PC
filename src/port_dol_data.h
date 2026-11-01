@@ -1,7 +1,7 @@
 /*
- * The game's data tables and text from the disc image's own main.dol (port/docs/dol-data.md).
+ * The game's data tables and text from the disc image's own main.dol (docs/dol-data.md).
  *
- * The executable carries no game data (release blocker R1, port/docs/release-checklist.md): the decomp's card_tables.c and the mission
+ * The executable carries no game data (release blocker R1, docs/release-checklist.md): the decomp's card_tables.c and the mission
  * tables of card_data.c are not compiled on the PC, and the build reads no main.dol. At start the port reads the main.dol inside the
  * opened disc image (Aurora's DVDGetDOLLocation) once, retail or changed (an image written by the toolkit's Text & Data tab, its .fkp
  * patch, or any other editor): every table is read at its GameCube address, turned into the game's host type (big-endian members

@@ -1,5 +1,5 @@
 /*
- * Mouse support of the PC port: the device layer. See port_mouse.h and port/docs/mouse.md.
+ * Mouse support of the PC port: the device layer. See port_mouse.h and docs/mouse.md.
  *
  * An Aurora input layer sits just below the game's PAD layer (aurora.pad, priority 0) and far below Dear ImGui (200), so a click on
  * the settings menu never reaches the game and a rebind in progress takes the next mouse button for itself. The layer only records:
@@ -48,7 +48,7 @@ constexpr unsigned kPadLeft = 0x0001, kPadRight = 0x0002, kPadDown = 0x0004, kPa
 
 // What the game reads from a stick axis is not what the PAD source says: Aurora's PADClamp (called on the host where the console's PadClamp
 // cut the value) takes `min` = 15 off, maps the rest, 0..112, linearly onto 0..max (72 for the main stick, 59 for the C stick) and rounds down
-// (measured through the autoplay state line's stk=, port/docs/mouse.md). The raw value that comes out as `e` is 15 + ceil(e * 112 / max).
+// (measured through the autoplay state line's stk=, docs/mouse.md). The raw value that comes out as `e` is 15 + ceil(e * 112 / max).
 constexpr int kStickMin = 15, kStickMaxMain = 72, kStickMaxC = 59;
 
 int stick_raw(int e, int max)
@@ -74,7 +74,7 @@ const char* const kCursorNames[] = {"show", "auto", "hide", nullptr};
 
 const PortSettingDef kSettings[] = {
     {"mouse.enabled", PORT_SETTING_BOOL, "Mouse", "Use the mouse in the game (experimental)", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
-     "EXPERIMENTAL, off by default (port/docs/mouse.md). The mouse places the map cursor, selects menu items under the pointer, clicks press pad buttons and the wheel zooms the map. Not every screen follows the mouse yet. --mouse or PORT_MOUSE=1 turns it on for a run, --no-mouse or PORT_MOUSE=0 off"},
+     "EXPERIMENTAL, off by default (docs/mouse.md). The mouse places the map cursor, selects menu items under the pointer, clicks press pad buttons and the wheel zooms the map. Not every screen follows the mouse yet. --mouse or PORT_MOUSE=1 turns it on for a run, --no-mouse or PORT_MOUSE=0 off"},
     {"mouse.cursor", PORT_SETTING_ENUM, "Mouse", "System pointer", 0, 0, nullptr, 0, 0, 0, 0, kCursorNames,
      "show: always visible; auto: hidden after two seconds without moving; hide: never shown over the game (the menu always shows it)"},
     {"mouse.left", PORT_SETTING_ENUM, "Mouse", "Left button", 1, 0, nullptr, 0, 0, 0, 0, kButtonNames,

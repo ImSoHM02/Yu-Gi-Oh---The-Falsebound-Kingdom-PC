@@ -1,6 +1,6 @@
 /*
- * The event scripts of the game, read from the disc image, with a mod's replacement (data mods, port/docs/mods.md "Stage 2", "Event
- * scripts"; port/docs/events.md).
+ * The event scripts of the game, read from the disc image, with a mod's replacement (data mods, docs/mods.md "Stage 2", "Event
+ * scripts"; docs/events.md).
  *
  * The 51 event scripts (the story's cutscenes: dialogue windows, portraits, fades, models, effects, sounds) are byte code in the
  * DOL: a table of 52 big-endian u16 offsets (evt_offsets; entry i + 1 is the start of script i, entry 0 the "no script" start),
@@ -11,7 +11,7 @@
  * At start the port reads all of it from the disc's own main.dol (the executable has no copy), so a modified image behaves on PC as on
  * the console. That includes images with the toolkit's code patch "More cut-scene numbers" (up to 255 scripts): fifteen instructions of
  * the player then point at one area at the end of the text bank's region (header "FKEV", the ids, the offsets, the commands;
- * port/docs/events.md has the layout). The port reads those instructions and that area; any other change to them is refused with a
+ * docs/events.md has the layout). The port reads those instructions and that area; any other change to them is refused with a
  * message and the game does not start (port_events_error, port_doldata_start_check).
  *
  * Formats of a replacement (`data/events.bin`), all numbers big-endian; offsets in the table and in commands count from the start of

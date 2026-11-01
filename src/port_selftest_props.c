@@ -1,5 +1,5 @@
 /*
- * Self test of props (port_props.h, port/docs/props.md): the [props.*] entries and their refusals, the combined models built from disc
+ * Self test of props (port_props.h, docs/props.md): the [props.*] entries and their refusals, the combined models built from disc
  * assets and loaded through the game's own scene loader (shared assets kept once, one model set per prop with its own joints, single
  * meshes, a monster's skin bound to its own copy), the placements per time of day, the retail places' free placements, the limits, the
  * budget, conflicts between mods, and a mod without props leaving everything as it was. Synthetic mods in a scratch folder only.
@@ -528,7 +528,7 @@ static void test_dl_budget(void)
     port_mods_scan_free(scan);
 }
 
-/* The free placements of every retail place, as port/docs/props.md lists them. */
+/* The free placements of every retail place, as docs/props.md lists them. */
 static void test_free_placements(void)
 {
     int id, j, battles = 0, stages = 0;

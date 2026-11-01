@@ -1,11 +1,11 @@
 /*
- * The game's data tables and text from the disc image's own main.dol (port_dol_data.h, port/docs/dol-data.md).
+ * The game's data tables and text from the disc image's own main.dol (port_dol_data.h, docs/dol-data.md).
  *
  * Every table is read at its GameCube address through the DOL's section table and turned into the game's host type member by member
  * (bit-fields from the top of a big-endian byte or halfword, as the console reads them). The executable has no copy of any of them
  * (release blocker R1): the self test checks the decode of the retail main.dol against the SHA-1 of its member values, and the readout
  * tells a changed table from the retail one by the SHA-1 of its bytes in main.dol (k_tab below; hashes, not data). The checks mirror the
- * ranges the toolkit's Text & Data tab accepts for each member (its own descriptors, port/toolkit/data), so an image the toolkit wrote
+ * ranges the toolkit's Text & Data tab accepts for each member (its own descriptors, toolkit/data), so an image the toolkit wrote
  * always passes; a value outside them can only come from another editor or a damaged file, and then the game does not start
  * (port_doldata_start_check) with the table and the reason in the message.
  */
@@ -571,7 +571,7 @@ static int unit_ok(const UnitSetup* u, char* why, size_t n, const char* who)
 }
 
 /* A unit of the console's 0x11 bytes into the host's UnitSetup, field by field (the host layout can differ: 16-bit monster ids on PC,
- * port/docs/monster-limit.md 3.3). */
+ * docs/monster-limit.md 3.3). */
 static void dec_unit(const uint8_t* b, UnitSetup* u)
 {
     int k, s;

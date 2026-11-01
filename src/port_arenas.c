@@ -1,5 +1,5 @@
 /*
- * New battle arenas on the PC: the arena table entries. See port_arenas.h and port/docs/new-arenas.md.
+ * New battle arenas on the PC: the arena table entries. See port_arenas.h and docs/new-arenas.md.
  *
  * Nothing here changes how the game reads an arena: battle_build_arena still reads arena_def_get(arena), model_load_scene still reads
  * Model/BATTLE%02d.MRG and cuts it with g_arena_scene_offsets[arena]. This file only fills those places for the ids the mods define,

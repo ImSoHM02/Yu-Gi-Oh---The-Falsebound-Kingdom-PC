@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""flight_view.py FOLDER [options]: looks at a folder the flight recorder saved (port/docs/flight-recorder.md).
+"""flight_view.py FOLDER [options]: looks at a folder the flight recorder saved (docs/flight-recorder.md).
 
-    python port/tools/flight_view.py flight/20261011_153012
-    python port/tools/flight_view.py flight/20261011_153012 --roi 0.3,0.2,0.8,0.9      # measure flicker in that part of the picture only
-    python port/tools/flight_view.py flight/20261011_153012 --tick 4312                # dump the matrix pairing of one tick
+    python tools/flight_view.py flight/20261011_153012
+    python tools/flight_view.py flight/20261011_153012 --roi 0.3,0.2,0.8,0.9      # measure flicker in that part of the picture only
+    python tools/flight_view.py flight/20261011_153012 --tick 4312                # dump the matrix pairing of one tick
 
 It writes, into FOLDER/view/ (or --out):
     contact_sheet.png   frames spread over the recording, each labelled with its number, tick, position in the tick and alpha

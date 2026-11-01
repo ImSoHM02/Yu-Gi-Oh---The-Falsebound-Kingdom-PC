@@ -1,5 +1,5 @@
 /*
- * A small reader for the subset of TOML that data mods use (port/docs/mods.md, "Stage 2"). Plain C, no game types.
+ * A small reader for the subset of TOML that data mods use (docs/mods.md, "Stage 2"). Plain C, no game types.
  *
  * Supported: comments, [dotted.table.headers] with bare segments (letters, digits, '_' and '-': 42 and 0x2A are fine),
  * `key = value` lines with dotted bare keys, integers (decimal, 0x, 0o, 0b, a sign, '_' separators), floats (plain

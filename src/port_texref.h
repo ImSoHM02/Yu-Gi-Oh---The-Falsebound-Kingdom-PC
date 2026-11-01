@@ -1,5 +1,5 @@
 /*
- * Texture references (port/docs/vanilla-ground.md, "Texture references"): a mod's own HSD scene archive (a stage or arena piece, a
+ * Texture references (docs/vanilla-ground.md, "Texture references"): a mod's own HSD scene archive (a stage or arena piece, a
  * prop's file) may say that a texture slot takes its pixels from an image of a disc archive, so that no disc pixels are ever in a mod.
  *
  * In the archive (big-endian, like the rest of it): a public symbol `texture_refs` at a table

@@ -3,7 +3,7 @@
  * state changes nothing, derived stats are recomputed, a level is never lowered, the battle hook decides as documented. It runs on
  * the game's own data in the live process (GameData, the battle state, the map's gold counter): all of it is saved first and put
  * back at the end, with the random number state, so the later tests and a following real run see what they would have seen.
- * What it cannot do is a hit in a real battle: port/tools/cheat_flows.py plays one (port/docs/cheats.md).
+ * What it cannot do is a hit in a real battle: tools/cheat_flows.py plays one (docs/cheats.md).
  */
 #include "port_cheats.h"
 

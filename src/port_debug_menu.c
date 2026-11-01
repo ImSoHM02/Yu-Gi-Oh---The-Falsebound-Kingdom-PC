@@ -1,5 +1,5 @@
 /*
- * The original game's developer debug menu (scene -1) on PC. See port_debug_menu.h and port/docs/debug-menu.md.
+ * The original game's developer debug menu (scene -1) on PC. See port_debug_menu.h and docs/debug-menu.md.
  *
  * Everything here goes through the game's own scene functions (scene_switch, scene_request_push/_pop/_replace); the menu
  * itself is the decompiled scene_neg_update / dbg_menu_draw, unchanged.
@@ -40,7 +40,7 @@ void port_debug_menu_define_settings(void)
     port_settings_define(&k_debug_menu_settings[0]);
 }
 
-/* 1 when the disc's main.dol carries the console boot patch (port/docs/debug-menu.md): the word at 0x8008F6FC is li r3, -1. The
+/* 1 when the disc's main.dol carries the console boot patch (docs/debug-menu.md): the word at 0x8008F6FC is li r3, -1. The
  * port runs its own compiled code, so it honours the patch by looking for it. */
 static int disc_has_boot_patch(void)
 {
@@ -142,7 +142,7 @@ static void leave(int frame)
 }
 
 /*
- * The console cheats of port/docs/debug-menu.md, byte for byte, so that a PC run checks what they do (debugmenu=raw|rawleave in
+ * The console cheats of docs/debug-menu.md, byte for byte, so that a PC run checks what they do (debugmenu=raw|rawleave in
  * --menu-script). Each cheat is: a button condition (left out here), conditions on cur_scene and on fade slot 0, then
  *   fade slot 0 = colour 000000FF, mode 1, speed 0, cur 0, max 0x3C, flags 0 (what fade_start(0, 1, 0, 0, 0x3C, NULL) leaves:
  *                 scene_neg_update hands over only once that slot has run out),

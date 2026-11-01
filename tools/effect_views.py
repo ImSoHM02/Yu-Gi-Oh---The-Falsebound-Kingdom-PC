@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that the effect modules' views of one memory area agree on the 64-bit host (port/docs/effects.md).
+"""Check that the effect modules' views of one memory area agree on the 64-bit host (docs/effects.md).
 
 The effect sources were laid out for the console (32-bit pointers). A module's work area is seen through several
 struct types at once: the top-level work struct, "host" and "scratch" views made of a few fields and `u8 padN[]`
@@ -16,7 +16,7 @@ somewhere else. This tool finds those pairs:
      that starts inside a leaf of src, a `u8 pad[]` filler or a named field, aliases it), and the same two leaves must
      alias at the same byte on x64. A leaf that does not is reported.
 
-  python port/tools/effect_views.py --build-dir <cmake build dir> [--modules b012 z310 ...] [--jobs 8] [--out report.txt]
+  python tools/effect_views.py --build-dir <cmake build dir> [--modules b012 z310 ...] [--jobs 8] [--out report.txt]
 
 It reads the sources only; nothing is written next to them.
 """
@@ -33,7 +33,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from vcenv import msvc_env  # noqa: E402
 
-ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+from port_paths import DECOMP_ROOT, PORT_ROOT  # noqa: E402
+ROOT = DECOMP_ROOT
 CLANG = r"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin\clang.exe"
 
 
@@ -41,9 +43,9 @@ def clang_cmd(arch, wrapper, aurora, extra):
     target = "x86_64-pc-windows-msvc" if arch == "x64" else "i686-pc-windows-msvc"
     return [CLANG, f"--target={target}", "-x", "c", "-std=gnu11", "-fms-extensions", "-fms-compatibility", "-Wno-everything",
             "-ferror-limit=0", "-DTARGET_PC=1", "-DVERSION_GYFEA4", "-DBUILD_VERSION=0", "-DNDEBUG=1", "-D_CRT_SECURE_NO_WARNINGS",
-            "-DAURORA=1", "-DPORT_GX3D_TRACE=1", "-include", str(ROOT / "port/include/port_prelude.h"),
-            "-include", str(ROOT / "port/include/port_effect_prelude.h"), "-Wno-int-conversion",
-            "-I", str(ROOT / "port/include"), "-I", str(Path(aurora) / "include"), "-I", str(ROOT / "src"),
+            "-DAURORA=1", "-DPORT_GX3D_TRACE=1", "-include", str(PORT_ROOT / "include/port_prelude.h"),
+            "-include", str(PORT_ROOT / "include/port_effect_prelude.h"), "-Wno-int-conversion",
+            "-I", str(PORT_ROOT / "include"), "-I", str(Path(aurora) / "include"), "-I", str(ROOT / "src"),
             "-I", str(ROOT / "include"), "-I", str(ROOT / "src/sysdolphin/baselib"),
             "-fsyntax-only"] + extra + [str(wrapper)]
 
@@ -320,7 +322,7 @@ def run_module(mod, gen_dir, aurora, env, outdir):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--build-dir", required=True)
-    ap.add_argument("--aurora", default=os.environ.get("PORT_AURORA_DIR") or str(ROOT / "build/port-eval/aurora"))
+    ap.add_argument("--aurora", default=os.environ.get("PORT_AURORA_DIR") or str(PORT_ROOT / "build/port-eval/aurora"))
     ap.add_argument("--modules", nargs="*")
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--out")

@@ -1,5 +1,5 @@
 /*
- * Frame generation: presents each game tick more than once, with interpolated matrices (port_framegen.h, port/docs/frame-rate.md).
+ * Frame generation: presents each game tick more than once, with interpolated matrices (port_framegen.h, docs/frame-rate.md).
  *
  * How it works, in the order things happen:
  *
@@ -47,7 +47,7 @@
 #include "port_settings.h"
 #include "port_time.h"
 
-/* The shims in port/include/dolphin/gx.h redirect these; this file wants Aurora's own. */
+/* The shims in include/dolphin/gx.h redirect these; this file wants Aurora's own. */
 #undef GXCallDisplayList
 #undef GXDrawDone
 
@@ -65,7 +65,7 @@ static const int k_fps_hz[] = { 30, 60, 90, 120, 144, 165, 240, 0, 0 };
 
 static const PortSettingDef k_framegen_settings[] = {
     { "graphics.fps", PORT_SETTING_ENUM, "Enhancements", "Frame rate", 0, 0, NULL, 0, 0, 0, 0, k_fps_names,
-      "EXPERIMENTAL (port/docs/frame-rate.md). How many frames per second are shown. The game's logic always runs at its original 30 ticks per second; the frames in "
+      "EXPERIMENTAL (docs/frame-rate.md). How many frames per second are shown. The game's logic always runs at its original 30 ticks per second; the frames in "
       "between are the last tick drawn again with its motion interpolated. 30 is the original. A rate above the refresh of the monitor "
       "the window is on is capped to it. display is that refresh (turns VSync on), unlimited draws as fast as it can (VSync in fullscreen)." },
     { "graphics.interpolation", PORT_SETTING_BOOL, "Enhancements", "Interpolate frames", 1, 0, NULL, 0, 0, 0, 0, NULL,
@@ -142,7 +142,7 @@ typedef struct CamDelta {
  * Why it is interpolated: the shadow map is rendered by a pass of the stream that is itself interpolated (the casters' model-view matrices
  * and the shadow camera's projection are matrix writes), so an in-between frame draws the map as it looked between the two ticks, while
  * the receivers looked it up with the matrix of the tick's end: the shadows slid and changed size against their monsters at every tick
- * (port/docs/frame-rate.md, "Shadows"). The matrix is paired with the previous tick's like the others (kind, slot, draw that follows,
+ * (docs/frame-rate.md, "Shadows"). The matrix is paired with the previous tick's like the others (kind, slot, draw that follows,
  * occurrence) and interpolated linearly: it is the product of an orthographic or perspective projection, a view with a fixed rotation
  * (the light's direction) and the inverse of the camera's view, each of which is linear in time over one tick up to second order terms
  * (a fraction of a texel for what moves in a battle), and both end points are exact.
@@ -1154,7 +1154,7 @@ static int make_interp(Interp* it, int kind, const float* a, const float* b, int
             /* The 2D HUD's camera is not interpolated (the HUD steps at 30 Hz by design). In widescreen the HUD layer sends one
              * projection per anchor change (left, centre and right differ in the x translation) and their number changes whenever
              * a HUD item appears, goes or crosses a third, so pairing by occurrence joined one anchor's projection to another's and
-             * the in-between presents slid whole panels sideways (port/docs/display.md, "Anchor changes"). */
+             * the in-between presents slid whole panels sideways (docs/display.md, "Anchor changes"). */
             return 0;
         }
 

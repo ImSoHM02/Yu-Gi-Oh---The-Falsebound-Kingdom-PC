@@ -8,7 +8,7 @@
  * lines of the log. Then it exits with status 3. Nothing is installed: DbgHelp ships with Windows, the PDB sits next to
  * the executable.
  *
- * Where the report goes (port/docs/crash-reports.md): to stderr, and to a file `crash/crash-<date>-<time>.txt` next to the
+ * Where the report goes (docs/crash-reports.md): to stderr, and to a file `crash/crash-<date>-<time>.txt` next to the
  * executable (the executable is a GUI-subsystem program: started from Explorer, stderr goes nowhere). When the executable's folder
  * cannot be written, the file goes to crash\ in the per-user folder instead (port_paths.h). PORT_CRASH_DIR=<folder> overrides both
  * (developer and test use).

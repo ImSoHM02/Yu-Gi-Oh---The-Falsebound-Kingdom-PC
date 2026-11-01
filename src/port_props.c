@@ -1,5 +1,5 @@
 /*
- * Props: a mod's hand-placed assets on arenas and map stages, built into combined models (port_props.h, port/docs/props.md).
+ * Props: a mod's hand-placed assets on arenas and map stages, built into combined models (port_props.h, docs/props.md).
  *
  * Nothing here changes how the game reads a place: battle_build_arena and map_stage_setup still read the 20 placements, model_load_scene
  * still reads Model/BATTLEnn.MRG / LOCALnn.MRG whole and cuts it with the place's offset table. A prop group becomes one placement
@@ -1394,7 +1394,7 @@ static void trace_slots(void)
 }
 
 /* PORT_SCENE_ANIM_TRACE=1: once a second on the map, the animation frame of every scenery slot that plays one (a development aid: the
- * water's texture scrolls of port/docs/vanilla-ground.md, a prop group's animations). */
+ * water's texture scrolls of docs/vanilla-ground.md, a prop group's animations). */
 static void trace_scene_anims(void)
 {
     static int on = -1;
@@ -1463,7 +1463,7 @@ void port_props_dump(FILE* f)
     if (g_live == NULL || g_live->n_places == 0) {
         return;
     }
-    fprintf(f, "\n# Props (port/docs/props.md): every group the installed mods place, as installed. Group numbers are the mods' own; several mods'\n"
+    fprintf(f, "\n# Props (docs/props.md): every group the installed mods place, as installed. Group numbers are the mods' own; several mods'\n"
                "# groups on one place are listed one after the other (a mod's file holds only its own).\n");
     for (i = 0; i < g_live->n_places; i++) {
         const Place* pl = &g_live->places[i];

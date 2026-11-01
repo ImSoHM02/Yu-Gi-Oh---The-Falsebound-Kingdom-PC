@@ -1,5 +1,5 @@
 /*
- * The flight recorder's section of the Developer tab (port_flight.h, port/docs/flight-recorder.md), and the two C entry points the
+ * The flight recorder's section of the Developer tab (port_flight.h, docs/flight-recorder.md), and the two C entry points the
  * recorder uses to talk to the menu (a toast; whether a rebind is waiting for the next key).
  */
 #include <cstdarg>
@@ -104,7 +104,7 @@ void draw_flight_section()
     dim_wrapped("The save key (or Save now) writes the frames, with how frame generation paired the matrices, to a new folder under flight/ next to the "
                 "executable (or below the screenshot folder). The game keeps running while the files are written; no new frames are recorded until they are. "
                 "Off by default: it needs memory (about 215 MB per second of half-size frames at 144 fps; the ring stops at 2 GB). "
-                "Look at a folder with: python port/tools/flight_view.py <folder>");
+                "Look at a folder with: python tools/flight_view.py <folder>");
     if (st.message[0] != '\0') {
         ImGui::TextColored(accent(), "%s", st.message);
     }

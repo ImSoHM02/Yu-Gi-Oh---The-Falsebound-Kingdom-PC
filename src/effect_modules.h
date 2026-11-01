@@ -1,7 +1,7 @@
 /*
- * The decompiled effect modules as the PC build links them (port/docs/effects.md).
+ * The decompiled effect modules as the PC build links them (docs/effects.md).
  *
- * port/tools/gen_effect_modules.py finds the modules whose src/effect/<m>.c is completely in C and writes the table
+ * tools/gen_effect_modules.py finds the modules whose src/effect/<m>.c is completely in C and writes the table
  * below (build dir, effect_modules_gen.c) plus one wrapper translation unit per module that renames the module's
  * `_prolog`, `_epilog` and `_unresolved` (every module uses these retail names) to fxmod_<m>_prolog and so on.
  * effect_module_host.c looks (kind, id) up in this table; a module that is not in it keeps the "finished at once" stub.
@@ -28,7 +28,7 @@ extern const int port_effect_module_count;
 /* Registers effects.mode (the loader's c / stub choice, --effects, PORT_EFFECTS). Call with the other settings. */
 void port_effects_define_settings(void);
 
-/* The work areas of the effect slots, in the low 4 GB (effect_host.c, port/docs/effects.md "Layout"): NULL when the
+/* The work areas of the effect slots, in the low 4 GB (effect_host.c, docs/effects.md "Layout"): NULL when the
  * process got no low memory, in which case no C module is used. */
 int port_effect_low_memory_ok(void);
 void* port_effect_work_area(int slot);

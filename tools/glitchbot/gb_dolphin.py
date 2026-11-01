@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A glitch bot replay on the console, in Dolphin (port/docs/glitchbot.md, "PC and console"): the same pad per frame and the HSD_Rand state
+"""A glitch bot replay on the console, in Dolphin (docs/glitchbot.md, "PC and console"): the same pad per frame and the HSD_Rand state
 logged every frame, to compare with the PC's trace.
 
     gb_dolphin.py run.fkr --name N [--seconds S] [--frames F] [--speed 0] [--dump K [--dump-range A-B]]

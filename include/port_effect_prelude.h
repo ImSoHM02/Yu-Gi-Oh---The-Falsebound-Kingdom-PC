@@ -1,6 +1,6 @@
 /*
  * Force-included before every effect module translation unit in the PC build (after port_prelude.h; decomp_effects in
- * port/CMakeLists.txt, tools/effect_views.py, the layout self test). port/docs/effects.md, "Layout".
+ * CMakeLists.txt, tools/effect_views.py, the layout self test). docs/effects.md, "Layout".
  *
  * The effect sources were written for the console: the work area of a module is seen through several struct types at
  * once (the top-level work struct, "host" and "scratch" views made of a few fields and `u8 padN[]` fillers whose sizes
@@ -88,7 +88,7 @@ static __inline void* port_fx_model_tex(s32 slot, s32 flag)
 }
 
 /*
- * What a module asks of the models (port/docs/effects.md, "What a module asks of the models"): the joint it gives an attachment point
+ * What a module asks of the models (docs/effects.md, "What a module asks of the models"): the joint it gives an attachment point
  * (battle_model_set_attach_joint through a battle handle, model_set_attach_joint on a model slot) and the points it reads back (battle_model_attach_pos). The game's own
  * functions already refuse a joint the model does not have (model_get_joint checks the joint count; the point then reads as missing), so
  * nothing here changes the result: the wrappers only note it, so that a module run on another model (a mod's basic_effect, a new

@@ -110,7 +110,7 @@ int port_selftest_arena(void);
 int port_selftest_newarena(void);
 /* Props: [props.*] entries, the combined models (shared assets, single meshes, model sets per prop), free placements, the budget (port_selftest_props.c). */
 int port_selftest_props(void);
-/* Texture references and stages started from a retail stage (port_selftest_vground.c, port/docs/vanilla-ground.md). */
+/* Texture references and stages started from a retail stage (port_selftest_vground.c, docs/vanilla-ground.md). */
 int port_selftest_vground(void);
 /* The arena of a battle point on a cell that has none (a wall) and battle_enter's guard (port_selftest_engage.c). */
 int port_selftest_engage(void);
@@ -125,7 +125,7 @@ size_t port_selftest_synth_hsd(uint8_t* out, size_t cap);
 /* Reads bytes of a file of the real disc through the game's loader (port_selftest_mods.c); 1 on success. */
 int port_selftest_disc_read(const char* path, uint32_t offset, void* dest, uint32_t size);
 
-/* Loader step for queued DVD requests (port/src/dvd_host.c); the original resumed the loader thread here. It also runs the
+/* Loader step for queued DVD requests (src/dvd_host.c); the original resumed the loader thread here. It also runs the
  * movie player's thread when a callback resumed it (sdk_os.c). */
 int port_dvd_pump(void);
 
@@ -137,10 +137,10 @@ int port_thp_set_opening_movie(const char* path);
 /* The THP part of the self test (port_selftest_thp.c); returns the failure count. */
 int port_selftest_thp(void);
 
-/* Model archives converted to host layout (port/src/model_host.c): how many were converted, how many sets are alive,
+/* Model archives converted to host layout (src/model_host.c): how many were converted, how many sets are alive,
  * how many of those the game released but that are not freed yet, and the host bytes the sets hold. */
 void port_model_archive_stats(int* converted, int* alive, int* dead, uint64_t* host_bytes);
-/* GXSetArray calls so far and how many of them had no recorded extent (port/src/compat.c). */
+/* GXSetArray calls so far and how many of them had no recorded extent (src/compat.c). */
 void port_gx_array_stats(unsigned* calls, unsigned* unknown);
 /* GXCallDisplayList calls so far and how many handed over a list outside the data of a loaded archive (compat.c). */
 void port_gx_dl_stats(unsigned* calls, unsigned* stale);

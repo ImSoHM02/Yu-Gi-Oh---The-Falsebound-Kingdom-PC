@@ -1,5 +1,5 @@
 /*
- * The Cheats tab (port/docs/cheats.md): gold, monster and marshal levels, and the two battle switches. The logic is port_cheats.c
+ * The Cheats tab (docs/cheats.md): gold, monster and marshal levels, and the two battle switches. The logic is port_cheats.c
  * (it works on the game's own data through the game's own functions); this file is the page and the --menu-script ops that drive
  * it for tests. Nothing here is a setting: the switches are for this run only and are off at every start.
  */

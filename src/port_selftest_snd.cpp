@@ -394,7 +394,7 @@ void test_driver()
 /* The battle banks: groups 1 to 6 hold the banks of the six monsters of a battle (bank = monster id + 1, the ones the
  * battle demo with PORT_SEED=5 loads). Load them through the game's interface, play sound 0 of each and check that a voice
  * runs for each. With --audio-wav and PORT_TRACE_SND=1 the voices' start frames and parameters can be checked against an
- * independent decode of the bank (port/docs/audio.md, "Verification"). */
+ * independent decode of the bank (docs/audio.md, "Verification"). */
 void test_battle_banks()
 {
     static const int banks[6] = { 0x37, 0x52, 0x55, 0x5, 0x68, 0x3E };

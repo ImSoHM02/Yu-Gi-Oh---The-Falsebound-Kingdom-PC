@@ -2,7 +2,7 @@
  * Self test of the frame generation layer (--selftest, called from port_selftest.c): the interpolation math, the walk over a GX
  * command stream, and the pairing of matrix writes between two ticks. The pieces are pure (bytes in, numbers out), so no frame
  * is drawn. The end-to-end checks (a replayed frame against the live one, the pacing) are runs of the game; see
- * port/docs/frame-rate.md.
+ * docs/frame-rate.md.
  */
 #include "port_loop.h"
 

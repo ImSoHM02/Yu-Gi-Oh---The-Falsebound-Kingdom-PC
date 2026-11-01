@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A controller for `yugioh_fk.exe --autoplay` (port/docs/playability.md, "Autoplay"): plays the game from its state, one pad status per frame.
+"""A controller for `yugioh_fk.exe --autoplay` (docs/playability.md, "Autoplay"): plays the game from its state, one pad status per frame.
 
 The game prints one state line per game frame ("@S f=123 scene=6 ..."), waits for the answer ("PAD A START LX=100"), and runs the frame.
 This module starts the game, reads the lines, and gives scripts a synchronous API: `ctl.step(pad)` sends the pad for the current frame
@@ -160,7 +160,7 @@ class Game:
         self.frames += 1
         return self.next_state()
 
-    # ---- the mouse (port/docs/mouse.md): injected through Aurora's input router, taken with the next frame's PAD line -----------
+    # ---- the mouse (docs/mouse.md): injected through Aurora's input router, taken with the next frame's PAD line -----------
     def mouse(self, x, y):
         """The mouse goes to a point of the game's view space: x -320..320 across the 4:3 picture (wider on a widescreen display), y 240
         at the top and -240 at the bottom."""

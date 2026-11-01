@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The game's stat rolls replayed in Python from an HSD_Rand state (port/docs/glitchbot.md, docs/speedrun-notes.md 2.6).
+"""The game's stat rolls replayed in Python from an HSD_Rand state (docs/glitchbot.md, docs/speedrun-notes.md 2.6).
 
 The tables are read at run time from main.dol on the user's disc (USA GYFEA4 addresses from config/GYFEA4/symbols.txt); nothing from the
 disc is written anywhere. The code follows src/game/card_data.c:
@@ -16,7 +16,9 @@ import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'tools'))
+sys.path.insert(0, os.path.join(HERE, '..'))
+from port_paths import DECOMP_ROOT, PORT_ROOT  # noqa: E402
+sys.path.insert(0, str(DECOMP_ROOT / 'tools'))   # rng_predict.py is a decomp tool
 import rng_predict as rp  # noqa: E402
 
 ADDR = {

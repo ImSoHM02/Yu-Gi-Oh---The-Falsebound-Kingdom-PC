@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Real-game checks of cheats v2 (port/docs/cheats.md, "Cheats v2"), on top of the autoplay controller (autoplay.py, story_play.py,
+"""Real-game checks of cheats v2 (docs/cheats.md, "Cheats v2"), on top of the autoplay controller (autoplay.py, story_play.py,
 story_run.py). The unit level is `--selftest` (port_selftest_cheats2.c); these flows play the game.
 
-    python port/tools/cheat_flows2.py battle --mode off|energy|dmg|exp   # mission 1's first battle with the v2 battle switches
-    python port/tools/cheat_flows2.py collection                         # give a monster, unlock marshals, add cards; save; load; win mission 1 at once
-    python port/tools/cheat_flows2.py clock                              # mission 1's map clock held, released, and on a condition's minute
-    python port/tools/cheat_flows2.py speed                              # a team's speed on mission 1's map at x1 and x4, never on blocked ground
-    python port/tools/cheat_flows2.py y15 --save <story run>/saves/m14   # Yugi's mission 15: the 08:30 march on JAKHUD with the clock frozen
-    python port/tools/cheat_flows2.py menushots                          # screenshots of the Cheats tab's v2 sections over mission 1's map
-    python port/tools/cheat_flows2.py all                                # everything above except y15
+    python tools/cheat_flows2.py battle --mode off|energy|dmg|exp   # mission 1's first battle with the v2 battle switches
+    python tools/cheat_flows2.py collection                         # give a monster, unlock marshals, add cards; save; load; win mission 1 at once
+    python tools/cheat_flows2.py clock                              # mission 1's map clock held, released, and on a condition's minute
+    python tools/cheat_flows2.py speed                              # a team's speed on mission 1's map at x1 and x4, never on blocked ground
+    python tools/cheat_flows2.py y15 --save <story run>/saves/m14   # Yugi's mission 15: the 08:30 march on JAKHUD with the clock frozen
+    python tools/cheat_flows2.py menushots                          # screenshots of the Cheats tab's v2 sections over mission 1's map
+    python tools/cheat_flows2.py all                                # everything above except y15
 
 Environment: YUGIOH_EXE (the build to run), YUGIOH_DISC; --scratch (a folder for cards, settings and logs, emptied per flow). Every run is
 unpaced (PORT_TURBO=1), muted, windowed on the second monitor (PORT_WINDOW_POS=2080,100), with its own card folder and settings file.

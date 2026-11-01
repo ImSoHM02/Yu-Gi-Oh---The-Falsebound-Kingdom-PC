@@ -1,5 +1,5 @@
 /*
- * Cheats v2, the world side (port/docs/cheats.md, "Cheats v2"): monsters given, marshals unlocked, skill cards added, the map clock held,
+ * Cheats v2, the world side (docs/cheats.md, "Cheats v2"): monsters given, marshals unlocked, skill cards added, the map clock held,
  * the player's teams faster on the map, and the mission won through its own script. The battle side (damage multipliers, infinite energy,
  * experience multiplier) is in port_cheats.c next to the v1 battle hook.
  *
@@ -7,7 +7,7 @@
  * roster_init_from_def then monster_set_owned), the unlock of a marshal the game's only unlock (start_unit_give), a skill card the reward's and the trader's
  * skill_card_add, and the win is the script's own block, called the way the script's condition calls it (map_script_call). The two map
  * switches are read by the clock tick and the movement step of map.c, which the PC build compiles from a generated copy
- * (port/tools/gen_pc_sources.py) that asks port_map_clock_frozen() and port_map_move_scale().
+ * (tools/gen_pc_sources.py) that asks port_map_clock_frozen() and port_map_move_scale().
  */
 #include "port_cheats.h"
 

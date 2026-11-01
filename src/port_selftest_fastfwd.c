@@ -2,7 +2,7 @@
  * Self test of hold-to-fast-forward (--selftest, called from port_selftest.c): the settings, the key and gamepad state, the
  * group logic (which ticks are silent, which one is shown, what ends a group), the retrace period, the audio switch and the
  * frame generation layer's part (a silent tick is held and thrown away, the shown tick is live whatever the frame rate is).
- * The loop's own behaviour (ticks per presented frame, normal speed after release) is measured on a real run: port/docs/fast-forward.md.
+ * The loop's own behaviour (ticks per presented frame, normal speed after release) is measured on a real run: docs/fast-forward.md.
  */
 #include "port_fastfwd.h"
 

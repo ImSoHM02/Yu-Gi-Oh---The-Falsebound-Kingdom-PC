@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks of the settings menu that need a running game (docs: port/docs/settings-menu.md, "Verification").
+"""Checks of the settings menu that need a running game (docs: docs/settings-menu.md, "Verification").
 
   menu_checks.py shots  --exe E --disc D --card-dir C --out DIR [--contexts title,map,battle] [--aspects 43,169]
         screenshots of every menu tab over the title, the first map's HUD and a battle demo at 4:3 and 16:9, and one contact sheet per tab

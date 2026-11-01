@@ -1,5 +1,5 @@
 /*
- * Self test of effect skins and the basic-attack module choice (mods stage 3b; port_fx_skin.c, port/docs/mods.md "Mods, stage 3b"):
+ * Self test of effect skins and the basic-attack module choice (mods stage 3b; port_fx_skin.c, docs/mods.md "Mods, stage 3b"):
  * the GX RGBA8 encoding and the PNG reader, the format (`[effect_skin.<name>]`, `effect_skin = ...`, `basic_effect`, the check of
  * `fx_module`) with its refusals, installing a set, which monster an effect is for, the texture remap, and the tint of prims (the copy in
  * the prim buffer, never the caller's prim; screen copies; prims without colour). Synthetic mods in a scratch folder only; everything is

@@ -1,6 +1,6 @@
 /*
  * Menus that follow the mouse: the item layouts of the game's screens, the button prompts, and what a click on each of them means.
- * See port/docs/mouse.md ("Stage 2").
+ * See docs/mouse.md ("Stage 2").
  *
  * The game moves a menu's cursor with the D-pad and confirms with a button. The mouse does the same through the game's own state:
  *   - the item under the pointer is selected by writing the selection index the D-pad changes (checked, per screen, to be all a D-pad

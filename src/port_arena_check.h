@@ -1,5 +1,5 @@
 /*
- * Arena values that hang or crash a battle, and the mod loader's refusal of them (port/docs/mods.md, "Arena values the mod loader
+ * Arena values that hang or crash a battle, and the mod loader's refusal of them (docs/mods.md, "Arena values the mod loader
  * refuses").
  *
  * A battle's arena is an index into the arena table (ArenaDef[20]; arena_def_get in card_data.c returns NULL for 20 and more, and
@@ -47,7 +47,7 @@ int port_arena_masks_ok(int arena, const uint16_t masks[PORT_ARENA_MASKS], char*
 int port_arena_disc_masks(int arena, uint16_t masks[PORT_ARENA_MASKS]);
 
 /*
- * The arena table a check judges by (port/docs/new-arenas.md, "The effective table"): per arena id whether it exists and its masks.
+ * The arena table a check judges by (docs/new-arenas.md, "The effective table"): per arena id whether it exists and its masks.
  * While a mod is scanned it is that mod's own view (the disc's table with the mod's own arena edits: the masks it gives an arena, arena
  * 19 or a new arena it defines), so a mod that repairs arena 19 or adds an arena may name it in its own terrain, scripts and duels.
  * Otherwise it is the live table (the disc's with the installed mods' arenas).
@@ -56,7 +56,7 @@ typedef struct PortArenaView {
     uint8_t exists[PORT_ARENA_IDS];
     uint8_t like[PORT_ARENA_IDS]; /* the retail arena whose camera start column applies (port_arena_like) */
     uint16_t masks[PORT_ARENA_IDS][PORT_ARENA_MASKS];
-    /* 0, or k: the arena's entry comes from the k-th mod of the scanned mod's `requires` line (port/docs/new-arenas.md, "Arenas of
+    /* 0, or k: the arena's entry comes from the k-th mod of the scanned mod's `requires` line (docs/new-arenas.md, "Arenas of
      * required mods"); a check that passes such an arena is recorded (port_arena_borrow_take) */
     uint8_t borrowed[PORT_ARENA_IDS];
 } PortArenaView;

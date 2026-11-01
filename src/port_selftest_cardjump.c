@@ -1,5 +1,5 @@
 /*
- * Self test of the card menu jumps (port_cardjump.c; port/docs/input.md, "Card menu jumps"): the bounds of every jump on the retail
+ * Self test of the card menu jumps (port_cardjump.c; docs/input.md, "Card menu jumps"): the bounds of every jump on the retail
  * grid (177 entries, last first row 0x37) and on one of 9,986, the number prompt through real key events (typing, Backspace, Esc,
  * Enter, the pause, a key bound to a game input, another screen, the setting off, a page still sliding in), the search in each kind
  * of sort key (ascending, descending, the list place of the icon keys, the game's own book-order sort), and the gamepad combinations.

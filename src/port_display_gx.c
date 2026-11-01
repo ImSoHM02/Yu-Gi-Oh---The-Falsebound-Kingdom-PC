@@ -1,5 +1,5 @@
 /*
- * Widescreen projections and HUD anchoring. See port_display_gx.h and port/docs/display.md.
+ * Widescreen projections and HUD anchoring. See port_display_gx.h and docs/display.md.
  *
  * Geometry. With Aurora's STRETCH policy the game's 640x480 space is stretched over the window: one HUD unit is W/640 pixels
  * wide and H/480 pixels high. The 4:3 picture occupies a fraction a = (4/3) / (W/H) of the width (a = 0.75 at 16:9). A
@@ -26,7 +26,7 @@ extern int port_gx3d_active; /* gx3d_trace.c */
 static int g_viewport_snap = 1; /* set from PORT_VIEWPORT_SNAP at the first frame: 0 turns the snapping of sub-viewports off (comparison) */
 void port_gx3d_log(const char* fmt, ...);
 
-/* port/include/dolphin/gx.h redirects these to the port_GX* functions below; here the real ones are needed. */
+/* include/dolphin/gx.h redirects these to the port_GX* functions below; here the real ones are needed. */
 #undef GXSetProjection
 #undef GXSetViewport
 #undef GXSetScissor
@@ -260,7 +260,7 @@ void port_GXSetProjection(f32 mtx[4][4], GXProjectionType type)
  * row of what the pass draws is never covered. For the shadow map that strip is the edge of the texture, which every receiver
  * outside the map's frustum samples (clamp to edge): it stayed black (in shadow), and the scenery of the battle arenas beyond the
  * map came out solid black at 1366x768, 853x480, 1706x960, 3413x1920 (4x internal resolution at 16:9) and so on
- * (port/docs/lighting.md, "Shadow map edge"). The viewport is therefore widened to whole physical pixels before it goes to Aurora:
+ * (docs/lighting.md, "Shadow map edge"). The viewport is therefore widened to whole physical pixels before it goes to Aurora:
  * the left and top edges down, the right and bottom edges up. A viewport that already lies on pixel borders (every size whose
  * scale is exact: 1280x720, 1920x1080, a 4:3 window of 1280x960, ...) is passed on unchanged.
  */
@@ -338,7 +338,7 @@ void port_GXSetScissor(u32 left, u32 top, u32 width, u32 height)
 }
 
 /*
- * The offscreen pass (port/docs/lighting.md cause 6). The console's EFB has 528 rows; the PC's is the window's 640x480 frame, so a
+ * The offscreen pass (docs/lighting.md cause 6). The console's EFB has 528 rows; the PC's is the window's 640x480 frame, so a
  * pass that draws below row 480 (the shadow map: viewport, scissor and copy 0 0 512 512) lost its bottom 32 rows, and Aurora,
  * which clamps the copy rectangle to the frame, stretched the 480 rows it had over the 512 of the texture: the shadows were
  * displaced by up to 6 % of the map, and the map's bottom edge held caster pixels, which every receiver beyond it samples (clamp to
@@ -706,7 +706,7 @@ static const PrimMemo* memo_match(const Box* box)
  * Anchor changes: groups of which some prims are drawn at another anchor (left, centre or right) than in the previous frame: they moved
  * sideways on the screen by 320 / a - 320 units at once. Counted always (port_display_hud_stats), printed with PORT_TRACE_HUD_ANCHOR. A
  * window that slides across a third changes once, legitimately; an item that changes back and forth is the jitter of
- * port/docs/known-issues.md. Holds are the prims kept at their previous anchor for a frame.
+ * docs/known-issues.md. Holds are the prims kept at their previous anchor for a frame.
  */
 static unsigned g_stat_passes, g_stat_clusters, g_stat_changes, g_stat_holds;
 

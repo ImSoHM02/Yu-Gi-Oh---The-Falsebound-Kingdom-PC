@@ -1,10 +1,10 @@
 /*
- * New monsters (mods, stage 3; port/docs/mods.md "Mods, stage 3", docs/new-monsters.md).
+ * New monsters (mods, stage 3; docs/mods.md "Mods, stage 3", docs/new-monsters.md).
  *
  * The console keys every monster by an 8-bit id. Retail ids are 0..0xBA (0..0xB0 roster monsters, 0xB1..0xBA model-only entries).
  * On the PC build ids are 16-bit and MONSTER_NONE is 0xFFFF (include/game/card.h), so ids 0xBB..9999 (MONSTER_CAP - 1) are free for
  * monsters that data mods define (`[new_monster.<key>]` in a mod's data/*.toml), except four reserved ids (0xFF, 0x1B7, 0x212, 0x213:
- * port/docs/monster-limit.md 3.2): 9,809 new monsters. This unit owns them:
+ * docs/monster-limit.md 3.2): 9,809 new monsters. This unit owns them:
  *
  *   - the table of defined ids (`port_mon_flags`, read by the game's MON_* tests in card.h);
  *   - a new monster's entries in the game's tables: its MonsterDef and card number (copied from a donor, then changed by the
@@ -66,7 +66,7 @@ int port_monsters_define(const char* key, int donor, int want_id, const char* mo
 
 /* The id of `key`, or -1. */
 int port_monsters_find(const char* key);
-/* Can a new monster have id `id` (a new id that is not reserved: port/docs/monster-limit.md 3.2)? How many such ids there are. */
+/* Can a new monster have id `id` (a new id that is not reserved: docs/monster-limit.md 3.2)? How many such ids there are. */
 int port_monsters_id_usable(int id);
 int port_monsters_id_count(void);
 /* The key and the donor of new monster `id`, NULL / -1 when `id` is not a defined new monster. */
@@ -95,7 +95,7 @@ void port_monsters_set_model_own(int id, int own);
 /* 64-bit FNV-1a of a key (never 0), what a save stores. */
 uint64_t port_monsters_key_hash(const char* key);
 
-/* Save files (port/docs/monster-limit.md 6.4): `img` is a save file's image (after the 0x40-byte GCI header). Returns 0 when it already
+/* Save files (docs/monster-limit.md 6.4): `img` is a save file's image (after the 0x40-byte GCI header). Returns 0 when it already
  * has this build's layout, 1 with a version 3 image of this build's size in *out (malloc'd, *out_size bytes, a multiple of 0x2000) for a
  * version 1, 2 or other-cap version 3 file whose checksum is right, -1 and a reason when it cannot be converted (left as it is). */
 int port_save_file_convert(const uint8_t* img, size_t size, uint8_t** out, size_t* out_size, int* old_version, char* why, size_t why_size);

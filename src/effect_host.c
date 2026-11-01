@@ -1,8 +1,8 @@
 /*
- * What the decompiled effect modules need from the host (port/docs/effects.md, "Layout").
+ * What the decompiled effect modules need from the host (docs/effects.md, "Layout").
  *
  * The effect structs keep the console layout on the host: every pointer member is 32 bits wide
- * (port/include/port_effect_prelude.h for textures, FX_P32 in include/effect/lib/fxlib.h for the rest). Two things
+ * (include/port_effect_prelude.h for textures, FX_P32 in include/effect/lib/fxlib.h for the rest). Two things
  * follow.
  *
  *   - Textures are handles. A module keeps `GameTexBuf*` values it got from asset_get_image / fx_tex_slot_get and gives them

@@ -1,5 +1,5 @@
 /*
- * Texture references: a mod's scene archive takes a texture slot's pixels from a disc image (port_texref.h, port/docs/vanilla-ground.md).
+ * Texture references: a mod's scene archive takes a texture slot's pixels from a disc image (port_texref.h, docs/vanilla-ground.md).
  * Byte work on the big-endian archive before the converter sees it, plus the disc reads of the source pieces (main thread, like the
  * props' and the stages' references).
  */

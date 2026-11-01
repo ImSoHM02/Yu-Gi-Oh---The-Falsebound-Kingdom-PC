@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Flows for the mission select and the story unlocks (port/docs/mission-select.md), played with --autoplay.
+"""Flows for the mission select and the story unlocks (docs/mission-select.md), played with --autoplay.
 
-    python port/tools/missionsel_flows.py heroes  --out <dir>   NEW GAME with "offer all three heroes": Joey is listed and starts story 2
-    python port/tools/missionsel_flows.py nooffer --out <dir>   the same without the switch: two heroes, RIGHT twice wraps back to Yugi
-    python port/tools/missionsel_flows.py menu    --out <dir>   the Cheats tab's Story section: start s05 from the title with the menu's op
-    python port/tools/missionsel_flows.py hub     --out <dir>   a jump from the world map menu of a running game (y01 -> j03)
+    python tools/missionsel_flows.py heroes  --out <dir>   NEW GAME with "offer all three heroes": Joey is listed and starts story 2
+    python tools/missionsel_flows.py nooffer --out <dir>   the same without the switch: two heroes, RIGHT twice wraps back to Yugi
+    python tools/missionsel_flows.py menu    --out <dir>   the Cheats tab's Story section: start s05 from the title with the menu's op
+    python tools/missionsel_flows.py hub     --out <dir>   a jump from the world map menu of a running game (y01 -> j03)
 
 Each flow is one process, unpaced and muted, windowed at PORT_WINDOW_POS (2900,500 by default here), with its own card and settings
 under --out. Paths: YUGIOH_EXE, YUGIOH_DISC (autoplay.py). Exit code 0 when every check passed.

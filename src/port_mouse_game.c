@@ -1,5 +1,5 @@
 /*
- * The game side of the mouse (port/docs/mouse.md): the map scene's pointer, the tick context, and the box the pointer lives in.
+ * The game side of the mouse (docs/mouse.md): the map scene's pointer, the tick context, and the box the pointer lives in.
  *
  * The map scene has a pointer on the ground that the main stick moves (map_pointer_update): its screen position is kept in view-space units
  * (MapCursor.screen_x/y: x right, y up, 640x480 at focal length 633), a ray through that point finds the ground under it, and the

@@ -1,6 +1,6 @@
 /*
  * The mod loader of the PC port, stage 1: loose files that replace the disc's files, and loose files that replace single
- * records inside the big .MRG archives. See port/docs/mods.md for the folder layout, the record numbering and the limits.
+ * records inside the big .MRG archives. See docs/mods.md for the folder layout, the record numbering and the limits.
  *
  *   mods/<ModName>/mod.ini            optional: name, author, version, description
  *   mods/<ModName>/files/<disc path>  replaces that file of the disc (any size the game's buffer allows)
@@ -120,7 +120,7 @@ void port_mods_index_info(const PortModIndex* index, PortModIndexInfo* out);
 int port_mods_index_conflict(const PortModIndex* index, int i, char* out, size_t size);
 
 /* The load-order position of the mod with this folder name, or -1. The resolve's own lines on a mod (a required mod that is disabled:
- * port/docs/mods.md, "Requires"), level as port_mods_scan_message; the menu shows them after the mod's scan messages. */
+ * docs/mods.md, "Requires"), level as port_mods_scan_message; the menu shows them after the mod's scan messages. */
 int port_mods_index_position(const PortModIndex* index, const char* name);
 int port_mods_index_note_count(const PortModIndex* index, int position);
 int port_mods_index_note(const PortModIndex* index, int position, int note, int* level, char* out, size_t size);
@@ -162,7 +162,7 @@ int port_mods_ui_conflict(int i, char* out, size_t size);
 int port_mods_ui_pending(void);
 int port_mods_ui_installed(PortModIndexInfo* out); /* 0 when nothing was ever installed */
 /* Apply now: installs the listed mods. Refused (0, and the reason in `why`) while a game is in a mission index of its story that the
- * change would give another mission (port_missions_apply_ok, port/docs/new-missions.md); `why` may be NULL. */
+ * change would give another mission (port_missions_apply_ok, docs/new-missions.md); `why` may be NULL. */
 int port_mods_ui_apply(char* why, size_t why_size);
 void port_mods_ui_rescan(void);
 

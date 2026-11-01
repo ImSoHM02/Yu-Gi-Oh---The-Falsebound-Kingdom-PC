@@ -1,6 +1,6 @@
 /*
  * --autoplay: a developer tool; a controller process on stdin and stdout plays the game from its state (port_autoplay.c,
- * port/docs/playability.md). Off unless asked for.
+ * docs/playability.md). Off unless asked for.
  */
 #ifndef PORT_AUTOPLAY_H
 #define PORT_AUTOPLAY_H

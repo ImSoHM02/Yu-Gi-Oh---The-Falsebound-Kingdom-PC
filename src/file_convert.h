@@ -8,7 +8,7 @@
  * (user decisions 2026-10-07 and 2026-10-08): typed fields are swapped once at load, no accessors in game code, nothing
  * of the decomp is edited. The converted buffer has the same size and layout as the file image, so the game's raw
  * offsets (the arena slots, the 0x130-byte script header, the 91-float row stride) stay valid. The inventory of every
- * file kind is in port/docs/file-conversion.md.
+ * file kind is in docs/file-conversion.md.
  *
  * Fields that are one byte wide, text and data nobody reads are left alone.
  */

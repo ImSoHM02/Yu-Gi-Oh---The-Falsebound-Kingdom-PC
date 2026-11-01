@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Real-game checks of the cheats and of hold-to-fast-forward (port/docs/cheats.md, port/docs/fast-forward.md), on top of the autoplay
-controller (port/tools/autoplay.py, story_play.py). The unit level is `--selftest`; these flows play the game.
+"""Real-game checks of the cheats and of hold-to-fast-forward (docs/cheats.md, docs/fast-forward.md), on top of the autoplay
+controller (tools/autoplay.py, story_play.py). The unit level is `--selftest`; these flows play the game.
 
-    python port/tools/cheat_flows.py battle --mode off|onehit|invincible|both   # mission 1's first battle with the battle switches
-    python port/tools/cheat_flows.py progress                                   # gold and levels set on the map, mission 1 won, they are still there
-    python port/tools/cheat_flows.py ff                                         # fast forward: ticks per shown frame, the game state, speed after release
-    python port/tools/cheat_flows.py ffaudio                                    # fast forward and the sound driver (WAV dumps)
+    python tools/cheat_flows.py battle --mode off|onehit|invincible|both   # mission 1's first battle with the battle switches
+    python tools/cheat_flows.py progress                                   # gold and levels set on the map, mission 1 won, they are still there
+    python tools/cheat_flows.py ff                                         # fast forward: ticks per shown frame, the game state, speed after release
+    python tools/cheat_flows.py ffaudio                                    # fast forward and the sound driver (WAV dumps)
 
 Environment: YUGIOH_EXE (the build to run), YUGIOH_DISC, and --card (a scratch memory card folder, deleted first). Every run is windowed,
 muted and uses --settings with its own file. `battle` and `progress` run unpaced (PORT_TURBO=1); `ff` and `ffaudio` run in real time.

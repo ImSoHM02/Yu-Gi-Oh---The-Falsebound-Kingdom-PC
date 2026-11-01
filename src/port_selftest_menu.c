@@ -3,7 +3,7 @@
  * file, forced values, the bindings (saved and applied to the PAD layer), the rebinding capture, that an open menu or a text
  * field keeps the keyboard from the game, the menu key, the gamepad shortcut's timer, the script parser, the volume gains,
  * the diagnostic switches and the card folder. Runs without a drawn frame; the drawing itself is checked with screenshots
- * (port/docs/settings-menu.md).
+ * (docs/settings-menu.md).
  */
 #include "port_loop.h"
 

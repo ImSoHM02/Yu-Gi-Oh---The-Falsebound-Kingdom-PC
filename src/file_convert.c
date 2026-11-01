@@ -1,6 +1,6 @@
 /*
  * Host-layout conversion of mission scripts, terrain files and world map files. See file_convert.h and
- * port/docs/file-conversion.md.
+ * docs/file-conversion.md.
  */
 #include "file_convert.h"
 

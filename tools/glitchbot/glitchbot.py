@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The glitch bot (port/docs/glitchbot.md): frame-indexed replays of the PC build, the determinism check, and the invariant checker.
+"""The glitch bot (docs/glitchbot.md): frame-indexed replays of the PC build, the determinism check, and the invariant checker.
 
     glitchbot.py record  --driver D --out run.fkr [--name N] [--movie]      plays a built-in driver live and records it (replay + trace)
     glitchbot.py replay  run.fkr [--runs 3] [--paced] [--name N]            replays it in fresh processes and compares every frame

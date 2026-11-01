@@ -1,5 +1,5 @@
 /*
- * Self test of the decompiled effect modules on the host (--selftest, port/docs/effects.md): the module table the
+ * Self test of the decompiled effect modules on the host (--selftest, docs/effects.md): the module table the
  * build generated, the size of every module's work struct against the 0x8000-byte slot, a scripted effect through
  * the loader (z310, the black fade), and a start / tick / stop of every module in a private, canary-filled work area.
  */

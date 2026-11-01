@@ -5,11 +5,11 @@
  *
  *   - It starts file reads with DVDReadAsyncPrio and gets a callback from the DVD interrupt. Aurora's own
  *     DVDReadAsyncPrio completes on Aurora's disc worker thread, where driver code must not run. The decomp
- *     sound units are compiled with DVDReadAsyncPrio renamed to port_snd_DVDReadAsyncPrio (port/CMakeLists.txt):
+ *     sound units are compiled with DVDReadAsyncPrio renamed to port_snd_DVDReadAsyncPrio (CMakeLists.txt):
  *     the read is done at once through DVDReadPrio on the main thread (it waits for the worker, as the game's
  *     own loader does in dvd_host.c), and the callback is queued and delivered by the next AX frame.
  *   - It sends data to ARAM with ARQPostRequest and gets a callback when the DMA is done. Same treatment
- *     (port/include/dolphin/ar.h turns the call into port_ARQPostRequest): the copy happens at once into the
+ *     (include/dolphin/ar.h turns the call into port_ARQPostRequest): the copy happens at once into the
  *     ARAM buffer Aurora owns, the callback is queued.
  *   - Byte order. The pack headers and the bank and stream headers come from the disc big-endian and the driver
  *     reads their fields as host integers. Each one is converted once, in place, right after the read and
@@ -396,7 +396,7 @@ extern "C" void port_snd_on_ax_init(void)
  * until the AX frame callback has freed the voices that are fading out (it frees a voice when its volume has dropped
  * under 0x780, a handful of frames). On the console the AX interrupt fires inside that loop. Here frames run only from
  * VIWaitForRetrace, so the loop would never end. The decomp's definition is compiled under the name
- * port_snd_driver_shutdown (port/CMakeLists.txt) and sd_shutdown is this wrapper; while it runs, enabling interrupts
+ * port_snd_driver_shutdown (CMakeLists.txt) and sd_shutdown is this wrapper; while it runs, enabling interrupts
  * again (the end of each of the three groups, OSRestoreInterrupts in sdk_os.c) delivers AX frames until no voice that
  * the driver has told to stop is left, exactly the frames the interrupt would have run. The loop itself needs no
  * change: by the third group every voice is on its way out.

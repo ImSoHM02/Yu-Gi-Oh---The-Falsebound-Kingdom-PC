@@ -1,5 +1,5 @@
 /*
- * Effect skins (mods, stage 3b). See port_fx_skin.h and port/docs/mods.md "Mods, stage 3b: effect skins".
+ * Effect skins (mods, stage 3b). See port_fx_skin.h and docs/mods.md "Mods, stage 3b: effect skins".
  */
 #include "port_fx_skin.h"
 

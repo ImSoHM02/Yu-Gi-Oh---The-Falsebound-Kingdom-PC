@@ -116,7 +116,7 @@ static void test_effects(void)
 }
 
 /*
- * The prim buffer's 32-bit handles (gxstate.c under TARGET_PC, port/docs/prim-handles.md): the records of the
+ * The prim buffer's 32-bit handles (gxstate.c under TARGET_PC, docs/prim-handles.md): the records of the
  * byte stream keep the console layout, links and texture slots round-trip, and the game's own submit calls
  * build an ordering table that a walk like gfx_replay_ot's visits in the console's order. A private ordering
  * table in the game's arena stands in for g_gfx_ot; the frame loop rebuilds both before the next frame.

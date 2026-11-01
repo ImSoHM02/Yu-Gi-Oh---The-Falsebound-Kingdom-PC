@@ -1,5 +1,5 @@
 /*
- * The arena of a battle on a cell that has none (lane WALLFIGHT, port/docs/new-maps.md "Walls and the battle's arena").
+ * The arena of a battle on a cell that has none (lane WALLFIGHT, docs/new-maps.md "Walls and the battle's arena").
  *
  * When two moving units touch (map_unit_check_contact, map.c), the battle point is the midpoint between them and its cell id is the
  * battle's arena (map_terrain_at). Both units stand on open ground (the movement code keeps every unit's middle off the wall id 0x63),
@@ -12,7 +12,7 @@
  *   - port_battle_arena_guard: battle_enter's last line of defence: an arena with no ArenaDef (arena_def_get NULL) is replaced by
  *     arena 0 (or the first usable one) with a log line. Retail arena 19 has an ArenaDef and keeps hanging the camera search, as on the
  *     console (known-issues.md K5: left as the game's own).
- * Hooks in the generated map.c and battle.c (port/tools/gen_pc_sources.py). Plain C.
+ * Hooks in the generated map.c and battle.c (tools/gen_pc_sources.py). Plain C.
  */
 #ifndef PORT_ENGAGE_H
 #define PORT_ENGAGE_H

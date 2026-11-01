@@ -1,12 +1,12 @@
 /*
- * The places where game code tests whether something is on the screen against the 4:3 picture (port/docs/display.md,
+ * The places where game code tests whether something is on the screen against the 4:3 picture (docs/display.md,
  * "Culling"). The view of a widescreen display is wider than the 4:3 rectangle that the game's tests know (x in -320..320
  * after the projection with focal length 633), so a model or a unit that is inside the view but outside that rectangle would
  * be skipped, and appear when it crosses the old edge. Both tests below are widened by the display layer's factor
  * (port_display_wide_factor: the 4:3 picture's share of the screen width, 1 when nothing is widened).
  *
  * No decomp source is edited: model_host.c compiles model.c with math_world_to_view redirected to port_cull_project (its only
- * use there is model_is_in_view's visibility test), and port/CMakeLists.txt compiles map.c with map_sphere_visible redirected to
+ * use there is model_is_in_view's visibility test), and CMakeLists.txt compiles map.c with map_sphere_visible redirected to
  * port_on_screen_wide.
  */
 #include <dolphin/mtx.h>
@@ -71,9 +71,9 @@ int port_on_screen_wide(Vec* center, f32 radius)
 
 /*
  * The selection cursor (hud_draw_tile_cursor in hud.c: two square pieces just outside the selected rectangle, 16 units, 18 for 7 frames
- * of every 20). port/CMakeLists.txt compiles hud.c with the definition renamed to port_hud_cursor_orig; this is the function
+ * of every 20). CMakeLists.txt compiles hud.c with the definition renamed to port_hud_cursor_orig; this is the function
  * every caller reaches. The display layer needs to know which prims are the cursor's: they stick out of their window and must never
- * make two windows one group (port/docs/display.md, "Anchor changes", cause 4).
+ * make two windows one group (docs/display.md, "Anchor changes", cause 4).
  */
 void port_hud_cursor_orig(int mode, int x, int y, int w, int h, u8 alpha);
 

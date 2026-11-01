@@ -1,5 +1,5 @@
 /*
- * Self test of new battle arenas (port_arenas.h, port/docs/new-arenas.md): the [new_arena.<id>] entries and their refusals, the mod's own
+ * Self test of new battle arenas (port_arenas.h, docs/new-arenas.md): the [new_arena.<id>] entries and their refusals, the mod's own
  * view of the arena table (a mod that repairs arena 19 may name it in its terrain, scripts and duels; one that does not may not), a
  * synthetic arena 19 through the mod loader and the game's own scene loader, the fallback of masks that hang only in the combination of
  * several mods, the way back to the disc's state, and mods that use the arenas of the mods they require (`requires` in mod.ini). Synthetic mods in a scratch folder only. Called from port_selftest.c.
@@ -437,7 +437,7 @@ static int conflict_has(const PortModIndex* idx, const char* needle)
 }
 
 /*
- * One mod using another mod's arenas (port/docs/new-arenas.md, "Arenas of required mods"): a `requires` line in mod.ini lets a mod name
+ * One mod using another mod's arenas (docs/new-arenas.md, "Arenas of required mods"): a `requires` line in mod.ini lets a mod name
  * the arenas the required mods define; the required mod loads first; a required mod that is not installed or disabled leaves out the
  * entries that name its arenas; a cycle is broken by the load order; an arena named without a requires line stays refused, with a hint.
  */

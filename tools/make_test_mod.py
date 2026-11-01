@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds test mods from the user's own disc image (never commit the output: it is game content).
 
-The mod loader (port/docs/mods.md) takes loose files; this script makes some out of the disc's own files so that the in-game
+The mod loader (docs/mods.md) takes loose files; this script makes some out of the disc's own files so that the in-game
 proof can show them working: a monster's model record copied over another monster's, one picture over another, a whole file
 that is larger than the original, and a file edited in place. It reads the plain GameCube disc image (.iso) directly; a
 compressed image (rvz) is not supported: extract its files with the usual tools and pass the folder as --files instead of --disc.
@@ -24,7 +24,7 @@ compressed image (rvz) is not supported: extract its files with the usual tools 
   make_test_mod.py --disc <iso> --out <mods dir> fxskin           # stage 3b: effect skins (see cmd_fxskin; --monster N picks the monster, default 54)
   make_test_mod.py --disc <iso> --out <mods dir> fxskin --texture 45 --png <file>   # ... or just write battle effect texture 45 as a PNG
 
-Record numbers are the table indices of port/docs/mods.md (the monster id for MONSTER.MRG and PICTURE.MRG).
+Record numbers are the table indices of docs/mods.md (the monster id for MONSTER.MRG and PICTURE.MRG).
 """
 import argparse
 import os
@@ -232,7 +232,7 @@ def cmd_baddata(out: Path):
 EVT_TABLE = 0x8017AF80      # 52 u16 offsets (evt_offsets), the commands follow at 0x8017AFE8 (evt_commands, 0x60D0 bytes)
 EVT_CODE = 0x8017AFE8
 EVT_CODE_SIZE = 0x60D0
-EVT_OPERANDS = [4, 2, 2, 4, 4, 3, 2, 8, 4, 9, 3, 4, 3, 2, 6, 2, 2, 0, 0, 2, 1]   # operand bytes of opcodes 0..20 (port/src/port_events.c)
+EVT_OPERANDS = [4, 2, 2, 4, 4, 3, 2, 8, 4, 9, 3, 4, 3, 2, 6, 2, 2, 0, 0, 2, 1]   # operand bytes of opcodes 0..20 (src/port_events.c)
 
 
 def read_dol_range(d, dol_bytes, addr, size):
@@ -310,7 +310,7 @@ def cmd_badmodel(d: Disc, out: Path):
     write(mod / "files", "Texture/PICTURE.MRG/053.tpl", ok)                              # one good one: monster 3's picture as monster 53's (accepted)
 
 
-NEWMON_TOML = """# A new monster (mods stage 3, port/docs/mods.md): it starts as a copy of Red-Eyes B. Dragon (monster 6) and borrows its model,
+NEWMON_TOML = """# A new monster (mods stage 3, docs/mods.md): it starts as a copy of Red-Eyes B. Dragon (monster 6) and borrows its model,
 # picture, sounds and attack effect; the entries below change its stats and texts.
 [new_monster.newmontest_drake]
 donor = 6
@@ -354,7 +354,7 @@ def cmd_newmonster(d, out: Path, script=False, own_art=False):
 
 
 def cmd_capmod(d, out: Path, count: int, own_every: int):
-    """A mod with `count` new monsters (port/docs/monster-limit.md section 12: 9,809 fills every usable id). Donors cycle over the roster;
+    """A mod with `count` new monsters (docs/monster-limit.md section 12: 9,809 fills every usable id). Donors cycle over the roster;
     fixed ids 9999 (own model and picture: monster 4's), 4096 (own model: monster 6's) and 9000 (borrowed art); with own_every > 0 every
     own_every-th automatic monster also gets an own model and picture (copies of monster (i % 177)'s records, shared files)."""
     mod = out / "CapMonsters"
@@ -475,7 +475,7 @@ def recolour_green_stripes(w, h, rgba):
     return bytes(out)
 
 
-FXSKIN_TOML = """# Effect skins (mods stage 3b, port/docs/mods.md "Mods, stage 3b: effect skins"): monster {mon} attacks with Blue-Eyes White Dragon's
+FXSKIN_TOML = """# Effect skins (mods stage 3b, docs/mods.md "Mods, stage 3b: effect skins"): monster {mon} attacks with Blue-Eyes White Dragon's
 # funnel (module b172) in a green skin: texture 45 of the battle effect set is replaced and every colour is tinted.
 [effect_skin.fxskintest_green]
 texture.45 = "skins/green/beam45.png"

@@ -1,6 +1,6 @@
 /*
  * The flight recorder: a ring of the last few seconds of presented frames with the data that explains them
- * (port/docs/flight-recorder.md). This file is the ring, the hotkey and the GPU capture; the writer is port_flight_save.cpp.
+ * (docs/flight-recorder.md). This file is the ring, the hotkey and the GPU capture; the writer is port_flight_save.cpp.
  *
  * Capture. Aurora has no frame readback API, so the recorder uses two of its extension points: an encoder task
  * (aurora::gfx::push_encoder_task, public API of include/aurora/gfx.hpp) pushed right after the game's picture was put into
@@ -66,7 +66,7 @@ const char* const k_scale_names[] = { "full", "half", "quarter", nullptr };
 const PortSettingDef k_settings[] = {
     { "dev.flight_enabled", PORT_SETTING_BOOL, "Developer", "Flight recorder", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
       "Keeps every frame that is presented for the last few seconds (and how the frame generation paired the matrices) in memory, so that a key press saves exactly what "
-      "was on the screen. Off by default: it needs hundreds of megabytes (port/docs/flight-recorder.md)." },
+      "was on the screen. Off by default: it needs hundreds of megabytes (docs/flight-recorder.md)." },
     { "dev.flight_seconds", PORT_SETTING_INT, "Developer", "Seconds to keep", 3, 0, nullptr, 1, 20, 0, 0, nullptr,
       "How many seconds of presented frames the ring holds. At 144 frames per second a second of half-size frames is about 220 MB." },
     { "dev.flight_scale", PORT_SETTING_ENUM, "Developer", "Size of a recorded frame", 1, 0, nullptr, 0, 0, 0, 0, k_scale_names,
@@ -823,7 +823,7 @@ bool drain_captures(int timeout_ms)
 
 } // namespace
 
-/* Teardown (port/docs/flight-recorder.md, "Teardown"). Nothing that the render thread, a map callback or the collector can still write to
+/* Teardown (docs/flight-recorder.md, "Teardown"). Nothing that the render thread, a map callback or the collector can still write to
  * is freed: the order is (1) no new captures, (2) the render thread has run every queued task and after-submit callback (synchronize),
  * (3) every read-back has completed or failed and the collector has copied it (drain), (4) the collector is stopped and joined, and
  * only then (5) the ring, the read-back buffers and the GPU objects are released. If a capture still has not finished after the wait

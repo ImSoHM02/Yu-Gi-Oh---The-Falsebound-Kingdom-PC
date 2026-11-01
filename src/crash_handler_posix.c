@@ -1,5 +1,5 @@
 /*
- * Crash reporter for the Linux build (crash_handler.c is the Windows one; the API is crash_handler.h). port/docs/linux.md.
+ * Crash reporter for the Linux build (crash_handler.c is the Windows one; the API is crash_handler.h). docs/linux.md.
  *
  * A fatal signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT, so abort() too) writes a report like the Windows one: what happened, the
  * faulting address (and, for SIGSEGV, the address it touched and whether it was a read or a write), the registers, the stack as
@@ -18,7 +18,7 @@
 #if defined(__linux__)
 
 #ifndef _GNU_SOURCE
-#define _GNU_SOURCE 1 /* also set by port/CMakeLists.txt: the decomp prelude includes libc headers first */
+#define _GNU_SOURCE 1 /* also set by CMakeLists.txt: the decomp prelude includes libc headers first */
 #endif
 #include "crash_handler.h"
 

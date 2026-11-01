@@ -1,5 +1,5 @@
 /*
- * Where the PC port keeps its own files (release blocker R7, port/docs/release-checklist.md; port/docs/settings-menu.md, "Where the files
+ * Where the PC port keeps its own files (release blocker R7, docs/release-checklist.md; docs/settings-menu.md, "Where the files
  * are").
  *
  * Two modes, chosen once at start:

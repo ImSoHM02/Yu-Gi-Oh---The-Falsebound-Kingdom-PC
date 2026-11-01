@@ -3,7 +3,7 @@
  * every light slot (GameLight, game/light.h) into a CamLightSave record and cam_pop hands each record back to
  * light_restore as a GameLight*. On 64-bit the record must have GameLight's host layout up to `type` (camera.h, TARGET_PC):
  * with the console's 0x60 byte blob the restore read `type` from the next record and dropped or rebuilt the map's lights
- * (port/docs/lighting.md, cause 4). The test builds the map scene's light set (map_lights_init / map_lights_update in map.c:
+ * (docs/lighting.md, cause 4). The test builds the map scene's light set (map_lights_init / map_lights_update in map.c:
  * slot 0 ambient, 1 infinite, 2 point), does what the event script draw (evt_draw_3d) does every frame (push, replace the
  * light set with an event light in slot 3, pop) and checks that the three map lights come back unchanged and the
  * event light is gone. The light slots it found are put back afterwards.

@@ -1,12 +1,12 @@
 /*
  * Frame generation, offline: pairs the ticks of a flight recording (pairs.bin) again with the code the game runs, and writes the result as a
- * new pairs.bin. It exists to judge a change of the pairing on a recording someone made (port/docs/flight-recorder.md, frame-rate.md):
+ * new pairs.bin. It exists to judge a change of the pairing on a recording someone made (docs/flight-recorder.md, frame-rate.md):
  *
  *     yugioh_fk.exe --framegen-offline <in pairs.bin> <out pairs.bin> [--no-inst] [--ticks]
  *
  * Every tick's matrix writes (kind, slot, draw hash, values) go through the same pair_ticks the game uses, with the previous recorded tick as
  * its neighbour (a gap in the tick numbers starts afresh), and the pairing it makes is written as pairs.bin version 2: `python
- * port/tools/flight_view.py <folder>` then judges that pairing (copy presents.csv and frames next to it, or use --no-pictures with
+ * tools/flight_view.py <folder>` then judges that pairing (copy presents.csv and frames next to it, or use --no-pictures with
  * the file in a folder that has presents.csv). `--no-inst` switches the matching of identical models off (the pairing by draw order the first version had).
  * Nothing is drawn; no disc and no window are needed. The summary goes to standard output.
  */

@@ -1,9 +1,9 @@
 /*
- * The GX side of the display layer: widescreen projections and HUD anchoring (port/docs/display.md).
+ * The GX side of the display layer: widescreen projections and HUD anchoring (docs/display.md).
  *
  * Aurora's STRETCH viewport policy maps the game's logical 640x480 space onto the whole window, x and y scaled separately.
  * In widescreen mode this layer corrects what that does to the picture, from three places:
- *   - the shims on GXSetProjection / GXSetViewport / GXSetScissor / GXGetProjectionv (port/include/dolphin/gx.h redirects the
+ *   - the shims on GXSetProjection / GXSetViewport / GXSetScissor / GXGetProjectionv (include/dolphin/gx.h redirects the
  *     decomp's calls to port_GX*): a perspective camera with a full-width viewport has its x scale multiplied by the width of
  *     the 4:3 picture as a fraction of the window (Hor+: the vertical field of view stays, the horizontal one widens), and the
  *     HUD camera (orthographic, full width) gets the same scale with an offset that anchors what is drawn to the left, the
@@ -97,12 +97,12 @@ void port_display_hud_force_begin(PortAnchor anchor);
 void port_display_hud_force_end(void);
 
 /* Widens a viewport of the game's 640x480 frame to whole pixels of a fb_w x fb_h framebuffer (left and top down, right and bottom up),
- * so that Aurora's float mapping leaves no unrendered strip at its edge (the shadow map's edge, port/docs/lighting.md). A viewport that
+ * so that Aurora's float mapping leaves no unrendered strip at its edge (the shadow map's edge, docs/lighting.md). A viewport that
  * already lies on pixel borders is left as it is. For sub-viewports; port_GXSetViewport applies it. */
 void port_display_snap_viewport(int fb_w, int fb_h, float* left, float* top, float* width, float* height);
 
 /* An offscreen render pass of w x h logical pixels (the shadow map: its 512 rows do not fit the PC's 480-row EFB; port_gx_copy.c
- * starts and ends it, port/docs/lighting.md cause 6). While it is open, viewports and scissors map 1:1 to it. _end does nothing when
+ * starts and ends it, docs/lighting.md cause 6). While it is open, viewports and scissors map 1:1 to it. _end does nothing when
  * none is open; _end_stray closes one that is still open at the end of a frame (Aurora aborts on that) and logs it. */
 void port_display_offscreen_begin(int w, int h);
 void port_display_offscreen_end(void);

@@ -187,7 +187,7 @@ static void test_layouts(void)
 
         archives++;
         if (strncmp(l->path, "Model/BATTLE", 12) == 0 && atoi(l->path + 12) >= 20) {
-            continue; /* the new arenas' archives (port/docs/new-arenas.md): served only while a mod defines the arena */
+            continue; /* the new arenas' archives (docs/new-arenas.md): served only while a mod defines the arena */
         }
         if (!disc_length(l->path, &len)) {
             printf("[selftest] %s is not on the disc\n", l->path);
@@ -230,7 +230,7 @@ static void test_layouts(void)
         uint32_t s, r;
 
         check(m != NULL && port_layout_span(m, 42, &s, &r) && s == (42u << 19) && r == 0x80000, "layouts: MONSTER.MRG record 42 starts at 42 << 19 and has room for 0x80000 bytes");
-        check(m != NULL && !port_layout_span(m, 187, &s, &r) && port_layout_span(m, 186, &s, &r), "layouts: MONSTER.MRG accepts the disc's 187 records (new monsters' models are files of their own: port/docs/monster-limit.md 5.2)");
+        check(m != NULL && !port_layout_span(m, 187, &s, &r) && port_layout_span(m, 186, &s, &r), "layouts: MONSTER.MRG accepts the disc's 187 records (new monsters' models are files of their own: docs/monster-limit.md 5.2)");
     }
     check(port_file_rule_find("Y05.LSC") != NULL && port_file_rule_find("Y05.LSC")->exact == 0x4130, "rules: mission scripts need exactly 0x4130 bytes");
     check(port_file_rule_find("effect/B_MODULE.MRG") != NULL && port_file_rule_find("effect/B_MODULE.MRG")->refuse, "rules: effect modules (code) are refused");

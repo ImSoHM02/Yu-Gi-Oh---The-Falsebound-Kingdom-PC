@@ -1,5 +1,5 @@
 /*
- * Compile-time layout checks of the prim buffer's records on the host (port/docs/prim-handles.md).
+ * Compile-time layout checks of the prim buffer's records on the host (docs/prim-handles.md).
  *
  * The decomp's own GAME_STATIC_ASSERTs describe the GameCube layout and are switched off on a 64-bit build
  * (port_prelude.h) because most of them cover structs with pointers. The records of the prim buffer are the

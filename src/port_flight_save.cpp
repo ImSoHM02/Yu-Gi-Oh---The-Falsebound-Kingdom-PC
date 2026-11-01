@@ -1,11 +1,11 @@
 /*
- * The flight recorder's writer (port/docs/flight-recorder.md): turns what the ring held into a folder.
+ * The flight recorder's writer (docs/flight-recorder.md): turns what the ring held into a folder.
  *
  *   flight/<date-time>/
  *     summary.txt     what was recorded, the settings, the counters
  *     presents.csv    one row per presented frame: tick, position in the tick, alpha, timing, the frame's file
  *     ticks.csv       one row per game tick: pairing totals, camera motion
- *     pairs.bin       every matrix write of every tick with its pairing (binary; layout in the doc, read by port/tools/flight_view.py)
+ *     pairs.bin       every matrix write of every tick with its pairing (binary; layout in the doc, read by tools/flight_view.py)
  *     frames/f00001.png ...   the frames, oldest first, numbered like presents.csv's n column
  *
  * Runs on a background thread (port_flight.cpp starts it); the PNG encoding is spread over a few more.
@@ -322,9 +322,9 @@ SaveResult write_recording(const SaveJob& job)
         for (const auto& kv : job.settings) {
             s += "  " + kv.first + " = " + kv.second + "\n";
         }
-        s += "\nfiles\n  presents.csv  one row per frame; ticks.csv  one row per game tick; pairs.bin  the matrix pairing (see port/docs/flight-recorder.md)\n";
+        s += "\nfiles\n  presents.csv  one row per frame; ticks.csv  one row per game tick; pairs.bin  the matrix pairing (see docs/flight-recorder.md)\n";
         s += "  frames/       the frames as PNG, named like the n column of presents.csv\n";
-        s += "\nview it\n  python port/tools/flight_view.py <this folder>\n";
+        s += "\nview it\n  python tools/flight_view.py <this folder>\n";
         write_text(job.dir + "/summary.txt", s);
     }
     res.frames_written = written.load();

@@ -1,6 +1,6 @@
 /*
  * Input of the PC port: settings-driven bindings of the pad on port 0 and scripted input. See port_input.h and
- * port/docs/input.md.
+ * docs/input.md.
  *
  * Aurora's PAD layer (lib/dolphin/pad) turns SDL gamepad and keyboard events into the PADStatus that PADRead
  * returns; the game's HSD_PadRenewStatus reads that, as the console's read of the controller port. This file
@@ -37,7 +37,7 @@
 #endif
 
 /*
- * The game reads the pads through HSD_PadRenewStatus (controller.c), which calls PADRead; port/CMakeLists.txt compiles that
+ * The game reads the pads through HSD_PadRenewStatus (controller.c), which calls PADRead; CMakeLists.txt compiles that
  * file with PADRead redirected here. Enter is START, and Alt+Enter toggles fullscreen (port_display.c), so while Alt is held the
  * keyboard's START is not passed on: the toggle must not also press START in the game. Everything else is Aurora's PADRead.
  */

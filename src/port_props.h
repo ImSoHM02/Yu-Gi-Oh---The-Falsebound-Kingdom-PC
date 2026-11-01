@@ -1,5 +1,5 @@
 /*
- * Props (port/docs/props.md): a mod's list of disc assets (or its own HSD archives) placed by hand on an arena or a map stage, with a
+ * Props (docs/props.md): a mod's list of disc assets (or its own HSD archives) placed by hand on an arena or a map stage, with a
  * position, a turn and a scale per axis. The props of a group are built into one combined model (port_props_build.h) that fills one of
  * the place's 20 scenery placements, so the game loads, draws and animates it as any scenery piece.
  *

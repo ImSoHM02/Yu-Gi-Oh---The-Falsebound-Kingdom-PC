@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Write port/dist/THIRD_PARTY_NOTICES.txt from the licence texts of what the release links and ships.
+"""Write dist/THIRD_PARTY_NOTICES.txt from the licence texts of what the release links and ships.
 
-  gen_notices.py --deps <build dir>/_deps [--cache <dir>] [--out port/dist/THIRD_PARTY_NOTICES.txt]
+  gen_notices.py --deps <build dir>/_deps [--cache <dir>] [--out dist/THIRD_PARTY_NOTICES.txt]
 
-The texts come from the build's fetched sources (_deps, the versions pinned by Aurora and port/cmake/AuroraPin.cmake) and, for
+The texts come from the build's fetched sources (_deps, the versions pinned by Aurora and cmake/AuroraPin.cmake) and, for
 the prebuilt packages that ship without them (Dawn, nod, the DirectX Shader Compiler, libusb inside SDL3.dll, the Rust crates
 inside nod.dll), from the upstream repositories at the pinned commits. Downloads are kept in --cache. The output is committed
-(port/dist/) so it can be reviewed; port/tools/package.py checks that every shipped DLL and linked library has an entry.
+(dist/) so it can be reviewed; tools/package.py checks that every shipped DLL and linked library has an entry.
 
-Bump this together with the Aurora pin: every version below must match port/cmake/AuroraPin.cmake and Aurora's own
-dependency versions (port/docs/link-bringup.md, "Aurora pin").
+Bump this together with the Aurora pin: every version below must match cmake/AuroraPin.cmake and Aurora's own
+dependency versions (docs/link-bringup.md, "Aurora pin").
 """
 import argparse
 import io

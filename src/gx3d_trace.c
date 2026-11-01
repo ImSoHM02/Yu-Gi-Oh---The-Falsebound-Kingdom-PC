@@ -1,5 +1,5 @@
 /*
- * PORT_TRACE_GX3D support (port/include/port_gx3d.h, port/docs/lighting.md): decides which game frames are traced and
+ * PORT_TRACE_GX3D support (include/port_gx3d.h, docs/lighting.md): decides which game frames are traced and
  * prints the calls the wrappers hand it.
  */
 #include <stdarg.h>

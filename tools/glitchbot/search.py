@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Frame-offset searches (port/docs/glitchbot.md, "Searches"): only the wait before one action changes; the outcome is predicted for every
+"""Frame-offset searches (docs/glitchbot.md, "Searches"): only the wait before one action changes; the outcome is predicted for every
 offset from the HSD_Rand state (tools/rng_predict.py, gb_sim.py) and a sample of offsets is played in the game to confirm it.
 
     search.py newgame [--hero 0] [--predict 900] [--sample 0-59] [--jobs 3]

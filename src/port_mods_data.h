@@ -1,5 +1,5 @@
 /*
- * Data mods, stage 2: the `data/` folder of a mod (port/docs/mods.md, "Stage 2"). Plain C.
+ * Data mods, stage 2: the `data/` folder of a mod (docs/mods.md, "Stage 2"). Plain C.
  *
  *   mods/<ModName>/data/<name>.toml   typed edits to the game's data tables and text bank, one or more files (read in
  *                                     alphabetical order)
@@ -103,7 +103,7 @@ const PortNewMonPlan* port_dataset_monster(const PortDataSet* s, int i);
 int port_dataset_monster_card(const PortDataSet* s, const char* key);
 
 /*
- * New missions (port/docs/new-missions.md): `[mission.<story>.<n>]` with `script = "<file>"` for n = the story's retail count and up. A story
+ * New missions (docs/new-missions.md): `[mission.<story>.<n>]` with `script = "<file>"` for n = the story's retail count and up. A story
  * gets the new missions that follow its last retail one without a gap: the first n without a script ends the list, and a script after
  * that gap is not used (a line to `msg`). The mod loader serves each script at port_mission_new_script_path; installing the set raises the
  * story's mission count. Returns the number of new missions of `story`; the k-th one's (0-based) file through port_dataset_mission_script.
@@ -116,7 +116,7 @@ const char* port_dataset_mission_key(const PortDataSet* s, int story, int k);
 int port_dataset_mission_keys(const PortDataSet* s, int story, uint64_t keys[16]);
 
 /*
- * The mods' own lines (port/docs/new-missions.md, "Text renumbering"): each mod's [text] ids 0x4000..0x7FFF get a block of their own when
+ * The mods' own lines (docs/new-missions.md, "Text renumbering"): each mod's [text] ids 0x4000..0x7FFF get a block of their own when
  * the mod is added to the set (in load order; the first mod keeps its ids). port_dataset_text_map gives the message a local id `id` of the
  * mod at `mod_pos` is now (ids outside 0x4000..0x7FFF are returned as they are; a local id the mod does not fill gives 1, the space
  * message); port_dataset_rewrite_script rewrites a mission script of that mod (PORT_LSC_SIZE bytes, the disc's byte order) in place: the

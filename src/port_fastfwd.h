@@ -1,5 +1,5 @@
 /*
- * Hold-to-fast-forward (port/docs/fast-forward.md).
+ * Hold-to-fast-forward (docs/fast-forward.md).
  *
  * While the fast-forward key (or the gamepad button) is down, the game runs several of its own 30 Hz logic ticks for every
  * frame that is shown, and the retrace clock runs that much faster: ff.speed = 4 means four ticks in the 33 ms in which the

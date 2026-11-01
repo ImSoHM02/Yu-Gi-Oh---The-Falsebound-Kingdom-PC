@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""In-game proof of new monsters (port/docs/mods.md, "Mods, stage 3"): plays the title into challenge mode with the pad (through --autoplay),
+"""In-game proof of new monsters (docs/mods.md, "Mods, stage 3"): plays the title into challenge mode with the pad (through --autoplay),
 finds the mod's new monster in the monster grid, puts it into the first slot of a formation, shows its 3D preview and its info page, and
 fights the challenge's first battle with it.
 
-    python port/tools/newmon_flows.py challenge --mods <mods dir> --out <shot dir> [--exe EXE] [--card DIR] [--ini FILE] [--id N]
+    python tools/newmon_flows.py challenge --mods <mods dir> --out <shot dir> [--exe EXE] [--card DIR] [--ini FILE] [--id N]
 
 The mods folder must hold a mod that defines a new monster (make_test_mod.py newmonster). Everything runs windowed and muted on the second
 monitor (PORT_WINDOW_POS=2900,500) with its own memory card folder and settings file; the pad status is injected inside the game process.

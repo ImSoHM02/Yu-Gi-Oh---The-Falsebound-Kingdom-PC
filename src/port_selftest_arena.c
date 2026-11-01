@@ -1,5 +1,5 @@
 /*
- * Self test of the arena checks (port_arena_check.h, port/docs/mods.md "Arena values the mod loader refuses"): the cursor-mask rule on
+ * Self test of the arena checks (port_arena_check.h, docs/mods.md "Arena values the mod loader refuses"): the cursor-mask rule on
  * the disc's twenty arenas and on hand-made masks, the disc's terrain grids (maps 000-024 hold only usable ids, map025 does not), the
  * engagement scan of a script, and synthetic mods through the mod loader: a mod that holds the disc's own values (the arena and duel
  * tables as --dump-data writes them, the disc's map025 grid and a disc script as files) loads with nothing refused, and each unsafe value

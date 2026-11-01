@@ -1,6 +1,6 @@
 /*
  * The game disc: which image the port opens, the check of its header, and the optional whole-image check (release blockers R2 and R3,
- * port/docs/release-checklist.md; port/docs/disc.md).
+ * docs/release-checklist.md; docs/disc.md).
  *
  * Order: --disc > YUGIOH_DISC > the setting disc.path > a file dialog (SDL_ShowOpenFileDialog).
  *   - An explicit --disc or YUGIOH_DISC that fails: the message and exit status 1 (scripts rely on it); no dialog.

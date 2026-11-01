@@ -1,5 +1,5 @@
 /*
- * Card menu jumps (port/docs/input.md, "Card menu jumps"): fast ways through a long monster grid (card menu mode 4, Team Make Up and
+ * Card menu jumps (docs/input.md, "Card menu jumps"): fast ways through a long monster grid (card menu mode 4, Team Make Up and
  * the challenge), as a layer that sets the game's own grid state (CardMenu.grid_top, grid_row, grid_col) between ticks and plays the
  * game's own sounds. No pad input is faked and no decomp code changes.
  *

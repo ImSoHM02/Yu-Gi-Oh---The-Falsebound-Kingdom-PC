@@ -1,5 +1,5 @@
 /*
- * Cheats (port/docs/cheats.md): gold, monster and marshal levels, and a battle that cannot be lost or needs one hit. Everything is
+ * Cheats (docs/cheats.md): gold, monster and marshal levels, and a battle that cannot be lost or needs one hit. Everything is
  * off until the user turns the master switch on in the menu's Cheats tab, and nothing here is kept in the settings file: the
  * switches are for this run only. What the gold and level actions change is the game's own data (GameData), so it is saved with
  * the game like anything else the player earns.
@@ -101,7 +101,7 @@ typedef struct PortCheatsStats {
 } PortCheatsStats;
 void port_cheats_stats(PortCheatsStats* out);
 
-/* ---- the battle hook (called from battle.c as generated for the PC build, port/tools/gen_pc_sources.py) ------------------------ */
+/* ---- the battle hook (called from battle.c as generated for the PC build, tools/gen_pc_sources.py) ------------------------ */
 
 #define PORT_HP_HIT 0    /* a hit of an attack or skill */
 #define PORT_HP_STATUS 1 /* damage over time of a status */
@@ -115,7 +115,7 @@ struct BattleMonster;
  */
 int port_battle_hp_hook(const struct BattleMonster* target, int kind, int old_hp, int new_hp);
 
-/* ==== Cheats v2 (port/docs/cheats.md, "Cheats v2") ============================================================================ */
+/* ==== Cheats v2 (docs/cheats.md, "Cheats v2") ============================================================================ */
 
 /* ---- the roster: give monsters (port_cheats_world.c) ---- */
 

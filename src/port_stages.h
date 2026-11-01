@@ -1,5 +1,5 @@
 /*
- * New map stages on the PC (port/docs/new-maps.md): the stage table entries a data mod adds.
+ * New map stages on the PC (docs/new-maps.md): the stage table entries a data mod adds.
  *
  * The game is sized for 30 stage ids although the retail missions use 0-22: stage_def_get accepts 0-29 (27-29 land in the blank
  * records behind the 27 StageDefs), Model/LOCAL27-29.MRG exist as empty files and model.c has an offset table for every id. A stage
@@ -39,7 +39,7 @@ typedef struct PortStagePiece {
 
 enum { PORT_PIECE_NONE, PORT_PIECE_FILE, PORT_PIECE_DISC };
 
-/* A new stage started from a retail one (port/docs/vanilla-ground.md, "Starting from a retail stage"): `vanilla = <stage>` takes the
+/* A new stage started from a retail one (docs/vanilla-ground.md, "Starting from a retail stage"): `vanilla = <stage>` takes the
  * retail stage's StageDef and base row (as `donor`), every scenery piece the mod does not give (by reference), its terrain (with the
  * mod's patch on top), its world file, its minimap (while no cell changes) and its base names and descriptions (unless the mod gives
  * them). The patch: rectangles of cells set to an id, rectangles of grid points set to a height, applied in list order. */
@@ -104,7 +104,7 @@ int port_stage_defined(int id);
 void port_stages_check_missions(void);
 
 /*
- * Base names and descriptions (port/docs/new-maps.md). The map draws a base's name as message 0x856 + 8 * stage + node and its description
+ * Base names and descriptions (docs/new-maps.md). The map draws a base's name as message 0x856 + 8 * stage + node and its description
  * as 0x90E + 8 * stage + node (seven places in map.c), which covers the retail stages 0-22 only: stage 23 and up would read other
  * stages' texts. The generated map.c asks port_stage_base_msg instead: the retail formula for stages 0-22, and for stages 23-28 messages
  * of their own after the new missions' titles, filled by `base.<n>.name` / `base.<n>.desc` of a [new_stage.<id>] entry. Without an entry

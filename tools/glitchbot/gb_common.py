@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared parts of the glitch bot (port/docs/glitchbot.md): starting the game under --autoplay in a scratch folder, recording every line
+"""Shared parts of the glitch bot (docs/glitchbot.md): starting the game under --autoplay in a scratch folder, recording every line
 the controller sends per frame, the replay file format, and the per-frame trace that the determinism check compares.
 
 Nothing here touches the game's state beyond the pad and the documented autoplay commands (CHEAT, MOUSE...): a replay is the list of
@@ -16,7 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))   # port/tools: autoplay.py
 import autoplay  # noqa: E402
 
-ROOT = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
+from port_paths import DECOMP_ROOT, PORT_ROOT  # noqa: E402
+ROOT = str(DECOMP_ROOT)       # the decomp checkout: its tools/ (rng_predict.py) and, in a worktree, the main checkout's game/
 DEFAULT_EXE = os.environ.get('GLITCHBOT_EXE', '<scratch>/review5/yugioh_fk.exe')
 DEFAULT_WORK = os.environ.get('GLITCHBOT_WORK', '<scratch>/work/glitch2')
 
@@ -25,7 +26,7 @@ def default_iso():
     """The user's disc: YUGIOH_DISC, else the first .iso in the main checkout's game/ folder (worktrees share it)."""
     if os.environ.get('YUGIOH_DISC'):
         return os.environ['YUGIOH_DISC']
-    cands = [os.path.join(ROOT, 'game')]
+    cands = [os.path.join(str(PORT_ROOT), 'game'), os.path.join(ROOT, 'game')]
     m = re.search(r'^(.*?)[\\/]\.claude[\\/]worktrees[\\/]', ROOT)
     if m:
         cands.append(os.path.join(m.group(1), 'game'))
@@ -118,7 +119,7 @@ def trace_row(s):
 #   meta {"args": [...], "card": "<folder or null>", "movie": "none", "clamp": "sdk", "note": "..."}
 #   <count> <TAB> <pad> <TAB> <command>|<command>...      one line per run of identical frames (commands only on a run of 1)
 #
-# "clamp" is the stick clamp the game gave the tape's injected sticks (port/docs/input.md, "The stick clamp"): "sdk" (the console's,
+# "clamp" is the stick clamp the game gave the tape's injected sticks (docs/input.md, "The stick clamp"): "sdk" (the console's,
 # the game's default since 2026-10-31) for tapes recorded since; a tape without it was recorded with Aurora's rescaling clamp and is
 # replayed with --scripted-clamp aurora, so that it still gives its recording's trace.
 

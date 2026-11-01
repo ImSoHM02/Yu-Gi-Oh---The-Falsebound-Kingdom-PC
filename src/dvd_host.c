@@ -20,7 +20,7 @@
  * Requests complete in the order the loader would have picked them (highest priority value first,
  * submission order among equals); the console's seek and transfer time is not modelled.
  *
- * Mods (port_mods.h, port/docs/mods.md): whole-file overrides are Aurora DVD overlay files, so they reach this loader
+ * Mods (port_mods.h, docs/mods.md): whole-file overrides are Aurora DVD overlay files, so they reach this loader
  * (and the sound driver) as ordinary files with the length of the loose file. Record overrides inside the .MRG archives
  * are applied here: port_DVDFastOpen lengthens the file when a mod appends records past its end, and
  * port_DVDReadAsyncPrio copies the records of mods that overlap the bytes just read into the buffer, right after the disc
@@ -54,7 +54,7 @@ s32 port_DVDConvertPathToEntrynum(const char* path);
 #define DVDConvertPathToEntrynum port_DVDConvertPathToEntrynum
 
 /* The game's own loader, unchanged (src/game/dvd_file.c). */
-#include "../../src/game/dvd_file.c"
+#include "game/dvd_file.c" /* the decomp's, through its src/ on the include path */
 
 #undef DVDReadAsyncPrio
 #undef DVDConvertPathToEntrynum
@@ -112,7 +112,7 @@ static void port_convert_sound_cues(void* addr, s32 length)
 /*
  * Raw big-endian game files read by the plain loader (category 4) and used in place: mission scripts (.lsc), terrain
  * and world map files (map*.dat). Converted to host layout right after the read of the whole file, before the
- * request's callback, by name (file_convert.h, port/docs/file-conversion.md). The request being served is the loader's
+ * request's callback, by name (file_convert.h, docs/file-conversion.md). The request being served is the loader's
  * `current`; a partial read (offset or length not the whole file) is left alone, none of these is ever read that way.
  */
 static void port_convert_game_file(const DVDFileInfo* fileInfo, void* addr, s32 want, s32 offset)

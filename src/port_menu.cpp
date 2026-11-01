@@ -1,7 +1,7 @@
 /*
  * The in-game settings menu: frame integration, theme, widgets over the settings store, and the Graphics, Audio,
  * Enhancements, Mods and Help tabs. The Controls tab is port_menu_controls.cpp, the Developer tab port_menu_dev.cpp.
- * See port_menu.h and port/docs/settings-menu.md.
+ * See port_menu.h and docs/settings-menu.md.
  */
 #include "port_menu.h"
 #include "crash_handler.h"
@@ -681,7 +681,7 @@ void draw_enhancements_tab()
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("The attack and magic effects of a battle are code in the game's effect modules. Those that have been decompiled "
                         "run; the others finish at once (no picture, no hit sound). \"stub\" turns all of them off. The choice is made "
-                        "when a battle loads an effect, so it applies from the next effect on. See port/docs/effects.md.");
+                        "when a battle loads an effect, so it applies from the next effect on. See docs/effects.md.");
     ImGui::PopTextWrapPos();
 
     section("Fast forward");
@@ -1571,7 +1571,7 @@ int port_menu_set_script(const char* text, char* err, int errlen)
             it.op = OP_SCROLL;
             it.a = atoi(arg);
         } else if (strcmp(op, "debugmenu") == 0) {
-            /* The original debug menu (Developer tab): open, leave, raw / rawleave (the console cheats' byte writes; port/docs/debug-menu.md). */
+            /* The original debug menu (Developer tab): open, leave, raw / rawleave (the console cheats' byte writes; docs/debug-menu.md). */
             it.op = OP_DEBUGMENU;
             if (strcmp(arg, "open") == 0) {
                 it.a = PORT_DBGMENU_OPEN;

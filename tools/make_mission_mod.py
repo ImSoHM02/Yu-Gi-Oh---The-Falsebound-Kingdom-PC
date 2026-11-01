@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes a mod that adds a new mission to a story (port/docs/new-missions.md), built from a blank skeleton.
+"""Writes a mod that adds a new mission to a story (docs/new-missions.md), built from a blank skeleton.
 
 Nothing here comes from the disc: the mission script is assembled from the commands below (the format is handbook 3.3 of
 docs/game-engine.md), its lines of text are written here, and the mission table entry names retail ids and numbers only
@@ -309,8 +309,8 @@ def write_mod(out: Path, name: str, story: int, count: int, bare: bool, first=No
     (root / "data").mkdir(parents=True, exist_ok=True)
     (root / "missions").mkdir(parents=True, exist_ok=True)
     (root / "mod.ini").write_text("name = %s\nauthor = port test\nversion = 1\ndescription = %d new mission(s) after the last one of "
-                                  "story %d (port/docs/new-missions.md)\n" % (name, count, story), encoding="utf-8")
-    lines = ["# New missions after the last retail one (port/docs/new-missions.md)."]
+                                  "story %d (docs/new-missions.md)\n" % (name, count, story), encoding="utf-8")
+    lines = ["# New missions after the last retail one (docs/new-missions.md)."]
     first = RETAIL[story] if first is None else first
     for k in range(count):
         n = first + k

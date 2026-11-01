@@ -56,7 +56,7 @@ s32 tex_slot_main_capture_decomp(u8 clear, u8 sync);
 #define gfx_begin_frame gfx_begin_frame_decomp
 #define tex_slot_capture tex_slot_capture_decomp
 #define tex_slot_main_capture tex_slot_main_capture_decomp
-#include "../../src/game/gxstate.c"
+#include "game/gxstate.c" /* the decomp's, through its src/ on the include path */
 #undef gfx_draw_prim
 #undef gfx_submit_at
 #undef gfx_submit
@@ -247,7 +247,7 @@ static void prim_hud_info(const GfxPrim* prim, PortHudPrim* out, const void* cal
 }
 
 /*
- * Deferral of the HUD pass (port/docs/display.md, "HUD anchoring"). Whether prims belong together is only known once the
+ * Deferral of the HUD pass (docs/display.md, "HUD anchoring"). Whether prims belong together is only known once the
  * pass has submitted them all, so on a widescreen display the prims of the HUD pass are copied here instead of being drawn,
  * and drawn together, in the same order, when something else needs the screen: a barrier (port_hud_barrier.h) or the end of the
  * pass. The copy is as long as gfx_draw_prim reads it (the layout arithmetic of that function: positions, colours and texture
