@@ -230,6 +230,52 @@ hard edge, and the canopy's outline, lying inside the forest cells, leaves it in
   3-cell river's strip is 39 units wide; a fork is one mesh with a fan; the surf's u takes 1, 2/3, 1/3, 0; over a stair of single cells
   95% of the shoreline's turns are under 12 degrees and none of its points sit on grid points.
 
+### Beaches and bridges (2026-11-01, lane TKBEACH)
+
+Measured on the disc with read-only scratch scripts (`<scratch>/work/tkbeach/tools/`: `beach.py` and `beach2.py` count the terrain ids and
+the ground's squares by distance from the water, `minimap.py` reads the minimap colours per id, `bridge.py` and `bridge2.py` list piece 8's
+joints and meshes with the cells, heights and river vertices under each bridge, `crossings.py` finds every crossing). Distances in cells.
+
+**Beaches** (the sea stages 0, 3, 4, 10, 15; stage 13's lake has none):
+* **A beach is wasteland cells (id 4)**, not a kind of its own and not a look: the ground shows the wasteland's sand square (10) and its
+  transitions into field (5, 13, 21; on stage 15, which has no field, into id 15: 3, 11, 16). Every id-4 cell of these five stages lies
+  within 5 cells of the water: wasteland exists there only as beach. So a beach plays as wasteland: a battle on it is fought in arena 4
+  (the desert dunes) with the wasteland terrain for the traits, and it moves units like any open cell (only the wall id stops them).
+* **The minimap** paints the beach pale sand: (178, 169, 137) on stage 3, (190, 180, 149) on 0, (211, 196, 166) on 10, against field at
+  about (71, 72, 46).
+* **The band** (share of id 4 among land cells by distance from the nearest water cell's middle): 92 to 100% at 1 (the coastal cells; 74%
+  on stage 15), 61 to 87% at 2, 15 to 48% at 2.5, 10 to 30% at 3, 0 to 10% at 3.5. Walked straight inland from each coastal cell the band
+  is 1 to 5 cells deep, most often 2 or 3 (mean 2.6 on stage 3, 2.1 on 10, 2.9 on 0 with a few up to 10); on stage 15 1 to 7 and uneven.
+  Its inner edge wanders: hand-painted, not a fixed offset of the shore.
+* **Not every coast has one.** Stages 0, 3 and 10 have sand on 98 to 100% of their coastal cells; stage 15 on 76% (the rest id 15); stage 4
+  only a one-cell band on half its coast, and there its look comes mostly from the tile rule, which counts water as wasteland on stages 0
+  and 4 (the field cells by the sea show the sand transitions 5, 13, 21). Stage 13's lake shore is field to the water.
+* The beach meets only plain ground inland (field, or id 15), never a road or a forest.
+
+**Bridges** (piece 8 of stages 7, 11, 13 and 14; eight bridges):
+* **One bridge is one joint with two meshes**: the deck (85 vertices, a 256 x 128 CMPR plank texture and a 128 x 128 one repeated 4 x 2,
+  rendermode 0x2035) and its sides (180 to 190 vertices, a 128 x 128 CMPR, rendermode 0x2015), diffuse 0xB3B3B3, lit like the ground.
+  Stage 14's piece is a single bridge (its root joint carries the meshes); stages 7 and 11 hold two bridges as two joints, stage 13 three.
+  The meshes are the same model everywhere: in its joint's space 90.2 model units long (local x) by 50 wide (local z), y -1.5 to 0.83 (the
+  deck's top 0.83 over the joint, the posts down to -1.5), its middle at (-89.65, 466.6) of the joint, which places it with a translation.
+* **Size and turn.** At the map's scale 2 a bridge is 180 world units long and 100 wide. Every retail bridge crosses its river square: the
+  river runs across the deck's long axis. Stage 11's second bridge is turned 90 degrees and stretched 1.25 along its length (joint scale
+  (1.25, 1, 1)); stage 13's are modelled 1.5, 1.0 and 1.25 long. The length covers the river strip and about a cell of bank on each side
+  (stage 7: strip 3.6 cells, 115 units; bridge 180).
+* **Height.** The joint stands at the banks' height: on stage 7 the banks are at height 0 and the joint at y 0; on stage 13 the banks are
+  at 4 (world) and the deck is modelled 2 model units higher. The river bed under it is the usual -4 to -8.
+* **The cells under it** are id 17 (`0x11`), a band three cells wide (the deck is 100 units) across the river and one cell past the river
+  cells on each side about half the time; the river cells elsewhere are id 3. Each id-17 component is exactly one bridge (stage 7: 2,
+  11: 2, 13: 3, 14: 1; stage 8, whose river no road crosses, has no 17 and no bridge piece). The game treats 17 as 3 everywhere (the map's
+  `map_terrain_at` reads 0x11 as 3; the minimap paints them as the river, (111, 103, 91) on stage 7), so a bridge cell is a river cell for
+  every rule: the battle there is arena 3.
+* **The river runs on under the bridge.** Pieces 2 and 4 keep their strip through every bridge box (stage 7: 56 to 57 ripple vertices and
+  16 water-body vertices under each deck, at y -1); the ground under a bridge is the river's.
+* **Roads end at the banks.** The road cells stop at the id-17 band (stage 7: three road cells on each side); some bridges have no road
+  cells beside them at all (stage 14's, two of 13's).
+* **Units cross rivers anywhere.** The walk check (`move_blocked`) stops a unit only on the wall id 0x63, at the map's border or against a
+  unit of its own side; river and water cells are open ground. A bridge is a look: it neither opens nor closes a way.
+
 ### Proof: stage 3 rebuilt from its terrain
 
 `rebuild_check.py 3` (the tiles of stage 3 from stage 3's terrain, the parameters above, its tile table and UV table):
