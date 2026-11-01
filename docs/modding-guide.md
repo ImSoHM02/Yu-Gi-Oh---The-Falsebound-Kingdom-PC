@@ -492,7 +492,7 @@ player (about 600 KB a frame at most), or whose frames or sound run past their b
 * Mods are data only: no new program code, no new effects, no new commands for scripts or cut-scenes.
 * 9,809 new monsters, 31 new arenas (19 to 49), 16 new missions a story, six new or replaced map stages (23 to 28), 255 cut-scenes,
   the mod's own message numbers 0x4000 to 0x7FFF.
-* Props, per place and all mods together: 512 props, 16 of them monsters, 2,048 meshes and 8,192 joints; one group per free placement;
+* Props, per place and all mods together: 512 props, 16 of them monsters, 2,048 meshes, 8 MB of display lists (the geometry drawn every frame: 47 copies of arena 1's tree ring, far more of a small piece) and 8,192 joints; one group per free placement;
   the place's scenery (its pieces and the groups' models) within 32 MB.
 * Enemy routes: 8 routes an enemy unit, 32 points a route, weights 1 to 1000; enemy units only.
 * New monsters borrow their donor's sounds.
