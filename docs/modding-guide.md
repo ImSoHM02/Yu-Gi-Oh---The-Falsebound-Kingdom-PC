@@ -353,7 +353,8 @@ The tab edits the arena in a 3D view drawn the way a battle draws it, by day, in
   drag, with a grid of their cursor-mask cells and a **Look through it** view: the camera where the battle puts it (a grid position sets
   only the direction from the camera's centre; the battle keeps the eye 160 units from it, more in the God arenas), the game's field of
   view and its 4:3 picture; the eight lights as markers you can drag, with their type and colour; the fog of the time of day, live.
-* **The game's arenas** 0 to 18 can be shown read only, as a reference. A meter under the view counts the scenery bytes against the
+* **The game's arenas** 0 to 18 can be shown read only, as a reference. A meter on the top line of the Assets tray (under the view)
+  counts the scenery bytes against the
   0x1D0000-byte buffer.
 
 **Another mod's arenas.** A mod names its own arenas, and the arenas of the mods its `mod.ini` requires. An "arena pack" defines the
@@ -422,13 +423,16 @@ archive; a part the asset does not have, or one that cannot stand alone (a mesh 
 without `replace`; a group with no free placement left; a place whose scenery would pass the scene buffer; props past the limits.
 
 **With the toolkit:** props on arenas are made in the **New arenas** tab, on the game's arenas 0 to 18 (pick one under **The game's**:
-its own pieces stay locked) and on the mod's new arenas. Switch the Assets browser to **Props** and place anything from it: whole pieces,
+its own pieces stay locked) and on the mod's new arenas. Set **Assets become** to **Props** (on the Inspector's **Tool** page, at the
+right) and place anything from the Assets browser: whole pieces,
 a single mesh (the meshes that cannot stand alone are greyed with the reason), monsters, cut-scene models, or a model file of your own
 (**Add file…**, copied into `props/`). A drop puts the bottom middle of the model's box on the ground where you drop it, and the handles
 stand on its visible middle, so arena pieces modelled far from their origin land where you put them; the offset goes into `pos`. Move,
-turn and scale with the handles (snapping, duplicate, undo); the **Props** frame makes and names groups, moves props into them and sets
-each group's placement, replace, times of day, fog and shadow, with the arena's free placements listed. The checks above are made live,
-with a meter for each limit and the scene buffer. The mod folder output writes `data/props.toml` (prop numbers stay as they were made,
+turn and scale with the handles (snapping, duplicate, undo); the **Props** frame (also on the Tool page) makes and names groups, moves
+props into them and sets
+each group's placement, replace, times of day, fog and shadow, with the arena's free placements listed. The checks above are made live
+(the Checks summary at the right end of the view bar, with **Go to** for each problem), with a meter for each limit and the scene buffer
+on the Assets tray's top line. The mod folder output writes `data/props.toml` (prop numbers stay as they were made,
 group names as comments) and the model files; **Open mod folder…** reads them back. `--dump-data` writes the installed props into
 `new_content.toml`.
 
