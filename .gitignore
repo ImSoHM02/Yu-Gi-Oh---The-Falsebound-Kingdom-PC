@@ -1,0 +1,38 @@
+# User-supplied game data (never commit)
+/game/
+*.iso
+*.gcm
+*.dol
+*.rel
+*.gci
+*.thp
+
+# The Falsebound Kingdom Toolkit is its own repository, checked out here when present (CMakeLists.txt adds it)
+/toolkit/
+
+# Build output and run folders
+/build/
+/out/
+.ninja_*
+build.ninja
+*.o
+*.obj
+*.exe
+*.pdb
+
+# IDE folders
+.idea/
+.vs/
+.vscode/
+
+# Caches
+__pycache__
+.mypy_cache
+.cache/
+compile_commands.json
+
+# AI assistant files (local only, not part of the project)
+/.claude/
+/CLAUDE.md
+CLAUDE.local.md
+.mcp.json

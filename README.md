@@ -1,0 +1,87 @@
+# Yu-Gi-Oh! The Falsebound Kingdom: native PC port
+
+A native PC version of Yu-Gi-Oh! The Falsebound Kingdom (GameCube, USA, `GYFEA4`), built from its decompilation. The game's own
+code is compiled for 64-bit Windows and Linux; the GameCube SDK is replaced by [Aurora](https://github.com/encounter/aurora), which
+draws through Direct3D 12 or Vulkan (Dawn). There is no emulator in it. Features: higher resolutions, widescreen with an
+anchored HUD, uncapped frame rates over the original 30 Hz game logic, keyboard and gamepad (mouse experimental), an in-game
+settings menu, and data mods (new monsters, missions, stages, arenas and props among them).
+
+The decompilation is its own repository,
+[Yu-Gi-Oh---The-Falsebound-Kingdom](https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom), included here as a git
+submodule at `decomp/`, pinned to a commit. This repository holds only the port: the host replacements of the platform units,
+the main loop, rendering glue, input, audio, the settings menu and the mod loader.
+
+## You need your own disc
+
+Nothing from the game is in this repository or in a build. You supply your own copy of the USA disc (`GYFEA4`) as an image
+(ISO/GCM, RVZ, WIA, GCZ, CISO, NKit or TGC). The game reads every table, the text, the font and the cut-scenes from it at start
+and refuses other regions. Put images in `game/` if you like; that folder is ignored.
+
+## Getting the source
+
+```
+git clone --recurse-submodules https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom-PC.git
+```
+
+(Placeholder URL: the repository's final name may differ.) In a clone made without `--recurse-submodules`, run
+`git submodule update --init`. When this repository moves its `decomp` pin, `git submodule update` brings your checkout along.
+To build against another decomp checkout (for example one you are matching in), configure with `--decomp <dir>` or set
+`PORT_DECOMP_DIR`.
+
+### The toolkit (optional)
+
+The Falsebound Kingdom Toolkit (`fk_toolkit`, the viewer, extractor and mod editor, with the command-line tools `fk_isotool`,
+`fk_stage`, `fk_script`, `fk_data` and `fk_event`) is its own repository. Clone it into `toolkit/` (ignored here) and the
+same build adds it:
+
+```
+git clone <toolkit repository> toolkit
+```
+
+## Building
+
+The build downloads Aurora at the commit pinned in `cmake/AuroraPin.cmake`, checks its hash and applies the patches in
+`cmake/aurora-patches/`; nothing is installed system-wide.
+
+### Windows
+
+Needs Visual Studio 2022 or later with the C++ workload and its clang-cl (the "C++ Clang tools for Windows" component), CMake 3.25
+or later, Ninja, Python 3.11 or later and git on `PATH`. From a plain shell at the repository root:
+
+```
+python tools/pcbuild.py --build-dir <build dir> configure
+python tools/pcbuild.py --build-dir <build dir> build
+```
+
+`pcbuild.py` captures the MSVC environment itself (`tools/vcenv.py`). Keep the build directory path short (Aurora's dependencies
+overflow `MAX_PATH` below a long one). `build yugioh_fk` builds only the game. The program is `<build dir>/yugioh_fk.exe`;
+`tools/package.py` makes a release folder (`docs/link-bringup.md`, "Making a release").
+
+### Linux
+
+Needs clang and clang++ (20 or later), CMake, Ninja, Python 3.11 or later, git, and the X11/Wayland, ALSA/PulseAudio
+development headers SDL3 uses. The same script, with `clang`/`clang++` from `PATH` (or `$CC`/`$CXX`):
+
+```
+python3 tools/pcbuild.py --build-dir ~/fbk-linux/build configure
+python3 tools/pcbuild.py --build-dir ~/fbk-linux/build build all -j 4
+```
+
+`docs/linux.md` has the details.
+
+### Checking a build
+
+`yugioh_fk --selftest --windowed --mute --card-dir <scratch dir> --disc <image>` runs the built-in checks and must report
+0 failures.
+
+## Documentation
+
+- `docs/`: the port's design and features (start with `docs/boot-bringup.md`, `docs/link-bringup.md` and
+  `docs/release-checklist.md`), modding (`docs/modding-guide.md`, `docs/mods.md`) and known issues (`docs/known-issues.md`).
+- `decomp/docs/game-engine.md`: how the game itself works (engine, systems, data, file formats), in the decomp's repository.
+- `CONTRIBUTING.md`: the rules for changes to this repository.
+
+## Credits and licences
+
+`CREDITS.md` lists the work this port builds on; `dist/THIRD_PARTY_NOTICES.txt` (written by `tools/gen_notices.py`) has the
+licence texts of the libraries a release links and ships. The decompiled game code is credited in `decomp/CREDITS.md`.
