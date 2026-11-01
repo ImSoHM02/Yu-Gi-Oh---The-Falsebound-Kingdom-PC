@@ -427,11 +427,42 @@ static int parse_open(const Arc* a, PortTexRef* out, int max, char* why, size_t 
     return (int)count;
 }
 
+/* Does the archive name the public symbol texture_refs? (a look at the symbol table only: every archive the game loads passes here) */
+static int names_refs(const uint8_t* b, uint32_t size)
+{
+    uint32_t file_size, data_size, nrel, npub, i;
+    uint64_t pub, strings;
+
+    if (b == NULL || size < 0x20) {
+        return 0;
+    }
+    file_size = be32(b);
+    data_size = be32(b + 4);
+    nrel = be32(b + 8);
+    npub = be32(b + 12);
+    pub = 0x20ull + data_size + (uint64_t)nrel * 4;
+    strings = pub + (uint64_t)npub * 8 + (uint64_t)be32(b + 16) * 8;
+    if (file_size > size || npub > 4096 || strings > file_size) {
+        return 0; /* a damaged header: the archive's own checks refuse it, it names nothing here */
+    }
+    for (i = 0; i < npub; i++) {
+        uint64_t s = strings + be32(b + pub + 8ull * i + 4);
+
+        if (s + sizeof(PORT_TEXREF_SYMBOL) <= file_size && memcmp(b + s, PORT_TEXREF_SYMBOL, sizeof(PORT_TEXREF_SYMBOL)) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int port_texref_parse(const uint8_t* arc, uint32_t size, PortTexRef* out, int max, char* why, size_t why_size)
 {
     Arc a;
     int n;
 
+    if (!names_refs(arc, size)) {
+        return 0;
+    }
     if (!arc_open(&a, arc, size, why, why_size)) {
         return -1;
     }
