@@ -16,6 +16,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_stdinc.h>
+#include <aurora/gfx.h>
 #include <dolphin/dvd.h>
 #include <dolphin/os.h>
 #include <game/game.h>
@@ -520,6 +521,7 @@ typedef struct Place {
     Group* groups;
     int n_groups, cap_groups;
     int laid;
+    uint64_t dl_bytes; /* display-list bytes of its props (PORT_PROPS_DL_BYTES_PER_PLACE) */
     uint32_t offsets[N_PIECES + 1];
 } Place;
 
@@ -941,6 +943,7 @@ PortPropsPlan* port_props_plan(const PortDataSet* s, PortPropsNoteFn note, void*
                     meshes += pm;
                     joints += pj;
                     dl += pd;
+                    pl->dl_bytes = dl;
                 }
                 total++;
                 monsters += a->monster;
@@ -1316,6 +1319,21 @@ void port_props_install(PortPropsPlan* p)
         g_built[i].bytes = NULL;
     }
     (void)groups;
+    /* Room in Aurora's per-frame vertex and index buffers for the heaviest place's props on top of the starting sizes (5 and
+     * 2 MiB, more than any retail scene takes), before a frame draws them: otherwise the first frame that passes a buffer loses
+     * its last draws and the buffers grow for the next (Aurora patch 0004; props.md "The budget"). */
+    {
+        uint64_t max_dl = 0;
+
+        for (i = 0; p != NULL && i < p->n_places; i++) {
+            if (p->places[i].laid && p->places[i].dl_bytes > max_dl) {
+                max_dl = p->places[i].dl_bytes;
+            }
+        }
+        if (max_dl > 0) {
+            aurora_reserve_frame_buffers((uint32_t)((5u << 20) + max_dl), (uint32_t)((2u << 20) + max_dl));
+        }
+    }
 }
 
 /* ---- the map's times of day ----------------------------------------------------------------------------------------------- */
