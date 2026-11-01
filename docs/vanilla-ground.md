@@ -226,6 +226,15 @@ hard edge, and the canopy's outline, lying inside the forest cells, leaves it in
   three quads across with retail's UVs and mask.
 * *Forests:* the canopy cut at 0.57 of the forest cells blurred by 1 cell (a point among four forest cells always inside); the overview's
   canopy shadow under the same outline. A forest cell next to another material than the one forests count as takes that transition.
+* *Curves* (branch `tk-paint`): roads, rivers and coasts can be drawn as smooth lines (a centripetal Catmull-Rom spline through the
+  modder's points; coasts are closed shapes of water or land) instead of painted. Their cells are derived (a road's and a river's by width,
+  4-connected; a coast's by the cells whose middle lies inside) and sit over the painted cells (coasts, islands, rivers, roads on top; a
+  painted wall stays). A river curve is its own line of the river network: its drawn middle line resampled a cell apart, the half-width
+  the drawn water's (the cells reach 1 / 0.82 of it, as retail), its cells left out of the skeleton; a river ending on another splits that
+  one into a fork; a mouth in the sea keeps its width. A coast curve makes the shore field the exact signed distance to the drawn line near
+  it (the cells' blurred field elsewhere), so line 0 is the drawn shoreline and lines 1 to 3 its offsets; land cells may poke past it.
+  Measured (`paint_test.py`): the strip's sections on the drawn line (within 0.01 cells) and square to it, the water as wide as drawn,
+  the surf's line 0 within 0.05 cells of the drawn coast (90th percentile).
 * Measured on a test stage (`vground_test.py`): a 45-degree river's sections lie within 15 degrees of square to it and turn with it; a
   3-cell river's strip is 39 units wide; a fork is one mesh with a fan; the surf's u takes 1, 2/3, 1/3, 0; over a stair of single cells
   95% of the shoreline's turns are under 12 degrees and none of its points sit on grid points.
