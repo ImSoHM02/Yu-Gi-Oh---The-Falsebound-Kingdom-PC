@@ -258,7 +258,20 @@ your mod. The texture slot in your archive must declare the same size and format
 referenced. How the retail grounds pick their tiles, and how their rivers, coasts, surf and forests are shaped (smooth centre lines and
 shorelines over the cell grid), is in `vanilla-ground.md`; the toolkit's Stages tab makes such grounds (and the forest, river, sea and
 surf pieces with their animations, in those shapes) for every new stage, and its Tiles tool picks a cell's square by hand where the
-rule's choice does not suit. **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
+rule's choice does not suit.
+
+**Beaches and bridges, as the retail maps have them:** a retail beach is plain wasteland cells along the sea (arena 4 for a battle there;
+stages 0, 3 and 10 have sand on nearly every coastal cell, 2 to 3 cells deep), and a retail bridge is stage 14's piece 8 (one model with
+its deck and sides) standing over a band of river cells (id 17, fought as arena 3) where a road meets a river; units cross rivers anywhere,
+so a bridge is only the look. Without the toolkit: paint wasteland along your coast, and place the bridge as a prop
+(`asset = "local:14:8"`, 180 x 100 world units at scale 1, its length along local x, its middle about 1,163 x 1,103 world units from its
+origin: place it with `pos` = where you want the middle minus that offset turned by its `rot`, and stretch `scale`'s first number for a
+wider river). The toolkit's Stages tab does both for you on a new stage (Stage page, **Beaches and bridges**, both on): it makes the sand
+along every coast (a width in cells; only field becomes sand, never beside a road; a brush erases it where you like) and puts a bridge,
+turned along the road and long enough for the river, wherever a road you paint crosses a river, with the road's cells under it turned
+to river cells so the river runs on under it. The bridges go into the stage's own entry as its props (`[props.stage.<id>]`, group 19,
+props 4032 on, in placement 8); each can be nudged, turned or removed, and Checks warns about a crossing at more than 30 degrees from
+square or a river too wide for the bridge. **Refused:** a slot of another size or format, a reference to an empty or unknown piece or to an image
 the piece lacks, `vanilla` naming a stage without a map (23 to 26), a patch cell outside the grid or with an id no battle can use.
 
 ## Enemy routes
