@@ -132,8 +132,14 @@ Set by the first round start, cleared by `port_vs_end`, so story and challenge b
 | `battle_pad_port_hook(side)` | `side` (0 or 1): player 1 = port 0, player 2 = port 1; online port 0 is the host's stream and port 1 the guest's |
 | `battle_pad_mask_hook()` | `0x3`: the plate toggle and the START summary take both players' pads |
 | `battle_force_end_hook()` | 1 once `g_battle.order_head > stalemate_cap` (`order_head` counts the queue rounds started, 0 at `battle_enter`; with cap N the battle ends by score when round N + 1 would start) |
-| `battle_turn_timeout_hook(side)` | 1 when `turn_time` is set, the side is not the computer, and the acting monster of that side has been in the command menu for `turn_time * 30` ticks. The count starts when a new acting mask is first seen in a menu phase (5, 6, 7, 8, 0x13-0x16, 0x7E) and goes back to 0 in any other phase, so it is logic ticks, never wall time |
+| `battle_turn_timeout_hook(side)` | 1 when `turn_time` is set, the side is not the computer, and the acting monster of that side has been in the command menu for `turn_time * 30` ticks. The count starts on a turn's first tick in phase 5 (the command menu), runs on through the menu phases (5, 6, 7, 8, 0x13-0x16, 0x7E, so a step back from the target choice does not restart it) and goes back to 0 in any other phase: logic ticks, never wall time. The game asks the hook every tick of phase 5 for a human side; nonzero makes the monster Wait (or, when Wait is not allowed, takes the computer's choice, phase 0x10) |
 | `battle_hide_menu_hook(side)` | the side's `hide_menu` flag |
+
+Checked in a human-against-computer battle with a 2 s turn time and a cap of 3 (`hooks_show.vs`, `hooks_hide.vs` in the lane's scratch):
+the human's monster waited 63 ticks after each menu opened (60 plus the Wait), the battle ended by score when the fourth queue round
+would start (`order_head` 4), and with `hide_menu` on the in-app screenshots differ from the shown menu's only in the command rows' box
+(the rows and the selection frame are gone, the frame drawn with alpha 0 leaves nothing). The yellow pointing hand over a monster (the
+camera's look target) and the status icons stay visible in both. The play was identical (the same menu ticks in both runs).
 
 ## State hash
 

@@ -179,11 +179,14 @@ static void timer_tick(void)
         g.timer_acting = 0;
         g.timer_ticks = 0;
     } else if (g_battle.acting != g.timer_acting) {
-        g.timer_acting = g_battle.acting;
+        /* a new turn counts from its first tick in phase 5, the command menu (the computer's turns pass the target phases, never 5) */
+        g.timer_acting = g_battle.phase == 5 ? g_battle.acting : 0;
         g.timer_ticks = 0;
         g.timer_fired = 0;
-        printf("[versus] frame %d: the command menu is open for acting mask %X (side %d)\n", g_port_game_frame, (unsigned)g_battle.acting,
-               (g_battle.acting & 0x700) != 0);
+        if (g.timer_acting != 0 && g.s.rules.turn_time != 0) {
+            printf("[versus] frame %d: the command menu is open for acting mask %X: the turn time runs\n", g_port_game_frame,
+                   (unsigned)g_battle.acting);
+        }
     } else {
         g.timer_ticks++;
     }
