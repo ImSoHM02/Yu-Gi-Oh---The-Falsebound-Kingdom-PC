@@ -32,9 +32,9 @@ static const char* const k_mirror_names[] = { "off", "on", NULL };
 static const PortSettingDef k_settings[] = {
     { "versus.bottom_side", PORT_SETTING_BOOL, "Versus", "Show my side at the bottom", 1, 0, NULL, 0, 0, 0, 0, NULL,
       "online, as the guest: your own plates at the bottom of the battle screen, where the host sees its own (presentation only)" },
-    { "versus.mirror", PORT_SETTING_ENUM, "Versus", "Turn the arena for the guest", 0, 0, NULL, 0, 0, 0, 0, k_mirror_names,
+    { "versus.mirror", PORT_SETTING_ENUM, "Versus", "Turn the arena for the guest", 1, 0, NULL, 0, 0, 0, 0, k_mirror_names,
       "online, as the guest: the battle drawn from your own end of the arena, left and right swapped to match (presentation only; "
-      "experimental: docs/versus-online.md \"The view\")" },
+      "docs/versus-online.md \"The view\")" },
 };
 
 void port_vs_view_define_settings(void)
@@ -202,6 +202,21 @@ int port_vs_mirror_pos_mtx(const float in[3][4], float out[3][4], uint32_t id)
     }
     M.pos_mirrored++;
     return 1;
+}
+
+float (*port_vs_view_screen_view(float (*view)[4]))[4]
+{
+    /* D9 (decomp d724e027): the view battle_popups_draw and battle_draw_hud's target markers project with. On the turned guest, V R = W V
+     * (W from this same view), a copy: the game's matrix is never written. Draw only. */
+    static float turned[3][4];
+    float w[3][4];
+
+    if (!port_vs_mirror_on || view == NULL) {
+        return view;
+    }
+    port_vs_mirror_matrix((const float(*)[4])view, w);
+    mul34(w, (const float(*)[4])view, turned);
+    return turned;
 }
 
 int port_vs_mirror_inv_view(const float inv[3][4], float out[3][4])
@@ -489,10 +504,57 @@ static void battle_shots(void)
     static int last_tick;
     size_t i;
 
+    static int target_ticks, target_shot, popup_shots, popup_ticks, popup_last;
+
     if (T.shots[0] == '\0' || M.battle_ticks == 0 || M.battle_ticks == last_tick) {
+        if (M.battle_ticks == 0) {
+            target_ticks = target_shot = popup_shots = popup_ticks = popup_last = 0;
+        }
         return;
     }
     last_tick = M.battle_ticks;
+    /* the effect modules' pictures during an attack (phase 0x1A): with the alternation a shot in the middle of every 10-tick block, so
+     * consecutive shots show the same attack plain and turned */
+    {
+        static int attack_shots;
+
+        if (M.battle_ticks == 1) {
+            attack_shots = 0;
+        }
+        if (g_battle.phase == 0x1A && T.mode == TEST_ALTERNATE && (M.battle_ticks % 10) == 5 && attack_shots < 8) {
+            char tag[64];
+
+            attack_shots++;
+            snprintf(tag, sizeof(tag), "arena%02d_attack_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
+            shot(tag);
+        }
+    }
+    /* the pictures the game places in 2D from the camera (D9): a target choice's markers, and the damage numbers and popups */
+    target_ticks = g_battle.phase == 0x15 || g_battle.phase == 0x16 ? target_ticks + 1 : 0;
+    if (target_ticks == 12 && target_shot < 2) {
+        char tag[64];
+
+        target_shot++;
+        snprintf(tag, sizeof(tag), "arena%02d_target_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
+        shot(tag);
+    }
+    {
+        int any = 0;
+
+        for (i = 0; i < BATTLE_POPUPS; i++) {
+            any |= g_battle.popup[i].kind != BATTLE_POPUP_FREE;
+        }
+        popup_ticks = any ? popup_ticks + 1 : 0;
+        if (popup_ticks == 8 && popup_shots < 3 && (popup_last == 0 || M.battle_ticks - popup_last > 200) &&
+            (T.mode != TEST_ALTERNATE || (M.battle_ticks % 10) >= 3)) {
+            char tag[64];
+
+            popup_shots++;
+            popup_last = M.battle_ticks;
+            snprintf(tag, sizeof(tag), "arena%02d_popup_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
+            shot(tag);
+        }
+    }
     for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
         char tag[64];
 

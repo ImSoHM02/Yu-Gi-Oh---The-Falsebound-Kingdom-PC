@@ -213,6 +213,7 @@ settings, the turned view, the pad swap), `src/port_vs_view_ui.cpp` (the win scr
 |---|---|
 | `battle_skip_results_hook()` (D4) | 1 in every online versus battle (`port_vs_battle_skip_results`: a session process's battle), the same on both PCs and constant for the battle: phase 0x81 goes to 0x83 once the WIN/LOSE/DRAW popups end; no side-0 jingle, experience windows or level-ups. Local `--versus` sessions keep the game's windows (the determinism soak's recorded hashes stay valid) |
 | `battle_view_side_hook()` (D7) | `port_vs_view_side()`: 1 on the guest with **Show my side at the bottom** on, else 0; set once per tick (the hook is asked many times per draw). Draw only: the two PCs answer differently |
+| `battle_screen_view_hook(view)` (D9, decomp d724e027) | `port_vs_view_screen_view`: on the turned guest V R (a copy), else `view`; draw only |
 | `battle_hide_menu_hook(side)` (now also the pointing hand, model slot 0x27) | the side's `hide_menu`, but only while that side is choosing (phases 5-9, 0xD, 0x13-0x16, 0x7D, 0x7E) or its command block is still fading out (`hud_40E`/`hud_40F`): the rows, target markers and formation window draw only then, and during the side's action the hand shows as for a computer side |
 
 **Names:** there is no name hook. In scene 3 a marshal's name is drawn only in side 0's experience window
@@ -245,7 +246,7 @@ panel sized from the window height and capped at 92 % of the width, so it reads 
 **Show my side at the bottom** (`versus.bottom_side`, on by default; the Versus tab's View section): D7 above. The guest's banner then
 reads "Your side is at the bottom" instead of "You are the top side".
 
-**The turned arena for the guest** (`versus.mirror`, off by default; multiplayer-plan.md section 6, item 2) is a study:
+**The turned arena for the guest** (`versus.mirror`, on by default since D9; multiplayer-plan.md section 6, item 2):
 - **The view:** the GX wrappers of `include/port_gx3d.h` (every `GXLoadPosMtxImm`, `GXLoadNrmMtxImm`, `GXInitLightPos`,
   `GXInitLightDir` of the decomp sources and the effect modules) multiply, while `port_vs_mirror_on` is set and the current camera is
   the battle's 3D camera (`HSD_CObjGetCurrent() == cam_get_cobj(0)`), by W = V R V^-1 (R the half turn about the world's y axis
@@ -263,16 +264,27 @@ reads "Your side is at the bottom" instead of "You are the top side".
   other 10 ticks, `PORT_VS_VIEW_TEST=alternate`), at three moments of a battle each: no missing back wall, sky or culled face in any of
   them; the walled arenas (6, 7, 13) have their far walls, the God arenas (14, 17, 18) their sky and crystals, the effects (Dark
   Fireball in arenas 1 and 8) draw turned with the scene.
-- **What breaks:** the pictures the game places on the screen itself from the unturned camera: the damage numbers and the GUARD /
-  WIN / LOSE popups (`battle_popups_draw`) and the target markers of phases 0x13-0x16 (`battle_draw_hud`, battle.c 7157): both
-  project with `HSD_CObjGetViewingMtxPtrDirect(cam_get_cobj(0))` and `math_world_to_view` and draw 2D, so on the turned screen they
-  stay where the unturned view has them (the survey's "327" and "GUARD"; the markers by the code, not caught in a screenshot). The display layer cannot tell those quads from the
-  rest of the HUD. The fix is a decomp hook (proposed **D9**: at those two places, under `TARGET_PC`, the view passed to
-  `math_world_to_view` goes through `battle_screen_view_hook(view)`, which the port answers with V R, its own copy, on the
-  turned guest; draw only).
-- **The recommendation:** off by default (the setting stays, "experimental"): every arena looks right, but a guest choosing a
-  target needs the markers where the monsters are. With D9 it can default to on for the guest on all 19 arenas (no per-arena
-  list is needed).
+- **The pictures the game places in 2D** (the damage numbers, the GUARD / WIN / LOSE popups of `battle_popups_draw`, the target
+  markers of `battle_draw_hud` in phases 0x13-0x16) project with camera slot 0's view and `math_world_to_view` and draw 2D, so
+  before D9 they stayed where the unturned view has them (the first survey's "327" and "GUARD"). The display layer cannot tell
+  those quads from the rest of the HUD, so the decomp got **D9** (decomp d724e027): `battle_screen_view_hook(view)` at both
+  places, which the port answers (`port_vs_view_screen_view`) with V R = W V, its own copy, while the guest's view is turned, and
+  with `view` itself otherwise. With it every popup of the second survey sits on its monster (GUARD, 96, 102, 138 in arenas 1,
+  3, 13, 16, 17 and the `view` case), and the guest's target markers (the A / Y / X glyphs) sit over the monsters they pick. The
+  mouse's target click (`port_mouse_ui.c`) takes the markers' positions from the same projection (`port_battle_marker_note`) and
+  presses the glyph's own button (A, Y, X for monster 0, 1, 2), not a direction, so the pad swap leaves it alone and a click on a
+  turned marker picks that marker's monster (by construction; not clicked in a test: the mouse is off by default).
+- **Left as they are (minor):** (a) `light_shadow_prepass` culls shadow casters with `model_is_in_view` on slot 0's unturned view,
+  and the model slots are culled and depth-sorted on it too (`model_is_in_view`, `math_view_depth`): an object inside the turned
+  view but outside the unturned one could be left out or lose its shadow, and translucent models are sorted for the other end. No
+  survey picture shows a missing model or shadow (the monsters stand in the middle, the arenas are whole-room meshes). (b) The
+  effect modules project their own geometry (about 470 `math_world_to_view` calls on views copied with `cam_copy_view_mtx`); what
+  they submit in view space is turned by W with everything else. The survey's attack pictures (`PORT_VS_VIEW_TEST=alternate`, a
+  shot every 10 ticks of phase 0x1A, so each attack both ways: arenas 0-13, 112 shots; Dark Fireball's sparkles and blast,
+  Shatter's lightning, Shadow Flame's breath, Flame Gale) show each effect on its turned target; quads placed at 633 / z on a
+  plane in front of the camera (z298's twisted screen, flares) would be turned too and were not caught in a picture. If one of
+  them is seen in the wrong place, the fix is another hook like D9 for that module's copied view.
+- **The recommendation, now the default:** on for the guest, all 19 arenas (no per-arena list is needed). The setting stays.
 
 ## Locks for the session
 
@@ -392,7 +404,8 @@ new case:
 
 OV6's screenshots (paced runs of `view`, and the survey): `<scratch>/review/files/ov6/` (`win_screen/` at 1280x960 and 1920x1080, over
 the battle and at the root; `guest_view/` the guest's turned view with its plates at the bottom next to the host's view of the same
-tick, and arena 1 both ways with a popup left behind; `survey/` contact sheets of all 19 arenas, plain and turned, at two moments).
+tick, and arena 1 both ways with a popup left behind before D9; `survey/` contact sheets of all 19 arenas, plain and turned, at two moments;
+`d9/` the guest's target markers and damage numbers with D9, the popup sheets of the 19 arenas and attack pairs from the survey).
 
 Screenshots: `<scratch>/review/files/ov4w/` (`upnp/mapped`, `upnp/taken`, `claim`, `keep_waiting`, `claim_between`, `freeze`). No run
 touched a real router (discovery forbidden under the test hooks, the mock on 127.0.0.1 only).
@@ -427,4 +440,4 @@ the port or the game was wrong; `tools/vs_online_test.py` now says where a side 
 - The guest's own pad after a forfeit was tested with scripted presses (a virtual pad status at the PAD layer), not a hardware
   controller.
 - The rules screen picks arenas by number (no names or previews).
-- The guest's plates and the turned arena: done in OV6 ("The view"); the turned arena is a study, off by default.
+- The guest's plates and the turned arena: done in OV6 ("The view"), both on by default for the guest.

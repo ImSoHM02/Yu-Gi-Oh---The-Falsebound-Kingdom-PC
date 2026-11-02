@@ -447,9 +447,9 @@ static void view(void)
     port_vs_view_win_lines(&wv, title, sizeof(title), how, sizeof(how), series, sizeof(series));
     i = i && strcmp(title, "Round 2: a draw, played again") == 0 && strncmp(how, "Time: the limit of 6 rounds", 27) == 0;
     check(i, "versus view: the win screen names the winner, how the round ended and the series standing");
-    check(port_settings_get_int("versus.bottom_side") == 1 && port_settings_get_int("versus.mirror") == 0 && port_vs_view_side() == 0 &&
+    check(port_settings_get_int("versus.bottom_side") == 1 && port_settings_get_int("versus.mirror") == 1 && port_vs_view_side() == 0 &&
               !port_vs_view_win_up() && !port_vs_view_mirrored(),
-          "versus view: my side at the bottom on and the turned arena off by default; nothing shown outside a session");
+          "versus view: my side at the bottom and the turned arena on by default (the guest's); nothing shown outside a session");
 }
 
 int port_selftest_versus_records(void)

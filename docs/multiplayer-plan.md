@@ -417,12 +417,13 @@ The pad works the same for both: D-pad steps, A picks.
 **Status (lane OV6, 2026-11-03; details in [versus-online.md](versus-online.md) "The view"):**
 1. Done: the decomp's `battle_view_side_hook` (D7, DVSVIEW) and the Versus setting **Show my side at the bottom** (on by default):
    the guest's plates, status icons, command banner and START summary are drawn in side 0's places.
-2. Studied, a setting (**Turn the arena for the guest**, off by default): the 3D pass is turned by the GX wrappers (W = V R V^-1 on
+2. Done, a setting (**Turn the arena for the guest**, on by default): the 3D pass is turned by the GX wrappers (W = V R V^-1 on
    every model-view and normal matrix and light under the 3D camera, the shadow lookup corrected), and the guest's left and right
    are swapped before its pad is sent in the camera-grid and target phases. All 19 arenas look right from the other end (no missing
-   wall, sky or face). What it cannot fix in the display layer: the damage numbers, the GUARD/WIN/LOSE popups and the target
-   markers, which the game projects to 2D from its own (unturned) camera. A proposed decomp hook (D9: the view those two draws
-   project with, answered by the port) would fix them; until then the turned arena stays off by default.
+   wall, sky or face). The damage numbers, the GUARD/WIN/LOSE popups and the target markers, which the game projects to 2D from its
+   own camera, follow the turned view through the decomp hook D9 (`battle_screen_view_hook`, decomp d724e027). Left as they are:
+   the model and shadow-caster culling and the depth sort still use the unturned view (nothing seen missing), and the effect
+   modules' own projections were checked only by the survey's attack pictures.
 3. Done (OV4, and DVSVIEW for the pointing hand: hidden while the remote side chooses, shown during its action).
 4. Done: D4 (`battle_skip_results_hook`, 1 in every online battle on both PCs) and the port's Player 1 / Player 2 win screen. There
    is no name hook: in scene 3 a marshal's name appears only in side 0's experience window, which D4 removes, so the players' names
@@ -504,7 +505,7 @@ the orchestrator makes them in the decomp repository and moves the port's pin.
 | D6 | none needed | the per-tick input enters below `PADRead` in the port | |
 | D7 (later) | `battle.c` HUD plate placement in `battle_draw_hud` | `side ^ port_battle_view_side()` for the plates only | mirrored guest view |
 | D8 (option) | `battle.c` `battle_draw_action_hud` / the menu rows | `if (port_battle_hide_menu(side)) { draw nothing }` | hidden remote menu |
-| D9 (proposed, OV6) | `battle.c` `battle_popups_draw` and the target markers of `battle_draw_hud` (phases 0x13-0x16): the two `view = HSD_CObjGetViewingMtxPtrDirect(cam_get_cobj(0))` | `view = battle_screen_view_hook != NULL ? battle_screen_view_hook(view) : view` (the port answers V R, its own copy, on the turned guest) | turned guest view: the popups and markers over the turned monsters |
+| D9 (OV6; decomp d724e027) | `battle.c` `battle_popups_draw` and the target markers of `battle_draw_hud` (phases 0x13-0x16): the two `view = HSD_CObjGetViewingMtxPtrDirect(cam_get_cobj(0))` | `view = battle_screen_view_hook != NULL ? battle_screen_view_hook(view) : view` (the port answers V R, its own copy, on the turned guest) | turned guest view: the popups and markers over the turned monsters |
 
 D2 (Team Make Up pads) is local only. D5 (the decision hook before `battle_ai_choose`) is **not needed** with lockstep, and is dropped.
 

@@ -247,6 +247,11 @@ static s32 hook_view_side(void)
     return port_vs_battle_view_side();
 }
 
+static MtxPtr hook_screen_view(MtxPtr view)
+{
+    return port_vs_view_screen_view(view); /* D9: the turned guest's popups and target markers (draw only) */
+}
+
 static s32 hook_turn_timeout(s32 side)
 {
     return port_vs_battle_turn_timeout(side);
@@ -267,6 +272,7 @@ static void install_hooks(int on)
     battle_cpu_menu_back_hook = on ? hook_cpu_menu_back : NULL; /* DVSBACK: a gone side inside a sub-menu backs out to phase 5 */
     battle_skip_results_hook = on ? hook_skip_results : NULL;   /* DVSVIEW D4: the win screen instead of side 0's result windows */
     battle_view_side_hook = on ? hook_view_side : NULL;         /* DVSVIEW D7: the guest's plates at the bottom */
+    battle_screen_view_hook = on ? hook_screen_view : NULL;     /* D9: the popups and markers follow the turned view */
 }
 
 /* The turn timer: logic ticks since the command menu opened for the acting monster (both PCs count the same in lockstep). */

@@ -63,9 +63,8 @@ void draw_versus_view_settings()
     tooltip("as the guest: your own plates at the bottom of the battle screen, where the host sees its own. Presentation only: "
             "the battle is the same on both PCs.");
     setting_enum("versus.mirror");
-    tooltip("as the guest: the battle drawn from your own end of the arena, with left and right swapped to match. Presentation "
-            "only. Experimental: some pictures the game places on the screen itself (the damage numbers and popups) stay where the "
-            "unturned view has them.");
+    tooltip("as the guest: the battle drawn from your own end of the arena, with left and right swapped to match (the camera "
+            "and the target choice). Presentation only: the battle is the same on both PCs.");
 }
 
 } // namespace menu
