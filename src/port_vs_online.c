@@ -94,6 +94,7 @@ typedef struct Auto {
     int retries;              /* join: connection attempts left */
     uint64_t next_try_ns;
     int expect_closed;        /* the run ends in CLOSED on purpose (the leaver) */
+    int save_replay;          /* OV5: 1 = press [Save replay] at the end screen (2 saved, a screenshot due; 3 done) */
     uint32_t seeds[8];        /* replay a logged run: stage N's agreed seed is replaced by seeds[N - 1] (both sides give the same list) */
     int seed_count;
     int shot_n;
@@ -2258,6 +2259,8 @@ static int load_auto(const char* path, char* err, int errlen)
             a->timeout_ms = atoi(v);
         } else if (strcmp(k, "expect_closed") == 0) {
             a->expect_closed = atoi(v);
+        } else if (strcmp(k, "save_replay") == 0) {
+            a->save_replay = atoi(v) != 0;
         } else if (strcmp(k, "seeds") == 0) {
             char* p = v;
 
@@ -2488,6 +2491,14 @@ static void auto_frame(void)
         }
         break;
     case PORT_VSO_END:
+        if (a->save_replay == 1 && phase_age_ms() > 1500) {
+            char e[300];
+
+            a->save_replay = port_vs_replay_save(e, (int)sizeof(e)) ? 2 : 3; /* OV5: [Save replay] */
+        } else if (a->save_replay == 2 && phase_age_ms() > 2200) {
+            auto_shot("replay_saved");
+            a->save_replay = 3;
+        }
         if (phase_age_ms() < 2500) {
             break;
         }
