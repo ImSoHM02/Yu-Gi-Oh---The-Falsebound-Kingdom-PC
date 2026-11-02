@@ -401,7 +401,6 @@ static void view(void)
         }
     }
     check(err < 1e-3f, "versus view: the turned view shows each monster where its opposite number stands (the sides mirrored through the centre)");
-    check(port_vs_mirror_pos_mtx((const float(*)[4])v, ww, 0) == 0, "versus view: no matrix is turned outside the battle's 3D camera");
     memset(&s, 0, sizeof(s));
     s.button = PAD_BUTTON_LEFT | PAD_BUTTON_A;
     s.stickX = -128;

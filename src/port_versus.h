@@ -241,7 +241,7 @@ int port_vs_restart(const PortVsSession* s, char* err, int errlen);
 /* Online (OV4): the next round's random states come from this seed (the round's commit-reveal) instead of (session seed, round index).
  * Used once, by the next round start. */
 void port_vs_set_round_seed(uint32_t seed);
-/* OV6's win screen: during the battle's result phases (0x81-0x83, before the pop that ends the round) the round's result as it will be
+/* OV6's win screen: after the battle's result popups (phases 0x82-0x83, before the pop that ends the round) the round's result as it will be
  * recorded and the series with it added (copies; nothing is recorded). 0 outside them, or when a forfeit ends the round unscored. */
 int port_vs_round_preview(PortVsRoundResult* res, PortVsSeries* after);
 /* The player whose forfeit waits for the battle's end (-1 none). */
@@ -268,7 +268,9 @@ int port_vs_battle_pad_mask(void);       /* the ports battle_update's shared rea
 void port_vs_set_local_side(int side);
 int port_vs_battle_force_end(void);      /* 1 once the stalemate cap is reached */
 int port_vs_battle_turn_timeout(int side); /* 1 when the acting human of `side` has used up the turn time */
-int port_vs_battle_hide_menu(int side);  /* 1 when `side`'s command menu is hidden */
+int port_vs_battle_hide_menu(int side);  /* 1 when `side`'s command menu is hidden (and its pointing hand while it chooses, DVSVIEW) */
+int port_vs_battle_skip_results(void);   /* DVSVIEW D4: 1 in every online versus battle (the win screen replaces side 0's result view) */
+int port_vs_battle_view_side(void);      /* DVSVIEW D7: the side drawn at the bottom on this PC (port_vs_view_side) */
 /* DVSBACK (OV4X): 1 when `side` was handed to the computer because its player went (a forfeit during the battle) and `phase` is one
  * of the command sub-menus (port_vs_cpu_back_phase): that frame reads as B, which takes the side back to phase 5, where the computer
  * takes the turn. Never in phase 5 (B is Wait there). */

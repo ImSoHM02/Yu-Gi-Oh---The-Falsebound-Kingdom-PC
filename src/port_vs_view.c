@@ -110,6 +110,7 @@ static struct {
     uint64_t pos_loads, pos_mirrored, pos_billboards;
     uint32_t swapped; /* pad reads whose left or right this view swapped */
     int result_ticks; /* ticks of the battle's result phases 0x81-0x83 */
+    int view_side;    /* D7: the side drawn at the bottom this tick (1: the guest with versus.bottom_side) */
     int logged;
 } M;
 
@@ -286,7 +287,7 @@ int port_vs_view_mirrored(void)
 
 int port_vs_view_side(void)
 {
-    return port_vso_my_side() == 1 && port_settings_get_int("versus.bottom_side") ? 1 : 0;
+    return M.view_side; /* the D7 hook asks this many times per draw: set once per tick */
 }
 
 void port_vs_view_tick(int frame)
@@ -314,6 +315,7 @@ void port_vs_view_tick(int frame)
         M.on = 0;
         port_vs_mirror_on = 0;
         M.pad_swap = 0;
+        M.view_side = 0;
         return;
     }
     if (M.battle_ticks == 0) {
@@ -337,6 +339,7 @@ void port_vs_view_tick(int frame)
     }
     port_vs_mirror_on = want;
     M.pad_swap = want && T.mode == TEST_NONE && port_vs_view_lr_in_arena(g_battle.phase);
+    M.view_side = port_vso_my_side() == 1 && port_settings_get_int("versus.bottom_side") ? 1 : 0;
 }
 
 int port_vs_view_swap_lr(struct PADStatus* s)
@@ -455,21 +458,23 @@ void port_vs_view_frame(void)
             W.v.series = *st.series;
         }
     }
-    W.v.can_skip = !W.v.in_battle && W.v.elapsed * 1000.0f >= (float)PORT_VS_WIN_SKIP_MS;
+    /* a skip only at the root, where the versus core blocks the pads: over a battle a press is the player's pad and goes to the game */
+    W.v.can_skip = !W.v.in_battle && g_sys.cur_scene != SCENE_BATTLE && W.v.elapsed * 1000.0f >= (float)PORT_VS_WIN_SKIP_MS;
     if (T.shots[0] != '\0') {
         if (!W.shot_battle && W.v.in_battle && W.v.elapsed > 1.2f) {
             W.shot_battle = 1;
             shot("win_over_battle");
         }
-        if (!W.shot_root && !W.v.in_battle && W.v.elapsed > W.v.total - 1.0f) {
+        if (!W.shot_root && !W.v.in_battle && g_sys.cur_scene != SCENE_BATTLE && W.v.elapsed > 3.5f) {
             W.shot_root = 1;
             shot("win_root");
         }
     }
     if (W.v.elapsed >= W.v.total) {
         win_end("time");
-    } else if (st.phase == PORT_VS_BATTLE && !W.v.in_battle && g_sys.cur_scene == SCENE_BATTLE && g_battle.phase < 0x7F) {
-        win_end("the next round started");
+    } else if (st.phase == PORT_VS_BATTLE && !W.v.in_battle && g_sys.cur_scene == SCENE_BATTLE && g_battle.phase >= 2 &&
+               g_battle.phase < 0x7F) {
+        win_end("the next round's battle began"); /* it stays over the next round's loading and intro (phases 0 and 1) */
     }
 }
 
@@ -484,21 +489,10 @@ static void battle_shots(void)
     static int last_tick;
     size_t i;
 
-    static int names_shot;
-
     if (T.shots[0] == '\0' || M.battle_ticks == 0 || M.battle_ticks == last_tick) {
-        names_shot = M.battle_ticks == 0 ? 0 : names_shot;
         return;
     }
     last_tick = M.battle_ticks;
-    if (!names_shot && g_battle.intro_frame >= 22) {
-        /* the intro's team plates (battle_draw_intro: the marshals' frames and names) are at full alpha from intro frame 10 to 30 */
-        char tag[64];
-
-        names_shot = 1;
-        snprintf(tag, sizeof(tag), "arena%02d_names_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
-        shot(tag);
-    }
     for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
         char tag[64];
 

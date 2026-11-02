@@ -61,8 +61,8 @@ snapshot), removes the hooks and replaces the root with the title: the normal ga
 | `end` | "Bob wins 2-0", one line per round (winner, scores, how, "played again"); **Rematch**, **Change rules**, **Leave** | **Rematch**, **Leave** |
 | `closed` | why it ended; Back to Host / Join (before any lockstep) or Back to the game | the same |
 
-The tab opens by itself on every lobby screen (`port_menu_open_tab("versus")`). [Save replay] is OV5's; the game's own exp windows
-after a round are OV6's and still show.
+The tab opens by itself on every lobby screen (`port_menu_open_tab("versus")`); after a round it waits until the win screen has gone
+(OV6, "The view" below). [Save replay] is OV5's.
 
 **Try UPnP** (OV4W; the module is OV4U's, [upnp.md](upnp.md); player help [online-connect.md](online-connect.md)). A checkbox on the Host
 panel, kept in `versus.upnp`, off by default (a VPN or a forwarding made by hand needs nothing from the router). Start hosting with
@@ -194,6 +194,27 @@ difference ends the session ("the two games disagree on the result of round N").
 - **Turn timer** (owner answer 4): the host's `turn_time`, OV1's hook (logic ticks, the same on both PCs).
 - **Banner**: the guest sees "You are the top side" for the battle intro's first 5 seconds (section 6, version 1).
 
+## The view (lane OV6, 2026-11-03)
+
+How a match looks to each player: presentation only. Nothing here writes game state or changes a tick the game sees, so the lockstep
+and the state hashes are the same with any of it on or off (tested: the `view` case below). Files: `src/port_vs_view.c/.h` (state,
+settings, the turned view, the pad swap), `src/port_vs_view_ui.cpp` (the win screen, the tab's View section); small hooks in
+`port_versus.c` (the DVSVIEW answers, `port_vs_round_preview`), `port_vs_online.c` (the tab waits for the win screen),
+`port_net_game.c` (the pad swap), `port_shadow_gx.c` (the shadow lookup) and `include/port_gx3d.h` (the matrices and lights).
+
+**The decomp's DVSVIEW hooks** (decomp 3575c796, `battle.h`; set with the other versus hooks, `port_versus.c` `install_hooks`):
+
+| Hook | Port answer |
+|---|---|
+| `battle_skip_results_hook()` (D4) | 1 in every online versus battle (`port_vs_battle_skip_results`: a session process's battle), the same on both PCs and constant for the battle: phase 0x81 goes to 0x83 once the WIN/LOSE/DRAW popups end; no side-0 jingle, experience windows or level-ups. Local `--versus` sessions keep the game's windows (the determinism soak's recorded hashes stay valid) |
+| `battle_view_side_hook()` (D7) | `port_vs_view_side()`: 1 on the guest with **Show my side at the bottom** on, else 0; set once per tick (the hook is asked many times per draw). Draw only: the two PCs answer differently |
+| `battle_hide_menu_hook(side)` (now also the pointing hand, model slot 0x27) | the side's `hide_menu`, but only while that side is choosing (phases 5-9, 0xD, 0x13-0x16, 0x7D, 0x7E) or its command block is still fading out (`hud_40E`/`hud_40F`): the rows, target markers and formation window draw only then, and during the side's action the hand shows as for a computer side |
+
+**Names:** there is no name hook. In scene 3 a marshal's name is drawn only in side 0's experience window
+(`battle_draw_marshal_result`, phase 0x82), which D4 removes; the intro's team plates (`battle_draw_intro`) belong to the map and
+challenge scenes (`intro_frame` stays 0 in the versus battles: the survey's shots of every arena show none). So the players' names
+appear only on the port's own screens: the win screen, the "is choosing" note, the backdrop and the lobby.
+
 ## Locks for the session
 
 - Cheats: locked from the start of the session process (the menu's switch is greyed out, "off in online versus").
@@ -314,7 +335,7 @@ the port or the game was wrong; `tools/vs_online_test.py` now says where a side 
   127.0.0.1 only). Try UPnP has met only the mock router (`tools/upnp_mock.py`); a real router's answers and the SSDP discovery path
   are unverified (upnp.md "Not verified"). The release folder carries `online-connect.md` since OV4X (`tools/package.py`).
 - Linux: not built in this lane (`port_net_local_addresses` and `port_relaunch` have their POSIX paths).
-- Replays and [Save replay] (OV5), the win screen with names in place of the exp windows and the mirrored guest view (OV6).
+- Replays and [Save replay] (OV5).
 - The stall buttons' gamepad path was tested with a virtual SDL gamepad (SDL's own virtual-joystick API, the device path ImGui's
   backend reads), not with hardware.
 - **The gone side in a command sub-menu**: done in OV4X (the decomp hook DVSBACK, proposed by OV4W; "A gone side inside a
@@ -325,4 +346,4 @@ the port or the game was wrong; `tools/vs_online_test.py` now says where a side 
 - The guest's own pad after a forfeit was tested with scripted presses (a virtual pad status at the PAD layer), not a hardware
   controller.
 - The rules screen picks arenas by number (no names or previews).
-- The guest's camera and plates are not mirrored (owner answer 8, OV6).
+- The guest's plates and the turned arena: done in OV6 ("The view"); the turned arena is a study, off by default.

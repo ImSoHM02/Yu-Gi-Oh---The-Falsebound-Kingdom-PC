@@ -37,6 +37,7 @@
 #include "port_menu.h"
 #include "port_net.h"
 #include "port_state_hash.h"
+#include "port_vs_online.h"
 #include "port_vs_view.h"
 
 extern BattleState g_battle;
@@ -149,9 +150,34 @@ int port_vs_battle_turn_timeout(int side)
     return 1;
 }
 
+/* The phases in which a side is choosing (its rows, target markers or formation window draw): the command menu 5 and its steps 6-7,
+ * the card list 8, the information window 9 / 0x7D / 0x7E, an item card's target 0xD, the target choice 0x13-0x16. */
+static int choosing_phase(int phase)
+{
+    return (phase >= 5 && phase <= 9) || phase == 0xD || (phase >= 0x13 && phase <= 0x16) || phase == 0x7D || phase == 0x7E;
+}
+
 int port_vs_battle_hide_menu(int side)
 {
-    return in_battle_session() && side >= 0 && side <= 1 && g.s.player[side].hide_menu != 0;
+    if (!in_battle_session() || side < 0 || side > 1 || g.s.player[side].hide_menu == 0) {
+        return 0;
+    }
+    /* DVSVIEW also hides the pointing hand (model slot 0x27, asked every tick) with this answer: only while that side is choosing, or
+     * while its command block still fades out (hud_40E / hud_40F), so during its action the hand shows as for a computer side. The
+     * rows and markers draw only in these phases, so they stay hidden; the hand's flag is read by its draw alone (no state effect). */
+    return choosing_phase(g_battle.phase) || g_battle.hud_40E != 0 || g_battle.hud_40F != 0;
+}
+
+int port_vs_battle_skip_results(void)
+{
+    /* D4 (DVSVIEW): no side-0 result view in online versus, the win screen (port_vs_view.c) instead. Constant for the whole battle and
+     * the same on both PCs: it changes the ticks before the pop and the level-up draws. */
+    return in_battle_session() && port_vso_active();
+}
+
+int port_vs_battle_view_side(void)
+{
+    return port_vs_view_side(); /* D7: draw only, it differs between the two PCs */
 }
 
 int port_vs_cpu_back_phase(int phase)
@@ -206,6 +232,16 @@ static s32 hook_hide_menu(s32 side)
     return port_vs_battle_hide_menu(side);
 }
 
+static s32 hook_skip_results(void)
+{
+    return port_vs_battle_skip_results();
+}
+
+static s32 hook_view_side(void)
+{
+    return port_vs_battle_view_side();
+}
+
 static s32 hook_turn_timeout(s32 side)
 {
     return port_vs_battle_turn_timeout(side);
@@ -224,6 +260,8 @@ static void install_hooks(int on)
     battle_hide_menu_hook = on ? hook_hide_menu : NULL;
     battle_turn_timeout_hook = on ? hook_turn_timeout : NULL;
     battle_cpu_menu_back_hook = on ? hook_cpu_menu_back : NULL; /* DVSBACK: a gone side inside a sub-menu backs out to phase 5 */
+    battle_skip_results_hook = on ? hook_skip_results : NULL;   /* DVSVIEW D4: the win screen instead of side 0's result windows */
+    battle_view_side_hook = on ? hook_view_side : NULL;         /* DVSVIEW D7: the guest's plates at the bottom */
 }
 
 /* The turn timer: logic ticks since the command menu opened for the acting monster (both PCs count the same in lockstep). */
@@ -475,9 +513,10 @@ static void read_result(PortVsRoundResult* res, int frame)
 
 int port_vs_round_preview(PortVsRoundResult* res, PortVsSeries* after)
 {
-    /* the result phases 0x81-0x83 (the game's own windows and the pop): battle_update's phase 0x7F has set the winner */
+    /* after the result popups (phase 0x81 waits for them): 0x82 the game's own windows, 0x83 the wait before the pop (straight after the
+     * popups with DVSVIEW's D4); battle_update's phase 0x7F has set the winner */
     if (g.phase != PORT_VS_BATTLE || !g.battle_seen || g.forfeit_pending != 0 || g_sys.cur_scene != SCENE_BATTLE ||
-        g_battle.phase < 0x81 || g_battle.phase > 0x83) {
+        g_battle.phase < 0x82 || g_battle.phase > 0x83) {
         return 0;
     }
     read_result(res, g.push_frame);
