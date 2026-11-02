@@ -120,7 +120,12 @@ int port_vs_battle_force_end(void)
     /* order_head counts the queue rounds started (battle_queue_next increments it each time the queue is rebuilt; 0 at battle_enter).
      * With the cap at N the battle ends, by score through its own result path, when round N + 1 would start. */
     if (in_battle_session() && g.forfeit_pending != 0) {
-        return 1; /* a player left: the battle ends by score before the next turn (battle_queue_next asks battle_can_continue) */
+        /* a player left: the battle ends by score before the next turn (battle_queue_next asks battle_can_continue). Not while a
+         * computer side decides (0x10-0x12): battle_update takes `acting` from battle_queue_next every tick, and phase 0x12 waits
+         * for the command banner, which fades in only while `acting` is set, so a 0 there held the battle in 0x12 for ever (OV6's
+         * disconnect run: both sides computers, the guest killed in its 0x12). The decision ends in a few ticks and the force-end
+         * then takes effect as during any action. */
+        return !(g_battle.phase >= 0x10 && g_battle.phase <= 0x12);
     }
     if (!in_battle_session() || g.s.rules.stalemate_cap == 0 || g_battle.order_head <= g.s.rules.stalemate_cap) {
         return 0;

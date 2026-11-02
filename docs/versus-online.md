@@ -166,6 +166,11 @@ difference ends the session ("the two games disagree on the result of round N").
   first tick its phase is 2 to 5: at once when the forfeit lands while a turn waits in the command menu, after the attack when it
   lands during one (0x17 ... 0x1B, then 2, then 0x80), and as soon as a sub-menu has gone back to 4 or 5. The computer never takes the
   gone side's turn (phase 0x10 is not reached).
+  **A forfeit while a computer side decides** (fixed in OV6): `battle_update` takes `acting` from `battle_queue_next` on every tick,
+  so the force-end made it 0 at once, and phase 0x12 (the computer's command banner) waits until `banner_fade` reaches 0x80, which
+  rises only while `acting` is set: the battle stayed in 0x12 for ever (OV6's `disconnect` run, both sides computers, the guest
+  killed in its own 0x12; the host never ended). The forfeit's force-end now waits while the phase is 0x10-0x12 (a few ticks) and
+  then ends the battle as during any action.
 - **The forfeit's wording** (OV4X, owner's brief 2026-11-02): the end screen's heading and the backdrop's line say why the player went
   (`port_vs_forfeit_why`, `PortVsGone`): a claim "Alice wins: Bob was not responding" / "Bob was not responding: Alice wins", a lost
   connection "Alice wins: Bob lost the connection" / "Bob lost the connection: Alice wins", a real Leave keeps "Alice wins: Bob left" /

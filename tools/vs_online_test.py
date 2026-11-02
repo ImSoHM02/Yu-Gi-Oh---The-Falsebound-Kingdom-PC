@@ -70,7 +70,7 @@ class Run:
         env.update(env_extra or {})
         cmd = [self.args.exe, "--vs-auto", str(auto), "--windowed", "--mute", "--card-dir", str(self.dir / f"card_{role}"),
                "--settings", str(self.dir / f"{role}.ini"), "--disc", self.args.disc,
-               "--mods-dir", str(self.dir / f"mods_{role}")] + (extra or [])
+               "--mods-dir", str(self.dir / f"mods_{role}")] + (["--window", self.args.window] if self.args.window else []) + (extra or [])
         (self.dir / f"mods_{role}").mkdir(parents=True, exist_ok=True)
         log = self.dir / f"{role}.log"
         self.logs[role] = log
@@ -583,6 +583,7 @@ def main() -> int:
     ap.add_argument("--rematch", type=int, default=0)
     ap.add_argument("--port", type=int, default=47821)
     ap.add_argument("--pos", default="", help="window positions HOST,GUEST as X1,Y1,X2,Y2 (default 2080,100,2500,300; monitor 2)")
+    ap.add_argument("--window", default="", help="both windows' size WxH (the program's --window), e.g. 1920x1080 for a widescreen check")
     ap.add_argument("--seeds", default="", help="hex seeds of stages 1, 2, ... from a logged run ('[vso] stage N: the seed is X')")
     ap.add_argument("cases", nargs="+")
     args = ap.parse_args()
