@@ -235,6 +235,22 @@ not from the round: they are not a battle's length.
 | Start online versus (`--menu-script 300:versus=start`) | the normal game | the program ends and starts again (the new process's command line ends in `--versus-lobby`); its Host / Join panel at frame 700 |
 | Back to the game (`--versus-lobby --menu-script 900:versus=back`) | a session process | "session ended: on to the title", the title's movie; no file in the memory card folder |
 
+**Lane OV4W (2026-11-02, `<scratch>/review5`, the same cases plus five new ones, unpaced):** `--selftest` 2,344 PASS / 0 FAIL (no new
+self-test checks: what is new is lobby state, tested end to end), `--selftest-versus` 9 / 9, and all eleven cases PASS in one run
+(series 93 s: 2 rounds compared equal, 400 hash checks equal over 12,015 ticks on each; mismatch; leave_rules; disconnect, 10 s from the
+kill to the host's end; stall, 162 waits, 4.5 s; turn_timer, 24 timeouts, a draw played again). The new cases:
+
+| Case | Run | Result |
+|---|---|---|
+| `claim` | best of 3; the guest sends nothing (`stall_live`) for 20 s from tick 300 of round 1; both stall timeouts 3 s; the host presses Claim the win with the mouse | the buttons at 3.0 s, the press at 3.6 s (tick 302); host: "Bob was not responding: you win the series.", player 2 forfeits, the battle ends through its own result path, the end screen; guest: the LEAVE (reason 5) read during its stall, its goodbye run to tick 302, then "Alice claimed the win: this game stopped responding for over 3 s." in the closed screen; both exit 0 (30-50 s) |
+| `keep_waiting` | single round; the guest silent for 11 s from tick 300; the host presses Keep waiting by the gamepad, then by the keyboard | Keep waiting at 4.3 s (gamepad: the virtual pad attached, D-pad, A) and at 8.0 s (keyboard: an arrow, Space): the buttons came back after another full 3 s each time; the round went on; the result and state hash equal on both, 166-167 hash checks equal over about 5,000 ticks |
+| `claim_between` | best of 3; after round 1 the guest goes silent at the picks (`stall_tick = pick`) for 20 s; the host claims with the keyboard | the claim lands while the host holds the proposed start of round 2 (phase `starting`): "Bob was not responding: you win the series.", the series forfeited by player 2 at once (no battle to finish), round 1's result kept in the score; the guest closed with the claim line |
+| `freeze` | the guest's whole program stops (no events, no network) for 7 s at tick 300; both grace timers 3 s | host: "Bob lost the connection: you win the series." (the old disconnect rule); guest, back: "This game stopped responding for 7 s and lost the connection to Alice: Alice wins the series." (before OV4W both claimed the win) |
+| `upnp` | the host alone, Try UPnP ticked, against `tools/upnp_mock.py` (first answering the description 1.5 s late, then with the port already forwarded to 192.168.1.50) | mapped: the hosting screen showed "UPnP: asking the router..." then "Your address: 203.0.113.7:<port> (internet)" first, "On your network: 127.0.0.1:<port>", the forwarding line; the mock logged the add (lease 7200, "Falsebound Kingdom versus") and its removal at Cancel. Taken: the orange line with the module's PORT_TAKEN sentence naming 192.168.1.50, nothing added; hosting went on in both |
+
+Screenshots: `<scratch>/review/files/ov4w/` (`upnp/mapped`, `upnp/taken`, `claim`, `keep_waiting`, `claim_between`, `freeze`). No run
+touched a real router (discovery forbidden under the test hooks, the mock on 127.0.0.1 only).
+
 No test run wrote a file to its memory card folder. **The "long battle" was a run stopped early (lane VSHANG, 2026-11-02):** in one
 `series` run (arenas 3 and 5, both computers, Dragon Treasure on the host's changed team, stalemate cap 6) round 2 seemed not to end.
 It had not hung: both programs were stopped (exit status 0xFFFFFFFF on both, 82 s into the case) about 5,400 ticks into
