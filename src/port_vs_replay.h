@@ -49,6 +49,8 @@ enum {
     PORT_VSR_DESYNC = 10,  /* u32 tick, u64 this side's hash, u64 the other's, str the report's file name */
     PORT_VSR_SERIES = 11,  /* u32 tick, u8 outcome, i8 winner, i8 forfeit, u8 wins 0, u8 wins 1, u8 why, str the line ("Alice wins 2-1") */
     PORT_VSR_END = 12,     /* u32 ticks recorded, str why the recording ended */
+    PORT_VSR_HOOKS = 13,   /* u32 tick, u16 round, u8 battle_skip_results_hook's answer, u8 the hook was set: sampled on each round's first
+                            * battle tick (a hook whose answer changes the battle's length and rolls; the playback answers it the same) */
 };
 
 /* ---- the file in memory (also the self test's) -------------------------------------------------------------------------------- */

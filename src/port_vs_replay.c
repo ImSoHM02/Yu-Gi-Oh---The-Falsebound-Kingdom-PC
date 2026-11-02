@@ -20,6 +20,7 @@
 
 #include <SDL3/SDL_filesystem.h>
 
+#include <game/battle.h>
 #include <game/game.h>
 
 #include "port_cheats.h"
@@ -437,6 +438,7 @@ int port_vsr_parse(const uint8_t* data, size_t size, PortVsrFile* out, char* err
         case PORT_VSR_FORFEIT:
         case PORT_VSR_NETEND:
         case PORT_VSR_DESYNC:
+        case PORT_VSR_HOOKS:
         case PORT_VSR_SERIES: {
             PortVsrEvent* e;
 
@@ -494,6 +496,10 @@ int port_vsr_parse(const uint8_t* data, size_t size, PortVsrFile* out, char* err
             } else if (type == PORT_VSR_FORFEIT) {
                 e->player = (uint8_t)r_u8(&r);
                 e->why = (uint8_t)r_u8(&r);
+            } else if (type == PORT_VSR_HOOKS) {
+                e->stage = (uint16_t)r_u16(&r);
+                e->why = (uint8_t)r_u8(&r);    /* battle_skip_results_hook's answer */
+                e->player = (uint8_t)r_u8(&r); /* the hook was set */
             } else if (type == PORT_VSR_NETEND) {
                 e->why = (uint8_t)r_u8(&r);
                 e->text = r_strdup8(&r);
@@ -736,6 +742,7 @@ static struct {
     int last_core_phase;
     int64_t start_time;
     int records;
+    int hooks_noted;  /* this battle's HOOKS record is written */
 
     /* playback */
     char play_path[600];
@@ -762,6 +769,10 @@ static struct {
     int shot_battle_done;
     int shot_end_done;
     uint64_t shot_at_frame;
+    int hooks_checked; /* this battle's hook answer compared with the recording's */
+    int hk;            /* the next HOOKS event */
+    int hook_overridden;
+    s32 (*hook_saved)(void);
     int start_frame; /* test: the playback starts no earlier than this boot frame (PORT_REPLAY_START_FRAME) */
     int ff;          /* test: fast forward held for the whole playback (PORT_REPLAY_FF) */
     int locks_held;
@@ -1634,6 +1645,54 @@ void port_vs_replay_frame(void)
     }
 }
 
+static s32 replay_skip_results(void)
+{
+    return 1;
+}
+
+/* A playback answers battle_skip_results_hook as the recorded session did (its HOOKS record): normally the same build gives the same
+ * answer by itself; if not (the hook depends on something only the session process had), the playback's answer is put in for this
+ * battle and the hook given back after it. */
+static void play_hooks(void)
+{
+    if (g_sys.cur_scene != SCENE_BATTLE) {
+        g.hooks_checked = 0;
+        if (g.hook_overridden) {
+            if (battle_skip_results_hook == replay_skip_results || battle_skip_results_hook == NULL) {
+                battle_skip_results_hook = g.hook_saved;
+            }
+            g.hook_overridden = 0;
+        }
+        return;
+    }
+    if (g.hooks_checked) {
+        return;
+    }
+    g.hooks_checked = 1;
+    while (g.hk < g.file.events && g.file.ev[g.hk].type != PORT_VSR_HOOKS) {
+        g.hk++;
+    }
+    if (g.hk >= g.file.events) {
+        return; /* recorded before the hook existed: nothing set it then */
+    }
+    {
+        const PortVsrEvent* e = &g.file.ev[g.hk++];
+        int live = battle_skip_results_hook != NULL && battle_skip_results_hook() != 0;
+
+        if (live != (e->why != 0)) {
+            g.hook_saved = battle_skip_results_hook;
+            battle_skip_results_hook = e->why ? replay_skip_results : NULL;
+            g.hook_overridden = 1;
+            printf("[replay] round %d: battle_skip_results_hook answers %d as recorded (this playback's own answer was %d)
+", e->stage,
+                   e->why != 0, live);
+        } else {
+            printf("[replay] round %d: battle_skip_results_hook answers %d, as recorded
+", e->stage, live);
+        }
+    }
+}
+
 void port_vs_replay_tick(void)
 {
     if (g.mode == 1) {
@@ -1641,6 +1700,7 @@ void port_vs_replay_tick(void)
         g.in_tick = 1;
     } else if (g.mode == 2 && g.phase == PORT_VSR_PLAYING) {
         walk(1);
+        play_hooks();
     }
 }
 
@@ -1716,6 +1776,22 @@ static void rec_tick_end(void)
         PortVsStatus st;
 
         port_vs_status(&st);
+        if (g_sys.cur_scene == SCENE_BATTLE && !g.hooks_noted) {
+            /* battle_skip_results_hook (lane OV6's) changes the battle's end (no experience windows, no level-up rolls): the playback
+             * must answer it as this session did */
+            Buf b = { 0 };
+            int set = battle_skip_results_hook != NULL;
+
+            b_u32(&b, g.t);
+            b_u16(&b, st.round);
+            b_u8(&b, set && battle_skip_results_hook() != 0);
+            b_u8(&b, (uint32_t)set);
+            rec_event_write(PORT_VSR_HOOKS, &b);
+            b_free(&b);
+            g.hooks_noted = 1;
+        } else if (g_sys.cur_scene != SCENE_BATTLE) {
+            g.hooks_noted = 0;
+        }
         if (st.phase == PORT_VS_OVER && g.last_core_phase != PORT_VS_OVER) {
             Buf b = { 0 };
             char line[120];
