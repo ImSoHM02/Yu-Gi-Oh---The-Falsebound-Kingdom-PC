@@ -254,6 +254,8 @@ typedef struct PortVsObserver {
     int (*series_over)(void);
 } PortVsObserver;
 void port_vs_set_observer(const PortVsObserver* o);
+void port_vs_test_build(const PortVsSession* s); /* both teams into GameData (army slots 0 and 1), as a round builds them */
+#define PORT_VS_SIDE1_ARMY_SLOT 1                /* side 1's army slot (slot 0 would play the boss theme, battle_start_music) */
 int port_selftest_versus_records(void);   /* the parser, writer, validator and scoring (in --selftest) */
 int port_selftest_versus_soak_begin(void); /* --selftest-versus: queue the soak's session (pc_main.c) */
 

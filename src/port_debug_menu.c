@@ -21,6 +21,7 @@
 #include "port_dol_data.h"
 #include "port_mission_select.h"
 #include "port_settings.h"
+#include "port_versus.h"
 
 int sys_disc_error_get(void);
 const u8* DVDGetDOLLocation(s32* out_size); /* Aurora: the disc's main.dol */
@@ -59,7 +60,12 @@ static int disc_has_boot_patch(void)
 void port_boot_scene_switch(int scene, int op)
 {
     if (scene == SCENE_TITLE && op == 0) {
-        if (port_ms_battle_pending()) {
+        if (port_vs_boot_pending()) {
+            /* --versus / --versus-online: the rounds are pushed from the debug-menu root, behind the versus backdrop (port_versus.c) */
+            printf("[port] versus: starting in scene -1, the rounds are pushed from there\n");
+            g_boot_active = 1;
+            scene = SCENE_DEBUG_MENU;
+        } else if (port_ms_battle_pending()) {
             /* --start-battle: the debug menu's BATTLE row is the original's way into a battle on a chosen arena, and a battle entered
              * from the title is the title's demo (battle.c tests the previous scene), so the run starts in the menu and the request
              * pushes the battle from there (port_mission_select.c) */

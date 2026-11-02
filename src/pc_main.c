@@ -67,6 +67,11 @@
  *                        docs/mouse.md).
  *   --debug-menu         start in the original game's developer debug menu (scene -1) instead of the title (dev.debug_menu_boot,
  *                        PORT_DEBUG_MENU=1; docs/debug-menu.md).
+ *   --versus <file>      a local versus series from a session file (docs/versus-core.md): human or computer per side, the rounds
+ *                        run from the debug-menu root behind the versus backdrop, no title, no save loaded.
+ *   --versus-online <f>  the same boot for online versus' session process: each round waits for port_vs_request_round (the lobby).
+ *   --selftest-versus    the versus determinism soak (port_selftest_versus.c): an AI-against-AI best of 3, unpaced and muted;
+ *                        the exit status says whether it passed.
  *   --help, --version    print the options (or the version) and exit before anything else: no settings, no disc, no dialog, no window.
  *   --audio-wav <path>   write the mixed sound of the sound driver to a WAV file (same as PORT_AUDIO_WAV=<path>; 32 kHz
  *                        stereo, 16 bit; valid at any point of the run, also with PORT_TURBO=1 and --mute).
@@ -107,6 +112,7 @@
 #include "port_shadermsg.h"
 #include "port_cardjump.h"
 #include "port_settings.h"
+#include "port_versus.h"
 #include "win_console.h"
 
 #if __has_include("port_version.h")
@@ -202,6 +208,8 @@ static const char k_usage[] =
     "  --start-mission <m>    start mission y05, s12, j03 ... from the title (checked once the disc is read)\n"
     "  --start-battle <a>     start a battle on arena <a> from the title (checked once the disc and the mods are read)\n"
     "  --selftest             run the self test and exit\n"
+    "  --versus <file>        a local versus series from a session file;  --versus-online <file>  the online session process\n"
+    "  --selftest-versus      the versus determinism soak (an AI best of 3, unpaced) and exit\n"
     "  --frames <n>, --seconds <s>, --log-every <n>, --autoplay, --input-script <s>, --scripted-clamp sdk|aurora,\n"
     "  --settings-script <s>, --menu-script <s>, --shot-dir <dir>, --shot <f,...>, --audio-wav <path>, --effects c|stub, --movie-file <path>,\n"
     "  --debug-clear, --debug-prims, --debug-models, --skip-prim-flush, --skip-text\n"
@@ -322,6 +330,9 @@ int main(int argc, char* argv[])
     const char* start_mission_cli = NULL;
     const char* start_battle_env = NULL;
     const char* start_battle_cli = NULL;
+    const char* versus_file = NULL; /* --versus / --versus-online */
+    int versus_online = 0;
+    int versus_soak = 0;            /* --selftest-versus */
     const char* window_pos = getenv("PORT_WINDOW_POS");
     const char* input_script = NULL;
     const char* audio_wav = NULL;
@@ -493,6 +504,17 @@ int main(int argc, char* argv[])
             }
         } else if (strcmp(argv[i], "--start-mission") == 0 && i + 1 < argc) {
             start_mission_cli = argv[++i]; /* checked once the disc's tables are read (the mission counts come from the disc) */
+        } else if ((strcmp(argv[i], "--versus") == 0 || strcmp(argv[i], "--versus-online") == 0) && i + 1 < argc) {
+            versus_online = argv[i][8] == '-';
+            versus_file = argv[++i]; /* read once the disc's tables and the mods are in (the validator needs them) */
+        } else if (strcmp(argv[i], "--selftest-versus") == 0) {
+            versus_soak = 1;
+            mute = 1;
+#ifdef _WIN32
+            _putenv_s("PORT_TURBO", "1"); /* unpaced: the soak's ticks are the same as paced ones (sdk_vi.c) */
+#else
+            setenv("PORT_TURBO", "1", 1);
+#endif
         } else if (strcmp(argv[i], "--start-battle") == 0 && i + 1 < argc) {
             start_battle_cli = argv[++i]; /* checked once the mods are installed (an arena from 19 up exists only through a mod) */
         } else if (strcmp(argv[i], "--no-mods") == 0) {
@@ -610,7 +632,7 @@ int main(int argc, char* argv[])
     port_crash_set_phase("opening the disc image and reading the game data from its main.dol");
     {
         const char* no_dialog = getenv("PORT_NO_DIALOG");
-        int scripted = opt.selftest || input_script != NULL || port_autoplay_active() || opt.max_frames > 0 || opt.max_seconds > 0 ||
+        int scripted = opt.selftest || versus_soak || input_script != NULL || port_autoplay_active() || opt.max_frames > 0 || opt.max_seconds > 0 ||
                        (no_dialog != NULL && strcmp(no_dialog, "0") != 0);
         PortDiscStart st;
 
@@ -662,10 +684,39 @@ int main(int argc, char* argv[])
             }
         }
     }
+    /* --versus, --versus-online, --selftest-versus: the session is queued now that the tables and the mods are in, and the boot then
+     * starts in the debug-menu root (port_debug_menu.c) */
+    if (versus_file != NULL || versus_soak) {
+        char err[300];
+        int ok;
+
+        if (versus_soak) {
+            ok = port_selftest_versus_soak_begin();
+            snprintf(err, sizeof(err), "--selftest-versus: the soak's session does not validate on this disc");
+        } else {
+            PortVsSession vs;
+
+            ok = port_vs_session_load(versus_file, &vs, err, (int)sizeof(err)) && port_vs_begin(&vs, !versus_online, err, (int)sizeof(err));
+        }
+        if (!ok) {
+            fprintf(stderr, "%s%s\n", versus_soak ? "" : "--versus: ", err);
+            port_crash_set_phase("shutting down after a versus session that cannot be started");
+            port_mods_shutdown();
+            aurora_dvd_close();
+            port_flight_shutdown();
+            port_mouse_shutdown();
+            port_menu_shutdown();
+            aurora_shutdown();
+            return 2;
+        }
+    }
     /* On the console the boot ROM has set up the arena before main(); Aurora does it in OSInit. */
     OSInit();
 
     code = port_run_game(&opt);
+    if (code == 0) {
+        code = port_vs_exit_status(); /* --selftest-versus: 1 when the soak failed */
+    }
     port_crash_set_phase("shutting down after the game ended");
     port_flight_shutdown(); /* before the menu and Aurora: waits for the render thread */
     port_disc_shutdown();   /* a "Verify disc" still running */

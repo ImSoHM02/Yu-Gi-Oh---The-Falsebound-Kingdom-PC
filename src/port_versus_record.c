@@ -249,9 +249,10 @@ int port_vs_team_validate(const PortVsRules* r, const PortVsTeam* t, char* err, 
                 continue;
             }
             sk = skill_def_get(m->card[c]);
-            /* any card (R5) that a monster can carry at all: req_level 0 means never (the --DUMMY-- entries among them) */
-            if (sk == NULL || sk->req_level == 0) {
-                say(err, errlen, "%s: card %d cannot be carried", what, m->card[c]);
+            /* any card (R5) a monster can carry into a battle: not req_level 0 (never; no retail card has it), not category 3 (the map-use
+             * cards, whose only entries are the two --DUMMY-- cards 0x3A and 0x3B, handbook 3.8) */
+            if (sk == NULL || sk->req_level == 0 || sk->category == 3) {
+                say(err, errlen, "%s: card %d cannot be carried into a battle", what, m->card[c]);
                 return 0;
             }
             cards++;

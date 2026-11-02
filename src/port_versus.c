@@ -41,7 +41,7 @@ extern u32* HSD_RandSeedPtr;
 
 #define VS_QUIET_TICKS 60 /* the root must be quiet (no scene switch, fade or load) this long before the first round */
 #define VS_TICKS_PER_SECOND 30
-#define VS_SIDE1_ARMY_SLOT 1 /* battle_start_music plays the boss row when side 1 fights from army slot 0 */
+#define VS_SIDE1_ARMY_SLOT PORT_VS_SIDE1_ARMY_SLOT
 #define TAG_STAT 0x53544154u
 #define TAG_HSD 0x48534452u
 #define TAG_CRND 0x43524E44u
@@ -122,22 +122,41 @@ int port_vs_battle_hide_menu(int side)
     return in_battle_session() && side >= 0 && side <= 1 && g.s.player[side].hide_menu != 0;
 }
 
-#ifdef PORT_VS_BATTLE_HOOKS
-/* DVSHOOKS: the decomp's optional hook pointers in battle.c (TARGET_PC); wired when the port's decomp pin has them. */
+/* DVSHOOKS: the decomp's optional hook pointers (battle.h, TARGET_PC; NULL keeps the original). They are set only while a session
+ * runs and cleared at its end, so story and challenge battles never see them. */
+static s32 hook_pad_port(s32 side)
+{
+    return port_vs_battle_pad_port(side);
+}
+
+static u32 hook_pad_mask(void)
+{
+    return (u32)port_vs_battle_pad_mask();
+}
+
+static s32 hook_force_end(void)
+{
+    return port_vs_battle_force_end();
+}
+
+static s32 hook_hide_menu(s32 side)
+{
+    return port_vs_battle_hide_menu(side);
+}
+
+static s32 hook_turn_timeout(s32 side)
+{
+    return port_vs_battle_turn_timeout(side);
+}
+
 static void install_hooks(int on)
 {
-    battle_pad_port_hook = on ? port_vs_battle_pad_port : NULL;
-    battle_pad_mask_hook = on ? port_vs_battle_pad_mask : NULL;
-    battle_force_end_hook = on ? port_vs_battle_force_end : NULL;
-    battle_turn_timeout_hook = on ? port_vs_battle_turn_timeout : NULL;
-    battle_hide_menu_hook = on ? port_vs_battle_hide_menu : NULL;
+    battle_pad_port_hook = on ? hook_pad_port : NULL;
+    battle_pad_mask_hook = on ? hook_pad_mask : NULL;
+    battle_force_end_hook = on ? hook_force_end : NULL;
+    battle_hide_menu_hook = on ? hook_hide_menu : NULL;
+    battle_turn_timeout_hook = on ? hook_turn_timeout : NULL;
 }
-#else
-static void install_hooks(int on)
-{
-    (void)on; /* the decomp pin has no battle hooks yet: side 1 reads port 0, no cap, no turn timer, no hidden menu */
-}
-#endif
 
 /* The turn timer: logic ticks since the command menu opened for the acting monster (both PCs count the same in lockstep). */
 static int menu_phase(int phase)
@@ -202,6 +221,17 @@ static void build_team(int side, const PortVsTeam* t, int army_slot)
     }
     army_slot_refresh(side, army_slot, 0, 1); /* init 1: full HP and card uses (stats_compute) */
     battle_side_set_army_slot(side, army_slot);
+}
+
+/* The self test's view of the build (port_selftest_versus.c): both teams of `s` into GameData, as a round does. */
+void port_vs_test_build(const PortVsSession* s)
+{
+    PortVsSession saved = g.s;
+
+    g.s = *s;
+    build_team(0, &s->player[0].team, 0);
+    build_team(1, &s->player[1].team, VS_SIDE1_ARMY_SLOT);
+    g.s = saved;
 }
 
 /* ---- the round loop -------------------------------------------------------------------------------------------------- */

@@ -57,6 +57,7 @@
 #include "port_debug.h"
 #include "port_display.h"
 #include "port_fastfwd.h"
+#include "port_versus.h"
 #include "port_display_gx.h"
 #include "port_flight.h"
 #include "port_framegen.h"
@@ -592,6 +593,10 @@ int port_run_game(const PortRunOptions* opt)
         port_debug_seed(game_frame);
         port_fx_gallery_frame(game_frame, g_sys.cur_scene); /* PORT_FX_GALLERY: runs the effect modules one by one in a battle */
         port_ms_frame(game_frame); /* mission select and the hero select's unlock (port_mission_select.c) */
+        if (port_vs_frame(game_frame)) { /* versus: the round loop at the debug-menu root (port_versus.c); 1 = the session ends the run */
+            printf("[port] the versus session ended the run after %d frames\n", game_frame);
+            break;
+        }
 
         TRACE0("frame begun");
         disc = disc_status_map();   /* drive state: < 0 or 1 = fine, 0 fatal, 2..6 errors */
