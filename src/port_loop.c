@@ -71,6 +71,7 @@
 #include "port_net_game.h"
 #include "port_vs_online.h"
 #include "port_screenshot.h"
+#include "port_screenshot.h"
 #include "port_time.h"
 #include "port_vi.h"
 
@@ -499,6 +500,16 @@ static void stall_present(int game_frame)
     port_net_get_status(&st);
     if (st.waiting[0] == '\0' || now - g_stall_present_ns < 33000000ull) {
         return;
+    }
+    if (g_stall_present_ns == 0 || now - g_stall_present_ns > 500000000ull) {
+        /* the first frame of this wait: the window still shows the last tick's picture (Aurora's own frame buffer is cleared by the
+         * game's copy, so an empty frame would be black): a copy of it goes behind the notice */
+        int w = 0, h = 0;
+        unsigned char* rgba = port_screenshot_rgba(&w, &h, 1280);
+
+        if (rgba != NULL) {
+            port_menu_versus_stall_picture(rgba, w, h);
+        }
     }
     g_stall_present_ns = now;
     if (!aurora_begin_frame()) {

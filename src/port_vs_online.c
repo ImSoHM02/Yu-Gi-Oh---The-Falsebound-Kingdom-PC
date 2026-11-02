@@ -84,6 +84,7 @@ typedef struct Auto {
     int wait_shot_done;
     int choosing_shot_done;
     int banner_shot_done;
+    int rules_shot_done;
     uint64_t phase_since_ns;
 } Auto;
 
@@ -1879,7 +1880,20 @@ static void auto_frame(void)
             auto_shot("top_side_banner");
         }
     }
-    if (a->shot_at_ns != 0 && phase_age_ms() < 1200) {
+    if (g.phase == PORT_VSO_BATTLE && g_sys.cur_scene == SCENE_BATTLE && port_net_lockstep_active()) {
+        /* a line every 600 lockstep ticks of a battle: where a long one is (the test logs) */
+        PortNetStatus ns;
+        static uint32_t last_line;
+
+        port_net_get_status(&ns);
+        if (ns.tick / 600u != last_line) {
+            last_line = ns.tick / 600u;
+            printf("[vso] battle at tick %u: phase %02X, acting %X, menu actor %X, queue rounds %d, timer %d\n", (unsigned)ns.tick,
+                   (unsigned)g_battle.phase, (unsigned)g_battle.acting, (unsigned)g_battle.menu_actor, (int)g_battle.order_head,
+                   (int)g_battle.timer);
+        }
+    }
+    if (a->shot_at_ns != 0) {
         return; /* let the screenshot of the new screen be taken before acting on it */
     }
     switch (g.phase) {
@@ -1910,8 +1924,14 @@ static void auto_frame(void)
                 g.exit_code = 3;
             }
         } else if (!g.is_host && g.rules_received && !g.accepted) {
+            if (a->shots[0] != '\0' && !a->rules_shot_done) {
+                a->rules_shot_done = 1; /* the host's rules as the guest reads them, before Accept or Leave */
+                a->shot_phase = g.phase;
+                a->shot_at_ns = port_clock_ns() + 900000000ull;
+                snprintf(a->shot_tag, sizeof(a->shot_tag), "rules_review");
+                break;
+            }
             if (strcmp(a->leave, "rules") == 0) {
-                auto_shot("rules_guest_leaves");
                 port_vso_leave();
             } else {
                 port_vso_accept();

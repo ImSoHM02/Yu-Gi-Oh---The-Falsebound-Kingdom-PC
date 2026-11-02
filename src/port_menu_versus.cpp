@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <imgui.h>
+#include <aurora/imgui.h>
 
 #include "port_menu_internal.hpp"
 #include "port_menu_versus_check.h"
@@ -664,6 +665,22 @@ void draw_versus_tab()
 
 /* ---- over the game ------------------------------------------------------------------------------------------------------------------- */
 
+/* The last picture before a lockstep wait (port_loop.c's stall frames): uploaded once per wait. Aurora has no call that frees an ImGui
+ * texture, so after kMaxStallTextures waits the last one is shown again (a stale picture behind the notice, nothing worse). */
+static unsigned char* g_stall_rgba;
+static int g_stall_w, g_stall_h;
+static ImTextureID g_stall_tex;
+static int g_stall_textures;
+static const int kMaxStallTextures = 24;
+
+extern "C" void port_menu_versus_stall_picture(unsigned char* rgba, int width, int height)
+{
+    free(g_stall_rgba);
+    g_stall_rgba = rgba;
+    g_stall_w = width;
+    g_stall_h = height;
+}
+
 static void centered_box(const char* text, float y_frac, float scale, ImU32 fg)
 {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
@@ -691,10 +708,24 @@ void draw_versus_overlays()
     if (v.waiting[0] != '\0') {
         char text[200];
 
+        if (g_stall_rgba != nullptr) {
+            if (g_stall_textures < kMaxStallTextures || g_stall_tex == ImTextureID{}) {
+                g_stall_tex = aurora_imgui_add_texture((uint32_t)g_stall_w, (uint32_t)g_stall_h, g_stall_rgba);
+                g_stall_textures++;
+            }
+            free(g_stall_rgba);
+            g_stall_rgba = nullptr;
+        }
+        if (g_stall_tex != ImTextureID{} && !port_vs_backdrop_visible()) {
+            ImGuiIO& io = ImGui::GetIO();
+
+            ImGui::GetBackgroundDrawList()->AddImage(g_stall_tex, ImVec2(0, 0), io.DisplaySize);
+        }
+        /* the network layer's text ends in an ellipsis character the menu's font may not have */
         if (v.not_responding) {
-            snprintf(text, sizeof(text), "%s  (%s is not responding)", v.waiting, v.peer_name);
+            snprintf(text, sizeof(text), "Waiting for %s...  (not responding)", v.peer_name);
         } else {
-            snprintf(text, sizeof(text), "%s", v.waiting);
+            snprintf(text, sizeof(text), "Waiting for %s...", v.peer_name);
         }
         centered_box(text, 0.45f, 1.6f, IM_COL32(255, 255, 255, 255));
     }

@@ -163,10 +163,10 @@ static int write_png(const char* path, const uint8_t* rgb, int width, int height
     return 1;
 }
 
-int port_screenshot_png(const char* path)
+/* The window's client area as top-down BGRA (malloc'd), or NULL. */
+static uint8_t* grab_bgra(int* out_w, int* out_h)
 {
     FindWindowCtx ctx = { GetCurrentProcessId(), NULL };
-    const char* delay = getenv("PORT_SHOT_DELAY_MS"); /* an unpaced run presents faster than the compositor shows: wait for the last present to appear */
     RECT rc;
     POINT origin = { 0, 0 };
     HDC screen, mem;
@@ -174,14 +174,12 @@ int port_screenshot_png(const char* path)
     BITMAPINFO bi;
     uint8_t* bgra;
     uint8_t* rgb;
-    int width, height, i, ok = 0, grabbed;
+    uint8_t* result = NULL;
+    int width, height, grabbed;
 
-    if (delay != NULL && atoi(delay) > 0) {
-        Sleep((DWORD)atoi(delay));
-    }
     EnumWindows(find_window_cb, (LPARAM)&ctx);
     if (ctx.hwnd == NULL) {
-        return 0;
+        return NULL;
     }
     GetClientRect(ctx.hwnd, &rc);
     ClientToScreen(ctx.hwnd, &origin);
@@ -219,23 +217,79 @@ int port_screenshot_png(const char* path)
         bi.bmiHeader.biBitCount = 32;
         bi.bmiHeader.biCompression = BI_RGB;
         bgra = (uint8_t*)malloc((size_t)width * height * 4);
-        rgb = (uint8_t*)malloc((size_t)width * height * 3);
-        if (bgra != NULL && rgb != NULL &&
-            GetDIBits(mem, bmp, 0, (UINT)height, bgra, &bi, DIB_RGB_COLORS) == height) {
-            for (i = 0; i < width * height; i++) {
-                rgb[i * 3 + 0] = bgra[i * 4 + 2];
-                rgb[i * 3 + 1] = bgra[i * 4 + 1];
-                rgb[i * 3 + 2] = bgra[i * 4 + 0];
-            }
-            ok = write_png(path, rgb, width, height);
+        if (bgra != NULL && GetDIBits(mem, bmp, 0, (UINT)height, bgra, &bi, DIB_RGB_COLORS) == height) {
+            result = bgra;
+            *out_w = width;
+            *out_h = height;
+        } else {
+            free(bgra);
         }
-        free(bgra);
-        free(rgb);
     }
     DeleteObject(bmp);
     DeleteDC(mem);
     ReleaseDC(NULL, screen);
+    return result;
+}
+
+int port_screenshot_png(const char* path)
+{
+    const char* delay = getenv("PORT_SHOT_DELAY_MS"); /* an unpaced run presents faster than the compositor shows: wait for the last present to appear */
+    uint8_t* bgra;
+    uint8_t* rgb;
+    int width = 0, height = 0, i, ok = 0;
+
+    if (delay != NULL && atoi(delay) > 0) {
+        Sleep((DWORD)atoi(delay));
+    }
+    bgra = grab_bgra(&width, &height);
+    if (bgra == NULL) {
+        return 0;
+    }
+    rgb = (uint8_t*)malloc((size_t)width * height * 3);
+    if (rgb != NULL) {
+        for (i = 0; i < width * height; i++) {
+            rgb[i * 3 + 0] = bgra[i * 4 + 2];
+            rgb[i * 3 + 1] = bgra[i * 4 + 1];
+            rgb[i * 3 + 2] = bgra[i * 4 + 0];
+        }
+        ok = write_png(path, rgb, width, height);
+    }
+    free(bgra);
+    free(rgb);
     return ok;
+}
+
+unsigned char* port_screenshot_rgba(int* out_w, int* out_h, int max_width)
+{
+    int w = 0, h = 0, step = 1, x, y;
+    uint8_t* bgra = grab_bgra(&w, &h);
+    uint8_t* rgba;
+
+    if (bgra == NULL || w <= 0 || h <= 0) {
+        free(bgra);
+        return NULL;
+    }
+    while (max_width > 0 && w / step > max_width) {
+        step *= 2;
+    }
+    rgba = (uint8_t*)malloc((size_t)(w / step) * (size_t)(h / step) * 4);
+    if (rgba != NULL) {
+        for (y = 0; y < h / step; y++) {
+            for (x = 0; x < w / step; x++) {
+                const uint8_t* s = bgra + ((size_t)(y * step) * (size_t)w + (size_t)(x * step)) * 4;
+                uint8_t* d = rgba + ((size_t)y * (size_t)(w / step) + (size_t)x) * 4;
+
+                d[0] = s[2];
+                d[1] = s[1];
+                d[2] = s[0];
+                d[3] = 255;
+            }
+        }
+        *out_w = w / step;
+        *out_h = h / step;
+    }
+    free(bgra);
+    return rgba;
 }
 
 #else
@@ -244,6 +298,14 @@ int port_screenshot_png(const char* path)
 {
     (void)path;
     return 0;
+}
+
+unsigned char* port_screenshot_rgba(int* width, int* height, int max_width)
+{
+    (void)width;
+    (void)height;
+    (void)max_width;
+    return NULL;
 }
 
 #endif
