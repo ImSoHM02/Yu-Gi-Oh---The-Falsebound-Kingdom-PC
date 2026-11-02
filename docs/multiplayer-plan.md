@@ -236,7 +236,7 @@ program); tests bind to 127.0.0.1.
 
 ## 4. Same game, same mods (question 4)
 
-The owner asked for MD5. **Recommendation: SHA-256** (owner's choice). It costs the same here and has no known collisions, so a
+The owner asked for MD5 at first. **Ruling (owner, 2026-11-02): SHA-256.** It costs the same here and has no known collisions, so a
 "same hash" is never in doubt. MD5 collisions are cheap to make, which matters for files a player could prepare. The port already has
 SHA-1 (`port_dol_data.c`); SHA-256 is about 120 lines next to it.
 
@@ -420,7 +420,7 @@ layers, because D1 serves both. D1 and D3 go to the decomp repository before OV1
 
 ## 11. Open questions for the owner
 
-1. **MD5 or SHA-256** for the manifest (recommended: SHA-256, section 4).
+1. ~~MD5 or SHA-256~~ **Answered (owner, 2026-11-02): SHA-256** for the manifest and the commit-reveal hashes.
 2. **Version 1 connection:** direct IP with UPnP and the VPN route documented (recommended), or a rendezvous and relay server you
    would run (OV7)?
 3. **The remote player's menu:** visible to both (as on one screen; simplest), or hidden behind "choosing…" (D8)?
