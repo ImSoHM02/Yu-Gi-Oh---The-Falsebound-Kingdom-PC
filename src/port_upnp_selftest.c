@@ -629,6 +629,20 @@ int port_upnp_selftest(void)
         check(ok && st.state == PORT_UPNP_IDLE && mock_count() == 0 && mock.n_del == 1, line);
     }
 
+    /* a second start of the same port while the first is still adding it (a double click) */
+    mock_reset_behaviour();
+    mock.add_delay_ms = 500;
+    {
+        unsigned long long end = ms_now() + 5000;
+        port_upnp_start(TEST_PORT, NULL);
+        while (mock_count() == 0 && ms_now() < end) ms_sleep(2);
+        port_upnp_start(TEST_PORT, NULL);
+        st = wait_state(PORT_UPNP_MAPPED, PORT_UPNP_FAILED, 5000);
+        check(st.state == PORT_UPNP_MAPPED && mock.n_add == 1 && mock_count() == 1,
+              "second start during the add: MAPPED once, no second add");
+    }
+    check(stop_and_idle() && mock_count() == 0, "second start during the add: removed at stop");
+
     /* lease renewal */
     mock_reset_behaviour();
     port_upnp_set_renew_s(1);

@@ -113,6 +113,7 @@ static char w_lan[64];
 static int w_lease;                    /* the lease of the held mapping */
 static unsigned long long w_renew_at;  /* when the held mapping is added again (0 = never) */
 static char w_desc[96];
+static PortUpnpStatus w_mapped; /* the status published when the held mapping was added */
 
 static void copy_str(char* dst, size_t n, const char* src)
 {
@@ -339,6 +340,7 @@ static void do_map(unsigned gen, unsigned short port, const char* desc, const ch
         unlock();
         st.state = PORT_UPNP_MAPPED;
         st.lease_s = lease;
+        w_mapped = st;
         publish(gen, &st);
         return;
     }
@@ -375,7 +377,8 @@ static void renew(void)
                      ? now_ms() + (unsigned long long)(g.renew_s > 0 ? g.renew_s : PORT_UPNP_LEASE_S / 2) * 1000ull
                      : 0;
     if (r == UPNPCOMMAND_SUCCESS) {
-        g.st.lease_s = lease;
+        w_mapped.lease_s = lease;
+        if (g.st.state == PORT_UPNP_MAPPED) g.st.lease_s = lease;
     } else {
         /* the router may have lost it (a restart): the status stays MAPPED, the add is tried again in a minute */
         w_renew_at = now_ms() + 60000ull;
@@ -420,7 +423,9 @@ static void* worker_main(void* unused)
                 if (!held) {
                     do_map(gen, port, desc, url, forbid);
                 } else {
-                    /* the same port is mapped already: keep it */
+                    /* the same port is mapped already: keep it (and show it again: a second start of the port while the first
+                     * was still adding it reset the status to SEARCHING) */
+                    publish(gen, &w_mapped);
                 }
             } else {
                 PortUpnpStatus st;

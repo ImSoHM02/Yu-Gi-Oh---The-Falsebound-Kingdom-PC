@@ -69,7 +69,7 @@ leases) stays until the next start and stop, or until it is removed in the route
 ## Tests
 
 `src/port_upnp_selftest.c` (in `--selftest`, after the network layer) runs a mock router in C on 127.0.0.1 with a system-picked
-port: the root description and the four SOAP actions, with switches for each behaviour. 22 checks in about 5.6 s (the no-router case
+port: the root description and the four SOAP actions, with switches for each behaviour. 24 checks in about 6 s (the no-router case
 waits for Windows' refused connect, the slow router 1.5 s):
 
 | Case | Checks |
@@ -85,10 +85,11 @@ waits for Windows' refused connect, the slow router 1.5 s):
 | double NAT | external 192.168.0.2: FAILED/DOUBLE_NAT, nothing added; external 100.72.10.20: the carrier-grade sentence |
 | slow router | description answered after 1.5 s: start returns in under 50 ms, every poll under 50 ms and SEARCHING, then MAPPED |
 | stop during the add | the add applied, its answer 800 ms late, stop called then: returns at once, REMOVING, then IDLE and the entry deleted |
+| second start during the add | a start of the same port while the first add is in flight: MAPPED once, one add; removed at stop |
 | lease renewal | renewal every 1 s: the add is repeated while MAPPED |
 | exit path | `port_upnp_shutdown(3000)` removes the mapping and ends the thread; IDLE after |
 
-Result 2026-11-02 (Windows, `<scratch>/review2`): `--selftest` 2,326 PASS / 0 FAIL, all 22 UPnP checks PASS.
+Result 2026-11-02 (Windows, `<scratch>/review2`): `--selftest` 2,328 PASS / 0 FAIL, all 24 UPnP checks PASS (6.1 s).
 
 A Python version of the mock for manual runs (the game with `PORT_UPNP_IGD_URL` set, once the Host panel calls the module):
 `decomp/build/cw/worker_tools/ov4u/upnp_mock.py` (`--ext-ip`, `--refuse-leases`, `--taken-by`, `--strict-overwrite`,
