@@ -2,6 +2,7 @@
  * The replays' part of the Versus tab (port_menu_replay.hpp). Everything comes from port_vs_replay.h; every button is one of its calls.
  */
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -10,6 +11,7 @@
 
 #include "port_menu_internal.hpp"
 #include "port_menu_replay.hpp"
+#include "port_screenshot.h"
 #include "port_settings.h"
 #include "port_vs_replay.h"
 
@@ -109,6 +111,17 @@ void draw_replay_list()
     }
     ImGui::TextDisabled("Folder: %s", port_vs_replay_dir());
     ImGui::TextDisabled("Watch starts the program again for the playback.");
+    {
+        /* test hook: PORT_REPLAY_LIST_SHOT=<png> takes an in-app screenshot of the list once it has been up for a moment */
+        static int frames;
+        static bool done;
+        const char* shot = getenv("PORT_REPLAY_LIST_SHOT");
+
+        if (shot != nullptr && shot[0] != '\0' && !done && ++frames == 90) {
+            done = true;
+            printf("[replay] list screenshot %s: %s\n", shot, port_screenshot_png(shot) ? "taken" : "failed");
+        }
+    }
 }
 
 void draw_replay_save(bool closed)
@@ -119,7 +132,9 @@ void draw_replay_save(bool closed)
     if (v.phase != PORT_VSR_RECORDING && v.phase != PORT_VSR_RECORDED) {
         return;
     }
-    ImGui::Spacing();
+    if (closed || v.saved) {
+        ImGui::Spacing();
+    }
     if (v.saved) {
         ImGui::TextColored(accent(), "Replay saved:");
         ImGui::TextWrapped("%s", v.path);

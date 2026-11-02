@@ -196,7 +196,7 @@ def case_replay_tamper(vot, args, port) -> bool:
     tdir.mkdir(exist_ok=True)
 
     def variant(name: str, change) -> Path:
-        r2 = [change(t, p) for t, p in recs]
+        r2 = [(t, change(t, p)) for t, p in recs]
         out = tdir / f"{name}.fkreplay"
         out.write_bytes(build(data, r2))
         return out
@@ -205,7 +205,7 @@ def case_replay_tamper(vot, args, port) -> bool:
     hashes = [i for i, (t, _) in enumerate(recs) if t == T_HASH]
     k = hashes[min(20, len(hashes) - 1)]
     k_tick = struct.unpack_from("<I", recs[k][1])[0]
-    f_hash = variant("hash", lambda t, p, i=[0]: p if t != T_HASH or struct.unpack_from("<I", p)[0] != k_tick else
+    f_hash = variant("hash", lambda t, p: p if t != T_HASH or struct.unpack_from("<I", p)[0] != k_tick else
                      p[:4] + struct.pack("<Q", struct.unpack_from("<Q", p, 4)[0] ^ 0xFF) + p[12:])
 
     # 2. the series' seed in the first session record: the rolls differ from round 1's start

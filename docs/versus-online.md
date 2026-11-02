@@ -61,8 +61,8 @@ snapshot), removes the hooks and replaces the root with the title: the normal ga
 | `end` | "Bob wins 2-0", one line per round (winner, scores, how, "played again"); **Rematch**, **Change rules**, **Leave** | **Rematch**, **Leave** |
 | `closed` | why it ended; Back to Host / Join (before any lockstep) or Back to the game | the same |
 
-The tab opens by itself on every lobby screen (`port_menu_open_tab("versus")`). [Save replay] is OV5's; the game's own exp windows
-after a round are OV6's and still show.
+The tab opens by itself on every lobby screen (`port_menu_open_tab("versus")`). [Save replay] (OV5) is on the end and closed screens
+("Replays" below); the game's own exp windows after a round are OV6's and still show.
 
 **Try UPnP** (OV4W; the module is OV4U's, [upnp.md](upnp.md); player help [online-connect.md](online-connect.md)). A checkbox on the Host
 panel, kept in `versus.upnp`, off by default (a VPN or a forwarding made by hand needs nothing from the router). Start hosting with
@@ -202,10 +202,88 @@ difference ends the session ("the two games disagree on the result of round N").
   handles (OV2's unpaced tests).
 - `input.card_jumps`: off while any lockstep runs and in a session process.
 
+## Replays (lane OV5, 2026-11-03)
+
+Owner answer 7 (2026-11-02): every online match is recorded, the last few are kept. `src/port_vs_replay.c/.h` (the file, the recorder,
+the playback), `src/port_menu_replay.cpp/.hpp` (the list and the buttons), `tools/vs_replay_test.py` (the test cases).
+
+**What is recorded.** Each PC writes its own replay for every session process that ran the lockstep, from lockstep tick 0 to the
+session's end: both pads of every tick (the network's 12-byte pad form, in side order), the session records as the lobby applied them
+to the versus core (a new series: the canonical session text, `port_vs_session_write`; between rounds: the teams that change and the
+round's seed), the tick of every round start, the manifest (OV3's compact text), the build (`PORT_VERSION_STRING`), the state hash every
+30 ticks with its parts (logic, `HSD_Rand`, `rand`, the scene), each round's result and its state hash, the forfeits, the lockstep's
+end, the series' outcome, and per round the answer of the decomp's `battle_skip_results_hook` (OV6's; it changes the battle's end).
+Ticks run on past the lockstep's end while a forfeit's battle runs out locally (the guest's own controller then drives side 1, so its
+recorder swaps the pads into side order). The file is written as the match goes (flushed every second and at every event), so a crash
+or a desync still leaves one. No game content: inputs, seeds, hashes, names and the game check.
+
+**The file** (`replays/` in the user folder, `2026-11-03 14-05-22 Alice vs Bob.fkreplay`, host first; ` (2)` on a clash):
+
+| Part | Content (little-endian) |
+|---|---|
+| header (16 bytes) | `FKREPLAY`, u16 format version (1), u16 header size (16), u32 0 |
+| record | u8 type, u16 length, the payload, u32 CRC-32 (zlib's) of the type, the length and the payload |
+| 1 INFO | u8 recorder's side, u8 input delay, u16 net protocol, u32 boot frame at tick 0, i64 start (unix s), the build, both names (u8-length strings) |
+| 2 MANIFEST | the game check's compact text |
+| 3 STAGE | u32 tick, u16 stage, u8 new series, u32 seed, u8 who changes; a new series: u16 + the session text; else each changed team as text |
+| 4 ROUND | u32 tick, u16 round: `port_vs_request_round` on that tick |
+| 5 PADS | u32 first tick, u16 count, 2 x 12 bytes: the same pads for count ticks (a new record when a pad changes, and at every hash) |
+| 6 HASH | u32 tick, u64 the lockstep's hash (`port_vso_state_hash`), u64 logic, u32 `HSD_Rand`, u32 `rand`, i32 scene, u8 in lockstep |
+| 7 RESULT | u32 tick, u16 round, winner, how, counted, arena, both scores (u32), the lobby's result hash (u64) |
+| 8 FORFEIT, 9 NETEND, 10 DESYNC, 11 SERIES, 12 END, 13 HOOKS | the forfeit (player, why); the lockstep's end (`PortNetEnd`, the text); the desync (tick, both hashes, the report's name); the series' outcome and its line ("Alice wins 2-1"); the ticks recorded and why it stopped; `battle_skip_results_hook`'s answer |
+
+Loading checks the magic, the format version ("This replay is in format 2; this program reads format 1. It was made by a newer version
+of the game."), every record's CRC ("damaged") and that the pads cover every tick. A file cut inside its last record (a crash) plays up to
+there; an unknown record type with a good CRC is skipped. Size: 85 bytes per second of play for two computers (31 KB for a 6-minute
+best of 3); the worst case, a pad change on every tick, is one 33-byte record per tick, about 1 KB/s.
+
+**Rotation.** When a new replay opens, the oldest in `replays/` beyond `versus.replays_kept` (20, 1-500; on the Versus tab) are deleted
+with their desync reports; `replays/saved/` is never touched.
+
+**[Save replay]** on the end screen (after Leave) and the closed screen: moves the replay to `replays/saved/` (a recording still running,
+at the end screen the lockstep goes on at the root, continues in the moved file) and shows where it is.
+
+**The desync report.** When the hash check fails (either side found it), the recorder writes the DESYNC record and
+`<replay name>.desync.txt` next to the replay: the tick, both hashes (or "the other game found the difference" with this side's), this
+side's hash parts at that tick, whether the check before it was equal, then OV2's report (the last 10 s of both pads and hashes). The
+closed screen names the file under the closed text. The other side's parts are in its own report and in a playback of its replay.
+
+**Playback: `--replay <file>`** (`--replay-quit`: end the run at the end, exit status 0 OK, 4 differs, 2 refused or damaged;
+`--replay-shots <dir>`: in-app screenshots of the battle and the end). No network. The run boots as the session process does (the
+versus core with a placeholder session, the debug-menu root behind the backdrop, the cheats locked), checks the file's build against
+this program's and then the manifest against this PC's (built in the background), waits until the root is quiet (`can_start`), and
+plays: the logged pads go in at `port_net_game_pad_read`, where the lockstep puts its pads (below `port_PADRead`: the local pads are
+replaced, so the viewer's own controller never reaches the game); the session records and forfeits are applied at the top of the loop
+pass of their tick, the round starts inside it (after `port_vso_tick`), as in the session. Every logged hash and round result is
+compared; the end says "replay OK: 2 rounds, 365 hash checks equal" or "The replay differs at tick 419: recorded ..., this playback ..."
+(with both sets of parts in the log). It is watched from the host's side (local side 0; both command menus are drawn, `hide_menu` is
+draw only). It runs at the normal pace; the fast-forward key works (no partner to wait for: fast forward runs every tick, measured
+equal). Refusals: "This replay was recorded with another build of the game (X); this is build Y. A replay plays back only on the build
+that recorded it." and "This replay was recorded with another game: <OV3's first difference> A replay plays back only with the same
+program, disc, mods and settings." The Versus tab shows the playback's panel (progress, the verdict, [Watch again], [Back to the game]),
+a line over the game says what plays.
+
+**`battle_skip_results_hook`** (decomp 3575c796, OV6 answers it in versus battles): the replay keeps its answer per round (HOOKS, sampled on
+the round's first battle tick). A playback on the same build normally answers the same by itself; when its own answer differs (the hook
+depends on something only the session process had), the playback puts in the recorded answer for that battle and gives the hook back
+after it, and says so in the log. Replays recorded before the hook was answered have answer 0 (the hook was NULL).
+
+**The process history a playback needs** (measured, `replay` case): none beyond the session process' boot. Both recorders reached
+lockstep tick 0 at different boot frames (host 8232, guest 7400: the host waited for the guest, both built the disc's hash first), the
+playbacks started at frame 120 (the first quiet root) and one at frame 9132 (900 frames after the recording's), and every hash and
+result was equal in all four playbacks. This confirms multiplayer-plan.md section 2: idle time at the root does not matter, because the
+round start sets both random states from the seed and `round_reset` empties the model slots; what must match is the boot itself (the
+versus core's session-process boot, the same build, disc, mods and settings) and every tick from lockstep tick 0 on.
+
+**The list** (the normal game's Versus tab, under Start online versus): saved and recent replays, newest first: the players, the date,
+the result (the last series line, or "not finished (...)"), "saved", "other build"; **Watch** starts the program again with `--replay
+<file>` (`port_relaunch`, `PORT_RELAUNCH_REPLAY`; every relaunch leaves out `--replay`, `--replay-quit` and `--replay-shots`), **Delete**
+asks once more. The folder is named under the list. A playback's [Back to the game] starts the program again without `--replay`.
+
 ## Settings
 
 `versus.name` (up to 23 bytes, "Player" when empty), `versus.port` (7777), `versus.delay` (0 = Auto, 1-8 ticks; OV2's
-`PortNetConfig.delay`), `versus.address` (the last address joined), `versus.upnp` (Try UPnP, 0).
+`PortNetConfig.delay`), `versus.address` (the last address joined), `versus.upnp` (Try UPnP, 0), `versus.replays_kept` (20, OV5).
 
 ## Test hooks
 
@@ -233,6 +311,7 @@ difference ends the session ("the two games disagree on the result of round N").
 | `turbo` | 1: `PORT_TURBO` stays on |
 | `shots` | a folder: an in-app screenshot (`port_screenshot_png`) of every new screen and of the overlays |
 | `expect_closed` | 1: ending in `closed` is the expected end (exit status 0 instead of 3) |
+| `save_replay` | OV5: 1 = press [Save replay] at the end screen (then an in-app screenshot `replay_saved`) |
 | `seeds` | hex, comma-separated: stage N's agreed seed is replaced by the Nth (both sides need the same list; the commitments are still checked). Replays a logged run: its `[vso] stage N: the seed is X` lines. Test only |
 
 The run ends after the end screen (Leave), a closed session or a mismatch; the exit status is 0 for the expected end. `--menu-script
@@ -240,7 +319,8 @@ The run ends after the end screen (Leave), a closed session or a mismatch; the e
 
 `python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
 [--seeds X,Y,...] [--timeout S] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
-`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, or `all`) starts the host, waits until it listens, starts the guest, and checks both
+`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, OV5's `replay`, `replay_tamper`,
+`replay_rotate`, `desync` (in `tools/vs_replay_test.py`), or `all`) starts the host, waits until it listens, starts the guest, and checks both
 logs (`upnp` runs the host alone, twice, each against its own `tools/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
 every folder under `--work` (card, cache, `PORT_USER_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
 the `seeds` test hook to both sides. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped
@@ -314,7 +394,7 @@ the port or the game was wrong; `tools/vs_online_test.py` now says where a side 
   127.0.0.1 only). Try UPnP has met only the mock router (`tools/upnp_mock.py`); a real router's answers and the SSDP discovery path
   are unverified (upnp.md "Not verified"). The release folder carries `online-connect.md` since OV4X (`tools/package.py`).
 - Linux: not built in this lane (`port_net_local_addresses` and `port_relaunch` have their POSIX paths).
-- Replays and [Save replay] (OV5), the win screen with names in place of the exp windows and the mirrored guest view (OV6).
+- The win screen with names in place of the exp windows and the mirrored guest view (OV6).
 - The stall buttons' gamepad path was tested with a virtual SDL gamepad (SDL's own virtual-joystick API, the device path ImGui's
   backend reads), not with hardware.
 - **The gone side in a command sub-menu**: done in OV4X (the decomp hook DVSBACK, proposed by OV4W; "A gone side inside a

@@ -2065,8 +2065,18 @@ static void list_into(const char* dir, int saved, PortVsrEntry* out, int max, in
             date_text(f.start_time, e->date, sizeof(e->date), 0);
             snprintf(e->build, sizeof(e->build), "%s", f.build);
             e->same_build = strcmp(f.build, PORT_VERSION_STRING) == 0;
+            int k;
+            const PortVsrEvent* desync = NULL;
+
+            for (k = 0; k < f.events; k++) {
+                if (f.ev[k].type == PORT_VSR_DESYNC) {
+                    desync = &f.ev[k];
+                }
+            }
             if (f.series_line[0] != '\0') {
                 snprintf(e->result, sizeof(e->result), "%s", f.series_line);
+            } else if (desync != NULL) {
+                snprintf(e->result, sizeof(e->result), "out of step at tick %u (desync report)", (unsigned)desync->tick);
             } else if (f.ended) {
                 snprintf(e->result, sizeof(e->result), "not finished (%s)", f.end_why);
             } else {
