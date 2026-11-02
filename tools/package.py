@@ -47,7 +47,8 @@ VC_RUNTIME = {"vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp14
 WINDOWS = {"kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "shell32.dll", "ole32.dll", "oleaut32.dll", "imm32.dll",
            "winmm.dll", "dbghelp.dll", "dxgi.dll", "ntdll.dll", "setupapi.dll", "version.dll", "bcryptprimitives.dll",
            "comdlg32.dll", "winspool.drv", "secur32.dll", "ws2_32.dll", "d3d12.dll", "d3d11.dll", "dwmapi.dll", "uxtheme.dll",
-           "hid.dll", "cfgmgr32.dll", "shlwapi.dll", "bcrypt.dll", "crypt32.dll", "wbemuuid.dll", "combase.dll"}
+           "hid.dll", "cfgmgr32.dll", "shlwapi.dll", "bcrypt.dll", "crypt32.dll", "wbemuuid.dll", "combase.dll",
+           "iphlpapi.dll"}
 
 # Libraries on the link line of yugioh_fk.exe -> the notices entry that covers them (None: the program's own code; "windows":
 # an import library of Windows or a static part of the Microsoft toolchain).
@@ -69,8 +70,9 @@ LINK_RULES = [
     (r"(^|/)nod\.lib$", "nod"),
     (r"(^|/)enet\.lib$", "enet"),
     (r"(^|/)monocypher\.lib$", "monocypher"),
+    (r"(^|/)libminiupnpc\.lib$", "miniupnpc"),
     (r"^(kernel32|user32|gdi32|winspool|shell32|ole32|oleaut32|uuid|comdlg32|advapi32|winmm|dbghelp|dxgi|ntdll|secur32|ws2_32|"
-     r"wbemuuid|comsuppw|imm32|setupapi|version|d3d12|d3d11|dwmapi|bcrypt)\.lib$", "windows"),
+     r"wbemuuid|comsuppw|imm32|setupapi|version|d3d12|d3d11|dwmapi|bcrypt|iphlpapi)\.lib$", "windows"),
 ]
 
 
