@@ -82,6 +82,11 @@ void port_vs_mirror_light_dir(float* x, float* y, float* z);
 struct PADStatus;
 void port_vs_view_pad_local(struct PADStatus* s);
 
+/* The swap itself (D-pad left and right, the main stick's x); 1 when it changed anything. And the battle phases whose left and right
+ * move something in the arena, so the swap applies: 4, 5, 8 (the camera grid), 0x13-0x16 (the target choice); not 9, 0x7D, 0x7E. */
+int port_vs_view_swap_lr(struct PADStatus* s);
+int port_vs_view_lr_in_arena(int phase);
+
 /* The mirror's math, for the self test: W = V R V^-1 for a view matrix V (world to view) and R the half turn about the world's
  * vertical axis through the origin. */
 void port_vs_mirror_matrix(const float view[3][4], float out[3][4]);

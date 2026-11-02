@@ -527,10 +527,49 @@ def case_upnp(args, port) -> bool:
     return report(run, ok, notes)
 
 
+def case_view(args, port) -> bool:
+    """OV6, the view: a best of 3 with the win screen after every round on both PCs and the guest's turned arena on (versus.mirror =
+    on in the guest's settings). The guest's side is human for round 1, played by presses that step the camera and the target with
+    left and right (swapped by the guest's view before they are sent), so the swapped pad travels in the lockstep. The rounds' results
+    and every state hash must stay equal; each PC must show the win screen for every round; the guest must have drawn turned."""
+    run = Run(args, "view", port)
+    vs = write(run.dir / "rules.vs", session_text("format = best_of 3\nlevels = cap 40\ncards = 2\narena = 3, 5\nstalemate_cap = 4\n"
+                                                  "turn_time = 3\n", TEAM_H, TEAM_GC))
+    write(run.dir / "guest.ini", "versus.mirror = on\n")
+    env = {"PORT_VS_VIEW_SHOTS": str(Path(args.shots) / "view")} if args.shots else {}
+    if args.shots:
+        Path(env["PORT_VS_VIEW_SHOTS"]).mkdir(parents=True, exist_ok=True)
+    run.start("host", run.auto("host", {"session": vs, "computer": "1"}), env_extra=env)
+    if not run.wait_line("host", r"\[vso\] hosting on port", 120):
+        run.wait_all(5)
+        return report(run, False, ["the host did not start hosting"])
+    run.start("guest", run.auto("guest", {"session": vs, "computer": "0", "presses": "5:LEFT,5:LEFT,5:RIGHT,5:A,16:RIGHT,16:LEFT,16:A"}),
+              env_extra=env)
+    codes = run.wait_all(args.timeout)
+    th, tg = run.text("host"), run.text("guest")
+    rh, rg = results(th), results(tg)
+    wins_h = re.findall(r"\[vsview\] win screen for round (\d+) \(", th)
+    wins_g = re.findall(r"\[vsview\] win screen for round (\d+) \(", tg)
+    turned = re.findall(r"\[vsview\] arena (\d+): the guest's view is turned \(versus\.mirror\)", tg)
+    swaps = re.findall(r"left and right swapped on (\d+) ticks", tg)
+    host_turned = "the guest's view is turned" in th
+    presses = re.findall(r"\[vso\] test hooks: side 1 presses ([0-9A-F]+) in phase ([0-9A-F]{2})", tg)
+    played = len(rh)
+    ok = (codes == {"host": 0, "guest": 0} and rh and rh == rg and series_line(th) == series_line(tg) != "" and
+          sorted(set(wins_h)) == sorted(set(wins_g)) == [str(i) for i in range(1, played + 1)] and len(turned) == played and
+          not host_turned and len(presses) >= 4 and swaps and int(swaps[0]) > 0)
+    notes = [f"exit codes {codes}", f"rounds compared: host {len(rh)}, guest {len(rg)}"]
+    notes += [f"round {r[0]}: {r[1]}, hash {r[2]}" for r in rh]
+    notes += [f"win screens: host rounds {wins_h}, guest rounds {wins_g}", f"guest turned in arenas {turned}; host turned: {host_turned}",
+              f"guest presses (button, phase): {presses}", f"guest: left/right swapped on {swaps} ticks (per battle)",
+              f"series (host): {series_line(th)}", f"host: {hash_checks(th)}", f"guest: {hash_checks(tg)}"]
+    return report(run, bool(ok), notes)
+
+
 CASES = {"series": case_series, "mismatch": case_mismatch, "leave_rules": case_leave_rules, "disconnect": case_disconnect,
          "stall": case_stall, "turn_timer": case_turn_timer, "claim": case_claim, "keep_waiting": case_keep_waiting,
          "claim_between": case_claim_between, "freeze": case_freeze, "upnp": case_upnp,
-         "forfeit_submenu": case_forfeit_submenu, "guest_pad": case_guest_pad, "leave_battle": case_leave_battle}
+         "forfeit_submenu": case_forfeit_submenu, "guest_pad": case_guest_pad, "leave_battle": case_leave_battle, "view": case_view}
 
 
 def main() -> int:

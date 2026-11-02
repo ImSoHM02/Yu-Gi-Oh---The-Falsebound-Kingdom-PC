@@ -108,6 +108,8 @@ static struct {
     int arena;
     uint8_t billboard[10]; /* per matrix slot (GX_PNMTX0..9): the last position matrix loaded there kept its turn */
     uint64_t pos_loads, pos_mirrored, pos_billboards;
+    uint32_t swapped; /* pad reads whose left or right this view swapped */
+    int result_ticks; /* ticks of the battle's result phases 0x81-0x83 */
     int logged;
 } M;
 
@@ -272,7 +274,7 @@ void port_vs_mirror_light_dir(float* x, float* y, float* z)
 /* The battle phases whose left and right move something in the arena (handbook 3.6): the command menu and the card list step the camera
  * grid's columns (4, 5, 8), the target choice steps through the pickable monsters (0x13-0x16). The information window's tiles (9,
  * 0x7D, 0x7E) are a flat row on the screen and stay as they are. */
-static int lr_in_arena(int phase)
+int port_vs_view_lr_in_arena(int phase)
 {
     return phase == 4 || phase == 5 || phase == 8 || (phase >= 0x13 && phase <= 0x16);
 }
@@ -296,9 +298,17 @@ void port_vs_view_tick(int frame)
     test_read();
     in_battle = port_vs_active() && g_sys.cur_scene == SCENE_BATTLE;
     if (!in_battle) {
+        if (M.battle_ticks != 0 && M.result_ticks != 0) {
+            /* the evidence for the win screen's time: how long the game's own result sequence (the exp windows, the jingle, the
+             * wait before the pop) kept the battle on the screen */
+            printf("[vsview] the battle's result phases (0x81-0x83) lasted %d ticks\n", M.result_ticks);
+        }
+        M.result_ticks = 0;
         if (M.battle_ticks != 0 && M.on) {
-            printf("[vsview] battle over: %llu model-view loads under the 3D camera, %llu turned, %llu billboards moved\n",
-                   (unsigned long long)M.pos_loads, (unsigned long long)M.pos_mirrored, (unsigned long long)M.pos_billboards);
+            printf("[vsview] battle over: %llu model-view loads under the 3D camera, %llu turned, %llu billboards moved; left and right "
+                   "swapped on %u ticks' pad reads\n",
+                   (unsigned long long)M.pos_loads, (unsigned long long)M.pos_mirrored, (unsigned long long)M.pos_billboards,
+                   (unsigned)M.swapped);
         }
         M.battle_ticks = 0;
         M.on = 0;
@@ -310,6 +320,7 @@ void port_vs_view_tick(int frame)
         M.arena = g_battle.arena;
         M.on = T.mode != TEST_NONE || (port_vso_my_side() == 1 && port_settings_get_int("versus.mirror") != 0);
         M.pos_loads = M.pos_mirrored = M.pos_billboards = 0;
+        M.swapped = 0;
         memset(M.billboard, 0, sizeof(M.billboard));
         if (M.on) {
             printf("[vsview] arena %d: the guest's view is turned (%s)\n", M.arena,
@@ -317,25 +328,34 @@ void port_vs_view_tick(int frame)
         }
     }
     M.battle_ticks++;
+    if (g_battle.phase >= 0x81 && g_battle.phase <= 0x83) {
+        M.result_ticks++;
+    }
     want = M.on;
     if (T.mode == TEST_ALTERNATE) {
         want = ((M.battle_ticks / 10) & 1) != 0;
     }
     port_vs_mirror_on = want;
-    M.pad_swap = want && T.mode == TEST_NONE && lr_in_arena(g_battle.phase);
+    M.pad_swap = want && T.mode == TEST_NONE && port_vs_view_lr_in_arena(g_battle.phase);
+}
+
+int port_vs_view_swap_lr(struct PADStatus* s)
+{
+    u16 b = s->button;
+    int changed = (b & (PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) != 0 || s->stickX != 0;
+
+    s->button = (u16)((b & ~(PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) | ((b & PAD_BUTTON_LEFT) ? PAD_BUTTON_RIGHT : 0) |
+                      ((b & PAD_BUTTON_RIGHT) ? PAD_BUTTON_LEFT : 0));
+    s->stickX = (s8)(s->stickX == -128 ? 127 : -s->stickX); /* the main stick's left and right are the game's stick-as-D-pad bits too */
+    return changed;
 }
 
 void port_vs_view_pad_local(struct PADStatus* s)
 {
-    u16 b;
-
     if (!M.pad_swap || s == NULL || s->err != PAD_ERR_NONE) {
         return;
     }
-    b = s->button;
-    s->button = (u16)((b & ~(PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) | ((b & PAD_BUTTON_LEFT) ? PAD_BUTTON_RIGHT : 0) |
-                      ((b & PAD_BUTTON_RIGHT) ? PAD_BUTTON_LEFT : 0));
-    s->stickX = (s8)(s->stickX == -128 ? 127 : -s->stickX);
+    M.swapped += (uint32_t)port_vs_view_swap_lr(s);
 }
 
 /* ---- the win screen ------------------------------------------------------------------------------------------------------------ */
