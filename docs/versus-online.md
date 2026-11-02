@@ -250,6 +250,10 @@ panel sized from the window height and capped at 92 % of the width, so it reads 
   proposes the next round within a second). **A skip** (A, B, START, Enter, Space, Escape or a click, `ImGui` input) is taken only at
   the root after 1.5 s: there the versus core blocks the pads, so the press reaches no tick of the game; over the battle a press is
   the player's own pad, so the panel does not take it there. A skip hides the panel on this PC only. Nothing else depends on it.
+  The press that skips never reaches the lobby screen under the panel: the panel opens the Versus tab, the tab takes the
+  navigation a frame later, and ImGui activates a button only on the frame a key goes down. A second press soon after would
+  (OVFOCUS: a second Enter or A 200 ms after the skip asked the rematch), so for 500 ms after a skip (`PORT_VS_WIN_GUARD_MS`) the
+  end and closed screens' buttons ignore a press (`[menu] versus: Rematch ignored (pressed right after the win screen's skip)`).
 - **The jingle** is not replaced: the sound driver has its own generator (`sd_rand`) and state outside the hash, and playing a different
   jingle on each PC (each player's own win or loss) is not proven to leave the battle's logic alone.
 
@@ -425,7 +429,7 @@ version, a gap in the inputs, the recorder's writer, the report's name). `--self
 | `leave` | `rules`: the guest leaves at the rules screen; `pick`: at the picks; `battle`: Leave 6 s into round 1's battle (OV4X) |
 | `presses` | OV4X: this side is played by scripted presses, `[!]PHASE:BUTTON,...` (hex battle phase; A B X Y Z L R START UP DOWN LEFT RIGHT): each item once, in order, when this side's monster acts and the battle has stayed in PHASE for 20 ticks; `!` waits until the other player has gone. They go in as this PC's own pad (port 0, a virtual status as `--input-script` does, held 3 ticks), so in lockstep they travel like a player's presses. Logged: `[vso] test hooks: side 1 presses 400 in phase 05 (...)`. With `computer = 0` |
 | `rematch` | rematches to ask for at the end |
-| `end_press`, `closed_press` | `key` or `pad`: on the first end screen / the closed screen this side presses Enter or A once (the virtual gamepad for `pad`) without moving the navigation, instead of the action call, so the press lands on the button the opened tab focused (SMALLFIX) |
+| `end_press`, `closed_press` | `key` or `pad`: on the first end screen / the closed screen this side presses Enter or A once (the virtual gamepad for `pad`) without moving the navigation, instead of the action call, so the press lands on the button the opened tab focused (SMALLFIX). The press waits until the win screen has gone (a press while it shows only skips it) and the screen has been drawn twice since (OVFOCUS); the end hook's own follow-up comes 3.5 s after it |
 | `stall_tick`, `stall_ms` | this side stops the whole program for that long at that lockstep tick; `stall_tick = pick`: at the first lockstep tick of the picks between rounds; `stall_tick = SIDE:PHASE` (OV4X): once that side's monster has acted in that battle phase (hex) for 30 ticks, e.g. `1:8` the guest in its card list |
 | `stall_live` | 1: the stall keeps the program running (events, the connection, the lobby; no tick and no new picture), like a minimised window: the other side's connection stays up, so its stall timeout and buttons come |
 | `stall_timeout` | the stall timeout in ms (default 30000): when "not responding" and the buttons show |
