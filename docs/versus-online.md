@@ -268,10 +268,10 @@ the round's first battle tick). A playback on the same build normally answers th
 depends on something only the session process had), the playback puts in the recorded answer for that battle and gives the hook back
 after it, and says so in the log. Replays recorded before the hook was answered have answer 0 (the hook was NULL).
 
-**The process history a playback needs** (measured, `replay` case): none beyond the session process' boot. Both recorders reached
-lockstep tick 0 at different boot frames (host 8232, guest 7400: the host waited for the guest, both built the disc's hash first), the
-playbacks started at frame 120 (the first quiet root) and one at frame 9132 (900 frames after the recording's), and every hash and
-result was equal in all four playbacks. This confirms multiplayer-plan.md section 2: idle time at the root does not matter, because the
+**The process history a playback needs** (measured, `replay` case): none beyond the session process' boot. The recorders reached
+lockstep tick 0 at different boot frames (host 8232 and guest 7400 in one run, 23027 and 11587 in another: the host waits for the guest),
+the playbacks started at frame 120 (the first quiet root) or 900 frames after the host's recording (9132, 23927), and every hash and
+result was equal in all twelve playbacks of the three runs. This confirms multiplayer-plan.md section 2: idle time at the root does not matter, because the
 round start sets both random states from the seed and `round_reset` empties the model slots; what must match is the boot itself (the
 versus core's session-process boot, the same build, disc, mods and settings) and every tick from lockstep tick 0 on.
 
@@ -279,6 +279,29 @@ versus core's session-process boot, the same build, disc, mods and settings) and
 the result (the last series line, or "not finished (...)"), "saved", "other build"; **Watch** starts the program again with `--replay
 <file>` (`port_relaunch`, `PORT_RELAUNCH_REPLAY`; every relaunch leaves out `--replay`, `--replay-quit` and `--replay-shots`), **Delete**
 asks once more. The folder is named under the list. A playback's [Back to the game] starts the program again without `--replay`.
+
+**Test hooks:** `save_replay = 1` in `--vs-auto`; `PORT_REPLAY_FF=1` (a playback with fast forward held throughout),
+`PORT_REPLAY_START_FRAME=N` (a playback starts no earlier than boot frame N), `PORT_REPLAY_LIST_SHOT=<png>` (an in-app screenshot of the
+list), `PORT_VERSUS_REPLAYS_KEPT` (the setting, as for every setting).
+
+**Results (2026-11-03, Windows, unpaced, `tools/vs_online_test.py --port 48831`):**
+
+| Case | Run | Result |
+|---|---|---|
+| `replay` | best of 3 (cap 6, arenas 3 and 5, both computers, the host changes its team after round 1); the host presses [Save replay] at the end screen; four playbacks | three runs (2, 2 and 3 rounds). The last: both sides wrote a replay (54.7 KB for 20,137 ticks: 81 B/s), the host's moved to `replays/saved/` while the lockstep still ran at the root; playbacks of the host's file, the guest's file, the host's with fast forward held (8,219 of 10,958 ticks run silently in the first run) and the guest's started 900 frames later than the host's recording: each "replay OK: 3 rounds, 671 hash checks equal", every round's result and hash equal to the series' (the earlier runs: 365 and 437 checks, the same) |
+| `replay_tamper` | a single round's replay, changed five ways | unchanged: "replay OK: 1 rounds, 100 hash checks equal" (156 in the second run); one hash changed: "differs at tick 629" (the changed one), exit 4; the series seed changed in the session text: "differs at tick 29" (the first check; logic, `HSD_Rand` and `rand` all differ); another build: refused ("This replay was recorded with another build of the game (0000000); this is build ..."), exit 2; `effects.mode` changed in the manifest (its end line made to fit): refused ("...another game: Battle effects: you run the effect modules (c), the replay has them turned off (stub) ..."); a damaged byte: "The replay file is damaged (a record at byte 16 does not match its check)" |
+| `replay_rotate` | `versus.replays_kept = 2`, four single-round sessions, the host saves session 1's | each side's `replays/` keeps sessions 3 and 4 (1 and 2 deleted as 3 and 4 opened); the host's `replays/saved/` keeps session 1 |
+| `desync` | the guest makes one extra `HSD_Rand` draw before tick 400 (`--net-test-desync 400`) | both close with "The games went out of step at tick 419" and write the report next to their replay (one run: host `7C75A7FF705F6352`, logic `D7BE7DD2D547ED12`, `HSD_Rand` `04E8290E`; guest `EA48BD64705F6352`, the same logic and `rand`, `HSD_Rand` `177FDB99`: the extra draw is all that differs; a second run the same at tick 419); the closed screen names both files; the host's replay plays back "replay OK: 0 rounds, 20 hash checks equal", the guest's "differs at tick 419: recorded EA48BD64705F6352, this playback 7C75A7FF705F6352" (the playback is the host's game) |
+
+The replays the other cases wrote in the same run play back too (16 files, all "replay OK"): `series` (3 rounds, 595 checks),
+`turn_timer` (both sides human, 2 rounds, 113), `stall`, `keep_waiting`, `claim_between`, the forfeits during a battle (`disconnect`,
+`claim`, `leave_battle`, the three `forfeit_submenu` runs: the FORFEIT record applied on its tick, the battle run out locally with the
+menu-back hook, every check equal), `freeze` and `claim` on the silent side, and `guest_pad`'s guest (its own press after the lockstep,
+recorded in side order: equal).
+
+`--selftest` 2,359 PASS / 0 FAIL (11 new: CRC-32, every record read back, a truncated file, a damaged byte, another file, another format
+version, a gap in the inputs, the recorder's writer, the report's name). `--selftest-versus` 9 / 9. Screenshots:
+`<scratch>/review/files/ov5/`.
 
 ## Settings
 
@@ -394,6 +417,10 @@ the port or the game was wrong; `tools/vs_online_test.py` now says where a side 
   127.0.0.1 only). Try UPnP has met only the mock router (`tools/upnp_mock.py`); a real router's answers and the SSDP discovery path
   are unverified (upnp.md "Not verified"). The release folder carries `online-connect.md` since OV4X (`tools/package.py`).
 - Linux: not built in this lane (`port_net_local_addresses` and `port_relaunch` have their POSIX paths).
+- Replays (OV5): the list's Watch, the playback's Watch again and Back to the game (all through `port_relaunch`) were not pressed in a
+  test (no script op reaches them); a playback paced in real time was not timed (the tests run unpaced; the pace is the game's own);
+  a replay from Linux, or played on Linux, not tried. A scripted stick on the guest's side after the lockstep would lose its SDK-clamp
+  bit in a playback (the bit travels with port 0 only); the test presses are buttons.
 - The win screen with names in place of the exp windows and the mirrored guest view (OV6).
 - The stall buttons' gamepad path was tested with a virtual SDL gamepad (SDL's own virtual-joystick API, the device path ImGui's
   backend reads), not with hardware.
