@@ -1,5 +1,7 @@
 # Local 1v1 versus mode: feasibility and plan (2026-11-02, lane VERSUS)
 
+The shared core (session file, team build, round loop, scoring, hooks) is built: [versus-core.md](versus-core.md) (lane OV1).
+
 Study only: nothing here is a feature yet. The online design that builds on it (lockstep, connection, checks, anti-cheat) is [multiplayer-plan.md](multiplayer-plan.md).
 
 **Verdict: feasible, and smaller than expected.** The battle already supports a human on either side. Each side has a

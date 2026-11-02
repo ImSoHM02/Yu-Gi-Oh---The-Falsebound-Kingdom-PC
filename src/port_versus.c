@@ -33,6 +33,7 @@
 #include <game/unit_8009C110.h>
 
 #include "port_input.h"
+#include "port_loop.h"
 #include "port_menu.h"
 #include "port_state_hash.h"
 
@@ -62,6 +63,7 @@ static struct {
     int have_prev_slots;
     int timer_acting;   /* the acting mask the turn timer counts for */
     int timer_ticks;
+    int timer_fired;
     int quit;
     int exit_status;
     const PortVsObserver* obs;
@@ -114,7 +116,14 @@ int port_vs_battle_turn_timeout(int side)
     if (g.s.player[side].controller == PORT_VS_COMPUTER || ((g.timer_acting >> (side * 8)) & 7) == 0) {
         return 0;
     }
-    return g.timer_ticks >= g.s.rules.turn_time * VS_TICKS_PER_SECOND;
+    if (g.timer_ticks < g.s.rules.turn_time * VS_TICKS_PER_SECOND) {
+        return 0;
+    }
+    if (!g.timer_fired) {
+        g.timer_fired = 1;
+        printf("[versus] round %d: side %d's turn time (%d s) is up: the monster waits\n", g.round, side, g.s.rules.turn_time);
+    }
+    return 1;
 }
 
 int port_vs_battle_hide_menu(int side)
@@ -172,6 +181,9 @@ static void timer_tick(void)
     } else if (g_battle.acting != g.timer_acting) {
         g.timer_acting = g_battle.acting;
         g.timer_ticks = 0;
+        g.timer_fired = 0;
+        printf("[versus] frame %d: the command menu is open for acting mask %X (side %d)\n", g_port_game_frame, (unsigned)g_battle.acting,
+               (g_battle.acting & 0x700) != 0);
     } else {
         g.timer_ticks++;
     }

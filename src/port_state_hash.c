@@ -87,18 +87,17 @@ static uint64_t hash_side(uint64_t h, int side)
     for (i = 0; i < BATTLE_MONSTERS; i++) {
         h = hash_monster(h, &s->monster[i]);
     }
-    H(s->roster_before);
-    H(s->exp_step);
+    /* not roster_before, exp_step, marshal and exp_step_marshal: the result windows' state, written when the battle ends (phase 0x80,
+     * battle_update) and read only by the exp windows, so until then they hold what the previous battle left (a round 2 would differ from
+     * round 1 in them on every tick, with the same play) */
     H(s->model_slot);
     H(s->merged_mask);
     H(s->merged_into);
     H(s->unkD7);
     h = hash_slot_monster(h, &s->summon);
-    H(s->marshal);
     H(s->score);
     H(s->score_shown); /* the shown score counts up in the HUD, but the result phases read it */
     H(s->unk10C);
-    H(s->exp_step_marshal);
     HV(s->army_slot);
     HV(s->fled);
     HV(s->marshal_active);
@@ -127,7 +126,11 @@ uint64_t port_state_hash_logic(void)
 
     h = hash_side(h, 0);
     h = hash_side(h, 1);
-    H(b->order);
+    /* the turn queue only while it is live: battle_enter sets order_pos to 6 without clearing order[], which keeps the previous battle's
+     * last queue until battle_queue_next rebuilds it (it does before reading it whenever order_pos >= 6) */
+    if (b->order_pos < 6) {
+        H(b->order);
+    }
     H(b->unk3B2);
     H(b->acting);
     H(b->acting_latch);

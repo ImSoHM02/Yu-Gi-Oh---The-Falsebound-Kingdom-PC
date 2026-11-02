@@ -14,6 +14,7 @@
 #include <game/battle.h>
 #include <game/battle_types.h>
 #include <game/card_data.h>
+#include <game/game.h>
 #include <game/marshal.h>
 #include <game/save.h>
 
@@ -333,13 +334,14 @@ static const struct {
     int t;
     uint64_t logic;
 } k_stored[] = {
-    { 300, 0 }, { 1000, 0 }, { 2000, 0 }, { 3000, 0 },
+    { 300, 0x2FDF3951C8CF971Aull }, { 1000, 0xD0A853FC09C305CCull }, { 2000, 0x614D8FDCC4732961ull }, { 3000, 0xD1BAE6AAA02EBA4Cull },
 };
-static uint32_t k_stored_ticks = 0; /* round 1's length in ticks */
+static uint32_t k_stored_ticks = 5011; /* round 1's length in ticks, push to pop (side 0 wins 7335-3309 by score) */
 
 static struct {
     uint64_t* l[SOAK_ROUNDS];
     int len[SOAK_ROUNDS];
+    int entered[SOAK_ROUNDS]; /* the first t in scene 3 (battle_enter has run), -1 before */
     PortVsRoundResult result[SOAK_ROUNDS];
     int rounds;
     uint64_t t0;
@@ -349,6 +351,9 @@ static void soak_tick(int round, int t)
 {
     if (round >= 1 && round <= SOAK_ROUNDS && t >= 0 && t < SOAK_TICKS && g_soak.l[round - 1] != NULL) {
         g_soak.l[round - 1][t] = port_state_hash_logic();
+        if (g_soak.entered[round - 1] < 0 && g_sys.cur_scene == SCENE_BATTLE) {
+            g_soak.entered[round - 1] = t;
+        }
         if (t + 1 > g_soak.len[round - 1]) {
             g_soak.len[round - 1] = t + 1;
         }
@@ -369,21 +374,27 @@ static int soak_over(void)
     int t;
     int k;
     int first_diff = -1;
+    int diffs = 0;
     int n;
 
     failures = 0;
     printf("[selftest-versus] %d rounds in %.1f s (wall clock, unpaced, from the boot)\n", g_soak.rounds, secs);
     check(g_soak.rounds >= 2, "versus soak: the best of 3 ran at least two rounds");
     if (g_soak.rounds >= 2) {
+        /* from the first tick in scene 3: before battle_enter the hash still holds what the previous battle left in BattleState */
         n = g_soak.len[0] < g_soak.len[1] ? g_soak.len[0] : g_soak.len[1];
-        for (t = 0; t < n; t++) {
+        for (t = g_soak.entered[0] > 0 ? g_soak.entered[0] : 0; t < n; t++) {
             if (g_soak.l[0][t] != g_soak.l[1][t]) {
-                first_diff = t;
-                break;
+                if (first_diff < 0) {
+                    first_diff = t;
+                }
+                diffs++;
             }
         }
-        printf("[selftest-versus] round 1: %d ticks, round 2: %d ticks; first different logic hash at t %d\n", g_soak.len[0], g_soak.len[1],
-               first_diff);
+        printf("[selftest-versus] round 1: %d ticks (scene 3 from t %d), round 2: %d ticks (scene 3 from t %d); %d different logic hashes "
+               "from there, the first at t %d\n",
+               g_soak.len[0], g_soak.entered[0], g_soak.len[1], g_soak.entered[1], diffs, first_diff);
+        check(g_soak.entered[0] >= 0 && g_soak.entered[0] == g_soak.entered[1], "versus soak: both rounds enter the battle on the same tick");
         check(first_diff < 0 && g_soak.len[0] == g_soak.len[1], "versus soak: round 2 repeats round 1 tick for tick (the per-round reset)");
         check(g_soak.result[0].winner == g_soak.result[1].winner && g_soak.result[0].score[0] == g_soak.result[1].score[0] &&
                   g_soak.result[0].score[1] == g_soak.result[1].score[1],
@@ -434,6 +445,7 @@ int port_selftest_versus_soak_begin(void)
     }
     for (k = 0; k < SOAK_ROUNDS; k++) {
         g_soak.l[k] = (uint64_t*)calloc(SOAK_TICKS, sizeof(uint64_t));
+        g_soak.entered[k] = -1;
     }
     g_soak.t0 = port_clock_ns();
     port_vs_set_observer(&k_soak_obs);
