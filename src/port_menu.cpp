@@ -41,6 +41,7 @@
 #include "port_paths.h"
 #include "port_settings.h"
 #include "port_shadermsg.h"
+#include "port_versus.h"
 #include "port_cardjump.h"
 #include "port_mouse.h"
 
@@ -1736,6 +1737,7 @@ extern "C" void port_menu_frame_draw(int game_frame)
     }
     controls_frame();
     dev_frame_hook(game_frame);
+    port_vs_draw_backdrop(); /* versus: covers the debug-menu root the rounds start from (port_versus_ui.cpp) */
     if (g_shared.open && !dev_hide_menu_for_shot()) {
         draw_bar();
         draw_panel();

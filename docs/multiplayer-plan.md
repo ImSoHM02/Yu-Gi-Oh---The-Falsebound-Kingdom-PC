@@ -1,5 +1,7 @@
 # Online 1v1 versus: design (2026-11-02, lane ONLINEVS)
 
+The versus core of lane OV1 (session file, team build, round loop, result capture, the hooks, the state hash, MSL's `rand`) is in [versus-core.md](versus-core.md).
+
 Design study with a determinism probe; nothing here is a feature yet. The rules (R1-R12), the team build, the round loop, the
 result fields and the decomp changes D1-D5 come from the local study, [versus-mode.md](versus-mode.md); the session, team-build,
 round and result layers it describes are shared by both modes. This document replaces the parked plan of 2026-10-23.
