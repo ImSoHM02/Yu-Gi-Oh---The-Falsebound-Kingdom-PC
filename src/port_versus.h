@@ -251,6 +251,9 @@ void port_vs_draw_backdrop(void); /* port_versus_ui.cpp, from port_menu_frame_dr
  * original answers. */
 int port_vs_battle_pad_port(int side);   /* the pad port side `side`'s commands are read from: side 0 port 0, side 1 port 1 */
 int port_vs_battle_pad_mask(void);       /* the ports battle_update's shared reads take: ports 0 and 1 (0x3) */
+/* Online: the side this PC's own player has (0 host, 1 guest). Once the lockstep has ended during a battle (a forfeit), the guest's own
+ * controller (local port 0) still drives side 1 and the gone side reads port 1. */
+void port_vs_set_local_side(int side);
 int port_vs_battle_force_end(void);      /* 1 once the stalemate cap is reached */
 int port_vs_battle_turn_timeout(int side); /* 1 when the acting human of `side` has used up the turn time */
 int port_vs_battle_hide_menu(int side);  /* 1 when `side`'s command menu is hidden */

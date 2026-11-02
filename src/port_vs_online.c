@@ -1494,6 +1494,7 @@ int port_vso_host(int port, const char* bind_address, const char* code, char* er
     }
     g.is_host = 1;
     g.my_side = 0;
+    port_vs_set_local_side(0);
     {
         PortVsSession d;
 
@@ -1532,6 +1533,7 @@ int port_vso_join(const char* address_port, const char* code, char* err, int err
     port_settings_set_string("versus.address", address_port);
     g.is_host = 0;
     g.my_side = 1;
+    port_vs_set_local_side(1);
     printf("[vso] joining %s\n", address_port);
     set_phase(PORT_VSO_JOINING);
     return 0;

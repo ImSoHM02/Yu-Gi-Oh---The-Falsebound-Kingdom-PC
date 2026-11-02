@@ -35,6 +35,7 @@
 #include "port_input.h"
 #include "port_loop.h"
 #include "port_menu.h"
+#include "port_net.h"
 #include "port_state_hash.h"
 
 extern BattleState g_battle;
@@ -70,6 +71,7 @@ static struct {
     int forfeit_pending;  /* player + 1 whose forfeit waits for the battle's end (OV4: a disconnect during a battle) */
     int round_seed_set;   /* OV4: the next round's random states from round_seed */
     uint32_t round_seed;
+    int local_side;       /* online: the side this PC's own player has (0 host, 1 guest; port_vs_set_local_side) */
 } g;
 
 void port_vs_set_observer(const PortVsObserver* o)
@@ -89,7 +91,17 @@ int port_vs_battle_pad_port(int side)
     if (g.phase == PORT_VS_OFF) {
         return 0; /* the original: every battle read is port 0 */
     }
+    if (!g.local && g.local_side == 1 && !port_net_lockstep_active()) {
+        /* online, after the connection ended (a forfeit, a claim): the game reads this PC's own pads again, so the guest's controller
+         * (port 0) goes on driving the guest's side, and the gone host's side reads port 1 (no controller, or a second local one) */
+        return side ^ 1;
+    }
     return side == 1 ? 1 : 0; /* side 0 = player 1 = port 0 (online: the host's stream), side 1 = player 2 = port 1 (the guest's) */
+}
+
+void port_vs_set_local_side(int side)
+{
+    g.local_side = side == 1 ? 1 : 0;
 }
 
 int port_vs_battle_pad_mask(void)

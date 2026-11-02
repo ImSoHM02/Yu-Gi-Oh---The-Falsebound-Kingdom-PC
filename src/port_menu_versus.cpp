@@ -871,6 +871,17 @@ static void draw_stall_buttons(const PortVsoView& v)
     ImVec2 size(170.0f * s, 0.0f);
 
     if (!v.can_claim || v.waiting[0] == '\0') {
+        if (g_tp_which >= 0) {
+            /* the buttons went away (the other side answered) before the test press was through: let go of everything, drop it */
+            tp_key(SDL_SCANCODE_LEFT, false);
+            tp_key(SDL_SCANCODE_RIGHT, false);
+            tp_key(SDL_SCANCODE_SPACE, false);
+            tp_pad(SDL_GAMEPAD_BUTTON_DPAD_LEFT, false);
+            tp_pad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false);
+            tp_pad(SDL_GAMEPAD_BUTTON_SOUTH, false);
+            printf("[menu] stall buttons: gone before the test press was through\n");
+            g_tp_which = -1;
+        }
         g_stall_buttons_up = false;
         g_stall_focused = -1;
         return;
