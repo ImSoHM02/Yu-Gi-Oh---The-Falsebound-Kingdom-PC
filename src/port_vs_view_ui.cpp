@@ -112,7 +112,9 @@ extern "C" void port_vs_view_draw(void)
     if (v.in_battle) {
         dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, fade(IM_COL32(0, 0, 0, 170))); /* the game's own result windows are under it */
     }
-    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + pw, y0 + ph), fade(IM_COL32(10, 12, 20, 238)), u * 0.5f);
+    /* opaque at the root, over the backdrop's own text */
+    const ImU32 fill = v.in_battle ? IM_COL32(10, 12, 20, 238) : IM_COL32(10, 12, 20, 255);
+    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + pw, y0 + ph), fade(fill), u * 0.5f);
     dl->AddRect(ImVec2(x0, y0), ImVec2(x0 + pw, y0 + ph), fade(IM_COL32(200, 170, 90, 210)), u * 0.5f, 0, u * 0.08f);
 
     float y = y0 + u * 1.2f;

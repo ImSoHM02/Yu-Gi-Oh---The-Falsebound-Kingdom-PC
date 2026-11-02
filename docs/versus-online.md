@@ -254,7 +254,7 @@ reads "Your side is at the bottom" instead of "You are the top side".
   receivers' matrix, built by tobj.c from the camera's inverse view (`port_shadow_inv_view`), gets V^-1 W so that the turned
   view-space positions read the map where the unturned ones did (W is its own inverse; without it every shadow sat on the near
   ground). A model-view matrix whose z axis is the view's (a billboard) would keep its turn and only move; none was seen in a battle
-  (0 of 8.6 million loads in the `view` case's round 1).
+  (0 of 9.0 million loads in the `view` case's round 1).
 - **The controls:** while the guest sees the turned arena and the battle is in phase 4, 5, 8 (the camera grid) or 0x13-0x16 (the
   target choice), `port_net_game_pad_read` swaps its D-pad's left and right and negates the main stick's x before the pad is sent
   (`port_vs_view_pad_local`), so both PCs run the swapped input. The information window's tiles (9, 0x7D, 0x7E) are a flat row on
@@ -377,6 +377,18 @@ as before). The new cases (the guest's side human, `computer = 0`, played by `pr
 `tools/package.py` with `--disc`: the release folder now has 13 files with `online-connect.md` (4,070 bytes, Windows line ends);
 the content scan: 0 CONTENT hits. Screenshots of each wording: `<scratch>/review/files/ov4x/` (`claim_not_responding_end`,
 `lost_connection_end_freeze`, `lost_connection_end_stopped`, `guest_pad_guest_end`, `leave_left_end`).
+
+**Lane OV6 (2026-11-03, `<scratch>/review2`, decomp pin 3575c796, `--port 48841 --pos 2900,500,2300,200`, unpaced):** `--selftest`
+2,354 PASS / 0 FAIL (6 new: the half turn is its own inverse and takes each monster to its opposite number, the pad swap, the phases
+it applies in, the win screen's words, the defaults), `--selftest-versus` 9 / 9 (local sessions: D4 is not set there, the stored
+hashes hold). One run of `all`: 14 of 15 cases PASS (series 2 rounds equal, 478 hash checks equal over 14,370 ticks); `disconnect`
+FAILED: the host stayed in phase 0x12 for ever (the forfeit bug above, older than OV6). After the fix, `disconnect` three times
+(9, 11, 10 s from the kill to the host's end), `claim`, the three `forfeit_submenu` runs, `guest_pad` and `leave_battle` PASS. The
+new case:
+
+| Case | Run | Result |
+|---|---|---|
+| `view` | best of 3 (arenas 3 and 5, cap 4, turn time 3 s); `versus.mirror = on` in the guest's settings; the guest's side human in round 1, played by presses `5:LEFT,5:LEFT,5:RIGHT,5:A,16:RIGHT,16:LEFT,16:A` | both PCs: a win screen for every round (rounds 1 and 2), D4's result phases 113 ticks; the guest drew both battles turned (9.0 and 9.9 million model-view loads turned, 0 billboards) and swapped left and right on 15 pad reads in round 1 (the presses went in swapped and travelled in the lockstep); the host never turned. Round results and state hashes equal (`D89E8873BFC5A780`, `34E6665672012AC9`), 346 hash checks equal over 10,384 ticks on each |
 
 Screenshots: `<scratch>/review/files/ov4w/` (`upnp/mapped`, `upnp/taken`, `claim`, `keep_waiting`, `claim_between`, `freeze`). No run
 touched a real router (discovery forbidden under the test hooks, the mock on 127.0.0.1 only).
