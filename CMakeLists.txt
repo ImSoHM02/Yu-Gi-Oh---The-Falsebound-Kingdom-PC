@@ -372,6 +372,18 @@ if (WIN32)
   target_link_libraries(port_net PRIVATE bcrypt)   # BCryptGenRandom: the key pairs, the salt and the join code
   target_compile_definitions(port_net PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif ()
+# Automatic port mapping on the host's router (docs/upnp.md): miniupnpc on a background thread, and its self test with a mock router
+# on 127.0.0.1. Plain C like port_net.
+add_library(port_upnp STATIC src/port_upnp.c src/port_upnp_selftest.c)
+target_include_directories(port_upnp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(port_upnp PRIVATE libminiupnpc-static)
+if (WIN32)
+  target_link_libraries(port_upnp PRIVATE ws2_32)
+  target_compile_definitions(port_upnp PRIVATE _CRT_SECURE_NO_WARNINGS _WINSOCK_DEPRECATED_NO_WARNINGS)
+else ()
+  find_package(Threads REQUIRED)
+  target_link_libraries(port_upnp PRIVATE Threads::Threads)
+endif ()
 
 add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c src/gxstate_host.c src/effect_module_host.c src/port_loop.c src/port_screenshot.c src/port_selftest.c src/port_selftest_tpl.c src/port_selftest_model.c src/port_selftest_ik.c src/port_selftest_files.c src/port_selftest_tables.c src/port_selftest_lights.c src/port_selftest_div.c src/port_selftest_battle_bits.c src/file_convert.c src/script_layout.c src/port_selftest_input.c src/port_selftest_snd.cpp src/port_debug_prims.c src/port_debug_models.c src/port_layout_check.c src/decomp_shims.c src/sdk_padclamp.c src/port_input.c src/gx3d_trace.c src/port_widescreen_game.c src/port_selftest_display.c src/port_selftest_menu.c src/thp_host.c src/thp_convert.c src/port_selftest_thp.c src/port_autoplay.c src/port_framegen.c src/port_framegen_inst.c src/port_framegen_offline.c src/port_fifo_tap.cpp src/port_shadow_gx.c src/port_selftest_framegen.c
                             src/port_mods.c src/port_mods_layouts.c src/port_mods_fs.c src/port_selftest_mods.c src/port_toml.c src/port_mods_validate.c src/port_arena_check.c src/port_engage.c src/port_enemy_routes.c src/port_selftest_routes.c src/port_events.c src/port_dol_data.c src/port_selftest_doldata.c src/port_data_tables.c src/text_host.c src/port_mods_data.c src/port_monsters.c src/port_missions.c src/port_stages.c src/port_arenas.c src/port_props.c src/port_props_build.c src/port_texref.c src/port_selftest_props.c src/port_selftest_vground.c src/port_fx_skin.c src/port_selftest_monsters.c src/port_selftest_newmission.c src/port_selftest_nmpolish.c src/port_selftest_stages.c src/port_selftest_arena.c src/port_selftest_newarena.c src/port_selftest_engage.c src/port_selftest_fxskin.c src/port_selftest_moddata.c src/port_selftest_effects.c src/effect_host.c src/port_fx_gallery.c
@@ -389,7 +401,7 @@ add_dependencies(port_runtime port_version)
 if (PORT_AURORA_DIR)
   set_source_files_properties(src/port_selftest_card.cpp PROPERTIES INCLUDE_DIRECTORIES "${PORT_AURORA_DIR}")
 endif ()
-target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat port_net)
+target_link_libraries(port_runtime PUBLIC decomp_env port_sdk port_dat port_net port_upnp)
 # model_host.c includes the generated model.c (tools/gen_pc_sources.py: the new arenas' offset tables)
 set_source_files_properties(src/model_host.c PROPERTIES INCLUDE_DIRECTORIES "${GEN_DIR}" OBJECT_DEPENDS "${GEN_DIR}/src/game/model.c")
 
