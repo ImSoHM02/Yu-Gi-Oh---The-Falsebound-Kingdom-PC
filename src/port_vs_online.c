@@ -780,6 +780,12 @@ static void stage_begin(int new_series)
     g.proposed = 0;
     g.armed = 0;
     g.rematch[0] = g.rematch[1] = 0;
+    if (new_series) {
+        /* a rematch numbers its rounds from 1 again: without this the other side's round-1 result, if it came first, was compared
+         * with this side's round 1 of the last series (and closed the session as out of step) */
+        g.result_sent_round = 0;
+        g.rounds_compared = 0;
+    }
     g.pick_error[0] = '\0';
     printf("[vso] stage %d: %s; picks: %s %s, %s %s\n", g.stage, new_series ? "a new series" : "between rounds", g.my_name,
            g.may[g.my_side] ? "picks" : "keeps the team", g.peer_name, g.may[g.my_side ^ 1] ? "picks" : "keeps the team");

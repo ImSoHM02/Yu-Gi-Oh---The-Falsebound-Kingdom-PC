@@ -551,8 +551,9 @@ def case_menu_focus(args, port) -> bool:
                            r"\n(?:[^\n]*\n)*?\[vso\] back to the game \(from closed\)", t)
         series = re.findall(r"\[versus\] series over: [^\n]*", t)
         reached_closed = "[vso] battle -> closed" in t or "[vso] end -> closed" in t
+        # the rematch's round 1 must compare with the other side's round 1 of the new series, not the last one (out of step)
         role_ok = (end is not None and (closed is not None or not reached_closed) and "press did nothing" not in t and
-                   len(series) == 2)
+                   len(series) == 2 and "out of step" not in t)
         closed_seen += closed is not None
         ok = ok and role_ok
         notes.append(f"{role}: {'ok' if role_ok else 'FAIL'}: {len(series)} series; the navigation on (in order): {focus}")
