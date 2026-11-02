@@ -1683,12 +1683,10 @@ static void play_hooks(void)
             g.hook_saved = battle_skip_results_hook;
             battle_skip_results_hook = e->why ? replay_skip_results : NULL;
             g.hook_overridden = 1;
-            printf("[replay] round %d: battle_skip_results_hook answers %d as recorded (this playback's own answer was %d)
-", e->stage,
+            printf("[replay] round %d: battle_skip_results_hook answers %d as recorded (this playback's own answer was %d)\n", e->stage,
                    e->why != 0, live);
         } else {
-            printf("[replay] round %d: battle_skip_results_hook answers %d, as recorded
-", e->stage, live);
+            printf("[replay] round %d: battle_skip_results_hook answers %d, as recorded\n", e->stage, live);
         }
     }
 }
