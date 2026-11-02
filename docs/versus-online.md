@@ -275,6 +275,23 @@ kill to the host's end; stall, 162 waits, 4.5 s; turn_timer, 24 timeouts, a draw
 | `freeze` | the guest's whole program stops (no events, no network) for 7 s at tick 300; both grace timers 3 s | host: "Bob lost the connection: you win the series." (the old disconnect rule); guest, back: "This game stopped responding for 7 s and lost the connection to Alice: Alice wins the series." (before OV4W both claimed the win) |
 | `upnp` | the host alone, Try UPnP ticked, against `tools/upnp_mock.py` (first answering the description 1.5 s late, then with the port already forwarded to 192.168.1.50) | mapped: the hosting screen showed "UPnP: asking the router..." then "Your address: 203.0.113.7:<port> (internet)" first, "On your network: 127.0.0.1:<port>", the forwarding line; the mock logged the add (lease 7200, "Falsebound Kingdom versus") and its removal at Cancel. Taken: the orange line with the module's PORT_TAKEN sentence naming 192.168.1.50, nothing added; hosting went on in both |
 
+**Lane OV4X (2026-11-02, `<scratch>/review6`, unpaced, one run of `all`):** `--selftest` 2,348 PASS / 0 FAIL (4 new: the hook's
+phases, not installed outside a session, the wording), `--selftest-versus` 9 / 9, and all 14 cases PASS (series 157 s, 3 rounds equal,
+618 hash checks equal over 18,564 ticks; disconnect 12 s from the kill; stall 142 waits, 4.6 s; turn_timer 24 timeouts; the OV4W cases
+as before). The new cases (the guest's side human, `computer = 0`, played by `presses`; every guest monster carries Sparks, card 20):
+
+| Case | Run | Result |
+|---|---|---|
+| `forfeit_submenu` cards | X in the command menu (phase 5) opens the card list (8); the guest goes silent there (`stall_tick = 1:8`, `stall_live`); the host claims by the keyboard | host: the gone side in 08, B on 1 frame, then 05 and the result windows 80-83; "Alice wins: Bob was not responding" / "Bob was not responding: Alice wins"; guest closed with the claim line |
+| `forfeit_submenu` info | Y opens the information window (0x7D), A its detail page (0x7E); the guest's program stops 7 s there, both graces 3 s | host: 7E -> 7D (B on 2 frames) -> 05 -> 80; "Alice wins: Bob lost the connection" / "Bob lost the connection: Alice wins"; guest: "This game stopped responding for 7 s ..." |
+| `forfeit_submenu` target | A opens the target choice (0x14, then 0x16); the guest's process is stopped there | host: 16 (B on 1 frame) -> 04 -> 80; the lost-connection wording; 114 s for the three runs |
+| `guest_pad` | the host's program stops 7 s while the guest chooses its target (`stall_tick = 1:16` on the host); the guest's grace 3 s; then the guest presses A (`!16:A`) | the press went in as the guest's own pad after the lockstep; the guest's battle: 17 18 1A 1B (the attack), 02 (the next turn), 80-83; "Bob wins: Alice lost the connection" / "Alice lost the connection: Bob wins"; host closed with its stopped-responding line |
+| `leave_battle` | the guest presses Leave 6 s into round 1 (both sides computers) | host: "Bob left: you win the series.", "Alice wins: Bob left" / "Bob gave up: Alice wins" |
+
+`tools/package.py` with `--disc`: the release folder now has 13 files with `online-connect.md` (4,070 bytes, Windows line ends);
+the content scan: 0 CONTENT hits. Screenshots of each wording: `<scratch>/review/files/ov4x/` (`claim_not_responding_end`,
+`lost_connection_end_freeze`, `lost_connection_end_stopped`, `guest_pad_guest_end`, `leave_left_end`).
+
 Screenshots: `<scratch>/review/files/ov4w/` (`upnp/mapped`, `upnp/taken`, `claim`, `keep_waiting`, `claim_between`, `freeze`). No run
 touched a real router (discovery forbidden under the test hooks, the mock on 127.0.0.1 only).
 
