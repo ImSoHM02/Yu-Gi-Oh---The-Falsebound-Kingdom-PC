@@ -164,6 +164,7 @@ void draw_offline()
     if (ImGui::Button("Start online versus")) {
         port_vso_request_session_process();
     }
+    take_open_focus("Start online versus");
 }
 
 /* ---- Host / Join ------------------------------------------------------------------------------------------------------------------- */
@@ -198,6 +199,7 @@ void draw_start(const PortVsoView& v)
                 g_error[0] = '\0';
             }
         }
+        take_open_focus("Start hosting");
     } else {
         if (g_join_address[0] == '\0') {
             snprintf(g_join_address, sizeof(g_join_address), "%s", port_settings_get_string("versus.address"));
@@ -213,6 +215,7 @@ void draw_start(const PortVsoView& v)
                 g_error[0] = '\0';
             }
         }
+        take_open_focus("Connect");
     }
     if (g_error[0] != '\0') {
         ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", g_error);
@@ -222,6 +225,7 @@ void draw_start(const PortVsoView& v)
     if (ImGui::Button("Back to the game")) {
         port_vso_back_to_game();
     }
+    take_open_focus("Back to the game");
     (void)v;
 }
 
@@ -266,6 +270,7 @@ void draw_connecting(const PortVsoView& v)
     if (ImGui::Button("Cancel")) {
         port_vso_cancel();
     }
+    take_open_focus("Cancel");
 }
 
 /* ---- rules ---------------------------------------------------------------------------------------------------------------------- */
@@ -422,6 +427,7 @@ void draw_rules_editor(const PortVsoView& v)
             g_error[0] = '\0';
         }
     }
+    take_open_focus("Offer these rules");
     if (g_error[0] != '\0') {
         ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", g_error);
     }
@@ -441,10 +447,12 @@ void draw_rules(const PortVsoView& v)
         if (ImGui::Button("Accept")) {
             port_vso_accept();
         }
+        take_open_focus("Accept");
         ImGui::SameLine();
         if (ImGui::Button("Leave")) {
             port_vso_leave();
         }
+        take_open_focus("Leave");
     }
     ImGui::Spacing();
     status_line(v);
@@ -561,6 +569,7 @@ void draw_pick(const PortVsoView& v)
                 g_error[0] = '\0';
             }
         }
+        take_open_focus("Lock in");
     }
     ImGui::Spacing();
     ImGui::Text("%s:", v.peer_name);
@@ -579,6 +588,7 @@ void draw_pick(const PortVsoView& v)
     if (ImGui::Button("Leave the session")) {
         port_vso_leave();
     }
+    take_open_focus("Leave the session");
 }
 
 /* ---- the end ---------------------------------------------------------------------------------------------------------------------- */
@@ -629,6 +639,7 @@ void draw_end(const PortVsoView& v)
         } else if (ImGui::Button("Rematch")) {
             port_vso_rematch();
         }
+        take_open_focus("Rematch");
         if (v.rematch[v.my_side ^ 1] && !v.rematch[v.my_side]) {
             ImGui::SameLine();
             ImGui::TextColored(accent(), "%s wants a rematch", v.peer_name);
@@ -644,6 +655,7 @@ void draw_end(const PortVsoView& v)
     if (ImGui::Button("Leave")) {
         port_vso_leave();
     }
+    take_open_focus("Leave");
     /* [Save replay] is lane OV5's; the game's own exp windows after each round are OV6's. */
 }
 
@@ -655,12 +667,14 @@ void draw_closed(const PortVsoView& v)
     if (!v.lockstep_started && ImGui::Button("Back to Host / Join")) {
         port_vso_cancel();
     }
+    take_open_focus("Back to Host / Join");
     if (!v.lockstep_started) {
         ImGui::SameLine();
     }
     if (ImGui::Button("Back to the game")) {
         port_vso_back_to_game();
     }
+    take_open_focus("Back to the game");
 }
 
 } // namespace
@@ -865,6 +879,62 @@ static void stall_test_press_step()
     g_tp_wait = 2;
 }
 
+static int g_ta_via = -1, g_ta_step, g_ta_wait;
+
+extern "C" void port_menu_versus_test_activate(int via)
+{
+    g_ta_via = via;
+    g_ta_step = 0;
+    g_ta_wait = 0;
+}
+
+/* One step per drawn frame: the gamepad first if needed, then the press, then the release two frames later. */
+static void test_activate_step()
+{
+    if (g_ta_via < 0) {
+        return;
+    }
+    if (g_ta_wait > 0) {
+        g_ta_wait--;
+        return;
+    }
+    if (g_ta_via == 1 && g_tp_pad == nullptr) {
+        SDL_VirtualJoystickDesc desc;
+        SDL_JoystickID id;
+
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.name = "Test gamepad";
+        aurora_set_background_input(true); /* a test window without the focus still gets the gamepad */
+        id = SDL_AttachVirtualJoystick(&desc);
+        g_tp_pad = id != 0 ? SDL_OpenJoystick(id) : nullptr;
+        printf("[menu] versus: test gamepad %s\n", g_tp_pad != nullptr ? "attached" : "could not be attached");
+        g_ta_wait = 15; /* ImGui's backend opens it on the added event */
+        if (g_tp_pad == nullptr) {
+            g_ta_via = -1;
+        }
+        return;
+    }
+    if (g_ta_step++ == 0) {
+        if (g_ta_via == 0) {
+            tp_key(SDL_SCANCODE_RETURN, true);
+        } else {
+            tp_pad(SDL_GAMEPAD_BUTTON_SOUTH, true);
+        }
+        printf("[menu] versus: test press of %s\n", g_ta_via == 0 ? "Enter by the keyboard" : "A by the gamepad");
+        g_ta_wait = 2;
+        return;
+    }
+    if (g_ta_via == 0) {
+        tp_key(SDL_SCANCODE_RETURN, false);
+    } else {
+        tp_pad(SDL_GAMEPAD_BUTTON_SOUTH, false);
+    }
+    g_ta_via = -1;
+}
+
 static void draw_stall_buttons(const PortVsoView& v)
 {
     ImGuiIO& io = ImGui::GetIO();
@@ -947,6 +1017,7 @@ void draw_versus_overlays()
 {
     PortVsoView v;
 
+    test_activate_step();
     if (!port_vso_active() || dev_hide_menu_for_shot()) {
         return;
     }

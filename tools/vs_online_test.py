@@ -4,7 +4,7 @@
     python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--seeds X,Y,...] CASE...
 
 Cases: series, mismatch, leave_rules, disconnect, stall, turn_timer, claim, keep_waiting, claim_between, freeze, upnp, forfeit_submenu,
-guest_pad, leave_battle (or all). Each case starts the host, waits until it listens, starts
+guest_pad, leave_battle, menu_focus (or all). Each case starts the host, waits until it listens, starts
 the guest, and checks both logs: the same round results and state hashes on both, the expected end. The windows go to monitor 2
 (PORT_WINDOW_POS), never take the focus, and are muted; every folder the programs write is under --work. Only the programs this
 script started are ever stopped.
@@ -527,10 +527,45 @@ def case_upnp(args, port) -> bool:
     return report(run, ok, notes)
 
 
+def case_menu_focus(args, port) -> bool:
+    """A lobby screen opens the Versus tab by itself, and the tab puts the keyboard and gamepad navigation on its main button: on the
+    first end screen the host presses Enter and the guest A without moving the navigation, and both ask for the rematch; the second
+    series ends with one side leaving, and on the other side's closed screen Enter (host) or A (guest) presses Back to the game (which
+    side reaches the closed screen depends on which battle ends first; at least one does)."""
+    run = Run(args, "menu_focus", port)
+    vs = write(run.dir / "rules.vs", session_text("format = single\narena = 5\nstalemate_cap = 3\n", TEAM_H, TEAM_G))
+    if not start_pair(run, {"session": vs, "computer": "1", "end_press": "key", "closed_press": "key", "expect_closed": "1"},
+                      {"session": vs, "computer": "1", "end_press": "pad", "closed_press": "pad", "expect_closed": "1"}):
+        return report(run, False, ["the host did not start hosting"])
+    codes = run.wait_all(args.timeout)
+    ok = codes == {"host": 0, "guest": 0}
+    notes = [f"exit codes {codes}"]
+    closed_seen = 0
+    for role, how in (("host", "Enter by the keyboard"), ("guest", "A by the gamepad")):
+        t = run.text(role)
+        focus = re.findall(r"\[menu\] the Versus tab opened by itself: the navigation is on ([^\n]*)", t)
+        # the end screen: the press is the first thing after the focus line, and the rematch it asks follows it
+        end = re.search(r"navigation is on Rematch\n(?:(?!\[vso\] rematch asked)[^\n]*\n)*?\[menu\] versus: test press of " +
+                        re.escape(how) + r"\n(?:(?!test press)[^\n]*\n)*?\[vso\] rematch asked", t)
+        closed = re.search(r"navigation is on Back to the game\n(?:[^\n]*\n)*?\[menu\] versus: test press of " + re.escape(how) +
+                           r"\n(?:[^\n]*\n)*?\[vso\] back to the game \(from closed\)", t)
+        series = re.findall(r"\[versus\] series over: [^\n]*", t)
+        reached_closed = "[vso] battle -> closed" in t or "[vso] end -> closed" in t
+        role_ok = (end is not None and (closed is not None or not reached_closed) and "press did nothing" not in t and
+                   len(series) == 2)
+        closed_seen += closed is not None
+        ok = ok and role_ok
+        notes.append(f"{role}: {'ok' if role_ok else 'FAIL'}: {len(series)} series; the navigation on (in order): {focus}")
+        notes.append(f"{role}: {how} on the end screen asked the rematch: {end is not None}; reached the closed screen: "
+                     f"{reached_closed}, its press was Back to the game: {closed is not None}")
+    return report(run, bool(ok and closed_seen >= 1), notes)
+
+
 CASES = {"series": case_series, "mismatch": case_mismatch, "leave_rules": case_leave_rules, "disconnect": case_disconnect,
          "stall": case_stall, "turn_timer": case_turn_timer, "claim": case_claim, "keep_waiting": case_keep_waiting,
          "claim_between": case_claim_between, "freeze": case_freeze, "upnp": case_upnp,
-         "forfeit_submenu": case_forfeit_submenu, "guest_pad": case_guest_pad, "leave_battle": case_leave_battle}
+         "forfeit_submenu": case_forfeit_submenu, "guest_pad": case_guest_pad, "leave_battle": case_leave_battle,
+         "menu_focus": case_menu_focus}
 
 
 def main() -> int:
