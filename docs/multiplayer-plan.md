@@ -149,8 +149,8 @@ for <name>…" after half a second.
 - **Exact replay of the game's own rules.** Every decision is made with pad presses through the game's own menu, so a disabled
   command, a used-up card or an invalid target is refused by the game itself (`snd_play(0x900A)`), on both PCs.
 - **No decision format to define and validate.** A complete decision is all the presses between phase 5 and the action: the
-  command button (A attack, X special, Y cards, guard, wait, B flee, info), the card row in phase 8, the target or the target side
-  in phases 0x13-0x16, and the camera steps on the way, which are part of the state.
+  command button (A attack, Z special, X cards, Y information, L flee, R guard, B wait), the card row in phase 8, the target or the
+  target side in phases 0x13-0x16, and the camera steps on the way, which are part of the state.
 - **Latency.** 100 ms on menu cursors; nothing else is affected (the battle has no real-time input). Traffic is about 1 KB/s.
 - **The menu cursor and the info screens of the acting player are seen by both** (as in local play); see section 6.
 
