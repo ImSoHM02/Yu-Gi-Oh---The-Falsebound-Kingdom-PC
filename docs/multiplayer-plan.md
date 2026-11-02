@@ -421,14 +421,17 @@ layers, because D1 serves both. D1 and D3 go to the decomp repository before OV1
 ## 11. Open questions for the owner
 
 1. ~~MD5 or SHA-256~~ **Answered (owner, 2026-11-02): SHA-256** for the manifest and the commit-reveal hashes.
-2. **Version 1 connection:** direct IP with UPnP and the VPN route documented (recommended), or a rendezvous and relay server you
-   would run (OV7)?
-3. **The remote player's menu:** visible to both (as on one screen; simplest), or hidden behind "choosing…" (D8)?
-4. **A per-turn time limit** in the menu: off, or a default (for example 60 s, then the game's own Wait)?
-5. **Disconnect rule:** forfeit of the round after 30 s of no response (recommended), or of the series?
-6. **Cross-play Windows-Linux:** wanted for version 1 (OV8 first), or same-system only to start?
-7. **Replays:** saved by default for every online match, or only on request?
-8. **The guest's camera and plates:** is the unmirrored view acceptable for version 1 (recommended), or is OV6 required before release?
+**Answered (owner, 2026-11-02: "use your recommendations"):**
+
+2. **Version 1 connection:** direct IP with UPnP (OV4) and the VPN route documented; a rendezvous and relay server (OV7) only later, if
+   the owner will run one.
+3. **The remote player's menu:** hidden behind "choosing…" (D8, `battle_hide_menu_hook`).
+4. **Per-turn time limit:** set by the host in seconds (0 = off), counted in logic ticks from the moment the command menu opens; when
+   it runs out the monster takes Wait through the game's own path (D9, `battle_turn_timeout_hook`).
+5. **Disconnect rule:** after a short grace timer, a disconnect forfeits the series.
+6. **Cross-play Windows-Linux:** not in version 1 (OV8 later).
+7. **Replays:** saved by default for every online match, the last few kept (OV5).
+8. **The guest's camera and plates:** unmirrored in version 1; OV6 later.
 
 ## Probe (not merged: kept on the local branch `parked/onlinevs-probe`, commits marked "probe")
 
