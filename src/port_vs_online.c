@@ -91,6 +91,10 @@ typedef struct Auto {
     uint64_t closed_press_screen_ns; /* the pressed closed screen's phase_since_ns */
     uint64_t start_seen_ns;   /* the Host / Join panel after that press: its phase_since_ns, and the panel's draw count then */
     unsigned start_draws;
+    /* OVFOCUS: the end or closed screen the press waits for: its phase_since_ns once the win screen has gone, and the screen's draw
+     * count then (the press comes only after the opened tab has drawn it twice, so the navigation is on its button) */
+    uint64_t screen_seen_ns, end_press_ns;
+    unsigned screen_draws;
     int nr_shot_done;
     uint64_t nr_seen_ns;      /* the buttons showed (the press waits until a frame with them was drawn) */
     int upnp;                 /* Try UPnP is ticked for this run's hosting (only with PORT_UPNP_IGD_URL: discovery is forbidden) */
@@ -2348,6 +2352,22 @@ static int phase_age_ms(void)
     return (int)((port_clock_ns() - g.au.phase_since_ns) / 1000000ull);
 }
 
+/* OVFOCUS: 1 once this end or closed screen is really up for a test press: OV6's win screen has gone (a press while it shows only
+ * skips it) and the screen has been drawn twice since, so the tab's focus request has been served. */
+static int auto_screen_ready(Auto* a)
+{
+    if (port_vs_view_win_up()) {
+        a->screen_seen_ns = 0;
+        return 0;
+    }
+    if (a->screen_seen_ns != g.au.phase_since_ns) {
+        a->screen_seen_ns = g.au.phase_since_ns;
+        a->screen_draws = port_menu_versus_screen_draws();
+        return 0;
+    }
+    return port_menu_versus_screen_draws() - a->screen_draws >= 2;
+}
+
 static void auto_frame(void)
 {
     Auto* a = &g.au;
@@ -2550,12 +2570,16 @@ static void auto_frame(void)
             break;
         }
         if (a->end_press != 0 && !a->end_press_done) {
+            if (!auto_screen_ready(a)) {
+                break; /* the win screen first (OV6), then the opened tab's focus */
+            }
             a->end_press_done = 1; /* the button the end screen's tab put the navigation on gets it (Rematch, or Leave) */
+            a->end_press_ns = port_clock_ns();
             printf("[vso] test hooks: the end screen: pressing %s without moving the navigation\n", a->end_press == 1 ? "Enter" : "A");
             port_menu_versus_test_activate(a->end_press - 1);
             break;
         }
-        if (a->end_press != 0 && phase_age_ms() < 6000) {
+        if (a->end_press != 0 && port_clock_ns() - a->end_press_ns < 3500000000ull) {
             break; /* the press's own action first */
         }
         if (a->rematch > 0 && !g.connection_gone) {
@@ -2581,7 +2605,10 @@ static void auto_frame(void)
             a->retries--;
             a->next_try_ns = port_clock_ns() + 1000000000ull;
             port_vso_cancel();
-        } else if (a->closed_press != 0 && !a->closed_press_done && phase_age_ms() > 2000) {
+        } else if (a->closed_press != 0 && !a->closed_press_done) {
+            if (phase_age_ms() <= 2000 || !auto_screen_ready(a)) {
+                break; /* the win screen first (OV6), then the opened tab's focus */
+            }
             a->closed_press_done = 1;
             a->closed_press_screen_ns = g.au.phase_since_ns; /* this closed screen (a later one is left by the call) */
             printf("[vso] test hooks: the closed screen: pressing %s without moving the navigation\n", a->closed_press == 1 ? "Enter" : "A");

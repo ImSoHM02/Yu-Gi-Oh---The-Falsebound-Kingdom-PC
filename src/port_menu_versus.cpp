@@ -600,6 +600,21 @@ void draw_pick(const PortVsoView& v)
 
 /* ---- the end ---------------------------------------------------------------------------------------------------------------------- */
 
+unsigned g_screen_draws; /* port_menu_versus_screen_draws: the end and the closed screen */
+
+/* A button press on the end or the closed screen, unless it comes right after the win screen's skip (port_vs_view_skip_guard). */
+bool end_button(const char* label)
+{
+    if (!ImGui::Button(label)) {
+        return false;
+    }
+    if (port_vs_view_skip_guard()) {
+        printf("[menu] versus: %s ignored (pressed right after the win screen's skip)\n", label);
+        return false;
+    }
+    return true;
+}
+
 void draw_end(const PortVsoView& v)
 {
     static const char* const kHow[] = { "all monsters down", "by score", "by score (all down)", "fled", "stalemate cap, by score" };
@@ -607,6 +622,7 @@ void draw_end(const PortVsoView& v)
     if (v.session == nullptr || v.series == nullptr) {
         return;
     }
+    g_screen_draws++;
     const PortVsSeries* s = v.series;
     const char* n[2] = { v.session->player[0].name, v.session->player[1].name };
     char title[128];
@@ -643,7 +659,7 @@ void draw_end(const PortVsoView& v)
     if (!v.forfeit_note[0] && v.peer_name[0] != '\0') {
         if (v.rematch[v.my_side]) {
             ImGui::TextColored(accent(), "Rematch asked%s", v.rematch[v.my_side ^ 1] ? "" : "; waiting for the other player...");
-        } else if (ImGui::Button("Rematch")) {
+        } else if (end_button("Rematch")) {
             port_vso_rematch();
         }
         take_open_focus("Rematch");
@@ -653,13 +669,13 @@ void draw_end(const PortVsoView& v)
         }
         if (v.is_host) {
             ImGui::SameLine();
-            if (ImGui::Button("Change rules")) {
+            if (end_button("Change rules")) {
                 port_vso_change_rules();
             }
         }
         ImGui::SameLine();
     }
-    if (ImGui::Button("Leave")) {
+    if (end_button("Leave")) {
         port_vso_leave();
     }
     take_open_focus("Leave");
@@ -668,17 +684,18 @@ void draw_end(const PortVsoView& v)
 
 void draw_closed(const PortVsoView& v)
 {
+    g_screen_draws++;
     section("The session ended");
     ImGui::TextWrapped("%s", v.closed);
     ImGui::Spacing();
-    if (!v.lockstep_started && ImGui::Button("Back to Host / Join")) {
+    if (!v.lockstep_started && end_button("Back to Host / Join")) {
         port_vso_cancel();
     }
     take_open_focus("Back to Host / Join");
     if (!v.lockstep_started) {
         ImGui::SameLine();
     }
-    if (ImGui::Button("Back to the game")) {
+    if (end_button("Back to the game")) {
         port_vso_back_to_game();
     }
     take_open_focus("Back to the game");
@@ -896,6 +913,11 @@ static int g_ta_via = -1, g_ta_step, g_ta_wait;
 extern "C" unsigned port_menu_versus_start_draws(void)
 {
     return g_start_draws;
+}
+
+extern "C" unsigned port_menu_versus_screen_draws(void)
+{
+    return g_screen_draws;
 }
 
 extern "C" void port_menu_versus_test_activate(int via)

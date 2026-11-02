@@ -580,11 +580,19 @@ int port_vs_view_win_up(void)
     return W.up;
 }
 
+static uint64_t g_win_skipped_ns; /* port_vs_view_skip_guard */
+
 void port_vs_view_win_skip(void)
 {
     if (W.up && W.v.can_skip) {
         win_end("skipped on this PC");
+        g_win_skipped_ns = port_clock_ns();
     }
+}
+
+int port_vs_view_skip_guard(void)
+{
+    return g_win_skipped_ns != 0 && port_clock_ns() - g_win_skipped_ns < (uint64_t)PORT_VS_WIN_GUARD_MS * 1000000ull;
 }
 
 void port_vs_view_win_lines(const PortVsWinView* v, char* title, int title_size, char* how, int how_size, char* series, int series_size)

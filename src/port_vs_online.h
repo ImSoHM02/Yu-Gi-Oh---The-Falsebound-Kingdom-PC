@@ -160,6 +160,8 @@ void port_menu_versus_stall_test_press(int which, int via);
 void port_menu_versus_test_activate(int via);
 /* How many times the Host / Join panel has been drawn (the test hooks wait for it after the closed screen's press). */
 unsigned port_menu_versus_start_draws(void);
+/* How many times the end screen or the closed screen has been drawn (the test hooks' end_press / closed_press wait for it). */
+unsigned port_menu_versus_screen_draws(void);
 /* 1 when the run should end (the test hooks' end, or a restart into another process); the exit status. */
 int port_vso_quit_requested(void);
 int port_vso_exit_code(void);

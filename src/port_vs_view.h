@@ -34,6 +34,7 @@ void port_vs_view_tick(int frame);
 
 #define PORT_VS_WIN_SHOW_MS 8000 /* how long it shows (docs/versus-online.md "The view": the original's result sequence is about as long) */
 #define PORT_VS_WIN_SKIP_MS 1500 /* a skip is taken only after this long, and only once the battle has gone back to the root */
+#define PORT_VS_WIN_GUARD_MS 500 /* after a skip, the lobby screen it uncovers takes no button press for this long (a second A) */
 
 typedef struct PortVsWinView {
     int round;                   /* the round it shows, from 1 (replays included) */
@@ -56,6 +57,9 @@ int port_vs_view_win(PortVsWinView* out);
 int port_vs_view_win_up(void);
 /* A press (A, B, START, Enter, Space, Escape, a click) on the win screen: hides it on this PC only, when can_skip. */
 void port_vs_view_win_skip(void);
+/* 1 for PORT_VS_WIN_GUARD_MS after a skip: the end (or closed) screen's buttons ignore a press then, so a player pressing A more
+ * than once to skip does not ask the rematch or leave by accident. */
+int port_vs_view_skip_guard(void);
 
 /* Its text, shared by the overlay and the self test. `how` in words: "Bob's monsters are all down", "Bob fled", "time: the stalemate
  * cap ended it", "on score: no monster can act", "every monster is down: on score". */
