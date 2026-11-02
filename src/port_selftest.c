@@ -4,6 +4,7 @@
  * returns the number of failures.
  */
 #include "port_loop.h"
+#include "port_net.h"
 #include "port_pipeline_seed.h"
 #include "port_shadermsg.h"
 #include "port_cardjump.h"
@@ -259,6 +260,7 @@ int port_selftest(void)
     failures += port_selftest_cheats();  /* port_selftest_cheats.c */
     failures += port_selftest_cheats2(); /* port_selftest_cheats2.c */
     failures += port_selftest_missionsel(); /* port_selftest_missionsel.c */
+    failures += port_net_selftest(); /* port_net_selftest.c: the network layer on 127.0.0.1 */
     failures += port_selftest_snd();   /* port_selftest_snd.cpp (last: it runs the sound driver forward in time) */
     printf("[selftest] %d failure(s)\n", failures);
     return failures;

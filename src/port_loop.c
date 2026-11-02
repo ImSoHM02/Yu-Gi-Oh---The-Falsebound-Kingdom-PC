@@ -66,6 +66,8 @@
 #include "port_mouse.h"
 #include "port_mouse_game.h"
 #include "port_mission_select.h"
+#include "port_net.h"
+#include "port_net_game.h"
 #include "port_screenshot.h"
 #include "port_time.h"
 #include "port_vi.h"
@@ -515,6 +517,15 @@ int port_run_game(const PortRunOptions* opt)
 
         game_set_clear_color(&c);
     }
+    {
+        /* --net-host / --net-join (test hooks): connect before the first tick and run in lockstep from tick 0 */
+        int net = port_net_game_cli_connect();
+
+        if (net != 0) {
+            port_audio_shutdown();
+            return net;
+        }
+    }
     t_start = port_clock_ns();
     t_last_log = t_start;
     port_vi_resync();
@@ -539,6 +550,10 @@ int port_run_game(const PortRunOptions* opt)
             printf("[port] the autoplay controller ended the run after %d frames\n", game_frame);
             break;
         }
+        if (port_net_game_quit_requested()) {
+            printf("[port] the online session ended the run after %d frames\n", game_frame);
+            break;
+        }
         if (opt->max_frames > 0 && game_frame >= opt->max_frames) {
             printf("[port] frame limit reached (%d frames)\n", game_frame);
             break;
@@ -557,9 +572,17 @@ int port_run_game(const PortRunOptions* opt)
             port_vi_resync();
             continue;
         }
+        if (port_net_game_stall()) {
+            /* Online versus: the other player's input for this tick is not here yet. The game does not advance (as above, the picture
+             * stays); the wait is timed and reported by the network layer (docs/netcore.md). */
+            continue;
+        }
+        port_net_game_tick_begin(game_frame);
         /* Hold-to-fast-forward (port_fastfwd.h): while the key is down, only the last tick of each group of ff.speed is shown. Not while
-         * a movie plays (its sound and picture are timed by the host) or on the pause and disc error screens. */
-        ff_mode = port_ff_tick_begin((movie_active[0] != 0 && movie_get_cur_frame() >= 0) || disc_error || sys_paused_get() != 0);
+         * a movie plays (its sound and picture are timed by the host) or on the pause and disc error screens, nor in online versus
+         * (the other PC sets the pace). */
+        ff_mode = port_ff_tick_begin((movie_active[0] != 0 && movie_get_cur_frame() >= 0) || disc_error || sys_paused_get() != 0 ||
+                                     port_net_lockstep_active());
         port_framegen_set_ff((int)ff_mode);
         /* A frame rate above 30: the tick's commands are held back and presented later, in more than one frame; Aurora's frame
          * is started by the presents (port_framegen.c). At 30 Hz the tick draws live exactly as it always did. */
@@ -790,6 +813,7 @@ int port_run_game(const PortRunOptions* opt)
         sys_lockstep_set(sys_flag80_get());
         sys_frame_count_inc();
         game_frame++;
+        port_net_game_tick_end(game_frame); /* online versus: the state hash check every second (docs/netcore.md) */
 
         if (opt->log_every > 0 && game_frame % opt->log_every == 0) {
             uint64_t now = port_clock_ns();
@@ -944,5 +968,6 @@ int port_run_game(const PortRunOptions* opt)
         printf("[port] %s\n", audio_line);
         port_audio_shutdown(); /* closes the WAV dump with its final header */
     }
-    return 0;
+    port_net_game_shutdown(); /* online versus: the goodbye to the other player and the traffic */
+    return port_net_game_exit_code();
 }
