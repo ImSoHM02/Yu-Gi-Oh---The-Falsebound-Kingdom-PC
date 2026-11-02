@@ -240,6 +240,11 @@ program); tests bind to 127.0.0.1.
 keys, the sealed frames, the messages), the lockstep's details, the API for the session and the Versus tab, the `--net-*` test hooks
 and the loopback results.
 
+**Router port mapping (built by lane OV4U, 2026-11-02): [upnp.md](upnp.md)** has the UPnP module the Host panel calls
+(`port_upnp_start`/`_poll`/`_stop`, miniupnpc 2.3.3), its failure reasons (no router, port taken, refused, double NAT and
+carrier-grade NAT) and its mock-router tests. The player's help for forwarding a port, double NAT and the VPN route is
+[online-connect.md](online-connect.md).
+
 ## 4. Same game, same mods (question 4)
 
 The owner asked for MD5 at first. **Ruling (owner, 2026-11-02): SHA-256.** It costs the same here and has no known collisions, so a

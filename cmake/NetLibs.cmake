@@ -1,7 +1,8 @@
 # The libraries of the network layer (online versus, docs/netcore.md): ENet (MIT) for the UDP connection and Monocypher (BSD-2 or
-# CC0) for the key exchange, the join code's stretching and the sealed messages. Both are pinned to a release tarball with its SHA-256
-# (GitHub's archive of the tag), like Aurora (cmake/AuroraPin.cmake). Their licence texts are in dist/THIRD_PARTY_NOTICES.txt
-# (tools/gen_notices.py). Bump the version and the hash together.
+# CC0) for the key exchange, the join code's stretching and the sealed messages; miniupnpc (BSD-3, at the end) for the port mapping
+# on the host's router (docs/upnp.md). Each is pinned to a release tarball with its SHA-256 (GitHub's archive of the tag), like Aurora
+# (cmake/AuroraPin.cmake). Their licence texts are in dist/THIRD_PARTY_NOTICES.txt (tools/gen_notices.py). Bump the version and the
+# hash together.
 include_guard(GLOBAL)
 include(FetchContent)
 
@@ -38,3 +39,24 @@ endif ()
 add_library(monocypher STATIC "${monocypher_SOURCE_DIR}/src/monocypher.c")
 target_include_directories(monocypher PUBLIC "${monocypher_SOURCE_DIR}/src")
 set_target_properties(monocypher PROPERTIES C_STANDARD 99)
+
+# miniupnpc (BSD-3, docs/upnp.md): asks the host's router (a UPnP Internet Gateway Device) to forward the versus port. GitHub's
+# archive of the repository's tag; the library is its miniupnpc/ folder, built from its own CMakeLists.txt as a static library only
+# (no shared library, samples, tests or install rules). Its target links ws2_32 and iphlpapi on Windows; elsewhere it defines the
+# socket timeouts (MINIUPNPC_SET_SOCKET_TIMEOUT) itself.
+set(PORT_PIN_MINIUPNPC_VERSION "2.3.3")
+set(UPNPC_BUILD_STATIC ON)
+set(UPNPC_BUILD_SHARED OFF)
+set(UPNPC_BUILD_TESTS OFF)
+set(UPNPC_BUILD_SAMPLE OFF)
+set(UPNPC_NO_INSTALL ON)
+FetchContent_Declare(miniupnpc
+  URL "https://github.com/miniupnp/miniupnp/archive/refs/tags/miniupnpc_2_3_3.tar.gz"
+  URL_HASH SHA256=8cf2c833b3e76fc4893ff29c2a376e3394962449e5970e373c0a91421724d222
+  SOURCE_SUBDIR miniupnpc
+  DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
+FetchContent_GetProperties(miniupnpc)
+if (NOT miniupnpc_POPULATED)
+  FetchContent_MakeAvailable(miniupnpc)
+endif ()
+set_target_properties(libminiupnpc-static PROPERTIES EXCLUDE_FROM_ALL ON)
