@@ -274,7 +274,8 @@ The "Copy details" text holds both manifests, so the players can compare them in
 
 Code: `src/port_sha256.c/h`, `src/port_manifest.c/h` (build, cache, message), `src/port_manifest_compare.c` (comparison, Copy details
 text), `src/port_menu_versus_check.cpp/h` (the panel), the cheat lock in `src/port_cheats.c/h`; self test
-`src/port_selftest_manifest.c` (60 checks).
+`src/port_selftest_manifest.c` (60 checks; the disc line's two whole-disc reads, about 18 s, run only with
+`PORT_SELFTEST_MANIFEST_DISC=1`).
 
 **SHA-256.** FIPS 180-4, init/update/final, one call, hex. On x86-64 CPUs with the SHA extensions (CPUID 7:EBX bit 29; AMD Zen,
 Intel Goldmont and Ice Lake on) the block function uses them: 1,470 MB/s against 268 MB/s for the portable code on a Ryzen 7 5700X3D.

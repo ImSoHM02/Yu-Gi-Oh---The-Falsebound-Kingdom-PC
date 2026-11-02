@@ -3,7 +3,7 @@
  * scratch folder (built twice: the second build takes every file from the cache), the message round trip, the comparison's lines for
  * each kind of difference, the cheat lock, and the disc line against the whole-disc check of --verify-disc on the same image.
  *
- * PORT_SELFTEST_MANIFEST_DISC=0 leaves out the two whole-disc reads (a few seconds each).
+ * The disc line needs two whole-disc reads (about 18 s together), so it runs only with PORT_SELFTEST_MANIFEST_DISC=1.
  */
 #include "port_manifest.h"
 
@@ -460,8 +460,8 @@ static void test_disc(void)
     uint64_t t0;
     double t_verify, t_first, t_second;
 
-    if (disc == NULL || disc[0] == '\0' || (env != NULL && strcmp(env, "0") == 0)) {
-        printf("[selftest]   manifest: the disc line is not checked (%s)\n", disc == NULL || disc[0] == '\0' ? "no disc" : "PORT_SELFTEST_MANIFEST_DISC=0");
+    if (disc == NULL || disc[0] == '\0' || env == NULL || strcmp(env, "1") != 0) {
+        printf("[selftest]   manifest: the disc line is not checked (%s)\n", disc == NULL || disc[0] == '\0' ? "no disc" : "set PORT_SELFTEST_MANIFEST_DISC=1");
         return;
     }
     if (!port_fs_temp_dir(root, sizeof(root))) {
