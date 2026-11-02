@@ -42,6 +42,7 @@
 #include "port_settings.h"
 #include "port_shadermsg.h"
 #include "port_versus.h"
+#include "port_vs_online.h"
 #include "port_cardjump.h"
 #include "port_mouse.h"
 
@@ -56,8 +57,8 @@ extern "C" void AuroraGetRenderSize(uint32_t* width, uint32_t* height); /* dolph
 
 namespace menu {
 
-const char* const kTabNames[TAB_COUNT] = { "Graphics", "Audio", "Controls", "Enhancements", "Cheats", "Mods", "Developer", "Help" };
-const char* const kTabIds[TAB_COUNT] = { "graphics", "audio", "controls", "enhancements", "cheats", "mods", "developer", "help" };
+const char* const kTabNames[TAB_COUNT] = { "Graphics", "Audio", "Controls", "Enhancements", "Cheats", "Mods", "Versus", "Developer", "Help" };
+const char* const kTabIds[TAB_COUNT] = { "graphics", "audio", "controls", "enhancements", "cheats", "mods", "versus", "developer", "help" };
 
 namespace {
 
@@ -919,6 +920,10 @@ void draw_bar()
         if (ImGui::MenuItem("Open page")) open_tab(TAB_MODS);
         ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu("Versus")) { /* online versus (port_menu_versus.cpp) */
+        if (ImGui::MenuItem("Open page")) open_tab(TAB_VERSUS);
+        ImGui::EndMenu();
+    }
     if (port_developer_mode() && ImGui::BeginMenu("Developer")) { /* only with --developer (release blocker R13) */
         bool overlay = port_settings_get_int("dev.overlay") != 0;
 
@@ -986,6 +991,7 @@ void draw_panel()
                     case TAB_ENHANCEMENTS: draw_enhancements_tab(); break;
                     case TAB_CHEATS: draw_cheats_tab(); break;
                     case TAB_MODS: draw_mods_tab(); break;
+                    case TAB_VERSUS: draw_versus_tab(); break;
                     case TAB_DEVELOPER: draw_developer_tab(); break;
                     default: draw_help_tab(); break;
                     }
@@ -1321,7 +1327,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC, OP_VSCHECK };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC, OP_VSCHECK, OP_VERSUS };
 
 struct ScriptItem {
     int frame;
@@ -1420,6 +1426,13 @@ void run_script(int frame)
                 }
             } else {
                 port_disc_verify_begin(port_disc_path());
+            }
+            break;
+        case OP_VERSUS: /* versus=start: the Versus tab's Start online versus (the program restarts into a session process); versus=back: its Back to the game */
+            if (strcmp(it.text, "back") == 0) {
+                port_vso_back_to_game();
+            } else {
+                port_vso_request_session_process();
             }
             break;
         case OP_VSCHECK: { /* the Developer tab's online versus game check, against a simulated other player */
@@ -1604,6 +1617,13 @@ int port_menu_set_script(const char* text, char* err, int errlen)
                 snprintf(err, (size_t)errlen, "menu script: disc=change|verify, not '%s'", arg);
                 return -1;
             }
+        } else if (strcmp(op, "versus") == 0) {
+            if (strcmp(arg, "start") != 0 && strcmp(arg, "back") != 0) {
+                snprintf(err, (size_t)errlen, "versus=start or versus=back");
+                return -1;
+            }
+            it.op = OP_VERSUS;
+            snprintf(it.text, sizeof(it.text), "%s", arg);
         } else if (strcmp(op, "vscheck") == 0) {
             /* vscheck=<case>: the Developer tab's online versus game check (port_menu_versus_check.cpp) */
             it.op = OP_VSCHECK;
@@ -1666,6 +1686,24 @@ extern "C" int port_menu_is_open(void)
 extern "C" int port_menu_text_input_wanted(void)
 {
     return g_ready && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput ? 1 : 0;
+}
+
+static int g_open_tab_pending = -1;
+
+extern "C" void port_menu_open_tab(const char* id)
+{
+    for (int i = 0; i < TAB_COUNT; i++) {
+        if (strcmp(id, kTabIds[i]) == 0) {
+            if (!g_ready) {
+                g_open_tab_pending = i;
+                return;
+            }
+            g_shared.request_tab = i;
+            g_shared.panel = true;
+            port_menu_set_open(1);
+            return;
+        }
+    }
 }
 
 extern "C" void port_menu_set_open(int open)
@@ -1752,12 +1790,19 @@ extern "C" void port_menu_frame_draw(int game_frame)
     controls_frame();
     dev_frame_hook(game_frame);
     port_vs_draw_backdrop(); /* versus: covers the debug-menu root the rounds start from (port_versus_ui.cpp) */
+    if (g_open_tab_pending >= 0) {
+        g_shared.request_tab = g_open_tab_pending; /* port_menu_open_tab before the menu was ready */
+        g_shared.panel = true;
+        g_open_tab_pending = -1;
+        port_menu_set_open(1);
+    }
     if (g_shared.open && !dev_hide_menu_for_shot()) {
         draw_bar();
         draw_panel();
     }
     dev_draw_route_view();
     dev_draw_overlay();
+    draw_versus_overlays(); /* online versus: the waiting notice, the hidden menu's note, the guest's banner */
     draw_ff_indicator();
     draw_shader_message();
     draw_cardjump();

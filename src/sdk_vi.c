@@ -15,6 +15,7 @@
 #include "port_framegen.h"
 #include "port_time.h"
 #include "port_vi.h"
+#include "port_vs_online.h"
 
 static u32 retrace_count;
 static VIRetraceCallback pre_callback;
@@ -82,7 +83,7 @@ static int turbo_enabled(void)
 
         turbo = v != NULL && v[0] != '\0' && v[0] != '0';
     }
-    return turbo;
+    return turbo && !port_vso_locks_pacing(); /* online versus: off for the session (its test hooks may keep it, --vs-auto turbo) */
 }
 
 /* The length of one virtual retrace in host time: 1/60 s, divided by the fast-forward speed while hold-to-fast-forward is on. */

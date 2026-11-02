@@ -18,6 +18,11 @@ Hook calls outside these files: `port_loop.c` (one call, `port_vs_frame`, next t
 `port_debug_menu.c` (the boot starts in scene -1 while a session is queued), `port_menu.cpp` (draws the backdrop), `pc_main.c` (the
 options), `port_selftest.c` (the records test), `include/port_prelude.h` (the `rand` rename).
 
+**Online (lane OV4, [versus-online.md](versus-online.md)):** `port_vs_restart` (a new series from READY or OVER: rematch, new
+rules), `port_vs_set_round_seed` (the next round's random states from that round's commit-reveal seed), and `port_vs_forfeit` during a
+battle hands the leaving player's side to the computer and makes the stalemate hook answer 1, so the battle ends before the next turn;
+the round is not scored and the series is forfeited when the root is back.
+
 ## Command line
 
 - `--versus <file>`: a local series from a session file. The boot goes straight to the debug-menu root (no title, no save loaded),

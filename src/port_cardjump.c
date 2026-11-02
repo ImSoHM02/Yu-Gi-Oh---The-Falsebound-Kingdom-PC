@@ -35,7 +35,9 @@
 
 #include "port_input.h"
 #include "port_menu.h"
+#include "port_net.h"
 #include "port_settings.h"
+#include "port_vs_online.h"
 #include "port_time.h"
 
 #define SND_PAGE 0x9004   /* the grid's page step (the main stick) */
@@ -86,7 +88,9 @@ void port_cardjump_define_settings(void)
 
 static int enabled(void)
 {
-    return port_settings_get_int("input.card_jumps") != 0;
+    /* never on a screen that runs in lockstep, nor in an online versus session (the keys move the grid without the pad, so the other PC
+     * would not see them: docs/multiplayer-plan.md section 4) */
+    return port_settings_get_int("input.card_jumps") != 0 && !port_net_lockstep_active() && !port_vso_active();
 }
 
 static uint64_t now_ns(void)

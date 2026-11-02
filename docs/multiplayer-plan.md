@@ -411,6 +411,11 @@ The pad works the same for both: D-pad steps, A picks.
 
 ## 7. Session flow (question 7)
 
+**Built (lane OV4, 2026-11-02): [versus-online.md](versus-online.md)** has the session process, the Versus tab, the session messages,
+the commit-reveal picks and seeds, the agreed round-start ticks, the disconnect and stall handling, the test hooks and the loopback
+results. Differences from the sketch below: no [Save replay] (OV5) and the UPnP checkbox waits for OV4U; the end screen is the Versus
+tab's panel; a round's own random states come from that round's seed commit-reveal (the stat rolls from the series' first one).
+
 ```
 Settings > Versus > Online -------------------------------------------------
  (o) Host a match     ( ) Join a match

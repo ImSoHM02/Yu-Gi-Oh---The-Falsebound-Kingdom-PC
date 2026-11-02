@@ -27,7 +27,12 @@
 
 #ifdef _WIN32
 #include <bcrypt.h>
+#include <iphlpapi.h> /* GetAdaptersAddresses: the Host panel's addresses */
+#include <ws2tcpip.h>
 #else
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <netinet/in.h>
 #include <sys/random.h>
 #endif
 
@@ -243,6 +248,7 @@ void net_session_init(NetSession* s)
     NetRx* q0 = s->rxq[0];
     NetRx* q1 = s->rxq[1];
 
+    free(s->sess_buf); /* a session message left half-received by the last session */
     memset(s, 0, sizeof(*s));
     s->rxq[0] = q0;
     s->rxq[1] = q1;
@@ -717,6 +723,148 @@ static void rtt_stats(const NetSession* s, double* median, double* jitter)
     *jitter = j;
 }
 
+/* ---- this PC's addresses (the Host panel, lane OV4) ------------------------------------------------------------------------------------- */
+
+void port_net_local_addresses(char* out, size_t size, int port)
+{
+    size_t n = 0;
+
+    out[0] = '\0';
+#ifdef _WIN32
+    {
+        ULONG len = 15000;
+        IP_ADAPTER_ADDRESSES* a = (IP_ADAPTER_ADDRESSES*)malloc(len);
+        IP_ADAPTER_ADDRESSES* it;
+
+        if (a != NULL && GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, NULL, a,
+                                              &len) == NO_ERROR) {
+            for (it = a; it != NULL; it = it->Next) {
+                IP_ADAPTER_UNICAST_ADDRESS* u;
+
+                if (it->OperStatus != IfOperStatusUp || it->IfType == IF_TYPE_SOFTWARE_LOOPBACK) {
+                    continue;
+                }
+                for (u = it->FirstUnicastAddress; u != NULL; u = u->Next) {
+                    char ip[64];
+                    struct sockaddr_in* sin = (struct sockaddr_in*)u->Address.lpSockaddr;
+
+                    if (sin->sin_family != AF_INET || inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip)) == NULL) {
+                        continue;
+                    }
+                    n += (size_t)snprintf(out + n, n < size ? size - n : 0, "%s%s:%d", n != 0 ? ", " : "", ip, port);
+                    if (n >= size) {
+                        break;
+                    }
+                }
+            }
+        }
+        free(a);
+    }
+#else
+    {
+        struct ifaddrs* ifa = NULL;
+        struct ifaddrs* it;
+
+        if (getifaddrs(&ifa) == 0) {
+            for (it = ifa; it != NULL; it = it->ifa_next) {
+                char ip[64];
+
+                if (it->ifa_addr == NULL || it->ifa_addr->sa_family != AF_INET) {
+                    continue;
+                }
+                if (inet_ntop(AF_INET, &((struct sockaddr_in*)it->ifa_addr)->sin_addr, ip, sizeof(ip)) == NULL ||
+                    strncmp(ip, "127.", 4) == 0) {
+                    continue;
+                }
+                n += (size_t)snprintf(out + n, n < size ? size - n : 0, "%s%s:%d", n != 0 ? ", " : "", ip, port);
+                if (n >= size) {
+                    break;
+                }
+            }
+            freeifaddrs(ifa);
+        }
+    }
+#endif
+    if (out[0] == '\0') {
+        snprintf(out, size, "this PC's address, port %d", port);
+    }
+}
+
+/* ---- session messages (lane OV4) ------------------------------------------------------------------------------------------------ */
+
+/* A piece of a session message: [NET_M_SESSION][more][bytes]. The pieces of one message come in order on the reliable channel; the last
+ * (more 0) hands the whole message to on_session. */
+static void on_session_piece(NetSession* s, const uint8_t* m, size_t len)
+{
+    size_t n;
+
+    if (len < 2 || m[1] > 1) {
+        net_end(s, PORT_NET_END_PROTOCOL, "a malformed session message");
+        return;
+    }
+    n = len - 2;
+    if (s->sess_len + n > PORT_NET_SESSION_MAX) {
+        net_end(s, PORT_NET_END_PROTOCOL, "a session message that is too long");
+        return;
+    }
+    if (s->sess_len + n > s->sess_cap) {
+        size_t cap = s->sess_cap != 0 ? s->sess_cap : 1024;
+        uint8_t* b;
+
+        while (cap < s->sess_len + n) {
+            cap *= 2;
+        }
+        b = (uint8_t*)realloc(s->sess_buf, cap);
+        if (b == NULL) {
+            net_end(s, PORT_NET_END_ERROR, "out of memory for a session message");
+            return;
+        }
+        s->sess_buf = b;
+        s->sess_cap = cap;
+    }
+    if (n != 0) {
+        memcpy(s->sess_buf + s->sess_len, m + 2, n);
+        s->sess_len += n;
+    }
+    if (m[1] == 0) {
+        size_t total = s->sess_len;
+
+        s->sess_len = 0;
+        if (total == 0) {
+            net_end(s, PORT_NET_END_PROTOCOL, "an empty session message");
+            return;
+        }
+        if (s->cb.on_session != NULL) {
+            s->cb.on_session(s->sess_buf, total, s->cb.user);
+        }
+    }
+}
+
+int net_session_send(NetSession* s, const void* data, size_t len)
+{
+    const uint8_t* p = (const uint8_t*)data;
+    uint8_t m[NET_MSG_MAX];
+    const size_t piece = NET_MSG_MAX - 2;
+
+    if (!s->secure || s->peer == NULL || len == 0 || len > PORT_NET_SESSION_MAX ||
+        (s->state != PORT_NET_MEASURING && s->state != PORT_NET_READY && s->state != PORT_NET_LOCKSTEP)) {
+        return -1;
+    }
+    while (len > 0) {
+        size_t n = len < piece ? len : piece;
+
+        m[0] = NET_M_SESSION;
+        m[1] = (uint8_t)(len > n);
+        memcpy(m + 2, p, n);
+        if (net_send_msg(s, m, n + 2) != 0) {
+            return -1;
+        }
+        p += n;
+        len -= n;
+    }
+    return 0;
+}
+
 static void on_message(NetSession* s, const uint8_t* m, size_t len)
 {
     switch (m[0]) {
@@ -777,6 +925,9 @@ static void on_message(NetSession* s, const uint8_t* m, size_t len)
     case NET_M_INPUT:
     case NET_M_HASH:
         net_ls_on_msg(s, m, len);
+        break;
+    case NET_M_SESSION:
+        on_session_piece(s, m, len);
         break;
     case NET_M_BYE: {
         char text[120];
@@ -1309,6 +1460,9 @@ void net_session_free(NetSession* s)
     free(s->rxq[1]);
     s->rxq[0] = s->rxq[1] = NULL;
     s->rxq_count[0] = s->rxq_count[1] = 0;
+    free(s->sess_buf);
+    s->sess_buf = NULL;
+    s->sess_len = s->sess_cap = 0;
 }
 
 void net_session_status(const NetSession* s, PortNetStatus* out)
@@ -1477,6 +1631,22 @@ int port_net_lockstep_active(void)
 int port_net_lockstep_ready(void)
 {
     return net_ls_ready(&g_net);
+}
+
+int port_net_session_send(const void* data, size_t len)
+{
+    return net_session_send(&g_net, data, len);
+}
+
+void port_net_lockstep_hold(uint32_t tick)
+{
+    g_net.hold_on = 1;
+    g_net.hold_tick = tick;
+}
+
+void port_net_lockstep_release(void)
+{
+    g_net.hold_on = 0;
 }
 
 void port_net_lockstep_exchange(const PortNetPad* local, PortNetPad out[2])

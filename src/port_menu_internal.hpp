@@ -29,6 +29,7 @@ enum Tab {
     TAB_ENHANCEMENTS,
     TAB_CHEATS,
     TAB_MODS,
+    TAB_VERSUS,
     TAB_DEVELOPER,
     TAB_HELP,
     TAB_COUNT,
@@ -77,6 +78,8 @@ void draw_mods_tab();         /* port_menu_mods.cpp */
 void draw_help_tab();         /* port_menu.cpp */
 void draw_controls_tab();     /* port_menu_controls.cpp */
 void draw_developer_tab();    /* port_menu_dev.cpp */
+void draw_versus_tab();       /* port_menu_versus.cpp: online versus (docs/versus-online.md) */
+void draw_versus_overlays();  /* port_menu_versus.cpp: "Waiting for", "is choosing", the top-side banner, over the game */
 
 /* ---- controls: rebinding capture (port_menu_controls.cpp) ----------------------------------------------------- */
 

@@ -72,6 +72,12 @@ dropped (no replays), a changed one ends the session. They carry only INPUTS.
 | `0x27` BYE | reason (0 left, 1 desync), tick (u32) | the end: "left after tick t" or "out of step at tick t" |
 | `0x28` INPUTS (fast) | first tick (u32), count (u8), count pads | every tick: the INPUT's pad and up to 7 before it |
 
+**Version 2 (lane OV4, [versus-online.md](versus-online.md)):** `0x29` SESSION, a piece of a session message (`more` byte, up to
+254 bytes); `port_net_session_send` splits a message of up to 4 MB, `PortNetCallbacks.on_session` gets it whole (the lobby's
+manifests, rules, commit-reveal, round starts, results). And `port_net_lockstep_hold(tick)` / `_release()`: this side does not run
+that tick until released (a round start the host proposed waits for the guest's answer). `port_net_local_addresses` lists this PC's
+IPv4 addresses for the Host panel (adapters only, no traffic).
+
 Why the fast copy: on the reliable channel a lost datagram holds back everything after it until ENet sends it again (its timeout is
 the ENet round trip plus four deviations, 100 ms or more with one service a tick), longer than the input delay leaves. Each fast
 frame repeats the last 8 pads, so a lost one is covered by the next tick's 33 ms later. Either copy may arrive first; the first is
@@ -199,7 +205,7 @@ battles to their end (2400 ticks are not enough with this script), the map, and 
 
 ## Not done here
 
-- The in-window "Waiting for <name>…" text: the stall keeps the last picture and puts the text in the window title and the status;
+- (Done by OV4, versus-online.md: the notice over a copy of the last picture, the lobby, the stall and disconnect rules.) The in-window "Waiting for <name>…" text: the stall keeps the last picture and puts the text in the window title and the status;
   the Versus tab (OV4) draws it over the game. Drawing during the wait without running a tick needs a way to show the last picture
   again (the pause screen draws its snapshot through the game's own frame and HUD calls); the title change was not looked at (no
   screen captures in this lane).

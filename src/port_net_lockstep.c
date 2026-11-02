@@ -107,6 +107,9 @@ int net_ls_ready(NetSession* s)
         net_end(s, PORT_NET_END_PEER_LEFT, text);
         return 1;
     }
+    if (s->hold_on && s->tick >= s->hold_tick) {
+        return 0; /* a proposed round start waits for the other side's answer (port_net_lockstep_hold) */
+    }
     return s->ring_tick[1 - s->side][s->tick % NET_RING] == s->tick;
 }
 

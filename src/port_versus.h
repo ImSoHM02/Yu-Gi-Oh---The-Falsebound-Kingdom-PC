@@ -223,8 +223,17 @@ void port_vs_status(PortVsStatus* out);
 int port_vs_set_team(int player, const PortVsTeam* t, char* err, int errlen);
 /* Start the next round in the next port_vs_frame (online: both PCs call it on the same lockstep tick). 0 when not PORT_VS_READY. */
 int port_vs_request_round(void);
-/* A player gave up the series (OV2's disconnect after its grace timer, OV4's Leave). */
+/* A player gave up the series (OV2's disconnect after its grace timer, OV4's Leave). During a battle the player's side is handed to the
+ * computer and the battle ends through its own result path before the next turn (the stalemate hook); the series is forfeited then. */
 void port_vs_forfeit(int player);
+/* Online (OV4): a new series in the same session process, from PORT_VS_READY before the first round or from PORT_VS_OVER (rematch,
+ * changed rules): the record replaced, the series reset, back to PORT_VS_READY. 0 (err) when it does not validate or a round runs. */
+int port_vs_restart(const PortVsSession* s, char* err, int errlen);
+/* Online (OV4): the next round's random states come from this seed (the round's commit-reveal) instead of (session seed, round index).
+ * Used once, by the next round start. */
+void port_vs_set_round_seed(uint32_t seed);
+/* The player whose forfeit waits for the battle's end (-1 none). */
+int port_vs_forfeit_pending(void);
 /* End the session now: GameData restored, the hooks removed; `to_title` 1 replaces the root with the title. */
 void port_vs_end(int to_title);
 
