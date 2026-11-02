@@ -26,6 +26,7 @@
 #include "port_mission_select.h"
 #include "port_versus.h"
 #include "port_vs_online.h"
+#include "port_vs_replay.h"
 
 static int failures;
 
@@ -268,6 +269,7 @@ int port_selftest(void)
     failures += port_selftest_manifest();   /* port_selftest_manifest.c: SHA-256, the versus manifest, the cheat lock */
     failures += port_net_selftest(); /* port_net_selftest.c: the network layer on 127.0.0.1 */
     failures += port_selftest_vs_online(); /* port_vs_online.c: the lobby's wire formats, the commit-reveal, the pick lists */
+    failures += port_selftest_vs_replay(); /* port_vs_replay.c: the replay file's format (write, read, version, damage) */
     failures += port_upnp_selftest(); /* port_upnp_selftest.c: router port mapping against a mock router on 127.0.0.1 */
     failures += port_selftest_snd();   /* port_selftest_snd.cpp (last: it runs the sound driver forward in time) */
     printf("[selftest] %d failure(s)\n", failures);

@@ -1,0 +1,235 @@
+/*
+ * The replays' part of the Versus tab (port_menu_replay.hpp). Everything comes from port_vs_replay.h; every button is one of its calls.
+ */
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include <SDL3/SDL_timer.h>
+#include <imgui.h>
+
+#include "port_menu_internal.hpp"
+#include "port_menu_replay.hpp"
+#include "port_screenshot.h"
+#include "port_settings.h"
+#include "port_vs_replay.h"
+
+namespace menu {
+
+namespace {
+
+std::vector<PortVsrEntry> g_list;
+Uint64 g_list_at = 0;      /* SDL_GetTicks of the last scan */
+bool g_list_dirty = true;
+char g_confirm[600];       /* the replay whose Delete waits for Yes */
+char g_save_error[300];
+
+void rescan()
+{
+    g_list.resize(200);
+    int n = port_vs_replay_list(g_list.data(), (int)g_list.size());
+    g_list.resize((size_t)n);
+    g_list_at = SDL_GetTicks();
+    g_list_dirty = false;
+}
+
+} // namespace
+
+void draw_replay_list()
+{
+    ImGui::Spacing();
+    section("Replays");
+    if (g_list_dirty || SDL_GetTicks() - g_list_at > 5000) {
+        rescan();
+    }
+    ImGui::TextWrapped("Every online match is recorded. The last %d are kept; a saved replay is never deleted by itself.",
+                       port_settings_get_int("versus.replays_kept"));
+    setting_int("versus.replays_kept", "Replays kept");
+    if (g_list.empty()) {
+        ImGui::TextDisabled("No replays yet. Folder: %s", port_vs_replay_dir());
+        return;
+    }
+    if (ImGui::BeginTable("##replays", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Players");
+        ImGui::TableSetupColumn("Date");
+        ImGui::TableSetupColumn("Result");
+        ImGui::TableSetupColumn("");
+        ImGui::TableSetupColumn("##actions", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableHeadersRow();
+        for (size_t i = 0; i < g_list.size(); i++) {
+            const PortVsrEntry& e = g_list[i];
+
+            ImGui::PushID((int)i);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            if (e.damaged) {
+                ImGui::TextUnformatted(e.file);
+            } else {
+                ImGui::Text("%s vs %s", e.names[0], e.names[1]);
+            }
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(e.date);
+            ImGui::TableNextColumn();
+            ImGui::TextWrapped("%s", e.result);
+            ImGui::TableNextColumn();
+            if (e.saved) {
+                ImGui::TextColored(accent(), "saved");
+            }
+            if (!e.damaged && !e.same_build) {
+                if (e.saved) {
+                    ImGui::SameLine();
+                }
+                ImGui::TextDisabled("other build");
+                tooltip("Recorded with another build of the game: it plays back only on that build.");
+            }
+            ImGui::TableNextColumn();
+            if (strcmp(g_confirm, e.path) == 0) {
+                if (ImGui::SmallButton("Yes, delete")) {
+                    port_vs_replay_delete(e.path);
+                    g_confirm[0] = '\0';
+                    g_list_dirty = true;
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("No")) {
+                    g_confirm[0] = '\0';
+                }
+            } else {
+                ImGui::BeginDisabled(e.damaged != 0);
+                if (ImGui::SmallButton("Watch")) {
+                    port_vs_replay_watch(e.path);
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Delete")) {
+                    snprintf(g_confirm, sizeof(g_confirm), "%s", e.path);
+                }
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::TextDisabled("Folder: %s", port_vs_replay_dir());
+    ImGui::TextDisabled("Watch starts the program again for the playback.");
+    {
+        /* test hook: PORT_REPLAY_LIST_SHOT=<png> takes an in-app screenshot of the list once it has been up for a moment */
+        static int frames;
+        static bool done;
+        const char* shot = getenv("PORT_REPLAY_LIST_SHOT");
+
+        if (shot != nullptr && shot[0] != '\0' && !done && ++frames == 90) {
+            done = true;
+            printf("[replay] list screenshot %s: %s\n", shot, port_screenshot_png(shot) ? "taken" : "failed");
+        }
+    }
+}
+
+void draw_replay_save(bool closed)
+{
+    PortVsrView v;
+
+    port_vs_replay_view(&v);
+    if (v.phase != PORT_VSR_RECORDING && v.phase != PORT_VSR_RECORDED) {
+        return;
+    }
+    if (closed || v.saved) {
+        ImGui::Spacing();
+    }
+    if (v.saved) {
+        ImGui::TextColored(accent(), "Replay saved:");
+        ImGui::TextWrapped("%s", v.path);
+    } else {
+        if (!closed) {
+            ImGui::SameLine();
+        }
+        if (ImGui::Button("Save replay")) {
+            if (port_vs_replay_save(g_save_error, (int)sizeof(g_save_error))) {
+                g_save_error[0] = '\0';
+                g_list_dirty = true;
+            }
+        }
+        tooltip("Keeps this match's replay out of the rotation (it is moved to replays/saved/).");
+        if (closed || g_save_error[0] != '\0') {
+            ImGui::TextDisabled("Replay: %s", v.path);
+        }
+    }
+    if (g_save_error[0] != '\0') {
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "%s", g_save_error);
+    }
+    if (v.report[0] != '\0') {
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "Desync report:");
+        ImGui::TextWrapped("%s", v.report);
+    }
+}
+
+bool draw_replay_playback()
+{
+    PortVsrView v;
+
+    if (!port_vs_replay_playing()) {
+        return false;
+    }
+    port_vs_replay_view(&v);
+    section("Replay");
+    if (v.names[0][0] != '\0') {
+        ImGui::Text("%s vs %s, %s", v.names[0], v.names[1], v.date);
+    }
+    ImGui::TextDisabled("%s", v.path);
+    ImGui::Spacing();
+    switch (v.phase) {
+    case PORT_VSR_CHECKING: ImGui::TextUnformatted("Checking that this is the same game as the recording..."); break;
+    case PORT_VSR_WAITING: ImGui::TextUnformatted("Starting..."); break;
+    case PORT_VSR_PLAYING:
+        ImGui::Text("Round %d. Tick %u of %u; %d hash checks equal.", v.round, (unsigned)v.tick, (unsigned)v.ticks, v.hash_checks);
+        ImGui::TextDisabled("Close this menu to watch. Hold the fast-forward key (%s) to speed it up.", port_settings_get_string("ff.key"));
+        break;
+    case PORT_VSR_DONE:
+        if (v.ok) {
+            ImGui::TextColored(accent(), "%s", v.text);
+        } else {
+            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "%s", v.text);
+        }
+        break;
+    case PORT_VSR_REFUSED:
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "This replay cannot be played here.");
+        ImGui::TextWrapped("%s", v.text);
+        break;
+    default: break;
+    }
+    ImGui::Spacing();
+    if (v.phase == PORT_VSR_DONE || v.phase == PORT_VSR_PLAYING) {
+        if (ImGui::Button("Watch again")) {
+            port_vs_replay_watch(v.path);
+        }
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Back to the game")) {
+        port_vs_replay_back_to_game();
+    }
+    return true;
+}
+
+void draw_replay_overlay()
+{
+    PortVsrView v;
+
+    if (!port_vs_replay_playing() || dev_hide_menu_for_shot()) {
+        return;
+    }
+    port_vs_replay_view(&v);
+    if (v.phase != PORT_VSR_PLAYING) {
+        return;
+    }
+    char text[200];
+    snprintf(text, sizeof(text), "Replay: %s vs %s   round %d   %d hash checks equal", v.names[0], v.names[1], v.round, v.hash_checks);
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+    float size = ImGui::GetFontSize();
+    ImVec2 t = font->CalcTextSizeA(size, 10000.0f, 0.0f, text);
+    ImVec2 p0(12.0f, 12.0f);
+    ImVec2 p1(p0.x + t.x + 16.0f, p0.y + t.y + 10.0f);
+    dl->AddRectFilled(p0, p1, IM_COL32(10, 12, 20, 190), 4.0f);
+    dl->AddText(font, size, ImVec2(p0.x + 8.0f, p0.y + 5.0f), IM_COL32(235, 235, 235, 255), text);
+}
+
+} // namespace menu

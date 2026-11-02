@@ -119,6 +119,7 @@
 #include "port_settings.h"
 #include "port_versus.h"
 #include "port_vs_online.h"
+#include "port_vs_replay.h"
 #include "port_relaunch.h"
 #include "win_console.h"
 
@@ -392,6 +393,7 @@ int main(int argc, char* argv[])
     port_debug_menu_define_settings();
     port_disc_define_settings();
     port_vso_define_settings(); /* online versus: the name, the port, the input delay */
+    port_vs_replay_define_settings(); /* online versus replays: how many are kept */
     port_relaunch_init(argc, argv);
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {
@@ -597,6 +599,10 @@ int main(int argc, char* argv[])
             if (port_vso_parse_arg(argc, argv, &i) < 0) { /* the online versus session process (port_vs_online.c) */
                 return 2;
             }
+        } else if (strncmp(argv[i], "--replay", 8) == 0) {
+            if (port_vs_replay_parse_arg(argc, argv, &i) < 0) { /* a replay's playback (port_vs_replay.c) */
+                return 2;
+            }
         }
     }
     port_net_game_set_build(PORT_VERSION_STRING); /* the handshake compares it */
@@ -765,6 +771,25 @@ int main(int argc, char* argv[])
             return 2;
         }
     }
+    /* --replay <file>: a replay's playback boots as the session process does, without the network (port_vs_replay.c) */
+    if (port_vs_replay_cli_active()) {
+        char err[300];
+
+        if (versus_file != NULL || versus_soak || port_net_game_cli_active() || port_vso_cli_active() ||
+            !port_vs_replay_begin_process(err, (int)sizeof(err))) {
+            fprintf(stderr, "--replay: %s\n",
+                    port_vso_cli_active() || versus_file != NULL || versus_soak || port_net_game_cli_active()
+                        ? "cannot be combined with --versus, --versus-online, --versus-lobby, --selftest-versus or --net-*"
+                        : err);
+            port_mods_shutdown();
+            aurora_dvd_close();
+            port_flight_shutdown();
+            port_mouse_shutdown();
+            port_menu_shutdown();
+            aurora_shutdown();
+            return 2;
+        }
+    }
     /* On the console the boot ROM has set up the arena before main(); Aurora does it in OSInit. */
     OSInit();
 
@@ -772,6 +797,10 @@ int main(int argc, char* argv[])
     if (code == 0) {
         code = port_vs_exit_status(); /* --selftest-versus: 1 when the soak failed */
     }
+    if (code == 0) {
+        code = port_vs_replay_exit_code(); /* --replay with --replay-quit: 4 when the playback differs, 2 when refused */
+    }
+    port_vs_replay_shutdown(); /* a recording's last record; the playback's cheat lock */
     port_crash_set_phase("shutting down after the game ended");
     port_flight_shutdown(); /* before the menu and Aurora: waits for the render thread */
     port_disc_shutdown();   /* a "Verify disc" still running */

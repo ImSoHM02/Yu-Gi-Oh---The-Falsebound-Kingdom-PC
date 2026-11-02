@@ -17,7 +17,11 @@ typedef enum PortRelaunchMode {
     PORT_RELAUNCH_NONE = 0,
     PORT_RELAUNCH_VERSUS, /* the same arguments plus --versus-lobby */
     PORT_RELAUNCH_NORMAL, /* the same arguments without --versus-lobby and --vs-auto <file> */
+    PORT_RELAUNCH_REPLAY, /* OV5: the same arguments plus --replay <file> (port_relaunch_set_replay) */
 } PortRelaunchMode;
+
+/* Every mode leaves out --replay <file>, --replay-quit and --replay-shots <dir> of this run (a playback's own arguments). */
+void port_relaunch_set_replay(const char* path);
 
 /* main(): the arguments the next process starts from (kept by reference). */
 void port_relaunch_init(int argc, char** argv);

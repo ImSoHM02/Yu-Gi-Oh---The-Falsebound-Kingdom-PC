@@ -20,6 +20,7 @@
 #include <aurora/imgui.h>
 
 #include "port_menu_internal.hpp"
+#include "port_menu_replay.hpp"
 #include "port_menu_versus_check.h"
 #include "port_net.h"
 #include "port_settings.h"
@@ -165,6 +166,7 @@ void draw_offline()
         port_vso_request_session_process();
     }
     take_open_focus("Start online versus");
+    draw_replay_list(); /* OV5 */
 }
 
 /* ---- Host / Join ------------------------------------------------------------------------------------------------------------------- */
@@ -660,7 +662,7 @@ void draw_end(const PortVsoView& v)
         port_vso_leave();
     }
     take_open_focus("Leave");
-    /* [Save replay] is lane OV5's; the game's own exp windows after each round are OV6's. */
+    draw_replay_save(false); /* OV5: [Save replay]; the game's own exp windows after each round are OV6's */
 }
 
 void draw_closed(const PortVsoView& v)
@@ -679,6 +681,7 @@ void draw_closed(const PortVsoView& v)
         port_vso_back_to_game();
     }
     take_open_focus("Back to the game");
+    draw_replay_save(true); /* OV5: [Save replay], the desync report */
 }
 
 } // namespace
@@ -687,6 +690,9 @@ void draw_versus_tab()
 {
     PortVsoView v;
 
+    if (draw_replay_playback()) {
+        return; /* OV5: a replay's playback has its own panel */
+    }
     port_vso_view(&v);
     switch (v.phase) {
     case PORT_VSO_OFF: draw_offline(); break;
@@ -1027,6 +1033,7 @@ void draw_versus_overlays()
     PortVsoView v;
 
     test_activate_step();
+    draw_replay_overlay(); /* OV5: a replay's playback */
     if (!port_vso_active() || dev_hide_menu_for_shot()) {
         return;
     }

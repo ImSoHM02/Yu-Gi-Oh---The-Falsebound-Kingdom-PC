@@ -36,6 +36,7 @@
 #include "port_state_hash.h"
 #include "port_time.h"
 #include "port_upnp.h"
+#include "port_vs_replay.h"
 
 #if __has_include("port_version.h")
 #include "port_version.h"
@@ -100,6 +101,7 @@ typedef struct Auto {
     int retries;              /* join: connection attempts left */
     uint64_t next_try_ns;
     int expect_closed;        /* the run ends in CLOSED on purpose (the leaver) */
+    int save_replay;          /* OV5: 1 = press [Save replay] at the end screen (2 saved, a screenshot due; 3 done) */
     uint32_t seeds[8];        /* replay a logged run: stage N's agreed seed is replaced by seeds[N - 1] (both sides give the same list) */
     int seed_count;
     int shot_n;
@@ -725,6 +727,17 @@ static uint64_t net_hash(void)
     return x ^ (uint64_t)(uint32_t)g_sys.cur_scene * 0xC2B2AE3D27D4EB4Full;
 }
 
+uint64_t port_vso_state_hash(void)
+{
+    return net_hash();
+}
+
+static void on_desync(uint32_t tick, uint64_t mine, uint64_t theirs, void* user)
+{
+    (void)user;
+    port_vs_replay_note_desync(tick, mine, theirs); /* OV5: the desync report next to the replay */
+}
+
 static void install_net_callbacks(void)
 {
     PortNetCallbacks cb;
@@ -733,6 +746,7 @@ static void install_net_callbacks(void)
     cb.on_ended = on_net_ended;
     cb.on_stall_timeout = on_stall_timeout;
     cb.on_session = on_session_msg;
+    cb.on_desync = on_desync;
     port_net_set_callbacks(&cb);
     port_net_set_hash_fn(net_hash);
 }
@@ -748,6 +762,7 @@ static void obs_round_over(int round, const PortVsRoundResult* r)
     g.last = *r;
     g.last_round = round;
     g.last_hash = h.logic ^ ((uint64_t)h.hsd_rand << 32 | h.c_rand);
+    port_vs_replay_note_result(round, r, g.last_hash);
 }
 
 static int obs_series_over(void)
@@ -857,6 +872,12 @@ static int apply_stage(void)
         port_vs_set_round_seed(g.seed);
     }
     g.applied = g.stage;
+    {
+        PortVsStatus now;
+
+        port_vs_status(&now);
+        port_vs_replay_note_stage(g.stage, g.new_series, now.session, g.team, g.may, g.seed); /* OV5: the replay's session record */
+    }
     printf("[vso] stage %d applied: seed %08X\n", g.stage, (unsigned)g.seed);
     return 1;
 }
@@ -1254,6 +1275,7 @@ static void on_connection_end(void)
                  g.net_end == PORT_NET_END_DISCONNECT ? "lost the connection" : "left");
         printf("[vso] %s\n", g.forfeit_note);
         port_vs_forfeit_why(other, g.net_end == PORT_NET_END_DISCONNECT ? PORT_VS_GONE_CONNECTION : PORT_VS_GONE_LEFT);
+        port_vs_replay_note_forfeit(other, g.net_end == PORT_NET_END_DISCONNECT ? PORT_VS_GONE_CONNECTION : PORT_VS_GONE_LEFT);
         if (g.phase != PORT_VSO_BATTLE) {
             set_phase(PORT_VSO_END);
         }
@@ -1332,6 +1354,9 @@ static void step(void)
         if (g.manifest_sent && g.have_theirs && !g.check_ready) {
             port_manifest_compare(g.mine, g.theirs, g.peer_name, &g.diff);
             g.check_ready = 1;
+            if (g.diff.same) {
+                port_vs_replay_note_lobby(g.my_side, g.mine); /* OV5: the replay keeps this game's check */
+            }
             printf("[vso] the game check: %s (%d differences)\n", g.diff.same ? "the same game" : "the games differ", g.diff.n);
             if (!g.diff.same) {
                 for (i = 0; i < g.diff.n; i++) {
@@ -1517,6 +1542,10 @@ void port_vso_tick(void)
     if (ns.tick == g.armed_tick) {
         g.armed = 0;
         if (port_vs_request_round()) {
+            PortVsStatus st;
+
+            port_vs_status(&st);
+            port_vs_replay_note_round(ns.tick, st.round); /* OV5 */
             printf("[vso] round starts at lockstep tick %u\n", (unsigned)ns.tick);
             port_menu_set_open(0); /* the battle reads the pad: the settings menu would block it */
             if (g.phase != PORT_VSO_BATTLE) {
@@ -1806,6 +1835,7 @@ void port_vso_back_to_game(void)
     }
     port_net_lockstep_release();
     upnp_end();
+    port_vs_replay_stop("left the session"); /* OV5: the replay's last record */
     if (g.au.on) {
         /* the test hooks end the run here (their exit status says whether the end was the expected one) */
         g.quit = 1;
@@ -1867,6 +1897,7 @@ void port_vso_claim_win(void)
     snprintf(g.forfeit_note, sizeof(g.forfeit_note), "%s was not responding: you win the series.", g.peer_name);
     printf("[vso] %s\n", g.forfeit_note);
     port_vs_forfeit_why(other, PORT_VS_GONE_NOT_RESPONDING); /* during a battle: that side goes to the computer and the battle ends before the next turn */
+    port_vs_replay_note_forfeit(other, PORT_VS_GONE_NOT_RESPONDING);
     if (g.phase != PORT_VSO_BATTLE) {
         set_phase(PORT_VSO_END);
     }
@@ -2251,6 +2282,8 @@ static int load_auto(const char* path, char* err, int errlen)
             a->timeout_ms = atoi(v);
         } else if (strcmp(k, "expect_closed") == 0) {
             a->expect_closed = atoi(v);
+        } else if (strcmp(k, "save_replay") == 0) {
+            a->save_replay = atoi(v) != 0;
         } else if (strcmp(k, "seeds") == 0) {
             char* p = v;
 
@@ -2493,6 +2526,14 @@ static void auto_frame(void)
         }
         break;
     case PORT_VSO_END:
+        if (a->save_replay == 1 && phase_age_ms() > 1500) {
+            char e[300];
+
+            a->save_replay = port_vs_replay_save(e, (int)sizeof(e)) ? 2 : 3; /* OV5: [Save replay] */
+        } else if (a->save_replay == 2 && phase_age_ms() > 2200) {
+            auto_shot("replay_saved");
+            a->save_replay = 3;
+        }
         if (phase_age_ms() < 2500) {
             break;
         }

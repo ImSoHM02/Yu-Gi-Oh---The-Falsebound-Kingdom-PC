@@ -139,6 +139,7 @@ int port_vso_cli_active(void);
 /* pc_main, once the tables and the mods are in: queues the versus session (port_vs_begin, online), locks the cheats. 0 and err on failure. */
 int port_vso_begin_process(char* err, int errlen);
 int port_vso_active(void);        /* an online session process with its lobby running (not after Back to the game) */
+uint64_t port_vso_state_hash(void); /* the hash the lockstep checks every 30 ticks (the replays keep it too, OV5) */
 int port_vso_locks_pacing(void);  /* fast forward and PORT_TURBO are held off (the session process; the test hooks may allow turbo) */
 
 /* The loop: every pass after port_net_poll (also while the lockstep waits): messages, the lobby's state, the test hooks. */

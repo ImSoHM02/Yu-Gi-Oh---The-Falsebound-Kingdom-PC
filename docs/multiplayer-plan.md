@@ -183,7 +183,8 @@ that this takes more than the same teams and seeds: state left by an earlier bat
    - the boot, whose own loads end within the first ~600 ticks (the lobby waits for "no request queued" before it offers Start);
    - the same rounds in the same order.
 
-   Idle time at the root does not matter (measured: 600 against 1,200 ticks, identical). The process never touches the player's
+   Idle time at the root does not matter (measured: 600 against 1,200 ticks, identical; confirmed by OV5's playbacks, which start at
+   the first quiet root, boot frame 120, against the recorders' 7,400 and 8,232, and at 9,132: every hash equal). The process never touches the player's
    save, so the `g_game` snapshot and restore become a safety net only.
 2. **A reset before every round (optional, to find in OV1).** If the state that shortens round 2's intro can be reset with the
    game's own calls (the battle's model slots and their fade, found with the probe's `W` lines), every round starts the same and a
@@ -197,7 +198,8 @@ that this takes more than the same teams and seeds: state left by an earlier bat
 
 - Every 30 ticks each PC sends the L hash of that tick (the probe's pointer-free view, plus `HSD_Rand` and `rand`). A different hash
   stops the round with "The games went out of step at tick N".
-- Both keep the last 10 seconds of the input log and the hashes for a report.
+- Both keep the last 10 seconds of the input log and the hashes for a report. (OV5: each PC also keeps the whole match as a replay and
+  writes a desync report next to it.)
 - C and H are left out of the check so a later presentation option (section 6) cannot trip it.
 
 ## 3. Hosting and connection (question 3)
@@ -385,7 +387,7 @@ accidents and casual cheating. They do not stop a determined one; kernel anti-ch
 | Stalling | per-turn timer (option, for example 60 s in the menu; at expiry the game's own Wait command is entered as that player's pad) and a lockstep stall timer: "Waiting for <name>…" after 0.5 s, "<name> is not responding" with [Keep waiting] [Claim the win] after 30 s | small | |
 | Disconnect abuse (quit when losing) | disconnect = forfeit of the round in progress after the stall timer; the series result is recorded locally with "disconnected" | small | the series record is local; nothing stops a player lying about it to others |
 | Packet tampering or injection by a third party | the encrypted, authenticated transport (section 3) | small | none |
-| Replays and disputes | the input log (both pads per tick, 1 KB/s) plus the seeds and the manifest are a complete replay: a "save replay" button and a `--replay <file>` run that plays the match back on the same build | medium (lane OV5) | |
+| Replays and disputes | the input log (both pads per tick, 1 KB/s) plus the seeds and the manifest are a complete replay: a "save replay" button and a `--replay <file>` run that plays the match back on the same build | medium (lane OV5) | built (OV5, versus-online.md "Replays"): 85 B/s for two computers, every hash reproduced |
 | The Cheats tab | forced off for the session and shown greyed out with "off in online versus"; the manifest says so | tiny | |
 
 ## 6. The guest's view (question 6)
@@ -418,7 +420,7 @@ The pad works the same for both: D-pad steps, A picks.
 
 **Built (lane OV4, 2026-11-02): [versus-online.md](versus-online.md)** has the session process, the Versus tab, the session messages,
 the commit-reveal picks and seeds, the agreed round-start ticks, the disconnect and stall handling, the test hooks and the loopback
-results. Differences from the sketch below: no [Save replay] (OV5); the end screen is the Versus tab's panel; a round's own random
+results. Differences from the sketch below: [Save replay] came with OV5 (versus-online.md "Replays"); the end screen is the Versus tab's panel; a round's own random
 states come from that round's seed commit-reveal (the stat rolls from the series' first one). Lane OV4W (2026-11-02) wired the Try
 UPnP checkbox (OV4U's module; the router's internet address is listed first once mapped) and added [Keep waiting] / [Claim the win]
 after the 30 s stall timeout (step 9).
@@ -501,7 +503,7 @@ D2 (Team Make Up pads) is local only. D5 (the decision hook before `battle_ai_ch
 | OV2 NETCORE (built, [netcore.md](netcore.md)) | port | ENet and Monocypher in CMake (Windows and Linux); handshake with join code; the lockstep loop in `port_loop.c` (stall, input delay, the buffer under `port_PADRead`); the hash exchange and the desync stop; the stall and disconnect timers; `--net-host`/`--net-join` test hooks on 127.0.0.1; a self test with two instances on loopback (AI vs AI and scripted pads, hashes compared) | medium-large |
 | OV3 MANIFEST | port | SHA-256; the program, disc (cached), tables, mods and settings lines; the mismatch screen; Cheats forced off in the session | small-medium |
 | OV4 VSONLINE | port (ImGui) | the Versus tab's online part: host and join, the rules screen (R1-R12), blind picks with commit-reveal, between rounds (R10), draws (R4), the end screen with names (R9), rematch; UPnP (miniupnpc) | medium-large |
-| OV5 REPLAY | port | input log and seeds to a file, `--replay`, the desync report | small-medium |
+| OV5 REPLAY (built, versus-online.md "Replays") | port | input log and seeds to a file, `--replay`, the desync report | small-medium |
 | OV6 VIEW (later) | port + D4, D7, D8 | the win screen instead of the exp windows, swapped plates for the guest, the hidden remote menu, the mirrored camera study | medium, some risk |
 | OV7 RENDEZVOUS (optional) | port + a server | hole punching and relay fallback; only if the owner will run a server | medium |
 | OV8 CROSSPLAY (optional) | port | fdlibm from the decomp for the game's float functions; a Windows-against-Linux lockstep test | small-medium |
@@ -542,7 +544,7 @@ layers, because D1 serves both. D1 and D3 go to the decomp repository before OV1
    it runs out the monster takes Wait through the game's own path (D9, `battle_turn_timeout_hook`).
 5. **Disconnect rule:** after a short grace timer, a disconnect forfeits the series.
 6. **Cross-play Windows-Linux:** not in version 1 (OV8 later).
-7. **Replays:** saved by default for every online match, the last few kept (OV5).
+7. **Replays:** saved by default for every online match, the last few kept (OV5: built; `versus.replays_kept` 20, [Save replay] keeps one).
 8. **The guest's camera and plates:** unmirrored in version 1; OV6 later.
 
 ## Probe (not merged: kept on the local branch `parked/onlinevs-probe`, commits marked "probe")
