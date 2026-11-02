@@ -18,6 +18,11 @@ section 11 are what this follows.
 Lane OV4W (2026-11-02) added the Host panel's **Try UPnP** (OV4U's `port_upnp.c`), **[Keep waiting] / [Claim the win]** on the stall
 frame, the guest's own pad after a forfeit (`port_vs_set_local_side`), and the test hooks and cases for them.
 
+Lane OV4X (2026-11-02) answers the decomp's `battle_cpu_menu_back_hook` (DVSBACK) for a side whose player went inside a command
+sub-menu, makes the forfeit's end screen and backdrop say why the player went, adds the test hooks `presses`, `stall_tick =
+SIDE:PHASE` and `leave = battle` with the cases `forfeit_submenu`, `guest_pad` and `leave_battle`, and ships `online-connect.md` in
+the release folder (`tools/package.py`).
+
 Other changes: `port_loop.c` (the lobby's frame and tick calls, the test stall, the stall path's frames, fast forward held off),
 `sdk_vi.c` (`PORT_TURBO` held off), `port_cardjump.c` (no card jumps in lockstep or in a session), `port_menu.cpp` (the tab, the menu
 bar entry, `port_menu_open_tab`, the `versus=start` script op), `pc_main.c` (options, settings, the restart at the end).
@@ -139,7 +144,7 @@ difference ends the session ("the two games disagree on the result of round N").
   - **Claim the win** ends the session as a forfeit by the silent player, the same way as a disconnect after the grace timer: LEAVE
     reason 5, the connection closed (OV2's goodbye), and during a battle `port_vs_forfeit` hands the silent side to the computer so the
     battle ends through its own result path before the next turn; between rounds the series is forfeited at once. The end screen says
-    "<name> was not responding: you win the series."
+    "<name> was not responding: you win the series." under the heading "<winner> wins: <name> was not responding" (OV4X).
   - **The silent program, if it comes back** (it was minimised or stopped and its connection stayed up, so the LEAVE reaches it), runs
     up to the tick the claimer stopped at (OV2's goodbye carries it) and ends in the closed screen: "<name> claimed the win: this game
     stopped responding for over 30 s." During a battle its only way out is Back to the game, which starts the program again into the
@@ -155,13 +160,34 @@ difference ends the session ("the two games disagree on the result of round N").
   by the player who went away; leaving does the same. During a battle `port_vs_forfeit` hands the gone player's side to the computer
   (`battle_side_set_cpu`, read every turn and in the command menu) and the stalemate hook answers 1, so the battle ends through its own
   result path before the next turn (`battle_queue_next` asks `battle_can_continue` first); the round is not scored, the end screen says
-  "<name> left: you win the series".
+  "<name> lost the connection: you win the series" (a Leave: "<name> left: ...").
+  **When the battle ends** (OV4X, from the logs of the new cases and `battle_update`): `battle_update` calls `battle_queue_next` on
+  every tick, and with the forfeit's force-end it returns 0, so the battle ends (phase 0x7F, then the result windows 0x80-0x83) on the
+  first tick its phase is 2 to 5: at once when the forfeit lands while a turn waits in the command menu, after the attack when it
+  lands during one (0x17 ... 0x1B, then 2, then 0x80), and as soon as a sub-menu has gone back to 4 or 5. The computer never takes the
+  gone side's turn (phase 0x10 is not reached).
+- **The forfeit's wording** (OV4X, owner's brief 2026-11-02): the end screen's heading and the backdrop's line say why the player went
+  (`port_vs_forfeit_why`, `PortVsGone`): a claim "Alice wins: Bob was not responding" / "Bob was not responding: Alice wins", a lost
+  connection "Alice wins: Bob lost the connection" / "Bob lost the connection: Alice wins", a real Leave keeps "Alice wins: Bob left" /
+  "Bob gave up: Alice wins". The versus core logs the pair (`[versus] forfeit wording: heading "...", backdrop "..."`).
+- **A gone side inside a sub-menu** (OV4X, the decomp's `battle_cpu_menu_back_hook`, DVSBACK): `port_vs_forfeit` hands the side to the
+  computer (`battle_side_set_cpu`), but the sub-menus never read that flag; they wait for the side's pad. The decomp now asks the hook
+  each tick a computer side is in `battle_turn_step`, and the versus core (`port_vs_battle_cpu_menu_back`, installed and removed with
+  the other versus hooks, so the normal game never has it) answers 1 only for the side whose forfeit is pending (`forfeit_pending`:
+  Leave, a lost connection, a claim) and only in the phases 8 (the card list), 0x13-0x16 (the target choice), 0x7D (the information
+  window) and 0x7E (its detail page); never in 5, where B is Wait. That tick's buttons read as B, which each sub-menu's own handler
+  takes one step back (8 to 5; 0x16 to `after_phase`, 4 or 0xD then 8; 0x7E to 0x7D to 5): at most three B frames. 0x7D and 0x7E read
+  their buttons only while no window is moving, so the hook may answer on more ticks than steps are taken. The battle then ends as
+  above. The core logs the gone side's phases (`[versus] round N: side S (handed to the computer) in phase 7E: the frame reads as B`)
+  and the count (`round N ended after player P left (lost the connection; the menu-back hook answered B on 2 frames)`).
 - **The pads after a forfeit** (OV4W): once the lockstep has ended the game reads this PC's own pads again. Before OV4W the battle still
   read side 1 from port 1, so on the guest's PC its own player (local port 0) could no longer command its monster: a turn of theirs in
   progress at the forfeit waited for ever and the battle never reached "the next turn". Now the versus core knows the local side
   (`port_vs_set_local_side`, set by the lobby) and, on the guest's PC after the lockstep, reads side 1 from port 0 and the gone host's
-  side from port 1 (no controller, or a second local one). The host's PC needs no change (side 0 is port 0 in both cases). Read from
-  the code; the tests' sides are computers, which read no pad.
+  side from port 1 (no controller, or a second local one). The host's PC needs no change (side 0 is port 0 in both cases). Tested by
+  OV4X's `guest_pad` case: the host goes while the guest's human side chooses its target (phase 0x16); the guest's own pad then
+  confirms the attack, which runs, and the battle ends. (A turn waiting in the command menu itself needs no press: the battle ends on
+  the next tick, see "When the battle ends" below. What needs the guest's pad is a sub-menu it was in.)
 - **The other side's menu** (owner answer 3): OV1's `hide_menu` is set for the remote player on each PC (draw only: the decomp's hook
   guards the rows, target markers and formation window, their state still updates; the two PCs' records differ only there), and
   "<name> is choosing..." is drawn while that side's command menu phases run.
@@ -193,9 +219,10 @@ difference ends the session ("the two games disagree on the result of round N").
 | `session` | a versus session file (versus-core.md): the host's rules, and this side's team (its player's) |
 | `computer` | 1: this side's monsters are played by the computer (the flag travels in the team record) |
 | `change_after`, `change_team` | after round N this side locks in another team |
-| `leave` | `rules`: the guest leaves at the rules screen; `pick`: at the picks |
+| `leave` | `rules`: the guest leaves at the rules screen; `pick`: at the picks; `battle`: Leave 6 s into round 1's battle (OV4X) |
+| `presses` | OV4X: this side is played by scripted presses, `[!]PHASE:BUTTON,...` (hex battle phase; A B X Y Z L R START UP DOWN LEFT RIGHT): each item once, in order, when this side's monster acts and the battle has stayed in PHASE for 20 ticks; `!` waits until the other player has gone. They go in as this PC's own pad (port 0, a virtual status as `--input-script` does, held 3 ticks), so in lockstep they travel like a player's presses. Logged: `[vso] test hooks: side 1 presses 400 in phase 05 (...)`. With `computer = 0` |
 | `rematch` | rematches to ask for at the end |
-| `stall_tick`, `stall_ms` | this side stops the whole program for that long at that lockstep tick; `stall_tick = pick`: at the first lockstep tick of the picks between rounds |
+| `stall_tick`, `stall_ms` | this side stops the whole program for that long at that lockstep tick; `stall_tick = pick`: at the first lockstep tick of the picks between rounds; `stall_tick = SIDE:PHASE` (OV4X): once that side's monster has acted in that battle phase (hex) for 30 ticks, e.g. `1:8` the guest in its card list |
 | `stall_live` | 1: the stall keeps the program running (events, the connection, the lobby; no tick and no new picture), like a minimised window: the other side's connection stays up, so its stall timeout and buttons come |
 | `stall_timeout` | the stall timeout in ms (default 30000): when "not responding" and the buttons show |
 | `not_responding` | `wait` or `claim`: press Keep waiting or Claim the win each time the buttons show (half a second after they appear) |

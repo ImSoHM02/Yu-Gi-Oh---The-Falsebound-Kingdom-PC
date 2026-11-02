@@ -312,6 +312,30 @@ static void generators(void)
           "versus: the state hash is stable and carries both random states");
 }
 
+/* OV4X: the side whose player went (DVSBACK's hook) and the forfeit's wording */
+static void gone(void)
+{
+    static const int menus[] = { 8, 0x13, 0x14, 0x15, 0x16, 0x7D, 0x7E };
+    static const int others[] = { 2, 3, 4, 5, 6, 7, 9, 0xA, 0xB, 0xC, 0xD, 0x10, 0x11, 0x12, 0x17, 0x7F, 0x80 };
+    int ok = 1;
+    size_t i;
+
+    for (i = 0; i < sizeof(menus) / sizeof(menus[0]); i++) {
+        ok = ok && port_vs_cpu_back_phase(menus[i]);
+    }
+    check(ok, "versus: the menu-back hook answers B in the sub-menus 8, 0x13-0x16, 0x7D and 0x7E");
+    ok = 1;
+    for (i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        ok = ok && !port_vs_cpu_back_phase(others[i]);
+    }
+    check(ok, "versus: never in the command menu (5: B is Wait), the computer's phases or the action and result phases");
+    check(!port_vs_active() && battle_cpu_menu_back_hook == NULL && port_vs_battle_cpu_menu_back(1, 8) == 0,
+          "versus: outside a session the menu-back hook is not installed and answers 0");
+    check(strcmp(port_vs_gone_text(PORT_VS_GONE_LEFT), "left") == 0 && strcmp(port_vs_gone_text(PORT_VS_GONE_NOT_RESPONDING), "was not responding") == 0 &&
+              strcmp(port_vs_gone_text(PORT_VS_GONE_CONNECTION), "lost the connection") == 0,
+          "versus: the forfeit's wording: left, was not responding, lost the connection");
+}
+
 int port_selftest_versus_records(void)
 {
     failures = 0;
@@ -320,6 +344,7 @@ int port_selftest_versus_records(void)
     scoring();
     build();
     generators();
+    gone();
     return failures;
 }
 
