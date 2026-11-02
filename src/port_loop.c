@@ -546,6 +546,7 @@ int port_run_game(const PortRunOptions* opt)
             printf("[port] window closed after %d frames\n", game_frame);
             break;
         }
+        port_net_poll(); /* online versus: the connection is serviced on every pass, also while minimised (no-op without a session) */
         if (port_autoplay_quit_requested()) {
             printf("[port] the autoplay controller ended the run after %d frames\n", game_frame);
             break;

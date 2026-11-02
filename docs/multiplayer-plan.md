@@ -234,6 +234,10 @@ The guest types both. The code authenticates the handshake: each side proves it 
 runs. Binding: the host listens on all interfaces only when hosting is chosen (Windows will ask about the firewall once, for the
 program); tests bind to 127.0.0.1.
 
+**Network layer (built by lane OV2, 2026-11-02): [netcore.md](netcore.md)** has the protocol as built (the handshake's proofs and
+keys, the sealed frames, the messages), the lockstep's details, the API for the session and the Versus tab, the `--net-*` test hooks
+and the loopback results.
+
 ## 4. Same game, same mods (question 4)
 
 The owner asked for MD5. **Recommendation: SHA-256** (owner's choice). It costs the same here and has no known collisions, so a
@@ -386,7 +390,7 @@ D2 (Team Make Up pads) is local only. D5 (the decision hook before `battle_ai_ch
 | Lane | Kind | Content | Size |
 |---|---|---|---|
 | OV1 VSCORE | port + D1, D3 | the shared core of versus-mode.md L1: the session (`g_game` snapshot and restore), the team build from a record with one shared roll, the computer switches, the round loop from the debug-menu root behind an opaque backdrop, result capture, `port_battle_pad`, the stalemate cap; `port_game_rand.c` as MSL's generator for good; the session process (`--versus-online`); the per-round reset of what an earlier battle leaves (optional, item 2 of section 2's round start); the determinism self test (round 1 against round 2 from one seed, and the L hashes of a fixed AI battle against stored values) | medium |
-| OV2 NETCORE | port | ENet and Monocypher in CMake (Windows and Linux); handshake with join code; the lockstep loop in `port_loop.c` (stall, input delay, the buffer under `port_PADRead`); the hash exchange and the desync stop; the stall and disconnect timers; `--net-host`/`--net-join` test hooks on 127.0.0.1; a self test with two instances on loopback (AI vs AI and scripted pads, hashes compared) | medium-large |
+| OV2 NETCORE (built, [netcore.md](netcore.md)) | port | ENet and Monocypher in CMake (Windows and Linux); handshake with join code; the lockstep loop in `port_loop.c` (stall, input delay, the buffer under `port_PADRead`); the hash exchange and the desync stop; the stall and disconnect timers; `--net-host`/`--net-join` test hooks on 127.0.0.1; a self test with two instances on loopback (AI vs AI and scripted pads, hashes compared) | medium-large |
 | OV3 MANIFEST | port | SHA-256; the program, disc (cached), tables, mods and settings lines; the mismatch screen; Cheats forced off in the session | small-medium |
 | OV4 VSONLINE | port (ImGui) | the Versus tab's online part: host and join, the rules screen (R1-R12), blind picks with commit-reveal, between rounds (R10), draws (R4), the end screen with names (R9), rematch; UPnP (miniupnpc) | medium-large |
 | OV5 REPLAY | port | input log and seeds to a file, `--replay`, the desync report | small-medium |
