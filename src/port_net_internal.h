@@ -26,6 +26,7 @@ enum {
     NET_F_HOST_OK = 0x03,    /* clear: the host's proof */
     NET_F_REJECT = 0x04,     /* clear: why the handshake was refused */
     NET_F_SEALED = 0x10,     /* counter (8, little-endian), MAC (16), cipher text */
+    NET_F_FAST = 0x11,       /* the same, on the unreliable channel 1 with its own counter: the fast copy of the inputs */
 };
 
 /* Message types (byte 0 of a sealed frame's plain text). */
@@ -38,6 +39,7 @@ enum {
     NET_M_INPUT = 0x25,
     NET_M_HASH = 0x26,
     NET_M_BYE = 0x27,
+    NET_M_INPUTS = 0x28, /* fast: first tick (4), count (1), count pads: the sender's last inputs, again in every tick */
 };
 
 typedef struct NetRx {
@@ -90,11 +92,14 @@ typedef struct NetSession {
     int secure;
     uint8_t key_tx[NET_KEY], key_rx[NET_KEY];
     uint64_t ctr_tx, ctr_rx;
+    uint64_t ctr_fast_tx, ctr_fast_rx; /* the fast inputs' own counters (the newest taken) */
+    int fast_rx_any;
 
     /* round-trip time */
     uint32_t ping_seq;
     uint64_t next_ping_ns;
     double rtt[NET_PINGS];
+    uint64_t rtt_sent[NET_PINGS], rtt_recv[NET_PINGS]; /* when each sampled ping left and its answer came back */
     int rtt_n, rtt_at;
     int pings_answered;
     int peer_ready; /* the peer sent READY */
@@ -102,9 +107,9 @@ typedef struct NetSession {
     int delay;
 
     /* simulated latency, jitter and loss (test only) */
-    NetRx* rxq;
-    int rxq_head, rxq_count;
-    uint64_t rxq_last_release;
+    NetRx* rxq[2]; /* [0] the reliable channel, [1] the fast inputs */
+    int rxq_head[2], rxq_count[2];
+    uint64_t rxq_last_release[2];
     uint32_t sim_rng;
 
     /* lockstep */
@@ -138,6 +143,7 @@ void net_session_cancel(NetSession* s);
 void net_session_free(NetSession* s);
 void net_session_status(const NetSession* s, PortNetStatus* out);
 int net_send_msg(NetSession* s, const uint8_t* msg, size_t len);
+int net_send_fast(NetSession* s, const uint8_t* msg, size_t len); /* unreliable, channel 1 */
 void net_end(NetSession* s, PortNetEnd end, const char* text);
 void net_set_state(NetSession* s, PortNetState st);
 uint64_t net_now_ns(void);
@@ -159,11 +165,13 @@ int net_ls_ready(NetSession* s);
 void net_ls_exchange(NetSession* s, const PortNetPad* local, PortNetPad out[2]);
 void net_ls_tick_end(NetSession* s);
 void net_ls_on_msg(NetSession* s, const uint8_t* msg, size_t len);
+void net_ls_on_fast(NetSession* s, const uint8_t* msg, size_t len);
 void net_ls_note_wait(NetSession* s);
 void net_ls_on_desync_bye(NetSession* s, uint32_t tick);
 void net_ls_note_resume(NetSession* s);
 int net_ls_write_report(const NetSession* s, const char* path);
 #define NET_PAD_BYTES 12
+#define NET_FAST_INPUTS 8 /* pads in each fast INPUTS message: this tick's and the 7 before */
 void net_pad_pack(uint8_t* p, const PortNetPad* pad);
 void net_pad_unpack(PortNetPad* pad, const uint8_t* p);
 

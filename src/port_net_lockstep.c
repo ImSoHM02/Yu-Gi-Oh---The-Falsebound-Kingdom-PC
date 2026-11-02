@@ -138,6 +138,28 @@ void net_ls_exchange(NetSession* s, const PortNetPad* local, PortNetPad out[2])
         net_put32(m + 1, t);
         net_pad_pack(m + 5, local);
         net_send_msg(s, m, sizeof(m));
+        {
+            /* The fast copy: this pad and the ones before it (up to NET_FAST_INPUTS ticks), unreliable. A lost datagram on the reliable
+             * channel holds back everything after it until ENet sends it again (100 ms or more); the next tick's fast copy carries
+             * the same pads 33 ms later. */
+            uint8_t f[1 + 4 + 1 + NET_FAST_INPUTS * NET_PAD_BYTES];
+            unsigned k = 0;
+            uint32_t first = t;
+
+            while (k + 1 < NET_FAST_INPUTS && first > (uint32_t)s->delay &&
+                   s->ring_tick[s->side][(first - 1) % NET_RING] == first - 1) {
+                first--;
+                k++;
+            }
+            k++;
+            f[0] = NET_M_INPUTS;
+            net_put32(f + 1, first);
+            f[5] = (uint8_t)k;
+            for (uint32_t i = 0; i < k; i++) {
+                net_pad_pack(f + 6 + i * NET_PAD_BYTES, &s->ring[s->side][(first + i) % NET_RING]);
+            }
+            net_send_fast(s, f, 6 + (size_t)k * NET_PAD_BYTES);
+        }
         get_pad(s, 0, s->tick, &s->cur[0]);
         get_pad(s, 1, s->tick, &s->cur[1]);
         h = &s->hist[s->tick % PORT_NET_HISTORY_TICKS];
@@ -245,6 +267,51 @@ void net_ls_tick_end(NetSession* s)
     s->exchanged = 0;
 }
 
+/* The other player's pad of tick t, from either copy (the reliable INPUT or the fast INPUTS): the first one is taken, a second one
+ * must be the same. A tick already run is not looked at again. */
+static void store_remote(NetSession* s, uint32_t t, const uint8_t* packed)
+{
+    int other = 1 - s->side;
+    PortNetPad pad;
+
+    if (t < s->tick || t >= s->tick + NET_RING - 1) {
+        return;
+    }
+    net_pad_unpack(&pad, packed);
+    if (s->ring_tick[other][t % NET_RING] == t) {
+        if (memcmp(&s->ring[other][t % NET_RING], &pad, sizeof(pad)) != 0) {
+            net_end(s, PORT_NET_END_PROTOCOL, "two different inputs for one tick");
+        }
+        return;
+    }
+    s->ring[other][t % NET_RING] = pad;
+    s->ring_tick[other][t % NET_RING] = t;
+}
+
+void net_ls_on_fast(NetSession* s, const uint8_t* m, size_t len)
+{
+    uint32_t first;
+    unsigned count;
+    unsigned i;
+
+    if (!s->ls_active || len < 1 + 4 + 1) {
+        return;
+    }
+    first = net_get32(m + 1);
+    count = m[5];
+    if (len != 1 + 4 + 1 + (size_t)count * NET_PAD_BYTES || count > NET_FAST_INPUTS) {
+        net_end(s, PORT_NET_END_PROTOCOL, "a malformed INPUTS message");
+        return;
+    }
+    for (i = 0; i < count && s->ls_active; i++) {
+        uint32_t t = first + i;
+
+        if (t >= (uint32_t)s->delay) { /* the neutral ticks are nobody's input */
+            store_remote(s, t, m + 6 + i * NET_PAD_BYTES);
+        }
+    }
+}
+
 void net_ls_on_msg(NetSession* s, const uint8_t* m, size_t len)
 {
     if (!s->ls_active) {
@@ -263,8 +330,8 @@ void net_ls_on_msg(NetSession* s, const uint8_t* m, size_t len)
             net_end(s, PORT_NET_END_PROTOCOL, "an INPUT message for an unexpected tick");
             return;
         }
-        net_pad_unpack(&s->ring[other][t % NET_RING], m + 5);
-        s->ring_tick[other][t % NET_RING] = t;
+        (void)other;
+        store_remote(s, t, m + 5);
         s->remote_next++;
         return;
     }

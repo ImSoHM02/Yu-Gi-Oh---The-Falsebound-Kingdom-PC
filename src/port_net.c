@@ -38,9 +38,9 @@ static const char k_alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; /* 32 lette
 #define ARGON_PASSES 3
 #define HANDSHAKE_LIMIT_NS (20ull * 1000000000ull) /* from the UDP connection to READY */
 #define MEASURE_PING_NS (40ull * 1000000ull)
-#define MEASURE_SKIP_NS (400ull * 1000000ull) /* pings of the first 400 ms of the measurement do not count (see NET_M_PONG) */
-#define MEASURE_PONGS 16                     /* counted answers before the delay is chosen */
+#define MEASURE_PONGS 16                      /* answers outside a burst (clean_samples) before the delay is chosen */
 #define MEASURE_MIN_NS (1200ull * 1000000ull) /* ... and at least this long */
+#define MEASURE_MAX_NS (5000ull * 1000000ull) /* ... or this long, whatever the samples */
 #define IDLE_PING_NS (1000ull * 1000000ull)
 
 /* ---- small helpers -------------------------------------------------------------------------------------------------------- */
@@ -240,10 +240,12 @@ void net_set_state(NetSession* s, PortNetState st)
 
 void net_session_init(NetSession* s)
 {
-    NetRx* q = s->rxq;
+    NetRx* q0 = s->rxq[0];
+    NetRx* q1 = s->rxq[1];
 
     memset(s, 0, sizeof(*s));
-    s->rxq = q;
+    s->rxq[0] = q0;
+    s->rxq[1] = q1;
     port_net_config_defaults(&s->cfg);
 }
 
@@ -311,10 +313,12 @@ static int send_frame(NetSession* s, const uint8_t* frame, size_t len)
     return 0;
 }
 
-static void make_nonce(uint8_t nonce[24], uint64_t ctr)
+/* The nonce: the counter, then the stream (0 the reliable channel, 1 the fast inputs: each has its own counter under the same key). */
+static void make_nonce(uint8_t nonce[24], uint64_t ctr, int stream)
 {
     memset(nonce, 0, 24);
     net_put64(nonce, ctr);
+    nonce[8] = (uint8_t)stream;
 }
 
 size_t net_seal(NetSession* s, const uint8_t* msg, size_t len, uint8_t* frame)
@@ -326,7 +330,7 @@ size_t net_seal(NetSession* s, const uint8_t* msg, size_t len, uint8_t* frame)
     }
     frame[0] = NET_F_SEALED;
     net_put64(frame + 1, s->ctr_tx);
-    make_nonce(nonce, s->ctr_tx);
+    make_nonce(nonce, s->ctr_tx, 0);
     crypto_aead_lock(frame + 1 + 8 + NET_MAC, frame + 1 + 8, s->key_tx, nonce, frame, 1 + 8, msg, len);
     s->ctr_tx++;
     return 1 + 8 + NET_MAC + len;
@@ -338,6 +342,31 @@ int net_send_msg(NetSession* s, const uint8_t* msg, size_t len)
     size_t n = net_seal(s, msg, len, frame);
 
     return n != 0 ? send_frame(s, frame, n) : -1;
+}
+
+int net_send_fast(NetSession* s, const uint8_t* msg, size_t len)
+{
+    uint8_t frame[NET_FRAME_MAX];
+    uint8_t nonce[24];
+    ENetPacket* p;
+
+    if (!s->secure || s->peer == NULL || len == 0 || len > NET_MSG_MAX) {
+        return -1;
+    }
+    frame[0] = NET_F_FAST;
+    net_put64(frame + 1, s->ctr_fast_tx);
+    make_nonce(nonce, s->ctr_fast_tx, 1);
+    crypto_aead_lock(frame + 1 + 8 + NET_MAC, frame + 1 + 8, s->key_tx, nonce, frame, 1 + 8, msg, len);
+    s->ctr_fast_tx++;
+    p = enet_packet_create(frame, 1 + 8 + NET_MAC + len, ENET_PACKET_FLAG_UNSEQUENCED);
+    if (p == NULL || enet_peer_send(s->peer, 1, p) != 0) {
+        if (p != NULL) {
+            enet_packet_destroy(p);
+        }
+        return -1;
+    }
+    enet_host_flush(s->host);
+    return 0;
 }
 
 static void send_reject(NetSession* s, const char* why)
@@ -601,25 +630,74 @@ static void guest_on_host_ok(NetSession* s, const uint8_t* f, size_t len)
 
 /* ---- receiving -------------------------------------------------------------------------------------------------------------- */
 
-static void note_rtt(NetSession* s, double ms)
+static void note_rtt(NetSession* s, uint64_t sent, uint64_t recv)
 {
-    s->rtt[s->rtt_at] = ms;
+    s->rtt[s->rtt_at] = (double)(recv - sent) * 1e-6;
+    s->rtt_sent[s->rtt_at] = sent;
+    s->rtt_recv[s->rtt_at] = recv;
     s->rtt_at = (s->rtt_at + 1) % NET_PINGS;
     if (s->rtt_n < NET_PINGS) {
         s->rtt_n++;
     }
 }
 
-/* The round-trip time is the median of the samples (the last NET_PINGS) and the jitter the 90th percentile minus the median: the tail
- * is what makes an input late, a mean deviation hides it. */
+/*
+ * The samples that are not part of a burst, oldest first; returns how many. A burst: answers that came back within 5 ms of each other
+ * for pings sent 30 ms or more apart. Right after the connection one of the programs stalls for a few hundred milliseconds (probably
+ * its window coming up; not pinned down; seen 0.3 to 1.5 s after the connection) and a lost datagram holds every later message on
+ * the reliable channel: the answers held back then arrive together, and their samples fall by the ping interval one after another
+ * (583 543 503 ... 222 on a 230 ms line). They measure the stall, not the line.
+ */
+static int clean_samples(const NetSession* s, double* out)
+{
+    int start = s->rtt_n < NET_PINGS ? 0 : s->rtt_at;
+    int n = 0, i;
+
+    for (i = 0; i < s->rtt_n; i++) {
+        int c = (start + i) % NET_PINGS;
+        int burst = 0;
+
+        if (i > 0) {
+            int p = (start + i - 1) % NET_PINGS;
+
+            burst |= s->rtt_recv[c] - s->rtt_recv[p] < 5000000ull && s->rtt_sent[c] - s->rtt_sent[p] >= 30000000ull;
+        }
+        if (i + 1 < s->rtt_n) {
+            int q = (start + i + 1) % NET_PINGS;
+
+            burst |= s->rtt_recv[q] - s->rtt_recv[c] < 5000000ull && s->rtt_sent[q] - s->rtt_sent[c] >= 30000000ull;
+        }
+        if (!burst) {
+            out[n++] = s->rtt[c];
+        }
+    }
+    return n;
+}
+
+static int clean_count(const NetSession* s)
+{
+    double v[NET_PINGS];
+
+    return clean_samples(s, v);
+}
+
+/* The round-trip time is the median of the clean samples (all of them when fewer than 8 are clean) and the jitter their 90th
+ * percentile minus the median: the tail is what makes an input late, a mean deviation hides it. */
 static void rtt_stats(const NetSession* s, double* median, double* jitter)
 {
     double v[NET_PINGS];
     double m = 0.0, j = 0.0;
-    int i, k, n = s->rtt_n;
+    int i, k, n = clean_samples(s, v);
 
-    for (i = 0; i < n; i++) {
-        double x = s->rtt[i];
+    if (n < 8) {
+        int start = s->rtt_n < NET_PINGS ? 0 : s->rtt_at;
+
+        for (n = 0; n < s->rtt_n; n++) {
+            v[n] = s->rtt[(start + n) % NET_PINGS];
+        }
+    }
+    for (i = 1; i < n; i++) {
+        double x = v[i];
 
         for (k = i; k > 0 && v[k - 1] > x; k--) {
             v[k] = v[k - 1];
@@ -661,15 +739,8 @@ static void on_message(NetSession* s, const uint8_t* m, size_t len)
         break;
     case NET_M_PONG:
         if (len == 13) {
-            uint64_t sent = net_get64(m + 5);
-
-            /* while measuring, pings of the first MEASURE_SKIP_NS are left out: right after the connection one of the programs stalls
-             * for a few hundred ms (probably its window coming up; not pinned down) and a lost datagram holds back every later message
-             * on the reliable channel, so those answers come back in a burst (samples falling by 40 ms each) */
-            if (s->state != PORT_NET_MEASURING || sent >= s->state_since_ns + MEASURE_SKIP_NS) {
-                note_rtt(s, (double)(net_now_ns() - sent) * 1e-6);
-                s->pings_answered++;
-            }
+            note_rtt(s, net_get64(m + 5), net_now_ns());
+            s->pings_answered++;
         }
         break;
     case NET_M_READY:
@@ -748,13 +819,41 @@ void net_on_frame(NetSession* s, const uint8_t* f, size_t len)
             return;
         }
         n = len - (1 + 8 + NET_MAC);
-        make_nonce(nonce, s->ctr_rx);
+        make_nonce(nonce, s->ctr_rx, 0);
         if (crypto_aead_unlock(plain, f + 1 + 8, s->key_rx, nonce, f, 1 + 8, f + 1 + 8 + NET_MAC, n) != 0) {
             net_end(s, PORT_NET_END_PROTOCOL, "a message failed its authentication (changed on the way)");
             return;
         }
         s->ctr_rx++;
         on_message(s, plain, n);
+        return;
+    }
+    if (f[0] == NET_F_FAST) {
+        /* the fast inputs: unreliable, so frames may be lost or come out of order; one older than the newest taken is dropped (no
+         * replays), a changed one ends the session like any other */
+        uint8_t plain[NET_MSG_MAX];
+        uint8_t nonce[24];
+        uint64_t ctr;
+        size_t n;
+
+        if (!s->secure || len < 1 + 8 + NET_MAC + 1 || len > 1 + 8 + NET_MAC + NET_MSG_MAX) {
+            return; /* (one before this side finished the handshake: harmless, the reliable copy follows) */
+        }
+        ctr = net_get64(f + 1);
+        if (s->fast_rx_any && ctr <= s->ctr_fast_rx) {
+            return;
+        }
+        n = len - (1 + 8 + NET_MAC);
+        make_nonce(nonce, ctr, 1);
+        if (crypto_aead_unlock(plain, f + 1 + 8, s->key_rx, nonce, f, 1 + 8, f + 1 + 8 + NET_MAC, n) != 0) {
+            net_end(s, PORT_NET_END_PROTOCOL, "a message failed its authentication (changed on the way)");
+            return;
+        }
+        s->ctr_fast_rx = ctr;
+        s->fast_rx_any = 1;
+        if (plain[0] == NET_M_INPUTS) {
+            net_ls_on_fast(s, plain, n);
+        }
         return;
     }
     if (s->secure) {
@@ -809,29 +908,31 @@ static uint32_t sim_rand(NetSession* s)
 static void receive_frame(NetSession* s, const uint8_t* f, size_t len)
 {
     if (s->cfg.sim_latency_ms > 0 || s->cfg.sim_jitter_ms > 0) {
+        /* one queue per stream: the order is kept on the reliable channel (as ENet keeps it), the fast inputs do not wait behind it */
+        int q = len > 0 && f[0] == NET_F_FAST ? 1 : 0;
         uint64_t now = net_now_ns();
         uint64_t rel = now + (uint64_t)s->cfg.sim_latency_ms * 1000000ull;
         NetRx* e;
 
-        if (s->rxq == NULL) {
-            s->rxq = (NetRx*)calloc(NET_RX_QUEUE, sizeof(NetRx));
+        if (s->rxq[q] == NULL) {
+            s->rxq[q] = (NetRx*)calloc(NET_RX_QUEUE, sizeof(NetRx));
         }
-        if (s->rxq == NULL || s->rxq_count == NET_RX_QUEUE || len > NET_MSG_MAX) {
+        if (s->rxq[q] == NULL || s->rxq_count[q] == NET_RX_QUEUE || len > NET_FRAME_MAX) {
             net_end(s, PORT_NET_END_ERROR, "the simulated-latency queue overflowed");
             return;
         }
         if (s->cfg.sim_jitter_ms > 0) {
             rel += (uint64_t)(sim_rand(s) % (uint32_t)(s->cfg.sim_jitter_ms * 1000 + 1)) * 1000ull;
         }
-        if (rel < s->rxq_last_release) {
-            rel = s->rxq_last_release;
+        if (rel < s->rxq_last_release[q]) {
+            rel = s->rxq_last_release[q];
         }
-        s->rxq_last_release = rel;
-        e = &s->rxq[(s->rxq_head + s->rxq_count) % NET_RX_QUEUE];
+        s->rxq_last_release[q] = rel;
+        e = &s->rxq[q][(s->rxq_head[q] + s->rxq_count[q]) % NET_RX_QUEUE];
         e->release_ns = rel;
         e->len = (uint16_t)len;
         memcpy(e->data, f, len);
-        s->rxq_count++;
+        s->rxq_count[q]++;
         return;
     }
     net_on_frame(s, f, len);
@@ -841,13 +942,16 @@ static void receive_frame(NetSession* s, const uint8_t* f, size_t len)
 static void drain_rx_queue(NetSession* s, int all)
 {
     uint64_t now = all ? UINT64_MAX : net_now_ns();
+    int q;
 
-    while (s->rxq_count > 0 && s->rxq[s->rxq_head].release_ns <= now && s->state != PORT_NET_ENDED) {
-        NetRx* e = &s->rxq[s->rxq_head];
+    for (q = 0; q < 2; q++) {
+        while (s->rxq_count[q] > 0 && s->rxq[q][s->rxq_head[q]].release_ns <= now && s->state != PORT_NET_ENDED) {
+            NetRx* e = &s->rxq[q][s->rxq_head[q]];
 
-        s->rxq_head = (s->rxq_head + 1) % NET_RX_QUEUE;
-        s->rxq_count--;
-        net_on_frame(s, e->data, e->len);
+            s->rxq_head[q] = (s->rxq_head[q] + 1) % NET_RX_QUEUE;
+            s->rxq_count[q]--;
+            net_on_frame(s, e->data, e->len);
+        }
     }
 }
 
@@ -956,7 +1060,7 @@ int net_session_host(NetSession* s, unsigned short port, const PortNetConfig* cf
         enet_down();
         return -1;
     }
-    s->host = enet_host_create(&a, 2, 1, 0, 0); /* two peer slots: the second one is there to say "busy" */
+    s->host = enet_host_create(&a, 2, 2, 0, 0); /* two peer slots: the second one is there to say "busy" */
     if (s->host == NULL) {
         snprintf(err, (size_t)errlen, "port %u could not be opened (in use?)", (unsigned)port);
         enet_down();
@@ -1017,14 +1121,14 @@ int net_session_join(NetSession* s, const char* address_port, const PortNetConfi
         return -1;
     }
     a.port = (enet_uint16)port;
-    s->host = enet_host_create(NULL, 1, 1, 0, 0);
+    s->host = enet_host_create(NULL, 1, 2, 0, 0);
     if (s->host == NULL) {
         snprintf(err, (size_t)errlen, "no network socket could be opened");
         enet_down();
         return -1;
     }
     install_intercept(s);
-    s->peer = enet_host_connect(s->host, &a, 1, 0);
+    s->peer = enet_host_connect(s->host, &a, 2, 0); /* channel 0 reliable and ordered, channel 1 the fast inputs */
     if (s->peer == NULL) {
         close_host(s);
         snprintf(err, (size_t)errlen, "the connection could not be started");
@@ -1105,8 +1209,8 @@ static void run_timers(NetSession* s)
         send_ping(s, NET_M_PING, ++s->ping_seq, now);
         s->next_ping_ns = now + (s->state == PORT_NET_MEASURING ? MEASURE_PING_NS : IDLE_PING_NS);
     }
-    if (s->is_host && s->state == PORT_NET_MEASURING && !s->sent_ready && s->pings_answered >= MEASURE_PONGS &&
-        now - s->state_since_ns >= MEASURE_MIN_NS) {
+    if (s->is_host && s->state == PORT_NET_MEASURING && !s->sent_ready && now - s->state_since_ns >= MEASURE_MIN_NS &&
+        (clean_count(s) >= MEASURE_PONGS || now - s->state_since_ns >= MEASURE_MAX_NS)) {
         double rtt, jit;
         uint8_t r[2];
         int i;
@@ -1199,9 +1303,10 @@ void net_session_free(NetSession* s)
     remove_intercept(s);
     close_host(s);
     wipe_secrets(s);
-    free(s->rxq);
-    s->rxq = NULL;
-    s->rxq_count = 0;
+    free(s->rxq[0]);
+    free(s->rxq[1]);
+    s->rxq[0] = s->rxq[1] = NULL;
+    s->rxq_count[0] = s->rxq_count[1] = 0;
 }
 
 void net_session_status(const NetSession* s, PortNetStatus* out)

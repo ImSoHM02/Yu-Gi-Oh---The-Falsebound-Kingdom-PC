@@ -31,6 +31,7 @@
 #include "port_loop.h"
 #include "port_net.h"
 #include "port_time.h"
+#include "port_vi.h"
 
 extern u32* HSD_RandSeedPtr;   /* sysdolphin/baselib/random.c */
 extern BattleState g_battle;   /* battle.c */
@@ -399,6 +400,11 @@ int port_net_game_stall(void)
             g_ng.was_waiting = 0;
             port_net_lockstep_note_resume();
             set_title(NULL);
+            /* The pace restarts from here. Without this the virtual retrace clock would catch up on the time lost (it delivers missed
+             * retraces back to back for up to 4 periods), so the PC that is ahead stays ahead and waits again on every tick (measured
+             * on a 230 ms line: the host waited 105 times, 3.4 s in 40 s). With it the leading PC falls back to the other's pace once.
+             * Host time only: the game still sees two retraces per tick. */
+            port_vi_resync();
         }
         return 0;
     }
