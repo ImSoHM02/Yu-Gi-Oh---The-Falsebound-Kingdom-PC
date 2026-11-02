@@ -65,6 +65,8 @@ int port_menu_text_input_wanted(void);
 /* The menu bar is up. While it is, and menu.block_input is on, the game does not see the pad (PADBlockInput). */
 int port_menu_is_open(void);
 void port_menu_set_open(int open);
+/* Opens the menu on the tab with this --menu-script name ("versus"); before the menu is ready, at its first frame. */
+void port_menu_open_tab(const char* id);
 
 /* At exit. */
 void port_menu_shutdown(void);

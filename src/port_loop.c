@@ -69,6 +69,7 @@
 #include "port_mission_select.h"
 #include "port_net.h"
 #include "port_net_game.h"
+#include "port_vs_online.h"
 #include "port_screenshot.h"
 #include "port_time.h"
 #include "port_vi.h"
@@ -482,6 +483,33 @@ int port_loop_suspended(void)
     return g_suspended;
 }
 
+/* Online versus (lane OV4): while the lockstep waits for the other player past the notice time, the picture of the last tick is shown
+ * again with the menu's overlay ("Waiting for <name>...") over it. Only Aurora and the menu run here: no game code, so nothing of the
+ * game's state changes on this PC alone. Aurora presents what its frame buffer holds: the last tick's picture (no game draw in between). */
+static uint64_t g_stall_present_ns;
+
+static void stall_present(int game_frame)
+{
+    uint64_t now = port_clock_ns();
+    PortNetStatus st;
+
+    if (!port_vso_active()) {
+        return;
+    }
+    port_net_get_status(&st);
+    if (st.waiting[0] == '\0' || now - g_stall_present_ns < 33000000ull) {
+        return;
+    }
+    g_stall_present_ns = now;
+    if (!aurora_begin_frame()) {
+        return;
+    }
+    port_menu_frame_begin(game_frame);
+    port_menu_frame_draw(game_frame);
+    aurora_end_frame();
+    port_menu_frame_end();
+}
+
 int g_port_game_frame; /* the game frame being run (port_loop.h), for trace lines */
 
 int port_run_game(const PortRunOptions* opt)
@@ -548,6 +576,11 @@ int port_run_game(const PortRunOptions* opt)
             break;
         }
         port_net_poll(); /* online versus: the connection is serviced on every pass, also while minimised (no-op without a session) */
+        port_vso_frame(); /* online versus' lobby: the session messages, the picks, the round starts (port_vs_online.c) */
+        if (port_vso_quit_requested()) {
+            printf("[port] the online versus session ended the run after %d frames\n", game_frame);
+            break;
+        }
         if (port_autoplay_quit_requested()) {
             printf("[port] the autoplay controller ended the run after %d frames\n", game_frame);
             break;
@@ -574,7 +607,9 @@ int port_run_game(const PortRunOptions* opt)
             port_vi_resync();
             continue;
         }
+        port_vso_test_stall(); /* the online test hooks' stall (stall_tick, stall_ms): the other side waits */
         if (port_net_game_stall()) {
+            stall_present(game_frame); /* the waiting notice over the last picture (online versus) */
             /* Online versus: the other player's input for this tick is not here yet. The game does not advance (as above, the picture
              * stays); the wait is timed and reported by the network layer (docs/netcore.md). */
             continue;
@@ -584,7 +619,7 @@ int port_run_game(const PortRunOptions* opt)
          * a movie plays (its sound and picture are timed by the host) or on the pause and disc error screens, nor in online versus
          * (the other PC sets the pace). */
         ff_mode = port_ff_tick_begin((movie_active[0] != 0 && movie_get_cur_frame() >= 0) || disc_error || sys_paused_get() != 0 ||
-                                     port_net_lockstep_active());
+                                     port_net_lockstep_active() || port_vso_locks_pacing());
         port_framegen_set_ff((int)ff_mode);
         /* A frame rate above 30: the tick's commands are held back and presented later, in more than one frame; Aurora's frame
          * is started by the presents (port_framegen.c). At 30 Hz the tick draws live exactly as it always did. */
@@ -617,6 +652,7 @@ int port_run_game(const PortRunOptions* opt)
         port_debug_seed(game_frame);
         port_fx_gallery_frame(game_frame, g_sys.cur_scene); /* PORT_FX_GALLERY: runs the effect modules one by one in a battle */
         port_ms_frame(game_frame); /* mission select and the hero select's unlock (port_mission_select.c) */
+        port_vso_tick(); /* online versus: the round starts on the tick both PCs agreed on, before the round loop looks at it */
         if (port_vs_frame(game_frame)) { /* versus: the round loop at the debug-menu root (port_versus.c); 1 = the session ends the run */
             printf("[port] the versus session ended the run after %d frames\n", game_frame);
             break;
@@ -975,5 +1011,8 @@ int port_run_game(const PortRunOptions* opt)
         port_audio_shutdown(); /* closes the WAV dump with its final header */
     }
     port_net_game_shutdown(); /* online versus: the goodbye to the other player and the traffic */
+    if (port_vso_exit_code() != 0) {
+        return port_vso_exit_code(); /* the online test hooks: the end was not the expected one */
+    }
     return port_net_game_exit_code();
 }

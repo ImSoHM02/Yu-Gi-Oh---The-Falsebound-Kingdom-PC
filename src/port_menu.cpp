@@ -56,8 +56,8 @@ extern "C" void AuroraGetRenderSize(uint32_t* width, uint32_t* height); /* dolph
 
 namespace menu {
 
-const char* const kTabNames[TAB_COUNT] = { "Graphics", "Audio", "Controls", "Enhancements", "Cheats", "Mods", "Developer", "Help" };
-const char* const kTabIds[TAB_COUNT] = { "graphics", "audio", "controls", "enhancements", "cheats", "mods", "developer", "help" };
+const char* const kTabNames[TAB_COUNT] = { "Graphics", "Audio", "Controls", "Enhancements", "Cheats", "Mods", "Versus", "Developer", "Help" };
+const char* const kTabIds[TAB_COUNT] = { "graphics", "audio", "controls", "enhancements", "cheats", "mods", "versus", "developer", "help" };
 
 namespace {
 
@@ -919,6 +919,10 @@ void draw_bar()
         if (ImGui::MenuItem("Open page")) open_tab(TAB_MODS);
         ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu("Versus")) { /* online versus (port_menu_versus.cpp) */
+        if (ImGui::MenuItem("Open page")) open_tab(TAB_VERSUS);
+        ImGui::EndMenu();
+    }
     if (port_developer_mode() && ImGui::BeginMenu("Developer")) { /* only with --developer (release blocker R13) */
         bool overlay = port_settings_get_int("dev.overlay") != 0;
 
@@ -986,6 +990,7 @@ void draw_panel()
                     case TAB_ENHANCEMENTS: draw_enhancements_tab(); break;
                     case TAB_CHEATS: draw_cheats_tab(); break;
                     case TAB_MODS: draw_mods_tab(); break;
+                    case TAB_VERSUS: draw_versus_tab(); break;
                     case TAB_DEVELOPER: draw_developer_tab(); break;
                     default: draw_help_tab(); break;
                     }
@@ -1668,6 +1673,24 @@ extern "C" int port_menu_text_input_wanted(void)
     return g_ready && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput ? 1 : 0;
 }
 
+static int g_open_tab_pending = -1;
+
+extern "C" void port_menu_open_tab(const char* id)
+{
+    for (int i = 0; i < TAB_COUNT; i++) {
+        if (strcmp(id, kTabIds[i]) == 0) {
+            if (!g_ready) {
+                g_open_tab_pending = i;
+                return;
+            }
+            g_shared.request_tab = i;
+            g_shared.panel = true;
+            port_menu_set_open(1);
+            return;
+        }
+    }
+}
+
 extern "C" void port_menu_set_open(int open)
 {
     bool want = open != 0;
@@ -1752,12 +1775,19 @@ extern "C" void port_menu_frame_draw(int game_frame)
     controls_frame();
     dev_frame_hook(game_frame);
     port_vs_draw_backdrop(); /* versus: covers the debug-menu root the rounds start from (port_versus_ui.cpp) */
+    if (g_open_tab_pending >= 0) {
+        g_shared.request_tab = g_open_tab_pending; /* port_menu_open_tab before the menu was ready */
+        g_shared.panel = true;
+        g_open_tab_pending = -1;
+        port_menu_set_open(1);
+    }
     if (g_shared.open && !dev_hide_menu_for_shot()) {
         draw_bar();
         draw_panel();
     }
     dev_draw_route_view();
     dev_draw_overlay();
+    draw_versus_overlays(); /* online versus: the waiting notice, the hidden menu's note, the guest's banner */
     draw_ff_indicator();
     draw_shader_message();
     draw_cardjump();

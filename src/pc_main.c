@@ -70,6 +70,9 @@
  *   --versus <file>      a local versus series from a session file (docs/versus-core.md): human or computer per side, the rounds
  *                        run from the debug-menu root behind the versus backdrop, no title, no save loaded.
  *   --versus-online <f>  the same boot for online versus' session process: each round waits for port_vs_request_round (the lobby).
+ *   --versus-lobby       the online versus session process (docs/versus-online.md): the boot of --versus-online, the Versus tab's
+ *                        Host / Join panel first; the Versus tab's Start online versus restarts the program with it.
+ *   --vs-auto <file>     test hook: a scripted online versus player (role, rules, team, ...; tools/vs_online_test.py).
  *   --selftest-versus    the versus determinism soak (port_selftest_versus.c): an AI-against-AI best of 3, unpaced and muted;
  *                        the exit status says whether it passed.
  *   --help, --version    print the options (or the version) and exit before anything else: no settings, no disc, no dialog, no window.
@@ -115,6 +118,8 @@
 #include "port_net_game.h"
 #include "port_settings.h"
 #include "port_versus.h"
+#include "port_vs_online.h"
+#include "port_relaunch.h"
 #include "win_console.h"
 
 #if __has_include("port_version.h")
@@ -211,6 +216,7 @@ static const char k_usage[] =
     "  --start-battle <a>     start a battle on arena <a> from the title (checked once the disc and the mods are read)\n"
     "  --selftest             run the self test and exit\n"
     "  --versus <file>        a local versus series from a session file;  --versus-online <file>  the online session process\n"
+    "  --versus-lobby         the online versus session process (Host / Join);  --vs-auto <file>  its test hooks\n"
     "  --selftest-versus      the versus determinism soak (an AI best of 3, unpaced) and exit\n"
     "  --frames <n>, --seconds <s>, --log-every <n>, --autoplay, --input-script <s>, --scripted-clamp sdk|aurora,\n"
     "  --settings-script <s>, --menu-script <s>, --shot-dir <dir>, --shot <f,...>, --audio-wav <path>, --effects c|stub, --movie-file <path>,\n"
@@ -342,6 +348,7 @@ int main(int argc, char* argv[])
     const char* start_battle_env = NULL;
     const char* start_battle_cli = NULL;
     const char* versus_file = NULL; /* --versus / --versus-online */
+    int relaunch_status;
     int versus_online = 0;
     int versus_soak = 0;            /* --selftest-versus */
     const char* window_pos = getenv("PORT_WINDOW_POS");
@@ -384,6 +391,8 @@ int main(int argc, char* argv[])
     port_effects_define_settings();
     port_debug_menu_define_settings();
     port_disc_define_settings();
+    port_vso_define_settings(); /* online versus: the name, the port, the input delay */
+    port_relaunch_init(argc, argv);
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {
             port_settings_set_path(argv[i + 1]);
@@ -584,6 +593,10 @@ int main(int argc, char* argv[])
             if (port_net_game_parse_arg(argc, argv, &i) < 0) { /* online versus test hooks (port_net_game.c) */
                 return 2;
             }
+        } else if (strcmp(argv[i], "--versus-lobby") == 0 || strcmp(argv[i], "--vs-auto") == 0) {
+            if (port_vso_parse_arg(argc, argv, &i) < 0) { /* the online versus session process (port_vs_online.c) */
+                return 2;
+            }
         }
     }
     port_net_game_set_build(PORT_VERSION_STRING); /* the handshake compares it */
@@ -726,6 +739,32 @@ int main(int argc, char* argv[])
             return 2;
         }
     }
+    /* --versus-lobby: the online versus session process boots the same way, with the lobby's placeholder session */
+    if (port_vso_cli_active()) {
+        char err[300];
+
+        if (versus_file != NULL || versus_soak || port_net_game_cli_active()) {
+            fprintf(stderr, "--versus-lobby cannot be combined with --versus, --versus-online, --selftest-versus or --net-*\n");
+            port_mods_shutdown();
+            aurora_dvd_close();
+            port_flight_shutdown();
+            port_mouse_shutdown();
+            port_menu_shutdown();
+            aurora_shutdown();
+            return 2;
+        }
+        if (!port_vso_begin_process(err, (int)sizeof(err))) {
+            fprintf(stderr, "--versus-lobby: %s\n", err);
+            port_crash_set_phase("shutting down after an online versus session that cannot be started");
+            port_mods_shutdown();
+            aurora_dvd_close();
+            port_flight_shutdown();
+            port_mouse_shutdown();
+            port_menu_shutdown();
+            aurora_shutdown();
+            return 2;
+        }
+    }
     /* On the console the boot ROM has set up the arena before main(); Aurora does it in OSInit. */
     OSInit();
 
@@ -736,6 +775,7 @@ int main(int argc, char* argv[])
     port_crash_set_phase("shutting down after the game ended");
     port_flight_shutdown(); /* before the menu and Aurora: waits for the render thread */
     port_disc_shutdown();   /* a "Verify disc" still running */
+    port_vso_shutdown();      /* online versus: the goodbye, the cheat lock */
     port_manifest_shutdown(); /* a versus game check still hashing */
     port_mouse_shutdown();
     port_menu_shutdown();
@@ -744,5 +784,10 @@ int main(int argc, char* argv[])
         port_display_shutdown(); /* writes the settings file; the self test registers settings of its own and must not leave them in the player's file */
     }
     aurora_shutdown();
+    /* online versus: the session process starts from here (the Versus tab's Start online versus), or the normal game again */
+    relaunch_status = port_relaunch_run();
+    if (code == 0 && relaunch_status != 0) {
+        code = 1;
+    }
     return code;
 }
