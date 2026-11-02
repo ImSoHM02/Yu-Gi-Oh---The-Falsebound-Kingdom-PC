@@ -247,22 +247,28 @@ comes from its team: levels, cards, or a random or fixed opponent team. Challeng
 
 The parked plan's order still holds; its step 2 ("local versus") is this document.
 
-## 9. Rules for the owner to decide
+## 9. Rules (owner rulings, 2026-11-02)
 
-| # | Question | Suggestion |
+| # | Question | Ruling |
 |---|---|---|
-| R1 | Roster: all monsters, the saves' own, or both as options | all monsters by default; saves later (lane L5) |
-| R2 | Gods and combination results allowed | off by default, an option |
-| R3 | Levels: fixed for all, a cap, or per player (handicap) | fixed, 30 by default |
-| R4 | Draws in a series: replay or count for nobody | replay, at most once, then nobody |
-| R5 | Cards: none, up to 3 per monster from the whole table, or limited | up to 3, any card |
-| R6 | Marshal: chosen or fixed | chosen; its ability and affinities are part of the game |
-| R7 | Flee: allowed (= concede the round) or refused in versus | allowed, as a concession |
-| R8 | Stalemate cap (D3): after how many turns, and decided how (score, as the game does) | 10 queue rounds, decided by score |
-| R9 | Player 1's exp windows and jingle after each round: keep (v1) or hide (D4) | keep in v1 |
-| R10 | Who may change monsters between rounds | both by default; loser-only as an option |
-| R11 | Which input belongs to player 2 by default | the second controller; the keyboard as an option |
-| R12 | Where the mode starts | settings menu "Versus" tab (works on the title, as Mission select); the title's own menu cannot get a row without a decomp change |
+| R1 | Roster | all monsters |
+| R2 | Gods and combination results | Gods off, as an option; fusion monsters (combination results) get their own toggle |
+| R3 | Levels | the host selects the levels |
+| R4 | Draws in a series | replay once, then the round counts for nobody |
+| R5 | Cards | up to 3 per monster, any card |
+| R6 | Marshal | chosen by the player |
+| R7 | Flee | allowed; it concedes the round |
+| R8 | Stalemate (two players who only wait never end a battle) | a cap, configurable (D3) |
+| R9 | Player 1's exp windows and jingle after each round | to be removed later (D4) and replaced by a Player 1 / Player 2 win screen; players may also set custom names shown in place of the marshal names |
+| R10 | Who may change monsters between rounds | both players; loser-only as an option |
+| R11 | Player 2's input (local play) | the second controller |
+| R12 | Where the mode starts | a Versus tab in the settings menu |
+
+**Order (owner, 2026-11-02): online versus comes first, not local.** One player hosts; both games check that the game build, the
+disc and the mods are the same (hashes) before a match; anti-cheat is to be looked into. The online design is in
+[multiplayer-plan.md](multiplayer-plan.md); the session, team-build, round and result layers below are shared by both, and D1 (the
+second pad) matters only for local play: online, each player commands their own side with their own pad 0 and the other side's
+decisions arrive through D5.
 
 ## 10. Lanes (local first)
 
@@ -297,7 +303,7 @@ fallback and switch to D1 when the pin moves.
   tested on the battle's set-up path as read; story battles use 0xC. (A correction to the parked plan: kind 0x11 is the
   debug menu's PREVIEW, scene 0, not challenge mode. Challenge battles are pushed from scene 2 and enter with 0xC.)
 
-## Probe (branch only, commits e2fa847 and 9524c3e, marked "probe")
+## Probe (not merged: kept on the local branch `parked/versus-probe`, commits e2fa847 and 9524c3e, marked "probe")
 
 `src/port_versus_probe.c` and `src/port_versus_probe_teams.c`, with hooks in `port_mission_select.c` (`run_battle`, the
 battle-over branch, `port_ms_frame`). It is active only with these environment variables on a `--start-battle` run (or with
