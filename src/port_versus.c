@@ -37,6 +37,8 @@
 #include "port_menu.h"
 #include "port_net.h"
 #include "port_state_hash.h"
+#include "port_vs_online.h"
+#include "port_vs_view.h"
 
 extern BattleState g_battle;
 extern u32* HSD_RandSeedPtr;
@@ -118,7 +120,12 @@ int port_vs_battle_force_end(void)
     /* order_head counts the queue rounds started (battle_queue_next increments it each time the queue is rebuilt; 0 at battle_enter).
      * With the cap at N the battle ends, by score through its own result path, when round N + 1 would start. */
     if (in_battle_session() && g.forfeit_pending != 0) {
-        return 1; /* a player left: the battle ends by score before the next turn (battle_queue_next asks battle_can_continue) */
+        /* a player left: the battle ends by score before the next turn (battle_queue_next asks battle_can_continue). Not while a
+         * computer side decides (0x10-0x12): battle_update takes `acting` from battle_queue_next every tick, and phase 0x12 waits
+         * for the command banner, which fades in only while `acting` is set, so a 0 there held the battle in 0x12 for ever (OV6's
+         * disconnect run: both sides computers, the guest killed in its 0x12). The decision ends in a few ticks and the force-end
+         * then takes effect as during any action. */
+        return !(g_battle.phase >= 0x10 && g_battle.phase <= 0x12);
     }
     if (!in_battle_session() || g.s.rules.stalemate_cap == 0 || g_battle.order_head <= g.s.rules.stalemate_cap) {
         return 0;
@@ -148,9 +155,34 @@ int port_vs_battle_turn_timeout(int side)
     return 1;
 }
 
+/* The phases in which a side is choosing (its rows, target markers or formation window draw): the command menu 5 and its steps 6-7,
+ * the card list 8, the information window 9 / 0x7D / 0x7E, an item card's target 0xD, the target choice 0x13-0x16. */
+static int choosing_phase(int phase)
+{
+    return (phase >= 5 && phase <= 9) || phase == 0xD || (phase >= 0x13 && phase <= 0x16) || phase == 0x7D || phase == 0x7E;
+}
+
 int port_vs_battle_hide_menu(int side)
 {
-    return in_battle_session() && side >= 0 && side <= 1 && g.s.player[side].hide_menu != 0;
+    if (!in_battle_session() || side < 0 || side > 1 || g.s.player[side].hide_menu == 0) {
+        return 0;
+    }
+    /* DVSVIEW also hides the pointing hand (model slot 0x27, asked every tick) with this answer: only while that side is choosing, or
+     * while its command block still fades out (hud_40E / hud_40F), so during its action the hand shows as for a computer side. The
+     * rows and markers draw only in these phases, so they stay hidden; the hand's flag is read by its draw alone (no state effect). */
+    return choosing_phase(g_battle.phase) || g_battle.hud_40E != 0 || g_battle.hud_40F != 0;
+}
+
+int port_vs_battle_skip_results(void)
+{
+    /* D4 (DVSVIEW): no side-0 result view in online versus, the win screen (port_vs_view.c) instead. Constant for the whole battle and
+     * the same on both PCs: it changes the ticks before the pop and the level-up draws. */
+    return in_battle_session() && port_vso_active();
+}
+
+int port_vs_battle_view_side(void)
+{
+    return port_vs_view_side(); /* D7: draw only, it differs between the two PCs */
 }
 
 int port_vs_cpu_back_phase(int phase)
@@ -205,6 +237,21 @@ static s32 hook_hide_menu(s32 side)
     return port_vs_battle_hide_menu(side);
 }
 
+static s32 hook_skip_results(void)
+{
+    return port_vs_battle_skip_results();
+}
+
+static s32 hook_view_side(void)
+{
+    return port_vs_battle_view_side();
+}
+
+static MtxPtr hook_screen_view(MtxPtr view)
+{
+    return port_vs_view_screen_view(view); /* D9: the turned guest's popups and target markers (draw only) */
+}
+
 static s32 hook_turn_timeout(s32 side)
 {
     return port_vs_battle_turn_timeout(side);
@@ -223,6 +270,9 @@ static void install_hooks(int on)
     battle_hide_menu_hook = on ? hook_hide_menu : NULL;
     battle_turn_timeout_hook = on ? hook_turn_timeout : NULL;
     battle_cpu_menu_back_hook = on ? hook_cpu_menu_back : NULL; /* DVSBACK: a gone side inside a sub-menu backs out to phase 5 */
+    battle_skip_results_hook = on ? hook_skip_results : NULL;   /* DVSVIEW D4: the win screen instead of side 0's result windows */
+    battle_view_side_hook = on ? hook_view_side : NULL;         /* DVSVIEW D7: the guest's plates at the bottom */
+    battle_screen_view_hook = on ? hook_screen_view : NULL;     /* D9: the popups and markers follow the turned view */
 }
 
 /* The turn timer: logic ticks since the command menu opened for the acting monster (both PCs count the same in lockstep). */
@@ -440,9 +490,54 @@ static const char* how_text(int how)
     return how >= 0 && how <= PORT_VS_HOW_CAP ? k[how] : "?";
 }
 
-static void end_round(int frame)
+/* The round's result as the battle state holds it (from phase 0x7F on, until the next battle_enter); reads only. */
+static void read_result(PortVsRoundResult* res, int frame)
 {
     const BattleState* b = &g_battle;
+    int side;
+    int i;
+
+    memset(res, 0, sizeof(*res));
+    res->winner = (int8_t)battle_get_winner();
+    res->arena = b->arena;
+    for (side = 0; side < 2; side++) {
+        res->score[side] = b->side[side].score;
+        res->fled[side] = b->side[side].fled;
+        for (i = 0; i < 3; i++) {
+            res->standing[side] += battle_mon_is_alive(side, i) != 0;
+        }
+    }
+    res->queue_rounds = b->order_head;
+    res->ticks = (uint32_t)(frame - g.push_frame);
+    if (res->fled[0] || res->fled[1]) {
+        res->how = PORT_VS_HOW_FLED;
+    } else if (g.cap_hit) {
+        res->how = PORT_VS_HOW_CAP;
+    } else if (res->standing[0] != 0 && res->standing[1] != 0) {
+        res->how = PORT_VS_HOW_SCORE;
+    } else if (res->standing[0] == 0 && res->standing[1] == 0) {
+        res->how = PORT_VS_HOW_ALL_DOWN;
+    } else {
+        res->how = PORT_VS_HOW_WIPEOUT;
+    }
+}
+
+int port_vs_round_preview(PortVsRoundResult* res, PortVsSeries* after)
+{
+    /* after the result popups (phase 0x81 waits for them): 0x82 the game's own windows, 0x83 the wait before the pop (straight after the
+     * popups with DVSVIEW's D4); battle_update's phase 0x7F has set the winner */
+    if (g.phase != PORT_VS_BATTLE || !g.battle_seen || g.forfeit_pending != 0 || g_sys.cur_scene != SCENE_BATTLE ||
+        g_battle.phase < 0x82 || g_battle.phase > 0x83) {
+        return 0;
+    }
+    read_result(res, g.push_frame);
+    *after = g.series;
+    port_vs_series_add(after, &g.s.rules, res);
+    return 1;
+}
+
+static void end_round(int frame)
+{
     PortVsRoundResult res;
     int side;
     int i;
@@ -465,30 +560,13 @@ static void end_round(int frame)
         finish_series();
         return;
     }
-    res.winner = (int8_t)battle_get_winner();
-    res.arena = b->arena;
+    read_result(&res, frame);
     for (side = 0; side < 2; side++) {
-        res.score[side] = b->side[side].score;
-        res.fled[side] = b->side[side].fled;
         for (i = 0; i < 3; i++) {
-            res.standing[side] += battle_mon_is_alive(side, i) != 0;
             g.prev_slots[side][i] = battle_mon_model_slot(side, i);
         }
     }
     g.have_prev_slots = 1;
-    res.queue_rounds = b->order_head;
-    res.ticks = (uint32_t)(frame - g.push_frame);
-    if (res.fled[0] || res.fled[1]) {
-        res.how = PORT_VS_HOW_FLED;
-    } else if (g.cap_hit) {
-        res.how = PORT_VS_HOW_CAP;
-    } else if (res.standing[0] != 0 && res.standing[1] != 0) {
-        res.how = PORT_VS_HOW_SCORE;
-    } else if (res.standing[0] == 0 && res.standing[1] == 0) {
-        res.how = PORT_VS_HOW_ALL_DOWN;
-    } else {
-        res.how = PORT_VS_HOW_WIPEOUT;
-    }
     port_vs_series_add(&g.series, &g.s.rules, &res);
     printf("[versus] round %d over after %u ticks: %s (%s), scores %u-%u, standing %d-%d, %d queue rounds%s; series %d-%d\n", g.round,
            (unsigned)res.ticks, res.winner == 2 ? "a draw" : res.winner == 0 ? "player 1 wins" : "player 2 wins", how_text(res.how),
@@ -506,6 +584,7 @@ static void end_round(int frame)
 
 int port_vs_frame(int frame)
 {
+    port_vs_view_tick(frame); /* OV6: the guest's mirrored view and pad swap for this tick (presentation, port_vs_view.c) */
     if (g.phase == PORT_VS_OFF) {
         return g.quit;
     }

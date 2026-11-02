@@ -26,6 +26,7 @@
 #include "port_settings.h"
 #include "port_upnp.h"
 #include "port_vs_online.h"
+#include "port_vs_view.h"
 
 namespace menu {
 
@@ -717,6 +718,7 @@ void draw_versus_tab()
     case PORT_VSO_END: draw_end(v); break;
     default: draw_closed(v); break;
     }
+    draw_versus_view_settings(); /* OV6: how the battle looks to this player */
 }
 
 /* ---- over the game ------------------------------------------------------------------------------------------------------------------- */
@@ -1064,7 +1066,8 @@ void draw_versus_overlays()
     }
     draw_stall_buttons(v);
     if (v.banner) {
-        centered_box("You are the top side", 0.12f, 2.0f, IM_COL32(255, 220, 120, 255));
+        /* OV6: with "Show my side at the bottom" the guest's plates are at the bottom (DVSVIEW's D7) */
+        centered_box(port_vs_view_side() ? "Your side is at the bottom" : "You are the top side", 0.12f, 2.0f, IM_COL32(255, 220, 120, 255));
     }
     if (v.choosing[0] != '\0') {
         centered_box(v.choosing, 0.30f, 1.3f, IM_COL32(230, 230, 230, 255));

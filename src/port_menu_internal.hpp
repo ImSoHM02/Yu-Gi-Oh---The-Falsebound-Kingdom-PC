@@ -87,6 +87,7 @@ void draw_controls_tab();     /* port_menu_controls.cpp */
 void draw_developer_tab();    /* port_menu_dev.cpp */
 void draw_versus_tab();       /* port_menu_versus.cpp: online versus (docs/versus-online.md) */
 void draw_versus_overlays();  /* port_menu_versus.cpp: "Waiting for", "is choosing", the top-side banner, over the game */
+void draw_versus_view_settings(); /* port_vs_view_ui.cpp (OV6): the Versus tab's View section */
 
 /* ---- controls: rebinding capture (port_menu_controls.cpp) ----------------------------------------------------- */
 

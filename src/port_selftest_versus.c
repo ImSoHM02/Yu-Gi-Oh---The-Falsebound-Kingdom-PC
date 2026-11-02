@@ -23,6 +23,11 @@
 #include "port_state_hash.h"
 #include "port_time.h"
 #include "port_versus.h"
+#include "port_vs_view.h"
+#include "port_settings.h"
+
+#include <dolphin/pad.h>
+#include <math.h>
 
 extern u32* HSD_RandSeedPtr;
 
@@ -336,6 +341,117 @@ static void gone(void)
           "versus: the forfeit's wording: left, was not responding, lost the connection");
 }
 
+/* OV6: the view (port_vs_view.c): the half turn's matrix, the pad swap, the win screen's words */
+static void view(void)
+{
+    /* a battle camera's view: eye (150, 60, 40) looking at (0, 15, 0), y up (MTXLookAt's rows: right, up, back) */
+    const float eye[3] = { 150.0f, 60.0f, 40.0f }, at[3] = { 0.0f, 15.0f, 0.0f };
+    float f[3], r[3], u[3], v[3][4], w[3][4], ww[3][4];
+    float len;
+    float err = 0.0f;
+    int i, k;
+    PADStatus s;
+    PortVsWinView wv;
+    char title[160], how[200], series[200];
+
+    for (i = 0; i < 3; i++) {
+        f[i] = eye[i] - at[i]; /* back */
+    }
+    len = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    for (i = 0; i < 3; i++) {
+        f[i] /= len;
+    }
+    r[0] = f[2]; /* up x back with up = (0, 1, 0) */
+    r[1] = 0.0f;
+    r[2] = -f[0];
+    len = sqrtf(r[0] * r[0] + r[2] * r[2]);
+    r[0] /= len;
+    r[2] /= len;
+    u[0] = f[1] * r[2] - f[2] * r[1];
+    u[1] = f[2] * r[0] - f[0] * r[2];
+    u[2] = f[0] * r[1] - f[1] * r[0];
+    for (k = 0; k < 3; k++) {
+        v[0][k] = r[k];
+        v[1][k] = u[k];
+        v[2][k] = f[k];
+    }
+    for (i = 0; i < 3; i++) {
+        v[i][3] = -(v[i][0] * eye[0] + v[i][1] * eye[1] + v[i][2] * eye[2]);
+    }
+    port_vs_mirror_matrix((const float(*)[4])v, w);
+    /* W twice is nothing; W takes a world point's view position to its half-turned twin's: (x, y, z) to (-x, y, -z) */
+    for (i = 0; i < 3; i++) {
+        for (k = 0; k < 4; k++) {
+            ww[i][k] = w[i][0] * w[0][k] + w[i][1] * w[1][k] + w[i][2] * w[2][k] + (k == 3 ? w[i][3] : 0.0f);
+            err = fmaxf(err, fabsf(ww[i][k] - (i == k ? 1.0f : 0.0f)));
+        }
+    }
+    check(err < 1e-4f, "versus view: the half turn's view matrix is its own inverse");
+    err = 0.0f;
+    {
+        const float p[3] = { 12.0f, 7.0f, 40.0f }, q[3] = { -12.0f, 7.0f, -40.0f }; /* side 0's monster 0 and side 1's */
+        float vp[3], vq[3];
+
+        for (i = 0; i < 3; i++) {
+            vp[i] = v[i][0] * p[0] + v[i][1] * p[1] + v[i][2] * p[2] + v[i][3];
+            vq[i] = v[i][0] * q[0] + v[i][1] * q[1] + v[i][2] * q[2] + v[i][3];
+        }
+        for (i = 0; i < 3; i++) {
+            err = fmaxf(err, fabsf(w[i][0] * vp[0] + w[i][1] * vp[1] + w[i][2] * vp[2] + w[i][3] - vq[i]));
+        }
+    }
+    check(err < 1e-3f, "versus view: the turned view shows each monster where its opposite number stands (the sides mirrored through the centre)");
+    memset(&s, 0, sizeof(s));
+    s.button = PAD_BUTTON_LEFT | PAD_BUTTON_A;
+    s.stickX = -128;
+    k = port_vs_view_swap_lr(&s);
+    i = k && s.button == (PAD_BUTTON_RIGHT | PAD_BUTTON_A) && s.stickX == 127;
+    s.button = PAD_BUTTON_RIGHT | PAD_BUTTON_UP;
+    s.stickX = 50;
+    k = port_vs_view_swap_lr(&s);
+    i = i && k && s.button == (PAD_BUTTON_LEFT | PAD_BUTTON_UP) && s.stickX == -50;
+    s.button = PAD_BUTTON_DOWN;
+    s.stickX = 0;
+    i = i && !port_vs_view_swap_lr(&s) && s.button == PAD_BUTTON_DOWN;
+    check(i, "versus view: the swap exchanges the D-pad's left and right and the stick's x, nothing else");
+    check(port_vs_view_lr_in_arena(5) && port_vs_view_lr_in_arena(8) && port_vs_view_lr_in_arena(0x16) && !port_vs_view_lr_in_arena(9) &&
+              !port_vs_view_lr_in_arena(0x7D) && !port_vs_view_lr_in_arena(0x7E) && !port_vs_view_lr_in_arena(0x1A),
+          "versus view: left and right are swapped in the camera grid and the target choice, not in the information tiles");
+    memset(&wv, 0, sizeof(wv));
+    wv.round = 2;
+    snprintf(wv.name[0], sizeof(wv.name[0]), "Alice");
+    snprintf(wv.name[1], sizeof(wv.name[1]), "Bob");
+    wv.rules.format = PORT_VS_BEST_OF;
+    wv.rules.count = 3;
+    wv.rules.stalemate_cap = 6;
+    wv.result.winner = 0;
+    wv.result.how = PORT_VS_HOW_WIPEOUT;
+    wv.result.counted = 1;
+    wv.series.wins[0] = 1;
+    wv.series.wins[1] = 1;
+    port_vs_view_win_lines(&wv, title, sizeof(title), how, sizeof(how), series, sizeof(series));
+    i = strcmp(title, "Round 2: Alice wins") == 0 && strcmp(how, "Bob's monsters are all down") == 0 &&
+        strcmp(series, "Alice 1 - 1 Bob, best of 3") == 0;
+    wv.result.winner = 1;
+    wv.result.how = PORT_VS_HOW_FLED;
+    wv.result.fled[0] = 1;
+    wv.series.outcome = PORT_VS_WON;
+    wv.series.winner = 1;
+    wv.series.wins[1] = 2;
+    port_vs_view_win_lines(&wv, title, sizeof(title), how, sizeof(how), series, sizeof(series));
+    i = i && strcmp(title, "Round 2: Bob wins") == 0 && strcmp(how, "Alice fled") == 0 && strcmp(series, "Bob wins the series 2-1") == 0;
+    wv.result.winner = 2;
+    wv.result.how = PORT_VS_HOW_CAP;
+    wv.result.counted = 0;
+    wv.series.outcome = PORT_VS_ONGOING;
+    port_vs_view_win_lines(&wv, title, sizeof(title), how, sizeof(how), series, sizeof(series));
+    i = i && strcmp(title, "Round 2: a draw, played again") == 0 && strncmp(how, "Time: the limit of 6 rounds", 27) == 0;
+    check(i, "versus view: the win screen names the winner, how the round ended and the series standing");
+    check(port_settings_get_int("versus.bottom_side") == 1 && port_settings_get_int("versus.mirror") == 1 && port_vs_view_side() == 0 &&
+              !port_vs_view_win_up() && !port_vs_view_mirrored(),
+          "versus view: my side at the bottom and the turned arena on by default (the guest's); nothing shown outside a session");
+}
+
 int port_selftest_versus_records(void)
 {
     failures = 0;
@@ -345,6 +461,7 @@ int port_selftest_versus_records(void)
     build();
     generators();
     gone();
+    view();
     return failures;
 }
 

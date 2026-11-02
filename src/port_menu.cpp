@@ -44,6 +44,7 @@
 #include "port_shadermsg.h"
 #include "port_versus.h"
 #include "port_vs_online.h"
+#include "port_vs_view.h"
 #include "port_cardjump.h"
 #include "port_mouse.h"
 
@@ -1833,6 +1834,7 @@ extern "C" void port_menu_frame_draw(int game_frame)
     controls_frame();
     dev_frame_hook(game_frame);
     port_vs_draw_backdrop(); /* versus: covers the debug-menu root the rounds start from (port_versus_ui.cpp) */
+    port_vs_view_draw();     /* versus: the win screen after each round, on the backdrop (port_vs_view_ui.cpp, OV6) */
     if (g_open_tab_pending >= 0) {
         g_shared.request_tab = g_open_tab_pending; /* port_menu_open_tab before the menu was ready */
         g_shared.request_focus = g_open_tab_pending;

@@ -68,8 +68,8 @@ snapshot), removes the hooks and replaces the root with the title: the normal ga
 | `end` | "Bob wins 2-0", one line per round (winner, scores, how, "played again"); **Rematch**, **Change rules**, **Leave** | **Rematch**, **Leave** |
 | `closed` | why it ended; Back to Host / Join (before any lockstep) or Back to the game | the same |
 
-The tab opens by itself on every lobby screen (`port_menu_open_tab("versus")`). [Save replay] (OV5) is on the end and closed screens
-("Replays" below); the game's own exp windows after a round are OV6's and still show.
+The tab opens by itself on every lobby screen (`port_menu_open_tab("versus")`); after a round it waits until the win screen has gone
+(OV6, "The view" below). [Save replay] (OV5) is on the end and closed screens ("Replays" below).
 
 **Try UPnP** (OV4W; the module is OV4U's, [upnp.md](upnp.md); player help [online-connect.md](online-connect.md)). A checkbox on the Host
 panel, kept in `versus.upnp`, off by default (a VPN or a forwarding made by hand needs nothing from the router). Start hosting with
@@ -176,6 +176,11 @@ and closed the session as out of step (seen after a single-round series, where N
   first tick its phase is 2 to 5: at once when the forfeit lands while a turn waits in the command menu, after the attack when it
   lands during one (0x17 ... 0x1B, then 2, then 0x80), and as soon as a sub-menu has gone back to 4 or 5. The computer never takes the
   gone side's turn (phase 0x10 is not reached).
+  **A forfeit while a computer side decides** (fixed in OV6): `battle_update` takes `acting` from `battle_queue_next` on every tick,
+  so the force-end made it 0 at once, and phase 0x12 (the computer's command banner) waits until `banner_fade` reaches 0x80, which
+  rises only while `acting` is set: the battle stayed in 0x12 for ever (OV6's `disconnect` run, both sides computers, the guest
+  killed in its own 0x12; the host never ended). The forfeit's force-end now waits while the phase is 0x10-0x12 (a few ticks) and
+  then ends the battle as during any action.
 - **The forfeit's wording** (OV4X, owner's brief 2026-11-02): the end screen's heading and the backdrop's line say why the player went
   (`port_vs_forfeit_why`, `PortVsGone`): a claim "Alice wins: Bob was not responding" / "Bob was not responding: Alice wins", a lost
   connection "Alice wins: Bob lost the connection" / "Bob lost the connection: Alice wins", a real Leave keeps "Alice wins: Bob left" /
@@ -203,6 +208,93 @@ and closed the session as out of step (seen after a single-round series, where N
   "<name> is choosing..." is drawn while that side's command menu phases run.
 - **Turn timer** (owner answer 4): the host's `turn_time`, OV1's hook (logic ticks, the same on both PCs).
 - **Banner**: the guest sees "You are the top side" for the battle intro's first 5 seconds (section 6, version 1).
+
+## The view (lane OV6, 2026-11-03)
+
+How a match looks to each player: presentation only. Nothing here writes game state or changes a tick the game sees, so the lockstep
+and the state hashes are the same with any of it on or off (tested: the `view` case below). Files: `src/port_vs_view.c/.h` (state,
+settings, the turned view, the pad swap), `src/port_vs_view_ui.cpp` (the win screen, the tab's View section); small hooks in
+`port_versus.c` (the DVSVIEW answers, `port_vs_round_preview`), `port_vs_online.c` (the tab waits for the win screen),
+`port_net_game.c` (the pad swap), `port_shadow_gx.c` (the shadow lookup) and `include/port_gx3d.h` (the matrices and lights).
+
+**The decomp's DVSVIEW hooks** (decomp 3575c796, `battle.h`; set with the other versus hooks, `port_versus.c` `install_hooks`):
+
+| Hook | Port answer |
+|---|---|
+| `battle_skip_results_hook()` (D4) | 1 in every online versus battle (`port_vs_battle_skip_results`: a session process's battle), the same on both PCs and constant for the battle: phase 0x81 goes to 0x83 once the WIN/LOSE/DRAW popups end; no side-0 jingle, experience windows or level-ups. Local `--versus` sessions keep the game's windows (the determinism soak's recorded hashes stay valid) |
+| `battle_view_side_hook()` (D7) | `port_vs_view_side()`: 1 on the guest with **Show my side at the bottom** on, else 0; set once per tick (the hook is asked many times per draw). Draw only: the two PCs answer differently |
+| `battle_screen_view_hook(view)` (D9, decomp d724e027) | `port_vs_view_screen_view`: on the turned guest V R (a copy), else `view`; draw only |
+| `battle_hide_menu_hook(side)` (now also the pointing hand, model slot 0x27) | the side's `hide_menu`, but only while that side is choosing (phases 5-9, 0xD, 0x13-0x16, 0x7D, 0x7E) or its command block is still fading out (`hud_40E`/`hud_40F`): the rows, target markers and formation window draw only then, and during the side's action the hand shows as for a computer side |
+
+**Names:** there is no name hook. In scene 3 a marshal's name is drawn only in side 0's experience window
+(`battle_draw_marshal_result`, phase 0x82), which D4 removes; the intro's team plates (`battle_draw_intro`) belong to the map and
+challenge scenes (`intro_frame` stays 0 in the versus battles: the survey's shots of every arena show none). So the players' names
+appear only on the port's own screens: the win screen, the "is choosing" note, the backdrop and the lobby.
+
+**The win screen (R9).** After each round both PCs draw a Player 1 / Player 2 panel (`port_vs_view_ui.cpp`, ImGui's background list
+right after the versus backdrop, so the settings menu and the other overlays draw over it): "ROUND 2", the winner ("Bob wins", in the
+plates' colour of that side; "a draw, played again" / "a draw (it counts for nobody)"), how it ended ("Alice's monsters are all down",
+"Bob fled", "Time: the limit of 6 rounds of turns was reached, so the higher score wins", "No monster can act any more, so the higher
+score wins", "Every monster is down on both sides, ..."), both names (the lobby names, "(you)" on this PC's player), both scores, the
+monsters standing, the series line ("Alice 1 - 1 Bob, best of 3", "Bob wins the series 2-1") and a bar for the time left. It is a 4:3
+panel sized from the window height and capped at 92 % of the width, so it reads the same at 1280x960 and at 1920x1080 (screenshots).
+- **When:** from the battle's phase 0x82 or 0x83, after the WIN/LOSE/DRAW popups (`port_vs_round_preview` reads the result the
+  versus core will record, without recording anything), with the battle dimmed under it; then at the root, where the recorded
+  result replaces the preview (they are the same); a round whose result phases were not seen starts it at the root. The lobby's
+  tab waits until it has gone (`set_phase` asks `port_vs_view_win_up`), then opens.
+- **How long, and the skip:** 8 s (`PORT_VS_WIN_SHOW_MS`). The evidence: the game's own result sequence (phase 0x81 to the pop) lasted
+  125 ticks in 14 of the survey's 16 local rounds and 191 and 206 in the other two (4.2-6.9 s); with D4 the same sequence is 113 ticks
+  (the popups, then 0x83's 60 ticks), so the win screen covers those 2 s and about 6 s more, about the time the original kept a
+  result up plus the time to read two scores. It ends at its time, by a skip, or when the next round's battle reaches its command
+  phases (2 and on; it stays over the next round's loading and intro when nobody picks between rounds, since the host then
+  proposes the next round within a second). **A skip** (A, B, START, Enter, Space, Escape or a click, `ImGui` input) is taken only at
+  the root after 1.5 s: there the versus core blocks the pads, so the press reaches no tick of the game; over the battle a press is
+  the player's own pad, so the panel does not take it there. A skip hides the panel on this PC only. Nothing else depends on it.
+- **The jingle** is not replaced: the sound driver has its own generator (`sd_rand`) and state outside the hash, and playing a different
+  jingle on each PC (each player's own win or loss) is not proven to leave the battle's logic alone.
+
+**Show my side at the bottom** (`versus.bottom_side`, on by default; the Versus tab's View section): D7 above. The guest's banner then
+reads "Your side is at the bottom" instead of "You are the top side".
+
+**The turned arena for the guest** (`versus.mirror`, on by default since D9; multiplayer-plan.md section 6, item 2):
+- **The view:** the GX wrappers of `include/port_gx3d.h` (every `GXLoadPosMtxImm`, `GXLoadNrmMtxImm`, `GXInitLightPos`,
+  `GXInitLightDir` of the decomp sources and the effect modules) multiply, while `port_vs_mirror_on` is set and the current camera is
+  the battle's 3D camera (`HSD_CObjGetCurrent() == cam_get_cobj(0)`), by W = V R V^-1 (R the half turn about the world's y axis
+  through the origin, where `battle_mon_place` mirrors the sides: x and z negated). Copies only: the game's matrices, its camera and
+  its lights are never written. The shadow map pass (its own camera) and the HUD (the ortho camera) are left as they are; the shadow
+  receivers' matrix, built by tobj.c from the camera's inverse view (`port_shadow_inv_view`), gets V^-1 W so that the turned
+  view-space positions read the map where the unturned ones did (W is its own inverse; without it every shadow sat on the near
+  ground). A model-view matrix whose z axis is the view's (a billboard) would keep its turn and only move; none was seen in a battle
+  (0 of 9.0 million loads in the `view` case's round 1).
+- **The controls:** while the guest sees the turned arena and the battle is in phase 4, 5, 8 (the camera grid) or 0x13-0x16 (the
+  target choice), `port_net_game_pad_read` swaps its D-pad's left and right and negates the main stick's x before the pad is sent
+  (`port_vs_view_pad_local`), so both PCs run the swapped input. The information window's tiles (9, 0x7D, 0x7E) are a flat row on
+  the screen and keep their directions; up and down (the grid's rows, the depth, the lists) are not affected by a half turn.
+- **The arenas:** all 19 retail arenas (0-18), checked from both ends with in-app screenshots (local sessions, the turn on every
+  other 10 ticks, `PORT_VS_VIEW_TEST=alternate`), at three moments of a battle each: no missing back wall, sky or culled face in any of
+  them; the walled arenas (6, 7, 13) have their far walls, the God arenas (14, 17, 18) their sky and crystals, the effects (Dark
+  Fireball in arenas 1 and 8) draw turned with the scene.
+- **The pictures the game places in 2D** (the damage numbers, the GUARD / WIN / LOSE popups of `battle_popups_draw`, the target
+  markers of `battle_draw_hud` in phases 0x13-0x16) project with camera slot 0's view and `math_world_to_view` and draw 2D, so
+  before D9 they stayed where the unturned view has them (the first survey's "327" and "GUARD"). The display layer cannot tell
+  those quads from the rest of the HUD, so the decomp got **D9** (decomp d724e027): `battle_screen_view_hook(view)` at both
+  places, which the port answers (`port_vs_view_screen_view`) with V R = W V, its own copy, while the guest's view is turned, and
+  with `view` itself otherwise. With it every popup of the second survey sits on its monster (GUARD, 96, 102, 138 in arenas 1,
+  3, 13, 16, 17 and the `view` case), and the guest's target markers (the A / Y / X glyphs) sit over the monsters they pick. The
+  mouse's target click (`port_mouse_ui.c`) takes the markers' positions from the same projection (`port_battle_marker_note`) and
+  presses the glyph's own button (A, Y, X for monster 0, 1, 2), not a direction, so the pad swap leaves it alone and a click on a
+  turned marker picks that marker's monster (by construction; not clicked in a test: the mouse is off by default).
+- **Left as they are (minor):** (a) `light_shadow_prepass` culls shadow casters with `model_is_in_view` on slot 0's unturned view,
+  and the model slots are culled and depth-sorted on it too (`model_is_in_view`, `math_view_depth`): an object inside the turned
+  view but outside the unturned one could be left out or lose its shadow, and translucent models are sorted for the other end. No
+  survey picture shows a missing model or shadow (the monsters stand in the middle, the arenas are whole-room meshes). (b) The
+  effect modules project their own geometry (about 470 `math_world_to_view` calls on views copied with `cam_copy_view_mtx`); what
+  they submit in view space is turned by W with everything else. The survey's attack pictures (`PORT_VS_VIEW_TEST=alternate`, a
+  shot every 10 ticks of phase 0x1A, so each attack both ways: arenas 0-13, 112 shots; Dark Fireball's sparkles and blast,
+  Shatter's lightning, Shadow Flame's breath, Flame Gale) show each effect on its turned target; quads placed at 633 / z on a
+  plane in front of the camera (z298's twisted screen, flares) would be turned too and were not caught in a picture. If one of
+  them is seen in the wrong place, the fix is another hook like D9 for that module's copied view.
+- **The recommendation, now the default:** on for the guest, all 19 arenas (no per-arena list is needed). The setting stays.
 
 ## Locks for the session
 
@@ -352,12 +444,17 @@ The run ends after the end screen (Leave), a closed session or a mismatch; the e
 "N:versus=start"` presses the normal game's Start online versus.
 
 `python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
-[--seeds X,Y,...] [--timeout S] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
-`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, OV5's `replay`, `replay_tamper`,
-`replay_rotate`, `desync` (in `tools/vs_replay_test.py`), `menu_focus`, or `all`) starts the host, waits until it listens, starts the guest, and checks both
+[--seeds X,Y,...] [--timeout S] [--port P] [--pos X1,Y1,X2,Y2] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
+`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, `view` (OV6), OV5's `replay`, `replay_tamper`, `replay_rotate`, `desync` (in `tools/vs_replay_test.py`), `menu_focus`, or `all`; `--pos` puts the host's and the guest's windows elsewhere on monitor 2) starts the host, waits until it listens, starts the guest, and checks both
 logs (`upnp` runs the host alone, twice, each against its own `tools/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
 every folder under `--work` (card, cache, `PORT_USER_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
-the `seeds` test hook to both sides. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped
+the `seeds` test hook to both sides. With `--shots` the `view` case also sets `PORT_VS_VIEW_SHOTS`.
+
+**The view's test hooks (OV6, environment):** `PORT_VS_VIEW_TEST=mirror` turns the arena in any versus battle (local sessions too),
+`alternate` every other 10 ticks (the arena survey: one run gives both views of each moment, without the pad swap);
+`PORT_VS_VIEW_SHOTS=<dir>` takes in-app screenshots of every battle at ticks 25, 185 and 405 (and 35, 195, 415 with `alternate`) and
+of each win screen (over the battle and at the root). The log lines `[vsview] ...` say when the turn is on, how many matrices it
+turned, how many pad reads it swapped, how long the game's result phases lasted and when each win screen came and went. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped
 (round 2, 2080 ticks in: phase 1A, ...)", from the battle-state lines). The `[port] frame N` lines count frames from the program's boot,
 not from the round: they are not a battle's length.
 
@@ -406,6 +503,28 @@ as before). The new cases (the guest's side human, `computer = 0`, played by `pr
 the content scan: 0 CONTENT hits. Screenshots of each wording: `<scratch>/review/files/ov4x/` (`claim_not_responding_end`,
 `lost_connection_end_freeze`, `lost_connection_end_stopped`, `guest_pad_guest_end`, `leave_left_end`).
 
+**Lane OV6 (2026-11-03, `<scratch>/review2`, decomp pin 3575c796, `--port 48841 --pos 2900,500,2300,200`, unpaced):** `--selftest`
+2,354 PASS / 0 FAIL (6 new: the half turn is its own inverse and takes each monster to its opposite number, the pad swap, the phases
+it applies in, the win screen's words, the defaults), `--selftest-versus` 9 / 9 (local sessions: D4 is not set there, the stored
+hashes hold). One run of `all`: 14 of 15 cases PASS (series 2 rounds equal, 478 hash checks equal over 14,370 ticks); `disconnect`
+FAILED: the host stayed in phase 0x12 for ever (the forfeit bug above, older than OV6). After the fix, `disconnect` three times
+(9, 11, 10 s from the kill to the host's end), `claim`, the three `forfeit_submenu` runs, `guest_pad` and `leave_battle` PASS. The
+new case:
+
+| Case | Run | Result |
+|---|---|---|
+| `view` | best of 3 (arenas 3 and 5, cap 4, turn time 3 s); `versus.mirror = on` in the guest's settings; the guest's side human in round 1, played by presses `5:LEFT,5:LEFT,5:RIGHT,5:A,16:RIGHT,16:LEFT,16:A` | both PCs: a win screen for every round (rounds 1 and 2), D4's result phases 113 ticks; the guest drew both battles turned (9.0 and 9.9 million model-view loads turned, 0 billboards) and swapped left and right on 15 pad reads in round 1 (the presses went in swapped and travelled in the lockstep); the host never turned. Round results and state hashes equal (`D89E8873BFC5A780`, `34E6665672012AC9`), 346 hash checks equal over 10,384 ticks on each |
+
+**OV6 with D9 (decomp d724e027, `versus.mirror` on by default, `--port 48941`):** `--selftest` 2,354 PASS / 0 FAIL,
+`--selftest-versus` 9 / 9, and all 15 cases of `all` PASS in one run (series 2 rounds equal, 489 hash checks equal over 14,695
+ticks; disconnect 10 s from the kill; `view` 339 hash checks equal over 10,177 ticks, 15 swapped pad reads). With the default on,
+every guest of every case drew its battles turned (17 battles in all), and every hash check stayed equal.
+
+OV6's screenshots (paced runs of `view`, and the survey): `<scratch>/review/files/ov6/` (`win_screen/` at 1280x960 and 1920x1080, over
+the battle and at the root; `guest_view/` the guest's turned view with its plates at the bottom next to the host's view of the same
+tick, and arena 1 both ways with a popup left behind before D9; `survey/` contact sheets of all 19 arenas, plain and turned, at two moments;
+`d9/` the guest's target markers and damage numbers with D9, the popup sheets of the 19 arenas and attack pairs from the survey).
+
 Screenshots: `<scratch>/review/files/ov4w/` (`upnp/mapped`, `upnp/taken`, `claim`, `keep_waiting`, `claim_between`, `freeze`). No run
 touched a real router (discovery forbidden under the test hooks, the mock on 127.0.0.1 only).
 
@@ -432,7 +551,6 @@ the port or the game was wrong; `tools/vs_online_test.py` now says where a side 
   test (no script op reaches them); a playback paced in real time was not timed (the tests run unpaced; the pace is the game's own);
   a replay from Linux, or played on Linux, not tried. A scripted stick on the guest's side after the lockstep would lose its SDK-clamp
   bit in a playback (the bit travels with port 0 only); the test presses are buttons.
-- The win screen with names in place of the exp windows and the mirrored guest view (OV6).
 - The stall buttons' gamepad path was tested with a virtual SDL gamepad (SDL's own virtual-joystick API, the device path ImGui's
   backend reads), not with hardware.
 - **The gone side in a command sub-menu**: done in OV4X (the decomp hook DVSBACK, proposed by OV4W; "A gone side inside a
@@ -443,4 +561,4 @@ the port or the game was wrong; `tools/vs_online_test.py` now says where a side 
 - The guest's own pad after a forfeit was tested with scripted presses (a virtual pad status at the PAD layer), not a hardware
   controller.
 - The rules screen picks arenas by number (no names or previews).
-- The guest's camera and plates are not mirrored (owner answer 8, OV6).
+- The guest's plates and the turned arena: done in OV6 ("The view"), both on by default for the guest.
