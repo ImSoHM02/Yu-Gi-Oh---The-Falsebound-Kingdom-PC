@@ -25,6 +25,8 @@
 
 #include "port_arena_check.h"
 #include "port_cheats.h"
+#include "port_input.h"
+#include "port_loop.h"
 #include "port_menu.h"
 #include "port_net.h"
 #include "port_relaunch.h"
@@ -33,6 +35,7 @@
 #include "port_sha256.h"
 #include "port_state_hash.h"
 #include "port_time.h"
+#include "port_upnp.h"
 
 #if __has_include("port_version.h")
 #include "port_version.h"
@@ -71,6 +74,19 @@ typedef struct Auto {
     uint32_t stall_tick;      /* this side stops for stall_ms at this lockstep tick (the other side's "Waiting for" test) */
     int stall_ms;
     int stall_done;
+    int stall_pick;           /* stall_tick = pick: the stall starts at the first lockstep tick of the picks between rounds */
+    int stall_live;           /* the stall keeps the program running (events, the connection, no tick), like a minimised window */
+    uint64_t stall_end_ns;
+    int stall_timeout_ms;     /* the "not responding" time (default PORT_VSO_STALL_TIMEOUT_MS) */
+    int nr_action;            /* not_responding: 1 Keep waiting, 2 Claim the win, pressed each time the buttons show */
+    char nr_via[64];          /* how: "direct" (the action call), or key / pad / mouse in turn through the real input path */
+    int nr_presses;           /* buttons pressed so far */
+    int nr_pending;           /* a press is on its way through the input path */
+    int nr_shot_done;
+    uint64_t nr_seen_ns;      /* the buttons showed (the press waits until a frame with them was drawn) */
+    int upnp;                 /* Try UPnP is ticked for this run's hosting (only with PORT_UPNP_IGD_URL: discovery is forbidden) */
+    int leave_hosting;        /* the host stops hosting once the UPnP result is on the hosting screen (no guest) */
+    int upnp_shot;            /* the UPnP state whose screenshot was taken */
     char shots[400];          /* a screenshot of every new screen, into this folder */
     int turbo;                /* PORT_TURBO stays on (unpaced) */
     int timeout_ms;           /* the disconnect grace (default VSO_GRACE_MS) */
@@ -88,7 +104,30 @@ typedef struct Auto {
     int banner_shot_done;
     int rules_shot_done;
     uint64_t phase_since_ns;
+    /* OV4X: a side played by scripted presses (presses = [!]PHASE:BUTTON,...): each item once, in order, when this side's monster acts
+     * and the battle has stayed in PHASE for AUTO_PRESS_SETTLE ticks; "!" waits until the other player has gone. The presses go in
+     * as this PC's own pad (port 0, a virtual status, as --input-script does), so the lockstep carries them like a player's. */
+    struct {
+        int phase;
+        unsigned button;
+        int after_gone;
+    } press[8];
+    int press_n;
+    int press_i;
+    int press_hold;           /* ticks the current press is still held */
+    unsigned press_button;
+    int phase_seen;           /* the battle phase and acting mask of the last tick, and how long they have stayed */
+    uint32_t acting_seen;
+    int phase_ticks;
+    int when_side;            /* stall_tick = SIDE:PHASE: the stall starts when that side acts in that phase (-1: not used) */
+    int when_phase;
+    int when_ready;
+    int trail;                /* phase lines logged (from the first press, the stall or the other player's going) */
 } Auto;
+
+#define AUTO_PRESS_SETTLE 20  /* ticks in a phase before a scripted press (the windows open) */
+#define AUTO_WHEN_SETTLE 30   /* ticks in a phase before stall_tick = SIDE:PHASE fires */
+#define AUTO_TRAIL_MAX 200
 
 static struct {
     int process;              /* --versus-lobby: this run is a session process */
@@ -110,6 +149,17 @@ static struct {
     int net_end;
     char net_text[160];
     int stall_timed_out;
+    int stall_timeout_ms;     /* the "not responding" time */
+    uint32_t keep_until_ms;   /* Keep waiting: the buttons come back when the wait reaches this (0 = at the stall timeout) */
+    int peer_claimed;         /* the other side claimed the win (its LEAVE, reason PORT_VSO_LEAVE_CLAIM) */
+    uint64_t last_frame_ns;   /* this program's last port_vso_frame */
+    uint64_t froze_at_ns;     /* this program did not run for longer than the grace timer (a frozen program) */
+    uint32_t froze_ms;
+    uint64_t unblock_ns;      /* the pads and mouse stay blocked until then after a stall button (the press must not reach the game) */
+    /* the router's port mapping (Try UPnP) */
+    int upnp_on;
+    int upnp_port;
+    int upnp_logged;          /* the state last written to the log */
 
     /* the game check */
     int manifest_sent;
@@ -272,6 +322,114 @@ static int send_msg(const uint8_t* m, size_t n)
     return 0;
 }
 
+/* ---- the router's port mapping (Try UPnP, docs/upnp.md) ------------------------------------------------------------------------- */
+
+static void upnp_begin(int port)
+{
+    if (!port_settings_get_int("versus.upnp")) {
+        return;
+    }
+    if (g.au.on) {
+        port_upnp_forbid_discovery(1); /* the test hooks never search the real network: only the mock router of PORT_UPNP_IGD_URL */
+    }
+    if (port_upnp_start((unsigned short)port, NULL) == 0) {
+        g.upnp_on = 1;
+        g.upnp_port = port;
+        g.upnp_logged = -1;
+        printf("[vso] UPnP: asking the router to forward UDP port %d\n", port);
+    }
+}
+
+static void upnp_end(void)
+{
+    if (g.upnp_on) {
+        g.upnp_on = 0;
+        port_upnp_stop(); /* removed in the background; program exit waits for it (port_upnp_shutdown, atexit) */
+        printf("[vso] UPnP: hosting ended, the forwarding is removed\n");
+    }
+}
+
+static void upnp_step(void)
+{
+    PortUpnpStatus u;
+
+    if (!g.upnp_on) {
+        return;
+    }
+    if (port_net_state() == PORT_NET_IDLE || port_net_state() == PORT_NET_ENDED || g.phase == PORT_VSO_OFF || g.phase == PORT_VSO_START ||
+        g.phase == PORT_VSO_CLOSED) {
+        upnp_end(); /* hosting ended (a lost connection, a closed session) */
+        return;
+    }
+    port_upnp_poll(&u);
+    if ((int)u.state != g.upnp_logged) {
+        g.upnp_logged = (int)u.state;
+        if (u.state == PORT_UPNP_MAPPED) {
+            printf("[vso] UPnP: mapped: the router forwards UDP %d; its internet address %s, this PC %s, lease %d s\n", g.upnp_port,
+                   u.external_ip[0] != '\0' ? u.external_ip : "(not given)", u.lan_ip, u.lease_s);
+        } else if (u.state == PORT_UPNP_FAILED) {
+            printf("[vso] UPnP: failed (fail %d, code %d): %s\n", (int)u.fail, u.code, u.reason);
+        } else {
+            printf("[vso] UPnP: %s\n", port_upnp_state_name(u.state));
+        }
+    }
+}
+
+static void upnp_view(PortVsoView* v)
+{
+    PortUpnpStatus u;
+
+    if (!g.upnp_on) {
+        return;
+    }
+    port_upnp_poll(&u);
+    v->upnp = 1;
+    v->upnp_state = (int)u.state;
+    switch (u.state) {
+    case PORT_UPNP_SEARCHING:
+        snprintf(v->upnp_text, sizeof(v->upnp_text), "UPnP: asking the router to forward UDP port %d...", g.upnp_port);
+        break;
+    case PORT_UPNP_MAPPED:
+        if (u.external_ip[0] != '\0') {
+            snprintf(v->upnp_address, sizeof(v->upnp_address), "%s:%d", u.external_ip, g.upnp_port);
+        }
+        snprintf(v->upnp_text, sizeof(v->upnp_text), "UPnP: the router forwards UDP port %d to this PC%s%s", g.upnp_port,
+                 u.lease_s > 0 ? " until you stop hosting." : " (a permanent forwarding: it is removed when you stop hosting).",
+                 u.external_ip[0] != '\0' ? "" : " The router did not say its internet address: search \"what is my IP\".");
+        break;
+    case PORT_UPNP_FAILED:
+        snprintf(v->upnp_text, sizeof(v->upnp_text),
+                 "UPnP did not work: %s Hosting goes on; online-connect.md has the other ways (forwarding the port by hand, a VPN).",
+                 u.reason);
+        break;
+    default:
+        break;
+    }
+}
+
+/* ---- the silent player (the stall buttons) ---------------------------------------------------------------------------------------- */
+
+/* [Keep waiting] [Claim the win] are offered while a series is being played: not before the lockstep, not at the end screen. */
+static int claimable(void)
+{
+    PortVsStatus st;
+
+    if (!g.lockstep_started || g.connection_gone || !port_net_lockstep_active() ||
+        (g.phase != PORT_VSO_BATTLE && g.phase != PORT_VSO_PICK && g.phase != PORT_VSO_STARTING)) {
+        return 0;
+    }
+    port_vs_status(&st);
+    return st.series != NULL && st.series->outcome == PORT_VS_ONGOING;
+}
+
+/* A button of the stall frame was pressed: the pads and the mouse stay away from the game for half a second, so a press still held
+ * when the game goes on is not read as a press in the battle. */
+static void block_input_briefly(void)
+{
+    g.unblock_ns = port_clock_ns() + 500000000ull;
+    port_input_set_blocked(1);
+}
+
 static void close_session(const char* fmt, ...)
 {
     va_list ap;
@@ -283,6 +441,7 @@ static void close_session(const char* fmt, ...)
     if (port_net_state() != PORT_NET_IDLE && port_net_state() != PORT_NET_ENDED) {
         port_net_cancel();
     }
+    upnp_end();
     g.armed = 0;
     port_net_lockstep_release();
     set_phase(PORT_VSO_CLOSED);
@@ -314,6 +473,8 @@ static const PortSettingDef k_settings[] = {
     { "versus.delay", PORT_SETTING_INT, "Versus", "Input delay", 0, 0, NULL, 0, PORT_NET_MAX_DELAY, 0, 0, NULL,
       "ticks between a press and the tick it acts in, on both PCs: 0 = Auto (from the measured round trip)" },
     { "versus.address", PORT_SETTING_STRING, "Versus", "Last address", 0, 0, "", 0, 0, 0, 0, NULL, "the host's address you joined last" },
+    { "versus.upnp", PORT_SETTING_BOOL, "Versus", "Try UPnP", 0, 0, NULL, 0, 0, 0, 0, NULL,
+      "when hosting: ask the router to forward the port (UPnP); leave it off over a VPN or with a forwarding made by hand" },
 };
 
 void port_vso_define_settings(void)
@@ -887,6 +1048,9 @@ static void handle(const uint8_t* m, size_t len)
         text[n] = '\0';
         printf("[vso] %s leaves (%u: %s)\n", g.peer_name, len > 1 ? (unsigned)m[1] : 0u, text);
         g.connection_gone = 1;
+        if (len > 1 && m[1] == PORT_VSO_LEAVE_CLAIM) {
+            g.peer_claimed = 1; /* this program stopped answering for the stall timeout and the other player claimed the win */
+        }
         break; /* the connection's end that follows decides what happens (on_ended) */
     }
     case PORT_VSO_M_TEAM_COMMIT:
@@ -1053,6 +1217,20 @@ static void on_connection_end(void)
     }
     port_vs_status(&st);
     g.connection_gone = 1;
+    if (g.peer_claimed) {
+        /* the other player pressed Claim the win while this program sent nothing (minimised, stopped): the series is theirs. During a
+         * battle the way out is the closed screen's Back to the game, which starts the program again (owner answer, 2026-11-02). */
+        close_session("%s claimed the win: this game stopped responding for over %d s.", g.peer_name, g.stall_timeout_ms / 1000);
+        return;
+    }
+    if (g.net_end == PORT_NET_END_DISCONNECT && g.froze_at_ns != 0 && g.lockstep_started && st.series != NULL &&
+        st.series->outcome == PORT_VS_ONGOING) {
+        /* this program did not run for longer than the grace timer (a hang, a debugger): the other side has given the connection up and
+         * won the series by forfeit; saying "you win" here would give both players the win */
+        close_session("This game stopped responding for %u s and lost the connection to %s: %s wins the series.",
+                      (unsigned)(g.froze_ms / 1000), g.peer_name, g.peer_name);
+        return;
+    }
     if (g.phase == PORT_VSO_END) {
         snprintf(g.forfeit_note, sizeof(g.forfeit_note), "%s has left.", g.peer_name);
         return;
@@ -1062,7 +1240,7 @@ static void on_connection_end(void)
         snprintf(g.forfeit_note, sizeof(g.forfeit_note), "%s %s: you win the series.", g.peer_name,
                  g.net_end == PORT_NET_END_DISCONNECT ? "lost the connection" : "left");
         printf("[vso] %s\n", g.forfeit_note);
-        port_vs_forfeit(other);
+        port_vs_forfeit_why(other, g.net_end == PORT_NET_END_DISCONNECT ? PORT_VS_GONE_CONNECTION : PORT_VS_GONE_LEFT);
         if (g.phase != PORT_VSO_BATTLE) {
             set_phase(PORT_VSO_END);
         }
@@ -1102,6 +1280,10 @@ static void step(void)
     g.inbox_n = 0;
     if (g.net_ended) {
         on_connection_end();
+    }
+    upnp_step();
+    if (!port_net_lockstep_active() || ns.stall_ms == 0) {
+        g.keep_until_ms = 0; /* the wait is over: the next one shows the buttons after the full stall timeout again */
     }
     switch (g.phase) {
     case PORT_VSO_HOSTING:
@@ -1210,8 +1392,23 @@ static void step(void)
 
 void port_vso_frame(void)
 {
+    uint64_t now = port_clock_ns();
+    int grace = g.au.on && g.au.timeout_ms > 0 ? g.au.timeout_ms : VSO_GRACE_MS;
+
     if (g.phase == PORT_VSO_OFF) {
         return;
+    }
+    if (g.last_frame_ns != 0 && now - g.last_frame_ns >= (uint64_t)grace * 1000000ull && g.lockstep_started) {
+        g.froze_at_ns = now;
+        g.froze_ms = (uint32_t)((now - g.last_frame_ns) / 1000000ull);
+        printf("[vso] this program did not run for %u ms (longer than the grace timer)\n", (unsigned)g.froze_ms);
+    } else if (g.froze_at_ns != 0 && now - g.froze_at_ns > (uint64_t)(grace + 5000) * 1000000ull) {
+        g.froze_at_ns = 0; /* the connection outlived it */
+    }
+    g.last_frame_ns = now;
+    if (g.unblock_ns != 0 && now >= g.unblock_ns) {
+        g.unblock_ns = 0;
+        port_input_set_blocked(0); /* the settings menu and the versus root set their own value again on their next pass */
     }
     step();
     if (g.au.on) {
@@ -1219,10 +1416,87 @@ void port_vso_frame(void)
     }
 }
 
+/* The test hooks' battle side (OV4X), once per game tick after the pads' script step and before the game reads them: the phase trail,
+ * stall_tick = SIDE:PHASE, and the scripted presses of a human side (presses). */
+static void auto_battle_tick(void)
+{
+    Auto* a = &g.au;
+    int in_battle = g.phase == PORT_VSO_BATTLE && g_sys.cur_scene == SCENE_BATTLE;
+    int phase = in_battle ? (int)g_battle.phase : -1;
+    uint32_t acting = in_battle ? (uint32_t)g_battle.acting : 0;
+    int mine = ((acting >> (g.my_side * 8)) & 7u) != 0;
+    PortNetStatus ns;
+    char when[24];
+
+    if (!a->on) {
+        return;
+    }
+    port_net_get_status(&ns);
+    if (port_net_lockstep_active()) {
+        snprintf(when, sizeof(when), "tick %u", (unsigned)ns.tick);
+    } else {
+        snprintf(when, sizeof(when), "frame %d", g_port_game_frame);
+    }
+    if (phase != a->phase_seen || acting != a->acting_seen) {
+        if (in_battle && a->trail > 0 && a->trail < AUTO_TRAIL_MAX) {
+            printf("[vso] test hooks: phase %02X -> %02X, acting %X (%s%s)\n", (unsigned)(a->phase_seen & 0xFF), (unsigned)phase,
+                   (unsigned)acting, when, port_net_lockstep_active() ? "" : ", after the lockstep");
+            a->trail++;
+        }
+        a->phase_seen = phase;
+        a->acting_seen = acting;
+        a->phase_ticks = 0;
+    } else {
+        a->phase_ticks++;
+    }
+    if (a->trail == 0 && in_battle && g.connection_gone) {
+        a->trail = 1; /* the other player went: the trail shows what this side does next */
+        printf("[vso] test hooks: the other player has gone: phase %02X, acting %X (%s)\n", (unsigned)phase, (unsigned)acting, when);
+    }
+    /* stall_tick = SIDE:PHASE: port_vso_test_stall starts the stall at the next pass */
+    if (a->when_side >= 0 && !a->when_ready && in_battle && port_net_lockstep_active() && phase == a->when_phase &&
+        ((acting >> (a->when_side * 8)) & 7u) != 0 && a->phase_ticks >= AUTO_WHEN_SETTLE) {
+        a->when_ready = 1;
+        if (a->trail == 0) {
+            a->trail = 1;
+        }
+        printf("[vso] test hooks: side %d has been in phase %02X for %d ticks (acting %X, %s): the stall starts\n", a->when_side,
+               (unsigned)phase, a->phase_ticks, (unsigned)acting, when);
+    }
+    if (a->press_n == 0) {
+        return;
+    }
+    if (!in_battle) {
+        a->press_hold = 0;
+        return;
+    }
+    if (a->press_hold > 0) {
+        a->press_hold--;
+        port_input_set_virtual(a->press_button, 0, 0, 0, 0, 0, 0);
+        return;
+    }
+    port_input_set_virtual(0, 0, 0, 0, 0, 0, 0); /* neutral between presses: the run owns its pad */
+    if (a->press_i < a->press_n && mine && phase == a->press[a->press_i].phase && a->phase_ticks >= AUTO_PRESS_SETTLE &&
+        (!a->press[a->press_i].after_gone || g.connection_gone)) {
+        a->press_button = a->press[a->press_i].button;
+        a->press_hold = 2; /* this tick and two more: one rising edge */
+        port_input_set_virtual(a->press_button, 0, 0, 0, 0, 0, 0);
+        printf("[vso] test hooks: side %d presses %X in phase %02X (acting %X, %s%s; press %d of %d)\n", g.my_side,
+               a->press_button, (unsigned)phase, (unsigned)acting, when,
+               port_net_lockstep_active() ? "" : ", its own pad after the lockstep", a->press_i + 1, a->press_n);
+        a->press_i++;
+        a->phase_ticks = 0;
+        if (a->trail == 0) {
+            a->trail = 1;
+        }
+    }
+}
+
 void port_vso_tick(void)
 {
     PortNetStatus ns;
 
+    auto_battle_tick();
     if (g.phase == PORT_VSO_OFF || !g.armed || !port_net_lockstep_active()) {
         return;
     }
@@ -1270,6 +1544,9 @@ static void reset_connection_state(void)
     g.closed[0] = '\0';
     g.peer_name[0] = '\0';
     g.stall_timed_out = 0;
+    g.keep_until_ms = 0;
+    g.peer_claimed = 0;
+    g.froze_at_ns = 0;
 }
 
 static void net_config(PortNetConfig* cfg)
@@ -1279,6 +1556,8 @@ static void net_config(PortNetConfig* cfg)
     cfg->build_id = PORT_VERSION_STRING;
     cfg->delay = port_settings_get_int("versus.delay");
     cfg->timeout_ms = g.au.on && g.au.timeout_ms > 0 ? g.au.timeout_ms : VSO_GRACE_MS;
+    g.stall_timeout_ms = g.au.on && g.au.stall_timeout_ms > 0 ? g.au.stall_timeout_ms : PORT_VSO_STALL_TIMEOUT_MS;
+    cfg->stall_timeout_ms = g.stall_timeout_ms;
 }
 
 int port_vso_host(int port, const char* bind_address, const char* code, char* err, int errlen)
@@ -1316,6 +1595,7 @@ int port_vso_host(int port, const char* bind_address, const char* code, char* er
     }
     g.is_host = 1;
     g.my_side = 0;
+    port_vs_set_local_side(0);
     {
         PortVsSession d;
 
@@ -1323,6 +1603,7 @@ int port_vso_host(int port, const char* bind_address, const char* code, char* er
         g.rules = d.rules;
     }
     printf("[vso] hosting on port %d (%s), join code %s\n", port, bind_address != NULL ? bind_address : "all interfaces", g.code);
+    upnp_begin(port); /* Try UPnP (versus.upnp): the same port as the network layer's */
     set_phase(PORT_VSO_HOSTING);
     return 0;
 }
@@ -1353,6 +1634,7 @@ int port_vso_join(const char* address_port, const char* code, char* err, int err
     port_settings_set_string("versus.address", address_port);
     g.is_host = 0;
     g.my_side = 1;
+    port_vs_set_local_side(1);
     printf("[vso] joining %s\n", address_port);
     set_phase(PORT_VSO_JOINING);
     return 0;
@@ -1367,6 +1649,7 @@ void port_vso_cancel(void)
             port_net_cancel();
             port_net_reset();
         }
+        upnp_end();
         reset_connection_state();
         set_phase(PORT_VSO_START);
     }
@@ -1508,6 +1791,7 @@ void port_vso_back_to_game(void)
         port_net_cancel();
     }
     port_net_lockstep_release();
+    upnp_end();
     if (g.au.on) {
         /* the test hooks end the run here (their exit status says whether the end was the expected one) */
         g.quit = 1;
@@ -1530,6 +1814,49 @@ void port_vso_back_to_game(void)
     g.phase = PORT_VSO_OFF;
     port_menu_set_open(0);
     printf("[vso] back to the game\n");
+}
+
+void port_vso_keep_waiting(void)
+{
+    PortNetStatus ns;
+
+    port_net_get_status(&ns);
+    if (!port_net_lockstep_active() || ns.stall_ms == 0) {
+        return;
+    }
+    g.keep_until_ms = ns.stall_ms + (uint32_t)g.stall_timeout_ms;
+    printf("[vso] Keep waiting: %s has not answered for %u ms; asked again after another %d s\n", g.peer_name, (unsigned)ns.stall_ms,
+           g.stall_timeout_ms / 1000);
+    block_input_briefly();
+}
+
+void port_vso_claim_win(void)
+{
+    PortVsoView v;
+    PortNetStatus ns;
+    int other = g.my_side ^ 1;
+
+    port_vso_view(&v);
+    if (!v.can_claim) {
+        return;
+    }
+    port_net_get_status(&ns);
+    printf("[vso] Claim the win: %s has not answered for %u ms (lockstep tick %u)\n", g.peer_name, (unsigned)ns.stall_ms,
+           (unsigned)ns.tick);
+    /* the same as a disconnect after the grace timer (on_connection_end), with the reason the other side shows if it comes back */
+    send_leave(PORT_VSO_LEAVE_CLAIM, "claimed the win: this game stopped responding");
+    port_net_cancel();
+    port_net_lockstep_release();
+    g.armed = 0;
+    g.connection_gone = 1;
+    upnp_end();
+    snprintf(g.forfeit_note, sizeof(g.forfeit_note), "%s was not responding: you win the series.", g.peer_name);
+    printf("[vso] %s\n", g.forfeit_note);
+    port_vs_forfeit_why(other, PORT_VS_GONE_NOT_RESPONDING); /* during a battle: that side goes to the computer and the battle ends before the next turn */
+    if (g.phase != PORT_VSO_BATTLE) {
+        set_phase(PORT_VSO_END);
+    }
+    block_input_briefly();
 }
 
 void port_vso_request_session_process(void)
@@ -1590,11 +1917,17 @@ void port_vso_view(PortVsoView* v)
     v->rtt_ms = ns.rtt_ms;
     v->delay = ns.delay;
     if (port_net_lockstep_active() && ns.waiting[0] != '\0') {
+        uint32_t after = g.keep_until_ms != 0 ? g.keep_until_ms : (uint32_t)g.stall_timeout_ms;
+
         snprintf(v->waiting, sizeof(v->waiting), "%s", ns.waiting);
-        v->not_responding = g.stall_timed_out;
+        v->stall_s = (int)(ns.stall_ms / 1000);
+        v->stall_timeout_s = g.stall_timeout_ms / 1000;
+        v->not_responding = ns.stall_ms >= after;
+        v->can_claim = v->not_responding && claimable();
     } else {
         g.stall_timed_out = 0;
     }
+    upnp_view(v);
     if (g.phase == PORT_VSO_BATTLE && g_sys.cur_scene == SCENE_BATTLE && st.session != NULL) {
         /* the masks hold bit side * 8 + monster (battle_mask_pop takes the lowest); the note follows the hook: the acting monster and the
          * one whose rows the menu draws (menu_actor, which lags a turn change by a few ticks) both on the other side */
@@ -1638,6 +1971,7 @@ void port_vso_shutdown(void)
         send_leave(0, "the program was closed");
         port_net_cancel();
     }
+    upnp_end(); /* the removal itself: port_upnp_shutdown at exit waits for it */
     for (i = 0; i < g.inbox_n; i++) {
         free(g.inbox[i].data);
     }
@@ -1742,6 +2076,49 @@ static char* trim(char* s)
     return s;
 }
 
+static int auto_parse_presses(Auto* a, const char* v)
+{
+    static const struct {
+        const char* name;
+        unsigned bits;
+    } k[] = { { "A", 0x100 }, { "B", 0x200 },  { "X", 0x400 },    { "Y", 0x800 },  { "Z", 0x10 },   { "R", 0x20 },
+              { "L", 0x40 },  { "START", 0x1000 }, { "UP", 0x8 }, { "DOWN", 0x4 }, { "LEFT", 0x1 }, { "RIGHT", 0x2 } };
+    const char* p = v;
+
+    a->press_n = 0;
+    while (*p != '\0') {
+        char item[32];
+        size_t len = strcspn(p, ",");
+        char* c;
+        size_t i;
+
+        if (len == 0 || len >= sizeof(item) || a->press_n >= (int)(sizeof(a->press) / sizeof(a->press[0]))) {
+            return 0;
+        }
+        memcpy(item, p, len);
+        item[len] = '\0';
+        p += len + (p[len] == ',');
+        c = strchr(item, ':');
+        if (c == NULL) {
+            return 0;
+        }
+        *c++ = '\0';
+        a->press[a->press_n].after_gone = item[0] == '!';
+        a->press[a->press_n].phase = (int)strtol(item + (item[0] == '!'), NULL, 16);
+        a->press[a->press_n].button = 0;
+        for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+            if (strcmp(c, k[i].name) == 0) {
+                a->press[a->press_n].button = k[i].bits;
+            }
+        }
+        if (a->press[a->press_n].button == 0) {
+            return 0;
+        }
+        a->press_n++;
+    }
+    return a->press_n > 0;
+}
+
 static int load_auto(const char* path, char* err, int errlen)
 {
     FILE* f = fopen(path, "rb");
@@ -1757,6 +2134,8 @@ static int load_auto(const char* path, char* err, int errlen)
     a->on = 1;
     a->port = 47821;
     a->retries = 20;
+    a->when_side = -1;
+    a->phase_seen = -1;
     port_vs_session_default(&a->sess);
     while (fgets(line, sizeof(line), f) != NULL) {
         char* k;
@@ -1807,9 +2186,40 @@ static int load_auto(const char* path, char* err, int errlen)
         } else if (strcmp(k, "rematch") == 0) {
             a->rematch = atoi(v);
         } else if (strcmp(k, "stall_tick") == 0) {
-            a->stall_tick = (uint32_t)strtoul(v, NULL, 0);
+            a->stall_pick = strcmp(v, "pick") == 0;
+            a->stall_tick = a->stall_pick ? 0 : (uint32_t)strtoul(v, NULL, 0);
+            if (strchr(v, ':') != NULL) {
+                /* SIDE:PHASE (hex phase): when that side's monster acts in that battle phase */
+                a->when_side = atoi(v);
+                a->when_phase = (int)strtol(strchr(v, ':') + 1, NULL, 16);
+                a->stall_tick = 0;
+            }
+        } else if (strcmp(k, "presses") == 0) {
+            if (!auto_parse_presses(a, v)) {
+                say(err, errlen, "--vs-auto %s line %d: presses = [!]PHASE:BUTTON,... (hex phase; A B X Y Z L R START UP DOWN LEFT RIGHT)",
+                    path, n);
+                fclose(f);
+                return 0;
+            }
         } else if (strcmp(k, "stall_ms") == 0) {
             a->stall_ms = atoi(v);
+        } else if (strcmp(k, "stall_live") == 0) {
+            a->stall_live = atoi(v);
+        } else if (strcmp(k, "stall_timeout") == 0) {
+            a->stall_timeout_ms = atoi(v);
+        } else if (strcmp(k, "not_responding") == 0) {
+            a->nr_action = strcmp(v, "wait") == 0 ? 1 : strcmp(v, "claim") == 0 ? 2 : 0;
+            if (a->nr_action == 0) {
+                say(err, errlen, "--vs-auto %s line %d: not_responding = wait or claim", path, n);
+                fclose(f);
+                return 0;
+            }
+        } else if (strcmp(k, "press_via") == 0) {
+            snprintf(a->nr_via, sizeof(a->nr_via), "%s", v);
+        } else if (strcmp(k, "upnp") == 0) {
+            a->upnp = atoi(v);
+        } else if (strcmp(k, "leave_hosting") == 0) {
+            a->leave_hosting = atoi(v);
         } else if (strcmp(k, "shots") == 0) {
             snprintf(a->shots, sizeof(a->shots), "%s", v);
         } else if (strcmp(k, "turbo") == 0) {
@@ -1842,6 +2252,10 @@ static int load_auto(const char* path, char* err, int errlen)
     if (a->role == 2 && a->address[0] == '\0') {
         snprintf(a->address, sizeof(a->address), "127.0.0.1:%d", a->port);
     }
+    if (a->nr_via[0] == '\0') {
+        snprintf(a->nr_via, sizeof(a->nr_via), "direct");
+    }
+    port_settings_set_int("versus.upnp", a->upnp != 0); /* the Host panel's box, as the button reads it (a scratch settings file) */
     printf("[vso] test hooks: %s, port %d, code %s\n", a->role == 1 ? "host" : "join", a->port, a->code);
     return 1;
 }
@@ -1913,6 +2327,53 @@ static void auto_frame(void)
                    (int)g_battle.timer);
         }
     }
+    if (v.can_claim && a->nr_action != 0 && !a->nr_pending && a->nr_seen_ns == 0) {
+        a->nr_seen_ns = port_clock_ns();
+    }
+    if (v.can_claim && a->nr_action != 0 && !a->nr_pending && port_clock_ns() - a->nr_seen_ns > 500000000ull) {
+        /* the stall buttons: pressed through the real input path (keyboard, gamepad, mouse in turn from press_via) or called directly */
+        char via[16] = "direct";
+        const char* list = a->nr_via;
+        int i;
+
+        if (a->shots[0] != '\0' && !a->nr_shot_done) {
+            a->nr_shot_done = 1;
+            auto_shot("not_responding");
+        }
+        for (i = 0; i < a->nr_presses && list != NULL; i++) {
+            list = strchr(list, ',');
+            list = list != NULL ? list + 1 : NULL;
+        }
+        if (list == NULL) {
+            list = strrchr(a->nr_via, ',') != NULL ? strrchr(a->nr_via, ',') + 1 : a->nr_via; /* the last one again */
+        }
+        snprintf(via, sizeof(via), "%.*s", (int)strcspn(list, ","), list);
+        a->nr_presses++;
+        a->nr_seen_ns = 0;
+        printf("[vso] test hooks: %s is not responding (%d s): pressing %s (%s, press %d)\n", g.peer_name, v.stall_s,
+               a->nr_action == 1 ? "Keep waiting" : "Claim the win", via, a->nr_presses);
+        if (strcmp(via, "key") == 0 || strcmp(via, "pad") == 0 || strcmp(via, "mouse") == 0) {
+            a->nr_pending = 1;
+            port_menu_versus_stall_test_press(a->nr_action == 1 ? 0 : 1, via[0] == 'k' ? 0 : via[0] == 'p' ? 1 : 2);
+        } else if (a->nr_action == 1) {
+            port_vso_keep_waiting();
+        } else {
+            port_vso_claim_win();
+        }
+    } else if (a->nr_pending && !v.can_claim) {
+        a->nr_pending = 0; /* the press went through: the buttons are gone */
+    }
+    if (a->upnp && g.upnp_on && (v.upnp_state == PORT_UPNP_MAPPED || v.upnp_state == PORT_UPNP_FAILED) && a->upnp_shot != v.upnp_state &&
+        g.phase == PORT_VSO_HOSTING) {
+        if (a->shot_at_ns == 0) {
+            a->upnp_shot = v.upnp_state; /* the hosting screen with the router's answer */
+            a->shot_phase = g.phase;
+            a->shot_at_ns = port_clock_ns() + 600000000ull;
+            snprintf(a->shot_tag, sizeof(a->shot_tag), "upnp_%s", v.upnp_state == PORT_UPNP_MAPPED ? "mapped" : "failed");
+            printf("[vso] test hooks: the hosting screen says: %s%s%s\n", v.upnp_address[0] != '\0' ? v.upnp_address : "",
+                   v.upnp_address[0] != '\0' ? "; " : "", v.upnp_text);
+        }
+    }
     if (a->shot_at_ns != 0) {
         return; /* let the screenshot of the new screen be taken before acting on it */
     }
@@ -1933,6 +2394,14 @@ static void auto_frame(void)
                 g.quit = 1;
                 g.exit_code = 5;
             }
+        }
+        break;
+    case PORT_VSO_HOSTING:
+        if (a->leave_hosting && (!a->upnp || a->upnp_shot != 0 || phase_age_ms() > 15000)) {
+            printf("[vso] test hooks: no guest; hosting stops (Cancel), then Back to the game\n");
+            a->expect_closed = 1;
+            port_vso_cancel();
+            port_vso_back_to_game();
         }
         break;
     case PORT_VSO_RULES:
@@ -1982,6 +2451,12 @@ static void auto_frame(void)
             }
         }
         break;
+    case PORT_VSO_BATTLE:
+        if (strcmp(a->leave, "battle") == 0 && g_sys.cur_scene == SCENE_BATTLE && port_net_lockstep_active() && phase_age_ms() > 6000) {
+            printf("[vso] test hooks: Leave during the battle\n"); /* the other side's forfeit says "left" / "gave up" (OV4X) */
+            port_vso_leave();
+        }
+        break;
     case PORT_VSO_END:
         if (phase_age_ms() < 2500) {
             break;
@@ -2018,20 +2493,38 @@ static void auto_frame(void)
     }
 }
 
-void port_vso_test_stall(void)
+int port_vso_test_stall(void)
 {
     PortNetStatus ns;
+    Auto* a = &g.au;
 
-    if (!g.au.on || g.au.stall_ms <= 0 || g.au.stall_done == 2 || !port_net_lockstep_active()) {
-        return;
+    if (a->stall_done == 1) {
+        /* stall_live: the loop goes on (events, the connection, the lobby), no tick runs: the other side waits for this one */
+        if (port_clock_ns() < a->stall_end_ns) {
+            port_sleep_until_ns(port_clock_ns() + 2000000ull);
+            return 1;
+        }
+        a->stall_done = 2;
+        printf("[vso] test hooks: this side goes on\n");
+        return 0;
+    }
+    if (!a->on || a->stall_ms <= 0 || a->stall_done == 2 || !port_net_lockstep_active()) {
+        return 0;
     }
     port_net_get_status(&ns);
-    if (ns.tick >= g.au.stall_tick) {
-        g.au.stall_done = 2;
-        printf("[vso] test hooks: this side stops for %d ms at tick %u\n", g.au.stall_ms, (unsigned)ns.tick);
-        port_sleep_until_ns(port_clock_ns() + (uint64_t)g.au.stall_ms * 1000000ull);
+    if (a->when_side >= 0 ? a->when_ready : a->stall_pick ? (g.phase == PORT_VSO_PICK && g.stage >= 2) : ns.tick >= a->stall_tick) {
+        printf("[vso] test hooks: this side stops for %d ms at tick %u%s\n", a->stall_ms, (unsigned)ns.tick,
+               a->stall_live ? " (the program keeps running, no tick)" : "");
+        if (a->stall_live) {
+            a->stall_done = 1;
+            a->stall_end_ns = port_clock_ns() + (uint64_t)a->stall_ms * 1000000ull;
+            return 1;
+        }
+        a->stall_done = 2;
+        port_sleep_until_ns(port_clock_ns() + (uint64_t)a->stall_ms * 1000000ull);
         printf("[vso] test hooks: this side goes on\n");
     }
+    return 0;
 }
 
 /* ---- self test ---------------------------------------------------------------------------------------------------------------------- */

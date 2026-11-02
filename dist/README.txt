@@ -28,6 +28,8 @@ PLAYING
 - Keyboard: arrow keys = D-pad, W A S D = control stick, Space = A, Left Shift = B, F = X, R = Y, Tab = Z,
   Q / E = L / R, Enter = START, hold ` (backtick) to fast-forward. A gamepad works too. Change any of it in
   F1 > Settings > Controls.
+- Online versus (F1 > Versus): online-connect.md, next to yugioh_fk.exe, says how to let the other player
+  reach you when you host.
 
 WHERE THINGS ARE
 

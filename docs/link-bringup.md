@@ -112,8 +112,9 @@ new seed.
 4. `python tools/package.py --build-dir <build> --out <folder> --disc <image> --zip`. It copies the exe, `yugioh_fk.pdb`
    (every release carries it, owner's decision 2026-10-29; `--no-pdb` leaves it out), the DLLs the exe loads (from its import table,
    plus `dxcompiler.dll` and `dxil.dll`, which Dawn loads at run time: below), `initial_pipeline_cache.db` (the starter pipeline cache
-the build makes from `data/pipeline_seed.txt`, `pipeline-seed.md`), the notices and the players'
-   readme (`dist/README.txt`) and nothing else, then fails on a DLL import that is neither shipped nor Windows or the Visual C++
+the build makes from `data/pipeline_seed.txt`, `pipeline-seed.md`), the notices, the players'
+   readme (`dist/README.txt`) and `online-connect.md` (from `docs/`, with Windows line ends: the online hosting help the Host
+   panel's UPnP failure line names; since 2026-11-02, lane OV4X) and nothing else, then fails on a DLL import that is neither shipped nor Windows or the Visual C++
    runtime, on a shipped DLL or a library of the exe's link line (`build.ninja`) without a notices entry, and on any game content the
    content scan (`dol-data.md`) finds; `--disc` also scans for the tables in host layout (written by `--dump-data` into a temporary folder
    that is deleted). The scan needs the disc's `main.dol` (`--dol`, default `decomp/orig/GYFEA4/sys/main.dol` of the checkout).

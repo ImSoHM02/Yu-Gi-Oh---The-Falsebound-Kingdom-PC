@@ -67,6 +67,17 @@ enum {
 };
 #define PORT_VSO_RULES_BYTES 24
 
+/* LEAVE reasons (byte 1 of PORT_VSO_M_LEAVE). The format is the same for all; a program that does not know a reason shows the sentence. */
+enum {
+    PORT_VSO_LEAVE_LEFT = 0,       /* the player left */
+    PORT_VSO_LEAVE_CHECK = 1,      /* the game check failed or the results differ */
+    PORT_VSO_LEAVE_SETUP = 2,
+    PORT_VSO_LEAVE_RULE = 3,       /* a broken rule */
+    PORT_VSO_LEAVE_UNEXPECTED = 4, /* an unexpected message */
+    PORT_VSO_LEAVE_CLAIM = 5,      /* the sender claimed the win: this side did not answer for the stall timeout (Claim the win) */
+};
+#define PORT_VSO_STALL_TIMEOUT_MS 30000 /* a lockstep wait this long shows "<name> is not responding" with [Keep waiting] [Claim the win] */
+
 typedef struct PortVsoView {
     int phase;              /* PortVsoPhase */
     int session_process;    /* this run is a session process (--versus-lobby) */
@@ -101,13 +112,21 @@ typedef struct PortVsoView {
     int rematch[2];
     /* during a battle */
     char waiting[96];       /* "Waiting for <name>..." during a lockstep stall past the notice time */
-    int not_responding;     /* the stall passed the stall timeout */
+    int not_responding;     /* the stall passed the stall timeout (again after each Keep waiting) */
+    int can_claim;          /* not_responding, and a series is being played: [Keep waiting] [Claim the win] are offered */
+    int stall_s;            /* how long the current wait has lasted (seconds) */
+    int stall_timeout_s;    /* the stall timeout (seconds): when the buttons show, and again after each Keep waiting */
     char choosing[96];      /* "<name> is choosing..." while the other side's command menu is open (hidden) */
     int banner;             /* the guest's "You are the top side" banner is up */
     char forfeit_note[160]; /* the other player left during the battle */
     /* the connection */
     double rtt_ms;
     int delay;
+    /* the router's port mapping (Try UPnP, docs/upnp.md): the hosting screen's status */
+    int upnp;               /* this host asked for one (0 = the box was not ticked) */
+    int upnp_state;         /* PortUpnpState */
+    char upnp_address[96];  /* MAPPED: the router's internet address and the port, the first address to give */
+    char upnp_text[300];    /* one line: searching, mapped (lease), or the reason it failed */
 } PortVsoView;
 
 /* Settings (versus.name, versus.port, versus.delay, versus.address): call with the other define functions. */
@@ -128,7 +147,11 @@ void port_vso_frame(void);
 void port_vso_tick(void);
 /* The test hooks' stall (stall_tick, stall_ms): this side stops the whole program for a while at that lockstep tick, so the other side
  * waits and shows "Waiting for <name>...". Called by the loop before the stall check. */
-void port_vso_test_stall(void);
+int port_vso_test_stall(void); /* 1: hold this pass (stall_live: the program runs, polls and draws nothing new, no tick; like a
+                                * minimised window) */
+/* The test hooks' presses of the stall buttons through the real input path (port_menu_versus.cpp): which 0 Keep waiting, 1 Claim the
+ * win; via 0 keyboard, 1 gamepad (a virtual SDL gamepad), 2 mouse. */
+void port_menu_versus_stall_test_press(int which, int via);
 /* 1 when the run should end (the test hooks' end, or a restart into another process); the exit status. */
 int port_vso_quit_requested(void);
 int port_vso_exit_code(void);
@@ -152,6 +175,10 @@ void port_vso_rematch(void);
 void port_vso_change_rules(void);            /* host, end screen */
 void port_vso_leave(void);                   /* leave the session: a goodbye, then back to the game (or the end screen's Leave) */
 void port_vso_back_to_game(void);            /* after the session ended: back to the title (or a restart when the lockstep ran) */
+/* "<name> is not responding" (view.can_claim): Keep waiting hides the buttons for another full stall timeout; Claim the win ends the
+ * session as a forfeit by the silent player (LEAVE reason PORT_VSO_LEAVE_CLAIM, then the same path as a disconnect). */
+void port_vso_keep_waiting(void);
+void port_vso_claim_win(void);
 
 /* The team panel's lists under the rules in force: monsters (id, name), marshals, cards. Return how many. */
 typedef struct PortVsoChoice {

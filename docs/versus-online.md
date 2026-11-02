@@ -13,6 +13,15 @@ section 11 are what this follows.
 | `src/port_net.c/.h` (OV2's, extended) | protocol 2: session messages, the round-start hold, this PC's addresses |
 | `src/port_versus.c/.h` (OV1's, extended) | `port_vs_restart`, `port_vs_set_round_seed`, a forfeit during a battle |
 | `tools/vs_online_test.py` | the two-program tests on 127.0.0.1 |
+| `tools/upnp_mock.py` | a mock UPnP router on 127.0.0.1 (OV4U's; the `upnp` test case starts it) |
+
+Lane OV4W (2026-11-02) added the Host panel's **Try UPnP** (OV4U's `port_upnp.c`), **[Keep waiting] / [Claim the win]** on the stall
+frame, the guest's own pad after a forfeit (`port_vs_set_local_side`), and the test hooks and cases for them.
+
+Lane OV4X (2026-11-02) answers the decomp's `battle_cpu_menu_back_hook` (DVSBACK) for a side whose player went inside a command
+sub-menu, makes the forfeit's end screen and backdrop say why the player went, adds the test hooks `presses`, `stall_tick =
+SIDE:PHASE` and `leave = battle` with the cases `forfeit_submenu`, `guest_pad` and `leave_battle`, and ships `online-connect.md` in
+the release folder (`tools/package.py`).
 
 Other changes: `port_loop.c` (the lobby's frame and tick calls, the test stall, the stall path's frames, fast forward held off),
 `sdk_vi.c` (`PORT_TURBO` held off), `port_cardjump.c` (no card jumps in lockstep or in a session), `port_menu.cpp` (the tab, the menu
@@ -40,8 +49,8 @@ snapshot), removes the hooks and replaces the root with the title: the normal ga
 
 | Screen (phase) | Host | Guest |
 |---|---|---|
-| Host / Join (`start`) | name, input delay, port (default 7777), **Start hosting**: binds all interfaces (the Windows firewall asks once) | name, input delay, address, join code, **Connect** |
-| `hosting` / `joining` | this PC's IPv4 addresses with the port and the join code (`KQ7M-XR2D`), "Waiting for a guest..." | "Connecting...", "Checking the join code..." |
+| Host / Join (`start`) | name, input delay, port (default 7777), **Try UPnP** (off by default), **Start hosting**: binds all interfaces (the Windows firewall asks once) | name, input delay, address, join code, **Connect** |
+| `hosting` / `joining` | this PC's IPv4 addresses with the port and the join code (`KQ7M-XR2D`), "Waiting for a guest..."; with Try UPnP the router's answer (below) | "Connecting...", "Checking the join code..." |
 | `check` | both games' checks are exchanged right after the handshake; "Comparing the two games" | the same |
 | `mismatch` | OV3's panel (`port_menu_versus_check_draw`); Back returns to Host / Join; nothing goes further | the same |
 | `rules` | edits R1-R12 (series, levels, Gods, fusions, cards, changes between rounds, draw replays, time, stalemate cap, turn time, arena order and up to 8 arenas); **Offer these rules**, then "Waiting for <name> to accept" | the rules read-only; **Accept** or **Leave** |
@@ -53,8 +62,24 @@ snapshot), removes the hooks and replaces the root with the title: the normal ga
 | `closed` | why it ended; Back to Host / Join (before any lockstep) or Back to the game | the same |
 
 The tab opens by itself on every lobby screen (`port_menu_open_tab("versus")`). [Save replay] is OV5's; the game's own exp windows
-after a round are OV6's and still show. The UPnP checkbox and its status line have marked places on the Host panel and the hosting
-screen (`/* OV4U: ... */` in `port_menu_versus.cpp`).
+after a round are OV6's and still show.
+
+**Try UPnP** (OV4W; the module is OV4U's, [upnp.md](upnp.md); player help [online-connect.md](online-connect.md)). A checkbox on the Host
+panel, kept in `versus.upnp`, off by default (a VPN or a forwarding made by hand needs nothing from the router). Start hosting with
+the box ticked calls `port_upnp_start(port, NULL)` with the port `port_net_host` listens on (`port_vso_host`, so the test hooks take
+the same path); the lobby polls it every pass and the hosting screen shows the answer under the addresses:
+
+- SEARCHING: "UPnP: asking the router to forward UDP port 7777..." (greyed);
+- MAPPED: the router's internet address and the port come first ("Your address: 203.0.113.7:7777 (internet)"), this PC's own
+  addresses after them ("On your network: ..."), and "UPnP: the router forwards UDP port 7777 to this PC until you stop hosting."
+  (a router that refused leases: "a permanent forwarding: it is removed when you stop hosting"; one that did not say its address:
+  "search "what is my IP"");
+- FAILED: "UPnP did not work: <the module's sentence> Hosting goes on; online-connect.md has the other ways (forwarding the port by
+  hand, a VPN)." in orange; hosting itself goes on.
+
+`port_upnp_stop` runs whenever hosting ends: Cancel, a mismatch's Back (both through `port_vso_cancel`), a closed session, a lost
+connection, Claim the win, Leave and Back to the game; at exit OV4U's `atexit` waits for the removal. Under the test hooks the module's
+SSDP discovery is always forbidden (`port_upnp_forbid_discovery(1)`): a test reaches only the router of `PORT_UPNP_IGD_URL`.
 
 ## Messages
 
@@ -69,7 +94,7 @@ handshake on (MEASURING, READY, LOCKSTEP). Byte 0 of a session message is its ty
 | `0x01` MANIFEST | both, once | the game check, `port_manifest_serialize` compact form (about 2 KB) |
 | `0x02` RULES | host | revision (u32), the rules (24 bytes: the `PortVsRules` fields in order, the two u16 at the end) |
 | `0x03` ACCEPT | guest | the revision it accepts (an edit after the offer makes it stale) |
-| `0x04` LEAVE | either | why (0 left, 1 game check, 2 set-up, 3 a broken rule, 4 an unexpected message), a sentence |
+| `0x04` LEAVE | either | why (0 left, 1 game check, 2 set-up, 3 a broken rule, 4 an unexpected message, 5 claimed the win: the receiver did not answer for the stall timeout), a sentence |
 | `0x05` TEAM_COMMIT | either | stage, SHA-256(team record ‖ nonce) |
 | `0x06` TEAM_REVEAL | either | stage, the team record (21 bytes: marshal, its level, 3 x (id u16, level, 3 cards), the computer flag), the nonce (32) |
 | `0x07` SEED_COMMIT | both | stage, SHA-256(nonce) |
@@ -80,6 +105,9 @@ handshake on (MEASURING, READY, LOCKSTEP). Byte 0 of a session message is its ty
 | `0x0C` RESULT | both | round, winner, how, both scores (u32), the state hash at the round's end (u64) |
 | `0x0D` REMATCH | either | wants a rematch with the same rules |
 | `0x0E` NEW_RULES | host | back to the rules screen |
+
+Reason 5 (OV4W) is a new value in the same format, so the protocol stays version 2; a program that does not know it takes it as a
+plain leave.
 
 **Commit-reveal (multiplayer-plan.md section 5).** A player's Lock in sends the commitment; the reveal follows only once the other
 side's commitment is here (or the other side does not pick in this stage). A reveal that comes before this side has committed, one that
@@ -104,13 +132,62 @@ difference ends the session ("the two games disagree on the result of round N").
 
 - **Waiting for <name>...**: while a lockstep wait is longer than OV2's notice time (500 ms) the loop's stall path shows a frame about
   30 times a second: Aurora's frame with only the menu's overlays (no game code runs, so this PC's state does not move), over the picture
-  Aurora still has (the last tick's: checked in the stall test's screenshot). After OV2's stall timeout (30 s) the line adds "<name> is
-  not responding".
+  Aurora still has (the last tick's: checked in the stall test's screenshot). After the stall timeout (30 s, `PORT_VSO_STALL_TIMEOUT_MS`;
+  the lobby sets OV2's `stall_timeout_ms` to it) the line becomes "<name> is not responding (31 s)" with two buttons under it.
+- **[Keep waiting] / [Claim the win]** (owner answer 2026-11-02, "yes"; lane OV4W). Offered while a series is being played (a battle,
+  or the lockstep at the root between rounds: the picks, the round start), not at the end screen. A small ImGui window under the notice,
+  focused when it appears, Keep waiting the default; it is drawn by the stall path's frames, which run Aurora and the menu only (no game
+  code), so the mouse, the keyboard (arrows, Space) and the gamepad's navigation (D-pad, A) reach it as they reach the menu; after a
+  press the pads and the mouse stay blocked for 0.5 s, so a held button does not reach the battle when it goes on.
+  - **Keep waiting** hides the buttons until the wait is another full stall timeout longer (they come back at 60 s, 90 s, ...); the wait
+    itself never ends by this side's choice. When the other side answers the round goes on as after any wait.
+  - **Claim the win** ends the session as a forfeit by the silent player, the same way as a disconnect after the grace timer: LEAVE
+    reason 5, the connection closed (OV2's goodbye), and during a battle `port_vs_forfeit` hands the silent side to the computer so the
+    battle ends through its own result path before the next turn; between rounds the series is forfeited at once. The end screen says
+    "<name> was not responding: you win the series." under the heading "<winner> wins: <name> was not responding" (OV4X).
+  - **The silent program, if it comes back** (it was minimised or stopped and its connection stayed up, so the LEAVE reaches it), runs
+    up to the tick the claimer stopped at (OV2's goodbye carries it) and ends in the closed screen: "<name> claimed the win: this game
+    stopped responding for over 30 s." During a battle its only way out is Back to the game, which starts the program again into the
+    normal game (owner answer 2026-11-02: leaving during a battle restarts; kept).
+  - **Both claim at once** (each waited for the other: both programs stalled, each pressed Claim): each sends its LEAVE and closes its
+    connection before the other's LEAVE is read, so each PC ends with its own win ("<name> was not responding: you win the series").
+    Neither can tell which press was first; the records of the two PCs disagree on the winner, and nothing is saved in a session.
+- **A frozen program** (no events and no network for longer than the grace timer: a hang, a debugger) is not a silent one: the other
+  side's connection times out first (10 s, before the 30 s stall timeout) and wins by the disconnect rule below. When the frozen program
+  runs again it finds its connection lost; the lobby sees that it did not run itself for longer than the grace timer and says "This game
+  stopped responding for 12 s and lost the connection to <name>: <name> wins the series." instead of giving itself the win too.
 - **Disconnect**: OV2's timeout is the grace timer (10 s; `timeout =` in the test hooks). Then (owner answer 5) the series is forfeited
   by the player who went away; leaving does the same. During a battle `port_vs_forfeit` hands the gone player's side to the computer
   (`battle_side_set_cpu`, read every turn and in the command menu) and the stalemate hook answers 1, so the battle ends through its own
   result path before the next turn (`battle_queue_next` asks `battle_can_continue` first); the round is not scored, the end screen says
-  "<name> left: you win the series".
+  "<name> lost the connection: you win the series" (a Leave: "<name> left: ...").
+  **When the battle ends** (OV4X, from the logs of the new cases and `battle_update`): `battle_update` calls `battle_queue_next` on
+  every tick, and with the forfeit's force-end it returns 0, so the battle ends (phase 0x7F, then the result windows 0x80-0x83) on the
+  first tick its phase is 2 to 5: at once when the forfeit lands while a turn waits in the command menu, after the attack when it
+  lands during one (0x17 ... 0x1B, then 2, then 0x80), and as soon as a sub-menu has gone back to 4 or 5. The computer never takes the
+  gone side's turn (phase 0x10 is not reached).
+- **The forfeit's wording** (OV4X, owner's brief 2026-11-02): the end screen's heading and the backdrop's line say why the player went
+  (`port_vs_forfeit_why`, `PortVsGone`): a claim "Alice wins: Bob was not responding" / "Bob was not responding: Alice wins", a lost
+  connection "Alice wins: Bob lost the connection" / "Bob lost the connection: Alice wins", a real Leave keeps "Alice wins: Bob left" /
+  "Bob gave up: Alice wins". The versus core logs the pair (`[versus] forfeit wording: heading "...", backdrop "..."`).
+- **A gone side inside a sub-menu** (OV4X, the decomp's `battle_cpu_menu_back_hook`, DVSBACK): `port_vs_forfeit` hands the side to the
+  computer (`battle_side_set_cpu`), but the sub-menus never read that flag; they wait for the side's pad. The decomp now asks the hook
+  each tick a computer side is in `battle_turn_step`, and the versus core (`port_vs_battle_cpu_menu_back`, installed and removed with
+  the other versus hooks, so the normal game never has it) answers 1 only for the side whose forfeit is pending (`forfeit_pending`:
+  Leave, a lost connection, a claim) and only in the phases 8 (the card list), 0x13-0x16 (the target choice), 0x7D (the information
+  window) and 0x7E (its detail page); never in 5, where B is Wait. That tick's buttons read as B, which each sub-menu's own handler
+  takes one step back (8 to 5; 0x16 to `after_phase`, 4 or 0xD then 8; 0x7E to 0x7D to 5): at most three B frames. 0x7D and 0x7E read
+  their buttons only while no window is moving, so the hook may answer on more ticks than steps are taken. The battle then ends as
+  above. The core logs the gone side's phases (`[versus] round N: side S (handed to the computer) in phase 7E: the frame reads as B`)
+  and the count (`round N ended after player P left (lost the connection; the menu-back hook answered B on 2 frames)`).
+- **The pads after a forfeit** (OV4W): once the lockstep has ended the game reads this PC's own pads again. Before OV4W the battle still
+  read side 1 from port 1, so on the guest's PC its own player (local port 0) could no longer command its monster: a turn of theirs in
+  progress at the forfeit waited for ever and the battle never reached "the next turn". Now the versus core knows the local side
+  (`port_vs_set_local_side`, set by the lobby) and, on the guest's PC after the lockstep, reads side 1 from port 0 and the gone host's
+  side from port 1 (no controller, or a second local one). The host's PC needs no change (side 0 is port 0 in both cases). Tested by
+  OV4X's `guest_pad` case: the host goes while the guest's human side chooses its target (phase 0x16); the guest's own pad then
+  confirms the attack, which runs, and the battle ends. (A turn waiting in the command menu itself needs no press: the battle ends on
+  the next tick, see "When the battle ends" below. What needs the guest's pad is a sub-menu it was in.)
 - **The other side's menu** (owner answer 3): OV1's `hide_menu` is set for the remote player on each PC (draw only: the decomp's hook
   guards the rows, target markers and formation window, their state still updates; the two PCs' records differ only there), and
   "<name> is choosing..." is drawn while that side's command menu phases run.
@@ -128,7 +205,7 @@ difference ends the session ("the two games disagree on the result of round N").
 ## Settings
 
 `versus.name` (up to 23 bytes, "Player" when empty), `versus.port` (7777), `versus.delay` (0 = Auto, 1-8 ticks; OV2's
-`PortNetConfig.delay`), `versus.address` (the last address joined).
+`PortNetConfig.delay`), `versus.address` (the last address joined), `versus.upnp` (Try UPnP, 0).
 
 ## Test hooks
 
@@ -142,9 +219,16 @@ difference ends the session ("the two games disagree on the result of round N").
 | `session` | a versus session file (versus-core.md): the host's rules, and this side's team (its player's) |
 | `computer` | 1: this side's monsters are played by the computer (the flag travels in the team record) |
 | `change_after`, `change_team` | after round N this side locks in another team |
-| `leave` | `rules`: the guest leaves at the rules screen; `pick`: at the picks |
+| `leave` | `rules`: the guest leaves at the rules screen; `pick`: at the picks; `battle`: Leave 6 s into round 1's battle (OV4X) |
+| `presses` | OV4X: this side is played by scripted presses, `[!]PHASE:BUTTON,...` (hex battle phase; A B X Y Z L R START UP DOWN LEFT RIGHT): each item once, in order, when this side's monster acts and the battle has stayed in PHASE for 20 ticks; `!` waits until the other player has gone. They go in as this PC's own pad (port 0, a virtual status as `--input-script` does, held 3 ticks), so in lockstep they travel like a player's presses. Logged: `[vso] test hooks: side 1 presses 400 in phase 05 (...)`. With `computer = 0` |
 | `rematch` | rematches to ask for at the end |
-| `stall_tick`, `stall_ms` | this side stops the whole program for that long at that lockstep tick |
+| `stall_tick`, `stall_ms` | this side stops the whole program for that long at that lockstep tick; `stall_tick = pick`: at the first lockstep tick of the picks between rounds; `stall_tick = SIDE:PHASE` (OV4X): once that side's monster has acted in that battle phase (hex) for 30 ticks, e.g. `1:8` the guest in its card list |
+| `stall_live` | 1: the stall keeps the program running (events, the connection, the lobby; no tick and no new picture), like a minimised window: the other side's connection stays up, so its stall timeout and buttons come |
+| `stall_timeout` | the stall timeout in ms (default 30000): when "not responding" and the buttons show |
+| `not_responding` | `wait` or `claim`: press Keep waiting or Claim the win each time the buttons show (half a second after they appear) |
+| `press_via` | how, comma-separated, one per press (the last repeats): `direct` (the action call; the default), `key` (arrows and Space), `pad` (a virtual SDL gamepad: D-pad and A), `mouse` (motion and a left click on the button): SDL events into the same queue a device fills, so they take the real input path of the stall frame |
+| `upnp` | 1: Try UPnP is ticked (`versus.upnp` in the run's settings file); discovery stays forbidden, so only `PORT_UPNP_IGD_URL` is used |
+| `leave_hosting` | 1: the host cancels hosting once the UPnP answer is on the hosting screen (a screenshot first), then ends |
 | `timeout` | the disconnect timeout in ms (the grace) |
 | `turbo` | 1: `PORT_TURBO` stays on |
 | `shots` | a folder: an in-app screenshot (`port_screenshot_png`) of every new screen and of the overlays |
@@ -155,8 +239,9 @@ The run ends after the end screen (Leave), a closed session or a mismatch; the e
 "N:versus=start"` presses the normal game's Start online versus.
 
 `python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
-[--seeds X,Y,...] [--timeout S] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, or `all`) starts
-the host, waits until it listens, starts the guest, and checks both logs. Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
+[--seeds X,Y,...] [--timeout S] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
+`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, or `all`) starts the host, waits until it listens, starts the guest, and checks both
+logs (`upnp` runs the host alone, twice, each against its own `tools/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
 every folder under `--work` (card, cache, `PORT_USER_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
 the `seeds` test hook to both sides. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped
 (round 2, 2080 ticks in: phase 1A, ...)", from the battle-state lines). The `[port] frame N` lines count frames from the program's boot,
@@ -177,6 +262,39 @@ not from the round: they are not a battle's length.
 | Start online versus (`--menu-script 300:versus=start`) | the normal game | the program ends and starts again (the new process's command line ends in `--versus-lobby`); its Host / Join panel at frame 700 |
 | Back to the game (`--versus-lobby --menu-script 900:versus=back`) | a session process | "session ended: on to the title", the title's movie; no file in the memory card folder |
 
+**Lane OV4W (2026-11-02, `<scratch>/review5`, the same cases plus five new ones, unpaced):** `--selftest` 2,344 PASS / 0 FAIL (no new
+self-test checks: what is new is lobby state, tested end to end), `--selftest-versus` 9 / 9, and all eleven cases PASS in one run
+(series 93 s: 2 rounds compared equal, 400 hash checks equal over 12,015 ticks on each; mismatch; leave_rules; disconnect, 10 s from the
+kill to the host's end; stall, 162 waits, 4.5 s; turn_timer, 24 timeouts, a draw played again). The new cases:
+
+| Case | Run | Result |
+|---|---|---|
+| `claim` | best of 3; the guest sends nothing (`stall_live`) for 20 s from tick 300 of round 1; both stall timeouts 3 s; the host presses Claim the win with the mouse | the buttons at 3.0 s, the press at 3.6 s (tick 302); host: "Bob was not responding: you win the series.", player 2 forfeits, the battle ends through its own result path, the end screen; guest: the LEAVE (reason 5) read during its stall, its goodbye run to tick 302, then "Alice claimed the win: this game stopped responding for over 3 s." in the closed screen; both exit 0 (30-50 s) |
+| `keep_waiting` | single round; the guest silent for 11 s from tick 300; the host presses Keep waiting by the gamepad, then by the keyboard | Keep waiting at 4.3 s (gamepad: the virtual pad attached, D-pad, A) and at 8.0 s (keyboard: an arrow, Space): the buttons came back after another full 3 s each time; the round went on; the result and state hash equal on both, 166-167 hash checks equal over about 5,000 ticks |
+| `claim_between` | best of 3; after round 1 the guest goes silent at the picks (`stall_tick = pick`) for 20 s; the host claims with the keyboard | the claim lands while the host holds the proposed start of round 2 (phase `starting`): "Bob was not responding: you win the series.", the series forfeited by player 2 at once (no battle to finish), round 1's result kept in the score; the guest closed with the claim line |
+| `freeze` | the guest's whole program stops (no events, no network) for 7 s at tick 300; both grace timers 3 s | host: "Bob lost the connection: you win the series." (the old disconnect rule); guest, back: "This game stopped responding for 7 s and lost the connection to Alice: Alice wins the series." (before OV4W both claimed the win) |
+| `upnp` | the host alone, Try UPnP ticked, against `tools/upnp_mock.py` (first answering the description 1.5 s late, then with the port already forwarded to 192.168.1.50) | mapped: the hosting screen showed "UPnP: asking the router..." then "Your address: 203.0.113.7:<port> (internet)" first, "On your network: 127.0.0.1:<port>", the forwarding line; the mock logged the add (lease 7200, "Falsebound Kingdom versus") and its removal at Cancel. Taken: the orange line with the module's PORT_TAKEN sentence naming 192.168.1.50, nothing added; hosting went on in both |
+
+**Lane OV4X (2026-11-02, `<scratch>/review6`, unpaced, one run of `all`):** `--selftest` 2,348 PASS / 0 FAIL (4 new: the hook's
+phases, not installed outside a session, the wording), `--selftest-versus` 9 / 9, and all 14 cases PASS (series 157 s, 3 rounds equal,
+618 hash checks equal over 18,564 ticks; disconnect 12 s from the kill; stall 142 waits, 4.6 s; turn_timer 24 timeouts; the OV4W cases
+as before). The new cases (the guest's side human, `computer = 0`, played by `presses`; every guest monster carries Sparks, card 20):
+
+| Case | Run | Result |
+|---|---|---|
+| `forfeit_submenu` cards | X in the command menu (phase 5) opens the card list (8); the guest goes silent there (`stall_tick = 1:8`, `stall_live`); the host claims by the keyboard | host: the gone side in 08, B on 1 frame, then 05 and the result windows 80-83; "Alice wins: Bob was not responding" / "Bob was not responding: Alice wins"; guest closed with the claim line |
+| `forfeit_submenu` info | Y opens the information window (0x7D), A its detail page (0x7E); the guest's program stops 7 s there, both graces 3 s | host: 7E -> 7D (B on 2 frames) -> 05 -> 80; "Alice wins: Bob lost the connection" / "Bob lost the connection: Alice wins"; guest: "This game stopped responding for 7 s ..." |
+| `forfeit_submenu` target | A opens the target choice (0x14, then 0x16); the guest's process is stopped there | host: 16 (B on 1 frame) -> 04 -> 80; the lost-connection wording; 114 s for the three runs |
+| `guest_pad` | the host's program stops 7 s while the guest chooses its target (`stall_tick = 1:16` on the host); the guest's grace 3 s; then the guest presses A (`!16:A`) | the press went in as the guest's own pad after the lockstep; the guest's battle: 17 18 1A 1B (the attack), 02 (the next turn), 80-83; "Bob wins: Alice lost the connection" / "Alice lost the connection: Bob wins"; host closed with its stopped-responding line |
+| `leave_battle` | the guest presses Leave 6 s into round 1 (both sides computers) | host: "Bob left: you win the series.", "Alice wins: Bob left" / "Bob gave up: Alice wins" |
+
+`tools/package.py` with `--disc`: the release folder now has 13 files with `online-connect.md` (4,070 bytes, Windows line ends);
+the content scan: 0 CONTENT hits. Screenshots of each wording: `<scratch>/review/files/ov4x/` (`claim_not_responding_end`,
+`lost_connection_end_freeze`, `lost_connection_end_stopped`, `guest_pad_guest_end`, `leave_left_end`).
+
+Screenshots: `<scratch>/review/files/ov4w/` (`upnp/mapped`, `upnp/taken`, `claim`, `keep_waiting`, `claim_between`, `freeze`). No run
+touched a real router (discovery forbidden under the test hooks, the mock on 127.0.0.1 only).
+
 No test run wrote a file to its memory card folder. **The "long battle" was a run stopped early (lane VSHANG, 2026-11-02):** in one
 `series` run (arenas 3 and 5, both computers, Dragon Treasure on the host's changed team, stalemate cap 6) round 2 seemed not to end.
 It had not hung: both programs were stopped (exit status 0xFFFFFFFF on both, 82 s into the case) about 5,400 ticks into
@@ -193,14 +311,18 @@ the port or the game was wrong; `tools/vs_online_test.py` now says where a side 
 ## Not done here
 
 - Two real PCs, real hosting through a router (all-interfaces bind, the firewall prompt, port forwarding), a VPN: not tried (tests are
-  127.0.0.1 only).
+  127.0.0.1 only). Try UPnP has met only the mock router (`tools/upnp_mock.py`); a real router's answers and the SSDP discovery path
+  are unverified (upnp.md "Not verified"). The release folder carries `online-connect.md` since OV4X (`tools/package.py`).
 - Linux: not built in this lane (`port_net_local_addresses` and `port_relaunch` have their POSIX paths).
-- UPnP (OV4U; marked places on the Host panel), replays and [Save replay] (OV5), the win screen with names in place of the exp windows
-  and the mirrored guest view (OV6).
-- "<name> is not responding" has no [Keep waiting] / [Claim the win] buttons: a dead connection ends after the grace timer by itself; a
-  live one that never sends (a hung program) waits until its player leaves.
-- A disconnect while the gone player's side is in a command sub-menu (cards, target choice) may leave that side waiting there: the
-  computer takes over only from the command menu (phase 5) and the next turn. The program's Leave (the Versus tab, then a fresh start)
-  is the way out then. Not seen in the tests (the disconnect test's sides are computers).
+- Replays and [Save replay] (OV5), the win screen with names in place of the exp windows and the mirrored guest view (OV6).
+- The stall buttons' gamepad path was tested with a virtual SDL gamepad (SDL's own virtual-joystick API, the device path ImGui's
+  backend reads), not with hardware.
+- **The gone side in a command sub-menu**: done in OV4X (the decomp hook DVSBACK, proposed by OV4W; "A gone side inside a
+  sub-menu" above), tested by `forfeit_submenu` with the card list, the information page and the target choice. Not tried: a
+  card's own target choice (phase 0x16 entered from the card list, whose B goes to 0xD and back into the list: two B frames by
+  the handbook) and a forfeit by the other program's Leave while this side is in a sub-menu (the same hook path; `leave_battle`
+  covers the wording, its sides are computers).
+- The guest's own pad after a forfeit was tested with scripted presses (a virtual pad status at the PAD layer), not a hardware
+  controller.
 - The rules screen picks arenas by number (no names or previews).
 - The guest's camera and plates are not mirrored (owner answer 8, OV6).
