@@ -169,9 +169,13 @@ void draw_offline()
 
 /* ---- Host / Join ------------------------------------------------------------------------------------------------------------------- */
 
+unsigned g_start_draws; /* port_menu_versus_start_draws */
+
 void draw_start(const PortVsoView& v)
 {
     float s = ui_scale();
+
+    g_start_draws++;
 
     section("Online versus");
     draw_name_and_delay();
@@ -880,6 +884,11 @@ static void stall_test_press_step()
 }
 
 static int g_ta_via = -1, g_ta_step, g_ta_wait;
+
+extern "C" unsigned port_menu_versus_start_draws(void)
+{
+    return g_start_draws;
+}
 
 extern "C" void port_menu_versus_test_activate(int via)
 {

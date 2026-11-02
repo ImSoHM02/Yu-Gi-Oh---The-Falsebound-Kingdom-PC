@@ -87,6 +87,8 @@ typedef struct Auto {
     int end_press, closed_press; /* 0 none, 1 key, 2 pad */
     int end_press_done, closed_press_done;
     uint64_t closed_press_screen_ns; /* the pressed closed screen's phase_since_ns */
+    uint64_t start_seen_ns;   /* the Host / Join panel after that press: its phase_since_ns, and the panel's draw count then */
+    unsigned start_draws;
     int nr_shot_done;
     uint64_t nr_seen_ns;      /* the buttons showed (the press waits until a frame with them was drawn) */
     int upnp;                 /* Try UPnP is ticked for this run's hosting (only with PORT_UPNP_IGD_URL: discovery is forbidden) */
@@ -2402,6 +2404,18 @@ static void auto_frame(void)
     case PORT_VSO_START:
         if (a->shot_at_ns != 0) {
             break; /* the Host / Join panel's screenshot first */
+        }
+        if (a->closed_press_done) {
+            /* back here from the closed screen's press: the panel is drawn (and takes the navigation) before this side hosts or
+             * joins again, with or without the screenshots' delay (menu_focus checks the focus line) */
+            if (a->start_seen_ns != g.au.phase_since_ns) {
+                a->start_seen_ns = g.au.phase_since_ns;
+                a->start_draws = port_menu_versus_start_draws();
+                break;
+            }
+            if (port_menu_versus_start_draws() - a->start_draws < 2) {
+                break;
+            }
         }
         if (a->role == 1) {
             if (port_vso_host(a->port, "127.0.0.1", a->code, err, (int)sizeof(err)) != 0) {
