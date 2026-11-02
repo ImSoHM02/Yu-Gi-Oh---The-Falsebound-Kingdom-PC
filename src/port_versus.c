@@ -412,6 +412,15 @@ static void finish_series(void)
            : s->outcome == PORT_VS_FORFEIT ? (s->forfeit == 0 ? "player 1 forfeits" : "player 2 forfeits")
                                            : "ended",
            s->wins[0], s->wins[1], s->nobody, s->played);
+    if (s->outcome == PORT_VS_FORFEIT && s->forfeit >= 0 && s->forfeit <= 1) {
+        char title[96];
+        char detail[160];
+
+        /* the wording the end screen's heading (port_menu_versus.cpp draw_end) and the backdrop show (the tests read it) */
+        port_vs_backdrop_text(title, (int)sizeof(title), detail, (int)sizeof(detail));
+        printf("[versus] forfeit wording: heading \"%s wins: %s %s\", backdrop \"%s\"\n", g.s.player[s->forfeit ^ 1].name,
+               g.s.player[s->forfeit].name, port_vs_gone_text(g.forfeit_why), detail);
+    }
     if (g.obs != NULL && g.obs->series_over != NULL) {
         g.exit_status = g.obs->series_over();
     }

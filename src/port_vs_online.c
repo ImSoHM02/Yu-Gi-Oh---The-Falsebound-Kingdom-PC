@@ -1428,7 +1428,7 @@ static void auto_battle_tick(void)
     PortNetStatus ns;
     char when[24];
 
-    if (!a->on || (a->press_n == 0 && a->when_side < 0)) {
+    if (!a->on) {
         return;
     }
     port_net_get_status(&ns);
@@ -1449,7 +1449,7 @@ static void auto_battle_tick(void)
     } else {
         a->phase_ticks++;
     }
-    if (a->trail == 0 && in_battle && g.connection_gone && a->press_n > 0) {
+    if (a->trail == 0 && in_battle && g.connection_gone) {
         a->trail = 1; /* the other player went: the trail shows what this side does next */
         printf("[vso] test hooks: the other player has gone: phase %02X, acting %X (%s)\n", (unsigned)phase, (unsigned)acting, when);
     }
@@ -2449,6 +2449,12 @@ static void auto_frame(void)
                 g.quit = 1;
                 g.exit_code = 3;
             }
+        }
+        break;
+    case PORT_VSO_BATTLE:
+        if (strcmp(a->leave, "battle") == 0 && g_sys.cur_scene == SCENE_BATTLE && port_net_lockstep_active() && phase_age_ms() > 6000) {
+            printf("[vso] test hooks: Leave during the battle\n"); /* the other side's forfeit says "left" / "gave up" (OV4X) */
+            port_vso_leave();
         }
         break;
     case PORT_VSO_END:
