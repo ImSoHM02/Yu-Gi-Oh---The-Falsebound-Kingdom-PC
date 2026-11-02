@@ -101,6 +101,7 @@ typedef struct PortDiscVerify {
     PortDiscVerifyState state;
     uint64_t done, total; /* bytes */
     char sha1[41];
+    char sha256[65]; /* SHA-256 of the same bytes, in the same pass (the versus manifest's disc line, port_manifest.h) */
     char msg[400];
 } PortDiscVerify;
 
@@ -109,6 +110,8 @@ void port_disc_verify_begin(const char* path);
 void port_disc_verify_status(PortDiscVerify* out);
 /* The same, synchronously, printing progress to stdout (--verify-disc). Returns the final state. */
 PortDiscVerifyState port_disc_verify_run(const char* path, PortDiscVerify* out);
+/* The same without the progress lines (the versus manifest, its self test). */
+PortDiscVerifyState port_disc_verify_run_quiet(const char* path, PortDiscVerify* out);
 /* The verdict text for a finished check (pure, for the self test). */
 void port_disc_verify_verdict(PortDiscVerifyState state, const char* sha1, uint64_t size, char* msg, size_t msg_size);
 /* At exit: stops and joins a running check. */

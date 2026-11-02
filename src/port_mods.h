@@ -116,6 +116,17 @@ typedef struct PortModIndexInfo {
 } PortModIndexInfo;
 void port_mods_index_info(const PortModIndex* index, PortModIndexInfo* out);
 
+/* One enabled mod of an index, as the versus manifest names it (port_manifest.h). */
+typedef struct PortModLive {
+    char name[96];    /* the folder name */
+    char title[96];   /* mod.ini name, or the folder name */
+    char version[32]; /* mod.ini version, "" when it has none */
+    char path[320];   /* the mod's folder */
+} PortModLive;
+/* The enabled mods of `index` in load order (none when the index is off): returns how many, fills up to `max` (out may be NULL). */
+int port_mods_index_enabled_list(const PortModIndex* index, PortModLive* out, int max);
+/* The same for the live set (what the game runs with now; 0 when nothing is installed). Main thread. */
+int port_mods_live_list(PortModLive* out, int max);
 /* One conflict as a line of text; returns 0 when `i` is out of range. */
 int port_mods_index_conflict(const PortModIndex* index, int i, char* out, size_t size);
 

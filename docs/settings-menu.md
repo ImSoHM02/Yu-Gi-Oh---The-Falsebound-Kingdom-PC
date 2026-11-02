@@ -198,6 +198,7 @@ silently fell back to the default location (found by running it), so it is not u
 | `cancel`, `toast=<text>`, `shot` | cancel a rebind, show a toast, take a screenshot as the menu item does |
 | `vpad=attach\|detach\|down:<button>\|up:<button>` | a virtual SDL gamepad (SDL button names such as `back`, `a`, `dpdown`) |
 | `cheat=<op>` | the Cheats tab without the mouse: `on`, `off`, `invincible:0\|1`, `onehit:0\|1`, `gold_set:N`, `gold_add:N`, `monsters:all\|teams:LEVEL`, `monster:ID:LEVEL`, `marshals:all:LEVEL`, `marshal:SLOT:LEVEL` (the same ops are `--autoplay`'s `CHEAT <op>` line; `cheats.md`) |
+| `vscheck=<case>` | the Developer tab's online versus game check (`multiplayer-plan.md`, section 4, "Manifest"): builds this game's check and shows the panel against simulated case 0-10 (0 the same game, 1 battle effects, 2 a missing mod, 3 an extra mod, 4 a mod version, 5 mod order, 6 disc, 7 program build, 8 system, 9 cheats, 10 release) |
 
 There is **no scripted mouse for the menu**. (The game's own mouse input has one since 2026-10-11: `--input-script` items `MX MY M1 M2 M3 MW` and the `--autoplay` lines `MOUSE`, `MBTN`, `WHEEL`
 inject events into Aurora's router from a synthetic mouse source; they drive the mouse layer of the game, `mouse.md`, but ImGui still takes its pointer from the real mouse, so they

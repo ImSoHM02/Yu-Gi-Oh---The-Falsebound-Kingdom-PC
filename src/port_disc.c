@@ -25,6 +25,7 @@
 #endif
 
 #include "port_dol_data.h"
+#include "port_sha256.h"
 #include "port_events.h"
 #include "port_settings.h"
 #include "win_console.h"
@@ -623,7 +624,8 @@ static void v_set(const PortDiscVerify* v)
     }
 }
 
-static PortDiscVerifyState verify_body(const char* path, PortDiscVerify* v, int print)
+/* `publish`: the Help tab's status follows the check (the background thread); a synchronous run leaves that status alone. */
+static PortDiscVerifyState verify_body(const char* path, PortDiscVerify* v, int print, int publish)
 {
     memset(v, 0, sizeof(*v));
     v->state = PORT_DISC_VERIFY_RUNNING;
@@ -631,6 +633,7 @@ static PortDiscVerifyState verify_body(const char* path, PortDiscVerify* v, int 
     {
         NodHandle* disc;
         PortSha1 c;
+        PortSha256 c256;
         uint8_t* buf;
         const size_t chunk = 4u << 20;
         int last_pct = -1;
@@ -648,7 +651,10 @@ static PortDiscVerifyState verify_body(const char* path, PortDiscVerify* v, int 
             return v->state;
         }
         port_sha1_init(&c);
-        v_set(v);
+        port_sha256_init(&c256);
+        if (publish) {
+            v_set(v);
+        }
         for (;;) {
             int64_t got = nod_read(disc, buf, chunk);
 
@@ -664,13 +670,16 @@ static PortDiscVerifyState verify_body(const char* path, PortDiscVerify* v, int 
                 break;
             }
             port_sha1_update(&c, buf, (size_t)got);
+            port_sha256_update(&c256, buf, (size_t)got);
             v->done += (uint64_t)got;
             if (SDL_GetAtomicInt(&g_vcancel)) {
                 snprintf(v->msg, sizeof(v->msg), "Stopped.");
                 v->state = PORT_DISC_VERIFY_ERROR;
                 break;
             }
-            v_set(v);
+            if (publish) {
+                v_set(v);
+            }
             if (print && v->total > 0) {
                 int pct = (int)(v->done * 100 / v->total);
 
@@ -684,6 +693,7 @@ static PortDiscVerifyState verify_body(const char* path, PortDiscVerify* v, int 
         nod_free(disc);
         if (v->state == PORT_DISC_VERIFY_RUNNING) {
             port_sha1_final(&c, v->sha1);
+            port_sha256_final_hex(&c256, v->sha256);
             v->state = strcmp(v->sha1, PORT_DISC_RETAIL_SHA1) == 0 && v->done == PORT_DISC_RETAIL_SIZE ? PORT_DISC_VERIFY_MATCH
                                                                                                         : PORT_DISC_VERIFY_DIFFERS;
             port_disc_verify_verdict(v->state, v->sha1, v->done, v->msg, sizeof(v->msg));
@@ -703,7 +713,7 @@ static int SDLCALL verify_thread(void* data)
     PortDiscVerify v;
 
     (void)data;
-    verify_body(g_vpath, &v, 0);
+    verify_body(g_vpath, &v, 0, 1);
     v_set(&v);
     printf("[disc] verify: %s\n", v.msg);
     return 0;
@@ -752,7 +762,18 @@ PortDiscVerifyState port_disc_verify_run(const char* path, PortDiscVerify* out)
 {
     PortDiscVerify v;
 
-    verify_body(path, &v, 1);
+    verify_body(path, &v, 1, 0);
+    if (out != NULL) {
+        *out = v;
+    }
+    return v.state;
+}
+
+PortDiscVerifyState port_disc_verify_run_quiet(const char* path, PortDiscVerify* out)
+{
+    PortDiscVerify v;
+
+    verify_body(path, &v, 0, 0);
     if (out != NULL) {
         *out = v;
     }

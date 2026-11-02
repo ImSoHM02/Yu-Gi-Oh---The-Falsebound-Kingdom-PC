@@ -100,6 +100,10 @@ constexpr int kFastForwardSlot = -3;
  * -1 with a message in err. */
 int cheats_script_op(const char* text, bool run, char* err, int errlen);
 
+/* ---- the online versus game check's test (port_menu_versus_check.cpp) ---------------------------------------------------- */
+/* --menu-script vscheck=<case>: builds this game's check and shows it against simulated case <case> (0 = the same game). */
+int versus_check_script_op(const char* arg, bool run, char* err, int errlen);
+void draw_versus_check_section(); /* inside the Developer tab */
 /* ---- developer (port_menu_dev.cpp) ---------------------------------------------------------------------------- */
 
 void dev_frame_begin(int game_frame);

@@ -23,6 +23,8 @@ int port_fs_within(const char* root, const char* path);
  * the call is unguarded and always returns 1). The scan runs the archive and texture converters on untrusted files through it. */
 int port_fs_guarded_call(void (*fn)(void*), void* arg);
 
+/* The running executable's own file (UTF-8, as the system names it): 1 on success. The versus manifest hashes it (port_manifest.h). */
+int port_fs_exe_path(char* out, size_t size);
 /* Self test helpers: a directory link (a junction or symbolic link) at `link` pointing to the directory `target`; 1 on
  * success (it can need privileges); a scratch directory in the system's temp folder; removal of a tree. */
 int port_fs_make_dir_link(const char* link, const char* target);

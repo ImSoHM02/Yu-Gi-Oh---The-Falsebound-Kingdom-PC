@@ -324,7 +324,13 @@ void draw_cheats_tab()
                         "press a button or turn a switch on.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    if (ImGui::Checkbox("Enable cheats", &on)) {
+    if (port_cheats_locked()) {
+        /* an online versus session holds the lock (port_cheats_lock): the switch stays off until it ends */
+        ImGui::TextDisabled("Cheats are off: %s.", port_cheats_lock_reason());
+        ImGui::BeginDisabled();
+        ImGui::Checkbox("Enable cheats", &on);
+        ImGui::EndDisabled();
+    } else if (ImGui::Checkbox("Enable cheats", &on)) {
         port_cheats_set_enabled(on);
         toast(on ? "Cheats are on for this run" : "Cheats are off");
     }

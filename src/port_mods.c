@@ -190,6 +190,7 @@ typedef struct IdxWhole {
 struct PortModIndex {
     int n_mods;
     char (*mod_name)[NAME_MAX_LEN]; /* load order */
+    PortModLive* mod_live;          /* load order: name, title, version and folder (the versus manifest, port_mods_live_list) */
     unsigned char* mod_enabled;
     int* mod_scan;                  /* load order position -> scan position */
     int* win;                       /* entries of each position that win */
@@ -2160,6 +2161,7 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
     idx->scan_serial = scan != NULL ? scan->serial : 0;
     idx->n_mods = scan != NULL ? scan->n_mods : 0;
     idx->mod_name = xrealloc(NULL, (size_t)(idx->n_mods + 1) * sizeof(*idx->mod_name));
+    idx->mod_live = xrealloc(NULL, (size_t)(idx->n_mods + 1) * sizeof(*idx->mod_live));
     idx->mod_enabled = xrealloc(NULL, (size_t)(idx->n_mods + 1));
     idx->mod_scan = xrealloc(NULL, (size_t)(idx->n_mods + 1) * sizeof(int));
     idx->win = xrealloc(NULL, (size_t)(idx->n_mods + 1) * sizeof(int));
@@ -2187,6 +2189,11 @@ PortModIndex* port_mods_resolve(const PortModScan* scan, const char* order, cons
         const PortMod* m = &scan->mods[idx->mod_scan[i]];
 
         copy_str(idx->mod_name[i], NAME_MAX_LEN, m->name);
+        memset(&idx->mod_live[i], 0, sizeof(idx->mod_live[i]));
+        copy_str(idx->mod_live[i].name, sizeof(idx->mod_live[i].name), m->name);
+        copy_str(idx->mod_live[i].title, sizeof(idx->mod_live[i].title), m->title);
+        copy_str(idx->mod_live[i].version, sizeof(idx->mod_live[i].version), m->version);
+        copy_str(idx->mod_live[i].path, sizeof(idx->mod_live[i].path), m->path);
         idx->mod_enabled[i] = (unsigned char)(enabled && !list_has(dis, m->name));
         idx->refused += m->refused;
     }
@@ -2475,6 +2482,7 @@ void port_mods_index_free(PortModIndex* idx)
     free(idx->whole);
     free(idx->arch);
     free(idx->mod_name);
+    free(idx->mod_live);
     free(idx->mod_enabled);
     free(idx->mod_scan);
     free(idx->win);
@@ -2502,6 +2510,21 @@ void port_mods_index_info(const PortModIndex* idx, PortModIndexInfo* out)
     out->records = records;
     out->conflicts = idx->n_conflicts;
     out->refused = idx->refused;
+}
+
+int port_mods_index_enabled_list(const PortModIndex* idx, PortModLive* out, int max)
+{
+    int i, n = 0;
+
+    for (i = 0; idx != NULL && idx->enabled && i < idx->n_mods; i++) {
+        if (idx->mod_enabled[i]) {
+            if (out != NULL && n < max) {
+                out[n] = idx->mod_live[i];
+            }
+            n++;
+        }
+    }
+    return n;
 }
 
 int port_mods_index_position(const PortModIndex* idx, const char* name)
@@ -2555,6 +2578,11 @@ int port_mods_index_conflict(const PortModIndex* idx, int i, char* out, size_t s
 
 static PortModIndex* g_live;
 static PortModIndex* g_retired[64];
+
+int port_mods_live_list(PortModLive* out, int max)
+{
+    return port_mods_index_enabled_list(g_live, out, max);
+}
 static int g_retired_count;
 static int g_callbacks_set;
 static int g_overlay_has_files;

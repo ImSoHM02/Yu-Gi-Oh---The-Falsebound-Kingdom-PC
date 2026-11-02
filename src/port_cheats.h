@@ -25,6 +25,15 @@ extern "C" {
 int port_cheats_enabled(void);
 void port_cheats_set_enabled(int on);
 
+/* The versus lock (docs/multiplayer-plan.md, section 5): the session layer locks the cheats for the length of an online versus
+ * session. Locking turns the master switch off (and with it every switch, as port_cheats_set_enabled(0) does); while locked,
+ * port_cheats_set_enabled(1) is refused (the switch stays off, port_cheats_message() says why) and the Cheats tab is greyed out
+ * with `reason`. Unlocking leaves everything off: the player turns cheats on again by hand. Calls nest (a count): each lock needs
+ * its unlock. */
+void port_cheats_lock(const char* reason);
+void port_cheats_unlock(void);
+int port_cheats_locked(void);              /* 1 while at least one lock is held */
+const char* port_cheats_lock_reason(void); /* the reason of the first lock ("" when unlocked) */
 /* The game's state as the Cheats tab needs it. */
 typedef struct PortCheatsStatus {
     int scene;              /* GameSysState.cur_scene */

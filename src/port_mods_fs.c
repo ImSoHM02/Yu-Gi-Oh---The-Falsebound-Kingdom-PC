@@ -305,3 +305,24 @@ int port_fs_guarded_call(void (*fn)(void*), void* arg)
     return 1;
 }
 #endif
+
+int port_fs_exe_path(char* out, size_t size)
+{
+#ifdef _WIN32
+    wchar_t w[1024];
+    DWORD n = GetModuleFileNameW(NULL, w, (DWORD)(sizeof(w) / sizeof(w[0])));
+
+    if (n == 0 || n >= sizeof(w) / sizeof(w[0])) {
+        return 0;
+    }
+    return to_utf8(w, out, size);
+#else
+    ssize_t n = readlink("/proc/self/exe", out, size - 1);
+
+    if (n <= 0 || (size_t)n >= size - 1) {
+        return 0;
+    }
+    out[n] = '\0';
+    return 1;
+#endif
+}
