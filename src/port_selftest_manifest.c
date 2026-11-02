@@ -392,7 +392,7 @@ static void test_manifest(void)
     port_manifest_compare(r, s, NULL, d);
     print_diff(d);
     check(has_line(d, PORT_MANIFEST_AREA_PROGRAM, "different build of the program") && has_line(d, PORT_MANIFEST_AREA_PLATFORM, "You play on ") &&
-              has_line(d, PORT_MANIFEST_AREA_DISC, "yours is the retail disc (USA), the other player's is an edited image") &&
+              has_line(d, PORT_MANIFEST_AREA_DISC, "yours is the retail disc image (USA, redump.org), the other player's is another image") &&
               has_line(d, PORT_MANIFEST_AREA_DISC, "The disc's Monsters table differs (retail on your side, edited on the other player's)") && d->n == 4,
           "program, system, disc and table lines");
     s->format = 2;

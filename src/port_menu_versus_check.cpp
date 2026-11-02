@@ -30,7 +30,7 @@ void draw_same(const PortManifest* mine, const PortManifest* theirs, const PortM
         }
     }
     if (disc) {
-        ImGui::TextDisabled("Disc: the same %s", mine->disc_retail ? "retail disc (USA, GYFEA4)" : "edited disc image");
+        ImGui::TextDisabled("Disc: the same %s", mine->disc_retail ? "retail disc image (USA, GYFEA4)" : "disc image (not the retail dump: edited, or dumped another way)");
     }
     if (mods) {
         if (mine->n_mods == 0) {
@@ -254,19 +254,19 @@ void draw_versus_check_section()
         size_t size = 0;
         char* text = port_manifest_serialize(mine, 0, &size);
 
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("This game: %s (build %.12s), disc %.12s%s, %d table(s), %d mod(s); message %u bytes", mine->program_version,
                             mine->program_sha256, mine->disc_sha256, mine->disc_retail ? " (retail)" : "", mine->n_tables, mine->n_mods,
                             (unsigned)size);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Copy") && text != nullptr) {
+        ImGui::PopTextWrapPos();
+        if (ImGui::SmallButton("Copy this game's check") && text != nullptr) {
             ImGui::SetClipboardText(text);
             toast("This game's check is on the clipboard");
         }
         std::free(text);
     }
-    if (row_label("The other player (simulated)")) {
-        ImGui::Combo("##vssim", &g_vs.sim, kCases, kCaseCount);
-    }
+    row_label("The other player (simulated)");
+    ImGui::Combo("##vssim", &g_vs.sim, kCases, kCaseCount);
     if (g_vs.theirs == nullptr) {
         g_vs.theirs = (PortManifest*)std::calloc(1, sizeof(PortManifest));
         if (g_vs.theirs == nullptr) {

@@ -54,7 +54,9 @@ refused image leaves nothing behind.
 **Verify disc** on the Help tab hashes the whole decoded disc in a background thread (a progress bar; about 1.4 GB) and compares it with
 the retail disc; `yugioh_fk --verify-disc [--disc <image>]` does the same, prints the result and exits: status 0 when it matches, 3 when
 it differs, 1 when the image cannot be read to the end. The hash is over the decoded disc (nod's disc stream), so an RVZ and an ISO of
-the same disc agree.
+the same disc agree. Since 2026-11-02 the same pass also computes the image's SHA-256 (the online versus manifest's disc line,
+`multiplayer-plan.md` section 4, "Manifest"); `--verify-disc` prints it and stores it in the per-user `hash_cache.txt`, so the first
+versus game need not read the image again.
 
 The reference is redump.org's USA entry, "Yu-Gi-Oh! The Falsebound Kingdom" (disc 7562, serial DL-DOL-GYFE-USA, internal serial
 GYFEA4; looked up 2026-10-29): 1,459,978,240 bytes, CRC-32 `8f1e8dca`, MD5 `343dd929ea574503b558c0ac0c1c3886`, **SHA-1

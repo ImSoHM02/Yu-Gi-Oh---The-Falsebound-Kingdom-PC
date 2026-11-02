@@ -263,13 +263,13 @@ void port_manifest_compare(const PortManifest* mine, const PortManifest* theirs,
         say(out, PORT_MANIFEST_AREA_DISC, "The disc image could not be checked on %s side.", mine->disc_sha256[0] == '\0' ? "your" : "the other");
     } else if (strcmp(mine->disc_sha256, theirs->disc_sha256) != 0 || mine->disc_size != theirs->disc_size) {
         if (mine->disc_retail && !theirs->disc_retail) {
-            say(out, PORT_MANIFEST_AREA_DISC, "Different disc images: yours is the retail disc (USA), %s's is an edited image (SHA-256 %.12s).",
+            say(out, PORT_MANIFEST_AREA_DISC, "Different disc images: yours is the retail disc image (USA, redump.org), %s's is another image (SHA-256 %.12s).",
                 other, theirs->disc_sha256);
         } else if (!mine->disc_retail && theirs->disc_retail) {
-            say(out, PORT_MANIFEST_AREA_DISC, "Different disc images: yours is an edited image (SHA-256 %.12s), %s's is the retail disc (USA).",
+            say(out, PORT_MANIFEST_AREA_DISC, "Different disc images: yours is another image (SHA-256 %.12s), %s's is the retail disc image (USA, redump.org).",
                 mine->disc_sha256, other);
         } else {
-            say(out, PORT_MANIFEST_AREA_DISC, "Different disc images: both are edited images, and they are not the same (yours %.12s, %s's %.12s).",
+            say(out, PORT_MANIFEST_AREA_DISC, "Different disc images: neither is the retail disc image, and they are not the same (yours %.12s, %s's %.12s).",
                 mine->disc_sha256, other, theirs->disc_sha256);
         }
     }

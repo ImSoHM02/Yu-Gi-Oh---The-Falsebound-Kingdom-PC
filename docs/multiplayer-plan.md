@@ -264,6 +264,97 @@ Cannot start: the two games are not the same.
 
 The "Copy details" text holds both manifests, so the players can compare them in a chat.
 
+### Manifest (built 2026-11-02, lane OV3)
+
+Code: `src/port_sha256.c/h`, `src/port_manifest.c/h` (build, cache, message), `src/port_manifest_compare.c` (comparison, Copy details
+text), `src/port_menu_versus_check.cpp/h` (the panel), the cheat lock in `src/port_cheats.c/h`; self test
+`src/port_selftest_manifest.c` (60 checks).
+
+**SHA-256.** FIPS 180-4, init/update/final, one call, hex. On x86-64 CPUs with the SHA extensions (CPUID 7:EBX bit 29; AMD Zen,
+Intel Goldmont and Ice Lake on) the block function uses them: 1,470 MB/s against 268 MB/s for the portable code on a Ryzen 7 5700X3D.
+The self test runs the NIST vectors through both paths and compares them on 64 MB. The lobby's commit-reveal (section 5) can use the
+same calls.
+
+**Lines** (each compared on its own and named on a mismatch):
+
+| Line | Value | Notes |
+|---|---|---|
+| program | `PORT_VERSION_STRING` (`git describe`) and the SHA-256 of the running executable | the executable's hash goes through the cache |
+| platform | `windows` / `linux` / `macos` | refused when different (cross-play not in version 1) |
+| disc | SHA-256 of the whole decoded image, its decoded size, `retail` or `other` | retail = the redump.org SHA-1 and size of `--verify-disc`, computed in the same pass. The owner's own image is `other` (its main.dol is retail, its SHA-1 is not redump's). A toolkit-edited image is fine as long as both players have the same one |
+| table | per table of the disc's main.dol (`port_dol_data.h`, 17): the SHA-256 of the bytes the decoder reads, `retail` or `changed` | covered by the disc line; they say *which* table differs |
+| mods | the mod loader on or off, and the number of enabled mods | `off` only changes the wording of a mod line (no mods on both sides is the same game, loader on or off) |
+| mod | per enabled mod of the live set, in load order: folder name, title, version, the SHA-256 over its files, file count and bytes | matched by folder name |
+| file | (detailed form only) per file of the mod before it: SHA-256, size, relative path | for "files/... differs" lines |
+| setting | key, label, value | see below; the session layer adds its own rules with `port_manifest_set_setting` |
+
+**Mod digest.** For every file under the mod's folder, in byte order of the relative path (`/` separators): the path, a NUL, the size
+as 8 bytes big-endian, the file's own 32-byte SHA-256. Left out: names starting with a dot (the loader skips them too), `Thumbs.db` and
+`desktop.ini` (the system writes them, the game never reads them). A file that cannot be read hashes as zeros and the build reports it.
+
+**Gameplay settings in the manifest:**
+
+| Key | Why |
+|---|---|
+| `effects.mode` (`c` / `stub`) | stub ends every effect at once and shortens every action (section 1, measured) |
+| `effects.stub_list` (`PORT_EFFECT_STUB`) | modules forced back to the stub change the timing of those actions the same way |
+| `effects.force_b` (`PORT_FX_FORCE_B`) | draws one module in place of another: another module's length |
+| `cheats` (`off`, `off (locked)`, `on`) | cheats change hit points, energy, experience and the map clock; only `on` on either side is a mismatch |
+
+Left out, with the reason: everything presentation-only (window, fullscreen, aspect, HUD anchoring, backend, frame rate, VSync,
+interpolation, frame generation, MSAA, filter, volume, mute: section 1 measured them identical), key and pad bindings and deadzones (the
+clamped `PADStatus` is what the lockstep sends), the mouse, the menu's own settings, `mods.*` (the mod lines cover the result),
+`card.dir` and `disc.path` (the disc line covers the image). **Not in the manifest, for OV1/OV4:** fast forward and `PORT_TURBO` change
+how many ticks run per frame, not what a tick does; the lockstep has to hold them off during a session (a tick cannot run before the
+other side's input). `input.card_jumps` moves the Team Make Up grid directly from the keyboard (not through the pad): harmless while
+teams are picked locally and exchanged by commit-reveal, but it must not act on a screen that runs in lockstep.
+
+**Message.** UTF-8 text, one line per entry, fields separated by tabs (a tab, CR or LF inside a value becomes a space), lines in this
+order: `FKMANIFEST 1`, `program`, `platform`, `disc`, `table` x17, `mods`, `mod` (each followed by its `file` lines in the detailed form),
+`setting` x n, and last `end <SHA-256 of every byte before this line>`. A damaged or cut message is refused; a message of another
+format (`FKMANIFEST 2`) parses to its format alone, and the comparison then says only "different releases". Sizes measured: compact
+2,141 bytes with two small mods (about 1.9 KB plus about 160 bytes per mod); detailed 2,671 bytes (plus about 100 bytes per file).
+Parsing limits: 4 MB per message, 128 mods, 100,000 files per mod.
+
+**Cache.** `hash_cache.txt` in the per-user folder (`port_paths_user_dir()`, which `PORT_USER_DIR` moves), tab separated: `F` entries
+(a file: SHA-256, size, modification time in ns, path) and `D` entries (a disc image: SHA-256, size and time of the image file, decoded
+size, retail flag, SHA-1, path). An entry counts only when path, size and time all match; written whole to `.tmp` and renamed. A
+`--verify-disc` run stores its result there too. Measured on the owner's image (1.46 GB ISO on F:): the first disc line 9.4 s (the
+SHA-1 at 185 MB/s is now the slow half; the SHA-256 alone would be about 1 s), from the cache 0.4 ms; two small mods and the
+executable 18 ms the first time, nothing read the second time.
+
+**Comparison** (`port_manifest_compare(mine, theirs, other_name, &diff)`): one sentence per difference, grouped by area (Release,
+Program, System, Disc, Mods, Settings), at most 48 lines plus a count. Examples from the self test: "The other player's mod "Test ModA"
+is version 1.2, yours is 1.1.", "Mod "Test ModB" is enabled only on your side.", "Mod "Test ModA": files/Model/042.dat differs (21 bytes
+on your side, 12 on the other player's).", "The mods are in a different load order: yours "A", "B"; the other player's "B", "A"
+(Settings > Mods).", "Battle effects: you run the effect modules (c), the other player has them turned off (stub) (Settings >
+Enhancements > Battle effects).", "The disc's Monsters table differs (retail on your side, edited on the other player's)."
+
+**API for OV2 (the handshake).**
+
+- After the version/build-id handshake, each side sends its compact manifest (`port_manifest_serialize(m, 0, &size)`, about 2 KB plus
+  160 bytes per mod; a reliable message, fragmented by the transport if it is bigger than one datagram) and parses the other's with
+  `port_manifest_parse` (untrusted input: it checks the closing hash and every field).
+- Compare with `port_manifest_compare`. Same: go on to the lobby. Not same: both sides show the panel, nothing else happens. If a line
+  is in the Mods area and both sides want the file names, either side may send the detailed form (`port_manifest_serialize(m, 1, ...)`)
+  once on request; the comparison then names the files. A side that cannot parse the other's message reports "different releases".
+- The manifest goes again whenever either side changes a mod or a setting while in the lobby (rebuild, then re-send; the cache makes a
+  rebuild cheap).
+
+**API for OV4 (the Versus tab) and OV1 (the session).**
+
+- `port_manifest_local_begin()` when the Versus tab opens (builds on a thread of its own: the disc and the mods; the setting lines are
+  read on the main thread). `port_manifest_local_poll(&m, &progress, msg, size)` each frame: 0 while building (progress 0..1, the disc is
+  0..0.9), 1 ready (the setting lines refreshed at this call), -1 failed. `port_manifest_shutdown()` at exit (pc_main.c calls it).
+- `port_menu_versus_check_draw(mine, theirs, &diff)` draws the panel inside the caller's window; it returns 1 on the frame Back was
+  pressed. Copy details puts `port_manifest_report` (the lines and both detailed manifests) on the clipboard.
+- `port_manifest_set_setting(m, key, label, value)` for the session's own rules (rounds, timer, ...).
+- `port_cheats_lock("off in online versus")` when the session starts, `port_cheats_unlock()` when it ends (calls nest). Locking turns
+  every cheat off; while locked, turning them on is refused, the Cheats tab shows the reason and greys the switch, the menu bar's item is
+  greyed, and the manifest's line reads `off (locked)`. Unlocking leaves them off.
+- Developer test: the Developer tab's "Online versus: game check (test)" section (only with `--developer`) builds this game's check and
+  shows the panel against a simulated other player (11 cases); `--menu-script vscheck=<case>` does the same from a script.
+
 ## 5. Anti-cheat (question 5)
 
 Both PCs simulate the whole battle and compare state hashes, and every decision goes through the game's own menu. That leaves
