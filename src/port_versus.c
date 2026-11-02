@@ -67,6 +67,9 @@ static struct {
     int quit;
     int exit_status;
     const PortVsObserver* obs;
+    int forfeit_pending;  /* player + 1 whose forfeit waits for the battle's end (OV4: a disconnect during a battle) */
+    int round_seed_set;   /* OV4: the next round's random states from round_seed */
+    uint32_t round_seed;
 } g;
 
 void port_vs_set_observer(const PortVsObserver* o)
@@ -98,6 +101,9 @@ int port_vs_battle_force_end(void)
 {
     /* order_head counts the queue rounds started (battle_queue_next increments it each time the queue is rebuilt; 0 at battle_enter).
      * With the cap at N the battle ends, by score through its own result path, when round N + 1 would start. */
+    if (in_battle_session() && g.forfeit_pending != 0) {
+        return 1; /* a player left: the battle ends by score before the next turn (battle_queue_next asks battle_can_continue) */
+    }
     if (!in_battle_session() || g.s.rules.stalemate_cap == 0 || g_battle.order_head <= g.s.rules.stalemate_cap) {
         return 0;
     }
@@ -311,6 +317,13 @@ static void begin_round(int frame)
     idx = g.s.test_same_seed ? 0u : (uint32_t)g.series.played;
     hsd = port_vs_derive(g.s.seed, TAG_HSD, idx, 0);
     crand = port_vs_derive(g.s.seed, TAG_CRND, idx, 0);
+    if (g.round_seed_set) {
+        /* online: the round's own commit-reveal seed (port_vs_set_round_seed), so neither player knows the round's rolls before both have
+         * committed to their teams */
+        hsd = port_vs_derive(g.round_seed, TAG_HSD, 0, 0);
+        crand = port_vs_derive(g.round_seed, TAG_CRND, 0, 0);
+        g.round_seed_set = 0;
+    }
     port_state_rand_set(hsd, crand); /* last: nothing between here and the push draws */
     install_hooks(1);
     scene_request_push(SCENE_BATTLE, 0); /* the BATTLE row's own request: scene_enter calls battle_enter(kind, debug_var[3], debug_var[7] % 3) */
@@ -374,6 +387,22 @@ static void end_round(int frame)
     int i;
 
     memset(&res, 0, sizeof(res));
+    if (g.forfeit_pending != 0) {
+        /* the round a player left is not scored: the series is theirs to lose (owner answer 5) */
+        int p = g.forfeit_pending - 1;
+
+        for (side = 0; side < 2; side++) {
+            for (i = 0; i < 3; i++) {
+                g.prev_slots[side][i] = battle_mon_model_slot(side, i);
+            }
+        }
+        g.have_prev_slots = 1;
+        g.forfeit_pending = 0;
+        printf("[versus] round %d ended after player %d left\n", g.round, p + 1);
+        port_vs_series_forfeit(&g.series, p);
+        finish_series();
+        return;
+    }
     res.winner = (int8_t)battle_get_winner();
     res.arena = b->arena;
     for (side = 0; side < 2; side++) {
@@ -537,12 +566,52 @@ void port_vs_forfeit(int player)
     if (g.phase == PORT_VS_OFF || g.phase == PORT_VS_OVER) {
         return;
     }
-    port_vs_series_forfeit(&g.series, player);
-    if (g.phase == PORT_VS_BATTLE) {
-        /* the battle runs to its own end (it cannot be left mid-way without the original's path); the series is over */
-        printf("[versus] player %d forfeits during round %d\n", player + 1, g.round);
+    if (g.phase == PORT_VS_BATTLE || g.phase == PORT_VS_STARTING) {
+        /* The battle cannot be left mid-way without the original's path: the player's side goes to the computer (the game reads
+         * battle_side_is_cpu every turn and in the command menu) and the stalemate hook ends the battle before the next turn. The series
+         * is forfeited when the battle has popped back to the root (end_round). */
+        if (g.forfeit_pending == 0 && player >= 0 && player <= 1) {
+            g.forfeit_pending = player + 1;
+            if (g.phase == PORT_VS_BATTLE) {
+                battle_side_set_cpu(player, 1);
+            }
+            printf("[versus] player %d forfeits during round %d: the battle ends before the next turn\n", player + 1, g.round);
+        }
+        return;
     }
+    port_vs_series_forfeit(&g.series, player);
     finish_series();
+}
+
+int port_vs_forfeit_pending(void)
+{
+    return g.forfeit_pending - 1;
+}
+
+int port_vs_restart(const PortVsSession* s, char* err, int errlen)
+{
+    if (g.phase != PORT_VS_READY && g.phase != PORT_VS_OVER) {
+        snprintf(err, (size_t)errlen, "a new series starts only at the root, between rounds or after the end");
+        return 0;
+    }
+    if (!port_vs_session_validate(s, err, errlen)) {
+        return 0;
+    }
+    g.s = *s;
+    memset(&g.series, 0, sizeof(g.series));
+    port_vs_series_reset(&g.series);
+    g.round = 0;
+    g.forfeit_pending = 0;
+    g.round_seed_set = 0;
+    g.phase = PORT_VS_READY;
+    printf("[versus] new series: %s against %s, seed %08X\n", s->player[0].name, s->player[1].name, (unsigned)s->seed);
+    return 1;
+}
+
+void port_vs_set_round_seed(uint32_t seed)
+{
+    g.round_seed = seed;
+    g.round_seed_set = 1;
 }
 
 void port_vs_end(int to_title)
@@ -557,6 +626,8 @@ void port_vs_end(int to_title)
     restore_game();
     set_blocking(0);
     g.phase = PORT_VS_OFF;
+    g.forfeit_pending = 0;
+    g.round_seed_set = 0;
     if (to_title && g_sys.cur_scene == SCENE_DEBUG_MENU) {
         scene_request_replace(SCENE_TITLE, 0);
     }
