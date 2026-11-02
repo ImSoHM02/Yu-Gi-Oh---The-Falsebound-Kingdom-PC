@@ -116,6 +116,8 @@ typedef struct NetSession {
     PortNetPad ring[2][NET_RING];
     uint32_t ring_tick[2][NET_RING];
     uint32_t remote_next;   /* the next input tick expected from the peer */
+    int peer_leaving;        /* the peer said goodbye after running ticks up to peer_final_tick (exclusive) */
+    uint32_t peer_final_tick;
     NetHash my_hash[NET_HASH_RING], peer_hash[NET_HASH_RING];
     uint32_t hash_checks;
     uint32_t desync_tick;
@@ -153,7 +155,7 @@ void net_on_frame(NetSession* s, const uint8_t* f, size_t len);
 
 /* port_net_lockstep.c */
 void net_ls_begin(NetSession* s);
-int net_ls_ready(const NetSession* s);
+int net_ls_ready(NetSession* s);
 void net_ls_exchange(NetSession* s, const PortNetPad* local, PortNetPad out[2]);
 void net_ls_tick_end(NetSession* s);
 void net_ls_on_msg(NetSession* s, const uint8_t* msg, size_t len);

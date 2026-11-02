@@ -80,6 +80,8 @@ void net_ls_begin(NetSession* s)
     s->tick = 0;
     s->exchanged = 0;
     s->remote_next = (uint32_t)s->delay;
+    s->peer_leaving = 0;
+    s->peer_final_tick = 0;
     s->hash_checks = 0;
     s->desync_tick = 0;
     s->wait_start_ns = 0;
@@ -92,9 +94,17 @@ void net_ls_begin(NetSession* s)
            s->delay, PORT_NET_HASH_INTERVAL);
 }
 
-int net_ls_ready(const NetSession* s)
+int net_ls_ready(NetSession* s)
 {
     if (!s->ls_active) {
+        return 1;
+    }
+    if (s->peer_leaving && s->tick >= s->peer_final_tick) {
+        char text[120];
+
+        snprintf(text, sizeof(text), "%s left the game at tick %u", s->peer_name[0] != '\0' ? s->peer_name : "the other player",
+                 (unsigned)s->peer_final_tick);
+        net_end(s, PORT_NET_END_PEER_LEFT, text);
         return 1;
     }
     return s->ring_tick[1 - s->side][s->tick % NET_RING] == s->tick;

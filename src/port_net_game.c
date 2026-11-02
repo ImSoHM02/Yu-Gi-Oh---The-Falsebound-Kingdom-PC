@@ -198,6 +198,8 @@ static void on_ended(PortNetEnd end, const char* text, void* user)
         g_ng.exit_code = 4;
     } else if (end == PORT_NET_END_CANCELLED) {
         return;
+    } else if (end == PORT_NET_END_PEER_LEFT) {
+        printf("[net] %s\n", text); /* the other program ended normally (its frame limit, its window closed): so does this one */
     } else {
         printf("[net] %s\n", text);
         g_ng.exit_code = 5;

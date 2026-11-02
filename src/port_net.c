@@ -38,6 +38,8 @@ static const char k_alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; /* 32 lette
 #define ARGON_PASSES 3
 #define HANDSHAKE_LIMIT_NS (20ull * 1000000000ull) /* from the UDP connection to READY */
 #define MEASURE_PING_NS (40ull * 1000000ull)
+#define MEASURE_PONGS 12                     /* answered pings before the delay is chosen (the last NET_PINGS count) */
+#define MEASURE_MIN_NS (600ull * 1000000ull) /* ... and at least this long */
 #define IDLE_PING_NS (1000ull * 1000000ull)
 
 /* ---- small helpers -------------------------------------------------------------------------------------------------------- */
@@ -607,22 +609,35 @@ static void note_rtt(NetSession* s, double ms)
     }
 }
 
-static void rtt_stats(const NetSession* s, double* mean, double* jitter)
+/* The round-trip time is the median of the last NET_PINGS samples and the jitter their mean deviation from it, leaving out samples
+ * more than max(median, 20 ms) away. One lost datagram holds back every later message on the reliable channel until ENet sends it
+ * again, so a loss during the measurement makes a run of samples far too long: a mean would turn one loss into the largest delay. */
+static void rtt_stats(const NetSession* s, double* median, double* jitter)
 {
-    double m = 0.0, j = 0.0;
-    int i;
+    double v[NET_PINGS];
+    double m = 0.0, j = 0.0, cut;
+    int i, k, n = s->rtt_n, used = 0;
 
-    for (i = 0; i < s->rtt_n; i++) {
-        m += s->rtt[i];
-    }
-    if (s->rtt_n > 0) {
-        m /= s->rtt_n;
-        for (i = 0; i < s->rtt_n; i++) {
-            j += fabs(s->rtt[i] - m);
+    for (i = 0; i < n; i++) {
+        double x = s->rtt[i];
+
+        for (k = i; k > 0 && v[k - 1] > x; k--) {
+            v[k] = v[k - 1];
         }
-        j /= s->rtt_n;
+        v[k] = x;
     }
-    *mean = m;
+    if (n > 0) {
+        m = n % 2 != 0 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+        cut = m > 20.0 ? m : 20.0;
+        for (i = 0; i < n; i++) {
+            if (fabs(v[i] - m) <= cut) {
+                j += fabs(v[i] - m);
+                used++;
+            }
+        }
+        j = used > 0 ? j / used : 0.0;
+    }
+    *median = m;
     *jitter = j;
 }
 
@@ -692,6 +707,13 @@ static void on_message(NetSession* s, const uint8_t* m, size_t len)
 
         if (len == 6 && m[1] == 1) {
             net_ls_on_desync_bye(s, net_get32(m + 2)); /* the other side found the hashes different first */
+            break;
+        }
+        if (len == 6 && s->ls_active && net_get32(m + 2) > s->tick) {
+            /* The other side stopped after running ticks up to this one (its frame limit, its window closed): its inputs for them
+             * are all here (they came before the goodbye), so this side runs them too and ends there (net_ls_ready). */
+            s->peer_leaving = 1;
+            s->peer_final_tick = net_get32(m + 2);
             break;
         }
         snprintf(text, sizeof(text), "%s left the game", s->peer_name[0] != '\0' ? s->peer_name : "the other player");
@@ -1044,8 +1066,8 @@ static void on_disconnect(NetSession* s, ENetPeer* p)
     }
     drain_rx_queue(s, 1); /* the simulated latency must not reorder the last messages after the disconnect */
     s->peer = NULL;
-    if (s->state == PORT_NET_ENDED) {
-        return;
+    if (s->state == PORT_NET_ENDED || s->peer_leaving) {
+        return; /* (leaving: the lockstep runs the ticks the other side still sent, then ends, net_ls_ready) */
     }
     if (s->is_host && !s->secure) {
         /* a guest that did not get through the handshake: wait for the next one */
@@ -1080,13 +1102,19 @@ static void run_timers(NetSession* s)
         send_ping(s, NET_M_PING, ++s->ping_seq, now);
         s->next_ping_ns = now + (s->state == PORT_NET_MEASURING ? MEASURE_PING_NS : IDLE_PING_NS);
     }
-    if (s->is_host && s->state == PORT_NET_MEASURING && !s->sent_ready && s->pings_answered >= NET_PINGS) {
+    if (s->is_host && s->state == PORT_NET_MEASURING && !s->sent_ready && s->pings_answered >= MEASURE_PONGS &&
+        now - s->state_since_ns >= MEASURE_MIN_NS) {
         double rtt, jit;
         uint8_t r[2];
+        int i;
 
         rtt_stats(s, &rtt, &jit);
         s->delay = s->cfg.delay >= 1 && s->cfg.delay <= PORT_NET_MAX_DELAY ? s->cfg.delay : port_net_delay_for(rtt, jit);
-        printf("[net] round-trip %.2f ms, jitter %.2f ms: input delay %d ticks%s\n", rtt, jit, s->delay, s->cfg.delay > 0 ? " (set)" : "");
+        printf("[net] round-trip %.2f ms, jitter %.2f ms: input delay %d ticks%s (samples", rtt, jit, s->delay, s->cfg.delay > 0 ? ", set" : "");
+        for (i = 0; i < s->rtt_n; i++) {
+            printf(" %.1f", s->rtt[(s->rtt_at + i) % NET_PINGS]);
+        }
+        printf(")\n");
         r[0] = NET_M_READY;
         r[1] = (uint8_t)s->delay;
         net_send_msg(s, r, sizeof(r));
@@ -1139,8 +1167,9 @@ void net_session_cancel(NetSession* s)
         return;
     }
     if (s->state != PORT_NET_ENDED && s->secure && s->peer != NULL) {
-        uint8_t bye[2] = { NET_M_BYE, 0 };
+        uint8_t bye[6] = { NET_M_BYE, 0 }; /* reason 0: left; then the ticks this side ran (the other side may run up to there) */
 
+        net_put32(bye + 2, s->ls_active ? s->tick : 0);
         net_send_msg(s, bye, sizeof(bye));
     }
     net_end(s, PORT_NET_END_CANCELLED, "cancelled");

@@ -156,6 +156,10 @@ def build(s: Src) -> str:
           "The library is on the program's link line but is built with profiling switched off (TRACY_ENABLE=OFF), so no "
           "Tracy code ends up in the program. Listed for completeness.",
           s.dep("tracy-src/LICENSE"))
+    # the network layer of online versus (cmake/NetLibs.cmake: the versions there)
+    entry("enet", "ENet (reliable UDP networking)", "yugioh_fk.exe", "1.3.18", "MIT", s.dep("enet-src/LICENSE"))
+    entry("monocypher", "Monocypher (cryptography library)", "yugioh_fk.exe", "4.0.2",
+          "BSD 2-Clause (chosen from BSD 2-Clause or CC0-1.0)", s.dep("monocypher-src/LICENCE.md"))
 
     # ---- DLLs next to the exe ---------------------------------------------------------------------------------------
     entry("libpng", "libpng", "libpng16.dll", "1.6.58", "PNG Reference Library License version 2", s.dep("png-src/LICENSE"))
