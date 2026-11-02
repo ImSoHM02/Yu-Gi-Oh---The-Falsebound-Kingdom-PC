@@ -1,6 +1,6 @@
 # Online 1v1 versus: plan (not started)
 
-Idea from 2026-10-23, parked by the user. Nothing here is built yet.
+Idea from 2026-10-23, parked by the user. Nothing here is built yet. The local versus study (2026-11-02), which prepares this plan: [versus-mode.md](versus-mode.md).
 
 ## The mode
 
