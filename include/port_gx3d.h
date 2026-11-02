@@ -29,6 +29,13 @@ void port_texmtx_loaded(const f32* m, u32 id, int type); /* port_shadow_gx.c: ca
 /* Prints the decoded contents of a light object (Aurora's private layout, trace only). */
 void port_gx3d_log_lightobj(const char* what, const GXLightObj* obj, int id);
 
+/* Online versus, the guest's turned view (src/port_vs_view.c, lane OV6): the 3D camera's matrices and lights on their way to GX. */
+extern int port_vs_mirror_on;
+int port_vs_mirror_pos_mtx(const float in[3][4], float out[3][4], unsigned int id);
+int port_vs_mirror_nrm_mtx(const float in[3][4], float out[3][4], unsigned int id);
+void port_vs_mirror_light_pos(float* x, float* y, float* z);
+void port_vs_mirror_light_dir(float* x, float* y, float* z);
+
 #define PGX_ON() (port_gx3d_active)
 #define PGX_C(c) (c).r, (c).g, (c).b, (c).a
 
@@ -75,12 +82,14 @@ static inline void pgx_GXInitLightColor(GXLightObj* o, GXColor c)
 static inline void pgx_GXInitLightPos(GXLightObj* o, f32 x, f32 y, f32 z)
 {
     port_hud_barrier();
+    if (port_vs_mirror_on) port_vs_mirror_light_pos(&x, &y, &z);
     if (PGX_ON()) port_gx3d_log("GXInitLightPos %p  %g %g %g", (void*)o, x, y, z);
     GXInitLightPos(o, x, y, z);
 }
 static inline void pgx_GXInitLightDir(GXLightObj* o, f32 x, f32 y, f32 z)
 {
     port_hud_barrier();
+    if (port_vs_mirror_on) port_vs_mirror_light_dir(&x, &y, &z);
     if (PGX_ON()) port_gx3d_log("GXInitLightDir %p  %g %g %g", (void*)o, x, y, z);
     GXInitLightDir(o, x, y, z);
 }
@@ -239,7 +248,10 @@ static inline void pgx_GXSetBlendMode(GXBlendMode t, GXBlendFactor s, GXBlendFac
 }
 static inline void pgx_GXLoadNrmMtxImm(f32 m[3][4], u32 id)
 {
+    f32 mirrored[3][4];
+
     port_hud_barrier();
+    if (port_vs_mirror_on && port_vs_mirror_nrm_mtx((const float(*)[4])m, mirrored, id)) m = mirrored;
     if (PGX_ON())
         port_gx3d_log("GXLoadNrmMtxImm id %u  [%g %g %g | %g %g %g | %g %g %g]", (unsigned)id, m[0][0], m[0][1], m[0][2],
                       m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]);
@@ -247,7 +259,10 @@ static inline void pgx_GXLoadNrmMtxImm(f32 m[3][4], u32 id)
 }
 static inline void pgx_GXLoadPosMtxImm(f32 m[3][4], u32 id)
 {
+    f32 mirrored[3][4];
+
     port_hud_barrier();
+    if (port_vs_mirror_on && port_vs_mirror_pos_mtx((const float(*)[4])m, mirrored, id)) m = mirrored;
     if (PGX_ON())
         port_gx3d_log("GXLoadPosMtxImm id %u  [%g %g %g %g | %g %g %g %g | %g %g %g %g]", (unsigned)id, m[0][0], m[0][1],
                       m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1], m[2][2], m[2][3]);

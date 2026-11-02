@@ -119,6 +119,7 @@
 #include "port_settings.h"
 #include "port_versus.h"
 #include "port_vs_online.h"
+#include "port_vs_view.h"
 #include "port_relaunch.h"
 #include "win_console.h"
 
@@ -392,6 +393,7 @@ int main(int argc, char* argv[])
     port_debug_menu_define_settings();
     port_disc_define_settings();
     port_vso_define_settings(); /* online versus: the name, the port, the input delay */
+    port_vs_view_define_settings(); /* online versus: how the battle looks (OV6) */
     port_relaunch_init(argc, argv);
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {

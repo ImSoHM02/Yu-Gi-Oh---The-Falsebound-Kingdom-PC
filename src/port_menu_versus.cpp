@@ -693,6 +693,7 @@ void draw_versus_tab()
     case PORT_VSO_END: draw_end(v); break;
     default: draw_closed(v); break;
     }
+    draw_versus_view_settings(); /* OV6: how the battle looks to this player */
 }
 
 /* ---- over the game ------------------------------------------------------------------------------------------------------------------- */

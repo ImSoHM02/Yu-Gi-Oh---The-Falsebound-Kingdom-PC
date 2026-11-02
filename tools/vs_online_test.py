@@ -543,9 +543,15 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=1500)
     ap.add_argument("--rematch", type=int, default=0)
     ap.add_argument("--port", type=int, default=47821)
+    ap.add_argument("--pos", default="", help="window positions HOST,GUEST as X1,Y1,X2,Y2 (default 2080,100,2500,300; monitor 2)")
     ap.add_argument("--seeds", default="", help="hex seeds of stages 1, 2, ... from a logged run ('[vso] stage N: the seed is X')")
     ap.add_argument("cases", nargs="+")
     args = ap.parse_args()
+    if args.pos:
+        v = [s.strip() for s in args.pos.split(",")]
+        if len(v) != 4 or not all(s.lstrip("-").isdigit() for s in v):
+            ap.error("--pos takes X1,Y1,X2,Y2 (the host's window, then the guest's)")
+        POS["host"], POS["guest"] = f"{v[0]},{v[1]}", f"{v[2]},{v[3]}"
     names = list(CASES) if args.cases == ["all"] else args.cases
     failed = 0
     for i, name in enumerate(names):

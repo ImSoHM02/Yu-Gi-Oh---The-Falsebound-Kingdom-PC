@@ -241,6 +241,9 @@ int port_vs_restart(const PortVsSession* s, char* err, int errlen);
 /* Online (OV4): the next round's random states come from this seed (the round's commit-reveal) instead of (session seed, round index).
  * Used once, by the next round start. */
 void port_vs_set_round_seed(uint32_t seed);
+/* OV6's win screen: during the battle's result phases (0x81-0x83, before the pop that ends the round) the round's result as it will be
+ * recorded and the series with it added (copies; nothing is recorded). 0 outside them, or when a forfeit ends the round unscored. */
+int port_vs_round_preview(PortVsRoundResult* res, PortVsSeries* after);
 /* The player whose forfeit waits for the battle's end (-1 none). */
 int port_vs_forfeit_pending(void);
 /* End the session now: GameData restored, the hooks removed; `to_title` 1 replaces the root with the title. */

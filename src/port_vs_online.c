@@ -36,6 +36,7 @@
 #include "port_state_hash.h"
 #include "port_time.h"
 #include "port_upnp.h"
+#include "port_vs_view.h"
 
 #if __has_include("port_version.h")
 #include "port_version.h"
@@ -302,8 +303,9 @@ static void set_phase(int p)
         printf("[vso] %s -> %s\n", phase_name(g.phase), phase_name(p));
         g.phase = p;
         g.au.phase_since_ns = port_clock_ns();
-        if (p != PORT_VSO_BATTLE && p != PORT_VSO_OFF && p != PORT_VSO_STARTING) {
-            port_menu_open_tab("versus"); /* every lobby screen is the Versus tab (a round closed the menu) */
+        if (p != PORT_VSO_BATTLE && p != PORT_VSO_OFF && p != PORT_VSO_STARTING && !port_vs_view_win_up()) {
+            /* every lobby screen is the Versus tab (a round closed the menu); after a round OV6's win screen opens it when it goes */
+            port_menu_open_tab("versus");
         }
         if (g.au.on && g.au.shots[0] != '\0') {
             g.au.shot_phase = p;
@@ -1946,6 +1948,16 @@ void port_vso_view(PortVsoView* v)
 int port_vso_active(void)
 {
     return g.phase != PORT_VSO_OFF;
+}
+
+int port_vso_my_side(void)
+{
+    return g.phase != PORT_VSO_OFF ? g.my_side : -1;
+}
+
+int port_vso_phase(void)
+{
+    return g.phase;
 }
 
 int port_vso_locks_pacing(void)

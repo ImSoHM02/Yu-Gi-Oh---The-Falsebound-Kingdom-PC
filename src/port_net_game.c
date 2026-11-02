@@ -32,6 +32,7 @@
 #include "port_net.h"
 #include "port_time.h"
 #include "port_vi.h"
+#include "port_vs_view.h"
 
 extern u32* HSD_RandSeedPtr;   /* sysdolphin/baselib/random.c */
 extern BattleState g_battle;   /* battle.c */
@@ -334,6 +335,7 @@ unsigned port_net_game_pad_read(struct PADStatus* status, unsigned ret, int* cla
     PortNetPad both[2];
     int i;
 
+    port_vs_view_pad_local(&status[0]); /* OV6: the guest's left and right while it sees the arena turned (before it is sent) */
     if (!port_net_lockstep_active()) {
         return ret;
     }

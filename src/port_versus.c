@@ -37,6 +37,7 @@
 #include "port_menu.h"
 #include "port_net.h"
 #include "port_state_hash.h"
+#include "port_vs_view.h"
 
 extern BattleState g_battle;
 extern u32* HSD_RandSeedPtr;
@@ -440,9 +441,53 @@ static const char* how_text(int how)
     return how >= 0 && how <= PORT_VS_HOW_CAP ? k[how] : "?";
 }
 
-static void end_round(int frame)
+/* The round's result as the battle state holds it (from phase 0x7F on, until the next battle_enter); reads only. */
+static void read_result(PortVsRoundResult* res, int frame)
 {
     const BattleState* b = &g_battle;
+    int side;
+    int i;
+
+    memset(res, 0, sizeof(*res));
+    res->winner = (int8_t)battle_get_winner();
+    res->arena = b->arena;
+    for (side = 0; side < 2; side++) {
+        res->score[side] = b->side[side].score;
+        res->fled[side] = b->side[side].fled;
+        for (i = 0; i < 3; i++) {
+            res->standing[side] += battle_mon_is_alive(side, i) != 0;
+        }
+    }
+    res->queue_rounds = b->order_head;
+    res->ticks = (uint32_t)(frame - g.push_frame);
+    if (res->fled[0] || res->fled[1]) {
+        res->how = PORT_VS_HOW_FLED;
+    } else if (g.cap_hit) {
+        res->how = PORT_VS_HOW_CAP;
+    } else if (res->standing[0] != 0 && res->standing[1] != 0) {
+        res->how = PORT_VS_HOW_SCORE;
+    } else if (res->standing[0] == 0 && res->standing[1] == 0) {
+        res->how = PORT_VS_HOW_ALL_DOWN;
+    } else {
+        res->how = PORT_VS_HOW_WIPEOUT;
+    }
+}
+
+int port_vs_round_preview(PortVsRoundResult* res, PortVsSeries* after)
+{
+    /* the result phases 0x81-0x83 (the game's own windows and the pop): battle_update's phase 0x7F has set the winner */
+    if (g.phase != PORT_VS_BATTLE || !g.battle_seen || g.forfeit_pending != 0 || g_sys.cur_scene != SCENE_BATTLE ||
+        g_battle.phase < 0x81 || g_battle.phase > 0x83) {
+        return 0;
+    }
+    read_result(res, g.push_frame);
+    *after = g.series;
+    port_vs_series_add(after, &g.s.rules, res);
+    return 1;
+}
+
+static void end_round(int frame)
+{
     PortVsRoundResult res;
     int side;
     int i;
@@ -465,30 +510,13 @@ static void end_round(int frame)
         finish_series();
         return;
     }
-    res.winner = (int8_t)battle_get_winner();
-    res.arena = b->arena;
+    read_result(&res, frame);
     for (side = 0; side < 2; side++) {
-        res.score[side] = b->side[side].score;
-        res.fled[side] = b->side[side].fled;
         for (i = 0; i < 3; i++) {
-            res.standing[side] += battle_mon_is_alive(side, i) != 0;
             g.prev_slots[side][i] = battle_mon_model_slot(side, i);
         }
     }
     g.have_prev_slots = 1;
-    res.queue_rounds = b->order_head;
-    res.ticks = (uint32_t)(frame - g.push_frame);
-    if (res.fled[0] || res.fled[1]) {
-        res.how = PORT_VS_HOW_FLED;
-    } else if (g.cap_hit) {
-        res.how = PORT_VS_HOW_CAP;
-    } else if (res.standing[0] != 0 && res.standing[1] != 0) {
-        res.how = PORT_VS_HOW_SCORE;
-    } else if (res.standing[0] == 0 && res.standing[1] == 0) {
-        res.how = PORT_VS_HOW_ALL_DOWN;
-    } else {
-        res.how = PORT_VS_HOW_WIPEOUT;
-    }
     port_vs_series_add(&g.series, &g.s.rules, &res);
     printf("[versus] round %d over after %u ticks: %s (%s), scores %u-%u, standing %d-%d, %d queue rounds%s; series %d-%d\n", g.round,
            (unsigned)res.ticks, res.winner == 2 ? "a draw" : res.winner == 0 ? "player 1 wins" : "player 2 wins", how_text(res.how),
@@ -506,6 +534,7 @@ static void end_round(int frame)
 
 int port_vs_frame(int frame)
 {
+    port_vs_view_tick(frame); /* OV6: the guest's mirrored view and pad swap for this tick (presentation, port_vs_view.c) */
     if (g.phase == PORT_VS_OFF) {
         return g.quit;
     }
