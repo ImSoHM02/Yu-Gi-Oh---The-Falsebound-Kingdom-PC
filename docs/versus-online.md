@@ -402,6 +402,11 @@ new case:
 |---|---|---|
 | `view` | best of 3 (arenas 3 and 5, cap 4, turn time 3 s); `versus.mirror = on` in the guest's settings; the guest's side human in round 1, played by presses `5:LEFT,5:LEFT,5:RIGHT,5:A,16:RIGHT,16:LEFT,16:A` | both PCs: a win screen for every round (rounds 1 and 2), D4's result phases 113 ticks; the guest drew both battles turned (9.0 and 9.9 million model-view loads turned, 0 billboards) and swapped left and right on 15 pad reads in round 1 (the presses went in swapped and travelled in the lockstep); the host never turned. Round results and state hashes equal (`D89E8873BFC5A780`, `34E6665672012AC9`), 346 hash checks equal over 10,384 ticks on each |
 
+**OV6 with D9 (decomp d724e027, `versus.mirror` on by default, `--port 48941`):** `--selftest` 2,354 PASS / 0 FAIL,
+`--selftest-versus` 9 / 9, and all 15 cases of `all` PASS in one run (series 2 rounds equal, 489 hash checks equal over 14,695
+ticks; disconnect 10 s from the kill; `view` 339 hash checks equal over 10,177 ticks, 15 swapped pad reads). With the default on,
+every guest of every case drew its battles turned (17 battles in all), and every hash check stayed equal.
+
 OV6's screenshots (paced runs of `view`, and the survey): `<scratch>/review/files/ov6/` (`win_screen/` at 1280x960 and 1920x1080, over
 the battle and at the root; `guest_view/` the guest's turned view with its plates at the bottom next to the host's view of the same
 tick, and arena 1 both ways with a popup left behind before D9; `survey/` contact sheets of all 19 arenas, plain and turned, at two moments;
