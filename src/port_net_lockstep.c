@@ -137,7 +137,9 @@ void net_ls_exchange(NetSession* s, const PortNetPad* local, PortNetPad out[2])
         m[0] = NET_M_INPUT;
         net_put32(m + 1, t);
         net_pad_pack(m + 5, local);
+        s->hold_flush = 1; /* the reliable INPUT and the fast copy leave in one datagram (the fast send flushes) */
         net_send_msg(s, m, sizeof(m));
+        s->hold_flush = 0;
         {
             /* The fast copy: this pad and the ones before it (up to NET_FAST_INPUTS ticks), unreliable. A lost datagram on the reliable
              * channel holds back everything after it until ENet sends it again (100 ms or more); the next tick's fast copy carries

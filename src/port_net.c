@@ -309,7 +309,9 @@ static int send_frame(NetSession* s, const uint8_t* frame, size_t len)
         }
         return -1;
     }
-    enet_host_flush(s->host); /* at once: the input of a tick should not wait for the next service */
+    if (!s->hold_flush) {
+        enet_host_flush(s->host); /* at once: the input of a tick should not wait for the next service */
+    }
     return 0;
 }
 

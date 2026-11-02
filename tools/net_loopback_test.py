@@ -136,6 +136,9 @@ def run_case(args, case: str) -> bool:
         t_end = time.time()
         hs = tail_net(hd)
         lost = [l for l in hs if "connection to" in l and "lost" in l]
+        for l in hs:
+            if "Waiting for" in l or "not responding" in l:
+                print(f"  host: {l}")
         print(f"  guest killed at tick ~{args.kill_at}; host exit {rc_h} {t_end - t_kill:.1f} s later: {lost[-1] if lost else 'no report'}")
         ok = rc_h == 5 and bool(lost)
         print(f"  {'PASS' if ok else 'FAIL'} (run {t_end - t0:.0f} s)")

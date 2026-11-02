@@ -94,6 +94,7 @@ typedef struct NetSession {
     uint64_t ctr_tx, ctr_rx;
     uint64_t ctr_fast_tx, ctr_fast_rx; /* the fast inputs' own counters (the newest taken) */
     int fast_rx_any;
+    int hold_flush; /* the next reliable send is not flushed yet (the fast copy follows at once) */
 
     /* round-trip time */
     uint32_t ping_seq;
