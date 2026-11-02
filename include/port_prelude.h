@@ -68,4 +68,15 @@
 /* __frsqrte is declared by hand in src/game/math.c and used by its sqrtf; it is a
  * real function in src/compat.c (an exact PPC frsqrte estimate would go there). */
 
+/* rand() and srand() of every C translation unit (the game, the effect modules, the port's own C files) are the console's own MSL
+ * generator (src/port_game_rand.c), not the host C library's: the same stream on Windows and Linux, shared with nothing outside the
+ * game, and its state can be read and set (online versus: docs/versus-core.md). The standard headers above were parsed first, so their
+ * declarations keep the host names. */
+#ifndef __cplusplus
+int port_game_rand(void);
+void port_game_srand(unsigned int seed);
+#define rand port_game_rand
+#define srand port_game_srand
+#endif
+
 #endif
