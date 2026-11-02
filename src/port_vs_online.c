@@ -1832,7 +1832,7 @@ static void auto_shot(const char* tag)
     if (g.au.shots[0] == '\0') {
         return;
     }
-    snprintf(path, sizeof(path), "%s/%s_%02d_%s.png", g.au.shots, g.is_host ? "host" : "guest", ++g.au.shot_n, tag);
+    snprintf(path, sizeof(path), "%s/%s_%02d_%s.png", g.au.shots, g.au.role == 1 ? "host" : "guest", ++g.au.shot_n, tag);
     if (port_screenshot_png(path)) {
         printf("[vso] screenshot %s\n", path);
     } else {

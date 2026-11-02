@@ -34,8 +34,6 @@ char g_name[PORT_VS_NAME_MAX];
 int g_port = 0;
 int g_mode = 0;           /* 0 host, 1 join */
 char g_error[200];
-PortVsRules g_rules;      /* the host's rules being edited */
-bool g_rules_init = false;
 
 void refresh_lists(const PortVsRules& r)
 {
@@ -110,8 +108,12 @@ void status_line(const PortVsoView& v)
         ImGui::TextColored(accent(), "%s", v.status);
     }
     if (v.peer_name[0] != '\0' && v.phase >= PORT_VSO_CHECK && v.phase != PORT_VSO_CLOSED) {
-        ImGui::TextDisabled("Playing against %s.  Round trip %.0f ms, input delay %d ticks (%.0f ms)", v.peer_name, v.rtt_ms, v.delay,
-                            v.delay * 33.3);
+        if (v.delay == 0) {
+            ImGui::TextDisabled("Playing against %s.  Measuring the connection...", v.peer_name);
+        } else {
+            ImGui::TextDisabled("Playing against %s.  Round trip %.0f ms, input delay %d ticks (%.0f ms)", v.peer_name, v.rtt_ms, v.delay,
+                                v.delay * 33.3);
+        }
     }
 }
 
@@ -289,7 +291,7 @@ void draw_rules_editor(const PortVsoView& v)
     static const char* const kChanges[] = { "Both players", "The loser only", "Nobody" };
     static const char* const kOrder[] = { "In turn", "Random" };
     static const char* const kTime[] = { "Day", "Evening", "Night" };
-    PortVsRules r = g_rules_init ? g_rules : v.rules;
+    PortVsRules r = v.rules; /* the lobby's rules: a widget changes this copy, which is handed back only when it changed */
     int x;
 
     section("Rules");
@@ -377,9 +379,9 @@ void draw_rules_editor(const PortVsoView& v)
             }
         }
     }
-    g_rules = r;
-    g_rules_init = true;
-    port_vso_set_rules(&r);
+    if (memcmp(&r, &v.rules, sizeof(r)) != 0) {
+        port_vso_set_rules(&r);
+    }
     ImGui::Spacing();
     if (v.rules_sent) {
         ImGui::TextColored(accent(), "Waiting for %s to accept...", v.peer_name);

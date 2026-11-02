@@ -42,6 +42,7 @@
 #include "port_settings.h"
 #include "port_shadermsg.h"
 #include "port_versus.h"
+#include "port_vs_online.h"
 #include "port_cardjump.h"
 #include "port_mouse.h"
 
@@ -1326,7 +1327,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC, OP_VSCHECK };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC, OP_VSCHECK, OP_VERSUS };
 
 struct ScriptItem {
     int frame;
@@ -1426,6 +1427,9 @@ void run_script(int frame)
             } else {
                 port_disc_verify_begin(port_disc_path());
             }
+            break;
+        case OP_VERSUS: /* versus=start: the Versus tab's Start online versus (the program restarts into a session process) */
+            port_vso_request_session_process();
             break;
         case OP_VSCHECK: { /* the Developer tab's online versus game check, against a simulated other player */
             char err[200] = "";
@@ -1609,6 +1613,12 @@ int port_menu_set_script(const char* text, char* err, int errlen)
                 snprintf(err, (size_t)errlen, "menu script: disc=change|verify, not '%s'", arg);
                 return -1;
             }
+        } else if (strcmp(op, "versus") == 0) {
+            if (strcmp(arg, "start") != 0) {
+                snprintf(err, (size_t)errlen, "versus=start is the only versus op");
+                return -1;
+            }
+            it.op = OP_VERSUS;
         } else if (strcmp(op, "vscheck") == 0) {
             /* vscheck=<case>: the Developer tab's online versus game check (port_menu_versus_check.cpp) */
             it.op = OP_VSCHECK;
