@@ -7,8 +7,8 @@ Copies exactly what a player needs and nothing else:
 
   yugioh_fk.exe, the DLLs it loads from its own folder (found from its import table, plus the two shader compiler DLLs
   Dawn loads at run time), initial_pipeline_cache.db (Aurora's starter pipeline cache, GX pipeline configurations only:
-  docs/pipeline-seed.md), THIRD_PARTY_NOTICES.txt and README.txt (from dist/), and yugioh_fk.pdb (symbols for crash
-  reports; --no-pdb leaves it out).
+  docs/pipeline-seed.md), THIRD_PARTY_NOTICES.txt and README.txt (from dist/), online-connect.md (from docs/: the player
+  help the Host panel names), and yugioh_fk.pdb (symbols for crash reports; --no-pdb leaves it out).
 
 Fails (exit status 1, folder left for inspection) when
   * the program imports a DLL that is neither next to it nor a part of Windows or the Visual C++ runtime;
@@ -36,6 +36,9 @@ REPO = DECOMP_ROOT   # the decomp checkout (orig/ holds the disc's files)
 DIST = PORT / "dist"
 EXE = "yugioh_fk.exe"
 SEED = "initial_pipeline_cache.db"  # built from data/pipeline_seed.txt by the pipeline_seed target (pipeline-seed.md)
+# Player help from docs/ that the program itself names (the Host panel's UPnP failure line: "online-connect.md has the other
+# ways"), shipped under the same name next to the exe, with Windows line ends like the two .txt files.
+PLAYER_DOCS = ["online-connect.md"]
 
 # DLLs Dawn opens with LoadLibrary (not in any import table). The D3D12 backend needs both: Aurora asks for DXC, and without them Dawn
 # refuses the D3D12 device and the game ends up on Vulkan (link-bringup.md, "The shader compiler DLLs").
@@ -222,6 +225,9 @@ def main() -> int:
     write_crlf(DIST / "THIRD_PARTY_NOTICES.txt", out / "THIRD_PARTY_NOTICES.txt")
     write_crlf(DIST / "README.txt", out / "README.txt")
     files += ["THIRD_PARTY_NOTICES.txt", "README.txt"]
+    for name in PLAYER_DOCS:
+        write_crlf(PORT / "docs" / name, out / name)
+        files.append(name)
     if args.pdb:
         shutil.copy2(build / "yugioh_fk.pdb", out / "yugioh_fk.pdb")
         files.append("yugioh_fk.pdb")
