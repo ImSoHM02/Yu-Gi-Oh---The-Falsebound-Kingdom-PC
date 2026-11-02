@@ -4,7 +4,7 @@
     python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--seeds X,Y,...] CASE...
 
 Cases: series, mismatch, leave_rules, disconnect, stall, turn_timer, claim, keep_waiting, claim_between, freeze, upnp, forfeit_submenu,
-guest_pad, leave_battle (or all). Each case starts the host, waits until it listens, starts
+guest_pad, leave_battle, view (or all). --pos X1,Y1,X2,Y2 moves the two windows. Each case starts the host, waits until it listens, starts
 the guest, and checks both logs: the same round results and state hashes on both, the expected end. The windows go to monitor 2
 (PORT_WINDOW_POS), never take the focus, and are muted; every folder the programs write is under --work. Only the programs this
 script started are ever stopped.

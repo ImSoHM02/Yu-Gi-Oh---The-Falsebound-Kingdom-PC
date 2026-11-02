@@ -215,6 +215,60 @@ settings, the turned view, the pad swap), `src/port_vs_view_ui.cpp` (the win scr
 challenge scenes (`intro_frame` stays 0 in the versus battles: the survey's shots of every arena show none). So the players' names
 appear only on the port's own screens: the win screen, the "is choosing" note, the backdrop and the lobby.
 
+**The win screen (R9).** After each round both PCs draw a Player 1 / Player 2 panel (`port_vs_view_ui.cpp`, ImGui's background list
+right after the versus backdrop, so the settings menu and the other overlays draw over it): "ROUND 2", the winner ("Bob wins", in the
+plates' colour of that side; "a draw, played again" / "a draw (it counts for nobody)"), how it ended ("Alice's monsters are all down",
+"Bob fled", "Time: the limit of 6 rounds of turns was reached, so the higher score wins", "No monster can act any more, so the higher
+score wins", "Every monster is down on both sides, ..."), both names (the lobby names, "(you)" on this PC's player), both scores, the
+monsters standing, the series line ("Alice 1 - 1 Bob, best of 3", "Bob wins the series 2-1") and a bar for the time left. It is a 4:3
+panel sized from the window height and capped at 92 % of the width, so it reads the same at 1280x960 and at 1920x1080 (screenshots).
+- **When:** from the battle's phase 0x82 or 0x83, after the WIN/LOSE/DRAW popups (`port_vs_round_preview` reads the result the
+  versus core will record, without recording anything), with the battle dimmed under it; then at the root, where the recorded
+  result replaces the preview (they are the same); a round whose result phases were not seen starts it at the root. The lobby's
+  tab waits until it has gone (`set_phase` asks `port_vs_view_win_up`), then opens.
+- **How long, and the skip:** 8 s (`PORT_VS_WIN_SHOW_MS`). The evidence: the game's own result sequence (phase 0x81 to the pop) lasted
+  125 ticks in 14 of the survey's 16 local rounds and 191 and 206 in the other two (4.2-6.9 s); with D4 the same sequence is 113 ticks
+  (the popups, then 0x83's 60 ticks), so the win screen covers those 2 s and about 6 s more, about the time the original kept a
+  result up plus the time to read two scores. It ends at its time, by a skip, or when the next round's battle reaches its command
+  phases (2 and on; it stays over the next round's loading and intro when nobody picks between rounds, since the host then
+  proposes the next round within a second). **A skip** (A, B, START, Enter, Space, Escape or a click, `ImGui` input) is taken only at
+  the root after 1.5 s: there the versus core blocks the pads, so the press reaches no tick of the game; over the battle a press is
+  the player's own pad, so the panel does not take it there. A skip hides the panel on this PC only. Nothing else depends on it.
+- **The jingle** is not replaced: the sound driver has its own generator (`sd_rand`) and state outside the hash, and playing a different
+  jingle on each PC (each player's own win or loss) is not proven to leave the battle's logic alone.
+
+**Show my side at the bottom** (`versus.bottom_side`, on by default; the Versus tab's View section): D7 above. The guest's banner then
+reads "Your side is at the bottom" instead of "You are the top side".
+
+**The turned arena for the guest** (`versus.mirror`, off by default; multiplayer-plan.md section 6, item 2) is a study:
+- **The view:** the GX wrappers of `include/port_gx3d.h` (every `GXLoadPosMtxImm`, `GXLoadNrmMtxImm`, `GXInitLightPos`,
+  `GXInitLightDir` of the decomp sources and the effect modules) multiply, while `port_vs_mirror_on` is set and the current camera is
+  the battle's 3D camera (`HSD_CObjGetCurrent() == cam_get_cobj(0)`), by W = V R V^-1 (R the half turn about the world's y axis
+  through the origin, where `battle_mon_place` mirrors the sides: x and z negated). Copies only: the game's matrices, its camera and
+  its lights are never written. The shadow map pass (its own camera) and the HUD (the ortho camera) are left as they are; the shadow
+  receivers' matrix, built by tobj.c from the camera's inverse view (`port_shadow_inv_view`), gets V^-1 W so that the turned
+  view-space positions read the map where the unturned ones did (W is its own inverse; without it every shadow sat on the near
+  ground). A model-view matrix whose z axis is the view's (a billboard) would keep its turn and only move; none was seen in a battle
+  (0 of 8.6 million loads in the `view` case's round 1).
+- **The controls:** while the guest sees the turned arena and the battle is in phase 4, 5, 8 (the camera grid) or 0x13-0x16 (the
+  target choice), `port_net_game_pad_read` swaps its D-pad's left and right and negates the main stick's x before the pad is sent
+  (`port_vs_view_pad_local`), so both PCs run the swapped input. The information window's tiles (9, 0x7D, 0x7E) are a flat row on
+  the screen and keep their directions; up and down (the grid's rows, the depth, the lists) are not affected by a half turn.
+- **The arenas:** all 19 retail arenas (0-18), checked from both ends with in-app screenshots (local sessions, the turn on every
+  other 10 ticks, `PORT_VS_VIEW_TEST=alternate`), at three moments of a battle each: no missing back wall, sky or culled face in any of
+  them; the walled arenas (6, 7, 13) have their far walls, the God arenas (14, 17, 18) their sky and crystals, the effects (Dark
+  Fireball in arenas 1 and 8) draw turned with the scene.
+- **What breaks:** the pictures the game places on the screen itself from the unturned camera: the damage numbers and the GUARD /
+  WIN / LOSE popups (`battle_popups_draw`) and the target markers of phases 0x13-0x16 (`battle_draw_hud`, battle.c 7157): both
+  project with `HSD_CObjGetViewingMtxPtrDirect(cam_get_cobj(0))` and `math_world_to_view` and draw 2D, so on the turned screen they
+  stay where the unturned view has them (the survey's "327" and "GUARD"; the markers by the code, not caught in a screenshot). The display layer cannot tell those quads from the
+  rest of the HUD. The fix is a decomp hook (proposed **D9**: at those two places, under `TARGET_PC`, the view passed to
+  `math_world_to_view` goes through `battle_screen_view_hook(view)`, which the port answers with V R, its own copy, on the
+  turned guest; draw only).
+- **The recommendation:** off by default (the setting stays, "experimental"): every arena looks right, but a guest choosing a
+  target needs the markers where the monsters are. With D9 it can default to on for the guest on all 19 arenas (no per-arena
+  list is needed).
+
 ## Locks for the session
 
 - Cheats: locked from the start of the session process (the menu's switch is greyed out, "off in online versus").
@@ -260,11 +314,17 @@ The run ends after the end screen (Leave), a closed session or a mismatch; the e
 "N:versus=start"` presses the normal game's Start online versus.
 
 `python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
-[--seeds X,Y,...] [--timeout S] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
-`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, or `all`) starts the host, waits until it listens, starts the guest, and checks both
+[--seeds X,Y,...] [--timeout S] [--port P] [--pos X1,Y1,X2,Y2] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
+`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, `view` (OV6), or `all`; `--pos` puts the host's and the guest's windows elsewhere on monitor 2) starts the host, waits until it listens, starts the guest, and checks both
 logs (`upnp` runs the host alone, twice, each against its own `tools/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
 every folder under `--work` (card, cache, `PORT_USER_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
-the `seeds` test hook to both sides. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped
+the `seeds` test hook to both sides. With `--shots` the `view` case also sets `PORT_VS_VIEW_SHOTS`.
+
+**The view's test hooks (OV6, environment):** `PORT_VS_VIEW_TEST=mirror` turns the arena in any versus battle (local sessions too),
+`alternate` every other 10 ticks (the arena survey: one run gives both views of each moment, without the pad swap);
+`PORT_VS_VIEW_SHOTS=<dir>` takes in-app screenshots of every battle at ticks 25, 185 and 405 (and 35, 195, 415 with `alternate`) and
+of each win screen (over the battle and at the root). The log lines `[vsview] ...` say when the turn is on, how many matrices it
+turned, how many pad reads it swapped, how long the game's result phases lasted and when each win screen came and went. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped
 (round 2, 2080 ticks in: phase 1A, ...)", from the battle-state lines). The `[port] frame N` lines count frames from the program's boot,
 not from the round: they are not a battle's length.
 
