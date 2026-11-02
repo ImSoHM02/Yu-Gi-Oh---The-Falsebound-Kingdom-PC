@@ -32,6 +32,8 @@ static struct {
     PortCheatsStats stats;
     PortCheatsStats2 stats2;
     char message[200];
+    int locks;            /* port_cheats_lock count (the versus session) */
+    char lock_reason[160];
 } g = { .damage_enemy = -1 };
 
 static void say(const char* fmt, ...)
@@ -64,6 +66,10 @@ int port_cheats_enabled(void)
 
 void port_cheats_set_enabled(int on)
 {
+    if (on && g.locks > 0) {
+        say("Cheats are off: %s.", g.lock_reason);
+        on = 0;
+    }
     g.enabled = on != 0;
     if (!g.enabled) {
         g.invincible = 0;
@@ -74,6 +80,31 @@ void port_cheats_set_enabled(int on)
         g.exp_mult = 1;
         port_cheats_world_off();
     }
+}
+
+void port_cheats_lock(const char* reason)
+{
+    if (g.locks++ == 0) {
+        snprintf(g.lock_reason, sizeof(g.lock_reason), "%s", reason != NULL && reason[0] != '\0' ? reason : "locked");
+    }
+    port_cheats_set_enabled(0);
+}
+
+void port_cheats_unlock(void)
+{
+    if (g.locks > 0 && --g.locks == 0) {
+        g.lock_reason[0] = '\0';
+    }
+}
+
+int port_cheats_locked(void)
+{
+    return g.locks > 0;
+}
+
+const char* port_cheats_lock_reason(void)
+{
+    return g.lock_reason;
 }
 
 /* ---- the v2 battle switches: each reads as its neutral value while the master switch is off ---- */

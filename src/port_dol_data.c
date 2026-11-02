@@ -23,6 +23,7 @@
 #include <game/scene_def.h>
 
 #include "port_events.h"
+#include "port_sha256.h"
 #include "tpl_convert.h"
 
 /* Aurora: the main.dol of the opened disc image (NULL before aurora_dvd_open). */
@@ -928,21 +929,21 @@ int port_doldata_decode(int table, const uint8_t* dol, size_t size, void* out, c
     return k_tab[table].dec(dol, size, out, why, why_size);
 }
 
-void port_doldata_raw_sha1(int table, const uint8_t* dol, size_t size, char out[41])
+/* The bytes of one table as they are in a main.dol (the ranges the decoder reads), in a malloc'd buffer; NULL when they are not there. */
+static uint8_t* raw_bytes(int table, const uint8_t* dol, size_t size, size_t* n_out)
 {
     const TableDesc* d;
     uint8_t* buf;
     size_t n = 0;
     int r;
 
-    out[0] = '\0';
     if (table < 0 || table >= PDT_COUNT) {
-        return;
+        return NULL;
     }
     d = &k_tab[table];
-    buf = (uint8_t*)malloc((size_t)d->range[0][1] + d->range[1][1]);
+    buf = (uint8_t*)malloc((size_t)d->range[0][1] + d->range[1][1] + 1);
     if (buf == NULL) {
-        return;
+        return NULL;
     }
     for (r = 0; r < 2; r++) {
         const uint8_t* p;
@@ -953,13 +954,37 @@ void port_doldata_raw_sha1(int table, const uint8_t* dol, size_t size, char out[
         p = port_dol_at(dol, size, d->range[r][0], d->range[r][1]);
         if (p == NULL) {
             free(buf);
-            return;
+            return NULL;
         }
         memcpy(buf + n, p, d->range[r][1]);
         n += d->range[r][1];
     }
-    port_sha1_hex(buf, n, out);
-    free(buf);
+    *n_out = n;
+    return buf;
+}
+
+void port_doldata_raw_sha1(int table, const uint8_t* dol, size_t size, char out[41])
+{
+    size_t n;
+    uint8_t* buf = raw_bytes(table, dol, size, &n);
+
+    out[0] = 0;
+    if (buf != NULL) {
+        port_sha1_hex(buf, n, out);
+        free(buf);
+    }
+}
+
+void port_doldata_raw_sha256(int table, const uint8_t* dol, size_t size, char out[65])
+{
+    size_t n;
+    uint8_t* buf = raw_bytes(table, dol, size, &n);
+
+    out[0] = 0;
+    if (buf != NULL) {
+        port_sha256_hex(buf, n, out);
+        free(buf);
+    }
 }
 
 const char* port_doldata_retail_sha1(int table)

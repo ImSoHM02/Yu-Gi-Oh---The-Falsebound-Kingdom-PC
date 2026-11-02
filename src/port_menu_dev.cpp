@@ -297,6 +297,7 @@ void draw_developer_tab()
     }
 
     draw_flight_section();
+    draw_versus_check_section();
 
     section("Game data (the disc's main.dol)");
     {

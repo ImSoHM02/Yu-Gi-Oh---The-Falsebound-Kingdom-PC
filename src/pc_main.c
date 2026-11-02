@@ -98,6 +98,7 @@
 #include "port_loop.h"
 #include "port_menu.h"
 #include "port_mission_select.h"
+#include "port_manifest.h"
 #include "port_mods.h"
 #include "port_mods_data.h"
 #include "port_dol_data.h"
@@ -287,7 +288,13 @@ static int tool_main(int argc, char* argv[])
         if (msg[0] != '\0') {
             printf("[disc] %s\n", msg);
         }
-        switch (port_disc_verify_run(image, &v)) {
+        i = port_disc_verify_run(image, &v);
+        if (i == PORT_DISC_VERIFY_MATCH || i == PORT_DISC_VERIFY_DIFFERS) {
+            /* the versus manifest's disc line comes from the same pass: cached, so the first online game need not read the disc */
+            printf("[disc] SHA-256 %s (%llu bytes)\n", v.sha256, (unsigned long long)v.done);
+            port_manifest_disc_cache_store(image, port_manifest_cache_path(), v.sha256, v.sha1, v.done, i == PORT_DISC_VERIFY_MATCH);
+        }
+        switch (i) {
         case PORT_DISC_VERIFY_MATCH: printf("[disc] verify: MATCH: %s\n", v.msg); return 0;
         case PORT_DISC_VERIFY_DIFFERS: printf("[disc] verify: DIFFERS: %s\n", v.msg); return 3;
         default: fprintf(stderr, "[disc] verify: ERROR: %s\n", v.msg); return 1;
@@ -669,6 +676,7 @@ int main(int argc, char* argv[])
     port_crash_set_phase("shutting down after the game ended");
     port_flight_shutdown(); /* before the menu and Aurora: waits for the render thread */
     port_disc_shutdown();   /* a "Verify disc" still running */
+    port_manifest_shutdown(); /* a versus game check still hashing */
     port_mouse_shutdown();
     port_menu_shutdown();
     port_mods_shutdown();

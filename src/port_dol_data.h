@@ -110,6 +110,8 @@ int port_doldata_decode(int table, const uint8_t* dol, size_t size, void* out, c
  * game's (what `changed` compares with). */
 void port_doldata_raw_sha1(int table, const uint8_t* dol, size_t size, char out[41]);
 const char* port_doldata_retail_sha1(int table);
+/* The same bytes' SHA-256 (64 hex digits; the versus manifest's table lines, port_manifest.h). */
+void port_doldata_raw_sha256(int table, const uint8_t* dol, size_t size, char out[65]);
 
 /* The bytes of a main.dol at a GameCube address, or NULL when no section holds all of them. */
 const uint8_t* port_dol_at(const uint8_t* dol, size_t size, uint32_t addr, uint32_t len);

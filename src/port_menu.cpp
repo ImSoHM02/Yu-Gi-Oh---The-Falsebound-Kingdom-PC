@@ -896,7 +896,8 @@ void draw_bar()
     if (ImGui::BeginMenu("Cheats")) {
         bool on = port_cheats_enabled() != 0;
 
-        if (ImGui::MenuItem("Enable cheats (this run only)", nullptr, on)) {
+        if (ImGui::MenuItem(port_cheats_locked() ? "Enable cheats (off in online versus)" : "Enable cheats (this run only)", nullptr, on,
+                            !port_cheats_locked())) {
             port_cheats_set_enabled(!on);
         }
         ImGui::Separator();
@@ -1319,7 +1320,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC, OP_VSCHECK };
 
 struct ScriptItem {
     int frame;
@@ -1420,6 +1421,12 @@ void run_script(int frame)
                 port_disc_verify_begin(port_disc_path());
             }
             break;
+        case OP_VSCHECK: { /* the Developer tab's online versus game check, against a simulated other player */
+            char err[200] = "";
+
+            versus_check_script_op(it.text, true, err, (int)sizeof(err));
+            break;
+        }
         case OP_CHEAT: {
             char err[200] = "";
 
@@ -1594,6 +1601,13 @@ int port_menu_set_script(const char* text, char* err, int errlen)
                 it.a = 1;
             } else {
                 snprintf(err, (size_t)errlen, "menu script: disc=change|verify, not '%s'", arg);
+                return -1;
+            }
+        } else if (strcmp(op, "vscheck") == 0) {
+            /* vscheck=<case>: the Developer tab's online versus game check (port_menu_versus_check.cpp) */
+            it.op = OP_VSCHECK;
+            snprintf(it.text, sizeof(it.text), "%s", arg);
+            if (versus_check_script_op(it.text, false, err, errlen) != 0) {
                 return -1;
             }
         } else if (strcmp(op, "cheat") == 0) {
