@@ -1,6 +1,6 @@
 # Local 1v1 versus mode: feasibility and plan (2026-11-02, lane VERSUS)
 
-Study only: nothing here is a feature yet. The online plan that this one prepares is [multiplayer-plan.md](multiplayer-plan.md).
+Study only: nothing here is a feature yet. The online design that builds on it (lockstep, connection, checks, anti-cheat) is [multiplayer-plan.md](multiplayer-plan.md).
 
 **Verdict: feasible, and smaller than expected.** The battle already supports a human on either side. Each side has a
 computer switch (`BattleSide.cpu`, `battle_side_set_cpu`/`battle_side_is_cpu`). With side 1's switch off, the whole command menu
@@ -224,8 +224,9 @@ comes from its team: levels, cards, or a random or fixed opponent team. Challeng
 
   The port says when (for example after N queue rounds). The battle then ends through its own result path, decided by score.
 - **D4 (optional, presentation):** a hook to skip or mirror the side-0 exp windows and jingles of phases 0x81-0x82. v1 can live without it (R9).
-- **D5 (online only, later):** a decision hook at phase 0x11, `if (port_battle_remote_choose(side, mon)) return;` before
-  `battle_ai_choose`, plus a tap where a human decision leaves the menu. Not needed for local play.
+- **D5 (dropped):** a decision hook at phase 0x11 before `battle_ai_choose`. The online design runs both pads in per-tick lockstep
+  instead, because one decision per turn desyncs (the time spent in the menu changes the next roll), so D5 is not needed
+  ([multiplayer-plan.md](multiplayer-plan.md) section 2).
 
 ## 8. Online later
 
@@ -239,13 +240,14 @@ comes from its team: levels, cards, or a random or fixed opponent team. Challeng
 
 **What it does not:**
 
-- **Determinism:** game logic and effect visuals share `HSD_Rand`, and the stat rolls of the team build are random too, so both PCs
-  must build from the same rolled rosters (send the rolled `MonsterRoster`s, not ids and levels).
-- **The decision transport (D5)** and the desync hash.
+- **Determinism:** measured in [multiplayer-plan.md](multiplayer-plan.md) section 1 (the battle is bit-identical per tick for
+  the same pads; the effect modules draw only `rand()`, never `HSD_Rand`). The stat rolls of the team build come from the shared
+  seed, so both PCs roll the same rosters.
+- **The input transport (per-tick lockstep)** and the desync hash.
 - **The guest's view:** player 2's plates are at the top and the camera is not mirrored.
 - **Connection and lobby.**
 
-The parked plan's order still holds; its step 2 ("local versus") is this document.
+The online order is in [multiplayer-plan.md](multiplayer-plan.md) section 9; this document is its shared layer and the local mode.
 
 ## 9. Rules (owner rulings, 2026-11-02)
 
@@ -266,9 +268,8 @@ The parked plan's order still holds; its step 2 ("local versus") is this documen
 
 **Order (owner, 2026-11-02): online versus comes first, not local.** One player hosts; both games check that the game build, the
 disc and the mods are the same (hashes) before a match; anti-cheat is to be looked into. The online design is in
-[multiplayer-plan.md](multiplayer-plan.md); the session, team-build, round and result layers below are shared by both, and D1 (the
-second pad) matters only for local play: online, each player commands their own side with their own pad 0 and the other side's
-decisions arrive through D5.
+[multiplayer-plan.md](multiplayer-plan.md); the session, team-build, round and result layers below are shared by both. D1 (the
+pad port per side) serves both: online, both PCs run both players' pads in lockstep, the host's as port 0 and the guest's as port 1.
 
 ## 10. Lanes (local first)
 
@@ -279,7 +280,7 @@ decisions arrive through D5.
 | L3 VSRULES | port + D3 | elimination, endurance, handicaps, draw replay, arena rotation and loser-picks, the stalemate cap | small-medium |
 | L4 VSSTYLED (optional) | port + D2 | team pick in the game's own Team Make Up per side (TEAM-EDIT path, pool marked owned), its rough edges checked | medium, some risk |
 | L5 VSSAVES (optional) | port | bring a save: player 1 from slot A, player 2 from slot B into side 1's roster | small-medium |
-| Online | port + D5 | the parked plan's steps 1 and 3-4 on top of L1-L3 | 3-4 lanes |
+| Online | port + D1, D3, D4 | lanes OV1-OV8 of [multiplayer-plan.md](multiplayer-plan.md) section 9 (OV1 is L1) | 4-6 lanes |
 
 D1 goes to the decomp repository before L1 merges (the orchestrator makes it and bumps the pin). L1 can start on the port-only
 fallback and switch to D1 when the pin moves.

@@ -1,51 +1,445 @@
-# Online 1v1 versus: plan (not started)
+# Online 1v1 versus: design (2026-11-02, lane ONLINEVS)
 
-Idea from 2026-10-23, parked by the user. Nothing here is built yet. The local versus study (2026-11-02), which prepares this plan: [versus-mode.md](versus-mode.md).
+Design study with a determinism probe; nothing here is a feature yet. The rules (R1-R12), the team build, the round loop, the
+result fields and the decomp changes D1-D5 come from the local study, [versus-mode.md](versus-mode.md); the session, team-build,
+round and result layers it describes are shared by both modes. This document replaces the parked plan of 2026-10-23.
 
-## The mode
+**Verdict: feasible, with per-tick input lockstep.** The battle is deterministic on the PC port: the same start state and the
+same pad input give a bit-identical battle on every tick, across processes, window sizes, aspect modes, frame rates with frame
+generation, D3D12 and Vulkan, real-time and unpaced runs, and the settings menu open. It is *not* deterministic per decision: the
+time a player spends in the command menu changes the next damage roll (two random draws per tick from the retrace callback), so
+sending one decision per monster turn, as the parked plan had it, would desync. Both PCs therefore run every tick with both
+players' pad input, a few ticks late. The guest plays side 1 through the game's own menu with its own pad, routed by D1, the
+same change local versus needs. Both PCs must also start every round from the same history: state left by an earlier battle shortens
+the next battle's intro wait, which shifts the stream. A fresh session process gives that. Version 1
+needs no relay: the host opens a UDP port (port forwarding or UPnP), ENet carries the inputs, and Monocypher encrypts and
+authenticates them with a join code. Both games compare a manifest (build, disc, mods, settings) before the match and a state
+hash every second during it.
 
-Two players, one hosting and one connecting, each bring three monsters to one battle. The original game has no
-multiplayer: every battle is the player against the computer, and almost all input reads controller port 0 only.
+## 1. Determinism (question 1)
 
-## Why it fits the game
+### The probe
 
-- A battle (scene 3, `battle.c`, `BattleState`) is already three monsters per side taking turns from a queue
-  (`battle_queue_build`, `order[6]` = `side * 3 + monster`).
-- Challenge mode and the debug duels (`BattleSetup[2][10]` at `0x8015AE80`, entry kind 0x11) already start a battle
-  straight from two chosen teams, without a map. A versus match starts the same way, with the guest's team in the
-  enemy army slot of `GameData`.
-- The enemy side's decisions come from the computer player (`battle_ai_choose`, battle phases 0x10-0x12): command (attack,
-  special, skill card, guard, flee, wait), target and card. In versus that decision comes from the guest instead, and
-  the guest's PC opens the normal command menu for its monster.
+`PORT_DETPROBE=<log>` (on `parked/onlinevs-probe` only, `src/port_detprobe.c`, marked "probe") on a versus probe run (`PORT_VERSUS_PROBE` and
+`PORT_VERSUS_TEAMS` of the local study, a `--start-battle` run from the debug-menu root). At every round start it sets both random
+states from `PORT_DETPROBE_SEED`, before the teams are rolled. Every completed tick it then writes:
 
-## Sync model
+- **L**: a hash of the battle's logic, pointer-free: both `BattleSide`s (monsters, rosters, summon, marshal, score, the switches),
+  the army slots' `MonsterStats`, the turn queue, the acting and target masks, the phase, the timers and the winner;
+- **C**: a hash of the camera part of `BattleState`;
+- **H**: a hash of its HUD part (popups, fades, banner);
+- **G**: a hash of the whole `GameData`;
+- both random states, `HSD_Rand` and `rand()`, with the number of draws since the last tick (found by stepping the generator);
+- the retrace count.
 
-Send decisions, one per monster turn, not per-tick pad input. Both PCs run the same battle from the same start state
-and wait for the other player's decision when that side acts. Turn-based play tolerates latency; no rollback needed.
+A turn log (`P` lines) records every phase change with the acting and target masks, the roll mask and the HP and energy of all six
+monsters. `rand()`/`srand()` of all C code go through `src/port_game_rand.c` (via `port_prelude.h`). Under the probe this is
+MSL's own generator, so its state can be read and set; otherwise it is the host's `rand`, as before.
 
-Risks and how to handle them:
+Teams: marshal 1 with monsters 1, 2, 3 against marshal 2 with 4, 5, 6, all at level 30, on arena 3, by day. AI against AI unless
+said otherwise. The battle lasts 5,022 ticks (2 min 47 s): about 4,900 ticks in scene 3, won by side 0 on score (6326 to 2459).
+Scripts: `decomp/build/cw/worker_tools/onlinevs/` (`run.sh`, `cmp.py`, `turns.py`, the batches).
 
-- **Shared RNG:** game logic and effect visuals draw from the same `rand()`. Anything that changes how many ticks or
-  effect calls run (effects mode `stub`, cheats, mods, skipped animations) shifts the stream. The host sends its RNG
-  state with every turn, and both sides exchange a hash of the battle state (desync check, like the save CRC check).
-  Both players must run the same build and settings, with no cheats or mods.
-- **Guest view:** the HUD and camera assume side 0 is "you". First version: the guest plays side 1 as is. Later:
-  mirror the presentation so each player sees their own side on the left (the simulation stays side 0 = host).
-- **Connection:** direct host IP:port (port forwarding on the host's router, or both on a VPN such as Tailscale). A
-  relay server would avoid both but is something the user would run.
-- **Lobby:** host/join screen, team pick (three monsters, maybe skill cards), arena agreement, disconnect handling. In
-  the settings menu (ImGui) first.
+### Results
 
-## Rules to decide (user)
+| Run (against the unpaced baseline) | Ticks compared | Result |
+|---|---|---|
+| the same settings, a second process | 4,000 | identical: L, C, H, G and both random states on every tick |
+| `--window 1600x900 --aspect wide` (Hor+ 3D, widened culling) | 5,200 | identical |
+| `--gpu-backend vulkan` | 5,200 | identical |
+| settings menu open from tick 300 to 2,000 (`--menu-script`) | 5,200 | identical (the menu blocks the pad; AI turns need none) |
+| `graphics.fps=unlimited` (frame generation, interpolation) | 5,200 | identical |
+| `rand()` seeded differently, `HSD_Rand` the same | 9,000 (includes the title demo's battle, where effects drew `rand` 33 times, up to 1,198 values in a tick) | identical in everything but `rand`'s state |
+| `--effects stub` | 5,200 | **differs** at tick 279 (phase 0x1A, the first attack): the effect modules decide how long an action lasts, so they decide the battle |
+| another `HSD_Rand` seed | 5,200 | differs at tick 0 (the stat rolls of the team build), as it should |
+| two humans, both sides commanded by a script pressing A every 8 ticks, run twice | 7,000 | identical |
+| the same with A every 20 and every 45 ticks | turn log | **the same decisions, different outcomes**: the first attack (side 1 monster 1 on side 0 monster 0, same target, same hit roll) leaves 1415 HP with A every 8 ticks, 1400 every 20, 1392 every 45; the menu took 6 and 36 ticks longer |
+| real-time pacing at 30 Hz (`PORT_TURBO` off) | 5,200 | identical in L, C, H and both random states (G: see the note below the table) |
+| real-time, Vulkan, 1280x720 wide, unlimited fps, menu open 900-1,400 | 5,200 | identical in L, C, H and both random states |
+| GameData dumped at t 200, real-time against unpaced | 1 dump | byte-identical (482,456 bytes) |
+| idle 600 against 1,200 ticks at the debug-menu root before round 1 | 5,300 | identical |
+| idle 0 against 600 ticks (round 1 pushed while the boot's own loads still run) | 5,300 | **differs** at t 30: the transition to the battle takes 105 ticks instead of 30 |
+| two rounds in one process from the same seeds, both after the boot's loads | 5,064 | **differs** at t 64: round 2's intro (phase 0) ends 97 ticks earlier. In round 1 the six monsters fade in one after the other, 16 ticks each (`model_get_alpha` 0 to 128 by 8), and the intro waits for every one; in round 2 the wait ends 2 ticks after the first fade starts. The AI then rolls differently (6014 to 2824 against 7417 to 2712) |
+| the same with the six monster sound groups released before each round | 5,064 | the same difference: the sound groups were loaded in 5 ticks either way; the cause is the fade-in state |
+| the same with both random states set again at the battle's first tick | 4,778 | still **differs** (t 33): the intro's load wait itself is shorter |
 
-Which monsters are allowed (whole roster or the player's save), levels, skill cards, how the arena is chosen.
+### Why it is deterministic
 
-## Order of work
+- **One tick is one fixed sequence.** `port_loop.c` runs the scene update, the 3D passes and the HUD pass once per tick, whatever
+  the frame rate. Frame generation presents the tick's recorded commands again with interpolated matrices and never runs game
+  code. Fast-forward runs every tick and only drops the commands of the silent ones.
+- **The virtual retrace clock counts calls, not time.** `sdk_vi.c` delivers exactly one retrace per `VIWaitForRetrace`, and
+  `vi_wait_frame` waits for `min_retraces` (2) of them. A slow host frame delays the clock but never adds or drops a retrace, so the
+  random draws of `vi_retrace_callback` are exactly two per tick, in real time and unpaced alike.
+- **Loading is tick-exact, but depends on what is resident.** The port's reads are synchronous, one loader request per tick
+  (`dvd_host.c`), so a load takes the same number of ticks on every run *from the same history*: paced and unpaced runs agree.
+  But the battle's intro waits (`battle_update`, `fl.wait_load`) until no request is queued, every living monster's model has faded
+  in and its sound group is loaded (`snd_group_loaded(side * 3 + mon + 1)`). State left by an earlier battle in the same process
+  (round 2's monsters skip the one-by-one fade-in; the boot's own loads in its first ~100 ticks) shortens that wait, and every
+  tick less shifts the stream by two draws. **The two PCs must therefore enter every round from the same history** (section 2,
+  "Round start").
+- **G and pointers.** `GameData` holds the army slots, whose `def`/`roster`/`marshal_def` members are pointers. The raw G hash was the
+  same for every run of one build and different between builds, so the hash that is exchanged must use the pointer-free view (as L
+  does), never raw memory.
+- **Window minimised, Aurora paused, the game's own pause:** the loop does not run a tick at all (the game's pause, on the map
+  only, runs no logic). Nothing advances, so a pause cannot shift the stream. Online, it stalls the other player (section 2).
 
-1. Study (read-only): the decision point in the battle, how teams enter `GameData`, and a determinism test (two runs
-   fed the same decisions, battle-state hash compared every tick).
-2. Local versus: controller 2 plays side 1 on one PC (proves the decision hook and the side-1 command menu).
-3. Online: host/join, decision exchange, RNG state sync, desync hash, disconnects.
-4. Lobby and team select.
+### The random generators
 
-Rough size: four to six port lanes, depending on the lobby's polish and the mirrored guest view.
+| Generator | Who draws it | Per tick or per frame |
+|---|---|---|
+| `HSD_Rand` (`random.c`: `x = x * 214013 + 2531011`, never seeded, starts at 1) | `vi_retrace_callback` once per retrace (2 per tick); every battle roll (hit, dodge, damage spread, specials, status, flee, the AI's 1-in-N choices, the queue); `battle_mon_anim` (an idle animation's frame, per tick while a monster stands); `battle_setup_models`, `battle_cam_setup`, `battle_build_arena` at set-up; HSD's particle bytecode and generator (`bytecode.c`, `generator.c`); the stat growth of the team build (`roster_grow`, 524 draws for the two teams plus the load) | per logic tick only |
+| `rand()` (MSL: `x = x * 1103515245 + 12345`) | `vi_retrace_callback` once per retrace; the effect modules (981 call sites, the only generator they use); the map's sparks (`map.c`) | per logic tick only (effects update and draw inside the tick) |
+| the sound driver's `sd_rand` (seeded from `OSGetTick()` in `sd_init`) | sound only | the audio clock |
+
+Measured draws per tick of `HSD_Rand` in the baseline battle: 2 in 8,900 of its ticks; 3 in 795 ticks of phase 0x1A (an attack running:
+the animation roll); 4 to 9 at turn starts and decisions (the AI's rolls, the hit roll, the damage). **No draw comes from the
+renderer, the HUD or the camera outside the tick**, and the effect modules never touch `HSD_Rand`.
+
+`rand()` matters only through the effects: the seed test shows that the stream does not reach the battle's logic in the battles
+tried. The host's `rand` is per thread in the Windows CRT and global in glibc (any library on another thread could advance it), and
+its algorithm differs between Windows and Linux. **Online play should always use the MSL generator** (`port_game_rand.c` as on the
+probe, without the environment switch): it is the console's own, the same on both systems, and nothing outside the game shares it.
+
+### What must be identical, what may differ
+
+| Must be identical | Why |
+|---|---|
+| the program (one release build; same compiler output) | float code, effect timing; the build id goes into the manifest |
+| the operating system family, until a Windows-Linux test passes | host `sinf`/`cosf`/`atan2f`/`powf` (UCRT against glibc) can differ in the last bit; animation and camera floats feed the timing of actions and the animation roll. The decomp's own fdlibm (`src/MSL`) is not compiled for PC; compiling it in (or `_set_FMA3_enable(0)` on Windows) is the fix if cross-play is wanted |
+| the disc's game content (main.dol tables, models, animations, effect data, arenas) | any of them changes stats or the length of an action |
+| the active mods, in order, and their files | the same |
+| `effects.mode` | stub shortens every action (measured) |
+| the cheats (all off), fast-forward off, the turbo and test hooks off | cheats change HP and rolls; fast-forward would leave the other player behind |
+| the session's `GameData` (both teams, both switches, the arena, the time of day, the terrain bonus) and both random states at the round start | the start state |
+| the history of the process before the round (earlier battles, the boot's loads) | the battle's intro waits on state an earlier battle leaves (measured: 97 ticks shorter in round 2) |
+
+| May differ (measured identical) | |
+|---|---|
+| window size, fullscreen, aspect (4:3, wide, stretch), HUD anchoring | |
+| frame rate, VSync, interpolation | |
+| graphics backend (D3D12, Vulkan; D3D11 untested) | |
+| the settings menu open or closed (it blocks the local pad: the lockstep sends a neutral pad) | |
+| sound volume and mute | the sound driver runs on the virtual clock either way (untested online: see Risks) |
+| key and controller bindings, deadzones (the clamped `PADStatus` is what is sent) | |
+| the mouse (in battle it only adds buttons and sticks to port 0 in `port_PADRead`; its hover writes game state only on the title) | |
+
+## 2. Sync model (question 2): per-tick input lockstep
+
+**Chosen: input lockstep with a fixed input delay.** Both PCs run tick N with the host's and the guest's pad status for tick N.
+Each PC sends its own pad for tick N + D while it runs tick N (D = the input delay, 3 ticks = 100 ms by default; set at the session
+start from the measured round-trip time, `D = ceil((RTT / 2 + jitter) / 33 ms) + 1`, at most 8). When the other player's pad for the
+next tick has not arrived, the PC does not run the tick: it waits, like the suspended path of `port_loop.c`, and shows "Waiting
+for <name>…" after half a second.
+
+**Rejected: one decision per monster turn** (the parked plan).
+
+- The probe's three cadences took the same decisions and got three different damage rolls (1415, 1400, 1392). Every tick in
+  the menu advances `HSD_Rand` by two.
+- The waiting PC cannot reproduce the decider's ticks either. The HUD fades run differently for a computer side and a human side
+  (`battle_update`: `hud_hold = 0xA` only when `ai != 0`), phase 0x12 waits on those fades, and phase 0x17 places the camera only
+  for a human. Treating the remote side as "computer" with D5 would change the timing, and so the stream.
+- Patching the random state into every decision (the parked plan's "host sends its RNG state") lets the host steer the rolls, and it
+  still leaves the HUD, camera and animation state apart.
+
+**What lockstep gives:**
+
+- **Exact replay of the game's own rules.** Every decision is made with pad presses through the game's own menu, so a disabled
+  command, a used-up card or an invalid target is refused by the game itself (`snd_play(0x900A)`), on both PCs.
+- **No decision format to define and validate.** A complete decision is all the presses between phase 5 and the action: the
+  command button (A attack, X special, Y cards, guard, wait, B flee, info), the card row in phase 8, the target or the target side
+  in phases 0x13-0x16, and the camera steps on the way, which are part of the state.
+- **Latency.** 100 ms on menu cursors; nothing else is affected (the battle has no real-time input). Traffic is about 1 KB/s.
+- **The menu cursor and the info screens of the acting player are seen by both** (as in local play); see section 6.
+
+**Where the input enters:**
+
+- In `port_PADRead`, under the game's `PADRead` (`src/port_input.c`), after the local pad was read, clamped, blocked by the menu and
+  combined with the mouse.
+- The local `PADStatus` of port 0 is queued for tick N + D and sent. What the game reads for tick N is replaced on both PCs by the
+  lockstep buffer: port 0 = the host's stream, port 1 = the guest's stream, ports 2-3 empty.
+- These are the two players' real pads, a few ticks late, not synthesised input.
+- HSD then derives the edges (`pressed`, repeat) from identical statuses on both PCs.
+
+**How the guest commands side 1:**
+
+- D1 (versus-mode.md section 7): `battle_turn_step` reads `game_pad_query(BATTLE_PAD(side), ...)`. The port answers port 0 for side 0
+  and port 1 for side 1.
+- Both PCs then run side 1's menu from the guest's stream. **D1 is needed online too**, so local and online versus share it, and D5
+  is not needed.
+- `battle_update`'s three shared reads (the shoulder buttons' plate toggle and the START summary) should read both versus ports
+  (`game_pad_query_ports`) so the guest has them as well. They are state, identical in lockstep.
+
+**Round start (the same history on both PCs):**
+
+Lockstep keeps the two PCs together from the round start on. The round start must then be the same on both, and the probe shows
+that this takes more than the same teams and seeds: state left by an earlier battle shortens the next intro.
+
+1. **A fresh session process.** "Online versus" restarts the program into a session (`--versus-online`; the same kind of boot
+   as `--start-battle`: straight to the debug-menu root behind the versus screen, no title, no save loaded). The lobby, the picks
+   and every round run in that process. Both PCs then share their whole history:
+   - the boot, whose own loads end within the first ~600 ticks (the lobby waits for "no request queued" before it offers Start);
+   - the same rounds in the same order.
+
+   Idle time at the root does not matter (measured: 600 against 1,200 ticks, identical). The process never touches the player's
+   save, so the `g_game` snapshot and restore become a safety net only.
+2. **A reset before every round (optional, to find in OV1).** If the state that shortens round 2's intro can be reset with the
+   game's own calls (the battle's model slots and their fade, found with the probe's `W` lines), every round starts the same and a
+   replay file does not depend on the rounds before it. Releasing the sound groups alone did not do it (measured). Without the
+   reset, the fresh process is enough: both PCs run the same rounds in the same order, so their histories stay equal.
+3. **At lockstep tick T** (agreed by both PCs), both write the session `GameData`, set both random states from the shared seed,
+   build both teams (the stat rolls come from the seed) and push scene 3. Every tick after that is in lockstep, including the
+   battle's loading.
+
+**Desync check:**
+
+- Every 30 ticks each PC sends the L hash of that tick (the probe's pointer-free view, plus `HSD_Rand` and `rand`). A different hash
+  stops the round with "The games went out of step at tick N".
+- Both keep the last 10 seconds of the input log and the hashes for a report.
+- C and H are left out of the check so a later presentation option (section 6) cannot trip it.
+
+## 3. Hosting and connection (question 3)
+
+| Option | What it needs | Works for | Owner's cost |
+|---|---|---|---|
+| **Direct IP and UDP port** | the host forwards one UDP port on their router (or both are on a VPN: Tailscale, ZeroTier, Radmin) and gives the guest the address | everyone who can forward a port; behind CGNAT (some mobile and fibre ISPs) only through a VPN | none |
+| **UPnP IGD / NAT-PMP** (miniupnpc, BSD-3; libnatpmp, BSD-3) | the host's router allows it (on by default on many home routers) | adds the port mapping automatically; fails silently on many routers and never behind CGNAT | none |
+| **UDP hole punching via a rendezvous server** | a small server both connect to first; it exchanges their public addresses and the join code | most home NATs (not symmetric NATs, about 10-20% of pairs) | runs a small server (a $5 VPS or a free tier), its domain, updates, logs that hold IP addresses (a privacy note) |
+| **Relay** (TURN-like) | the same server forwards all game traffic | everyone | the bandwidth (1 KB/s a match: small), the uptime, and being in the path of every match |
+
+**Version 1: direct UDP with UPnP as a convenience, and the VPN route documented.** It needs nothing from the owner and works for the
+owner's own matches. The rendezvous with relay fallback is version 2, only if the owner wants to run a server. The protocol below
+does not change for it.
+
+**Library: ENet** (MIT; plain C; Windows and Linux; used by many ports). It gives reliable ordered channels over UDP, connection
+set-up, timeouts and RTT measurement, and adds about 3,500 lines of C as a CMake `FetchContent`. A UDP input stream with redundancy
+(the last 8 ticks in every packet) could run on an unreliable channel, but the reliable channel is simpler and 1 KB/s does not need
+anything better.
+
+**Encryption and authentication: Monocypher** (BSD-2 or CC0; one C file). X25519 key exchange, XChaCha20-Poly1305 per packet,
+Argon2i to stretch the join code. Every packet is sealed with a counter as the nonce, so replays and edits are refused.
+
+**Rejected:**
+
+| Option | Why |
+|---|---|
+| Valve's GameNetworkingSockets (BSD-3) | encryption and ICE are built in, but it needs protobuf and OpenSSL or libsodium, a heavy C++ build on both systems |
+| libjuice / libdatachannel | MPL-2.0 or LGPL, not permissive |
+| SDL3_net | not released at the pinned SDL; TCP head-of-line blocking |
+| plain sockets | the connection management would have to be written from scratch |
+
+**Join code.** The host's screen shows `address:port` and a join code (8 letters from a 32-letter alphabet, 40 bits, new each session).
+The guest types both. The code authenticates the handshake: each side proves it with an HMAC of the key exchange under
+`Argon2i(code)`, so a third party on the path cannot sit in the middle without the code, and guessing it offline costs 2^40 Argon2
+runs. Binding: the host listens on all interfaces only when hosting is chosen (Windows will ask about the firewall once, for the
+program); tests bind to 127.0.0.1.
+
+## 4. Same game, same mods (question 4)
+
+The owner asked for MD5. **Recommendation: SHA-256** (owner's choice). It costs the same here and has no known collisions, so a
+"same hash" is never in doubt. MD5 collisions are cheap to make, which matters for files a player could prepare. The port already has
+SHA-1 (`port_dol_data.c`); SHA-256 is about 120 lines next to it.
+
+**What is hashed (the session manifest)**, exchanged right after the handshake. Each line is compared and named on a mismatch:
+
+| Line | Content | Source today |
+|---|---|---|
+| program | version string and a build id (the SHA-256 of the executable, computed once at start) | `--version`; new |
+| disc | SHA-256 of the whole decoded image, cached in the user folder by path, size and modification time (the first time takes a few seconds, like `--verify-disc`); also "retail" when it matches the redump hash | `port_disc.c` already hashes the whole image with SHA-1 for `--verify-disc`; `port_dol_data.c` hashes main.dol and every table (`port_doldata_sha1`, `changed`) |
+| tables | the per-table hashes of the decoded main.dol tables, after the mods' data (a toolkit disc and a data mod that give the same tables still differ in `disc` and `mods`, which is fine: a stricter check never lets a different game through) | `port_dol_data.c` |
+| mods | for each enabled mod in load order: name, version, and the SHA-256 of every file under its folder (sorted relative paths), cached the same way | `port_mods.c` scan and index (`port_mods_index_info`) |
+| settings | `effects.mode`; mods enabled; the cheats (versus forces them off; the line says so); the session's own rules (R1-R12) | `port_settings.c` |
+| platform | `windows` / `linux` (refused when different, until cross-play is tested) | |
+
+**Mismatch message** (both PCs, before any team is picked):
+
+```
+Cannot start: the two games are not the same.
+  Mods: "Dark Duel Pack" 1.2 on Host, 1.1 on Guest (files/Model/MONSTER.MRG/042.dat differs)
+  Mods: "New Arenas" is on Guest only
+  Effects: Host runs the effect modules, Guest has them stubbed (Settings > Enhancements > Effects)
+  Disc: the same retail disc (USA, GYFEA4)
+[Copy details]   [Back]
+```
+
+The "Copy details" text holds both manifests, so the players can compare them in a chat.
+
+## 5. Anti-cheat (question 5)
+
+Both PCs simulate the whole battle and compare state hashes, and every decision goes through the game's own menu. That leaves
+little to cheat with, but a peer-to-peer game cannot prove the other program is honest: **a modified client can send the right
+hashes for the manifest and the state while it shows its own player more than the game would.** The defences below catch
+accidents and casual cheating. They do not stop a determined one; kernel anti-cheat is out of scope.
+
+| Threat | Defence | Cost | What remains |
+|---|---|---|---|
+| Memory editing (HP, cards, energy, rolls) | the L hash every 30 ticks: an edit on one PC desyncs at once; the round stops, the log is kept | small (lane OV2) | none for edits that change the battle |
+| A modified exe, disc or mods | the manifest; the state hash catches any difference that changes the battle | small | a client that lies about its manifest but simulates honestly gains nothing; one that simulates dishonestly desyncs |
+| Steering the random numbers | commit-reveal seed: each side sends `SHA-256(nonce)`, then both reveal; the seed is `SHA-256(host nonce ‖ guest nonce)` and sets both generators at the round start. Neither player picks it, and the host cannot re-roll | tiny | a modified client could predict the rolls (it knows the seed and the state), for example to choose the turn with the best roll. That is inherent in any game where both machines simulate |
+| Illegal decisions (a disabled command, a used-up card, a bad target) | impossible by construction: decisions are pad input through the game's own menu on both PCs | none | none |
+| Peeking at the other team before both are locked in | commit-reveal team picks: each sends `SHA-256(team record ‖ nonce)`, the teams are revealed only after both commits | tiny | none (R10's between-round changes use the same commit) |
+| Seeing the other's menu browsing during a battle | (option) hide the remote side's menu rows (section 6) | small | a modified client sees everything: the state is on both PCs |
+| Stalling | per-turn timer (option, for example 60 s in the menu; at expiry the game's own Wait command is entered as that player's pad) and a lockstep stall timer: "Waiting for <name>…" after 0.5 s, "<name> is not responding" with [Keep waiting] [Claim the win] after 30 s | small | |
+| Disconnect abuse (quit when losing) | disconnect = forfeit of the round in progress after the stall timer; the series result is recorded locally with "disconnected" | small | the series record is local; nothing stops a player lying about it to others |
+| Packet tampering or injection by a third party | the encrypted, authenticated transport (section 3) | small | none |
+| Replays and disputes | the input log (both pads per tick, 1 KB/s) plus the seeds and the manifest are a complete replay: a "save replay" button and a `--replay <file>` run that plays the match back on the same build | medium (lane OV5) | |
+| The Cheats tab | forced off for the session and shown greyed out with "off in online versus"; the manifest says so | tiny | |
+
+## 6. The guest's view (question 6)
+
+The simulation is the same on both PCs: side 0 is the host and side 1 the guest. What the guest sees:
+
+- **HP plates:** side 0's at the bottom, the guest's own at the top.
+- **The camera grid** is fixed in the world, and the command camera frames the acting monster from side 0's end of the arena.
+- **The result windows and jingles** are player 1's (R9, D4).
+- **The menu** is drawn for `menu_actor`, whoever it is. The guest sees its own menu correctly, and each player sees the other's
+  cursor during the other's turn.
+
+**Version 1: accept it as is** (as the local study does for player 2), with a "You are the top side" banner at the battle intro.
+The pad works the same for both: D-pad steps, A picks.
+
+**Later, presentation only.** None of this may touch the simulation or the L hash:
+
+1. **Plates swapped** for the guest: a draw-time side swap in the HUD draw (a decomp hook in `battle_draw_hud`'s plate placement,
+   D7). The HUD draw functions read state and must not write it; check each one before the hook.
+2. **The camera mirrored** for the guest: the 3D pass with the view turned 180 degrees about the arena centre, at draw time in the
+   port's display layer (as frame generation already edits matrices).
+   - Risk: the arenas may be built for one viewing direction (back walls or sky missing); check each of the 19 arenas.
+   - The cursor directions would then be reversed for the guest: the port would have to swap left and right in the guest's
+     pad *before* it is sent, which is input remapping, allowed.
+3. **The remote menu hidden** (option, R-question 3): draw "<name> is choosing…" instead of the remote side's menu rows. This is
+   a draw-time skip in `battle_draw_action_hud` for the remote side (D8).
+4. **The win screen with names** (R9, D4) replaces player 1's exp windows for both.
+
+## 7. Session flow (question 7)
+
+```
+Settings > Versus > Online -------------------------------------------------
+ (o) Host a match     ( ) Join a match
+ Host:  Port [7777]  [x] Try UPnP      Your address: 203.0.113.7:7777 (UPnP ok)
+        Join code: KQ7M-XR2D            [Start hosting]        Waiting for a guest…
+ Join:  Address [________________:____]  Join code [____-____]  [Connect]
+ Your name [Yugi______]   Input delay [Auto v] (now 3 ticks, 62 ms)
+---------------------------------------------------------------------------
+```
+
+0. **Session process.** Choosing Online versus restarts the program into a clean session (section 2, "Round start"); the screen
+   above is the first thing it shows.
+1. **Connect.** Handshake: key exchange and join code, then the manifests. A mismatch shows the message of section 4; then the RTT
+   is measured and the input delay set.
+2. **Rules (host).** The rules screen of versus-mode.md section 4 with R1-R12: monsters, Gods and fusions toggles, the levels, the
+   cards, the series format, the arena rule, the time of day, the stalemate cap, who may change between rounds, the per-turn timer.
+   The guest sees them read-only and presses [Accept] or [Leave].
+3. **Blind team picks.**
+   - Both pick a marshal, three monsters and up to three cards each in the same ImGui team panel.
+   - [Lock in] sends the commitment, and "Opponent: locked in" shows when theirs arrives. Then both teams are revealed.
+   - The stat rolls are made once with the shared seed. Both PCs roll both teams in the same order, so they get the same
+     `MonsterRoster`s. In a mirror match the same roll is copied to both sides.
+4. **Round start.**
+   - The host proposes "round K starts at lockstep tick T" and the guest acknowledges; the seed reveal happens here.
+   - At tick T both PCs, from the debug-menu root, snapshot `g_game` (first round only) and write the canonical session `GameData`
+     (both teams, the switches 0/0, the arena, the time).
+   - They set `HSD_Rand` and `rand` from the seed and push scene 3.
+   - From here every tick is in lockstep, including the battle's loading and the results.
+5. **Battle.** Each player commands their own monsters with their own pad. Flee concedes the round (R7). The stalemate cap (R8, D3)
+   ends a battle after N queue rounds by score. The desync check runs every 30 ticks.
+6. **Round end.** `battle_get_winner`, the scores, fled and out are read at the root (as the local probe does). A draw is replayed
+   once and then counts for nobody (R4).
+7. **Between rounds** (R10): the team panel again for both players, or the loser only, with commit-reveal again.
+   ```
+   Round 2 of best of 3 -- Yugi leads 1-0 (round 1: 2862-2112, both alive)
+    Your team: [Change monsters]   Opponent: changing…          [Ready]
+   ```
+8. **The end.**
+   ```
+   ===================  Yugi wins 2-1  ===================
+     Round 1  Yugi   2862 - 2112  Kaiba  (score)
+     Round 2  Kaiba  KO               (all of Yugi's monsters down)
+     Round 3  Yugi   fled              (Kaiba fled)
+   [Rematch]   [Change rules]   [Save replay]   [Leave]
+   ```
+   Rematch keeps the connection and goes back to step 2 (the host) or step 3.
+9. **Disconnect.**
+   - During a battle: the stall timer, then forfeit of the round.
+   - Between rounds: the series ends ("<name> left").
+   - The session layer restores the snapshot of `g_game` and goes back to the title in every case. Nothing on the path can save
+     (versus-mode.md section 1).
+
+## 8. Decomp changes (question 8)
+
+All `#ifdef TARGET_PC`, with the console build keeping its literal code, so matching is unchanged. Each is described here, not made:
+the orchestrator makes them in the decomp repository and moves the port's pin.
+
+| # | Where | Change | For |
+|---|---|---|---|
+| D1 | `battle.c` `battle_turn_step` (4 reads), `battle_update` (3 reads) | `BATTLE_PAD(side)` = `port_battle_pad(side)`; the shared reads through `game_pad_query_ports(port_battle_pad_mask(), …)` (versus-mode.md section 7) | local and online |
+| D3 | `battle.c` `battle_can_continue` | `if (port_battle_force_end()) return 0;` | stalemate cap R8 |
+| D4 | `battle.c` phases 0x81-0x82 | `if (port_battle_skip_exp_windows()) { … go to 0x83 }` and no side-0 jingle | R9 win screen |
+| D6 | none needed | the per-tick input enters below `PADRead` in the port | |
+| D7 (later) | `battle.c` HUD plate placement in `battle_draw_hud` | `side ^ port_battle_view_side()` for the plates only | mirrored guest view |
+| D8 (option) | `battle.c` `battle_draw_action_hud` / the menu rows | `if (port_battle_hide_menu(side)) { draw nothing }` | hidden remote menu |
+
+D2 (Team Make Up pads) is local only. D5 (the decision hook before `battle_ai_choose`) is **not needed** with lockstep, and is dropped.
+
+## 9. Lane plan, online first (question 9)
+
+| Lane | Kind | Content | Size |
+|---|---|---|---|
+| OV1 VSCORE | port + D1, D3 | the shared core of versus-mode.md L1: the session (`g_game` snapshot and restore), the team build from a record with one shared roll, the computer switches, the round loop from the debug-menu root behind an opaque backdrop, result capture, `port_battle_pad`, the stalemate cap; `port_game_rand.c` as MSL's generator for good; the session process (`--versus-online`); the per-round reset of what an earlier battle leaves (optional, item 2 of section 2's round start); the determinism self test (round 1 against round 2 from one seed, and the L hashes of a fixed AI battle against stored values) | medium |
+| OV2 NETCORE | port | ENet and Monocypher in CMake (Windows and Linux); handshake with join code; the lockstep loop in `port_loop.c` (stall, input delay, the buffer under `port_PADRead`); the hash exchange and the desync stop; the stall and disconnect timers; `--net-host`/`--net-join` test hooks on 127.0.0.1; a self test with two instances on loopback (AI vs AI and scripted pads, hashes compared) | medium-large |
+| OV3 MANIFEST | port | SHA-256; the program, disc (cached), tables, mods and settings lines; the mismatch screen; Cheats forced off in the session | small-medium |
+| OV4 VSONLINE | port (ImGui) | the Versus tab's online part: host and join, the rules screen (R1-R12), blind picks with commit-reveal, between rounds (R10), draws (R4), the end screen with names (R9), rematch; UPnP (miniupnpc) | medium-large |
+| OV5 REPLAY | port | input log and seeds to a file, `--replay`, the desync report | small-medium |
+| OV6 VIEW (later) | port + D4, D7, D8 | the win screen instead of the exp windows, swapped plates for the guest, the hidden remote menu, the mirrored camera study | medium, some risk |
+| OV7 RENDEZVOUS (optional) | port + a server | hole punching and relay fallback; only if the owner will run a server | medium |
+| OV8 CROSSPLAY (optional) | port | fdlibm from the decomp for the game's float functions; a Windows-against-Linux lockstep test | small-medium |
+
+Order: OV1 first (it is also local versus' L1), then OV2 and OV3 in parallel, then OV4. Local versus (L2-L5) can follow on the same
+layers, because D1 serves both. D1 and D3 go to the decomp repository before OV1 merges.
+
+## 10. Risks
+
+- **Divergence in code not exercised by the probe:** summons, God arenas, cards with random effects, status effects, fusion, every
+  effect module. The probe battles used basic attacks and a few specials. OV2's loopback self test should soak AI-vs-AI series on
+  every arena with many teams, comparing hashes.
+- **History in the process:** state an earlier battle leaves changes the length of the next intro (measured). The fresh session
+  process (section 2) must cover every such state; anything missed shows as a desync at the first round, so
+  OV1's self test runs round 1 against round 2 from one seed.
+- **Floats across machines:** the same exe on different x86-64 CPUs gives the same IEEE results for `+ - * / sqrt`. The host math
+  library's transcendental functions may pick CPU-specific code paths (the Windows CRT has FMA3 paths; `_set_FMA3_enable(0)` turns
+  them off). Untested on two different PCs. The hash check would detect it, and OV8's fdlibm removes it.
+- **The sound driver:** if a sound's end ever gates a battle phase, its own `sd_rand` (seeded from the host clock) could change a
+  length. Not seen in the probe (muted and unmuted runs were not compared); check in OV2.
+- **Port layers that write game state at tick time:** today the props (map only), the card-menu jumps (card menu only), the cheats
+  (forced off) and the mouse hover (title only). Any new one must be covered by the lockstep (driven by input) or off in a session.
+- **NAT:** direct connections fail behind CGNAT without a VPN; only a relay solves that for everyone.
+- **A lost packet stalls both games** (reliable channel). At 30 ticks per second and 3 ticks of delay a short loss is invisible;
+  a bad line shows "Waiting…" often.
+- **The guest's view is player 1's.** Acceptable for version 1 by R9 and R11's spirit, but it is the first thing a guest will notice.
+- **The debug menu as the root:** as in the local study, it must stay hidden and unreachable during a session.
+
+## 11. Open questions for the owner
+
+1. **MD5 or SHA-256** for the manifest (recommended: SHA-256, section 4).
+2. **Version 1 connection:** direct IP with UPnP and the VPN route documented (recommended), or a rendezvous and relay server you
+   would run (OV7)?
+3. **The remote player's menu:** visible to both (as on one screen; simplest), or hidden behind "choosing…" (D8)?
+4. **A per-turn time limit** in the menu: off, or a default (for example 60 s, then the game's own Wait)?
+5. **Disconnect rule:** forfeit of the round after 30 s of no response (recommended), or of the series?
+6. **Cross-play Windows-Linux:** wanted for version 1 (OV8 first), or same-system only to start?
+7. **Replays:** saved by default for every online match, or only on request?
+8. **The guest's camera and plates:** is the unmirrored view acceptable for version 1 (recommended), or is OV6 required before release?
+
+## Probe (not merged: kept on the local branch `parked/onlinevs-probe`, commits marked "probe")
+
+- `src/port_detprobe.c`, `src/port_detprobe.h`: the per-tick hashes and the turn log, `PORT_DETPROBE=<log>`,
+  `PORT_DETPROBE_SEED=<hex>`, `PORT_DETPROBE_RSEED=<hex>` (`rand`'s seed alone), `PORT_DETPROBE_SAMESEED=1` (every round from
+  the same seeds), `PORT_DETPROBE_SEEDAT=battle` (seeds set again at the battle's first tick), `PORT_DETPROBE_FLUSH=1` (the monster
+  sound groups released before each round), `PORT_DETPROBE_DUMPG=<t>` (`GameData` to a file), `PORT_DETPROBE_IDLE=<n>` (idle n
+  frames at the debug-menu root before the first battle; in `port_mission_select.c`). `W` lines log the intro's load wait (queued
+  requests, the sound groups, each monster's fade).
+- `src/port_game_rand.c` with the rename in `include/port_prelude.h`: `rand`/`srand` of C code, MSL's generator under the probe,
+  the host's otherwise.
+- The local study's probe (`port_versus_probe*.c`, cherry-picked from `parked/versus-probe`) builds the teams and runs the rounds.
+- Scripts: `decomp/build/cw/worker_tools/onlinevs/` (`run.sh NAME FRAMES [args]`; `cmp.py A B [--self]` compares per tick, `--self`
+  round 1 against round 2 of one log; `turns.py A B [--attacks]` compares the turn logs without timing; the batches of this study).
