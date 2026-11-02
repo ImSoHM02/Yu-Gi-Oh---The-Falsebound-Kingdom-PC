@@ -1528,6 +1528,9 @@ void port_vso_back_to_game(void)
 
 void port_vso_request_session_process(void)
 {
+    if (g.process && g.phase != PORT_VSO_OFF) {
+        return; /* already one (the restarted program keeps the arguments, a --menu-script with versus=start among them) */
+    }
     port_relaunch_request(PORT_RELAUNCH_VERSUS);
     g.quit = 1;
 }
@@ -1587,10 +1590,14 @@ void port_vso_view(PortVsoView* v)
         g.stall_timed_out = 0;
     }
     if (g.phase == PORT_VSO_BATTLE && g_sys.cur_scene == SCENE_BATTLE && st.session != NULL) {
-        int acting_side = ((uint32_t)g_battle.acting >> 8) & 7 ? 1 : 0;
+        /* the masks hold bit side * 8 + monster (battle_mask_pop takes the lowest); the note follows the hook: the acting monster and the
+         * one whose rows the menu draws (menu_actor, which lags a turn change by a few ticks) both on the other side */
+        int acting_side = ((uint32_t)g_battle.acting & 7u) != 0 ? 0 : 1;
+        int menu_side = ((uint32_t)g_battle.menu_actor & 7u) != 0 ? 0 : 1;
         int other = g.my_side ^ 1;
 
-        if (g_battle.acting != 0 && acting_side == other && menu_phase(g_battle.phase) && st.session->player[other].hide_menu) {
+        if (g_battle.acting != 0 && g_battle.menu_actor != 0 && acting_side == other && menu_side == other && menu_phase(g_battle.phase) &&
+            st.session->player[other].hide_menu) {
             snprintf(v->choosing, sizeof(v->choosing), "%s is choosing...", g.peer_name);
         }
         v->banner = !g.is_host && g.battle_since_ns != 0 && port_clock_ns() - g.battle_since_ns < (uint64_t)VSO_BANNER_MS * 1000000ull;

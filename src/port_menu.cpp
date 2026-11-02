@@ -1428,8 +1428,12 @@ void run_script(int frame)
                 port_disc_verify_begin(port_disc_path());
             }
             break;
-        case OP_VERSUS: /* versus=start: the Versus tab's Start online versus (the program restarts into a session process) */
-            port_vso_request_session_process();
+        case OP_VERSUS: /* versus=start: the Versus tab's Start online versus (the program restarts into a session process); versus=back: its Back to the game */
+            if (strcmp(it.text, "back") == 0) {
+                port_vso_back_to_game();
+            } else {
+                port_vso_request_session_process();
+            }
             break;
         case OP_VSCHECK: { /* the Developer tab's online versus game check, against a simulated other player */
             char err[200] = "";
@@ -1614,11 +1618,12 @@ int port_menu_set_script(const char* text, char* err, int errlen)
                 return -1;
             }
         } else if (strcmp(op, "versus") == 0) {
-            if (strcmp(arg, "start") != 0) {
-                snprintf(err, (size_t)errlen, "versus=start is the only versus op");
+            if (strcmp(arg, "start") != 0 && strcmp(arg, "back") != 0) {
+                snprintf(err, (size_t)errlen, "versus=start or versus=back");
                 return -1;
             }
             it.op = OP_VERSUS;
+            snprintf(it.text, sizeof(it.text), "%s", arg);
         } else if (strcmp(op, "vscheck") == 0) {
             /* vscheck=<case>: the Developer tab's online versus game check (port_menu_versus_check.cpp) */
             it.op = OP_VSCHECK;
