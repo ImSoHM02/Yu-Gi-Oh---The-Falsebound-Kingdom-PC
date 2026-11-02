@@ -439,6 +439,7 @@ int port_upnp_selftest(void)
     PortUpnpStatus st;
     MockMap* m;
     int ok;
+    unsigned long long t_start = ms_now();
 #ifdef _WIN32
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -656,5 +657,6 @@ int port_upnp_selftest(void)
     port_upnp_set_test_igd_url(NULL);
     m_lock_free();
     /* discovery stays forbidden for the rest of this process (a self-test run) */
+    printf("[selftest] upnp: %d failure(s) in %llu ms\n", failures, ms_now() - t_start);
     return failures;
 }
