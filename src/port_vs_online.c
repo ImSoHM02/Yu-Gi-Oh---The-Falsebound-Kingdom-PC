@@ -82,6 +82,13 @@ typedef struct Auto {
     char nr_via[64];          /* how: "direct" (the action call), or key / pad / mouse in turn through the real input path */
     int nr_presses;           /* buttons pressed so far */
     int nr_pending;           /* a press is on its way through the input path */
+    /* SMALLFIX: end_press / closed_press = key | pad: on the first end screen / the closed screen this side presses Enter or A once
+     * through the real input path instead of calling the action, so the press lands on the item the opened tab put the navigation on */
+    int end_press, closed_press; /* 0 none, 1 key, 2 pad */
+    int end_press_done, closed_press_done;
+    uint64_t closed_press_screen_ns; /* the pressed closed screen's phase_since_ns */
+    uint64_t start_seen_ns;   /* the Host / Join panel after that press: its phase_since_ns, and the panel's draw count then */
+    unsigned start_draws;
     int nr_shot_done;
     uint64_t nr_seen_ns;      /* the buttons showed (the press waits until a frame with them was drawn) */
     int upnp;                 /* Try UPnP is ticked for this run's hosting (only with PORT_UPNP_IGD_URL: discovery is forbidden) */
@@ -776,6 +783,12 @@ static void stage_begin(int new_series)
     g.proposed = 0;
     g.armed = 0;
     g.rematch[0] = g.rematch[1] = 0;
+    if (new_series) {
+        /* a rematch numbers its rounds from 1 again: without this the other side's round-1 result, if it came first, was compared
+         * with this side's round 1 of the last series (and closed the session as out of step) */
+        g.result_sent_round = 0;
+        g.rounds_compared = 0;
+    }
     g.pick_error[0] = '\0';
     printf("[vso] stage %d: %s; picks: %s %s, %s %s\n", g.stage, new_series ? "a new series" : "between rounds", g.my_name,
            g.may[g.my_side] ? "picks" : "keeps the team", g.peer_name, g.may[g.my_side ^ 1] ? "picks" : "keeps the team");
@@ -1787,6 +1800,7 @@ void port_vso_back_to_game(void)
     PortVsStatus st;
 
     port_vs_status(&st);
+    printf("[vso] back to the game (from %s)\n", phase_name(g.phase));
     if (port_net_state() != PORT_NET_IDLE) {
         port_net_cancel();
     }
@@ -2216,6 +2230,15 @@ static int load_auto(const char* path, char* err, int errlen)
             }
         } else if (strcmp(k, "press_via") == 0) {
             snprintf(a->nr_via, sizeof(a->nr_via), "%s", v);
+        } else if (strcmp(k, "end_press") == 0 || strcmp(k, "closed_press") == 0) {
+            int via = strcmp(v, "key") == 0 ? 1 : strcmp(v, "pad") == 0 ? 2 : 0;
+
+            if (via == 0) {
+                say(err, errlen, "--vs-auto %s line %d: %s = key or pad", path, n, k);
+                fclose(f);
+                return 0;
+            }
+            *(k[0] == 'e' ? &a->end_press : &a->closed_press) = via;
         } else if (strcmp(k, "upnp") == 0) {
             a->upnp = atoi(v);
         } else if (strcmp(k, "leave_hosting") == 0) {
@@ -2382,6 +2405,18 @@ static void auto_frame(void)
         if (a->shot_at_ns != 0) {
             break; /* the Host / Join panel's screenshot first */
         }
+        if (a->closed_press_done) {
+            /* back here from the closed screen's press: the panel is drawn (and takes the navigation) before this side hosts or
+             * joins again, with or without the screenshots' delay (menu_focus checks the focus line) */
+            if (a->start_seen_ns != g.au.phase_since_ns) {
+                a->start_seen_ns = g.au.phase_since_ns;
+                a->start_draws = port_menu_versus_start_draws();
+                break;
+            }
+            if (port_menu_versus_start_draws() - a->start_draws < 2) {
+                break;
+            }
+        }
         if (a->role == 1) {
             if (port_vso_host(a->port, "127.0.0.1", a->code, err, (int)sizeof(err)) != 0) {
                 printf("[vso] test hooks: hosting failed: %s\n", err);
@@ -2461,6 +2496,15 @@ static void auto_frame(void)
         if (phase_age_ms() < 2500) {
             break;
         }
+        if (a->end_press != 0 && !a->end_press_done) {
+            a->end_press_done = 1; /* the button the end screen's tab put the navigation on gets it (Rematch, or Leave) */
+            printf("[vso] test hooks: the end screen: pressing %s without moving the navigation\n", a->end_press == 1 ? "Enter" : "A");
+            port_menu_versus_test_activate(a->end_press - 1);
+            break;
+        }
+        if (a->end_press != 0 && phase_age_ms() < 6000) {
+            break; /* the press's own action first */
+        }
         if (a->rematch > 0 && !g.connection_gone) {
             if (!g.rematch[g.my_side]) {
                 a->rematch--;
@@ -2484,7 +2528,15 @@ static void auto_frame(void)
             a->retries--;
             a->next_try_ns = port_clock_ns() + 1000000000ull;
             port_vso_cancel();
-        } else if (phase_age_ms() > 2000) {
+        } else if (a->closed_press != 0 && !a->closed_press_done && phase_age_ms() > 2000) {
+            a->closed_press_done = 1;
+            a->closed_press_screen_ns = g.au.phase_since_ns; /* this closed screen (a later one is left by the call) */
+            printf("[vso] test hooks: the closed screen: pressing %s without moving the navigation\n", a->closed_press == 1 ? "Enter" : "A");
+            port_menu_versus_test_activate(a->closed_press - 1);
+        } else if (phase_age_ms() > (a->closed_press_screen_ns == g.au.phase_since_ns ? 8000 : 2000)) {
+            if (a->closed_press_screen_ns == g.au.phase_since_ns) {
+                printf("[vso] test hooks: the closed screen's press did nothing\n");
+            }
             port_vso_back_to_game();
         }
         break;

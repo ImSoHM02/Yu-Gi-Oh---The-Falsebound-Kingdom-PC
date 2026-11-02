@@ -41,6 +41,13 @@ order. Between rounds the lockstep keeps running at the root (the pads are block
 the same state. A second connection in the same process would not share that history, so once the lockstep has run, the only ways out
 are the title (Leave) or a new process.
 
+Every lobby screen opens the Versus tab by itself (`port_menu_open_tab`), and a tab opened that way takes the keyboard and gamepad
+navigation (SMALLFIX, 2026-11-03): the frame goes on the screen's main button (`take_open_focus` in `port_menu.cpp`, as a click on it
+does, with the frame shown), so Enter, Space or A presses it at once: Start hosting or Connect, Cancel, Offer these rules or Accept,
+Lock in, Rematch (Leave when there is no rematch, as after a forfeit), Back to Host / Join or Back to the game on the closed screen,
+Back on the game check. A screen without one (the guest waiting for the rules) gets its first item. Tabs the player opens (a click,
+F1) keep the navigation where it was.
+
 **Leaving** (Leave, Back to the game, the end screen's Leave) says goodbye to the other player, puts `GameData` back (OV1's
 snapshot), removes the hooks and replaces the root with the title: the normal game, in the same process. From the middle of a battle
 (the session ended there) the program starts again without `--versus-lobby` instead. Nothing on any path loads or writes a save.
@@ -126,7 +133,10 @@ the host release and propose again. The guest never has to guess, and the host n
 
 **Results.** At every round's end (OV1's observer) both send RESULT with OV1's state hash (`port_state_hash_get`) of that tick; a
 difference ends the session ("the two games disagree on the result of round N"). The lockstep's own check every 30 ticks now uses
-`port_state_hash` too (the battle's logic, both random states and the scene: `port_net_set_hash_fn`).
+`port_state_hash` too (the battle's logic, both random states and the scene: `port_net_set_hash_fn`). A rematch's new series
+numbers its rounds from 1 again, so its first stage clears the last series' compare counters (SMALLFIX): before, the other side's
+result for round N of the new series, arriving before this side's own, was compared with this side's round N of the old series
+and closed the session as out of step (seen after a single-round series, where N is 1 on both).
 
 ## During a battle
 
@@ -222,6 +232,7 @@ difference ends the session ("the two games disagree on the result of round N").
 | `leave` | `rules`: the guest leaves at the rules screen; `pick`: at the picks; `battle`: Leave 6 s into round 1's battle (OV4X) |
 | `presses` | OV4X: this side is played by scripted presses, `[!]PHASE:BUTTON,...` (hex battle phase; A B X Y Z L R START UP DOWN LEFT RIGHT): each item once, in order, when this side's monster acts and the battle has stayed in PHASE for 20 ticks; `!` waits until the other player has gone. They go in as this PC's own pad (port 0, a virtual status as `--input-script` does, held 3 ticks), so in lockstep they travel like a player's presses. Logged: `[vso] test hooks: side 1 presses 400 in phase 05 (...)`. With `computer = 0` |
 | `rematch` | rematches to ask for at the end |
+| `end_press`, `closed_press` | `key` or `pad`: on the first end screen / the closed screen this side presses Enter or A once (the virtual gamepad for `pad`) without moving the navigation, instead of the action call, so the press lands on the button the opened tab focused (SMALLFIX) |
 | `stall_tick`, `stall_ms` | this side stops the whole program for that long at that lockstep tick; `stall_tick = pick`: at the first lockstep tick of the picks between rounds; `stall_tick = SIDE:PHASE` (OV4X): once that side's monster has acted in that battle phase (hex) for 30 ticks, e.g. `1:8` the guest in its card list |
 | `stall_live` | 1: the stall keeps the program running (events, the connection, the lobby; no tick and no new picture), like a minimised window: the other side's connection stays up, so its stall timeout and buttons come |
 | `stall_timeout` | the stall timeout in ms (default 30000): when "not responding" and the buttons show |
@@ -240,7 +251,7 @@ The run ends after the end screen (Leave), a closed session or a mismatch; the e
 
 `python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
 [--seeds X,Y,...] [--timeout S] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
-`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, or `all`) starts the host, waits until it listens, starts the guest, and checks both
+`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, `menu_focus`, or `all`) starts the host, waits until it listens, starts the guest, and checks both
 logs (`upnp` runs the host alone, twice, each against its own `tools/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
 every folder under `--work` (card, cache, `PORT_USER_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
 the `seeds` test hook to both sides. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped

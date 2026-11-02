@@ -4,7 +4,7 @@
     python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--seeds X,Y,...] CASE...
 
 Cases: series, mismatch, leave_rules, disconnect, stall, turn_timer, claim, keep_waiting, claim_between, freeze, upnp, forfeit_submenu,
-guest_pad, leave_battle (or all). Each case starts the host, waits until it listens, starts
+guest_pad, leave_battle, menu_focus (or all). Each case starts the host, waits until it listens, starts
 the guest, and checks both logs: the same round results and state hashes on both, the expected end. The windows go to monitor 2
 (PORT_WINDOW_POS), never take the focus, and are muted; every folder the programs write is under --work. Only the programs this
 script started are ever stopped.
@@ -527,10 +527,57 @@ def case_upnp(args, port) -> bool:
     return report(run, ok, notes)
 
 
+def case_menu_focus(args, port) -> bool:
+    """A lobby screen opens the Versus tab by itself, and the tab puts the keyboard and gamepad navigation on its main button.
+    Part 1, the end screen: on the first end screen the host presses Enter and the guest A without moving the navigation; both
+    presses land on Rematch, and the rematch's series is played and compared (not out of step). Part 2, the closed screen: the host
+    leaves at the picks; on the guest's closed screen A lands on Back to Host / Join (the closed screen's first Back), which goes
+    back to the Host / Join panel."""
+    notes = []
+    run = Run(args, "menu_focus", port)
+    vs = write(run.dir / "rules.vs", session_text("format = single\narena = 5\nstalemate_cap = 3\n", TEAM_H, TEAM_G))
+    if not start_pair(run, {"session": vs, "computer": "1", "end_press": "key", "expect_closed": "1"},
+                      {"session": vs, "computer": "1", "end_press": "pad", "expect_closed": "1"}):
+        return report(run, False, ["the host did not start hosting"])
+    codes = run.wait_all(args.timeout)
+    ok = codes == {"host": 0, "guest": 0}
+    notes.append(f"end screen: exit codes {codes}")
+    for role, how in (("host", "Enter by the keyboard"), ("guest", "A by the gamepad")):
+        t = run.text(role)
+        focus = re.findall(r"\[menu\] the Versus tab opened by itself: the navigation is on ([^\n]*)", t)
+        # the press comes after the focus line, and the rematch it asks follows it (no other press in between)
+        end = re.search(r"navigation is on Rematch\n(?:(?!\[vso\] rematch asked)[^\n]*\n)*?\[menu\] versus: test press of " +
+                        re.escape(how) + r"\n(?:(?!test press)[^\n]*\n)*?\[vso\] rematch asked", t)
+        series = re.findall(r"\[versus\] series over: [^\n]*", t)
+        compared = re.findall(r"\[vso\] round 1: both games have the same result", t)
+        # the rematch's round 1 must compare with the other side's round 1 of the new series, not the last one (out of step)
+        good = end is not None and len(series) == 2 and "out of step" not in t and len(compared) >= 1
+        ok = ok and good
+        notes.append(f"{role}: {'ok' if good else 'FAIL'}: {how} asked the rematch: {end is not None}; {len(series)} series, "
+                     f"{len(compared)} result compare(s); the navigation on (in order): {focus}")
+
+    run2 = Run(args, "menu_focus_closed", port)
+    if not start_pair(run2, {"session": vs, "computer": "1", "leave": "pick", "expect_closed": "1"},
+                      {"session": vs, "computer": "1", "closed_press": "pad", "expect_closed": "1"}):
+        return report(run, False, notes + ["closed screen: the host did not start hosting"])
+    codes = run2.wait_all(240)
+    tg = run2.text("guest")
+    closed = re.search(r"navigation is on Back to Host / Join\n(?:(?!test press)[^\n]*\n)*?\[menu\] versus: test press of A by the "
+                       r"gamepad\n(?:[^\n]*\n)*?\[vso\] closed -> start\n"
+                       # the Host / Join panel's own button takes the navigation (not the pressed one of the screen before)
+                       r"(?:(?!navigation is on)[^\n]*\n)*?[^\n]*navigation is on (?:Start hosting|Connect)\n", tg)
+    good = codes == {"host": 0, "guest": 0} and closed is not None and "press did nothing" not in tg
+    ok = ok and good
+    notes.append(f"closed screen: {'ok' if good else 'FAIL'}: exit codes {codes}; the guest's A pressed Back to Host / Join: "
+                 f"{closed is not None}")
+    return report(run, bool(ok), notes)
+
+
 CASES = {"series": case_series, "mismatch": case_mismatch, "leave_rules": case_leave_rules, "disconnect": case_disconnect,
          "stall": case_stall, "turn_timer": case_turn_timer, "claim": case_claim, "keep_waiting": case_keep_waiting,
          "claim_between": case_claim_between, "freeze": case_freeze, "upnp": case_upnp,
-         "forfeit_submenu": case_forfeit_submenu, "guest_pad": case_guest_pad, "leave_battle": case_leave_battle}
+         "forfeit_submenu": case_forfeit_submenu, "guest_pad": case_guest_pad, "leave_battle": case_leave_battle,
+         "menu_focus": case_menu_focus}
 
 
 def main() -> int:

@@ -57,6 +57,13 @@ bool row_label(const char* text);
 /* The size of the menu's elements relative to the 13 px design size, from the window size and the user's menu.scale. */
 float ui_scale();
 
+/* A tab the program opened by itself (port_menu_open_tab: the versus lobby's screens) takes the keyboard and gamepad navigation,
+ * so that Enter or A presses its main button without first moving the frame there. The tab calls this right after each candidate
+ * item, the main one first: the first call of a pending request puts the navigation frame on that item (`what` names it in the
+ * log) and returns true. A tab that calls it for no item gets the navigation on its first item on the next frame. Tabs the player
+ * opens (a click, F1) are left as they were. */
+bool take_open_focus(const char* what);
+
 /* A short message at the bottom of the screen. */
 void toast(const char* fmt, ...);
 /* A toast shown for `seconds` from its first drawn frame (port_menu_notice). */
@@ -128,6 +135,9 @@ struct Shared {
     int tab = TAB_GRAPHICS;
     int request_tab = -1;   /* select this tab on the next draw */
     float request_scroll = -1.0f; /* scroll the open tab's content to this height on the next draw (--menu-script scroll=) */
+    int request_focus = -1; /* port_menu_open_tab opened this tab: its main item takes the navigation (take_open_focus) */
+    int request_focus_frame = -1; /* ImGui's frame of the request: a button that changes the screen asks in the middle of a draw */
+    bool focus_first = false; /* the tab named no main item: the navigation goes to its first item on the next draw */
     int game_frame = 0;
 };
 Shared& shared();

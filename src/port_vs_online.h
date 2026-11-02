@@ -152,6 +152,11 @@ int port_vso_test_stall(void); /* 1: hold this pass (stall_live: the program run
 /* The test hooks' presses of the stall buttons through the real input path (port_menu_versus.cpp): which 0 Keep waiting, 1 Claim the
  * win; via 0 keyboard, 1 gamepad (a virtual SDL gamepad), 2 mouse. */
 void port_menu_versus_stall_test_press(int which, int via);
+/* The test hooks' activate press on a lobby screen (end_press, closed_press): Enter (via 0, the keyboard) or A (via 1, the virtual
+ * gamepad) without moving the navigation first, so it presses the item a tab opened by itself has the navigation on. */
+void port_menu_versus_test_activate(int via);
+/* How many times the Host / Join panel has been drawn (the test hooks wait for it after the closed screen's press). */
+unsigned port_menu_versus_start_draws(void);
 /* 1 when the run should end (the test hooks' end, or a restart into another process); the exit status. */
 int port_vso_quit_requested(void);
 int port_vso_exit_code(void);
