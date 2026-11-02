@@ -66,14 +66,19 @@ the next counter: a replayed, dropped or reordered frame, a changed byte or an u
 | `0x26` HASH | tick (u32), hash (u64) | after ticks 29, 59, 89, ... |
 | `0x27` BYE | reason (0 left, 1 desync), tick (u32) | the end: "left after tick t" or "out of step at tick t" |
 
-**Round-trip time and delay.** The host pings every 40 ms for at least 1.2 s and 24 answers (the clock in the ping, so the time
-includes ENet's retransmissions and any simulated latency) and sets D = `ceil((RTT / 2 + jitter) / 33.3 ms) + 1`, at most 8. RTT is
-the median of the samples (up to 32 kept) and jitter their mean deviation from it, leaving out samples further than max(RTT, 20 ms)
-from it. Not the mean: the first version used the mean of 8 and measured 897 ms on a 120 ms line, because one program stalls for a
-few hundred milliseconds right after the connection (probably its window coming up; not pinned down) and a lost datagram holds every later message on the
-reliable channel, so the answers come back in a burst (samples falling by 40 ms each). `--net-delay` or `PortNetConfig.delay`
-overrides it; 3 is the fallback when no delay was agreed. Loopback gives 2. After READY both sides keep pinging once a second (the status' RTT). In the game a ping is answered at the next
-poll, once a tick, so the in-game RTT includes up to one tick of waiting (the handshake's measurement is not affected: it polls every
+**Round-trip time and delay.** The host pings every 40 ms (the clock in the ping, so the time includes ENet's retransmissions and
+any simulated latency). Pings sent in the first 400 ms do not count; after at least 1.2 s and 16 counted answers it sets
+D = `ceil((RTT / 2 + jitter) / 33.3 ms) + 1`, at most 8, with RTT the median of the samples and jitter their 90th percentile minus
+the median (the tail is what makes an input late). `--net-delay` or `PortNetConfig.delay` overrides it; 3 is the fallback when no
+delay was agreed. Loopback gives 2.
+
+Why not the mean of the first pings (the first version): it measured 897 ms on a 120 ms line and 391 ms on a 230 ms one. Right after
+the connection one of the programs stalls for a few hundred milliseconds (probably its window coming up; not pinned down), and a lost
+datagram holds every later message on the reliable channel, so the first answers come back in one burst (the samples fall by 40 ms,
+the ping interval, one after another). The second version (median of 24 including the first ones) still gave 448 ms once.
+
+After READY both sides keep pinging once a second (the status' RTT). In the game a ping is answered at the next poll, once a tick,
+so the in-game RTT includes up to one tick of waiting on each side (the handshake's measurement is not affected: it polls every
 millisecond).
 
 ## The lockstep

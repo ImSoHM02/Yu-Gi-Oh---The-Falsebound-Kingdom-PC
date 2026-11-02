@@ -38,8 +38,9 @@ static const char k_alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; /* 32 lette
 #define ARGON_PASSES 3
 #define HANDSHAKE_LIMIT_NS (20ull * 1000000000ull) /* from the UDP connection to READY */
 #define MEASURE_PING_NS (40ull * 1000000ull)
-#define MEASURE_PONGS 24                     /* answered pings before the delay is chosen */
-#define MEASURE_MIN_NS (1200ull * 1000000ull) /* ... and at least this long: a stall of either program right after the connection (probably its window coming up) holds back a burst of answers, which the median of 24 or more leaves out */
+#define MEASURE_SKIP_NS (400ull * 1000000ull) /* pings of the first 400 ms of the measurement do not count (see NET_M_PONG) */
+#define MEASURE_PONGS 16                     /* counted answers before the delay is chosen */
+#define MEASURE_MIN_NS (1200ull * 1000000ull) /* ... and at least this long */
 #define IDLE_PING_NS (1000ull * 1000000ull)
 
 /* ---- small helpers -------------------------------------------------------------------------------------------------------- */
@@ -609,14 +610,13 @@ static void note_rtt(NetSession* s, double ms)
     }
 }
 
-/* The round-trip time is the median of the last NET_PINGS samples and the jitter their mean deviation from it, leaving out samples
- * more than max(median, 20 ms) away. One lost datagram holds back every later message on the reliable channel until ENet sends it
- * again, so a loss during the measurement makes a run of samples far too long: a mean would turn one loss into the largest delay. */
+/* The round-trip time is the median of the samples (the last NET_PINGS) and the jitter the 90th percentile minus the median: the tail
+ * is what makes an input late, a mean deviation hides it. */
 static void rtt_stats(const NetSession* s, double* median, double* jitter)
 {
     double v[NET_PINGS];
-    double m = 0.0, j = 0.0, cut;
-    int i, k, n = s->rtt_n, used = 0;
+    double m = 0.0, j = 0.0;
+    int i, k, n = s->rtt_n;
 
     for (i = 0; i < n; i++) {
         double x = s->rtt[i];
@@ -628,14 +628,10 @@ static void rtt_stats(const NetSession* s, double* median, double* jitter)
     }
     if (n > 0) {
         m = n % 2 != 0 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
-        cut = m > 20.0 ? m : 20.0;
-        for (i = 0; i < n; i++) {
-            if (fabs(v[i] - m) <= cut) {
-                j += fabs(v[i] - m);
-                used++;
-            }
+        j = v[(n * 9) / 10 < n ? (n * 9) / 10 : n - 1] - m;
+        if (j < 0.0) {
+            j = 0.0;
         }
-        j = used > 0 ? j / used : 0.0;
     }
     *median = m;
     *jitter = j;
@@ -665,8 +661,15 @@ static void on_message(NetSession* s, const uint8_t* m, size_t len)
         break;
     case NET_M_PONG:
         if (len == 13) {
-            note_rtt(s, (double)(net_now_ns() - net_get64(m + 5)) * 1e-6);
-            s->pings_answered++;
+            uint64_t sent = net_get64(m + 5);
+
+            /* while measuring, pings of the first MEASURE_SKIP_NS are left out: right after the connection one of the programs stalls
+             * for a few hundred ms (probably its window coming up; not pinned down) and a lost datagram holds back every later message
+             * on the reliable channel, so those answers come back in a burst (samples falling by 40 ms each) */
+            if (s->state != PORT_NET_MEASURING || sent >= s->state_since_ns + MEASURE_SKIP_NS) {
+                note_rtt(s, (double)(net_now_ns() - sent) * 1e-6);
+                s->pings_answered++;
+            }
         }
         break;
     case NET_M_READY:
