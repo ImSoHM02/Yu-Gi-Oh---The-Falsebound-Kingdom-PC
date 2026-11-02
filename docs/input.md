@@ -85,7 +85,9 @@ percent) and the controller going away.
 Enter is START and Alt+Enter toggles borderless fullscreen (F11 too). HSD's pad read goes through `port_PADRead`
 (`controller.c` is compiled with `PADRead` redirected, `CMakeLists.txt`), which withholds START while Alt is held, so the
 toggle does not also press START. A scripted run (`--input-script`) owns the pad: between its events a neutral virtual status
-stays installed, so a real keyboard or controller cannot change what the script does.
+stays installed, so a real keyboard or controller cannot change what the script does. In online versus the last step of
+`port_PADRead` is the lockstep ([netcore.md](netcore.md)): this PC's port-0 status (with the mouse and the menu's block) is sent
+for a later tick, and the game reads the host's pad on port 0 and the guest's on port 1 on both PCs.
 
 ## Scripted input
 

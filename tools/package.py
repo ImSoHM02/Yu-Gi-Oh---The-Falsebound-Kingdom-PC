@@ -67,8 +67,10 @@ LINK_RULES = [
     (r"(^|/)webgpu_dawn\.lib$", "dawn"),
     (r"(^|/)SDL3\.lib$", "sdl3"),
     (r"(^|/)nod\.lib$", "nod"),
+    (r"(^|/)enet\.lib$", "enet"),
+    (r"(^|/)monocypher\.lib$", "monocypher"),
     (r"^(kernel32|user32|gdi32|winspool|shell32|ole32|oleaut32|uuid|comdlg32|advapi32|winmm|dbghelp|dxgi|ntdll|secur32|ws2_32|"
-     r"wbemuuid|comsuppw|imm32|setupapi|version|d3d12|d3d11|dwmapi)\.lib$", "windows"),
+     r"wbemuuid|comsuppw|imm32|setupapi|version|d3d12|d3d11|dwmapi|bcrypt)\.lib$", "windows"),
 ]
 
 

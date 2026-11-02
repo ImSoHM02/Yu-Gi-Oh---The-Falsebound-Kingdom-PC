@@ -112,6 +112,7 @@
 #include "port_pipeline_seed.h"
 #include "port_shadermsg.h"
 #include "port_cardjump.h"
+#include "port_net_game.h"
 #include "port_settings.h"
 #include "port_versus.h"
 #include "win_console.h"
@@ -214,6 +215,9 @@ static const char k_usage[] =
     "  --frames <n>, --seconds <s>, --log-every <n>, --autoplay, --input-script <s>, --scripted-clamp sdk|aurora,\n"
     "  --settings-script <s>, --menu-script <s>, --shot-dir <dir>, --shot <f,...>, --audio-wav <path>, --effects c|stub, --movie-file <path>,\n"
     "  --debug-clear, --debug-prims, --debug-models, --skip-prim-flush, --skip-text\n"
+    "  --net-host <port>, --net-join <addr:port>, --net-code <c>, --net-name <n>, --net-bind <addr>, --net-delay <1-8>,\n"
+    "  --net-timeout <ms>, --net-stall-timeout <ms>, --net-sim lat=,jitter=,loss=, --net-log <f>, --net-report <f>,\n"
+    "  --net-test-desync <tick>   online versus test hooks: two programs in lockstep from the first tick (docs/netcore.md)\n"
     "\n"
     "  --help                 this text;  --version  the program's version\n";
 
@@ -576,8 +580,13 @@ int main(int argc, char* argv[])
             }
         } else if (strcmp(argv[i], "--settings") == 0 && i + 1 < argc) {
             i++; /* read before the settings file was loaded */
+        } else if (strncmp(argv[i], "--net-", 6) == 0) {
+            if (port_net_game_parse_arg(argc, argv, &i) < 0) { /* online versus test hooks (port_net_game.c) */
+                return 2;
+            }
         }
     }
+    port_net_game_set_build(PORT_VERSION_STRING); /* the handshake compares it */
 
     /* The self test runs unpaced and plays random data through the mixer: it never goes to the device (a dump still works). */
     if (opt.movie_file == NULL) {

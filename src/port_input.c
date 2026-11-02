@@ -27,6 +27,7 @@
 #include <dolphin/pad.h>
 
 #include "port_mouse.h"
+#include "port_net_game.h"
 #include "port_settings.h"
 
 #ifndef _WIN32
@@ -108,6 +109,9 @@ u32 port_PADRead(PADStatus* status)
                                &status[0].triggerLeft, &status[0].triggerRight);
     }
     note_clamp_source(&status[0]);
+    /* Online versus: in lockstep the game reads the host's pad on port 0 and the guest's on port 1, both a few ticks late, on both
+     * PCs; this PC's own read above is sent for a later tick (port_net_game.h, docs/netcore.md). No change outside a session. */
+    r = port_net_game_pad_read(status, r, &clamp_note_bits);
     return r;
 }
 
