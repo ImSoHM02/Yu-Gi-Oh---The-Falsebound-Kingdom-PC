@@ -40,6 +40,7 @@ enum {
     NET_M_HASH = 0x26,
     NET_M_BYE = 0x27,
     NET_M_INPUTS = 0x28, /* fast: first tick (4), count (1), count pads: the sender's last inputs, again in every tick */
+    NET_M_SESSION = 0x29, /* a piece of a session message: more (1: another piece follows), the bytes (protocol 2, lane OV4) */
 };
 
 typedef struct NetRx {
@@ -133,6 +134,13 @@ typedef struct NetSession {
     int wait_noticed, wait_timed_out;
     uint32_t stalls;
     uint64_t stalled_ns_total;
+
+    /* session messages (NET_M_SESSION): the one being put together */
+    uint8_t* sess_buf;
+    size_t sess_len, sess_cap;
+    /* the round-start hold (port_net_lockstep_hold) */
+    int hold_on;
+    uint32_t hold_tick;
 } NetSession;
 
 /* port_net.c */
@@ -154,6 +162,7 @@ uint32_t net_get32(const uint8_t* p);
 void net_put64(uint8_t* p, uint64_t v);
 uint64_t net_get64(const uint8_t* p);
 int net_session_start(NetSession* s);
+int net_session_send(NetSession* s, const void* data, size_t len); /* port_net_session_send on a given session (the self test) */
 #define NET_FRAME_MAX (1 + 8 + NET_MAC + NET_MSG_MAX)
 /* Seals `msg` into `frame` (NET_FRAME_MAX bytes) with the next send counter; returns the frame length (0 = not secure). */
 size_t net_seal(NetSession* s, const uint8_t* msg, size_t len, uint8_t* frame);

@@ -140,6 +140,7 @@ static int run_lockstep(uint32_t ticks, uint32_t bad, int* pads_ok, uint64_t* wa
 {
     uint64_t t0 = port_clock_ns();
     uint64_t limit = t0 + 20000000000ull;
+    uint64_t last_run = t0;
     int same = 0;
     PortNetPad got_a[2], got_b[2];
 
@@ -182,12 +183,81 @@ static int run_lockstep(uint32_t ticks, uint32_t bad, int* pads_ok, uint64_t* wa
             net_ls_tick_end(&g_b);
             ran = 1;
         }
-        if (!ran) {
+        if (ran) {
+            last_run = port_clock_ns();
+        } else if (g_a.hold_on && port_clock_ns() - last_run > 500000000ull) {
+            break; /* the hold test: the host stays at its held tick, the guest cannot pass it by more than the delay */
+        } else {
             port_sleep_until_ns(port_clock_ns() + 300000ull);
         }
     }
     *waited_ms = (port_clock_ns() - t0) / 1000000ull;
     return same;
+}
+
+/* session messages (lane OV4): what each side's on_session got */
+static uint8_t* g_sess_got[2];
+static size_t g_sess_len[2];
+static int g_sess_count[2];
+
+static void on_sess(const uint8_t* data, size_t len, void* user)
+{
+    int side = user == (void*)&g_a ? 0 : 1;
+
+    free(g_sess_got[side]);
+    g_sess_got[side] = (uint8_t*)malloc(len);
+    if (g_sess_got[side] != NULL) {
+        memcpy(g_sess_got[side], data, len);
+    }
+    g_sess_len[side] = len;
+    g_sess_count[side]++;
+}
+
+static int both_got_session(void)
+{
+    return g_sess_count[0] >= 1 && g_sess_count[1] >= 2;
+}
+
+static int guest_got_session(void)
+{
+    return g_sess_count[1] >= 1;
+}
+
+/* Session messages: pieces put together, order kept, both directions. */
+static void test_session_messages(void)
+{
+    static uint8_t big[5000];
+    uint8_t tiny[3] = { 1, 2, 3 };
+    uint8_t one[1] = { 0x42 };
+    size_t i;
+    int got_big;
+
+    for (i = 0; i < sizeof(big); i++) {
+        big[i] = (uint8_t)(i * 31u + 7u);
+    }
+    g_a.cb.on_session = on_sess;
+    g_a.cb.user = &g_a;
+    g_b.cb.on_session = on_sess;
+    g_b.cb.user = &g_b;
+    g_sess_count[0] = g_sess_count[1] = 0;
+    check(net_session_send(&g_a, big, sizeof(big)) == 0, "net: a 5000-byte session message is sent in pieces");
+    run_until(guest_got_session, 3000);
+    got_big = g_sess_count[1] == 1 && g_sess_len[1] == sizeof(big) && g_sess_got[1] != NULL && memcmp(g_sess_got[1], big, sizeof(big)) == 0;
+    check(got_big, "net: the 5000-byte session message arrives whole and unchanged");
+    g_sess_count[1] = 0;
+    check(net_session_send(&g_a, big, 10) == 0 && net_session_send(&g_a, one, sizeof(one)) == 0 &&
+              net_session_send(&g_b, tiny, sizeof(tiny)) == 0,
+          "net: more session messages are sent both ways");
+    run_until(both_got_session, 3000);
+    check(g_sess_count[1] == 2 && g_sess_len[1] == 1 && g_sess_got[1] != NULL && g_sess_got[1][0] == 0x42,
+          "net: the guest gets both, in order");
+    check(g_sess_count[0] == 1 && g_sess_len[0] == 3 && g_sess_got[0] != NULL && memcmp(g_sess_got[0], tiny, 3) == 0,
+          "net: the host gets the guest's session message");
+    free(g_sess_got[0]);
+    free(g_sess_got[1]);
+    g_sess_got[0] = g_sess_got[1] = NULL;
+    g_a.cb.on_session = NULL;
+    g_b.cb.on_session = NULL;
 }
 
 static void test_basics(void)
@@ -233,6 +303,7 @@ static void test_session(void)
     check(run_until(both_ready, 8000), "net: handshake with the join code (typed differently), both ready");
     check(strcmp(g_a.peer_name, "Bob") == 0 && strcmp(g_b.peer_name, "Alice") == 0, "net: the names are exchanged");
     check(g_a.delay == g_b.delay && g_a.delay >= 1 && g_a.delay <= 2, "net: both use the same input delay (1-2 ticks on loopback)");
+    test_session_messages();
     g_a.hash_fn = hash_a;
     g_b.hash_fn = hash_b;
     check(net_session_start(&g_a) == 0 && run_until(guest_in_lockstep, 3000), "net: the host starts the lockstep, the guest follows");
@@ -241,6 +312,22 @@ static void test_session(void)
     run_until(ten_checks, 2000);
     check(g_a.hash_checks == 10 && g_b.hash_checks == 10 && g_a.state == PORT_NET_LOCKSTEP, "net: 10 hash checks equal on both sides");
     printf("[selftest] net: 300 lockstep ticks in %llu ms on loopback\n", (unsigned long long)ms);
+    {
+        /* the round-start hold: the host stops before tick 320 while the guest runs on as far as the host's pads let it */
+        uint32_t guest_at;
+        int held_ok;
+
+        g_a.hold_on = 1;
+        g_a.hold_tick = 320;
+        run_lockstep(340, 0xFFFFFFFFu, &pads_ok, &ms);
+        guest_at = g_b.tick;
+        held_ok = g_a.tick == 320 && g_b.tick <= 320u + (uint32_t)g_a.delay && !net_ls_ready(&g_a);
+        g_a.hold_on = 0;
+        run_lockstep(340, 0xFFFFFFFFu, &pads_ok, &ms);
+        check(held_ok && pads_ok && g_a.tick == 340 && g_b.tick == 340,
+              "net: a held tick stops the host there (the guest at most the delay further); the release lets both go on");
+        printf("[selftest] net: held at tick 320: the guest stopped at %u\n", (unsigned)guest_at);
+    }
     {
         /* a replayed sealed message: the first copy is taken, the second ends the session */
         uint8_t m[13] = { NET_M_PING };

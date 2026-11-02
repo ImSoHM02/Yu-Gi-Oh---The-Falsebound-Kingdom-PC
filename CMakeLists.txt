@@ -342,7 +342,7 @@ add_custom_target(port_version
   COMMENT "Writing port_version.h (git describe)")
 if (AURORA_LIBS)
   add_library(port_menu STATIC src/port_menu.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp src/port_menu_cheats.cpp src/port_menu_story.cpp src/port_menu_versus_check.cpp src/port_mouse.cpp
-                        src/port_versus_ui.cpp)
+                        src/port_versus_ui.cpp src/port_menu_versus.cpp)
   set_target_properties(port_menu PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
   target_include_directories(port_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${VERSION_DIR}")
   target_link_libraries(port_menu PUBLIC aurora::core)
@@ -369,7 +369,7 @@ add_library(port_net STATIC src/port_net.c src/port_net_lockstep.c src/port_net_
 target_include_directories(port_net PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(port_net PRIVATE enet monocypher)
 if (WIN32)
-  target_link_libraries(port_net PRIVATE bcrypt)   # BCryptGenRandom: the key pairs, the salt and the join code
+  target_link_libraries(port_net PRIVATE bcrypt iphlpapi)   # BCryptGenRandom: the key pairs, the salt and the join code; the Host panel's addresses
   target_compile_definitions(port_net PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif ()
 
@@ -381,9 +381,10 @@ add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c
                             src/port_mission_select.c src/port_selftest_missionsel.c
                             src/port_versus.c src/port_versus_record.c src/port_selftest_versus.c src/port_state_hash.c src/port_game_rand.c
                             src/port_manifest.c src/port_manifest_compare.c src/port_selftest_manifest.c
-                            src/port_net_game.c)
-# the versus manifest names this build's version (the generated port_version.h)
-set_source_files_properties(src/port_manifest.c PROPERTIES INCLUDE_DIRECTORIES "${VERSION_DIR}")
+                            src/port_net_game.c
+                            src/port_vs_online.c src/port_relaunch.c)
+# the versus manifest and the online lobby's handshake name this build's version (the generated port_version.h)
+set_source_files_properties(src/port_manifest.c src/port_vs_online.c PROPERTIES INCLUDE_DIRECTORIES "${VERSION_DIR}")
 add_dependencies(port_runtime port_version)
 # Aurora's private card header for the card self test's referee (port_selftest_card.cpp: lib/card/CardGciFolder.hpp)
 if (PORT_AURORA_DIR)

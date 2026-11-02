@@ -24,7 +24,8 @@
 extern "C" {
 #endif
 
-#define PORT_NET_PROTOCOL_VERSION 1
+#define PORT_NET_PROTOCOL_VERSION 2 /* 2: the session messages (NET_M_SESSION, lane OV4) */
+#define PORT_NET_SESSION_MAX (4u << 20) /* the longest session message (a detailed versus manifest at most) */
 #define PORT_NET_DEFAULT_PORT 7777
 #define PORT_NET_MAX_DELAY 8     /* ticks */
 #define PORT_NET_DEFAULT_DELAY 3 /* ticks, when no round-trip time could be measured */
@@ -109,6 +110,9 @@ typedef struct PortNetCallbacks {
     void (*on_stall_notice)(uint32_t tick, void* user);  /* a wait passed stall_notice_ms */
     void (*on_stall_timeout)(uint32_t tick, uint32_t waited_ms, void* user); /* a wait passed stall_timeout_ms (it keeps waiting) */
     void* user;
+    /* a whole session message of the other side (port_net_session_send; the lobby's rules, picks, round starts...). `data` is valid only
+     * during the call. Added by OV4 (keep it last: callers memset the struct). */
+    void (*on_session)(const uint8_t* data, size_t len, void* user);
 } PortNetCallbacks;
 
 /* Fills `cfg` with the defaults (names, timeouts, delay 0 = from the round-trip time) and PORT_NET_SIM. */
@@ -161,6 +165,22 @@ void port_net_lockstep_note_wait(void);
 void port_net_lockstep_note_resume(void);
 /* The last PORT_NET_HISTORY_TICKS ticks of both inputs and the hashes as text (a desync report). Returns 0 on success. */
 int port_net_write_report(const char* path);
+
+/* ---- session messages and the round-start hold (lane OV4, docs/versus-online.md) ----------------------------------------------- */
+
+/* Sends one session message (any bytes, up to PORT_NET_SESSION_MAX) on the reliable channel, split into sealed NET_M_SESSION frames;
+ * the other side's on_session callback gets it whole, in order with every other message. Allowed once the handshake is done (MEASURING,
+ * READY, LOCKSTEP). 0 on success, -1 when not connected or too long. */
+int port_net_session_send(const void* data, size_t len);
+
+/* The lockstep does not run tick `tick` (or any later one) until port_net_lockstep_release: the host holds the tick it proposes for a
+ * round start until the guest's answer is here, so it never runs that tick without knowing whether both start the round on it. A held
+ * tick waits like a missing input (the stall path, its notice and timeout). */
+void port_net_lockstep_hold(uint32_t tick);
+void port_net_lockstep_release(void);
+
+/* This PC's IPv4 addresses with `port` ("192.168.1.20:7777, 10.0.0.5:7777"), for the Host panel: from the network adapters (no traffic). */
+void port_net_local_addresses(char* out, size_t size, int port);
 
 /* Test hook: the delay formula, D = ceil((rtt / 2 + jitter) / 33.33 ms) + 1, at most PORT_NET_MAX_DELAY. */
 int port_net_delay_for(double rtt_ms, double jitter_ms);
