@@ -618,7 +618,12 @@ int port_run_game(const PortRunOptions* opt)
             port_vi_resync();
             continue;
         }
-        port_vso_test_stall(); /* the online test hooks' stall (stall_tick, stall_ms): the other side waits */
+        if (port_vso_test_stall()) {
+            /* the online test hooks' stall (stall_tick, stall_ms): the other side waits. stall_live holds the tick here and goes on
+             * with the next pass (events and the connection serviced, as above for a minimised window); otherwise it slept inside. */
+            port_vi_resync();
+            continue;
+        }
         if (port_net_game_stall()) {
             stall_present(game_frame); /* the waiting notice over the last picture (online versus) */
             /* Online versus: the other player's input for this tick is not here yet. The game does not advance (as above, the picture
