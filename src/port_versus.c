@@ -183,7 +183,7 @@ static void timer_tick(void)
         g.timer_acting = g_battle.phase == 5 ? g_battle.acting : 0;
         g.timer_ticks = 0;
         g.timer_fired = 0;
-        if (g.timer_acting != 0 && g.s.rules.turn_time != 0) {
+        if (g.timer_acting != 0 && g.s.rules.turn_time != 0 && g.s.player[(g.timer_acting & 0x700) != 0].controller != PORT_VS_COMPUTER) {
             printf("[versus] frame %d: the command menu is open for acting mask %X: the turn time runs\n", g_port_game_frame,
                    (unsigned)g_battle.acting);
         }
