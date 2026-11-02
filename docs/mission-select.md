@@ -130,7 +130,9 @@ the opponent its enemy unit `enemy` (default 0, `mission_setup_enemy`), the time
 debug menu's BATTLE row starts (handbook 1.5.1): `debug_var[3]` the arena, `debug_var[7]` the time, terrain 7 as the ROUTE row leaves it,
 `scene_request_push(3, 0)` from scene -1. The run starts in the debug menu for it (`port_debug_menu.c`), because a battle entered from
 the title is the title's demo (`battle.c` tests the previous scene: the logos over the picture, START or two orders end it); the battle
-is on screen after about 150 frames, and its end goes back to the menu and on to the title.
+is on screen after about 150 frames, and its end goes back to the menu and on to the title. The opponent is the computer: `run_battle` sets the per-side switch
+(`battle_side_set_cpu(0, 0)`, `(1, 1)`) as `title_enter` does; until 2026-11-02 the run never passed the title, both switches were still 0
+(`.bss`) and the command menu opened for the opponent's monsters too, read from the same pad (found by lane VERSUS).
 
 Self test: the text forms and refusals (`map=2`, arenas 19 and 20 without a mod, 50, a bad time, mission or enemy).
 

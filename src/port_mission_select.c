@@ -1388,6 +1388,10 @@ static void run_battle(void)
     dbg_var_set(7, g.battle_time);
     battle_side_set_army_slot(SIDE_PLAYER, 0);
     battle_side_set_army_slot(SIDE_OPPONENT, g.battle_enemy);
+    /* who decides each side's turns (BattleSide.cpu): title_enter sets player 0 and computer 1 (title.c), but this run started in the
+     * debug menu and the title never ran, so both were still 0 and the command menu opened for the opponent's monsters too */
+    battle_side_set_cpu(SIDE_PLAYER, 0);
+    battle_side_set_cpu(SIDE_OPPONENT, 1);
     scene_request_push(3, 0); /* the BATTLE row's own request */
     g.battle_active = 1;
     say("Battle on arena %d (%s): the army of %c%02d against its enemy unit %d.", g.battle_arena,
