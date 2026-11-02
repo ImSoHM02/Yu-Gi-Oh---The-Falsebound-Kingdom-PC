@@ -240,7 +240,7 @@ The run ends after the end screen (Leave), a closed session or a mismatch; the e
 
 `python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
 [--seeds X,Y,...] [--timeout S] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
-`keep_waiting`, `claim_between`, `freeze`, `upnp`, or `all`) starts the host, waits until it listens, starts the guest, and checks both
+`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, or `all`) starts the host, waits until it listens, starts the guest, and checks both
 logs (`upnp` runs the host alone, twice, each against its own `tools/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
 every folder under `--work` (card, cache, `PORT_USER_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
 the `seeds` test hook to both sides. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped
@@ -295,35 +295,17 @@ the port or the game was wrong; `tools/vs_online_test.py` now says where a side 
 
 - Two real PCs, real hosting through a router (all-interfaces bind, the firewall prompt, port forwarding), a VPN: not tried (tests are
   127.0.0.1 only). Try UPnP has met only the mock router (`tools/upnp_mock.py`); a real router's answers and the SSDP discovery path
-  are unverified (upnp.md "Not verified"). The release folder does not carry `online-connect.md` yet, which the UPnP failure line names.
+  are unverified (upnp.md "Not verified"). The release folder carries `online-connect.md` since OV4X (`tools/package.py`).
 - Linux: not built in this lane (`port_net_local_addresses` and `port_relaunch` have their POSIX paths).
 - Replays and [Save replay] (OV5), the win screen with names in place of the exp windows and the mirrored guest view (OV6).
 - The stall buttons' gamepad path was tested with a virtual SDL gamepad (SDL's own virtual-joystick API, the device path ImGui's
   backend reads), not with hardware.
-- **The gone side in a command sub-menu** (lane OV4W's investigation, from the decomp's `battle_turn_step`; not reproduced in a test:
-  the tests' sides are computers and no hook opens a sub-menu on cue). After a forfeit or a claim `battle_side_set_cpu` makes the gone
-  side a computer, but the game reads that flag only in the command menu (phase 5: a computer side goes to 0x10, `battle_ai_choose`) and
-  in the action phases. The sub-menus wait for that side's pad and never look at it: the cards and skills list (phase 8; B goes back to
-  5), the target choice (0x13-0x16; B goes to `after_phase`, 5 or 0xD, which returns to 8), and the phase 9 list and its page (0x7D,
-  0x7E; B goes to 0x7D, then 5). On the host's PC the gone guest's side reads port 1, where nothing is plugged in, so a guest who was in a
-  sub-menu at the forfeit stays there, and the battle waits for ever (it ends only "before the next turn"). (On the guest's PC the gone
-  host's side reads port 1 too since OV4W, so the same holds there.) The way out is still the Versus tab's Leave (a fresh start).
-
-  The port cannot bring that side back without faking controller input (B presses on the gone player's pad, against the port's input
-  rule) or writing `g_battle.phase` itself (the game's logic outside the decomp). A small decomp hook does it with the game's own code:
-  in `battle_turn_step` (battle.c), right after `pressed` and `rep` are read, under `TARGET_PC`:
-
-  ```c
-  if (ai != 0 && battle_cpu_menu_back_hook != NULL && battle_cpu_menu_back_hook(side, b->phase) != 0) {
-      pressed = 0x200; /* the menu's own B: a side handed to the computer in a sub-menu backs out to the command menu (phase 5) */
-      rep = 0;
-  }
-  ```
-
-  with `s32 (*battle_cpu_menu_back_hook)(s32 side, s32 phase)` declared next to the other DVSHOOKS pointers (NULL keeps the original).
-  The port's hook answers 1 while a forfeit is pending for that side and the phase is 8, 0x15, 0x16, 0x7D or 0x7E (never 5, where 0x200
-  is Wait, and never the action phases); each B takes one step per tick, phase 5 then hands the turn to the computer and the battle ends
-  before the next turn as usual. A test would give a human guest a sub-menu (a `--vs-auto` key pressing the cards button on the guest's
-  pad at its turn) and then kill or claim.
+- **The gone side in a command sub-menu**: done in OV4X (the decomp hook DVSBACK, proposed by OV4W; "A gone side inside a
+  sub-menu" above), tested by `forfeit_submenu` with the card list, the information page and the target choice. Not tried: a
+  card's own target choice (phase 0x16 entered from the card list, whose B goes to 0xD and back into the list: two B frames by
+  the handbook) and a forfeit by the other program's Leave while this side is in a sub-menu (the same hook path; `leave_battle`
+  covers the wording, its sides are computers).
+- The guest's own pad after a forfeit was tested with scripted presses (a virtual pad status at the PAD layer), not a hardware
+  controller.
 - The rules screen picks arenas by number (no names or previews).
 - The guest's camera and plates are not mirrored (owner answer 8, OV6).
