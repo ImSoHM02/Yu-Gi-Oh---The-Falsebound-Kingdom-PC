@@ -38,8 +38,8 @@ static const char k_alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; /* 32 lette
 #define ARGON_PASSES 3
 #define HANDSHAKE_LIMIT_NS (20ull * 1000000000ull) /* from the UDP connection to READY */
 #define MEASURE_PING_NS (40ull * 1000000ull)
-#define MEASURE_PONGS 12                     /* answered pings before the delay is chosen (the last NET_PINGS count) */
-#define MEASURE_MIN_NS (600ull * 1000000ull) /* ... and at least this long */
+#define MEASURE_PONGS 24                     /* answered pings before the delay is chosen */
+#define MEASURE_MIN_NS (1200ull * 1000000ull) /* ... and at least this long: a stall of either program right after the connection (probably its window coming up) holds back a burst of answers, which the median of 24 or more leaves out */
 #define IDLE_PING_NS (1000ull * 1000000ull)
 
 /* ---- small helpers -------------------------------------------------------------------------------------------------------- */
@@ -1112,7 +1112,7 @@ static void run_timers(NetSession* s)
         s->delay = s->cfg.delay >= 1 && s->cfg.delay <= PORT_NET_MAX_DELAY ? s->cfg.delay : port_net_delay_for(rtt, jit);
         printf("[net] round-trip %.2f ms, jitter %.2f ms: input delay %d ticks%s (samples", rtt, jit, s->delay, s->cfg.delay > 0 ? ", set" : "");
         for (i = 0; i < s->rtt_n; i++) {
-            printf(" %.1f", s->rtt[(s->rtt_at + i) % NET_PINGS]);
+            printf(" %.0f", s->rtt[((s->rtt_n < NET_PINGS ? 0 : s->rtt_at) + i) % NET_PINGS]);
         }
         printf(")\n");
         r[0] = NET_M_READY;

@@ -17,7 +17,7 @@
 #define NET_HASH_RING 16   /* hashes kept per side for the comparison */
 #define NET_RX_QUEUE 512   /* simulated-latency queue */
 #define NET_MSG_MAX 256    /* largest plain message */
-#define NET_PINGS 8        /* round-trip samples kept */
+#define NET_PINGS 32       /* round-trip samples kept (the median of these is the round-trip time) */
 
 /* Frame kinds (byte 0 of every ENet packet). */
 enum {

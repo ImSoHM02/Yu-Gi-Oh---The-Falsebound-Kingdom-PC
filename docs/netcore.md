@@ -60,16 +60,19 @@ the next counter: a replayed, dropped or reordered frame, a changed byte or an u
 |---|---|---|
 | `0x20` NAME | the player's name (up to 32 bytes) | after the handshake |
 | `0x21` PING / `0x22` PONG | sequence (u32), the sender's clock (u64 ns), echoed | every 40 ms while measuring, then every second |
-| `0x23` READY | the input delay (u8) | host after 8 round trips; the guest answers with the same value |
+| `0x23` READY | the input delay (u8) | host after 24 or more round trips; the guest answers with the same value |
 | `0x24` START | (none) | host: the lockstep starts at both sides' next tick |
 | `0x25` INPUT | tick (u32), pad (12: buttons u16, 4 sticks s8, 2 triggers, analog A/B, err, clamp bits) | every tick, for tick + D |
 | `0x26` HASH | tick (u32), hash (u64) | after ticks 29, 59, 89, ... |
 | `0x27` BYE | reason (0 left, 1 desync), tick (u32) | the end: "left after tick t" or "out of step at tick t" |
 
-**Round-trip time and delay.** The host measures 8 round trips with its own pings (the clock in the ping, so the time includes
-ENet's retransmissions and any simulated latency) and sets D = `ceil((RTT / 2 + jitter) / 33.3 ms) + 1`, at most 8 (jitter = the
-mean deviation of the samples); `--net-delay` or `PortNetConfig.delay` overrides it; 3 is the fallback when no sample came back.
-Loopback gives 2. After READY both sides keep pinging once a second (the status' RTT). In the game a ping is answered at the next
+**Round-trip time and delay.** The host pings every 40 ms for at least 1.2 s and 24 answers (the clock in the ping, so the time
+includes ENet's retransmissions and any simulated latency) and sets D = `ceil((RTT / 2 + jitter) / 33.3 ms) + 1`, at most 8. RTT is
+the median of the samples (up to 32 kept) and jitter their mean deviation from it, leaving out samples further than max(RTT, 20 ms)
+from it. Not the mean: the first version used the mean of 8 and measured 897 ms on a 120 ms line, because one program stalls for a
+few hundred milliseconds right after the connection (probably its window coming up; not pinned down) and a lost datagram holds every later message on the
+reliable channel, so the answers come back in a burst (samples falling by 40 ms each). `--net-delay` or `PortNetConfig.delay`
+overrides it; 3 is the fallback when no delay was agreed. Loopback gives 2. After READY both sides keep pinging once a second (the status' RTT). In the game a ping is answered at the next
 poll, once a tick, so the in-game RTT includes up to one tick of waiting (the handshake's measurement is not affected: it polls every
 millisecond).
 
