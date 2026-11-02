@@ -177,7 +177,8 @@ No test run wrote a file to its memory card folder. **One long battle:** in one 
 Treasure on the host's changed team) round 2 had not ended after about 25,000 ticks (the stalemate cap is checked only when the next
 turn is picked, `battle_queue_next`); both programs were still in lockstep with equal hashes, so the two games agreed. The run was
 stopped; the battle-state line (`[vso] battle at tick N: phase, acting, menu actor, queue rounds, timer`) was added afterwards to see
-where such a battle stands. Three later `series` runs ended normally (3 to 7 thousand ticks a round). Whether it is the original's own
+where such a battle stands. The four other `series` runs (14 rounds, two of them with a rematch) ended normally, 4,000 to 7,000 ticks a round; the last one
+without screenshots: 1-2 for the guest, 661 hash checks equal over 19,857 ticks. Whether it is the original's own
 long battle, an effect that never finishes or something of the port is not known.
 
 ## Not done here
