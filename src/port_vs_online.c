@@ -77,6 +77,8 @@ typedef struct Auto {
     int retries;              /* join: connection attempts left */
     uint64_t next_try_ns;
     int expect_closed;        /* the run ends in CLOSED on purpose (the leaver) */
+    uint32_t seeds[8];        /* replay a logged run: stage N's agreed seed is replaced by seeds[N - 1] (both sides give the same list) */
+    int seed_count;
     int shot_n;
     int shot_phase;           /* the phase whose screenshot is due */
     uint64_t shot_at_ns;
@@ -758,6 +760,10 @@ static void step_stage(void)
         }
         g.seed = g.is_host ? port_vso_seed(g.s_nonce, g.ts_nonce) : port_vso_seed(g.ts_nonce, g.s_nonce);
         g.seed_ready = 1;
+        if (g.stage >= 1 && g.stage <= g.au.seed_count) {
+            g.seed = g.au.seeds[g.stage - 1]; /* test hooks: a logged run's seed (the commitments were still checked) */
+            printf("[vso] test hooks: stage %d's seed set from the seeds list\n", g.stage);
+        }
         printf("[vso] stage %d: the seed is %08X\n", g.stage, (unsigned)g.seed);
     }
     if (!g.seed_ready) {
@@ -1812,6 +1818,13 @@ static int load_auto(const char* path, char* err, int errlen)
             a->timeout_ms = atoi(v);
         } else if (strcmp(k, "expect_closed") == 0) {
             a->expect_closed = atoi(v);
+        } else if (strcmp(k, "seeds") == 0) {
+            char* p = v;
+
+            for (a->seed_count = 0; a->seed_count < 8 && *p != '\0'; a->seed_count++) {
+                a->seeds[a->seed_count] = (uint32_t)strtoul(p, &p, 16);
+                p += strspn(p, ", ");
+            }
         } else {
             say(err, errlen, "--vs-auto %s line %d: unknown key '%s'", path, n, k);
             fclose(f);

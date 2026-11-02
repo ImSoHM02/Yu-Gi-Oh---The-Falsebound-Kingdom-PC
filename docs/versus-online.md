@@ -149,14 +149,18 @@ difference ends the session ("the two games disagree on the result of round N").
 | `turbo` | 1: `PORT_TURBO` stays on |
 | `shots` | a folder: an in-app screenshot (`port_screenshot_png`) of every new screen and of the overlays |
 | `expect_closed` | 1: ending in `closed` is the expected end (exit status 0 instead of 3) |
+| `seeds` | hex, comma-separated: stage N's agreed seed is replaced by the Nth (both sides need the same list; the commitments are still checked). Replays a logged run: its `[vso] stage N: the seed is X` lines. Test only |
 
 The run ends after the end screen (Leave), a closed session or a mismatch; the exit status is 0 for the expected end. `--menu-script
 "N:versus=start"` presses the normal game's Start online versus.
 
 `python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
-CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, or `all`) starts the host, waits until it
-listens, starts the guest, and checks both logs. Windows on monitor 2 (2080,100 and 2500,300), no focus, muted, every folder under
-`--work` (card, cache, `PORT_USER_DIR`, settings, mods). It stops only the programs it started.
+[--seeds X,Y,...] [--timeout S] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, or `all`) starts
+the host, waits until it listens, starts the guest, and checks both logs. Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
+every folder under `--work` (card, cache, `PORT_USER_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
+the `seeds` test hook to both sides. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped
+(round 2, 2080 ticks in: phase 1A, ...)", from the battle-state lines). The `[port] frame N` lines count frames from the program's boot,
+not from the round: they are not a battle's length.
 
 ## Results (2026-11-02, Windows, both programs on one PC, unpaced unless said)
 
@@ -173,13 +177,18 @@ listens, starts the guest, and checks both logs. Windows on monitor 2 (2080,100 
 | Start online versus (`--menu-script 300:versus=start`) | the normal game | the program ends and starts again (the new process's command line ends in `--versus-lobby`); its Host / Join panel at frame 700 |
 | Back to the game (`--versus-lobby --menu-script 900:versus=back`) | a session process | "session ended: on to the title", the title's movie; no file in the memory card folder |
 
-No test run wrote a file to its memory card folder. **One long battle:** in one `series` run (arenas 3 and 5, both computers, Dragon
-Treasure on the host's changed team) round 2 had not ended after about 25,000 ticks (the stalemate cap is checked only when the next
-turn is picked, `battle_queue_next`); both programs were still in lockstep with equal hashes, so the two games agreed. The run was
-stopped; the battle-state line (`[vso] battle at tick N: phase, acting, menu actor, queue rounds, timer`) was added afterwards to see
-where such a battle stands. The four other `series` runs (14 rounds, two of them with a rematch) ended normally, 4,000 to 7,000 ticks a round; the last one
-without screenshots: 1-2 for the guest, 661 hash checks equal over 19,857 ticks. Whether it is the original's own
-long battle, an effect that never finishes or something of the port is not known.
+No test run wrote a file to its memory card folder. **The "long battle" was a run stopped early (lane VSHANG, 2026-11-02):** in one
+`series` run (arenas 3 and 5, both computers, Dragon Treasure on the host's changed team, stalemate cap 6) round 2 seemed not to end.
+It had not hung: both programs were stopped (exit status 0xFFFFFFFF on both, 82 s into the case) about 5,400 ticks into
+round 2, which takes 6,957 ticks to end by itself. The "about 25,000 ticks" was the guest's last `[port] frame 25020` line, which counts
+frames from the boot (the guest's round 2 started at its frame ~19,600, the host's at ~31,300; the host's log ends at frame 36,660).
+Replayed with that run's seeds (`--seeds 4AE01DC3,2A1E0882`, from its `[vso] stage N: the seed is X` lines), with screenshots as there:
+round 1 gave the same result and state hash as the logged run (4528-6022, `B8E47EB1EF390AED`), and round 2 ended normally after 6,957
+ticks (6 queue rounds, no monster able to act, 7501-5114, both standing 2-1) in three online replays (with and without screenshots,
+round 2 proposed on ticks 6431, 6960 and 6958; the logged run's was 6923) and in a local `--versus` session of a scratch build with
+the same seeds, team change and arena (0 to 512 root ticks between the rounds: the same 6,957 ticks). Dragon Treasure's turns (phase 0x60, `battle_run_buff` waiting for module z261, which ends by its frame 300 at the latest)
+come and go within the round. The battle-state lines of a replay show the round moving through queue rounds 1 to 6 as usual. Nothing in
+the port or the game was wrong; `tools/vs_online_test.py` now says where a side was when it stops one (above).
 
 ## Not done here
 

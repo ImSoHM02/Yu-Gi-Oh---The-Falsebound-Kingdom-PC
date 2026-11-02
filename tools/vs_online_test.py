@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Online versus, end to end: two programs on 127.0.0.1 run the lobby with --vs-auto (docs/versus-online.md, "Test hooks").
 
-    python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] CASE...
+    python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--seeds X,Y,...] CASE...
 
 Cases: series, mismatch, leave_rules, disconnect, stall, turn_timer (or all). Each case starts the host, waits until it listens, starts
 the guest, and checks both logs: the same round results and state hashes on both, the expected end. The windows go to monitor 2
@@ -46,6 +46,8 @@ class Run:
     def auto(self, role: str, lines: dict) -> Path:
         base = {"role": "host" if role == "host" else "join", "port": str(self.port), "code": "TEST-CODE",
                 "name": "Alice" if role == "host" else "Bob", "turbo": "0" if self.args.paced else "1"}
+        if self.args.seeds:
+            base["seeds"] = self.args.seeds  # replay a logged run's per-stage seeds (both sides)
         if self.args.shots:
             base["shots"] = str(Path(self.args.shots) / self.case)
             Path(base["shots"]).mkdir(parents=True, exist_ok=True)
@@ -96,10 +98,22 @@ class Run:
             try:
                 codes[role] = p.wait(max(1.0, end - time.time()))
             except subprocess.TimeoutExpired:
-                print(f"  [{self.case}] {role} did not end in time: stopped")
+                print(f"  [{self.case}] {role} did not end in time: stopped ({self.where(role)})")
                 p.kill()  # only the processes this script started
                 codes[role] = -1
         return codes
+
+    def where(self, role: str) -> str:
+        """Where a stopped side was: its last round start and battle-state line. A round still running when --timeout ends is not a
+        hung battle (a 7,000-tick round with screenshots takes about 50 s); the [port] frame counter counts from the boot, not the round."""
+        t = self.text(role)
+        rs = re.findall(r"\[vso\] round starts at lockstep tick (\d+)", t)
+        bl = re.findall(r"\[vso\] battle at tick (\d+): ([^\n]*)", t)
+        if not rs:
+            return "no round started"
+        if not bl or int(bl[-1][0]) < int(rs[-1]):
+            return f"round {len(rs)} started at lockstep tick {rs[-1]}"
+        return f"round {len(rs)}, {int(bl[-1][0]) - int(rs[-1])} ticks in: {bl[-1][1]}"
 
     def kill(self, role: str):
         p = self.procs[role]
@@ -263,6 +277,7 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=1500)
     ap.add_argument("--rematch", type=int, default=0)
     ap.add_argument("--port", type=int, default=47821)
+    ap.add_argument("--seeds", default="", help="hex seeds of stages 1, 2, ... from a logged run ('[vso] stage N: the seed is X')")
     ap.add_argument("cases", nargs="+")
     args = ap.parse_args()
     names = list(CASES) if args.cases == ["all"] else args.cases
