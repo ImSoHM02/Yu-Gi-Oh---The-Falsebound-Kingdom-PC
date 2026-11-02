@@ -3,7 +3,7 @@
 
     python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--seeds X,Y,...] CASE...
 
-Cases: series, mismatch, leave_rules, disconnect, stall, turn_timer (or all). Each case starts the host, waits until it listens, starts
+Cases: series, mismatch, leave_rules, disconnect, stall, turn_timer, claim, keep_waiting, claim_between, freeze, upnp (or all). Each case starts the host, waits until it listens, starts
 the guest, and checks both logs: the same round results and state hashes on both, the expected end. The windows go to monitor 2
 (PORT_WINDOW_POS), never take the focus, and are muted; every folder the programs write is under --work. Only the programs this
 script started are ever stopped.
@@ -54,7 +54,7 @@ class Run:
         base.update(lines)
         return write(self.dir / f"{role}.auto", "".join(f"{k} = {v}\n" for k, v in base.items()))
 
-    def start(self, role: str, auto: Path, extra: list[str] | None = None):
+    def start(self, role: str, auto: Path, extra: list[str] | None = None, env_extra: dict | None = None):
         side = Path(self.args.work) / f"user_{role}"  # kept across cases: the disc's hash is cached there
         for d in (side, self.dir / f"card_{role}", self.dir / f"cache_{role}"):
             d.mkdir(parents=True, exist_ok=True)
@@ -65,6 +65,8 @@ class Run:
             env["PORT_TURBO"] = "1"
         else:
             env.pop("PORT_TURBO", None)
+        env.pop("PORT_UPNP_IGD_URL", None)  # no router unless the case starts the mock (the hooks never search the network either)
+        env.update(env_extra or {})
         cmd = [self.args.exe, "--vs-auto", str(auto), "--windowed", "--mute", "--card-dir", str(self.dir / f"card_{role}"),
                "--settings", str(self.dir / f"{role}.ini"), "--disc", self.args.disc,
                "--mods-dir", str(self.dir / f"mods_{role}")] + (extra or [])
@@ -263,8 +265,148 @@ def case_turn_timer(args, port) -> bool:
                             f"results equal: {rh == rg} {rh}", f"series: {series_line(th)}", f"host: {hash_checks(th)}"])
 
 
+def start_pair(run: Run, host: dict, guest: dict) -> bool:
+    run.start("host", run.auto("host", host))
+    if not run.wait_line("host", r"\[vso\] hosting on port", 120):
+        run.wait_all(5)
+        return False
+    run.start("guest", run.auto("guest", guest))
+    return True
+
+
+def closed_line(text: str) -> str:
+    m = re.findall(r"\[vso\] closed: ([^\n]*)", text)
+    return m[-1] if m else ""
+
+
+def case_claim(args, port) -> bool:
+    """The guest's program goes on but sends nothing (stall_live: like a minimised window) for 20 s at tick 300 of round 1; the host's
+    stall timeout is 3 s and it presses Claim the win with the mouse. Both end: the host with its win, the guest with the claim."""
+    run = Run(args, "claim", port)
+    vs = write(run.dir / "rules.vs", session_text("format = best_of 3\narena = 3\nstalemate_cap = 30\n", TEAM_H, TEAM_G))
+    if not start_pair(run, {"session": vs, "computer": "1", "stall_timeout": "3000", "not_responding": "claim", "press_via": "mouse"},
+                      {"session": vs, "computer": "1", "stall_timeout": "3000", "stall_tick": "300", "stall_ms": "20000",
+                       "stall_live": "1", "expect_closed": "1"}):
+        return report(run, False, ["the host did not start hosting"])
+    codes = run.wait_all(args.timeout)
+    th, tg = run.text("host"), run.text("guest")
+    win = re.search(r"\[vso\] ([^\n]*was not responding: you win the series[^\n]*)", th)
+    pressed = re.search(r"\[menu\] stall buttons: test press of Claim the win by the mouse", th) is not None
+    ok = (codes == {"host": 0, "guest": 0} and win is not None and pressed and "player 2 forfeits" in th and
+          "claimed the win: this game stopped responding" in closed_line(tg))
+    return report(run, ok, [f"exit codes {codes}", f"host: {win.group(1) if win else 'no claim line'}", f"host pressed by the mouse: {pressed}",
+                            f"host: {series_line(th)}", f"guest: {closed_line(tg) or 'no closed line'}"])
+
+
+def case_keep_waiting(args, port) -> bool:
+    """The guest sends nothing for 11 s at tick 300 of a single round; the host's stall timeout is 3 s and it presses Keep waiting
+    twice, by the gamepad and then by the keyboard. The round goes on and ends with the same result and hash on both."""
+    run = Run(args, "keep_waiting", port)
+    vs = write(run.dir / "rules.vs", session_text("format = single\narena = 5\nstalemate_cap = 3\n", TEAM_H, TEAM_G))
+    if not start_pair(run, {"session": vs, "computer": "1", "stall_timeout": "3000", "not_responding": "wait", "press_via": "pad,key"},
+                      {"session": vs, "computer": "1", "stall_tick": "300", "stall_ms": "11000", "stall_live": "1"}):
+        return report(run, False, ["the host did not start hosting"])
+    codes = run.wait_all(args.timeout)
+    th, tg = run.text("host"), run.text("guest")
+    rh, rg = results(th), results(tg)
+    waits = re.findall(r"\[vso\] Keep waiting: [^\n]*", th)
+    by = re.findall(r"\[menu\] stall buttons: test press of Keep waiting by the (\w+)", th)
+    ok = codes == {"host": 0, "guest": 0} and rh and rh == rg and len(waits) == 2 and by == ["gamepad", "keyboard"]
+    return report(run, ok, [f"exit codes {codes}", f"Keep waiting pressed {len(waits)} times, by {by}"] + waits +
+                  [f"results equal: {rh == rg} {rh}", f"host: {hash_checks(th)}", f"guest: {hash_checks(tg)}"])
+
+
+def case_claim_between(args, port) -> bool:
+    """Between rounds (the lockstep at the root, the picks): the guest sends nothing for 20 s; the host claims with the keyboard."""
+    run = Run(args, "claim_between", port)
+    vs = write(run.dir / "rules.vs", session_text("format = best_of 3\narena = 5\nstalemate_cap = 3\n", TEAM_H, TEAM_G))
+    if not start_pair(run, {"session": vs, "computer": "1", "stall_timeout": "3000", "not_responding": "claim", "press_via": "key"},
+                      {"session": vs, "computer": "1", "stall_timeout": "3000", "stall_tick": "pick", "stall_ms": "20000",
+                       "stall_live": "1", "expect_closed": "1"}):
+        return report(run, False, ["the host did not start hosting"])
+    codes = run.wait_all(args.timeout)
+    th, tg = run.text("host"), run.text("guest")
+    win = re.search(r"\[vso\] ([^\n]*was not responding: you win the series[^\n]*)", th)
+    pressed = re.search(r"\[menu\] stall buttons: test press of Claim the win by the keyboard", th) is not None
+    in_pick = re.search(r"\[vso\] pick -> end", th) is not None or re.search(r"\[vso\] starting -> end", th) is not None
+    ok = (codes == {"host": 0, "guest": 0} and win is not None and pressed and in_pick and
+          "claimed the win: this game stopped responding" in closed_line(tg))
+    return report(run, ok, [f"exit codes {codes}", f"host: {win.group(1) if win else 'no claim line'}", f"between rounds: {in_pick}",
+                            f"host pressed by the keyboard: {pressed}", f"host: {series_line(th)}",
+                            f"guest: {closed_line(tg) or 'no closed line'}"])
+
+
+def case_freeze(args, port) -> bool:
+    """The guest's whole program stops for 7 s (no events, no network) with a grace timer of 3 s: the host wins by the lost connection,
+    and the guest, back, says that this game stopped responding (not a win for both)."""
+    run = Run(args, "freeze", port)
+    vs = write(run.dir / "rules.vs", session_text("format = best_of 3\narena = 3\nstalemate_cap = 30\n", TEAM_H, TEAM_G))
+    if not start_pair(run, {"session": vs, "computer": "1", "timeout": "3000"},
+                      {"session": vs, "computer": "1", "timeout": "3000", "stall_tick": "300", "stall_ms": "7000",
+                       "expect_closed": "1"}):
+        return report(run, False, ["the host did not start hosting"])
+    codes = run.wait_all(args.timeout)
+    th, tg = run.text("host"), run.text("guest")
+    win = re.search(r"\[vso\] ([^\n]*lost the connection: you win the series[^\n]*)", th)
+    ok = codes == {"host": 0, "guest": 0} and win is not None and "This game stopped responding" in closed_line(tg)
+    return report(run, ok, [f"exit codes {codes}", f"host: {win.group(1) if win else 'no forfeit line'}",
+                            f"guest: {closed_line(tg) or 'no closed line'}"])
+
+
+def start_mock(run: Run, name: str, extra: list[str]):
+    log = run.dir / f"{name}.log"
+    f = open(log, "w", encoding="utf-8")
+    mock = Path(__file__).resolve().parent / "upnp_mock.py"
+    p = subprocess.Popen([sys.executable, "-u", str(mock), "--port", "0"] + extra, stdout=f, stderr=subprocess.STDOUT)
+    end = time.time() + 20
+    while time.time() < end:
+        m = re.search(r"PORT_UPNP_IGD_URL=(\S+)", log.read_text(encoding="utf-8", errors="replace"))
+        if m:
+            return p, m.group(1), log
+        time.sleep(0.2)
+    p.kill()
+    return None, "", log
+
+
+def case_upnp(args, port) -> bool:
+    """Try UPnP ticked, against the mock router on 127.0.0.1 (never a real router: PORT_UPNP_IGD_URL, discovery forbidden): mapped
+    (the hosting screen gives the router's address first; the forwarding removed at Cancel), then the port taken by another device."""
+    run = Run(args, "upnp", port)
+    vs = write(run.dir / "rules.vs", session_text("", TEAM_H, TEAM_G))
+    notes, ok = [], True
+    for sub, extra, want in (("mapped", ["--desc-delay-ms", "1500"], "mapped"),
+                             ("taken", ["--taken-by", "192.168.1.50", "--game-port", str(port)], "failed")):
+        mock, url, mlog = start_mock(run, f"mock_{sub}", extra)
+        if mock is None:
+            return report(run, False, ["the mock router did not start"])
+        lines = {"session": vs, "computer": "1", "upnp": "1", "leave_hosting": "1"}
+        if args.shots:
+            lines["shots"] = str(Path(args.shots) / "upnp" / sub)
+            Path(lines["shots"]).mkdir(parents=True, exist_ok=True)
+        run.start("host", run.auto("host", lines),
+                  env_extra={"PORT_UPNP_IGD_URL": url})
+        codes = run.wait_all(240)
+        time.sleep(0.5)
+        mock.kill()
+        mock.wait(10)
+        th, ml = run.text("host"), mlog.read_text(encoding="utf-8", errors="replace")
+        (run.dir / f"host_{sub}.log").write_text(th, encoding="utf-8")
+        said = re.search(r"\[vso\] test hooks: the hosting screen says: ([^\n]*)", th)
+        if want == "mapped":
+            good = (codes.get("host") == 0 and "UPnP: mapped" in th and said is not None and said.group(1).startswith(f"203.0.113.7:{port}")
+                    and f"mapped UDP {port}" in ml and f"removed UDP {port}" in ml and "forwarding is removed" in th)
+        else:
+            good = (codes.get("host") == 0 and "UPnP: failed (fail 2" in th and said is not None and "192.168.1.50" in said.group(1)
+                    and "mapped UDP" not in ml)
+        ok = ok and good
+        notes += [f"{sub}: {'ok' if good else 'WRONG'}, exit {codes.get('host')}", f"  screen: {said.group(1) if said else 'nothing'}",
+                  f"  router: {'; '.join(l.strip() for l in ml.splitlines() if 'mapped' in l or 'removed' in l or 'error' in l)}"]
+    return report(run, ok, notes)
+
+
 CASES = {"series": case_series, "mismatch": case_mismatch, "leave_rules": case_leave_rules, "disconnect": case_disconnect,
-         "stall": case_stall, "turn_timer": case_turn_timer}
+         "stall": case_stall, "turn_timer": case_turn_timer, "claim": case_claim, "keep_waiting": case_keep_waiting,
+         "claim_between": case_claim_between, "freeze": case_freeze, "upnp": case_upnp}
 
 
 def main() -> int:

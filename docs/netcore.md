@@ -113,7 +113,7 @@ millisecond).
   the next tick is not here, the tick does not run; the loop polls, sleeps 1 ms and asks again. The picture stays as it was (no
   frame is drawn). After `stall_notice_ms` (500) the window title ends in "Waiting for <name>…", the status' `waiting` has the same
   text and `on_stall_notice` is called; after `stall_timeout_ms` (30 s) `on_stall_timeout` (the session decides: keep waiting or
-  claim the round). Fast forward is off while the lockstep runs. When the wait ends the virtual retrace clock restarts
+  claim the win: versus-online.md's [Keep waiting] / [Claim the win], lane OV4W). Fast forward is off while the lockstep runs. When the wait ends the virtual retrace clock restarts
   (`port_vi_resync`): otherwise it would catch up on the lost time (missed retraces back to back for up to 4 periods), the PC that is
   ahead would stay ahead and wait again on every tick (measured before the change on a 230 ms line: 105 waits, 3.4 s in 40 s; after
   it: 3 waits, 77 ms). Host time only: a tick still has its two retraces, so the game's per-retrace random draws are the same on both
