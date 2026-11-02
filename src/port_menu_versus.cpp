@@ -830,8 +830,6 @@ static void stall_test_press_step()
             tp_pad(SDL_GAMEPAD_BUTTON_SOUTH, false);
         }
         if (g_tp_step >= 1000) {
-            printf("[menu] stall buttons: test press of %s by the %s\n", which ? "Claim the win" : "Keep waiting",
-                   g_tp_via == 0 ? "keyboard" : "gamepad");
             g_tp_which = -1;
             return;
         }
@@ -845,6 +843,9 @@ static void stall_test_press_step()
         } else {
             tp_pad(SDL_GAMEPAD_BUTTON_SOUTH, true);
         }
+        /* the navigation activates a button on the press: the buttons are gone from the next frame on, which releases the keys */
+        printf("[menu] stall buttons: test press of %s by the %s\n", which ? "Claim the win" : "Keep waiting",
+               g_tp_via == 0 ? "keyboard" : "gamepad");
         g_tp_step = 1001; /* the release next, then done */
         g_tp_wait = 2;
         return;
@@ -879,7 +880,9 @@ static void draw_stall_buttons(const PortVsoView& v)
             tp_pad(SDL_GAMEPAD_BUTTON_DPAD_LEFT, false);
             tp_pad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false);
             tp_pad(SDL_GAMEPAD_BUTTON_SOUTH, false);
-            printf("[menu] stall buttons: gone before the test press was through\n");
+            if (g_tp_step < 1000) {
+                printf("[menu] stall buttons: gone before the test press was through\n");
+            }
             g_tp_which = -1;
         }
         g_stall_buttons_up = false;

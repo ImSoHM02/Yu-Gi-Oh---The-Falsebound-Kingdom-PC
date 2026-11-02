@@ -418,8 +418,10 @@ The pad works the same for both: D-pad steps, A picks.
 
 **Built (lane OV4, 2026-11-02): [versus-online.md](versus-online.md)** has the session process, the Versus tab, the session messages,
 the commit-reveal picks and seeds, the agreed round-start ticks, the disconnect and stall handling, the test hooks and the loopback
-results. Differences from the sketch below: no [Save replay] (OV5) and the UPnP checkbox waits for OV4U; the end screen is the Versus
-tab's panel; a round's own random states come from that round's seed commit-reveal (the stat rolls from the series' first one).
+results. Differences from the sketch below: no [Save replay] (OV5); the end screen is the Versus tab's panel; a round's own random
+states come from that round's seed commit-reveal (the stat rolls from the series' first one). Lane OV4W (2026-11-02) wired the Try
+UPnP checkbox (OV4U's module; the router's internet address is listed first once mapped) and added [Keep waiting] / [Claim the win]
+after the 30 s stall timeout (step 9).
 
 ```
 Settings > Versus > Online -------------------------------------------------
@@ -468,7 +470,9 @@ Settings > Versus > Online -------------------------------------------------
    ```
    Rematch keeps the connection and goes back to step 2 (the host) or step 3.
 9. **Disconnect.**
-   - During a battle: the stall timer, then forfeit of the round.
+   - During a battle: the stall timer, then forfeit of the round. (Built: a lost connection forfeits the series after the 10 s grace
+     timer; a live connection that sends nothing for 30 s shows [Keep waiting] / [Claim the win], and a claim forfeits the series for
+     the silent player, owner answer 2026-11-02; versus-online.md "During a battle".)
    - Between rounds: the series ends ("<name> left").
    - The session layer restores the snapshot of `g_game` and goes back to the title in every case. Nothing on the path can save
      (versus-mode.md section 1).
