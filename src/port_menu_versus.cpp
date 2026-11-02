@@ -597,7 +597,8 @@ void draw_end(const PortVsoView& v)
     if (s->outcome == PORT_VS_WON) {
         snprintf(title, sizeof(title), "%s wins %d-%d", n[s->winner], s->wins[s->winner], s->wins[s->winner ^ 1]);
     } else if (s->outcome == PORT_VS_FORFEIT) {
-        snprintf(title, sizeof(title), "%s wins: %s left", n[s->winner], n[s->forfeit]);
+        /* the reason (OV4X): "left" for a Leave, "was not responding" after a claim, "lost the connection" after the grace timer */
+        snprintf(title, sizeof(title), "%s wins: %s %s", n[s->winner], n[s->forfeit], port_vs_gone_text(port_vs_forfeit_reason()));
     } else {
         snprintf(title, sizeof(title), "Drawn %d-%d", s->wins[0], s->wins[1]);
     }

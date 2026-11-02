@@ -72,6 +72,10 @@ static struct {
     int round_seed_set;   /* OV4: the next round's random states from round_seed */
     uint32_t round_seed;
     int local_side;       /* online: the side this PC's own player has (0 host, 1 guest; port_vs_set_local_side) */
+    int forfeit_why;      /* PortVsGone: why the forfeiting player went (the end screen's and the backdrop's wording) */
+    int gone_phase;       /* OV4X: the last battle phase the gone side was seen in by the menu-back hook (-1 none yet) */
+    int gone_trail;       /* phase lines logged for it */
+    int gone_backs;       /* frames the hook answered B */
 } g;
 
 void port_vs_set_observer(const PortVsObserver* o)
@@ -149,6 +153,36 @@ int port_vs_battle_hide_menu(int side)
     return in_battle_session() && side >= 0 && side <= 1 && g.s.player[side].hide_menu != 0;
 }
 
+int port_vs_cpu_back_phase(int phase)
+{
+    /* the command sub-menus that wait on the pad (battle_turn_step): 8 the card list, 0x13-0x16 the target choice, 0x7D the information
+     * window and 0x7E its detail page; their B goes back towards 5. Never 5 itself (B is Wait there) nor the computer's or action phases */
+    return phase == 8 || (phase >= 0x13 && phase <= 0x16) || phase == 0x7D || phase == 0x7E;
+}
+
+int port_vs_battle_cpu_menu_back(int side, int phase)
+{
+    int answer;
+
+    /* only the side whose player went (a forfeit during the battle: Leave, a lost connection, a claim), which port_vs_forfeit handed to
+     * the computer; a side that was the computer from the start never enters a sub-menu */
+    if (!in_battle_session() || side < 0 || side > 1 || g.forfeit_pending != side + 1) {
+        return 0;
+    }
+    answer = port_vs_cpu_back_phase(phase);
+    if (answer) {
+        g.gone_backs++;
+    }
+    if (phase != g.gone_phase && g.gone_trail < 24) {
+        /* the trail of the gone side (the tests read it): a sub-menu, back to 5, then the computer's 0x10-0x12 */
+        printf("[versus] round %d: side %d (handed to the computer) in phase %02X%s\n", g.round, side, (unsigned)phase,
+               answer ? ": the frame reads as B" : phase == 5 ? ": the command menu, the computer takes the turn" : "");
+        g.gone_phase = phase;
+        g.gone_trail++;
+    }
+    return answer;
+}
+
 /* DVSHOOKS: the decomp's optional hook pointers (battle.h, TARGET_PC; NULL keeps the original). They are set only while a session
  * runs and cleared at its end, so story and challenge battles never see them. */
 static s32 hook_pad_port(s32 side)
@@ -176,6 +210,11 @@ static s32 hook_turn_timeout(s32 side)
     return port_vs_battle_turn_timeout(side);
 }
 
+static s32 hook_cpu_menu_back(s32 side, s32 phase)
+{
+    return port_vs_battle_cpu_menu_back(side, phase);
+}
+
 static void install_hooks(int on)
 {
     battle_pad_port_hook = on ? hook_pad_port : NULL;
@@ -183,6 +222,7 @@ static void install_hooks(int on)
     battle_force_end_hook = on ? hook_force_end : NULL;
     battle_hide_menu_hook = on ? hook_hide_menu : NULL;
     battle_turn_timeout_hook = on ? hook_turn_timeout : NULL;
+    battle_cpu_menu_back_hook = on ? hook_cpu_menu_back : NULL; /* DVSBACK: a gone side inside a sub-menu backs out to phase 5 */
 }
 
 /* The turn timer: logic ticks since the command menu opened for the acting monster (both PCs count the same in lockstep). */
@@ -410,7 +450,8 @@ static void end_round(int frame)
         }
         g.have_prev_slots = 1;
         g.forfeit_pending = 0;
-        printf("[versus] round %d ended after player %d left\n", g.round, p + 1);
+        printf("[versus] round %d ended after player %d left (%s; the menu-back hook answered B on %d frames)\n", g.round, p + 1,
+               port_vs_gone_text(g.forfeit_why), g.gone_backs);
         port_vs_series_forfeit(&g.series, p);
         finish_series();
         return;
@@ -521,6 +562,7 @@ int port_vs_begin(const PortVsSession* s, int local, char* err, int errlen)
     g.round = 0;
     g.have_prev_slots = 0;
     g.quit = 0;
+    g.forfeit_why = PORT_VS_GONE_LEFT;
     printf("[versus] session queued (%s): %s against %s, seed %08X\n", g.local ? "local" : "online", s->player[0].name, s->player[1].name,
            (unsigned)s->seed);
     return 1;
@@ -575,6 +617,11 @@ int port_vs_request_round(void)
 
 void port_vs_forfeit(int player)
 {
+    port_vs_forfeit_why(player, PORT_VS_GONE_LEFT);
+}
+
+void port_vs_forfeit_why(int player, int why)
+{
     if (g.phase == PORT_VS_OFF || g.phase == PORT_VS_OVER) {
         return;
     }
@@ -584,6 +631,10 @@ void port_vs_forfeit(int player)
          * is forfeited when the battle has popped back to the root (end_round). */
         if (g.forfeit_pending == 0 && player >= 0 && player <= 1) {
             g.forfeit_pending = player + 1;
+            g.forfeit_why = why;
+            g.gone_phase = -1;
+            g.gone_trail = 0;
+            g.gone_backs = 0;
             if (g.phase == PORT_VS_BATTLE) {
                 battle_side_set_cpu(player, 1);
             }
@@ -591,8 +642,19 @@ void port_vs_forfeit(int player)
         }
         return;
     }
+    g.forfeit_why = why;
     port_vs_series_forfeit(&g.series, player);
     finish_series();
+}
+
+int port_vs_forfeit_reason(void)
+{
+    return g.forfeit_why;
+}
+
+const char* port_vs_gone_text(int why)
+{
+    return why == PORT_VS_GONE_NOT_RESPONDING ? "was not responding" : why == PORT_VS_GONE_CONNECTION ? "lost the connection" : "left";
 }
 
 int port_vs_forfeit_pending(void)
@@ -614,6 +676,7 @@ int port_vs_restart(const PortVsSession* s, char* err, int errlen)
     port_vs_series_reset(&g.series);
     g.round = 0;
     g.forfeit_pending = 0;
+    g.forfeit_why = PORT_VS_GONE_LEFT;
     g.round_seed_set = 0;
     g.phase = PORT_VS_READY;
     printf("[versus] new series: %s against %s, seed %08X\n", s->player[0].name, s->player[1].name, (unsigned)s->seed);
@@ -673,7 +736,9 @@ void port_vs_backdrop_text(char* title, int title_size, char* detail, int detail
         if (s->outcome == PORT_VS_WON) {
             snprintf(detail, (size_t)detail_size, "%s wins the series", s->winner == 0 ? n0 : n1);
         } else if (s->outcome == PORT_VS_FORFEIT) {
-            snprintf(detail, (size_t)detail_size, "%s gave up: %s wins", s->forfeit == 0 ? n0 : n1, s->forfeit == 0 ? n1 : n0);
+            /* the reason (OV4X): a Leave "gave up", a claim "was not responding", a lost connection "lost the connection" */
+            snprintf(detail, (size_t)detail_size, "%s %s: %s wins", s->forfeit == 0 ? n0 : n1,
+                     g.forfeit_why == PORT_VS_GONE_LEFT ? "gave up" : port_vs_gone_text(g.forfeit_why), s->forfeit == 0 ? n1 : n0);
         } else {
             snprintf(detail, (size_t)detail_size, "The series is drawn");
         }

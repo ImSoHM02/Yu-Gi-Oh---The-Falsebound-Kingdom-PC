@@ -26,6 +26,7 @@
 #include "port_arena_check.h"
 #include "port_cheats.h"
 #include "port_input.h"
+#include "port_loop.h"
 #include "port_menu.h"
 #include "port_net.h"
 #include "port_relaunch.h"
@@ -103,7 +104,30 @@ typedef struct Auto {
     int banner_shot_done;
     int rules_shot_done;
     uint64_t phase_since_ns;
+    /* OV4X: a side played by scripted presses (presses = [!]PHASE:BUTTON,...): each item once, in order, when this side's monster acts
+     * and the battle has stayed in PHASE for AUTO_PRESS_SETTLE ticks; "!" waits until the other player has gone. The presses go in
+     * as this PC's own pad (port 0, a virtual status, as --input-script does), so the lockstep carries them like a player's. */
+    struct {
+        int phase;
+        unsigned button;
+        int after_gone;
+    } press[8];
+    int press_n;
+    int press_i;
+    int press_hold;           /* ticks the current press is still held */
+    unsigned press_button;
+    int phase_seen;           /* the battle phase and acting mask of the last tick, and how long they have stayed */
+    uint32_t acting_seen;
+    int phase_ticks;
+    int when_side;            /* stall_tick = SIDE:PHASE: the stall starts when that side acts in that phase (-1: not used) */
+    int when_phase;
+    int when_ready;
+    int trail;                /* phase lines logged (from the first press, the stall or the other player's going) */
 } Auto;
+
+#define AUTO_PRESS_SETTLE 20  /* ticks in a phase before a scripted press (the windows open) */
+#define AUTO_WHEN_SETTLE 30   /* ticks in a phase before stall_tick = SIDE:PHASE fires */
+#define AUTO_TRAIL_MAX 200
 
 static struct {
     int process;              /* --versus-lobby: this run is a session process */
@@ -1216,7 +1240,7 @@ static void on_connection_end(void)
         snprintf(g.forfeit_note, sizeof(g.forfeit_note), "%s %s: you win the series.", g.peer_name,
                  g.net_end == PORT_NET_END_DISCONNECT ? "lost the connection" : "left");
         printf("[vso] %s\n", g.forfeit_note);
-        port_vs_forfeit(other);
+        port_vs_forfeit_why(other, g.net_end == PORT_NET_END_DISCONNECT ? PORT_VS_GONE_CONNECTION : PORT_VS_GONE_LEFT);
         if (g.phase != PORT_VSO_BATTLE) {
             set_phase(PORT_VSO_END);
         }
@@ -1392,10 +1416,87 @@ void port_vso_frame(void)
     }
 }
 
+/* The test hooks' battle side (OV4X), once per game tick after the pads' script step and before the game reads them: the phase trail,
+ * stall_tick = SIDE:PHASE, and the scripted presses of a human side (presses). */
+static void auto_battle_tick(void)
+{
+    Auto* a = &g.au;
+    int in_battle = g.phase == PORT_VSO_BATTLE && g_sys.cur_scene == SCENE_BATTLE;
+    int phase = in_battle ? (int)g_battle.phase : -1;
+    uint32_t acting = in_battle ? (uint32_t)g_battle.acting : 0;
+    int mine = ((acting >> (g.my_side * 8)) & 7u) != 0;
+    PortNetStatus ns;
+    char when[24];
+
+    if (!a->on || (a->press_n == 0 && a->when_side < 0)) {
+        return;
+    }
+    port_net_get_status(&ns);
+    if (port_net_lockstep_active()) {
+        snprintf(when, sizeof(when), "tick %u", (unsigned)ns.tick);
+    } else {
+        snprintf(when, sizeof(when), "frame %d", g_port_game_frame);
+    }
+    if (phase != a->phase_seen || acting != a->acting_seen) {
+        if (in_battle && a->trail > 0 && a->trail < AUTO_TRAIL_MAX) {
+            printf("[vso] test hooks: phase %02X -> %02X, acting %X (%s%s)\n", (unsigned)(a->phase_seen & 0xFF), (unsigned)phase,
+                   (unsigned)acting, when, port_net_lockstep_active() ? "" : ", after the lockstep");
+            a->trail++;
+        }
+        a->phase_seen = phase;
+        a->acting_seen = acting;
+        a->phase_ticks = 0;
+    } else {
+        a->phase_ticks++;
+    }
+    if (a->trail == 0 && in_battle && g.connection_gone && a->press_n > 0) {
+        a->trail = 1; /* the other player went: the trail shows what this side does next */
+        printf("[vso] test hooks: the other player has gone: phase %02X, acting %X (%s)\n", (unsigned)phase, (unsigned)acting, when);
+    }
+    /* stall_tick = SIDE:PHASE: port_vso_test_stall starts the stall at the next pass */
+    if (a->when_side >= 0 && !a->when_ready && in_battle && port_net_lockstep_active() && phase == a->when_phase &&
+        ((acting >> (a->when_side * 8)) & 7u) != 0 && a->phase_ticks >= AUTO_WHEN_SETTLE) {
+        a->when_ready = 1;
+        if (a->trail == 0) {
+            a->trail = 1;
+        }
+        printf("[vso] test hooks: side %d has been in phase %02X for %d ticks (acting %X, %s): the stall starts\n", a->when_side,
+               (unsigned)phase, a->phase_ticks, (unsigned)acting, when);
+    }
+    if (a->press_n == 0) {
+        return;
+    }
+    if (!in_battle) {
+        a->press_hold = 0;
+        return;
+    }
+    if (a->press_hold > 0) {
+        a->press_hold--;
+        port_input_set_virtual(a->press_button, 0, 0, 0, 0, 0, 0);
+        return;
+    }
+    port_input_set_virtual(0, 0, 0, 0, 0, 0, 0); /* neutral between presses: the run owns its pad */
+    if (a->press_i < a->press_n && mine && phase == a->press[a->press_i].phase && a->phase_ticks >= AUTO_PRESS_SETTLE &&
+        (!a->press[a->press_i].after_gone || g.connection_gone)) {
+        a->press_button = a->press[a->press_i].button;
+        a->press_hold = 2; /* this tick and two more: one rising edge */
+        port_input_set_virtual(a->press_button, 0, 0, 0, 0, 0, 0);
+        printf("[vso] test hooks: side %d presses %X in phase %02X (acting %X, %s%s; press %d of %d)\n", g.my_side,
+               a->press_button, (unsigned)phase, (unsigned)acting, when,
+               port_net_lockstep_active() ? "" : ", its own pad after the lockstep", a->press_i + 1, a->press_n);
+        a->press_i++;
+        a->phase_ticks = 0;
+        if (a->trail == 0) {
+            a->trail = 1;
+        }
+    }
+}
+
 void port_vso_tick(void)
 {
     PortNetStatus ns;
 
+    auto_battle_tick();
     if (g.phase == PORT_VSO_OFF || !g.armed || !port_net_lockstep_active()) {
         return;
     }
@@ -1751,7 +1852,7 @@ void port_vso_claim_win(void)
     upnp_end();
     snprintf(g.forfeit_note, sizeof(g.forfeit_note), "%s was not responding: you win the series.", g.peer_name);
     printf("[vso] %s\n", g.forfeit_note);
-    port_vs_forfeit(other); /* during a battle: that side goes to the computer and the battle ends before the next turn */
+    port_vs_forfeit_why(other, PORT_VS_GONE_NOT_RESPONDING); /* during a battle: that side goes to the computer and the battle ends before the next turn */
     if (g.phase != PORT_VSO_BATTLE) {
         set_phase(PORT_VSO_END);
     }
@@ -1975,6 +2076,49 @@ static char* trim(char* s)
     return s;
 }
 
+static int auto_parse_presses(Auto* a, const char* v)
+{
+    static const struct {
+        const char* name;
+        unsigned bits;
+    } k[] = { { "A", 0x100 }, { "B", 0x200 },  { "X", 0x400 },    { "Y", 0x800 },  { "Z", 0x10 },   { "R", 0x20 },
+              { "L", 0x40 },  { "START", 0x1000 }, { "UP", 0x8 }, { "DOWN", 0x4 }, { "LEFT", 0x1 }, { "RIGHT", 0x2 } };
+    const char* p = v;
+
+    a->press_n = 0;
+    while (*p != '\0') {
+        char item[32];
+        size_t len = strcspn(p, ",");
+        char* c;
+        size_t i;
+
+        if (len == 0 || len >= sizeof(item) || a->press_n >= (int)(sizeof(a->press) / sizeof(a->press[0]))) {
+            return 0;
+        }
+        memcpy(item, p, len);
+        item[len] = '\0';
+        p += len + (p[len] == ',');
+        c = strchr(item, ':');
+        if (c == NULL) {
+            return 0;
+        }
+        *c++ = '\0';
+        a->press[a->press_n].after_gone = item[0] == '!';
+        a->press[a->press_n].phase = (int)strtol(item + (item[0] == '!'), NULL, 16);
+        a->press[a->press_n].button = 0;
+        for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+            if (strcmp(c, k[i].name) == 0) {
+                a->press[a->press_n].button = k[i].bits;
+            }
+        }
+        if (a->press[a->press_n].button == 0) {
+            return 0;
+        }
+        a->press_n++;
+    }
+    return a->press_n > 0;
+}
+
 static int load_auto(const char* path, char* err, int errlen)
 {
     FILE* f = fopen(path, "rb");
@@ -1990,6 +2134,8 @@ static int load_auto(const char* path, char* err, int errlen)
     a->on = 1;
     a->port = 47821;
     a->retries = 20;
+    a->when_side = -1;
+    a->phase_seen = -1;
     port_vs_session_default(&a->sess);
     while (fgets(line, sizeof(line), f) != NULL) {
         char* k;
@@ -2042,6 +2188,19 @@ static int load_auto(const char* path, char* err, int errlen)
         } else if (strcmp(k, "stall_tick") == 0) {
             a->stall_pick = strcmp(v, "pick") == 0;
             a->stall_tick = a->stall_pick ? 0 : (uint32_t)strtoul(v, NULL, 0);
+            if (strchr(v, ':') != NULL) {
+                /* SIDE:PHASE (hex phase): when that side's monster acts in that battle phase */
+                a->when_side = atoi(v);
+                a->when_phase = (int)strtol(strchr(v, ':') + 1, NULL, 16);
+                a->stall_tick = 0;
+            }
+        } else if (strcmp(k, "presses") == 0) {
+            if (!auto_parse_presses(a, v)) {
+                say(err, errlen, "--vs-auto %s line %d: presses = [!]PHASE:BUTTON,... (hex phase; A B X Y Z L R START UP DOWN LEFT RIGHT)",
+                    path, n);
+                fclose(f);
+                return 0;
+            }
         } else if (strcmp(k, "stall_ms") == 0) {
             a->stall_ms = atoi(v);
         } else if (strcmp(k, "stall_live") == 0) {
@@ -2347,7 +2506,7 @@ int port_vso_test_stall(void)
         return 0;
     }
     port_net_get_status(&ns);
-    if (a->stall_pick ? (g.phase == PORT_VSO_PICK && g.stage >= 2) : ns.tick >= a->stall_tick) {
+    if (a->when_side >= 0 ? a->when_ready : a->stall_pick ? (g.phase == PORT_VSO_PICK && g.stage >= 2) : ns.tick >= a->stall_tick) {
         printf("[vso] test hooks: this side stops for %d ms at tick %u%s\n", a->stall_ms, (unsigned)ns.tick,
                a->stall_live ? " (the program keeps running, no tick)" : "");
         if (a->stall_live) {

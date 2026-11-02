@@ -226,6 +226,15 @@ int port_vs_request_round(void);
 /* A player gave up the series (OV2's disconnect after its grace timer, OV4's Leave). During a battle the player's side is handed to the
  * computer and the battle ends through its own result path before the next turn (the stalemate hook); the series is forfeited then. */
 void port_vs_forfeit(int player);
+/* Why a player went (OV4X): the end screen's heading and the backdrop follow it. port_vs_forfeit is port_vs_forfeit_why(p, LEFT). */
+typedef enum PortVsGone {
+    PORT_VS_GONE_LEFT,           /* Leave: "left" / "gave up" */
+    PORT_VS_GONE_NOT_RESPONDING, /* the other player claimed the win: "was not responding" */
+    PORT_VS_GONE_CONNECTION,     /* the connection was lost (the grace timer): "lost the connection" */
+} PortVsGone;
+void port_vs_forfeit_why(int player, int why);
+int port_vs_forfeit_reason(void);       /* PortVsGone of the series' forfeit */
+const char* port_vs_gone_text(int why); /* "left", "was not responding", "lost the connection" */
 /* Online (OV4): a new series in the same session process, from PORT_VS_READY before the first round or from PORT_VS_OVER (rematch,
  * changed rules): the record replaced, the series reset, back to PORT_VS_READY. 0 (err) when it does not validate or a round runs. */
 int port_vs_restart(const PortVsSession* s, char* err, int errlen);
@@ -257,6 +266,11 @@ void port_vs_set_local_side(int side);
 int port_vs_battle_force_end(void);      /* 1 once the stalemate cap is reached */
 int port_vs_battle_turn_timeout(int side); /* 1 when the acting human of `side` has used up the turn time */
 int port_vs_battle_hide_menu(int side);  /* 1 when `side`'s command menu is hidden */
+/* DVSBACK (OV4X): 1 when `side` was handed to the computer because its player went (a forfeit during the battle) and `phase` is one
+ * of the command sub-menus (port_vs_cpu_back_phase): that frame reads as B, which takes the side back to phase 5, where the computer
+ * takes the turn. Never in phase 5 (B is Wait there). */
+int port_vs_battle_cpu_menu_back(int side, int phase);
+int port_vs_cpu_back_phase(int phase); /* 8, 0x13-0x16, 0x7D, 0x7E */
 
 /* Self test hooks (port_selftest_versus.c). The observer sees every tick of a round from its push (t 0) to its result, each result,
  * and the series' end (its return value is the program's exit status). */
