@@ -138,8 +138,9 @@ Set by the first round start, cleared by `port_vs_end`, so story and challenge b
 Checked in a human-against-computer battle with a 2 s turn time and a cap of 3 (`hooks_show.vs`, `hooks_hide.vs` in the lane's scratch):
 the human's monster waited 63 ticks after each menu opened (60 plus the Wait), the battle ended by score when the fourth queue round
 would start (`order_head` 4), and with `hide_menu` on the in-app screenshots differ from the shown menu's only in the command rows' box
-(the rows and the selection frame are gone, the frame drawn with alpha 0 leaves nothing). The yellow pointing hand over a monster (the
-camera's look target) and the status icons stay visible in both. The play was identical (the same menu ticks in both runs).
+(the rows and the selection frame are gone, the frame drawn with alpha 0 leaves nothing). A yellow pointing hand over a monster in
+phase 5 and the status icons stay visible in both: the hook guards the rows, the target markers of phases 0x13-0x16 and the
+formation window, and the hand is drawn elsewhere (its draw call not identified). The play was identical (the same menu ticks in both runs).
 
 ## State hash
 
