@@ -86,6 +86,7 @@ typedef struct Auto {
      * through the real input path instead of calling the action, so the press lands on the item the opened tab put the navigation on */
     int end_press, closed_press; /* 0 none, 1 key, 2 pad */
     int end_press_done, closed_press_done;
+    uint64_t closed_press_screen_ns; /* the pressed closed screen's phase_since_ns */
     int nr_shot_done;
     uint64_t nr_seen_ns;      /* the buttons showed (the press waits until a frame with them was drawn) */
     int upnp;                 /* Try UPnP is ticked for this run's hosting (only with PORT_UPNP_IGD_URL: discovery is forbidden) */
@@ -2515,10 +2516,11 @@ static void auto_frame(void)
             port_vso_cancel();
         } else if (a->closed_press != 0 && !a->closed_press_done && phase_age_ms() > 2000) {
             a->closed_press_done = 1;
+            a->closed_press_screen_ns = g.au.phase_since_ns; /* this closed screen (a later one is left by the call) */
             printf("[vso] test hooks: the closed screen: pressing %s without moving the navigation\n", a->closed_press == 1 ? "Enter" : "A");
             port_menu_versus_test_activate(a->closed_press - 1);
-        } else if (phase_age_ms() > (a->closed_press != 0 ? 8000 : 2000)) {
-            if (a->closed_press != 0) {
+        } else if (phase_age_ms() > (a->closed_press_screen_ns == g.au.phase_since_ns ? 8000 : 2000)) {
+            if (a->closed_press_screen_ns == g.au.phase_since_ns) {
                 printf("[vso] test hooks: the closed screen's press did nothing\n");
             }
             port_vso_back_to_game();

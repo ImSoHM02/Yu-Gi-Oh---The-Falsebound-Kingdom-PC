@@ -133,7 +133,10 @@ the host release and propose again. The guest never has to guess, and the host n
 
 **Results.** At every round's end (OV1's observer) both send RESULT with OV1's state hash (`port_state_hash_get`) of that tick; a
 difference ends the session ("the two games disagree on the result of round N"). The lockstep's own check every 30 ticks now uses
-`port_state_hash` too (the battle's logic, both random states and the scene: `port_net_set_hash_fn`).
+`port_state_hash` too (the battle's logic, both random states and the scene: `port_net_set_hash_fn`). A rematch's new series
+numbers its rounds from 1 again, so its first stage clears the last series' compare counters (SMALLFIX): before, the other side's
+result for round N of the new series, arriving before this side's own, was compared with this side's round N of the old series
+and closed the session as out of step (seen after a single-round series, where N is 1 on both).
 
 ## During a battle
 

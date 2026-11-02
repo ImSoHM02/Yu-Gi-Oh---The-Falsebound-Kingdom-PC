@@ -129,8 +129,9 @@ bool take_open_focus(const char* what)
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     ImGuiID id = ImGui::GetItemID();
 
-    if (g_shared.request_focus < 0 || g_shared.request_focus != g_shared.tab || g_panel_appearing || id == 0) {
-        return false;
+    if (g_shared.request_focus < 0 || g_shared.request_focus != g_shared.tab || g_panel_appearing || id == 0 ||
+        ImGui::GetFrameCount() <= g_shared.request_focus_frame) {
+        return false; /* (asked in this frame: the old screen's button that was just pressed, drawn before the new screen) */
     }
     /* as a click on the item does (ButtonBehavior), with the navigation frame shown: Enter, Space or the pad's A press it */
     ImGui::FocusWindow(window);
@@ -1026,7 +1027,8 @@ void draw_panel()
                     case TAB_DEVELOPER: draw_developer_tab(); break;
                     default: draw_help_tab(); break;
                     }
-                    if (g_shared.request_focus == i && !g_panel_appearing && g_shared.request_tab < 0) {
+                    if (g_shared.request_focus == i && !g_panel_appearing && g_shared.request_tab < 0 &&
+                        ImGui::GetFrameCount() > g_shared.request_focus_frame) {
                         g_shared.request_focus = -1; /* no take_open_focus item this frame */
                         g_shared.focus_first = true;
                     } else if (g_shared.request_focus >= 0 && g_shared.request_focus != i && g_shared.request_tab < 0) {
@@ -1737,6 +1739,7 @@ extern "C" void port_menu_open_tab(const char* id)
             }
             g_shared.request_tab = i;
             g_shared.request_focus = i; /* opened by the program: the tab's main item takes the navigation (take_open_focus) */
+            g_shared.request_focus_frame = ImGui::GetCurrentContext() != nullptr ? ImGui::GetFrameCount() : -1;
             g_shared.panel = true;
             port_menu_set_open(1);
             return;
@@ -1833,6 +1836,7 @@ extern "C" void port_menu_frame_draw(int game_frame)
     if (g_open_tab_pending >= 0) {
         g_shared.request_tab = g_open_tab_pending; /* port_menu_open_tab before the menu was ready */
         g_shared.request_focus = g_open_tab_pending;
+        g_shared.request_focus_frame = -1;
         g_shared.panel = true;
         g_open_tab_pending = -1;
         port_menu_set_open(1);

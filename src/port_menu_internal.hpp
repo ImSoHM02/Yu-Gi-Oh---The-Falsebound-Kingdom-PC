@@ -136,6 +136,7 @@ struct Shared {
     int request_tab = -1;   /* select this tab on the next draw */
     float request_scroll = -1.0f; /* scroll the open tab's content to this height on the next draw (--menu-script scroll=) */
     int request_focus = -1; /* port_menu_open_tab opened this tab: its main item takes the navigation (take_open_focus) */
+    int request_focus_frame = -1; /* ImGui's frame of the request: a button that changes the screen asks in the middle of a draw */
     bool focus_first = false; /* the tab named no main item: the navigation goes to its first item on the next draw */
     int game_frame = 0;
 };
