@@ -651,8 +651,12 @@ void draw_end(const PortVsoView& v)
         char label[32];
 
         snprintf(label, sizeof(label), "Round %d", i + 1);
-        menu::row_value(label, "%s  %u \xE2\x80\x93 %u  (%s%s)", r->winner == 2 ? "Draw" : n[r->winner], (unsigned)r->score[0], (unsigned)r->score[1],
-                        r->how <= PORT_VS_HOW_CAP ? kHow[r->how] : "?", r->counted ? "" : ", played again");
+        char how[96];
+
+        snprintf(how, sizeof(how), "%s%s", r->how <= PORT_VS_HOW_CAP ? kHow[r->how] : "?", r->counted ? "" : ", played again");
+        how[0] = (char)(how[0] >= 'a' && how[0] <= 'z' ? how[0] - 'a' + 'A' : how[0]);
+        menu::next_row_hint(how); /* how the round ended, under its label */
+        menu::row_value(label, "%s  %u \xE2\x80\x93 %u", r->winner == 2 ? "Draw" : n[r->winner], (unsigned)r->score[0], (unsigned)r->score[1]);
     }
     ImGui::Dummy(ImVec2(0.0f, 4.0f * menu::ui_scale()));
     if (v.forfeit_note[0] != '\0') {

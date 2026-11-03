@@ -142,7 +142,7 @@ ImGuiStyle g_base_style;
 
 /* Latin-1 and the punctuation the copy and mod texts use (dashes, quotes, ellipsis, bullet, euro, trademark). */
 const ImWchar kTextRanges[] = { 0x0020, 0x00FF, 0x2013, 0x2014, 0x2018, 0x201E, 0x2022, 0x2022, 0x2026, 0x2026, 0x20AC, 0x20AC, 0x2122, 0x2122, 0 };
-const ImWchar kTitleRanges[] = { 0x0020, 0x007E, 0x2026, 0x2026, 0 };
+const ImWchar kTitleRanges[] = { 0x0020, 0x007E, 0x00D7, 0x00D7, 0x2013, 0x2014, 0x2026, 0x2026, 0 };
 const ImWchar kIconRanges[] = { 0xE000, 0xE2FF, 0 };
 
 /* Device pixels of a design size: the font is rasterised at whole device pixels and used without stretching. */
@@ -825,7 +825,8 @@ bool slider_scalar(const char* str_id, ImGuiDataType type, void* v, const void* 
     const float value_w = std::max(ImGui::CalcTextSize(a).x, ImGui::CalcTextSize(b).x);
     const ImVec2 p = win->DC.CursorPos;
     const ImRect total(p, ImVec2(p.x + w, p.y + fh));
-    const ImRect track_bb(p, ImVec2(std::max(p.x + 40.0f * s, p.x + w - value_w - 12.0f * s), p.y + fh));
+    /* the track ends a handle radius before the value, so the handle never covers it */
+    const ImRect track_bb(p, ImVec2(std::max(p.x + 28.0f * s, p.x + w - value_w - 10.0f * s - 10.0f * s), p.y + fh));
 
     ImGui::ItemSize(total, st.FramePadding.y);
     if (!ImGui::ItemAdd(total, id, &total)) {

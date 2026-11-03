@@ -421,26 +421,49 @@ float prompt_text(ImDrawList* dl, ImFont* f, float fs, ImVec2 p, const char* tex
     return f->CalcTextSizeA(fs, 1e30f, 0.0f, text).x;
 }
 
-void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, float room)
+float glyph_width(ImFont* fb, float fs, const char* label)
+{
+    const float s = ui_scale();
+
+    return std::max(fs + 4.0f * s, fb->CalcTextSizeA(fs, 1e30f, 0.0f, label).x + 10.0f * s);
+}
+
+/* One prompt: one or two button glyphs and what they do, drawn only while it fits left of `limit` (the later ones give way first). */
+bool prompt(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, float& x, float y, float limit, const char* g1, const char* g2, const char* text)
 {
     const float s = ui_scale();
     const float gap = 5.0f * s, sep = 14.0f * s;
+    const float w = glyph_width(fb, fs, g1) + gap + (g2 != nullptr ? glyph_width(fb, fs, g2) + gap : 0.0f) +
+                    (text != nullptr ? f->CalcTextSizeA(fs, 1e30f, 0.0f, text).x : 0.0f);
+
+    if (x + w > limit) {
+        return false;
+    }
+    x += glyph(dl, fb, fs, ImVec2(x, y), g1) + gap;
+    if (g2 != nullptr) {
+        x += glyph(dl, fb, fs, ImVec2(x, y), g2) + gap;
+    }
+    if (text != nullptr) {
+        x += prompt_text(dl, f, fs, ImVec2(x, y), text);
+    }
+    x += sep;
+    return true;
+}
+
+void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, float room)
+{
+    const float limit = p.x + room;
+    const bool in_sidebar = g_s.zone == ZONE_SIDEBAR;
     float x = p.x;
 
     if (g_s.pad) {
-        const bool in_sidebar = g_s.zone == ZONE_SIDEBAR;
-
-        x += glyph(dl, fb, fs, ImVec2(x, p.y), "A") + gap;
-        x += prompt_text(dl, f, fs, ImVec2(x, p.y), "Select") + sep;
-        x += glyph(dl, fb, fs, ImVec2(x, p.y), "B") + gap;
-        x += prompt_text(dl, f, fs, ImVec2(x, p.y), in_sidebar ? "Close" : "Back") + sep;
-        x += glyph(dl, fb, fs, ImVec2(x, p.y), "LB") + gap;
-        x += glyph(dl, fb, fs, ImVec2(x, p.y), "RB") + gap;
-        x += prompt_text(dl, f, fs, ImVec2(x, p.y), "Category") + sep;
+        prompt(dl, f, fb, fs, x, p.y, limit, "A", nullptr, "Select") &&
+            prompt(dl, f, fb, fs, x, p.y, limit, "B", nullptr, in_sidebar ? "Close" : "Back") &&
+            prompt(dl, f, fb, fs, x, p.y, limit, "LB", "RB", "Category");
         /* "Hold Back to close" when B does not close from here and there is room left of the frame rate */
         const char* hold = "Hold Back to close";
 
-        if (!in_sidebar && port_settings_get_int("menu.gamepad_open") && x + f->CalcTextSizeA(fs, 1e30f, 0.0f, hold).x < p.x + room) {
+        if (!in_sidebar && port_settings_get_int("menu.gamepad_open") && x + f->CalcTextSizeA(fs, 1e30f, 0.0f, hold).x < limit) {
             prompt_text(dl, f, fs, ImVec2(x, p.y), hold);
         }
         return;
@@ -449,14 +472,11 @@ void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, flo
     char key[48];
 
     snprintf(key, sizeof(key), "%s", sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "");
-    if (key[0] != '\0') {
-        x += glyph(dl, fb, fs, ImVec2(x, p.y), key) + gap;
-        x += prompt_text(dl, f, fs, ImVec2(x, p.y), "Close") + sep;
+    if (key[0] != '\0' && !prompt(dl, f, fb, fs, x, p.y, limit, key, nullptr, "Close")) {
+        return;
     }
-    x += glyph(dl, fb, fs, ImVec2(x, p.y), "Esc") + gap;
-    x += prompt_text(dl, f, fs, ImVec2(x, p.y), g_s.zone == ZONE_SIDEBAR ? "Close" : "Back") + sep;
-    x += glyph(dl, fb, fs, ImVec2(x, p.y), "Ctrl+F") + gap;
-    prompt_text(dl, f, fs, ImVec2(x, p.y), "Search");
+    prompt(dl, f, fb, fs, x, p.y, limit, "Esc", nullptr, in_sidebar ? "Close" : "Back") &&
+        prompt(dl, f, fb, fs, x, p.y, limit, "Ctrl+F", nullptr, "Search");
 }
 
 /* Which device the player used last: the gamepad, or the keyboard and mouse. */

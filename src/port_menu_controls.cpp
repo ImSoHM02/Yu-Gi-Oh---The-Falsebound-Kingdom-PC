@@ -401,7 +401,7 @@ void draw_controls_tab()
     paragraph("The mouse moves the map cursor and picks menu items; its buttons press the pad buttons below, the wheel zooms and a "
               "middle drag turns the camera. Buttons bound in Bindings work either way.");
     next_row_hint("Experimental");
-    setting_bool("mouse.enabled");
+    setting_bool("mouse.enabled", "Use the mouse in the game");
     setting_enum("mouse.left");
     setting_enum("mouse.right");
     setting_enum("mouse.middle");

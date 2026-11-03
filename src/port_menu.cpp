@@ -132,7 +132,8 @@ void row_value(const char* label, const char* fmt, ...)
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    row_label(label);
+    row_label_ex(label, g_next_hint, pal().text2); /* next_row_hint: a line under the label */
+    g_next_hint = nullptr;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = ImGui::CalcItemWidth();
     const float fh = ImGui::GetFrameHeight();
