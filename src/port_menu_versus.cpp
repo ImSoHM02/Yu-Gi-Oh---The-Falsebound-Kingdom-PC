@@ -225,7 +225,7 @@ void draw_start(const PortVsoView& v)
         take_open_focus("Connect");
     }
     if (g_error[0] != '\0') {
-        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", g_error);
+        ImGui::TextColored(menu::note_colour(), "%s", g_error);
     }
     ImGui::Spacing();
     ImGui::Separator();
@@ -378,16 +378,22 @@ void draw_rules_editor(const PortVsoView& v)
     row_label("Time of day");
     if (menu::combo("##time", &x, kTime, 3)) r.time = (uint8_t)x;
     x = r.stalemate_cap;
-    row_label("Stalemate cap");
-    if (menu::slider_int("##cap", &x, 0, 255, x == 0 ? "off" : "%d rounds of turns")) r.stalemate_cap = (uint16_t)x;
+    row_label_ex("Stalemate cap", "Rounds of turns before a draw", menu::pal().text2);
+    if (menu::slider_int("##cap", &x, 0, 255, x == 0 ? "Off" : "%d")) r.stalemate_cap = (uint16_t)x;
     x = r.turn_time;
     row_label("Turn time limit");
-    if (menu::slider_int("##tt", &x, 0, 600, x == 0 ? "off" : "%d s")) r.turn_time = (uint16_t)x;
+    if (menu::slider_int("##tt", &x, 0, 600, x == 0 ? "Off" : "%d s")) r.turn_time = (uint16_t)x;
     x = r.arena_order;
     row_label("Arena order");
     if (menu::combo("##ord", &x, kOrder, 2)) r.arena_order = (uint8_t)x;
-    row_label("Arenas");
-    ImGui::TextDisabled("%d chosen (at most %d)", r.arena_count, PORT_VS_ARENAS_MAX);
+    {
+        char hint[64];
+
+        snprintf(hint, sizeof(hint), "%d chosen (at most %d)", r.arena_count, PORT_VS_ARENAS_MAX);
+        row_label_ex("Arenas", hint, menu::pal().text2);
+        ImGui::Dummy(ImVec2(0.0f, ImGui::GetFrameHeight())); /* the grid under the row */
+    }
+
     {
         int col = 0;
 
@@ -406,12 +412,12 @@ void draw_rules_editor(const PortVsoView& v)
             }
             char label[16];
 
-            snprintf(label, sizeof(label), "%2d##ar%d", a, a);
-            if (col % 10 != 0) {
-                ImGui::SameLine();
+            snprintf(label, sizeof(label), "%d##ar%d", a, a);
+            if (col != 0) {
+                menu::flow(label); /* as many to a line as the panel has room for */
             }
             col++;
-            if (menu::checkbox(label, &on)) {
+            if (menu::chip(label, &on)) {
                 if (on && r.arena_count < PORT_VS_ARENAS_MAX) {
                     r.arena[r.arena_count++] = (uint8_t)a;
                 } else if (!on && at >= 0 && r.arena_count > 1) {
@@ -436,7 +442,7 @@ void draw_rules_editor(const PortVsoView& v)
     }
     take_open_focus("Offer these rules");
     if (g_error[0] != '\0') {
-        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", g_error);
+        ImGui::TextColored(menu::note_colour(), "%s", g_error);
     }
 }
 
@@ -569,7 +575,7 @@ void draw_pick(const PortVsoView& v)
         }
         ImGui::Spacing();
         if (v.pick_error[0] != '\0') {
-            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", v.pick_error);
+            ImGui::TextColored(menu::note_colour(), "%s", v.pick_error);
         } else if (ImGui::Button("Lock in")) {
             port_vso_set_team(&g_team, 0);
             if (port_vso_lock_in(g_error, (int)sizeof(g_error)) == 0) {
@@ -1021,7 +1027,7 @@ static void draw_stall_buttons(const PortVsoView& v)
         }
         g_stall_button_center[0] = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
                                           (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
-        menu::flow("Claim the win");
+        ImGui::SameLine(); /* side by side: the test hooks and the D-pad go Left / Right between them */
         if (ImGui::Button("Claim the win", size)) {
             port_vso_claim_win();
         }

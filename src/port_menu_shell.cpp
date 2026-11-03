@@ -416,10 +416,10 @@ void panel_keys()
             g_s.cursor_on_open = true;
         }
     }
-    if (cancel && !g_s.busy && !controls_capturing()) {
+    if (cancel && in_menu && !g_s.busy && !controls_capturing()) {
         if (g_s.zone == ZONE_SIDEBAR) {
             printf("[menu] closed with %s\n", ImGui::IsKeyPressed(ImGuiKey_Escape, false) ? "Esc" : "B");
-            port_menu_set_open(0);
+            set_open(false, true); /* the player closed it: it slides out */
             return;
         }
         g_s.query[0] = '\0';
@@ -636,6 +636,14 @@ void shell_closed(bool animate)
     }
     g_s.focus_sidebar = false;
     g_s.enter_content = false;
+}
+
+void shell_set_search(const char* text)
+{
+    snprintf(g_s.query, sizeof(g_s.query), "%s", text);
+    if (text[0] != '\0') {
+        printf("[menu] search: \"%s\"\n", g_s.query);
+    }
 }
 
 float shell_right_edge()

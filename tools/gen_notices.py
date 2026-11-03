@@ -162,6 +162,13 @@ def build(s: Src) -> str:
           "BSD 2-Clause (chosen from BSD 2-Clause or CC0-1.0)", s.dep("monocypher-src/LICENCE.md"))
     entry("miniupnpc", "miniupnpc (UPnP port mapping client)", "yugioh_fk.exe", "2.3.3", "BSD 3-Clause",
           s.dep("miniupnpc-src/miniupnpc/LICENSE"))
+    # the settings menu's typeface and icons, compiled into the program from third_party/fonts (cmake/embed_files.cmake)
+    fonts = PORT / "third_party" / "fonts"
+    entry("atkinson-hyperlegible-next", "Atkinson Hyperlegible Next (the settings menu's typeface)", "yugioh_fk.exe",
+          "2.001 (googlefonts/atkinson-hyperlegible-next, commit 7925f50f649b3813257faf2f4c0b381011f434f1; Regular and SemiBold)",
+          "SIL Open Font License 1.1", (fonts / "OFL-AtkinsonHyperlegibleNext.txt").read_text(encoding="utf-8"))
+    entry("lucide", "Lucide icons (the settings menu's icons, a subset of the icon font)", "yugioh_fk.exe", "lucide-static 1.67.0",
+          "ISC", (fonts / "LICENSE-Lucide.txt").read_text(encoding="utf-8"))
 
     # ---- DLLs next to the exe ---------------------------------------------------------------------------------------
     entry("libpng", "libpng", "libpng16.dll", "1.6.58", "PNG Reference Library License version 2", s.dep("png-src/LICENSE"))

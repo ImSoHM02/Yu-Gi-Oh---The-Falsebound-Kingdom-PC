@@ -819,6 +819,7 @@ void open_tab(int tab)
     g_shared.request_tab = tab;
     g_shared.tab = tab;
     g_shared.request_focus = -1; /* the player's own choice: the navigation stays where it was */
+    shell_set_search(""); /* a category chosen by a script or the program shows the category, not search results */
 }
 
 } // namespace
@@ -1149,7 +1150,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC, OP_VSCHECK, OP_VERSUS };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC, OP_VSCHECK, OP_VERSUS, OP_SEARCH };
 
 struct ScriptItem {
     int frame;
@@ -1238,6 +1239,7 @@ void run_script(int frame)
         case OP_TOAST: toast("%s", it.text); break;
         case OP_SHOT: dev_request_screenshot(); break;
         case OP_SCROLL: g_shared.request_scroll = (float)it.a; break;
+        case OP_SEARCH: shell_set_search(it.text); break;
         case OP_DEBUGMENU: port_debug_menu_request((PortDebugMenuRequest)it.a); break;
         case OP_DISC: /* the Help tab's buttons */
             if (it.a == 0) {
@@ -1409,6 +1411,10 @@ int port_menu_set_script(const char* text, char* err, int errlen)
             snprintf(it.text, sizeof(it.text), "%s", arg);
         } else if (strcmp(op, "shot") == 0) {
             it.op = OP_SHOT;
+        } else if (strcmp(op, "search") == 0) {
+            /* search=<text>: the panel's search field holds <text> (a script cannot type: pushed key events make no text) */
+            it.op = OP_SEARCH;
+            snprintf(it.text, sizeof(it.text), "%s", arg);
         } else if (strcmp(op, "scroll") == 0) {
             /* scroll=<pixels>: the open tab's content scrolled to this height (screenshots of long tabs) */
             it.op = OP_SCROLL;
@@ -1524,6 +1530,7 @@ extern "C" void port_menu_open_tab(const char* id)
             g_shared.request_focus = i; /* opened by the program: the tab's main item takes the navigation (take_open_focus) */
             g_shared.request_focus_frame = ImGui::GetCurrentContext() != nullptr ? ImGui::GetFrameCount() : -1;
             g_shared.panel = true;
+            shell_set_search("");
             port_menu_set_open(1);
             return;
         }

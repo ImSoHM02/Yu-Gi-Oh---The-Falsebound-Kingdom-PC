@@ -1010,6 +1010,42 @@ bool icon_button(const char* str_id, Icon icon)
     return r;
 }
 
+bool chip(const char* label, bool* v)
+{
+    ImGuiWindow* win = ImGui::GetCurrentWindow();
+
+    if (win->SkipItems) {
+        return false;
+    }
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const float fh = ImGui::GetFrameHeight();
+    const ImGuiID id = win->GetID(label);
+    const ImVec2 ts = ImGui::CalcTextSize(label, nullptr, true);
+    const ImVec2 p = win->DC.CursorPos;
+    const ImRect bb(p, ImVec2(p.x + std::max(fh, ts.x + st.FramePadding.x * 2.0f), p.y + fh));
+
+    ImGui::ItemSize(bb, st.FramePadding.y);
+    if (!ImGui::ItemAdd(bb, id)) {
+        return false;
+    }
+    bool hovered = false, held = false;
+    bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
+
+    if (pressed) {
+        *v = !*v;
+        ImGui::MarkItemEdited(id);
+    }
+    const Palette& pl = pal();
+    ImVec4 bg = *v ? (hovered ? pl.accent_hover : pl.accent) : (held ? pl.well_active : (hovered ? pl.well_hover : pl.well));
+
+    win->DrawList->AddRectFilled(bb.Min, bb.Max, u32(bg), st.FrameRounding);
+    ImGui::PushStyleColor(ImGuiCol_Text, *v ? ImVec4(0.04f, 0.07f, 0.13f, 1.0f) : pl.text);
+    ImGui::RenderTextClipped(bb.Min, bb.Max, label, nullptr, &ts, ImVec2(0.5f, 0.5f), &bb);
+    ImGui::PopStyleColor();
+    ImGui::RenderNavCursor(bb, id);
+    return pressed;
+}
+
 void flow(const char* next_button_label)
 {
     const ImGuiStyle& st = ImGui::GetStyle();

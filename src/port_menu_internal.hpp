@@ -135,6 +135,8 @@ bool checkbox(const char* label, bool* v);
 bool slider_int(const char* label, int* v, int vmin, int vmax, const char* format = "%d");
 bool combo(const char* label, int* cur, const char* const items[], int count);
 bool icon_button(const char* str_id, Icon icon);
+/* A small on/off button that shows its label (a grid of choices: the versus arenas); accent when on. */
+bool chip(const char* label, bool* v);
 /* Instead of ImGui::SameLine() before a button: the button stays on this line when it fits, else it starts the next one. */
 void flow(const char* next_button_label);
 
@@ -147,6 +149,8 @@ float shell_right_edge();
 /* port_menu_set_open: the slide (animated only when the player toggled the menu) and where the navigation starts. */
 void shell_opened(bool animate);
 void shell_closed(bool animate);
+/* --menu-script search=<text>: the search field holds <text>. */
+void shell_set_search(const char* text);
 /* The search index: rows record their label while a tab is drawn (also by the index pass over every tab). */
 void search_begin_tab(int tab);
 void search_end_tab();

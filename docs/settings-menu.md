@@ -1,11 +1,14 @@
 # Settings menu (Dear ImGui overlay, 2026-10-09)
 
-An in-game menu in the style of the Harbour Masters ports (Ship of Harkinian and friends): a menu bar across the top and a
-settings window with tabs, drawn with Dear ImGui over the running game. **F1 shows and hides it** (rebindable); holding the
+An in-game menu in the style of the Harbour Masters ports (Ship of Harkinian and friends): since 2026-11-03 (lane SIDEMENU) a
+full-height panel docked at the left over the running game, with a sidebar of categories (see "Layout" below), drawn with Dear
+ImGui. **F1 shows and hides it** (rebindable); holding the
 gamepad's Back (Select) button for one second does the same. The game keeps running behind it. Every option is a setting of the
 central store (`port_settings.h`, `display.md` "Settings"), applied live by the module that owns it and saved in `yugioh_fk.ini`.
 
-Code: `src/port_menu.cpp` (frame integration, theme, widgets, Graphics / Audio / Enhancements / Help),
+Code: `src/port_menu.cpp` (frame integration, the widgets over the settings store, Graphics / Audio / Enhancements / Help),
+`port_menu_theme.cpp` (palette, fonts, style, the components: cards, rows, switches, sliders, select boxes, icons),
+`port_menu_shell.cpp` (the panel: sidebar, search, footer, navigation, the slide),
 `port_menu_controls.cpp` (Controls, the rebinding capture and the fast-forward key and button), `port_menu_cheats.cpp` (Cheats and the `cheat=` script ops), `port_menu_mods.cpp` (Mods), `port_menu_dev.cpp` (Developer, overlay, screenshot),
 `port_menu_internal.hpp` (shared pieces and the "how to add an option" notes), `port_menu.h` (the C API the rest of the port
 calls); `port_debug.c/.h` (the trace switches), `port_card.c/.h` (the memory card folder), `port_input.c` (bindings),
@@ -26,9 +29,9 @@ patch and no decomp edit.
 | **Developer** (only with `--developer`, 2026-10-29) | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
 | **Help** | version (`git describe` at build time); **Game disc** (2026-10-29, `disc.md`): the disc image in use, where it came from (command line, environment, `disc.path`, picked at this start), whether its `main.dol` is the retail one or edited, **Change disc...** (a file dialog; the pick's header is checked and it is saved as `disc.path` for the next start) and **Verify disc** (the whole image against the retail disc in the background, a progress bar, a warning only); **Files**: portable or per-user, the settings file, the mods folder, the saves (memory card slot A) and the folder crash reports go to (text only, `crash-reports.md`); the keys (the flight recorder key only with `--developer`); a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`) | |
 
-The menu bar has Settings (Graphics, Audio, Controls, Save settings now), Enhancements, Cheats (the master switch and the page), Mods (says how many mods are loaded), Versus (the page), Developer
-(overlay, Take screenshot; only with `--developer`) and Help; each opens or focuses the matching tab of the window. The window can be moved, resized and closed with its
-X (the bar stays). A frame-rate overlay (`dev.overlay`) stays up when the menu is closed.
+There is no menu bar any more (2026-11-03): what it held is in the categories (the Cheats master switch in Cheats, Take screenshot
+and Save settings now in Developer, the number of loaded mods in Mods), its frame rate and "F1 closes this menu" are in the
+panel's footer. A frame-rate overlay (`dev.overlay`) stays up when the menu is closed.
 
 Options that a command-line flag or a `PORT_*` variable forces for the run are **greyed out** with a tooltip that says which one
 (the saved value is not changed and the file is never written with the forced value). Hovering a label or widget shows the help
@@ -51,9 +54,9 @@ the frame generation layer presents the tick several times, and each presented f
   closed again; with the menu open every pixel outside the bar and the window is identical too (`tools/menu_checks.py hud`);
 * nothing in the menu allocates game memory or runs game code; with the menu closed and no overlay `port_menu_frame_draw`
   returns at once (it still pumps the script, the gamepad shortcut and the settings autosave);
-* the font is Segoe UI from the system when it exists (else ImGui's default), built at the size for the window at start; the size
-  of everything follows the window's height (900 px = 1.0, clamped to 0.85 to 2.5) times `menu.scale`, through the style and
-  `FontGlobalScale`, so a resized window or fullscreen rescales it at the next frame. High-DPI displays were not tried.
+* the font is the menu's own (see "Font" below), the same on every platform; the size of everything follows the window's height
+  (900 px = 1.0, clamped to 0.85 to 2.5) times `menu.scale`, through the style, and the font atlas is rebuilt at that exact pixel
+  size once the size has settled, so a resized window or fullscreen rescales it at the next frame and is crisp a moment later.
 
 ### Input
 
@@ -76,6 +79,87 @@ the frame generation layer presents the tick several times, and each presented f
 * **Rebinding capture**: Aurora's `binding::capture_next` (a layer above every other, priority INT32_MAX): the next key, mouse
   button, gamepad button or axis pull goes to the rebind and to nobody else. A wrong kind of input for the cell waits on; Esc
   cancels; ten seconds without input cancels. The result is applied by `port_input_assign` (a swap when another input held it).
+
+## Layout (2026-11-03, lane SIDEMENU)
+
+The direction (the "category standard" of the modern native ports' menus: 2 Ship 2 Harkinian, Dusklight) was chosen by the owner
+through the impeccable design process; its contract is in the main checkout's untracked `.impeccable/surfaces/src-port-menu-cpp.md`.
+
+* **The panel** is one ImGui window (`##settings_menu`) docked at the left, full height: 620 x 900 px at scale 1 (43% of a 1440 x 900
+  window), never wider than 92% of the window. All sizes are in design pixels times `ui_scale()`, so the panel keeps its proportions
+  at 4:3 and in very wide windows. When the content column would be narrower than 300 design pixels (a small window at a large menu
+  size) the sidebar keeps only its icons (the name is the tooltip).
+* **Sidebar** (178 px, `#121316`): one row per category, icon and name, 44 px high: Graphics, Audio, Controls, Enhancements, Cheats,
+  Mods, Versus, Developer (only with `--developer`), and Help pinned at its foot. The selected row has the card colour and an
+  accent icon.
+* **Content** (ground `#17181C`): the search field, the category's title (26 px semibold), the category's settings in cards
+  (`#23252B`, 10 px radius; one card per `section()`, its title in 14 px semibold secondary), and a footer with "F1 to close" (the
+  bound key) and the frame rate. The content scrolls inside its own child window, each category with its own scroll position.
+* **Rows**: label at the left, control at the right, 44 px at 100%, a 1 px divider between rows. A secondary line under the label
+  carries a key hint ("Alt+Enter or F11"), "Set for this run by ..." for a value a flag or `PORT_*` variable forces (the row is
+  greyed out), "Only with ..." for a row that does not apply, or the amber "Restart the game to apply" for a `PORT_SETTING_RESTART`
+  setting that differs from its value at start. The help text of a setting is its tooltip (mouse hover, or a moment of keyboard or
+  gamepad focus); right-click still offers "Reset to default".
+* **Controls**: switches for booleans (accent when on), select boxes with a chevron for choices (the stored names are shown as words:
+  `edges` is "At the edges", `d3d12` is "Direct3D 12", a lowercase name gets a capital), slim sliders with a round handle and the
+  value at the right, buttons in one shape (`#2E3038`, 8 px radius). Every control has hover, pressed, focused and disabled states.
+  The keyboard or gamepad focus is a 2 px accent ring around the whole row (around the control itself outside a row).
+* **Palette**: ground `#17181C`, sidebar `#121316`, cards `#23252B`, control wells `#2E3038`, text `#F2F2F2`, secondary `#A3A6AF`
+  (6.2:1 on a card), accent `#4C8DFF` only for selection, focus and on-states, amber `#E3B341` for restart notes and warnings. `TextDisabled`
+  is the secondary text colour; greyed-out controls use `DisabledAlpha` (0.45).
+* **Motion**: the panel slides in over 180 ms and out over 150 ms (exponential ease-out) when the player toggles it (F1, Back held,
+  Esc or B); opened by the program or a script (`open`, `tab=`, `port_menu_open_tab`) it appears at once, so scripted screenshots
+  never catch it moving. Nothing else animates.
+* The overlays outside the panel move aside while it is open: the toasts are centred in the picture right of the panel, the
+  fast-forward indicator sits beside it. The versus win screen, the replay overlay and the shader message are unchanged (they take
+  the new font).
+
+### Navigation
+
+* **Mouse**: as in any ImGui program; the wheel scrolls the content.
+* **Keyboard**: the arrows move (Up and Down along the sidebar select its category at once), Right, Enter or Space on a category go
+  into its content, Left with nothing to its left goes back to the sidebar, Esc goes back one level (content to sidebar, sidebar to
+  closing the menu; an open select box, a slider being dragged, a text field or a rebind take Esc first). Ctrl+Tab and
+  Ctrl+Shift+Tab (or Ctrl+Page Down / Page Up) are the next and previous category; ImGui's own Ctrl+Tab window switcher is off. A
+  focused slider changes with Left and Right at once (5% steps for a percentage). Ctrl+F, or typing a letter, goes to the search
+  field.
+* **Gamepad**: the D-pad moves, A activates, B goes back (as Esc), LB and RB are the previous and next category; holding Back for a
+  second still shows and hides the menu, and the pad stays paused while the menu is open (`menu.block_input`).
+* **Where the focus starts**: on the current category's row in the sidebar (the ring is shown when the player opened the menu from
+  the keyboard or gamepad). A category the program opened by itself (the versus lobby's screens) still puts the focus on its main
+  button (`take_open_focus`, after the panel's first frame, as before); a category that names none gets it on its first item.
+
+### Search
+
+The field at the top filters every setting of every category by its label, its card's title and the category's name (all the
+words typed, in any order, case-insensitive). The results are grouped in a card per category, each row the setting's name with its
+card's title at the right; choosing one opens its category, scrolls the row into the middle and puts the focus on its control.
+The index is built by drawing every category once into an off-screen window (`index_all`, at most once a second while the query
+changes; `take_open_focus` does nothing during it, `search_indexing()`), so a row that a category draws only in some state (a
+versus lobby screen) is found only while it is shown. Esc clears the query (and then goes back as above).
+
+### Font
+
+* **Typeface**: Atkinson Hyperlegible Next (Braille Institute of America; SIL Open Font License 1.1), Regular and SemiBold, made for
+  legibility at a distance; **icons**: Lucide (lucide-static 1.67.0, ISC License), one stroke weight; `third_party/fonts/lucide-menu.ttf`
+  is a subset with only the icons the menu draws (the codepoints are listed in `kIconCodes`, `port_menu_theme.cpp`; to add one,
+  re-run the subset with its codepoint from lucide-static's `font/info.json`; the script that made it is in the main decomp
+  checkout's `build/cw/worker_tools/sidemenu/`). The licence texts are next to the files and in `dist/THIRD_PARTY_NOTICES.txt`
+  (`tools/gen_notices.py`). The files are compiled into the program as byte arrays (`cmake/embed_files.cmake`), so nothing is
+  needed next to it and Windows and Linux look the same.
+* **Sizes** (design pixels at scale 1): body 17, small 14, card titles 14 semibold, category title 26 semibold, icons 20 (16 for
+  chevrons). Each is rasterised at whole device pixels: round(design x `ui_scale()` x framebuffer scale), through FreeType with light
+  hinting (Aurora builds Dear ImGui with `IMGUI_ENABLE_FREETYPE`), with `FontGlobalScale` = 1.
+* **Rebuild**: when `ui_scale()` or the framebuffer scale changes, the built fonts are stretched to the new size at once
+  (`FontGlobalScale`), and once the new size has not changed for 250 ms with no mouse button held (a Menu size drag released, a window
+  resize finished), `theme_frame_end` (called from `port_menu_frame_end`, after `aurora_end_frame`, where the atlas is not locked)
+  waits for Aurora's render thread to finish the frames it was given (`aurora::gfx::render_worker::synchronize`, an Aurora internal:
+  ImGui's WebGPU backend releases the old font texture when it makes the new one), clears the atlas and adds the fonts at the new
+  size; Aurora's next `aurora_begin_frame` sees the atlas unbuilt and builds it with its texture. The log says `[menu] fonts rebuilt
+  for scale ...`. The glyph ranges are Latin-1 and the punctuation the copy uses (the title font only ASCII), which keeps the atlas
+  small at large sizes.
+* Before this the menu used Segoe UI from the system (absent on Linux) built once at window height / 900 and stretched by
+  `FontGlobalScale` for every other size, which made the text jagged at any size but the first (at the owner's 84%, for example).
 
 ## Settings added with the menu
 
@@ -125,7 +209,12 @@ file at exit (its own test settings had been landing in it).
    setting (a button, a table) starts with `menu::row_label("text")` to line up with the others.
 3. Apply it where it belongs: read it when `port_settings_generation()` changes (that is what the display, audio and input modules
    do each frame). The menu never applies a value itself.
-4. A new tab: add it to `menu::Tab`, `kTabNames`, `kTabIds` and the switch in `draw_panel`.
+4. A new category: add it to `menu::Tab`, `kTabNames`, `kTabIds`, the switch in `draw_tab_body` and an icon in `kTabIcons`
+   (`port_menu_shell.cpp`; the icon must be in `third_party/fonts/lucide-menu.ttf`, see "Font").
+5. Group a category's rows with `section("Title")`: each section is a card. Rows use `row_label` (or a `setting_*` widget), plain
+   text `paragraph` (secondary), `note` (amber: a restart or a warning) or `strong`; `checkbox`, `slider_int`, `combo` take an
+   ImGui-style "Label##id" and draw the menu's own switch, slider and select box; `flow(label)` instead of `SameLine()` before a
+   button wraps it to the next line when the panel is too narrow.
 
 ## Controls tab
 
@@ -192,11 +281,12 @@ silently fell back to the default location (found by running it), so it is not u
 |---|---|
 | `open`, `close`, `toggle` | show or hide the menu |
 | `tab=graphics\|audio\|controls\|enhancements\|mods\|versus\|developer\|help` | open the menu on that tab |
-| `panel=0\|1` | hide or show the settings window (the bar stays) |
+| `panel=0\|1` | hide or show the panel (the menu stays open: the pad stays paused) |
 | `key=<SDL key name>[:up\|:down]` | a synthetic key press, released two frames later (or only one of the two); with the menu open and `NavEnableKeyboard` the arrows and Enter drive the widgets |
 | `capture=<slot>:kb\|pad` | start a rebind (`a`, `start`, `dpad_up`, `lstick_left`, ... or `menu` for the menu key); the next key (or gamepad input) completes it |
 | `disc=change\|verify` | the Help tab's **Change disc...** and **Verify disc** (the dialog's answer comes from `PORT_DISC_DIALOG`, `disc.md`) |
 | `cancel`, `toast=<text>`, `shot` | cancel a rebind, show a toast, take a screenshot as the menu item does |
+| `search=<text>` | the panel's search field holds `<text>` (pushed key events make no text, so a script cannot type into it); `tab=` or choosing a result clears it |
 | `vpad=attach\|detach\|down:<button>\|up:<button>` | a virtual SDL gamepad (SDL button names such as `back`, `a`, `dpdown`) |
 | `cheat=<op>` | the Cheats tab without the mouse: `on`, `off`, `invincible:0\|1`, `onehit:0\|1`, `gold_set:N`, `gold_add:N`, `monsters:all\|teams:LEVEL`, `monster:ID:LEVEL`, `marshals:all:LEVEL`, `marshal:SLOT:LEVEL` (the same ops are `--autoplay`'s `CHEAT <op>` line; `cheats.md`) |
 | `versus=start` | the Versus tab's **Start online versus**: the program ends and starts again as an online versus session process (`versus-online.md`) |
@@ -244,8 +334,8 @@ from the person using the machine, so widgets are driven with the keyboard navig
   the rebind capture, the deadzone and the Back shortcut in `--selftest`, and in a paced run of the real frame loop (`vpad=` ops)
   holding Back for a second opened the menu, three D-pad presses moved ImGui's navigation cursor down to the "Exact size" field,
   and holding Back again closed it.
-* High-DPI displays (the layout follows the window height in SDL window units); fonts other than Segoe UI and platforms other than
-  Windows (the screenshot item needs Windows; the rest is cross-platform code that was only built here).
+* High-DPI displays (the layout follows the window height in SDL window units; the font is rasterised at the framebuffer's pixels
+  per point, which was 1.0 in every run); platforms other than Windows (the screenshot item needs Windows; the rest is cross-platform code that was only built here).
 * Fullscreen on the primary monitor (only the second monitor was used).
 * The Help tab's **Change disc...** with a real file dialog (every run answered it through `PORT_DISC_DIALOG`; owner check C10 in
   `release-checklist.md`).
