@@ -383,7 +383,7 @@ void draw_cheats_tab()
     ImGui::TextDisabled("%d monsters owned, %d in teams. Or raise one:", st.owned, st.in_teams);
     if (ImGui::BeginChild("##monsters", ImVec2(0, line * 11.0f), ImGuiChildFlags_Borders)) {
         /* sized for the menu's panel: the stats are in the name's tooltip */
-        if (ImGui::BeginTable("##montable", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        if (menu::begin_table("##montable", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
             ImGui::TableSetupColumn("Monster", ImGuiTableColumnFlags_WidthStretch, 3.0f);
             ImGui::TableSetupColumn("Lv", ImGuiTableColumnFlags_WidthFixed, line * 2.0f);
             ImGui::TableSetupColumn("##raise", ImGuiTableColumnFlags_WidthFixed, line * 5.5f);
@@ -418,7 +418,7 @@ void draw_cheats_tab()
                     ImGui::EndDisabled();
                 }
             }
-            ImGui::EndTable();
+            menu::end_table();
         }
     }
     ImGui::EndChild();

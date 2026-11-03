@@ -289,7 +289,7 @@ void rules_table(const PortVsRules& r)
     static const char* const kChanges[] = { "both players", "the loser only", "nobody" };
     static const char* const kTime[] = { "day", "evening", "night" };
 
-    if (ImGui::BeginTable("##rules", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+    if (menu::begin_table("##rules", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
         auto row = [](const char* k, const char* v) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
@@ -324,7 +324,7 @@ void rules_table(const PortVsRules& r)
         row("Stalemate cap", r.stalemate_cap == 0 ? "off" : buf);
         snprintf(buf, sizeof(buf), "%d s, then the monster waits", r.turn_time);
         row("Turn time limit", r.turn_time == 0 ? "off" : buf);
-        ImGui::EndTable();
+        menu::end_table();
     }
 }
 
@@ -642,7 +642,7 @@ void draw_end(const PortVsoView& v)
         snprintf(title, sizeof(title), "Drawn %d-%d", s->wins[0], s->wins[1]);
     }
     section(title);
-    if (ImGui::BeginTable("##rounds", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+    if (menu::begin_table("##rounds", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
         for (int i = 0; i < s->result_count; i++) {
             const PortVsRoundResult* r = &s->result[i];
 
@@ -656,7 +656,7 @@ void draw_end(const PortVsoView& v)
             ImGui::TableNextColumn();
             ImGui::Text("%s%s", r->how <= PORT_VS_HOW_CAP ? kHow[r->how] : "?", r->counted ? "" : ", played again");
         }
-        ImGui::EndTable();
+        menu::end_table();
     }
     if (v.forfeit_note[0] != '\0') {
         ImGui::TextColored(menu::note_colour(), "%s", v.forfeit_note);

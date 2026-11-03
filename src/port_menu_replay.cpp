@@ -50,7 +50,7 @@ void draw_replay_list()
         ImGui::TextDisabled("No replays yet. Folder: %s", port_vs_replay_dir());
         return;
     }
-    if (ImGui::BeginTable("##replays", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+    if (menu::begin_table("##replays", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Players");
         ImGui::TableSetupColumn("Date");
         ImGui::TableSetupColumn("Result");
@@ -107,7 +107,7 @@ void draw_replay_list()
             }
             ImGui::PopID();
         }
-        ImGui::EndTable();
+        menu::end_table();
     }
     ImGui::TextDisabled("Folder: %s", port_vs_replay_dir());
     ImGui::TextDisabled("Watch starts the program again for the playback.");

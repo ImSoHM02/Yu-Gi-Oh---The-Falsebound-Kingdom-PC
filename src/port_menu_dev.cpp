@@ -317,7 +317,7 @@ void draw_developer_tab()
         ImGui::TextDisabled("Cut-scenes: %s", kEvents[ev >= 0 && ev <= PORT_EVT_FROM_DISC_EXT ? ev : 0]);
         if (src == PORT_DOL_CHANGED) {
             ImGui::Text("%d of %d tables from the disc, %d of them changed from the retail game", taken, (int)PDT_COUNT, changed);
-            if (ImGui::BeginTable("##doldata", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            if (menu::begin_table("##doldata", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
                 for (int t = 0; t < PDT_COUNT; t++) {
                     const PortDolTableInfo* in = port_doldata_info(t);
 
@@ -337,7 +337,7 @@ void draw_developer_tab()
                         ImGui::TextDisabled("0x%08X, %u bytes", (unsigned)in->addr, (unsigned)in->size);
                     }
                 }
-                ImGui::EndTable();
+                menu::end_table();
             }
         }
         ImGui::TextDisabled("Data mods apply on top of these tables, cheats on top of the mods. Read once at start.");

@@ -2573,6 +2573,7 @@ static void auto_frame(void)
             if (!auto_screen_ready(a)) {
                 break; /* the win screen first (OV6), then the opened tab's focus */
             }
+            auto_shot("end_screen"); /* the end screen with its focus, before the press (--shots) */
             a->end_press_done = 1; /* the button the end screen's tab put the navigation on gets it (Rematch, or Leave) */
             a->end_press_ns = port_clock_ns();
             printf("[vso] test hooks: the end screen: pressing %s without moving the navigation\n", a->end_press == 1 ? "Enter" : "A");

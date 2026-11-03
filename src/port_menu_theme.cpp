@@ -1026,6 +1026,23 @@ bool icon_button(const char* str_id, Icon icon)
     return r;
 }
 
+/* A table in a card: its cells do not take the card's text wrapping (an auto-sized column would shrink to a letter). */
+bool begin_table(const char* str_id, int columns, ImGuiTableFlags flags)
+{
+    ImGui::PushTextWrapPos(-1.0f);
+    if (!ImGui::BeginTable(str_id, columns, flags)) {
+        ImGui::PopTextWrapPos();
+        return false;
+    }
+    return true;
+}
+
+void end_table()
+{
+    ImGui::EndTable();
+    ImGui::PopTextWrapPos();
+}
+
 bool chip(const char* label, bool* v)
 {
     ImGuiWindow* win = ImGui::GetCurrentWindow();

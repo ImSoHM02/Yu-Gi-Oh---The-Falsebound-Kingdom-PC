@@ -53,7 +53,7 @@ extern "C" int port_menu_versus_check_draw(const PortManifest* mine, const PortM
     ImGui::PushID("versus_check");
     ImGui::TextColored(menu::strong_colour(), "%s", diff->same ? "The two games are the same." : "Cannot start: the two games are not the same.");
     ImGui::Spacing();
-    if (!diff->same && ImGui::BeginTable("##diff", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+    if (!diff->same && menu::begin_table("##diff", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
         ImGui::TableSetupColumn("area", ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableSetupColumn("text", ImGuiTableColumnFlags_WidthStretch);
         for (int i = 0; i < diff->n; i++) {
@@ -70,7 +70,7 @@ extern "C" int port_menu_versus_check_draw(const PortManifest* mine, const PortM
             ImGui::TableSetColumnIndex(1);
             ImGui::TextDisabled("and %d more (Copy details has every line)", diff->more);
         }
-        ImGui::EndTable();
+        menu::end_table();
     }
     draw_same(mine, theirs, diff);
     ImGui::Spacing();

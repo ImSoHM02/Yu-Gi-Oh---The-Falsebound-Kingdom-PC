@@ -138,6 +138,9 @@ bool combo(const char* label, int* cur, const char* const items[], int count);
 bool icon_button(const char* str_id, Icon icon);
 /* A small on/off button that shows its label (a grid of choices: the versus arenas); accent when on. */
 bool chip(const char* label, bool* v);
+/* BeginTable and EndTable for a table inside a card (the cells do not wrap at the card edge by default). */
+bool begin_table(const char* str_id, int columns, ImGuiTableFlags flags = 0);
+void end_table();
 /* Instead of ImGui::SameLine() before a button: the button stays on this line when it fits, else it starts the next one. */
 void flow(const char* next_button_label);
 
