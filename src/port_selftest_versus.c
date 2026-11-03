@@ -401,6 +401,18 @@ static void view(void)
         }
     }
     check(err < 1e-3f, "versus view: the turned view shows each monster where its opposite number stands (the sides mirrored through the centre)");
+    {
+        /* FLASH144: gfx_begin_frame's screen-space slot (y and z flipped) stays as it is; the camera, the identity and a moved flip do not */
+        const float flip[3][4] = { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, -1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, -1.0f, 0.0f } };
+        const float ident[3][4] = { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } };
+        float moved[3][4];
+
+        memcpy(moved, flip, sizeof(moved));
+        moved[2][3] = -5.0f;
+        check(port_vs_mirror_screen_mtx(flip) && !port_vs_mirror_screen_mtx(ident) && !port_vs_mirror_screen_mtx((const float(*)[4])v) &&
+                  !port_vs_mirror_screen_mtx((const float(*)[4])moved),
+              "versus view: the screen-space prims' matrix is not turned (a monster's entry draws the arena back with it), the camera's is");
+    }
     memset(&s, 0, sizeof(s));
     s.button = PAD_BUTTON_LEFT | PAD_BUTTON_A;
     s.stickX = -128;

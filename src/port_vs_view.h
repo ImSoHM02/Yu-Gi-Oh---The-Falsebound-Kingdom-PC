@@ -72,9 +72,12 @@ extern int port_vs_mirror_on;
 
 /* The GX wrappers, when port_vs_mirror_on: 1 and `out` (a copy: the game's own matrix is never written) when the current camera is the
  * battle's 3D camera (slot 0), 0 to load the game's matrix as it is. A model-view matrix whose z axis faces the camera (a billboard,
- * HSD's or cam_get_billboard_mtx's) keeps its turn and only moves; its normal matrix is then left alone too (by the slot id). */
+ * HSD's or cam_get_billboard_mtx's) keeps its turn and only moves; its normal matrix is then left alone too (by the slot id). The game's
+ * screen-space prim matrix (port_vs_mirror_screen_mtx) is loaded as it is. */
 int port_vs_mirror_pos_mtx(const float in[3][4], float out[3][4], uint32_t id);
 int port_vs_mirror_nrm_mtx(const float in[3][4], float out[3][4], uint32_t id);
+/* 1 for gfx_begin_frame's prim slot 2 matrix (y and z flipped, no translation): the screen-space prims, never turned (lane FLASH144). */
+int port_vs_mirror_screen_mtx(const float in[3][4]);
 /* tobj.c's shadow case asks for the camera's inverse view (port_shadow_gx.c): 1 and `out` = inv * W under the same condition, so a
  * shadow receiver's turned view-space position reads the shadow map where the unturned one did. */
 int port_vs_mirror_inv_view(const float inv[3][4], float out[3][4]);
