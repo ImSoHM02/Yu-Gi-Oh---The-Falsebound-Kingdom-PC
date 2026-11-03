@@ -69,11 +69,100 @@ void toast(const char* fmt, ...);
 /* A toast shown for `seconds` from its first drawn frame (port_menu_notice). */
 void notice(const char* text, int seconds);
 
-/* A section heading inside a tab. */
-void section(const char* title);
+/* ---- the look (port_menu_theme.cpp; docs/settings-menu.md "Layout") ------------------------------------------------------------------ */
 
-/* Accent colour of the theme. */
+struct Palette {
+    ImVec4 ground, sidebar, card, well, well_hover, well_active, line, text, text2, accent, accent_hover, note;
+};
+const Palette& pal();
+ImU32 u32(const ImVec4& c);
+
+/* The accent (#4C8DFF): only for selection, focus and on-states. */
 ImVec4 accent();
+/* Amber (#E3B341): restart notes and warnings, as a line of text. */
+ImVec4 note_colour();
+/* The primary text colour, for a status line that must stand out of the secondary copy. */
+ImVec4 strong_colour();
+
+enum FontRole { FONT_BODY, FONT_STRONG, FONT_SMALL, FONT_HEADING, FONT_TITLE, FONT_ICON, FONT_ICON_SMALL, FONT_COUNT };
+ImFont* font(FontRole role);
+
+enum Icon {
+    ICON_GRAPHICS, ICON_AUDIO, ICON_CONTROLS, ICON_ENHANCEMENTS, ICON_CHEATS, ICON_MODS, ICON_VERSUS, ICON_DEVELOPER, ICON_HELP,
+    ICON_SEARCH, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_CHECK, ICON_COUNT,
+};
+/* A Lucide icon centred on `center` (small: the 16 px set, else 20 px at 100%). */
+void draw_icon(ImDrawList* dl, Icon icon, ImVec2 center, ImU32 col, bool small = false);
+float icon_size(bool small);
+
+/* The fonts and the style: built at start (imgui_init), the style follows ui_scale() every frame, the atlas is rebuilt at the exact
+ * pixel size once a new size has settled (called after aurora_end_frame, when the atlas is not locked). */
+void theme_init(float window_height, float density);
+void theme_sync();
+void theme_frame_end();
+float fonts_built_scale();
+
+/* A tab's content: section() starts a card (one per section) inside it; `width` is the cards' width. */
+void begin_tab_content(int tab, float width);
+void end_tab_content();
+/* The section heading (and card) inside a tab. */
+void section(const char* title);
+const char* current_section();
+
+/* A row with a secondary line under its label (`hint`, in `hint_col`: a key hint, "set for this run by...", a restart note). */
+bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col);
+/* The next row's control is a switch: its label may use more of the row. */
+void row_next_switch();
+/* After the control of a row: draws the focus ring around the whole row when the control has the keyboard or gamepad focus. */
+void row_focus_ring();
+void show_tooltip(const char* text);
+
+/* Copy inside a card, wrapped: secondary, amber note, primary. */
+void paragraph(const char* fmt, ...);
+void note(const char* fmt, ...);
+void strong(const char* fmt, ...);
+
+/* Controls of the menu's own design (the same in every category). The *_widget forms draw at the cursor with the width set by
+ * SetNextItemWidth / row_label; checkbox, slider_int and combo take an ImGui-style "Label##id" and make it a row (a "##id" only label
+ * draws the control alone, in a row row_label started or in a table cell). */
+bool toggle(const char* str_id, bool* v);
+bool slider_int_widget(const char* str_id, int* v, int vmin, int vmax, const char* format, int step = 1);
+bool slider_float_widget(const char* str_id, float* v, float vmin, float vmax, const char* format, float step = 0.0f);
+bool begin_combo(const char* str_id, const char* preview); /* then combo_item()s and ImGui::EndCombo() */
+bool combo_item(const char* label, bool selected);
+bool combo_widget(const char* str_id, int* cur, const char* const items[], int count);
+bool checkbox(const char* label, bool* v);
+bool slider_int(const char* label, int* v, int vmin, int vmax, const char* format = "%d");
+bool combo(const char* label, int* cur, const char* const items[], int count);
+bool icon_button(const char* str_id, Icon icon);
+
+/* ---- the panel (port_menu_shell.cpp) ------------------------------------------------------------------------------------------------- */
+
+/* Draws the panel docked at the left (sidebar, search, the category's cards, footer) with its slide. */
+void draw_shell();
+/* The right edge of the panel on the screen (0 when it is not shown), for the overlays that move aside. */
+float shell_right_edge();
+/* port_menu_set_open: the slide (animated only when the player toggled the menu) and where the navigation starts. */
+void shell_opened(bool animate);
+void shell_closed(bool animate);
+/* The search index: rows record their label while a tab is drawn (also by the index pass over every tab). */
+void search_begin_tab(int tab);
+void search_end_tab();
+void search_set_section(const char* title);
+void search_record(const char* label, const char* label_end);
+/* True while the search index pass draws the tabs off screen (tabs' code that must not act then can check it). */
+bool search_indexing();
+/* After a setting row's control (end_row): a search result that named this row puts the focus on the control. */
+void search_row_done();
+
+/* ---- port_menu.cpp ------------------------------------------------------------------------------------------------------------------- */
+
+/* Shows or hides the menu; `animate`: the panel slides (the player's own toggle: F1, Back held, Esc or B). */
+void set_open(bool open, bool animate);
+/* The secondary line under the label of the next setting_* row (a key hint such as "Alt+Enter or F11"). */
+void next_row_hint(const char* text);
+/* A label at the left and a value at the right end of a row. */
+void row_value(const char* label, const char* fmt, ...);
 
 /* ---- tabs ----------------------------------------------------------------------------------------------------- */
 

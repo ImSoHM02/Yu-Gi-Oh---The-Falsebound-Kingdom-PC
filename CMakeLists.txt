@@ -341,8 +341,20 @@ add_custom_target(port_version
   BYPRODUCTS "${VERSION_DIR}/port_version.h"
   COMMENT "Writing port_version.h (git describe)")
 if (AURORA_LIBS)
-  add_library(port_menu STATIC src/port_menu.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp src/port_menu_cheats.cpp src/port_menu_story.cpp src/port_menu_versus_check.cpp src/port_mouse.cpp
-                        src/port_versus_ui.cpp src/port_menu_versus.cpp src/port_menu_replay.cpp src/port_vs_view_ui.cpp)
+  # The menu's fonts (third_party/fonts: Atkinson Hyperlegible Next, OFL; a subset of the Lucide icons, ISC) are compiled into the
+  # program as byte arrays, so it needs no font files next to it and is the same on every platform.
+  set(_menu_font_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts")
+  set(_menu_font_files "${_menu_font_dir}/AtkinsonHyperlegibleNext-Regular.ttf" "${_menu_font_dir}/AtkinsonHyperlegibleNext-SemiBold.ttf"
+                       "${_menu_font_dir}/lucide-menu.ttf")
+  set(_menu_fonts_c "${CMAKE_CURRENT_BINARY_DIR}/gen/port_menu_fonts.c")
+  add_custom_command(OUTPUT "${_menu_fonts_c}"
+    COMMAND ${CMAKE_COMMAND} -DOUT=${_menu_fonts_c}
+            "-DFILES=port_menu_font_regular=${_menu_font_dir}/AtkinsonHyperlegibleNext-Regular.ttf;port_menu_font_semibold=${_menu_font_dir}/AtkinsonHyperlegibleNext-SemiBold.ttf;port_menu_font_icons=${_menu_font_dir}/lucide-menu.ttf"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_files.cmake"
+    DEPENDS ${_menu_font_files} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_files.cmake"
+    COMMENT "Embedding the menu's fonts")
+  add_library(port_menu STATIC src/port_menu.cpp src/port_menu_theme.cpp src/port_menu_shell.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp src/port_menu_cheats.cpp src/port_menu_story.cpp src/port_menu_versus_check.cpp src/port_mouse.cpp
+                        src/port_versus_ui.cpp src/port_menu_versus.cpp src/port_menu_replay.cpp src/port_vs_view_ui.cpp "${_menu_fonts_c}")
   set_target_properties(port_menu PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
   target_include_directories(port_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${VERSION_DIR}")
   target_link_libraries(port_menu PUBLIC aurora::core)
