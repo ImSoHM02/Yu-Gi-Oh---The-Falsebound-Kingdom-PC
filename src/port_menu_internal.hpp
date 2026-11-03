@@ -135,6 +135,8 @@ bool checkbox(const char* label, bool* v);
 bool slider_int(const char* label, int* v, int vmin, int vmax, const char* format = "%d");
 bool combo(const char* label, int* cur, const char* const items[], int count);
 bool icon_button(const char* str_id, Icon icon);
+/* Instead of ImGui::SameLine() before a button: the button stays on this line when it fits, else it starts the next one. */
+void flow(const char* next_button_label);
 
 /* ---- the panel (port_menu_shell.cpp) ------------------------------------------------------------------------------------------------- */
 

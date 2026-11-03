@@ -9,6 +9,10 @@
 #include <string>
 
 #include <imgui.h>
+#include <imgui_internal.h> /* RenderTextEllipsis, the row's window */
+
+#include <algorithm>
+#include <cmath>
 
 #include "port_menu_internal.hpp"
 #include "port_mods.h"
@@ -39,7 +43,7 @@ void draw_mod_details(int position)
     if (!port_mods_ui_get(position, &m)) {
         return;
     }
-    ImGui::TextColored(accent(), "%s", m.title);
+    ImGui::TextColored(menu::strong_colour(), "%s", m.title);
     if (m.version[0] != '\0') {
         ImGui::SameLine();
         ImGui::TextDisabled("version %s", m.version);
@@ -85,7 +89,7 @@ void draw_mods_tab()
 
     section("Mods");
     if (forced_off) {
-        ImGui::TextColored(accent(), "Mods are off for this run (--no-mods or PORT_MODS=0): the game runs as on the disc.");
+        ImGui::TextColored(menu::note_colour(), "Mods are off for this run (--no-mods or PORT_MODS=0): the game runs as on the disc.");
     }
     setting_bool("mods.enabled");
     ImGui::TextDisabled("Folder: %s", port_mods_ui_dir());
@@ -97,7 +101,7 @@ void draw_mods_tab()
         }
     }
     tooltip("Shows the folder in your file manager (created if it does not exist). Put one folder per mod in it.");
-    ImGui::SameLine();
+    menu::flow("Rescan");
     if (ImGui::Button("Rescan")) {
         port_mods_ui_rescan();
         toast("Found %d mod(s) in the mods folder", port_mods_ui_count());
@@ -116,7 +120,7 @@ void draw_mods_tab()
     if (pending) {
         ImGui::Spacing();
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextColored(accent(), "The list below differs from what is loaded.");
+        ImGui::TextColored(menu::note_colour(), "The list below differs from what is loaded.");
         ImGui::PopTextWrapPos();
         if (ImGui::Button("Apply now")) {
             char why[300];
@@ -143,17 +147,15 @@ void draw_mods_tab()
     if (count == 0) {
         ImGui::TextDisabled("No mods found. A mod is a folder in the mods folder with an optional mod.ini and a 'files' folder that "
                             "mirrors the disc (docs/mods.md).");
-    } else if (ImGui::BeginTable("mods", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("On", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 2.2f);
-        ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 2.0f);
-        ImGui::TableSetupColumn("Mod", ImGuiTableColumnFlags_WidthStretch, 3.0f);
-        ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.5f);
-        ImGui::TableSetupColumn("Files", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.2f);
-        ImGui::TableSetupColumn("Records", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.2f);
-        ImGui::TableSetupColumn("Data", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.2f);
-        ImGui::TableSetupColumn("Order", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.6f);
-        ImGui::TableHeadersRow();
-
+    } else {
+        /* one row per mod, sized for the menu's panel: the switch, the name and a line of counts (a click shows the details below),
+         * the order buttons */
+        const float s = menu::ui_scale();
+        const float fh = ImGui::GetFrameHeight();
+        const float row_h = 62.0f * s;
+        const float w = ImGui::GetContentRegionAvail().x;
+        const float text_x = 42.0f * s + 14.0f * s;
+        const float buttons_w = 2.0f * fh + 6.0f * s;
         int selected_position = -1;
 
         for (int i = 0; i < count; i++) {
@@ -163,77 +165,86 @@ void draw_mods_tab()
                 break;
             }
             ImGui::PushID(i);
-            ImGui::TableNextRow();
+            ImGuiWindow* win = ImGui::GetCurrentWindow();
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const bool is_sel = g_selected == m.name;
+            char title[200], meta[300];
 
-            ImGui::TableSetColumnIndex(0);
+            if (i > 0) {
+                win->DrawList->AddLine(p, ImVec2(p.x + w, p.y), menu::u32(menu::pal().line), std::max(1.0f, std::round(s)));
+            }
+            /* the name and counts: a selectable area */
+            ImGui::SetCursorScreenPos(ImVec2(p.x + text_x - 8.0f * s, p.y + 4.0f * s));
+            ImGui::PushStyleColor(ImGuiCol_Header, menu::pal().well);
+            if (ImGui::Selectable("##row", is_sel, ImGuiSelectableFlags_None, ImVec2(w - text_x - buttons_w - 4.0f * s, row_h - 8.0f * s))) {
+                g_selected = m.name;
+            }
+            ImGui::PopStyleColor();
+            if (g_selected == m.name) {
+                selected_position = i;
+            }
+            snprintf(title, sizeof(title), "%d.  %s%s%s", i + 1, m.title, m.version[0] != '\0' ? "  " : "", m.version);
+            snprintf(meta, sizeof(meta), "%s%s%d file%s, %d record%s, %d edit%s", m.author[0] != '\0' ? m.author : "",
+                     m.author[0] != '\0' ? "  \xC2\xB7  " : "", m.whole_files, m.whole_files == 1 ? "" : "s", m.records,
+                     m.records == 1 ? "" : "s", m.data_edits + m.text_edits, m.data_edits + m.text_edits == 1 ? "" : "s");
+            {
+                const float right = p.x + w - buttons_w - 12.0f * s;
+                ImFont* small = menu::font(menu::FONT_SMALL);
+                const float fs = small->FontSize * ImGui::GetIO().FontGlobalScale;
+                const ImVec2 t0(p.x + text_x, p.y + row_h * 0.5f - ImGui::GetFontSize() - 1.0f * s);
+                const ImVec2 t1(p.x + text_x, p.y + row_h * 0.5f + 3.0f * s);
+
+                ImGui::PushStyleColor(ImGuiCol_Text, m.enabled ? menu::pal().text : menu::pal().text2);
+                ImGui::RenderTextEllipsis(win->DrawList, t0, ImVec2(right, t0.y + ImGui::GetFontSize()), right, right, title, nullptr, nullptr);
+                ImGui::PopStyleColor();
+                ImGui::PushFont(small);
+                ImGui::PushStyleColor(ImGuiCol_Text, m.refused > 0 ? level_color(2) : menu::pal().text2);
+                if (m.refused > 0) {
+                    snprintf(meta + strlen(meta), sizeof(meta) - strlen(meta), ",  %d refused", m.refused);
+                }
+                ImGui::RenderTextEllipsis(win->DrawList, t1, ImVec2(right, t1.y + fs), right, right, meta, nullptr, nullptr);
+                ImGui::PopStyleColor();
+                ImGui::PopFont();
+            }
+            /* the switch */
             {
                 bool on = m.enabled != 0;
 
-                if (ImGui::Checkbox("##on", &on)) {
+                ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + (row_h - fh) * 0.5f));
+                if (menu::toggle("##on", &on)) {
                     port_mods_ui_set_enabled(i, on ? 1 : 0);
                 }
+                tooltip(on ? "Loaded (turn off to leave it out)" : "Not loaded");
             }
-            ImGui::TableSetColumnIndex(1);
-            ImGui::TextDisabled("%d", i + 1);
-
-            ImGui::TableSetColumnIndex(2);
-            {
-                char label[200];
-                bool is_sel = g_selected == m.name;
-
-                snprintf(label, sizeof(label), "%s%s%s##row", m.title, m.version[0] != '\0' ? "  " : "", m.version);
-                if (!m.enabled) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                }
-                if (ImGui::Selectable(label, is_sel)) {
-                    g_selected = m.name;
-                    is_sel = true;
-                }
-                if (!m.enabled) {
-                    ImGui::PopStyleColor();
-                }
-                if (m.refused > 0) {
-                    ImGui::SameLine();
-                    ImGui::TextColored(level_color(2), "(%d refused)", m.refused);
-                }
-                if (is_sel) {
-                    selected_position = i;
-                }
-            }
-            ImGui::TableSetColumnIndex(3);
-            ImGui::TextDisabled("%s", m.author);
-            ImGui::TableSetColumnIndex(4);
-            ImGui::Text("%d", m.whole_files);
-            ImGui::TableSetColumnIndex(5);
-            ImGui::Text("%d", m.records);
-            ImGui::TableSetColumnIndex(6);
-            ImGui::Text("%d", m.data_edits + m.text_edits);
-
-            ImGui::TableSetColumnIndex(7);
+            /* the order */
+            ImGui::SetCursorScreenPos(ImVec2(p.x + w - buttons_w, p.y + (row_h - fh) * 0.5f));
             if (i == 0) {
                 ImGui::BeginDisabled();
             }
-            if (ImGui::ArrowButton("##up", ImGuiDir_Up)) {
+            if (menu::icon_button("##up", menu::ICON_CHEVRON_UP)) {
                 port_mods_ui_move(i, -1);
             }
             if (i == 0) {
                 ImGui::EndDisabled();
             }
             tooltip("Load earlier (loses against the mods below it)");
-            ImGui::SameLine();
+            ImGui::SameLine(0.0f, 6.0f * s);
             if (i == count - 1) {
                 ImGui::BeginDisabled();
             }
-            if (ImGui::ArrowButton("##down", ImGuiDir_Down)) {
+            if (menu::icon_button("##down", menu::ICON_CHEVRON_DOWN)) {
                 port_mods_ui_move(i, 1);
             }
             if (i == count - 1) {
                 ImGui::EndDisabled();
             }
             tooltip("Load later (wins against the mods above it)");
+            ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + row_h));
+            ImGui::Dummy(ImVec2(w, 0.0f));
+            ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + row_h));
             ImGui::PopID();
         }
-        ImGui::EndTable();
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * s));
 
         if (selected_position < 0) {
             /* nothing (valid) selected: show the first mod with problems, else the first */
@@ -252,7 +263,7 @@ void draw_mods_tab()
                 g_selected = first.name;
             }
         }
-        if (ImGui::SmallButton("Reset load order")) {
+        if (ImGui::Button("Reset load order")) {
             port_mods_ui_reset_order();
         }
         tooltip("Alphabetical order, as for mods that are not in the saved list");

@@ -455,6 +455,7 @@ void end_card()
         ImGui::EndDisabled();
     }
     g_card.carry_disabled = std::max(0, extra);
+    w->DC.TextWrapPos = -1.0f; /* (the wrap begin_card set) */
     ImGui::EndChild();
     g_card.open = false;
     g_card.window = nullptr;
@@ -496,6 +497,7 @@ void begin_card(const char* title)
     }
     g_card.carry_disabled = 0;
     g_row.valid = false;
+    ImGui::GetCurrentWindow()->DC.TextWrapPos = 0.0f; /* text in a card wraps at its edge */
     if (title[0] != '\0') {
         ImGui::PushFont(font(FONT_HEADING));
         ImGui::PushStyleColor(ImGuiCol_Text, pal().text2);
@@ -1006,6 +1008,19 @@ bool icon_button(const char* str_id, Icon icon)
 
     draw_icon(ImGui::GetWindowDrawList(), icon, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), true);
     return r;
+}
+
+void flow(const char* next_button_label)
+{
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const float next_w = ImGui::CalcTextSize(next_button_label, nullptr, true).x + st.FramePadding.x * 2.0f;
+    ImGuiWindow* win = ImGui::GetCurrentWindow();
+    const float after = ImGui::GetItemRectMax().x + st.ItemSpacing.x;
+    const float right = ImGui::GetCurrentTable() != nullptr ? win->WorkRect.Max.x : win->ContentRegionRect.Max.x;
+
+    if (after + next_w <= right + 0.5f) {
+        ImGui::SameLine();
+    }
 }
 
 /* ---- tooltips --------------------------------------------------------------------------------------------------------------------- */

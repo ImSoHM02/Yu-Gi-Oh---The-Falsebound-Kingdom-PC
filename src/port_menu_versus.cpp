@@ -85,8 +85,8 @@ bool choice_combo(const char* label, const std::vector<PortVsoChoice>& list, int
     } else {
         choice_name(list, *id, preview, sizeof(preview));
     }
-    if (ImGui::BeginCombo(label, preview, ImGuiComboFlags_HeightLarge)) {
-        if (none && ImGui::Selectable("(none)", *id == none_id)) {
+    if (menu::begin_combo(label, preview)) {
+        if (none && menu::combo_item("(none)", *id == none_id)) {
             *id = none_id;
             changed = true;
         }
@@ -94,7 +94,7 @@ bool choice_combo(const char* label, const std::vector<PortVsoChoice>& list, int
             char text[64];
 
             snprintf(text, sizeof(text), "%s##%d", c.name, c.id);
-            if (ImGui::Selectable(text, c.id == *id)) {
+            if (menu::combo_item(text, c.id == *id)) {
                 *id = c.id;
                 changed = true;
             }
@@ -117,7 +117,7 @@ const char* format_text(const PortVsRules& r, char* buf, size_t size)
 void status_line(const PortVsoView& v)
 {
     if (v.status[0] != '\0') {
-        ImGui::TextColored(accent(), "%s", v.status);
+        ImGui::TextColored(menu::strong_colour(), "%s", v.status);
     }
     if (v.peer_name[0] != '\0' && v.phase >= PORT_VSO_CHECK && v.phase != PORT_VSO_CLOSED) {
         if (v.delay == 0) {
@@ -145,7 +145,7 @@ void draw_name_and_delay()
         int d = port_settings_get_int("versus.delay");
 
         row_label("Input delay");
-        if (ImGui::SliderInt("##vsdelay", &d, 0, PORT_NET_MAX_DELAY, d == 0 ? "Auto" : "%d ticks")) {
+        if (menu::slider_int("##vsdelay", &d, 0, PORT_NET_MAX_DELAY, d == 0 ? "Auto" : "%d ticks")) {
             port_settings_set_int("versus.delay", d);
         }
         tooltip("ticks between a press and the tick it acts in, on both PCs (33 ms each). Auto measures the connection first.");
@@ -244,16 +244,16 @@ void draw_connecting(const PortVsoView& v)
             /* the router's internet address first: the one a guest elsewhere types; the PC's own addresses for the same network */
             ImGui::Text("Your address:");
             ImGui::SameLine();
-            ImGui::TextColored(accent(), "%s", v.upnp_address);
+            ImGui::TextColored(menu::strong_colour(), "%s", v.upnp_address);
             ImGui::SameLine();
             ImGui::TextDisabled("(internet)");
             ImGui::Text("On your network:");
             ImGui::SameLine();
-            ImGui::TextColored(accent(), "%s", v.address);
+            ImGui::TextColored(menu::strong_colour(), "%s", v.address);
         } else {
             ImGui::Text("Your address:");
             ImGui::SameLine();
-            ImGui::TextColored(accent(), "%s", v.address);
+            ImGui::TextColored(menu::strong_colour(), "%s", v.address);
         }
         if (v.upnp && v.upnp_text[0] != '\0') {
             if (v.upnp_state == PORT_UPNP_FAILED) {
@@ -268,7 +268,7 @@ void draw_connecting(const PortVsoView& v)
         }
         ImGui::Text("Join code:");
         ImGui::SameLine();
-        ImGui::TextColored(accent(), "%s", v.code);
+        ImGui::TextColored(menu::strong_colour(), "%s", v.code);
         ImGui::TextDisabled("Give both to the other player.");
     }
     ImGui::Spacing();
@@ -341,51 +341,51 @@ void draw_rules_editor(const PortVsoView& v)
     section("Rules");
     x = r.format;
     row_label("Series");
-    if (ImGui::Combo("##fmt", &x, kFormats, 3)) r.format = (uint8_t)x;
+    if (menu::combo("##fmt", &x, kFormats, 3)) r.format = (uint8_t)x;
     if (r.format != PORT_VS_SINGLE) {
         x = r.count;
         row_label(r.format == PORT_VS_BEST_OF ? "Rounds" : "Wins");
-        if (ImGui::SliderInt("##count", &x, 1, 15)) r.count = (uint8_t)x;
+        if (menu::slider_int("##count", &x, 1, 15)) r.count = (uint8_t)x;
     }
     x = r.levels;
     row_label("Levels");
-    if (ImGui::Combo("##lv", &x, kLevels, 3)) r.levels = (uint8_t)x;
+    if (menu::combo("##lv", &x, kLevels, 3)) r.levels = (uint8_t)x;
     if (r.levels != PORT_VS_LEVELS_ANY) {
         x = r.level;
         row_label(r.levels == PORT_VS_LEVELS_FIXED ? "Level" : "Highest level");
-        if (ImGui::SliderInt("##level", &x, 1, 99)) r.level = (uint8_t)x;
+        if (menu::slider_int("##level", &x, 1, 99)) r.level = (uint8_t)x;
     }
     {
         bool b = r.gods != 0;
 
         row_label("Egyptian Gods");
-        if (ImGui::Checkbox("##gods", &b)) r.gods = b;
+        if (menu::checkbox("##gods", &b)) r.gods = b;
         b = r.fusions != 0;
         row_label("Fusion monsters");
-        if (ImGui::Checkbox("##fus", &b)) r.fusions = b;
+        if (menu::checkbox("##fus", &b)) r.fusions = b;
         tooltip("the twelve monsters the game makes by combining others");
     }
     x = r.cards;
     row_label("Cards per monster");
-    if (ImGui::SliderInt("##cards", &x, 0, 3)) r.cards = (uint8_t)x;
+    if (menu::slider_int("##cards", &x, 0, 3)) r.cards = (uint8_t)x;
     x = r.changes;
     row_label("Changes between rounds");
-    if (ImGui::Combo("##chg", &x, kChanges, 3)) r.changes = (uint8_t)x;
+    if (menu::combo("##chg", &x, kChanges, 3)) r.changes = (uint8_t)x;
     x = r.draw_replays;
     row_label("Replays of a draw");
-    if (ImGui::SliderInt("##drw", &x, 0, 3)) r.draw_replays = (uint8_t)x;
+    if (menu::slider_int("##drw", &x, 0, 3)) r.draw_replays = (uint8_t)x;
     x = r.time;
     row_label("Time of day");
-    if (ImGui::Combo("##time", &x, kTime, 3)) r.time = (uint8_t)x;
+    if (menu::combo("##time", &x, kTime, 3)) r.time = (uint8_t)x;
     x = r.stalemate_cap;
     row_label("Stalemate cap");
-    if (ImGui::SliderInt("##cap", &x, 0, 255, x == 0 ? "off" : "%d rounds of turns")) r.stalemate_cap = (uint16_t)x;
+    if (menu::slider_int("##cap", &x, 0, 255, x == 0 ? "off" : "%d rounds of turns")) r.stalemate_cap = (uint16_t)x;
     x = r.turn_time;
     row_label("Turn time limit");
-    if (ImGui::SliderInt("##tt", &x, 0, 600, x == 0 ? "off" : "%d s")) r.turn_time = (uint16_t)x;
+    if (menu::slider_int("##tt", &x, 0, 600, x == 0 ? "off" : "%d s")) r.turn_time = (uint16_t)x;
     x = r.arena_order;
     row_label("Arena order");
-    if (ImGui::Combo("##ord", &x, kOrder, 2)) r.arena_order = (uint8_t)x;
+    if (menu::combo("##ord", &x, kOrder, 2)) r.arena_order = (uint8_t)x;
     row_label("Arenas");
     ImGui::TextDisabled("%d chosen (at most %d)", r.arena_count, PORT_VS_ARENAS_MAX);
     {
@@ -411,7 +411,7 @@ void draw_rules_editor(const PortVsoView& v)
                 ImGui::SameLine();
             }
             col++;
-            if (ImGui::Checkbox(label, &on)) {
+            if (menu::checkbox(label, &on)) {
                 if (on && r.arena_count < PORT_VS_ARENAS_MAX) {
                     r.arena[r.arena_count++] = (uint8_t)a;
                 } else if (!on && at >= 0 && r.arena_count > 1) {
@@ -428,7 +428,7 @@ void draw_rules_editor(const PortVsoView& v)
     }
     ImGui::Spacing();
     if (v.rules_sent) {
-        ImGui::TextColored(accent(), "Waiting for %s to accept...", v.peer_name);
+        ImGui::TextColored(menu::strong_colour(), "Waiting for %s to accept...", v.peer_name);
     } else if (ImGui::Button("Offer these rules")) {
         if (port_vso_send_rules(g_error, (int)sizeof(g_error)) == 0) {
             g_error[0] = '\0';
@@ -446,7 +446,7 @@ void draw_rules(const PortVsoView& v)
         draw_rules_editor(v);
     } else if (!v.rules_received) {
         section("Rules");
-        ImGui::TextColored(accent(), "%s is setting the rules...", v.peer_name);
+        ImGui::TextColored(menu::strong_colour(), "%s is setting the rules...", v.peer_name);
     } else {
         section("The host's rules");
         rules_table(v.rules);
@@ -455,7 +455,7 @@ void draw_rules(const PortVsoView& v)
             port_vso_accept();
         }
         take_open_focus("Accept");
-        ImGui::SameLine();
+        menu::flow("Leave");
         if (ImGui::Button("Leave")) {
             port_vso_leave();
         }
@@ -523,7 +523,7 @@ void draw_pick(const PortVsoView& v)
         g_team.marshal = (uint8_t)x;
         x = g_team.marshal_level;
         row_label("Marshal level");
-        if (ImGui::SliderInt("##mlv", &x, 1, 99)) {
+        if (menu::slider_int("##mlv", &x, 1, 99)) {
             g_team.marshal_level = (uint8_t)x;
             changed = true;
         }
@@ -541,7 +541,7 @@ void draw_pick(const PortVsoView& v)
             }
             row_label("   Level");
             x = m->level;
-            if (ImGui::SliderInt("##lv", &x, 1, 99)) {
+            if (menu::slider_int("##lv", &x, 1, 99)) {
                 m->level = (uint8_t)x;
                 changed = true;
             }
@@ -653,19 +653,19 @@ void draw_end(const PortVsoView& v)
         ImGui::EndTable();
     }
     if (v.forfeit_note[0] != '\0') {
-        ImGui::TextColored(accent(), "%s", v.forfeit_note);
+        ImGui::TextColored(menu::note_colour(), "%s", v.forfeit_note);
     }
     ImGui::Spacing();
     if (!v.forfeit_note[0] && v.peer_name[0] != '\0') {
         if (v.rematch[v.my_side]) {
-            ImGui::TextColored(accent(), "Rematch asked%s", v.rematch[v.my_side ^ 1] ? "" : "; waiting for the other player...");
+            ImGui::TextColored(menu::strong_colour(), "Rematch asked%s", v.rematch[v.my_side ^ 1] ? "" : "; waiting for the other player...");
         } else if (end_button("Rematch")) {
             port_vso_rematch();
         }
         take_open_focus("Rematch");
         if (v.rematch[v.my_side ^ 1] && !v.rematch[v.my_side]) {
             ImGui::SameLine();
-            ImGui::TextColored(accent(), "%s wants a rematch", v.peer_name);
+            ImGui::TextColored(menu::strong_colour(), "%s wants a rematch", v.peer_name);
         }
         if (v.is_host) {
             ImGui::SameLine();
@@ -1021,7 +1021,7 @@ static void draw_stall_buttons(const PortVsoView& v)
         }
         g_stall_button_center[0] = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
                                           (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
-        ImGui::SameLine();
+        menu::flow("Claim the win");
         if (ImGui::Button("Claim the win", size)) {
             port_vso_claim_win();
         }

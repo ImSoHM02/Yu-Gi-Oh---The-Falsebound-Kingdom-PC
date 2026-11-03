@@ -74,7 +74,7 @@ void draw_replay_list()
             ImGui::TextWrapped("%s", e.result);
             ImGui::TableNextColumn();
             if (e.saved) {
-                ImGui::TextColored(accent(), "saved");
+                ImGui::TextColored(menu::strong_colour(), "saved");
             }
             if (!e.damaged && !e.same_build) {
                 if (e.saved) {
@@ -85,23 +85,23 @@ void draw_replay_list()
             }
             ImGui::TableNextColumn();
             if (strcmp(g_confirm, e.path) == 0) {
-                if (ImGui::SmallButton("Yes, delete")) {
+                if (ImGui::Button("Yes, delete")) {
                     port_vs_replay_delete(e.path);
                     g_confirm[0] = '\0';
                     g_list_dirty = true;
                 }
-                ImGui::SameLine();
-                if (ImGui::SmallButton("No")) {
+                menu::flow("No");
+                if (ImGui::Button("No")) {
                     g_confirm[0] = '\0';
                 }
             } else {
                 ImGui::BeginDisabled(e.damaged != 0);
-                if (ImGui::SmallButton("Watch")) {
+                if (ImGui::Button("Watch")) {
                     port_vs_replay_watch(e.path);
                 }
                 ImGui::EndDisabled();
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Delete")) {
+                menu::flow("Delete");
+                if (ImGui::Button("Delete")) {
                     snprintf(g_confirm, sizeof(g_confirm), "%s", e.path);
                 }
             }
@@ -136,7 +136,7 @@ void draw_replay_save(bool closed)
         ImGui::Spacing();
     }
     if (v.saved) {
-        ImGui::TextColored(accent(), "Replay saved:");
+        ImGui::TextColored(menu::strong_colour(), "Replay saved:");
         ImGui::TextWrapped("%s", v.path);
     } else {
         if (!closed) {
@@ -185,7 +185,7 @@ bool draw_replay_playback()
         break;
     case PORT_VSR_DONE:
         if (v.ok) {
-            ImGui::TextColored(accent(), "%s", v.text);
+            ImGui::TextColored(menu::strong_colour(), "%s", v.text);
         } else {
             ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "%s", v.text);
         }

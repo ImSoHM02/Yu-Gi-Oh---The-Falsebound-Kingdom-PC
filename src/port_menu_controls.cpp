@@ -426,9 +426,9 @@ void draw_controls_tab()
         float cw = column_width();
 
         ImGui::SetCursorPosX(x0 + label_width());
-        ImGui::TextColored(accent(), "Keyboard / mouse");
+        ImGui::TextColored(menu::strong_colour(), "Keyboard / mouse");
         ImGui::SameLine(x0 + label_width() + cw + ImGui::GetStyle().ItemSpacing.x);
-        ImGui::TextColored(accent(), "Gamepad%s", have_pad ? "" : " (none connected)");
+        ImGui::TextColored(menu::strong_colour(), "Gamepad%s", have_pad ? "" : " (none connected)");
     }
     group_rows("Buttons", 0, 8);
     group_rows("D-pad", 8, 4);
@@ -466,7 +466,7 @@ void draw_controls_tab()
             toast("Controls reset to their defaults");
             ImGui::CloseCurrentPopup();
         }
-        ImGui::SameLine();
+        menu::flow("Cancel");
         if (ImGui::Button("Cancel")) {
             ImGui::CloseCurrentPopup();
         }
