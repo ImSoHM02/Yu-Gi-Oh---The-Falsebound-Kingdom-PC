@@ -96,15 +96,18 @@ through the impeccable design process; its contract is in the main checkout's un
 * **Content** (ground `#17181C`): the search field, the category's title (26 px semibold), the category's settings in cards
   (`#23252B`, 10 px radius; one card per `section()`, its title in 14 px semibold secondary), and a footer with "F1 to close" (the
   bound key) and the frame rate. The content scrolls inside its own child window, each category with its own scroll position.
-* **Footer**: up to two lines of help for the row under the pointer (or, with the keyboard or gamepad, the focused one), in
+* **Footer**: a help band only while there is help (sized to its lines, at most two; none, and the content gets the height, when
+  nothing is hovered or focused) for the row under the pointer (or, with the keyboard or gamepad, the focused one), in
   secondary text and the player's words (`player_help` in `port_menu.cpp` for the settings, the `tooltip()` texts of the other rows;
   a setting without an entry shows its definition's help through `clean_text`, which drops document references and fixes "(s)"
-  plurals), then the prompts for the device used last: drawn glyphs "A Select, B Back (Close in the sidebar), LB RB Category, Hold
-  Back to close" for the gamepad, "F1 Close, Esc Back, Ctrl+F Search" for the keyboard and mouse (the later prompts give way on a
-  narrow panel), and the frame rate at the right. There are no floating tooltips over the panel any more (the icon rail's names
+  plurals), then the prompts for the device used last: drawn glyphs "A Select, B Back (Close in the sidebar), Hold Back Close (in the
+  content, where B goes back), LB RB Category" for the gamepad, "F1 Close, Esc Back, Ctrl+F Search" for the keyboard and mouse (the
+  later prompts give way first on a narrow panel), and the frame rate at the right. There are no floating tooltips over the panel any more (the icon rail's names
   excepted).
 * **Rows**: label at the left, control at the right, 44 px at 100%, a 1 px divider between rows, a faint wash on the row under the
-  pointer. A secondary line under the label
+  pointer. The control column is about 9.5 ems (a select box's longest choice), at least half the row and at most 65% of it, so on a
+  narrow row (a large menu size) the label column gives way and wraps before a control cuts its text. Prose in a card is one
+  secondary line at most; the explanations are the rows' help in the footer. A secondary line under the label
   carries a key hint ("Alt+Enter or F11"), "Set for this run by ..." for a value a flag or `PORT_*` variable forces (the row is
   greyed out), "Only with ..." for a row that does not apply, or the amber "Restart the game to apply" for a `PORT_SETTING_RESTART`
   setting that differs from its value at start. A greyed-out row dims only its label and control: the line that says why is drawn
