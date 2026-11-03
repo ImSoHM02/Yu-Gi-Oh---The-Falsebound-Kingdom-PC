@@ -24,6 +24,8 @@ BOOL port_snd_DVDReadAsyncPrio(DVDFileInfo* fi, void* addr, s32 length, s32 offs
 }
 
 #include "port_audio.h"
+#include "port_menu_sound.h"
+#include "port_state_hash.h"
 #include "snd_dsp.h"
 
 namespace {
@@ -389,6 +391,45 @@ void test_driver()
         port_ax_step();
     }
     check(port_ax_running_voices() == 2, "and they are still running two seconds later (the stream loops through ARAM)");
+}
+
+/* The settings menu's sounds (port_menu_sound.c) on the real driver, while the title jingle's two stream voices play: the cursor
+ * sound starts on a voice of its own next to them, a game sound of the same class is never cut, and the battle's logic hash is
+ * the same before and after. */
+void test_menu_sounds()
+{
+    const uint32_t running = port_ax_running_voices();
+    const uint64_t hash = port_state_hash_logic();
+    int prio = 0, cls = 0;
+
+    failures += port_menu_sound_selftest();
+    check(port_snd_sound_info(0, 6, &prio, &cls) != 0, "menu sounds: the common bank holds the cursor sound 0x9006");
+    printf("[selftest] menu sounds: 0x9006 has priority %d, class %d\n", prio, cls);
+    const uint32_t h = port_menu_sound_test_play_now(PORT_MENU_SOUND_MOVE);
+
+    check(h != 0 && port_snd_voice_live(h), "menu sounds: the cursor sound 0x9006 starts on a voice of the menu's own");
+    for (int i = 0; i < 4; i++) {
+        port_ax_step();
+    }
+    check(port_ax_running_voices() == running + 1, "menu sounds: it runs next to the jingle's two stream voices (none of them taken)");
+    /* the game's own decide sound plays; the menu's decide may start only if that cuts nothing of it */
+    snd_play(0x9002);
+    port_ax_step();
+    {
+        const uint32_t game_running = port_ax_running_voices();
+        int p2 = 0, c2 = 0;
+        const uint32_t own[1] = { h };
+        const int r = port_snd_menu_check(0, 2, own, 1);
+
+        port_snd_sound_info(0, 2, &p2, &c2);
+        check(c2 > 0 ? r == 2 : r == 0, "menu sounds: a game sound of the same class playing refuses the menu's (class 0: no conflict)");
+        const uint32_t h2 = port_menu_sound_test_play_now(PORT_MENU_SOUND_DECIDE);
+
+        port_ax_step();
+        check(c2 > 0 ? h2 == 0 : (h2 != 0 && port_ax_running_voices() >= game_running),
+              "menu sounds: the game's decide sound keeps playing through the menu's");
+    }
+    check(port_state_hash_logic() == hash, "menu sounds: the battle's logic hash is unchanged");
 }
 
 /* The battle banks: groups 1 to 6 hold the banks of the six monsters of a battle (bank = monster id + 1, the ones the
@@ -854,6 +895,7 @@ extern "C" int port_selftest_snd(void)
     AXInit();
     AXRegisterCallback(saved);
     test_driver();
+    test_menu_sounds();
     test_shutdown_restart(); /* the title jingle's streams play until here; the next test wants a quiet driver */
     test_battle_banks();
     test_random_range();

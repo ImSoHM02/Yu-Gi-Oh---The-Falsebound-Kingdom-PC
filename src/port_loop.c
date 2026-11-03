@@ -63,6 +63,7 @@
 #include "port_framegen.h"
 #include "port_input.h"
 #include "port_menu.h"
+#include "port_menu_sound.h"
 #include "port_cardjump.h"
 #include "port_mouse.h"
 #include "port_mouse_game.h"
@@ -735,6 +736,7 @@ int port_run_game(const PortRunOptions* opt)
             if (game_pad_query(0, PAD_Q_TRIGGER, HSD_PAD_START)) {
                 sys_paused_set(0);
             }
+            port_menu_sound_tick(); /* the settings menu's sound (port_menu_sound.h) */
             if (cam_select(1)) {
                 gfx_begin_frame(0);
                 port_display_set_pass(PORT_PASS_HUD);
@@ -757,6 +759,7 @@ int port_run_game(const PortRunOptions* opt)
                 port_debug_menu_tick(game_frame);  /* the original debug menu (scene -1): Developer tab requests, START leaves it */
                 port_cardjump_before_update(game_frame); /* the card menu's jump keys, on the game's own grid state */
                 scene_update(); /* scene update */
+                port_menu_sound_tick(); /* the settings menu's sound, where the game calls snd_play (port_menu_sound.h) */
                 port_props_tick(); /* props: a map stage's groups shown by the clock's time of day (port_props.h) */
                 port_cardjump_after_update(); /* ... and Z with the main stick, after the game used the same pad */
                 gx_sync(game_frame, "scene update");

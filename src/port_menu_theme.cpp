@@ -7,6 +7,7 @@
 #include "port_menu_internal.hpp"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -24,6 +25,7 @@
 #define MENU_HAVE_FREETYPE 1
 #endif
 
+#include "port_menu_sound.h"
 #include "port_settings.h"
 
 /* The fonts, compiled in from third_party/fonts by cmake/embed_files.cmake. */
@@ -386,6 +388,7 @@ constexpr unsigned kIconCodes[ICON_COUNT] = {
     0xE06F, /* chevron-right */
     0xE1B2, /* x */
     0xE06C, /* check */
+    0xE148, /* rotate-ccw: a row's reset to default */
 };
 
 } // namespace
@@ -436,6 +439,8 @@ struct RowState {
     bool valid = false;
     ImGuiWindow* window = nullptr;
     float x0 = 0, x1 = 0, y0 = 0, y1 = 0, ctrl_w = 0, ctrl_y = 0;
+    bool marker = false;      /* a setting row that differs from its default */
+    float mark_x = 0, mark_y = 0; /* the end of the label's last line, the middle of that line */
 };
 RowState g_row;
 
@@ -570,6 +575,19 @@ namespace {
  * default (a custom row: about 9.5 ems, at most half the row). */
 float g_next_natural = -1.0f;
 float g_next_min = -1.0f;
+int g_next_marker = -1; /* row_next_marker: -1 not a setting row, 0 a setting at its default, 1 changed */
+FocusOffer g_offer;
+int g_combo_step; /* Left or Right on the select begin_combo just drew: -1, 0 or 1 (combo_step) */
+}
+
+FocusOffer& focus_offer()
+{
+    return g_offer;
+}
+
+void row_next_marker(bool changed)
+{
+    g_next_marker = changed ? 1 : 0;
 }
 
 void row_next_control(float natural, float min_w)
@@ -636,7 +654,13 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
     const float full_w = ImGui::CalcTextSize(text, end).x;
     float word_w = 0.0f;
 
+    /* a setting row keeps room after its label for the changed-from-default marker (and the reset button that takes its place),
+     * changed or not, so that a change does not move the label */
+    const int marker = g_next_marker;
+    const float mk = marker >= 0 ? 20.0f * s : 0.0f;
+
     g_next_natural = g_next_min = -1.0f;
+    g_next_marker = -1;
     for (const char* w0 = text; w0 < end;) {
         const char* w1 = w0;
 
@@ -648,8 +672,8 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
     }
     float ctrl_w = std::min(natural, cap);
 
-    if (full_w + gap + ctrl_w > row_w && full_w + gap + min_w <= row_w) {
-        ctrl_w = row_w - gap - full_w; /* the label on one line: the control uses its slack */
+    if (full_w + mk + gap + ctrl_w > row_w && full_w + mk + gap + min_w <= row_w) {
+        ctrl_w = row_w - gap - full_w - mk; /* the label on one line: the control uses its slack */
     }
     const bool stacked = ctrl_w + 0.5f < min_w || word_w + gap + ctrl_w > row_w;
 
@@ -657,7 +681,8 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
         ctrl_w = std::min(row_w, std::max(natural, row_w * 0.6f));
     }
     const float label_w = stacked ? row_w : std::max(1.0f, row_w - ctrl_w - gap);
-    const ImVec2 ls = ImGui::CalcTextSize(text, end, false, label_w);
+    const float text_w = std::max(1.0f, label_w - mk); /* the label's own wrap width: the marker's room after it */
+    const ImVec2 ls = ImGui::CalcTextSize(text, end, false, text_w);
     ImVec2 hs(0, 0);
 
     if (hint != nullptr && hint[0] != '\0') {
@@ -673,9 +698,40 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
         win->DrawList->AddLine(ImVec2(x0, p.y), ImVec2(x1, p.y), u32(pal().line), std::max(1.0f, std::round(s)));
     }
     ImGui::SetCursorScreenPos(ImVec2(x0, label_y));
-    ImGui::PushTextWrapPos(x0 - win->Pos.x + win->Scroll.x + label_w);
+    ImGui::PushTextWrapPos(x0 - win->Pos.x + win->Scroll.x + text_w);
     ImGui::TextUnformatted(text, end);
+    ImGui::PopTextWrapPos();
+    ImGui::PushTextWrapPos(x0 - win->Pos.x + win->Scroll.x + label_w);
     bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort);
+    g_row.marker = marker == 1;
+    if (marker == 1) {
+        /* where the marker goes: after the end of the label's last line, in the middle of that line */
+        ImFont* f = ImGui::GetFont();
+        const float fsz = ImGui::GetFontSize();
+        const char* s0 = text;
+        float last_w = 0.0f;
+        int lines = 0;
+
+        while (s0 < end) {
+            const char* e = f->CalcWordWrapPositionA(fsz / f->FontSize, s0, end, text_w);
+            const char* m = e;
+
+            if (e <= s0) {
+                e = m = s0 + 1;
+            }
+            while (m > s0 && (m[-1] == ' ' || m[-1] == '\n')) {
+                m--;
+            }
+            last_w = f->CalcTextSizeA(fsz, FLT_MAX, 0.0f, s0, m).x;
+            lines++;
+            s0 = e;
+            while (s0 < end && (*s0 == ' ' || *s0 == '\n')) {
+                s0++;
+            }
+        }
+        g_row.mark_x = x0 + last_w;
+        g_row.mark_y = label_y + (float)std::max(0, lines - 1) * fsz + fsz * 0.5f;
+    }
     if (hs.y > 0.0f) {
         ImGui::SetCursorScreenPos(ImVec2(x0, label_y + ls.y + 2.0f * s));
         ImGuiContext& g = *GImGui;
@@ -756,6 +812,47 @@ void row_focus_ring()
     win->DrawList->PushClipRect(win->ClipRect.Min, win->ClipRect.Max, false);
     win->DrawList->AddRect(a, b, u32(pal().accent), 8.0f * s, 0, std::max(2.0f, 2.0f * s));
     win->DrawList->PopClipRect();
+}
+
+/* The changed-from-default marker of a setting row: a 6 px dot in the secondary colour 8 px after the label's last line. While the
+ * row is under the pointer, or its control has the mouse's focus, a 22 px reset button (the rotate-ccw icon, 16 px, secondary;
+ * Well Hover and the primary text colour under the pointer, Well Pressed while pressed) takes its place. The button is not a
+ * navigation stop: the keyboard and the gamepad reset with Delete and Y (end_row). */
+bool row_marker(const char* str_id, bool control_focused)
+{
+    ImGuiContext& g = *GImGui;
+    ImGuiWindow* win = ImGui::GetCurrentWindow();
+    const float s = ui_scale();
+
+    if (!g_row.valid || g_row.window != win || !g_row.marker || win->SkipItems) {
+        return false;
+    }
+    const float pad = 8.0f * s;
+    const bool row_hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+                             ImGui::IsMouseHoveringRect(ImVec2(g_row.x0 - pad, g_row.y0), ImVec2(g_row.x1 + pad, g_row.y1), false);
+    const bool show = !g.NavCursorVisible && (row_hovered || control_focused);
+    const Palette& pl = pal();
+
+    if (!show) {
+        win->DrawList->AddCircleFilled(ImVec2(std::round(g_row.mark_x + 11.0f * s), std::round(g_row.mark_y)), 3.0f * s, u32(pl.text2), 16);
+        return false;
+    }
+    const float bs = 22.0f * s;
+    const ImRect bb(ImVec2(std::round(g_row.mark_x + 2.0f * s), std::round(g_row.mark_y - bs * 0.5f)),
+                    ImVec2(std::round(g_row.mark_x + 2.0f * s + bs), std::round(g_row.mark_y + bs * 0.5f)));
+    const ImGuiID id = win->GetID(str_id);
+
+    if (!ImGui::ItemAdd(bb, id, nullptr, ImGuiItemFlags_NoNav)) {
+        return false;
+    }
+    bool hovered = false, held = false;
+    const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held, ImGuiButtonFlags_NoNavFocus);
+
+    if (hovered || held) {
+        win->DrawList->AddRectFilled(bb.Min, bb.Max, u32(held ? pl.well_active : pl.well_hover), 6.0f * s);
+    }
+    draw_icon(win->DrawList, ICON_RESET, bb.GetCenter(), u32(hovered ? pl.text : pl.text2), true);
+    return pressed;
 }
 
 /* ---- text ------------------------------------------------------------------------------------------------------------------------- */
@@ -845,6 +942,7 @@ bool toggle(const char* str_id, bool* v)
     if (pressed) {
         *v = !*v;
         ImGui::MarkItemEdited(id);
+        ui_sound(PORT_MENU_SOUND_TOGGLE);
     }
     const Palette& pl = pal();
     const ImVec2 t0(p.x, p.y + (fh - th) * 0.5f), t1(p.x + tw, t0.y + th);
@@ -896,6 +994,7 @@ bool slider_scalar(const char* str_id, ImGuiDataType type, void* v, const void* 
 
     if (make_active && clicked) {
         ImGui::SetKeyOwner(ImGuiKey_MouseLeft, id);
+        ui_sound_claim(); /* grabbing a slider with the mouse makes no sound */
     }
     if (make_active) {
         ImGui::SetActiveID(id, win);
@@ -911,7 +1010,9 @@ bool slider_scalar(const char* str_id, ImGuiDataType type, void* v, const void* 
         static const ImGuiKey dec[] = { ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft };
         static const ImGuiKey inc[] = { ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight };
         int dir = 0;
+        const bool was_changed = changed;
 
+        g_offer.change = true;
         for (ImGuiKey k : dec) {
             ImGui::SetKeyOwner(k, id);
             dir -= ImGui::IsKeyPressed(k, ImGuiInputFlags_Repeat, id) ? 1 : 0;
@@ -933,6 +1034,11 @@ bool slider_scalar(const char* str_id, ImGuiDataType type, void* v, const void* 
                 *(float*)v = nv;
             }
             g.NavCursorVisible = true;
+            if (changed && !was_changed) {
+                ui_sound(PORT_MENU_SOUND_CHANGE);
+            } else {
+                ui_sound_claim(); /* at an end: no sound */
+            }
         }
     }
     if (changed) {
@@ -1000,8 +1106,34 @@ bool begin_combo(const char* str_id, const char* preview)
     if (owned) {
         ImGui::PopStyleColor();
     }
+    g_combo_step = 0;
     if (skip) {
         return open;
+    }
+    {
+        /* Focused and closed: Left and Right step through the choices (combo_step applies it), for the keyboard and the gamepad, as a
+         * focused slider changes its value. The keys belong to the select while it has the focus. */
+        ImGuiContext& g = *GImGui;
+        const ImGuiID id = g.LastItemData.ID;
+
+        if (!open && id != 0 && g.NavId == id && !(g.LastItemData.ItemFlags & ImGuiItemFlags_Disabled)) {
+            static const ImGuiKey dec[] = { ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft };
+            static const ImGuiKey inc[] = { ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight };
+
+            for (ImGuiKey k : dec) {
+                ImGui::SetKeyOwner(k, id);
+                g_combo_step -= ImGui::IsKeyPressed(k, ImGuiInputFlags_Repeat, id) ? 1 : 0;
+            }
+            for (ImGuiKey k : inc) {
+                ImGui::SetKeyOwner(k, id);
+                g_combo_step += ImGui::IsKeyPressed(k, ImGuiInputFlags_Repeat, id) ? 1 : 0;
+            }
+            g_combo_step = std::clamp(g_combo_step, -1, 1);
+            if (g_combo_step != 0) {
+                g.NavCursorVisible = true;
+            }
+            g_offer.change = true;
+        }
     }
     const float ic = icon_size(true);
     const ImVec2 a(p.x + st.FramePadding.x, p.y + st.FramePadding.y), b(p.x + w - st.FramePadding.x - ic - 6.0f, p.y + fh - st.FramePadding.y);
@@ -1028,6 +1160,24 @@ bool combo_item(const char* label, bool selected)
     return r;
 }
 
+int combo_step(int cur, int count)
+{
+    const int step = g_combo_step;
+
+    g_combo_step = 0;
+    if (step == 0 || count <= 0) {
+        return cur;
+    }
+    const int next = std::clamp(cur + step, 0, count - 1); /* it stops at the ends (a held key does not run round) */
+
+    if (next == cur) {
+        ui_sound_claim();
+        return cur;
+    }
+    ui_sound(PORT_MENU_SOUND_CHANGE);
+    return next;
+}
+
 bool combo_widget(const char* str_id, int* cur, const char* const items[], int count)
 {
     bool changed = false;
@@ -1043,6 +1193,12 @@ bool combo_widget(const char* str_id, int* cur, const char* const items[], int c
             ImGui::PopID();
         }
         ImGui::EndCombo();
+    }
+    const int next = combo_step(*cur, count);
+
+    if (next != *cur) {
+        *cur = next;
+        changed = true;
     }
     return changed;
 }
@@ -1156,6 +1312,7 @@ bool chip(const char* label, bool* v)
 
     if (pressed) {
         *v = !*v;
+        ui_sound(PORT_MENU_SOUND_TOGGLE);
         ImGui::MarkItemEdited(id);
     }
     const Palette& pl = pal();

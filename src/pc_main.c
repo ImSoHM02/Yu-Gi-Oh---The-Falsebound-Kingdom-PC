@@ -105,6 +105,7 @@
 #include "port_input.h"
 #include "port_loop.h"
 #include "port_menu.h"
+#include "port_menu_sound.h"
 #include "port_mission_select.h"
 #include "port_manifest.h"
 #include "port_mods.h"
@@ -384,6 +385,7 @@ int main(int argc, char* argv[])
     port_framegen_define_settings();
     port_card_define_settings();
     port_audio_define_settings();
+    port_menu_sound_define_settings(); /* the settings menu's sounds (Audio) */
     port_input_define_settings();
     port_mouse_define_settings();
     port_ff_define_settings();

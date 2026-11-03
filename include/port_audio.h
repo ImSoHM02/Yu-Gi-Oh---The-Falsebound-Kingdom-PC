@@ -54,6 +54,16 @@ void port_snd_swap_stream_bank(void* bank); /* a 0xE0-byte SndStreamBank */
 uint32_t port_ax_frame_count(void);   /* AX frames run since AXInit */
 uint32_t port_ax_running_voices(void); /* acquired voices whose DSP state is "running" */
 uint32_t port_ax_acquired_voices(void);
+
+/* The settings menu's own sounds (port_menu_sound.c, snd_host.cpp), reading the driver and the voices only: whether sound `slot`
+ * of group `group` would start now without stopping or stealing a voice of the game's own sounds (0 = it would not; own[] are the
+ * AX handles of the menu's own voices, which may be cut), the handle the call just made started, and whether a handle still
+ * plays for the driver. */
+int port_snd_menu_check(int group, int slot, const uint32_t* own, int own_n);
+uint32_t port_snd_menu_started(int group, int slot);
+int port_snd_voice_live(uint32_t handle);
+int port_snd_sound_info(int group, int slot, int* priority, int* cls);
+uint32_t port_ax_acquire_candidate(uint32_t priority);
 uint32_t port_ax_parked_voices(void);   /* acquired, stopped, priority 1: what the driver leaves behind when it frees a voice */
 uint32_t port_snd_driver_voices(void);  /* slots of the driver's own voice table in use (a sound is playing or fading) */
 

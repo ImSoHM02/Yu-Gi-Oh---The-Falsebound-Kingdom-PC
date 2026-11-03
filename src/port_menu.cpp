@@ -38,6 +38,7 @@
 #include "port_fastfwd.h"
 #include "port_input.h"
 #include "port_menu_internal.hpp"
+#include "port_menu_sound.h"
 #include "port_mods.h"
 #include "port_paths.h"
 #include "port_settings.h"
@@ -228,6 +229,7 @@ const char* player_help(const char* key)
         { "audio.music", "The volume of the music: the title, map and battle music and the fanfares." },
         { "audio.sfx", "The volume of the sound effects: menu sounds, attacks, hits and monster cries." },
         { "audio.mute", "Silences the game. The volume levels stay as they are." },
+        { "audio.menu_sounds", "This menu plays the game's own cursor, confirm and back sounds as you use it, at the volume of the sound effects." },
         { "graphics.fps", "How many pictures a second the game shows. The game itself always runs at its original 30 steps a second; Match the display follows your monitor." },
         { "graphics.interpolation", "Above 30 frames a second, smooths the movement between the game's steps, one step (33 ms) behind the game. Off repeats each step instead." },
         { "effects.mode", "On plays the attack and magic effects as on the console; one not available yet ends at once, without picture or hit sound. Off ends them all." },
@@ -276,9 +278,50 @@ const char* player_help(const char* key)
 struct Row {
     const PortSettingDef* def = nullptr;
     bool forced = false;
+    bool changed = false; /* differs from its default (never for a forced row: it offers no reset) */
     bool label_hovered = false;
+    const char* format = nullptr; /* a number's format as the row shows it (setting_int, setting_float) */
+    float display_scale = 1.0f;
     char id[128];
 };
+
+/* Whether a setting's value differs from its definition's default. */
+bool at_default(const PortSettingDef* d)
+{
+    switch (d->kind) {
+    case PORT_SETTING_FLOAT:
+        return std::fabs(port_settings_get_float(d->key) - d->def_float) < 1e-6f;
+    case PORT_SETTING_STRING:
+        return strcmp(port_settings_get_string(d->key), d->def_string != nullptr ? d->def_string : "") == 0;
+    default:
+        return port_settings_get_int(d->key) == d->def_int;
+    }
+}
+
+/* The default as the row shows its value ("On", "Direct3D 12", "100%"), for the footer's help of a changed row. */
+std::string default_words(const Row& r)
+{
+    const PortSettingDef* d = r.def;
+    char buf[128] = "";
+
+    switch (d->kind) {
+    case PORT_SETTING_BOOL:
+        return d->def_int != 0 ? "On" : "Off";
+    case PORT_SETTING_ENUM:
+        if (d->names != nullptr && d->def_int >= 0) {
+            enum_display(d->key, d->names[d->def_int], buf, sizeof(buf));
+        }
+        return buf;
+    case PORT_SETTING_INT:
+        snprintf(buf, sizeof(buf), r.format != nullptr ? r.format : "%d", d->def_int);
+        return buf;
+    case PORT_SETTING_FLOAT:
+        snprintf(buf, sizeof(buf), r.format != nullptr ? r.format : "%g", (double)(d->def_float * r.display_scale));
+        return buf;
+    default:
+        return d->def_string != nullptr && d->def_string[0] != '\0' ? d->def_string : "empty";
+    }
+}
 
 bool begin_row(const char* key, const char* label, Row& r)
 {
@@ -293,6 +336,8 @@ bool begin_row(const char* key, const char* label, Row& r)
         return false;
     }
     r.forced = port_settings_overridden(key) != 0;
+    r.changed = !r.forced && !at_default(r.def);
+    row_next_marker(r.changed);
     snprintf(r.id, sizeof(r.id), "##%s", key);
     if (r.forced) {
         snprintf(line, sizeof(line), "Set for this run by how the game was started");
@@ -308,9 +353,11 @@ bool begin_row(const char* key, const char* label, Row& r)
 
 void end_row(const Row& r)
 {
+    ImGuiContext& g = *GImGui;
     const PortSettingDef* d = r.def;
     const char* ph = player_help(d->key);
     std::string tip = ph != nullptr ? ph : (d->help != nullptr ? d->help : "");
+    const bool focused = ImGui::IsItemFocused(); /* the control (the last item) */
     row_focus_ring();
     search_row_done();
     if (r.forced) {
@@ -319,6 +366,10 @@ void end_row(const Row& r)
     } else if ((d->flags & PORT_SETTING_RESTART) != 0) {
         tip += tip.empty() ? "" : " ";
         tip += "A change applies the next time the game starts.";
+    }
+    if (r.changed) {
+        tip += tip.empty() ? "" : " ";
+        tip += "Changed from the default, " + default_words(r) + ".";
     }
     help_line_for_row(tip.c_str(), r.label_hovered); /* the footer's help line */
     if (r.forced) {
@@ -329,6 +380,46 @@ void end_row(const Row& r)
             port_settings_reset(d->key);
         }
         ImGui::EndPopup();
+    }
+    if (r.forced) {
+        return;
+    }
+    /* Reset to default: the marker's button for the mouse; Delete and the pad's Y on the focused row (Y is the menu's own here, so
+     * it does not also press the control as ImGui's "input" button) */
+    bool reset = false;
+
+    if (focused) {
+        const ImGuiID owner = g.LastItemData.ID;
+
+        ImGui::SetKeyOwner(ImGuiKey_GamepadFaceUp, owner);
+        const bool pressed = (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, ImGuiInputFlags_None, owner) ||
+                              ImGui::IsKeyPressed(ImGuiKey_Delete, false)) &&
+                             g.ActiveId == 0 && !g.IO.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+
+        if (pressed) {
+            if (r.changed) {
+                reset = true;
+            } else {
+                ui_sound(PORT_MENU_SOUND_ERROR); /* already the default */
+            }
+        }
+        focus_offer().reset = r.changed;
+    }
+    if (r.changed) {
+        char bid[140];
+
+        snprintf(bid, sizeof(bid), "%s##reset", r.id);
+        if (row_marker(bid, focused)) {
+            reset = true;
+        }
+        if (g.LastItemData.ID == ImGui::GetID(bid)) { /* the button is up (not only the dot) */
+            tooltip(("Reset to the default, " + default_words(r) + ".").c_str());
+        }
+    }
+    if (reset) {
+        port_settings_reset(d->key);
+        ui_sound(PORT_MENU_SOUND_DECIDE);
+        printf("[menu] %s reset to its default\n", d->key);
     }
 }
 
@@ -399,6 +490,21 @@ bool setting_enum(const char* key, const char* label)
         }
         ImGui::EndCombo();
     }
+    {
+        /* Left and Right on the focused select: the previous or next choice, applied at once (a restart-only setting changes the
+         * value for the next start, as a pick from the list does) */
+        int n = 0;
+
+        while (names != nullptr && names[n] != nullptr) {
+            n++;
+        }
+        const int next = combo_step(cur, n);
+
+        if (next != cur) {
+            port_settings_set_int(key, next);
+            changed = true;
+        }
+    }
     end_row(r);
     return changed;
 }
@@ -414,6 +520,8 @@ bool setting_int(const char* key, const char* label, const char* format)
     }
     int v = port_settings_get_int(key);
     const int range = r.def->max - r.def->min;
+
+    r.format = format;
 
     if (slider_int_widget(r.id, &v, r.def->min, r.def->max, format, range > 200 ? std::max(1, range / 100) : 1)) {
         changed = port_settings_set_int(key, v) != 0;
@@ -432,6 +540,9 @@ bool setting_float(const char* key, const char* label, const char* format, float
         return false;
     }
     float v = port_settings_get_float(key) * display_scale;
+
+    r.format = format;
+    r.display_scale = display_scale;
     const float lo = r.def->fmin * display_scale, hi = r.def->fmax * display_scale;
     /* a percentage moves 5 at a time from the keyboard or gamepad, anything else a fiftieth of its range */
     const float step = display_scale == 100.0f ? 5.0f : (hi - lo) / 50.0f;
@@ -515,6 +626,22 @@ void window_size_controls()
             }
         }
         ImGui::EndCombo();
+    }
+    {
+        const int n = (int)(sizeof(kPresets) / sizeof(kPresets[0]));
+        int at = -1; /* a custom size: either key takes the first size of the list */
+
+        for (int i = 0; i < n; i++) {
+            if (kPresets[i].w == w && kPresets[i].h == h) {
+                at = i;
+            }
+        }
+        const int next = combo_step(at, n);
+
+        if (next != at) {
+            port_settings_set_int("display.width", kPresets[next].w);
+            port_settings_set_int("display.height", kPresets[next].h);
+        }
     }
     row_focus_ring();
     if (fullscreen || forced) {
@@ -660,9 +787,11 @@ void draw_audio_tab()
         card_button_gap();
         note("Sound is off for this run, because of how the game was started. The levels are kept for the next time.");
     }
+    section("Menu");
+    setting_bool("audio.menu_sounds");
     card_button_gap();
     if (ImGui::Button("Reset audio to defaults")) {
-        static const char* const keys[] = { "audio.master", "audio.music", "audio.sfx", "audio.mute" };
+        static const char* const keys[] = { "audio.master", "audio.music", "audio.sfx", "audio.mute", "audio.menu_sounds" };
 
         reset_keys(keys, sizeof(keys) / sizeof(keys[0]));
     }
@@ -1629,6 +1758,9 @@ void menu::set_open(bool want, bool animate)
         shell_opened(animate);
     } else {
         shell_closed(animate);
+    }
+    if (animate) {
+        port_menu_sound(want ? PORT_MENU_SOUND_OPEN : PORT_MENU_SOUND_CLOSE); /* the player's own toggle (F1, Back held, Esc or B) */
     }
     if (!want) {
         g_shared.request_focus = -1;

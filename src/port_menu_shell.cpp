@@ -21,6 +21,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "port_menu_sound.h"
 #include "port_settings.h"
 
 namespace menu {
@@ -87,6 +88,8 @@ struct ShellState {
 ShellState g_s;
 
 bool g_panel_appearing; /* the panel's first frame: ImGui's own navigation start is still to be applied */
+bool g_sound_claimed;   /* a widget played its own sound this frame (or took it silently): no general one */
+int g_sound_quiet;      /* frames without the general sounds: the program put the focus somewhere (the menu opened) */
 bool g_indexing;
 int g_record_tab = -1;
 std::string g_record_section;
@@ -404,11 +407,31 @@ void search_field(ImVec2 p, float w)
 }
 
 /* The footer's prompts for the device the player used last: drawn button glyphs for the gamepad, key names for the keyboard. */
+/* The arrow glyphs (Left, Right): a round pill with a drawn triangle, not a character of the font. */
+const char* const kArrowLeft = "\x01L";
+const char* const kArrowRight = "\x01R";
+
 float glyph(ImDrawList* dl, ImFont* fb, float fs, ImVec2 p, const char* label)
 {
     const float s = ui_scale();
-    const ImVec2 ts = fb->CalcTextSizeA(fs, 1e30f, 0.0f, label);
     const float h = fs + 4.0f * s;
+
+    if (label[0] == '\x01') {
+        /* a triangle 40% of the pill's height tall and 34% wide, pointing left or right, centred on its centroid */
+        const ImVec2 c(p.x + h * 0.5f, p.y - 2.0f * s + h * 0.5f);
+        const float th = h * 0.40f, tw = h * 0.34f;
+        const float dir = label[1] == 'L' ? -1.0f : 1.0f;
+        const float tip = c.x + dir * tw * (2.0f / 3.0f), base = c.x - dir * tw * (1.0f / 3.0f);
+
+        dl->AddRectFilled(ImVec2(p.x, p.y - 2.0f * s), ImVec2(p.x + h, p.y - 2.0f * s + h), u32(pal().well_active), h * 0.5f);
+        if (dir < 0.0f) {
+            dl->AddTriangleFilled(ImVec2(tip, c.y), ImVec2(base, c.y + th * 0.5f), ImVec2(base, c.y - th * 0.5f), u32(pal().text));
+        } else {
+            dl->AddTriangleFilled(ImVec2(tip, c.y), ImVec2(base, c.y - th * 0.5f), ImVec2(base, c.y + th * 0.5f), u32(pal().text));
+        }
+        return h;
+    }
+    const ImVec2 ts = fb->CalcTextSizeA(fs, 1e30f, 0.0f, label);
     const float w = std::max(h, ts.x + 10.0f * s);
 
     dl->AddRectFilled(ImVec2(p.x, p.y - 2.0f * s), ImVec2(p.x + w, p.y - 2.0f * s + h), u32(pal().well_active), h * 0.5f);
@@ -426,6 +449,9 @@ float glyph_width(ImFont* fb, float fs, const char* label)
 {
     const float s = ui_scale();
 
+    if (label[0] == '\x01') {
+        return fs + 4.0f * s;
+    }
     return std::max(fs + 4.0f * s, fb->CalcTextSizeA(fs, 1e30f, 0.0f, label).x + 10.0f * s);
 }
 
@@ -455,6 +481,10 @@ void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, flo
 {
     const float limit = p.x + room;
     const bool in_sidebar = g_s.zone == ZONE_SIDEBAR;
+    /* what the focused control offers (a select or a slider: Left and Right; a changed setting: its reset), right after the first
+     * prompt, so that they stay while the general ones give way */
+    const bool change = !in_sidebar && focus_offer().change;
+    const bool reset = !in_sidebar && focus_offer().reset;
     float x = p.x;
 
     if (g_s.pad) {
@@ -462,6 +492,8 @@ void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, flo
         const bool hold = !in_sidebar && port_settings_get_int("menu.gamepad_open") != 0;
 
         prompt(dl, f, fb, fs, x, p.y, limit, "A", nullptr, "Select") &&
+            (!change || prompt(dl, f, fb, fs, x, p.y, limit, kArrowLeft, kArrowRight, "Change")) &&
+            (!reset || prompt(dl, f, fb, fs, x, p.y, limit, "Y", nullptr, "Reset")) &&
             prompt(dl, f, fb, fs, x, p.y, limit, "B", nullptr, in_sidebar ? "Close" : "Back") &&
             (!hold || prompt(dl, f, fb, fs, x, p.y, limit, "Hold Back", nullptr, "Close")) &&
             prompt(dl, f, fb, fs, x, p.y, limit, "LB", "RB", "Category");
@@ -472,6 +504,12 @@ void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, flo
 
     snprintf(key, sizeof(key), "%s", sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "");
     if (key[0] != '\0' && !prompt(dl, f, fb, fs, x, p.y, limit, key, nullptr, "Close")) {
+        return;
+    }
+    if (change && !prompt(dl, f, fb, fs, x, p.y, limit, kArrowLeft, kArrowRight, "Change")) {
+        return;
+    }
+    if (reset && !prompt(dl, f, fb, fs, x, p.y, limit, "Del", nullptr, "Reset")) {
         return;
     }
     prompt(dl, f, fb, fs, x, p.y, limit, "Esc", nullptr, in_sidebar ? "Close" : "Back") &&
@@ -513,6 +551,9 @@ void panel_keys()
             g_s.cursor_on_open = true;
         }
     }
+    if (cancel && (in_menu || g_s.busy)) {
+        ui_sound(PORT_MENU_SOUND_BACK); /* an open select, a rebind, the content or the search go back (closing plays its own) */
+    }
     if (cancel && in_menu && !g_s.busy && !controls_capturing()) {
         if (g_s.zone == ZONE_SIDEBAR) {
             printf("[menu] closed with %s\n", ImGui::IsKeyPressed(ImGuiKey_Escape, false) ? "Esc" : "B");
@@ -538,6 +579,8 @@ void panel_keys()
     }
     if (step != 0) {
         std::vector<int> tabs = visible_tabs();
+
+        ui_sound(PORT_MENU_SOUND_PAGE);
         int at = 0;
 
         for (int i = 0; i < (int)tabs.size(); i++) {
@@ -573,8 +616,34 @@ void panel_keys()
                 }
                 g_s.search_focus = true;
                 g_s.search_cursor_end = true;
+                ui_sound_claim(); /* typing goes to the search field without a sound */
             }
         }
+    }
+}
+
+/* The general sounds of this frame, unless a widget played its own (ui_sound): an item activated (A, Enter or Space, or a click),
+ * else the keyboard or gamepad focus moved. Not while the program moves the focus (the menu opening, a screen the program opened). */
+void frame_sounds()
+{
+    ImGuiContext& g = *GImGui;
+    const bool claimed = g_sound_claimed;
+
+    g_sound_claimed = false;
+    if (g_sound_quiet > 0) {
+        g_sound_quiet--;
+        return;
+    }
+    if (claimed || !shared().open || g_panel_appearing) {
+        return;
+    }
+    const bool text = g.ActiveId != 0 && g.ActiveId == g.InputTextState.ID;
+
+    if ((g.NavActivatePressedId != 0 || (ImGui::IsMouseClicked(0) && g.ActiveId != 0 && g.ActiveIdIsJustActivated)) && !text) {
+        port_menu_sound(PORT_MENU_SOUND_DECIDE);
+        g_sound_quiet = 2; /* where the press moves the focus (into a category, a list that opens) makes no second sound */
+    } else if (g.NavId != 0 && g.NavId != g_s.nav_last && g.NavCursorVisible && g_s.nav_last != 0) {
+        port_menu_sound(PORT_MENU_SOUND_MOVE);
     }
 }
 
@@ -610,6 +679,20 @@ void note_zone()
 }
 
 } // namespace
+
+void ui_sound(int kind)
+{
+    port_menu_sound((PortMenuSound)kind);
+    g_sound_claimed = true;
+    if (kind != PORT_MENU_SOUND_MOVE && kind != PORT_MENU_SOUND_CHANGE) {
+        g_sound_quiet = std::max(g_sound_quiet, 2); /* the focus that follows (back to the sidebar, a new category) makes no second sound */
+    }
+}
+
+void ui_sound_claim()
+{
+    g_sound_claimed = true;
+}
 
 /* ---- the search index's recording (called by row_label and section) --------------------------------------------------------------- */
 
@@ -708,6 +791,7 @@ bool take_open_focus(const char* what)
     ImGui::SetNavCursorVisible(true);
     shared().request_focus = -1;
     shared().focus_first = false;
+    g_sound_quiet = 2; /* the program moved the focus: no sound */
     printf("[menu] the %s tab opened by itself: the navigation is on %s\n", kTabNames[shared().tab], what);
     return true;
 }
@@ -725,6 +809,7 @@ void shell_opened(bool animate)
     g_s.jump = Jump();
     g_s.left_pending = false;
     g_s.indexed_ns = 0;
+    g_sound_quiet = 3; /* the focus the menu starts with makes no sound (opening plays its own) */
     if (shared().request_focus < 0) {
         g_s.focus_sidebar = true; /* the navigation starts on the current category */
         g_s.cursor_on_open = animate;
@@ -787,8 +872,10 @@ void draw_shell()
     if (g_s.shown <= 0.0f) {
         g_s.right_edge = 0.0f;
         g_s.zone = ZONE_NONE;
+        g_sound_claimed = false;
         return;
     }
+    focus_offer() = FocusOffer(); /* the widgets say again this frame what the focused one offers */
     note_device();
     if (open) {
         panel_keys();
@@ -990,6 +1077,7 @@ void draw_shell()
         shared().request_tab = -1;
     }
     (void)g;
+    frame_sounds();
     note_zone();
 }
 

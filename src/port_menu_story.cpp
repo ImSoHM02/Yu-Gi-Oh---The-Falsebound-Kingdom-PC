@@ -99,6 +99,7 @@ void draw_story_section()
         }
         ImGui::EndCombo();
     }
+    g_mission = menu::combo_step(g_mission, count);
     {
         static const char* const k_play[3] = { "Automatic", "First playthrough", "The other stories cleared" };
 
