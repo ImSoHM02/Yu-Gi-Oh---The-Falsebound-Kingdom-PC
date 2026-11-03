@@ -72,6 +72,7 @@ struct ShellState {
     ImGuiID content_nav[TAB_COUNT] = {};
     ImGuiWindow* content_nav_win[TAB_COUNT] = {};
     float right_edge = 0.0f;
+    bool pad = false; /* the gamepad was used last (the footer's prompts) */
     /* search */
     char query[128] = "";
     std::string last_query;
@@ -401,6 +402,83 @@ void search_field(ImVec2 p, float w)
     }
 }
 
+/* The footer's prompts for the device the player used last: drawn button glyphs for the gamepad, key names for the keyboard. */
+float glyph(ImDrawList* dl, ImFont* fb, float fs, ImVec2 p, const char* label)
+{
+    const float s = ui_scale();
+    const ImVec2 ts = fb->CalcTextSizeA(fs, 1e30f, 0.0f, label);
+    const float h = fs + 4.0f * s;
+    const float w = std::max(h, ts.x + 10.0f * s);
+
+    dl->AddRectFilled(ImVec2(p.x, p.y - 2.0f * s), ImVec2(p.x + w, p.y - 2.0f * s + h), u32(pal().well_active), h * 0.5f);
+    dl->AddText(fb, fs, ImVec2(p.x + (w - ts.x) * 0.5f, p.y), u32(pal().text), label);
+    return w;
+}
+
+float prompt_text(ImDrawList* dl, ImFont* f, float fs, ImVec2 p, const char* text)
+{
+    dl->AddText(f, fs, p, u32(pal().text2), text);
+    return f->CalcTextSizeA(fs, 1e30f, 0.0f, text).x;
+}
+
+void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, float room)
+{
+    const float s = ui_scale();
+    const float gap = 5.0f * s, sep = 14.0f * s;
+    float x = p.x;
+
+    if (g_s.pad) {
+        const bool in_sidebar = g_s.zone == ZONE_SIDEBAR;
+
+        x += glyph(dl, fb, fs, ImVec2(x, p.y), "A") + gap;
+        x += prompt_text(dl, f, fs, ImVec2(x, p.y), "Select") + sep;
+        x += glyph(dl, fb, fs, ImVec2(x, p.y), "B") + gap;
+        x += prompt_text(dl, f, fs, ImVec2(x, p.y), in_sidebar ? "Close" : "Back") + sep;
+        x += glyph(dl, fb, fs, ImVec2(x, p.y), "LB") + gap;
+        x += glyph(dl, fb, fs, ImVec2(x, p.y), "RB") + gap;
+        x += prompt_text(dl, f, fs, ImVec2(x, p.y), "Category") + sep;
+        /* "Hold Back to close" when B does not close from here and there is room left of the frame rate */
+        const char* hold = "Hold Back to close";
+
+        if (!in_sidebar && port_settings_get_int("menu.gamepad_open") && x + f->CalcTextSizeA(fs, 1e30f, 0.0f, hold).x < p.x + room) {
+            prompt_text(dl, f, fs, ImVec2(x, p.y), hold);
+        }
+        return;
+    }
+    const int sc = toggle_scancode();
+    char key[48];
+
+    snprintf(key, sizeof(key), "%s", sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "");
+    if (key[0] != '\0') {
+        x += glyph(dl, fb, fs, ImVec2(x, p.y), key) + gap;
+        x += prompt_text(dl, f, fs, ImVec2(x, p.y), "Close") + sep;
+    }
+    x += glyph(dl, fb, fs, ImVec2(x, p.y), "Esc") + gap;
+    x += prompt_text(dl, f, fs, ImVec2(x, p.y), g_s.zone == ZONE_SIDEBAR ? "Close" : "Back") + sep;
+    x += glyph(dl, fb, fs, ImVec2(x, p.y), "Ctrl+F") + gap;
+    prompt_text(dl, f, fs, ImVec2(x, p.y), "Search");
+}
+
+/* Which device the player used last: the gamepad, or the keyboard and mouse. */
+void note_device()
+{
+    ImGuiIO& io = ImGui::GetIO();
+
+    for (int k = ImGuiKey_GamepadStart; k <= ImGuiKey_GamepadRStickDown; k++) {
+        if (ImGui::IsKeyPressed((ImGuiKey)k, false)) {
+            g_s.pad = true;
+        }
+    }
+    if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f || ImGui::IsAnyMouseDown() || io.MouseWheel != 0.0f) {
+        g_s.pad = false;
+    }
+    for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_GamepadStart; k++) {
+        if (ImGui::IsKeyPressed((ImGuiKey)k, false)) {
+            g_s.pad = false;
+        }
+    }
+}
+
 /* The keyboard and gamepad keys of the panel itself, with the state of the last frame (ImGui already used this frame's presses for
  * popups, active items and text fields). */
 void panel_keys()
@@ -692,6 +770,7 @@ void draw_shell()
         g_s.zone = ZONE_NONE;
         return;
     }
+    note_device();
     if (open) {
         panel_keys();
         if (!shared().open) {
@@ -699,20 +778,24 @@ void draw_shell()
         }
     }
 
-    /* geometry: 620 x 900 at scale 1 (43% of a 1440 x 900 window), never wider than 92% of the window */
+    /* geometry: 620 x 900 at scale 1 (43% of a 1440 x 900 window). The game stays visible: the panel is never wider than 62% of the
+     * window, and once the full panel would be wider than that (a large menu size, a narrow window) the sidebar keeps only its icons,
+     * which leaves the content its width. */
     const float W_disp = io.DisplaySize.x, H = io.DisplaySize.y;
     const float pad = 22.0f * s;
-    const float panel_w = std::min(620.0f * s, W_disp * 0.92f);
+    const float cap = W_disp * 0.62f;
+    const float panel_w = std::min(620.0f * s, cap);
     float side_w = 178.0f * s;
-    bool compact = panel_w - side_w - 2.0f * pad < 300.0f * s;
+    bool compact = 620.0f * s > cap || panel_w - side_w - 2.0f * pad < 300.0f * s;
 
     if (compact) {
-        side_w = 64.0f * s; /* a narrow window at a large menu size: the sidebar keeps only its icons */
+        side_w = 64.0f * s; /* the icon rail */
     }
     const float content_w = std::max(120.0f * s, panel_w - side_w - 2.0f * pad);
     const float gutter = pad * 0.8f;
     const float x_off = std::round(-(1.0f - g_s.shown) * panel_w);
-    const float footer_h = 46.0f * s;
+    const float small_h = font(FONT_SMALL)->FontSize * io.FontGlobalScale;
+    const float footer_h = small_h * 3.0f + 34.0f * s; /* two lines of help for the row under the pointer or the focus, then the prompts */
     const float search_y = 18.0f * s;
     const float title_y = search_y + 40.0f * s + 20.0f * s;
     const float title_h = font(FONT_TITLE)->FontSize * io.FontGlobalScale;
@@ -839,22 +922,31 @@ void draw_shell()
         dl->AddText(f, f->FontSize * io.FontGlobalScale, ImVec2(origin.x + cx, origin.y + title_y), u32(pal().text), title);
     }
 
-    /* the footer */
+    /* the footer: the help line, then the prompts for the device in use and the frame rate */
     {
         ImFont* f = font(FONT_SMALL);
         ImFont* fb = font(FONT_HEADING);
         const float fs = f->FontSize * io.FontGlobalScale;
-        const float y = origin.y + H - footer_h * 0.5f - fs * 0.5f;
-        const int sc = toggle_scancode();
-        char left[96], right[32];
+        const float y0 = origin.y + H - footer_h;
+        const float py = origin.y + H - 12.0f * s - fs;
+        const char* help = help_frame_text();
+        char right[32];
         PortMenuFrameStats st;
 
-        snprintf(left, sizeof(left), "%s to close", sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "Hold Back");
+        dl->AddLine(ImVec2(origin.x + cx, y0), ImVec2(origin.x + cx + content_w, y0), u32(pal().line), std::max(1.0f, std::round(s)));
+        if (help[0] != '\0') {
+            const ImVec2 h0(origin.x + cx, y0 + 10.0f * s);
+
+            dl->PushClipRect(h0, ImVec2(h0.x + content_w, h0.y + fs * 2.0f + 2.0f * s), true); /* two lines at most */
+            dl->AddText(f, fs, h0, u32(pal().text2), help, nullptr, content_w);
+            dl->PopClipRect();
+        }
         port_menu_frame_stats(&st);
         snprintf(right, sizeof(right), "%.0f fps", st.fps);
-        dl->AddText(f, fs, ImVec2(origin.x + cx, y), u32(pal().text2), left);
         const ImVec2 rs = fb->CalcTextSizeA(fs, 1e30f, 0.0f, right);
-        dl->AddText(fb, fs, ImVec2(origin.x + cx + content_w - rs.x, y), u32(pal().text), right);
+
+        dl->AddText(fb, fs, ImVec2(origin.x + cx + content_w - rs.x, py), u32(pal().text), right);
+        draw_prompts(dl, f, fb, fs, ImVec2(origin.x + cx, py), content_w - rs.x - 16.0f * s);
     }
     ImGui::End();
 

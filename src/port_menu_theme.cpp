@@ -122,10 +122,13 @@ float ui_scale()
 
 namespace {
 
-/* Design sizes at scale 1 (a 900 px high window at 100%), in points. */
-constexpr float kBodyPx = 17.0f;
-constexpr float kSmallPx = 14.0f;
-constexpr float kTitlePx = 26.0f;
+/* Design sizes at scale 1 (a 900 px high window at 100%): the em of the text (the size a designer means by "16 px"). ImGui sizes a
+ * font by its ascent minus descent; Atkinson Hyperlegible Next's hhea is 984 / -316 per 1000 units, so a size is 1.3 ems. The Lucide
+ * icons (ascent 1000, descent 0 per 1000) are sized as they are drawn. */
+constexpr float kTextEmToSize = 1.3f;
+constexpr float kBodyPx = 16.0f * kTextEmToSize;
+constexpr float kSmallPx = 13.0f * kTextEmToSize;
+constexpr float kTitlePx = 26.0f * kTextEmToSize;
 constexpr float kIconPx = 20.0f;
 constexpr float kIconSmallPx = 16.0f;
 
@@ -301,8 +304,9 @@ void theme_init(float window_height, float density)
     g_want_scale = g_built_scale;
     g_want_density = g_built_density;
     ImGui::GetIO().FontGlobalScale = 1.0f;
-    printf("[menu] fonts built for scale %.3f, %.2f pixels per point (body %.1f px)\n", scale, g_built_density,
-           font_points(kBodyPx, scale, g_built_density) * g_built_density);
+    printf("[menu] fonts built for scale %.3f, %.2f pixels per point (body %.1f px, an em of %.1f px)\n", scale, g_built_density,
+           font_points(kBodyPx, scale, g_built_density) * g_built_density,
+           font_points(kBodyPx, scale, g_built_density) * g_built_density / kTextEmToSize);
 }
 
 void theme_sync()
@@ -616,12 +620,20 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
     bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort);
     if (hs.y > 0.0f) {
         ImGui::SetCursorScreenPos(ImVec2(x0, label_y + ls.y + 2.0f * s));
+        ImGuiContext& g = *GImGui;
+        const bool disabled = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+        const float alpha = g.Style.Alpha;
+
+        if (disabled) {
+            g.Style.Alpha = g.DisabledAlphaBackup; /* the reason a row is greyed out stays readable: only its label and control dim */
+        }
         ImGui::PushFont(font(FONT_SMALL));
         ImGui::PushStyleColor(ImGuiCol_Text, hint_col);
         ImGui::TextUnformatted(hint);
         hovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort);
         ImGui::PopStyleColor();
         ImGui::PopFont();
+        g.Style.Alpha = alpha;
     }
     ImGui::PopTextWrapPos();
     g_row.valid = true;
@@ -668,11 +680,20 @@ void row_focus_ring()
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     const float s = ui_scale();
 
-    if (!g_row.valid || g_row.window != win || !ImGui::IsItemFocused() || !g.NavCursorVisible) {
+    if (!g_row.valid || g_row.window != win) {
         return;
     }
     const float pad = 8.0f * s;
     ImVec2 a(g_row.x0 - pad, g_row.y0 + 2.0f * s), b(g_row.x1 + pad, g_row.y1 - 2.0f * s);
+
+    if (!g.NavCursorVisible && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+        ImGui::IsMouseHoveringRect(a, b, false)) {
+        /* the row under the pointer: a faint wash over the whole row (its control shows its own hover too) */
+        win->DrawList->AddRectFilled(a, b, IM_COL32(255, 255, 255, 9), 8.0f * s);
+    }
+    if (!ImGui::IsItemFocused() || !g.NavCursorVisible) {
+        return;
+    }
 
     win->DrawList->PushClipRect(win->ClipRect.Min, win->ClipRect.Max, false);
     win->DrawList->AddRect(a, b, u32(pal().accent), 8.0f * s, 0, std::max(2.0f, 2.0f * s));
@@ -724,7 +745,7 @@ void bullet(const char* fmt, ...)
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     ImGui::Bullet();
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, 10.0f * ui_scale());
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(buf); /* wrapped, the next lines under the first (ImGui's BulletText does not wrap) */
     ImGui::PopTextWrapPos();
@@ -1107,14 +1128,142 @@ void show_tooltip(const char* text)
     ImGui::PopStyleVar();
 }
 
-void tooltip(const char* text)
+/* ---- the footer's help line: the explanation of the row under the pointer, else of the focused one ------------------------------- */
+
+namespace {
+
+std::string g_help_hovered, g_help_focused, g_help_shown;
+
+/* Player language for text that comes from the settings' definitions and the mod loader: no references to the port's documents,
+ * "Experimental" instead of the capitals, "1 mod" and "2 mods" instead of "mod(s)". */
+std::string player_text(const char* in)
+{
+    std::string s(in);
+    size_t at;
+
+    while ((at = s.find("docs/")) != std::string::npos) {
+        size_t open = s.rfind('(', at);
+        size_t close = s.find(')', at);
+
+        if (open != std::string::npos && close != std::string::npos) {
+            size_t from = open > 0 && s[open - 1] == ' ' ? open - 1 : open;
+            std::string inside = s.substr(open + 1, close - open - 1);
+            size_t semi = inside.rfind(';', at - open - 1);
+
+            if (semi != std::string::npos && inside.find("docs/") > semi) {
+                s.erase(open + 1 + semi, close - (open + 1 + semi)); /* "(text; docs/x.md)" -> "(text)" */
+            } else {
+                s.erase(from, close + 1 - from);
+            }
+        } else {
+            size_t end = s.find_first_of(" ,;)", at);
+
+            s.erase(at, (end == std::string::npos ? s.size() : end) - at);
+        }
+    }
+    while ((at = s.find("EXPERIMENTAL")) != std::string::npos) {
+        s.replace(at, 12, "Experimental");
+    }
+    while ((at = s.find("(s)")) != std::string::npos) {
+        /* the count is the number just before the word, or one word earlier ("1 table edit(s)") */
+        bool one = false;
+        size_t w = s.rfind(' ', at);
+
+        for (int words = 0; words < 2 && w != std::string::npos && w > 0; words++) {
+            size_t n_end = w;
+            size_t n_begin = n_end;
+
+            while (n_begin > 0 && s[n_begin - 1] >= '0' && s[n_begin - 1] <= '9') {
+                n_begin--;
+            }
+            if (n_end > n_begin && (n_begin == 0 || s[n_begin - 1] == ' ' || s[n_begin - 1] == '(')) {
+                one = s.substr(n_begin, n_end - n_begin) == "1";
+                break;
+            }
+            w = s.rfind(' ', w - 1);
+        }
+
+        s.replace(at, 3, one ? "" : "s");
+    }
+    if (!s.empty() && s[0] >= 'a' && s[0] <= 'z') {
+        s[0] = (char)(s[0] - 'a' + 'A'); /* the definitions' one-line help starts in lowercase */
+    }
+    if (!s.empty() && s.back() != '.' && s.back() != '!' && s.back() != '?' && s.back() != ')') {
+        s += '.';
+    }
+    return s;
+}
+
+} // namespace
+
+void help_line(const char* text)
 {
     if (text == nullptr || text[0] == '\0') {
         return;
     }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip)) {
-        show_tooltip(text);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !GImGui->NavCursorVisible) {
+        g_help_hovered = text;
+    } else if (ImGui::IsItemFocused() && GImGui->NavCursorVisible) {
+        g_help_focused = text;
     }
+}
+
+void help_line_for_row(const char* text, bool row_hovered)
+{
+    if (text == nullptr || text[0] == '\0') {
+        return;
+    }
+    if (row_hovered && !GImGui->NavCursorVisible) {
+        g_help_hovered = text;
+    }
+    help_line(text);
+}
+
+const char* help_frame_text()
+{
+    g_help_shown = player_text(!g_help_hovered.empty() ? g_help_hovered.c_str() : g_help_focused.c_str());
+    g_help_hovered.clear();
+    g_help_focused.clear();
+    return g_help_shown.c_str();
+}
+
+std::string clean_text(const char* text)
+{
+    return player_text(text);
+}
+
+void key_words(const char* name, char* out, size_t size)
+{
+    static const struct {
+        const char* key;
+        const char* words;
+    } k[] = {
+        { "`", "Backquote" }, { "-", "Minus" }, { "=", "Equals" }, { "[", "Left bracket" }, { "]", "Right bracket" },
+        { "\\", "Backslash" }, { ";", "Semicolon" }, { "'", "Apostrophe" }, { ",", "Comma" }, { ".", "Period" }, { "/", "Slash" },
+        { "none", "None" }, { "(none)", "None" },
+    };
+
+    for (const auto& e : k) {
+        if (strcmp(name, e.key) == 0) {
+            snprintf(out, size, "%s", e.words);
+            return;
+        }
+    }
+    snprintf(out, size, "%s", name);
+}
+
+std::string display_path(const char* path)
+{
+    std::string s(path != nullptr ? path : "");
+#ifdef _WIN32
+    std::replace(s.begin(), s.end(), '/', '\\'); /* one slash style: the system's */
+#endif
+    return s;
+}
+
+void tooltip(const char* text)
+{
+    help_line(text); /* the explanation goes to the footer's help line */
 }
 
 } // namespace menu

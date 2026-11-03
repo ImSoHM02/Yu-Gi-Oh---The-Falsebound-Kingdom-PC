@@ -19,6 +19,7 @@
 #include <imgui.h>
 
 #include <cstdint>
+#include <string>
 
 namespace menu {
 
@@ -47,8 +48,19 @@ bool setting_enum(const char* key, const char* label = nullptr);
 bool setting_int(const char* key, const char* label = nullptr, const char* format = "%d");
 bool setting_float(const char* key, const char* label = nullptr, const char* format = "%.2f", float display_scale = 1.0f);
 
-/* The tooltip of the previous item. */
+/* The explanation of the previous item: shown in the panel's footer while the item is under the pointer or has the keyboard or
+ * gamepad focus (help_line is the same; help_line_for_row also takes the row's label being hovered). */
 void tooltip(const char* text);
+void help_line(const char* text);
+void help_line_for_row(const char* text, bool row_hovered);
+/* The footer's help text of this frame (read once by the footer, which clears it), in player language. */
+const char* help_frame_text();
+/* Player language for text from the settings' definitions or the mod loader (no document references, plurals). */
+std::string clean_text(const char* text);
+/* A key's name in words ("`" is "Backquote", "none" is "None"). */
+void key_words(const char* name, char* out, size_t size);
+/* A path with one slash style (the system's). */
+std::string display_path(const char* path);
 
 /* A row of a tab: draws the label at the left and moves to the column where the widget goes (and sets its width). Returns
  * whether the label is hovered. The setting_* widgets do this themselves; custom rows call it first. */

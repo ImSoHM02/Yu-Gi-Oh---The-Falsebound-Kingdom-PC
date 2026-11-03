@@ -174,7 +174,7 @@ void enum_display(const char* key, const char* name, char* out, size_t size)
         { "graphics.backend", "d3d11", "Direct3D 11" },
         { "graphics.fps", "30", "30 (the original)" },
         { "graphics.fps", "display", "Match the display" },
-        { "effects.mode", "c", "Decompiled modules" },
+        { "effects.mode", "c", "On" },
         { "effects.mode", "stub", "Off" },
     };
 
@@ -196,6 +196,74 @@ void enum_display(const char* key, const char* name, char* out, size_t size)
         }
         out[0] = (char)(out[0] - 'a' + 'A'); /* "bilinear" -> "Bilinear", "a" -> "A" */
     }
+}
+
+/* The footer's help for a setting, in the player's words (the definitions' own help is written for the settings file). A setting not
+ * listed shows its definition's help, cleaned (clean_text). */
+const char* player_help(const char* key)
+{
+    static const struct {
+        const char* key;
+        const char* text;
+    } k[] = {
+        { "display.aspect", "4:3 shows the picture as on the console. Wide fills a widescreen with the game's own wider view. Stretch pulls the 4:3 picture to the window's shape." },
+        { "display.hud_anchor", "In widescreen, the HUD can sit at the screen's edges or stay in the middle 4:3 area." },
+        { "display.fullscreen", "Fills the whole screen. Alt+Enter or F11 switches it while you play." },
+        { "display.remember_window", "Opens the game next time with the window's size and place from when you quit." },
+        { "graphics.resolution", "Match the window draws at the window's full size. 1x to 4x draw at a fixed multiple of the console's picture and scale it to the window: a sharper or softer look, and less work for a slow graphics card." },
+        { "graphics.filter", "How a fixed internal resolution is scaled to the window: Bilinear is softer, Area keeps more detail." },
+        { "graphics.vsync", "Waits for the display before each new picture, which avoids tearing. Always on in fullscreen." },
+        { "graphics.msaa", "Smooths jagged edges. Higher costs more graphics power." },
+        { "graphics.backend", "Which graphics system draws the game. Automatic picks the best one that starts; change it only if the game does not start or draws wrongly." },
+        { "graphics.shader_message", "Shows a small progress note in a corner while the graphics card prepares new effects for the first time." },
+        { "menu.scale", "The size of this menu. Its size also follows the window's height." },
+        { "audio.master", "The volume of everything the game plays." },
+        { "audio.music", "The volume of the music: the title, map and battle music and the fanfares." },
+        { "audio.sfx", "The volume of the sound effects: menu sounds, attacks, hits and monster cries." },
+        { "audio.mute", "Silences the game. The volume levels stay as they are." },
+        { "graphics.fps", "How many pictures a second the game shows. The game itself always runs at its original speed." },
+        { "graphics.interpolation", "Above 30 frames a second, smooths the movement between the game's steps. Off repeats each step instead." },
+        { "effects.mode", "On plays the attack and magic effects; Off ends them at once." },
+        { "menu.block_input", "While this menu is open, the game does not react to the keyboard or the gamepad." },
+        { "menu.gamepad_open", "Hold the gamepad's Back button for a second to show or hide this menu." },
+        { "ff.speed", "How much faster the game runs while you hold the fast-forward key or button." },
+        { "ff.indicator", "Shows a small note in a corner while fast forward is on." },
+        { "input.card_jumps", "Quick jumps in the monster grid with Page Up, Page Down, Home, End and typed numbers." },
+        { "input.deadzone", "How far the main stick must move before the game reacts." },
+        { "input.deadzone_c", "How far the C-stick must move before the game reacts." },
+        { "input.deadzone_gc", "The main stick's dead zone for a GameCube controller." },
+        { "input.deadzone_gc_c", "The C-stick's dead zone for a GameCube controller." },
+        { "mouse.enabled", "Lets you play with the mouse: it moves the map cursor, picks menu items and its buttons press pad buttons. Not every screen follows it yet." },
+        { "mouse.cursor", "Show keeps the pointer visible, Auto hides it after two seconds without moving, Hide never shows it over the game." },
+        { "mouse.left", "The pad button a left click presses." },
+        { "mouse.right", "The pad button a right click presses." },
+        { "mouse.middle", "The pad button a middle click presses. Holding it and moving turns the camera instead." },
+        { "mouse.x1", "The pad button the first side button presses." },
+        { "mouse.x2", "The pad button the second side button presses." },
+        { "mouse.hover_select", "In menus, the item under the pointer is selected; a click confirms it." },
+        { "mouse.edge_pan", "The map scrolls while the pointer is near the window's edge." },
+        { "mouse.edge_pan_speed", "How fast the map scrolls at the edge. 1 is about the main stick at full tilt." },
+        { "mouse.wheel_zoom", "The wheel moves the map camera in and out." },
+        { "mouse.zoom_step", "How far one notch of the wheel moves the map camera." },
+        { "mouse.drag_rotate", "Holding the middle button and moving turns the map camera and the monster in Team Make Up." },
+        { "mouse.rotate_speed", "How fast the camera turns while you drag." },
+        { "mouse.battle_camera", "In battle, the wheel and a middle drag move the camera." },
+        { "mods.enabled", "Loads the mods from the mods folder. Off plays the game as on the disc." },
+        { "versus.name", "The name the other player sees." },
+        { "versus.delay", "How long a press waits before it acts, the same on both sides. Auto picks it from the connection." },
+        { "versus.upnp", "When you host, asks your router to open the port. Leave it off on a VPN or when you opened the port yourself." },
+        { "versus.port", "The network port the host waits on. Open it on your router, or use a VPN." },
+        { "versus.replays_kept", "How many recent matches are kept as replays. Saved replays are never deleted." },
+        { "versus.bottom_side", "As the guest, shows your own side at the bottom of the battle screen, as the host sees theirs." },
+        { "versus.mirror", "As the guest, turns the arena so that your side is in front." },
+    };
+
+    for (const auto& e : k) {
+        if (strcmp(e.key, key) == 0) {
+            return e.text;
+        }
+    }
+    return nullptr;
 }
 
 struct Row {
@@ -220,14 +288,7 @@ bool begin_row(const char* key, const char* label, Row& r)
     r.forced = port_settings_overridden(key) != 0;
     snprintf(r.id, sizeof(r.id), "##%s", key);
     if (r.forced) {
-        char env[96];
-
-        port_settings_env_name(key, env, sizeof(env));
-        if (port_settings_source(key) == PORT_SETTING_FROM_ENV) {
-            snprintf(line, sizeof(line), "Set for this run by %s", env);
-        } else {
-            snprintf(line, sizeof(line), "Set for this run by a command-line flag");
-        }
+        snprintf(line, sizeof(line), "Set for this run by how the game was started");
         hint = line;
         ImGui::BeginDisabled();
     } else if (restart_pending(r.def)) {
@@ -241,27 +302,20 @@ bool begin_row(const char* key, const char* label, Row& r)
 void end_row(const Row& r)
 {
     const PortSettingDef* d = r.def;
-    std::string tip = d->help != nullptr ? d->help : "";
-    bool widget_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip);
-
+    const char* ph = player_help(d->key);
+    std::string tip = ph != nullptr ? ph : (d->help != nullptr ? d->help : "");
     row_focus_ring();
     search_row_done();
     if (r.forced) {
-        ImGui::EndDisabled();
-        char env[96];
-
-        port_settings_env_name(d->key, env, sizeof(env));
-        tip += tip.empty() ? "" : "\n\n";
-        tip += port_settings_source(d->key) == PORT_SETTING_FROM_ENV
-                   ? std::string("Forced for this run by the environment variable ") + env + "."
-                   : std::string("Forced for this run by a command-line flag.");
-        tip += "\nThe value in the settings file is not changed.";
+        tip += tip.empty() ? "" : " ";
+        tip += "This run keeps the value the game was started with; your saved setting is not changed.";
     } else if ((d->flags & PORT_SETTING_RESTART) != 0) {
-        tip += tip.empty() ? "" : "\n\n";
-        tip += "Read once when the game starts: a change applies after the next start.";
+        tip += tip.empty() ? "" : " ";
+        tip += "A change applies the next time the game starts.";
     }
-    if ((widget_hovered || r.label_hovered) && !tip.empty()) {
-        show_tooltip(tip.c_str());
+    help_line_for_row(tip.c_str(), r.label_hovered); /* the footer's help line */
+    if (r.forced) {
+        ImGui::EndDisabled();
     }
     if (!r.forced && ImGui::BeginPopupContextItem()) {
         if (ImGui::MenuItem("Reset to default")) {
@@ -423,7 +477,7 @@ void window_size_controls()
     if (fullscreen || forced) {
         ImGui::BeginDisabled();
     }
-    row_label_ex("Window size", forced ? "Set for this run by a command-line flag" : (fullscreen ? "Not used while fullscreen" : nullptr), pal().text2);
+    row_label_ex("Window size", forced ? "Set for this run by how the game was started" : (fullscreen ? "Not used while fullscreen" : nullptr), pal().text2);
     if (begin_combo("##preset", custom ? "Custom" : preview)) {
         for (const Preset& p : kPresets) {
             char label[48];
@@ -440,8 +494,8 @@ void window_size_controls()
     if (fullscreen || forced) {
         ImGui::EndDisabled();
     }
-    tooltip(forced ? "Forced for this run by a command-line flag or PORT_DISPLAY_WIDTH / PORT_DISPLAY_HEIGHT."
-                   : (fullscreen ? "Not used while fullscreen." : "Size of the window's drawing area when not fullscreen. Dragging the window's edge works too; the size is remembered when the game exits."));
+    tooltip(forced ? "This run keeps the window size the game was started with; your saved size is not changed."
+                   : (fullscreen ? "Not used while fullscreen." : "The size of the window's picture when not fullscreen. Dragging the window's edge works too; the size is remembered when the game exits."));
     {
         /* exact values: Enter applies (typing a number must not resize the window at every digit) */
         if (fullscreen || forced) {
@@ -578,7 +632,7 @@ void draw_audio_tab()
     setting_int("audio.sfx", nullptr, "%d%%");
     if (port_audio_output_disabled()) {
         card_button_gap();
-        note("Audio output is off for this run (--mute, PORT_AUDIO=0 or PORT_TURBO). The levels still apply to a WAV dump (--audio-wav).");
+        note("Sound is off for this run, because of how the game was started. The levels are kept for the next time.");
     }
     card_button_gap();
     if (ImGui::Button("Reset audio to defaults")) {
@@ -587,17 +641,16 @@ void draw_audio_tab()
         reset_keys(keys, sizeof(keys) / sizeof(keys[0]));
     }
 
-    section("About the levels");
-    paragraph("Music is the sound driver's streamed sounds (the title jingle, map and battle music, fanfares); sound effects are its "
-              "one-shot sounds (menu sounds, attacks, hits, monster cries). The two are told apart by the driver's own voice flags. "
-              "The game's own sound options (stereo, mono) are separate and unchanged.");
+    card_button_gap();
+    paragraph("Music is the title, map and battle music and the fanfares; sound effects are everything else: menu sounds, attacks, hits "
+              "and monster cries. The game's own stereo and mono option is separate.");
 }
 
 /* ---- Enhancements --------------------------------------------------------------------------------------------- */
 
 void draw_enhancements_tab()
 {
-    section("Frame rate");
+    section("Smooth motion");
     setting_enum("graphics.fps");
     {
         bool fast = port_settings_get_int("graphics.fps") != 0;
@@ -618,30 +671,27 @@ void draw_enhancements_tab()
         row_value("Showing now", "%.1f frames per second", st.fps);
     }
     card_button_gap();
-    paragraph("The game's logic, sound and timing always run at the original 30 ticks per second. Above 30, the frames between two "
-              "ticks are the last tick drawn again with the movement interpolated, so the picture is smooth but one tick (33 ms) behind "
-              "the game. With interpolation off they are exact repeats of the latest tick. Display follows the monitor (VSync is turned "
-              "on for it); unlimited draws as fast as the machine allows.");
+    paragraph("The game itself always runs at its original 30 steps a second. Above 30, the frames in between are drawn with the "
+              "movement smoothed, so the picture is one step (33 ms) behind the game; with smoothing off they repeat the last step. "
+              "Match the display follows your monitor's refresh rate.");
 
     section("Battle effects");
     setting_enum("effects.mode");
     card_button_gap();
-    paragraph("The attack and magic effects of a battle are code in the game's effect modules. Those that have been decompiled run; "
-              "the others finish at once (no picture, no hit sound). Off turns all of them off. The choice is made when a battle "
-              "loads an effect, so it applies from the next effect on.");
+    paragraph("Attacks and magic play their effects as on the console. An effect that is not available yet ends at once, with no "
+              "picture and no hit sound; Off ends all of them at once. A change applies from the next effect on.");
 
     section("Fast forward");
     {
-        const char* key = port_settings_get_string("ff.key");
+        char key[48];
         const char* pad = port_settings_get_string("ff.pad");
         const int speed = port_settings_get_int("ff.speed");
 
-        paragraph("Hold %s%s%s to run the game %dx faster: the game's own ticks run %d times as fast, only the last of every %d is drawn, "
-                  "and the sound is off while it runs. Let go and it is back at the normal speed at once. It does not act during movies "
-                  "or on the pause screen; frame generation is off while it is held. The key, the gamepad button and the speed are in "
-                  "Controls.",
-                  key[0] != '\0' ? key : "(no key bound)", pad[0] != '\0' ? " or the gamepad's " : "", pad[0] != '\0' ? pad : "", speed,
-                  speed, speed);
+        key_words(port_settings_get_string("ff.key"), key, sizeof(key));
+        paragraph("Hold %s%s%s to run the game %d times as fast, with the sound off. Let go and it is back at the normal speed at once. "
+                  "It does not work during movies or on the pause screen. The key, the gamepad button and the speed are in Controls.",
+                  key[0] != '\0' ? key : "the fast-forward key (none is set)", pad[0] != '\0' ? " or the gamepad's " : "",
+                  pad[0] != '\0' ? pad : "", speed);
     }
 
     section("Cheats");
@@ -662,7 +712,7 @@ void draw_help_disc()
     int changed = 0;
 
     section("Game disc");
-    row_value("Disc image", "%s", port_disc_path()[0] != '\0' ? port_disc_path() : "(none)");
+    row_value("Disc image", "%s", port_disc_path()[0] != '\0' ? display_path(port_disc_path()).c_str() : "None");
     row_value("Chosen by", "%s", port_disc_source_name(port_disc_source()));
     port_doldata_counts(&changed);
     switch (port_doldata_source()) {
@@ -676,8 +726,7 @@ void draw_help_disc()
         port_disc_change_begin(aurora_get_window());
     }
     ImGui::EndDisabled();
-    tooltip("Choose another disc image (USA, GYFEA4). It is saved as disc.path and used from the next start; --disc and YUGIOH_DISC "
-            "still come first.");
+    tooltip("Choose another disc image (the USA disc). The game uses it from the next start.");
     port_disc_verify_status(&v);
     ImGui::SameLine();
     ImGui::BeginDisabled(v.state == PORT_DISC_VERIFY_RUNNING || port_disc_path()[0] == '\0');
@@ -713,7 +762,7 @@ void path_line(const char* label, const char* path)
     ImGui::PushFont(font(FONT_STRONG));
     ImGui::TextUnformatted(label);
     ImGui::PopFont();
-    paragraph("%s", path);
+    paragraph("%s", display_path(path).c_str());
     ImGui::Dummy(ImVec2(0.0f, 2.0f * ui_scale()));
 }
 
@@ -1150,7 +1199,7 @@ void imgui_init(const AuroraWindowSize* size)
 
 namespace {
 
-enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC, OP_VSCHECK, OP_VERSUS, OP_SEARCH };
+enum ScriptOp { OP_OPEN, OP_CLOSE, OP_TOGGLE, OP_TAB, OP_PANEL, OP_KEY_DOWN, OP_KEY_UP, OP_CAPTURE, OP_CANCEL, OP_TOAST, OP_SHOT, OP_VPAD, OP_CHEAT, OP_SCROLL, OP_DEBUGMENU, OP_DISC, OP_VSCHECK, OP_VERSUS, OP_SEARCH, OP_MOUSE };
 
 struct ScriptItem {
     int frame;
@@ -1240,6 +1289,18 @@ void run_script(int frame)
         case OP_SHOT: dev_request_screenshot(); break;
         case OP_SCROLL: g_shared.request_scroll = (float)it.a; break;
         case OP_SEARCH: shell_set_search(it.text); break;
+        case OP_MOUSE: {
+            SDL_Event e;
+
+            SDL_zero(e);
+            e.type = SDL_EVENT_MOUSE_MOTION;
+            e.motion.timestamp = SDL_GetTicksNS();
+            e.motion.windowID = SDL_GetWindowID(aurora_get_window());
+            e.motion.x = (float)it.a;
+            e.motion.y = (float)it.b;
+            SDL_PushEvent(&e);
+            break;
+        }
         case OP_DEBUGMENU: port_debug_menu_request((PortDebugMenuRequest)it.a); break;
         case OP_DISC: /* the Help tab's buttons */
             if (it.a == 0) {
@@ -1411,6 +1472,13 @@ int port_menu_set_script(const char* text, char* err, int errlen)
             snprintf(it.text, sizeof(it.text), "%s", arg);
         } else if (strcmp(op, "shot") == 0) {
             it.op = OP_SHOT;
+        } else if (strcmp(op, "mouse") == 0) {
+            /* mouse=X:Y: a pointer movement to X, Y (window pixels) in the event queue, as the stall test hook pushes one (a hover) */
+            it.op = OP_MOUSE;
+            if (sscanf(arg, "%d:%d", &it.a, &it.b) != 2) {
+                snprintf(err, (size_t)errlen, "menu script: mouse=X:Y");
+                return -1;
+            }
         } else if (strcmp(op, "search") == 0) {
             /* search=<text>: the panel's search field holds <text> (a script cannot type: pushed key events make no text) */
             it.op = OP_SEARCH;

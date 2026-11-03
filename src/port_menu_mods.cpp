@@ -43,10 +43,12 @@ void draw_mod_details(int position)
     if (!port_mods_ui_get(position, &m)) {
         return;
     }
-    ImGui::TextColored(menu::strong_colour(), "%s", m.title);
+    ImGui::PushFont(menu::font(menu::FONT_STRONG));
+    ImGui::TextUnformatted(m.title);
+    ImGui::PopFont();
     if (m.version[0] != '\0') {
         ImGui::SameLine();
-        ImGui::TextDisabled("version %s", m.version);
+        ImGui::TextDisabled("Version %s", m.version);
     }
     if (m.author[0] != '\0') {
         ImGui::TextDisabled("by %s", m.author);
@@ -56,12 +58,17 @@ void draw_mod_details(int position)
         ImGui::TextWrapped("%s", m.description);
         ImGui::PopTextWrapPos();
     }
-    ImGui::TextDisabled("Folder: %s", m.path);
+    ImGui::TextDisabled("Folder: %s", menu::display_path(m.path).c_str());
     if (m.requires_line[0] != '\0') {
         ImGui::TextDisabled("Requires: %s", m.requires_line);
     }
-    ImGui::TextDisabled("%d whole-file override(s), %d record override(s), %d table edit(s) and %d text edit(s) found; %d of its changes win over other mods.",
-                        m.whole_files, m.records, m.data_edits, m.text_edits, m.winning);
+    {
+        char counts[300];
+
+        snprintf(counts, sizeof(counts), "It replaces %d file(s) and %d record(s) and makes %d table edit(s) and %d text edit(s); %d of its changes win over other mods.",
+                 m.whole_files, m.records, m.data_edits, m.text_edits, m.winning);
+        menu::paragraph("%s", menu::clean_text(counts).c_str());
+    }
     if (m.messages > 0) {
         ImGui::Spacing();
         ImGui::PushTextWrapPos(0.0f);
@@ -70,7 +77,7 @@ void draw_mod_details(int position)
 
             if (port_mods_ui_message(position, i, &level, line, sizeof(line))) {
                 ImGui::PushStyleColor(ImGuiCol_Text, level_color(level));
-                ImGui::TextWrapped("%s%s", level >= 2 ? "Refused: " : (level == 1 ? "Warning: " : ""), line);
+                ImGui::TextWrapped("%s%s", level >= 2 ? "Refused: " : (level == 1 ? "Warning: " : ""), menu::clean_text(line).c_str());
                 ImGui::PopStyleColor();
             }
         }
@@ -89,12 +96,11 @@ void draw_mods_tab()
 
     section("Mods");
     if (forced_off) {
-        ImGui::TextColored(menu::note_colour(), "Mods are off for this run (--no-mods or PORT_MODS=0): the game runs as on the disc.");
+        ImGui::TextColored(menu::note_colour(), "Mods are off for this run, because of how the game was started: the game runs as on the disc.");
     }
     setting_bool("mods.enabled");
-    ImGui::TextDisabled("Folder: %s", port_mods_ui_dir());
-    tooltip("Set with --mods-dir, PORT_MODS_DIR or mods.dir in yugioh_fk.ini; read when the game starts. Empty: a 'mods' folder next "
-            "to the executable.");
+    ImGui::TextDisabled("Folder: %s", menu::display_path(port_mods_ui_dir()).c_str());
+    tooltip("The folder the game reads mods from when it starts.");
     if (ImGui::Button("Open mods folder")) {
         if (!port_mods_ui_open_folder()) {
             toast("Could not open the mods folder in the file manager");
@@ -109,8 +115,11 @@ void draw_mods_tab()
     tooltip("Reads the folder again for new, removed or changed mods. Apply to use what it finds.");
 
     if (have_live) {
-        ImGui::TextDisabled("Loaded this run: %d of %d mod(s), %d whole-file and %d record override(s), %d table and %d text edit(s), %d conflict(s).",
-                            live.active_mods, live.mods, live.whole_files, live.records, live.data_edits, live.text_edits, live.conflicts);
+        char loaded[300];
+
+        snprintf(loaded, sizeof(loaded), "Loaded now: %d of %d mod(s), %d file(s) and %d record(s) replaced, %d table edit(s) and %d text edit(s), %d conflict(s).",
+                 live.active_mods, live.mods, live.whole_files, live.records, live.data_edits, live.text_edits, live.conflicts);
+        menu::paragraph("%s", menu::clean_text(loaded).c_str());
     } else {
         ImGui::TextDisabled("No mods loaded this run.");
     }
@@ -146,7 +155,7 @@ void draw_mods_tab()
 
     if (count == 0) {
         ImGui::TextDisabled("No mods found. A mod is a folder in the mods folder with an optional mod.ini and a 'files' folder that "
-                            "mirrors the disc (docs/mods.md).");
+                            "mirrors the disc.");
     } else {
         /* one row per mod, sized for the menu's panel: the switch, the name and a line of counts (a click shows the details below),
          * the order buttons */
@@ -174,17 +183,20 @@ void draw_mods_tab()
                 win->DrawList->AddLine(p, ImVec2(p.x + w, p.y), menu::u32(menu::pal().line), std::max(1.0f, std::round(s)));
             }
             /* the name and counts: a selectable area */
-            ImGui::SetCursorScreenPos(ImVec2(p.x + text_x - 8.0f * s, p.y + 4.0f * s));
+            ImGui::SetCursorScreenPos(ImVec2(p.x - 6.0f * s, p.y + 3.0f * s));
             ImGui::PushStyleColor(ImGuiCol_Header, menu::pal().well);
-            if (ImGui::Selectable("##row", is_sel, ImGuiSelectableFlags_None, ImVec2(w - text_x - buttons_w - 4.0f * s, row_h - 8.0f * s))) {
+            ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
+            if (ImGui::Selectable("##row", is_sel, ImGuiSelectableFlags_AllowOverlap, ImVec2(w + 12.0f * s, row_h - 6.0f * s))) {
                 g_selected = m.name;
             }
+            ImGui::PopStyleVar();
             ImGui::PopStyleColor();
             if (g_selected == m.name) {
                 selected_position = i;
             }
-            snprintf(title, sizeof(title), "%d.  %s%s%s", i + 1, m.title, m.version[0] != '\0' ? "  " : "", m.version);
-            snprintf(meta, sizeof(meta), "%s%s%d file%s, %d record%s, %d edit%s", m.author[0] != '\0' ? m.author : "",
+            snprintf(title, sizeof(title), "%d.  %s", i + 1, m.title);
+            snprintf(meta, sizeof(meta), "%s%s%s%s%s%d file%s, %d record%s, %d edit%s", m.version[0] != '\0' ? "Version " : "", m.version,
+                     m.version[0] != '\0' ? "  \xC2\xB7  " : "", m.author[0] != '\0' ? m.author : "",
                      m.author[0] != '\0' ? "  \xC2\xB7  " : "", m.whole_files, m.whole_files == 1 ? "" : "s", m.records,
                      m.records == 1 ? "" : "s", m.data_edits + m.text_edits, m.data_edits + m.text_edits == 1 ? "" : "s");
             {
@@ -291,7 +303,7 @@ void draw_mods_tab()
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("A mod only replaces data (models, pictures, textures, scripts, sounds); nothing in a mod is ever run. "
                         "mods/<name>/files mirrors the disc, and a folder named like an archive (Model/MONSTER.MRG/042.dat) replaces one "
-                        "record of it. PORT_TRACE_MODS (Developer tab) prints every file a mod serves.");
+                        "record of it.");
     ImGui::PopTextWrapPos();
 }
 

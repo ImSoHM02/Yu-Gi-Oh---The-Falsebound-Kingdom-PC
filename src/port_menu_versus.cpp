@@ -155,10 +155,10 @@ void draw_name_and_delay()
 void draw_offline()
 {
     section("Online versus");
-    ImGui::TextWrapped("Play a series of battles against another player over the network. One player hosts, the other joins with the "
+    paragraph("Play a series of battles against another player over the network. One player hosts, the other joins with the "
                        "host's address and join code. Both games must be the same: the same program, disc and mods.");
     ImGui::Spacing();
-    ImGui::TextWrapped("The program restarts into a versus session. Nothing in it is saved to the memory card; leaving it goes back to "
+    paragraph("The game restarts into a versus session. Nothing in it is saved to the memory card; leaving it goes back to "
                        "the title screen. Save your game first.");
     ImGui::Spacing();
     draw_name_and_delay();
@@ -197,7 +197,7 @@ void draw_start(const PortVsoView& v)
             g_port = g_port < 1024 ? 1024 : g_port > 65535 ? 65535 : g_port;
             port_settings_set_int("versus.port", g_port);
         }
-        tooltip("the UDP port to listen on: forward it on your router, or play over a VPN (Tailscale, ZeroTier, Radmin)");
+        tooltip("The network port the host waits on. Open it on your router, or play over a VPN such as Tailscale, ZeroTier or Radmin.");
         setting_bool("versus.upnp"); /* Try UPnP: Start hosting asks the router to forward the port (docs/upnp.md) */
         ImGui::Spacing();
         if (ImGui::Button("Start hosting")) {
@@ -484,11 +484,11 @@ void series_line(const PortVsoView& v)
     const char* n0 = v.session->player[0].name;
     const char* n1 = v.session->player[1].name;
 
-    ImGui::Text("Round %d, %s.  %s %d - %d %s", s->played + 1, format_text(v.rules, buf, sizeof(buf)), n0, s->wins[0], s->wins[1], n1);
+    ImGui::Text("Round %d, %s.  %s %d \xE2\x80\x93 %d %s", s->played + 1, format_text(v.rules, buf, sizeof(buf)), n0, s->wins[0], s->wins[1], n1);
     if (s->result_count > 0) {
         const PortVsRoundResult* r = &s->result[s->result_count - 1];
 
-        ImGui::TextDisabled("Last round: %s, %u - %u%s", r->winner == 2 ? "a draw" : r->winner == 0 ? n0 : n1, (unsigned)r->score[0],
+        ImGui::TextDisabled("Last round: %s, %u \xE2\x80\x93 %u%s", r->winner == 2 ? "a draw" : r->winner == 0 ? n0 : n1, (unsigned)r->score[0],
                             (unsigned)r->score[1], r->counted ? "" : " (played again)");
     }
 }
@@ -515,7 +515,7 @@ void draw_pick(const PortVsoView& v)
         port_vso_set_team(&g_team, 0);
     }
     if (!v.may_pick[me]) {
-        ImGui::TextWrapped("Your team stays as it is for the next round (the rules let %s change).",
+        paragraph("Your team stays as it is for the next round (the rules let %s change).",
                            v.rules.changes == PORT_VS_CHANGE_LOSER ? "only the loser" : "nobody");
     } else if (v.locked[me]) {
         ImGui::TextColored(accent(), "Locked in.");
@@ -634,30 +634,27 @@ void draw_end(const PortVsoView& v)
     char title[128];
 
     if (s->outcome == PORT_VS_WON) {
-        snprintf(title, sizeof(title), "%s wins %d-%d", n[s->winner], s->wins[s->winner], s->wins[s->winner ^ 1]);
+        snprintf(title, sizeof(title), "%s wins %d\xE2\x80\x93%d", n[s->winner], s->wins[s->winner], s->wins[s->winner ^ 1]);
     } else if (s->outcome == PORT_VS_FORFEIT) {
         /* the reason (OV4X): "left" for a Leave, "was not responding" after a claim, "lost the connection" after the grace timer */
         snprintf(title, sizeof(title), "%s wins: %s %s", n[s->winner], n[s->forfeit], port_vs_gone_text(port_vs_forfeit_reason()));
     } else {
-        snprintf(title, sizeof(title), "Drawn %d-%d", s->wins[0], s->wins[1]);
+        snprintf(title, sizeof(title), "Drawn %d\xE2\x80\x93%d", s->wins[0], s->wins[1]);
     }
-    section(title);
-    if (menu::begin_table("##rounds", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
-        for (int i = 0; i < s->result_count; i++) {
-            const PortVsRoundResult* r = &s->result[i];
+    /* the result is the card's heading; each round a row: who won, the score, how */
+    section("Series");
+    ImGui::PushFont(menu::font(menu::FONT_TITLE));
+    ImGui::TextUnformatted(title);
+    ImGui::PopFont();
+    for (int i = 0; i < s->result_count; i++) {
+        const PortVsRoundResult* r = &s->result[i];
+        char label[32];
 
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::Text("Round %d", i + 1);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(r->winner == 2 ? "draw" : n[r->winner]);
-            ImGui::TableNextColumn();
-            ImGui::Text("%u - %u", (unsigned)r->score[0], (unsigned)r->score[1]);
-            ImGui::TableNextColumn();
-            ImGui::Text("%s%s", r->how <= PORT_VS_HOW_CAP ? kHow[r->how] : "?", r->counted ? "" : ", played again");
-        }
-        menu::end_table();
+        snprintf(label, sizeof(label), "Round %d", i + 1);
+        menu::row_value(label, "%s  %u \xE2\x80\x93 %u  (%s%s)", r->winner == 2 ? "Draw" : n[r->winner], (unsigned)r->score[0], (unsigned)r->score[1],
+                        r->how <= PORT_VS_HOW_CAP ? kHow[r->how] : "?", r->counted ? "" : ", played again");
     }
+    ImGui::Dummy(ImVec2(0.0f, 4.0f * menu::ui_scale()));
     if (v.forfeit_note[0] != '\0') {
         ImGui::TextColored(menu::note_colour(), "%s", v.forfeit_note);
     }

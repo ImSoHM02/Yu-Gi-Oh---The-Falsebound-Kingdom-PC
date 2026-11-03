@@ -43,11 +43,11 @@ void draw_replay_list()
     if (g_list_dirty || SDL_GetTicks() - g_list_at > 5000) {
         rescan();
     }
-    ImGui::TextWrapped("Every online match is recorded. The last %d are kept; a saved replay is never deleted by itself.",
+    paragraph("Every online match is recorded. The last %d are kept; a saved replay is never deleted by itself.",
                        port_settings_get_int("versus.replays_kept"));
     setting_int("versus.replays_kept", "Replays kept");
     if (g_list.empty()) {
-        ImGui::TextDisabled("No replays yet. Folder: %s", port_vs_replay_dir());
+        paragraph("No replays yet. They are kept in %s", display_path(port_vs_replay_dir()).c_str());
         return;
     }
     if (menu::begin_table("##replays", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
@@ -109,8 +109,8 @@ void draw_replay_list()
         }
         menu::end_table();
     }
-    ImGui::TextDisabled("Folder: %s", port_vs_replay_dir());
-    ImGui::TextDisabled("Watch starts the program again for the playback.");
+    paragraph("Kept in %s", display_path(port_vs_replay_dir()).c_str());
+    paragraph("Watch restarts the game for the playback.");
     {
         /* test hook: PORT_REPLAY_LIST_SHOT=<png> takes an in-app screenshot of the list once it has been up for a moment */
         static int frames;
