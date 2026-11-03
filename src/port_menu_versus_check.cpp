@@ -51,9 +51,9 @@ extern "C" int port_menu_versus_check_draw(const PortManifest* mine, const PortM
     int back = 0;
 
     ImGui::PushID("versus_check");
-    ImGui::TextColored(menu::accent(), "%s", diff->same ? "The two games are the same." : "Cannot start: the two games are not the same.");
+    ImGui::TextColored(menu::strong_colour(), "%s", diff->same ? "The two games are the same." : "Cannot start: the two games are not the same.");
     ImGui::Spacing();
-    if (!diff->same && ImGui::BeginTable("##diff", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+    if (!diff->same && menu::begin_table("##diff", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
         ImGui::TableSetupColumn("area", ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableSetupColumn("text", ImGuiTableColumnFlags_WidthStretch);
         for (int i = 0; i < diff->n; i++) {
@@ -70,7 +70,7 @@ extern "C" int port_menu_versus_check_draw(const PortManifest* mine, const PortM
             ImGui::TableSetColumnIndex(1);
             ImGui::TextDisabled("and %d more (Copy details has every line)", diff->more);
         }
-        ImGui::EndTable();
+        menu::end_table();
     }
     draw_same(mine, theirs, diff);
     ImGui::Spacing();
@@ -84,7 +84,7 @@ extern "C" int port_menu_versus_check_draw(const PortManifest* mine, const PortM
         }
     }
     menu::tooltip("Both games' full check (every mod file with its SHA-256) as text, to compare them in a chat.");
-    ImGui::SameLine();
+    menu::flow("Back");
     if (ImGui::Button("Back")) {
         back = 1;
     }
@@ -245,11 +245,11 @@ void draw_versus_check_section()
         return;
     }
     if (st < 0) {
-        ImGui::TextColored(accent(), "The check failed: %s", msg);
+        ImGui::TextColored(menu::note_colour(), "The check failed: %s", msg);
         return;
     }
     if (msg[0] != '\0') {
-        ImGui::TextColored(accent(), "%s", msg);
+        ImGui::TextColored(menu::strong_colour(), "%s", msg);
     }
     {
         size_t size = 0;
@@ -260,14 +260,14 @@ void draw_versus_check_section()
                             mine->program_sha256, mine->disc_sha256, mine->disc_retail ? " (retail)" : "", mine->n_tables, mine->n_mods,
                             (unsigned)size);
         ImGui::PopTextWrapPos();
-        if (ImGui::SmallButton("Copy this game's check") && text != nullptr) {
+        if (ImGui::Button("Copy this game's check") && text != nullptr) {
             ImGui::SetClipboardText(text);
             toast("This game's check is on the clipboard");
         }
         std::free(text);
     }
     row_label("The other player (simulated)");
-    ImGui::Combo("##vssim", &g_vs.sim, kCases, kCaseCount);
+    menu::combo("##vssim", &g_vs.sim, kCases, kCaseCount);
     if (g_vs.theirs == nullptr) {
         g_vs.theirs = (PortManifest*)std::calloc(1, sizeof(PortManifest));
         if (g_vs.theirs == nullptr) {

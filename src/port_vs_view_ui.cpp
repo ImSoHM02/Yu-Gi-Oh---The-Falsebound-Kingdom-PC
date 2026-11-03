@@ -60,11 +60,11 @@ void draw_versus_view_settings()
     ImGui::Spacing();
     section("View");
     setting_bool("versus.bottom_side");
-    tooltip("as the guest: your own plates at the bottom of the battle screen, where the host sees its own. Presentation only: "
-            "the battle is the same on both PCs.");
+    tooltip("As the guest, shows your own side at the bottom of the battle screen, as the host sees theirs. Only the view changes: "
+            "the battle is the same for both players.");
     setting_enum("versus.mirror");
-    tooltip("as the guest: the battle drawn from your own end of the arena, with left and right swapped to match (the camera "
-            "and the target choice). Presentation only: the battle is the same on both PCs.");
+    tooltip("As the guest, shows the battle from your own end of the arena, with left and right swapped to match. Only the view "
+            "changes: the battle is the same for both players.");
 }
 
 } // namespace menu

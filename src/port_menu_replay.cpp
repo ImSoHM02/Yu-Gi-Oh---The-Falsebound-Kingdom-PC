@@ -43,14 +43,14 @@ void draw_replay_list()
     if (g_list_dirty || SDL_GetTicks() - g_list_at > 5000) {
         rescan();
     }
-    ImGui::TextWrapped("Every online match is recorded. The last %d are kept; a saved replay is never deleted by itself.",
+    paragraph("Every online match is recorded. The last %d are kept; a saved replay is never deleted by itself.",
                        port_settings_get_int("versus.replays_kept"));
     setting_int("versus.replays_kept", "Replays kept");
     if (g_list.empty()) {
-        ImGui::TextDisabled("No replays yet. Folder: %s", port_vs_replay_dir());
+        paragraph("No replays yet. They are kept in %s", display_path(port_vs_replay_dir()).c_str());
         return;
     }
-    if (ImGui::BeginTable("##replays", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+    if (menu::begin_table("##replays", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Players");
         ImGui::TableSetupColumn("Date");
         ImGui::TableSetupColumn("Result");
@@ -74,7 +74,7 @@ void draw_replay_list()
             ImGui::TextWrapped("%s", e.result);
             ImGui::TableNextColumn();
             if (e.saved) {
-                ImGui::TextColored(accent(), "saved");
+                ImGui::TextColored(menu::strong_colour(), "saved");
             }
             if (!e.damaged && !e.same_build) {
                 if (e.saved) {
@@ -85,32 +85,32 @@ void draw_replay_list()
             }
             ImGui::TableNextColumn();
             if (strcmp(g_confirm, e.path) == 0) {
-                if (ImGui::SmallButton("Yes, delete")) {
+                if (ImGui::Button("Yes, delete")) {
                     port_vs_replay_delete(e.path);
                     g_confirm[0] = '\0';
                     g_list_dirty = true;
                 }
-                ImGui::SameLine();
-                if (ImGui::SmallButton("No")) {
+                menu::flow("No");
+                if (ImGui::Button("No")) {
                     g_confirm[0] = '\0';
                 }
             } else {
                 ImGui::BeginDisabled(e.damaged != 0);
-                if (ImGui::SmallButton("Watch")) {
+                if (ImGui::Button("Watch")) {
                     port_vs_replay_watch(e.path);
                 }
                 ImGui::EndDisabled();
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Delete")) {
+                menu::flow("Delete");
+                if (ImGui::Button("Delete")) {
                     snprintf(g_confirm, sizeof(g_confirm), "%s", e.path);
                 }
             }
             ImGui::PopID();
         }
-        ImGui::EndTable();
+        menu::end_table();
     }
-    ImGui::TextDisabled("Folder: %s", port_vs_replay_dir());
-    ImGui::TextDisabled("Watch starts the program again for the playback.");
+    paragraph("Kept in %s", display_path(port_vs_replay_dir()).c_str());
+    paragraph("Watch restarts the game for the playback.");
     {
         /* test hook: PORT_REPLAY_LIST_SHOT=<png> takes an in-app screenshot of the list once it has been up for a moment */
         static int frames;
@@ -136,11 +136,11 @@ void draw_replay_save(bool closed)
         ImGui::Spacing();
     }
     if (v.saved) {
-        ImGui::TextColored(accent(), "Replay saved:");
+        ImGui::TextColored(menu::strong_colour(), "Replay saved:");
         ImGui::TextWrapped("%s", v.path);
     } else {
         if (!closed) {
-            ImGui::SameLine();
+            menu::flow("Save replay"); /* beside the screen's buttons when it fits, else on the next line */
         }
         if (ImGui::Button("Save replay")) {
             if (port_vs_replay_save(g_save_error, (int)sizeof(g_save_error))) {
@@ -185,7 +185,7 @@ bool draw_replay_playback()
         break;
     case PORT_VSR_DONE:
         if (v.ok) {
-            ImGui::TextColored(accent(), "%s", v.text);
+            ImGui::TextColored(menu::strong_colour(), "%s", v.text);
         } else {
             ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "%s", v.text);
         }

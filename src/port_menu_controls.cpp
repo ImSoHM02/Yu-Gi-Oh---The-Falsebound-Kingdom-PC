@@ -232,16 +232,19 @@ void binding_button(int slot, bool keyboard, float width)
     int is_default = 0;
 
     if (waiting) {
-        snprintf(text, sizeof(text), keyboard ? "press a key..." : "press a button...");
+        snprintf(text, sizeof(text), keyboard ? "Press a key\xE2\x80\xA6" : "Press a button\xE2\x80\xA6");
     } else if (keyboard) {
-        port_input_key_label(slot, text, sizeof(text));
+        char raw[64];
+
+        port_input_key_label(slot, raw, sizeof(raw));
+        key_words(raw, text, sizeof(text)); /* "`" is "Backquote" */
     } else {
         char raw[40];
 
         if (port_input_pad_label(slot, raw, sizeof(raw), &is_default)) {
-            snprintf(text, sizeof(text), "%s%s", pretty_pad(raw, pad_buf, sizeof(pad_buf)), is_default ? "  (default)" : "");
+            snprintf(text, sizeof(text), "%s%s", pretty_pad(raw, pad_buf, sizeof(pad_buf)), is_default ? "  (Default)" : "");
         } else {
-            snprintf(text, sizeof(text), is_default ? "(default)" : "none");
+            snprintf(text, sizeof(text), is_default ? "Default" : "None");
         }
     }
     snprintf(id, sizeof(id), "%s##%s_%s", text, s->id, keyboard ? "kb" : "pad");
@@ -281,11 +284,13 @@ void ff_binding_button(bool keyboard, float width)
     char id[64];
 
     if (waiting) {
-        snprintf(text, sizeof(text), keyboard ? "press a key..." : "press a button...");
+        snprintf(text, sizeof(text), keyboard ? "Press a key\xE2\x80\xA6" : "Press a button\xE2\x80\xA6");
     } else if (value[0] == '\0') {
-        snprintf(text, sizeof(text), "none");
+        snprintf(text, sizeof(text), "None");
+    } else if (keyboard) {
+        key_words(value, text, sizeof(text));
     } else {
-        snprintf(text, sizeof(text), "%s", keyboard ? value : pretty_pad(value, pad_buf, sizeof(pad_buf)));
+        snprintf(text, sizeof(text), "%s", pretty_pad(value, pad_buf, sizeof(pad_buf)));
     }
     snprintf(id, sizeof(id), "%s##ff_%s", text, keyboard ? "kb" : "pad");
     if (forced) {
@@ -359,7 +364,7 @@ void draw_controls_tab()
         const int sc = toggle_scancode();
 
         row_label("Show or hide this menu");
-        snprintf(label, sizeof(label), "%s##menukey", waiting ? "press a key..." : (sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "(none)"));
+        snprintf(label, sizeof(label), "%s##menukey", waiting ? "Press a key\xE2\x80\xA6" : (sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "None"));
         if (waiting) {
             ImGui::PushStyleColor(ImGuiCol_Button, accent());
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1.0f));
@@ -389,15 +394,11 @@ void draw_controls_tab()
         ff_binding_button(false, w);
     }
     setting_bool("ff.indicator");
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("While the key or button is held the game runs that many of its own ticks in the time of one, and only the last of them is drawn; the sound is off meanwhile. It does nothing during movies or on the pause screen.");
-    ImGui::PopTextWrapPos();
 
-    section("Mouse (experimental)");
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("EXPERIMENTAL, off by default. The mouse places the map cursor, selects the menu item under the pointer, a click presses a pad button, the wheel zooms the map and a battle's camera, a middle drag turns the map camera or steps the battle camera. A mouse button bound in the table below works on its own, even with this off.");
-    ImGui::PopTextWrapPos();
-    setting_bool("mouse.enabled");
+    section("Mouse");
+    paragraph("Play with the mouse on the map and in the menus.");
+    next_row_hint("Experimental");
+    setting_bool("mouse.enabled", "Use the mouse in the game");
     setting_enum("mouse.left");
     setting_enum("mouse.right");
     setting_enum("mouse.middle");
@@ -415,20 +416,18 @@ void draw_controls_tab()
 
     section("Card menu jumps");
     setting_bool("input.card_jumps");
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("In the monster grid of Team Make Up and the challenge: Page Up / Page Down a screen, Home / End the first and last entry, typing a number goes to the first entry that reaches it in the active sort (Enter or a 1.5 s pause confirms, Esc cancels); Z with the main stick pages ten times as far (up, down) or goes to the first or last entry (left, right). A key bound to a game input keeps its job.");
-    ImGui::PopTextWrapPos();
+    paragraph("Quick jumps in the monster grid of Team Make Up and the challenge.");
 
     section("Bindings");
-    ImGui::TextDisabled("Keyboard and gamepad bind separately. The game reads port 1 only.");
+    paragraph("Click a binding, then press the new key or button.");
     {
         float x0 = ImGui::GetCursorPosX();
         float cw = column_width();
 
         ImGui::SetCursorPosX(x0 + label_width());
-        ImGui::TextColored(accent(), "Keyboard / mouse");
+        ImGui::TextColored(menu::strong_colour(), "Keyboard / mouse");
         ImGui::SameLine(x0 + label_width() + cw + ImGui::GetStyle().ItemSpacing.x);
-        ImGui::TextColored(accent(), "Gamepad%s", have_pad ? "" : " (none connected)");
+        ImGui::TextColored(menu::strong_colour(), "Gamepad");
     }
     group_rows("Buttons", 0, 8);
     group_rows("D-pad", 8, 4);
@@ -439,7 +438,7 @@ void draw_controls_tab()
     if (have_pad) {
         ImGui::TextDisabled("%s", port_input_controller_name());
     } else {
-        ImGui::TextDisabled("No gamepad is connected; its bindings are kept and used when one is.");
+        paragraph("No gamepad is connected. Its bindings are kept for when one is.");
     }
     setting_float("input.deadzone", nullptr, "%.0f%%", 100.0f);
     setting_float("input.deadzone_c", nullptr, "%.0f%%", 100.0f);
@@ -466,7 +465,7 @@ void draw_controls_tab()
             toast("Controls reset to their defaults");
             ImGui::CloseCurrentPopup();
         }
-        ImGui::SameLine();
+        menu::flow("Cancel");
         if (ImGui::Button("Cancel")) {
             ImGui::CloseCurrentPopup();
         }

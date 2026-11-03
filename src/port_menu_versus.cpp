@@ -74,6 +74,47 @@ const char* choice_name(const std::vector<PortVsoChoice>& list, int id, char* bu
     return buf;
 }
 
+/* The natural width of a select over a choice list (its widest name, with "None"), for the row that holds it; cached per list. */
+float choice_width(const std::vector<PortVsoChoice>& list, bool none)
+{
+    static std::vector<std::pair<const void*, std::pair<size_t, std::pair<float, float>>>> cache; /* list -> size, font size, width */
+    const float fs = ImGui::GetFontSize();
+
+    for (auto& e : cache) {
+        if (e.first == &list && e.second.first == list.size() && e.second.second.first == fs) {
+            return e.second.second.second;
+        }
+    }
+    std::vector<const char*> names;
+
+    names.reserve(list.size() + 1);
+    if (none) {
+        names.push_back("None");
+    }
+    for (const PortVsoChoice& c : list) {
+        names.push_back(c.name);
+    }
+    const float w = menu::row_select_width(names.data(), (int)names.size());
+
+    for (auto& e : cache) {
+        if (e.first == &list) {
+            e.second = { list.size(), { fs, w } };
+            return w;
+        }
+    }
+    cache.push_back({ &list, { list.size(), { fs, w } } });
+    return w;
+}
+
+/* A choice list's row: the label, with the select's natural width declared first (the split rule sizes or stacks the row). */
+void choice_row(const char* label, const std::vector<PortVsoChoice>& list, bool none = false)
+{
+    const float w = choice_width(list, none);
+
+    menu::row_next_control(w, w);
+    row_label(label);
+}
+
 /* A combo over a choice list; returns true when the id changed. `none` adds a "none" entry with id `none_id`. */
 bool choice_combo(const char* label, const std::vector<PortVsoChoice>& list, int* id, bool none = false, int none_id = 0xFF)
 {
@@ -81,12 +122,12 @@ bool choice_combo(const char* label, const std::vector<PortVsoChoice>& list, int
     bool changed = false;
 
     if (none && *id == none_id) {
-        snprintf(preview, sizeof(preview), "(none)");
+        snprintf(preview, sizeof(preview), "None");
     } else {
         choice_name(list, *id, preview, sizeof(preview));
     }
-    if (ImGui::BeginCombo(label, preview, ImGuiComboFlags_HeightLarge)) {
-        if (none && ImGui::Selectable("(none)", *id == none_id)) {
+    if (menu::begin_combo(label, preview)) {
+        if (none && menu::combo_item("None", *id == none_id)) {
             *id = none_id;
             changed = true;
         }
@@ -94,7 +135,7 @@ bool choice_combo(const char* label, const std::vector<PortVsoChoice>& list, int
             char text[64];
 
             snprintf(text, sizeof(text), "%s##%d", c.name, c.id);
-            if (ImGui::Selectable(text, c.id == *id)) {
+            if (menu::combo_item(text, c.id == *id)) {
                 *id = c.id;
                 changed = true;
             }
@@ -117,7 +158,7 @@ const char* format_text(const PortVsRules& r, char* buf, size_t size)
 void status_line(const PortVsoView& v)
 {
     if (v.status[0] != '\0') {
-        ImGui::TextColored(accent(), "%s", v.status);
+        ImGui::TextColored(menu::strong_colour(), "%s", v.status);
     }
     if (v.peer_name[0] != '\0' && v.phase >= PORT_VSO_CHECK && v.phase != PORT_VSO_CLOSED) {
         if (v.delay == 0) {
@@ -145,7 +186,7 @@ void draw_name_and_delay()
         int d = port_settings_get_int("versus.delay");
 
         row_label("Input delay");
-        if (ImGui::SliderInt("##vsdelay", &d, 0, PORT_NET_MAX_DELAY, d == 0 ? "Auto" : "%d ticks")) {
+        if (menu::slider_int("##vsdelay", &d, 0, PORT_NET_MAX_DELAY, d == 0 ? "Auto" : "%d ticks")) {
             port_settings_set_int("versus.delay", d);
         }
         tooltip("ticks between a press and the tick it acts in, on both PCs (33 ms each). Auto measures the connection first.");
@@ -155,10 +196,10 @@ void draw_name_and_delay()
 void draw_offline()
 {
     section("Online versus");
-    ImGui::TextWrapped("Play a series of battles against another player over the network. One player hosts, the other joins with the "
+    paragraph("Play a series of battles against another player over the network. One player hosts, the other joins with the "
                        "host's address and join code. Both games must be the same: the same program, disc and mods.");
     ImGui::Spacing();
-    ImGui::TextWrapped("The program restarts into a versus session. Nothing in it is saved to the memory card; leaving it goes back to "
+    paragraph("The game restarts into a versus session. Nothing in it is saved to the memory card; leaving it goes back to "
                        "the title screen. Save your game first.");
     ImGui::Spacing();
     draw_name_and_delay();
@@ -197,7 +238,7 @@ void draw_start(const PortVsoView& v)
             g_port = g_port < 1024 ? 1024 : g_port > 65535 ? 65535 : g_port;
             port_settings_set_int("versus.port", g_port);
         }
-        tooltip("the UDP port to listen on: forward it on your router, or play over a VPN (Tailscale, ZeroTier, Radmin)");
+        tooltip("The network port the host waits on. Open it on your router, or play over a VPN such as Tailscale, ZeroTier or Radmin.");
         setting_bool("versus.upnp"); /* Try UPnP: Start hosting asks the router to forward the port (docs/upnp.md) */
         ImGui::Spacing();
         if (ImGui::Button("Start hosting")) {
@@ -225,7 +266,7 @@ void draw_start(const PortVsoView& v)
         take_open_focus("Connect");
     }
     if (g_error[0] != '\0') {
-        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", g_error);
+        ImGui::TextColored(menu::note_colour(), "%s", g_error);
     }
     ImGui::Spacing();
     ImGui::Separator();
@@ -244,16 +285,16 @@ void draw_connecting(const PortVsoView& v)
             /* the router's internet address first: the one a guest elsewhere types; the PC's own addresses for the same network */
             ImGui::Text("Your address:");
             ImGui::SameLine();
-            ImGui::TextColored(accent(), "%s", v.upnp_address);
+            ImGui::TextColored(menu::strong_colour(), "%s", v.upnp_address);
             ImGui::SameLine();
             ImGui::TextDisabled("(internet)");
             ImGui::Text("On your network:");
             ImGui::SameLine();
-            ImGui::TextColored(accent(), "%s", v.address);
+            ImGui::TextColored(menu::strong_colour(), "%s", v.address);
         } else {
             ImGui::Text("Your address:");
             ImGui::SameLine();
-            ImGui::TextColored(accent(), "%s", v.address);
+            ImGui::TextColored(menu::strong_colour(), "%s", v.address);
         }
         if (v.upnp && v.upnp_text[0] != '\0') {
             if (v.upnp_state == PORT_UPNP_FAILED) {
@@ -268,7 +309,7 @@ void draw_connecting(const PortVsoView& v)
         }
         ImGui::Text("Join code:");
         ImGui::SameLine();
-        ImGui::TextColored(accent(), "%s", v.code);
+        ImGui::TextColored(menu::strong_colour(), "%s", v.code);
         ImGui::TextDisabled("Give both to the other player.");
     }
     ImGui::Spacing();
@@ -285,30 +326,32 @@ void draw_connecting(const PortVsoView& v)
 void rules_table(const PortVsRules& r)
 {
     char buf[96];
-    static const char* const kLevels[] = { "any (each player picks)", "fixed", "a cap" };
-    static const char* const kChanges[] = { "both players", "the loser only", "nobody" };
-    static const char* const kTime[] = { "day", "evening", "night" };
+    static const char* const kChanges[] = { "Both players", "The loser only", "Nobody" };
+    static const char* const kTime[] = { "Day", "Evening", "Night" };
 
-    if (ImGui::BeginTable("##rules", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+    {
+        /* one row per rule, the value at the right (a long one wraps in its column) */
         auto row = [](const char* k, const char* v) {
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(k);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(v);
+            char text[128];
+
+            snprintf(text, sizeof(text), "%s", v);
+            if (text[0] >= 'a' && text[0] <= 'z') {
+                text[0] = (char)(text[0] - 'a' + 'A');
+            }
+            menu::row_value(k, "%s", text);
         };
         row("Series", format_text(r, buf, sizeof(buf)));
         if (r.levels == PORT_VS_LEVELS_ANY) {
-            row("Levels", kLevels[0]);
+            row("Levels", "Any (each player picks)");
         } else {
-            snprintf(buf, sizeof(buf), "%s %d", r.levels == PORT_VS_LEVELS_FIXED ? "all at" : "at most", r.level);
+            snprintf(buf, sizeof(buf), "%s %d", r.levels == PORT_VS_LEVELS_FIXED ? "All at" : "At most", r.level);
             row("Levels", buf);
         }
-        row("Egyptian Gods", r.gods ? "allowed" : "off");
-        row("Fusion monsters", r.fusions ? "allowed" : "off");
-        snprintf(buf, sizeof(buf), "up to %d per monster", r.cards);
-        row("Cards", r.cards == 0 ? "none" : buf);
-        snprintf(buf, sizeof(buf), "%s", r.arena_order == PORT_VS_ARENA_RANDOM ? "random from: " : r.arena_count > 1 ? "in turn: " : "");
+        row("Egyptian Gods", r.gods ? "Allowed" : "Off");
+        row("Fusion monsters", r.fusions ? "Allowed" : "Off");
+        snprintf(buf, sizeof(buf), "Up to %d per monster", r.cards);
+        row("Cards", r.cards == 0 ? "None" : buf);
+        snprintf(buf, sizeof(buf), "%s", r.arena_order == PORT_VS_ARENA_RANDOM ? "Random from " : r.arena_count > 1 ? "In turn: " : "");
         for (int i = 0; i < r.arena_count && i < PORT_VS_ARENAS_MAX; i++) {
             char a[8];
 
@@ -318,13 +361,18 @@ void rules_table(const PortVsRules& r)
         row("Arena", buf);
         row("Time of day", kTime[r.time % 3]);
         row("Changes between rounds", kChanges[r.changes % 3]);
-        snprintf(buf, sizeof(buf), "replayed %d time(s), then nobody's", r.draw_replays);
+        if (r.draw_replays == 0) {
+            snprintf(buf, sizeof(buf), "Nobody wins it");
+        } else if (r.draw_replays == 1) {
+            snprintf(buf, sizeof(buf), "Played once more, then nobody wins it");
+        } else {
+            snprintf(buf, sizeof(buf), "Played up to %d more times, then nobody wins it", r.draw_replays);
+        }
         row("A drawn round", buf);
-        snprintf(buf, sizeof(buf), "after %d rounds of turns, by score", r.stalemate_cap);
-        row("Stalemate cap", r.stalemate_cap == 0 ? "off" : buf);
+        snprintf(buf, sizeof(buf), "After %d rounds of turns, by score", r.stalemate_cap);
+        row("Stalemate cap", r.stalemate_cap == 0 ? "Off" : buf);
         snprintf(buf, sizeof(buf), "%d s, then the monster waits", r.turn_time);
-        row("Turn time limit", r.turn_time == 0 ? "off" : buf);
-        ImGui::EndTable();
+        row("Turn time limit", r.turn_time == 0 ? "Off" : buf);
     }
 }
 
@@ -341,53 +389,59 @@ void draw_rules_editor(const PortVsoView& v)
     section("Rules");
     x = r.format;
     row_label("Series");
-    if (ImGui::Combo("##fmt", &x, kFormats, 3)) r.format = (uint8_t)x;
+    if (menu::combo("##fmt", &x, kFormats, 3)) r.format = (uint8_t)x;
     if (r.format != PORT_VS_SINGLE) {
         x = r.count;
         row_label(r.format == PORT_VS_BEST_OF ? "Rounds" : "Wins");
-        if (ImGui::SliderInt("##count", &x, 1, 15)) r.count = (uint8_t)x;
+        if (menu::slider_int("##count", &x, 1, 15)) r.count = (uint8_t)x;
     }
     x = r.levels;
     row_label("Levels");
-    if (ImGui::Combo("##lv", &x, kLevels, 3)) r.levels = (uint8_t)x;
+    if (menu::combo("##lv", &x, kLevels, 3)) r.levels = (uint8_t)x;
     if (r.levels != PORT_VS_LEVELS_ANY) {
         x = r.level;
         row_label(r.levels == PORT_VS_LEVELS_FIXED ? "Level" : "Highest level");
-        if (ImGui::SliderInt("##level", &x, 1, 99)) r.level = (uint8_t)x;
+        if (menu::slider_int("##level", &x, 1, 99)) r.level = (uint8_t)x;
     }
     {
         bool b = r.gods != 0;
 
         row_label("Egyptian Gods");
-        if (ImGui::Checkbox("##gods", &b)) r.gods = b;
+        if (menu::checkbox("##gods", &b)) r.gods = b;
         b = r.fusions != 0;
         row_label("Fusion monsters");
-        if (ImGui::Checkbox("##fus", &b)) r.fusions = b;
+        if (menu::checkbox("##fus", &b)) r.fusions = b;
         tooltip("the twelve monsters the game makes by combining others");
     }
     x = r.cards;
     row_label("Cards per monster");
-    if (ImGui::SliderInt("##cards", &x, 0, 3)) r.cards = (uint8_t)x;
+    if (menu::slider_int("##cards", &x, 0, 3)) r.cards = (uint8_t)x;
     x = r.changes;
     row_label("Changes between rounds");
-    if (ImGui::Combo("##chg", &x, kChanges, 3)) r.changes = (uint8_t)x;
+    if (menu::combo("##chg", &x, kChanges, 3)) r.changes = (uint8_t)x;
     x = r.draw_replays;
     row_label("Replays of a draw");
-    if (ImGui::SliderInt("##drw", &x, 0, 3)) r.draw_replays = (uint8_t)x;
+    if (menu::slider_int("##drw", &x, 0, 3)) r.draw_replays = (uint8_t)x;
     x = r.time;
     row_label("Time of day");
-    if (ImGui::Combo("##time", &x, kTime, 3)) r.time = (uint8_t)x;
+    if (menu::combo("##time", &x, kTime, 3)) r.time = (uint8_t)x;
     x = r.stalemate_cap;
-    row_label("Stalemate cap");
-    if (ImGui::SliderInt("##cap", &x, 0, 255, x == 0 ? "off" : "%d rounds of turns")) r.stalemate_cap = (uint16_t)x;
+    row_label_ex("Stalemate cap", "Rounds of turns before a draw", menu::pal().text2);
+    if (menu::slider_int("##cap", &x, 0, 255, x == 0 ? "Off" : "%d")) r.stalemate_cap = (uint16_t)x;
     x = r.turn_time;
     row_label("Turn time limit");
-    if (ImGui::SliderInt("##tt", &x, 0, 600, x == 0 ? "off" : "%d s")) r.turn_time = (uint16_t)x;
+    if (menu::slider_int("##tt", &x, 0, 600, x == 0 ? "Off" : "%d s")) r.turn_time = (uint16_t)x;
     x = r.arena_order;
     row_label("Arena order");
-    if (ImGui::Combo("##ord", &x, kOrder, 2)) r.arena_order = (uint8_t)x;
-    row_label("Arenas");
-    ImGui::TextDisabled("%d chosen (at most %d)", r.arena_count, PORT_VS_ARENAS_MAX);
+    if (menu::combo("##ord", &x, kOrder, 2)) r.arena_order = (uint8_t)x;
+    {
+        char hint[64];
+
+        snprintf(hint, sizeof(hint), "%d chosen (at most %d)", r.arena_count, PORT_VS_ARENAS_MAX);
+        row_label_ex("Arenas", hint, menu::pal().text2);
+        ImGui::Dummy(ImVec2(0.0f, ImGui::GetFrameHeight())); /* the grid under the row */
+    }
+
     {
         int col = 0;
 
@@ -406,12 +460,12 @@ void draw_rules_editor(const PortVsoView& v)
             }
             char label[16];
 
-            snprintf(label, sizeof(label), "%2d##ar%d", a, a);
-            if (col % 10 != 0) {
-                ImGui::SameLine();
+            snprintf(label, sizeof(label), "%d##ar%d", a, a);
+            if (col != 0) {
+                menu::flow(label); /* as many to a line as the panel has room for */
             }
             col++;
-            if (ImGui::Checkbox(label, &on)) {
+            if (menu::chip(label, &on)) {
                 if (on && r.arena_count < PORT_VS_ARENAS_MAX) {
                     r.arena[r.arena_count++] = (uint8_t)a;
                 } else if (!on && at >= 0 && r.arena_count > 1) {
@@ -428,7 +482,7 @@ void draw_rules_editor(const PortVsoView& v)
     }
     ImGui::Spacing();
     if (v.rules_sent) {
-        ImGui::TextColored(accent(), "Waiting for %s to accept...", v.peer_name);
+        ImGui::TextColored(menu::strong_colour(), "Waiting for %s to accept...", v.peer_name);
     } else if (ImGui::Button("Offer these rules")) {
         if (port_vso_send_rules(g_error, (int)sizeof(g_error)) == 0) {
             g_error[0] = '\0';
@@ -436,7 +490,7 @@ void draw_rules_editor(const PortVsoView& v)
     }
     take_open_focus("Offer these rules");
     if (g_error[0] != '\0') {
-        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", g_error);
+        ImGui::TextColored(menu::note_colour(), "%s", g_error);
     }
 }
 
@@ -446,7 +500,7 @@ void draw_rules(const PortVsoView& v)
         draw_rules_editor(v);
     } else if (!v.rules_received) {
         section("Rules");
-        ImGui::TextColored(accent(), "%s is setting the rules...", v.peer_name);
+        ImGui::TextColored(menu::strong_colour(), "%s is setting the rules...", v.peer_name);
     } else {
         section("The host's rules");
         rules_table(v.rules);
@@ -455,7 +509,7 @@ void draw_rules(const PortVsoView& v)
             port_vso_accept();
         }
         take_open_focus("Accept");
-        ImGui::SameLine();
+        menu::flow("Leave");
         if (ImGui::Button("Leave")) {
             port_vso_leave();
         }
@@ -478,11 +532,11 @@ void series_line(const PortVsoView& v)
     const char* n0 = v.session->player[0].name;
     const char* n1 = v.session->player[1].name;
 
-    ImGui::Text("Round %d, %s.  %s %d - %d %s", s->played + 1, format_text(v.rules, buf, sizeof(buf)), n0, s->wins[0], s->wins[1], n1);
+    ImGui::Text("Round %d, %s.  %s %d \xE2\x80\x93 %d %s", s->played + 1, format_text(v.rules, buf, sizeof(buf)), n0, s->wins[0], s->wins[1], n1);
     if (s->result_count > 0) {
         const PortVsRoundResult* r = &s->result[s->result_count - 1];
 
-        ImGui::TextDisabled("Last round: %s, %u - %u%s", r->winner == 2 ? "a draw" : r->winner == 0 ? n0 : n1, (unsigned)r->score[0],
+        ImGui::TextDisabled("Last round: %s, %u \xE2\x80\x93 %u%s", r->winner == 2 ? "a draw" : r->winner == 0 ? n0 : n1, (unsigned)r->score[0],
                             (unsigned)r->score[1], r->counted ? "" : " (played again)");
     }
 }
@@ -509,7 +563,7 @@ void draw_pick(const PortVsoView& v)
         port_vso_set_team(&g_team, 0);
     }
     if (!v.may_pick[me]) {
-        ImGui::TextWrapped("Your team stays as it is for the next round (the rules let %s change).",
+        paragraph("Your team stays as it is for the next round (the rules let %s change).",
                            v.rules.changes == PORT_VS_CHANGE_LOSER ? "only the loser" : "nobody");
     } else if (v.locked[me]) {
         ImGui::TextColored(accent(), "Locked in.");
@@ -518,12 +572,12 @@ void draw_pick(const PortVsoView& v)
         int x;
 
         x = g_team.marshal;
-        row_label("Marshal");
+        choice_row("Marshal", g_lists.marshals);
         changed |= choice_combo("##marshal", g_lists.marshals, &x);
         g_team.marshal = (uint8_t)x;
         x = g_team.marshal_level;
         row_label("Marshal level");
-        if (ImGui::SliderInt("##mlv", &x, 1, 99)) {
+        if (menu::slider_int("##mlv", &x, 1, 99)) {
             g_team.marshal_level = (uint8_t)x;
             changed = true;
         }
@@ -533,7 +587,7 @@ void draw_pick(const PortVsoView& v)
 
             ImGui::PushID(k);
             snprintf(label, sizeof(label), "Monster %d", k + 1);
-            row_label(label);
+            choice_row(label, g_lists.monsters);
             x = m->id;
             if (choice_combo("##mon", g_lists.monsters, &x)) {
                 m->id = (uint16_t)x;
@@ -541,13 +595,13 @@ void draw_pick(const PortVsoView& v)
             }
             row_label("   Level");
             x = m->level;
-            if (ImGui::SliderInt("##lv", &x, 1, 99)) {
+            if (menu::slider_int("##lv", &x, 1, 99)) {
                 m->level = (uint8_t)x;
                 changed = true;
             }
             for (int c = 0; c < v.rules.cards && c < 3; c++) {
                 snprintf(label, sizeof(label), "   Card %d", c + 1);
-                row_label(label);
+                choice_row(label, g_lists.cards, true);
                 x = m->card[c];
                 ImGui::PushID(c);
                 if (choice_combo("##card", g_lists.cards, &x, true, 0xFF)) {
@@ -569,7 +623,7 @@ void draw_pick(const PortVsoView& v)
         }
         ImGui::Spacing();
         if (v.pick_error[0] != '\0') {
-            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", v.pick_error);
+            ImGui::TextColored(menu::note_colour(), "%s", v.pick_error);
         } else if (ImGui::Button("Lock in")) {
             port_vso_set_team(&g_team, 0);
             if (port_vso_lock_in(g_error, (int)sizeof(g_error)) == 0) {
@@ -628,52 +682,53 @@ void draw_end(const PortVsoView& v)
     char title[128];
 
     if (s->outcome == PORT_VS_WON) {
-        snprintf(title, sizeof(title), "%s wins %d-%d", n[s->winner], s->wins[s->winner], s->wins[s->winner ^ 1]);
+        snprintf(title, sizeof(title), "%s wins %d\xE2\x80\x93%d", n[s->winner], s->wins[s->winner], s->wins[s->winner ^ 1]);
     } else if (s->outcome == PORT_VS_FORFEIT) {
         /* the reason (OV4X): "left" for a Leave, "was not responding" after a claim, "lost the connection" after the grace timer */
         snprintf(title, sizeof(title), "%s wins: %s %s", n[s->winner], n[s->forfeit], port_vs_gone_text(port_vs_forfeit_reason()));
     } else {
-        snprintf(title, sizeof(title), "Drawn %d-%d", s->wins[0], s->wins[1]);
+        snprintf(title, sizeof(title), "Drawn %d\xE2\x80\x93%d", s->wins[0], s->wins[1]);
     }
-    section(title);
-    if (ImGui::BeginTable("##rounds", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
-        for (int i = 0; i < s->result_count; i++) {
-            const PortVsRoundResult* r = &s->result[i];
+    /* the result is the card's heading; each round a row: who won, the score, how */
+    section(""); /* the result below is the card's heading */
+    ImGui::PushFont(menu::font(menu::FONT_TITLE));
+    ImGui::TextUnformatted(title);
+    ImGui::PopFont();
+    for (int i = 0; i < s->result_count; i++) {
+        const PortVsRoundResult* r = &s->result[i];
+        char label[32];
 
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::Text("Round %d", i + 1);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(r->winner == 2 ? "draw" : n[r->winner]);
-            ImGui::TableNextColumn();
-            ImGui::Text("%u - %u", (unsigned)r->score[0], (unsigned)r->score[1]);
-            ImGui::TableNextColumn();
-            ImGui::Text("%s%s", r->how <= PORT_VS_HOW_CAP ? kHow[r->how] : "?", r->counted ? "" : ", played again");
-        }
-        ImGui::EndTable();
+        snprintf(label, sizeof(label), "Round %d", i + 1);
+        char how[96];
+
+        snprintf(how, sizeof(how), "%s%s", r->how <= PORT_VS_HOW_CAP ? kHow[r->how] : "?", r->counted ? "" : ", played again");
+        how[0] = (char)(how[0] >= 'a' && how[0] <= 'z' ? how[0] - 'a' + 'A' : how[0]);
+        menu::next_row_hint(how); /* how the round ended, under its label */
+        menu::row_value(label, "%s  %u \xE2\x80\x93 %u", r->winner == 2 ? "Draw" : n[r->winner], (unsigned)r->score[0], (unsigned)r->score[1]);
     }
+    ImGui::Dummy(ImVec2(0.0f, 4.0f * menu::ui_scale()));
     if (v.forfeit_note[0] != '\0') {
-        ImGui::TextColored(accent(), "%s", v.forfeit_note);
+        ImGui::TextColored(menu::note_colour(), "%s", v.forfeit_note);
     }
     ImGui::Spacing();
     if (!v.forfeit_note[0] && v.peer_name[0] != '\0') {
         if (v.rematch[v.my_side]) {
-            ImGui::TextColored(accent(), "Rematch asked%s", v.rematch[v.my_side ^ 1] ? "" : "; waiting for the other player...");
+            ImGui::TextColored(menu::strong_colour(), "Rematch asked%s", v.rematch[v.my_side ^ 1] ? "" : "; waiting for the other player...");
         } else if (end_button("Rematch")) {
             port_vso_rematch();
         }
         take_open_focus("Rematch");
         if (v.rematch[v.my_side ^ 1] && !v.rematch[v.my_side]) {
             ImGui::SameLine();
-            ImGui::TextColored(accent(), "%s wants a rematch", v.peer_name);
+            ImGui::TextColored(menu::strong_colour(), "%s wants a rematch", v.peer_name);
         }
         if (v.is_host) {
-            ImGui::SameLine();
+            menu::flow("Change rules");
             if (end_button("Change rules")) {
                 port_vso_change_rules();
             }
         }
-        ImGui::SameLine();
+        menu::flow("Leave");
     }
     if (end_button("Leave")) {
         port_vso_leave();
@@ -693,7 +748,7 @@ void draw_closed(const PortVsoView& v)
     }
     take_open_focus("Back to Host / Join");
     if (!v.lockstep_started) {
-        ImGui::SameLine();
+        menu::flow("Back to the game");
     }
     if (end_button("Back to the game")) {
         port_vso_back_to_game();
@@ -1021,7 +1076,7 @@ static void draw_stall_buttons(const PortVsoView& v)
         }
         g_stall_button_center[0] = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
                                           (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
-        ImGui::SameLine();
+        ImGui::SameLine(); /* side by side: the test hooks and the D-pad go Left / Right between them */
         if (ImGui::Button("Claim the win", size)) {
             port_vso_claim_win();
         }

@@ -80,7 +80,7 @@ void draw_flight_section()
     }
     ImGui::Text("State: %s", state_text);
     if (st.state == PORT_FLIGHT_UNAVAILABLE) {
-        ImGui::TextColored(accent(), "%s", st.reason);
+        ImGui::TextColored(menu::strong_colour(), "%s", st.reason);
     }
     if (st.state == PORT_FLIGHT_RECORDING || st.state == PORT_FLIGHT_SAVING) {
         dim_wrapped("%d frames held (%d with pixels), %.2f s, %.0f MB, %dx%d, %d ticks of pairing data", st.frames, st.frames_ready, st.seconds,
@@ -95,7 +95,7 @@ void draw_flight_section()
         if (ImGui::Button("Save now")) {
             port_flight_save_now();
         }
-        ImGui::SameLine();
+        menu::flow("Clear");
         if (ImGui::Button("Clear")) {
             port_flight_clear();
         }
@@ -106,7 +106,7 @@ void draw_flight_section()
                 "Off by default: it needs memory (about 215 MB per second of half-size frames at 144 fps; the ring stops at 2 GB). "
                 "Look at a folder with: python tools/flight_view.py <folder>");
     if (st.message[0] != '\0') {
-        ImGui::TextColored(accent(), "%s", st.message);
+        ImGui::TextColored(menu::strong_colour(), "%s", st.message);
     }
 }
 

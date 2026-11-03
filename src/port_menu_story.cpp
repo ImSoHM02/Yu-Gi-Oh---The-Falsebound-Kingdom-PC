@@ -57,7 +57,7 @@ void draw_story_section()
     {
         bool offer = port_story_offer_all() != 0;
 
-        if (ImGui::Checkbox("Offer all three heroes at the hero select", &offer)) {
+        if (menu::checkbox("Offer all three heroes at the hero select", &offer)) {
             port_story_set_offer_all(offer);
         }
         tooltip("While the hero select of the title is up, the game's flag for \"Yugi's and Seto's stories cleared\" is raised so that it "
@@ -70,7 +70,7 @@ void draw_story_section()
         bool on = (cleared >> i) & 1;
 
         ImGui::SameLine();
-        if (ImGui::Checkbox(k_stories[i], &on)) {
+        if (menu::checkbox(k_stories[i], &on)) {
             port_story_set_cleared(on ? (cleared | (1 << i)) : (cleared & ~(1 << i)));
             toast("%s", port_ms_message());
         }
@@ -81,19 +81,19 @@ void draw_story_section()
 
     ImGui::Spacing();
     row_label("Story");
-    if (ImGui::Combo("##msstory", &g_story, k_stories, 3)) {
+    if (menu::combo("##msstory", &g_story, k_stories, 3)) {
         g_mission = 0;
     }
     count = port_ms_mission_count(g_story);
     g_mission = std::max(0, std::min(g_mission, count - 1));
     port_ms_mission_name(g_story, g_mission, name, sizeof(name));
     row_label("Mission");
-    if (ImGui::BeginCombo("##msmission", name)) {
+    if (menu::begin_combo("##msmission", name)) {
         for (int m = 0; m < count; m++) {
             char item[96];
 
             port_ms_mission_name(g_story, m, item, sizeof(item));
-            if (ImGui::Selectable(item, m == g_mission)) {
+            if (menu::combo_item(item, m == g_mission)) {
                 g_mission = m;
             }
         }
@@ -103,7 +103,7 @@ void draw_story_section()
         static const char* const k_play[3] = { "Automatic", "First playthrough", "The other stories cleared" };
 
         row_label("Playthrough");
-        ImGui::Combo("##msplay", &g_playthrough, k_play, 3);
+        menu::combo("##msplay", &g_playthrough, k_play, 3);
         tooltip("Automatic: none cleared for Yugi and Seto, Yugi and Seto cleared for Joey (the only way the game reaches Joey's story). "
                 "With stories cleared the game is set up like a further hero started from a save: +30 enemy levels per cleared story.");
     }
@@ -111,10 +111,10 @@ void draw_story_section()
         static const char* const k_lv[3] = { "Match the mission's enemies", "As the story gives them", "Fixed level" };
 
         row_label("Army level");
-        ImGui::Combo("##mslevel", &g_level_mode, k_lv, 3);
+        menu::combo("##mslevel", &g_level_mode, k_lv, 3);
         if (g_level_mode == 2) {
             row_label("Level");
-            ImGui::SliderInt("##mslevelv", &g_level, 1, 99);
+            menu::slider_int("##mslevelv", &g_level, 1, 99);
         } else if (g_level_mode == 0) {
             ImGui::SameLine();
             ImGui::TextDisabled("(level %d)", port_ms_auto_level(g_story, g_mission, plan_cleared() == PORT_MS_CLEARED_AUTO
@@ -124,10 +124,10 @@ void draw_story_section()
         tooltip("The levels a real run earns in its battles cannot be rebuilt. \"Match\" raises every monster and marshal you have to the "
                 "average level of the mission's enemy monsters, through the game's own level-up (as the level cheats do). Levels are never lowered.");
     }
-    ImGui::Checkbox("Give the skipped missions' rewards (prize money and skill cards)", &g_rewards);
+    menu::checkbox("Give the skipped missions' rewards (prize money and skill cards)", &g_rewards);
     tooltip("Each won mission pays its prize money (less a little for the army's strength, which is not known here) and up to three skill "
             "cards. Off: you start with the 1000 gold and the cards of a new game, plus the cards the scripts give.");
-    ImGui::Checkbox("Give the monsters of the skipped missions' side events", &g_side);
+    menu::checkbox("Give the monsters of the skipped missions' side events", &g_side);
     tooltip("Many missions give a monster for something you may or may not do on the way (beat an ambush, visit a place). On: as if you "
             "had done all of them. Off: only the monsters of the story's own path (the briefings, the set-up and the victory). Marshals, "
             "skill cards and the monsters the story takes away always count.");
@@ -150,14 +150,14 @@ void draw_story_section()
     }
     if (why != nullptr) {
         ImGui::EndDisabled();
-        ImGui::TextColored(accent(), "%s", why);
+        ImGui::TextColored(menu::note_colour(), "%s", why);
     }
     tooltip("Builds the state the earlier missions of the story leave (the monsters and marshals their scripts give and take away, in "
             "order), then starts the mission's world map the way a new game starts the first one. Levels, gold and purchases cannot "
             "be rebuilt: the options above choose how they are filled in.");
     if (port_ms_pending()) {
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Cancel")) {
+        menu::flow("Cancel");
+        if (ImGui::Button("Cancel")) {
             port_ms_cancel();
         }
     }

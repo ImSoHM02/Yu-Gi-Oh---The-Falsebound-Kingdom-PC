@@ -235,7 +235,7 @@ void draw_developer_tab()
     if (ImGui::Button("Take screenshot")) {
         dev_request_screenshot();
     }
-    ImGui::SameLine();
+    menu::flow("Save settings now");
     if (ImGui::Button("Save settings now")) {
         if (port_settings_save()) {
             toast("Settings saved to %s", port_settings_path());
@@ -253,7 +253,7 @@ void draw_developer_tab()
             ImGui::TextDisabled("Memory card (slot A): %s", path);
         }
         if (port_card_directory()[0] != '\0') {
-            ImGui::TextColored(accent(), "The memory card folder is redirected by card.dir / --card-dir.");
+            ImGui::TextColored(menu::note_colour(), "The memory card folder is redirected by card.dir / --card-dir.");
         }
     }
 
@@ -281,8 +281,8 @@ void draw_developer_tab()
         tooltip("Back to the scene underneath (START does the same in the menu and in its PREVIEW scene). At the bottom of the scene "
                 "stack (started in the menu) it goes to the title.");
         if (pending != PORT_DBGMENU_NONE) {
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Cancel the request")) {
+            menu::flow("Cancel the request");
+            if (ImGui::Button("Cancel the request")) {
                 port_debug_menu_request(PORT_DBGMENU_NONE);
             }
             tooltip("The request waits until no scene change, fade, cut-scene, memory card screen or pause is in progress.");
@@ -317,7 +317,7 @@ void draw_developer_tab()
         ImGui::TextDisabled("Cut-scenes: %s", kEvents[ev >= 0 && ev <= PORT_EVT_FROM_DISC_EXT ? ev : 0]);
         if (src == PORT_DOL_CHANGED) {
             ImGui::Text("%d of %d tables from the disc, %d of them changed from the retail game", taken, (int)PDT_COUNT, changed);
-            if (ImGui::BeginTable("##doldata", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            if (menu::begin_table("##doldata", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
                 for (int t = 0; t < PDT_COUNT; t++) {
                     const PortDolTableInfo* in = port_doldata_info(t);
 
@@ -328,7 +328,7 @@ void draw_developer_tab()
                     if (in->from_disc) {
                         ImGui::TextUnformatted(in->changed ? "changed" : "as in the retail game");
                     } else {
-                        ImGui::TextColored(accent(), "not read");
+                        ImGui::TextColored(menu::note_colour(), "not read");
                     }
                     ImGui::TableSetColumnIndex(2);
                     if (!in->from_disc) {
@@ -337,7 +337,7 @@ void draw_developer_tab()
                         ImGui::TextDisabled("0x%08X, %u bytes", (unsigned)in->addr, (unsigned)in->size);
                     }
                 }
-                ImGui::EndTable();
+                menu::end_table();
             }
         }
         ImGui::TextDisabled("Data mods apply on top of these tables, cheats on top of the mods. Read once at start.");
@@ -353,13 +353,13 @@ void draw_developer_tab()
         snprintf(id, sizeof(id), "%s##dbg%d", sw->label, i);
         if (sw->is_int) {
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
-            if (ImGui::SliderInt(id, &v, 0, sw->max)) {
+            if (menu::slider_int(id, &v, 0, sw->max)) {
                 port_debug_set(i, v);
             }
         } else {
             bool on = v != 0;
 
-            if (ImGui::Checkbox(id, &on)) {
+            if (menu::checkbox(id, &on)) {
                 port_debug_set(i, on ? 1 : 0);
             }
         }
@@ -374,7 +374,7 @@ void draw_developer_tab()
             port_gx3d_trace_frames(frame + 1, frame + 1);
         }
         tooltip("Logs the 3D state calls of the next game frame (PORT_TRACE_GX3D=<frame>).");
-        ImGui::SameLine();
+        menu::flow("Trace the next frame: HUD prims");
         if (ImGui::Button("Trace the next frame: HUD prims")) {
             port_display_trace_hud_frames(frame + 1, frame + 1);
         }
@@ -387,7 +387,7 @@ void draw_developer_tab()
         const PortDebugRestartSwitch* r = port_debug_restart_switch(i);
         const char* cur = getenv(r->env);
 
-        ImGui::BulletText("%s", r->env);
+        menu::bullet("%s", r->env);
         ImGui::SameLine();
         ImGui::TextDisabled("%s%s%s", cur != nullptr ? "(set: " : "(not set)", cur != nullptr ? cur : "", cur != nullptr ? ")" : "");
         tooltip(r->help);
