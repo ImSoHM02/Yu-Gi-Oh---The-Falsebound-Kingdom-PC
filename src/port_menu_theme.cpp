@@ -1069,7 +1069,9 @@ bool labelled_row(const char* label)
 
 bool checkbox(const char* label, bool* v)
 {
-    row_next_switch();
+    if (ImGui::FindRenderedTextEnd(label) != label) {
+        row_next_switch(); /* only for the row this call starts ("##id": the row was started by row_label) */
+    }
     labelled_row(label);
     bool r = toggle(label, v);
 

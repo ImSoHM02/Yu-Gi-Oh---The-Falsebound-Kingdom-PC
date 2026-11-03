@@ -105,8 +105,12 @@ through the impeccable design process; its contract is in the main checkout's un
   later prompts give way first on a narrow panel), and the frame rate at the right. There are no floating tooltips over the panel any more (the icon rail's names
   excepted).
 * **Rows**: label at the left, control at the right, 44 px at 100%, a 1 px divider between rows, a faint wash on the row under the
-  pointer. The control column is about 9.5 ems (a select box's longest choice), at least half the row and at most 65% of it, so on a
-  narrow row (a large menu size) the label column gives way and wraps before a control cuts its text. Prose in a card is one
+  pointer. The split comes from the row's content (`row_next_control` before the row): the control takes its natural width (a select
+  its widest choice as shown, a slider 180 design px, a switch its 42, a read-only value its text), at most 55% of the row, with a gap
+  of 12 design px; when the label fits on one line and the control has slack (a slider down to 110 px, a value down to six ems), the
+  control gives the label that room. When a select would have to cut its choice, or the label's longest word does not fit beside the
+  control (a large menu size), the row stacks: the label on top, the control under it. A read-only value that does not fit wraps in
+  its column (the row grows); the frame rate reads "365 fps". Prose in a card is one
   secondary line at most; the explanations are the rows' help in the footer. A secondary line under the label
   carries a key hint ("Alt+Enter or F11"), "Set for this run by ..." for a value a flag or `PORT_*` variable forces (the row is
   greyed out), "Only with ..." for a row that does not apply, or the amber "Restart the game to apply" for a `PORT_SETTING_RESTART`
