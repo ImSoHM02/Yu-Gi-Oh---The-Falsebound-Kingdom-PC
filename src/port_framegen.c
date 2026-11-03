@@ -34,6 +34,7 @@
 #include <string.h>
 
 #include <aurora/aurora.h>
+#include <aurora/gfx.h>
 #include <dolphin/gx.h>
 
 #include "port_debug.h"
@@ -2260,6 +2261,9 @@ typedef struct Framegen {
     double sub_ms[5];
     uint64_t late_slots, skipped, tm_presents, tm_ticks; /* timing counters (reset at PORT_FRAMEGEN_STATS_FROM) */
     int stats_from;
+    int flight_save_at; /* PORT_FLIGHT_SAVE_AT=<frame> or s<scene>+<ticks>: the flight recorder saves its ring at the start of that game
+                         * frame, or that many ticks after the first tick in that scene (a test hook) */
+    int flight_save_scene, flight_scene_from;
     int drop_tick;        /* PORT_FRAMEGEN_DROP=<tick>: Aurora "refuses" the first present of that tick (tests the carry path) */
 } Framegen;
 
@@ -2308,6 +2312,17 @@ static void read_env(void)
     g.test_k = v != NULL ? atoi(v) : 0;
     v = getenv("PORT_FRAMEGEN_STATS_FROM");
     g.stats_from = v != NULL ? atoi(v) : 0;
+    v = getenv("PORT_FLIGHT_SAVE_AT");
+    g.flight_save_scene = -100;
+    g.flight_scene_from = -1;
+    if (v != NULL && v[0] == 's') {
+        char* end;
+
+        g.flight_save_scene = (int)strtol(v + 1, &end, 10);
+        g.flight_save_at = *end == '+' ? atoi(end + 1) : 0;
+    } else {
+        g.flight_save_at = v != NULL ? atoi(v) : 0;
+    }
     v = getenv("PORT_FRAMEGEN_DROP");
     g.drop_tick = v != NULL ? atoi(v) : 0;
     v = getenv("PORT_FRAMEGEN_ALPHA");
@@ -2696,6 +2711,13 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
     if (port_settings_generation() != g.settings_gen) {
         read_settings();
     }
+    if (g.flight_save_scene != -100 && g.flight_scene_from < 0 && scene == g.flight_save_scene) {
+        g.flight_scene_from = game_frame;
+    }
+    if (g.flight_save_scene != -100 ? g.flight_scene_from >= 0 && game_frame == g.flight_scene_from + g.flight_save_at
+                                    : g.flight_save_at > 0 && game_frame == g.flight_save_at) {
+        printf("[framegen] game frame %d: flight recorder save %s\n", game_frame, port_flight_save_now() ? "started" : "not started");
+    }
     /* Hold-to-fast-forward (port_fastfwd.h): a silent tick is always held back, so that its commands can be taken out and thrown away;
      * the shown tick of a group is a live tick (no interpolation while the key is held), whatever the frame rate setting says. */
     g.active = g_ff_mode == PORT_FF_SILENT || ((g.hz != 30 || g.force) && g_ff_mode != PORT_FF_PRESENT);
@@ -2718,6 +2740,17 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
         g.throttled = g.first_dropped = 0;
         memset(g.sub_ms, 0, sizeof(g.sub_ms));
         g.stats.presents = g.stats.ticks = 0; /* the summary covers the run from this tick on */
+    }
+    if (g.trace) { /* the pipelines of the previous tick's presents (Aurora patch 0003's counters; pipeline-seed.md) */
+        static uint32_t last_skipped, last_created;
+        const AuroraStats* as = aurora_get_stats();
+
+        if (as != NULL && (as->skippedDraws != last_skipped || as->createdPipelines != last_created)) {
+            printf("[framegen] before tick %d: %u draws skipped, %u pipelines created, %u queued\n", game_frame,
+                   as->skippedDraws - last_skipped, as->createdPipelines - last_created, as->queuedPipelines);
+            last_skipped = as->skippedDraws;
+            last_created = as->createdPipelines;
+        }
     }
     g.game_frame = game_frame;
     g.last_scene = g.scene;
