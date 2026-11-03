@@ -270,6 +270,18 @@ reads "Your side is at the bottom" instead of "You are the top side".
   view-space positions read the map where the unturned ones did (W is its own inverse; without it every shadow sat on the near
   ground). A model-view matrix whose z axis is the view's (a billboard) would keep its turn and only move; none was seen in a battle
   (0 of 9.0 million loads in the `view` case's round 1).
+- **The screen-space prims are not turned** (lane FLASH144, 2026-11-03, the owner's report "the background arena flashed black at
+  the start"): `gfx_begin_frame` (gxstate.c) fills the prim system's matrix slots with the camera's view (slot 0), the identity
+  (slot 1, prims placed in view space) and a y and z flip (slot 2, `PNMTX` id 6), and the screen-space prims use slot 2
+  (`gfx_draw_screen_copy`, `gfx_draw_main_tex_fullscreen`, `gfx_fill_backdrop`, the HUD's and some effects' full-screen layers).
+  `gfx_set_2d_state` loads the slots while the battle camera is current, so the wrappers turned slot 2 too and those quads left the
+  screen. Seen at every battle's start: while the monsters come in (about three seconds after the fade-in, arena 3), model.c's
+  capture pass (`model_pass_capture`) copies the picture and the depth into textures (`efb_tex_capture`, clear on) on 15 of every 16
+  ticks, and slot 2's quads draw the copy back; turned, they drew nowhere, so the guest saw a black arena with the HUD and the
+  entering monsters over it, right only on every 16th tick (local and online, 30, 60 and 144 fps, frame generation on and off, MSAA 8x; 177 of 248 recorded
+  frames after the fade-in over half black on the guest, 0 on the host). `port_vs_mirror_screen_mtx` now leaves that exact matrix
+  (and its slot's normal matrix) as it is: 0 such frames on either side. The `view` case checks the guest's count of them
+  (`[vsview] battle over: ..., N screen-space left as they are`).
 - **The controls:** while the guest sees the turned arena and the battle is in phase 4, 5, 8 (the camera grid) or 0x13-0x16 (the
   target choice), `port_net_game_pad_read` swaps its D-pad's left and right and negates the main stick's x before the pad is sent
   (`port_vs_view_pad_local`), so both PCs run the swapped input. The information window's tiles (9, 0x7D, 0x7E) are a flat row on
