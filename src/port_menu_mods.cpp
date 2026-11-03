@@ -281,7 +281,7 @@ void draw_mods_tab()
             section("Conflicts");
             ImGui::PushTextWrapPos(0.0f);
             for (int i = 0; port_mods_ui_conflict(i, line, sizeof(line)); i++) {
-                ImGui::BulletText("%s", line);
+                menu::bullet("%s", line);
             }
             ImGui::PopTextWrapPos();
         }

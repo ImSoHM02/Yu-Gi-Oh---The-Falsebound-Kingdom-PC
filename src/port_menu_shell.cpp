@@ -274,7 +274,7 @@ void draw_results(float width)
         g_s.jump.tab = chosen->tab;
         g_s.jump.section = chosen->section;
         g_s.jump.label = chosen->label;
-        g_s.jump.frames = 4;
+        g_s.jump.frames = 6;
         g_s.jump.focus_next = false;
         printf("[menu] search: %s > %s > %s\n", kTabNames[chosen->tab], chosen->section.c_str(), chosen->label.c_str());
         select_tab(chosen->tab);
@@ -571,6 +571,15 @@ void search_record(const char* label, const char* label_end)
     }
 }
 
+void search_card_begin(const char* title)
+{
+    /* the card that holds the chosen row: scrolled to the top part of the content first, because a card scrolled out of view
+     * submits no items (the row could not take the focus); the row is centred once it is drawn */
+    if (!g_indexing && g_s.jump.frames > 0 && g_record_tab == g_s.jump.tab && g_s.jump.section == title) {
+        ImGui::SetScrollHereY(0.15f);
+    }
+}
+
 bool search_indexing()
 {
     return g_indexing;
@@ -675,6 +684,9 @@ void draw_shell()
     if (!open && g_s.dir == 0) {
         g_s.shown = 0.0f;
     }
+    if (shared().request_tab >= 0 && shared().request_tab < TAB_COUNT && tab_visible(shared().request_tab)) {
+        shared().tab = shared().request_tab; /* port_menu_open_tab, tab=: shown from this frame on (request_tab is cleared at its end) */
+    }
     if (g_s.shown <= 0.0f) {
         g_s.right_edge = 0.0f;
         g_s.zone = ZONE_NONE;
@@ -741,7 +753,7 @@ void draw_shell()
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 2.0f * s));
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
         ImGui::BeginChild("##sidebar", ImVec2(side_w, H), ImGuiChildFlags_AlwaysUseWindowPadding,
-                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+                          ImGuiWindowFlags_NoScrollbar); /* scrolls (wheel, navigation) when the categories do not fit: a large menu size in a low window */
         ImGui::PopStyleVar(3);
         ImGui::PopStyleColor();
         g_s.side = ImGui::GetCurrentWindow();

@@ -121,6 +121,7 @@ void show_tooltip(const char* text);
 void paragraph(const char* fmt, ...);
 void note(const char* fmt, ...);
 void strong(const char* fmt, ...);
+void bullet(const char* fmt, ...); /* a bullet and wrapped text */
 
 /* Controls of the menu's own design (the same in every category). The *_widget forms draw at the cursor with the width set by
  * SetNextItemWidth / row_label; checkbox, slider_int and combo take an ImGui-style "Label##id" and make it a row (a "##id" only label
@@ -155,6 +156,7 @@ void shell_set_search(const char* text);
 void search_begin_tab(int tab);
 void search_end_tab();
 void search_set_section(const char* title);
+void search_card_begin(const char* title);
 void search_record(const char* label, const char* label_end);
 /* True while the search index pass draws the tabs off screen (tabs' code that must not act then can check it). */
 bool search_indexing();

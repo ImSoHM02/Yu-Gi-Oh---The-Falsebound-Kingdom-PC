@@ -479,6 +479,7 @@ void begin_card(const char* title)
     float w = g_content_w > 0.0f ? g_content_w : ImGui::GetContentRegionAvail().x;
 
     /* the id of the card's child window: its title and which time that title came in this tab (the id stack is per window) */
+    search_card_begin(title); /* a search jump into a card scrolled out of view brings it in first */
     const ImGuiID cid = ImHashData(&n, sizeof(n), ImGui::GetID(title));
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, pal().card);
@@ -667,7 +668,7 @@ void row_focus_ring()
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     const float s = ui_scale();
 
-    if (!g_row.valid || g_row.window != win || !ImGui::IsItemFocused() || !g.NavCursorVisible || g.NavHighlightItemUnderNav) {
+    if (!g_row.valid || g_row.window != win || !ImGui::IsItemFocused() || !g.NavCursorVisible) {
         return;
     }
     const float pad = 8.0f * s;
@@ -712,6 +713,21 @@ void note(const char* fmt, ...)
     va_start(ap, fmt);
     wrapped(pal().note, fmt, ap);
     va_end(ap);
+}
+
+void bullet(const char* fmt, ...)
+{
+    char buf[2048];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    ImGui::Bullet();
+    ImGui::SameLine();
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(buf); /* wrapped, the next lines under the first (ImGui's BulletText does not wrap) */
+    ImGui::PopTextWrapPos();
 }
 
 void strong(const char* fmt, ...)

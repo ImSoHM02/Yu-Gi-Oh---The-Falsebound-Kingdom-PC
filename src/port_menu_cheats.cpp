@@ -214,7 +214,7 @@ void draw_cheats_world()
         for (const PortCheatsStoryMarshal& m : g_story) {
             char label[96];
 
-            ImGui::BulletText("%s  (%s)", m.name[0] != '\0' ? m.name : "Marshal", m.unlocked ? "unlocked" : "locked");
+            menu::bullet("%s  (%s)", m.name[0] != '\0' ? m.name : "Marshal", m.unlocked ? "unlocked" : "locked");
             if (!m.unlocked) {
                 ImGui::SameLine();
                 snprintf(label, sizeof(label), "Unlock##u%d", m.slot);
@@ -442,7 +442,7 @@ void draw_cheats_tab()
         } else {
             snprintf(label, sizeof(label), "Marshal %d", m.marshal);
         }
-        ImGui::BulletText("%s  (level %d%s)", label, m.level, m.unlocked ? "" : ", locked");
+        menu::bullet("%s  (level %d%s)", label, m.level, m.unlocked ? "" : ", locked");
         ImGui::SameLine();
         snprintf(label, sizeof(label), "To level %d##s%d", g_marshal_level, m.slot);
         if (low) {

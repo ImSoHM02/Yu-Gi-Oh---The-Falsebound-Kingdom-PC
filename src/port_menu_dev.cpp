@@ -387,7 +387,7 @@ void draw_developer_tab()
         const PortDebugRestartSwitch* r = port_debug_restart_switch(i);
         const char* cur = getenv(r->env);
 
-        ImGui::BulletText("%s", r->env);
+        menu::bullet("%s", r->env);
         ImGui::SameLine();
         ImGui::TextDisabled("%s%s%s", cur != nullptr ? "(set: " : "(not set)", cur != nullptr ? cur : "", cur != nullptr ? ")" : "");
         tooltip(r->help);
