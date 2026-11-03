@@ -566,12 +566,42 @@ const char* current_section()
 }
 
 namespace {
-float g_next_narrow = -1.0f;
+/* The next row's control: its natural width and the narrowest it can be without cutting anything (row_next_control); -1: the
+ * default (a custom row: about 9.5 ems, at most half the row). */
+float g_next_natural = -1.0f;
+float g_next_min = -1.0f;
+}
+
+void row_next_control(float natural, float min_w)
+{
+    g_next_natural = natural;
+    g_next_min = min_w;
+}
+
+void row_extend_to(float y)
+{
+    if (g_row.valid && y > g_row.y1) {
+        g_row.y1 = y;
+        if (g_card.open && g_card.window == g_row.window && y > g_card.last_row_end) {
+            g_card.last_row_end = y;
+        }
+    }
 }
 
 void row_next_switch()
 {
-    g_next_narrow = 42.0f * ui_scale();
+    row_next_control(42.0f * ui_scale(), 42.0f * ui_scale());
+}
+
+float row_select_width(const char* const* names, int count)
+{
+    const ImGuiStyle& st = ImGui::GetStyle();
+    float w = 0.0f;
+
+    for (int i = 0; names != nullptr && (count < 0 ? names[i] != nullptr : i < count); i++) {
+        w = std::max(w, ImGui::CalcTextSize(names[i]).x);
+    }
+    return w + st.FramePadding.x * 2.0f + icon_size(true) + 10.0f * ui_scale();
 }
 
 bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
@@ -593,14 +623,40 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
         p.y = g_card.last_row_end; /* rows abut */
         divider = true;
     }
-    /* the control gets about 9.5 ems (a select box's longest choice) and at least half of the row, up to 65% of it: on a narrow
-     * row (a large menu size) the label column gives way first and wraps, the controls do not cut their text */
-    const float ctrl_w = std::clamp(ImGui::GetFontSize() * 9.5f, (x1 - x0) * 0.5f, (x1 - x0) * 0.65f);
-    /* a switch is narrow: its row's label may use the width a select box would take */
-    const float label_ctrl_w = g_next_narrow > 0.0f ? g_next_narrow : ctrl_w;
-    const float label_w = std::max(ImGui::GetFontSize() * 4.0f, (x1 - x0) - label_ctrl_w - 16.0f * s);
+    /* The split from the row's content: the control takes its natural width (a select's widest choice, a slider's design width, a
+     * switch), at most 55% of the row; if the label then fits on one line with a slider's slack, the slider gives it that room. The
+     * label gets the rest, with a gap of 12 design px. When the control cannot be as narrow as it must (a select would cut its
+     * choice) or the label's longest word does not fit beside it (a large menu size), the row stacks: the label on top, the control
+     * under it. */
+    const float row_w = x1 - x0;
+    const float gap = 12.0f * s;
+    const float natural = g_next_natural > 0.0f ? g_next_natural : std::min(ImGui::GetFontSize() * 9.5f, row_w * 0.5f);
+    const float min_w = g_next_min > 0.0f ? std::min(g_next_min, natural) : natural;
+    const float cap = row_w * 0.55f;
+    const float full_w = ImGui::CalcTextSize(text, end).x;
+    float word_w = 0.0f;
 
-    g_next_narrow = -1.0f;
+    g_next_natural = g_next_min = -1.0f;
+    for (const char* w0 = text; w0 < end;) {
+        const char* w1 = w0;
+
+        while (w1 < end && *w1 != ' ') {
+            w1++;
+        }
+        word_w = std::max(word_w, ImGui::CalcTextSize(w0, w1).x);
+        w0 = w1 < end ? w1 + 1 : end;
+    }
+    float ctrl_w = std::min(natural, cap);
+
+    if (full_w + gap + ctrl_w > row_w && full_w + gap + min_w <= row_w) {
+        ctrl_w = row_w - gap - full_w; /* the label on one line: the control uses its slack */
+    }
+    const bool stacked = ctrl_w + 0.5f < min_w || word_w + gap + ctrl_w > row_w;
+
+    if (stacked) {
+        ctrl_w = std::min(row_w, std::max(natural, row_w * 0.6f));
+    }
+    const float label_w = stacked ? row_w : std::max(1.0f, row_w - ctrl_w - gap);
     const ImVec2 ls = ImGui::CalcTextSize(text, end, false, label_w);
     ImVec2 hs(0, 0);
 
@@ -610,8 +666,8 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
         ImGui::PopFont();
     }
     const float content_h = ls.y + (hs.y > 0.0f ? 2.0f * s + hs.y : 0.0f);
-    const float h = std::max(row_h, content_h + 20.0f * s);
-    const float label_y = p.y + (h - content_h) * 0.5f;
+    const float h = stacked ? content_h + fh + 26.0f * s : std::max(row_h, content_h + 20.0f * s);
+    const float label_y = stacked ? p.y + 10.0f * s : p.y + (h - content_h) * 0.5f;
 
     if (divider) {
         win->DrawList->AddLine(ImVec2(x0, p.y), ImVec2(x1, p.y), u32(pal().line), std::max(1.0f, std::round(s)));
@@ -645,7 +701,7 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
     g_row.y0 = p.y;
     g_row.y1 = p.y + h;
     g_row.ctrl_w = ctrl_w;
-    g_row.ctrl_y = p.y + (h - fh) * 0.5f;
+    g_row.ctrl_y = stacked ? label_y + content_h + 6.0f * s : p.y + (h - fh) * 0.5f;
     if (in_card) {
         g_card.last_row_end = p.y + h;
     }
@@ -1023,6 +1079,9 @@ bool checkbox(const char* label, bool* v)
 
 bool slider_int(const char* label, int* v, int vmin, int vmax, const char* format)
 {
+    if (ImGui::FindRenderedTextEnd(label) != label) {
+        row_next_control(180.0f * ui_scale(), 110.0f * ui_scale());
+    }
     labelled_row(label);
     int range = vmax - vmin;
     bool r = slider_int_widget(label, v, vmin, vmax, format, range > 200 ? std::max(1, range / 100) : 1);
@@ -1033,6 +1092,11 @@ bool slider_int(const char* label, int* v, int vmin, int vmax, const char* forma
 
 bool combo(const char* label, int* cur, const char* const items[], int count)
 {
+    if (ImGui::FindRenderedTextEnd(label) != label) {
+        const float w = row_select_width(items, count);
+
+        row_next_control(w, w);
+    }
     labelled_row(label);
     bool r = combo_widget(label, cur, items, count);
 

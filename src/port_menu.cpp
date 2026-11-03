@@ -132,21 +132,27 @@ void row_value(const char* label, const char* fmt, ...)
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
+    const ImVec2 ts = ImGui::CalcTextSize(buf);
+
+    /* the value's natural width is its text; it may be narrower (it then wraps, never cut) down to about six ems */
+    row_next_control(ts.x, std::min(ts.x, ImGui::GetFontSize() * 6.0f));
     row_label_ex(label, g_next_hint, pal().text2); /* next_row_hint: a line under the label */
     g_next_hint = nullptr;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = ImGui::CalcItemWidth();
     const float fh = ImGui::GetFrameHeight();
-    const ImVec2 ts = ImGui::CalcTextSize(buf);
-    const float x = p.x + std::max(0.0f, w - ts.x);
-    const float y = p.y + (fh - ts.y) * 0.5f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    ImGui::Dummy(ImVec2(w, fh));
-    ImGui::PushStyleColor(ImGuiCol_Text, pal().text2);
-    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(x, y), ImVec2(p.x + w, y + ts.y), p.x + w, p.x + w, buf, nullptr, &ts);
-    ImGui::PopStyleColor();
-    if (ts.x > w) {
-        tooltip(buf);
+    if (ts.x <= w + 0.5f) {
+        ImGui::Dummy(ImVec2(w, fh));
+        dl->AddText(ImVec2(p.x + w - ts.x, p.y + (fh - ts.y) * 0.5f), u32(pal().text2), buf); /* one line, right-aligned */
+    } else {
+        const ImVec2 ws = ImGui::CalcTextSize(buf, nullptr, false, w);
+        const float y = p.y + (fh - ImGui::GetFontSize()) * 0.5f;
+
+        ImGui::Dummy(ImVec2(w, std::max(fh, ws.y)));
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(p.x, y), u32(pal().text2), buf, nullptr, w); /* wrapped in its column */
+        row_extend_to(y + ws.y + 10.0f * ui_scale());
     }
 }
 
@@ -352,6 +358,23 @@ bool setting_enum(const char* key, const char* label)
     Row r;
     bool changed = false;
 
+    {
+        /* the select's natural width: its widest choice as shown */
+        const PortSettingDef* d = port_settings_find(key);
+        float w = 0.0f;
+
+        for (int i = 0; d != nullptr && d->names != nullptr && d->names[i] != nullptr; i++) {
+            char item[96];
+
+            enum_display(key, d->names[i], item, sizeof(item));
+            const char* one[1] = { item };
+
+            w = std::max(w, row_select_width(one, 1));
+        }
+        if (w > 0.0f) {
+            row_next_control(w, w);
+        }
+    }
     if (!begin_row(key, label, r)) {
         return false;
     }
@@ -385,6 +408,7 @@ bool setting_int(const char* key, const char* label, const char* format)
     Row r;
     bool changed = false;
 
+    row_next_control(180.0f * ui_scale(), 110.0f * ui_scale()); /* a slider: 180 design px, down to 110 for its label */
     if (!begin_row(key, label, r)) {
         return false;
     }
@@ -403,6 +427,7 @@ bool setting_float(const char* key, const char* label, const char* format, float
     Row r;
     bool changed = false;
 
+    row_next_control(180.0f * ui_scale(), 110.0f * ui_scale());
     if (!begin_row(key, label, r)) {
         return false;
     }
@@ -666,7 +691,7 @@ void draw_enhancements_tab()
         PortMenuFrameStats st;
 
         port_menu_frame_stats(&st);
-        row_value("Showing now", "%.1f frames per second", st.fps);
+        row_value("Showing now", "%.0f fps", st.fps);
     }
 
     section("Battle effects");

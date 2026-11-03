@@ -125,6 +125,11 @@ const char* current_section();
 bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col);
 /* The next row's control is a switch: its label may use more of the row. */
 void row_next_switch();
+/* The row row_label started is taller than its label (a wrapped value): it ends at `y`. */
+void row_extend_to(float y);
+/* The next row's control: its natural width and the narrowest it can be (a select: its widest choice, row_select_width). */
+void row_next_control(float natural, float min_w);
+float row_select_width(const char* const* names, int count = -1);
 /* After the control of a row: draws the focus ring around the whole row when the control has the keyboard or gamepad focus. */
 void row_focus_ring();
 void show_tooltip(const char* text);
