@@ -300,3 +300,9 @@ start, nothing waits (ordinary duel and map runs with a warm cache: the same fra
 is not in the seed (compiled on first use) also makes its frame wait, up to the compile time, instead of losing its draws for a few
 frames. Not measured: D3D11 and Vulkan (on D3D11 a compile takes about 170 ms, so a frame can wait for about three), and a machine whose
 first start takes longer to reach a scene.
+
+**With frame generation (lane FLASH144, 2026-11-03).** The runs above were paced at 30 frames a second. Above 30, a frame that waits
+here is one present of frame generation, and before 2026-11-03 one such present (longer than a tick) stopped frame generation from
+presenting at all: its cost estimate stayed above a tick (frame-rate.md, "Pacing", the two limits; fixed). Two programs started at
+once on one cold cache (an online versus on one PC, 144 fps, MSAA 8x, 4x): 21 and 10 draws skipped in each one's first two battle
+ticks, inside the battle's black fade; with a copy of the owner's warm caches none.

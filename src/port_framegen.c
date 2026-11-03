@@ -34,6 +34,7 @@
 #include <string.h>
 
 #include <aurora/aurora.h>
+#include <aurora/gfx.h>
 #include <dolphin/gx.h>
 
 #include "port_debug.h"
@@ -2234,6 +2235,7 @@ typedef struct Framegen {
     double prep_sum, prep_max;         /* milliseconds tick_end spends walking, pairing and preparing the interpolation of a tick */
     double prep_walk_sum, prep_pair_sum; /* of which the stream walk, and the pairing with the interpolation set-up */
     int presents_tick;
+    int blank_ticks;      /* held ticks in a row that showed nothing: the next one's first present is not left out (FLASH144) */
     int can_present;      /* the tick's stream is ready */
     int first_done;
     int fail_tick;        /* Aurora refused a frame this tick: no more tries */
@@ -2260,7 +2262,11 @@ typedef struct Framegen {
     double sub_ms[5];
     uint64_t late_slots, skipped, tm_presents, tm_ticks; /* timing counters (reset at PORT_FRAMEGEN_STATS_FROM) */
     int stats_from;
+    int flight_save_at; /* PORT_FLIGHT_SAVE_AT=<frame> or s<scene>+<ticks>: the flight recorder saves its ring at the start of that game
+                         * frame, or that many ticks after the first tick in that scene (a test hook) */
+    int flight_save_scene, flight_scene_from;
     int drop_tick;        /* PORT_FRAMEGEN_DROP=<tick>: Aurora "refuses" the first present of that tick (tests the carry path) */
+    int stall_tick, stall_ms; /* PORT_FRAMEGEN_STALL=<tick>:<ms>: the first present of that tick takes that much longer (a pipeline wait) */
 } Framegen;
 
 static Framegen g;
@@ -2308,8 +2314,24 @@ static void read_env(void)
     g.test_k = v != NULL ? atoi(v) : 0;
     v = getenv("PORT_FRAMEGEN_STATS_FROM");
     g.stats_from = v != NULL ? atoi(v) : 0;
+    v = getenv("PORT_FLIGHT_SAVE_AT");
+    g.flight_save_scene = -100;
+    g.flight_scene_from = -1;
+    if (v != NULL && v[0] == 's') {
+        char* end;
+
+        g.flight_save_scene = (int)strtol(v + 1, &end, 10);
+        g.flight_save_at = *end == '+' ? atoi(end + 1) : 0;
+    } else {
+        g.flight_save_at = v != NULL ? atoi(v) : 0;
+    }
     v = getenv("PORT_FRAMEGEN_DROP");
     g.drop_tick = v != NULL ? atoi(v) : 0;
+    v = getenv("PORT_FRAMEGEN_STALL");
+    if (v != NULL && strchr(v, ':') != NULL) {
+        g.stall_tick = atoi(v);
+        g.stall_ms = atoi(strchr(v, ':') + 1);
+    }
     v = getenv("PORT_FRAMEGEN_ALPHA");
     g.fixed_alpha = v != NULL && v[0] != '\0' ? atof(v) : -1.0;
     v = getenv("PORT_FRAMEGEN_TRACE");
@@ -2696,6 +2718,13 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
     if (port_settings_generation() != g.settings_gen) {
         read_settings();
     }
+    if (g.flight_save_scene != -100 && g.flight_scene_from < 0 && scene == g.flight_save_scene) {
+        g.flight_scene_from = game_frame;
+    }
+    if (g.flight_save_scene != -100 ? g.flight_scene_from >= 0 && game_frame == g.flight_scene_from + g.flight_save_at
+                                    : g.flight_save_at > 0 && game_frame == g.flight_save_at) {
+        printf("[framegen] game frame %d: flight recorder save %s\n", game_frame, port_flight_save_now() ? "started" : "not started");
+    }
     /* Hold-to-fast-forward (port_fastfwd.h): a silent tick is always held back, so that its commands can be taken out and thrown away;
      * the shown tick of a group is a live tick (no interpolation while the key is held), whatever the frame rate setting says. */
     g.active = g_ff_mode == PORT_FF_SILENT || ((g.hz != 30 || g.force) && g_ff_mode != PORT_FF_PRESENT);
@@ -2719,12 +2748,24 @@ int port_framegen_tick_begin(int game_frame, int scene, int min_retraces)
         memset(g.sub_ms, 0, sizeof(g.sub_ms));
         g.stats.presents = g.stats.ticks = 0; /* the summary covers the run from this tick on */
     }
+    if (g.trace) { /* the pipelines of the previous tick's presents (Aurora patch 0003's counters; pipeline-seed.md) */
+        static uint32_t last_skipped, last_created;
+        const AuroraStats* as = aurora_get_stats();
+
+        if (as != NULL && (as->skippedDraws != last_skipped || as->createdPipelines != last_created)) {
+            printf("[framegen] before tick %d: %u draws skipped, %u pipelines created, %u queued\n", game_frame,
+                   as->skippedDraws - last_skipped, as->createdPipelines - last_created, as->queuedPipelines);
+            last_skipped = as->skippedDraws;
+            last_created = as->createdPipelines;
+        }
+    }
     g.game_frame = game_frame;
     g.last_scene = g.scene;
     g.scene = scene;
     g.min_retraces = min_retraces > 0 ? min_retraces : 2;
     g.period_ns = (uint64_t)g.min_retraces * (1000000000ull / 60ull);
     g.base_ns = port_clock_ns();
+    g.blank_ticks = g.presents_tick > 0 ? 0 : g.blank_ticks + 1;
     g.presents_tick = 0;
     g.first_done = 0;
     g.fail_tick = 0;
@@ -3151,6 +3192,11 @@ static int do_present(double alpha)
     }
     ta = port_clock_ns();
     note_wait(ta - t0);
+    if (g.stall_tick > 0 && g.game_frame >= g.stall_tick && g.stall_ms > 0) {
+        printf("[framegen] test: the present at tick %d takes %d ms longer\n", g.game_frame, g.stall_ms);
+        g.stall_tick = -g.stall_tick; /* once */
+        port_sleep_until_ns(port_clock_ns() + (uint64_t)g.stall_ms * 1000000ull);
+    }
     if (g.last_present_ns != 0 && !counted) {
         double gap = (double)(t0 - g.last_present_ns) * 1e-6;
 
@@ -3201,9 +3247,14 @@ static int do_present(double alpha)
     t1 = port_clock_ns();
     {
         uint64_t work = (t1 - t0) - (ta - t0 < t1 - t0 ? ta - t0 : t1 - t0); /* without the wait for a free frame in aurora_begin_frame */
+        uint64_t total = t1 - t0;
 
+        /* A present longer than a whole tick is an outlier (Aurora waiting for a frame's pipelines to compile, patch 0005: up to
+         * 500 ms; a stall of the machine): it says nothing about the next one, so it counts as one tick at most (FLASH144). */
+        work = work > g.period_ns ? g.period_ns : work;
+        total = total > g.period_ns ? g.period_ns : total;
         g.cost_ns = g.cost_ns == 0 ? work : (g.cost_ns * 7 + work) / 8;
-        g.cost_total_ns = g.cost_total_ns == 0 ? t1 - t0 : (g.cost_total_ns * 7 + (t1 - t0)) / 8;
+        g.cost_total_ns = g.cost_total_ns == 0 ? total : (g.cost_total_ns * 7 + total) / 8;
     }
     {
         double ms = (double)(t1 - t0) * 1e-6;
@@ -3264,7 +3315,7 @@ int port_framegen_present_first(void)
             port_sleep_until_ns(g.next_ns);
             now = port_clock_ns();
         }
-        if (g.throttle_skip || now + expected_cost() > g.base_ns + g.period_ns + OVERRUN_SLACK_NS) {
+        if (g.blank_ticks == 0 && (g.throttle_skip || now + expected_cost() > g.base_ns + g.period_ns + OVERRUN_SLACK_NS)) {
             g.throttle_skip = 0;
             g.first_dropped++;
             g.next_ns += g.slot_ns;
@@ -3306,8 +3357,10 @@ int port_framegen_present_first(void)
             alpha = -1.0;
         }
         /* The first present obeys the same rule as the others: it never delays the next tick. Its time (and, if the display held the
-         * last one back for long, the wait for it) must fit in the tick, else the frame is left out (the previous picture stays up). */
-        if (g.throttle_skip || now + expected_cost() > g.base_ns + g.period_ns + OVERRUN_SLACK_NS) {
+         * last one back for long, the wait for it) must fit in the tick, else the frame is left out (the previous picture stays up).
+         * Not after a tick that showed nothing, though (blank_ticks; the grid's first present above too): the estimate only learns from
+         * presents, so one present that took longer than a tick would leave every later one out, for good (FLASH144). */
+        if (g.blank_ticks == 0 && (g.throttle_skip || now + expected_cost() > g.base_ns + g.period_ns + OVERRUN_SLACK_NS)) {
             g.throttle_skip = 0;
             g.first_dropped++;
             g.plan_j = g.slot_ns != 0 ? 1 : 0;

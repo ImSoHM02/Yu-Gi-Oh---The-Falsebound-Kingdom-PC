@@ -107,7 +107,7 @@ static struct {
     int pad_swap;        /* this tick: the local pad's left and right are swapped */
     int arena;
     uint8_t billboard[10]; /* per matrix slot (GX_PNMTX0..9): the last position matrix loaded there kept its turn */
-    uint64_t pos_loads, pos_mirrored, pos_billboards;
+    uint64_t pos_loads, pos_mirrored, pos_billboards, pos_screen;
     uint32_t swapped; /* pad reads whose left or right this view swapped */
     int result_ticks; /* ticks of the battle's result phases 0x81-0x83 */
     int view_side;    /* D7: the side drawn at the bottom this tick (1: the guest with versus.bottom_side) */
@@ -168,6 +168,17 @@ static void mul34(const float a[3][4], const float b[3][4], float out[3][4])
     }
 }
 
+int port_vs_mirror_screen_mtx(const float in[3][4])
+{
+    /* gfx_begin_frame's prim slot 2 (y and z flipped, no translation): the screen-space prims (gfx_draw_screen_copy,
+     * gfx_draw_main_tex_fullscreen, gfx_fill_backdrop, the full-screen layers of the HUD and the effects) sit on the screen, not in the
+     * arena. Turned, they left the screen: a monster's entry copies the picture to a texture, clears it and draws the copy back with this
+     * matrix, so the guest saw a black arena for most of a battle's first three seconds (lane FLASH144). A model-view matrix of the
+     * battle camera is never exactly this one. */
+    return in[0][0] == 1.0f && in[1][1] == -1.0f && in[2][2] == -1.0f && in[0][1] == 0.0f && in[0][2] == 0.0f && in[0][3] == 0.0f &&
+           in[1][0] == 0.0f && in[1][2] == 0.0f && in[1][3] == 0.0f && in[2][0] == 0.0f && in[2][1] == 0.0f && in[2][3] == 0.0f;
+}
+
 int port_vs_mirror_pos_mtx(const float in[3][4], float out[3][4], uint32_t id)
 {
     float w[3][4];
@@ -179,7 +190,14 @@ int port_vs_mirror_pos_mtx(const float in[3][4], float out[3][4], uint32_t id)
         return 0;
     }
     M.pos_loads++;
-    zl = sqrtf(in[0][2] * in[0][2] + in[1][2] * in[1][2] + in[2][2] * in[2][2]);
+    if (port_vs_mirror_screen_mtx(in)) {
+        if (slot < 10u) {
+            M.billboard[slot] = 1; /* its normal matrix is left alone too */
+        }
+        M.pos_screen++;
+        return 0;
+    }
+    zl =sqrtf(in[0][2] * in[0][2] + in[1][2] * in[1][2] + in[2][2] * in[2][2]);
     identity = in[0][0] == 1.0f && in[1][1] == 1.0f && in[2][2] == 1.0f && in[0][1] == 0.0f && in[0][2] == 0.0f && in[1][0] == 0.0f &&
                in[1][2] == 0.0f && in[2][0] == 0.0f && in[2][1] == 0.0f && in[0][3] == 0.0f && in[1][3] == 0.0f && in[2][3] == 0.0f;
     if (!identity && zl > 0.0f && fabsf(in[0][2]) < 1e-3f * zl && fabsf(in[1][2]) < 1e-3f * zl && in[2][2] > 0.0f) {
@@ -321,10 +339,10 @@ void port_vs_view_tick(int frame)
         }
         M.result_ticks = 0;
         if (M.battle_ticks != 0 && M.on) {
-            printf("[vsview] battle over: %llu model-view loads under the 3D camera, %llu turned, %llu billboards moved; left and right "
-                   "swapped on %u ticks' pad reads\n",
+            printf("[vsview] battle over: %llu model-view loads under the 3D camera, %llu turned, %llu billboards moved, %llu screen-space "
+                   "left as they are; left and right swapped on %u ticks' pad reads\n",
                    (unsigned long long)M.pos_loads, (unsigned long long)M.pos_mirrored, (unsigned long long)M.pos_billboards,
-                   (unsigned)M.swapped);
+                   (unsigned long long)M.pos_screen, (unsigned)M.swapped);
         }
         M.battle_ticks = 0;
         M.on = 0;
@@ -336,7 +354,7 @@ void port_vs_view_tick(int frame)
     if (M.battle_ticks == 0) {
         M.arena = g_battle.arena;
         M.on = T.mode != TEST_NONE || (port_vso_my_side() == 1 && port_settings_get_int("versus.mirror") != 0);
-        M.pos_loads = M.pos_mirrored = M.pos_billboards = 0;
+        M.pos_loads = M.pos_mirrored = M.pos_billboards = M.pos_screen = 0;
         M.swapped = 0;
         memset(M.billboard, 0, sizeof(M.billboard));
         if (M.on) {

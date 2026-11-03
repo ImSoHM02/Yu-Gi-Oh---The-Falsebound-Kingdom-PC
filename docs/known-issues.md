@@ -3,6 +3,31 @@
 Problems found by playing, with what is known and what a fix needs. Newest first. Move an entry to the doc of the
 area that fixes it once it is fixed.
 
+## 2026-11-03: online versus, the guest's arena black at a battle's start; frame generation frozen after a long present - FIXED (2026-11-03, lane FLASH144)
+
+**What happened (owner's report).** "I did the versus match and one monitor is 144hz, and the background arena flashed black at the
+start." Both programs ran on one PC, `graphics.fps = 144` with frame generation, MSAA 8x, 4x, `versus.mirror = on`.
+
+**Cause 1, the one seen: the guest's turned view** (not the frame rate, not the pipelines). For about three seconds after a battle's
+fade-in, while the monsters come in, the game copies the picture into a texture, clears it and draws the copy back with its
+screen-space prim matrix; the guest's turned view turned that matrix too, so the copy was drawn off the screen: the arena stayed
+black under the HUD and the entering monsters, right on every 16th tick only (a flicker). The host's view and `versus.mirror = off`
+were fine; 30, 60 and 144 fps, frame generation on or off, all the same. Fixed in `port_vs_view.c`
+([versus-online.md](versus-online.md), "The screen-space prims are not turned"): 177 of 248 frames after the fade-in over half black
+on the guest before, 0 after (flight recordings of an online pair on 127.0.0.1 with the owner's settings).
+
+**Cause 2, found on the way: frame generation could stop presenting for good.** One present longer than a tick (Aurora's pipeline
+wait at a battle's start on a cold shader cache) left every later present out: the picture froze on the battle's black fade while
+the game ran on. Probably not what the owner saw (the owner's caches were warm, and a freeze is not a flash), but the same moment. Fixed in `port_framegen.c`
+([frame-rate.md](frame-rate.md), "Pacing", the two limits); `tools/framegen_stall_test.py`.
+
+**Ruled out** (measured, warm and cold caches): skipped draws. With a copy of the owner's caches no pipeline is compiled at a
+battle's start and no draw is skipped (`PORT_FRAMEGEN_TRACE=1` prints Aurora's counters per tick); cold and shared by two programs,
+21 and 10 draws are skipped in the first two battle ticks, inside the black fade. Frame generation's in-between frames, MSAA 8x and the
+4x targets showed no black frame on the host at 144 fps.
+
+**Check on your screen.** An online match, both windows: the guest's arena stays up while the monsters come in.
+
 ## 2026-11-01: many copies of a heavy prop ended the game and the toolkit's 3D view - FIXED (2026-11-01, lane HEAVYPROPS)
 
 Found by lane TKSTAGEPROPS: about 24 copies of arena 1's tree ring (`battle:1:3`, 175 KB of display lists) closed the toolkit's 3D view

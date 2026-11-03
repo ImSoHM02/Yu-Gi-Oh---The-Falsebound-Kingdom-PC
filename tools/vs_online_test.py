@@ -598,16 +598,19 @@ def case_view(args, port) -> bool:
     wins_g = re.findall(r"\[vsview\] win screen for round (\d+) \(", tg)
     turned = re.findall(r"\[vsview\] arena (\d+): the guest's view is turned \(versus\.mirror\)", tg)
     swaps = re.findall(r"left and right swapped on (\d+) ticks", tg)
+    # FLASH144: the screen-space prims (a monster's entry draws the arena back from a copy with them) are drawn unturned
+    screen = re.findall(r"(\d+) screen-space left as they are", tg)
     host_turned = "the guest's view is turned" in th
     presses = re.findall(r"\[vso\] test hooks: side 1 presses ([0-9A-F]+) in phase ([0-9A-F]{2})", tg)
     played = len(rh)
     ok = (codes == {"host": 0, "guest": 0} and rh and rh == rg and series_line(th) == series_line(tg) != "" and
           sorted(set(wins_h)) == sorted(set(wins_g)) == [str(i) for i in range(1, played + 1)] and len(turned) == played and
-          not host_turned and len(presses) >= 4 and swaps and int(swaps[0]) > 0)
+          not host_turned and len(presses) >= 4 and swaps and int(swaps[0]) > 0 and screen and all(int(n) > 0 for n in screen))
     notes = [f"exit codes {codes}", f"rounds compared: host {len(rh)}, guest {len(rg)}"]
     notes += [f"round {r[0]}: {r[1]}, hash {r[2]}" for r in rh]
     notes += [f"win screens: host rounds {wins_h}, guest rounds {wins_g}", f"guest turned in arenas {turned}; host turned: {host_turned}",
               f"guest presses (button, phase): {presses}", f"guest: left/right swapped on {swaps} ticks (per battle)",
+              f"guest: screen-space matrix loads left unturned per battle: {screen}",
               f"series (host): {series_line(th)}", f"host: {hash_checks(th)}", f"guest: {hash_checks(tg)}"]
     return report(run, bool(ok), notes)
 

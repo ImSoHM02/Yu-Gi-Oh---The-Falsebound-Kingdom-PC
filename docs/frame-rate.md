@@ -130,6 +130,14 @@ game's code runs in the same order and the same number of times, so the logic is
   cost is the average of the work of a present (`cost_ns`), or of the whole present with the wait (`cost_total_ns`) in the display-clocked
   regime. `aurora_begin_frame` itself is the only thing that can block the game thread; with the frame period capped by the refresh it
   waited 0.03 ms on average in every windowed and VSync run below.
+  **Two limits since 2026-11-03 (lane FLASH144):** the average learns only from presents, so before them one present longer than a
+  tick (Aurora waiting up to 500 ms for a frame's pipelines, `pipeline-seed.md` "Waiting for a frame's pipelines", at a battle's start
+  on a cold cache) put the estimate above a tick and every later present was left out, for good: 0 frames per second shown while the
+  game ran on (two programs of an online versus on one PC, cold shared cache, 144 fps: both pictures stuck on the battle's black
+  fade from its second tick to the end of the run, 2,000 ticks). Now a sample counts as one tick at most (such a present is an
+  outlier, not the cost of the next), and the first present after a tick that showed nothing is not left out (`blank_ticks`), so a
+  tick without a picture never repeats because of the estimate. `tools/framegen_stall_test.py` (144 fps paced, one present 700 ms
+  longer at tick 200, `PORT_FRAMEGEN_STALL`): 0.00 presents per tick afterwards before, 4.78 after.
 * A frame period that the display does not keep up with (a wait of more than a quarter of a period, averaged) is stretched by 1/32 per present
   up to 1.5 times and creeps back; one wait (a missed vblank, a hiccup of the driver or compositor) changes nothing: reacting to single waits
   made the first version hunt.
@@ -388,7 +396,7 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | Switch | Meaning |
 |---|---|
 | `PORT_GRAPHICS_FPS=<n\|display\|unlimited>`, `--set graphics.fps=...` | the frame rate (same as the setting) |
-| `PORT_FRAMEGEN_TRACE=1` | one line per held tick: stream size, matrices, pairs, how many move, how many were refused, how far the matrices moved (average and largest translation as a fraction of the object's distance, the largest turn in degrees), cut or walk failure |
+| `PORT_FRAMEGEN_TRACE=1` | one line per held tick: stream size, matrices, pairs, how many move, how many were refused, how far the matrices moved (average and largest translation as a fraction of the object's distance, the largest turn in degrees), cut or walk failure; and, when they changed, Aurora's draws skipped for want of a pipeline and the pipelines created since the last tick (`before tick N: ...`, patch 0003's counters) |
 | `PORT_FRAMEGEN_TRACE=2` | also the pairs whose interpolation at one half strays more than 8 percent from a plain lerp (these are rotations of tens of degrees in one tick: the slerp is the right one) |
 | `PORT_FRAMEGEN_K=<n>` | deterministic mode: exactly n presents per tick at alpha j / n (unpaced runs do this by themselves with n = round(fps / 30)) |
 | `PORT_FRAMEGEN_FORCE=1` | the held-back path even at 30 Hz (one present per tick): the replay of an unmodified stream, for comparing with the live path |
@@ -397,6 +405,8 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_SHOT_DELAY_MS=<ms>` | wait before a screenshot is taken. **Needed in unpaced runs**: they present faster than the compositor shows, and a `PrintWindow` right after a present returns an older frame (this cost hours: such shots looked like a 35 percent difference). 100 ms makes `--shot` and the line above exact |
 | `PORT_FRAMEGEN_STATS_FROM=<tick>` | the timing and present counts of the summary start at this tick |
 | `PORT_FRAMEGEN_DROP=<tick>` | Aurora "refuses" the first present of that tick (tests the keep-the-stream path) |
+| `PORT_FRAMEGEN_STALL=<tick>:<ms>` | the first present at or after that tick takes `ms` longer, once (a pipeline wait; `tools/framegen_stall_test.py`) |
+| `PORT_FLIGHT_SAVE_AT=<frame>` or `s<scene>+<ticks>` | the flight recorder (when on) saves its ring at the start of that game frame, or that many ticks after the first tick of that scene (`s3+150`: five seconds into the first battle); works on the live 30 Hz path too |
 | `PORT_FRAMEGEN_DUMP_DIR=<dir>` with the shot list (`PORT_FRAMEGEN_SHOT_DIR` and `_SHOT_FRAMES` / `_FROM` / `_TO`) | the raw GX command stream of those ticks as `tNNNNN.bin` (game content: outside the repository). A parser of it (commands, matrix writes masked) shows exactly what Aurora received; two ticks with the same state differ only in matrices, lights and texture-matrix writes |
 | `PORT_FRAMEGEN_KILL_VS=<n>` | turns every draw whose vertex is `n` bytes into NOPs (a bisect: it found the shape-animation draws of `model-archives.md`, 26 bytes per vertex) |
 | `PORT_FRAMEGEN_JUMP_TRANS`, `_JUMP_ROT`, `_JUMP_SCALE` | the jump thresholds (0.35, 100 degrees, 4) |
