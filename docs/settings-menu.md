@@ -321,6 +321,23 @@ from the person using the machine, so widgets are driven with the keyboard navig
 * A 14,000-frame story run that opens and closes the menu every 11 frames (tabs cycled, keyboard navigation inside), and a
   38,500-frame story run with 30,000 frames of random pad input and the menu closed: see the report.
 
+## The sidebar panel (2026-11-03, lane SIDEMENU)
+
+* `--selftest` 2,365 PASS / 0 FAIL, `--selftest-versus` 9/9, `tools/vs_online_test.py all` 20/20 (its `menu_focus` case checks that
+  every lobby screen still puts the navigation on its main button: Start hosting, Cancel, Offer these rules, Lock in, Rematch,
+  Back to Host / Join).
+* In-app screenshots of every category at 1440 x 900, the search (results, no results, a result chosen with the keyboard landing on
+  its row), the focus ring from the keyboard and from a virtual gamepad (a slider changed with the D-pad, RB to the next category),
+  the Controls capture state, the Mods list with five mods and the selected mod's details, the amber restart note, menu sizes 60%,
+  100% and 250%, 250% at 1920 x 1080, a live change from 100% to 250% (the log shows the atlas rebuilt at 51 px), the icon-only
+  sidebar at 800 x 600 and 200%, and the versus lobby (hosting, rules, the guest's review, picks, the end screen with Rematch
+  focused, the closed screen; `vs_online_test.py --shots`, which since this lane also takes `end_screen` before the end screen's test
+  press): kept for the review in `<scratch>/review/files/sidemenu/` (game content, not in the repository). The script is in the main
+  decomp checkout's `build/cw/worker_tools/sidemenu/evidence.py`. No `[imgui-error]` line in any of those runs.
+* Not verified: a real mouse on the new controls (hover states, slider drag, the wheel), a real gamepad, a display with a
+  framebuffer scale other than 1.0, Linux (the fonts are compiled in, so it should look the same), and the slide itself by eye (scripted
+  runs open the menu without it).
+
 ## Added with the Cheats tab and fast forward (2026-10-13)
 
 `--selftest` went from 854 to 1,018 checks, 0 failures (1,020 with a copy of the user's settings file): 66 for fast forward (`port_selftest_fastfwd.c`) and 98 for the cheats (`port_selftest_cheats.c`), among them the `cheat=` script ops and the new tab names. The tab was looked at in screenshots over the map scene (Cheats off, on and after the actions, the Controls tab's fast-forward section, the Enhancements paragraph and the indicator; `%LOCALAPPDATA%/Temp/ps/fbkcheat_review/`, game content). Not verified by a person: clicks on the tab's buttons and sliders, the click on the key and button cells (the capture itself is tested: `capture=ff:kb|pad` in `--menu-script`, and the self test presses a key and a virtual gamepad button).
