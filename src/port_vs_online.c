@@ -36,6 +36,8 @@
 #include "port_state_hash.h"
 #include "port_time.h"
 #include "port_upnp.h"
+#include "port_vs_replay.h"
+#include "port_vs_view.h"
 
 #if __has_include("port_version.h")
 #include "port_version.h"
@@ -82,6 +84,17 @@ typedef struct Auto {
     char nr_via[64];          /* how: "direct" (the action call), or key / pad / mouse in turn through the real input path */
     int nr_presses;           /* buttons pressed so far */
     int nr_pending;           /* a press is on its way through the input path */
+    /* SMALLFIX: end_press / closed_press = key | pad: on the first end screen / the closed screen this side presses Enter or A once
+     * through the real input path instead of calling the action, so the press lands on the item the opened tab put the navigation on */
+    int end_press, closed_press; /* 0 none, 1 key, 2 pad */
+    int end_press_done, closed_press_done;
+    uint64_t closed_press_screen_ns; /* the pressed closed screen's phase_since_ns */
+    uint64_t start_seen_ns;   /* the Host / Join panel after that press: its phase_since_ns, and the panel's draw count then */
+    unsigned start_draws;
+    /* OVFOCUS: the end or closed screen the press waits for: its phase_since_ns once the win screen has gone, and the screen's draw
+     * count then (the press comes only after the opened tab has drawn it twice, so the navigation is on its button) */
+    uint64_t screen_seen_ns, end_press_ns;
+    unsigned screen_draws;
     int nr_shot_done;
     uint64_t nr_seen_ns;      /* the buttons showed (the press waits until a frame with them was drawn) */
     int upnp;                 /* Try UPnP is ticked for this run's hosting (only with PORT_UPNP_IGD_URL: discovery is forbidden) */
@@ -93,6 +106,7 @@ typedef struct Auto {
     int retries;              /* join: connection attempts left */
     uint64_t next_try_ns;
     int expect_closed;        /* the run ends in CLOSED on purpose (the leaver) */
+    int save_replay;          /* OV5: 1 = press [Save replay] at the end screen (2 saved, a screenshot due; 3 done) */
     uint32_t seeds[8];        /* replay a logged run: stage N's agreed seed is replaced by seeds[N - 1] (both sides give the same list) */
     int seed_count;
     int shot_n;
@@ -302,8 +316,9 @@ static void set_phase(int p)
         printf("[vso] %s -> %s\n", phase_name(g.phase), phase_name(p));
         g.phase = p;
         g.au.phase_since_ns = port_clock_ns();
-        if (p != PORT_VSO_BATTLE && p != PORT_VSO_OFF && p != PORT_VSO_STARTING) {
-            port_menu_open_tab("versus"); /* every lobby screen is the Versus tab (a round closed the menu) */
+        if (p != PORT_VSO_BATTLE && p != PORT_VSO_OFF && p != PORT_VSO_STARTING && !port_vs_view_win_up()) {
+            /* every lobby screen is the Versus tab (a round closed the menu); after a round OV6's win screen opens it when it goes */
+            port_menu_open_tab("versus");
         }
         if (g.au.on && g.au.shots[0] != '\0') {
             g.au.shot_phase = p;
@@ -718,6 +733,17 @@ static uint64_t net_hash(void)
     return x ^ (uint64_t)(uint32_t)g_sys.cur_scene * 0xC2B2AE3D27D4EB4Full;
 }
 
+uint64_t port_vso_state_hash(void)
+{
+    return net_hash();
+}
+
+static void on_desync(uint32_t tick, uint64_t mine, uint64_t theirs, void* user)
+{
+    (void)user;
+    port_vs_replay_note_desync(tick, mine, theirs); /* OV5: the desync report next to the replay */
+}
+
 static void install_net_callbacks(void)
 {
     PortNetCallbacks cb;
@@ -726,6 +752,7 @@ static void install_net_callbacks(void)
     cb.on_ended = on_net_ended;
     cb.on_stall_timeout = on_stall_timeout;
     cb.on_session = on_session_msg;
+    cb.on_desync = on_desync;
     port_net_set_callbacks(&cb);
     port_net_set_hash_fn(net_hash);
 }
@@ -741,6 +768,7 @@ static void obs_round_over(int round, const PortVsRoundResult* r)
     g.last = *r;
     g.last_round = round;
     g.last_hash = h.logic ^ ((uint64_t)h.hsd_rand << 32 | h.c_rand);
+    port_vs_replay_note_result(round, r, g.last_hash);
 }
 
 static int obs_series_over(void)
@@ -776,6 +804,12 @@ static void stage_begin(int new_series)
     g.proposed = 0;
     g.armed = 0;
     g.rematch[0] = g.rematch[1] = 0;
+    if (new_series) {
+        /* a rematch numbers its rounds from 1 again: without this the other side's round-1 result, if it came first, was compared
+         * with this side's round 1 of the last series (and closed the session as out of step) */
+        g.result_sent_round = 0;
+        g.rounds_compared = 0;
+    }
     g.pick_error[0] = '\0';
     printf("[vso] stage %d: %s; picks: %s %s, %s %s\n", g.stage, new_series ? "a new series" : "between rounds", g.my_name,
            g.may[g.my_side] ? "picks" : "keeps the team", g.peer_name, g.may[g.my_side ^ 1] ? "picks" : "keeps the team");
@@ -844,6 +878,12 @@ static int apply_stage(void)
         port_vs_set_round_seed(g.seed);
     }
     g.applied = g.stage;
+    {
+        PortVsStatus now;
+
+        port_vs_status(&now);
+        port_vs_replay_note_stage(g.stage, g.new_series, now.session, g.team, g.may, g.seed); /* OV5: the replay's session record */
+    }
     printf("[vso] stage %d applied: seed %08X\n", g.stage, (unsigned)g.seed);
     return 1;
 }
@@ -1241,6 +1281,7 @@ static void on_connection_end(void)
                  g.net_end == PORT_NET_END_DISCONNECT ? "lost the connection" : "left");
         printf("[vso] %s\n", g.forfeit_note);
         port_vs_forfeit_why(other, g.net_end == PORT_NET_END_DISCONNECT ? PORT_VS_GONE_CONNECTION : PORT_VS_GONE_LEFT);
+        port_vs_replay_note_forfeit(other, g.net_end == PORT_NET_END_DISCONNECT ? PORT_VS_GONE_CONNECTION : PORT_VS_GONE_LEFT);
         if (g.phase != PORT_VSO_BATTLE) {
             set_phase(PORT_VSO_END);
         }
@@ -1319,6 +1360,9 @@ static void step(void)
         if (g.manifest_sent && g.have_theirs && !g.check_ready) {
             port_manifest_compare(g.mine, g.theirs, g.peer_name, &g.diff);
             g.check_ready = 1;
+            if (g.diff.same) {
+                port_vs_replay_note_lobby(g.my_side, g.mine); /* OV5: the replay keeps this game's check */
+            }
             printf("[vso] the game check: %s (%d differences)\n", g.diff.same ? "the same game" : "the games differ", g.diff.n);
             if (!g.diff.same) {
                 for (i = 0; i < g.diff.n; i++) {
@@ -1504,6 +1548,10 @@ void port_vso_tick(void)
     if (ns.tick == g.armed_tick) {
         g.armed = 0;
         if (port_vs_request_round()) {
+            PortVsStatus st;
+
+            port_vs_status(&st);
+            port_vs_replay_note_round(ns.tick, st.round); /* OV5 */
             printf("[vso] round starts at lockstep tick %u\n", (unsigned)ns.tick);
             port_menu_set_open(0); /* the battle reads the pad: the settings menu would block it */
             if (g.phase != PORT_VSO_BATTLE) {
@@ -1787,11 +1835,13 @@ void port_vso_back_to_game(void)
     PortVsStatus st;
 
     port_vs_status(&st);
+    printf("[vso] back to the game (from %s)\n", phase_name(g.phase));
     if (port_net_state() != PORT_NET_IDLE) {
         port_net_cancel();
     }
     port_net_lockstep_release();
     upnp_end();
+    port_vs_replay_stop("left the session"); /* OV5: the replay's last record */
     if (g.au.on) {
         /* the test hooks end the run here (their exit status says whether the end was the expected one) */
         g.quit = 1;
@@ -1853,6 +1903,7 @@ void port_vso_claim_win(void)
     snprintf(g.forfeit_note, sizeof(g.forfeit_note), "%s was not responding: you win the series.", g.peer_name);
     printf("[vso] %s\n", g.forfeit_note);
     port_vs_forfeit_why(other, PORT_VS_GONE_NOT_RESPONDING); /* during a battle: that side goes to the computer and the battle ends before the next turn */
+    port_vs_replay_note_forfeit(other, PORT_VS_GONE_NOT_RESPONDING);
     if (g.phase != PORT_VSO_BATTLE) {
         set_phase(PORT_VSO_END);
     }
@@ -1946,6 +1997,16 @@ void port_vso_view(PortVsoView* v)
 int port_vso_active(void)
 {
     return g.phase != PORT_VSO_OFF;
+}
+
+int port_vso_my_side(void)
+{
+    return g.phase != PORT_VSO_OFF ? g.my_side : -1;
+}
+
+int port_vso_phase(void)
+{
+    return g.phase;
 }
 
 int port_vso_locks_pacing(void)
@@ -2216,6 +2277,15 @@ static int load_auto(const char* path, char* err, int errlen)
             }
         } else if (strcmp(k, "press_via") == 0) {
             snprintf(a->nr_via, sizeof(a->nr_via), "%s", v);
+        } else if (strcmp(k, "end_press") == 0 || strcmp(k, "closed_press") == 0) {
+            int via = strcmp(v, "key") == 0 ? 1 : strcmp(v, "pad") == 0 ? 2 : 0;
+
+            if (via == 0) {
+                say(err, errlen, "--vs-auto %s line %d: %s = key or pad", path, n, k);
+                fclose(f);
+                return 0;
+            }
+            *(k[0] == 'e' ? &a->end_press : &a->closed_press) = via;
         } else if (strcmp(k, "upnp") == 0) {
             a->upnp = atoi(v);
         } else if (strcmp(k, "leave_hosting") == 0) {
@@ -2228,6 +2298,8 @@ static int load_auto(const char* path, char* err, int errlen)
             a->timeout_ms = atoi(v);
         } else if (strcmp(k, "expect_closed") == 0) {
             a->expect_closed = atoi(v);
+        } else if (strcmp(k, "save_replay") == 0) {
+            a->save_replay = atoi(v) != 0;
         } else if (strcmp(k, "seeds") == 0) {
             char* p = v;
 
@@ -2278,6 +2350,22 @@ static void auto_shot(const char* tag)
 static int phase_age_ms(void)
 {
     return (int)((port_clock_ns() - g.au.phase_since_ns) / 1000000ull);
+}
+
+/* OVFOCUS: 1 once this end or closed screen is really up for a test press: OV6's win screen has gone (a press while it shows only
+ * skips it) and the screen has been drawn twice since, so the tab's focus request has been served. */
+static int auto_screen_ready(Auto* a)
+{
+    if (port_vs_view_win_up()) {
+        a->screen_seen_ns = 0;
+        return 0;
+    }
+    if (a->screen_seen_ns != g.au.phase_since_ns) {
+        a->screen_seen_ns = g.au.phase_since_ns;
+        a->screen_draws = port_menu_versus_screen_draws();
+        return 0;
+    }
+    return port_menu_versus_screen_draws() - a->screen_draws >= 2;
 }
 
 static void auto_frame(void)
@@ -2382,6 +2470,18 @@ static void auto_frame(void)
         if (a->shot_at_ns != 0) {
             break; /* the Host / Join panel's screenshot first */
         }
+        if (a->closed_press_done) {
+            /* back here from the closed screen's press: the panel is drawn (and takes the navigation) before this side hosts or
+             * joins again, with or without the screenshots' delay (menu_focus checks the focus line) */
+            if (a->start_seen_ns != g.au.phase_since_ns) {
+                a->start_seen_ns = g.au.phase_since_ns;
+                a->start_draws = port_menu_versus_start_draws();
+                break;
+            }
+            if (port_menu_versus_start_draws() - a->start_draws < 2) {
+                break;
+            }
+        }
         if (a->role == 1) {
             if (port_vso_host(a->port, "127.0.0.1", a->code, err, (int)sizeof(err)) != 0) {
                 printf("[vso] test hooks: hosting failed: %s\n", err);
@@ -2458,8 +2558,29 @@ static void auto_frame(void)
         }
         break;
     case PORT_VSO_END:
+        if (a->save_replay == 1 && phase_age_ms() > 1500) {
+            char e[300];
+
+            a->save_replay = port_vs_replay_save(e, (int)sizeof(e)) ? 2 : 3; /* OV5: [Save replay] */
+        } else if (a->save_replay == 2 && phase_age_ms() > 2200) {
+            auto_shot("replay_saved");
+            a->save_replay = 3;
+        }
         if (phase_age_ms() < 2500) {
             break;
+        }
+        if (a->end_press != 0 && !a->end_press_done) {
+            if (!auto_screen_ready(a)) {
+                break; /* the win screen first (OV6), then the opened tab's focus */
+            }
+            a->end_press_done = 1; /* the button the end screen's tab put the navigation on gets it (Rematch, or Leave) */
+            a->end_press_ns = port_clock_ns();
+            printf("[vso] test hooks: the end screen: pressing %s without moving the navigation\n", a->end_press == 1 ? "Enter" : "A");
+            port_menu_versus_test_activate(a->end_press - 1);
+            break;
+        }
+        if (a->end_press != 0 && port_clock_ns() - a->end_press_ns < 3500000000ull) {
+            break; /* the press's own action first */
         }
         if (a->rematch > 0 && !g.connection_gone) {
             if (!g.rematch[g.my_side]) {
@@ -2484,7 +2605,18 @@ static void auto_frame(void)
             a->retries--;
             a->next_try_ns = port_clock_ns() + 1000000000ull;
             port_vso_cancel();
-        } else if (phase_age_ms() > 2000) {
+        } else if (a->closed_press != 0 && !a->closed_press_done) {
+            if (phase_age_ms() <= 2000 || !auto_screen_ready(a)) {
+                break; /* the win screen first (OV6), then the opened tab's focus */
+            }
+            a->closed_press_done = 1;
+            a->closed_press_screen_ns = g.au.phase_since_ns; /* this closed screen (a later one is left by the call) */
+            printf("[vso] test hooks: the closed screen: pressing %s without moving the navigation\n", a->closed_press == 1 ? "Enter" : "A");
+            port_menu_versus_test_activate(a->closed_press - 1);
+        } else if (phase_age_ms() > (a->closed_press_screen_ns == g.au.phase_since_ns ? 8000 : 2000)) {
+            if (a->closed_press_screen_ns == g.au.phase_since_ns) {
+                printf("[vso] test hooks: the closed screen's press did nothing\n");
+            }
             port_vso_back_to_game();
         }
         break;

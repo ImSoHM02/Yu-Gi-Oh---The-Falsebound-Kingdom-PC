@@ -149,8 +149,8 @@ for <name>…" after half a second.
 - **Exact replay of the game's own rules.** Every decision is made with pad presses through the game's own menu, so a disabled
   command, a used-up card or an invalid target is refused by the game itself (`snd_play(0x900A)`), on both PCs.
 - **No decision format to define and validate.** A complete decision is all the presses between phase 5 and the action: the
-  command button (A attack, X special, Y cards, guard, wait, B flee, info), the card row in phase 8, the target or the target side
-  in phases 0x13-0x16, and the camera steps on the way, which are part of the state.
+  command button (A attack, Z special, X cards, Y information, L flee, R guard, B wait), the card row in phase 8, the target or the
+  target side in phases 0x13-0x16, and the camera steps on the way, which are part of the state.
 - **Latency.** 100 ms on menu cursors; nothing else is affected (the battle has no real-time input). Traffic is about 1 KB/s.
 - **The menu cursor and the info screens of the acting player are seen by both** (as in local play); see section 6.
 
@@ -183,7 +183,8 @@ that this takes more than the same teams and seeds: state left by an earlier bat
    - the boot, whose own loads end within the first ~600 ticks (the lobby waits for "no request queued" before it offers Start);
    - the same rounds in the same order.
 
-   Idle time at the root does not matter (measured: 600 against 1,200 ticks, identical). The process never touches the player's
+   Idle time at the root does not matter (measured: 600 against 1,200 ticks, identical; confirmed by OV5's playbacks, which start at
+   the first quiet root, boot frame 120, against the recorders' 7,400 and 8,232, and at 9,132: every hash equal). The process never touches the player's
    save, so the `g_game` snapshot and restore become a safety net only.
 2. **A reset before every round (optional, to find in OV1).** If the state that shortens round 2's intro can be reset with the
    game's own calls (the battle's model slots and their fade, found with the probe's `W` lines), every round starts the same and a
@@ -197,7 +198,8 @@ that this takes more than the same teams and seeds: state left by an earlier bat
 
 - Every 30 ticks each PC sends the L hash of that tick (the probe's pointer-free view, plus `HSD_Rand` and `rand`). A different hash
   stops the round with "The games went out of step at tick N".
-- Both keep the last 10 seconds of the input log and the hashes for a report.
+- Both keep the last 10 seconds of the input log and the hashes for a report. (OV5: each PC also keeps the whole match as a replay and
+  writes a desync report next to it.)
 - C and H are left out of the check so a later presentation option (section 6) cannot trip it.
 
 ## 3. Hosting and connection (question 3)
@@ -385,7 +387,7 @@ accidents and casual cheating. They do not stop a determined one; kernel anti-ch
 | Stalling | per-turn timer (option, for example 60 s in the menu; at expiry the game's own Wait command is entered as that player's pad) and a lockstep stall timer: "Waiting for <name>…" after 0.5 s, "<name> is not responding" with [Keep waiting] [Claim the win] after 30 s | small | |
 | Disconnect abuse (quit when losing) | disconnect = forfeit of the round in progress after the stall timer; the series result is recorded locally with "disconnected" | small | the series record is local; nothing stops a player lying about it to others |
 | Packet tampering or injection by a third party | the encrypted, authenticated transport (section 3) | small | none |
-| Replays and disputes | the input log (both pads per tick, 1 KB/s) plus the seeds and the manifest are a complete replay: a "save replay" button and a `--replay <file>` run that plays the match back on the same build | medium (lane OV5) | |
+| Replays and disputes | the input log (both pads per tick, 1 KB/s) plus the seeds and the manifest are a complete replay: a "save replay" button and a `--replay <file>` run that plays the match back on the same build | medium (lane OV5) | built (OV5, versus-online.md "Replays"): 85 B/s for two computers, every hash reproduced |
 | The Cheats tab | forced off for the session and shown greyed out with "off in online versus"; the manifest says so | tiny | |
 
 ## 6. The guest's view (question 6)
@@ -414,11 +416,26 @@ The pad works the same for both: D-pad steps, A picks.
    a draw-time skip in `battle_draw_action_hud` for the remote side (D8).
 4. **The win screen with names** (R9, D4) replaces player 1's exp windows for both.
 
+**Status (lane OV6, 2026-11-03; details in [versus-online.md](versus-online.md) "The view"):**
+1. Done: the decomp's `battle_view_side_hook` (D7, DVSVIEW) and the Versus setting **Show my side at the bottom** (on by default):
+   the guest's plates, status icons, command banner and START summary are drawn in side 0's places.
+2. Done, a setting (**Turn the arena for the guest**, on by default): the 3D pass is turned by the GX wrappers (W = V R V^-1 on
+   every model-view and normal matrix and light under the 3D camera, the shadow lookup corrected), and the guest's left and right
+   are swapped before its pad is sent in the camera-grid and target phases. All 19 arenas look right from the other end (no missing
+   wall, sky or face). The damage numbers, the GUARD/WIN/LOSE popups and the target markers, which the game projects to 2D from its
+   own camera, follow the turned view through the decomp hook D9 (`battle_screen_view_hook`, decomp d724e027). Left as they are:
+   the model and shadow-caster culling and the depth sort still use the unturned view (nothing seen missing), and the effect
+   modules' own projections were checked only by the survey's attack pictures.
+3. Done (OV4, and DVSVIEW for the pointing hand: hidden while the remote side chooses, shown during its action).
+4. Done: D4 (`battle_skip_results_hook`, 1 in every online battle on both PCs) and the port's Player 1 / Player 2 win screen. There
+   is no name hook: in scene 3 a marshal's name appears only in side 0's experience window, which D4 removes, so the players' names
+   are on the port's own screens.
+
 ## 7. Session flow (question 7)
 
 **Built (lane OV4, 2026-11-02): [versus-online.md](versus-online.md)** has the session process, the Versus tab, the session messages,
 the commit-reveal picks and seeds, the agreed round-start ticks, the disconnect and stall handling, the test hooks and the loopback
-results. Differences from the sketch below: no [Save replay] (OV5); the end screen is the Versus tab's panel; a round's own random
+results. Differences from the sketch below: [Save replay] came with OV5 (versus-online.md "Replays"); the end screen is the Versus tab's panel; a round's own random
 states come from that round's seed commit-reveal (the stat rolls from the series' first one). Lane OV4W (2026-11-02) wired the Try
 UPnP checkbox (OV4U's module; the router's internet address is listed first once mapped) and added [Keep waiting] / [Claim the win]
 after the 30 s stall timeout (step 9).
@@ -490,6 +507,7 @@ the orchestrator makes them in the decomp repository and moves the port's pin.
 | D6 | none needed | the per-tick input enters below `PADRead` in the port | |
 | D7 (later) | `battle.c` HUD plate placement in `battle_draw_hud` | `side ^ port_battle_view_side()` for the plates only | mirrored guest view |
 | D8 (option) | `battle.c` `battle_draw_action_hud` / the menu rows | `if (port_battle_hide_menu(side)) { draw nothing }` | hidden remote menu |
+| D9 (OV6; decomp d724e027) | `battle.c` `battle_popups_draw` and the target markers of `battle_draw_hud` (phases 0x13-0x16): the two `view = HSD_CObjGetViewingMtxPtrDirect(cam_get_cobj(0))` | `view = battle_screen_view_hook != NULL ? battle_screen_view_hook(view) : view` (the port answers V R, its own copy, on the turned guest) | turned guest view: the popups and markers over the turned monsters |
 
 D2 (Team Make Up pads) is local only. D5 (the decision hook before `battle_ai_choose`) is **not needed** with lockstep, and is dropped.
 
@@ -501,7 +519,7 @@ D2 (Team Make Up pads) is local only. D5 (the decision hook before `battle_ai_ch
 | OV2 NETCORE (built, [netcore.md](netcore.md)) | port | ENet and Monocypher in CMake (Windows and Linux); handshake with join code; the lockstep loop in `port_loop.c` (stall, input delay, the buffer under `port_PADRead`); the hash exchange and the desync stop; the stall and disconnect timers; `--net-host`/`--net-join` test hooks on 127.0.0.1; a self test with two instances on loopback (AI vs AI and scripted pads, hashes compared) | medium-large |
 | OV3 MANIFEST | port | SHA-256; the program, disc (cached), tables, mods and settings lines; the mismatch screen; Cheats forced off in the session | small-medium |
 | OV4 VSONLINE | port (ImGui) | the Versus tab's online part: host and join, the rules screen (R1-R12), blind picks with commit-reveal, between rounds (R10), draws (R4), the end screen with names (R9), rematch; UPnP (miniupnpc) | medium-large |
-| OV5 REPLAY | port | input log and seeds to a file, `--replay`, the desync report | small-medium |
+| OV5 REPLAY (built, versus-online.md "Replays") | port | input log and seeds to a file, `--replay`, the desync report | small-medium |
 | OV6 VIEW (later) | port + D4, D7, D8 | the win screen instead of the exp windows, swapped plates for the guest, the hidden remote menu, the mirrored camera study | medium, some risk |
 | OV7 RENDEZVOUS (optional) | port + a server | hole punching and relay fallback; only if the owner will run a server | medium |
 | OV8 CROSSPLAY (optional) | port | fdlibm from the decomp for the game's float functions; a Windows-against-Linux lockstep test | small-medium |
@@ -542,7 +560,7 @@ layers, because D1 serves both. D1 and D3 go to the decomp repository before OV1
    it runs out the monster takes Wait through the game's own path (D9, `battle_turn_timeout_hook`).
 5. **Disconnect rule:** after a short grace timer, a disconnect forfeits the series.
 6. **Cross-play Windows-Linux:** not in version 1 (OV8 later).
-7. **Replays:** saved by default for every online match, the last few kept (OV5).
+7. **Replays:** saved by default for every online match, the last few kept (OV5: built; `versus.replays_kept` 20, [Save replay] keeps one).
 8. **The guest's camera and plates:** unmirrored in version 1; OV6 later.
 
 ## Probe (not merged: kept on the local branch `parked/onlinevs-probe`, commits marked "probe")

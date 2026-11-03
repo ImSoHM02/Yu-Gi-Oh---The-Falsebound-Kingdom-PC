@@ -16,12 +16,18 @@
 #include <sysdolphin/baselib/cobj.h>
 
 #include "port_framegen.h"
+#include "port_vs_view.h"
 
 static int s_shadow_pending; /* the last asker for an inverse view was tobj.c's shadow case and its matrix has not been loaded yet */
 
 MtxPtr port_shadow_inv_view(HSD_CObj* cobj)
 {
+    static Mtx turned;
+
     s_shadow_pending = 1;
+    if (port_vs_mirror_on && port_vs_mirror_inv_view((const float(*)[4])HSD_CObjGetInvViewingMtxPtrDirect(cobj), turned)) {
+        return turned; /* online versus, the guest's turned view (port_vs_view.c): a copy, the camera's own matrix is not touched */
+    }
     return HSD_CObjGetInvViewingMtxPtrDirect(cobj);
 }
 

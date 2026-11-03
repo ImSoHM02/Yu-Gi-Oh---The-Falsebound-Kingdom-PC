@@ -88,6 +88,7 @@ extern "C" int port_menu_versus_check_draw(const PortManifest* mine, const PortM
     if (ImGui::Button("Back")) {
         back = 1;
     }
+    menu::take_open_focus("Back");
     ImGui::PopID();
     return back;
 }

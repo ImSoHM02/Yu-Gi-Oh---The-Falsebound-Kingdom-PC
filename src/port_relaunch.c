@@ -17,6 +17,12 @@
 static int g_argc;
 static char** g_argv;
 static PortRelaunchMode g_mode;
+static char g_replay[1024];
+
+void port_relaunch_set_replay(const char* path)
+{
+    snprintf(g_replay, sizeof(g_replay), "%s", path != NULL ? path : "");
+}
 
 void port_relaunch_init(int argc, char** argv)
 {
@@ -107,14 +113,26 @@ int port_relaunch_run(void)
             if (wcscmp(wargv[i], L"--versus-lobby") == 0) {
                 continue;
             }
-            if (wcscmp(wargv[i], L"--vs-auto") == 0) {
+            if (wcscmp(wargv[i], L"--vs-auto") == 0 || wcscmp(wargv[i], L"--replay") == 0 || wcscmp(wargv[i], L"--replay-shots") == 0) {
                 i++; /* and its file */
+                continue;
+            }
+            if (wcscmp(wargv[i], L"--replay-quit") == 0) {
                 continue;
             }
             append_quoted(cmd, size, wargv[i]);
         }
         if (g_mode == PORT_RELAUNCH_VERSUS) {
             append_quoted(cmd, size, L"--versus-lobby");
+        }
+        if (g_mode == PORT_RELAUNCH_REPLAY) {
+            wchar_t wpath[1024];
+
+            if (MultiByteToWideChar(CP_UTF8, 0, g_replay, -1, wpath, (int)(sizeof(wpath) / sizeof(wpath[0]))) <= 0) {
+                wpath[0] = 0;
+            }
+            append_quoted(cmd, size, L"--replay");
+            append_quoted(cmd, size, wpath);
         }
         LocalFree(wargv);
         memset(&si, 0, sizeof(si));
@@ -125,7 +143,10 @@ int port_relaunch_run(void)
             free(cmd);
             return -1;
         }
-        printf("[relaunch] started %s (process %lu)\n", g_mode == PORT_RELAUNCH_VERSUS ? "an online versus session" : "the game",
+        printf("[relaunch] started %s (process %lu)\n",
+               g_mode == PORT_RELAUNCH_VERSUS   ? "an online versus session"
+               : g_mode == PORT_RELAUNCH_REPLAY ? "a replay's playback"
+                                                : "the game",
                (unsigned long)pi.dwProcessId);
         fflush(stdout);
         CloseHandle(pi.hThread);
@@ -135,7 +156,7 @@ int port_relaunch_run(void)
     }
 #else
     {
-        char** args = (char**)calloc((size_t)g_argc + 2, sizeof(char*));
+        char** args = (char**)calloc((size_t)g_argc + 3, sizeof(char*));
         int n = 0;
         int i;
 
@@ -148,14 +169,21 @@ int port_relaunch_run(void)
             if (strcmp(g_argv[i], "--versus-lobby") == 0) {
                 continue;
             }
-            if (strcmp(g_argv[i], "--vs-auto") == 0) {
+            if (strcmp(g_argv[i], "--vs-auto") == 0 || strcmp(g_argv[i], "--replay") == 0 || strcmp(g_argv[i], "--replay-shots") == 0) {
                 i++;
+                continue;
+            }
+            if (strcmp(g_argv[i], "--replay-quit") == 0) {
                 continue;
             }
             args[n++] = g_argv[i];
         }
         if (g_mode == PORT_RELAUNCH_VERSUS) {
             args[n++] = (char*)"--versus-lobby";
+        }
+        if (g_mode == PORT_RELAUNCH_REPLAY) {
+            args[n++] = (char*)"--replay";
+            args[n++] = g_replay;
         }
         args[n] = NULL;
         fflush(stdout);

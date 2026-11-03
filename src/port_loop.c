@@ -70,6 +70,7 @@
 #include "port_net.h"
 #include "port_net_game.h"
 #include "port_vs_online.h"
+#include "port_vs_replay.h"
 #include "port_screenshot.h"
 #include "port_screenshot.h"
 #include "port_time.h"
@@ -588,6 +589,11 @@ int port_run_game(const PortRunOptions* opt)
         }
         port_net_poll(); /* online versus: the connection is serviced on every pass, also while minimised (no-op without a session) */
         port_vso_frame(); /* online versus' lobby: the session messages, the picks, the round starts (port_vs_online.c) */
+        port_vs_replay_frame(); /* online versus replays: the recording's end; a playback's check, start and session records */
+        if (port_vs_replay_quit_requested()) {
+            printf("[port] the replay ended the run after %d frames\n", game_frame);
+            break;
+        }
         if (port_vso_quit_requested()) {
             printf("[port] the online versus session ended the run after %d frames\n", game_frame);
             break;
@@ -669,6 +675,7 @@ int port_run_game(const PortRunOptions* opt)
         port_fx_gallery_frame(game_frame, g_sys.cur_scene); /* PORT_FX_GALLERY: runs the effect modules one by one in a battle */
         port_ms_frame(game_frame); /* mission select and the hero select's unlock (port_mission_select.c) */
         port_vso_tick(); /* online versus: the round starts on the tick both PCs agreed on, before the round loop looks at it */
+        port_vs_replay_tick(); /* a replay's playback: the round starts on their logged ticks */
         if (port_vs_frame(game_frame)) { /* versus: the round loop at the debug-menu root (port_versus.c); 1 = the session ends the run */
             printf("[port] the versus session ended the run after %d frames\n", game_frame);
             break;
@@ -871,6 +878,7 @@ int port_run_game(const PortRunOptions* opt)
         sys_lockstep_set(sys_flag80_get());
         sys_frame_count_inc();
         game_frame++;
+        port_vs_replay_tick_end(); /* online versus replays: the tick's pads and hash into the replay, or checked against it */
         port_net_game_tick_end(game_frame); /* online versus: the state hash check every second (docs/netcore.md) */
 
         if (opt->log_every > 0 && game_frame % opt->log_every == 0) {

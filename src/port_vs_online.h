@@ -139,6 +139,9 @@ int port_vso_cli_active(void);
 /* pc_main, once the tables and the mods are in: queues the versus session (port_vs_begin, online), locks the cheats. 0 and err on failure. */
 int port_vso_begin_process(char* err, int errlen);
 int port_vso_active(void);        /* an online session process with its lobby running (not after Back to the game) */
+uint64_t port_vso_state_hash(void); /* the hash the lockstep checks every 30 ticks (the replays keep it too, OV5) */
+int port_vso_my_side(void);       /* OV6: this PC's player (0 host, 1 guest), -1 outside a session */
+int port_vso_phase(void);         /* OV6: the lobby's PortVsoPhase (cheap; port_vso_view fills the whole view) */
 int port_vso_locks_pacing(void);  /* fast forward and PORT_TURBO are held off (the session process; the test hooks may allow turbo) */
 
 /* The loop: every pass after port_net_poll (also while the lockstep waits): messages, the lobby's state, the test hooks. */
@@ -152,6 +155,13 @@ int port_vso_test_stall(void); /* 1: hold this pass (stall_live: the program run
 /* The test hooks' presses of the stall buttons through the real input path (port_menu_versus.cpp): which 0 Keep waiting, 1 Claim the
  * win; via 0 keyboard, 1 gamepad (a virtual SDL gamepad), 2 mouse. */
 void port_menu_versus_stall_test_press(int which, int via);
+/* The test hooks' activate press on a lobby screen (end_press, closed_press): Enter (via 0, the keyboard) or A (via 1, the virtual
+ * gamepad) without moving the navigation first, so it presses the item a tab opened by itself has the navigation on. */
+void port_menu_versus_test_activate(int via);
+/* How many times the Host / Join panel has been drawn (the test hooks wait for it after the closed screen's press). */
+unsigned port_menu_versus_start_draws(void);
+/* How many times the end screen or the closed screen has been drawn (the test hooks' end_press / closed_press wait for it). */
+unsigned port_menu_versus_screen_draws(void);
 /* 1 when the run should end (the test hooks' end, or a restart into another process); the exit status. */
 int port_vso_quit_requested(void);
 int port_vso_exit_code(void);

@@ -25,6 +25,7 @@
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <imgui.h>
+#include <imgui_internal.h> /* FocusWindow, SetFocusID: what a click on an item does (take_open_focus) */
 
 #include "../include/port_audio.h" /* not on this library's include path: port/include also holds the decomp's header shims */
 #include "port_card.h"
@@ -43,6 +44,7 @@
 #include "port_shadermsg.h"
 #include "port_versus.h"
 #include "port_vs_online.h"
+#include "port_vs_view.h"
 #include "port_cardjump.h"
 #include "port_mouse.h"
 
@@ -117,6 +119,29 @@ bool restart_pending(const PortSettingDef* d)
 Shared& shared()
 {
     return g_shared;
+}
+
+namespace {
+bool g_panel_appearing; /* the settings window's first frame: its own navigation start (the first tab) is still to be applied */
+}
+
+bool take_open_focus(const char* what)
+{
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    ImGuiID id = ImGui::GetItemID();
+
+    if (g_shared.request_focus < 0 || g_shared.request_focus != g_shared.tab || g_panel_appearing || id == 0 ||
+        ImGui::GetFrameCount() <= g_shared.request_focus_frame) {
+        return false; /* (asked in this frame: the old screen's button that was just pressed, drawn before the new screen) */
+    }
+    /* as a click on the item does (ButtonBehavior), with the navigation frame shown: Enter, Space or the pad's A press it */
+    ImGui::FocusWindow(window);
+    ImGui::SetFocusID(id, window);
+    ImGui::SetNavCursorVisible(true);
+    g_shared.request_focus = -1;
+    g_shared.focus_first = false;
+    printf("[menu] the %s tab opened by itself: the navigation is on %s\n", kTabNames[g_shared.tab], what);
+    return true;
 }
 
 ImVec4 accent()
@@ -868,6 +893,7 @@ void open_tab(int tab)
     g_shared.panel = true;
     g_shared.request_tab = tab;
     g_shared.tab = tab;
+    g_shared.request_focus = -1; /* the player's own choice: the navigation stays where it was */
 }
 
 void draw_bar()
@@ -969,6 +995,7 @@ void draw_panel()
                              ImGuiCond_Appearing);
     ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f * s, 260.0f * s), ImVec2(io.DisplaySize.x, io.DisplaySize.y));
     if (ImGui::Begin("Settings", &g_shared.panel, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+        g_panel_appearing = ImGui::IsWindowAppearing();
         if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
             for (int i = 0; i < TAB_COUNT; i++) {
                 ImGuiTabItemFlags flags = g_shared.request_tab == i ? ImGuiTabItemFlags_SetSelected : 0;
@@ -984,6 +1011,12 @@ void draw_panel()
                         ImGui::SetScrollY(g_shared.request_scroll); /* --menu-script scroll=<pixels> */
                         g_shared.request_scroll = -1.0f;
                     }
+                    if (g_shared.focus_first) {
+                        g_shared.focus_first = false;
+                        ImGui::SetKeyboardFocusHere(); /* take_open_focus: the tab named no main item */
+                        ImGui::SetNavCursorVisible(true);
+                        printf("[menu] the %s tab opened by itself: the navigation is on its first item\n", kTabNames[i]);
+                    }
                     switch (i) {
                     case TAB_GRAPHICS: draw_graphics_tab(); break;
                     case TAB_AUDIO: draw_audio_tab(); break;
@@ -994,6 +1027,13 @@ void draw_panel()
                     case TAB_VERSUS: draw_versus_tab(); break;
                     case TAB_DEVELOPER: draw_developer_tab(); break;
                     default: draw_help_tab(); break;
+                    }
+                    if (g_shared.request_focus == i && !g_panel_appearing && g_shared.request_tab < 0 &&
+                        ImGui::GetFrameCount() > g_shared.request_focus_frame) {
+                        g_shared.request_focus = -1; /* no take_open_focus item this frame */
+                        g_shared.focus_first = true;
+                    } else if (g_shared.request_focus >= 0 && g_shared.request_focus != i && g_shared.request_tab < 0) {
+                        g_shared.request_focus = -1; /* the player went to another tab first */
                     }
                     ImGui::EndChild();
                     ImGui::EndTabItem();
@@ -1699,6 +1739,8 @@ extern "C" void port_menu_open_tab(const char* id)
                 return;
             }
             g_shared.request_tab = i;
+            g_shared.request_focus = i; /* opened by the program: the tab's main item takes the navigation (take_open_focus) */
+            g_shared.request_focus_frame = ImGui::GetCurrentContext() != nullptr ? ImGui::GetFrameCount() : -1;
             g_shared.panel = true;
             port_menu_set_open(1);
             return;
@@ -1715,6 +1757,8 @@ extern "C" void port_menu_set_open(int open)
     }
     g_shared.open = want;
     if (!want) {
+        g_shared.request_focus = -1;
+        g_shared.focus_first = false;
         controls_cancel_capture();
         port_input_set_blocked(0);
         if (port_settings_dirty()) {
@@ -1790,8 +1834,11 @@ extern "C" void port_menu_frame_draw(int game_frame)
     controls_frame();
     dev_frame_hook(game_frame);
     port_vs_draw_backdrop(); /* versus: covers the debug-menu root the rounds start from (port_versus_ui.cpp) */
+    port_vs_view_draw();     /* versus: the win screen after each round, on the backdrop (port_vs_view_ui.cpp, OV6) */
     if (g_open_tab_pending >= 0) {
         g_shared.request_tab = g_open_tab_pending; /* port_menu_open_tab before the menu was ready */
+        g_shared.request_focus = g_open_tab_pending;
+        g_shared.request_focus_frame = -1;
         g_shared.panel = true;
         g_open_tab_pending = -1;
         port_menu_set_open(1);
