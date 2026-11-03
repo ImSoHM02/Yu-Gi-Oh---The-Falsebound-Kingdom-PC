@@ -73,6 +73,7 @@ struct ShellState {
     ImGuiWindow* content_nav_win[TAB_COUNT] = {};
     float right_edge = 0.0f;
     bool pad = false; /* the gamepad was used last (the footer's prompts) */
+    int help_lines = 0; /* lines of the footer's help band last frame (0: no band) */
     /* search */
     char query[128] = "";
     std::string last_query;
@@ -457,15 +458,13 @@ void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, flo
     float x = p.x;
 
     if (g_s.pad) {
+        /* in the content B goes back, so the way to close is holding Back: it comes before the category prompt, which gives way first */
+        const bool hold = !in_sidebar && port_settings_get_int("menu.gamepad_open") != 0;
+
         prompt(dl, f, fb, fs, x, p.y, limit, "A", nullptr, "Select") &&
             prompt(dl, f, fb, fs, x, p.y, limit, "B", nullptr, in_sidebar ? "Close" : "Back") &&
+            (!hold || prompt(dl, f, fb, fs, x, p.y, limit, "Hold Back", nullptr, "Close")) &&
             prompt(dl, f, fb, fs, x, p.y, limit, "LB", "RB", "Category");
-        /* "Hold Back to close" when B does not close from here and there is room left of the frame rate */
-        const char* hold = "Hold Back to close";
-
-        if (!in_sidebar && port_settings_get_int("menu.gamepad_open") && x + f->CalcTextSizeA(fs, 1e30f, 0.0f, hold).x < limit) {
-            prompt_text(dl, f, fs, ImVec2(x, p.y), hold);
-        }
         return;
     }
     const int sc = toggle_scancode();
@@ -815,7 +814,8 @@ void draw_shell()
     const float gutter = pad * 0.8f;
     const float x_off = std::round(-(1.0f - g_s.shown) * panel_w);
     const float small_h = font(FONT_SMALL)->FontSize * io.FontGlobalScale;
-    const float footer_h = small_h * 3.0f + 34.0f * s; /* two lines of help for the row under the pointer or the focus, then the prompts */
+    /* the prompts' line, and above it the help band: as many lines (at most two) as the last frame's help had, none without help */
+    const float footer_h = small_h + 24.0f * s + (g_s.help_lines > 0 ? small_h * (float)g_s.help_lines + 12.0f * s : 0.0f);
     const float search_y = 18.0f * s;
     const float title_y = search_y + 40.0f * s + 20.0f * s;
     const float title_h = font(FONT_TITLE)->FontSize * io.FontGlobalScale;
@@ -954,9 +954,12 @@ void draw_shell()
         PortMenuFrameStats st;
 
         dl->AddLine(ImVec2(origin.x + cx, y0), ImVec2(origin.x + cx + content_w, y0), u32(pal().line), std::max(1.0f, std::round(s)));
+        g_s.help_lines = 0;
         if (help[0] != '\0') {
             const ImVec2 h0(origin.x + cx, y0 + 10.0f * s);
+            const float hh = f->CalcTextSizeA(fs, 1e30f, content_w, help).y;
 
+            g_s.help_lines = std::min(2, std::max(1, (int)std::ceil(hh / fs - 0.01f)));
             dl->PushClipRect(h0, ImVec2(h0.x + content_w, h0.y + fs * 2.0f + 2.0f * s), true); /* two lines at most */
             dl->AddText(f, fs, h0, u32(pal().text2), help, nullptr, content_w);
             dl->PopClipRect();

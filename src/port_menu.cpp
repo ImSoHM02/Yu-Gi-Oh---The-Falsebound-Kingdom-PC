@@ -222,9 +222,9 @@ const char* player_help(const char* key)
         { "audio.music", "The volume of the music: the title, map and battle music and the fanfares." },
         { "audio.sfx", "The volume of the sound effects: menu sounds, attacks, hits and monster cries." },
         { "audio.mute", "Silences the game. The volume levels stay as they are." },
-        { "graphics.fps", "How many pictures a second the game shows. The game itself always runs at its original speed." },
-        { "graphics.interpolation", "Above 30 frames a second, smooths the movement between the game's steps. Off repeats each step instead." },
-        { "effects.mode", "On plays the attack and magic effects; Off ends them at once." },
+        { "graphics.fps", "How many pictures a second the game shows. The game itself always runs at its original 30 steps a second; Match the display follows your monitor." },
+        { "graphics.interpolation", "Above 30 frames a second, smooths the movement between the game's steps, one step (33 ms) behind the game. Off repeats each step instead." },
+        { "effects.mode", "On plays the attack and magic effects as on the console; one that is not available yet ends at once, with no picture and no hit sound. Off ends all of them. A change applies from the next effect on." },
         { "menu.block_input", "While this menu is open, the game does not react to the keyboard or the gamepad." },
         { "menu.gamepad_open", "Hold the gamepad's Back button for a second to show or hide this menu." },
         { "ff.speed", "How much faster the game runs while you hold the fast-forward key or button." },
@@ -642,9 +642,6 @@ void draw_audio_tab()
         reset_keys(keys, sizeof(keys) / sizeof(keys[0]));
     }
 
-    card_button_gap();
-    paragraph("Music is the title, map and battle music and the fanfares; sound effects are everything else: menu sounds, attacks, hits "
-              "and monster cries. The game's own stereo and mono option is separate.");
 }
 
 /* ---- Enhancements --------------------------------------------------------------------------------------------- */
@@ -671,16 +668,9 @@ void draw_enhancements_tab()
         port_menu_frame_stats(&st);
         row_value("Showing now", "%.1f frames per second", st.fps);
     }
-    card_button_gap();
-    paragraph("The game itself always runs at its original 30 steps a second. Above 30, the frames in between are drawn with the "
-              "movement smoothed, so the picture is one step (33 ms) behind the game; with smoothing off they repeat the last step. "
-              "Match the display follows your monitor's refresh rate.");
 
     section("Battle effects");
     setting_enum("effects.mode");
-    card_button_gap();
-    paragraph("Attacks and magic play their effects as on the console. An effect that is not available yet ends at once, with no "
-              "picture and no hit sound; Off ends all of them at once. A change applies from the next effect on.");
 
     section("Fast forward");
     {
@@ -689,10 +679,8 @@ void draw_enhancements_tab()
         const int speed = port_settings_get_int("ff.speed");
 
         key_words(port_settings_get_string("ff.key"), key, sizeof(key));
-        paragraph("Hold %s%s%s to run the game %d times as fast, with the sound off. Let go and it is back at the normal speed at once. "
-                  "It does not work during movies or on the pause screen. The key, the gamepad button and the speed are in Controls.",
-                  key[0] != '\0' ? key : "the fast-forward key (none is set)", pad[0] != '\0' ? " or the gamepad's " : "",
-                  pad[0] != '\0' ? pad : "", speed);
+        paragraph("Hold %s%s%s to run the game %d times as fast. The key, the button and the speed are in Controls.",
+                  key[0] != '\0' ? key : "the fast-forward key", pad[0] != '\0' ? " or the gamepad's " : "", pad[0] != '\0' ? pad : "", speed);
     }
 
     section("Cheats");

@@ -140,7 +140,7 @@ void draw_replay_save(bool closed)
         ImGui::TextWrapped("%s", v.path);
     } else {
         if (!closed) {
-            ImGui::SameLine();
+            menu::flow("Save replay"); /* beside the screen's buttons when it fits, else on the next line */
         }
         if (ImGui::Button("Save replay")) {
             if (port_vs_replay_save(g_save_error, (int)sizeof(g_save_error))) {

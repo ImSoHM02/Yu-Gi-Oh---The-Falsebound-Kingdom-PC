@@ -642,7 +642,7 @@ void draw_end(const PortVsoView& v)
         snprintf(title, sizeof(title), "Drawn %d\xE2\x80\x93%d", s->wins[0], s->wins[1]);
     }
     /* the result is the card's heading; each round a row: who won, the score, how */
-    section("Series");
+    section(""); /* the result below is the card's heading */
     ImGui::PushFont(menu::font(menu::FONT_TITLE));
     ImGui::TextUnformatted(title);
     ImGui::PopFont();
@@ -675,12 +675,12 @@ void draw_end(const PortVsoView& v)
             ImGui::TextColored(menu::strong_colour(), "%s wants a rematch", v.peer_name);
         }
         if (v.is_host) {
-            ImGui::SameLine();
+            menu::flow("Change rules");
             if (end_button("Change rules")) {
                 port_vso_change_rules();
             }
         }
-        ImGui::SameLine();
+        menu::flow("Leave");
     }
     if (end_button("Leave")) {
         port_vso_leave();
@@ -700,7 +700,7 @@ void draw_closed(const PortVsoView& v)
     }
     take_open_focus("Back to Host / Join");
     if (!v.lockstep_started) {
-        ImGui::SameLine();
+        menu::flow("Back to the game");
     }
     if (end_button("Back to the game")) {
         port_vso_back_to_game();

@@ -593,7 +593,9 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
         p.y = g_card.last_row_end; /* rows abut */
         divider = true;
     }
-    const float ctrl_w = std::min((x1 - x0) * 0.5f, ImGui::GetFontSize() * 15.0f);
+    /* the control gets about 9.5 ems (a select box's longest choice) and at least half of the row, up to 65% of it: on a narrow
+     * row (a large menu size) the label column gives way first and wraps, the controls do not cut their text */
+    const float ctrl_w = std::clamp(ImGui::GetFontSize() * 9.5f, (x1 - x0) * 0.5f, (x1 - x0) * 0.65f);
     /* a switch is narrow: its row's label may use the width a select box would take */
     const float label_ctrl_w = g_next_narrow > 0.0f ? g_next_narrow : ctrl_w;
     const float label_w = std::max(ImGui::GetFontSize() * 4.0f, (x1 - x0) - label_ctrl_w - 16.0f * s);

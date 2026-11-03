@@ -195,10 +195,23 @@ void draw_mods_tab()
                 selected_position = i;
             }
             snprintf(title, sizeof(title), "%d.  %s", i + 1, m.title);
-            snprintf(meta, sizeof(meta), "%s%s%s%s%s%d file%s, %d record%s, %d edit%s", m.version[0] != '\0' ? "Version " : "", m.version,
-                     m.version[0] != '\0' ? "  \xC2\xB7  " : "", m.author[0] != '\0' ? m.author : "",
-                     m.author[0] != '\0' ? "  \xC2\xB7  " : "", m.whole_files, m.whole_files == 1 ? "" : "s", m.records,
-                     m.records == 1 ? "" : "s", m.data_edits + m.text_edits, m.data_edits + m.text_edits == 1 ? "" : "s");
+            {
+                /* "Version 1  ·  12 files  ·  34 edits": only what the mod has (the author and every count are in its details) */
+                const int edits = m.data_edits + m.text_edits;
+                std::string line;
+                char part[64];
+
+                const int counts[3] = { m.whole_files, m.records, edits };
+                const char* const words[3] = { "file", "record", "edit" };
+
+                for (int c = 0; c < 3; c++) {
+                    if (counts[c] > 0) {
+                        snprintf(part, sizeof(part), "%s%d %s%s", line.empty() ? "" : "  \xC2\xB7  ", counts[c], words[c], counts[c] == 1 ? "" : "s");
+                        line += part;
+                    }
+                }
+                snprintf(meta, sizeof(meta), "%s", line.empty() ? "No changes found" : line.c_str());
+            }
             {
                 const float right = p.x + w - buttons_w - 12.0f * s;
                 ImFont* small = menu::font(menu::FONT_SMALL);
@@ -209,6 +222,19 @@ void draw_mods_tab()
                 ImGui::PushStyleColor(ImGuiCol_Text, m.enabled ? menu::pal().text : menu::pal().text2);
                 ImGui::RenderTextEllipsis(win->DrawList, t0, ImVec2(right, t0.y + ImGui::GetFontSize()), right, right, title, nullptr, nullptr);
                 ImGui::PopStyleColor();
+                if (m.version[0] != '\0') {
+                    /* the version on the name's line, after the name, when it fits (the counts below then fit too) */
+                    char ver[64];
+                    const float tw = ImGui::CalcTextSize(title).x;
+
+                    snprintf(ver, sizeof(ver), "Version %s", m.version);
+                    const ImVec2 vs = small->CalcTextSizeA(fs, 1e30f, 0.0f, ver);
+                    const float vx = t0.x + tw + 10.0f * s;
+
+                    if (vx + vs.x <= right) {
+                        win->DrawList->AddText(small, fs, ImVec2(vx, t0.y + (ImGui::GetFontSize() - vs.y) * 0.5f), menu::u32(menu::pal().text2), ver);
+                    }
+                }
                 ImGui::PushFont(small);
                 ImGui::PushStyleColor(ImGuiCol_Text, m.refused > 0 ? level_color(2) : menu::pal().text2);
                 if (m.refused > 0) {

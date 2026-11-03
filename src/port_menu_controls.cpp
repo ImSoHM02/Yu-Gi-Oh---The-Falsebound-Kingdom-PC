@@ -394,12 +394,9 @@ void draw_controls_tab()
         ff_binding_button(false, w);
     }
     setting_bool("ff.indicator");
-    paragraph("While you hold it the game runs that many times as fast, with the sound off. It does nothing during movies or on the "
-              "pause screen.");
 
     section("Mouse");
-    paragraph("The mouse moves the map cursor and picks menu items; its buttons press the pad buttons below, the wheel zooms and a "
-              "middle drag turns the camera. Buttons bound in Bindings work either way.");
+    paragraph("Play with the mouse on the map and in the menus.");
     next_row_hint("Experimental");
     setting_bool("mouse.enabled", "Use the mouse in the game");
     setting_enum("mouse.left");
@@ -419,11 +416,10 @@ void draw_controls_tab()
 
     section("Card menu jumps");
     setting_bool("input.card_jumps");
-    paragraph("In the monster grid of Team Make Up and the challenge: Page Up and Page Down move a screen, Home and End go to the "
-              "first and last monster, and typing a number jumps to it. On the gamepad, Z with the main stick moves ten times as far.");
+    paragraph("Quick jumps in the monster grid of Team Make Up and the challenge.");
 
     section("Bindings");
-    paragraph("The keyboard and the gamepad each have their own bindings. Click a binding, then press the new key or button.");
+    paragraph("Click a binding, then press the new key or button.");
     {
         float x0 = ImGui::GetCursorPosX();
         float cw = column_width();
