@@ -86,20 +86,30 @@ The direction (the "category standard" of the modern native ports' menus: 2 Ship
 through the impeccable design process; its contract is in the main checkout's untracked `.impeccable/surfaces/src-port-menu-cpp.md`.
 
 * **The panel** is one ImGui window (`##settings_menu`) docked at the left, full height: 620 x 900 px at scale 1 (43% of a 1440 x 900
-  window), never wider than 92% of the window. All sizes are in design pixels times `ui_scale()`, so the panel keeps its proportions
-  at 4:3 and in very wide windows. When the content column would be narrower than 300 design pixels (a small window at a large menu
-  size) the sidebar keeps only its icons (the name is the tooltip).
+  window). All sizes are in design pixels times `ui_scale()`, so the panel keeps its proportions at 4:3 and in very wide windows. The
+  game stays visible: the panel is never wider than 62% of the window, and once the full panel would be wider than that (a large menu
+  size, a narrow window: 250% in a 1440 x 900 window) the sidebar becomes an icon rail (64 design px; the name is the tooltip), which
+  leaves the content its width. The sidebar scrolls when its rows do not fit.
 * **Sidebar** (178 px, `#121316`): one row per category, icon and name, 44 px high: Graphics, Audio, Controls, Enhancements, Cheats,
   Mods, Versus, Developer (only with `--developer`), and Help pinned at its foot. The selected row has the card colour and an
   accent icon.
 * **Content** (ground `#17181C`): the search field, the category's title (26 px semibold), the category's settings in cards
   (`#23252B`, 10 px radius; one card per `section()`, its title in 14 px semibold secondary), and a footer with "F1 to close" (the
   bound key) and the frame rate. The content scrolls inside its own child window, each category with its own scroll position.
-* **Rows**: label at the left, control at the right, 44 px at 100%, a 1 px divider between rows. A secondary line under the label
+* **Footer**: up to two lines of help for the row under the pointer (or, with the keyboard or gamepad, the focused one), in
+  secondary text and the player's words (`player_help` in `port_menu.cpp` for the settings, the `tooltip()` texts of the other rows;
+  a setting without an entry shows its definition's help through `clean_text`, which drops document references and fixes "(s)"
+  plurals), then the prompts for the device used last: drawn glyphs "A Select, B Back (Close in the sidebar), LB RB Category, Hold
+  Back to close" for the gamepad, "F1 Close, Esc Back, Ctrl+F Search" for the keyboard and mouse (the later prompts give way on a
+  narrow panel), and the frame rate at the right. There are no floating tooltips over the panel any more (the icon rail's names
+  excepted).
+* **Rows**: label at the left, control at the right, 44 px at 100%, a 1 px divider between rows, a faint wash on the row under the
+  pointer. A secondary line under the label
   carries a key hint ("Alt+Enter or F11"), "Set for this run by ..." for a value a flag or `PORT_*` variable forces (the row is
   greyed out), "Only with ..." for a row that does not apply, or the amber "Restart the game to apply" for a `PORT_SETTING_RESTART`
-  setting that differs from its value at start. The help text of a setting is its tooltip (mouse hover, or a moment of keyboard or
-  gamepad focus); right-click still offers "Reset to default".
+  setting that differs from its value at start. A greyed-out row dims only its label and control: the line that says why is drawn
+  outside `DisabledAlpha`, in full secondary colour. The help text of a setting is in the footer; right-click still offers "Reset to
+  default".
 * **Controls**: switches for booleans (accent when on), select boxes with a chevron for choices (the stored names are shown as words:
   `edges` is "At the edges", `d3d12` is "Direct3D 12", a lowercase name gets a capital), slim sliders with a round handle and the
   value at the right, buttons in one shape (`#2E3038`, 8 px radius). Every control has hover, pressed, focused and disabled states.
@@ -147,9 +157,12 @@ versus lobby screen) is found only while it is shown. Esc clears the query (and 
   checkout's `build/cw/worker_tools/sidemenu/`). The licence texts are next to the files and in `dist/THIRD_PARTY_NOTICES.txt`
   (`tools/gen_notices.py`). The files are compiled into the program as byte arrays (`cmake/embed_files.cmake`), so nothing is
   needed next to it and Windows and Linux look the same.
-* **Sizes** (design pixels at scale 1): body 17, small 14, card titles 14 semibold, category title 26 semibold, icons 20 (16 for
-  chevrons). Each is rasterised at whole device pixels: round(design x `ui_scale()` x framebuffer scale), through FreeType with light
-  hinting (Aurora builds Dear ImGui with `IMGUI_ENABLE_FREETYPE`), with `FontGlobalScale` = 1.
+* **Sizes**, as the em of the text at scale 1: body 16, small text and card titles 13 (semibold), category title 26 semibold; icons
+  20 (16 for chevrons). ImGui sizes a font by its ascent minus descent, which for Atkinson Hyperlegible Next (hhea 984 / -316 per
+  1000 units) is 1.3 ems, so the fonts are added at 1.3 times the em (`kTextEmToSize`): body 21 px, small 17 px, title 34 px at 100% in
+  a 900 px window. (Until the finish review they were added at 17 / 14 / 26, which rendered ems of 13.1 / 10.8 / 20 px.) Each is
+  rasterised at whole device pixels: round(size x `ui_scale()` x framebuffer scale), through FreeType with light hinting (Aurora
+  builds Dear ImGui with `IMGUI_ENABLE_FREETYPE`), with `FontGlobalScale` = 1. The log line `[menu] fonts built` names the em.
 * **Rebuild**: when `ui_scale()` or the framebuffer scale changes, the built fonts are stretched to the new size at once
   (`FontGlobalScale`), and once the new size has not changed for 250 ms with no mouse button held (a Menu size drag released, a window
   resize finished), `theme_frame_end` (called from `port_menu_frame_end`, after `aurora_end_frame`, where the atlas is not locked)
@@ -286,6 +299,7 @@ silently fell back to the default location (found by running it), so it is not u
 | `capture=<slot>:kb\|pad` | start a rebind (`a`, `start`, `dpad_up`, `lstick_left`, ... or `menu` for the menu key); the next key (or gamepad input) completes it |
 | `disc=change\|verify` | the Help tab's **Change disc...** and **Verify disc** (the dialog's answer comes from `PORT_DISC_DIALOG`, `disc.md`) |
 | `cancel`, `toast=<text>`, `shot` | cancel a rebind, show a toast, take a screenshot as the menu item does |
+| `mouse=X:Y` | a pointer movement to X, Y (window pixels) pushed into the event queue: hovers what is there (the test window has no focus, so ImGui's backend takes the event; a real pointer over the window would win) |
 | `search=<text>` | the panel's search field holds `<text>` (pushed key events make no text, so a script cannot type into it); `tab=` or choosing a result clears it |
 | `vpad=attach\|detach\|down:<button>\|up:<button>` | a virtual SDL gamepad (SDL button names such as `back`, `a`, `dpdown`) |
 | `cheat=<op>` | the Cheats tab without the mouse: `on`, `off`, `invincible:0\|1`, `onehit:0\|1`, `gold_set:N`, `gold_add:N`, `monsters:all\|teams:LEVEL`, `monster:ID:LEVEL`, `marshals:all:LEVEL`, `marshal:SLOT:LEVEL` (the same ops are `--autoplay`'s `CHEAT <op>` line; `cheats.md`) |
@@ -334,6 +348,8 @@ from the person using the machine, so widgets are driven with the keyboard navig
   focused, the closed screen; `vs_online_test.py --shots`, which since this lane also takes `end_screen` before the end screen's test
   press): kept for the review in `<scratch>/review/files/sidemenu/` (game content, not in the repository). The script is in the main
   decomp checkout's `build/cw/worker_tools/sidemenu/evidence.py`. No `[imgui-error]` line in any of those runs.
+* After the finish review (fonts by em, the 62% cap, the footer): the same gates again (2,365 / 0, 9/9, 20/20) and every screenshot
+  retaken under the same names, plus `hover_row_mouse.png` (a pushed pointer movement, `mouse=X:Y`).
 * Not verified: a real mouse on the new controls (hover states, slider drag, the wheel), a real gamepad, a display with a
   framebuffer scale other than 1.0, Linux (the fonts are compiled in, so it should look the same), and the slide itself by eye (scripted
   runs open the menu without it).
