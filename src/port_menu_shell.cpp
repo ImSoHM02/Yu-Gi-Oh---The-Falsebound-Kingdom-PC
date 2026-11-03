@@ -955,12 +955,25 @@ void draw_shell()
 
         dl->AddLine(ImVec2(origin.x + cx, y0), ImVec2(origin.x + cx + content_w, y0), u32(pal().line), std::max(1.0f, std::round(s)));
         g_s.help_lines = 0;
+        std::string fit;
+
+        if (help[0] != '\0' && f->CalcTextSizeA(fs, 1e30f, content_w, help).y > fs * 4.0f + 1.0f) {
+            /* longer than four lines: the whole sentences that fit (never a sentence cut in the middle) */
+            fit = help;
+            for (size_t at = fit.rfind(". "); at != std::string::npos; at = at > 0 ? fit.rfind(". ", at - 1) : std::string::npos) {
+                fit.resize(at + 1);
+                if (f->CalcTextSizeA(fs, 1e30f, content_w, fit.c_str()).y <= fs * 4.0f + 1.0f) {
+                    break;
+                }
+            }
+            help = fit.c_str();
+        }
         if (help[0] != '\0') {
             const ImVec2 h0(origin.x + cx, y0 + 10.0f * s);
             const float hh = f->CalcTextSizeA(fs, 1e30f, content_w, help).y;
 
-            g_s.help_lines = std::min(2, std::max(1, (int)std::ceil(hh / fs - 0.01f)));
-            dl->PushClipRect(h0, ImVec2(h0.x + content_w, h0.y + fs * 2.0f + 2.0f * s), true); /* two lines at most */
+            g_s.help_lines = std::min(4, std::max(1, (int)std::ceil(hh / fs - 0.01f)));
+            dl->PushClipRect(h0, ImVec2(h0.x + content_w, h0.y + fs * 4.0f + 2.0f * s), true); /* four lines at most */
             dl->AddText(f, fs, h0, u32(pal().text2), help, nullptr, content_w);
             dl->PopClipRect();
         }

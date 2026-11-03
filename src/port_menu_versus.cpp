@@ -74,6 +74,47 @@ const char* choice_name(const std::vector<PortVsoChoice>& list, int id, char* bu
     return buf;
 }
 
+/* The natural width of a select over a choice list (its widest name, with "None"), for the row that holds it; cached per list. */
+float choice_width(const std::vector<PortVsoChoice>& list, bool none)
+{
+    static std::vector<std::pair<const void*, std::pair<size_t, std::pair<float, float>>>> cache; /* list -> size, font size, width */
+    const float fs = ImGui::GetFontSize();
+
+    for (auto& e : cache) {
+        if (e.first == &list && e.second.first == list.size() && e.second.second.first == fs) {
+            return e.second.second.second;
+        }
+    }
+    std::vector<const char*> names;
+
+    names.reserve(list.size() + 1);
+    if (none) {
+        names.push_back("None");
+    }
+    for (const PortVsoChoice& c : list) {
+        names.push_back(c.name);
+    }
+    const float w = menu::row_select_width(names.data(), (int)names.size());
+
+    for (auto& e : cache) {
+        if (e.first == &list) {
+            e.second = { list.size(), { fs, w } };
+            return w;
+        }
+    }
+    cache.push_back({ &list, { list.size(), { fs, w } } });
+    return w;
+}
+
+/* A choice list's row: the label, with the select's natural width declared first (the split rule sizes or stacks the row). */
+void choice_row(const char* label, const std::vector<PortVsoChoice>& list, bool none = false)
+{
+    const float w = choice_width(list, none);
+
+    menu::row_next_control(w, w);
+    row_label(label);
+}
+
 /* A combo over a choice list; returns true when the id changed. `none` adds a "none" entry with id `none_id`. */
 bool choice_combo(const char* label, const std::vector<PortVsoChoice>& list, int* id, bool none = false, int none_id = 0xFF)
 {
@@ -81,12 +122,12 @@ bool choice_combo(const char* label, const std::vector<PortVsoChoice>& list, int
     bool changed = false;
 
     if (none && *id == none_id) {
-        snprintf(preview, sizeof(preview), "(none)");
+        snprintf(preview, sizeof(preview), "None");
     } else {
         choice_name(list, *id, preview, sizeof(preview));
     }
     if (menu::begin_combo(label, preview)) {
-        if (none && menu::combo_item("(none)", *id == none_id)) {
+        if (none && menu::combo_item("None", *id == none_id)) {
             *id = none_id;
             changed = true;
         }
@@ -285,30 +326,32 @@ void draw_connecting(const PortVsoView& v)
 void rules_table(const PortVsRules& r)
 {
     char buf[96];
-    static const char* const kLevels[] = { "any (each player picks)", "fixed", "a cap" };
-    static const char* const kChanges[] = { "both players", "the loser only", "nobody" };
-    static const char* const kTime[] = { "day", "evening", "night" };
+    static const char* const kChanges[] = { "Both players", "The loser only", "Nobody" };
+    static const char* const kTime[] = { "Day", "Evening", "Night" };
 
-    if (menu::begin_table("##rules", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+    {
+        /* one row per rule, the value at the right (a long one wraps in its column) */
         auto row = [](const char* k, const char* v) {
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(k);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(v);
+            char text[128];
+
+            snprintf(text, sizeof(text), "%s", v);
+            if (text[0] >= 'a' && text[0] <= 'z') {
+                text[0] = (char)(text[0] - 'a' + 'A');
+            }
+            menu::row_value(k, "%s", text);
         };
         row("Series", format_text(r, buf, sizeof(buf)));
         if (r.levels == PORT_VS_LEVELS_ANY) {
-            row("Levels", kLevels[0]);
+            row("Levels", "Any (each player picks)");
         } else {
-            snprintf(buf, sizeof(buf), "%s %d", r.levels == PORT_VS_LEVELS_FIXED ? "all at" : "at most", r.level);
+            snprintf(buf, sizeof(buf), "%s %d", r.levels == PORT_VS_LEVELS_FIXED ? "All at" : "At most", r.level);
             row("Levels", buf);
         }
-        row("Egyptian Gods", r.gods ? "allowed" : "off");
-        row("Fusion monsters", r.fusions ? "allowed" : "off");
-        snprintf(buf, sizeof(buf), "up to %d per monster", r.cards);
-        row("Cards", r.cards == 0 ? "none" : buf);
-        snprintf(buf, sizeof(buf), "%s", r.arena_order == PORT_VS_ARENA_RANDOM ? "random from: " : r.arena_count > 1 ? "in turn: " : "");
+        row("Egyptian Gods", r.gods ? "Allowed" : "Off");
+        row("Fusion monsters", r.fusions ? "Allowed" : "Off");
+        snprintf(buf, sizeof(buf), "Up to %d per monster", r.cards);
+        row("Cards", r.cards == 0 ? "None" : buf);
+        snprintf(buf, sizeof(buf), "%s", r.arena_order == PORT_VS_ARENA_RANDOM ? "Random from " : r.arena_count > 1 ? "In turn: " : "");
         for (int i = 0; i < r.arena_count && i < PORT_VS_ARENAS_MAX; i++) {
             char a[8];
 
@@ -318,13 +361,18 @@ void rules_table(const PortVsRules& r)
         row("Arena", buf);
         row("Time of day", kTime[r.time % 3]);
         row("Changes between rounds", kChanges[r.changes % 3]);
-        snprintf(buf, sizeof(buf), "replayed %d time(s), then nobody's", r.draw_replays);
+        if (r.draw_replays == 0) {
+            snprintf(buf, sizeof(buf), "Nobody wins it");
+        } else if (r.draw_replays == 1) {
+            snprintf(buf, sizeof(buf), "Played once more, then nobody wins it");
+        } else {
+            snprintf(buf, sizeof(buf), "Played up to %d more times, then nobody wins it", r.draw_replays);
+        }
         row("A drawn round", buf);
-        snprintf(buf, sizeof(buf), "after %d rounds of turns, by score", r.stalemate_cap);
-        row("Stalemate cap", r.stalemate_cap == 0 ? "off" : buf);
+        snprintf(buf, sizeof(buf), "After %d rounds of turns, by score", r.stalemate_cap);
+        row("Stalemate cap", r.stalemate_cap == 0 ? "Off" : buf);
         snprintf(buf, sizeof(buf), "%d s, then the monster waits", r.turn_time);
-        row("Turn time limit", r.turn_time == 0 ? "off" : buf);
-        menu::end_table();
+        row("Turn time limit", r.turn_time == 0 ? "Off" : buf);
     }
 }
 
@@ -524,7 +572,7 @@ void draw_pick(const PortVsoView& v)
         int x;
 
         x = g_team.marshal;
-        row_label("Marshal");
+        choice_row("Marshal", g_lists.marshals);
         changed |= choice_combo("##marshal", g_lists.marshals, &x);
         g_team.marshal = (uint8_t)x;
         x = g_team.marshal_level;
@@ -539,7 +587,7 @@ void draw_pick(const PortVsoView& v)
 
             ImGui::PushID(k);
             snprintf(label, sizeof(label), "Monster %d", k + 1);
-            row_label(label);
+            choice_row(label, g_lists.monsters);
             x = m->id;
             if (choice_combo("##mon", g_lists.monsters, &x)) {
                 m->id = (uint16_t)x;
@@ -553,7 +601,7 @@ void draw_pick(const PortVsoView& v)
             }
             for (int c = 0; c < v.rules.cards && c < 3; c++) {
                 snprintf(label, sizeof(label), "   Card %d", c + 1);
-                row_label(label);
+                choice_row(label, g_lists.cards, true);
                 x = m->card[c];
                 ImGui::PushID(c);
                 if (choice_combo("##card", g_lists.cards, &x, true, 0xFF)) {
