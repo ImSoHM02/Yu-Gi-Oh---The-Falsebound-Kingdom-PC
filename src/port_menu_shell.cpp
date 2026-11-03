@@ -642,7 +642,7 @@ void frame_sounds()
     if ((g.NavActivatePressedId != 0 || (ImGui::IsMouseClicked(0) && g.ActiveId != 0 && g.ActiveIdIsJustActivated)) && !text) {
         port_menu_sound(PORT_MENU_SOUND_DECIDE);
         g_sound_quiet = 2; /* where the press moves the focus (into a category, a list that opens) makes no second sound */
-    } else if (g.NavId != 0 && g.NavId != g_s.nav_last && g.NavCursorVisible && g_s.nav_last != 0) {
+    } else if (g.NavId != 0 && g.NavId != g_s.nav_last && g.NavCursorVisible) {
         port_menu_sound(PORT_MENU_SOUND_MOVE);
     }
 }

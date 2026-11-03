@@ -657,7 +657,7 @@ bool row_label_ex(const char* text, const char* hint, ImVec4 hint_col)
     /* a setting row keeps room after its label for the changed-from-default marker (and the reset button that takes its place),
      * changed or not, so that a change does not move the label */
     const int marker = g_next_marker;
-    const float mk = marker >= 0 ? 20.0f * s : 0.0f;
+    const float mk = marker >= 0 ? 22.0f * s : 0.0f;
 
     g_next_natural = g_next_min = -1.0f;
     g_next_marker = -1;
@@ -830,7 +830,7 @@ bool row_marker(const char* str_id, bool control_focused)
     const float pad = 8.0f * s;
     const bool row_hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
                              ImGui::IsMouseHoveringRect(ImVec2(g_row.x0 - pad, g_row.y0), ImVec2(g_row.x1 + pad, g_row.y1), false);
-    const bool show = !g.NavCursorVisible && (row_hovered || control_focused);
+    const bool show = row_hovered || (control_focused && !g.NavCursorVisible);
     const Palette& pl = pal();
 
     if (!show) {
@@ -838,8 +838,8 @@ bool row_marker(const char* str_id, bool control_focused)
         return false;
     }
     const float bs = 22.0f * s;
-    const ImRect bb(ImVec2(std::round(g_row.mark_x + 2.0f * s), std::round(g_row.mark_y - bs * 0.5f)),
-                    ImVec2(std::round(g_row.mark_x + 2.0f * s + bs), std::round(g_row.mark_y + bs * 0.5f)));
+    const ImRect bb(ImVec2(std::round(g_row.mark_x + 3.0f * s), std::round(g_row.mark_y - bs * 0.5f)),
+                    ImVec2(std::round(g_row.mark_x + 3.0f * s + bs), std::round(g_row.mark_y + bs * 0.5f)));
     const ImGuiID id = win->GetID(str_id);
 
     if (!ImGui::ItemAdd(bb, id, nullptr, ImGuiItemFlags_NoNav)) {

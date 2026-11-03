@@ -71,7 +71,7 @@ void port_menu_sound_define_settings(void)
     for (i = 0; i < sizeof(k_settings) / sizeof(k_settings[0]); i++) {
         port_settings_define(&k_settings[i]);
     }
-    g.trace = getenv("PORT_TRACE_MENU_SOUND") != NULL && getenv("PORT_TRACE_MENU_SOUND")[0] == '1';
+    g.trace = getenv("PORT_TRACE_MENU_SOUND") != NULL ? atoi(getenv("PORT_TRACE_MENU_SOUND")) : 0; /* 1 played and not played, 2 also each request */
 }
 
 void port_menu_sound(PortMenuSound kind)
@@ -80,6 +80,9 @@ void port_menu_sound(PortMenuSound kind)
 
     if (kind < 0 || kind >= PORT_MENU_SOUND_KINDS) {
         return;
+    }
+    if (g.trace >= 2) {
+        printf("[menu] sound asked: %s\n", k_names[kind]);
     }
     if (!g.pending || kind >= g.kind || now - g.at > 150 * MS) {
         g.pending = 1;
@@ -127,10 +130,17 @@ void port_menu_sound_tick(void)
     if (now - g.at > 150 * MS || port_settings_get_int("audio.menu_sounds") == 0 || port_audio_master_gain() <= 0.0f ||
         port_audio_sfx_gain() <= 0.0f) {
         g.dropped++;
+        if (g.trace) {
+            printf("[menu] sound 0x%04X (%s) dropped: %s\n", (unsigned)k_ids[kind], k_names[kind],
+                   now - g.at > 150 * MS ? "it waited too long" : "the menu sounds or the volume are off");
+        }
         return;
     }
     if ((focus && now - g.last_focus_ns < 80 * MS) || now - g.last_ns[kind] < 60 * MS) {
         g.dropped++; /* paced: a held key's repeats tick at most every 80 ms */
+        if (g.trace) {
+            printf("[menu] sound 0x%04X (%s) dropped: paced\n", (unsigned)k_ids[kind], k_names[kind]);
+        }
         return;
     }
     r = g_play != NULL ? g_play(k_ids[kind]) : play_real(k_ids[kind]);
