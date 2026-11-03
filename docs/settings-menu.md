@@ -96,7 +96,7 @@ through the impeccable design process; its contract is in the main checkout's un
 * **Content** (ground `#17181C`): the search field, the category's title (26 px semibold), the category's settings in cards
   (`#23252B`, 10 px radius; one card per `section()`, its title in 14 px semibold secondary), and a footer with "F1 to close" (the
   bound key) and the frame rate. The content scrolls inside its own child window, each category with its own scroll position.
-* **Footer**: a help band only while there is help (sized to its lines, at most two; none, and the content gets the height, when
+* **Footer**: a help band only while there is help (sized to its lines, at most four, whole sentences only; none, and the content gets the height, when
   nothing is hovered or focused) for the row under the pointer (or, with the keyboard or gamepad, the focused one), in
   secondary text and the player's words (`player_help` in `port_menu.cpp` for the settings, the `tooltip()` texts of the other rows;
   a setting without an entry shows its definition's help through `clean_text`, which drops document references and fixes "(s)"
