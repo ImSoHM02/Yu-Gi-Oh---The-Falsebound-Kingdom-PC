@@ -827,6 +827,7 @@ void port_vs_backdrop_text(char* title, int title_size, char* detail, int detail
             /* the reason (OV4X): a Leave "gave up", a claim "was not responding", a lost connection "lost the connection" */
             snprintf(detail, (size_t)detail_size, "%s %s: %s wins", s->forfeit == 0 ? n0 : n1,
                      g.forfeit_why == PORT_VS_GONE_LEFT ? "gave up" : port_vs_gone_text(g.forfeit_why), s->forfeit == 0 ? n1 : n0);
+            title[0] = '\0'; /* no score over a forfeit (often 0 - 0): the backdrop shows the verdict alone (port_versus_ui.cpp) */
         } else {
             snprintf(detail, (size_t)detail_size, "The series is drawn");
         }

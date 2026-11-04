@@ -474,6 +474,44 @@ float icon_size(bool small)
 
 /* ---- surfaces over the game -------------------------------------------------------------------------------------------------------- */
 
+std::string score_text(const char* text)
+{
+    std::string out;
+    const size_t n = std::strlen(text);
+
+    for (size_t i = 0; i < n; i++) {
+        const char c = text[i];
+
+        if (c == '-' && !out.empty()) {
+            /* a digit, optional spaces, the dash, optional spaces, a digit: a score */
+            size_t back = out.size();
+            while (back > 0 && out[back - 1] == ' ') {
+                back--;
+            }
+            size_t j = i + 1;
+            while (j < n && text[j] == ' ') {
+                j++;
+            }
+            if (back > 0 && out[back - 1] >= '0' && out[back - 1] <= '9' && j < n && text[j] >= '0' && text[j] <= '9') {
+                out.resize(back);
+                out += "\xE2\x80\x93";
+                i = j - 1;
+                continue;
+            }
+        }
+        if (c == ' ' && !out.empty() && out.back() == ' ') {
+            continue;
+        }
+        if (c == '.' && i + 2 < n && text[i + 1] == '.' && text[i + 2] == '.') {
+            out += "\xE2\x80\xA6";
+            i += 2;
+            continue;
+        }
+        out += c;
+    }
+    return out;
+}
+
 ImVec2 text_size(FontRole role, const char* text, float wrap_w)
 {
     return font(role)->CalcTextSizeA(font_px(role), 1.0e30f, wrap_w, text);

@@ -115,6 +115,9 @@ void draw_text(ImDrawList* dl, FontRole role, ImVec2 pos, ImU32 col, const char*
 /* `text` wrapped to `width`, each line centred on `cx` (align 0.5), or from `x` (0) or to `x` (1); returns the height drawn. With dl
  * null it only measures. */
 float draw_text_wrapped(ImDrawList* dl, FontRole role, float x, float y, float width, float align, ImU32 col, const char* text);
+/* Text from the versus core or a replay file in the menu's spelling: a score "2-0" or "2 - 0" becomes "2–0" (an en dash, no spaces),
+ * doubled spaces become one, "..." becomes "…". Not for dates. */
+std::string score_text(const char* text);
 /* The device the player used last (the gamepad, or the keyboard and mouse), followed every frame by theme_sync. */
 bool input_is_pad();
 /* One prompt as the footer draws it: a key glyph (Heading type on a round Well Pressed pill) and its words (Small, Quiet Grey), its

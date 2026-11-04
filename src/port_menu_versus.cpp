@@ -20,11 +20,13 @@
 #include <aurora/aurora.h>
 #include <imgui.h>
 #include <aurora/imgui.h>
+#include <imgui_internal.h>
 
 #include "port_menu_internal.hpp"
 #include "port_menu_replay.hpp"
 #include "port_menu_versus_check.h"
 #include "port_net.h"
+#include "port_screenshot.h"
 #include "port_settings.h"
 #include "port_upnp.h"
 #include "port_vs_online.h"
@@ -182,7 +184,7 @@ void status_line(const PortVsoView& v)
     }
     if (v.peer_name[0] != '\0' && v.phase >= PORT_VSO_CHECK && v.phase != PORT_VSO_CLOSED) {
         if (v.delay == 0) {
-            ImGui::TextDisabled("Playing against %s.  Measuring the connection...", v.peer_name);
+            ImGui::TextDisabled("Playing against %s. Measuring the connection\xE2\x80\xA6", v.peer_name);
         } else {
             ImGui::TextDisabled("Playing against %s.  Round trip %.0f ms, input delay %d ticks (%.0f ms)", v.peer_name, v.rtt_ms, v.delay,
                                 v.delay * 33.3);
@@ -502,7 +504,7 @@ void draw_rules_editor(const PortVsoView& v)
     }
     ImGui::Spacing();
     if (v.rules_sent) {
-        ImGui::TextColored(menu::strong_colour(), "Waiting for %s to accept...", v.peer_name);
+        ImGui::TextColored(menu::strong_colour(), "Waiting for %s to accept\xE2\x80\xA6", v.peer_name);
     } else if (ImGui::Button("Offer these rules")) {
         if (port_vso_send_rules(g_error, (int)sizeof(g_error)) == 0) {
             g_error[0] = '\0';
@@ -520,7 +522,7 @@ void draw_rules(const PortVsoView& v)
         draw_rules_editor(v);
     } else if (!v.rules_received) {
         section("Rules");
-        ImGui::TextColored(menu::strong_colour(), "%s is setting the rules...", v.peer_name);
+        ImGui::TextColored(menu::strong_colour(), "%s is setting the rules\xE2\x80\xA6", v.peer_name);
     } else {
         section("The host's rules");
         rules_table(v.rules);
@@ -552,11 +554,11 @@ void series_line(const PortVsoView& v)
     const char* n0 = v.session->player[0].name;
     const char* n1 = v.session->player[1].name;
 
-    ImGui::Text("Round %d, %s.  %s %d \xE2\x80\x93 %d %s", s->played + 1, format_text(v.rules, buf, sizeof(buf)), n0, s->wins[0], s->wins[1], n1);
+    ImGui::Text("Round %d, %s. %s %d\xE2\x80\x93%d %s", s->played + 1, format_text(v.rules, buf, sizeof(buf)), n0, s->wins[0], s->wins[1], n1);
     if (s->result_count > 0) {
         const PortVsRoundResult* r = &s->result[s->result_count - 1];
 
-        ImGui::TextDisabled("Last round: %s, %u \xE2\x80\x93 %u%s", r->winner == 2 ? "a draw" : r->winner == 0 ? n0 : n1, (unsigned)r->score[0],
+        ImGui::TextDisabled("Last round: %s, %u\xE2\x80\x93%u%s", r->winner == 2 ? "a draw" : r->winner == 0 ? n0 : n1, (unsigned)r->score[0],
                             (unsigned)r->score[1], r->counted ? "" : " (played again)");
     }
 }
@@ -660,7 +662,7 @@ void draw_pick(const PortVsoView& v)
     } else if (v.locked[me ^ 1]) {
         ImGui::TextColored(accent(), "locked in");
     } else {
-        ImGui::TextDisabled("choosing...");
+        ImGui::TextDisabled("choosing\xE2\x80\xA6");
     }
     (void)buf;
     ImGui::Spacing();
@@ -724,16 +726,18 @@ void draw_end(const PortVsoView& v)
         snprintf(how, sizeof(how), "%s%s", r->how <= PORT_VS_HOW_CAP ? kHow[r->how] : "?", r->counted ? "" : ", played again");
         how[0] = (char)(how[0] >= 'a' && how[0] <= 'z' ? how[0] - 'a' + 'A' : how[0]);
         menu::next_row_hint(how); /* how the round ended, under its label */
-        menu::row_value(label, "%s  %u \xE2\x80\x93 %u", r->winner == 2 ? "Draw" : n[r->winner], (unsigned)r->score[0], (unsigned)r->score[1]);
+        menu::row_value(label, "%s %u\xE2\x80\x93%u", r->winner == 2 ? "Draw" : n[r->winner], (unsigned)r->score[0], (unsigned)r->score[1]);
     }
     ImGui::Dummy(ImVec2(0.0f, 4.0f * menu::ui_scale()));
-    if (v.forfeit_note[0] != '\0') {
-        ImGui::TextColored(menu::note_colour(), "%s", v.forfeit_note);
+    if (v.forfeit_note[0] != '\0' && !(s->outcome == PORT_VS_FORFEIT && s->winner == v.my_side)) {
+        /* the note is always the other player's going: after this player's forfeit win the heading already says it ("Alice wins:
+         * Bob left"); "Bob has left." at the end of a finished series is a fact (no rematch), in the secondary colour, not amber */
+        ImGui::TextColored(pal().text2, "%s", v.forfeit_note);
     }
     ImGui::Spacing();
     if (!v.forfeit_note[0] && v.peer_name[0] != '\0') {
         if (v.rematch[v.my_side]) {
-            ImGui::TextColored(menu::strong_colour(), "Rematch asked%s", v.rematch[v.my_side ^ 1] ? "" : "; waiting for the other player...");
+            ImGui::TextColored(menu::strong_colour(), "Rematch asked%s", v.rematch[v.my_side ^ 1] ? "" : "; waiting for the other player\xE2\x80\xA6");
         } else if (end_button("Rematch")) {
             port_vso_rematch();
         }
@@ -834,7 +838,6 @@ extern "C" void port_menu_versus_stall_picture(unsigned char* rgba, int width, i
 /* ---- [Keep waiting] [Claim the win] on the stall frame (port_loop.c's stall path draws the menu, so it has the mouse, the keyboard and
  * the gamepad's navigation like any menu window; no game code runs there) ------------------------------------------------------------ */
 static bool g_stall_buttons_up;
-static float g_stall_window_w; /* the stall window's width last frame: the notice above it takes the same width */
 static ImVec2 g_stall_button_center[2];
 static int g_stall_focused = -1; /* the button the keyboard or gamepad navigation is on */
 
@@ -898,6 +901,8 @@ static void tp_pad(SDL_GamepadButton b, bool down)
     }
 }
 
+static void stall_press_shot(); /* test hook: PORT_STALL_PRESS_SHOT */
+
 static void stall_test_press_step()
 {
     int which = g_tp_which;
@@ -958,6 +963,7 @@ static void stall_test_press_step()
         return;
     }
     if (g_tp_step >= 2 && g_stall_focused == which) {
+        stall_press_shot();
         if (g_tp_via == 0) {
             tp_key(SDL_SCANCODE_SPACE, true);
         } else {
@@ -982,6 +988,18 @@ static void stall_test_press_step()
     }
     g_tp_step++;
     g_tp_wait = 2;
+}
+
+static void stall_press_shot()
+{
+    const char* dir = getenv("PORT_STALL_PRESS_SHOT");
+    char path[600];
+
+    if (dir == nullptr || dir[0] == '\0') {
+        return;
+    }
+    snprintf(path, sizeof(path), "%s/stall_press_%s_%s.png", dir, g_tp_via == 0 ? "key" : "pad", g_tp_which ? "claim" : "wait");
+    printf("[menu] stall buttons: screenshot %s: %s\n", path, port_screenshot_png(path) ? "ok" : "failed");
 }
 
 static int g_ta_via = -1, g_ta_step, g_ta_wait;
@@ -1050,7 +1068,31 @@ static void test_activate_step()
     g_ta_via = -1;
 }
 
-static void draw_stall_buttons(const PortVsoView& v)
+/* The menu's focus ring around a control outside a row (2 px, 3 px outside it, 8 px corners), for the item just drawn. */
+static void own_focus_ring()
+{
+    if (!ImGui::IsItemFocused() || !GImGui->NavCursorVisible) {
+        return;
+    }
+    const float s = ui_scale();
+    const float out = std::round(3.0f * s);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    dl->PushClipRect(ImVec2(-1.0e6f, -1.0e6f), ImVec2(1.0e6f, 1.0e6f), false);
+    dl->AddRect(ImVec2(ImGui::GetItemRectMin().x - out, ImGui::GetItemRectMin().y - out),
+                ImVec2(ImGui::GetItemRectMax().x + out, ImGui::GetItemRectMax().y + out), u32(pal().accent), std::round(8.0f * s), 0,
+                std::max(2.0f, std::round(2.0f * s)));
+    dl->PopClipRect();
+}
+
+/* The middle of the game's part of the window: right of the settings panel when it is open. */
+static float game_center_x()
+{
+    return (shell_right_edge() + ImGui::GetIO().DisplaySize.x) * 0.5f;
+}
+
+/* "<name> is not responding (31 s)" and [Keep waiting] [Claim the win] as one card: the notice is its first line. */
+static void draw_stall_buttons(const PortVsoView& v, const char* notice)
 {
     ImGuiIO& io = ImGui::GetIO();
     float s = ui_scale();
@@ -1072,11 +1114,10 @@ static void draw_stall_buttons(const PortVsoView& v)
             g_tp_which = -1;
         }
         g_stall_buttons_up = false;
-        g_stall_window_w = 0.0f;
         g_stall_focused = -1;
         return;
     }
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.56f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowPos(ImVec2(std::round(game_center_x()), std::round(io.DisplaySize.y * 0.45f)), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     if (appearing) {
         ImGui::SetNextWindowFocus(); /* the keyboard and the gamepad navigate here at once, also over the open settings menu */
     }
@@ -1094,6 +1135,10 @@ static void draw_stall_buttons(const PortVsoView& v)
         const float row_w = size.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
 
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + row_w);
+        ImGui::PushFont(font(FONT_STRONG));
+        ImGui::TextWrapped("%s", notice);
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(0.0f, 2.0f * s));
         ImGui::PushStyleColor(ImGuiCol_Text, pal().text2);
         ImGui::TextWrapped("Keep waiting gives %s another %d s. Claim the win ends the series: %s forfeits it.", v.peer_name,
                            v.stall_timeout_s, v.peer_name);
@@ -1101,6 +1146,7 @@ static void draw_stall_buttons(const PortVsoView& v)
         ImGui::PopTextWrapPos();
         ImGui::Dummy(ImVec2(0.0f, 4.0f * s));
         g_stall_focused = -1;
+        ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0)); /* the menu's own ring instead (own_focus_ring) */
         if (ImGui::Button("Keep waiting", size)) {
             port_vso_keep_waiting();
         }
@@ -1110,6 +1156,7 @@ static void draw_stall_buttons(const PortVsoView& v)
         if (ImGui::IsItemFocused()) {
             g_stall_focused = 0;
         }
+        own_focus_ring();
         g_stall_button_center[0] = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
                                           (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
         ImGui::SameLine(); /* side by side: the test hooks and the D-pad go Left / Right between them */
@@ -1119,6 +1166,8 @@ static void draw_stall_buttons(const PortVsoView& v)
         if (ImGui::IsItemFocused()) {
             g_stall_focused = 1;
         }
+        own_focus_ring();
+        ImGui::PopStyleColor();
         g_stall_button_center[1] = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
                                           (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
         {
@@ -1130,7 +1179,6 @@ static void draw_stall_buttons(const PortVsoView& v)
             draw_prompt(ImGui::GetWindowDrawList(), p.x, std::round(p.y + 4.0f * s + ph * 0.5f), input_is_pad() ? "A" : "Enter", "Select");
         }
     }
-    g_stall_window_w = ImGui::GetWindowWidth();
     ImGui::End();
     g_stall_buttons_up = true;
     stall_test_press_step();
@@ -1138,21 +1186,22 @@ static void draw_stall_buttons(const PortVsoView& v)
 
 /* A line over the game in the menu's design (docs/settings-menu.md "Overlays"): a card at the overlay alpha, 10 px corners, the card's
  * padding, the text centred and wrapped at 520 px; its top at y_frac of the window. */
-static void centered_box(const char* text, float y_frac, FontRole role, const ImVec4& fg, float min_w = 0.0f)
+static void centered_box(const char* text, float y_frac, FontRole role, const ImVec4& fg)
 {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     ImGuiIO& io = ImGui::GetIO();
     const float s = ui_scale();
     const float pad_x = std::round(16.0f * s), pad_y = std::round(10.0f * s);
-    const float wrap = std::min(520.0f * s, io.DisplaySize.x * 0.9f - pad_x * 2.0f);
+    const float wrap = std::min(520.0f * s, (io.DisplaySize.x - shell_right_edge()) * 0.9f - pad_x * 2.0f);
     const float w = std::min(text_size(role, text).x, wrap);
     const float h = draw_text_wrapped(nullptr, role, 0.0f, 0.0f, wrap, 0.5f, 0, text);
-    const float bw = std::max(w + pad_x * 2.0f, min_w);
-    const ImVec2 p0(std::round((io.DisplaySize.x - bw) * 0.5f), std::round(io.DisplaySize.y * y_frac - pad_y));
+    const float bw = w + pad_x * 2.0f;
+    const float cx = game_center_x();
+    const ImVec2 p0(std::round(cx - bw * 0.5f), std::round(io.DisplaySize.y * y_frac - pad_y));
     const ImVec2 p1(std::round(p0.x + bw), std::round(p0.y + h + pad_y * 2.0f));
 
     dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha), std::round(10.0f * s));
-    draw_text_wrapped(dl, role, io.DisplaySize.x * 0.5f, p0.y + pad_y, wrap, 0.5f, u32(fg), text);
+    draw_text_wrapped(dl, role, cx, p0.y + pad_y, wrap, 0.5f, u32(fg), text);
 }
 
 void draw_versus_overlays()
@@ -1165,8 +1214,9 @@ void draw_versus_overlays()
         return;
     }
     port_vso_view(&v);
+    char text[200];
+    text[0] = '\0';
     if (v.waiting[0] != '\0') {
-        char text[200];
 
         if (g_stall_rgba != nullptr) {
             if (g_stall_textures < kMaxStallTextures || g_stall_tex == ImTextureID{}) {
@@ -1185,23 +1235,26 @@ void draw_versus_overlays()
         if (v.not_responding) {
             snprintf(text, sizeof(text), "%s is not responding (%d s)", v.peer_name, v.stall_s);
         } else {
-            snprintf(text, sizeof(text), "Waiting for %s...", v.peer_name);
+            snprintf(text, sizeof(text), "Waiting for %s\xE2\x80\xA6", v.peer_name);
         }
-        centered_box(text, 0.45f, FONT_TITLE, pal().text, g_stall_window_w); /* as wide as the buttons' window under it */
+        if (!v.can_claim) {
+            centered_box(text, 0.45f, FONT_STRONG, pal().text); /* with the buttons up it is their card's first line */
+        }
     }
-    draw_stall_buttons(v);
+    draw_stall_buttons(v, text);
     if (v.banner) {
         /* OV6: with "Show my side at the bottom" the guest's plates are at the bottom (DVSVIEW's D7) */
-        centered_box(port_vs_view_side() ? "Your side is at the bottom" : "You are the top side", 0.12f, FONT_TITLE, pal().text);
+        centered_box(port_vs_view_side() ? "Your side is at the bottom" : "You are the top side", 0.12f, FONT_STRONG, pal().text);
     }
     if (v.choosing[0] != '\0') {
-        centered_box(v.choosing, 0.30f, FONT_BODY, pal().text);
+        centered_box(v.choosing, 0.30f, FONT_STRONG, pal().text);
     }
     if (v.phase == PORT_VSO_BATTLE && v.forfeit_note[0] != '\0') {
         char text[220];
 
         snprintf(text, sizeof(text), "%s The battle ends after this turn.", v.forfeit_note);
-        centered_box(text, 0.20f, FONT_BODY, pal().note); /* a consequence the player must know about: the system's amber */
+        /* always the other player's going ("Bob left: you win the series."): good news for this player, so no amber */
+        centered_box(text, 0.20f, FONT_STRONG, pal().text);
     }
 }
 

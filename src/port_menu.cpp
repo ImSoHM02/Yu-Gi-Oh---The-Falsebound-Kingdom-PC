@@ -1086,7 +1086,7 @@ void draw_shader_message()
      * about 95% of the window's height (the menu's size follows the window's height as the game's picture does). A card of the
      * menu's design over the game ("Overlays"); its fade is port_shadermsg.c's. */
     const float pad_x = std::round(10.0f * s), pad_y = std::round(4.0f * s), gap = std::round(10.0f * s), bar_w = std::round(90.0f * s);
-    const float bar_h = std::max(2.0f, std::round(4.0f * s)), margin = std::round(6.0f * s);
+    const float bar_h = std::max(2.0f, std::round(4.0f * s)), margin = std::round(8.0f * s); /* the corner column's margin */
     const ImVec2 p1(std::round(io.DisplaySize.x - margin), std::round(io.DisplaySize.y - margin));
     const ImVec2 p0(p1.x - pad_x - ts.x - gap - bar_w - pad_x, p1.y - ts.y - 2.0f * pad_y);
     const float frac = m.total > 0 ? (float)m.done / (float)m.total : 0.0f;
@@ -1179,9 +1179,11 @@ void draw_toasts()
     uint64_t now = now_ns();
     ImGuiIO& io = ImGui::GetIO();
     float s = ui_scale();
-    float y = io.DisplaySize.y - 16.0f * s;
+    /* the bottom right corner's column, with the shader message: one right edge 8 px in, 8 px between the cards */
+    const float right = std::round(io.DisplaySize.x - 8.0f * s);
+    float y = std::round(io.DisplaySize.y - 8.0f * s);
     if (g_shader_msg_top > 0.0f) {
-        y = std::min(y, g_shader_msg_top - 8.0f * s); /* above the shader message in the corner, not over it */
+        y = std::min(y, std::round(g_shader_msg_top - 8.0f * s)); /* above the shader message, not over it */
     }
 
     g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(),
@@ -1194,7 +1196,7 @@ void draw_toasts()
         char name[32];
 
         snprintf(name, sizeof(name), "##toast%zu", i);
-        ImGui::SetNextWindowPos(ImVec2((shell_right_edge() + io.DisplaySize.x) * 0.5f, y), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
+        ImGui::SetNextWindowPos(ImVec2(right, y), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
         ImGui::SetNextWindowBgAlpha(kOverlayAlpha);
         ImGui::PushStyleColor(ImGuiCol_WindowBg, pal().card);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, std::round(10.0f * s)); /* a card over the game ("Overlays") */

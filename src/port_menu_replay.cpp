@@ -73,7 +73,6 @@ void draw_replay_list()
             const float w2 = ImGui::CalcTextSize(b2).x + st.FramePadding.x * 2.0f;
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const float top = std::round(p.y + 8.0f * s);
-            const float row_h = std::round(8.0f * s + fh + 2.0f * s + fs + 8.0f * s);
             char title[160], meta[300];
 
             ImGui::PushID((int)i);
@@ -85,19 +84,22 @@ void draw_replay_list()
             } else {
                 snprintf(title, sizeof(title), "%s vs %s", e.names[0], e.names[1]);
             }
-            snprintf(meta, sizeof(meta), "%s  \xC2\xB7  %s%s%s", e.date, e.result, e.saved ? "  \xC2\xB7  Saved" : "",
-                     !e.damaged && !e.same_build ? "  \xC2\xB7  Other build" : "");
+            /* the separator stays with the item before it (no-break spaces), so a wrapped line never starts with a dot */
+#define SEP "\xC2\xA0\xC2\xA0\xC2\xB7  "
+            const std::string result = score_text(e.result); /* "Bob wins 2–0" */
+            snprintf(meta, sizeof(meta), "%s" SEP "%s%s%s", e.date, result.c_str(), e.saved ? SEP "Saved" : "",
+                     !e.damaged && !e.same_build ? SEP "Other build" : "");
+#undef SEP
+            /* the second line wraps (the row grows, as the settings' rows do) instead of cutting a word */
+            const float meta_h = draw_text_wrapped(nullptr, FONT_SMALL, p.x, 0.0f, w, 0.0f, 0, meta);
+            const float row_h = std::round(8.0f * s + fh + 2.0f * s + std::max(fs, meta_h) + 8.0f * s);
             {
                 const float right = p.x + w - w1 - gap - w2 - std::round(12.0f * s);
                 const ImVec2 t0(p.x, top + (fh - ImGui::GetFontSize()) * 0.5f);
                 const ImVec2 t1(p.x, top + fh + 2.0f * s);
 
                 ImGui::RenderTextEllipsis(win->DrawList, t0, ImVec2(right, t0.y + ImGui::GetFontSize()), right, right, title, nullptr, nullptr);
-                ImGui::PushFont(font(FONT_SMALL));
-                ImGui::PushStyleColor(ImGuiCol_Text, pal().text2);
-                ImGui::RenderTextEllipsis(win->DrawList, t1, ImVec2(p.x + w, t1.y + fs), p.x + w, p.x + w, meta, nullptr, nullptr);
-                ImGui::PopStyleColor();
-                ImGui::PopFont();
+                draw_text_wrapped(win->DrawList, FONT_SMALL, t1.x, t1.y, w, 0.0f, u32(pal().text2), meta);
             }
             char help[600];
             snprintf(help, sizeof(help), "%s, %s. %s.%s%s", title, e.date, e.result, e.saved ? " Saved: never deleted by itself." : "",
@@ -205,8 +207,8 @@ bool draw_replay_playback()
     ImGui::TextDisabled("%s", v.path);
     ImGui::Spacing();
     switch (v.phase) {
-    case PORT_VSR_CHECKING: ImGui::TextUnformatted("Checking that this is the same game as the recording..."); break;
-    case PORT_VSR_WAITING: ImGui::TextUnformatted("Starting..."); break;
+    case PORT_VSR_CHECKING: ImGui::TextUnformatted("Checking that this is the same game as the recording\xE2\x80\xA6"); break;
+    case PORT_VSR_WAITING: ImGui::TextUnformatted("Starting\xE2\x80\xA6"); break;
     case PORT_VSR_PLAYING:
         ImGui::Text("Round %d. Tick %u of %u; %d hash checks equal.", v.round, (unsigned)v.tick, (unsigned)v.ticks, v.hash_checks);
         ImGui::TextDisabled("Close this menu to watch. Hold the fast-forward key (%s) to speed it up.", port_settings_get_string("ff.key"));
@@ -251,7 +253,8 @@ void draw_replay_overlay()
     /* the menu's design over the game (docs/settings-menu.md "Overlays"): a card at the overlay alpha in the top left corner, "Replay"
      * in the strong weight, the rest in secondary text */
     char text[200];
-    snprintf(text, sizeof(text), "%s vs %s, round %d, %d hash checks equal", v.names[0], v.names[1], v.round, v.hash_checks);
+    snprintf(text, sizeof(text), "%s vs %s, round %d, in step, checked %d time%s", v.names[0], v.names[1], v.round, v.hash_checks,
+             v.hash_checks == 1 ? "" : "s");
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float s = ui_scale();
     const char* label = "Replay";

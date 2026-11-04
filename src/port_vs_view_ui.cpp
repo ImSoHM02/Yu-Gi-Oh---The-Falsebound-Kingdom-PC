@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -95,28 +96,24 @@ extern "C" void port_vs_view_draw(void)
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     const float s = ui_scale();
     /* the panel's ground with one card for the two players, as wide as the menu's panel (620 px at its size, at most 92% of the window) */
-    const float pw = std::round(std::min(620.0f * s, W * 0.92f));
+    const float game_x0 = shell_right_edge(); /* centred on the game's part of the window (right of the menu's panel when it is open) */
+    const float pw = std::round(std::min(620.0f * s, (W - game_x0) * 0.92f));
     const float pad_x = std::round(22.0f * s), pad_top = std::round(18.0f * s), pad_bottom = std::round(18.0f * s);
     const float inner = pw - pad_x * 2.0f;
-    const float x0 = std::round((W - pw) * 0.5f);
+    const float x0 = std::round((game_x0 + W - pw) * 0.5f);
     const float cx = x0 + pw * 0.5f;
     /* over the battle the game's own result windows are under it, dimmed as a modal dims them; at the root the backdrop is opaque */
     const float a = v.in_battle ? kOverlayAlpha : 1.0f;
 
-    const char* head = title;
-    for (const char* p = title; *p != '\0'; p++) {
-        if (p[0] == ':' && p[1] == ' ') {
-            head = p + 2; /* "Round 2: Alice wins": the round is above */
-            break;
-        }
-    }
+    /* the round in the headline, no line above it (port_vs_view_win_lines' "Round 2: Alice wins" is the log's and the self test's) */
     char headline[160];
-    std::snprintf(headline, sizeof(headline), "%s", head);
-    if (headline[0] >= 'a' && headline[0] <= 'z') {
-        headline[0] = (char)(headline[0] - 'a' + 'A'); /* "a draw, played again": sentence case */
+    if (v.result.winner == 2) {
+        std::snprintf(headline, sizeof(headline), "Round %d is a draw%s", v.round, v.result.counted ? " (it counts for nobody)" : ", played again");
+    } else {
+        std::snprintf(headline, sizeof(headline), "%s wins round %d", v.name[v.result.winner], v.round);
     }
-    char round_line[32];
-    std::snprintf(round_line, sizeof(round_line), "Round %d", v.round);
+    (void)title;
+    const std::string series_text = score_text(series); /* "Alice 1–0 Bob, best of 3" */
     /* no side colours: the battle's own HP plates are the same for both sides, so a green and a red here matched nothing of the game */
     const ImU32 head_col = u32(pl.text);
 
@@ -126,11 +123,15 @@ extern "C" void port_vs_view_draw(void)
     const float h_heading = font_px(FONT_HEADING);
     const float head_h = draw_text_wrapped(nullptr, FONT_TITLE, cx, 0.0f, inner, 0.5f, 0, headline);
     const float how_h = draw_text_wrapped(nullptr, FONT_BODY, cx, 0.0f, inner, 0.5f, 0, how);
-    const float series_h = draw_text_wrapped(nullptr, FONT_BODY, cx, 0.0f, inner, 0.5f, 0, series);
+    const float series_h = draw_text_wrapped(nullptr, FONT_BODY, cx, 0.0f, inner, 0.5f, 0, series_text.c_str());
     const float card_h = std::round(card_pad_y + h_small + 2.0f * s + h_strong + 4.0f * s + h_figure + h_small + card_pad_y);
-    const float prompt_h = h_heading + 4.0f * s;
-    const float ph = std::round(pad_top + h_heading + 6.0f * s + head_h + 4.0f * s + how_h + 16.0f * s + card_h + 14.0f * s + series_h +
-                                16.0f * s + prompt_h + 12.0f * s + 4.0f * s + pad_bottom);
+    /* the last row: the time left, and at its right end the skip's prompt once a skip is allowed. The row is the prompt's height with
+     * the track in its middle, 16 px under the series line, so no band is kept empty for a prompt that is not there yet. */
+    const float prompt_h = std::round(h_heading + 4.0f * s);
+    const float track_h = std::max(2.0f, std::round(4.0f * s));
+    const float row_gap = std::round(16.0f * s - (prompt_h - track_h) * 0.5f);
+    const float ph = std::round(pad_top + head_h + 4.0f * s + how_h + 16.0f * s + card_h + 14.0f * s + series_h + row_gap + prompt_h +
+                                pad_bottom);
     const float y0 = std::round((H - ph) * 0.5f);
 
     if (v.in_battle) {
@@ -139,8 +140,6 @@ extern "C" void port_vs_view_draw(void)
     dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + pw, y0 + ph), u32a(pl.ground, a), std::round(10.0f * s));
 
     float y = y0 + pad_top;
-    draw_text_wrapped(dl, FONT_HEADING, cx, y, inner, 0.5f, u32(pl.text2), round_line);
-    y += h_heading + 6.0f * s;
     y += draw_text_wrapped(dl, FONT_TITLE, cx, y, inner, 0.5f, head_col, headline) + 4.0f * s;
     y += draw_text_wrapped(dl, FONT_BODY, cx, y, inner, 0.5f, u32(pl.text2), how) + 16.0f * s;
 
@@ -168,14 +167,15 @@ extern "C" void port_vs_view_draw(void)
     }
     draw_text_wrapped(dl, FONT_SMALL, cx, figure_y + (h_figure - h_small) * 0.5f, inner, 0.5f, u32(pl.text2), "Score");
     y += card_h + 14.0f * s;
-    y += draw_text_wrapped(dl, FONT_BODY, cx, y, inner, 0.5f, u32(pl.text), series) + 16.0f * s;
+    y += draw_text_wrapped(dl, FONT_BODY, cx, y, inner, 0.5f, u32(pl.text), series_text.c_str()) + row_gap;
 
-    /* the skip once it is offered (its place is kept before, so nothing moves), then the time left */
+    float track_w = inner;
     if (v.can_skip) {
         const char* glyph = input_is_pad() ? "A" : "Enter";
         const float w = draw_prompt(nullptr, 0.0f, 0.0f, glyph, "Continue");
-        draw_prompt(dl, std::round(cx - w * 0.5f), std::round(y + prompt_h * 0.5f), glyph, "Continue");
+        draw_prompt(dl, std::round(x0 + pw - pad_x - w), std::round(y + prompt_h * 0.5f), glyph, "Continue");
+        track_w = inner - w - std::round(14.0f * s);
     }
-    y += prompt_h + 12.0f * s;
-    draw_progress(dl, ImVec2(x0 + pad_x, y), inner, 1.0f - v.elapsed / (v.total > 0.0f ? v.total : 1.0f), a);
+    draw_progress(dl, ImVec2(x0 + pad_x, std::round(y + (prompt_h - track_h) * 0.5f)), track_w,
+                  1.0f - v.elapsed / (v.total > 0.0f ? v.total : 1.0f), a);
 }
