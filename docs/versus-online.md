@@ -396,7 +396,9 @@ round start sets both random states from the seed and `round_reset` empties the 
 versus core's session-process boot, the same build, disc, mods and settings) and every tick from lockstep tick 0 on.
 
 **The list** (the normal game's Versus tab, under Start online versus): saved and recent replays, newest first: the players, the date,
-the result (the last series line, or "not finished (...)"), "saved", "other build"; **Watch** starts the program again with `--replay
+the result (the last series line, or "not finished (...)"), "Saved", "Other build" (since RESTYLE one row per replay as the Mods list
+draws its mods: the players and [Watch] [Delete] on the first line, the date, the result and the tags in small secondary text under
+it, the whole line as the row's footer help; it was a five-column table that cut its columns in the panel); **Watch** starts the program again with `--replay
 <file>` (`port_relaunch`, `PORT_RELAUNCH_REPLAY`; every relaunch leaves out `--replay`, `--replay-quit` and `--replay-shots`), **Delete**
 asks once more. The folder is named under the list. A playback's [Back to the game] starts the program again without `--replay`.
 
