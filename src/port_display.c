@@ -18,6 +18,7 @@
 #include "port_display_gx.h"
 #include "port_framegen.h"
 #include "port_settings.h"
+#include "port_test_window.h"
 
 /* ---- settings ---------------------------------------------------------------------------------------- */
 
@@ -209,7 +210,7 @@ void port_display_configure_aurora(AuroraConfig* config)
     config->windowWidth = (uint32_t)g_d.width;
     config->windowHeight = (uint32_t)g_d.height;
     config->startFullscreen = g_d.fullscreen != 0;
-    config->windowPosX = x;
+    config->windowPosX = port_test_window_create_x(x, y, g_d.fullscreen); /* x, or beyond the desktop for --minimized / --offscreen */
     config->windowPosY = y;
     config->vsync = g_d.vsync != 0;
     config->msaa = 1u << port_settings_get_int("graphics.msaa"); /* off, 2x, 4x, 8x: read once, the swapchain is made with it */
@@ -267,6 +268,7 @@ void port_display_init(void)
     read_settings();
     apply_graphics();
     apply_policy();
+    port_test_window_apply(aurora_get_window()); /* --minimized / --offscreen (test runs, docs/testing.md) */
 }
 
 /* ---- per frame ---------------------------------------------------------------------------------------- */

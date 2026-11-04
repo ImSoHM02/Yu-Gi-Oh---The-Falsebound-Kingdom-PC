@@ -41,6 +41,7 @@ static const PortDebugRestartSwitch k_restart[] = {
     { "PORT_SEED", "fixed random state for the battle demo (with PORT_SEED_FRAME)" },
     { "PORT_TRACE_FRAME", "announce the phases of the first frame" },
     { "PORT_WINDOW_POS", "X,Y of the window at start" },
+    { "PORT_WINDOW_MINIMIZED", "1: start minimized without taking the focus (--minimized); offscreen: beyond the desktop (--offscreen)" },
 };
 
 int port_debug_slow(PortDebugSwitchId id)

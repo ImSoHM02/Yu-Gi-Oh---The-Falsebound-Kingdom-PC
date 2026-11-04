@@ -61,7 +61,8 @@ class Run:
             d.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ)
         env.update({"PORT_WINDOW_POS": POS[role], "SDL_WINDOW_ACTIVATE_WHEN_SHOWN": "0", "SDL_WINDOW_ACTIVATE_WHEN_RAISED": "0",
-                    "PORT_CACHE_DIR": str(self.dir / f"cache_{role}"), "PORT_USER_DIR": str(side), "PORT_NO_DIALOG": "1"})
+                    "PORT_CACHE_DIR": str(self.dir / f"cache_{role}"), "PORT_USER_DIR": str(side), "PORT_NO_DIALOG": "1",
+                    "PORT_WINDOW_MINIMIZED": self.args.window_env})
         if not self.args.paced:
             env["PORT_TURBO"] = "1"
         else:
@@ -639,8 +640,13 @@ def main() -> int:
     ap.add_argument("--pos", default="", help="window positions HOST,GUEST as X1,Y1,X2,Y2 (default 2080,100,2500,300; monitor 2)")
     ap.add_argument("--window", default="", help="both windows' size WxH (the program's --window), e.g. 1920x1080 for a widescreen check")
     ap.add_argument("--seeds", default="", help="hex seeds of stages 1, 2, ... from a logged run ('[vso] stage N: the seed is X')")
+    ap.add_argument("--window-mode", default="", choices=["", "minimized", "offscreen", "normal"],
+                    help="the windows at start (PORT_WINDOW_MINIMIZED): minimized, or beyond the desktop with --shots (the default)")
     ap.add_argument("cases", nargs="+")
     args = ap.parse_args()
+    # docs/testing.md "Minimized test windows": a minimized window cannot be screenshotted (the compositor keeps no picture of it)
+    mode = args.window_mode or ("offscreen" if args.shots else "minimized")
+    args.window_env = {"minimized": "1", "offscreen": "offscreen", "normal": "0"}[mode]
     if args.pos:
         v = [s.strip() for s in args.pos.split(",")]
         if len(v) != 4 or not all(s.lstrip("-").isdigit() for s in v):
