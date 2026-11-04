@@ -101,8 +101,8 @@ through the impeccable design process; its contract is in the main checkout's un
   secondary text and the player's words (`player_help` in `port_menu.cpp` for the settings, the `tooltip()` texts of the other rows;
   a setting without an entry shows its definition's help through `clean_text`, which drops document references and fixes "(s)"
   plurals), then the prompts for the device used last: drawn glyphs "A Select, B Back (Close in the sidebar), Hold Back Close (in the
-  content, where B goes back), LB RB Category" for the gamepad, "F1 Close, Esc Back, Ctrl+F Search" for the keyboard and mouse (the
-  later prompts give way first on a narrow panel), and the frame rate at the right. There are no floating tooltips over the panel any more (the icon rail's names
+  content, where B goes back), LB RB Category" for the gamepad, "F1 Close, Esc Back, Ctrl+F Search" for the keyboard and mouse (on
+  two lines when they do not fit on one; only past two lines do the later prompts give way: "Footer prompts" below), and the frame rate at the right. There are no floating tooltips over the panel any more (the icon rail's names
   excepted).
 * **Rows**: label at the left, control at the right, 44 px at 100%, a 1 px divider between rows, a faint wash on the row under the
   pointer. The split comes from the row's content (`row_next_control` before the row): the control takes its natural width (a select
@@ -372,7 +372,18 @@ The owner's three additions after the sidebar panel.
 * **Footer prompts.** With a select or a slider focused: drawn arrow glyphs (a round Well Pressed pill per arrow, the pill's height
   square, with a filled Paper White triangle 40% of the pill's height tall and 34% wide, drawn, not a font character) and "Change";
   with a changed setting focused: "Y Reset" (pad) or "Del Reset" (keyboard). Pad: A Select, ◀ ▶ Change, Y Reset, B Back, Hold Back
-  Close, LB RB Category; keyboard: F1 Close, ◀ ▶ Change, Del Reset, Esc Back, Ctrl+F Search. The way to close and the way back always stay (pad: A Select, B Back, Hold Back Close; keyboard: the close key and Esc Back); when the line is too long the others give way in this order: the category or search prompt first, then the reset, then the change (`draw_prompt_line`). In a 1440 x 900 window at 100% and at 60% the pad line keeps only A, B and Hold Back on a focused select (the footer shots 8 to 10); the keyboard line keeps Change and Reset.
+  Close, LB RB Category; keyboard: F1 Close, ◀ ▶ Change, Del Reset, Esc Back, Ctrl+F Search. The way to close and the way back always stay (pad: A Select, B Back, Hold Back Close; keyboard: the close key and Esc Back).
+  **Two prompt lines (FOOTER2, 2026-11-04).** When the content's whole list for the device in use (as if the focused row offered
+  both Change and Reset) is longer than the room left of the frame rate (kept for "000 fps" at least), the footer has two prompt
+  lines (`prompt_lines`). The count depends only on the device, the panel's width and the menu size, never on the focused row or
+  the zone, so the footer does not change height as the focus moves (the help band above still follows its own lines). On two
+  lines the bottom one starts at the way back (pad: B Back, Hold Back Close, LB RB Category; keyboard: Esc Back, Ctrl+F Search,
+  next to the frame rate) and the top one holds what comes before it (pad: A Select, ◀ ▶ Change, Y Reset; keyboard: F1 Close,
+  ◀ ▶ Change, Del Reset); when a half does not fit its line, the top line takes what fits in order and the bottom line the rest
+  (the top line has the content's whole width). The lines are the small font's size plus 10 px apart (a glyph's pill plus 6 px).
+  Only when two lines are not enough (the icon rail, small windows, large menu sizes) do the others give way, in this order: the
+  category or search prompt first, then the reset, then the change (`draw_prompt_lines`). At 1440 x 900 and 100% both devices use
+  two lines and show every prompt (shots in `<scratch>/review/files/footer2/`).
 * **Menu sounds** (`audio.menu_sounds`, Audio, card "Menu", on by default; `src/port_menu_sound.c`). The menu plays the game's own
   interface sounds of the common bank (group 0, bank 0xBC of the disc's `sd_intr/grp.pac`) through the game's `snd_play`; nothing is
   embedded. The ids and where the game's menus play them:
