@@ -103,8 +103,9 @@ through the impeccable design process; its contract is in the main checkout's un
   `help_collect_begin`/`_end` around the content pass keep every text given to `help_line` that frame (rows scrolled out of
   view run their code too: nothing in the menu clips rows before their help is given), and the footer sizes the next frame's
   band from them (line counts cached per text until the width or menu size changes; at least the lines of the help shown now).
-  A category or search change takes effect one frame later, with the old height held for that frame. The band can still grow
-  when a row's own help grows, for example when a change adds "Changed from the default, ...". The text is for the row under the pointer (or, with the keyboard or gamepad, the focused one), in
+  A category or search change takes effect one frame later, with the old height held for that frame. A setting at its default
+  is also measured with its "Changed from the default, ..." sentence (`help_measure` in `end_row`, never shown), so a change of
+  value does not grow the band either. The text is for the row under the pointer (or, with the keyboard or gamepad, the focused one), in
   secondary text and the player's words (`player_help` in `port_menu.cpp` for the settings, the `tooltip()` texts of the other rows;
   a setting without an entry shows its definition's help through `clean_text`, which drops document references and fixes "(s)"
   plurals), then the prompts for the device used last: drawn glyphs "A Select, B Back (Close in the sidebar), Hold Back Close (in the

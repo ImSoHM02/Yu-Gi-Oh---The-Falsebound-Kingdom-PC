@@ -60,6 +60,8 @@ const char* help_frame_text();
  * in player language): the footer sizes its help band for the longest help of the view. */
 void help_collect_begin();
 void help_collect_end();
+/* A text the footer sizes its help band for (between help_collect_begin and help_collect_end) without showing it. */
+void help_measure(const char* text);
 const std::vector<std::string>& help_collected();
 /* Player language for text from the settings' definitions or the mod loader (no document references, plurals). */
 std::string clean_text(const char* text);

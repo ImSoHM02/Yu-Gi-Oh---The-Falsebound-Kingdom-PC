@@ -1469,6 +1469,13 @@ void help_collect_end()
     g_help_collect = false;
 }
 
+void help_measure(const char* text)
+{
+    if (g_help_collect && text != nullptr && text[0] != ' ') {
+        g_help_all.push_back(text);
+    }
+}
+
 const std::vector<std::string>& help_collected()
 {
     return g_help_all;
