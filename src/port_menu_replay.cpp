@@ -1,6 +1,7 @@
 /*
  * The replays' part of the Versus tab (port_menu_replay.hpp). Everything comes from port_vs_replay.h; every button is one of its calls.
  */
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 
 #include <SDL3/SDL_timer.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "port_menu_internal.hpp"
 #include "port_menu_replay.hpp"
@@ -51,64 +53,89 @@ void draw_replay_list()
         paragraph("No replays yet. They are kept in %s", display_path(port_vs_replay_dir()).c_str());
         return;
     }
-    if (menu::begin_table("##replays", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("Players");
-        ImGui::TableSetupColumn("Date");
-        ImGui::TableSetupColumn("Result");
-        ImGui::TableSetupColumn("");
-        ImGui::TableSetupColumn("##actions", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableHeadersRow();
+    {
+        /* one row per replay, as the Mods list draws its mods: the players and the buttons on the first line, the date, the result
+         * and the tags on a second line of small secondary text, a divider between rows; the whole line is the row's help */
+        const float s = ui_scale();
+        const float fh = ImGui::GetFrameHeight();
+        const float w = ImGui::GetContentRegionAvail().x;
+        const float gap = std::round(6.0f * s);
+        const float fs = font_px(FONT_SMALL);
+        ImGuiWindow* win = ImGui::GetCurrentWindow();
+
         for (size_t i = 0; i < g_list.size(); i++) {
             const PortVsrEntry& e = g_list[i];
+            const bool confirm = strcmp(g_confirm, e.path) == 0;
+            const char* b1 = confirm ? "Yes, delete" : "Watch";
+            const char* b2 = confirm ? "No" : "Delete";
+            const ImGuiStyle& st = ImGui::GetStyle();
+            const float w1 = ImGui::CalcTextSize(b1).x + st.FramePadding.x * 2.0f;
+            const float w2 = ImGui::CalcTextSize(b2).x + st.FramePadding.x * 2.0f;
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const float top = std::round(p.y + 8.0f * s);
+            const float row_h = std::round(8.0f * s + fh + 2.0f * s + fs + 8.0f * s);
+            char title[160], meta[300];
 
             ImGui::PushID((int)i);
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
+            if (i > 0) {
+                win->DrawList->AddLine(p, ImVec2(p.x + w, p.y), u32(pal().line), std::max(1.0f, std::round(s)));
+            }
             if (e.damaged) {
-                ImGui::TextUnformatted(e.file);
+                snprintf(title, sizeof(title), "%s", e.file);
             } else {
-                ImGui::Text("%s vs %s", e.names[0], e.names[1]);
+                snprintf(title, sizeof(title), "%s vs %s", e.names[0], e.names[1]);
             }
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(e.date);
-            ImGui::TableNextColumn();
-            ImGui::TextWrapped("%s", e.result);
-            ImGui::TableNextColumn();
-            if (e.saved) {
-                ImGui::TextColored(menu::strong_colour(), "saved");
+            snprintf(meta, sizeof(meta), "%s  \xC2\xB7  %s%s%s", e.date, e.result, e.saved ? "  \xC2\xB7  Saved" : "",
+                     !e.damaged && !e.same_build ? "  \xC2\xB7  Other build" : "");
+            {
+                const float right = p.x + w - w1 - gap - w2 - std::round(12.0f * s);
+                const ImVec2 t0(p.x, top + (fh - ImGui::GetFontSize()) * 0.5f);
+                const ImVec2 t1(p.x, top + fh + 2.0f * s);
+
+                ImGui::RenderTextEllipsis(win->DrawList, t0, ImVec2(right, t0.y + ImGui::GetFontSize()), right, right, title, nullptr, nullptr);
+                ImGui::PushFont(font(FONT_SMALL));
+                ImGui::PushStyleColor(ImGuiCol_Text, pal().text2);
+                ImGui::RenderTextEllipsis(win->DrawList, t1, ImVec2(p.x + w, t1.y + fs), p.x + w, p.x + w, meta, nullptr, nullptr);
+                ImGui::PopStyleColor();
+                ImGui::PopFont();
             }
-            if (!e.damaged && !e.same_build) {
-                if (e.saved) {
-                    ImGui::SameLine();
-                }
-                ImGui::TextDisabled("other build");
-                tooltip("Recorded with another build of the game: it plays back only on that build.");
-            }
-            ImGui::TableNextColumn();
-            if (strcmp(g_confirm, e.path) == 0) {
-                if (ImGui::Button("Yes, delete")) {
+            char help[600];
+            snprintf(help, sizeof(help), "%s, %s. %s.%s%s", title, e.date, e.result, e.saved ? " Saved: never deleted by itself." : "",
+                     !e.damaged && !e.same_build ? " Recorded with another build of the game: it plays back only on that build." : "");
+            const bool row_hovered = ImGui::IsMouseHoveringRect(p, ImVec2(p.x + w, p.y + row_h));
+
+            ImGui::SetCursorScreenPos(ImVec2(p.x + w - w1 - gap - w2, top));
+            if (confirm) {
+                if (ImGui::Button(b1)) {
                     port_vs_replay_delete(e.path);
                     g_confirm[0] = '\0';
                     g_list_dirty = true;
                 }
-                menu::flow("No");
-                if (ImGui::Button("No")) {
+                help_line_for_row(help, row_hovered);
+                ImGui::SameLine(0.0f, gap);
+                if (ImGui::Button(b2)) {
                     g_confirm[0] = '\0';
                 }
+                help_line_for_row(help, row_hovered);
             } else {
                 ImGui::BeginDisabled(e.damaged != 0);
-                if (ImGui::Button("Watch")) {
+                if (ImGui::Button(b1)) {
                     port_vs_replay_watch(e.path);
                 }
+                help_line_for_row(help, row_hovered);
                 ImGui::EndDisabled();
-                menu::flow("Delete");
-                if (ImGui::Button("Delete")) {
+                ImGui::SameLine(0.0f, gap);
+                if (ImGui::Button(b2)) {
                     snprintf(g_confirm, sizeof(g_confirm), "%s", e.path);
                 }
+                help_line_for_row(help, row_hovered);
             }
+            ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + row_h));
+            ImGui::Dummy(ImVec2(w, 0.0f));
+            ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + row_h));
             ImGui::PopID();
         }
-        menu::end_table();
+        ImGui::Dummy(ImVec2(0.0f, 2.0f * s));
     }
     paragraph("Kept in %s", display_path(port_vs_replay_dir()).c_str());
     paragraph("Watch restarts the game for the playback.");
