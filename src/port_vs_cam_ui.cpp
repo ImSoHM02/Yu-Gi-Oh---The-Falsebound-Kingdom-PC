@@ -98,9 +98,10 @@ extern "C" void port_vs_cam_draw_hint(void)
     float size = ImGui::GetFontSize();
     ImVec2 ts = ImGui::CalcTextSize(text);
     ImGui::PopFont();
-    float pad_x = 12.0f * scale, pad_y = 6.0f * scale;
+    float pad_x = 12.0f * scale, pad_y = 4.0f * scale;
     float x = (io.DisplaySize.x - ts.x) * 0.5f;
-    float y = io.DisplaySize.y * 0.06f;
+    /* under the bottom plates, the one strip of the battle screen nothing of the game uses */
+    float y = io.DisplaySize.y - ts.y - pad_y - 4.0f * scale;
     ImVec4 ground = p.ground;
 
     ground.w = 0.78f;

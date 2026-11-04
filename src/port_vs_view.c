@@ -60,6 +60,7 @@ static struct {
     int mode;           /* PORT_VS_VIEW_TEST */
     char shots[400];    /* PORT_VS_VIEW_SHOTS */
     int shot_n;
+    int shot_at;        /* PORT_VS_VIEW_SHOT_AT=<tick>: one more shot at that tick of every battle (VSCAM: a culling case both ways) */
 } T;
 
 static void test_read(void)
@@ -80,6 +81,8 @@ static void test_read(void)
     if (v != NULL) {
         snprintf(T.shots, sizeof(T.shots), "%s", v);
     }
+    v = getenv("PORT_VS_VIEW_SHOT_AT");
+    T.shot_at = v != NULL ? atoi(v) : 0;
     if (T.mode != TEST_NONE || T.shots[0] != '\0') {
         printf("[vsview] test hooks: %s%s%s\n", T.mode == TEST_MIRROR ? "the mirror forced" : T.mode == TEST_ALTERNATE ? "the mirror every other 10 ticks" : "",
                T.shots[0] != '\0' ? ", screenshots in " : "", T.shots);
@@ -121,6 +124,7 @@ static struct {
     /* the culling's evidence (docs/versus-online.md "The free camera"): ticks drawn with another view, and model slots the game's
      * own view culls though they are inside the drawn one (missing from the picture) or keeps though outside it (only overdraw) */
     unsigned drawn_ticks, cull_missed, cull_extra;
+    int cull_shot; /* 1: the first culled-but-visible tick of the battle wants a shot (PORT_VS_VIEW_SHOTS), 2: taken */
 } M;
 
 /* Once per tick drawn with another view: model_is_in_view (a pure test of a slot's sphere against a view) with the game's view and
@@ -145,7 +149,14 @@ static void cull_count(void)
         int a = model_is_in_view(slot, NULL, v, 0.0f) != 0;
         int b = model_is_in_view(slot, NULL, d, 0.0f) != 0;
 
-        M.cull_missed += (unsigned)(!a && b);
+        if (!a && b) {
+            if (M.cull_missed == 0) {
+                printf("[vsview] culling: battle tick %d, model slot %d is inside the drawn view but culled by the game's\n",
+                       M.battle_ticks, slot);
+            }
+            M.cull_missed++;
+            M.cull_shot = M.cull_shot == 0 ? 1 : M.cull_shot;
+        }
         M.cull_extra += (unsigned)(a && !b);
     }
 }
@@ -455,6 +466,7 @@ void port_vs_view_tick(int frame)
                    M.drawn_ticks, M.cull_missed, M.cull_extra);
         }
         M.drawn_ticks = M.cull_missed = M.cull_extra = 0;
+        M.cull_shot = 0;
         M.battle_ticks = 0;
         M.on = 0;
         M.turned = 0;
@@ -695,6 +707,16 @@ static void battle_shots(void)
             snprintf(tag, sizeof(tag), "arena%02d_popup_%s", M.arena, view_tag());
             shot(tag);
         }
+    }
+    if (M.cull_shot == 1 || (T.shot_at > 0 && M.battle_ticks == T.shot_at)) {
+        /* VSCAM: the first tick a model the drawn view shows was culled by the game's view, or the asked tick */
+        char tag[64];
+
+        snprintf(tag, sizeof(tag), "arena%02d_%s_t%d_%s", M.arena, M.cull_shot == 1 ? "culled" : "at", M.battle_ticks, view_tag());
+        if (M.cull_shot == 1) {
+            M.cull_shot = 2;
+        }
+        shot(tag);
     }
     {
         /* VSCAM: the free camera moved (40 ticks into a hold) and back at the game's view (6 ticks after it came to rest) */
