@@ -36,7 +36,12 @@ void port_display_configure_aurora(AuroraConfig* config);
 /* The multisampling Aurora was started with: 1 (off), 2, 4 or 8. The setting changes only at the next start. */
 unsigned port_display_msaa_samples(void);
 
-/* After aurora_initialize: applies the viewport policy. */
+/* Test runs (docs/testing.md): 1 = --minimized (PORT_WINDOW_MINIMIZED=1), the window starts minimized without activating anything;
+ * 2 = --offscreen (PORT_WINDOW_MINIMIZED=offscreen), it stays beyond the right edge of the desktop, where window screenshots still
+ * work. Call before port_display_configure_aurora. */
+void port_display_request_start_mode(int mode);
+
+/* After aurora_initialize: applies the viewport policy (and minimizes the window when asked to). */
 void port_display_init(void);
 
 /* Once per frame before aurora_begin_frame: re-reads the settings when the store changed and applies what differs

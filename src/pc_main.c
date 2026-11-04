@@ -206,6 +206,8 @@ static const char k_usage[] =
     "  --windowed, --fullscreen   a window, or borderless fullscreen\n"
     "  --window WxH           the window's size\n"
     "  --window-pos X,Y       the window's position (PORT_WINDOW_POS)\n"
+    "  --minimized            start with the window minimized, without taking the focus (test runs; PORT_WINDOW_MINIMIZED=1)\n"
+    "  --offscreen            start with the window beyond the desktop's right edge (test runs with screenshots; PORT_WINDOW_MINIMIZED=offscreen)\n"
     "  --aspect 4:3|wide|stretch, --hud-anchor edges|center\n"
     "  --gpu-backend auto|d3d12|vulkan|d3d11\n"
     "  --mute                 no sound\n"
@@ -505,6 +507,10 @@ int main(int argc, char* argv[])
             parse_shots(&opt, argv[++i]);
         } else if (strcmp(argv[i], "--window-pos") == 0 && i + 1 < argc) {
             window_pos = argv[++i];
+        } else if (strcmp(argv[i], "--minimized") == 0) {
+            port_display_request_start_mode(1);
+        } else if (strcmp(argv[i], "--offscreen") == 0) {
+            port_display_request_start_mode(2);
         } else if (strcmp(argv[i], "--window") == 0 && i + 1 < argc) {
             int w, h;
 
