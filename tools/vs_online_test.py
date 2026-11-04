@@ -630,7 +630,7 @@ def case_free_camera(args, port) -> bool:
     notes = []
     ok = True
     for name, cam in (("free_camera", True), ("free_camera_base", False)):
-        run = Run(args, name, port + (0 if cam else 100))
+        run = Run(args, name, port + (0 if cam else 1))  # UDP: the next case may use port + 1 after this one
         vs = write(run.dir / "rules.vs", session_text(RULES_BO3, TEAM_H, TEAM_G))
         env = {"PORT_VS_CAM_TEST": "sweep"} if cam else {}
         if cam and args.shots:

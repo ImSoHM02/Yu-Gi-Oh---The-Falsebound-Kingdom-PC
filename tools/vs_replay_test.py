@@ -150,7 +150,9 @@ def case_replay(vot, args, port) -> bool:
     start_late = boot_frame(th) + 900
     res = play_all(run, [("host", host_file, "host"), ("guest", guest_file, "guest"),
                          ("host", host_file, "host_ff", {"PORT_REPLAY_FF": "1"}),
-                         ("guest", guest_file, "guest_late", {"PORT_REPLAY_START_FRAME": str(start_late)})], 1200)
+                         ("guest", guest_file, "guest_late", {"PORT_REPLAY_START_FRAME": str(start_late)}),
+                         # VSCAM: the viewer moves the free camera all through (it stays, a playback's rule): still hash-checked
+                         ("host", host_file, "host_cam", {"PORT_VS_CAM_TEST": "hold"})], 1200)
     ok = saved
     want_rounds = [h for _, _, h in rh]
     for tag, (code, text) in res.items():
@@ -159,6 +161,10 @@ def case_replay(vot, args, port) -> bool:
         start = re.search(r"\[replay\] playing from boot frame (\d+)", text)
         good = code == 0 and line is not None and line[0] == len(rh) and line[1] == len(hash_ticks(guest_file if "guest" in tag else host_file))
         good = good and rhp == want_rounds
+        moved = [int(n) for n in re.findall(r"\[vscam\] battle over: the view moved on (\d+) ticks", text)]
+        if tag == "host_cam":
+            good = good and len(moved) >= len(rh) and all(n > 0 for n in moved)
+            notes.append(f"playback host_cam: the free camera moved on {moved} ticks per battle")
         ok = ok and good
         notes.append(f"playback {tag}: exit {code}, {verdict(text)}; from boot frame {start.group(1) if start else '?'}; "
                      f"round hashes {'equal to the series' if rhp == want_rounds else rhp}")
