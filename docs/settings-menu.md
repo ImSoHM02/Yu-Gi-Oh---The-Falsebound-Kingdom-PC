@@ -171,7 +171,10 @@ game"; helpers `text_size`, `draw_text`, `draw_text_wrapped`, `draw_prompt`, `dr
   overlay and route view are unchanged (Developer only).
 * **Test hook**: `PORT_STALL_PRESS_SHOT=<folder>` takes a screenshot of the stall card when a test press (`--vs-auto`
   `not_responding` with `press_via` key or pad) has moved the navigation onto its button, before it activates it
-  (`stall_press_<key|pad>_<wait|claim>.png`): the focus ring and the device's prompt.
+  (`stall_press_<key|pad>_<wait|claim>.png`): the focus ring and the device's prompt. `PORT_VS_WIN_PAD_SHOT=<folder>`: on the first
+  win screen that allows a skip a virtual gamepad presses Left on the D-pad (no skip key), then `win_pad_prompt_<host|guest>.png` shows
+  the "A Continue" prompt. `PORT_VS_NOTE_SHOT=<folder>`: `forfeit_note.png` once the forfeit note over a battle has been up for 30
+  frames. All three are for screenshot runs only (they attach a virtual gamepad or take screenshots).
 
 ### Navigation
 
