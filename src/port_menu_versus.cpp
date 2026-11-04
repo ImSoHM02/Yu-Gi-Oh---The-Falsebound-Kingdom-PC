@@ -834,6 +834,7 @@ extern "C" void port_menu_versus_stall_picture(unsigned char* rgba, int width, i
 /* ---- [Keep waiting] [Claim the win] on the stall frame (port_loop.c's stall path draws the menu, so it has the mouse, the keyboard and
  * the gamepad's navigation like any menu window; no game code runs there) ------------------------------------------------------------ */
 static bool g_stall_buttons_up;
+static float g_stall_window_w; /* the stall window's width last frame: the notice above it takes the same width */
 static ImVec2 g_stall_button_center[2];
 static int g_stall_focused = -1; /* the button the keyboard or gamepad navigation is on */
 
@@ -1071,6 +1072,7 @@ static void draw_stall_buttons(const PortVsoView& v)
             g_tp_which = -1;
         }
         g_stall_buttons_up = false;
+        g_stall_window_w = 0.0f;
         g_stall_focused = -1;
         return;
     }
@@ -1078,8 +1080,8 @@ static void draw_stall_buttons(const PortVsoView& v)
     if (appearing) {
         ImGui::SetNextWindowFocus(); /* the keyboard and the gamepad navigate here at once, also over the open settings menu */
     }
-    /* the settings menu's ground over the game (docs/settings-menu.md "Overlays"): 10 px corners, the panel's padding */
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(pal().ground.x, pal().ground.y, pal().ground.z, kOverlayAlpha));
+    /* a card of the settings menu over the game (docs/settings-menu.md "Overlays"): 10 px corners, the panel's padding */
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(pal().card.x, pal().card.y, pal().card.z, kOverlayAlpha));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, std::round(10.0f * s));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(22.0f * s), std::round(18.0f * s)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
@@ -1128,6 +1130,7 @@ static void draw_stall_buttons(const PortVsoView& v)
             draw_prompt(ImGui::GetWindowDrawList(), p.x, std::round(p.y + 4.0f * s + ph * 0.5f), input_is_pad() ? "A" : "Enter", "Select");
         }
     }
+    g_stall_window_w = ImGui::GetWindowWidth();
     ImGui::End();
     g_stall_buttons_up = true;
     stall_test_press_step();
@@ -1135,7 +1138,7 @@ static void draw_stall_buttons(const PortVsoView& v)
 
 /* A line over the game in the menu's design (docs/settings-menu.md "Overlays"): a card at the overlay alpha, 10 px corners, the card's
  * padding, the text centred and wrapped at 520 px; its top at y_frac of the window. */
-static void centered_box(const char* text, float y_frac, FontRole role, const ImVec4& fg)
+static void centered_box(const char* text, float y_frac, FontRole role, const ImVec4& fg, float min_w = 0.0f)
 {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     ImGuiIO& io = ImGui::GetIO();
@@ -1144,8 +1147,9 @@ static void centered_box(const char* text, float y_frac, FontRole role, const Im
     const float wrap = std::min(520.0f * s, io.DisplaySize.x * 0.9f - pad_x * 2.0f);
     const float w = std::min(text_size(role, text).x, wrap);
     const float h = draw_text_wrapped(nullptr, role, 0.0f, 0.0f, wrap, 0.5f, 0, text);
-    const ImVec2 p0(std::round((io.DisplaySize.x - w) * 0.5f - pad_x), std::round(io.DisplaySize.y * y_frac - pad_y));
-    const ImVec2 p1(std::round(p0.x + w + pad_x * 2.0f), std::round(p0.y + h + pad_y * 2.0f));
+    const float bw = std::max(w + pad_x * 2.0f, min_w);
+    const ImVec2 p0(std::round((io.DisplaySize.x - bw) * 0.5f), std::round(io.DisplaySize.y * y_frac - pad_y));
+    const ImVec2 p1(std::round(p0.x + bw), std::round(p0.y + h + pad_y * 2.0f));
 
     dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha), std::round(10.0f * s));
     draw_text_wrapped(dl, role, io.DisplaySize.x * 0.5f, p0.y + pad_y, wrap, 0.5f, u32(fg), text);
@@ -1183,7 +1187,7 @@ void draw_versus_overlays()
         } else {
             snprintf(text, sizeof(text), "Waiting for %s...", v.peer_name);
         }
-        centered_box(text, 0.45f, FONT_TITLE, pal().text);
+        centered_box(text, 0.45f, FONT_TITLE, pal().text, g_stall_window_w); /* as wide as the buttons' window under it */
     }
     draw_stall_buttons(v);
     if (v.banner) {
