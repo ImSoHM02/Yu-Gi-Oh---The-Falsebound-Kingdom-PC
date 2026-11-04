@@ -232,12 +232,15 @@ challenge scenes (`intro_frame` stays 0 in the versus battles: the survey's shot
 appear only on the port's own screens: the win screen, the "is choosing" note, the backdrop and the lobby.
 
 **The win screen (R9).** After each round both PCs draw a Player 1 / Player 2 panel (`port_vs_view_ui.cpp`, ImGui's background list
-right after the versus backdrop, so the settings menu and the other overlays draw over it): "ROUND 2", the winner ("Bob wins", in the
-plates' colour of that side; "a draw, played again" / "a draw (it counts for nobody)"), how it ended ("Alice's monsters are all down",
+right after the versus backdrop, so the settings menu and the other overlays draw over it): "Round 2", the winner ("Bob wins", in the
+plates' colour of that side; "A draw, played again" / "A draw (it counts for nobody)"), how it ended ("Alice's monsters are all down",
 "Bob fled", "Time: the limit of 6 rounds of turns was reached, so the higher score wins", "No monster can act any more, so the higher
 score wins", "Every monster is down on both sides, ..."), both names (the lobby names, "(you)" on this PC's player), both scores, the
-monsters standing, the series line ("Alice 1 - 1 Bob, best of 3", "Bob wins the series 2-1") and a bar for the time left. It is a 4:3
-panel sized from the window height and capped at 92 % of the width, so it reads the same at 1280x960 and at 1920x1080 (screenshots).
+monsters standing, the series line ("Alice 1 - 1 Bob, best of 3", "Bob wins the series 2-1"), the prompt to continue once a skip is
+allowed ("A Continue" or "Enter Continue", for the device used last) and a bar for the time left. Since RESTYLE (2026-11-05) it is
+drawn in the settings menu's design (settings-menu.md "Overlays"): the panel's ground with one card for the two players, the menu's
+fonts at their exact sizes (the scores in the Figure role), 560 px wide at the menu's size and at most 92 % of the window, its height
+from its content; over the battle it is at 96% on a 45% black scrim, at the root opaque. It appears at once (no fade).
 - **When:** from the battle's phase 0x82 or 0x83, after the WIN/LOSE/DRAW popups (`port_vs_round_preview` reads the result the
   versus core will record, without recording anything), with the battle dimmed under it; then at the root, where the recorded
   result replaces the preview (they are the same); a round whose result phases were not seen starts it at the root. The lobby's

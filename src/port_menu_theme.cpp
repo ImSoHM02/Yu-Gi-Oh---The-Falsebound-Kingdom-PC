@@ -358,6 +358,12 @@ bool input_is_pad()
     return g_input_pad;
 }
 
+float& overlay_corner_y()
+{
+    static float y;
+    return y;
+}
+
 void theme_sync()
 {
     ImGuiIO& io = ImGui::GetIO();
@@ -371,6 +377,7 @@ void theme_sync()
         g_applied_style_scale = s;
     }
     note_input_device();
+    overlay_corner_y() = std::round(12.0f * s);
     /* Until the atlas is rebuilt for a new size (theme_frame_end), the built fonts are stretched to it. */
     io.FontGlobalScale = g_built_scale > 0.0f ? s / g_built_scale : 1.0f;
     if (std::fabs(io.FontGlobalScale - 1.0f) < 0.0005f) {

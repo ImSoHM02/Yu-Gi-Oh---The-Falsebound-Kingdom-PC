@@ -121,6 +121,9 @@ bool input_is_pad();
 /* One prompt as the footer draws it: a key glyph (Heading type on a round Well Pressed pill) and its words (Small, Quiet Grey), its
  * left edge at x and its glyph centred on cy; returns its width. With dl null it only measures. */
 float draw_prompt(ImDrawList* dl, float x, float cy, const char* glyph, const char* words);
+/* The top-left corner's stack (beside the panel when it is open): the replay HUD, then the fast-forward indicator under it. The y
+ * where the next card goes, reset to 12 px every frame by theme_sync; a card drawn there moves it below itself. */
+float& overlay_corner_y();
 /* A 4 px round track (Well Pressed) filled to `frac` in Quiet Grey: the time left, a progress count. */
 void draw_progress(ImDrawList* dl, ImVec2 p0, float width, float frac, float alpha = 1.0f);
 

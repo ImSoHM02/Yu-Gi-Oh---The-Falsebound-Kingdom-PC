@@ -1052,7 +1052,7 @@ void draw_ff_indicator()
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 ts = text_size(FONT_STRONG, text);
     const float pad_x = std::round(14.0f * s), pad_y = std::round(8.0f * s);
-    const ImVec2 p0(std::round(shell_right_edge() + 12.0f * s), std::round(12.0f * s)); /* beside the menu's panel when it is open */
+    const ImVec2 p0(std::round(shell_right_edge() + 12.0f * s), overlay_corner_y()); /* beside the panel when it is open, under the replay HUD */
     const ImVec2 p1(std::round(p0.x + ts.x + pad_x * 2.0f), std::round(p0.y + ts.y + pad_y * 2.0f));
 
     dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha), std::round(10.0f * s));

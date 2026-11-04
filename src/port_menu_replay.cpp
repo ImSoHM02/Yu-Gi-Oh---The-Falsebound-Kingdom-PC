@@ -231,12 +231,13 @@ void draw_replay_overlay()
     const float lw = text_size(FONT_STRONG, label).x, gap = std::round(8.0f * s);
     const ImVec2 t = text_size(FONT_BODY, text);
     const float pad_x = std::round(14.0f * s), pad_y = std::round(8.0f * s);
-    const ImVec2 p0(std::round(12.0f * s), std::round(12.0f * s));
+    const ImVec2 p0(std::round(shell_right_edge() + 12.0f * s), overlay_corner_y()); /* beside the menu's panel when it is open */
     const ImVec2 p1(std::round(p0.x + pad_x + lw + gap + t.x + pad_x), std::round(p0.y + pad_y + t.y + pad_y));
 
     dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha), std::round(10.0f * s));
     draw_text(dl, FONT_STRONG, ImVec2(p0.x + pad_x, p0.y + pad_y), u32(pal().text), label);
     draw_text(dl, FONT_BODY, ImVec2(p0.x + pad_x + lw + gap, p0.y + pad_y), u32(pal().text2), text);
+    overlay_corner_y() = p1.y + std::round(8.0f * s); /* the fast-forward indicator goes under it */
 }
 
 } // namespace menu
