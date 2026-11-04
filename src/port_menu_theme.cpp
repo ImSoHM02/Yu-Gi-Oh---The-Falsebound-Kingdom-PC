@@ -76,7 +76,6 @@ const Palette& pal()
         rgb(0xE3, 0xB3, 0x41), /* note */
         rgb(0x3C, 0x3F, 0x49), /* border */
         rgb(0x0A, 0x12, 0x21), /* on_accent */
-        { rgb(0x82, 0xD2, 0x82), rgb(0xEB, 0x78, 0x78) }, /* player: the HP plates' green and red */
     };
     return p;
 }

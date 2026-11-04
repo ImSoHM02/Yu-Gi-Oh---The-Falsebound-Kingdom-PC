@@ -135,7 +135,7 @@ through the impeccable design process; its contract is in the main checkout's un
 
 Everything the port draws over the game outside the panel uses the panel's design (`port_menu_theme.cpp`, section "surfaces over the
 game"; helpers `text_size`, `draw_text`, `draw_text_wrapped`, `draw_prompt`, `draw_progress`, `input_is_pad`, tokens `kOverlayAlpha`
-0.96 and `kScrimAlpha` 0.45, palette `border`, `on_accent`, `player[2]`):
+0.96 and `kScrimAlpha` 0.45, palette `border`, `on_accent`):
 
 * **Surfaces**: a card (`#23252B`) or the panel's ground (`#17181C`) at 96% over the running game, 10 px corners, no border, no
   shadow; opaque where nothing of the game is behind (the versus backdrop, the win screen at the root). A modal over the game dims it
@@ -146,8 +146,8 @@ game"; helpers `text_size`, `draw_text`, `draw_text_wrapped`, `draw_prompt`, `dr
 * **Colour**: Paper White and Quiet Grey on the surface; amber only for a consequence ("... The battle ends after this turn.", a mod's
   refusal or warning, a replay that cannot play, a UPnP failure); the accent only for an on-state or focus (the card jump's number
   being typed has the search field's 1.5 px typing outline). Progress and time left are a 4 px round Well Pressed track filled in
-  Quiet Grey. The players' sides on the win screen keep the battle's HP plate colours (player 1 green `#82D282`, player 2 red
-  `#EB7878`).
+  Quiet Grey. The win screen has no side colours any more (it had a green and a red, said to be the HP plates'; the battle's plates
+  are the same for both sides, so they matched nothing of the game).
 * **Prompts**: where an overlay takes a press it shows the footer's prompt for the device used last (the win screen's "A Continue" /
   "Enter Continue" once a skip is allowed, the stall prompt's "A Select" / "Enter Select").
 * **The surfaces**: the win screen (`port_vs_view_ui.cpp`), the versus backdrop (`port_versus_ui.cpp`), the "Waiting for",

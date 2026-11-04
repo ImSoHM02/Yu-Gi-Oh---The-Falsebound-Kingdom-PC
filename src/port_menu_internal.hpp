@@ -87,7 +87,6 @@ struct Palette {
     ImVec4 ground, sidebar, card, well, well_hover, well_active, line, text, text2, accent, accent_hover, note;
     ImVec4 border;    /* Edge Grey: popup borders, the resting scrollbar grab */
     ImVec4 on_accent; /* Ink on Blue: text on a filled accent surface */
-    ImVec4 player[2]; /* the versus players' sides, the battle's own HP plates: player 1 green, player 2 red (the win screen's names) */
 };
 const Palette& pal();
 ImU32 u32(const ImVec4& c);

@@ -94,8 +94,8 @@ extern "C" void port_vs_view_draw(void)
     const Palette& pl = pal();
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     const float s = ui_scale();
-    /* the panel's ground with one card for the two players, 560 px wide at the menu's size (at most 92% of the window) */
-    const float pw = std::round(std::min(560.0f * s, W * 0.92f));
+    /* the panel's ground with one card for the two players, as wide as the menu's panel (620 px at its size, at most 92% of the window) */
+    const float pw = std::round(std::min(620.0f * s, W * 0.92f));
     const float pad_x = std::round(22.0f * s), pad_top = std::round(18.0f * s), pad_bottom = std::round(18.0f * s);
     const float inner = pw - pad_x * 2.0f;
     const float x0 = std::round((W - pw) * 0.5f);
@@ -117,7 +117,8 @@ extern "C" void port_vs_view_draw(void)
     }
     char round_line[32];
     std::snprintf(round_line, sizeof(round_line), "Round %d", v.round);
-    const ImU32 head_col = u32(v.result.winner == 2 ? pl.text : pl.player[v.result.winner]);
+    /* no side colours: the battle's own HP plates are the same for both sides, so a green and a red here matched nothing of the game */
+    const ImU32 head_col = u32(pl.text);
 
     /* the heights first, then the surface and the text on it */
     const float card_pad_x = std::round(14.0f * s), card_pad_y = std::round(12.0f * s);
@@ -128,7 +129,7 @@ extern "C" void port_vs_view_draw(void)
     const float series_h = draw_text_wrapped(nullptr, FONT_BODY, cx, 0.0f, inner, 0.5f, 0, series);
     const float card_h = std::round(card_pad_y + h_small + 2.0f * s + h_strong + 4.0f * s + h_figure + h_small + card_pad_y);
     const float prompt_h = h_heading + 4.0f * s;
-    const float ph = std::round(pad_top + h_heading + 4.0f * s + head_h + 2.0f * s + how_h + 16.0f * s + card_h + 14.0f * s + series_h +
+    const float ph = std::round(pad_top + h_heading + 6.0f * s + head_h + 4.0f * s + how_h + 16.0f * s + card_h + 14.0f * s + series_h +
                                 16.0f * s + prompt_h + 12.0f * s + 4.0f * s + pad_bottom);
     const float y0 = std::round((H - ph) * 0.5f);
 
@@ -139,8 +140,8 @@ extern "C" void port_vs_view_draw(void)
 
     float y = y0 + pad_top;
     draw_text_wrapped(dl, FONT_HEADING, cx, y, inner, 0.5f, u32(pl.text2), round_line);
-    y += h_heading + 4.0f * s;
-    y += draw_text_wrapped(dl, FONT_TITLE, cx, y, inner, 0.5f, head_col, headline) + 2.0f * s;
+    y += h_heading + 6.0f * s;
+    y += draw_text_wrapped(dl, FONT_TITLE, cx, y, inner, 0.5f, head_col, headline) + 4.0f * s;
     y += draw_text_wrapped(dl, FONT_BODY, cx, y, inner, 0.5f, u32(pl.text2), how) + 16.0f * s;
 
     /* the two players in one card: player 1 left, player 2 right (the battle's sides 0 and 1) */
@@ -158,7 +159,7 @@ extern "C" void port_vs_view_draw(void)
         std::snprintf(text, sizeof(text), "Player %d%s", p + 1, v.my_side == p ? " (you)" : "");
         text_cut(dl, FONT_SMALL, col_x[p], yy, col_w, align[p], u32(pl.text2), text);
         yy += h_small + 2.0f * s;
-        text_cut(dl, FONT_STRONG, col_x[p], yy, col_w, align[p], u32(pl.player[p]), v.name[p]);
+        text_cut(dl, FONT_STRONG, col_x[p], yy, col_w, align[p], u32(pl.text), v.name[p]);
         std::snprintf(text, sizeof(text), "%u", (unsigned)v.result.score[p]);
         const ImU32 score_col = u32(v.result.winner == 2 || v.result.winner == p ? pl.text : pl.text2);
         draw_text(dl, FONT_FIGURE, ImVec2(col_x[p] - text_size(FONT_FIGURE, text).x * align[p], figure_y), score_col, text);
