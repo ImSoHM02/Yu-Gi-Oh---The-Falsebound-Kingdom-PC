@@ -354,7 +354,7 @@ if (AURORA_LIBS)
     DEPENDS ${_menu_font_files} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_files.cmake"
     COMMENT "Embedding the menu's fonts")
   add_library(port_menu STATIC src/port_menu.cpp src/port_menu_theme.cpp src/port_menu_shell.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp src/port_menu_cheats.cpp src/port_menu_story.cpp src/port_menu_versus_check.cpp src/port_mouse.cpp
-                        src/port_versus_ui.cpp src/port_menu_versus.cpp src/port_menu_replay.cpp src/port_vs_view_ui.cpp "${_menu_fonts_c}")
+                        src/port_versus_ui.cpp src/port_menu_versus.cpp src/port_menu_replay.cpp src/port_vs_view_ui.cpp src/port_vs_cam_ui.cpp "${_menu_fonts_c}")
   set_target_properties(port_menu PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
   target_include_directories(port_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${AURORA_INCLUDE} "${VERSION_DIR}")
   target_link_libraries(port_menu PUBLIC aurora::core)
@@ -406,7 +406,7 @@ add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c
                             src/port_versus.c src/port_versus_record.c src/port_selftest_versus.c src/port_state_hash.c src/port_game_rand.c
                             src/port_manifest.c src/port_manifest_compare.c src/port_selftest_manifest.c
                             src/port_net_game.c
-                            src/port_vs_online.c src/port_relaunch.c src/port_vs_replay.c src/port_vs_view.c src/port_menu_sound.c)
+                            src/port_vs_online.c src/port_relaunch.c src/port_vs_replay.c src/port_vs_view.c src/port_vs_cam.c src/port_menu_sound.c)
 # the versus manifest and the online lobby's handshake name this build's version (the generated port_version.h)
 set_source_files_properties(src/port_manifest.c src/port_vs_online.c src/port_vs_replay.c PROPERTIES INCLUDE_DIRECTORIES "${VERSION_DIR}")
 add_dependencies(port_runtime port_version)

@@ -65,6 +65,9 @@ void draw_versus_view_settings()
     setting_enum("versus.mirror");
     tooltip("As the guest, shows the battle from your own end of the arena, with left and right swapped to match. Only the view "
             "changes: the battle is the same for both players.");
+    setting_bool("versus.free_camera"); /* VSCAM: port_vs_cam.c */
+    tooltip("Hold Z (Tab) and move the C-stick (I J K L) to look around the battle, L and R (Q and E) to zoom. The view goes back to "
+            "the game's when you let go of Z; in a replay it stays until you tap Z. Only your own screen moves.");
 }
 
 } // namespace menu

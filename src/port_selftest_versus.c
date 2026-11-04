@@ -23,6 +23,7 @@
 #include "port_state_hash.h"
 #include "port_time.h"
 #include "port_versus.h"
+#include "port_vs_cam.h"
 #include "port_vs_view.h"
 #include "port_settings.h"
 
@@ -341,6 +342,87 @@ static void gone(void)
           "versus: the forfeit's wording: left, was not responding, lost the connection");
 }
 
+static void mul34_t(const float a[3][4], const float b[3][4], float out[3][4])
+{
+    int r, k;
+
+    for (r = 0; r < 3; r++) {
+        for (k = 0; k < 4; k++) {
+            out[r][k] = a[r][0] * b[0][k] + a[r][1] * b[1][k] + a[r][2] * b[2][k] + (k == 3 ? a[r][3] : 0.0f);
+        }
+    }
+}
+
+/* VSCAM: the free camera's orbit (port_vs_cam.c) on the view of view() below */
+static void free_camera(const float v[3][4], const float eye[3], const float at[3])
+{
+    const float d = sqrtf((eye[0] - at[0]) * (eye[0] - at[0]) + (eye[1] - at[1]) * (eye[1] - at[1]) + (eye[2] - at[2]) * (eye[2] - at[2]));
+    const float center_w[3] = { 0.0f, 15.0f, 0.0f };
+    float cb[3], o[3][4], oi[3][4], prod[3][4], fv[3][4], fvi[3][4];
+    float err = 0.0f, p, r, el, worst_lo = 1.0f, worst_hi = -1.0f, out_of_region = 0.0f;
+    int i, k, n;
+    PADStatus s;
+    static const float poses[6][3] = { { 1.2f, 0.3f, 0.2f }, { -2.9f, -0.5f, -0.6f }, { 3.0f, 3.0f, 0.69f }, { 0.4f, -3.0f, -1.0f },
+                                       { -1.0f, 1.0f, 0.0f }, { 2.0f, 0.0f, 0.5f } };
+
+    for (i = 0; i < 3; i++) {
+        cb[i] = v[i][0] * center_w[0] + v[i][1] * center_w[1] + v[i][2] * center_w[2] + v[i][3];
+    }
+    port_vs_cam_orbit(v, d, cb, 300.0f, 0.0f, 0.0f, 0.0f, o, &p, &r);
+    for (i = 0; i < 3; i++) {
+        for (k = 0; k < 4; k++) {
+            err = fmaxf(err, fabsf(o[i][k] - (i == k ? 1.0f : 0.0f)));
+        }
+    }
+    check(err < 1e-4f && fabsf(r - d) < 1e-2f, "versus free camera: at rest the orbit is nothing (the game's own view)");
+    err = 0.0f;
+    for (n = 0; n < 6; n++) {
+        float pv[3] = { 0.0f, 0.0f, -d }, q[3], e[3], up_dot;
+
+        port_vs_cam_orbit(v, d, cb, 120.0f, poses[n][0], poses[n][1], poses[n][2], o, &p, &r);
+        port_vs_cam_rigid_inverse((const float(*)[4])o, oi);
+        mul34_t((const float(*)[4])oi, (const float(*)[4])o, prod);
+        for (i = 0; i < 3; i++) {
+            for (k = 0; k < 4; k++) {
+                err = fmaxf(err, fabsf(prod[i][k] - (i == k ? 1.0f : 0.0f)));
+            }
+            q[i] = o[i][0] * pv[0] + o[i][1] * pv[1] + o[i][2] * pv[2] + o[i][3];
+        }
+        /* the pivot (the game's interest) stays at the centre of the picture, r in front */
+        err = fmaxf(err, fmaxf(fabsf(q[0]), fabsf(q[1])) + fabsf(q[2] + r) * 0.01f);
+        /* the free camera in the world: its elevation above the interest and its distance to the region's centre */
+        mul34_t((const float(*)[4])o, v, fv);
+        port_vs_cam_rigid_inverse((const float(*)[4])fv, fvi);
+        for (i = 0; i < 3; i++) {
+            e[i] = fvi[i][3];
+        }
+        up_dot = (e[1] - at[1]) / sqrtf((e[0] - at[0]) * (e[0] - at[0]) + (e[1] - at[1]) * (e[1] - at[1]) + (e[2] - at[2]) * (e[2] - at[2]));
+        el = asinf(up_dot);
+        worst_lo = fminf(worst_lo, el);
+        worst_hi = fmaxf(worst_hi, el);
+        {
+            float dc = sqrtf((e[0] - center_w[0]) * (e[0] - center_w[0]) + (e[1] - center_w[1]) * (e[1] - center_w[1]) +
+                             (e[2] - center_w[2]) * (e[2] - center_w[2]));
+            float dc0 = sqrtf((eye[0] - center_w[0]) * (eye[0] - center_w[0]) + (eye[1] - center_w[1]) * (eye[1] - center_w[1]) +
+                              (eye[2] - center_w[2]) * (eye[2] - center_w[2]));
+
+            out_of_region = fmaxf(out_of_region, dc - fmaxf(120.0f, dc0));
+        }
+    }
+    check(err < 1e-3f, "versus free camera: the orbit is rigid (its inverse undoes it) and keeps the game's interest at the picture's centre");
+    check(worst_lo > 4.9f * 3.14159265f / 180.0f && worst_hi < 80.1f * 3.14159265f / 180.0f,
+          "versus free camera: the camera stays 5 to 80 degrees above the interest whatever the tilt (never under the floor)");
+    check(out_of_region < 0.5f, "versus free camera: the camera stays inside the arena's camera region (or the game camera's own distance)");
+    memset(&s, 0, sizeof(s));
+    s.button = PAD_TRIGGER_Z | PAD_TRIGGER_L;
+    s.substickX = 90;
+    s.triggerLeft = 200;
+    port_vs_cam_pad_local(&s);
+    check(s.button == (PAD_TRIGGER_Z | PAD_TRIGGER_L) && s.substickX == 90 && s.triggerLeft == 200 && !port_vs_cam_active() &&
+              port_settings_get_int("versus.free_camera") == 1,
+          "versus free camera: on by default; outside a versus battle the pad goes to the game as it is and the view is the game's");
+}
+
 /* OV6: the view (port_vs_view.c): the half turn's matrix, the pad swap, the win screen's words */
 static void view(void)
 {
@@ -462,6 +544,7 @@ static void view(void)
     check(port_settings_get_int("versus.bottom_side") == 1 && port_settings_get_int("versus.mirror") == 1 && port_vs_view_side() == 0 &&
               !port_vs_view_win_up() && !port_vs_view_mirrored(),
           "versus view: my side at the bottom and the turned arena on by default (the guest's); nothing shown outside a session");
+    free_camera((const float(*)[4])v, eye, at);
 }
 
 int port_selftest_versus_records(void)

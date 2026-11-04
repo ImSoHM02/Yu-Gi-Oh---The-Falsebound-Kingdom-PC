@@ -21,6 +21,7 @@
 #include "port_screenshot.h"
 #include "port_settings.h"
 #include "port_time.h"
+#include "port_vs_cam.h"
 #include "port_vs_online.h"
 
 extern BattleState g_battle; /* battle.c */
@@ -35,6 +36,9 @@ static const PortSettingDef k_settings[] = {
     { "versus.mirror", PORT_SETTING_ENUM, "Versus", "Turn the arena for the guest", 1, 0, NULL, 0, 0, 0, 0, k_mirror_names,
       "online, as the guest: the battle drawn from your own end of the arena, left and right swapped to match (presentation only; "
       "docs/versus-online.md \"The view\")" },
+    { "versus.free_camera", PORT_SETTING_BOOL, "Versus", "Free camera", 1, 0, NULL, 0, 0, 0, 0, NULL,
+      "in a versus battle or a replay: hold Z (Tab) and move the C-stick (I J K L) to look around, L and R (Q and E) to zoom; the "
+      "view eases back when Z is let go, a tap of Z resets it. Your own screen only (docs/versus-online.md \"The free camera\")" },
 };
 
 void port_vs_view_define_settings(void)
@@ -111,6 +115,7 @@ static struct {
     uint32_t swapped; /* pad reads whose left or right this view swapped */
     int result_ticks; /* ticks of the battle's result phases 0x81-0x83 */
     int view_side;    /* D7: the side drawn at the bottom this tick (1: the guest with versus.bottom_side) */
+    int turned;       /* this tick: the arena is turned (port_vs_mirror_on is also set by the free camera) */
     int logged;
 } M;
 
@@ -140,7 +145,58 @@ void port_vs_mirror_matrix(const float v[3][4], float out[3][4])
     }
 }
 
-static int current_w(float w[3][4])
+static void mul34(const float a[3][4], const float b[3][4], float out[3][4])
+{
+    int r, k;
+
+    for (r = 0; r < 3; r++) {
+        for (k = 0; k < 4; k++) {
+            out[r][k] = a[r][0] * b[0][k] + a[r][1] * b[1][k] + a[r][2] * b[2][k] + (k == 3 ? a[r][3] : 0.0f);
+        }
+    }
+}
+
+/* The view-space transform from the game's picture to the one drawn on this PC, for the game's view `view`: the guest's half turn W
+ * (when turned), then the free camera's orbit O about the result (port_vs_cam.c): O W. Rigid; `inv` (may be NULL) gets its inverse.
+ * Kept for the last view: the matrix loads of a frame all ask with the same one. */
+static void view_transform(const float view[3][4], float w[3][4], float inv[3][4])
+{
+    static struct {
+        int valid, turned;
+        unsigned gen;
+        float view[3][4], w[3][4], inv[3][4];
+    } cache;
+
+    if (!cache.valid || cache.turned != M.turned || cache.gen != port_vs_cam_generation() ||
+        memcmp(cache.view, view, sizeof(cache.view)) != 0) {
+        float t[3][4], base[3][4], o[3][4];
+
+        if (M.turned) {
+            port_vs_mirror_matrix(view, t);
+        } else {
+            memset(t, 0, sizeof(t));
+            t[0][0] = t[1][1] = t[2][2] = 1.0f;
+        }
+        if (port_vs_cam_active()) {
+            mul34((const float(*)[4])t, view, base);
+            port_vs_cam_offset((const float(*)[4])base, view, o);
+            mul34((const float(*)[4])o, (const float(*)[4])t, cache.w);
+        } else {
+            memcpy(cache.w, t, sizeof(t));
+        }
+        port_vs_cam_rigid_inverse((const float(*)[4])cache.w, cache.inv);
+        memcpy(cache.view, view, sizeof(cache.view));
+        cache.turned = M.turned;
+        cache.gen = port_vs_cam_generation();
+        cache.valid = 1;
+    }
+    memcpy(w, cache.w, sizeof(cache.w));
+    if (inv != NULL) {
+        memcpy(inv, cache.inv, sizeof(cache.inv));
+    }
+}
+
+static int current_w_inv(float w[3][4], float inv[3][4])
 {
     HSD_CObj* cur = HSD_CObjGetCurrent();
     HSD_CObj* cam = cam_get_cobj(0);
@@ -153,19 +209,13 @@ static int current_w(float w[3][4])
     if (view == NULL) {
         return 0;
     }
-    port_vs_mirror_matrix((const float(*)[4])view, w);
+    view_transform((const float(*)[4])view, w, inv);
     return 1;
 }
 
-static void mul34(const float a[3][4], const float b[3][4], float out[3][4])
+static int current_w(float w[3][4])
 {
-    int r, k;
-
-    for (r = 0; r < 3; r++) {
-        for (k = 0; k < 4; k++) {
-            out[r][k] = a[r][0] * b[0][k] + a[r][1] * b[1][k] + a[r][2] * b[2][k] + (k == 3 ? a[r][3] : 0.0f);
-        }
-    }
+    return current_w_inv(w, NULL);
 }
 
 int port_vs_mirror_screen_mtx(const float in[3][4])
@@ -232,20 +282,21 @@ float (*port_vs_view_screen_view(float (*view)[4]))[4]
     if (!port_vs_mirror_on || view == NULL) {
         return view;
     }
-    port_vs_mirror_matrix((const float(*)[4])view, w);
+    view_transform((const float(*)[4])view, w, NULL); /* the turn and the free camera (VSCAM): the popups and markers follow both */
     mul34(w, (const float(*)[4])view, turned);
     return turned;
 }
 
 int port_vs_mirror_inv_view(const float inv[3][4], float out[3][4])
 {
-    float w[3][4];
+    float w[3][4], winv[3][4];
 
-    if (!current_w(w)) {
+    if (!current_w_inv(w, winv)) {
         return 0;
     }
-    /* the shadow receivers' matrix is tobj->mtx * V^-1 applied to view-space positions; those are W's now, and W is its own inverse */
-    mul34(inv, w, out);
+    /* the shadow receivers' matrix is tobj->mtx * V^-1 applied to view-space positions; those are W's now (the turn and the free
+     * camera), so V^-1 W^-1 reads the shadow map where the game's view did (the turn alone is its own inverse) */
+    mul34(inv, (const float(*)[4])winv, out);
     return 1;
 }
 
@@ -315,7 +366,7 @@ int port_vs_view_lr_in_arena(int phase)
 
 int port_vs_view_mirrored(void)
 {
-    return port_vs_mirror_on;
+    return M.turned;
 }
 
 int port_vs_view_side(void)
@@ -331,6 +382,7 @@ void port_vs_view_tick(int frame)
     (void)frame;
     test_read();
     in_battle = port_vs_active() && g_sys.cur_scene == SCENE_BATTLE;
+    port_vs_cam_tick(in_battle); /* VSCAM: the free camera's orbit for this tick */
     if (!in_battle) {
         if (M.battle_ticks != 0 && M.result_ticks != 0) {
             /* the evidence for the win screen's time: how long the game's own result sequence (the exp windows, the jingle, the
@@ -346,6 +398,7 @@ void port_vs_view_tick(int frame)
         }
         M.battle_ticks = 0;
         M.on = 0;
+        M.turned = 0;
         port_vs_mirror_on = 0;
         M.pad_swap = 0;
         M.view_side = 0;
@@ -370,7 +423,8 @@ void port_vs_view_tick(int frame)
     if (T.mode == TEST_ALTERNATE) {
         want = ((M.battle_ticks / 10) & 1) != 0;
     }
-    port_vs_mirror_on = want;
+    M.turned = want;
+    port_vs_mirror_on = want || port_vs_cam_active(); /* the wrappers' switch: the turn, the free camera or both */
     M.pad_swap = want && T.mode == TEST_NONE && port_vs_view_lr_in_arena(g_battle.phase);
     M.view_side = port_vso_my_side() == 1 && port_settings_get_int("versus.bottom_side") ? 1 : 0;
 }
@@ -388,6 +442,7 @@ int port_vs_view_swap_lr(struct PADStatus* s)
 
 void port_vs_view_pad_local(struct PADStatus* s)
 {
+    port_vs_cam_pad_local(s); /* VSCAM: the free camera's input (while Z is held: Z, the C-stick and L / R taken off the pad) */
     if (!M.pad_swap || s == NULL || s->err != PAD_ERR_NONE) {
         return;
     }
