@@ -287,6 +287,28 @@ float (*port_vs_view_screen_view(float (*view)[4]))[4]
     return turned;
 }
 
+float (*port_vs_view_cull_view(float (*view)[4]))[4]
+{
+    /* VSCAM, the answer for the decomp hook model_view_hook (proposed, not in the pinned decomp yet: docs/versus-online.md "The free
+     * camera"): model_is_in_view and math_view_depth cull and depth-sort the model slots with the battle camera's view; while this PC
+     * draws another one (the turn, the free camera) they get that one, W V (a copy), so a monster inside the drawn view is not left out
+     * and translucent models sort for the camera that is drawn. Any other view (the shadow camera's, a model camera's) as it is. */
+    static float drawn[3][4];
+    HSD_CObj* cam;
+    float w[3][4];
+
+    if (!port_vs_mirror_on || view == NULL) {
+        return view;
+    }
+    cam = cam_get_cobj(0);
+    if (cam == NULL || memcmp(view, HSD_CObjGetViewingMtxPtrDirect(cam), sizeof(drawn)) != 0) {
+        return view;
+    }
+    view_transform((const float(*)[4])view, w, NULL);
+    mul34(w, (const float(*)[4])view, drawn);
+    return drawn;
+}
+
 int port_vs_mirror_inv_view(const float inv[3][4], float out[3][4])
 {
     float w[3][4], winv[3][4];
@@ -566,6 +588,12 @@ void port_vs_view_frame(void)
     }
 }
 
+/* a shot's view in its name: turned or plain, and _free while the free camera has moved it (VSCAM) */
+static const char* view_tag(void)
+{
+    return M.turned ? (port_vs_cam_active() ? "turned_free" : "turned") : (port_vs_cam_active() ? "plain_free" : "plain");
+}
+
 /* the view's screenshots of a battle (PORT_VS_VIEW_SHOTS): the intro with the plates and names, and two moments of the fight; with
  * PORT_VS_VIEW_TEST=alternate each moment both ways (the ticks before a block's end show that block's view) */
 static void battle_shots(void)
@@ -598,7 +626,7 @@ static void battle_shots(void)
             char tag[64];
 
             attack_shots++;
-            snprintf(tag, sizeof(tag), "arena%02d_attack_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
+            snprintf(tag, sizeof(tag), "arena%02d_attack_%s", M.arena, view_tag());
             shot(tag);
         }
     }
@@ -608,7 +636,7 @@ static void battle_shots(void)
         char tag[64];
 
         target_shot++;
-        snprintf(tag, sizeof(tag), "arena%02d_target_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
+        snprintf(tag, sizeof(tag), "arena%02d_target_%s", M.arena, view_tag());
         shot(tag);
     }
     {
@@ -624,7 +652,31 @@ static void battle_shots(void)
 
             popup_shots++;
             popup_last = M.battle_ticks;
-            snprintf(tag, sizeof(tag), "arena%02d_popup_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
+            snprintf(tag, sizeof(tag), "arena%02d_popup_%s", M.arena, view_tag());
+            shot(tag);
+        }
+    }
+    {
+        /* VSCAM: the free camera moved (40 ticks into a hold) and back at the game's view (6 ticks after it came to rest) */
+        static int held_n, rest_n, was_moved, moved_shots, back_shots;
+        PortVsCamState cs;
+        char tag[64];
+
+        port_vs_cam_state(&cs);
+        if (M.battle_ticks == 1) {
+            held_n = rest_n = was_moved = moved_shots = back_shots = 0;
+        }
+        held_n = cs.moved && cs.held ? held_n + 1 : 0;
+        if (held_n == 40 && moved_shots < 4) {
+            moved_shots++;
+            snprintf(tag, sizeof(tag), "arena%02d_free_moved_%s", M.arena, view_tag());
+            shot(tag);
+        }
+        rest_n = was_moved && !cs.moved ? 1 : rest_n > 0 && !cs.moved ? rest_n + 1 : 0;
+        was_moved = cs.moved;
+        if (rest_n == 6 && back_shots < 2) {
+            back_shots++;
+            snprintf(tag, sizeof(tag), "arena%02d_free_back_%s", M.arena, view_tag());
             shot(tag);
         }
     }
@@ -634,8 +686,8 @@ static void battle_shots(void)
         if (M.battle_ticks != k[i].tick || (T.mode != TEST_ALTERNATE && k[i].turned)) {
             continue; /* without the alternation one shot per moment */
         }
-        snprintf(tag, sizeof(tag), "arena%02d_%s_%s", M.arena, k[i].moment,
-                 (T.mode == TEST_ALTERNATE ? k[i].turned : M.on) ? "turned" : "plain");
+        snprintf(tag, sizeof(tag), "arena%02d_%s_%s%s", M.arena, k[i].moment,
+                 (T.mode == TEST_ALTERNATE ? k[i].turned : M.on) ? "turned" : "plain", port_vs_cam_active() ? "_free" : "");
         shot(tag);
     }
 }

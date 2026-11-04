@@ -616,11 +616,62 @@ def case_view(args, port) -> bool:
     return report(run, bool(ok), notes)
 
 
+CAM_SEEDS = "1A2B3C4D,5E6F7081,92A3B4C5"
+
+
+def case_free_camera(args, port) -> bool:
+    """VSCAM, the free camera: a best of 3 (both sides computers, the guest's arena turned) in which each side holds Z and moves the
+    C-stick and the triggers through every battle (PORT_VS_CAM_TEST=sweep: on its own pad before it is sent, so what goes out is
+    what the camera leaves of it), then the same series again with the same seeds and nobody touching the camera. Both runs must
+    agree on both PCs (results, state hashes, every hash check), the camera run's views must have moved on both PCs in every
+    battle, and the two runs must give the same round results and state hashes: the free camera changes nothing the game sees."""
+    seeds = args.seeds or CAM_SEEDS
+    runs = {}
+    notes = []
+    ok = True
+    for name, cam in (("free_camera", True), ("free_camera_base", False)):
+        run = Run(args, name, port + (0 if cam else 100))
+        vs = write(run.dir / "rules.vs", session_text(RULES_BO3, TEAM_H, TEAM_G))
+        env = {"PORT_VS_CAM_TEST": "sweep"} if cam else {}
+        if cam and args.shots:
+            env["PORT_VS_VIEW_SHOTS"] = str(Path(args.shots) / "free_camera")
+            Path(env["PORT_VS_VIEW_SHOTS"]).mkdir(parents=True, exist_ok=True)
+        run.start("host", run.auto("host", {"session": vs, "computer": "1", "seeds": seeds}), env_extra=env)
+        if not run.wait_line("host", r"\[vso\] hosting on port", 120):
+            run.wait_all(5)
+            return report(run, False, ["the host did not start hosting"])
+        run.start("guest", run.auto("guest", {"session": vs, "computer": "1", "seeds": seeds}), env_extra=env)
+        codes = run.wait_all(args.timeout)
+        th, tg = run.text("host"), run.text("guest")
+        rh, rg = results(th), results(tg)
+        good = codes == {"host": 0, "guest": 0} and bool(rh) and rh == rg and series_line(th) == series_line(tg) != ""
+        mh = [int(n) for n in re.findall(r"\[vscam\] battle over: the view moved on (\d+) ticks", th)]
+        mg = [int(n) for n in re.findall(r"\[vscam\] battle over: the view moved on (\d+) ticks", tg)]
+        masked_h = [int(n) for n in re.findall(r"(\d+) pad reads with the camera input taken off", th)]
+        masked_g = [int(n) for n in re.findall(r"(\d+) pad reads with the camera input taken off", tg)]
+        rc = re.findall(r"(\d+) resets, (\d+) cuts", th)
+        if cam:
+            good = good and len(mh) >= len(rh) and len(mg) >= len(rg) and all(n > 0 for n in mh + mg) and all(n > 0 for n in masked_h + masked_g)
+        else:
+            good = good and not any(n > 0 for n in mh + mg) and not any(n > 0 for n in masked_h + masked_g)
+        ok = ok and good
+        runs[name] = rh
+        notes.append(f"{name}: {'ok' if good else 'FAIL'}: exit codes {codes}, rounds compared: host {len(rh)}, guest {len(rg)}")
+        notes += [f"  round {r[0]}: {r[1]}, hash {r[2]}" for r in rh]
+        notes += [f"  views moved per battle: host {mh}, guest {mg}; camera input taken off the pad: host {masked_h}, guest {masked_g}",
+                  f"  resets / cuts (host): {rc}", f"  series (host): {series_line(th)}",
+                  f"  host: {hash_checks(th)}", f"  guest: {hash_checks(tg)}"]
+    same = runs.get("free_camera") == runs.get("free_camera_base") and bool(runs.get("free_camera"))
+    ok = ok and same
+    notes.append(f"the camera run and the untouched run give the same rounds and hashes: {same}")
+    return report(Run(args, "free_camera", port), bool(ok), notes)
+
+
 CASES = {"series": case_series, "mismatch": case_mismatch, "leave_rules": case_leave_rules, "disconnect": case_disconnect,
          "stall": case_stall, "turn_timer": case_turn_timer, "claim": case_claim, "keep_waiting": case_keep_waiting,
          "claim_between": case_claim_between, "freeze": case_freeze, "upnp": case_upnp,
          "forfeit_submenu": case_forfeit_submenu, "guest_pad": case_guest_pad, "leave_battle": case_leave_battle,
-         "menu_focus": case_menu_focus, "view": case_view}
+         "menu_focus": case_menu_focus, "view": case_view, "free_camera": case_free_camera}
 # OV5's replay cases (tools/vs_replay_test.py)
 import vs_replay_test  # noqa: E402
 for _name in ("replay", "replay_tamper", "replay_rotate", "desync"):
