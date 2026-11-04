@@ -16,6 +16,7 @@
 #include <game/battle_types.h>
 #include <game/camera.h>
 #include <game/game.h>
+#include <game/model.h>
 
 #include "port_menu.h"
 #include "port_screenshot.h"
@@ -117,7 +118,37 @@ static struct {
     int view_side;    /* D7: the side drawn at the bottom this tick (1: the guest with versus.bottom_side) */
     int turned;       /* this tick: the arena is turned (port_vs_mirror_on is also set by the free camera) */
     int logged;
+    /* the culling's evidence (docs/versus-online.md "The free camera"): ticks drawn with another view, and model slots the game's
+     * own view culls though they are inside the drawn one (missing from the picture) or keeps though outside it (only overdraw) */
+    unsigned drawn_ticks, cull_missed, cull_extra;
 } M;
+
+/* Once per tick drawn with another view: model_is_in_view (a pure test of a slot's sphere against a view) with the game's view and
+ * with the drawn one. With the proposed model_view_hook in place both answer for the drawn view and the counts stay 0. */
+static void view_transform(const float view[3][4], float w[3][4], float inv[3][4]);
+static void mul34(const float a[3][4], const float b[3][4], float out[3][4]);
+static void cull_count(void)
+{
+    HSD_CObj* cam = cam_get_cobj(0);
+    float(*v)[4];
+    float w[3][4], d[3][4];
+    int slot;
+
+    if (cam == NULL) {
+        return;
+    }
+    v = (float(*)[4])HSD_CObjGetViewingMtxPtrDirect(cam);
+    view_transform((const float(*)[4])v, w, NULL);
+    mul34((const float(*)[4])w, (const float(*)[4])v, d);
+    M.drawn_ticks++;
+    for (slot = 0; slot < MODEL_SLOT_COUNT; slot++) {
+        int a = model_is_in_view(slot, NULL, v, 0.0f) != 0;
+        int b = model_is_in_view(slot, NULL, d, 0.0f) != 0;
+
+        M.cull_missed += (unsigned)(!a && b);
+        M.cull_extra += (unsigned)(a && !b);
+    }
+}
 
 void port_vs_mirror_matrix(const float v[3][4], float out[3][4])
 {
@@ -418,6 +449,12 @@ void port_vs_view_tick(int frame)
                    (unsigned long long)M.pos_loads, (unsigned long long)M.pos_mirrored, (unsigned long long)M.pos_billboards,
                    (unsigned long long)M.pos_screen, (unsigned)M.swapped);
         }
+        if (M.battle_ticks != 0 && M.drawn_ticks != 0) {
+            printf("[vsview] culling: on %u ticks drawn turned or moved, %u model-slot ticks culled by the game's view though inside the "
+                   "drawn one, %u drawn though outside it\n",
+                   M.drawn_ticks, M.cull_missed, M.cull_extra);
+        }
+        M.drawn_ticks = M.cull_missed = M.cull_extra = 0;
         M.battle_ticks = 0;
         M.on = 0;
         M.turned = 0;
@@ -449,6 +486,9 @@ void port_vs_view_tick(int frame)
     port_vs_mirror_on = want || port_vs_cam_active(); /* the wrappers' switch: the turn, the free camera or both */
     M.pad_swap = want && T.mode == TEST_NONE && port_vs_view_lr_in_arena(g_battle.phase);
     M.view_side = port_vso_my_side() == 1 && port_settings_get_int("versus.bottom_side") ? 1 : 0;
+    if (port_vs_mirror_on) {
+        cull_count();
+    }
 }
 
 int port_vs_view_swap_lr(struct PADStatus* s)
