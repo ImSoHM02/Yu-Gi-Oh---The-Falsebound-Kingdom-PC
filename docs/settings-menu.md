@@ -127,34 +127,51 @@ through the impeccable design process; its contract is in the main checkout's un
 * **Motion**: the panel slides in over 180 ms and out over 150 ms (exponential ease-out) when the player toggles it (F1, Back held,
   Esc or B); opened by the program or a script (`open`, `tab=`, `port_menu_open_tab`) it appears at once, so scripted screenshots
   never catch it moving. Nothing else animates.
-* The overlays outside the panel move aside while it is open: the toasts are centred in the picture right of the panel, the
-  fast-forward indicator and the replay HUD sit beside it (the indicator under the HUD during a replay: they overlapped before
-  RESTYLE). The versus win screen and the shader message stay where they are.
+* The overlays outside the panel move aside while it is open: everything centred over the game (the win screen, the versus backdrop,
+  the notes over a battle, the stall card) is centred on the part of the window right of the panel; the fast-forward indicator and the
+  replay HUD sit beside it in the top left column (the indicator under the HUD during a replay: they overlapped before RESTYLE). The
+  toasts and the shader message share the bottom right column.
 
 ### Overlays (2026-11-05, lane RESTYLE)
 
 Everything the port draws over the game outside the panel uses the panel's design (`port_menu_theme.cpp`, section "surfaces over the
-game"; helpers `text_size`, `draw_text`, `draw_text_wrapped`, `draw_prompt`, `draw_progress`, `input_is_pad`, tokens `kOverlayAlpha`
-0.96 and `kScrimAlpha` 0.45, palette `border`, `on_accent`):
+game"; helpers `text_size`, `draw_text`, `draw_text_wrapped`, `draw_prompt`, `draw_progress`, `input_is_pad`, `score_text`,
+`overlay_corner_y`, tokens `kOverlayAlpha` 0.96 and `kScrimAlpha` 0.45, palette `border`, `on_accent`):
 
 * **Surfaces**: a card (`#23252B`) or the panel's ground (`#17181C`) at 96% over the running game, 10 px corners, no border, no
   shadow; opaque where nothing of the game is behind (the versus backdrop, the win screen at the root). A modal over the game dims it
-  with black at 45% (the win screen over the battle's result phases).
-* **Type**: the menu's fonts at their exact pixel sizes, never stretched: Title for an overlay's main line ("Bob is not responding",
-  "You are the top side", the win screen's result), Body and Strong for lines, Small for corner status (the shader message, the card
-  jump's position). A new role, **Figure** (SemiBold, 40 px em, digits only), is the win screen's scores.
-* **Colour**: Paper White and Quiet Grey on the surface; amber only for a consequence ("... The battle ends after this turn.", a mod's
-  refusal or warning, a replay that cannot play, a UPnP failure); the accent only for an on-state or focus (the card jump's number
+  with black at 45% (the win screen over the battle's result phases). One decision is one card: the stall prompt's notice ("Bob is not
+  responding (31 s)") is the first line of the card with [Keep waiting] [Claim the win].
+* **Type**: the menu's fonts at their exact pixel sizes, never stretched. The notes over a battle ("Waiting for Bob…", "Bob is not
+  responding", "You are the top side", "Bob is choosing…", the forfeit note) are all Strong (16 px). Title is for a surface's one main
+  line (the win screen's result, the backdrop's score); Body and Small for the rest (the shader message and the card jump's position
+  are Small). A new role, **Figure** (SemiBold, 40 px em, digits only), is the win screen's scores. No kicker or eyebrow line above a
+  title: the win screen says the round in its headline ("Alice wins round 2", "Round 2 is a draw, played again").
+* **Spelling**: a score is "2–0" (an en dash, no spaces) on every surface (the win screen, the backdrop, the end card, the pick
+  screen, the replay list); `score_text` respells the versus core's and the replay files' "2-0" / "2 - 0" at drawing time (their own
+  text, read by the tests, is unchanged). An ellipsis is "…" (U+2026), never "...".
+* **Colour**: Paper White and Quiet Grey on the surface; amber only for a consequence for this player (a mod's refusal or warning, a
+  replay that cannot play, a UPnP failure, a save error). The other player's going is good news for this one: "Bob left: you win the
+  series. The battle ends after this turn." over the battle is Paper White, the end card drops the note when its heading already says
+  it ("Alice wins: Bob left") and shows "Bob has left." in Quiet Grey. The accent only for an on-state or focus (the card jump's number
   being typed has the search field's 1.5 px typing outline). Progress and time left are a 4 px round Well Pressed track filled in
-  Quiet Grey. The win screen has no side colours any more (it had a green and a red, said to be the HP plates'; the battle's plates
-  are the same for both sides, so they matched nothing of the game).
-* **Prompts**: where an overlay takes a press it shows the footer's prompt for the device used last (the win screen's "A Continue" /
-  "Enter Continue" once a skip is allowed, the stall prompt's "A Select" / "Enter Select").
-* **The surfaces**: the win screen (`port_vs_view_ui.cpp`), the versus backdrop (`port_versus_ui.cpp`), the "Waiting for",
-  "is not responding", "is choosing", forfeit and top-side notes and the [Keep waiting] / [Claim the win] window
-  (`port_menu_versus.cpp`), the replay HUD (`port_menu_replay.cpp`), the fast-forward indicator ("Fast forward ×4"), the shader message,
-  the card jump's prompt and position, the toasts and notices (`port_menu.cpp`; the toasts stack above the shader message while it is
-  up). The developer's frame-rate overlay and route view are unchanged (Developer only).
+  Quiet Grey. The win screen has no side colours (it had a green and a red, said to be the HP plates'; the battle's plates are the same
+  for both sides, so they matched nothing of the game).
+* **Prompts and focus**: where an overlay takes a press it shows the footer's prompt for the device used last: the win screen's
+  "A Continue" / "Enter Continue" at the right end of its last row, beside the time-left track (no band is kept for it), the stall
+  card's "A Select" / "Enter Select". The stall card's buttons carry the menu's own focus ring (2 px accent, 3 px outside the
+  button, 8 px corners); ImGui's nav highlight is off there.
+* **Placement**: centred surfaces on the game's part of the window (right of the panel when it is open), wrapped at 640 px at the
+  menu's size or 90% of that width; the top left column (replay HUD, then the fast-forward indicator, 12 px in, 8 px apart); the
+  bottom right column (the shader message in the corner, the toasts above it, one right edge 8 px in, 8 px apart).
+* **The surfaces**: the win screen (`port_vs_view_ui.cpp`), the versus backdrop (`port_versus_ui.cpp`; after a forfeit it shows the
+  verdict alone, without a 0–0 score), the notes over a battle and the stall card (`port_menu_versus.cpp`), the replay HUD
+  ("Replay  Alice vs Bob, round 1, in step, checked 20 times", `port_menu_replay.cpp`), the fast-forward indicator ("Fast forward ×4"),
+  the shader message, the card jump's prompt and position, the toasts and notices (`port_menu.cpp`). The developer's frame-rate
+  overlay and route view are unchanged (Developer only).
+* **Test hook**: `PORT_STALL_PRESS_SHOT=<folder>` takes a screenshot of the stall card when a test press (`--vs-auto`
+  `not_responding` with `press_via` key or pad) has moved the navigation onto its button, before it activates it
+  (`stall_press_<key|pad>_<wait|claim>.png`): the focus ring and the device's prompt.
 
 ### Navigation
 
