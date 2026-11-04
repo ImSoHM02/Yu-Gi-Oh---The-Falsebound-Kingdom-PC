@@ -182,9 +182,10 @@ and closed the session as out of step (seen after a single-round series, where N
   killed in its own 0x12; the host never ended). The forfeit's force-end now waits while the phase is 0x10-0x12 (a few ticks) and
   then ends the battle as during any action.
 - **The forfeit's wording** (OV4X, owner's brief 2026-11-02): the end screen's heading and the backdrop's line say why the player went
-  (`port_vs_forfeit_why`, `PortVsGone`): a claim "Alice wins: Bob was not responding" / "Bob was not responding: Alice wins", a lost
-  connection "Alice wins: Bob lost the connection" / "Bob lost the connection: Alice wins", a real Leave keeps "Alice wins: Bob left" /
-  "Bob gave up: Alice wins". The versus core logs the pair (`[versus] forfeit wording: heading "...", backdrop "..."`).
+  (`port_vs_forfeit_why`, `PortVsGone`): a claim "Alice wins: Bob was not responding", a lost connection "Alice wins: Bob lost the connection", a real
+  Leave "Alice wins: Bob left". Since RESTYLE the end screen's heading and the backdrop say the same verdict, built in one place
+  (`port_vs_forfeit_verdict`; the backdrop shows it alone, without a score; before, the backdrop turned it round: "Bob gave up: Alice
+  wins"). The versus core logs the pair (`[versus] forfeit wording: heading "...", backdrop "..."`).
 - **A gone side inside a sub-menu** (OV4X, the decomp's `battle_cpu_menu_back_hook`, DVSBACK): `port_vs_forfeit` hands the side to the
   computer (`battle_side_set_cpu`), but the sub-menus never read that flag; they wait for the side's pad. The decomp now asks the hook
   each tick a computer side is in `battle_turn_step`, and the versus core (`port_vs_battle_cpu_menu_back`, installed and removed with
@@ -519,8 +520,8 @@ as before). The new cases (the guest's side human, `computer = 0`, played by `pr
 | `forfeit_submenu` cards | X in the command menu (phase 5) opens the card list (8); the guest goes silent there (`stall_tick = 1:8`, `stall_live`); the host claims by the keyboard | host: the gone side in 08, B on 1 frame, then 05 and the result windows 80-83; "Alice wins: Bob was not responding" / "Bob was not responding: Alice wins"; guest closed with the claim line |
 | `forfeit_submenu` info | Y opens the information window (0x7D), A its detail page (0x7E); the guest's program stops 7 s there, both graces 3 s | host: 7E -> 7D (B on 2 frames) -> 05 -> 80; "Alice wins: Bob lost the connection" / "Bob lost the connection: Alice wins"; guest: "This game stopped responding for 7 s ..." |
 | `forfeit_submenu` target | A opens the target choice (0x14, then 0x16); the guest's process is stopped there | host: 16 (B on 1 frame) -> 04 -> 80; the lost-connection wording; 114 s for the three runs |
-| `guest_pad` | the host's program stops 7 s while the guest chooses its target (`stall_tick = 1:16` on the host); the guest's grace 3 s; then the guest presses A (`!16:A`) | the press went in as the guest's own pad after the lockstep; the guest's battle: 17 18 1A 1B (the attack), 02 (the next turn), 80-83; "Bob wins: Alice lost the connection" / "Alice lost the connection: Bob wins"; host closed with its stopped-responding line |
-| `leave_battle` | the guest presses Leave 6 s into round 1 (both sides computers) | host: "Bob left: you win the series.", "Alice wins: Bob left" / "Bob gave up: Alice wins" |
+| `guest_pad` | the host's program stops 7 s while the guest chooses its target (`stall_tick = 1:16` on the host); the guest's grace 3 s; then the guest presses A (`!16:A`) | the press went in as the guest's own pad after the lockstep; the guest's battle: 17 18 1A 1B (the attack), 02 (the next turn), 80-83; "Bob wins: Alice lost the connection" (end screen and backdrop); host closed with its stopped-responding line |
+| `leave_battle` | the guest presses Leave 6 s into round 1 (both sides computers) | host: "Bob left: you win the series.", "Alice wins: Bob left" on both the end screen and the backdrop |
 
 `tools/package.py` with `--disc`: the release folder now has 13 files with `online-connect.md` (4,070 bytes, Windows line ends);
 the content scan: 0 CONTENT hits. Screenshots of each wording: `<scratch>/review/files/ov4x/` (`claim_not_responding_end`,

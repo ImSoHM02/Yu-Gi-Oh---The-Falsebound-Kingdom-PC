@@ -165,7 +165,7 @@ game"; helpers `text_size`, `draw_text`, `draw_text_wrapped`, `draw_prompt`, `dr
   menu's size or 90% of that width; the top left column (replay HUD, then the fast-forward indicator, 12 px in, 8 px apart); the
   bottom right column (the shader message in the corner, the toasts above it, one right edge 8 px in, 8 px apart).
 * **The surfaces**: the win screen (`port_vs_view_ui.cpp`), the versus backdrop (`port_versus_ui.cpp`; after a forfeit it shows the
-  verdict alone, without a 0–0 score), the notes over a battle and the stall card (`port_menu_versus.cpp`), the replay HUD
+  verdict alone, the end screen's heading word for word, without a 0–0 score), the notes over a battle and the stall card (`port_menu_versus.cpp`), the replay HUD
   ("Replay  Alice vs Bob, round 1, in step, checked 20 times", `port_menu_replay.cpp`), the fast-forward indicator ("Fast forward ×4"),
   the shader message, the card jump's prompt and position, the toasts and notices (`port_menu.cpp`). The developer's frame-rate
   overlay and route view are unchanged (Developer only).

@@ -34,10 +34,10 @@ extern "C" void port_vs_draw_backdrop(void)
     port_vs_backdrop_text(title, (int)sizeof(title), detail, (int)sizeof(detail));
     const std::string t = score_text(title), d = score_text(detail); /* "Alice 1–0 Bob", "Getting ready…" */
     dl->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize, u32(pl.sidebar));
-    if (t.empty()) {
-        /* after a forfeit there is no score to show (port_vs_backdrop_text): the verdict is the title */
-        const float dh = draw_text_wrapped(nullptr, FONT_TITLE, cx, 0.0f, width, 0.5f, 0, d.c_str());
-        draw_text_wrapped(dl, FONT_TITLE, cx, h * 0.42f - dh, width, 0.5f, u32(pl.text), d.c_str());
+    if (d.empty()) {
+        /* after a forfeit: the verdict alone, the end screen's heading (port_vs_forfeit_verdict), no score */
+        const float th = draw_text_wrapped(nullptr, FONT_TITLE, cx, 0.0f, width, 0.5f, 0, t.c_str());
+        draw_text_wrapped(dl, FONT_TITLE, cx, h * 0.42f - th, width, 0.5f, u32(pl.text), t.c_str());
         return;
     }
     const float th = draw_text_wrapped(nullptr, FONT_TITLE, cx, 0.0f, width, 0.5f, 0, t.c_str());

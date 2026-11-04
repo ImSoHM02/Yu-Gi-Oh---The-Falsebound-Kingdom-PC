@@ -707,7 +707,7 @@ void draw_end(const PortVsoView& v)
         snprintf(title, sizeof(title), "%s wins %d\xE2\x80\x93%d", n[s->winner], s->wins[s->winner], s->wins[s->winner ^ 1]);
     } else if (s->outcome == PORT_VS_FORFEIT) {
         /* the reason (OV4X): "left" for a Leave, "was not responding" after a claim, "lost the connection" after the grace timer */
-        snprintf(title, sizeof(title), "%s wins: %s %s", n[s->winner], n[s->forfeit], port_vs_gone_text(port_vs_forfeit_reason()));
+        port_vs_forfeit_verdict(title, (int)sizeof(title)); /* the backdrop's verdict too (port_vs_backdrop_text) */
     } else {
         snprintf(title, sizeof(title), "Drawn %d\xE2\x80\x93%d", s->wins[0], s->wins[1]);
     }
@@ -1255,6 +1255,18 @@ void draw_versus_overlays()
         snprintf(text, sizeof(text), "%s The battle ends after this turn.", v.forfeit_note);
         /* always the other player's going ("Bob left: you win the series."): good news for this player, so no amber */
         centered_box(text, 0.20f, FONT_STRONG, pal().text);
+        {
+            /* test hook: PORT_VS_NOTE_SHOT=<folder> takes forfeit_note.png once the note has been up for 30 drawn frames */
+            static int frames;
+            const char* dir = getenv("PORT_VS_NOTE_SHOT");
+
+            if (dir != nullptr && dir[0] != '\0' && ++frames == 30) {
+                char path[600];
+
+                snprintf(path, sizeof(path), "%s/forfeit_note.png", dir);
+                printf("[menu] versus: screenshot %s: %s\n", path, port_screenshot_png(path) ? "ok" : "failed");
+            }
+        }
     }
 }
 

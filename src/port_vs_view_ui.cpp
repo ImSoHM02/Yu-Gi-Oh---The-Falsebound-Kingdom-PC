@@ -7,13 +7,18 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_joystick.h>
+#include <aurora/aurora.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
 #include "port_menu.h"
 #include "port_menu_internal.hpp"
+#include "port_screenshot.h"
 #include "port_vs_view.h"
 
 namespace {
@@ -51,6 +56,59 @@ void text_cut(ImDrawList* dl, menu::FontRole role, float x, float y, float width
                               nullptr, nullptr);
     ImGui::PopStyleColor();
     ImGui::PopFont();
+}
+
+/* Test hook (PORT_VS_WIN_PAD_SHOT=<folder>): on the first win screen that allows a skip, a virtual gamepad presses Left on the D-pad
+ * (no skip key), so the prompt follows the gamepad, then a screenshot win_pad_prompt.png is taken. */
+void win_pad_shot_step(int my_side)
+{
+    static int step = -1;
+    static SDL_Joystick* pad;
+    static int wait;
+    const char* dir = getenv("PORT_VS_WIN_PAD_SHOT");
+
+    if (dir == nullptr || dir[0] == '\0' || step >= 4) {
+        return;
+    }
+    if (wait > 0) {
+        wait--;
+        return;
+    }
+    switch (++step) {
+    case 0: {
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.name = "Test gamepad";
+        aurora_set_background_input(true); /* a test window without the focus still gets the gamepad */
+        const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+        pad = id != 0 ? SDL_OpenJoystick(id) : nullptr;
+        printf("[vsview] win screen test gamepad %s\n", pad != nullptr ? "attached" : "could not be attached");
+        wait = 15; /* ImGui's backend opens it on the added event */
+        break;
+    }
+    case 1:
+        if (pad != nullptr) {
+            SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT, true);
+        }
+        wait = 3;
+        break;
+    case 2:
+        if (pad != nullptr) {
+            SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT, false);
+        }
+        wait = 3;
+        break;
+    default: {
+        char path[600];
+        std::snprintf(path, sizeof(path), "%s/win_pad_prompt_%s.png", dir, my_side == 1 ? "guest" : "host");
+        printf("[vsview] win screen screenshot %s: %s\n", path, port_screenshot_png(path) ? "ok" : "failed");
+        step = 4;
+        break;
+    }
+    }
 }
 
 } // namespace
@@ -178,4 +236,7 @@ extern "C" void port_vs_view_draw(void)
     }
     draw_progress(dl, ImVec2(x0 + pad_x, std::round(y + (prompt_h - track_h) * 0.5f)), track_w,
                   1.0f - v.elapsed / (v.total > 0.0f ? v.total : 1.0f), a);
+    if (v.can_skip) {
+        win_pad_shot_step(v.my_side);
+    }
 }

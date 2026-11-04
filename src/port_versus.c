@@ -466,10 +466,12 @@ static void finish_series(void)
         char title[96];
         char detail[160];
 
-        /* the wording the end screen's heading (port_menu_versus.cpp draw_end) and the backdrop show (the tests read it) */
+        char heading[160];
+
+        /* the wording the end screen's heading (port_menu_versus.cpp draw_end) and the backdrop show (the tests read it): one verdict */
+        port_vs_forfeit_verdict(heading, (int)sizeof(heading));
         port_vs_backdrop_text(title, (int)sizeof(title), detail, (int)sizeof(detail));
-        printf("[versus] forfeit wording: heading \"%s wins: %s %s\", backdrop \"%s\"\n", g.s.player[s->forfeit ^ 1].name,
-               g.s.player[s->forfeit].name, port_vs_gone_text(g.forfeit_why), detail);
+        printf("[versus] forfeit wording: heading \"%s\", backdrop \"%s\"\n", heading, title);
     }
     if (g.obs != NULL && g.obs->series_over != NULL) {
         g.exit_status = g.obs->series_over();
@@ -745,6 +747,20 @@ const char* port_vs_gone_text(int why)
     return why == PORT_VS_GONE_NOT_RESPONDING ? "was not responding" : why == PORT_VS_GONE_CONNECTION ? "lost the connection" : "left";
 }
 
+void port_vs_forfeit_verdict(char* out, int size)
+{
+    const PortVsSeries* s = &g.series;
+
+    if (size <= 0) {
+        return;
+    }
+    out[0] = '\0';
+    if (s->outcome == PORT_VS_FORFEIT && s->forfeit >= 0 && s->forfeit <= 1) {
+        snprintf(out, (size_t)size, "%s wins: %s %s", g.s.player[s->forfeit ^ 1].name, g.s.player[s->forfeit].name,
+                 port_vs_gone_text(g.forfeit_why));
+    }
+}
+
 int port_vs_forfeit_pending(void)
 {
     return g.forfeit_pending - 1;
@@ -824,10 +840,10 @@ void port_vs_backdrop_text(char* title, int title_size, char* detail, int detail
         if (s->outcome == PORT_VS_WON) {
             snprintf(detail, (size_t)detail_size, "%s wins the series", s->winner == 0 ? n0 : n1);
         } else if (s->outcome == PORT_VS_FORFEIT) {
-            /* the reason (OV4X): a Leave "gave up", a claim "was not responding", a lost connection "lost the connection" */
-            snprintf(detail, (size_t)detail_size, "%s %s: %s wins", s->forfeit == 0 ? n0 : n1,
-                     g.forfeit_why == PORT_VS_GONE_LEFT ? "gave up" : port_vs_gone_text(g.forfeit_why), s->forfeit == 0 ? n1 : n0);
-            title[0] = '\0'; /* no score over a forfeit (often 0 - 0): the backdrop shows the verdict alone (port_versus_ui.cpp) */
+            /* the verdict as the end screen's heading says it (OV4X's reasons: "left", "was not responding", "lost the connection"),
+             * alone: no score over a forfeit (often 0 - 0) */
+            port_vs_forfeit_verdict(title, title_size);
+            detail[0] = '\0';
         } else {
             snprintf(detail, (size_t)detail_size, "The series is drawn");
         }
