@@ -30,7 +30,7 @@ yugioh_fk.exe --disc <image> --input-script "150:START/3" --audio-wav title.wav 
 Four settings (`port_settings.h`; the Audio tab of the settings menu is their UI, `settings-menu.md`): `audio.master` (0 to 100,
 percent), `audio.music`, `audio.sfx` (the same), `audio.mute` (bool). They apply live, are saved in `yugioh_fk.ini`, and a flag or
 `PORT_AUDIO_MASTER` and friends can force them for a run. The default is 100, 100, 100 and off, and at the defaults every sample
-is bit for bit what it was before the settings existed.
+is bit for bit what it was before the settings existed. A fifth, `audio.menu_sounds` (on), lets the settings menu play the game's own interface sounds through `snd_play` at the sound-effect volume, only where they cut no voice of the game (`settings-menu.md`, lane MENUPLUS); with the menu closed nothing changes.
 
 * **Master and mute** multiply the whole output in `port_audio_ai_output` (`audio_out.cpp`), the last stage (since 2026-10-09: the AX
   mix and the movie's sound are both in it), so a WAV dump shows them (the dump is the output, not the raw mix). Mute is a master gain

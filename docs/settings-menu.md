@@ -116,7 +116,7 @@ through the impeccable design process; its contract is in the main checkout's un
   greyed out), "Only with ..." for a row that does not apply, or the amber "Restart the game to apply" for a `PORT_SETTING_RESTART`
   setting that differs from its value at start. A greyed-out row dims only its label and control: the line that says why is drawn
   outside `DisabledAlpha`, in full secondary colour. The help text of a setting is in the footer; right-click still offers "Reset to
-  default".
+  default", and a changed setting has its marker and reset (below, "Changed from the default").
 * **Controls**: switches for booleans (accent when on), select boxes with a chevron for choices (the stored names are shown as words:
   `edges` is "At the edges", `d3d12` is "Direct3D 12", a lowercase name gets a capital), slim sliders with a round handle and the
   value at the right, buttons in one shape (`#2E3038`, 8 px radius). Every control has hover, pressed, focused and disabled states.
@@ -138,9 +138,12 @@ through the impeccable design process; its contract is in the main checkout's un
   into its content, Left with nothing to its left goes back to the sidebar, Esc goes back one level (content to sidebar, sidebar to
   closing the menu; an open select box, a slider being dragged, a text field or a rebind take Esc first). Ctrl+Tab and
   Ctrl+Shift+Tab (or Ctrl+Page Down / Page Up) are the next and previous category; ImGui's own Ctrl+Tab window switcher is off. A
-  focused slider changes with Left and Right at once (5% steps for a percentage). Ctrl+F, or typing a letter, goes to the search
-  field.
-* **Gamepad**: the D-pad moves, A activates, B goes back (as Esc), LB and RB are the previous and next category; holding Back for a
+  focused slider changes with Left and Right at once (5% steps for a percentage), and so does a focused select (the previous or next
+  choice, applied at once as a pick from its list; it stops at the first and the last choice, so a held key does not run round).
+  Delete resets a changed setting to its default. Ctrl+F, or typing a letter, goes to the search field.
+* **Gamepad**: the D-pad moves (Left and Right change a focused select or slider), A activates, B goes back (as Esc), Y resets a
+  changed setting to its default (Y is the menu's own on a setting row, so it no longer also presses the control as ImGui's "input"
+  button), LB and RB are the previous and next category; holding Back for a
   second still shows and hides the menu, and the pad stays paused while the menu is open (`menu.block_input`).
 * **Where the focus starts**: on the current category's row in the sidebar (the ring is shown when the player opened the menu from
   the keyboard or gamepad). A category the program opened by itself (the versus lobby's screens) still puts the focus on its main
@@ -200,6 +203,7 @@ versus lobby screen) is found only while it is shown. Esc clears the query (and 
 | `ff.speed`, `ff.key`, `ff.pad`, `ff.indicator` | hold-to-fast-forward (`fast-forward.md`): ticks per shown frame while held, the key (an SDL key name), the gamepad button (an SDL button name), the indicator | 4 / `` ` `` / none / on | `port_fastfwd.c` (the Controls tab's "Fast forward (hold)" section) |
 | `effects.mode` | `effects.md` | c | `effect_module_host.c` (the Enhancements tab; applies to the next module load) |
 | `audio.master`, `audio.music`, `audio.sfx`, `audio.mute` | `audio.md`, "Volume" | 100 / 100 / 100 / off | `audio_out.cpp`, `snd_ax.cpp` |
+| `audio.menu_sounds` | the menu plays the game's own interface sounds (below, "Menu sounds") | on | `port_menu_sound.c` |
 | `input.key.<slot>`, `input.pad.<slot>`, `input.deadzone`, `input.deadzone_c`, `input.deadzone_gc`, `input.deadzone_gc_c` | `input.md`, "Bindings as settings" | the default layout; deadzones 0.2441, GameCube controllers 0.15 | `port_input.c` |
 | `input.card_jumps` | the card menu jumps in the monster grid: Page Up / Page Down, Home / End, typing a number, Z with the main stick (`input.md`, "Card menu jumps"); the Help tab lists the keys while it is on | on | `port_cardjump.c` (drawn by `port_menu.cpp`; the Controls tab's "Card menu jumps" section) |
 | `mouse.enabled`, `mouse.cursor`, `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.x1`, `mouse.x2`, `mouse.hover_select`, `mouse.edge_pan`, `mouse.edge_pan_speed`, `mouse.wheel_zoom`, `mouse.zoom_step`, `mouse.drag_rotate`, `mouse.rotate_speed`, `mouse.battle_camera` | `mouse.md` | off (experimental), show, a, b, y, x, start, on, on, 1, on, 40, on, 1, on | `port_mouse.cpp` (the Controls tab's "Mouse (experimental)" section; `--mouse` / `PORT_MOUSE=1` and `--no-mouse` / `PORT_MOUSE=0` for `mouse.enabled`) |
@@ -341,6 +345,81 @@ from the person using the machine, so widgets are driven with the keyboard navig
 * Volume: dumps of the title audio (`audio.md`, "Volume").
 * A 14,000-frame story run that opens and closes the menu every 11 frames (tabs cycled, keyboard navigation inside), and a
   38,500-frame story run with 30,000 frames of random pad input and the menu closed: see the report.
+
+## Changed from the default, Left and Right on selects, menu sounds (2026-11-04, lane MENUPLUS)
+
+The owner's three additions after the sidebar panel.
+
+* **Selects change with Left and Right.** A focused select (keyboard arrows, the pad's D-pad or left stick) steps to the previous or
+  next choice and applies it at once, exactly as picking it from the list (`combo_step` after the `begin_combo` block; every select
+  of the menu uses it: the settings' `setting_enum`, `combo`, the window size presets, the versus choices, the cheats' monster and
+  card, the mission select). It stops at the ends (no wrap: a held key stops on the last choice instead of running round, as a
+  slider does). A restart-only setting changes only its value for the next start and shows its amber note, as a pick does. The keys
+  belong to the select while it has the focus (`SetKeyOwner`, as the sliders do), so Left on a select no longer goes back to the
+  sidebar. Sliders are unchanged. A custom window size steps to the first preset with either key.
+* **Changed from the default.** A setting row whose value differs from its definition's default shows a marker: a 6 px dot
+  (radius 3 design px) in the secondary text colour `#A3A6AF`, its centre 11 px after the end of the label's last line, in the middle
+  of that line. Every setting row keeps 22 design px after its label for it, changed or not, so a change never moves the label. While
+  the row is under the pointer (or its control has the mouse's focus) the dot becomes a reset button: 22 x 22 px from 3 px after the
+  label, the Lucide `rotate-ccw` icon at the 16 px size in the secondary colour, no fill at rest, Well Hover `#383B44` with the icon in
+  Paper White under the pointer, Well Pressed `#434650` while pressed, 6 px radius; it is not a navigation stop. The keyboard resets
+  the focused row with Delete, the pad with Y; the footer then shows "Del Reset" or "Y Reset". The footer's help of a changed row ends
+  with "Changed from the default, <value>." and the button's help is "Reset to the default, <value>.". Y or Delete on a row that is
+  at its default plays the game's refusal sound and does nothing. A forced row ("Set for this run by how the game was started")
+  shows no marker and offers no reset. Right-click "Reset to default" stays. The categories' own "Reset ... to defaults" buttons stay
+  as they were (Graphics, Audio, Controls); no new per-category reset was added, so that each card does not carry another button.
+  The accent is not used: the marker is a state of the value, not a selection.
+* **Footer prompts.** With a select or a slider focused: drawn arrow glyphs (a round Well Pressed pill per arrow, the pill's height
+  square, with a filled Paper White triangle 40% of the pill's height tall and 34% wide, drawn, not a font character) and "Change";
+  with a changed setting focused: "Y Reset" (pad) or "Del Reset" (keyboard). Pad: A Select, ◀ ▶ Change, Y Reset, B Back, Hold Back
+  Close, LB RB Category; keyboard: F1 Close, ◀ ▶ Change, Del Reset, Esc Back, Ctrl+F Search. The later ones give way first, as before.
+* **Menu sounds** (`audio.menu_sounds`, Audio, card "Menu", on by default; `src/port_menu_sound.c`). The menu plays the game's own
+  interface sounds of the common bank (group 0, bank 0xBC of the disc's `sd_intr/grp.pac`) through the game's `snd_play`; nothing is
+  embedded. The ids and where the game's menus play them:
+
+  | Menu action | Id | The game's own use |
+  |---|---|---|
+  | the focus moves | `0x9006` | the title menu's cursor (`title.c`, states 4 and 5), the card menu's cursor, the debug menu's row |
+  | Left or Right changes a select or a slider | `0x9006` | the debug menu's value change (`unit_8009C110.c`: `if (cur != rest) snd_play(0x9006)`) |
+  | a button, a select opened, a choice taken, a reset | `0x9002` | A on the title menu (`title.c`), the hub's card menu opening |
+  | a switch or a chip | `0x9003` | X marking or unmarking an entry in the map's shops (`map.c`, phases 0x20, 0x28, 0x33) |
+  | the previous or next category | `0x9004` | the card menu's page (the stick pages the grid, `card_menu.c`; handbook 3.8) |
+  | Y or Delete with nothing to reset | `0x900A` | the shop's "cannot afford" (`map.c`), the battle's refused commands |
+  | Esc or B goes back | `0x9001` | B on the title menu, the battle's sub-menus' B |
+  | the player opens the menu | `0x9000` | START on the title's press-start screen (`title.c`) |
+  | the player closes it | `0x9001` | as back |
+
+  Opening and closing play only on the player's own toggle (F1, Back held, Esc or B), not when the program or a script opens it. The
+  volume is the sound effects' (`audio.sfx`: the voice is a one-shot of the driver like the game's), and nothing plays while the
+  master or the sound-effect volume is 0 or Mute is on, or the game's sound is not running.
+  * **Where it is called.** The menu only asks (`port_menu_sound`, from its draw); the sound starts in `port_menu_sound_tick`, which
+    `port_loop.c` calls right after `scene_update` (and on the pause screen after its START check), the point in the tick where the
+    game itself calls `snd_play`, on the main thread. A request older than 150 ms is dropped (the lockstep wait, a stalled tick).
+  * **No noise from repeats.** One sound per tick: the most important request of the tick (close, open, back, error, decide,
+    toggle, page, change, move, in that order); the focus and value sounds at most every 80 ms (a held direction ticks at a steady
+    pace: holding Down for two seconds asked 29 times and played 14), any other kind at most every 60 ms. After a press that moves
+    the focus (into a category, back to the sidebar) the focus sound of the next two frames is skipped.
+  * **Game state stays as it was.** A `0x9nbb` id runs `sd_play_a` (a one-shot voice) and draws no random number: `sd_rand` (the
+    driver's LCG) is called only by the timed sequences (`0xFnnn`, which hold no entries), and its seed (from `OSGetTick` at start) is
+    in no hash. No game logic reads the voices (`snd_is_done` looks only at the title's stream); the versus hash covers the battle
+    state and the HSD and C random seeds; replays check that hash. The sound starts only where it cuts nothing of the game's own:
+    `port_snd_menu_check` (`snd_host.cpp`) walks what `sd_play_voice` would do, reading only (the same-class stop of `sd_make_room`
+    by `SndSound::f4A`, its one-shot cap `SndState::f325B0` and the 64-voice pool, then the voice `AXAcquireVoice` would hand out,
+    `port_ax_acquire_candidate` in `snd_ax.cpp`), and skips the sound when it would stop or steal a voice that is not one of the
+    menu's own last eight. With `PORT_TRACE_MENU_SOUND=1` the log names each sound played or not played and why (`=2` also each
+    request).
+* **Verification.** `--selftest` 2,376 PASS / 0 FAIL (11 new: the queue's choice and pacing, the drop of an old request and of
+  the setting off in `port_menu_sound.c`; on the real driver while the title jingle's two stream voices play, in
+  `port_selftest_snd.cpp`: the cursor sound starts on a voice of the menu's own, the stream voices keep running, a playing game
+  sound of the same class is never cut, the logic hash is unchanged; the cursor sound has priority 16 and class 0 on the disc).
+  `--selftest-versus` 9/9; `tools/vs_online_test.py all`: see the lane report. A scripted run (`--menu-script` keys and a virtual
+  pad, `--audio-wav`) played the expected id for each of 22 actions in order; its WAV and log, and the screenshots of the marker
+  (at rest, focused, the row under the pointer, the button under the pointer) and of the footer on a select (keyboard and pad,
+  at the default and changed) are in `<scratch>/review/files/menuplus/` (game content, not in the repository); the scripts in the main
+  decomp checkout's `build/cw/worker_tools/menuplus/`.
+* **Not verified.** A real mouse click on the reset button (scripts move the pointer but cannot click), a real gamepad's Y and
+  stick, the sounds by ear on speakers (only WAV dumps), the menu sounds during an online battle by two people (the gates ran
+  scripted sessions), Linux.
 
 ## The sidebar panel (2026-11-03, lane SIDEMENU)
 
