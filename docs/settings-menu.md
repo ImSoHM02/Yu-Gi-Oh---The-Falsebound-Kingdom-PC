@@ -412,7 +412,7 @@ The owner's three additions after the sidebar panel.
   the setting off in `port_menu_sound.c`; on the real driver while the title jingle's two stream voices play, in
   `port_selftest_snd.cpp`: the cursor sound starts on a voice of the menu's own, the stream voices keep running, a playing game
   sound of the same class is never cut, the logic hash is unchanged; the cursor sound has priority 16 and class 0 on the disc).
-  `--selftest-versus` 9/9; `tools/vs_online_test.py all`: see the lane report. A scripted run (`--menu-script` keys and a virtual
+  `--selftest-versus` 9/9; `tools/vs_online_test.py all` 20/20 (menu sounds on by default in every session; no hash or replay check changed). A scripted run (`--menu-script` keys and a virtual
   pad, `--audio-wav`) played the expected id for each of 22 actions in order; its WAV and log, and the screenshots of the marker
   (at rest, focused, the row under the pointer, the button under the pointer) and of the footer on a select (keyboard and pad,
   at the default and changed) are in `<scratch>/review/files/menuplus/` (game content, not in the repository); the scripts in the main
