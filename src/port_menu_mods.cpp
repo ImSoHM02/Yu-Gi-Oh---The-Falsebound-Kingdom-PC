@@ -26,11 +26,8 @@ std::string g_selected; /* folder name of the mod whose details are shown */
 
 ImVec4 level_color(int level)
 {
-    if (level >= 2) {
-        return ImVec4(1.0f, 0.45f, 0.40f, 1.0f);
-    }
-    if (level == 1) {
-        return ImVec4(1.0f, 0.82f, 0.35f, 1.0f);
+    if (level >= 1) {
+        return menu::note_colour(); /* refused or a warning: something is wrong, the system's amber (the words say which) */
     }
     return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
 }
@@ -148,8 +145,7 @@ void draw_mods_tab()
 
     section("Installed mods (load order)");
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("Mods are loaded from the top down; where two mods change the same file or record, the one lower in the list "
-                        "wins. Changes are saved at once.");
+    ImGui::TextDisabled("Where two mods change the same file or record, the lower one wins.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
 
@@ -252,7 +248,7 @@ void draw_mods_tab()
                 if (menu::toggle("##on", &on)) {
                     port_mods_ui_set_enabled(i, on ? 1 : 0);
                 }
-                tooltip(on ? "Loaded (turn off to leave it out)" : "Not loaded");
+                tooltip(on ? "Loaded (turn off to leave it out). Changes are saved at once." : "Not loaded. Changes are saved at once.");
             }
             /* the order */
             ImGui::SetCursorScreenPos(ImVec2(p.x + w - buttons_w, p.y + (row_h - fh) * 0.5f));
@@ -265,7 +261,7 @@ void draw_mods_tab()
             if (i == 0) {
                 ImGui::EndDisabled();
             }
-            tooltip("Load earlier (loses against the mods below it)");
+            tooltip("Load earlier (loses against the mods below it). Mods load from the top down; the order is saved at once.");
             ImGui::SameLine(0.0f, 6.0f * s);
             if (i == count - 1) {
                 ImGui::BeginDisabled();
@@ -276,7 +272,7 @@ void draw_mods_tab()
             if (i == count - 1) {
                 ImGui::EndDisabled();
             }
-            tooltip("Load later (wins against the mods above it)");
+            tooltip("Load later (wins against the mods above it). Mods load from the top down; the order is saved at once.");
             ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + row_h));
             ImGui::Dummy(ImVec2(w, 0.0f));
             ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + row_h));

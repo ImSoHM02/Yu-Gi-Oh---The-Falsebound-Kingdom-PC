@@ -3,6 +3,8 @@
  * (docs/versus-online.md). Everything it shows comes from port_vso_view; every button is one of port_vs_online.h's actions, which the
  * test hooks (--vs-auto) call too.
  */
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -316,7 +318,7 @@ void draw_connecting(const PortVsoView& v)
         }
         if (v.upnp && v.upnp_text[0] != '\0') {
             if (v.upnp_state == PORT_UPNP_FAILED) {
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.62f, 0.4f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, menu::note_colour()); /* something is wrong: the system's amber */
             } else if (v.upnp_state == PORT_UPNP_SEARCHING) {
                 ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
             } else {
@@ -1076,12 +1078,26 @@ static void draw_stall_buttons(const PortVsoView& v)
     if (appearing) {
         ImGui::SetNextWindowFocus(); /* the keyboard and the gamepad navigate here at once, also over the open settings menu */
     }
-    if (ImGui::Begin("##vsstall", nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-                         ImGuiWindowFlags_NoMove)) {
+    /* the settings menu's ground over the game (docs/settings-menu.md "Overlays"): 10 px corners, the panel's padding */
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(pal().ground.x, pal().ground.y, pal().ground.z, kOverlayAlpha));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, std::round(10.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(22.0f * s), std::round(18.0f * s)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    const bool shown = ImGui::Begin("##vsstall", nullptr,
+                                    ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                        ImGuiWindowFlags_NoMove);
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor();
+    if (shown) {
+        const float row_w = size.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + row_w);
+        ImGui::PushStyleColor(ImGuiCol_Text, pal().text2);
         ImGui::TextWrapped("Keep waiting gives %s another %d s. Claim the win ends the series: %s forfeits it.", v.peer_name,
                            v.stall_timeout_s, v.peer_name);
-        ImGui::Spacing();
+        ImGui::PopStyleColor();
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * s));
         g_stall_focused = -1;
         if (ImGui::Button("Keep waiting", size)) {
             port_vso_keep_waiting();
@@ -1103,26 +1119,36 @@ static void draw_stall_buttons(const PortVsoView& v)
         }
         g_stall_button_center[1] = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
                                           (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
+        {
+            /* the prompt for the device used last, as the menu's footer shows it */
+            const float ph = font_px(FONT_HEADING) + 4.0f * s;
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+
+            ImGui::Dummy(ImVec2(row_w, ph + 4.0f * s));
+            draw_prompt(ImGui::GetWindowDrawList(), p.x, std::round(p.y + 4.0f * s + ph * 0.5f), input_is_pad() ? "A" : "Enter", "Select");
+        }
     }
     ImGui::End();
     g_stall_buttons_up = true;
     stall_test_press_step();
 }
 
-static void centered_box(const char* text, float y_frac, float scale, ImU32 fg)
+/* A line over the game in the menu's design (docs/settings-menu.md "Overlays"): a card at the overlay alpha, 10 px corners, the card's
+ * padding, the text centred and wrapped at 520 px; its top at y_frac of the window. */
+static void centered_box(const char* text, float y_frac, FontRole role, const ImVec4& fg)
 {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     ImGuiIO& io = ImGui::GetIO();
-    ImFont* font = ImGui::GetFont();
-    float size = ImGui::GetFontSize() * scale;
-    ImVec2 ts = font->CalcTextSizeA(size, 10000.0f, 0.0f, text);
-    float pad = size * 0.6f;
-    ImVec2 p0((io.DisplaySize.x - ts.x) * 0.5f - pad, io.DisplaySize.y * y_frac - pad);
-    ImVec2 p1(p0.x + ts.x + pad * 2.0f, p0.y + ts.y + pad * 2.0f);
+    const float s = ui_scale();
+    const float pad_x = std::round(16.0f * s), pad_y = std::round(10.0f * s);
+    const float wrap = std::min(520.0f * s, io.DisplaySize.x * 0.9f - pad_x * 2.0f);
+    const float w = std::min(text_size(role, text).x, wrap);
+    const float h = draw_text_wrapped(nullptr, role, 0.0f, 0.0f, wrap, 0.5f, 0, text);
+    const ImVec2 p0(std::round((io.DisplaySize.x - w) * 0.5f - pad_x), std::round(io.DisplaySize.y * y_frac - pad_y));
+    const ImVec2 p1(std::round(p0.x + w + pad_x * 2.0f), std::round(p0.y + h + pad_y * 2.0f));
 
-    dl->AddRectFilled(p0, p1, IM_COL32(10, 12, 20, 215), size * 0.3f);
-    dl->AddRect(p0, p1, IM_COL32(200, 170, 90, 200), size * 0.3f);
-    dl->AddText(font, size, ImVec2(p0.x + pad, p0.y + pad), fg, text);
+    dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha), std::round(10.0f * s));
+    draw_text_wrapped(dl, role, io.DisplaySize.x * 0.5f, p0.y + pad_y, wrap, 0.5f, u32(fg), text);
 }
 
 void draw_versus_overlays()
@@ -1157,21 +1183,21 @@ void draw_versus_overlays()
         } else {
             snprintf(text, sizeof(text), "Waiting for %s...", v.peer_name);
         }
-        centered_box(text, 0.45f, 1.6f, IM_COL32(255, 255, 255, 255));
+        centered_box(text, 0.45f, FONT_TITLE, pal().text);
     }
     draw_stall_buttons(v);
     if (v.banner) {
         /* OV6: with "Show my side at the bottom" the guest's plates are at the bottom (DVSVIEW's D7) */
-        centered_box(port_vs_view_side() ? "Your side is at the bottom" : "You are the top side", 0.12f, 2.0f, IM_COL32(255, 220, 120, 255));
+        centered_box(port_vs_view_side() ? "Your side is at the bottom" : "You are the top side", 0.12f, FONT_TITLE, pal().text);
     }
     if (v.choosing[0] != '\0') {
-        centered_box(v.choosing, 0.30f, 1.3f, IM_COL32(230, 230, 230, 255));
+        centered_box(v.choosing, 0.30f, FONT_BODY, pal().text);
     }
     if (v.phase == PORT_VSO_BATTLE && v.forfeit_note[0] != '\0') {
         char text[220];
 
         snprintf(text, sizeof(text), "%s The battle ends after this turn.", v.forfeit_note);
-        centered_box(text, 0.20f, 1.3f, IM_COL32(255, 220, 120, 255));
+        centered_box(text, 0.20f, FONT_BODY, pal().note); /* a consequence the player must know about: the system's amber */
     }
 }
 

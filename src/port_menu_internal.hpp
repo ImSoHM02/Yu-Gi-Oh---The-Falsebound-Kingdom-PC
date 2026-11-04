@@ -85,6 +85,9 @@ void notice(const char* text, int seconds);
 
 struct Palette {
     ImVec4 ground, sidebar, card, well, well_hover, well_active, line, text, text2, accent, accent_hover, note;
+    ImVec4 border;    /* Edge Grey: popup borders, the resting scrollbar grab */
+    ImVec4 on_accent; /* Ink on Blue: text on a filled accent surface */
+    ImVec4 player[2]; /* the versus players' sides, the battle's own HP plates: player 1 green, player 2 red (the win screen's names) */
 };
 const Palette& pal();
 ImU32 u32(const ImVec4& c);
@@ -96,8 +99,30 @@ ImVec4 note_colour();
 /* The primary text colour, for a status line that must stand out of the secondary copy. */
 ImVec4 strong_colour();
 
-enum FontRole { FONT_BODY, FONT_STRONG, FONT_SMALL, FONT_HEADING, FONT_TITLE, FONT_ICON, FONT_ICON_SMALL, FONT_COUNT };
+enum FontRole { FONT_BODY, FONT_STRONG, FONT_SMALL, FONT_HEADING, FONT_TITLE, FONT_ICON, FONT_ICON_SMALL, FONT_FIGURE, FONT_COUNT };
 ImFont* font(FontRole role);
+/* The size a role is drawn at (its atlas size; stretched only while a new menu size settles), for ImDrawList text. */
+float font_px(FontRole role);
+
+/* ---- surfaces over the game (the overlays outside the panel: versus, replays, shaders, toasts; docs/settings-menu.md "Overlays") ---- */
+
+/* A surface over the running game is the panel's ground or a card at this alpha (the toasts'), with no border and no shadow. */
+constexpr float kOverlayAlpha = 0.96f;
+/* What a modal dims behind it: black at this alpha. */
+constexpr float kScrimAlpha = 0.45f;
+ImU32 u32a(const ImVec4& c, float alpha); /* a palette colour with its alpha multiplied */
+ImVec2 text_size(FontRole role, const char* text, float wrap_w = 0.0f);
+void draw_text(ImDrawList* dl, FontRole role, ImVec2 pos, ImU32 col, const char* text);
+/* `text` wrapped to `width`, each line centred on `cx` (align 0.5), or from `x` (0) or to `x` (1); returns the height drawn. With dl
+ * null it only measures. */
+float draw_text_wrapped(ImDrawList* dl, FontRole role, float x, float y, float width, float align, ImU32 col, const char* text);
+/* The device the player used last (the gamepad, or the keyboard and mouse), followed every frame by theme_sync. */
+bool input_is_pad();
+/* One prompt as the footer draws it: a key glyph (Heading type on a round Well Pressed pill) and its words (Small, Quiet Grey), its
+ * left edge at x and its glyph centred on cy; returns its width. With dl null it only measures. */
+float draw_prompt(ImDrawList* dl, float x, float cy, const char* glyph, const char* words);
+/* A 4 px round track (Well Pressed) filled to `frac` in Quiet Grey: the time left, a progress count. */
+void draw_progress(ImDrawList* dl, ImVec2 p0, float width, float frac, float alpha = 1.0f);
 
 enum Icon {
     ICON_GRAPHICS, ICON_AUDIO, ICON_CONTROLS, ICON_ENHANCEMENTS, ICON_CHEATS, ICON_MODS, ICON_VERSUS, ICON_DEVELOPER, ICON_HELP,

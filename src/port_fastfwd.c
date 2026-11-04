@@ -29,7 +29,7 @@ static const PortSettingDef k_ff_settings[] = {
     { "ff.pad", PORT_SETTING_STRING, "Fast forward", "Fast-forward gamepad button", 0, 0, "", 0, 0, 0, 0, NULL,
       "hold this gamepad button to fast forward (an SDL gamepad button name, such as rightstick or back; empty = none)" },
     { "ff.indicator", PORT_SETTING_BOOL, "Fast forward", "Show an indicator", 1, 0, NULL, 0, 0, 0, 0, NULL,
-      "shows FAST FORWARD x<speed> in a corner of the picture while it is on" },
+      "shows \"Fast forward\" and the speed in a corner of the picture while it is on" },
 };
 
 static struct {

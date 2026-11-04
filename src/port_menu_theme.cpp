@@ -74,6 +74,9 @@ const Palette& pal()
         rgb(0x4C, 0x8D, 0xFF), /* accent */
         rgb(0x6E, 0xA3, 0xFF), /* accent_hover */
         rgb(0xE3, 0xB3, 0x41), /* note */
+        rgb(0x3C, 0x3F, 0x49), /* border */
+        rgb(0x0A, 0x12, 0x21), /* on_accent */
+        { rgb(0x82, 0xD2, 0x82), rgb(0xEB, 0x78, 0x78) }, /* player: the HP plates' green and red */
     };
     return p;
 }
@@ -81,6 +84,11 @@ const Palette& pal()
 ImU32 u32(const ImVec4& c)
 {
     return ImGui::GetColorU32(c);
+}
+
+ImU32 u32a(const ImVec4& c, float alpha)
+{
+    return ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, c.w * alpha));
 }
 
 ImVec4 accent()
@@ -131,6 +139,7 @@ constexpr float kTextEmToSize = 1.3f;
 constexpr float kBodyPx = 16.0f * kTextEmToSize;
 constexpr float kSmallPx = 13.0f * kTextEmToSize;
 constexpr float kTitlePx = 26.0f * kTextEmToSize;
+constexpr float kFigurePx = 40.0f * kTextEmToSize; /* the versus win screen's scores */
 constexpr float kIconPx = 20.0f;
 constexpr float kIconSmallPx = 16.0f;
 
@@ -146,6 +155,7 @@ ImGuiStyle g_base_style;
 const ImWchar kTextRanges[] = { 0x0020, 0x00FF, 0x2013, 0x2014, 0x2018, 0x201E, 0x2022, 0x2022, 0x2026, 0x2026, 0x20AC, 0x20AC, 0x2122, 0x2122, 0 };
 const ImWchar kTitleRanges[] = { 0x0020, 0x007E, 0x00D7, 0x00D7, 0x2013, 0x2014, 0x2026, 0x2026, 0 };
 const ImWchar kIconRanges[] = { 0xE000, 0xE2FF, 0 };
+const ImWchar kFigureRanges[] = { 0x0020, 0x0020, 0x0030, 0x0039, 0 }; /* digits only: the largest size stays small in the atlas */
 
 /* Device pixels of a design size: the font is rasterised at whole device pixels and used without stretching. */
 float font_points(float design, float scale, float density)
@@ -183,6 +193,7 @@ void build_fonts(float scale, float density)
     g_fonts[FONT_TITLE] = add_font(port_menu_font_semibold, port_menu_font_semibold_size, font_points(kTitlePx, scale, density), density, kTitleRanges);
     g_fonts[FONT_ICON] = add_font(port_menu_font_icons, port_menu_font_icons_size, font_points(kIconPx, scale, density), density, kIconRanges);
     g_fonts[FONT_ICON_SMALL] = add_font(port_menu_font_icons, port_menu_font_icons_size, font_points(kIconSmallPx, scale, density), density, kIconRanges);
+    g_fonts[FONT_FIGURE] = add_font(port_menu_font_semibold, port_menu_font_semibold_size, font_points(kFigurePx, scale, density), density, kFigureRanges);
     ImGui::GetIO().FontDefault = g_fonts[FONT_BODY];
     g_built_scale = scale;
     g_built_density = density;
@@ -226,7 +237,7 @@ void build_style(ImGuiStyle& st)
     c[ImGuiCol_WindowBg] = p.ground;
     c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
     c[ImGuiCol_PopupBg] = p.well;
-    c[ImGuiCol_Border] = rgb(0x3C, 0x3F, 0x49);
+    c[ImGuiCol_Border] = p.border;
     c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
     c[ImGuiCol_FrameBg] = p.well;
     c[ImGuiCol_FrameBgHovered] = p.well_hover;
@@ -271,7 +282,7 @@ void build_style(ImGuiStyle& st)
     c[ImGuiCol_PlotHistogram] = p.accent;
     c[ImGuiCol_PlotHistogramHovered] = p.accent_hover;
     c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_ScrollbarGrab] = rgb(0x3C, 0x3F, 0x49);
+    c[ImGuiCol_ScrollbarGrab] = p.border;
     c[ImGuiCol_ScrollbarGrabHovered] = rgb(0x4A, 0x4E, 0x59);
     c[ImGuiCol_ScrollbarGrabActive] = rgb(0x5A, 0x5F, 0x6B);
     c[ImGuiCol_DragDropTarget] = p.accent;
@@ -293,6 +304,11 @@ ImFont* font(FontRole role)
     return f != nullptr ? f : ImGui::GetFont();
 }
 
+float font_px(FontRole role)
+{
+    return font(role)->FontSize * ImGui::GetIO().FontGlobalScale;
+}
+
 void theme_init(float window_height, float density)
 {
     float user = port_settings_get_float("menu.scale");
@@ -311,6 +327,37 @@ void theme_init(float window_height, float density)
            font_points(kBodyPx, scale, g_built_density) * g_built_density / kTextEmToSize);
 }
 
+namespace {
+
+bool g_input_pad; /* the device used last: the gamepad (else the keyboard and mouse) */
+
+/* As the panel's footer decides it (port_menu_shell.cpp note_device), but every frame, for the surfaces over the game. */
+void note_input_device()
+{
+    ImGuiIO& io = ImGui::GetIO();
+
+    for (int k = ImGuiKey_GamepadStart; k <= ImGuiKey_GamepadRStickDown; k++) {
+        if (ImGui::IsKeyPressed((ImGuiKey)k, false)) {
+            g_input_pad = true;
+        }
+    }
+    if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f || ImGui::IsAnyMouseDown() || io.MouseWheel != 0.0f) {
+        g_input_pad = false;
+    }
+    for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_GamepadStart; k++) {
+        if (ImGui::IsKeyPressed((ImGuiKey)k, false)) {
+            g_input_pad = false;
+        }
+    }
+}
+
+} // namespace
+
+bool input_is_pad()
+{
+    return g_input_pad;
+}
+
 void theme_sync()
 {
     ImGuiIO& io = ImGui::GetIO();
@@ -323,6 +370,7 @@ void theme_sync()
         st.ScaleAllSizes(s);
         g_applied_style_scale = s;
     }
+    note_input_device();
     /* Until the atlas is rebuilt for a new size (theme_frame_end), the built fonts are stretched to it. */
     io.FontGlobalScale = g_built_scale > 0.0f ? s / g_built_scale : 1.0f;
     if (std::fabs(io.FontGlobalScale - 1.0f) < 0.0005f) {
@@ -416,6 +464,84 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 center, ImU32 col, bool small)
 float icon_size(bool small)
 {
     return font(small ? FONT_ICON_SMALL : FONT_ICON)->FontSize * ImGui::GetIO().FontGlobalScale;
+}
+
+/* ---- surfaces over the game -------------------------------------------------------------------------------------------------------- */
+
+ImVec2 text_size(FontRole role, const char* text, float wrap_w)
+{
+    return font(role)->CalcTextSizeA(font_px(role), 1.0e30f, wrap_w, text);
+}
+
+void draw_text(ImDrawList* dl, FontRole role, ImVec2 pos, ImU32 col, const char* text)
+{
+    dl->AddText(font(role), font_px(role), ImVec2(std::round(pos.x), std::round(pos.y)), col, text);
+}
+
+float draw_text_wrapped(ImDrawList* dl, FontRole role, float x, float y, float width, float align, ImU32 col, const char* text)
+{
+    ImFont* f = font(role);
+    const float fs = font_px(role);
+    const char* end = text + std::strlen(text);
+    const char* s = text;
+    float h = 0.0f;
+
+    while (s < end) {
+        const char* e = f->CalcWordWrapPositionA(fs / f->FontSize, s, end, width);
+        if (e == s && *s != '\n') {
+            e = s + 1; /* a word wider than the line: at least one character */
+        }
+        const char* t = e;
+        while (t > s && (t[-1] == ' ' || t[-1] == '\n')) {
+            t--;
+        }
+        if (dl != nullptr) {
+            const float w = f->CalcTextSizeA(fs, 1.0e30f, 0.0f, s, t).x;
+            dl->AddText(f, fs, ImVec2(std::round(x - w * align), std::round(y + h)), col, s, t);
+        }
+        h += fs;
+        s = e;
+        while (s < end && *s == ' ') {
+            s++;
+        }
+        if (s < end && *s == '\n') {
+            s++;
+        }
+    }
+    return h;
+}
+
+float draw_prompt(ImDrawList* dl, float x, float cy, const char* glyph, const char* words)
+{
+    const float s = ui_scale();
+    ImFont* fb = font(FONT_HEADING);
+    ImFont* fw = font(FONT_SMALL);
+    const float fs = font_px(FONT_HEADING), ws = font_px(FONT_SMALL);
+    const float h = fs + 4.0f * s; /* the footer's pill (port_menu_shell.cpp glyph) */
+    const ImVec2 ts = fb->CalcTextSizeA(fs, 1.0e30f, 0.0f, glyph);
+    const float gw = std::max(h, ts.x + 10.0f * s);
+    const ImVec2 wsz = fw->CalcTextSizeA(ws, 1.0e30f, 0.0f, words);
+    const float gap = 5.0f * s;
+
+    if (dl != nullptr) {
+        const float top = std::round(cy - h * 0.5f);
+        dl->AddRectFilled(ImVec2(x, top), ImVec2(x + gw, top + h), u32(pal().well_active), h * 0.5f);
+        dl->AddText(fb, fs, ImVec2(std::round(x + (gw - ts.x) * 0.5f), top + 2.0f * s), u32(pal().text), glyph);
+        dl->AddText(fw, ws, ImVec2(std::round(x + gw + gap), std::round(cy - wsz.y * 0.5f)), u32(pal().text2), words);
+    }
+    return gw + gap + wsz.x;
+}
+
+void draw_progress(ImDrawList* dl, ImVec2 p0, float width, float frac, float alpha)
+{
+    const float h = std::max(2.0f, std::round(4.0f * ui_scale()));
+    const ImVec2 p(std::round(p0.x), std::round(p0.y));
+
+    frac = std::clamp(frac, 0.0f, 1.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + h), u32a(pal().well_active, alpha), h * 0.5f);
+    if (frac > 0.0f) {
+        dl->AddRectFilled(p, ImVec2(p.x + std::max(h, width * frac), p.y + h), u32a(pal().text2, alpha), h * 0.5f);
+    }
 }
 
 /* ---- cards and rows ---------------------------------------------------------------------------------------------------------------- */

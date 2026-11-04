@@ -1,6 +1,7 @@
 /*
  * The replays' part of the Versus tab (port_menu_replay.hpp). Everything comes from port_vs_replay.h; every button is one of its calls.
  */
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -154,10 +155,10 @@ void draw_replay_save(bool closed)
         }
     }
     if (g_save_error[0] != '\0') {
-        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "%s", g_save_error);
+        ImGui::TextColored(menu::note_colour(), "%s", g_save_error);
     }
     if (v.report[0] != '\0') {
-        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "Desync report:");
+        ImGui::TextColored(menu::note_colour(), "Desync report:");
         ImGui::TextWrapped("%s", v.report);
     }
 }
@@ -187,11 +188,11 @@ bool draw_replay_playback()
         if (v.ok) {
             ImGui::TextColored(menu::strong_colour(), "%s", v.text);
         } else {
-            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "%s", v.text);
+            ImGui::TextColored(menu::note_colour(), "%s", v.text);
         }
         break;
     case PORT_VSR_REFUSED:
-        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "This replay cannot be played here.");
+        ImGui::TextColored(menu::note_colour(), "This replay cannot be played here.");
         ImGui::TextWrapped("%s", v.text);
         break;
     default: break;
@@ -220,16 +221,22 @@ void draw_replay_overlay()
     if (v.phase != PORT_VSR_PLAYING) {
         return;
     }
+    /* the menu's design over the game (docs/settings-menu.md "Overlays"): a card at the overlay alpha in the top left corner, "Replay"
+     * in the strong weight, the rest in secondary text */
     char text[200];
-    snprintf(text, sizeof(text), "Replay: %s vs %s   round %d   %d hash checks equal", v.names[0], v.names[1], v.round, v.hash_checks);
+    snprintf(text, sizeof(text), "%s vs %s, round %d, %d hash checks equal", v.names[0], v.names[1], v.round, v.hash_checks);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
-    float size = ImGui::GetFontSize();
-    ImVec2 t = font->CalcTextSizeA(size, 10000.0f, 0.0f, text);
-    ImVec2 p0(12.0f, 12.0f);
-    ImVec2 p1(p0.x + t.x + 16.0f, p0.y + t.y + 10.0f);
-    dl->AddRectFilled(p0, p1, IM_COL32(10, 12, 20, 190), 4.0f);
-    dl->AddText(font, size, ImVec2(p0.x + 8.0f, p0.y + 5.0f), IM_COL32(235, 235, 235, 255), text);
+    const float s = ui_scale();
+    const char* label = "Replay";
+    const float lw = text_size(FONT_STRONG, label).x, gap = std::round(8.0f * s);
+    const ImVec2 t = text_size(FONT_BODY, text);
+    const float pad_x = std::round(14.0f * s), pad_y = std::round(8.0f * s);
+    const ImVec2 p0(std::round(12.0f * s), std::round(12.0f * s));
+    const ImVec2 p1(std::round(p0.x + pad_x + lw + gap + t.x + pad_x), std::round(p0.y + pad_y + t.y + pad_y));
+
+    dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha), std::round(10.0f * s));
+    draw_text(dl, FONT_STRONG, ImVec2(p0.x + pad_x, p0.y + pad_y), u32(pal().text), label);
+    draw_text(dl, FONT_BODY, ImVec2(p0.x + pad_x + lw + gap, p0.y + pad_y), u32(pal().text2), text);
 }
 
 } // namespace menu
