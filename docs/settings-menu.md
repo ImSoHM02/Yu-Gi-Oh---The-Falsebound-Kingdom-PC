@@ -96,8 +96,15 @@ through the impeccable design process; its contract is in the main checkout's un
 * **Content** (ground `#17181C`): the search field, the category's title (26 px semibold), the category's settings in cards
   (`#23252B`, 10 px radius; one card per `section()`, its title in 14 px semibold secondary), and a footer with "F1 to close" (the
   bound key) and the frame rate. The content scrolls inside its own child window, each category with its own scroll position.
-* **Footer**: a help band only while there is help (sized to its lines, at most four, whole sentences only; none, and the content gets the height, when
-  nothing is hovered or focused) for the row under the pointer (or, with the keyboard or gamepad, the focused one), in
+* **Footer**: a help band (whole sentences only, at most four lines, the text at its top) of a stable height (FOOTER2,
+  2026-11-05): as many lines as the longest help of any row in the view shown (the category, or the search results), at the
+  current panel width and menu size, so the divider and the content's bottom do not move as the focus goes between rows or the
+  content scrolls; no band, and the content gets the height, only when no row of the view has help (an empty search).
+  `help_collect_begin`/`_end` around the content pass keep every text given to `help_line` that frame (rows scrolled out of
+  view run their code too: nothing in the menu clips rows before their help is given), and the footer sizes the next frame's
+  band from them (line counts cached per text until the width or menu size changes; at least the lines of the help shown now).
+  A category or search change takes effect one frame later, with the old height held for that frame. The band can still grow
+  when a row's own help grows, for example when a change adds "Changed from the default, ...". The text is for the row under the pointer (or, with the keyboard or gamepad, the focused one), in
   secondary text and the player's words (`player_help` in `port_menu.cpp` for the settings, the `tooltip()` texts of the other rows;
   a setting without an entry shows its definition's help through `clean_text`, which drops document references and fixes "(s)"
   plurals), then the prompts for the device used last: drawn glyphs "A Select, B Back (Close in the sidebar), Hold Back Close (in the

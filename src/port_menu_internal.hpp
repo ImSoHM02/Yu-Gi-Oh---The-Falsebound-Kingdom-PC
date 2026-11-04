@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace menu {
 
@@ -55,6 +56,11 @@ void help_line(const char* text);
 void help_line_for_row(const char* text, bool row_hovered);
 /* The footer's help text of this frame (read once by the footer, which clears it), in player language. */
 const char* help_frame_text();
+/* Between help_collect_begin and help_collect_end every help text given to help_line (focused or not) is kept, as given (not yet
+ * in player language): the footer sizes its help band for the longest help of the view. */
+void help_collect_begin();
+void help_collect_end();
+const std::vector<std::string>& help_collected();
 /* Player language for text from the settings' definitions or the mod loader (no document references, plurals). */
 std::string clean_text(const char* text);
 /* A key's name in words ("`" is "Backquote", "none" is "None"). */

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <SDL3/SDL_gamepad.h>
@@ -74,7 +75,10 @@ struct ShellState {
     ImGuiWindow* content_nav_win[TAB_COUNT] = {};
     float right_edge = 0.0f;
     bool pad = false; /* the gamepad was used last (the footer's prompts) */
-    int help_lines = 0; /* lines of the footer's help band last frame (0: no band) */
+    int help_lines = 0; /* lines of the footer's help band, from last frame's view (0: no row of the view has help) */
+    /* the help line counts of the view's texts at help_cache_w and help_cache_fs (the panel width and the menu size) */
+    std::unordered_map<std::string, int> help_cache;
+    float help_cache_w = 0.0f, help_cache_fs = 0.0f;
     /* search */
     char query[128] = "";
     std::string last_query;
@@ -627,6 +631,26 @@ void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, flo
     draw_prompt_lines(dl, f, fb, fs, p, room, room_top, lines, build_prompts(in_sidebar, change, reset, close_key));
 }
 
+/* The help band's lines for `text` at `width` (0 for no text, at most 4): longer than four lines, `text` is cut to the whole sentences
+ * that fit (never a sentence cut in the middle). */
+int help_fit(ImFont* f, float fs, float width, std::string& text)
+{
+    if (text.empty()) {
+        return 0;
+    }
+    if (f->CalcTextSizeA(fs, 1e30f, width, text.c_str()).y > fs * 4.0f + 1.0f) {
+        for (size_t at = text.rfind(". "); at != std::string::npos; at = at > 0 ? text.rfind(". ", at - 1) : std::string::npos) {
+            text.resize(at + 1);
+            if (f->CalcTextSizeA(fs, 1e30f, width, text.c_str()).y <= fs * 4.0f + 1.0f) {
+                break;
+            }
+        }
+    }
+    const float hh = f->CalcTextSizeA(fs, 1e30f, width, text.c_str()).y;
+
+    return std::min(4, std::max(1, (int)std::ceil(hh / fs - 0.01f)));
+}
+
 /* The frame rate's width at the footer's right end: "000 fps" at least, in the glyphs' font. */
 float footer_fps_width(float fs)
 {
@@ -1119,6 +1143,7 @@ void draw_shell()
             ImGui::SetScrollY(shared().request_scroll); /* --menu-script scroll=<pixels> */
             shared().request_scroll = -1.0f;
         }
+        help_collect_begin(); /* every row's help, scrolled into view or not: the help band's height (the footer) */
         if (searching()) {
             draw_results(content_w);
         } else {
@@ -1138,6 +1163,7 @@ void draw_shell()
                 shared().request_focus = -1; /* the player went to another tab first */
             }
         }
+        help_collect_end();
         ImGui::Dummy(ImVec2(0.0f, 16.0f * s));
         ImGui::EndChild();
     }
@@ -1163,25 +1189,36 @@ void draw_shell()
         PortMenuFrameStats st;
 
         dl->AddLine(ImVec2(origin.x + cx, y0), ImVec2(origin.x + cx + content_w, y0), u32(pal().line), std::max(1.0f, std::round(s)));
-        g_s.help_lines = 0;
-        std::string fit;
+        std::string fit = help;
+        const int shown_lines = help_fit(f, fs, content_w, fit);
 
-        if (help[0] != '\0' && f->CalcTextSizeA(fs, 1e30f, content_w, help).y > fs * 4.0f + 1.0f) {
-            /* longer than four lines: the whole sentences that fit (never a sentence cut in the middle) */
-            fit = help;
-            for (size_t at = fit.rfind(". "); at != std::string::npos; at = at > 0 ? fit.rfind(". ", at - 1) : std::string::npos) {
-                fit.resize(at + 1);
-                if (f->CalcTextSizeA(fs, 1e30f, content_w, fit.c_str()).y <= fs * 4.0f + 1.0f) {
-                    break;
-                }
-            }
-            help = fit.c_str();
+        help = fit.c_str();
+        /* next frame's band: the longest help of the view (every row this frame, also those scrolled away), so the band keeps its
+         * height while the focus moves and while the content scrolls; at least the help shown now, so nothing overlaps */
+        if (g_s.help_cache_w != content_w || g_s.help_cache_fs != fs) {
+            g_s.help_cache.clear();
+            g_s.help_cache_w = content_w;
+            g_s.help_cache_fs = fs;
         }
+        int band = shown_lines;
+
+        for (const std::string& t : help_collected()) {
+            auto it = g_s.help_cache.find(t);
+
+            if (it == g_s.help_cache.end()) {
+                std::string c = clean_text(t.c_str());
+
+                it = g_s.help_cache.emplace(t, help_fit(f, fs, content_w, c)).first;
+            }
+            band = std::max(band, it->second);
+        }
+        if (g_s.help_cache.size() > 4096) {
+            g_s.help_cache.clear(); /* texts with numbers in them (paths, counts) never repeat: keep the cache small */
+        }
+        g_s.help_lines = band;
         if (help[0] != '\0') {
             const ImVec2 h0(origin.x + cx, y0 + 10.0f * s);
-            const float hh = f->CalcTextSizeA(fs, 1e30f, content_w, help).y;
 
-            g_s.help_lines = std::min(4, std::max(1, (int)std::ceil(hh / fs - 0.01f)));
             dl->PushClipRect(h0, ImVec2(h0.x + content_w, h0.y + fs * 4.0f + 2.0f * s), true); /* four lines at most */
             dl->AddText(f, fs, h0, u32(pal().text2), help, nullptr, content_w);
             dl->PopClipRect();
