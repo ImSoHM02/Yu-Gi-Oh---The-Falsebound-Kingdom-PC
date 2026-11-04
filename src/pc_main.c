@@ -114,6 +114,7 @@
 #include "port_paths.h"
 #include "port_pipeline_seed.h"
 #include "port_shadermsg.h"
+#include "port_test_window.h"
 #include "port_cardjump.h"
 #include "port_net_game.h"
 #include "port_settings.h"
@@ -508,9 +509,9 @@ int main(int argc, char* argv[])
         } else if (strcmp(argv[i], "--window-pos") == 0 && i + 1 < argc) {
             window_pos = argv[++i];
         } else if (strcmp(argv[i], "--minimized") == 0) {
-            port_display_request_start_mode(1);
+            port_test_window_set_mode(PORT_TEST_WINDOW_MINIMIZED);
         } else if (strcmp(argv[i], "--offscreen") == 0) {
-            port_display_request_start_mode(2);
+            port_test_window_set_mode(PORT_TEST_WINDOW_OFFSCREEN);
         } else if (strcmp(argv[i], "--window") == 0 && i + 1 < argc) {
             int w, h;
 

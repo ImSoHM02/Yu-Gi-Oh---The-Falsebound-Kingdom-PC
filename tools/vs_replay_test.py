@@ -70,7 +70,7 @@ class Play:
         env = dict(os.environ)
         env.update({"PORT_WINDOW_POS": pos, "SDL_WINDOW_ACTIVATE_WHEN_SHOWN": "0", "SDL_WINDOW_ACTIVATE_WHEN_RAISED": "0",
                     "PORT_CACHE_DIR": str(run.dir / f"cache_{role}"), "PORT_USER_DIR": str(user or Path(args.work) / f"user_{role}"),
-                    "PORT_NO_DIALOG": "1"})
+                    "PORT_NO_DIALOG": "1", "PORT_WINDOW_MINIMIZED": getattr(args, "window_env", "1")})
         if not args.paced:
             env["PORT_TURBO"] = "1"
         else:

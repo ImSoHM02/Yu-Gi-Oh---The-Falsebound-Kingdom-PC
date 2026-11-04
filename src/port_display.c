@@ -18,12 +18,7 @@
 #include "port_display_gx.h"
 #include "port_framegen.h"
 #include "port_settings.h"
-
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h> /* ShowWindow for --minimized */
-#endif
+#include "port_test_window.h"
 
 /* ---- settings ---------------------------------------------------------------------------------------- */
 
@@ -206,32 +201,6 @@ unsigned port_display_msaa_samples(void)
     return g_msaa_samples;
 }
 
-static int g_start_mode;       /* --minimized: 1, --offscreen: 2 */
-static int g_minimize_x = -1; /* the requested position, the window's restored place while it starts beyond the desktop */
-static int g_minimize_y = -1;
-
-void port_display_request_start_mode(int mode)
-{
-    g_start_mode = mode;
-}
-
-/* 0 a normal start, 1 minimized, 2 beyond the right edge of the desktop; the flag wins over PORT_WINDOW_MINIMIZED=1|offscreen */
-static int start_mode(void)
-{
-    const char* env = getenv("PORT_WINDOW_MINIMIZED");
-
-    if (g_start_mode != 0) {
-        return g_start_mode;
-    }
-    if (env != NULL && strcmp(env, "1") == 0) {
-        return 1;
-    }
-    if (env != NULL && strcmp(env, "offscreen") == 0) {
-        return 2;
-    }
-    return 0;
-}
-
 void port_display_configure_aurora(AuroraConfig* config)
 {
     int x = port_settings_get_int("window.x");
@@ -241,17 +210,8 @@ void port_display_configure_aurora(AuroraConfig* config)
     config->windowWidth = (uint32_t)g_d.width;
     config->windowHeight = (uint32_t)g_d.height;
     config->startFullscreen = g_d.fullscreen != 0;
-    config->windowPosX = x;
+    config->windowPosX = port_test_window_create_x(x, y, g_d.fullscreen); /* x, or beyond the desktop for --minimized / --offscreen */
     config->windowPosY = y;
-#ifdef _WIN32
-    if (start_mode() != 0 && x >= 0 && y >= 0 && !g_d.fullscreen) {
-        /* --minimized, --offscreen: made beyond the right edge of the desktop, so the second it is shown before start_minimized is
-         * not seen (--offscreen stays there) */
-        g_minimize_x = x;
-        g_minimize_y = y;
-        config->windowPosX = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 64;
-    }
-#endif
     config->vsync = g_d.vsync != 0;
     config->msaa = 1u << port_settings_get_int("graphics.msaa"); /* off, 2x, 4x, 8x: read once, the swapchain is made with it */
     g_msaa_samples = config->msaa;
@@ -303,72 +263,12 @@ static void apply_graphics(void)
     }
 }
 
-/* Test runs (docs/testing.md, "Minimized test windows"). Aurora creates the window hidden and shows it inside aurora_initialize (with
- * SW_SHOWNA under SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0) and only then sets up its renderer, so the window is shown for about a second
- * before this runs. On Windows it is therefore created beyond the right edge of the desktop (port_display_configure_aurora) and
- * minimized here with SetWindowPlacement, which also puts its restored place back at the requested position, and SW_SHOWMINNOACTIVE:
- * SDL_MinimizeWindow uses SW_MINIMIZE, which activates the next window in the Z order (one of the user's own). The window keeps its
- * size, so the frames are drawn and presented as before; only the screenshots of the window (port_screenshot.c, PrintWindow) fail,
- * since the compositor keeps no picture of a minimized window. --offscreen leaves the window shown beyond the desktop instead, where
- * nobody sees it and the screenshots work. */
-static void start_minimized(void)
-{
-    SDL_Window* w = aurora_get_window();
-    int mode = start_mode();
-
-    if (mode == 2) {
-        printf("[display] window beyond the desktop at start (test run)\n");
-        return;
-    }
-    if (mode != 1 || w == NULL) {
-        return;
-    }
-#ifdef _WIN32
-    {
-        HWND hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
-        WINDOWPLACEMENT wp;
-
-        if (hwnd == NULL) {
-            return;
-        }
-        memset(&wp, 0, sizeof(wp));
-        wp.length = sizeof(wp);
-        if (GetWindowPlacement(hwnd, &wp)) {
-            if (g_minimize_x >= 0 && g_minimize_y >= 0) {
-                LONG width = wp.rcNormalPosition.right - wp.rcNormalPosition.left;
-                LONG height = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
-                POINT client = { 0, 0 };
-                RECT outer;
-
-                /* the requested position is the drawing area's corner (as SDL places it); the placement is the frame's */
-                if (!ClientToScreen(hwnd, &client) || !GetWindowRect(hwnd, &outer)) {
-                    client.x = outer.left = 0;
-                    client.y = outer.top = 0;
-                }
-                wp.rcNormalPosition.left = g_minimize_x - (client.x - outer.left);
-                wp.rcNormalPosition.top = g_minimize_y - (client.y - outer.top);
-                wp.rcNormalPosition.right = wp.rcNormalPosition.left + width;
-                wp.rcNormalPosition.bottom = wp.rcNormalPosition.top + height;
-            }
-            wp.flags = 0;
-            wp.showCmd = SW_SHOWMINNOACTIVE;
-            SetWindowPlacement(hwnd, &wp);
-        } else {
-            ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
-        }
-    }
-#else
-    SDL_MinimizeWindow(w);
-#endif
-    printf("[display] window minimized at start (test run)\n");
-}
-
 void port_display_init(void)
 {
     read_settings();
     apply_graphics();
     apply_policy();
-    start_minimized();
+    port_test_window_apply(aurora_get_window()); /* --minimized / --offscreen (test runs, docs/testing.md) */
 }
 
 /* ---- per frame ---------------------------------------------------------------------------------------- */
