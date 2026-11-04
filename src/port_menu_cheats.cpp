@@ -163,6 +163,7 @@ void draw_cheats_world()
             }
             ImGui::EndCombo();
         }
+        g_give_pick = menu::combo_step(g_give_pick, (int)g_all.size());
         row_label("Level");
         menu::slider_int("##givelevel", &g_give_level, 1, 99);
         tooltip("The level the monster joins at, as a mission's gift: its stats come from the game's own level-ups.");
@@ -246,6 +247,7 @@ void draw_cheats_world()
             }
             ImGui::EndCombo();
         }
+        g_card_pick = menu::combo_step(g_card_pick, (int)g_skills.size());
         row_label("Copies");
         menu::slider_int("##cardcount", &g_card_count, 1, 99);
         if (ImGui::Button("Give these cards")) {

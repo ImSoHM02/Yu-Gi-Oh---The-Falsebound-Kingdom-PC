@@ -406,7 +406,7 @@ add_library(port_runtime STATIC src/dvd_host.c src/asset_host.c src/model_host.c
                             src/port_versus.c src/port_versus_record.c src/port_selftest_versus.c src/port_state_hash.c src/port_game_rand.c
                             src/port_manifest.c src/port_manifest_compare.c src/port_selftest_manifest.c
                             src/port_net_game.c
-                            src/port_vs_online.c src/port_relaunch.c src/port_vs_replay.c src/port_vs_view.c)
+                            src/port_vs_online.c src/port_relaunch.c src/port_vs_replay.c src/port_vs_view.c src/port_menu_sound.c)
 # the versus manifest and the online lobby's handshake name this build's version (the generated port_version.h)
 set_source_files_properties(src/port_manifest.c src/port_vs_online.c src/port_vs_replay.c PROPERTIES INCLUDE_DIRECTORIES "${VERSION_DIR}")
 add_dependencies(port_runtime port_version)

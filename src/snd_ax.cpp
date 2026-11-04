@@ -623,3 +623,28 @@ extern "C" uint32_t port_ax_acquired_voices(void)
     }
     return n;
 }
+
+/* The voice AXAcquireVoice(priority) would hand out now, without taking it (the same choice: a free voice, else the oldest of the
+ * lowest priority stack below `priority`): its handle (port_snd_vpb.h), 0 when there is none. The menu's sounds
+ * (port_menu_sound.c) use it to start only where no sound of the game is cut off. */
+extern "C" uint32_t port_ax_acquire_candidate(uint32_t priority)
+{
+    HostVoice* h = nullptr;
+
+    if (!g_ready || priority == 0 || priority >= AX_PRIORITY_STACKS) {
+        return 0;
+    }
+    for (u32 i = 0; i < AX_MAX_VOICES && h == nullptr; i++) {
+        if (g_voice[i].vpb.priority == 0) {
+            h = &g_voice[i];
+        }
+    }
+    for (u32 pri = 1; pri < priority && h == nullptr; pri++) {
+        for (u32 i = 0; i < AX_MAX_VOICES; i++) {
+            if (g_voice[i].vpb.priority == pri && (h == nullptr || g_voice[i].stamp < h->stamp)) {
+                h = &g_voice[i];
+            }
+        }
+    }
+    return h != nullptr ? (uint32_t)(h - g_voice) + 1 : 0;
+}

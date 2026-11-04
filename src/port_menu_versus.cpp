@@ -142,6 +142,24 @@ bool choice_combo(const char* label, const std::vector<PortVsoChoice>& list, int
         }
         ImGui::EndCombo();
     }
+    {
+        /* Left and Right on the focused select: the previous or next choice ("None" first when it is offered) */
+        const int base = none ? 1 : 0;
+        const int n = (int)list.size() + base;
+        int at = none && *id == none_id ? 0 : -1;
+
+        for (size_t i = 0; i < list.size() && at < 0; i++) {
+            if (list[i].id == *id) {
+                at = (int)i + base;
+            }
+        }
+        const int next = menu::combo_step(at < 0 ? 0 : at, n);
+
+        if (next != (at < 0 ? 0 : at)) {
+            *id = next < base ? none_id : list[(size_t)(next - base)].id;
+            changed = true;
+        }
+    }
     return changed;
 }
 

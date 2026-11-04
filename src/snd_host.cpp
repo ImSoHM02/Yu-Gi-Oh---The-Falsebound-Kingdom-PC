@@ -518,3 +518,103 @@ extern "C" uint32_t port_snd_pending_completions(void)
 {
     return g_tail - g_head;
 }
+
+/* ---- the settings menu's own sounds (port_menu_sound.c) ------------------------------------------------------------------------- */
+
+namespace {
+
+bool own_voice(const SndVoice& v, const uint32_t* own, int own_n)
+{
+    for (int i = 0; i < own_n; i++) {
+        if (own[i] != 0 && own[i] == v.vpb.handle) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+/* Whether sd_play_a(group, slot) would start now without stopping or stealing a voice that is not one of `own` (the AX handles
+ * of the menu's own voices). It walks what sd_play_voice does first, reading only: sd_make_room stops the playing voices of the
+ * same sound class (SndSound::f4A) and frees the lowest-priority, oldest one-shot voice when the pool or the one-shot cap
+ * (SndState::f325B0) is full; then AXAcquireVoice takes a free voice or steals the oldest of a lower priority. 0 = it would cut
+ * nothing of the game's; 1 no such sound in the bank; 2 a playing sound of the same class; 3 the pool is full; 4 the voice it
+ * would get belongs to a sound of the game. */
+extern "C" int port_snd_menu_check(int group, int slot, const uint32_t* own, int own_n)
+{
+    if (g_sd == nullptr || group < 0 || group >= 8 || slot < 0 || slot >= g_sd->group_bank[group].count) {
+        return 1;
+    }
+    const SndSound& snd = g_sd->group_bank[group].sound[slot];
+    int total = 0, busy = 0;
+
+    for (int i = 0; i < 64; i++) {
+        const SndVoice& v = g_sd->voice[i];
+        const bool one_shot = (v.flags & SND_VF_GROUP) != 0 && (v.flags & 0x60000) != 0;
+
+        if (snd.f4A > 0 && one_shot && v.owner == group && v.f18 == (s32)snd.f4A && !own_voice(v, own, own_n)) {
+            return 2;
+        }
+        total += v.flags != 0 ? 1 : 0;
+        busy += one_shot ? 1 : 0;
+    }
+    if (busy >= g_sd->f325B0 || total >= 64) {
+        return 3;
+    }
+    const uint32_t cand = port_ax_acquire_candidate(snd.priority);
+
+    if (cand == 0) {
+        return 3;
+    }
+    for (int i = 0; i < 64; i++) {
+        const SndVoice& v = g_sd->voice[i];
+
+        if (v.flags != 0 && v.vpb.handle == cand && !own_voice(v, own, own_n)) {
+            return 4;
+        }
+    }
+    return 0;
+}
+
+/* The AX handle of the voice that sound `slot` of `group` got from the call just made (its age is still 0), 0 if none. */
+extern "C" uint32_t port_snd_menu_started(int group, int slot)
+{
+    if (g_sd == nullptr) {
+        return 0;
+    }
+    for (int i = 0; i < 64; i++) {
+        const SndVoice& v = g_sd->voice[i];
+
+        if (v.flags != 0 && (v.flags & SND_VF_GROUP) != 0 && v.owner == group && v.slot == slot && v.age == 0) {
+            return v.vpb.handle;
+        }
+    }
+    return 0;
+}
+
+/* Sound `slot` of `group`: its AX priority and its class (SndSound::f4A: a playing sound of the same class is stopped when it
+ * starts; 0 = none); 0 when the bank has no such sound. For the self test and the trace. */
+extern "C" int port_snd_sound_info(int group, int slot, int* priority, int* cls)
+{
+    if (g_sd == nullptr || group < 0 || group >= 8 || slot < 0 || slot >= g_sd->group_bank[group].count) {
+        return 0;
+    }
+    *priority = g_sd->group_bank[group].sound[slot].priority;
+    *cls = g_sd->group_bank[group].sound[slot].f4A;
+    return 1;
+}
+
+/* Whether AX handle `handle` still carries a sound of the driver (the menu forgets its own voices once they end). */
+extern "C" int port_snd_voice_live(uint32_t handle)
+{
+    if (g_sd == nullptr || handle == 0) {
+        return 0;
+    }
+    for (int i = 0; i < 64; i++) {
+        if (g_sd->voice[i].flags != 0 && g_sd->voice[i].vpb.handle == handle) {
+            return 1;
+        }
+    }
+    return 0;
+}

@@ -101,7 +101,7 @@ ImFont* font(FontRole role);
 
 enum Icon {
     ICON_GRAPHICS, ICON_AUDIO, ICON_CONTROLS, ICON_ENHANCEMENTS, ICON_CHEATS, ICON_MODS, ICON_VERSUS, ICON_DEVELOPER, ICON_HELP,
-    ICON_SEARCH, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_CHECK, ICON_COUNT,
+    ICON_SEARCH, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_CHECK, ICON_RESET, ICON_COUNT,
 };
 /* A Lucide icon centred on `center` (small: the 16 px set, else 20 px at 100%). */
 void draw_icon(ImDrawList* dl, Icon icon, ImVec2 center, ImU32 col, bool small = false);
@@ -132,6 +132,22 @@ void row_next_control(float natural, float min_w);
 float row_select_width(const char* const* names, int count = -1);
 /* After the control of a row: draws the focus ring around the whole row when the control has the keyboard or gamepad focus. */
 void row_focus_ring();
+/* The next row is a setting's (row_label_ex keeps room for its marker after the label); `changed`: it differs from its default and
+ * shows the marker, a dot in the secondary colour. */
+void row_next_marker(bool changed);
+/* After a setting row's control and its focus ring (end_row): draws the marker of a changed row; while the row is under the pointer
+ * (or `control_focused` with the mouse) the marker becomes a small reset button. True when that was clicked. */
+bool row_marker(const char* str_id, bool control_focused);
+/* What the focused control offers this frame, for the footer's prompts (set by the widgets, cleared by the panel every frame). */
+struct FocusOffer {
+    bool change = false; /* a select or a slider: Left and Right change it */
+    bool reset = false;  /* a changed setting row: Y or Delete resets it */
+};
+FocusOffer& focus_offer();
+/* The menu's sounds (port_menu_sound.h): a widget's own sound for what it just did, which takes the place of the panel's general
+ * ones (focus moved, an item activated) for this frame; ui_sound_claim() takes it without a sound (a slider grabbed). */
+void ui_sound(int kind);
+void ui_sound_claim();
 void show_tooltip(const char* text);
 
 /* Copy inside a card, wrapped: secondary, amber note, primary. */
@@ -148,6 +164,10 @@ bool slider_int_widget(const char* str_id, int* v, int vmin, int vmax, const cha
 bool slider_float_widget(const char* str_id, float* v, float vmin, float vmax, const char* format, float step = 0.0f);
 bool begin_combo(const char* str_id, const char* preview); /* then combo_item()s and ImGui::EndCombo() */
 bool combo_item(const char* label, bool selected);
+/* After a begin_combo block: Left or Right on the focused (closed) select steps to the previous or next of its `count` choices and
+ * applies it at once, as picking it from the list does; it stops at the ends. Returns the new index (`cur` when nothing changed)
+ * and plays the change sound when it moved. */
+int combo_step(int cur, int count);
 bool combo_widget(const char* str_id, int* cur, const char* const items[], int count);
 bool checkbox(const char* label, bool* v);
 bool slider_int(const char* label, int* v, int vmin, int vmax, const char* format = "%d");
