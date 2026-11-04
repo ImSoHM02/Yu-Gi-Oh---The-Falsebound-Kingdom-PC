@@ -455,65 +455,105 @@ float glyph_width(ImFont* fb, float fs, const char* label)
     return std::max(fs + 4.0f * s, fb->CalcTextSizeA(fs, 1e30f, 0.0f, label).x + 10.0f * s);
 }
 
-/* One prompt: one or two button glyphs and what they do, drawn only while it fits left of `limit` (the later ones give way first). */
-bool prompt(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, float& x, float y, float limit, const char* g1, const char* g2, const char* text)
+/* One prompt of the footer: one or two button glyphs and what they do. `drop`: 0 always stays; otherwise, when the line is too long,
+ * the prompt with the highest `drop` gives way first. */
+struct Prompt {
+    const char* g1;
+    const char* g2;
+    const char* text;
+    int drop;
+};
+
+float prompt_width(ImFont* f, ImFont* fb, float fs, const Prompt& pr)
+{
+    const float gap = 5.0f * ui_scale();
+
+    return glyph_width(fb, fs, pr.g1) + gap + (pr.g2 != nullptr ? glyph_width(fb, fs, pr.g2) + gap : 0.0f) +
+           (pr.text != nullptr ? f->CalcTextSizeA(fs, 1e30f, 0.0f, pr.text).x : 0.0f);
+}
+
+/* The prompts in their order on the line; those that do not fit in `room` give way by their `drop` rank (the way to close the menu
+ * and the way back never do). */
+void draw_prompt_line(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, float room, std::vector<Prompt> list)
 {
     const float s = ui_scale();
     const float gap = 5.0f * s, sep = 14.0f * s;
-    const float w = glyph_width(fb, fs, g1) + gap + (g2 != nullptr ? glyph_width(fb, fs, g2) + gap : 0.0f) +
-                    (text != nullptr ? f->CalcTextSizeA(fs, 1e30f, 0.0f, text).x : 0.0f);
 
-    if (x + w > limit) {
-        return false;
+    for (;;) {
+        float w = 0.0f;
+        size_t worst = list.size();
+
+        for (size_t i = 0; i < list.size(); i++) {
+            w += (i > 0 ? sep : 0.0f) + prompt_width(f, fb, fs, list[i]);
+            if (list[i].drop > 0 && (worst == list.size() || list[i].drop > list[worst].drop)) {
+                worst = i;
+            }
+        }
+        if (w <= room || worst == list.size()) {
+            break;
+        }
+        list.erase(list.begin() + (std::ptrdiff_t)worst);
     }
-    x += glyph(dl, fb, fs, ImVec2(x, y), g1) + gap;
-    if (g2 != nullptr) {
-        x += glyph(dl, fb, fs, ImVec2(x, y), g2) + gap;
+    float x = p.x;
+
+    for (const Prompt& pr : list) {
+        x += glyph(dl, fb, fs, ImVec2(x, p.y), pr.g1) + gap;
+        if (pr.g2 != nullptr) {
+            x += glyph(dl, fb, fs, ImVec2(x, p.y), pr.g2) + gap;
+        }
+        if (pr.text != nullptr) {
+            x += prompt_text(dl, f, fs, ImVec2(x, p.y), pr.text);
+        }
+        x += sep;
     }
-    if (text != nullptr) {
-        x += prompt_text(dl, f, fs, ImVec2(x, y), text);
-    }
-    x += sep;
-    return true;
 }
 
 void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, float room)
 {
-    const float limit = p.x + room;
     const bool in_sidebar = g_s.zone == ZONE_SIDEBAR;
-    /* what the focused control offers (a select or a slider: Left and Right; a changed setting: its reset), right after the first
-     * prompt, so that they stay while the general ones give way */
+    /* what the focused control offers (a select or a slider: Left and Right; a changed setting: its reset) */
     const bool change = !in_sidebar && focus_offer().change;
     const bool reset = !in_sidebar && focus_offer().reset;
-    float x = p.x;
+    std::vector<Prompt> list;
+    std::string close_key; /* the bound close key's name, alive while the line is drawn */
 
     if (g_s.pad) {
-        /* in the content B goes back, so the way to close is holding Back: it comes before the category prompt, which gives way first */
+        /* in the content B goes back, so the way to close is holding Back. A, B and the close hint always stay; when the line is too
+         * long the category prompt gives way first, then the reset, then the change */
         const bool hold = !in_sidebar && port_settings_get_int("menu.gamepad_open") != 0;
 
-        prompt(dl, f, fb, fs, x, p.y, limit, "A", nullptr, "Select") &&
-            (!change || prompt(dl, f, fb, fs, x, p.y, limit, kArrowLeft, kArrowRight, "Change")) &&
-            (!reset || prompt(dl, f, fb, fs, x, p.y, limit, "Y", nullptr, "Reset")) &&
-            prompt(dl, f, fb, fs, x, p.y, limit, "B", nullptr, in_sidebar ? "Close" : "Back") &&
-            (!hold || prompt(dl, f, fb, fs, x, p.y, limit, "Hold Back", nullptr, "Close")) &&
-            prompt(dl, f, fb, fs, x, p.y, limit, "LB", "RB", "Category");
-        return;
-    }
-    const int sc = toggle_scancode();
-    char key[48];
+        list.push_back({ "A", nullptr, "Select", 0 });
+        if (change) {
+            list.push_back({ kArrowLeft, kArrowRight, "Change", 1 });
+        }
+        if (reset) {
+            list.push_back({ "Y", nullptr, "Reset", 2 });
+        }
+        list.push_back({ "B", nullptr, in_sidebar ? "Close" : "Back", 0 });
+        if (hold) {
+            list.push_back({ "Hold Back", nullptr, "Close", 0 });
+        }
+        list.push_back({ "LB", "RB", "Category", 3 });
+    } else {
+        /* the close key and Esc always stay; the search prompt gives way first, then the reset, then the change */
+        const int sc = toggle_scancode();
+        char key[48];
 
-    snprintf(key, sizeof(key), "%s", sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "");
-    if (key[0] != '\0' && !prompt(dl, f, fb, fs, x, p.y, limit, key, nullptr, "Close")) {
-        return;
+        snprintf(key, sizeof(key), "%s", sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "");
+        close_key = key;
+        if (!close_key.empty()) {
+            list.push_back({ close_key.c_str(), nullptr, "Close", 0 });
+        }
+        if (change) {
+            list.push_back({ kArrowLeft, kArrowRight, "Change", 1 });
+        }
+        if (reset) {
+            list.push_back({ "Del", nullptr, "Reset", 2 });
+        }
+        list.push_back({ "Esc", nullptr, in_sidebar ? "Close" : "Back", 0 });
+        list.push_back({ "Ctrl+F", nullptr, "Search", 3 });
     }
-    if (change && !prompt(dl, f, fb, fs, x, p.y, limit, kArrowLeft, kArrowRight, "Change")) {
-        return;
-    }
-    if (reset && !prompt(dl, f, fb, fs, x, p.y, limit, "Del", nullptr, "Reset")) {
-        return;
-    }
-    prompt(dl, f, fb, fs, x, p.y, limit, "Esc", nullptr, in_sidebar ? "Close" : "Back") &&
-        prompt(dl, f, fb, fs, x, p.y, limit, "Ctrl+F", nullptr, "Search");
+    draw_prompt_line(dl, f, fb, fs, p, room, std::move(list));
 }
 
 /* Which device the player used last: the gamepad, or the keyboard and mouse. */

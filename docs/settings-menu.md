@@ -372,7 +372,7 @@ The owner's three additions after the sidebar panel.
 * **Footer prompts.** With a select or a slider focused: drawn arrow glyphs (a round Well Pressed pill per arrow, the pill's height
   square, with a filled Paper White triangle 40% of the pill's height tall and 34% wide, drawn, not a font character) and "Change";
   with a changed setting focused: "Y Reset" (pad) or "Del Reset" (keyboard). Pad: A Select, ◀ ▶ Change, Y Reset, B Back, Hold Back
-  Close, LB RB Category; keyboard: F1 Close, ◀ ▶ Change, Del Reset, Esc Back, Ctrl+F Search. The later ones give way first, as before.
+  Close, LB RB Category; keyboard: F1 Close, ◀ ▶ Change, Del Reset, Esc Back, Ctrl+F Search. The way to close and the way back always stay (pad: A Select, B Back, Hold Back Close; keyboard: the close key and Esc Back); when the line is too long the others give way in this order: the category or search prompt first, then the reset, then the change (`draw_prompt_line`). In a 1440 x 900 window at 100% and at 60% the pad line keeps only A, B and Hold Back on a focused select (the footer shots 8 to 10); the keyboard line keeps Change and Reset.
 * **Menu sounds** (`audio.menu_sounds`, Audio, card "Menu", on by default; `src/port_menu_sound.c`). The menu plays the game's own
   interface sounds of the common bank (group 0, bank 0xBC of the disc's `sd_intr/grp.pac`) through the game's `snd_play`; nothing is
   embedded. The ids and where the game's menus play them:
