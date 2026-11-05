@@ -16,11 +16,13 @@
 #include <game/battle_types.h>
 #include <game/camera.h>
 #include <game/game.h>
+#include <game/model.h>
 
 #include "port_menu.h"
 #include "port_screenshot.h"
 #include "port_settings.h"
 #include "port_time.h"
+#include "port_vs_cam.h"
 #include "port_vs_online.h"
 
 extern BattleState g_battle; /* battle.c */
@@ -35,6 +37,9 @@ static const PortSettingDef k_settings[] = {
     { "versus.mirror", PORT_SETTING_ENUM, "Versus", "Turn the arena for the guest", 1, 0, NULL, 0, 0, 0, 0, k_mirror_names,
       "online, as the guest: the battle drawn from your own end of the arena, left and right swapped to match (presentation only; "
       "docs/versus-online.md \"The view\")" },
+    { "versus.free_camera", PORT_SETTING_BOOL, "Versus", "Free camera", 1, 0, NULL, 0, 0, 0, 0, NULL,
+      "in a versus battle or a replay: hold Z (Tab) and move the C-stick (I J K L) to look around, L and R (Q and E) to zoom; the "
+      "view eases back when Z is let go, a tap of Z resets it. Your own screen only (docs/versus-online.md \"The free camera\")" },
 };
 
 void port_vs_view_define_settings(void)
@@ -55,6 +60,7 @@ static struct {
     int mode;           /* PORT_VS_VIEW_TEST */
     char shots[400];    /* PORT_VS_VIEW_SHOTS */
     int shot_n;
+    int shot_at;        /* PORT_VS_VIEW_SHOT_AT=<tick>: one more shot at that tick of every battle (VSCAM: a culling case both ways) */
 } T;
 
 static void test_read(void)
@@ -75,6 +81,8 @@ static void test_read(void)
     if (v != NULL) {
         snprintf(T.shots, sizeof(T.shots), "%s", v);
     }
+    v = getenv("PORT_VS_VIEW_SHOT_AT");
+    T.shot_at = v != NULL ? atoi(v) : 0;
     if (T.mode != TEST_NONE || T.shots[0] != '\0') {
         printf("[vsview] test hooks: %s%s%s\n", T.mode == TEST_MIRROR ? "the mirror forced" : T.mode == TEST_ALTERNATE ? "the mirror every other 10 ticks" : "",
                T.shots[0] != '\0' ? ", screenshots in " : "", T.shots);
@@ -111,8 +119,47 @@ static struct {
     uint32_t swapped; /* pad reads whose left or right this view swapped */
     int result_ticks; /* ticks of the battle's result phases 0x81-0x83 */
     int view_side;    /* D7: the side drawn at the bottom this tick (1: the guest with versus.bottom_side) */
+    int turned;       /* this tick: the arena is turned (port_vs_mirror_on is also set by the free camera) */
     int logged;
+    /* the culling's evidence (docs/versus-online.md "The free camera"): ticks drawn with another view, and model slots the game's
+     * own view culls though they are inside the drawn one (missing from the picture) or keeps though outside it (only overdraw) */
+    unsigned drawn_ticks, cull_missed, cull_extra;
+    int cull_shot; /* 1: the first culled-but-visible tick of the battle wants a shot (PORT_VS_VIEW_SHOTS), 2: taken */
 } M;
+
+/* Once per tick drawn with another view: model_is_in_view (a pure test of a slot's sphere against a view) with the game's view and
+ * with the drawn one. With the proposed model_view_hook in place both answer for the drawn view and the counts stay 0. */
+static void view_transform(const float view[3][4], float w[3][4], float inv[3][4]);
+static void mul34(const float a[3][4], const float b[3][4], float out[3][4]);
+static void cull_count(void)
+{
+    HSD_CObj* cam = cam_get_cobj(0);
+    float(*v)[4];
+    float w[3][4], d[3][4];
+    int slot;
+
+    if (cam == NULL) {
+        return;
+    }
+    v = (float(*)[4])HSD_CObjGetViewingMtxPtrDirect(cam);
+    view_transform((const float(*)[4])v, w, NULL);
+    mul34((const float(*)[4])w, (const float(*)[4])v, d);
+    M.drawn_ticks++;
+    for (slot = 0; slot < MODEL_SLOT_COUNT; slot++) {
+        int a = model_is_in_view(slot, NULL, v, 0.0f) != 0;
+        int b = model_is_in_view(slot, NULL, d, 0.0f) != 0;
+
+        if (!a && b) {
+            if (M.cull_missed == 0) {
+                printf("[vsview] culling: battle tick %d, model slot %d is inside the drawn view but culled by the game's\n",
+                       M.battle_ticks, slot);
+            }
+            M.cull_missed++;
+            M.cull_shot = M.cull_shot == 0 ? 1 : M.cull_shot;
+        }
+        M.cull_extra += (unsigned)(a && !b);
+    }
+}
 
 void port_vs_mirror_matrix(const float v[3][4], float out[3][4])
 {
@@ -140,7 +187,58 @@ void port_vs_mirror_matrix(const float v[3][4], float out[3][4])
     }
 }
 
-static int current_w(float w[3][4])
+static void mul34(const float a[3][4], const float b[3][4], float out[3][4])
+{
+    int r, k;
+
+    for (r = 0; r < 3; r++) {
+        for (k = 0; k < 4; k++) {
+            out[r][k] = a[r][0] * b[0][k] + a[r][1] * b[1][k] + a[r][2] * b[2][k] + (k == 3 ? a[r][3] : 0.0f);
+        }
+    }
+}
+
+/* The view-space transform from the game's picture to the one drawn on this PC, for the game's view `view`: the guest's half turn W
+ * (when turned), then the free camera's orbit O about the result (port_vs_cam.c): O W. Rigid; `inv` (may be NULL) gets its inverse.
+ * Kept for the last view: the matrix loads of a frame all ask with the same one. */
+static void view_transform(const float view[3][4], float w[3][4], float inv[3][4])
+{
+    static struct {
+        int valid, turned;
+        unsigned gen;
+        float view[3][4], w[3][4], inv[3][4];
+    } cache;
+
+    if (!cache.valid || cache.turned != M.turned || cache.gen != port_vs_cam_generation() ||
+        memcmp(cache.view, view, sizeof(cache.view)) != 0) {
+        float t[3][4], base[3][4], o[3][4];
+
+        if (M.turned) {
+            port_vs_mirror_matrix(view, t);
+        } else {
+            memset(t, 0, sizeof(t));
+            t[0][0] = t[1][1] = t[2][2] = 1.0f;
+        }
+        if (port_vs_cam_active()) {
+            mul34((const float(*)[4])t, view, base);
+            port_vs_cam_offset((const float(*)[4])base, view, o);
+            mul34((const float(*)[4])o, (const float(*)[4])t, cache.w);
+        } else {
+            memcpy(cache.w, t, sizeof(t));
+        }
+        port_vs_cam_rigid_inverse((const float(*)[4])cache.w, cache.inv);
+        memcpy(cache.view, view, sizeof(cache.view));
+        cache.turned = M.turned;
+        cache.gen = port_vs_cam_generation();
+        cache.valid = 1;
+    }
+    memcpy(w, cache.w, sizeof(cache.w));
+    if (inv != NULL) {
+        memcpy(inv, cache.inv, sizeof(cache.inv));
+    }
+}
+
+static int current_w_inv(float w[3][4], float inv[3][4])
 {
     HSD_CObj* cur = HSD_CObjGetCurrent();
     HSD_CObj* cam = cam_get_cobj(0);
@@ -153,19 +251,13 @@ static int current_w(float w[3][4])
     if (view == NULL) {
         return 0;
     }
-    port_vs_mirror_matrix((const float(*)[4])view, w);
+    view_transform((const float(*)[4])view, w, inv);
     return 1;
 }
 
-static void mul34(const float a[3][4], const float b[3][4], float out[3][4])
+static int current_w(float w[3][4])
 {
-    int r, k;
-
-    for (r = 0; r < 3; r++) {
-        for (k = 0; k < 4; k++) {
-            out[r][k] = a[r][0] * b[0][k] + a[r][1] * b[1][k] + a[r][2] * b[2][k] + (k == 3 ? a[r][3] : 0.0f);
-        }
-    }
+    return current_w_inv(w, NULL);
 }
 
 int port_vs_mirror_screen_mtx(const float in[3][4])
@@ -232,20 +324,43 @@ float (*port_vs_view_screen_view(float (*view)[4]))[4]
     if (!port_vs_mirror_on || view == NULL) {
         return view;
     }
-    port_vs_mirror_matrix((const float(*)[4])view, w);
+    view_transform((const float(*)[4])view, w, NULL); /* the turn and the free camera (VSCAM): the popups and markers follow both */
     mul34(w, (const float(*)[4])view, turned);
     return turned;
 }
 
-int port_vs_mirror_inv_view(const float inv[3][4], float out[3][4])
+float (*port_vs_view_cull_view(float (*view)[4]))[4]
 {
+    /* VSCAM, the answer for the decomp hook model_view_hook (proposed, not in the pinned decomp yet: docs/versus-online.md "The free
+     * camera"): model_is_in_view and math_view_depth cull and depth-sort the model slots with the battle camera's view; while this PC
+     * draws another one (the turn, the free camera) they get that one, W V (a copy), so a monster inside the drawn view is not left out
+     * and translucent models sort for the camera that is drawn. Any other view (the shadow camera's, a model camera's) as it is. */
+    static float drawn[3][4];
+    HSD_CObj* cam;
     float w[3][4];
 
-    if (!current_w(w)) {
+    if (!port_vs_mirror_on || view == NULL) {
+        return view;
+    }
+    cam = cam_get_cobj(0);
+    if (cam == NULL || memcmp(view, HSD_CObjGetViewingMtxPtrDirect(cam), sizeof(drawn)) != 0) {
+        return view;
+    }
+    view_transform((const float(*)[4])view, w, NULL);
+    mul34(w, (const float(*)[4])view, drawn);
+    return drawn;
+}
+
+int port_vs_mirror_inv_view(const float inv[3][4], float out[3][4])
+{
+    float w[3][4], winv[3][4];
+
+    if (!current_w_inv(w, winv)) {
         return 0;
     }
-    /* the shadow receivers' matrix is tobj->mtx * V^-1 applied to view-space positions; those are W's now, and W is its own inverse */
-    mul34(inv, w, out);
+    /* the shadow receivers' matrix is tobj->mtx * V^-1 applied to view-space positions; those are W's now (the turn and the free
+     * camera), so V^-1 W^-1 reads the shadow map where the game's view did (the turn alone is its own inverse) */
+    mul34(inv, (const float(*)[4])winv, out);
     return 1;
 }
 
@@ -315,7 +430,7 @@ int port_vs_view_lr_in_arena(int phase)
 
 int port_vs_view_mirrored(void)
 {
-    return port_vs_mirror_on;
+    return M.turned;
 }
 
 int port_vs_view_side(void)
@@ -331,6 +446,7 @@ void port_vs_view_tick(int frame)
     (void)frame;
     test_read();
     in_battle = port_vs_active() && g_sys.cur_scene == SCENE_BATTLE;
+    port_vs_cam_tick(in_battle); /* VSCAM: the free camera's orbit for this tick */
     if (!in_battle) {
         if (M.battle_ticks != 0 && M.result_ticks != 0) {
             /* the evidence for the win screen's time: how long the game's own result sequence (the exp windows, the jingle, the
@@ -344,8 +460,16 @@ void port_vs_view_tick(int frame)
                    (unsigned long long)M.pos_loads, (unsigned long long)M.pos_mirrored, (unsigned long long)M.pos_billboards,
                    (unsigned long long)M.pos_screen, (unsigned)M.swapped);
         }
+        if (M.battle_ticks != 0 && M.drawn_ticks != 0) {
+            printf("[vsview] culling: on %u ticks drawn turned or moved, %u model-slot ticks culled by the game's view though inside the "
+                   "drawn one, %u drawn though outside it\n",
+                   M.drawn_ticks, M.cull_missed, M.cull_extra);
+        }
+        M.drawn_ticks = M.cull_missed = M.cull_extra = 0;
+        M.cull_shot = 0;
         M.battle_ticks = 0;
         M.on = 0;
+        M.turned = 0;
         port_vs_mirror_on = 0;
         M.pad_swap = 0;
         M.view_side = 0;
@@ -370,9 +494,13 @@ void port_vs_view_tick(int frame)
     if (T.mode == TEST_ALTERNATE) {
         want = ((M.battle_ticks / 10) & 1) != 0;
     }
-    port_vs_mirror_on = want;
+    M.turned = want;
+    port_vs_mirror_on = want || port_vs_cam_active(); /* the wrappers' switch: the turn, the free camera or both */
     M.pad_swap = want && T.mode == TEST_NONE && port_vs_view_lr_in_arena(g_battle.phase);
     M.view_side = port_vso_my_side() == 1 && port_settings_get_int("versus.bottom_side") ? 1 : 0;
+    if (port_vs_mirror_on) {
+        cull_count();
+    }
 }
 
 int port_vs_view_swap_lr(struct PADStatus* s)
@@ -388,6 +516,7 @@ int port_vs_view_swap_lr(struct PADStatus* s)
 
 void port_vs_view_pad_local(struct PADStatus* s)
 {
+    port_vs_cam_pad_local(s); /* VSCAM: the free camera's input (while Z is held: Z, the C-stick and L / R taken off the pad) */
     if (!M.pad_swap || s == NULL || s->err != PAD_ERR_NONE) {
         return;
     }
@@ -511,6 +640,12 @@ void port_vs_view_frame(void)
     }
 }
 
+/* a shot's view in its name: turned or plain, and _free while the free camera has moved it (VSCAM) */
+static const char* view_tag(void)
+{
+    return M.turned ? (port_vs_cam_active() ? "turned_free" : "turned") : (port_vs_cam_active() ? "plain_free" : "plain");
+}
+
 /* the view's screenshots of a battle (PORT_VS_VIEW_SHOTS): the intro with the plates and names, and two moments of the fight; with
  * PORT_VS_VIEW_TEST=alternate each moment both ways (the ticks before a block's end show that block's view) */
 static void battle_shots(void)
@@ -543,7 +678,7 @@ static void battle_shots(void)
             char tag[64];
 
             attack_shots++;
-            snprintf(tag, sizeof(tag), "arena%02d_attack_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
+            snprintf(tag, sizeof(tag), "arena%02d_attack_%s", M.arena, view_tag());
             shot(tag);
         }
     }
@@ -553,7 +688,7 @@ static void battle_shots(void)
         char tag[64];
 
         target_shot++;
-        snprintf(tag, sizeof(tag), "arena%02d_target_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
+        snprintf(tag, sizeof(tag), "arena%02d_target_%s", M.arena, view_tag());
         shot(tag);
     }
     {
@@ -569,7 +704,41 @@ static void battle_shots(void)
 
             popup_shots++;
             popup_last = M.battle_ticks;
-            snprintf(tag, sizeof(tag), "arena%02d_popup_%s", M.arena, port_vs_mirror_on ? "turned" : "plain");
+            snprintf(tag, sizeof(tag), "arena%02d_popup_%s", M.arena, view_tag());
+            shot(tag);
+        }
+    }
+    if (M.cull_shot == 1 || (T.shot_at > 0 && M.battle_ticks == T.shot_at)) {
+        /* VSCAM: the first tick a model the drawn view shows was culled by the game's view, or the asked tick */
+        char tag[64];
+
+        snprintf(tag, sizeof(tag), "arena%02d_%s_t%d_%s", M.arena, M.cull_shot == 1 ? "culled" : "at", M.battle_ticks, view_tag());
+        if (M.cull_shot == 1) {
+            M.cull_shot = 2;
+        }
+        shot(tag);
+    }
+    {
+        /* VSCAM: the free camera moved (40 ticks into a hold) and back at the game's view (6 ticks after it came to rest) */
+        static int held_n, rest_n, was_moved, moved_shots, back_shots;
+        PortVsCamState cs;
+        char tag[64];
+
+        port_vs_cam_state(&cs);
+        if (M.battle_ticks == 1) {
+            held_n = rest_n = was_moved = moved_shots = back_shots = 0;
+        }
+        held_n = cs.moved && cs.held ? held_n + 1 : 0;
+        if (held_n == 40 && moved_shots < 4) {
+            moved_shots++;
+            snprintf(tag, sizeof(tag), "arena%02d_free_moved_%s", M.arena, view_tag());
+            shot(tag);
+        }
+        rest_n = was_moved && !cs.moved ? 1 : rest_n > 0 && !cs.moved ? rest_n + 1 : 0;
+        was_moved = cs.moved;
+        if (rest_n == 6 && back_shots < 2) {
+            back_shots++;
+            snprintf(tag, sizeof(tag), "arena%02d_free_back_%s", M.arena, view_tag());
             shot(tag);
         }
     }
@@ -579,8 +748,8 @@ static void battle_shots(void)
         if (M.battle_ticks != k[i].tick || (T.mode != TEST_ALTERNATE && k[i].turned)) {
             continue; /* without the alternation one shot per moment */
         }
-        snprintf(tag, sizeof(tag), "arena%02d_%s_%s", M.arena, k[i].moment,
-                 (T.mode == TEST_ALTERNATE ? k[i].turned : M.on) ? "turned" : "plain");
+        snprintf(tag, sizeof(tag), "arena%02d_%s_%s%s", M.arena, k[i].moment,
+                 (T.mode == TEST_ALTERNATE ? k[i].turned : M.on) ? "turned" : "plain", port_vs_cam_active() ? "_free" : "");
         shot(tag);
     }
 }

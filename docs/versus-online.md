@@ -306,7 +306,7 @@ reads "Your side is at the bottom" instead of "You are the top side".
   mouse's target click (`port_mouse_ui.c`) takes the markers' positions from the same projection (`port_battle_marker_note`) and
   presses the glyph's own button (A, Y, X for monster 0, 1, 2), not a direction, so the pad swap leaves it alone and a click on a
   turned marker picks that marker's monster (by construction; not clicked in a test: the mouse is off by default).
-- **Left as they are (minor):** (a) `light_shadow_prepass` culls shadow casters with `model_is_in_view` on slot 0's unturned view,
+- **Left as they are (minor; measured and given a proposed hook by VSCAM, "The free camera" below):** (a) `light_shadow_prepass` culls shadow casters with `model_is_in_view` on slot 0's unturned view,
   and the model slots are culled and depth-sorted on it too (`model_is_in_view`, `math_view_depth`): an object inside the turned
   view but outside the unturned one could be left out or lose its shadow, and translucent models are sorted for the other end. No
   survey picture shows a missing model or shadow (the monsters stand in the middle, the arenas are whole-room meshes). (b) The
@@ -317,6 +317,129 @@ reads "Your side is at the bottom" instead of "You are the top side".
   plane in front of the camera (z298's twisted screen, flares) would be turned too and were not caught in a picture. If one of
   them is seen in the wrong place, the fix is another hook like D9 for that module's copied view.
 - **The recommendation, now the default:** on for the guest, all 19 arenas (no per-arena list is needed). The setting stays.
+
+## The free camera (lane VSCAM, 2026-11-05)
+
+Owner's request ("do the versus", 2026-11-05): each player can look around the battle on their own screen. Files: `src/port_vs_cam.c/.h`
+(the input, the orbit, its limits and rules), `src/port_vs_cam_ui.cpp` (the hint line), and in `src/port_vs_view.c` the composition
+with the turn; a row on the Versus tab's View section (`port_vs_view_ui.cpp`), one call in `port_menu.cpp`.
+
+**Where the battle camera lives, who moves it, who reads it** (the investigation; decomp sources):
+- **State:** camera slot 0's `HSD_CObj` (`g_cam_slots[0]`: its eye and interest `HSD_WObj`s, the view matrix HSD builds from them);
+  the eight timed moves `g_cam_effects` (eased eye / interest moves, stepped by `cam_fx_update` in `battle_update`); the camera stack
+  `g_cam_stack` (event scripts, four effect modules); `g_cur_model_cam` (a model archive's animated camera: another `HSD_CObj`). The
+  battle's own camera data is in `BattleState`: the grid cell `cam_pos_idx[4]`, the depth per cell `cam[10][3]`, `cam_min`,
+  `cam_center` (the centre of the region the camera keeps to, radius `ArenaDef.cam_max`) and `look_dir`; the cells' eyes are
+  `ArenaDef.cam_pos_a/b/c`.
+- **Writers:** `battle_cam_setup` (the start cell, drawn with two `HSD_Rand` calls at the battle's start), `battle_cam_cursor_step` (the
+  grid's D-pad in phases 5 and 8), `battle_cam_push_out` (the stick's depth), `battle_cam_place` (27 call sites: the framing of the
+  acting monster and its targets, by eased moves of 20 or more ticks or `cam_set_eye_interest` at once), `battle_cam_fit_positions`;
+  and 20 effect modules (`cam_set_eye` / `cam_set_interest`: shakes and moves; four push and pop the stack or start a model camera).
+- **Readers in the game's logic:** `battle_cam_push_out` builds the image plane from the camera's inverse view
+  (`cam_get_inv_view_mtx_ptr`) and stores the result in `BattleState.cam`; `battle_cam_place` reads the eye vector
+  (`cam_get_eye_distance`) for a move's length; `battle_cam_fit_positions` reads and restores eye and interest; the effect modules
+  copy the view (`cam_copy_view_mtx`, about 470 `math_world_to_view` calls) to place their geometry. Draw-time readers: the popups
+  and target markers (D9), culling and depth sorting (`model_is_in_view`, `math_view_depth`), the shadow pre-pass.
+- **Hash and replay:** the state hash leaves the camera and the HUD out on purpose (`port_state_hash.h`), but since the game's logic
+  reads the camera, the camera must be the same on both PCs anyway: it is, because nothing of the port writes it. The replay holds
+  pads, records and hashes only. So the free camera has to be what the turn is: **copies of the matrices at the GX wrappers**, the
+  game's camera never written, its input kept off the game.
+
+**How it is drawn.** The GX wrappers of `include/port_gx3d.h` (unchanged) multiply the battle camera's model-view matrices, normal
+matrices, light positions and directions by a view-space transform `O T` (`view_transform` in `port_vs_view.c`, kept for the last view):
+`T` the guest's half turn W (or nothing), `O` the free camera's orbit about the result. `O` is rigid: in the drawn base view `T V` the
+camera orbits the pivot (0, 0, -d), the game camera's interest at its own distance d, by a yaw about the world's up (the base view's y
+column, which the half turn leaves alone) and a tilt about its own horizontal x axis, at the distance d e^zoom. So everything that
+already follows the turn follows the orbit: the popups and target markers through D9 (`port_vs_view_screen_view` returns `O T V`), the
+mouse's target clicks through them (`port_battle_marker_note`), the shadow receivers (`port_vs_mirror_inv_view` now uses the rigid
+inverse of `O T`), billboards (they keep their rotation and only move), the screen-space prim slot (FLASH144: left as it is), the
+frame generation's interpolation (it interpolates the loaded matrices: the orbit moves at most 4 degrees a tick, under its scene-cut
+limits). The model camera of a cut-in is another CObj, which the wrappers already leave alone. The game's own trail blur (the
+target choice and slow moments blend the last picture back over the new one) smears more while the free camera moves, as it does
+under the game's own camera moves; it clears as soon as the view rests (`markers/` in the lane's screenshots).
+
+**The limits** (`port_vs_cam_orbit`): the camera stays 5 to 80 degrees above the interest (never under the floor; when the game's own
+camera is outside that range the orbit may only move towards it), at 0.35 to 2 times the game's distance, and inside the sphere the
+game keeps its own framing in (`battle_cam_frame`: `BattleState.cam_center`, radius `ArenaDef.cam_max`; the radius grows to the game
+camera's own distance from the centre when that is larger, so the game's view is always allowed). For the guest the region is the
+turned one (in the base view's space both are `V c`). The stored orbit is clamped every tick, so a stick held at a limit does not wind
+it up.
+
+**The controls** (pad map checked in the decomp: the battle never reads Z; the C-stick's up and down toggle the HP plates in
+`battle_update`, its left and right are read nowhere in battle; L and R are read in some phases; the main stick is the camera grid's
+depth in phases 5 and 8; the mouse's wheel and middle drag are the stick and the D-pad there, `mouse.md`): **hold Z** (keyboard Tab)
+**and move the C-stick** (I J K L): left and right orbit (120 degrees a second), up and down tilt (60 a second); **L and R** (Q and
+E) zoom out and in. While Z is held this PC's pad goes out with Z, the C-stick, L, R and both analog triggers taken off
+(`port_vs_cam_pad_local`, in `port_net_game_pad_read` before the guest's left/right swap and before the pad is sent): the game, the
+other PC and the replay see no camera input at all; with Z up the C-stick toggles the plates and L and R reach the game as before.
+The input is read from this PC's own pad (and keyboard, through the bindings), so it works in a replay's playback, whose logged pads
+replace the local ones after it. Not given a mouse binding: the mouse is off by default and its middle drag and wheel already are the
+game's camera in battle.
+
+**When it goes back:** in a live battle the view **eases back** to the game's when Z is let go (about a quarter of a second): the
+command menu, the camera grid and the guest's swapped left/right all assume the game's own view, so a view left turned away would make
+them confusing. In a replay's playback, where nobody gives commands, the view **stays** where it is put until Z is **tapped** (pressed
+and let go within 9 ticks without moving anything), which eases it back there and in a battle alike. It **snaps** back when the game
+cuts (its eye jumps more than a quarter of its distance, at least 40 units, or it turns more than 30 degrees in one tick) and when a
+model camera starts. In every battle of this lane's runs the game's own camera never cut or played a model camera (arenas 1, 3, 5, 6, 7, 13
+and 17, over 60,000 battle ticks): its framing moves are eased, and the orbit follows them, since it is defined relative to the game's camera.
+
+**The setting** `versus.free_camera` (the Versus tab's View section, **on** by default): "original behaviour by default where it
+changes the game" does not apply, since nothing changes until a player holds Z, which the battle never reads; off, Z and the C-stick
+go to the game as they are. It works for the host and the guest online, in local `--versus` sessions (port 0's pad) and in `--replay`
+playbacks. **The hint:** a line at the bottom edge, under the bottom plates (the one strip of the battle screen the game leaves empty), the menu theme's small font and secondary text on the ground colour, from 5 s
+to 12 s into the first versus battle of a run (after the guest's banner), naming the keys of the bindings or the GameCube buttons when
+a controller is connected; in a playback "Free camera: tap Z to go back to the game's view" while the view stays moved.
+
+**Culling and depth sort (the turn's leftover (a), worse with the free camera): needs a decomp hook.** `model_is_in_view` and
+`math_view_depth` take the current camera's view from `cam_get_view_mtx_ptr()` (the CObj's own matrix) when called with none, and
+`light_shadow_prepass` passes slot 0's; the port cannot reach those reads without writing the camera. Measured with
+`cull_count` (`[vsview] culling: ...` at each battle's end: `model_is_in_view`, a pure test, with the game's view and with the drawn
+one, for all 40 model slots every tick the view is turned or moved). **Measured: no picture lost a model.** Arena 3 with the free
+camera, the turn, and both: 0 slot-ticks culled though inside the drawn view (529 kept though outside it: only overdraw); five arenas
+(1, 6, 7, 13, 17) with the free camera and the turn every other 10 ticks, 21,900 ticks: 0, 0, 0, 59 and 0. The 59 are model slot 19
+from tick 545 of the arena-13 battle, during Shatter; that tick's picture with the prototype hook below (`PORT_VS_VIEW_SHOT_AT=545`) is
+byte-identical to the one without it, so slot 19 drew nothing visible there. The hook is still the right fix (the translucent sort
+for the camera actually drawn, mods' arenas and camera paths not seen here), but nothing is missing today. **Proposed hook
+(`model_view_hook`, draw only), prototyped in a scratch copy of the decomp (never committed; the same six round results and lengths
+as without it, every count 0 by construction):**
+in `include/game/model.h` under `TARGET_PC`, `extern MtxPtr (*model_view_hook)(MtxPtr view);` defined in `model.c`; in
+`model_is_in_view` just before its `math_world_to_view` call, `if (model_view_hook != NULL) view = model_view_hook(view != NULL ? view :
+cam_get_view_mtx_ptr());`; in `math_view_depth` (math.c, after its NULL branch) `if (model_view_hook != NULL) view =
+model_view_hook(view);`. That covers the model slots' culling, the shadow pre-pass's casters (it calls `model_is_in_view` with
+slot 0's view) and the translucent sort. The port's answer is ready (`port_vs_view_cull_view`: the drawn view `O T V`, a copy, when the
+view passed is the battle camera's, else the view as it is), and is installed with the other versus hooks once the decomp has it
+(`model_view_hook = on ? hook : NULL` in `port_versus.c`'s `install_hooks`). Culling and sorting are draw only (the model slots'
+drawing, the afterimages' drawing, the shadow camera's aim), so the two PCs may cull differently, as they may draw differently.
+
+**Screen-plane effect quads (the turn's leftover (b)): seen, and they need a decomp hook too.** z298 (the whirling screen) draws its
+fade, disc, swirl and sparks as prims in view space (prim matrix slot 1, the identity) on the plane z = -633 in front of the camera; the
+flares (`fx_flare_draw`, 15 modules) put theirs on the same plane. Slot 1 is shared with every prim the effects place in view space from
+their own projection (869 `prim_set_mtx(.., 1)` sites), which must follow the view, so the wrappers cannot tell the two apart. In the
+effect gallery inside a versus battle (`PORT_FX_GALLERY_MODS=z298,b179,b035,b096`, `gallery.sh` in the lane's tools) z298's white
+whirl covers the screen in the plain view, is **missing entirely in the turned view** (the half turn puts its plane behind the camera)
+and is drawn as a skewed smear in a moved free view. The world-space effects of the same run (b035, b096, b179's dark dome) are right
+in all three views. **Proposed hook:** in `gxstate.c`'s prim draw, right after `gxcache_current_mtx((flags >> 4) & 7)`, a draw-only
+notification `if (gfx_prim_draw_hook != NULL) gfx_prim_draw_hook(prim, s_gx_pos_mtx_ids[(flags >> 4) & 7]);` (declared in the gfx
+header under `TARGET_PC`), before the prim's vertices go out. The port would then load the plain identity into slot 1's matrix for a
+prim whose every position lies on z = -633 (and the turned one back for the next slot-1 prim that does not), so screen-plane quads stay
+on the screen. Not prototyped in this lane; z298's sphere of 48 points round the screen centre (its ball) is not on the plane and
+would still be turned, so the per-prim rule may want a per-module list instead (`effect_module_host` knows the running modules).
+
+**Results** (VSCAM, `<scratch>/review3`, Windows, unpaced, 127.0.0.1, base port 49030):
+- `--selftest` 2,381 PASS / 0 FAIL (5 new: the orbit at rest is nothing; rigid and the interest stays at the picture's centre; 5-80
+  degrees above the interest; inside the camera region; on by default and nothing changed outside a versus battle). `--selftest-versus`
+  9 / 9.
+- `free_camera` (new case): best of 3, both sides computers, the guest turned, both sides moving their camera all through
+  (`PORT_VS_CAM_TEST=sweep`): the views moved on 4,966 and 4,410 ticks of the two battles on each PC, the camera input taken off the pad
+  on 4,325 and 3,864 reads, 517 hash checks equal over 15,530 ticks, round hashes `68652FB3DAADC79D`, `8BB29451B7EAF355`; the same series
+  with the same seeds and nobody touching the camera gave the same two results and hashes.
+- `replay`: a fifth playback of the host's replay with the camera moved and kept (`=hold`) all through: the view moved on 4,412, 4,003
+  and 4,264 ticks of the three battles, "replay OK: 3 rounds, 521 hash checks equal", round hashes equal to the series.
+- `view` with both sides' cameras moving (the guest human, presses in the camera grid and the target choice): PASS, 277 hash checks
+  equal; the target markers and damage numbers sit on their monsters in the moved views.
+- `all`: 20 of 21 PASS; `desync` failed once (the extra draw was made, yet both games agreed: the case's known flake, also seen in
+  SIDEMENU's run) and passed twice alone right after.
 
 ## Locks for the session
 
@@ -432,7 +555,8 @@ version, a gap in the inputs, the recorder's writer, the report's name). `--self
 ## Settings
 
 `versus.name` (up to 23 bytes, "Player" when empty), `versus.port` (7777), `versus.delay` (0 = Auto, 1-8 ticks; OV2's
-`PortNetConfig.delay`), `versus.address` (the last address joined), `versus.upnp` (Try UPnP, 0), `versus.replays_kept` (20, OV5).
+`PortNetConfig.delay`), `versus.address` (the last address joined), `versus.upnp` (Try UPnP, 0), `versus.replays_kept` (20, OV5),
+`versus.bottom_side` and `versus.mirror` (on, OV6), `versus.free_camera` (on, VSCAM).
 
 ## Test hooks
 
@@ -477,7 +601,11 @@ the `seeds` test hook to both sides. With `--shots` the `view` case also sets `P
 **The view's test hooks (OV6, environment):** `PORT_VS_VIEW_TEST=mirror` turns the arena in any versus battle (local sessions too),
 `alternate` every other 10 ticks (the arena survey: one run gives both views of each moment, without the pad swap);
 `PORT_VS_VIEW_SHOTS=<dir>` takes in-app screenshots of every battle at ticks 25, 185 and 405 (and 35, 195, 415 with `alternate`) and
-of each win screen (over the battle and at the root). The log lines `[vsview] ...` say when the turn is on, how many matrices it
+of each win screen (over the battle and at the root); since VSCAM also 40 ticks into a hold of the free camera (`free_moved`) and 6 ticks
+after it came back (`free_back`), and the names end in `_free` while it is moved. **The free camera's (VSCAM):** `PORT_VS_CAM_TEST=sweep`
+holds Z for 90 of every 150 ticks of every versus battle and turns the C-stick round in it, L then R part of the time, and taps Z (4
+ticks) at 120 of every 300 (on this PC's own pad before it is sent, so the masking is what the game and the other PC see); `=hold` the
+same with the view kept where it is put (a playback's rule). The log lines `[vsview] ...` say when the turn is on, how many matrices it
 turned, how many pad reads it swapped, how long the game's result phases lasted and when each win screen came and went. A side still running after `--timeout` seconds (default 1500) is stopped with where it was ("stopped
 (round 2, 2080 ticks in: phase 1A, ...)", from the battle-state lines). The `[port] frame N` lines count frames from the program's boot,
 not from the round: they are not a battle's length.

@@ -84,6 +84,9 @@ int port_vs_mirror_inv_view(const float inv[3][4], float out[3][4]);
 /* D9 (decomp battle_screen_view_hook): the view the battle projects its 2D popups and target markers with; the turned one (a copy) while
  * port_vs_mirror_on, else `view` itself. */
 float (*port_vs_view_screen_view(float (*view)[4]))[4];
+/* For the proposed decomp hook model_view_hook (VSCAM; not in the pinned decomp yet): the view the model slots are culled and
+ * depth-sorted with. The drawn view (a copy) while this PC draws the battle camera turned or moved, else `view` itself. Draw only. */
+float (*port_vs_view_cull_view(float (*view)[4]))[4];
 /* A light's view-space position (GXInitLightPos) or direction (GXInitLightDir), in place under the same condition. */
 void port_vs_mirror_light_pos(float* x, float* y, float* z);
 void port_vs_mirror_light_dir(float* x, float* y, float* z);
