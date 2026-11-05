@@ -19,6 +19,8 @@ import sys
 import time
 from pathlib import Path
 
+from vs_proc_guard import guard  # the started programs end with this runner, even after a hard crash
+
 POS = {"host": "2080,100", "guest": "2500,300"}
 
 
@@ -76,7 +78,7 @@ class Run:
         log = self.dir / f"{role}.log"
         self.logs[role] = log
         f = open(log, "w", encoding="utf-8", errors="replace")
-        self.procs[role] = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=str(self.dir), env=env)
+        self.procs[role] = guard(subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=str(self.dir), env=env))
         print(f"  [{self.case}] {role} started (process {self.procs[role].pid})")
 
     def text(self, role: str) -> str:
@@ -481,7 +483,7 @@ def start_mock(run: Run, name: str, extra: list[str]):
     log = run.dir / f"{name}.log"
     f = open(log, "w", encoding="utf-8")
     mock = Path(__file__).resolve().parent / "upnp_mock.py"
-    p = subprocess.Popen([sys.executable, "-u", str(mock), "--port", "0"] + extra, stdout=f, stderr=subprocess.STDOUT)
+    p = guard(subprocess.Popen([sys.executable, "-u", str(mock), "--port", "0"] + extra, stdout=f, stderr=subprocess.STDOUT))
     end = time.time() + 20
     while time.time() < end:
         m = re.search(r"PORT_UPNP_IGD_URL=(\S+)", log.read_text(encoding="utf-8", errors="replace"))

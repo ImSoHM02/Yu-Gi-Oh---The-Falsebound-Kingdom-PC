@@ -16,6 +16,8 @@ import time
 import zlib
 from pathlib import Path
 
+from vs_proc_guard import guard  # the started programs end with this runner, even after a hard crash
+
 HEADER = 16
 T_INFO, T_MANIFEST, T_STAGE, T_ROUND, T_PADS, T_HASH = 1, 2, 3, 4, 5, 6
 
@@ -85,7 +87,7 @@ class Play:
             shots.mkdir(parents=True, exist_ok=True)
             cmd += ["--replay-shots", str(shots)]
         self.f = open(self.log, "w", encoding="utf-8", errors="replace")
-        self.p = subprocess.Popen(cmd, stdout=self.f, stderr=subprocess.STDOUT, cwd=str(run.dir), env=env)
+        self.p = guard(subprocess.Popen(cmd, stdout=self.f, stderr=subprocess.STDOUT, cwd=str(run.dir), env=env))
         self.tag = tag
         print(f"  [{run.case}] playback {tag} started (process {self.p.pid})")
 
