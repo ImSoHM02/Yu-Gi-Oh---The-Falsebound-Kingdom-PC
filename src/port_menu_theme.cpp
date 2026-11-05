@@ -1529,6 +1529,8 @@ void show_tooltip(const char* text)
 namespace {
 
 std::string g_help_hovered, g_help_focused, g_help_shown;
+std::vector<std::string> g_help_all; /* every help text of the view this frame (help_collect_begin) */
+bool g_help_collect;
 
 /* Player language for text that comes from the settings' definitions and the mod loader: no references to the port's documents,
  * "Experimental" instead of the capitals, "1 mod" and "2 mods" instead of "mod(s)". */
@@ -1597,6 +1599,9 @@ void help_line(const char* text)
     if (text == nullptr || text[0] == '\0') {
         return;
     }
+    if (g_help_collect && (g_help_all.empty() || g_help_all.back() != text)) {
+        g_help_all.push_back(text);
+    }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !GImGui->NavCursorVisible) {
         g_help_hovered = text;
     } else if (ImGui::IsItemFocused() && GImGui->NavCursorVisible) {
@@ -1621,6 +1626,29 @@ const char* help_frame_text()
     g_help_hovered.clear();
     g_help_focused.clear();
     return g_help_shown.c_str();
+}
+
+void help_collect_begin()
+{
+    g_help_all.clear();
+    g_help_collect = true;
+}
+
+void help_collect_end()
+{
+    g_help_collect = false;
+}
+
+void help_measure(const char* text)
+{
+    if (g_help_collect && text != nullptr && text[0] != ' ') {
+        g_help_all.push_back(text);
+    }
+}
+
+const std::vector<std::string>& help_collected()
+{
+    return g_help_all;
 }
 
 std::string clean_text(const char* text)

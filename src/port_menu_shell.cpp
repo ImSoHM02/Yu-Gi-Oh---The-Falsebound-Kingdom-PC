@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <SDL3/SDL_gamepad.h>
@@ -74,7 +75,10 @@ struct ShellState {
     ImGuiWindow* content_nav_win[TAB_COUNT] = {};
     float right_edge = 0.0f;
     bool pad = false; /* the gamepad was used last (the footer's prompts) */
-    int help_lines = 0; /* lines of the footer's help band last frame (0: no band) */
+    int help_lines = 0; /* lines of the footer's help band, from last frame's view (0: no row of the view has help) */
+    /* the help line counts of the view's texts at help_cache_w and help_cache_fs (the panel width and the menu size) */
+    std::unordered_map<std::string, int> help_cache;
+    float help_cache_w = 0.0f, help_cache_fs = 0.0f;
     /* search */
     char query[128] = "";
     std::string last_query;
@@ -455,13 +459,15 @@ float glyph_width(ImFont* fb, float fs, const char* label)
     return std::max(fs + 4.0f * s, fb->CalcTextSizeA(fs, 1e30f, 0.0f, label).x + 10.0f * s);
 }
 
-/* One prompt of the footer: one or two button glyphs and what they do. `drop`: 0 always stays; otherwise, when the line is too long,
- * the prompt with the highest `drop` gives way first. */
+/* One prompt of the footer: one or two button glyphs and what they do. `drop`: 0 always stays; otherwise, when the prompts do not fit,
+ * the prompt with the highest `drop` gives way first. `brk`: on two lines, the bottom line starts here (the way back and what
+ * follows it). */
 struct Prompt {
     const char* g1;
     const char* g2;
     const char* text;
     int drop;
+    bool brk;
 };
 
 float prompt_width(ImFont* f, ImFont* fb, float fs, const Prompt& pr)
@@ -472,31 +478,89 @@ float prompt_width(ImFont* f, ImFont* fb, float fs, const Prompt& pr)
            (pr.text != nullptr ? f->CalcTextSizeA(fs, 1e30f, 0.0f, pr.text).x : 0.0f);
 }
 
-/* The prompts in their order on the line; those that do not fit in `room` give way by their `drop` rank (the way to close the menu
- * and the way back never do). */
-void draw_prompt_line(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, float room, std::vector<Prompt> list)
+/* The width of list[from, to) on one line. */
+float prompts_width(ImFont* f, ImFont* fb, float fs, const std::vector<Prompt>& list, size_t from, size_t to)
+{
+    const float sep = 14.0f * ui_scale();
+    float w = 0.0f;
+
+    for (size_t i = from; i < to; i++) {
+        w += (i > from ? sep : 0.0f) + prompt_width(f, fb, fs, list[i]);
+    }
+    return w;
+}
+
+/* The pitch of two prompt lines: a glyph's pill (the font size and 4 px) and 6 px between the pills. */
+float prompt_pitch(float fs)
+{
+    return fs + 10.0f * ui_scale();
+}
+
+/* The prompts for the device in use, in their order. `close_key` keeps the bound close key's name alive while they are drawn. */
+std::vector<Prompt> build_prompts(bool in_sidebar, bool change, bool reset, std::string& close_key)
+{
+    std::vector<Prompt> list;
+
+    if (g_s.pad) {
+        /* in the content B goes back, so the way to close is holding Back. A, B and the close hint always stay; when the prompts do
+         * not fit the category prompt gives way first, then the reset, then the change */
+        const bool hold = !in_sidebar && port_settings_get_int("menu.gamepad_open") != 0;
+
+        list.push_back({ "A", nullptr, "Select", 0, false });
+        if (change) {
+            list.push_back({ kArrowLeft, kArrowRight, "Change", 1, false });
+        }
+        if (reset) {
+            list.push_back({ "Y", nullptr, "Reset", 2, false });
+        }
+        list.push_back({ "B", nullptr, in_sidebar ? "Close" : "Back", 0, true });
+        if (hold) {
+            list.push_back({ "Hold Back", nullptr, "Close", 0, false });
+        }
+        list.push_back({ "LB", "RB", "Category", 3, false });
+    } else {
+        /* the close key and Esc always stay; the search prompt gives way first, then the reset, then the change */
+        const int sc = toggle_scancode();
+        char key[48];
+
+        snprintf(key, sizeof(key), "%s", sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "");
+        close_key = key;
+        if (!close_key.empty()) {
+            list.push_back({ close_key.c_str(), nullptr, "Close", 0, false });
+        }
+        if (change) {
+            list.push_back({ kArrowLeft, kArrowRight, "Change", 1, false });
+        }
+        if (reset) {
+            list.push_back({ "Del", nullptr, "Reset", 2, false });
+        }
+        list.push_back({ "Esc", nullptr, in_sidebar ? "Close" : "Back", 0, true });
+        list.push_back({ "Ctrl+F", nullptr, "Search", 3, false });
+    }
+    return list;
+}
+
+/* How many prompt lines the footer has (1 or 2): two when the content's whole list (as if the focused row offered both Change and
+ * Reset) is longer than the bottom line's `room`. It depends only on the device and the panel's width, so the footer keeps its height
+ * while the focus moves between rows and between the sidebar and the content. */
+int prompt_lines(ImFont* f, ImFont* fb, float fs, float room)
+{
+    std::string close_key;
+    const std::vector<Prompt> list = build_prompts(false, true, true, close_key);
+
+    return prompts_width(f, fb, fs, list, 0, list.size()) <= room ? 1 : 2;
+}
+
+void draw_prompt_run(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, const std::vector<Prompt>& list, size_t from,
+                     size_t to)
 {
     const float s = ui_scale();
     const float gap = 5.0f * s, sep = 14.0f * s;
-
-    for (;;) {
-        float w = 0.0f;
-        size_t worst = list.size();
-
-        for (size_t i = 0; i < list.size(); i++) {
-            w += (i > 0 ? sep : 0.0f) + prompt_width(f, fb, fs, list[i]);
-            if (list[i].drop > 0 && (worst == list.size() || list[i].drop > list[worst].drop)) {
-                worst = i;
-            }
-        }
-        if (w <= room || worst == list.size()) {
-            break;
-        }
-        list.erase(list.begin() + (std::ptrdiff_t)worst);
-    }
     float x = p.x;
 
-    for (const Prompt& pr : list) {
+    for (size_t i = from; i < to; i++) {
+        const Prompt& pr = list[i];
+
         x += glyph(dl, fb, fs, ImVec2(x, p.y), pr.g1) + gap;
         if (pr.g2 != nullptr) {
             x += glyph(dl, fb, fs, ImVec2(x, p.y), pr.g2) + gap;
@@ -508,52 +572,89 @@ void draw_prompt_line(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p,
     }
 }
 
-void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, float room)
+/* The prompts in their order on `lines` lines: the bottom one at `p` with `room` (left of the frame rate), the top one
+ * `prompt_pitch` above it with `room_top`. On two lines the bottom line starts at the way back when both halves fit, otherwise the top
+ * line takes what fits in order and the bottom line the rest. Only when that is not enough do prompts give way by their `drop` rank
+ * (the way to close the menu and the way back never do). */
+void draw_prompt_lines(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, float room, float room_top, int lines,
+                       std::vector<Prompt> list)
+{
+    for (;;) {
+        size_t split = 0; /* where the bottom line starts; the top line holds list[0, split) */
+        bool fits;
+
+        if (lines < 2) {
+            fits = prompts_width(f, fb, fs, list, 0, list.size()) <= room;
+        } else {
+            size_t b = 0;
+
+            while (b < list.size() && !list[b].brk) {
+                b++;
+            }
+            if (b < list.size() && prompts_width(f, fb, fs, list, 0, b) <= room_top &&
+                prompts_width(f, fb, fs, list, b, list.size()) <= room) {
+                split = b;
+                fits = true;
+            } else {
+                while (split < list.size() && prompts_width(f, fb, fs, list, 0, split + 1) <= room_top) {
+                    split++;
+                }
+                fits = prompts_width(f, fb, fs, list, split, list.size()) <= room;
+            }
+        }
+        size_t worst = list.size();
+
+        for (size_t i = 0; i < list.size(); i++) {
+            if (list[i].drop > 0 && (worst == list.size() || list[i].drop > list[worst].drop)) {
+                worst = i;
+            }
+        }
+        if (fits || worst == list.size()) {
+            if (split > 0) {
+                draw_prompt_run(dl, f, fb, fs, ImVec2(p.x, p.y - prompt_pitch(fs)), list, 0, split);
+            }
+            draw_prompt_run(dl, f, fb, fs, p, list, split, list.size());
+            return;
+        }
+        list.erase(list.begin() + (std::ptrdiff_t)worst);
+    }
+}
+
+void draw_prompts(ImDrawList* dl, ImFont* f, ImFont* fb, float fs, ImVec2 p, float room, float room_top, int lines)
 {
     const bool in_sidebar = g_s.zone == ZONE_SIDEBAR;
     /* what the focused control offers (a select or a slider: Left and Right; a changed setting: its reset) */
     const bool change = !in_sidebar && focus_offer().change;
     const bool reset = !in_sidebar && focus_offer().reset;
-    std::vector<Prompt> list;
-    std::string close_key; /* the bound close key's name, alive while the line is drawn */
+    std::string close_key;
 
-    if (g_s.pad) {
-        /* in the content B goes back, so the way to close is holding Back. A, B and the close hint always stay; when the line is too
-         * long the category prompt gives way first, then the reset, then the change */
-        const bool hold = !in_sidebar && port_settings_get_int("menu.gamepad_open") != 0;
+    draw_prompt_lines(dl, f, fb, fs, p, room, room_top, lines, build_prompts(in_sidebar, change, reset, close_key));
+}
 
-        list.push_back({ "A", nullptr, "Select", 0 });
-        if (change) {
-            list.push_back({ kArrowLeft, kArrowRight, "Change", 1 });
-        }
-        if (reset) {
-            list.push_back({ "Y", nullptr, "Reset", 2 });
-        }
-        list.push_back({ "B", nullptr, in_sidebar ? "Close" : "Back", 0 });
-        if (hold) {
-            list.push_back({ "Hold Back", nullptr, "Close", 0 });
-        }
-        list.push_back({ "LB", "RB", "Category", 3 });
-    } else {
-        /* the close key and Esc always stay; the search prompt gives way first, then the reset, then the change */
-        const int sc = toggle_scancode();
-        char key[48];
-
-        snprintf(key, sizeof(key), "%s", sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "");
-        close_key = key;
-        if (!close_key.empty()) {
-            list.push_back({ close_key.c_str(), nullptr, "Close", 0 });
-        }
-        if (change) {
-            list.push_back({ kArrowLeft, kArrowRight, "Change", 1 });
-        }
-        if (reset) {
-            list.push_back({ "Del", nullptr, "Reset", 2 });
-        }
-        list.push_back({ "Esc", nullptr, in_sidebar ? "Close" : "Back", 0 });
-        list.push_back({ "Ctrl+F", nullptr, "Search", 3 });
+/* The help band's lines for `text` at `width` (0 for no text, at most 4): longer than four lines, `text` is cut to the whole sentences
+ * that fit (never a sentence cut in the middle). */
+int help_fit(ImFont* f, float fs, float width, std::string& text)
+{
+    if (text.empty()) {
+        return 0;
     }
-    draw_prompt_line(dl, f, fb, fs, p, room, std::move(list));
+    if (f->CalcTextSizeA(fs, 1e30f, width, text.c_str()).y > fs * 4.0f + 1.0f) {
+        for (size_t at = text.rfind(". "); at != std::string::npos; at = at > 0 ? text.rfind(". ", at - 1) : std::string::npos) {
+            text.resize(at + 1);
+            if (f->CalcTextSizeA(fs, 1e30f, width, text.c_str()).y <= fs * 4.0f + 1.0f) {
+                break;
+            }
+        }
+    }
+    const float hh = f->CalcTextSizeA(fs, 1e30f, width, text.c_str()).y;
+
+    return std::min(4, std::max(1, (int)std::ceil(hh / fs - 0.01f)));
+}
+
+/* The frame rate's width at the footer's right end: "000 fps" at least, in the glyphs' font. */
+float footer_fps_width(float fs)
+{
+    return font(FONT_HEADING)->CalcTextSizeA(fs, 1e30f, 0.0f, "000 fps").x;
 }
 
 /* Which device the player used last: the gamepad, or the keyboard and mouse. */
@@ -941,8 +1042,13 @@ void draw_shell()
     const float gutter = pad * 0.8f;
     const float x_off = std::round(-(1.0f - g_s.shown) * panel_w);
     const float small_h = font(FONT_SMALL)->FontSize * io.FontGlobalScale;
-    /* the prompts' line, and above it the help band: as many lines (at most two) as the last frame's help had, none without help */
-    const float footer_h = small_h + 24.0f * s + (g_s.help_lines > 0 ? small_h * (float)g_s.help_lines + 12.0f * s : 0.0f);
+    /* the prompts' room left of the frame rate (kept for "000 fps" at least, so a changing rate moves nothing), their lines (one, or
+     * two when the content's whole list is longer: prompt_lines), and above them the help band: as many lines (at most four) as the
+     * last frame's help had, none without help */
+    const float prompt_room = content_w - footer_fps_width(small_h) - 16.0f * s;
+    const int n_prompt_lines = prompt_lines(font(FONT_SMALL), font(FONT_HEADING), small_h, prompt_room);
+    const float footer_h = small_h + 24.0f * s + (n_prompt_lines > 1 ? prompt_pitch(small_h) : 0.0f) +
+                           (g_s.help_lines > 0 ? small_h * (float)g_s.help_lines + 12.0f * s : 0.0f);
     const float search_y = 18.0f * s;
     const float title_y = search_y + 40.0f * s + 20.0f * s;
     const float title_h = font(FONT_TITLE)->FontSize * io.FontGlobalScale;
@@ -1037,6 +1143,7 @@ void draw_shell()
             ImGui::SetScrollY(shared().request_scroll); /* --menu-script scroll=<pixels> */
             shared().request_scroll = -1.0f;
         }
+        help_collect_begin(); /* every row's help, scrolled into view or not: the help band's height (the footer) */
         if (searching()) {
             draw_results(content_w);
         } else {
@@ -1056,6 +1163,7 @@ void draw_shell()
                 shared().request_focus = -1; /* the player went to another tab first */
             }
         }
+        help_collect_end();
         ImGui::Dummy(ImVec2(0.0f, 16.0f * s));
         ImGui::EndChild();
     }
@@ -1081,25 +1189,36 @@ void draw_shell()
         PortMenuFrameStats st;
 
         dl->AddLine(ImVec2(origin.x + cx, y0), ImVec2(origin.x + cx + content_w, y0), u32(pal().line), std::max(1.0f, std::round(s)));
-        g_s.help_lines = 0;
-        std::string fit;
+        std::string fit = help;
+        const int shown_lines = help_fit(f, fs, content_w, fit);
 
-        if (help[0] != '\0' && f->CalcTextSizeA(fs, 1e30f, content_w, help).y > fs * 4.0f + 1.0f) {
-            /* longer than four lines: the whole sentences that fit (never a sentence cut in the middle) */
-            fit = help;
-            for (size_t at = fit.rfind(". "); at != std::string::npos; at = at > 0 ? fit.rfind(". ", at - 1) : std::string::npos) {
-                fit.resize(at + 1);
-                if (f->CalcTextSizeA(fs, 1e30f, content_w, fit.c_str()).y <= fs * 4.0f + 1.0f) {
-                    break;
-                }
-            }
-            help = fit.c_str();
+        help = fit.c_str();
+        /* next frame's band: the longest help of the view (every row this frame, also those scrolled away), so the band keeps its
+         * height while the focus moves and while the content scrolls; at least the help shown now, so nothing overlaps */
+        if (g_s.help_cache_w != content_w || g_s.help_cache_fs != fs) {
+            g_s.help_cache.clear();
+            g_s.help_cache_w = content_w;
+            g_s.help_cache_fs = fs;
         }
+        int band = shown_lines;
+
+        for (const std::string& t : help_collected()) {
+            auto it = g_s.help_cache.find(t);
+
+            if (it == g_s.help_cache.end()) {
+                std::string c = clean_text(t.c_str());
+
+                it = g_s.help_cache.emplace(t, help_fit(f, fs, content_w, c)).first;
+            }
+            band = std::max(band, it->second);
+        }
+        if (g_s.help_cache.size() > 4096) {
+            g_s.help_cache.clear(); /* texts with numbers in them (paths, counts) never repeat: keep the cache small */
+        }
+        g_s.help_lines = band;
         if (help[0] != '\0') {
             const ImVec2 h0(origin.x + cx, y0 + 10.0f * s);
-            const float hh = f->CalcTextSizeA(fs, 1e30f, content_w, help).y;
 
-            g_s.help_lines = std::min(4, std::max(1, (int)std::ceil(hh / fs - 0.01f)));
             dl->PushClipRect(h0, ImVec2(h0.x + content_w, h0.y + fs * 4.0f + 2.0f * s), true); /* four lines at most */
             dl->AddText(f, fs, h0, u32(pal().text2), help, nullptr, content_w);
             dl->PopClipRect();
@@ -1109,7 +1228,8 @@ void draw_shell()
         const ImVec2 rs = fb->CalcTextSizeA(fs, 1e30f, 0.0f, right);
 
         dl->AddText(fb, fs, ImVec2(origin.x + cx + content_w - rs.x, py), u32(pal().text), right);
-        draw_prompts(dl, f, fb, fs, ImVec2(origin.x + cx, py), content_w - rs.x - 16.0f * s);
+        draw_prompts(dl, f, fb, fs, ImVec2(origin.x + cx, py), std::min(prompt_room, content_w - rs.x - 16.0f * s), content_w,
+                     n_prompt_lines);
     }
     ImGui::End();
 

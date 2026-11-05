@@ -370,6 +370,9 @@ void end_row(const Row& r)
     if (r.changed) {
         tip += tip.empty() ? "" : " ";
         tip += "Changed from the default, " + default_words(r) + ".";
+    } else if (!r.forced) {
+        /* the footer's help band is sized for this row's help once it is changed: a change does not grow the band */
+        help_measure((tip + (tip.empty() ? "" : " ") + "Changed from the default, " + default_words(r) + ".").c_str());
     }
     help_line_for_row(tip.c_str(), r.label_hovered); /* the footer's help line */
     if (r.forced) {
