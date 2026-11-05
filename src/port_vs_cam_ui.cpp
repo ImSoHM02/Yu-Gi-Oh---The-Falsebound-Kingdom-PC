@@ -102,9 +102,9 @@ extern "C" void port_vs_cam_draw_hint(void)
     float x = (io.DisplaySize.x - ts.x) * 0.5f;
     /* under the bottom plates, the one strip of the battle screen nothing of the game uses */
     float y = io.DisplaySize.y - ts.y - pad_y - 4.0f * scale;
-    ImVec4 ground = p.ground;
 
-    ground.w = 0.78f;
-    dl->AddRectFilled(ImVec2(x - pad_x, y - pad_y), ImVec2(x + ts.x + pad_x, y + ts.y + pad_y), menu::u32(ground), 6.0f * scale);
+    /* a surface over the game: a card at kOverlayAlpha with the overlays' 10 px corners (docs/settings-menu.md "Overlays") */
+    dl->AddRectFilled(ImVec2(x - pad_x, y - pad_y), ImVec2(x + ts.x + pad_x, y + ts.y + pad_y),
+                      menu::u32a(p.card, menu::kOverlayAlpha), 10.0f * scale);
     dl->AddText(f, size, ImVec2(x, y), menu::u32(p.text2), text);
 }
