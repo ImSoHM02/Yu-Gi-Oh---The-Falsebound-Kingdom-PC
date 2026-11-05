@@ -785,7 +785,7 @@ void draw_audio_tab()
     setting_int("audio.sfx", nullptr, "%d%%");
     if (port_audio_output_disabled()) {
         card_button_gap();
-        note("Sound is off for this run, because of how the game was started. The levels are kept for the next time.");
+        note("This run started without sound; the levels are kept.");
     }
     section("Menu");
     setting_bool("audio.menu_sounds");
@@ -1037,8 +1037,9 @@ void draw_tab_body(int tab)
 }
 
 namespace {
-/* "FAST FORWARD x4" in the top left corner of the picture while hold-to-fast-forward is on (ff.indicator). It is drawn on the frames
- * that are shown, so it is on the screen for as long as the key is held and gone with the first normal frame after it. */
+/* "Fast forward ×4" in the top left corner of the picture while hold-to-fast-forward is on (ff.indicator). It is drawn on the frames
+ * that are shown, so it is on the screen for as long as the key is held and gone with the first normal frame after it. A card of the
+ * menu's design over the game ("Overlays"). */
 void draw_ff_indicator()
 {
     if (!port_ff_active() || port_settings_get_int("ff.indicator") == 0 || dev_hide_menu_for_shot()) {
@@ -1047,23 +1048,27 @@ void draw_ff_indicator()
     float s = ui_scale();
     char text[48];
 
-    snprintf(text, sizeof(text), ">> FAST FORWARD x%d", port_ff_speed());
+    snprintf(text, sizeof(text), "Fast forward \xC3\x97%d", port_ff_speed());
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    ImVec2 ts = ImGui::CalcTextSize(text);
-    ImVec2 p0(shell_right_edge() + 12.0f * s, 10.0f * s); /* beside the menu's panel when it is open */
-    ImVec2 p1(p0.x + ts.x + 16.0f * s, p0.y + ts.y + 8.0f * s);
+    const ImVec2 ts = text_size(FONT_STRONG, text);
+    const float pad_x = std::round(14.0f * s), pad_y = std::round(8.0f * s);
+    const ImVec2 p0(std::round(shell_right_edge() + 12.0f * s), overlay_corner_y()); /* beside the panel when it is open, under the replay HUD */
+    const ImVec2 p1(std::round(p0.x + ts.x + pad_x * 2.0f), std::round(p0.y + ts.y + pad_y * 2.0f));
 
-    dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 150), 4.0f * s);
-    dl->AddText(ImVec2(p0.x + 8.0f * s, p0.y + 4.0f * s), ImGui::GetColorU32(accent()), text);
+    dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha), std::round(10.0f * s));
+    draw_text(dl, FONT_STRONG, ImVec2(p0.x + pad_x, p0.y + pad_y), u32(pal().text), text);
 }
 
 /* "Preparing shaders 312 / 749" over a thin progress bar in the bottom right corner of the window while Aurora compiles pipelines
  * (port_shadermsg.c decides when; graphics.shader_message; pipeline-seed.md "The shader message"). The window's corner: in widescreen
  * that is the picture's corner, at 4:3 in a wider window the black bar's, where it covers nothing. */
+float g_shader_msg_top; /* this frame's top of the shader message, 0 when it is not up: the toasts stack above it */
+
 void draw_shader_message()
 {
     PortShaderMsg m;
 
+    g_shader_msg_top = 0.0f;
     port_shadermsg_frame(&m);
     if (!m.visible || m.alpha <= 0.0f || dev_hide_menu_for_shot()) {
         return;
@@ -1076,28 +1081,20 @@ void draw_shader_message()
 
     snprintf(text, sizeof(text), "Preparing shaders  %u / %u", m.done, m.total);
     snprintf(widest, sizeof(widest), "Preparing shaders  %u / %u", m.total, m.total); /* the box keeps its width as the count grows */
-    ImVec2 ts = ImGui::CalcTextSize(widest);
+    const ImVec2 ts = text_size(FONT_SMALL, widest);
     /* One low line, text and bar side by side: it stays below the battle's corner status plates and attack names, which end at
-     * about 95% of the window's height (the menu's size follows the window's height as the game's picture does). */
-    float pad_x = 8.0f * s, pad_y = 3.0f * s, gap = 10.0f * s, bar_w = 90.0f * s, bar_h = 4.0f * s, margin = 6.0f * s;
-    ImVec2 p1(io.DisplaySize.x - margin, io.DisplaySize.y - margin);
-    ImVec2 p0(p1.x - pad_x - ts.x - gap - bar_w - pad_x, p1.y - ts.y - 2.0f * pad_y);
-    ImVec2 b0(p1.x - pad_x - bar_w, (p0.y + p1.y - bar_h) * 0.5f);
-    ImVec2 b1(p1.x - pad_x, b0.y + bar_h);
-    float pad = pad_x;
-    float frac = m.total > 0 ? (float)m.done / (float)m.total : 0.0f;
-    ImVec4 text_col = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-    ImVec4 bar_col = accent();
+     * about 95% of the window's height (the menu's size follows the window's height as the game's picture does). A card of the
+     * menu's design over the game ("Overlays"); its fade is port_shadermsg.c's. */
+    const float pad_x = std::round(10.0f * s), pad_y = std::round(4.0f * s), gap = std::round(10.0f * s), bar_w = std::round(90.0f * s);
+    const float bar_h = std::max(2.0f, std::round(4.0f * s)), margin = std::round(8.0f * s); /* the corner column's margin */
+    const ImVec2 p1(std::round(io.DisplaySize.x - margin), std::round(io.DisplaySize.y - margin));
+    const ImVec2 p0(p1.x - pad_x - ts.x - gap - bar_w - pad_x, p1.y - ts.y - 2.0f * pad_y);
+    const float frac = m.total > 0 ? (float)m.done / (float)m.total : 0.0f;
 
-    text_col.w *= m.alpha;
-    bar_col.w *= m.alpha;
-    dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, (int)(150.0f * m.alpha)), 4.0f * s);
-    dl->AddText(ImVec2(p0.x + pad, p0.y + pad_y), ImGui::GetColorU32(text_col), text);
-    dl->AddRectFilled(b0, b1, IM_COL32(255, 255, 255, (int)(40.0f * m.alpha)), bar_h * 0.5f);
-    if (frac > 0.0f) {
-        dl->AddRectFilled(b0, ImVec2(b0.x + (b1.x - b0.x) * (frac < 1.0f ? frac : 1.0f), b1.y), ImGui::GetColorU32(bar_col),
-                          bar_h * 0.5f);
-    }
+    dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha * m.alpha), std::round(10.0f * s));
+    draw_text(dl, FONT_SMALL, ImVec2(p0.x + pad_x, p0.y + pad_y), u32a(pal().text, m.alpha), text);
+    draw_progress(dl, ImVec2(p1.x - pad_x - bar_w, std::round((p0.y + p1.y - bar_h) * 0.5f)), bar_w, frac, m.alpha);
+    g_shader_msg_top = p0.y;
 }
 
 /* 9986 -> "9,986" */
@@ -1135,7 +1132,6 @@ void draw_cardjump()
     }
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
     const float kx = io.DisplaySize.x / ww, ky = io.DisplaySize.y / wh;
     const int aspect = (int)port_display_aspect();
     /* a point of the game's 640 x 480 screen (y down) in ImGui's pixels */
@@ -1145,33 +1141,36 @@ void draw_cardjump()
         port_mouse_view_to_window(sx - 320.0f, 240.0f - sy, ww, wh, aspect, &wx, &wy);
         return ImVec2(wx * kx, wy * ky);
     };
-    const float unit = (px(0.0f, 480.0f).y - px(0.0f, 0.0f).y) / 480.0f; /* pixels per screen unit */
+    /* placed in the game's picture, drawn in the menu's design at its size ("Overlays"): the number being typed as the search field
+     * shows it while typing (a card with a 1.5 px accent outline), the position on a small card */
+    const float s = ui_scale();
 
     if (o.prompt) {
-        const float size = 24.0f * unit;
-        const ImVec2 ts = font->CalcTextSizeA(size, 1.0e30f, 0.0f, o.text);
+        const ImVec2 ts = text_size(FONT_TITLE, o.text);
         const ImVec2 c = px(156.0f, 280.0f); /* the grid's middle (cells x 29..283, y 120..440) */
-        const ImVec2 p0(c.x - ts.x * 0.5f - 14.0f * unit, c.y - ts.y * 0.5f - 9.0f * unit);
-        const ImVec2 p1(c.x + ts.x * 0.5f + 14.0f * unit, c.y + ts.y * 0.5f + 9.0f * unit);
+        const float pad_x = std::round(16.0f * s), pad_y = std::round(8.0f * s);
+        const ImVec2 p0(std::round(c.x - ts.x * 0.5f - pad_x), std::round(c.y - ts.y * 0.5f - pad_y));
+        const ImVec2 p1(std::round(c.x + ts.x * 0.5f + pad_x), std::round(c.y + ts.y * 0.5f + pad_y));
+        const float r = std::round(8.0f * s);
 
-        dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 210), 6.0f * unit);
-        dl->AddRect(p0, p1, ImGui::GetColorU32(accent()), 6.0f * unit, 0, 2.0f * unit);
-        dl->AddText(font, size, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), IM_COL32(255, 255, 255, 255), o.text);
+        dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha), r);
+        dl->AddRect(p0, p1, u32(accent()), r, 0, std::max(1.0f, 1.5f * s));
+        draw_text(dl, FONT_TITLE, ImVec2(p0.x + pad_x, p0.y + pad_y), u32(pal().text), o.text);
     }
     if (o.indicator) {
         char a[16], b[16], text[48];
-        const float size = 15.0f * unit;
 
         group_digits(o.entry, a, sizeof(a));
         group_digits(o.count, b, sizeof(b));
         snprintf(text, sizeof(text), "%s / %s", a, b);
-        const ImVec2 ts = font->CalcTextSizeA(size, 1.0e30f, 0.0f, text);
+        const ImVec2 ts = text_size(FONT_SMALL, text);
         const ImVec2 r = px(283.0f, 465.0f); /* under the scroll bar (x 29..283, y 440..460) and the panel's frame, right-aligned with it */
-        const ImVec2 p0(r.x - ts.x - 10.0f * unit, r.y);
-        const ImVec2 p1(r.x, r.y + ts.y + 2.0f * unit);
+        const float pad_x = std::round(8.0f * s), pad_y = std::round(2.0f * s);
+        const ImVec2 p0(std::round(r.x - ts.x - pad_x * 2.0f), std::round(r.y));
+        const ImVec2 p1(std::round(r.x), std::round(r.y + ts.y + pad_y * 2.0f));
 
-        dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 150), 3.0f * unit);
-        dl->AddText(font, size, ImVec2(p0.x + 5.0f * unit, p0.y + 1.0f * unit), IM_COL32(255, 255, 255, 230), text);
+        dl->AddRectFilled(p0, p1, u32a(pal().card, kOverlayAlpha), std::round(6.0f * s));
+        draw_text(dl, FONT_SMALL, ImVec2(p0.x + pad_x, p0.y + pad_y), u32(pal().text), text);
     }
 }
 
@@ -1180,7 +1179,12 @@ void draw_toasts()
     uint64_t now = now_ns();
     ImGuiIO& io = ImGui::GetIO();
     float s = ui_scale();
-    float y = io.DisplaySize.y - 16.0f * s;
+    /* the bottom right corner's column, with the shader message: one right edge 8 px in, 8 px between the cards */
+    const float right = std::round(io.DisplaySize.x - 8.0f * s);
+    float y = std::round(io.DisplaySize.y - 8.0f * s);
+    if (g_shader_msg_top > 0.0f) {
+        y = std::min(y, std::round(g_shader_msg_top - 8.0f * s)); /* above the shader message, not over it */
+    }
 
     g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(),
                                   [now](const Toast& t) { return t.expires_ns != 0 && t.expires_ns <= now; }),
@@ -1192,10 +1196,10 @@ void draw_toasts()
         char name[32];
 
         snprintf(name, sizeof(name), "##toast%zu", i);
-        ImGui::SetNextWindowPos(ImVec2((shell_right_edge() + io.DisplaySize.x) * 0.5f, y), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
-        ImGui::SetNextWindowBgAlpha(0.96f);
+        ImGui::SetNextWindowPos(ImVec2(right, y), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+        ImGui::SetNextWindowBgAlpha(kOverlayAlpha);
         ImGui::PushStyleColor(ImGuiCol_WindowBg, pal().card);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * s);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, std::round(10.0f * s)); /* a card over the game ("Overlays") */
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * s, 10.0f * s));
         ImGui::Begin(name, nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize |

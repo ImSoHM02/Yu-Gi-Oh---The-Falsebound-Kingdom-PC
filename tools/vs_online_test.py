@@ -463,7 +463,7 @@ def case_guest_pad(args, port) -> bool:
 
 def case_leave_battle(args, port) -> bool:
     """The guest presses Leave during round 1's battle (leave = battle): the host's side wins with the Leave's own wording
-    ("Alice wins: Bob left", the backdrop "Bob gave up: Alice wins"), the other reasons' wording is not used."""
+    (the end screen's heading and the backdrop both "Alice wins: Bob left"), the other reasons' wording is not used."""
     run = Run(args, "leave_battle", port)
     vs = write(run.dir / "rules.vs", session_text("format = best_of 3\narena = 3\nstalemate_cap = 30\n", TEAM_H, TEAM_G))
     if not start_pair(run, {"session": vs, "computer": "1"}, {"session": vs, "computer": "1", "leave": "battle"}):
@@ -472,7 +472,7 @@ def case_leave_battle(args, port) -> bool:
     th, tg = run.text("host"), run.text("guest")
     win = re.search(r"\[vso\] ([^\n]*left: you win the series[^\n]*)", th)
     ok = (codes == {"host": 0, "guest": 0} and win is not None and "Leave during the battle" in tg and "player 2 forfeits" in th and
-          wording(th) == 'heading "Alice wins: Bob left", backdrop "Bob gave up: Alice wins"' and "battle -> end" in th)
+          wording(th) == 'heading "Alice wins: Bob left", backdrop "Alice wins: Bob left"' and "battle -> end" in th)
     return report(run, bool(ok), [f"exit codes {codes}", f"host: {win.group(1) if win else 'no forfeit line'}",
                                   f"host: {wording(th) or 'no wording line'}", f"host: {series_line(th)}"])
 

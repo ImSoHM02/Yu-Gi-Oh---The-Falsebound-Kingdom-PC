@@ -2,33 +2,26 @@
  * The versus win screen (lane OV6, port_vs_view.h; docs/versus-online.md "The view"): a Player 1 / Player 2 panel after each round,
  * drawn on ImGui's background list right after the versus backdrop, so the settings menu and the other versus overlays still draw
  * over it. It reads the view and the input only: a skip hides it on this PC and changes nothing the game sees (it is taken only at
- * the root, where the versus core keeps the pads blocked).
+ * the root, where the versus core keeps the pads blocked). Its look is the settings menu's (docs/settings-menu.md "Overlays").
  */
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
 
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_joystick.h>
+#include <aurora/aurora.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "port_menu.h"
 #include "port_menu_internal.hpp"
+#include "port_screenshot.h"
 #include "port_vs_view.h"
 
 namespace {
-
-void text_at(ImDrawList* dl, float size, float x, float y, ImU32 col, const char* text, float align)
-{
-    ImFont* font = ImGui::GetFont();
-    ImVec2 ts = font->CalcTextSizeA(size, 1.0e30f, 0.0f, text);
-
-    dl->AddText(font, size, ImVec2(x - ts.x * align, y), col, text);
-}
-
-/* shrinks `size` until `text` fits in `width` */
-float fit(float size, float width, const char* text)
-{
-    ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, 1.0e30f, 0.0f, text);
-
-    return ts.x > width && ts.x > 0.0f ? size * width / ts.x : size;
-}
 
 bool skip_pressed()
 {
@@ -51,6 +44,73 @@ bool skip_pressed()
     return false;
 }
 
+/* `text` in `role` on one line from x (align 0) or to x (align 1), cut with an ellipsis past `width` */
+void text_cut(ImDrawList* dl, menu::FontRole role, float x, float y, float width, float align, ImU32 col, const char* text)
+{
+    const float w = std::min(menu::text_size(role, text).x, width);
+    const float x0 = std::round(x - w * align);
+
+    ImGui::PushFont(menu::font(role));
+    ImGui::PushStyleColor(ImGuiCol_Text, col);
+    ImGui::RenderTextEllipsis(dl, ImVec2(x0, std::round(y)), ImVec2(x0 + width, y + menu::font_px(role)), x0 + width, x0 + width, text,
+                              nullptr, nullptr);
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+}
+
+/* Test hook (PORT_VS_WIN_PAD_SHOT=<folder>): on the first win screen that allows a skip, a virtual gamepad presses Left on the D-pad
+ * (no skip key), so the prompt follows the gamepad, then a screenshot win_pad_prompt.png is taken. */
+void win_pad_shot_step(int my_side)
+{
+    static int step = -1;
+    static SDL_Joystick* pad;
+    static int wait;
+    const char* dir = getenv("PORT_VS_WIN_PAD_SHOT");
+
+    if (dir == nullptr || dir[0] == '\0' || step >= 4) {
+        return;
+    }
+    if (wait > 0) {
+        wait--;
+        return;
+    }
+    switch (++step) {
+    case 0: {
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.name = "Test gamepad";
+        aurora_set_background_input(true); /* a test window without the focus still gets the gamepad */
+        const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+        pad = id != 0 ? SDL_OpenJoystick(id) : nullptr;
+        printf("[vsview] win screen test gamepad %s\n", pad != nullptr ? "attached" : "could not be attached");
+        wait = 15; /* ImGui's backend opens it on the added event */
+        break;
+    }
+    case 1:
+        if (pad != nullptr) {
+            SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT, true);
+        }
+        wait = 3;
+        break;
+    case 2:
+        if (pad != nullptr) {
+            SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT, false);
+        }
+        wait = 3;
+        break;
+    default: {
+        char path[600];
+        std::snprintf(path, sizeof(path), "%s/win_pad_prompt_%s.png", dir, my_side == 1 ? "guest" : "host");
+        printf("[vsview] win screen screenshot %s: %s\n", path, port_screenshot_png(path) ? "ok" : "failed");
+        step = 4;
+        break;
+    }
+    }
+}
+
 } // namespace
 
 namespace menu {
@@ -71,6 +131,7 @@ void draw_versus_view_settings()
 
 extern "C" void port_vs_view_draw(void)
 {
+    using namespace menu;
     PortVsWinView v;
 
     if (ImGui::GetCurrentContext() == nullptr) {
@@ -89,83 +150,93 @@ extern "C" void port_vs_view_draw(void)
 
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const Palette& pl = pal();
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
-    /* a 4:3 panel at any window shape: its size follows the height, capped by the width */
-    float pw = H * 1.0f;
-    if (pw > W * 0.92f) {
-        pw = W * 0.92f;
+    const float s = ui_scale();
+    /* the panel's ground with one card for the two players, as wide as the menu's panel (620 px at its size, at most 92% of the window) */
+    const float game_x0 = shell_right_edge(); /* centred on the game's part of the window (right of the menu's panel when it is open) */
+    const float pw = std::round(std::min(620.0f * s, (W - game_x0) * 0.92f));
+    const float pad_x = std::round(22.0f * s), pad_top = std::round(18.0f * s), pad_bottom = std::round(18.0f * s);
+    const float inner = pw - pad_x * 2.0f;
+    const float x0 = std::round((game_x0 + W - pw) * 0.5f);
+    const float cx = x0 + pw * 0.5f;
+    /* over the battle the game's own result windows are under it, dimmed as a modal dims them; at the root the backdrop is opaque */
+    const float a = v.in_battle ? kOverlayAlpha : 1.0f;
+
+    /* the round in the headline, no line above it (port_vs_view_win_lines' "Round 2: Alice wins" is the log's and the self test's) */
+    char headline[160];
+    if (v.result.winner == 2) {
+        std::snprintf(headline, sizeof(headline), "Round %d is a draw%s", v.round, v.result.counted ? " (it counts for nobody)" : ", played again");
+    } else {
+        std::snprintf(headline, sizeof(headline), "%s wins round %d", v.name[v.result.winner], v.round);
     }
-    const float ph = pw * 0.62f;
-    const float x0 = (W - pw) * 0.5f, y0 = (H - ph) * 0.5f;
-    const float u = ph / 20.0f; /* a layout unit */
-    const float cx = W * 0.5f;
-    const float in = pw * 0.07f;
-    const ImU32 gold = IM_COL32(230, 200, 120, 255);
-    const ImU32 grey = IM_COL32(175, 178, 190, 255);
-    const ImU32 white = IM_COL32(240, 240, 240, 255);
-    const ImU32 side_col[2] = { IM_COL32(130, 210, 130, 255), IM_COL32(235, 120, 120, 255) }; /* the plates' green and red */
-    /* fade in over the first 0.3 s */
-    const float a = v.elapsed < 0.3f ? v.elapsed / 0.3f : 1.0f;
-    auto fade = [a](ImU32 c) { return (c & 0x00FFFFFFu) | ((ImU32)((float)(c >> 24) * a) << 24); };
+    (void)title;
+    const std::string series_text = score_text(series); /* "Alice 1–0 Bob, best of 3" */
+    /* no side colours: the battle's own HP plates are the same for both sides, so a green and a red here matched nothing of the game */
+    const ImU32 head_col = u32(pl.text);
+
+    /* the heights first, then the surface and the text on it */
+    const float card_pad_x = std::round(14.0f * s), card_pad_y = std::round(12.0f * s);
+    const float h_small = font_px(FONT_SMALL), h_strong = font_px(FONT_STRONG), h_figure = font_px(FONT_FIGURE);
+    const float h_heading = font_px(FONT_HEADING);
+    const float head_h = draw_text_wrapped(nullptr, FONT_TITLE, cx, 0.0f, inner, 0.5f, 0, headline);
+    const float how_h = draw_text_wrapped(nullptr, FONT_BODY, cx, 0.0f, inner, 0.5f, 0, how);
+    const float series_h = draw_text_wrapped(nullptr, FONT_BODY, cx, 0.0f, inner, 0.5f, 0, series_text.c_str());
+    const float card_h = std::round(card_pad_y + h_small + 2.0f * s + h_strong + 4.0f * s + h_figure + h_small + card_pad_y);
+    /* the last row: the time left, and at its right end the skip's prompt once a skip is allowed. The row is the prompt's height with
+     * the track in its middle, 16 px under the series line, so no band is kept empty for a prompt that is not there yet. */
+    const float prompt_h = std::round(h_heading + 4.0f * s);
+    const float track_h = std::max(2.0f, std::round(4.0f * s));
+    const float row_gap = std::round(16.0f * s - (prompt_h - track_h) * 0.5f);
+    const float ph = std::round(pad_top + head_h + 4.0f * s + how_h + 16.0f * s + card_h + 14.0f * s + series_h + row_gap + prompt_h +
+                                pad_bottom);
+    const float y0 = std::round((H - ph) * 0.5f);
 
     if (v.in_battle) {
-        dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, fade(IM_COL32(0, 0, 0, 170))); /* the game's own result windows are under it */
+        dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, u32(ImVec4(0.0f, 0.0f, 0.0f, kScrimAlpha)));
     }
-    /* opaque at the root, over the backdrop's own text */
-    const ImU32 fill = v.in_battle ? IM_COL32(10, 12, 20, 238) : IM_COL32(10, 12, 20, 255);
-    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + pw, y0 + ph), fade(fill), u * 0.5f);
-    dl->AddRect(ImVec2(x0, y0), ImVec2(x0 + pw, y0 + ph), fade(IM_COL32(200, 170, 90, 210)), u * 0.5f, 0, u * 0.08f);
+    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + pw, y0 + ph), u32a(pl.ground, a), std::round(10.0f * s));
 
-    float y = y0 + u * 1.2f;
-    char line[160];
-    std::snprintf(line, sizeof(line), "ROUND %d", v.round);
-    text_at(dl, u * 0.9f, cx, y, fade(gold), line, 0.5f);
-    y += u * 1.3f;
-    const char* head = title;
-    for (const char* p = title; *p != '\0'; p++) {
-        if (p[0] == ':' && p[1] == ' ') {
-            head = p + 2; /* "Round 2: Alice wins": the round is above */
-            break;
-        }
-    }
-    float hs = fit(u * 2.2f, pw - in * 2.0f, head);
-    text_at(dl, hs, cx, y, fade(v.result.winner == 2 ? white : side_col[v.result.winner]), head, 0.5f);
-    y += hs * 1.15f;
-    float ws = fit(u * 0.95f, pw - in * 2.0f, how);
-    text_at(dl, ws, cx, y, fade(grey), how, 0.5f);
-    y += u * 1.6f;
-    dl->AddLine(ImVec2(x0 + in, y), ImVec2(x0 + pw - in, y), fade(IM_COL32(200, 170, 90, 90)), u * 0.05f);
-    y += u * 0.8f;
+    float y = y0 + pad_top;
+    y += draw_text_wrapped(dl, FONT_TITLE, cx, y, inner, 0.5f, head_col, headline) + 4.0f * s;
+    y += draw_text_wrapped(dl, FONT_BODY, cx, y, inner, 0.5f, u32(pl.text2), how) + 16.0f * s;
 
-    /* the two players: player 1 left, player 2 right (the battle's sides 0 and 1) */
-    const float col_x[2] = { x0 + in, x0 + pw - in };
+    /* the two players in one card: player 1 left, player 2 right (the battle's sides 0 and 1) */
+    const float c0 = x0 + pad_x, c1 = x0 + pw - pad_x;
+    y = std::round(y);
+    dl->AddRectFilled(ImVec2(c0, y), ImVec2(c1, y + card_h), u32a(pl.card, a), std::round(10.0f * s));
+    const float col_x[2] = { c0 + card_pad_x, c1 - card_pad_x };
     const float align[2] = { 0.0f, 1.0f };
+    const float col_w = std::round((c1 - c0 - card_pad_x * 2.0f) * 0.42f);
+    const float figure_y = y + card_pad_y + h_small + 2.0f * s + h_strong + 4.0f * s;
     for (int p = 0; p < 2; p++) {
-        char label[48];
-        std::snprintf(label, sizeof(label), "PLAYER %d%s", p + 1, v.my_side == p ? "  (you)" : "");
-        text_at(dl, u * 0.75f, col_x[p], y, fade(grey), label, align[p]);
-        float ns = fit(u * 1.5f, pw * 0.42f, v.name[p]);
-        text_at(dl, ns, col_x[p], y + u * 1.0f, fade(side_col[p]), v.name[p], align[p]);
-        std::snprintf(line, sizeof(line), "%u", (unsigned)v.result.score[p]);
-        text_at(dl, u * 2.0f, col_x[p], y + u * 2.7f, fade(v.result.winner == p ? gold : white), line, align[p]);
-        std::snprintf(line, sizeof(line), "%s%d of 3 standing", v.result.fled[p] ? "fled, " : "", (int)v.result.standing[p]);
-        text_at(dl, u * 0.75f, col_x[p], y + u * 5.0f, fade(grey), line, align[p]);
-    }
-    text_at(dl, u * 0.75f, cx, y + u * 3.35f, fade(grey), "SCORE", 0.5f);
-    y += u * 6.6f;
-    dl->AddLine(ImVec2(x0 + in, y), ImVec2(x0 + pw - in, y), fade(IM_COL32(200, 170, 90, 90)), u * 0.05f);
-    y += u * 0.7f;
-    float ss = fit(u * 1.05f, pw - in * 2.0f, series);
-    text_at(dl, ss, cx, y, fade(white), series, 0.5f);
+        char text[64];
+        float yy = y + card_pad_y;
 
-    /* the time left, and the skip once it is offered */
-    const float by = y0 + ph - u * 1.1f;
-    float left = 1.0f - v.elapsed / (v.total > 0.0f ? v.total : 1.0f);
-    if (left < 0.0f) {
-        left = 0.0f;
+        std::snprintf(text, sizeof(text), "Player %d%s", p + 1, v.my_side == p ? " (you)" : "");
+        text_cut(dl, FONT_SMALL, col_x[p], yy, col_w, align[p], u32(pl.text2), text);
+        yy += h_small + 2.0f * s;
+        text_cut(dl, FONT_STRONG, col_x[p], yy, col_w, align[p], u32(pl.text), v.name[p]);
+        std::snprintf(text, sizeof(text), "%u", (unsigned)v.result.score[p]);
+        const ImU32 score_col = u32(v.result.winner == 2 || v.result.winner == p ? pl.text : pl.text2);
+        draw_text(dl, FONT_FIGURE, ImVec2(col_x[p] - text_size(FONT_FIGURE, text).x * align[p], figure_y), score_col, text);
+        std::snprintf(text, sizeof(text), "%s%d of 3 standing", v.result.fled[p] ? "Fled, " : "", (int)v.result.standing[p]);
+        text_cut(dl, FONT_SMALL, col_x[p], figure_y + h_figure, col_w, align[p], u32(pl.text2), text);
     }
-    dl->AddRectFilled(ImVec2(x0 + in, by), ImVec2(x0 + in + (pw - in * 2.0f) * left, by + u * 0.12f), fade(IM_COL32(200, 170, 90, 150)));
+    draw_text_wrapped(dl, FONT_SMALL, cx, figure_y + (h_figure - h_small) * 0.5f, inner, 0.5f, u32(pl.text2), "Score");
+    y += card_h + 14.0f * s;
+    y += draw_text_wrapped(dl, FONT_BODY, cx, y, inner, 0.5f, u32(pl.text), series_text.c_str()) + row_gap;
+
+    float track_w = inner;
     if (v.can_skip) {
-        text_at(dl, u * 0.7f, cx, by - u * 0.95f, fade(grey), "A, Enter or a click: continue", 0.5f);
+        const char* glyph = input_is_pad() ? "A" : "Enter";
+        const float w = draw_prompt(nullptr, 0.0f, 0.0f, glyph, "Continue");
+        draw_prompt(dl, std::round(x0 + pw - pad_x - w), std::round(y + prompt_h * 0.5f), glyph, "Continue");
+        track_w = inner - w - std::round(14.0f * s);
+    }
+    draw_progress(dl, ImVec2(x0 + pad_x, std::round(y + (prompt_h - track_h) * 0.5f)), track_w,
+                  1.0f - v.elapsed / (v.total > 0.0f ? v.total : 1.0f), a);
+    if (v.can_skip) {
+        win_pad_shot_step(v.my_side);
     }
 }

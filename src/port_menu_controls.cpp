@@ -250,7 +250,7 @@ void binding_button(int slot, bool keyboard, float width)
     snprintf(id, sizeof(id), "%s##%s_%s", text, s->id, keyboard ? "kb" : "pad");
     if (waiting) {
         ImGui::PushStyleColor(ImGuiCol_Button, accent());
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, pal().on_accent);
     }
     if (ImGui::Button(id, ImVec2(width, 0))) {
         if (waiting) {
@@ -298,7 +298,7 @@ void ff_binding_button(bool keyboard, float width)
     }
     if (waiting) {
         ImGui::PushStyleColor(ImGuiCol_Button, accent());
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, pal().on_accent);
     }
     if (ImGui::Button(id, ImVec2(width, 0))) {
         controls_cancel_capture();
@@ -367,7 +367,7 @@ void draw_controls_tab()
         snprintf(label, sizeof(label), "%s##menukey", waiting ? "Press a key\xE2\x80\xA6" : (sc != 0 ? SDL_GetScancodeName((SDL_Scancode)sc) : "None"));
         if (waiting) {
             ImGui::PushStyleColor(ImGuiCol_Button, accent());
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, pal().on_accent);
         }
         if (ImGui::Button(label, ImVec2(ImGui::GetFontSize() * 9.0f, 0))) {
             controls_cancel_capture();

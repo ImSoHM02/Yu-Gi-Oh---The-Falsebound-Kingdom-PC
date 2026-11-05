@@ -235,6 +235,9 @@ typedef enum PortVsGone {
 void port_vs_forfeit_why(int player, int why);
 int port_vs_forfeit_reason(void);       /* PortVsGone of the series' forfeit */
 const char* port_vs_gone_text(int why); /* "left", "was not responding", "lost the connection" */
+/* A forfeited series' verdict, the one wording of the end screen's heading and the backdrop: "Alice wins: Bob left" (": Bob was not
+ * responding", ": Bob lost the connection"); empty when the series did not end by a forfeit. */
+void port_vs_forfeit_verdict(char* out, int size);
 /* Online (OV4): a new series in the same session process, from PORT_VS_READY before the first round or from PORT_VS_OVER (rematch,
  * changed rules): the record replaced, the series reset, back to PORT_VS_READY. 0 (err) when it does not validate or a round runs. */
 int port_vs_restart(const PortVsSession* s, char* err, int errlen);
