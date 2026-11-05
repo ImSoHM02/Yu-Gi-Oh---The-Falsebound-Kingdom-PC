@@ -348,7 +348,9 @@ already follows the turn follows the orbit: the popups and target markers throug
 mouse's target clicks through them (`port_battle_marker_note`), the shadow receivers (`port_vs_mirror_inv_view` now uses the rigid
 inverse of `O T`), billboards (they keep their rotation and only move), the screen-space prim slot (FLASH144: left as it is), the
 frame generation's interpolation (it interpolates the loaded matrices: the orbit moves at most 4 degrees a tick, under its scene-cut
-limits). The model camera of a cut-in is another CObj, which the wrappers already leave alone.
+limits). The model camera of a cut-in is another CObj, which the wrappers already leave alone. The game's own trail blur (the
+target choice and slow moments blend the last picture back over the new one) smears more while the free camera moves, as it does
+under the game's own camera moves; it clears as soon as the view rests (`markers/` in the lane's screenshots).
 
 **The limits** (`port_vs_cam_orbit`): the camera stays 5 to 80 degrees above the interest (never under the floor; when the game's own
 camera is outside that range the orbit may only move towards it), at 0.35 to 2 times the game's distance, and inside the sphere the
@@ -373,8 +375,8 @@ command menu, the camera grid and the guest's swapped left/right all assume the 
 them confusing. In a replay's playback, where nobody gives commands, the view **stays** where it is put until Z is **tapped** (pressed
 and let go within 9 ticks without moving anything), which eases it back there and in a battle alike. It **snaps** back when the game
 cuts (its eye jumps more than a quarter of its distance, at least 40 units, or it turns more than 30 degrees in one tick) and when a
-model camera starts. In the survey's battles the game's own camera never cut or played a model camera (0 of each in 4 battles, about
-19,000 ticks): its framing moves are eased, and the orbit follows them, since it is defined relative to the game's camera.
+model camera starts. In every battle of this lane's runs the game's own camera never cut or played a model camera (arenas 1, 3, 5, 6, 7, 13
+and 17, over 60,000 battle ticks): its framing moves are eased, and the orbit follows them, since it is defined relative to the game's camera.
 
 **The setting** `versus.free_camera` (the Versus tab's View section, **on** by default): "original behaviour by default where it
 changes the game" does not apply, since nothing changes until a player holds Z, which the battle never reads; off, Z and the C-stick
@@ -387,7 +389,14 @@ a controller is connected; in a playback "Free camera: tap Z to go back to the g
 `math_view_depth` take the current camera's view from `cam_get_view_mtx_ptr()` (the CObj's own matrix) when called with none, and
 `light_shadow_prepass` passes slot 0's; the port cannot reach those reads without writing the camera. Measured with
 `cull_count` (`[vsview] culling: ...` at each battle's end: `model_is_in_view`, a pure test, with the game's view and with the drawn
-one, for all 40 model slots every tick the view is turned or moved): see the results below. **Proposed hook (`model_view_hook`, draw only):**
+one, for all 40 model slots every tick the view is turned or moved). **Measured: no picture lost a model.** Arena 3 with the free
+camera, the turn, and both: 0 slot-ticks culled though inside the drawn view (529 kept though outside it: only overdraw); five arenas
+(1, 6, 7, 13, 17) with the free camera and the turn every other 10 ticks, 21,900 ticks: 0, 0, 0, 59 and 0. The 59 are model slot 19
+from tick 545 of the arena-13 battle, during Shatter; that tick's picture with the prototype hook below (`PORT_VS_VIEW_SHOT_AT=545`) is
+byte-identical to the one without it, so slot 19 drew nothing visible there. The hook is still the right fix (the translucent sort
+for the camera actually drawn, mods' arenas and camera paths not seen here), but nothing is missing today. **Proposed hook
+(`model_view_hook`, draw only), prototyped in a scratch copy of the decomp (never committed; the same six round results and lengths
+as without it, every count 0 by construction):**
 in `include/game/model.h` under `TARGET_PC`, `extern MtxPtr (*model_view_hook)(MtxPtr view);` defined in `model.c`; in
 `model_is_in_view` just before its `math_world_to_view` call, `if (model_view_hook != NULL) view = model_view_hook(view != NULL ? view :
 cam_get_view_mtx_ptr());`; in `math_view_depth` (math.c, after its NULL branch) `if (model_view_hook != NULL) view =
