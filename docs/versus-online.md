@@ -420,7 +420,20 @@ prim whose every position lies on z = -633 (and the turned one back for the next
 on the screen. Not prototyped in this lane; z298's sphere of 48 points round the screen centre (its ball) is not on the plane and
 would still be turned, so the per-prim rule may want a per-module list instead (`effect_module_host` knows the running modules).
 
-**Results** (VSCAM, `<scratch>/review3`, Windows, unpaced unless said): see the results table at the end of this section.
+**Results** (VSCAM, `<scratch>/review3`, Windows, unpaced, 127.0.0.1, base port 49030):
+- `--selftest` 2,381 PASS / 0 FAIL (5 new: the orbit at rest is nothing; rigid and the interest stays at the picture's centre; 5-80
+  degrees above the interest; inside the camera region; on by default and nothing changed outside a versus battle). `--selftest-versus`
+  9 / 9.
+- `free_camera` (new case): best of 3, both sides computers, the guest turned, both sides moving their camera all through
+  (`PORT_VS_CAM_TEST=sweep`): the views moved on 4,966 and 4,410 ticks of the two battles on each PC, the camera input taken off the pad
+  on 4,325 and 3,864 reads, 517 hash checks equal over 15,530 ticks, round hashes `68652FB3DAADC79D`, `8BB29451B7EAF355`; the same series
+  with the same seeds and nobody touching the camera gave the same two results and hashes.
+- `replay`: a fifth playback of the host's replay with the camera moved and kept (`=hold`) all through: the view moved on 4,412, 4,003
+  and 4,264 ticks of the three battles, "replay OK: 3 rounds, 521 hash checks equal", round hashes equal to the series.
+- `view` with both sides' cameras moving (the guest human, presses in the camera grid and the target choice): PASS, 277 hash checks
+  equal; the target markers and damage numbers sit on their monsters in the moved views.
+- `all`: 20 of 21 PASS; `desync` failed once (the extra draw was made, yet both games agreed: the case's known flake, also seen in
+  SIDEMENU's run) and passed twice alone right after.
 
 ## Locks for the session
 
