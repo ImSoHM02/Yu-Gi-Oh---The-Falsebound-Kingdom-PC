@@ -43,7 +43,7 @@
 #include <game/sound_if.h>
 #include <game/sys_init.h>
 #include <game/fade.h>
-#include <game/unit_8009C110.h>
+#include <game/scene.h>
 #include <game/map.h>
 #include <game/hub.h>
 #include <game/event.h>
@@ -300,8 +300,8 @@ static void trace_battle(int frame)
     cur[n++] = b->order_head;
     cur[n++] = b->order_pos;
     cur[n++] = b->acting;
-    cur[n++] = b->unk3F4;
-    cur[n++] = b->unk3F8;
+    cur[n++] = b->phase_scratch;
+    cur[n++] = b->phase_arg;
     cur[n++] = b->banner;
     cur[n++] = b->flags;
     cur[n++] = b->skill_slot;

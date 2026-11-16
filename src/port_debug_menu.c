@@ -14,7 +14,7 @@
 #include <game/game.h>
 #include <game/pad.h>
 #include <game/event.h>
-#include <game/unit_8009C110.h>
+#include <game/scene.h>
 #include <game/fade.h>
 #include <sysdolphin/baselib/controller.h>
 

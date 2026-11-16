@@ -1,7 +1,7 @@
 /*
  * The original game's developer debug menu (scene -1) on PC (docs/debug-menu.md).
  *
- * The retail main.dol still has the menu: scene_neg_update (input, unit_8009C110.c) and dbg_menu_draw (its HUD pass), a page of
+ * The retail main.dol still has the menu: scene_neg_update (input, scene.c) and dbg_menu_draw (its HUD pass), a page of
  * 16 rows that each edit one GameSysState.debug_var value and start a scene, a cut-scene, a sound or the memory card screens.
  * Nothing in retail code ever switches to scene -1 (the boot switches to the title, scene 8, where the developer build
  * switched to -1). The port reaches it through the game's own scene switch only:

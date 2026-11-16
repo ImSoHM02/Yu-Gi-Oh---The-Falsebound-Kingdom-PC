@@ -30,7 +30,7 @@
 #include <game/model.h>
 #include <game/save.h>
 #include <game/scene_def.h>
-#include <game/unit_8009C110.h>
+#include <game/scene.h>
 
 #include "port_input.h"
 #include "port_loop.h"

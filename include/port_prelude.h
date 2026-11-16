@@ -79,4 +79,17 @@ void port_game_srand(unsigned int seed);
 #define srand port_game_srand
 #endif
 
+/* The control-stick bits of the HSD controller's button words (game_pad_query, include/game/pad.h's PAD_DIR_*). The decomp's
+ * <dolphin/pad.h> defines them; Aurora's, which the port compiles against, does not. Same values as the decomp's header. */
+#ifndef PAD_STICK_UP
+#define PAD_STICK_UP (1 << 16)
+#define PAD_STICK_DOWN (1 << 17)
+#define PAD_STICK_LEFT (1 << 18)
+#define PAD_STICK_RIGHT (1 << 19)
+#define PAD_SUBSTICK_UP (1 << 20)
+#define PAD_SUBSTICK_DOWN (1 << 21)
+#define PAD_SUBSTICK_LEFT (1 << 22)
+#define PAD_SUBSTICK_RIGHT (1 << 23)
+#endif
+
 #endif

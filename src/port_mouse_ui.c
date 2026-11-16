@@ -37,7 +37,7 @@
 #include <game/map.h>
 #include <game/ui.h>
 #include <game/hub.h>
-#include <game/unit_8009C110.h>
+#include <game/scene.h>
 #include <game/card_menu.h>
 
 #include "port_debug.h"
@@ -545,8 +545,8 @@ static unsigned target_button(int mon)
 
 /*
  * The battle's INFO (Y in the command menu): the monster detail window of Team Make Up (hud_draw_unit_panel, on the left) over the battle. Phase 0x7D shows
- * the three monsters of a side in the tiles at the bottom (A CHECK, Y FLIP the side, B RETURN; left and right pick the tile, unk3F8) and phase 0x7E
- * the window's rows (up and down pick one, info_row; B goes back). Shoulder buttons turn the window's page (unk3FC), marked by the small orange arrows
+ * the three monsters of a side in the tiles at the bottom (A CHECK, Y FLIP the side, B RETURN; left and right pick the tile, phase_arg) and phase 0x7E
+ * the window's rows (up and down pick one, info_row; B goes back). Shoulder buttons turn the window's page (phase_mode), marked by the small orange arrows
  * at the ends of the row of tiles (as in the card menu). The tiles and rows are the card menu's (card_slot_tile, card_trait_row).
  */
 static void ui_battle_info(BattleState* b, const PortMouseView* v, int apply, PortUiResult* r)
@@ -569,8 +569,8 @@ static void ui_battle_info(BattleState* b, const PortMouseView* v, int apply, Po
     if (b->phase == 0x7D) {
         i = hit_index(v, 3, card_slot_tile);
         if (i >= 0) {
-            if (apply && !r->hold && b->unk3F8 != i) {
-                b->unk3F8 = i;
+            if (apply && !r->hold && b->phase_arg != i) {
+                b->phase_arg = i;
                 cursor_sound();
                 if (trace()) {
                     printf("[mouse] frame %d: battle info monster %d under the pointer\n", g_frame, i);
