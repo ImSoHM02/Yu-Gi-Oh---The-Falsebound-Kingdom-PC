@@ -444,7 +444,7 @@ The owner's three additions after the sidebar panel.
   | Menu action | Id | The game's own use |
   |---|---|---|
   | the focus moves | `0x9006` | the title menu's cursor (`title.c`, states 4 and 5), the card menu's cursor, the debug menu's row |
-  | Left or Right changes a select or a slider | `0x9006` | the debug menu's value change (`unit_8009C110.c`: `if (cur != rest) snd_play(0x9006)`) |
+  | Left or Right changes a select or a slider | `0x9006` | the debug menu's value change (`scene.c`: `if (cur != rest) snd_play(0x9006)`) |
   | a button, a select opened, a choice taken, a reset | `0x9002` | A on the title menu (`title.c`), the hub's card menu opening |
   | a switch or a chip | `0x9003` | X marking or unmarking an entry in the map's shops (`map.c`, phases 0x20, 0x28, 0x33) |
   | the previous or next category | `0x9004` | the card menu's page (the stick pages the grid, `card_menu.c`; handbook 3.8) |

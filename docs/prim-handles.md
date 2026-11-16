@@ -79,7 +79,7 @@ other flags) before the edits: 29 sites, all of them in a prim link or texture s
 | `gxstate.c` | 9 (`w.q.hdr.next` and `q.hdr.next` in the three rectangle builders, four `cmd.hdr.next`, `empty->next` in `gfx_group_end_at`, `p->next` in `gfx_group_begin_at`) | `NULL` into a `GfxLink` | harmless (0 is `GFX_LINK_NULL`) | guarded `= GFX_LINK_NULL` |
 | `battle.c` | 6 (`prim.hdr.next`) | `NULL` | harmless | same |
 | `model.c` | 2 | `NULL` | harmless | same |
-| `unit_8009C110.c` | 4 | `NULL` | harmless | same |
+| `scene.c` | 4 | `NULL` | harmless | same |
 | `ui.c` | 3 | `NULL` | harmless | same |
 | `card_menu.c` | 4 | `NULL` | harmless | same |
 | `title.c:1331` | 1 | `q.layer.tex = (GameTexBuf*) tex2;`, a `TplDescriptor*` into the 32-bit layer slot | **bug**: stored the truncated pointer, which `gfx_tex_deref` did not know, so the layered title prims were skipped with a log line | guarded `q.layer.tex = gfx_tex_ref(tex2);` |

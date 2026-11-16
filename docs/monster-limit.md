@@ -253,7 +253,7 @@ the card number a monster with its own model gets may differ, which nothing stor
 
 The model key would need numbers past 9,998: in `model.c` the release test `model_id >= MODEL_ID_NONE` (:409) and the loose-file
 name `m%03d.dat`, `ModelSlot.model_id` (`s16`, so 32,767 at most), the `case 0x37C` remap in `asset_path.c`, the four comparisons of
-a slot's `model_id` with `monster_card_number(id)` (battle.c:2518, 2705; unit_8009C110.c:1364; card_menu.c:1399, consistent as they
+a slot's `model_id` with `monster_card_number(id)` (battle.c:2518, 2705; scene.c:1364; card_menu.c:1399, consistent as they
 are). About five `TARGET_PC` edits, and a 115-block save.
 
 ### 8.2 Up to 65,534

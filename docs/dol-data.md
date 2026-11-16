@@ -133,7 +133,7 @@ What the code hits are (after; every one is an array or literal the decompiled u
 `scene_offsets_local*`, 4.7 KB) and display parameters, the sine tables (`sin.c` 4.1 KB, `sin_table.c`), `asset_path.c`'s ASCII-to-Shift-JIS
 table and archive names, `ui.c`'s layout bytes, `event.c`'s archive member offsets (`evt_scene_mrg_offsets`) and strings, the sound
 driver's volume and pitch curves (`sound_if.c` `snd_cue_stems`, `sd_stream.cpp`), float constants of `battle.c`, `hud.c`,
-`unit_8009C110.c`, `title.c`, MSL's `__lower_map`. None is table, text, font or script content; the largest single run is the 4,106-byte
+`scene.c`, `title.c`, MSL's `__lower_map`. None is table, text, font or script content; the largest single run is the 4,106-byte
 sine table.
 
 ## Tests

@@ -185,7 +185,7 @@ same place.
    (host offset 0x1D4, "the shadow pre-pass is skipped while set") keeps its value from the previous script, as does
    `mark` (never read). Use `sizeof(EvtState)` minus the trailing members that are assigned right after, or a type
    that has the same size on both. Other literal-size clears to audit for structs with pointers:
-   `game_memset(..., 0x...)` in `card_data.c`, `battle.c` (2), `fog.c`, `model.c`, `unit_8009C110.c`, `unit_800A2BA8.c`.
+   `game_memset(..., 0x...)` in `card_data.c`, `battle.c` (2), `fog.c`, `model.c`, `scene.c`, `particle_init.c`.
 5. Mission scripts, map files and the other big-endian data files (above, "Where it stops" 1).
 
 ## Shape animations (2026-10-09: the battle demo's "flickering floor")
