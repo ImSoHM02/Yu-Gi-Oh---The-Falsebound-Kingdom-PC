@@ -468,7 +468,7 @@ The owner's three additions after the sidebar panel.
     in no hash. No game logic reads the voices (`snd_is_done` looks only at the title's stream); the versus hash covers the battle
     state and the HSD and C random seeds; replays check that hash. The sound starts only where it cuts nothing of the game's own:
     `port_snd_menu_check` (`snd_host.cpp`) walks what `sd_play_voice` would do, reading only (the same-class stop of `sd_make_room`
-    by `SndSound::f4A`, its one-shot cap `SndState::f325B0` and the 64-voice pool, then the voice `AXAcquireVoice` would hand out,
+    by `SndSound::excl_class`, its one-shot cap `SndState::one_shot_max` and the 64-voice pool, then the voice `AXAcquireVoice` would hand out,
     `port_ax_acquire_candidate` in `snd_ax.cpp`), and skips the sound when it would stop or steal a voice that is not one of the
     menu's own last eight. With `PORT_TRACE_MENU_SOUND=1` the log names each sound played or not played and why (`=2` also each
     request).

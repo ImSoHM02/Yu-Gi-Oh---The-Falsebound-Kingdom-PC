@@ -150,7 +150,7 @@ static void test_synthetic(void)
               "synthetic script: win/lose message ids read back as host u16 through MissionScript");
         check(m->placement[3].x == -1340 && m->placement[3].z == 1095 && m->placement[3].mode == 1,
               "synthetic script: placement x/z are host s16 (negative value), mode byte unchanged");
-        check(host16((const uint8_t*)&m->pad128[0]) == 0x02F0 && m->start_cmd == 0x0400, "synthetic script: the two entry points are host u16");
+        check(m->resume_cmd == 0x02F0 && m->start_cmd == 0x0400, "synthetic script: the two entry points are host u16");
         check(((const HubCmd*)cmd_at(s, 0))->arg.w[0] == 0x0102 && cmd_at(s, 0)[0] == 0x4C, "synthetic script: marker mode is host u16 (HubCmd.arg.w[0])");
         check(c1->arg.w[0] == 0x0A47 && c1->arg.b[2] == 2 && c1->arg.b[3] == 1 && c1->arg.w[2] == 8,
               "synthetic script: dialogue command read through HubCmd (w[0], b[2], b[3], w[2])");
@@ -353,7 +353,7 @@ static void check_script(const char* name, const uint8_t* s, const uint8_t* raw,
         t->header_values += 2;
     }
     {
-        unsigned ea = host16(&m->pad128[0]);
+        unsigned ea = m->resume_cmd;
         unsigned eb = m->start_cmd;
 
         /* The last script of each story has no entry points: A is 0xFFF0 and B is 0 (never turned into a command index). */
@@ -363,7 +363,7 @@ static void check_script(const char* name, const uint8_t* s, const uint8_t* raw,
         if (eb != SENTINEL_ENTRY && eb != 0 && !valid_target(eb, cont)) {
             bad(name, 0, "entry B 0x%X is not a command", eb);
         }
-        memset(touched + offsetof(MissionScript, pad128), 1, 4);
+        memset(touched + offsetof(MissionScript, resume_cmd), 1, 4);
         t->header_values += 2;
     }
 

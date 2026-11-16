@@ -4,7 +4,7 @@
  *
  * On the GameCube the voice table of the sound driver holds `AXVPB*` pointers. On x64 that member would
  * grow SndVoice from 0x40 to 0x48 bytes, and the driver's raw-stride code (`(char*)g_sd + i * 0x40`,
- * SND_ROW / SND_TAIL) would no longer find the voices that `g_sd->voice[i]` finds. SndVpbRef is a 32-bit
+ * SND_VIEW / SND_HI_VIEW) would no longer find the voices that `g_sd->voice[i]` finds. SndVpbRef is a 32-bit
  * handle (index + 1 into the host AX voice pool of src/snd_ax.cpp, 0 = none) that converts to and
  * from `AXVPB*` and dereferences with `->`, so the driver code keeps compiling unchanged and SndVoice
  * keeps its GameCube size.

@@ -133,7 +133,7 @@ byte in its top bit, clang in its bottom bit, so on PC `active` was bit 7 while 
 
 - no special attack for the player, and none for the computer player either (`battle_ai_revive`, `battle_ai_heal`, `battle_ai_special` ask
   `battle_special_ready` too): its revive and heal specials and its 1-in-3 special attacks never happened;
-- `(flags29 >> 3) & 1` (guarding) read the high bit of `link_b`, which is 1 for every monster without a linked ally, so every target
+- `(stance >> 3) & 1` (guarding) read the high bit of `link_b`, which is 1 for every monster without a linked ally, so every target
   counted as guarding there: the chances of `battle_special_attack_lands` and `battle_special_lands` used `unk3 * 20` instead of `unk3 * 5`, and the damage of
   attack skill cards (`battle_fx_damage`) was always halved;
 - `(status_b >> 2) & 1` (status 6 blocks specials and items), `(status_b >> 1) & 1` (status 7 raises the hit chance) and the status

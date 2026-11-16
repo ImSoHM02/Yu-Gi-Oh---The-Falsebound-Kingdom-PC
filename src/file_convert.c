@@ -47,8 +47,8 @@ static void conv32(uint8_t* p)
 #define SCRIPT_WIN_MSG offsetof(MissionScript, win_msg)
 #define SCRIPT_LOSE_MSG offsetof(MissionScript, lose_msg)
 #define SCRIPT_PLACEMENT offsetof(MissionScript, placement)
-#define SCRIPT_ENTRY_A offsetof(MissionScript, pad128) /* u16 read by the hub as *(u16*)&pad128[0] */
-#define SCRIPT_START_CMD offsetof(MissionScript, start_cmd) /* = *(u16*)&pad128[2] */
+#define SCRIPT_ENTRY_A offsetof(MissionScript, resume_cmd) /* the hub's resume point */
+#define SCRIPT_START_CMD offsetof(MissionScript, start_cmd)
 #define SCRIPT_CMD offsetof(MissionScript, cmd)
 
 _Static_assert(sizeof(MissionScript) == PORT_LSC_SIZE, "MissionScript is the size of the .lsc file");

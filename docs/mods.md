@@ -414,7 +414,7 @@ lists the places):
   3; 0x63 is the wall, which `move_blocked` keeps every unit's middle off). Ids 0-18 work (on the retail disc), 19 hangs, 20 and more
   crash (`arena_def_get` returns NULL and `battle_build_arena` reads through it), unless the mod itself takes 19 over or defines the
   new arena (`[new_arena.<id>]`, 19-49, [new-arenas.md](new-arenas.md)).
-* **A mission script's engagement at a point** (opcode 33, byte 11, `CB_066c(0xB)` in `map.c`; 0xFF = the terrain's arena): the same
+* **A mission script's engagement at a point** (opcode 33, byte 11, `ARG_B(0xB)` in `map.c`; 0xFF = the terrain's arena): the same
   arena limits. (Opcode 34 takes the arena from a base type, `map_base_arena`, always 6-14.)
 * **A debug duel's `scene_arg`** (`debug_duel.<set>.<n>`, the card menu's duels): `debug_duel_setup` writes it to debug variable 3, which
   `battle_enter` takes as the arena.

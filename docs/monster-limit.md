@@ -113,7 +113,7 @@ need no guard; the GameCube build keeps checking the console sizes.
 |---|---|---|
 | 35 give (map, hub) | `w2` halfword | none: a script can name ids up to 0xFFFE today (the toolkit's checker warns above 0xB0, 13) |
 | 43 load picture (map, hub) | `w2` halfword | none in map.c; hub.c's two `(u8)` casts become `(AssetSub)` |
-| 36 remove monster (map, hub) | `b3` byte | `MON_SCRIPT_ID(cmd, 3, CB_066c(3))` / `MON_SCRIPT_ID(c, 3, c->arg.b[1])` at the 5 + 5 reads (NM12.4) |
+| 36 remove monster (map, hub) | `b3` byte | `MON_SCRIPT_ID(cmd, 3, ARG_B(3))` / `MON_SCRIPT_ID(c, 3, c->arg.b[1])` at the 5 + 5 reads (NM12.4) |
 | 41 enemy squad (map) | `b7`, `b12`, `b17` bytes | `MON_SCRIPT_ID` at the three `formation_set` operands (map.c:1980); the raw "empty" tests `== 0xFF` stay; the write-backs use `MON_SCRIPT_NONE` |
 
 **Extension encoding (PC only).** An operand byte of **0xBA** means "the id is a big-endian halfword in the command's unread bytes":

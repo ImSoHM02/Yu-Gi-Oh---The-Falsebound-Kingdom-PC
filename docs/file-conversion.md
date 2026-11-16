@@ -57,8 +57,8 @@ conversion needs (0x4130, 0xA120, 1236 bytes: the mod loader refuses other sizes
 
 Layout (`decomp/include/game/map_types.h`, `MissionScript`): `ScriptHeader` (17 bytes), eight `ScriptNode` (0x11 bytes), three
 reward bytes, `win_msg[3]` and `lose_msg[3]` (u16 message ids, 0xFFFF = none), sixteen `ScriptPlacement` (8 bytes, s16 `x`,
-`z` at +4 and +6), two u16 entry points at 0x128 and 0x12A (the hub reads them as `*(u16*)&pad128[0]` and `[2]`, the map
-scene as `start_cmd`; 0xFFF0 and 0 mean "no entry" in the last script of each story), then 0x400 commands of 16 bytes
+`z` at +4 and +6), two u16 entry points at 0x128 and 0x12A (`resume_cmd`, the hub's resume point, and
+`start_cmd`, where both interpreters start; 0xFFF0 and 0 mean "no entry" in the last script of each story), then 0x400 commands of 16 bytes
 (`u8 kind, u8 op, u8 arg[14]`; kind 0 = command, 0x4C = marker whose u16 at +2 is the mode, 0xFF = skipped).
 
 Converted: the six message ids, the 32 placement coordinates, the two entry points, the u16 of every marker, and the
@@ -69,8 +69,8 @@ the unused tail of most commands) and stays as it is. That is 397 values for `y0
 **The table** (`script_layout.c`, 49 rows, 161 fields) lists, per opcode, the offset and width of every argument the
 interpreters read, and what the interpreter does with the value (`SEM_MSG`, `SEM_JUMP`, `SEM_BRANCH`, `SEM_FLAG`,
 `SEM_SIDE`, `SEM_UNIT`, `SEM_NODE`; only the self test uses it). Provenance: it is the set of reads of every `case` of
-the two interpreters, the map scene's `map_script_step` (`map.c`; arguments through `CB_066c(o)` byte, `CW_066c(o)`
-u16, `CS_066c(o)` s16 at command offset `o`) and the hub's `hub_script_step` (`hub.c`; `arg.b[i]`, `arg.w[i]`). The
+the two interpreters, the map scene's `map_script_step` (`map.c`; arguments through `ARG_B(o)` byte, `ARG_W(o)`
+u16, `ARG_S(o)` s16 at command offset `o`) and the hub's `hub_script_step` (`hub.c`; `arg.b[i]`, `arg.w[i]`). The
 two never read an offset with different widths (the checker enforces it, and that no two fields of an opcode overlap), and the
 hub's reads are a subset of the map scene's for the opcodes they share (12, 13, 14, 22, 25, 27, 28, 35, 36, 40, 43, 64); 37 and 38
 (location icons) exist only in the hub. Opcodes 15, 16, 17, 30, 31 read
@@ -81,7 +81,7 @@ deliberately broken copy of the table, which was tried).
 
 Two shapes the table has to know:
 
-* **Opcode 41 (an enemy squad appears) is two records long.** It reads `CB_066c(0x10)` to `CB_066c(0x14)`, which is
+* **Opcode 41 (an enemy squad appears) is two records long.** It reads `ARG_B(0x10)` to `ARG_B(0x14)`, which is
   bytes 0 to 4 of the next record, and the interpreter steps `pc += 2`. The second record is data (a level byte where
   `kind` would be, a monster id where `op` would be, skill ids), not a command, and the converter's linear walk skips it. Taking it
   for a command would swap bytes that opcode 41 reads as `u8`. It is the only opcode that reads past offset 15.
@@ -239,9 +239,8 @@ Next blockers (none needs the scripts again):
 
 ## Decomp-side findings (none edited; for decomp workers)
 
-1. `decomp/include/game/map_types.h`, `MissionScript`: `u8 pad128[2]` is read as a u16 by the hub (`hub.c:511-512`:
-   `*(u16*)&script->pad128[0]` and `*(u16*)&script->pad128[2]`; the second index is past the array and is `start_cmd`). Both are command
-   offsets (entry A and B); the last script of each story has 0xFFF0 and 0. A `u16 entry_a` member in front of `start_cmd` would say so.
+1. Done: `MissionScript.resume_cmd` (0x128, the hub's entry A) in front of `start_cmd` (entry B), both command offsets; the last
+   script of each story has 0xFFF0 and 0.
    `pad12C[4]` holds `00 00 00 5A` in every script and nothing reads it.
 2. No struct types the terrain and world map files: `map_terrain_at` (`map.c`) reads them through `u8*` and an `f32 (*)[91]` cast.
    A `MapTerrainFile { f32 height[91][91]; u8 id[90][90]; u8 pad[24]; }` (0xA120 bytes, pointer-free) and a `MapWorldFile { Vec p[103]; }`
@@ -251,8 +250,8 @@ Next blockers (none needs the scripts again):
    (0x1C on the console) in both, so the two views still agree. A raw offset into the context would not (none found).
 4. `ScriptCmd` (`map_types.h`) and `HubCmd` (`hub.h`) describe the same record and only `HubCmd` has the `u16` view the interpreters use.
    The opcode table in `script_layout.c` could become the shared description.
-5. Opcode 41 reads five bytes of the following record through `CB_066c(0x10)` to `(0x14)` (an `arg.b[]` index past the array): a struct for the
-   two-record command would say what the second record is. The interpreter also *writes* `CB_066c(7) = 0xBB` and friends into the loaded script.
+5. Opcode 41 reads five bytes of the following record through `ARG_B(0x10)` to `(0x14)` (an `arg.b[]` index past the array): a struct for the
+   two-record command would say what the second record is. The interpreter also *writes* `ARG_B(7) = 0xBB` and friends into the loaded script.
 
 ## Not verified
 

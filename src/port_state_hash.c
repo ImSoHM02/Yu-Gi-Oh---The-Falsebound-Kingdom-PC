@@ -70,10 +70,10 @@ static uint64_t hash_monster(uint64_t h, const BattleMonster* m)
     H(m->power);
     H(m->hp_shown);
     H(m->energy);
-    H(m->flags29);
+    H(m->stance);
     H(m->status_a);
     H(m->status_b);
-    H(m->flags2C);
+    H(m->protect);
     H(m->unk2D);
     return h;
 }
