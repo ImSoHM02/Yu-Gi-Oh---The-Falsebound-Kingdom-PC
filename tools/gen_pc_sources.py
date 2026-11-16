@@ -179,8 +179,8 @@ EFFECT_RULES = [
         count=20,
     ),
     Rule(
-        r"bs->monster\[lk\]\.energy = (EFFECT_MAX0\(v\));",
-        r"bs->monster[lk].energy = port_battle_energy_hook(&bs->monster[lk], bs->monster[lk].energy, \g<1>);",
+        r"bs->monster\[ally\]\.energy = (EFFECT_MAX0\(v\));",
+        r"bs->monster[ally].energy = port_battle_energy_hook(&bs->monster[ally], bs->monster[ally].energy, \g<1>);",
         count=2,
     ),
     Rule(
@@ -207,8 +207,8 @@ EFFECT_RULES = [
     ),
     Rule(r"switch \(arena\) \{", "switch (port_arena_like(arena)) {"),
     Rule(r"switch \(b->arena\) \{", "switch (port_arena_like(b->arena)) {"),
-    Rule(r"\barena_id == (0x[0-9A-F]+)", r"port_arena_like(arena_id) == \g<1>", count=4),
-    Rule(r"b->arena (==|!=) (0x[0-9A-F]+|\d+)\b", r"port_arena_like(b->arena) \g<1> \g<2>", count=5),
+    Rule(r"\barena_id == (ARENA_\w+)", r"port_arena_like(arena_id) == \g<1>", count=4),
+    Rule(r"b->arena (==|!=) (ARENA_\w+)",r"port_arena_like(b->arena) \g<1> \g<2>", count=5),
     # An arena with no ArenaDef (arena_def_get NULL: the wall id 0x63 from a map, any id past the table, an undefined new arena) never
     # reaches battle_build_arena: battle_enter takes arena 0 instead, with a log line (src/port_engage.c, lane WALLFIGHT).
     Rule(
@@ -286,9 +286,9 @@ MAP_RULES = [
         lambda m: m.group(1) + "/* TARGET_PC (tools/gen_pc_sources.py): the arena of a battle point on a wall, src/port_engage.c. */\nint port_engage_arena(int arena, const float* a, const float* b);\n",
     ),
     Rule(
-        r"(vec_midpoint\(\(Vec\*\) &g_map_units\[0\]\[unit\]\.x, \(Vec\*\) &g_map_units\[1\]\[i\]\.x, \(Vec\*\) g->battle_pos\);\n\s*)"
+        r"(vec_midpoint\(\(Vec\*\) &g_map_units\[MAP_SIDE_PLAYER\]\[unit\]\.x, \(Vec\*\) &g_map_units\[MAP_SIDE_ENEMY\]\[i\]\.x, \(Vec\*\) g->battle_pos\);\n\s*)"
         r"g->battle_arena = map_terrain_at\(\(Vec\*\) g->battle_pos\);",
-        r"\g<1>g->battle_arena = port_engage_arena(map_terrain_at((Vec*) g->battle_pos), &g_map_units[0][unit].x, &g_map_units[1][i].x);",
+        r"\g<1>g->battle_arena = port_engage_arena(map_terrain_at((Vec*) g->battle_pos), &g_map_units[MAP_SIDE_PLAYER][unit].x, &g_map_units[MAP_SIDE_ENEMY][i].x);",
     ),
     # Enemy routes of mods (src/port_enemy_routes.c, docs/enemy-routes.md): a fresh map_enter chooses the routes of the mission's
     # enemy units, every map frame notes the enemy unit of an engagement, and map_enemy_ai asks the route layer first: at the top of its
@@ -305,20 +305,20 @@ MAP_RULES = [
     # enter_node: a routed enemy team walks through a base of its own side that is its current "base:<n>" point (not the route's end)
     # instead of being taken in.
     Rule(
-        r"(        if \(vec_circles_touch\(\(Vec\*\) &p->x, \(Vec\*\) &g_map_units\[2\]\[k\]\.x, p->radius, g_map_units\[2\]\[k\]\.radius\) != 0)\) \{\n"
-        r"(            p->flags &= ~2;\n            p->flags \|= 8;\n)",
-        lambda m: m.group(1) + " && !port_routes_pass_base(slot, k)) {\n" + m.group(2),
+        r"(        if \(vec_circles_touch\(\(Vec\*\) &unit->x, \(Vec\*\) &g_map_units\[MAP_SIDE_BASES\]\[k\]\.x, unit->radius, g_map_units\[MAP_SIDE_BASES\]\[k\]\.radius\) != 0)\) \{\n"
+        r"(            unit->flags &= ~2;\n            unit->flags \|= 1 << MAPUNIT_AT_BASE;\n)",
+        lambda m: m.group(1) + " && !port_routes_pass_base(model_slot, k)) {\n" + m.group(2),
     ),
     Rule(
         r"(    if \(resume == 0\) \{\n        g->flags = 0;\n)",
         lambda m: m.group(1) + "        port_routes_mission_start();\n",
     ),
     Rule(
-        r"(\n)(        map_input\(\);\n        if \(g->mode != 3 && g->mode != 4 && g->mode != 9 && g->mode != 0x3E7\) \{\n            map_enemy_ai\(\);)",
+        r"(\n)(        map_input\(\);\n        if \(g->mode != MAPMODE_INTRO && g->mode != MAPMODE_END && g->mode != MAPMODE_ENGAGE && g->mode != MAPMODE_DEBUG\) \{\n            map_enemy_ai\(\);)",
         lambda m: m.group(1) + "        port_routes_frame();\n" + m.group(2),
     ),
     Rule(
-        r"(        u = &g_map_units\[1\]\[i\];\n)(        if \(!TestBit\(u->flags, 4\)\) \{\n            if \(TestBit\(u->flags, 0\)\) \{\n                if \()(TestBit\(u->flags, 1\)\) \{)",
+        r"(        u = &g_map_units\[MAP_SIDE_ENEMY\]\[i\];\n)(        if \(!TestBit\(u->flags, MAPUNIT_DEFEATED\)\) \{\n            if \(TestBit\(u->flags, MAPUNIT_ACTIVE\)\) \{\n                if \()(TestBit\(u->flags, MAPUNIT_TARGET\)\) \{)",
         lambda m: m.group(1) + "        port_routes_watch(i);\n" + m.group(2) + "!port_routes_steer(i) && " + m.group(3),
     ),
     Rule(r"map_unit_leave_base\(1, i, ", "port_routes_leave(1, i, ", count=6),

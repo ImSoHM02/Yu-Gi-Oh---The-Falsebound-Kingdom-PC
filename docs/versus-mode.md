@@ -87,7 +87,7 @@ stalemate cap (D3).
   - no monster of either side can act (all out of energy): the higher battle score wins, and equal scores are a draw.
 
   There is no clock. Score: attack +100, guard +300, wait -50, plus kills; challenge mode adds bonuses.
-- **What stays readable after the pop:** `battle_get_winner()` (0, 1 or 2 = draw), `g_battle.unk3F4` (`out`: 0 a side wiped out,
+- **What stays readable after the pop:** `battle_get_winner()` (0, 1 or 2 = draw), `g_battle.phase_scratch` (`out`: 0 a side wiped out,
   1 both alive and decided by score, -1 none alive), and `side[].fled` and `side[].score`. All of them stay until the next `battle_enter`.
 - **What happens next:** phase 0x83 calls `scene_request_pop()` back to the parent scene. On the `--start-battle` path that is the
   debug menu (scene -1, the root), where the port's frame hook can build the next round and push scene 3 again.

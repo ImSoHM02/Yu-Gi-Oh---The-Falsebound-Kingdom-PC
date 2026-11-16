@@ -3,7 +3,7 @@
  *
  * The ids are the ones the game's own menus play (group 0, the common bank 0xBC of the disc's sd_intr/grp.pac): the title menu
  * (title.c) plays 0x9006 when its cursor moves, 0x9002 on A and 0x9001 on B, and 0x9000 when START opens it; the debug menu
- * (unit_8009C110.c) plays 0x9006 when a value changes; the card menu (card_menu.c) 0x9004 when the stick pages the grid; the map's
+ * (scene.c) plays 0x9006 when a value changes; the card menu (card_menu.c) 0x9004 when the stick pages the grid; the map's
  * shops (map.c) 0x9003 when X marks or unmarks an entry and 0x900A when it cannot be afforded. Nothing is embedded: the sound
  * comes from the bank the game loaded from the player's disc, through the game's snd_play.
  *

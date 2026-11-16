@@ -21,7 +21,7 @@
 #include <game/hud.h>
 #include <game/map.h>
 #include <game/hub.h>
-#include <game/unit_8009C110.h>
+#include <game/scene.h>
 
 #include "script_layout.h"
 

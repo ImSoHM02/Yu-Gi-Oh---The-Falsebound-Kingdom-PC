@@ -56,7 +56,7 @@ tables are typed C data. `decomp/include/game/scene_def.h` has the layouts (`Mod
 `SceneLight` 0x38, `SceneEnv` 0x1D0, `StageDef` 0x7A0, `ArenaDef` 0x990, `BlankStageDef` 0x750 and `StageTable`), and
 `decomp/src/game/card_tables.c` defines `ArenaDef arena_defs[20]` and `StageTable stage_table` with initialisers generated
 from the original bytes, so the host's own compiler lays the fields out in its byte order and `main.dol` is
-byte-identical (`data_check.py` clean). `battle.c`, `map.c`, `unit_8009C110.c` and `model.c` read them through
+byte-identical (`data_check.py` clean). `battle.c`, `map.c`, `scene.c` and `model.c` read them through
 the same types (the private `ArenaEnv`/`StageRec_b0b4` overlays are gone); `arena_def_get` and `stage_def_get` return
 `const ArenaDef*` and `const StageDef*`. The light descriptions keep their six words as `u32 desc[6]` (the three light
 description types overlap, and C89 initialisers cannot select a union member); the readers cast the address as before.
@@ -351,7 +351,7 @@ in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
    the TPL's palette data with halfword stores; on the PC that data stays in the disc's big-endian order (user decision 2026-10-07), so
    `0x386C` (purple, alpha 3/7) landed as `0x6C38` (pink, alpha 6/7). Fix: `decomp/src/game/ui.c` under `TARGET_PC` stores and reads the
    entries as big-endian halfwords (`PAL_ENTRY`, the console expansion is the plain store; a guarded decomp edit, reported). The four
-   `get` functions are converted too, so `unit_8009C110.c`'s save-and-restore of the entries still round-trips. Pixel check: the CAMERA
+   `get` functions are converted too, so `scene.c`'s save-and-restore of the entries still round-trips. Pixel check: the CAMERA
    plate (300,440) went from (194,60,128) to (131,110,132) against the console's (129,108,132).
 2. **PC bug, fixed: the full-width HUD labels were missing** (TEAM and COMMENT on the base panel; crops `04`, `05`). The decomp's sources are
    UTF-8 and the console build passes them to the compiler as Shift-JIS (`sjiswrap`); the PC compiler kept the UTF-8 bytes, which the game's

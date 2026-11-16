@@ -186,7 +186,7 @@ are not when the arena is `like` 14, 17 or 18 (the God-summon tint), and placeme
 
 1. **30 new arenas** (20-49): the `100 * id + piece` model ids reach the stages' 5000 at id 50. More would need another model id
    scheme for the new arenas (the ids only have to be unique among scenery slots).
-2. **The debug menu's PREVIEW and BATTLE rows** offer arenas 0-19 (`debug_max[0]` and `[3]` are 0x14 in `unit_8009C110.c`): a new arena
+2. **The debug menu's PREVIEW and BATTLE rows** offer arenas 0-19 (`debug_max[0]` and `[3]` are 0x14 in `scene.c`): a new arena
    is reached from a map, a script engagement or a duel, not from the menu (arena 19 is).
 3. **Each mod is judged on its own** and with the mods its `mod.ini` requires: a mod names another mod's arena only through
    `requires` (SHAREDARENA, above). A required mod's own requirements do not count (no chain): a mod that uses arenas of two packs

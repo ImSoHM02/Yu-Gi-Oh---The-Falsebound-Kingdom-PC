@@ -141,9 +141,9 @@ uint64_t port_state_hash_logic(void)
     H(b->excluded);
     H(b->roll_mask);
     H(b->fx_slot);
-    H(b->unk3F4);
-    H(b->unk3F8);
-    H(b->unk3FC);
+    H(b->phase_scratch);
+    H(b->phase_arg);
+    H(b->phase_mode);
     H(b->info_row);
     H(b->arena);
     H(b->story);

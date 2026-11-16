@@ -179,7 +179,7 @@ static uint64_t default_hash(void)
     h = fnv(h, &rnd, sizeof(rnd));
     h = fnv(h, &scene, sizeof(scene));
     h = fnv(h, g_battle.order, sizeof(g_battle.order));
-    h = fnv(h, &g_battle.acting, (size_t)((const u8*)&g_battle.unk3FC - (const u8*)&g_battle.acting));
+    h = fnv(h, &g_battle.acting, (size_t)((const u8*)&g_battle.phase_mode - (const u8*)&g_battle.acting));
     h = fnv(h, &g_battle.order_head, (size_t)((const u8*)&g_battle.hud_hold - (const u8*)&g_battle.order_head));
     h = fnv(h, &g_battle.winner, 1);
     h = fnv(h, &g_battle.intro_frame, 1);

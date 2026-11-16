@@ -37,7 +37,7 @@
 #include <game/sound_if.h>
 #include <game/text.h>
 #include <game/fade.h>
-#include <game/unit_8009C110.h>
+#include <game/scene.h>
 #include <game/title.h>
 #include <game/event.h>
 #include <game/hub.h>
@@ -774,8 +774,8 @@ static void replay_mission(int story, int mission, const PortMissionPlan* plan, 
     if (plan->rewards) {
         *gold += (unsigned)sc->node[7].unkB[5] * 10u; /* opcode 39: node record 7's last byte x 10 (minus the army's rating, not known here) */
         for (i = 0; i < 3; i++) {
-            if (sc->pad99[i] != 0xFF) {
-                skill_card_add(sc->pad99[i]);
+            if (sc->reward_cards[i] != 0xFF) {
+                skill_card_add(sc->reward_cards[i]);
             }
         }
     }

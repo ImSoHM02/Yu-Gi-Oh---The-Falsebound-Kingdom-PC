@@ -174,9 +174,9 @@ layout arithmetic around them). "Triggers" is what changing the selection does i
 | Map unit list (Z, mode 1), "icon mode" | `sel_side`, `sel_unit`, the queue | tabs (378 + 48 i, 72) 48 by 48; rows (302, 80 + 48 i) 64 by 48; `sel_step` is 0 while it slides in | sound; left and right reset `sel_unit` | **stage 3: hover, A on a row, right click = Z** (below) |
 | Map phases 0x16 0x1D 0x21 0x27 0x29 0x31 0x34 0x3B (confirmations) | A / B | | | click = A |
 | Battle command menu (`battle_turn_step`, phase 5; skills 8; results 0x7D, 0x7E) | the buttons, not a selection | prompts at (464, 128 + 32 row) | the button | click = the row's button |
-| Battle target selection (phases 0x13..0x16) | `unk3F4` mask; A, Y, X pick slot 0, 1, 2 of the side; the D-pad moves the camera | the marker of each pickable monster, 64 by 64 at the projected point (hit radius 56) | the pick | click on the marker presses the slot's button |
+| Battle target selection (phases 0x13..0x16) | `phase_scratch` mask; A, Y, X pick slot 0, 1, 2 of the side; the D-pad moves the camera | the marker of each pickable monster, 64 by 64 at the projected point (hit radius 56) | the pick | click on the marker presses the slot's button |
 | Battle camera (`battle_cam_cursor_step`, `battle_cam_push_out_cur`) | D-pad and stick | | | **stage 3: wheel and middle drag** (below) |
-| Battle info (Y; phases 0x7D, 0x7E) | `unk3F8` the monster tile, `info_row` the row, `unk3FC` the page | tiles (29 + 87 i, 346) 80 by 80; rows (22, 254 + 28 i) 268 by 32; page arrows (4, 370) and (282, 370), 26 by 28 | sound | **stage 3: hover, a tile click is A (CHECK), the arrows are L and R, the prompts work** |
+| Battle info (Y; phases 0x7D, 0x7E) | `phase_arg` the monster tile, `info_row` the row, `phase_mode` the page | tiles (29 + 87 i, 346) 80 by 80; rows (22, 254 + 28 i) 268 by 32; page arrows (4, 370) and (282, 370), 26 by 28 | sound | **stage 3: hover, a tile click is A (CHECK), the arrows are L and R, the prompts work** |
 
 **Why prompts and markers instead of selection indices in the battle**: the battle has no cursor to move. The command menu reads the buttons directly
 (`pressed & entry.mask`) and a target is picked by the button of its slot, so the equivalent of the arrow keys' effect is the button itself.
@@ -220,7 +220,7 @@ vertical steps only in the command menu, horizontal ones also while a target is 
 drag stepped the viewpoint (2, 1) to (1, 1) and (1, 0); the target choice's sideways drag moved the target group.
 
 The battle's INFO (Y in the command menu: phases 0x7D and 0x7E, the Team Make Up detail window over the battle) follows the pointer: the three monster tiles (the card menu's slot
-tiles, `unk3F8`), the rows of the check page (the card menu's trait rows, `info_row`), a click on a tile is A (CHECK), the two orange page arrows at the ends of the row of
+tiles, `phase_arg`), the rows of the check page (the card menu's trait rows, `info_row`), a click on a tile is A (CHECK), the two orange page arrows at the ends of the row of
 tiles are L and R, and the prompts (A CHECK, Y FLIP, B RETURN) work as always.
 
 ### The pad values the game reads (measured)
