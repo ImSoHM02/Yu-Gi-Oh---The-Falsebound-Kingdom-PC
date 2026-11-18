@@ -321,7 +321,7 @@ reads stdin. The controller runs the game unpaced and muted (`autoplay.py` sets 
   left behind); every key of the layout through real SDL key events (`SDL_PushEvent`, then `aurora_update()`, then
   `PADRead`): 12 buttons, 4 main stick directions, 4 C-stick directions, the analog L from the digital Q, and release.
 * A run: `yugioh_fk.exe --disc <image> --input-script "400:START" --shot-dir <dir> --shot 395,500` shows "PUSH START" at frame
-  395 and the NEW GAME / LOAD GAME menu at frame 500 (`boot-bringup.md`).
+  395 and the NEW GAME / LOAD GAME menu at frame 500 (`testing.md`).
 
 ## Not verified
 

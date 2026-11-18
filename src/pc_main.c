@@ -779,7 +779,7 @@ int main(int argc, char* argv[])
     config.logLevel = LOG_INFO;
     /* MEM1: 64 MB instead of the console's 24 MB. The game reserves its 0xD38000-byte arena at the bottom and HSD takes the rest as its
      * heap (HSD_OSInit), so the heap grows from about 8 MB to about 48 MB: room for the joint trees of props (docs/props.md: a base
-     * building costs about 14 KB of heap per copy). Nothing addresses MEM1 by its size (boot-bringup.md). */
+     * building costs about 14 KB of heap per copy). Nothing addresses MEM1 by its size. */
     config.mem1Size = 64u * 1024u * 1024u;
     config.mem2Size = ARAM_DEFAULT_SIZE; /* ARAM: the sound driver streams banks into it through ARQ */
     /* Window position in desktop coordinates ("X,Y"; a second monitor to the right of a 1920-wide primary starts

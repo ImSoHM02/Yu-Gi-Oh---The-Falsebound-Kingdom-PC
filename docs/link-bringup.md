@@ -216,7 +216,7 @@ Until 2026-10-29 `tools/extract_dol_data.py` and `tools/dol_data.toml` wrote the
 * 12 implicit declarations remain in decomp code (`battle.c`: `game_pad_get_stick`, `game_pad_query`, `evt_start_id`,
   `cmenu_load_ranking_pictures`, `fog_set_simple`; `map.c`: `evt_start_id`, `evt_talk`, `evt_portrait_selected`, `evt_window_busy`,
   `battle_intro_draw`). All return at most 32 bits, so they are harmless on x64 today, but they break rule 1.
-* The thread stubs never run the DVD loader; `dvd_host.c` (boot task, `boot-bringup.md`) serves its queue from the
+* The thread stubs never run the DVD loader; `dvd_host.c` (the host DVD loader) serves its queue from the
   main loop instead. The movie decode thread (`thp.c`) and the effect loader are covered there too.
 * Aurora is configured with `AURORA_ENABLE_THP=ON` now (`thp.c` calls `THPInit`, `THPVideoDecode`,
   `THPAudioDecode`).

@@ -164,10 +164,10 @@ movie (`thp_host.c`, `playability.md`).
 
 ## Run commands, screens and soaks
 
-Build as in `boot-bringup.md` (`pcbuild.py configure`, `build yugioh_fk`). `python tools/story_input.py` prints the
+Build as in `testing.md` (`pcbuild.py configure`, `build yugioh_fk`). `python tools/story_input.py` prints the
 `--input-script` that plays story mode into the map scene: a timetable (START, A, A, A at the title; A every 30 frames through
 the dialogues; B at the Team Make Up menu; START at the world map's menu; A every 40 frames to the map scene's first window; see
-its docstring for the frames). `PORT_TURBO=1` (new, `sdk_vi.c`, `boot-bringup.md`) skips the 30 Hz pacing of the virtual retrace.
+its docstring for the frames). `PORT_TURBO=1` (new, `sdk_vi.c`, `testing.md`) skips the 30 Hz pacing of the virtual retrace.
 The run is the same frame for frame (the game counts retraces, not host time: a paced and an unpaced run of the same script
 gave the same scene changes and the same `GXSetArray` count, 72,162 calls over 11,000 frames) but takes 10 to 40 seconds per 10,000
 frames instead of five minutes. Screenshots go to a directory outside the repo.

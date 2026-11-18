@@ -1,7 +1,95 @@
 # Test runs
 
-How automated runs of the game and the toolkit start their windows. The tests themselves are described with their features
-(`--selftest` in `boot-bringup.md`, versus in `versus-online.md`, the flight recorder in `flight-recorder.md`).
+How to run the game for tests: the self test, the options of scripted and diagnostic runs, the trace switches, and how automated
+runs of the game and the toolkit start their windows. Tests of single features are described with them (versus in
+`versus-online.md`, the flight recorder in `flight-recorder.md`, the scripted player in `input.md` and `playability.md`).
+
+## Building and running
+
+Build as in the README ("Building"); the program is `<build dir>/yugioh_fk.exe` (`yugioh_fk` on Linux), and
+`python tools/pcbuild.py --build-dir <build dir> build yugioh_fk` builds only the game. A run needs the user's own disc image:
+
+```
+<build dir>/yugioh_fk.exe --disc <iso> [options]      (or set YUGIOH_DISC)
+```
+
+`yugioh_fk.exe` is a windowed program (GUI subsystem, `src/win_console.c`): starting it opens no console window. Log output goes to
+the pipe or file the parent passes (scripts capture it, exit codes unchanged), or to the terminal it was started from; started from
+Explorer it has none. `--help` lists every option.
+
+## The self test
+
+```
+yugioh_fk --selftest --windowed --mute --data-dir <scratch dir> --disc <iso>
+```
+
+After `game_init` the self test runs its checks through the game's own entry points (`src/port_selftest*.c`: the host DVD loader, the
+effect modules, the prim handles, the TPL, model archive and game file conversions, the input and display layers, the settings menu,
+the host audio, mods, new monsters, missions, arenas and stages, versus, the flight recorder and more), prints one
+`[selftest] PASS: ...` or `[selftest] FAIL: ...` line per check and `[selftest] N failure(s)` at the end, and exits (status 0 when all
+pass). Every build must report 0 failures. It runs unpaced, never sends sound to the device, turns the Developer tab on for its own
+checks and leaves the settings file alone.
+
+- `PORT_SELFTEST_MANIFEST_DISC=1` adds the manifest's disc line (two whole-disc reads, about 18 s).
+- `--selftest-versus` is the versus determinism soak (an AI-against-AI best of 3, unpaced and muted; exit status 1 when it fails;
+  `versus-online.md`).
+
+## Options for scripted and diagnostic runs
+
+| Option | Meaning |
+|---|---|
+| `--frames N`, `--seconds S` | stop after N game frames / S seconds in the frame loop (exit code 0) |
+| `--log-every N` | status line every N frames: scene, retrace count, ms per frame, fade, sound, DVD queue (default 60) |
+| `--shot-dir D --shot f1,f2` | PNG screenshots of the window at those game frames (Windows; `PrintWindow` asks the compositor for the window's own content, so windows in front do not show; the window must not be minimized: use `--offscreen`, below) |
+| `--window-pos X,Y` or `PORT_WINDOW_POS=X,Y` | place the window at desktop coordinates X,Y (the flag wins over the variable; without either the system places it) |
+| `--window WxH`, `--fullscreen`, `--windowed`, `--aspect 4:3\|wide\|stretch`, `--hud-anchor edges\|center`, `--set key=value`, `--settings <file>`, `--settings-script "FRAME:key=value,..."` | display and window settings, any key of the settings store, and a test hook that changes settings at game frames (`display.md`) |
+| `--data-dir D`, `--card-dir D`, `--cache-dir D` | where the run keeps its files (below, "Where a test run's files go"); every test run uses a scratch folder so that it never touches a real save |
+| `--input-script S` | scripted pad input injected below `PADRead`, for example `"400:START,470:DOWN/3"` (`input.md`) |
+| `--autoplay` | the state line out, the pad line in: the controller of `tools/autoplay.py` and the story tools (`input.md`) |
+| `--menu-script "FRAME:op,..."` | test hook for the settings menu: open it, pick a tab, press keys, start a rebind, take its screenshot at game frames (`settings-menu.md`) |
+| `--movie-file <disc path>` or `none` (`PORT_MOVIE_FILE`) | the title's opening movie from another disc file, or none (`playability.md`) |
+| `--set graphics.fps=...`, `--set graphics.interpolation=<on\|off>` | frame rate above the game's 30 Hz ticks, interpolated frames on or off (`frame-rate.md`) |
+| `--mute`, `--audio-wav <path>` | no audio device (`PORT_AUDIO=0`); write the mixed sound of the driver to a WAV file (`PORT_AUDIO_WAV=<path>`); both in `audio.md` |
+| `--effects c\|stub`, `PORT_EFFECTS`, `PORT_EFFECT_STUB=b032,z061`, `PORT_TRACE_EFFECTS=1\|2`, `PORT_FX_GALLERY=<dir>` | the decompiled effect modules or the stub, single modules back to the stub, a trace of every module load and effect start, and the gallery that runs every module in a battle and takes shots (`effects.md`) |
+| `--debug-clear` | diagnostic: set HSD's copy-clear colour to blue through the game's own setter (`game_set_clear_color`) |
+| `--skip-prim-flush` | diagnostic: draw no prims at all (the pass is still reset) |
+| `--skip-text` | diagnostic: skip the fade text (`fade_screen_text`) |
+| `--debug-prims` | diagnostic: four test rectangles through the game's own prim functions, direct and queued (`prim-handles.md`) |
+| `--debug-models` | diagnostic: loads every model of `MONSTER.MRG` in turn into slot 0x10 (one per `PORT_DEBUG_MODELS_PERIOD` frames, default 20) and submits its draw in the 3D pass (`port_debug_models.c`) |
+
+Typical runs (screenshots are written to `--shot-dir`):
+
+```
+yugioh_fk.exe --disc <iso> --frames 150 --shot-dir <dir> --shot 20,100                              the fade text
+yugioh_fk.exe --disc <iso> --frames 420 --shot-dir <dir> --shot 220,400                             the title logo, PUSH START
+yugioh_fk.exe --disc <iso> --frames 560 --input-script "400:START" --shot-dir <dir> --shot 500      the NEW GAME / LOAD GAME menu
+```
+
+## Trace switches
+
+The `PORT_TRACE_*` switches can also be flipped while the game runs from the menu's Developer tab (`settings-menu.md`, "Developer").
+
+- `PORT_TRACE_DVD=1` prints every loader request and every path the disc does not have. `PORT_TRACE_FRAME=1` announces the phases of
+  the first frame (for failures that kill the process without a stack).
+- `PORT_TRACE_SND=1` (or `2`) prints the sound driver's reads, ARAM transfers and voice events (`sound-host.md`; every voice start with
+  its addresses, ratio and volumes: `audio.md`).
+- `PORT_TRACE_EVT=1` (`port_loop.c`) traces the event script player (script id, position, window texts) and, in the story hub and the
+  map scene, the mission script interpreters: one `[script]` line whenever the command the context points at, the context's mode or
+  the map scene's mode or phase changes (command index, kind, opcode, first three argument words in host order, map mode and phase).
+- `PORT_TRACE_MAP=<n>` prints, every n game frames in the map scene, the flags, base, position, target and velocity of every unit that
+  exists.
+- `PORT_TRACE_MODEL=1` prints every archive conversion (`model-archives.md`); `PORT_TRACE_PRIM=1` describes every prim, drains
+  Aurora's command stream after it and prints the call stack of non-rectangle prims; `PORT_GX_SYNC=1` drains the stream after each
+  phase of the frame and names the phase. The last two find the writer of a stream that Aurora's worker thread aborts on. The final
+  summary line of every run prints the model, `GXSetArray`, display list and prim counters.
+- `PORT_TURBO=1` (`sdk_vi.c`) turns the 30 Hz pacing off: `VIWaitForRetrace` delivers its retrace at once instead of sleeping to the
+  virtual clock. The game and the audio count retraces, not host time, so an unpaced run is the same run frame for frame (same scene
+  changes, same draw call counts) at 500 to 1000 game frames per second instead of 30; it makes scripted runs of tens of thousands of
+  frames practical. Not for playing: nothing limits the speed to the display.
+
+A crash, an `abort()` (Aurora's fatal log messages end there), a CRT invalid-parameter error or a stack-cookie failure (`/GS`, a
+function wrote past a local) prints the reason and a symbolised stack (`crash_handler.c`, uses the PDB next to the exe;
+`crash-reports.md`).
 
 ## Minimized test windows
 
