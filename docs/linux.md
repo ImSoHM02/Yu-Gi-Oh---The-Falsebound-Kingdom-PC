@@ -7,7 +7,8 @@ Windows-only ones), and a scripted run goes from the opening movie through the t
 Make Up and the map of mission 1 into the first battle and back to the map, with the decompiled effect modules (see "Running the
 game"). **Since 2026-10-31 (lane LINUXAUDIO) SDL has its PipeWire, PulseAudio and Wayland backends** next to X11 and ALSA: the
 game's sound reached private PipeWire and PulseAudio servers, and it ran on a headless Wayland compositor (see "Sound and
-Wayland"). A real Linux desktop, a real GPU and sound on real speakers are not tried yet.
+Wayland"). A real Linux desktop, a real GPU and sound on real speakers are not tried yet. **Since 2026-11-18 (lane LINUXPKG)
+`package.py` makes a Linux release** as a tarball and an AppImage (see "Making a Linux release").
 
 ## Running the game (2026-10-31, lane LINUXRUN)
 
@@ -209,18 +210,107 @@ display layer and the EFB copy) work through the same calls.
 Not ported: the Error Reporting dialog switch (`port_crash_error_mode()` is 0), the CRT invalid-parameter and `/GS` hooks (glibc has
 no equivalent), and the self test of the reporter (`port_selftest_crash.c` checks Windows behaviour; it reports nothing on Linux).
 
+## Making a Linux release (2026-11-18, lane LINUXPKG)
+
+Two downloads with the same files: a plain tarball (`yugioh_fk-<version>-linux-x86_64.tar.gz`, for players and for launchers that
+deploy games from inside a sandbox such as Flatpak, where extracting an AppImage is awkward) and an AppImage
+(`yugioh_fk-<version>-x86_64.AppImage`). Both come from `tools/package.py` on the Linux build (on Linux `--platform linux` is the
+default):
+
+```
+PORT_DECOMP_DIR=<decomp checkout> python3 tools/package.py --build-dir <build> --out <folder> \
+  --dol <decomp>/orig/GYFEA4/sys/main.dol --disc <image> --tar --appimage
+```
+
+The tree (`<folder>`, also the tarball's top folder `yugioh_fk-<version>-linux-x86_64/`), from the build of 2026-11-18 (`0cfe3e5`):
+
+| File | Bytes | What |
+|---|---|---|
+| `yugioh_fk` | 37.8 M | the program, debug info moved out (`objcopy --strip-debug`, a `.gnu_debuglink` to `yugioh_fk.debug`), RUNPATH `$ORIGIN/lib` |
+| `lib/libz.so.1` | 203 k | zlib-ng 2.3.3 (the one shared library the build makes; the real file under its soname, no symlinks) |
+| `initial_pipeline_cache.db` | 3.1 M | the starter pipeline cache (`pipeline-seed.md`) |
+| `THIRD_PARTY_NOTICES.txt` | 233 k | `dist/`, LF line ends; its header and the `In:` lines name the Linux files |
+| `README.txt` | 4.9 k | `dist/README-linux.txt` |
+| `online-connect.md` | 4.0 k | from `docs/` |
+| `yugioh_fk.debug` | 69.2 M | the debug info (`--no-pdb` leaves it out); tarball only |
+
+Total 110.6 MB; the tarball is 39.2 MB, the AppImage 14.5 MB (zstd squashfs, without `yugioh_fk.debug`).
+
+What the program needs from the system: glibc (`libc.so.6`, `libm.so.6`, `ld-linux-x86-64.so.2`), `libstdc++.so.6` and `libgcc_s.so.1`
+(not shipped, see "glibc baseline"); at run time it opens Vulkan (`libvulkan.so.1` and the driver's ICD), and SDL opens the X11,
+Wayland, libdecor, PipeWire, PulseAudio, ALSA, udev and D-Bus libraries it finds, all parts of the desktop. Dawn, SDL3, nod, libpng,
+FreeType, SQLite, zstd and the rest are static archives inside `yugioh_fk`. SDL on the build machine found no libusb, so the Linux SDL
+has none (the Windows `SDL3.dll` links libusb; a build machine with `libusb-1.0-dev` would make SDL open the system's libusb at run
+time).
+
+Checks, as for Windows (`link-bringup.md` "Making a release"): every `NEEDED` library of the program (read from its ELF dynamic
+section, recursively through the shipped ones) is either shipped from the build folder or one of the system libraries above; every
+shipped library and every archive and `-l` name of the program's link line (`build.ninja`) has a notices entry; no other file is in
+the tree; the content scan (`content_scan.py`) runs on the program, the library, the seed and the debug file, with `--disc` also
+against the host-layout tables (`--dump-data` of the build's own program into a temporary folder). 2026-11-18: 0 CONTENT hits; 130
+code hits in `yugioh_fk` (14,860 bytes: the decompiled units' own constants, as on Windows).
+
+The RUNPATH: the build links `libz.so.1` through a RUNPATH into its `_deps` folder; `package.py` writes `$ORIGIN/lib` over that string
+in the copy (shorter, NUL-filled; no patchelf needed) and compares `readelf -d --dyn-syms -V` before and after (only the RUNPATH line
+may change).
+
+**The AppImage** is the same tree plus `AppRun`, `yugioh_fk.desktop` and a placeholder icon (`yugioh_fk.png` and `.DirIcon`, a plain
+gold diamond drawn by `package.py`: the project has no artwork, and nothing from the game may ship), built by appimagetool 1.9.1 with
+the static type-2 runtime of 2025-11-08 (both pinned by URL and SHA-256 in `package.py`, downloaded into `--tools-dir`, default
+`~/.cache/yugioh_fk-release-tools`; appimagetool runs from a copy extracted there, so packaging needs no FUSE). The static runtime
+needs no libfuse2 on the player's machine (FUSE 3, or `--appimage-extract-and-run` without FUSE). The image is read-only, so **AppRun
+passes `--data-dir "<folder of the .AppImage>/yugioh_fk-data"`** (created at the first start): everything the game writes sits in one
+folder next to the file, and replacing the `.AppImage` with a newer one keeps the saves, settings and mods. AppRun passes nothing when
+the command line has its own `--data-dir` (a launcher's), when `PORT_DATA_DIR` is set, or when that folder cannot be created or
+written (the game then uses its per-user folder, `~/.local/share/Yu-Gi-Oh! The Falsebound Kingdom/`). The tarball needs no such
+step: its folder is writable, so the portable mode keeps everything inside it.
+
+**Tests** (2026-11-18, WSL2, Xvfb + lavapipe, `PORT_ALLOW_CPU_ADAPTER=1`, `--mute --windowed`, the disc from `/mnt/f`, HOME and the
+XDG folders pointed into the scratch folder; scripts in the decomp checkout's `build/cw/worker_tools/LINUXPKG/`):
+
+* Tarball, unpacked into a fresh folder: `--selftest` 0 failures (2,360 PASS lines); the starter cache was merged from the folder
+  (749 rows); the run wrote only `cache/dawn_cache.db`, `cache/pipeline_cache.db` and `user/USA/Card A/` inside the game's folder
+  (plus Mesa's own shader cache and D-Bus' session file in HOME, which are not the game's).
+* AppImage, through FUSE and with `--appimage-extract-and-run`: `--selftest` 0 failures; the seed came from the mounted image
+  (`/tmp/.mount_*`); everything the game wrote went to `yugioh_fk-data/` next to the `.AppImage`; `--print-paths --data-dir <dir>`
+  names `<dir>` for every folder. AppRun's argument handling, with a stand-in program: writable folder, own `--data-dir`,
+  read-only folder and no `APPIMAGE` all behave as described. `--appimage-extract-and-run` leaves the extracted copy in
+  `/tmp/appimage_extracted_<hash>` (the runtime's behaviour).
+
+**glibc baseline.** Built on Ubuntu 26.04 the program needs **glibc 2.43** (`objdump -T`: `acosf`, `asinf`, `atan2f`, `log10f`,
+`sinhf`, `coshf`, `acoshf` and `atanhf` bind to their `GLIBC_2.43` versions; next `pidfd_spawnp`/`pidfd_getpid` 2.39 and the C23
+`__isoc23_strtol` family 2.38) and **libstdc++ of GCC 15** (`GLIBCXX_3.4.34`). That runs on Ubuntu 26.04 and distributions of the
+same age, not on Ubuntu 24.04, Debian 13 or SteamOS (older glibc). Bundling glibc is never an option, and bundling `libstdc++.so.6`
+breaks graphics drivers that need a newer one (Mesa's LLVM loads into the process). The way to a lower baseline is to build on an
+older system: a container or sysroot of the oldest distribution to support (for example Debian 12 or Ubuntu 22.04, glibc 2.35-2.36,
+or the Steam Runtime 3 "sniper" SDK, glibc 2.31) with the same clang 20 tarball (it runs there), so every glibc symbol binds to its
+old version, plus `-static-libstdc++ -static-libgcc` with `-Wl,--exclude-libs,libstdc++.a:libgcc.a:libgcc_eh.a` (the program is
+linked with `-rdynamic` for the crash reporter; without the exclusion it would offer its copy of libstdc++ to the drivers). Not done
+here: the owner's WSL has no container tool and no root without asking; it needs podman or docker, or the older distribution's
+`-dev` packages unpacked into a sysroot (libc6-dev, libstdc++-dev and the X11, Wayland and audio headers SDL is built against).
+
+Also found and fixed while packaging (each its own commit): the menu font embedding step was not `VERBATIM`, so on Linux the shell
+cut its `-DFILES` list at the first `;` and the build stopped (cmd on Windows does not split there); the manifest self test removed
+the whole temp folder (`port_fs_remove_tree` on what `port_fs_temp_dir()` returns: `TMPDIR` or `/tmp`, on Windows `%TEMP%`) at its
+end; the flight, menu, mouse and paths self tests fell back to the current folder on Linux (no `TEMP`), now `port_fs_temp_dir()`.
+
+Notes for a release builder: the program carries the absolute source paths of the build (assert messages, `__FILE__`: 36 strings in
+the Linux build, 38 in the Windows exe), so build in a neutral path; the version in the file names is the build's own (`git describe`
+in `port_version.h`; `--version` overrides).
+
 ## Disabled or different on Linux
 
 * The screenshot (`--shot`, F12, autoplay's screenshots, the frame generation shots, the Developer tab's button): `port_screenshot_png`
   is a PrintWindow capture of the window, Windows only; elsewhere it writes nothing and reports failure. The flight recorder's own frames (read back from the GPU) are portable;
   the autoplay command `FLIGHT` saves them from a script (2026-10-31).
 * `win_console.c` (attaching to the parent's console) does nothing; stdout and stderr are the terminal's.
-* The release folder (`package.py`) and the third-party notices are written for the Windows package (DLL names, `dxcompiler.dll`).
-* The pinned downloads (R8): `AuroraPin.cmake` pins the Windows packages only. On Linux Aurora downloads Dawn's and nod's Linux
-  packages without a hash and builds SDL3 from source, and configure warns that `sdl3_prebuilt` is not pinned. A Linux release would
-  need those hashes too. The pinned Aurora itself is the same everywhere: CMake downloads and extracts it and applies the patches in
-  `cmake/aurora-patches/` with `git apply` (`link-bringup.md` "Aurora pin"), so git must be on the PATH, as it is for a clone
-  (2026-10-30; ran on Linux 2026-10-31: a fresh configure applied patches 0001 to 0003).
+* The pinned downloads (R8): since 2026-11-18 (LINUXPKG) `AuroraPin.cmake` also hashes Dawn's and nod's Linux x64 packages
+  (`dawn-linux-x86_64.tar.gz`, `libnod-linux-x86_64.tar.gz`: the digests GitHub lists, equal to the files configure downloaded). SDL3
+  has no Linux package: Aurora builds it from the `release-3.4.10` source tarball with its own patch steps, unhashed, so configure
+  still warns that `sdl3_prebuilt` is not pinned and that the SDL3 provider is `vendor` (pinning it would mean copying Aurora's
+  declaration with its patch commands). The pinned Aurora itself is the same everywhere: CMake downloads and extracts it and applies
+  the patches in `cmake/aurora-patches/` with `git apply` (`link-bringup.md` "Aurora pin"), so git must be on the PATH, as it is for
+  a clone (2026-10-30; ran on Linux 2026-10-31: a fresh configure applied patches 0001 to 0003).
 
 ## What was missing to run the game (installed 2026-10-31, "Running the game")
 

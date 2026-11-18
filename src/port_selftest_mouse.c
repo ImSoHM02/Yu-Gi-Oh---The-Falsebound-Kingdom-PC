@@ -31,6 +31,7 @@
 #include "port_mouse.h"
 #include "port_mouse_game.h"
 #include "port_settings.h"
+#include "port_mods_fs.h"
 
 u32 port_PADRead(PADStatus* status); /* port_input.c: HSD's pad read, the mouse added to port 0 */
 
@@ -1671,11 +1672,14 @@ static void test_settings(void)
     char err[160];
     PortMouseView v;
     PortMouseOptions o;
-    const char* temp = getenv("TEMP");
+    char temp[600];
     PADStatus st;
 
+    if (!port_fs_temp_dir(temp, sizeof(temp))) { /* the temp folder (TEMP; TMPDIR or /tmp), never the current folder */
+        snprintf(temp, sizeof(temp), ".");
+    }
     snprintf(orig, sizeof(orig), "%s", port_settings_path());
-    snprintf(tmp, sizeof(tmp), "%s/fbk_selftest_mouse.ini", temp != NULL ? temp : ".");
+    snprintf(tmp, sizeof(tmp), "%s/fbk_selftest_mouse.ini", temp);
     remove(tmp);
     port_settings_set_path(tmp);
 

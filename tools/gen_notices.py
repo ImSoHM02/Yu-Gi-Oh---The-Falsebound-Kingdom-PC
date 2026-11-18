@@ -171,9 +171,10 @@ def build(s: Src) -> str:
           "ISC", (fonts / "LICENSE-Lucide.txt").read_text(encoding="utf-8"))
 
     # ---- DLLs next to the exe ---------------------------------------------------------------------------------------
-    entry("libpng", "libpng", "libpng16.dll", "1.6.58", "PNG Reference Library License version 2", s.dep("png-src/LICENSE"))
-    entry("zlib-ng", "zlib-ng (zlib-compatible build)", "zlib1.dll", "2.3.3", "zlib License", s.dep("zlib-src/LICENSE.md"))
-    entry("sdl3", "SDL (Simple DirectMedia Layer)", "SDL3.dll", "3.4.10 (encounter/sdl3-build release v3.4.10, built with libusb)",
+    entry("libpng", "libpng", "libpng16.dll (Windows), yugioh_fk (Linux)", "1.6.58", "PNG Reference Library License version 2", s.dep("png-src/LICENSE"))
+    entry("zlib-ng", "zlib-ng (zlib-compatible build)", "zlib1.dll (Windows), lib/libz.so.1 (Linux)", "2.3.3", "zlib License", s.dep("zlib-src/LICENSE.md"))
+    entry("sdl3", "SDL (Simple DirectMedia Layer)", "SDL3.dll (Windows), yugioh_fk (Linux)", "3.4.10 (Windows: encounter/sdl3-build release v3.4.10, built with libusb; Linux: built from the SDL "
+          "release-3.4.10 source, without libusb)",
           "zlib License", s.dep("sdl3_prebuilt-src/licenses/SDL3/LICENSE.txt"),
           "SDL includes HIDAPI, used under its BSD-style licence:",
           s.url(f"{GH}/libsdl-org/SDL/release-3.4.10/src/hidapi/LICENSE-bsd.txt"),
@@ -197,18 +198,18 @@ def build(s: Src) -> str:
         ("RenderDoc in-application API header (renderdoc_app.h, 1.40)", "MIT", s.url(f"{GH}/baldurk/renderdoc/v1.40/LICENSE.md")),
     ]
     dawn_texts = [s.url(f"{GH}/encounter/dawn/{DAWN}/LICENSE"),
-                  "webgpu_dawn.dll also contains these third-party components (from Dawn's DEPS at that commit):"]
+                  "Dawn also contains these third-party components (from Dawn's DEPS at that commit):"]
     for name, lic, text in dawn_tp:
         dawn_texts += [f"--- {name} ({lic})", text]
-    entry("dawn", "Dawn and Tint (WebGPU implementation)", "webgpu_dawn.dll",
+    entry("dawn", "Dawn and Tint (WebGPU implementation)", "webgpu_dawn.dll (Windows), yugioh_fk (Linux)",
           f"commit {DAWN} (encounter/dawn release v20260807.225922)", "BSD 3-Clause (with the other notices in its LICENSE)",
           *dawn_texts)
-    entry("dxcompiler", "DirectX Shader Compiler (open-source build)", "dxcompiler.dll",
+    entry("dxcompiler", "DirectX Shader Compiler (open-source build)", "dxcompiler.dll (Windows only)",
           f"1.9.0.1, commit {DXC}, built from source by the Dawn release", "University of Illinois/NCSA Open Source License "
           "(LLVM), with the third-party notices below",
           s.url(f"{GH}/microsoft/DirectXShaderCompiler/{DXC}/LICENSE.TXT"),
           s.url(f"{GH}/microsoft/DirectXShaderCompiler/{DXC}/ThirdPartyNotices.txt"))
-    entry("dxil", "DXIL validator (Microsoft)", "dxil.dll",
+    entry("dxil", "DXIL validator (Microsoft)", "dxil.dll (Windows only)",
           "1.8.2502.11, from the Windows SDK 10.0.26100 (copied by the Dawn release build)",
           "Microsoft Software License Terms for the Windows SDK: Distributable Code (REDIST list: Redist\\D3D\\x64\\dxil.dll)",
           "dxil.dll is Microsoft Distributable Code, (c) Microsoft Corporation. All rights reserved. It is included unmodified "
@@ -234,7 +235,7 @@ def build(s: Src) -> str:
                   "--- XZ Utils liblzma (0BSD)", s.crate("liblzma-sys", "0.4.6", "xz/COPYING.0BSD"),
                   "--- zlib 1.3.2 (zlib License)", s.crate("libz-sys", "1.1.28", "src/zlib/LICENSE"),
                   "--- Zstandard 1.5.7: see [zstd] above."]
-    entry("nod", "nod (GameCube and Wii disc image reader)", "nod.dll", "2.0.0-alpha.12 (encounter/nod release)",
+    entry("nod", "nod (GameCube and Wii disc image reader)", "nod.dll (Windows), yugioh_fk (Linux)", "2.0.0-alpha.12 (encounter/nod release)",
           "MIT OR Apache-2.0, used under MIT", *nod_texts)
 
     # ---- appendices -------------------------------------------------------------------------------------------------
@@ -246,6 +247,8 @@ def build(s: Src) -> str:
     head = ["THIRD-PARTY SOFTWARE NOTICES", "",
             "This program uses the third-party software listed below. Each entry names the file it is in, its version and its",
             "licence, followed by the copyright notices and licence texts that its licence asks to be passed on.", "",
+            "On Linux the program is yugioh_fk: where an entry says yugioh_fk.exe, read yugioh_fk. The Linux release has",
+            "libpng, SDL, Dawn and nod linked into yugioh_fk and zlib-ng in lib/libz.so.1; it has no dxcompiler.dll or dxil.dll.", "",
             "Contents:", *contents, ""]
     return "\n".join(head + parts) + "\n" + rule + "\n"
 

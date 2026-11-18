@@ -3,6 +3,9 @@ THIRD-PARTY SOFTWARE NOTICES
 This program uses the third-party software listed below. Each entry names the file it is in, its version and its
 licence, followed by the copyright notices and licence texts that its licence asks to be passed on.
 
+On Linux the program is yugioh_fk: where an entry says yugioh_fk.exe, read yugioh_fk. The Linux release has
+libpng, SDL, Dawn and nod linked into yugioh_fk and zlib-ng in lib/libz.so.1; it has no dxcompiler.dll or dxil.dll.
+
 Contents:
   [aurora] Aurora (GameCube SDK reimplementation)  (yugioh_fk.exe)
   [imgui] Dear ImGui  (yugioh_fk.exe)
@@ -18,13 +21,13 @@ Contents:
   [miniupnpc] miniupnpc (UPnP port mapping client)  (yugioh_fk.exe)
   [atkinson-hyperlegible-next] Atkinson Hyperlegible Next (the settings menu's typeface)  (yugioh_fk.exe)
   [lucide] Lucide icons (the settings menu's icons, a subset of the icon font)  (yugioh_fk.exe)
-  [libpng] libpng  (libpng16.dll)
-  [zlib-ng] zlib-ng (zlib-compatible build)  (zlib1.dll)
-  [sdl3] SDL (Simple DirectMedia Layer)  (SDL3.dll)
-  [dawn] Dawn and Tint (WebGPU implementation)  (webgpu_dawn.dll)
-  [dxcompiler] DirectX Shader Compiler (open-source build)  (dxcompiler.dll)
-  [dxil] DXIL validator (Microsoft)  (dxil.dll)
-  [nod] nod (GameCube and Wii disc image reader)  (nod.dll)
+  [libpng] libpng  (libpng16.dll (Windows), yugioh_fk (Linux))
+  [zlib-ng] zlib-ng (zlib-compatible build)  (zlib1.dll (Windows), lib/libz.so.1 (Linux))
+  [sdl3] SDL (Simple DirectMedia Layer)  (SDL3.dll (Windows), yugioh_fk (Linux))
+  [dawn] Dawn and Tint (WebGPU implementation)  (webgpu_dawn.dll (Windows), yugioh_fk (Linux))
+  [dxcompiler] DirectX Shader Compiler (open-source build)  (dxcompiler.dll (Windows only))
+  [dxil] DXIL validator (Microsoft)  (dxil.dll (Windows only))
+  [nod] nod (GameCube and Wii disc image reader)  (nod.dll (Windows), yugioh_fk (Linux))
   [appendix-apache-2.0] Apache License, Version 2.0  (referenced above)
   [appendix-lgpl-2.1] GNU Lesser General Public License, version 2.1 (libusb)  (referenced above)
 
@@ -917,7 +920,7 @@ SOFTWARE.
 
 ====================================================================================================
 [libpng] libpng
-In: libpng16.dll
+In: libpng16.dll (Windows), yugioh_fk (Linux)
 Version: 1.6.58
 Licence: PNG Reference Library License version 2
 ----------------------------------------------------------------------------------------------------
@@ -1058,7 +1061,7 @@ be appreciated.
 
 ====================================================================================================
 [zlib-ng] zlib-ng (zlib-compatible build)
-In: zlib1.dll
+In: zlib1.dll (Windows), lib/libz.so.1 (Linux)
 Version: 2.3.3
 Licence: zlib License
 ----------------------------------------------------------------------------------------------------
@@ -1084,8 +1087,8 @@ freely, subject to the following restrictions:
 
 ====================================================================================================
 [sdl3] SDL (Simple DirectMedia Layer)
-In: SDL3.dll
-Version: 3.4.10 (encounter/sdl3-build release v3.4.10, built with libusb)
+In: SDL3.dll (Windows), yugioh_fk (Linux)
+Version: 3.4.10 (Windows: encounter/sdl3-build release v3.4.10, built with libusb; Linux: built from the SDL release-3.4.10 source, without libusb)
 Licence: zlib License
 ----------------------------------------------------------------------------------------------------
 Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
@@ -1371,7 +1374,7 @@ xloem
 
 ====================================================================================================
 [dawn] Dawn and Tint (WebGPU implementation)
-In: webgpu_dawn.dll
+In: webgpu_dawn.dll (Windows), yugioh_fk (Linux)
 Version: commit 1155e0ed531126f33a1279afa029349651ca1c93 (encounter/dawn release v20260807.225922)
 Licence: BSD 3-Clause (with the other notices in its LICENSE)
 ----------------------------------------------------------------------------------------------------
@@ -1586,7 +1589,7 @@ Files: tools/android/webgpu/*
 
    END OF TERMS AND CONDITIONS
 
-webgpu_dawn.dll also contains these third-party components (from Dawn's DEPS at that commit):
+Dawn also contains these third-party components (from Dawn's DEPS at that commit):
 
 --- Abseil C++ (Chromium copy) (Apache-2.0)
 
@@ -2170,7 +2173,7 @@ THE SOFTWARE.
 
 ====================================================================================================
 [dxcompiler] DirectX Shader Compiler (open-source build)
-In: dxcompiler.dll
+In: dxcompiler.dll (Windows only)
 Version: 1.9.0.1, commit 13730886e6a9019e4e0823746470f3ab75341d6b, built from source by the Dawn release
 Licence: University of Illinois/NCSA Open Source License (LLVM), with the third-party notices below
 ----------------------------------------------------------------------------------------------------
@@ -3027,7 +3030,7 @@ THE SOFTWARE.
 
 ====================================================================================================
 [dxil] DXIL validator (Microsoft)
-In: dxil.dll
+In: dxil.dll (Windows only)
 Version: 1.8.2502.11, from the Windows SDK 10.0.26100 (copied by the Dawn release build)
 Licence: Microsoft Software License Terms for the Windows SDK: Distributable Code (REDIST list: Redist\D3D\x64\dxil.dll)
 ----------------------------------------------------------------------------------------------------
@@ -3035,7 +3038,7 @@ dxil.dll is Microsoft Distributable Code, (c) Microsoft Corporation. All rights 
 
 ====================================================================================================
 [nod] nod (GameCube and Wii disc image reader)
-In: nod.dll
+In: nod.dll (Windows), yugioh_fk (Linux)
 Version: 2.0.0-alpha.12 (encounter/nod release)
 Licence: MIT OR Apache-2.0, used under MIT
 ----------------------------------------------------------------------------------------------------

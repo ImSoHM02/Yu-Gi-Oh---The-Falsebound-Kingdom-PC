@@ -26,6 +26,7 @@
 #include "port_input.h"
 #include "port_menu.h"
 #include "port_settings.h"
+#include "port_mods_fs.h"
 
 void port_PADClamp_one(PADStatus* status); /* decomp_shims.c: the game's clamp of one port (Aurora's for a device) */
 void port_sdk_PADClamp(PADStatus* status); /* sdk_padclamp.c: the console's PADClamp (the decomp's PadClamp.c) */
@@ -719,11 +720,14 @@ int port_selftest_menu(void)
 {
     char tmp[600];
     char orig[600];
-    const char* temp = getenv("TEMP");
+    char temp[600];
 
     failures = 0;
+    if (!port_fs_temp_dir(temp, sizeof(temp))) { /* the temp folder (TEMP; TMPDIR or /tmp), never the current folder */
+        snprintf(temp, sizeof(temp), ".");
+    }
     snprintf(orig, sizeof(orig), "%s", port_settings_path());
-    snprintf(tmp, sizeof(tmp), "%s/fbk_selftest_menu.ini", temp != NULL ? temp : ".");
+    snprintf(tmp, sizeof(tmp), "%s/fbk_selftest_menu.ini", temp);
     remove(tmp);
     port_settings_set_path(tmp); /* the test writes its own file, never the one the run was given */
     test_settings_file(tmp);
