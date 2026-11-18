@@ -186,6 +186,20 @@ static void print_diff(const PortManifestDiff* d)
     }
 }
 
+/* A fresh folder of the test's own inside the temp folder (removed again at the end of the test): never the temp folder itself,
+ * whose whole contents port_fs_remove_tree would delete. */
+static int scratch_root(char* out, size_t size, const char* tag)
+{
+    char tmp[500];
+
+    if (!port_fs_temp_dir(tmp, sizeof(tmp))) {
+        return 0;
+    }
+    snprintf(out, size, "%syugioh_fk_manifest_%s_%llu", tmp, tag, (unsigned long long)SDL_GetTicksNS());
+    port_fs_remove_tree(out);
+    return SDL_CreateDirectory(out);
+}
+
 typedef struct Fixture {
     char root[600];
     char cache[700];
@@ -269,7 +283,7 @@ static void test_manifest(void)
     char* text2;
     size_t n, n2;
 
-    if (m == NULL || d == NULL || !port_fs_temp_dir(f.root, sizeof(f.root))) {
+    if (m == NULL || d == NULL || !scratch_root(f.root, sizeof(f.root), "mods")) {
         check(0, "scratch folder");
         free(m);
         free(d);
@@ -464,7 +478,7 @@ static void test_disc(void)
         printf("[selftest]   manifest: the disc line is not checked (%s)\n", disc == NULL || disc[0] == '\0' ? "no disc" : "set PORT_SELFTEST_MANIFEST_DISC=1");
         return;
     }
-    if (!port_fs_temp_dir(root, sizeof(root))) {
+    if (!scratch_root(root, sizeof(root), "disc")) {
         check(0, "scratch folder (disc)");
         return;
     }
