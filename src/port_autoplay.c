@@ -406,7 +406,7 @@ static void state_line(char* buf, size_t size, int frame)
                 put(&p, end, "%s%x:%.1f:%.1f:%d", i == 0 ? "" : ",", (unsigned)u->flags, u->x, u->z, (int)u->base);
             }
         }
-        /* glitchbot.md (the wall invariant): the switched-on units whose centre the game's own lookup map_terrain_at puts in a 0x63 cell,
+        /* The wall invariant: the switched-on units whose centre the game's own lookup map_terrain_at puts in a 0x63 cell,
            as uwall=side.unit,... (only when there is one; the positions above are rounded to 0.1, which cannot tell an edge) */
         {
             int any = 0;
@@ -505,7 +505,7 @@ static void state_line(char* buf, size_t size, int frame)
         put(&p, end, " pscr=%.1f,%.1f cam=%.3f,%.3f,%.1f", m->pointer.screen_x, m->pointer.screen_y, g_map_camera.yaw, g_map_camera.pitch,
             g_map_camera.distance);
         /* console comparisons (lighting.md "Mission 1 against the console"): the camera focus and the pointer at full precision, only
-           with PORT_AUTOPLAY_PRECISE=1 so that the state line and the glitch bot's traces stay as they are otherwise */
+           with PORT_AUTOPLAY_PRECISE=1 so that the state line and recorded traces stay as they are otherwise */
         if (precise_fields()) {
             put(&p, end, " camf=%.4f,%.4f ptrp=%.4f,%.4f", g_map_camera.focus[0], g_map_camera.focus[2], m->pointer.pos.x, m->pointer.pos.z);
         }
@@ -825,7 +825,7 @@ void port_autoplay_frame(int game_frame)
             }
             fflush(stdout);
         } else if (_strnicmp(s, "ROSTER", 6) == 0) {
-            /* ROSTER (glitchbot.md): the rolled stats of both sides' teams, read from GameData's rosters, as one line
+            /* ROSTER: the rolled stats of both sides' teams, read from GameData's rosters, as one line
                "@R side.team:marshal:level/id:level:hp:atk:def:energy:initiative/... ..." for every team with a marshal (unlocked or not:
                NEW GAME fills locked slots too). Read only; any scene. */
             static char rbuf[16384];

@@ -192,7 +192,7 @@ The port now models the AI the way the console works (`snd_ai.cpp`), and `thp.c`
 ### THP: verification (2026-10-09)
 
 Done with the real opening movie and Dolphin's dump, from WAV dumps (`--audio-wav`) of the port and a reference decode written from the
-THP and DSP-ADPCM formats (not from Aurora's code): `tools/thp_checks/thp_audio_ref.py` decodes the movie's audio record of every frame (ffmpeg's `thp`
+THP and DSP-ADPCM formats (not from Aurora's code): a reference decoder decodes the movie's audio record of every frame (ffmpeg's `thp`
 demuxer gives the same frames for the picture).
 
 | Check | Result |
@@ -293,7 +293,6 @@ ratio, volume, mixer volumes, control bits).
 | frame pacing (900 game frames, paced) | 30.33 s muted without a dump, 30.30 s through SDL's disk device, 30.32 s with a dump: unchanged |
 | cost of the mixer (13,000 game frames unpaced, the first battle) | 40.71 s without, 41.22 s with a dump: 1 percent |
 | soaks (unpaced, muted) | story mode with random input, 30,000 frames with the mixer running: no crash; idle title and battle demos, 150,000 frames: no crash. Parked voices rise to 64 and stay; the driver's voice table follows the sounds that play. |
-| `pcbuild.py census` | nothing missing |
 
 The Dolphin run was 330 s of the idle title (`F:/Emulation/Emulators/Dolphin/Dolphin.exe -u <scratch> -b -e <iso>`, `[Core]
 GFXBackend = Null`, `[DSP] Backend = No Audio Output`, `DumpAudio = True`; the window was moved to the second monitor; no

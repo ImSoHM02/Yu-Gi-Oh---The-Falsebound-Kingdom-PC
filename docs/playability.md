@@ -2,9 +2,8 @@
 
 This document is the task's log: what plays now, what was fixed on the way, the dev tools that were added, and what is not verified.
 Test runs of the task all used `PORT_WINDOW_POS=2080,100` (the second monitor), `--mute` unless a test needed sound, and
-`--card-dir <home>/AppData/Local/Temp/ps/fbko_card` (never the real memory card). Screenshots and WAV dumps are game content and
-stay outside the repository (paths below). The scratch scripts are in `<home>/AppData/Local/Temp/ps/fbko_tools/` (not committed;
-the THP checks are in `tools/thp_checks/`).
+`--card-dir <scratch dir>` (never the real memory card). Screenshots and WAV dumps are game content and
+stay outside the repository.
 
 What plays now, from the title screen with no diagnostic flag:
 
@@ -66,7 +65,7 @@ none needed a change of the original code except one pointer line:
 * **Sound against Dolphin and an independent decode**: `audio.md`, "THP: verification". Movie seconds 8 to 22 are the decode bit for bit
   (205 dB or more below the signal) and equal Dolphin's dump (correlation 1.00000, gain 1.0000, 74 to 95 dB below the signal); with the
   title jingle mixed in (seconds 24 to 30) the port's output minus the decode is the AX-only jingle to 1 LSB; the trial movie the same.
-* **Picture against ffmpeg** (`tools/thp_checks/cmp_frames.py`, screenshots of a 1280x960 window brought to 640x480): movie frames 25
+* **Picture against ffmpeg** (screenshots of a 1280x960 window brought to 640x480): movie frames 25
   and 285 (black) identical, 125 and 205 at 52 to 58 dB, 675 and 735 at 46 to 49 dB (luma 45 to 47 dB), 775 at 41 to 43 dB; the trial movie
   frames 75, 275, 675 at 42 to 50 dB. Frames 360 to 660 differ more (28 to 37 dB) because the title applies its own overlay there
   (`dbg_overlay_set`, drawn from the previous frame's snapshot, the pause screen's mechanism), which a plain decode does not show; not compared with
@@ -118,7 +117,7 @@ All of them run unpaced and muted with a scratch card folder (`--card`). `--movi
 
 The scripted player reads the state line only: a window waits for A, a battle's target selection (phases 0x15 and 0x16) wants A, Y or X for a
 **living** target (the first run pressed A for ever on a dead slot, and the game answered with its error sound), the base menu takes two A presses
-(open, then ENTER on TEAM COMMAND) and its orders are only carried out when it is closed (`team-departure-notes.md`), a popup ("MAKHAD was
+(open, then ENTER on TEAM COMMAND) and its orders are only carried out when it is closed, a popup ("MAKHAD was
 liberated!") waits for A. With that, mission 1 is played to its end on PC with the game's own code from the title: the teams march, meet the
 wolves and the guards, fight (the battles are the A-spam kind: one plain attack per turn), capture Makhad, get the results screen and the
 rewards, and the story goes on to the next dialogue segment and the Team Make Up menu of mission 2. In the loss flow the garrison is beaten
@@ -710,7 +709,6 @@ next A press selected LOAD GAME again); 278 G in the Team Make Up menu (a format
 | `--movie-file <disc path>` or `none` (`PORT_MOVIE_FILE`) | the title's opening movie from another disc file, or none (the flows use `none`: a scripted run does not want 34 seconds of movie in front of the title) |
 | `tools/autoplay.py`, `story_play.py`, `playability_flows.py` | the controller, the story helpers, the flows above |
 | `tools/gci_check.py` | reads a PC card file: the GCI header, the comments, the version, and recomputes the checksum |
-| `tools/thp_checks/` | the movie checks: independent THP audio decode, frame comparison against ffmpeg (`FFMPEG` env var), WAV comparison against Dolphin's dump |
 | `--audio-wav <file>` | the AX or AI output as a WAV (`audio.md`) |
 
 Off by default: nothing here is on in a normal run, and there is no warp or cheat; every flow plays through the game's own screens.

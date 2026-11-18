@@ -322,7 +322,7 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 
 ## Mission 1 against the console (2026-10-30, lane CONSOLE34; release checklist D3, D4)
 
-**How.** The same pad on both sides, frame by frame, from power-on: GLITCH2's `slowfight` tape ([glitchbot.md](glitchbot.md)), which
+**How.** The same pad on both sides, frame by frame, from power-on: a recorded input tape (`slowfight`), which
 stays in step with the console through NEW GAME, the hub, START, the map entry, an order and mission 1's first battle (the same
 `HSD_Rand` state on every frame up to 11,128, the frame before the battle). PC: `build/cw/worker_tools/console34/pcshots.py` replays the
 tape on the review build (`<scratch>/review4`) at `--window 640x480 --aspect 4:3`, MSAA off, `graphics.fps=30`, and takes autoplay `SHOT`s

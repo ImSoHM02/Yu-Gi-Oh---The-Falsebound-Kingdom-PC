@@ -227,7 +227,7 @@ Next blockers (none needs the scripts again):
    scenery come from the `Model/LOCALnn.MRG` archives converted at load (the minimap picture of the same stage is right), so this is a
    rendering problem of the 3D pass (lighting, colour, or state the ground model needs), the same family as the known dark or tinted 3D
    models (`model-archives.md`, "Not verified"). Not investigated here.
-2. **Sending a team out and the first engagement: solved (2026-10-08, `team-departure-notes.md`).** The team never left because the
+2. **Sending a team out and the first engagement: solved (2026-10-08).** The team never left because the
    scripted input never closed the base menu (the game's own `map_unit_leave_base` refuses to send a unit out while the base menu is in
    phase 0xA or 0xB; the order itself is accepted), and once it did, the battle stalled because the battle command menu table of
    `battle.c` was a zero placeholder (fixed on the decomp side). `python tools/story_input.py --battle 30000` now plays the first

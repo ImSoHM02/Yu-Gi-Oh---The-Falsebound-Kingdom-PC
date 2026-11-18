@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Configure, build and census the PC port from a plain shell.
+"""Configure and build the PC port from a plain shell.
 
   pcbuild.py configure [extra cmake args]    cmake -S <this repository> -B <build dir> ...
   pcbuild.py build [target] [extra args]     cmake --build <build dir> (default target: all)
-  pcbuild.py census                          tools/link_census.py on the build dir
   pcbuild.py run <cmd> [args]                any command inside the MSVC environment
 
 The build directory defaults to C:/Users/<you>/AppData/Local/Temp/ps/fbk64 (short on purpose: Aurora's
@@ -74,7 +73,7 @@ def main() -> int:
     ap.add_argument("--aurora", default=os.environ.get("PORT_AURORA_DIR"))
     ap.add_argument("--decomp", default=os.environ.get("PORT_DECOMP_DIR"), help="decomp checkout (default: the decomp/ submodule)")
     ap.add_argument("--dol", help=argparse.SUPPRESS)  # no longer used (2026-10-29: the build reads no main.dol); accepted and ignored
-    ap.add_argument("action", choices=["configure", "build", "census", "run"])
+    ap.add_argument("action", choices=["configure", "build", "run"])
     ap.add_argument("rest", nargs=argparse.REMAINDER)
     args = ap.parse_args()
 
@@ -104,8 +103,6 @@ def main() -> int:
         cmd = ["cmake", "--build", str(build)]
         if args.rest:
             cmd += ["--target", args.rest[0], *args.rest[1:]]
-    elif args.action == "census":
-        cmd = [sys.executable, str(HERE / "link_census.py"), str(build), *args.rest]
     else:
         cmd = args.rest
     return subprocess.call(cmd, env=env)

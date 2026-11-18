@@ -35,7 +35,7 @@ static void clamp_one(PADStatus* status, void (*clamp)(PADStatus*))
 }
 
 /* The clamp itself: Aurora's PADClamp for a device; for a stick pair that came from injected input alone (a script, autoplay, a
- * glitch bot tape) the SDK's, so that recorded input gives the console's values (port_input.h, port_input_take_sdk_clamp; the
+ * recorded input tape) the SDK's, so that recorded input gives the console's values (port_input.h, port_input_take_sdk_clamp; the
  * first call after each pad read is port 0's). The triggers are the same in both. */
 void port_PADClamp_one(PADStatus* status)
 {

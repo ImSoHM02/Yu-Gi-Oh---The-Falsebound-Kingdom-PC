@@ -589,7 +589,7 @@ In the demo's own geometry (joint 0 of each monster, near the ground: the pitch 
 
 **Fix** (commit `03970188` and the next). (1) `fxlib.h`: `extern f64 __frsqrte(f64 x);` (the GameCube objects are byte-identical: all 486 `.o` files of `ninja`, the 233 modules included, compared with a build without the line; `233 files OK`, `main.dol: OK`,
 objdiff report unchanged). (2) The module wrappers compile with `-Werror=implicit-function-declaration` (`CMakeLists.txt`, a source-file option that comes after `decomp_env`'s `-Wno-...`), so a body that calls a function without a prototype fails to build instead of
-returning garbage: a scan of all 126 modules with that warning found `__frsqrte` (in `fxlib.h`) and nothing else; `decomp/src/game` and `decomp/src/sysdolphin` have no implicit declaration either (`compile_survey.py --warn implicit-function-declaration`).
+returning garbage: a scan of all 126 modules with that warning found `__frsqrte` (in `fxlib.h`) and nothing else; `decomp/src/game` and `decomp/src/sysdolphin` have no implicit declaration either.
 `effect_layout_asserts.c` is excluded (it includes `fxlib.h` without the game declarations and never emits the inline bodies). (3) Self test (`port_selftest_effects.c`, `test_library_sqrt_and_aim`, 2 checks) on a generated probe unit
 (`effect_probe_gen.c`, `gen_effect_modules.py`: `port_fx_probe_sqrtf`, `port_fx_probe_aim`, compiled with the effect flags): `fx_sqrtf` of 25, 2, 1e6, 0 and -4, and `fx_beam_aim` for six lines (level, pitched down, pitched up, steep, straight up, diagonal) against
 `atan2` in double. **It fails on the build without the fix** (`fx_sqrtf(25) = -inf`, `rx = -16384` for every line) and passes with it. Self test: 1,298 PASS (1,296 before).

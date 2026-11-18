@@ -11,10 +11,9 @@ From a plain shell at the repo root (nothing is installed; `tools/vcenv.py` capt
 ```
 python tools/pcbuild.py configure          # Aurora at the pinned commit (below); --aurora <checkout> for Aurora work
 python tools/pcbuild.py build yugioh_fk
-python tools/pcbuild.py census          # exit status 1 while something is missing
 ```
 
-The build directory defaults to `%LOCALAPPDATA%/Temp/ps/fbk64` (short on purpose, see spike section 2); override with
+The build directory defaults to `%LOCALAPPDATA%/Temp/ps/fbk64` (short on purpose: Aurora's dependencies overflow `MAX_PATH` below a long path); override with
 `--build-dir` or `PORT_BUILD_DIR`. Aurora is downloaded at the pinned commit ("Aurora pin" below) and not modified.
 The build reads no game file (since 2026-10-29, release blocker R1): there is no `PORT_DOL` and no `--dol` any more (`pcbuild.py`
 still accepts `--dol` and ignores it). Every game table, the text bank, the font and the event scripts are read from the disc image

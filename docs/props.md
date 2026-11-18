@@ -6,7 +6,7 @@ position, a turn and a scale per axis, as many as the limits below allow. The ga
 model that fills one of the place's 20 scenery placements, so it loads, draws, fogs and animates like any scenery piece. Without a
 mod that has props nothing changes (the scene archive is still read whole and cut by the disc's offset tables).
 
-Plan and owner rulings: [scene-editor-plan.md](scene-editor-plan.md). Code: `src/port_props_build.c` (the combined archive),
+Code: `src/port_props_build.c` (the combined archive),
 `src/port_props.c` (entries, plan, layout, install, the map's time of day, the scene buffer, the dump), `add_props_records` in
 `src/port_mods.c` (the place's archive served from records), the generator rules for `model.c` in `tools/gen_pc_sources.py`,
 `port_model_scene_is_props` in `src/model_host.c`, `src/port_selftest_props.c`. **No decomp edit.**

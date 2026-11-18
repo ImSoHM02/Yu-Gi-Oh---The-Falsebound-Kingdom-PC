@@ -341,7 +341,7 @@ Other arenas at those sizes were probably affected the same way where scenery li
 
 **Not issues in the same shot.**
 - The two logos (top left and bottom right) are drawn by the console's battle demo too.
-- The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art (see the HD texture packs idea in `docs/tool-ideas.md`).
+- The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art.
 
 ## 2026-10-14: effect modules that save and restore the camera put it below the ground on PC - NOT A GAME BUG: the gallery's mistake, FIXED in the tool
 

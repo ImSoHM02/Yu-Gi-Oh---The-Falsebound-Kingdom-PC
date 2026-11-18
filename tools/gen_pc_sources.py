@@ -7,7 +7,7 @@ plus the replacement; a rule whose anchor is missing is an error, so a change
 in the decomp that moves the code is noticed instead of silently ignored.
 
 The same rules, read as diffs, are the small `#ifdef TARGET_PC` guards that a
-decomp-side fix would need (see docs/spike-report.md).
+decomp-side fix would need.
 
 Usage: gen_pc_sources.py <out_dir>
 Writes <out_dir>/src/game/math.c, <out_dir>/src/game/battle.c, <out_dir>/src/game/map.c,

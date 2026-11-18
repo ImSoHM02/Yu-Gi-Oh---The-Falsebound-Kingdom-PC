@@ -1,6 +1,6 @@
 /*
  * Port-side glue for the places where the decomp's SDK/CodeWarrior assumptions
- * meet the host. Spike quality: each function says what the real version needs.
+ * meet the host. Each function says what a complete version would need.
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -52,7 +52,7 @@ double __frsqrte(double x)
  * An array whose extent is not known here (the stock archive loader was used, or the game
  * built it at run time) is also passed big-endian, as the console's GPU reads it: the HSD model
  * code only ever points the vertex arrays at archive data, and the keyframe/vertex streams stay
- * big-endian by decision (spike section 7 item 4). Its size is a guess of 64 KiB, cut at the end
+ * big-endian by decision (CONTRIBUTING.md). Its size is a guess of 64 KiB, cut at the end
  * of the arena so the upload never reads past the emulated main memory; the first few such calls
  * are logged and counted (port_gx_array_stats), because a model whose arrays land here would be
  * drawn from bytes that are only probably right.

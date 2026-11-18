@@ -324,7 +324,7 @@ with the window it overlaps and with the nearest one it touches, a piece stickin
 
 ## Checks that were run
 
-* `--selftest`: 281 checks, 0 failures. `pcbuild.py census`: nothing missing.
+* `--selftest`: 281 checks, 0 failures.
 * 4:3 is the old picture: in a 1280x960 window `--aspect 4:3`, `--aspect wide` (nothing to widen, correction off) and
   `--aspect stretch` (what the game did before any policy call) give pixel-identical screenshots of the title, the menus, the
   hero select, a dialogue scene and the story map.

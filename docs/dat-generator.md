@@ -1,6 +1,6 @@
 # Archive type descriptors: the generator
 
-Step 1 of section 9 of `spike-report.md`. The PC build loads every GameCube archive (HSD model
+The PC build loads every GameCube archive (HSD model
 archives, the game's own `scene_data`, Nintendo TPL files) by rebuilding its structs in host layout
 from **type descriptors** (`src/dat_convert.{h,c}`): scalars are byte-swapped once, pointers become
 host pointers, GPU data (textures, display lists, vertex arrays, palettes, keyframe streams) stays

@@ -106,7 +106,7 @@ class Game:
         self.reader.start()
         self.pending = []  # extra lines to send before the PAD line
         self.terrain = None  # the last "@T" answer of a TERRAIN request (story_path.py)
-        self.roster = None   # the last "@R" answer of a ROSTER request (glitchbot)
+        self.roster = None   # the last "@R" answer of a ROSTER request
         self.state = None
         self.frames = 0
         self.finished = False
@@ -136,7 +136,7 @@ class Game:
                 self.terrain = line[3:].strip()      # the answer to TERRAIN (not written to the log: 16 KB)
                 continue
             if line.startswith('@R'):
-                self.roster = line[2:].strip()       # the answer to ROSTER (glitchbot)
+                self.roster = line[2:].strip()       # the answer to ROSTER
             self.log.write(line)
             if line.startswith('@S '):
                 self.state = State(line)

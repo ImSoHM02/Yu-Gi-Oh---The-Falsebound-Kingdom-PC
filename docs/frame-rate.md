@@ -360,7 +360,7 @@ All runs: `PORT_WINDOW_POS=2080,100` (the 59.94 Hz second monitor), `--mute`, `-
 
 | Check | Result |
 |---|---|
-| `--selftest` (walk, pair, math, copy references, camera) and `pcbuild.py census` | 420 checks, 0 failures; nothing missing |
+| `--selftest` (walk, pair, math, copy references, camera) | 420 checks, 0 failures |
 | Logic is unchanged: ticks per second | 30.01 to 30.03 in every paced run above (windowed and fullscreen, 60 / 120 / `display`); 29.96 in the run with live window changes |
 | Logic is unchanged: game state | the battle demo (`PORT_SEED=1`, `PORT_TRACE_BATTLE=1`, paced, 3,100 ticks): the 71 state lines (phase, order, hit points, energy per frame) are **identical** at 30 Hz, at 120 Hz (capped to 59.94: 2 presents per tick) and at 120 Hz with the cap lifted (`PORT_DISPLAY_HZ=144`: 4 presents per tick) |
 | Audio is unchanged | the WAV dump of a scripted title and menu run (unpaced, 1,500 ticks, 6,399,404 bytes) has the same SHA-1 (`afc7786e7a3ea852dcda663223fc74dfae33510c`) at 30 and 120 Hz |
