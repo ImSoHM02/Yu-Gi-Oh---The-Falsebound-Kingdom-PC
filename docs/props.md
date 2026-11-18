@@ -1,6 +1,6 @@
-# Props: hand-placed disc assets on arenas and map stages (2026-11-01, lane PROPS)
+# Props: hand-placed disc assets on arenas and map stages
 
-State: on the PC a data mod can place **props** on any battle arena (retail 0-18, a taken-over 19, new 20-49) and any map stage (retail
+On the PC a data mod can place **props** on any battle arena (retail 0-18, a taken-over 19, new 20-49) and any map stage (retail
 0-22, 23-26, new 23-28): disc assets (arena and stage pieces, cut-scene models, monsters) or HSD archives of the mod, each with a
 position, a turn and a scale per axis, as many as the limits below allow. The game builds each **group** of props into one combined
 model that fills one of the place's 20 scenery placements, so it loads, draws, fogs and animates like any scenery piece. Without a
@@ -11,7 +11,7 @@ Code: `src/port_props_build.c` (the combined archive),
 `src/port_mods.c` (the place's archive served from records), the generator rules for `model.c` in `tools/gen_pc_sources.py`,
 `port_model_scene_is_props` in `src/model_host.c`, `src/port_selftest_props.c`. **No decomp edit.**
 
-## The combined model (what had to be proved)
+## The combined model
 
 A group's combined model is **one big-endian HSD archive built on the PC** from the archives of its assets, then handed to the game as
 the piece of a placement. The game reads it with its own scene loader (`model_load_scene`, `model_scene_load_done`,
@@ -60,15 +60,14 @@ Settled questions:
    every install), above every scenery id (0-7899, the pointer 8000) and `MODEL_ID_NONE` (9999), so `model_load_scene` reloads the slot
    whenever a list changes (Apply now) and keeps it between battles otherwise. **10000 is taken:** the scenery loop of the 3D pass draws a
    slot holding model id `0x2710` as twelve quads of the main texture instead of a model (arena 10's screens, placement 2; handbook 4.6,
-   "Model id 10000 is not a model"). The first live runs used 10000 for the first group, which then never showed: found with the props
-   trace below and an overview camera.
+   "Model id 10000 is not a model").
 7. **`monster:<id>` works**: a monster record of `Model/MONSTER.MRG` is an archive like the others; its envelopes, IK chains and
    constraints resolve within its copy (2. above), and it plays its first animation set (its idle) in a loop, as the scenery slot plays
    any piece's. It is not frozen in one pose: a pose needs a frame of an animation set, and the slot plays the set. A monster costs its
    whole archive (about 100 to 500 KB) once per group and an animated skeleton per copy every tick, so a place takes at most 16
    (`PORT_PROPS_MONSTERS_PER_PLACE`).
 
-The fallback (more scenery slots under `TARGET_PC`) was not needed.
+More scenery slots (a decomp change under `TARGET_PC`) are not needed.
 
 Not shared between groups: each group's archive holds its own copy of an asset's data (a group is one placement's piece). Put copies of
 one asset into one group to share them.
@@ -174,13 +173,12 @@ gives HSD about 48 MB; with 336 props (4,096 meshes) in arena 20 the heap still 
 arena 20 (4,736 frames, unpaced, this machine): no props 3.4 ms a frame, 49 props (about 600 meshes) 5.6 ms, 336 props (4,096 meshes)
 19.4 ms: about 4 microseconds a mesh.
 
-**The geometry drawn every frame** (2026-11-01, lane HEAVYPROPS). Meshes are not the whole cost: Aurora copies every drawn display
+**The per-frame buffers** (the geometry drawn every frame). Meshes are not the whole cost: Aurora copies every drawn display
 list into its per-frame vertex buffer each frame (and makes triangle indices for strips and fans), so a prop costs its display-list bytes
 every frame it is drawn, and scenery is never culled. Arena 1's tree ring (`battle:1:3`, 2 meshes, 174,816 display-list bytes,
 21,600 vertices) adds 170 KB of vertices and 84 KB of indices per copy to every frame (arena 1's own scenery is 0.93 MB and 0.54 MB).
-Aurora's buffers were 5 MiB of vertices and 2 MiB of indices per frame, and a frame past one ended the process (`abort()` in Aurora's
-`push`): 20 tree rings on arena 1 (2.2 MB of indices), 60 on stage 3, about 24 in the toolkit's 3D view ([known-issues.md](known-issues.md)).
-Since Aurora patch 0004 the buffers grow between frames (up to 64 MiB of vertices and 32 MiB of indices; a draw that does not fit is
+Aurora's own buffers are 5 MiB of vertices and 2 MiB of indices per frame, and a frame past one ends the process (`abort()` in Aurora's
+`push`): 20 tree rings on arena 1 (2.2 MB of indices) would do it. With Aurora patch 0004 the buffers grow between frames (up to 64 MiB of vertices and 32 MiB of indices; a draw that does not fit is
 left out for that one frame), and the install asks Aurora for room for the heaviest place's props before they are drawn
 (`aurora_reserve_frame_buffers`: 5 MiB plus the place's display-list bytes of vertices, 2 MiB plus the same of indices), so props within
 the budget never lose a draw. The frame time grows about 0.8 ms per MB of display lists (arena 1 PREVIEW, unpaced, work time per frame:
@@ -248,73 +246,32 @@ placements when props lay the archive out again.
 
 ## Tests
 
-| Check | Result | Screenshots (`<scratch dir>/`, the port's own captures) |
-|---|---|---|
-| `--selftest` | **2,090 PASS, 0 FAIL**; `port_selftest_props.c` adds 24: every member and its refusals; the free placements of every retail place; the scan's refusals (an empty piece, a missing file); a mod without props leaves arena 6's table and archive alone; the resolve's lines (a part the asset lacks, an occupied placement without `replace`, placement 19); three groups on arena 6 in free placements with their flags per time of day; 30 props sharing 2 assets; the combined model through the game's scene loader (one model set per prop, 20 castles from one description); the castle's bytes once; 5 single meshes of one DObj each; two Dark Magicians each skinned to its own joints; two mods on one placement (a conflict line, both placed); a stage group replacing the ground and one shown in the evening and at night (the tick hides it by day); the limits (8 of 520 props and 2 of 18 monsters left out) and the budget (the castle's group left out under a small budget) | |
-| arena 20 (donor 1, like 1), 49 props from three places in four groups (24 copies of four base buildings at three scales, 12 single meshes of arena 6's castle and a mirrored stretched one, 10 torches of arena 6 shown evening and night, two Dark Magicians), the challenge mode's first duel | the battle starts, plays (70 phase changes) and ends; each group built once (`24 props from 4 shared assets`) | `arena20_duel_start.png`, `arena20_duel_fight.png` |
-| the same props on arena 19 (taken over, donor 1) from above (the debug menu's PREVIEW with the camera positions raised), day and night | every group drawn: the building ring, the castle meshes, the Dark Magicians playing their idle; the evening-and-night group shown at night only | `arena19_50props_day.png`, `arena19_50props_night.png` |
-| retail arena 6 with 15 props (8 base buildings, a Dark Magician, 6 torches at night), PREVIEW from above | the props in placements 5-7 of arena 6 | `arena6_props_day.png`, `arena6_props_night.png` |
-| the first group invisible (model id 10000) | placement 5 empty while 6, 9, 10, 11 showed the same building: led to the model id finding above | `arena6_placements_5_hidden_by_id10000.png` |
-| the Riverlands stage (27, a copy of `newmaptest/Riverlands_mod` with its mission's start hour set to 9, 17 and 21), `--start-mission y23`, 30 props in three groups (a hamlet around the camp; three windmill villages and torches in the evening and at night; a monster and two forts by day) | by day the hamlet; in the evening and at night the villages north of the camp appear; the map plays on | `stage27_day.png`, `stage27_evening.png`, `stage27_night.png` |
-| frame time and heap | see "The budget" (3.4 / 5.6 / 19.4 ms a frame unpaced for 0 / 49 / 336 props; 43 MB of heap free with 336) | |
-| the Mods tab with a mod of refusals (an empty piece, a missing file, part 999, an occupied placement, placement 19, an undefined arena 30) | the mod listed with "5 refused" and each line under it; arena 30 as the one conflict | `mods_tab_props_lines.png` |
-| a mod without props (`[arena.6] env.0.fog_end` only) against no mod, PREVIEW of arena 6 | the night pictures are identical pixel for pixel; the day ones differ only in the sky's fog (the mod's own edit) | |
-| heavy props (lane HEAVYPROPS, build `<build dir>`): 15 to 120 tree rings (`battle:1:3`) on arena 1, PREVIEW and two debug-menu duels; 60 on stage 3 (y04's map) | before: abort at 20 (arena) and on the map with 60 (crash reports `<scratch dir>/crash_before_*.txt`); after: no crash at any count, the duels play to their end (139 phase changes), 13 of 60 left out by the 8 MB budget with a line each, the buffers grown once before the first frame (no draw lost) | `<scratch dir>/game_*.png` |
-| `--selftest` after the lane | **2,152 PASS, 0 FAIL** (one new: 13 of 60 tree rings past the 8 MB budget) | |
+`port_selftest_props.c`: every member and its refusals; the free placements of every retail place; the scan's refusals (an empty
+piece, a missing file); a mod without props leaves the place's table and archive alone; the resolve's lines (a part the asset lacks,
+an occupied placement without `replace`, placement 19); groups in free placements with their flags per time of day; props sharing
+assets; the combined model through the game's scene loader (one model set per prop, many copies from one description); an asset's
+bytes once; single meshes of one DObj each; two Dark Magicians each skinned to its own joints; two mods on one placement (a conflict
+line, both placed); a stage group replacing the ground and one shown in the evening and at night (the tick hides it by day); the
+limits and the budgets (props, monsters and display-list bytes left out with a line).
 
-Runs windowed on monitor 2, muted, unpaced, with a scratch card, cache and settings, build `<build dir>`. Drivers in
-`<scratch dir>/tools/` (`make_props_mods.py`, `arenaplay.py` with a `preview` flow, `stageplay.py`; the main checkout's
-`build/cw/worker_tools/` refused the write). Not run: Dolphin (props are PC-only), a group on a stage's ground placement in a live run
-(the self test covers it), props on a new stage 23-26 or 28, scene models (`scene:<n>`) and files of the mod in a live run (the self test
-reads files only through the scan), the card menu over a place with props (the card menu's arena bytes no longer overlap the scenery).
+In the game, props on arenas 19, 20 and 6 (base buildings, single meshes, torches by night, Dark Magicians playing their idle) and on
+a new stage (groups by time of day) draw, and battles on them play to their end; up to 120 copies of a heavy tree ring play without a
+crash (the ones past the 8 MB budget left out with a line). A mod without props leaves a place's pictures pixel for pixel as without
+it. Not tried in the game: a group on a stage's ground placement (the self test covers it), props on a new stage 23-26 or 28, scene
+models (`scene:<n>`) and files of the mod (the self test reads files only through the scan), the card menu over a place with props.
+Props are PC-only, so there is no console comparison.
 
-## What the toolkit would need
+## The toolkit
 
-(Not in this lane; the toolkit is its own repository, TKPROPS after TK3D.)
+The toolkit's New arenas and Stages tabs place props in a 3D view (asset browser with the format's references and parts, groups,
+meters against the limits and the display-list budget counted as the game counts them) and write `data/props.toml`. For new stages it
+also writes a prop's footprint as wall cells into the terrain; a retail stage's terrain cannot take them (props there are
+walk-through).
 
-* **Since lane HEAVYPROPS (2026-11-01):** the toolkit builds on the same patched Aurora, so its 3D view no longer ends with many heavy
-  props (checked: 30 and 120 tree rings on arena 6 in the New arenas tab, `<scratch dir>/tk_*.png`). **Done (lane
-  TKDLMETER, 2026-11-01):** the display-list meter and limit (`FK_PROPS_DL_BYTES 8388608` in `tk_limits.h`; per mesh the sum of
-  `n_display * 32` over its PObjs in the same walk as the game's, a whole asset all of them; checked after the props, monster, mesh and
-  joint limits, as `resolve` does), "Display lists N of 8 MB" on the tray's meters line of both tabs, and one Checks warning naming the
-  props left out (Go to selects the first). Checked against the game with the toolkit test's mod (`<scratch dir>/`):
-  the game's asset lines give the toolkit's 174,816 bytes for `battle:1:3` and 147,744 for `battle:6:2`, and on arena 20 (a castle mesh,
-  then 49 tree rings, then another castle mesh) both leave out exactly props 48 and 49 and keep the last mesh. Still open, optionally `aurora_reserve_frame_buffers` with the scene's display-list bytes
-  when a view loads, so the first frame of a heavy view loses no draws while Aurora's buffers grow, and `aurora_set_pipeline_wait`
-  (the game uses 500 ms) if a cold first start of the toolkit should not draw views with pieces missing.
-
-* **Done (lane TKGLTF, 2026-11-01): static props from the modder's own glTF.** The toolkit's **Add glTF…** (the Assets tray's Mod line in
-  New arenas and Stages, and `fk_toolkit --gltf-prop`) writes a file of the mod, `props/<name>.dat`, that the game takes as it takes any
-  file of the mod (no game change): a big-endian HSD archive built from scratch with one public `scene_data` (`SceneData` with one
-  model set, no camera, no lights, no fog; `ModelSetDesc` without animations), no external symbols. Its root joint carries no transform
-  and only the ROOT draw bits; each glTF node with a mesh below it is a joint (Euler XYZ from the node's rotation, its scale, its
-  position times the scale, `JOBJ_CLASSICAL_SCALE` when a joint is stretched unevenly); each primitive is a DObj with an MObj built like
-  the scenery's (render mode `RENDER_DIFFUSE`, `| RENDER_VERTEX` with vertex colours, `| RENDER_TEX0`; ambient 0x808080, the base
-  colour as the diffuse colour, shininess 2; one TObj on `GX_TEXMAP0`/`GX_TG_TEX0`, `TEX_LIGHTMAP_DIFFUSE | TEX_COLORMAP_MODULATE`
-  (`| TEX_ALPHAMAP_MODULATE` with alpha), mip levels with the scenery's LOD description) and rigid PObjs (no envelopes; indexed
-  `GX_F32` positions and normals, `GX_RGBA8` colours, `GX_F32` texture coordinates; at most 65,535 vertices and 60,000 triangles per
-  PObj; triangle strips). A glTF BLEND material is `RENDER_XLU | RENDER_NO_ZUPDATE` (the translucent pass), MASK is `RENDER_XLU` with a
-  `HSD_PEDesc` alpha test at the cutoff (the texture-edge pass, as the scenery's own cut-outs, which test alpha == 255), OPAQUE the
-  opaque pass; single-sided meshes set `POBJ_CULLBACK` and their triangles are written clockwise (the game's front faces; glTF's are
-  counter-clockwise). Checked live: the converted cube, cut-out plane, translucent glass and vertex-coloured hierarchy on arena 20 and
-  on stage 27 by day and by night, battles played to their end, the Mods tab with no refusal; the display-list meter counts them as the
-  game does (`n_display * 32` per PObj).
-* **An asset browser that speaks the format's references**: `battle:<a>:<p>`, `local:<s>:<p>`, `scene:<n>`, `monster:<id>` (the
-  monster id, its record of `MONSTER.MRG`) and the mod's own files; and **parts** numbered as the game numbers them: model set 0 first, a
-  joint's own DObjs, then its children depth first (`model_for_each_pobj`'s order). Parts that cannot stand alone (skinned to other
-  joints, under an IK joint, on an instance joint) greyed out with the reason.
-* **Where things stand:** arena pieces are modelled where they stand in their arena (their origin is the arena's centre), the base
-  buildings and monsters around their own centre; show a prop's bounds and offer "move the pivot to the bounds' centre" as a position
-  offset, not as a change of the asset. On a map stage positions are world units and the piece is drawn at the map's scale 2. A battle is
-  small: its monsters stand within about 100 units of the centre and the camera 160 to 240 units out.
-* **Groups:** a list of groups per place with `place`, `replace`, `show` (day, evening, night), `fog`, `shadow`; the free placements of the
-  place (the table above, the fixed jobs of a map's placements, placement 19 of a battle, arena 10's placement 2, 0 and 1 of the God
-  arenas); a warning when a group asks for a placement another installed mod's group takes.
-* **The meters**: per place the props (512), monsters (16), meshes (2,048), display-list bytes (8 MB = 8,388,608: per whole-asset prop
-  the sum over every PObj of the draw tree of `n_display * 32`, per `part` that mesh's PObjs only; counted as the resolve walks them, group by
-  group, so the prop that passes is the first left out), joints (8,192) against the limits, and the place's archive
-  (its pieces plus each group's assets, each asset once per group) against 32 MB. A group's size is the sum of its distinct assets'
-  archive data plus about 100 bytes a prop.
-* **Writing** `data/props.toml` in the mod-folder output (TKSYNC), with `prop.<n>` numbers kept stable across edits.
-* **Units and walls:** props stop no unit; for a stage, write a prop's footprint as wall cells into the terrain (the plan's "blocks
-  units", on by default for buildings). Done in the toolkit (2026-11-01) for new stages; a retail stage's terrain cannot take them yet.
+**Static props from a glTF.** The toolkit's **Add glTF…** writes a file of the mod, `props/<name>.dat`, that the game takes as it
+takes any file of the mod: a big-endian HSD archive with one public `scene_data` (`SceneData` with one model set, no camera, lights or
+fog; `ModelSetDesc` without animations). Each glTF node with a mesh is a joint, each primitive a DObj with an MObj built like the
+scenery's (`RENDER_DIFFUSE`, vertex colours, one texture), rigid PObjs (indexed `GX_F32` positions and normals, `GX_RGBA8` colours,
+`GX_F32` texture coordinates; at most 65,535 vertices and 60,000 triangles per PObj; triangle strips). A glTF BLEND material goes to
+the translucent pass, MASK to the texture-edge pass with an alpha test, OPAQUE to the opaque pass; single-sided meshes cull back faces
+and their triangles are written clockwise (the game's front faces).
