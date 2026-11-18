@@ -1,8 +1,9 @@
-# The network layer of online versus (lane OV2, 2026-11-02)
+# The network layer of online versus
 
 The transport and the input lockstep that online 1v1 versus runs on, as designed in [multiplayer-plan.md](multiplayer-plan.md)
-sections 2, 3 and 5. The session (team records, the round loop, results) is lane OV1, the manifest lane OV3, the Versus tab lane OV4;
-this layer only connects two programs, keeps them in lockstep and says when they are not.
+sections 2, 3 and 5. The session (team records, the round loop, results; [versus-core.md](versus-core.md)), the manifest and the
+Versus tab ([versus-online.md](versus-online.md)) sit on top; this layer only connects two programs, keeps them in lockstep and says
+when they are not.
 
 | File | What |
 |---|---|
@@ -72,7 +73,7 @@ dropped (no replays), a changed one ends the session. They carry only INPUTS.
 | `0x27` BYE | reason (0 left, 1 desync), tick (u32) | the end: "left after tick t" or "out of step at tick t" |
 | `0x28` INPUTS (fast) | first tick (u32), count (u8), count pads | every tick: the INPUT's pad and up to 7 before it |
 
-**Version 2 (lane OV4, [versus-online.md](versus-online.md)):** `0x29` SESSION, a piece of a session message (`more` byte, up to
+**Version 2 ([versus-online.md](versus-online.md)):** `0x29` SESSION, a piece of a session message (`more` byte, up to
 254 bytes); `port_net_session_send` splits a message of up to 4 MB, `PortNetCallbacks.on_session` gets it whole (the lobby's
 manifests, rules, commit-reveal, round starts, results). And `port_net_lockstep_hold(tick)` / `_release()`: this side does not run
 that tick until released (a round start the host proposed waits for the guest's answer). `port_net_local_addresses` lists this PC's
@@ -82,7 +83,8 @@ Why the fast copy: on the reliable channel a lost datagram holds back everything
 the ENet round trip plus four deviations, 100 ms or more with one service a tick), longer than the input delay leaves. Each fast
 frame repeats the last 8 pads, so a lost one is covered by the next tick's 33 ms later. Either copy may arrive first; the first is
 taken and a second must be equal ("two different inputs for one tick" ends the session). The reliable INPUT stays: it guarantees the
-stream, and its order is checked. Measured on 50 ms + 0-20 ms jitter + 5% loss each way: waits went from 9.4 s to 1.8 s in 40 s, and to 34 ms with the pace restart (below).
+stream, and its order is checked. On a line with 50 ms + 0-20 ms jitter + 5% loss each way the fast copy and the pace restart (below)
+cut the waits from seconds to tens of milliseconds a minute.
 
 **Round-trip time and delay.** The host pings every 40 ms (the clock in the ping, so the time includes ENet's retransmissions and
 any simulated latency). Pings sent in the first 400 ms do not count; after at least 1.2 s and 16 counted answers it sets
@@ -90,10 +92,9 @@ D = `ceil((RTT / 2 + jitter) / 33.3 ms) + 1`, at most 8, with RTT the median of 
 the median (the tail is what makes an input late). `--net-delay` or `PortNetConfig.delay` overrides it; 3 is the fallback when no
 delay was agreed. Loopback gives 2.
 
-Why not the mean of the first pings (the first version): it measured 897 ms on a 120 ms line and 391 ms on a 230 ms one. Right after
-the connection one of the programs stalls for a few hundred milliseconds (probably its window coming up; not pinned down), and a lost
-datagram holds every later message on the reliable channel, so the first answers come back in one burst (the samples fall by 40 ms,
-the ping interval, one after another). The second version (median of 24 including the first ones) still gave 448 ms once.
+Why the median and the late start: right after the connection one of the programs stalls for a few hundred milliseconds, and a
+lost datagram holds every later message on the reliable channel, so the first answers come back in one burst. A mean of the first
+pings measured several times the real round trip.
 
 After READY both sides keep pinging once a second (the status' RTT). In the game a ping is answered at the next poll, once a tick,
 so the in-game RTT includes up to one tick of waiting on each side (the handshake's measurement is not affected: it polls every
@@ -113,16 +114,16 @@ millisecond).
   the next tick is not here, the tick does not run; the loop polls, sleeps 1 ms and asks again. The picture stays as it was (no
   frame is drawn). After `stall_notice_ms` (500) the window title ends in "Waiting for <name>…", the status' `waiting` has the same
   text and `on_stall_notice` is called; after `stall_timeout_ms` (30 s) `on_stall_timeout` (the session decides: keep waiting or
-  claim the win: versus-online.md's [Keep waiting] / [Claim the win], lane OV4W). Fast forward is off while the lockstep runs. When the wait ends the virtual retrace clock restarts
+  claim the win: versus-online.md's [Keep waiting] / [Claim the win]). Fast forward is off while the lockstep runs. When the wait ends
+  the virtual retrace clock restarts
   (`port_vi_resync`): otherwise it would catch up on the lost time (missed retraces back to back for up to 4 periods), the PC that is
-  ahead would stay ahead and wait again on every tick (measured before the change on a 230 ms line: 105 waits, 3.4 s in 40 s; after
-  it: 3 waits, 77 ms). Host time only: a tick still has its two retraces, so the game's per-retrace random draws are the same on both
+  ahead would stay ahead and wait again on every tick. Host time only: a tick still has its two retraces, so the game's per-retrace random draws are the same on both
   PCs whatever the waits were.
 - **Hash check**: after every tick N with (N + 1) % 30 == 0 the hash callback (`port_net_set_hash_fn`) is called and the value sent;
   when both of a tick are here they are compared. A difference ends the session on both with "The games went out of step at tick N"
   (`PORT_NET_END_DESYNC`, `on_desync` first; the finder sends BYE reason 1 so the other side stops at the same tick even if it has
-  not compared yet). Until OV1's `port_state_hash.c` plugs in, `port_net_game.c`'s default hash covers `HSD_Rand`'s state, the scene
-  and the plain fields of the battle's turn state (turn queue, acting and target masks, phase and its timers, winner, intro frame).
+  not compared yet). The versus session plugs in `port_state_hash.c` ([versus-core.md](versus-core.md) "State hash"); without
+  a session (the `--net-*` test hooks) `port_net_game.c`'s default hash covers `HSD_Rand`'s state, the scene and the plain fields of the battle's turn state (turn queue, acting and target masks, phase and its timers, winner, intro frame).
 - **History**: the last 300 ticks (10 s) of both pads and the last hashes of both sides; `port_net_write_report(path)` writes them as
   text. The test hooks write it on a desync (`--net-report`, default `net_desync_report.txt`).
 - **The end**: BYE reason 0 carries the ticks the sender ran; the other side runs up to there (the pads are all in, they came before
@@ -130,7 +131,7 @@ millisecond).
   `PORT_NET_END_DISCONNECT`. After any end the lockstep is off and the game reads its local pads again; what happens to the round is
   the session's call (the test hooks stop the run).
 
-## API (for OV1 and OV4)
+## API
 
 `port_net.h`. All calls on the main thread.
 
@@ -140,7 +141,7 @@ port_net_config_defaults(&cfg);          /* timeouts, delay 0 = measured, PORT_N
 cfg.name = "Yugi"; cfg.build_id = PORT_VERSION_STRING; cfg.code = NULL /* host: new code */; cfg.bind_address = NULL /* all */;
 port_net_host(7777, &cfg, err, sizeof err);            /* or port_net_join("1.2.3.4:7777", &cfg, err, sizeof err) */
 port_net_set_callbacks(&cb);             /* on_state, on_ended, on_desync, on_stall_notice, on_stall_timeout */
-port_net_set_hash_fn(port_state_hash);   /* OV1 */
+port_net_set_hash_fn(port_state_hash);   /* the versus session */
 /* every frame: */ port_net_poll(); port_net_get_status(&st);
 /* host, st.state == PORT_NET_READY: */ port_net_lockstep_start();
 port_net_cancel();                       /* any time: goodbye, close; port_net_reset() back to IDLE */
@@ -150,7 +151,7 @@ port_net_cancel();                       /* any time: goodbye, close; port_net_r
 `peer_name`, `rtt_ms`, `jitter_ms`, `delay`, `tick`, `waiting` ("Waiting for <name>…" or ""), `stall_ms`, `stalls`,
 `stalled_ms_total`, `hash_checks`, the traffic (`bytes_sent/received`, `packets_sent/received`), and on the end `end` and `error`
 (a sentence for the player). `port_net_new_code` makes an 8-letter code (32-letter alphabet without I, O, 0, 1: 40 bits).
-The game side needs nothing else: with a session in LOCKSTEP, `port_PADRead` and the loop do the rest. OV1 calls
+The game side needs nothing else: with a session in LOCKSTEP, `port_PADRead` and the loop do the rest. The versus session calls
 `port_net_lockstep_start` at the agreed point of the session (both PCs at the same point of the same history); the guest follows.
 
 ## Test hooks and options
@@ -173,42 +174,26 @@ With `--net-host` or `--net-join` the program connects before its first tick (af
 the host waits) and the whole run is in lockstep from tick 0, so the two processes share their whole history (multiplayer-plan.md,
 "Round start"). A desync ends the run with status 4, a lost connection with 5; the other side leaving ends it with 0.
 
-## Loopback test (2026-11-02)
+## Loopback test
 
 `python tools/checks/net_loopback_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--turbo] [--frames N] CASE...`:
 two programs on 127.0.0.1:47811 run `--start-battle 3` (the player's side against the computer); the host's side is played by a
 scripted pad (A every 25 frames, a few DOWNs), the guest scripts its own pad (it arrives on port 1, which the battle does not read
 before D1). Both write `--net-log`; the case passes when both logs are identical line for line.
 
-Results (Windows, both programs on one PC, D3D12; the self test and the suite after the last protocol change, the traffic figures
-after the INPUT and its fast copy were put in one datagram):
+Cases: `plain` (paced, 3000 ticks), simulated lines (latency, jitter and loss each way), `desync` (the guest draws `HSD_Rand` once
+more before a tick: both must stop at the next hash check with status 4), `kill` (the guest is killed: the host shows
+"Waiting for Guest…", then "the connection to Guest was lost", status 5) and a soak over arenas 0-18. The per-tick logs hold the
+default hash, so the soak checks the turn state and both random states at every tick, not only every 30.
 
-| Case | Run | Result |
-|---|---|---|
-| `--selftest` (two sessions in one process) | 15 s for the whole self test | 19 network checks pass: handshake, names, delay, 300 ticks with the right pads, 10 hash checks, replay, edit, wrong code, other build, latency + 10% loss, desync at tick 119 on both |
-| plain, paced, 3000 ticks | 103 s | logs identical on all 3000 ticks; 99 / 100 hash checks equal; no wait; D = 2 (RTT 1.0 ms) |
-| sim 20 ms + 0-5 ms, no loss (each way), 1200 ticks | 43 s | identical; RTT 47 ms, D = 2, no wait |
-| sim 50 ms + 0-20 ms, 5% loss | 44 s | identical; RTT 128 ms, D = 4; waits: host 12 (179 ms), guest 11 (109 ms) in 40 s |
-| sim 100 ms + 0-30 ms, 2% loss | 44 s | identical; RTT 234 ms, D = 5; waits: host 3 (88 ms), guest none |
-| desync (the guest draws `HSD_Rand` once more before tick 1000), unpaced | 6 s | both stop at tick 1019 (the next check) with status 4; the logs part at tick 1000 |
-| kill (the guest killed at about tick 900), `--net-timeout 4000` | 40 s | the host shows "Waiting for Guest…" at tick 950, then "the connection to Guest was lost" 5.9 s after the kill, status 5 |
-| soak: arenas 0-18, 2400 ticks each, unpaced | 10-16 s each | identical on every tick of every arena; 79 hash checks each (the battle is on from about tick 105) |
-
-The whole suite (`all.sh` in `decomp/build/cw/worker_tools/ov2/`) ran in 506 s. Traffic per direction: 2.0 KB/s in 63 datagrams/s
-with the reliable INPUT alone; 6.2 KB/s in 66 datagrams/s with the fast copy (the INPUT, its fast copy with 8 pads and the
-acknowledgements; UDP and IP headers not counted). The per-tick logs hold the default hash, so the soak checks the turn state and both
-random states at every tick, not only every 30.
+Traffic per direction: about 2 KB/s in 63 datagrams/s with the reliable INPUT alone, about 6 KB/s with the fast copy (the INPUT,
+its fast copy with 8 pads and the acknowledgements; UDP and IP headers not counted).
 
 Not covered by the soak: summons, God arenas, cards with random effects and most effect modules (the scripted pad mostly attacks),
 battles to their end (2400 ticks are not enough with this script), the map, and a sound driver that is not muted (both programs run
 `--mute`; the sound driver's own random numbers are seeded from the host clock, multiplayer-plan.md section 10).
 
-## Not done here
+## Open
 
-- (Done by OV4, versus-online.md: the notice over a copy of the last picture, the lobby, the stall and disconnect rules.) The in-window "Waiting for <name>…" text: the stall keeps the last picture and puts the text in the window title and the status;
-  the Versus tab (OV4) draws it over the game. Drawing during the wait without running a tick needs a way to show the last picture
-  again (the pause screen draws its snapshot through the game's own frame and HUD calls); the title change was not looked at (no
-  screen captures in this lane).
-- UPnP, the lobby, the manifest (OV3 extends the handshake's build check), the session's rules for a stall or a disconnect.
-- Linux: the code has its POSIX paths (`getrandom`, ENet's unix.c) but was not built on Linux in this lane.
+- Linux: the code has its POSIX paths (`getrandom`, ENet's unix.c) but has not been built or run on Linux.
 - The traffic is about six times the design's 1 KB/s (the fast copy); `NET_FAST_INPUTS` 4 instead of 8 would cut about a quarter.
