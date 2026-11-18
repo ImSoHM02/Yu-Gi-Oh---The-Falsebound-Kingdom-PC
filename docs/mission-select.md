@@ -1,4 +1,4 @@
-# Mission select and story unlocks (2026-10-21)
+# Mission select and story unlocks
 
 The Cheats tab's **Story** section (F1, Cheats, under the master switch "Enable cheats") starts any mission of any story with the
 state that the earlier missions of that story leave, and offers Joey's story without finishing Yugi's and Seto's. A command-line
@@ -53,7 +53,7 @@ the master switch, `cheat=on`). `PORT_TRACE_MISSIONSEL=1` prints the replay of e
 taken as a side event, a loss or the victory). The log gets one line per jump:
 `[missionsel] y05 replayed=4 gifts=11 removals=15 ... owned=21 marshals=5 deployed=5 gold=6150 cards=5 level=5 cleared=0`.
 
-**New missions of mods (2026-10-30, [new-missions.md](new-missions.md)).** The list, `--start-mission` and the `mission:` op follow the
+**New missions of mods ([new-missions.md](new-missions.md)).** The list, `--start-mission` and the `mission:` op follow the
 installed mods: with a mod that adds Yugi's mission 23, the list has `y23 (mod): <its first victory condition>` and `--start-mission y23`
 starts it (the 22 retail missions replayed as usual); without the mod `y23` is refused ("'y23' is not a mission"). The replay reads a new
 mission's script from the mod.
@@ -101,10 +101,10 @@ mission's script from the mod.
 | The ranking (`GameData.ranking`) | from play | left as it was (NEW GAME's `game_data_init` does not clear it either) |
 
 Survey of the retail disc (self test, `[missionsel] survey` lines): all 53 missions build; every replayed script reaches a victory block
-(0 without one), no required unit needs the debug rule, and the marshal counts equal those of the scripted story run of 2026-10-21 at
-every mission of story 1 (playability.md, "Story runs"); its monster counts lie between the side-events-off and side-events-on counts.
+(0 without one), and no required unit needs the debug rule. The marshal counts equal those of a scripted story run at every mission
+of story 1 (playability.md, "Story runs"); the monster counts lie between the side-events-off and side-events-on counts.
 
-## Straight to a map or a battle (2026-11-01, TKTEST)
+## Straight to a map or a battle
 
 Two command-line options start the game in the place a modder is working on (the toolkit's **Test in game…** passes them; both are
 checked once the disc and the mods are read, and a bad value ends the run with status 2 and the reason on stderr):
@@ -130,38 +130,16 @@ the opponent its enemy unit `enemy` (default 0, `mission_setup_enemy`), the time
 debug menu's BATTLE row starts (handbook 1.5.1): `debug_var[3]` the arena, `debug_var[7]` the time, terrain 7 as the ROUTE row leaves it,
 `scene_request_push(3, 0)` from scene -1. The run starts in the debug menu for it (`port_debug_menu.c`), because a battle entered from
 the title is the title's demo (`battle.c` tests the previous scene: the logos over the picture, START or two orders end it); the battle
-is on screen after about 150 frames, and its end goes back to the menu and on to the title. The opponent is the computer: `run_battle` sets the per-side switch
-(`battle_side_set_cpu(0, 0)`, `(1, 1)`) as `title_enter` does; until 2026-11-02 the run never passed the title, both switches were still 0
-(`.bss`) and the command menu opened for the opponent's monsters too, read from the same pad (found by lane VERSUS).
+is on screen after about 150 frames, and its end goes back to the menu and on to the title. The opponent is the computer: `run_battle`
+sets the per-side switch
+(`battle_side_set_cpu(0, 0)`, `(1, 1)`) as `title_enter` does (the run never passes the title, so without it both switches stay 0
+and the command menu would open for the opponent's monsters too, read from the same pad).
 
 Self test: the text forms and refusals (`map=2`, arenas 19 and 20 without a mod, 50, a bad time, mission or enemy).
 
-## Missions played (2026-10-21)
+## Checks
 
-Every row: a fresh card, `story_run.py --jump` (the game started with `--start-mission`, the state built, the mission's own briefing,
-Team Make Up left, saved at the world map menu, the process quits), then a fresh process loaded that save (the GameData CRC after the
-load equal to the one at the save: "same") and played the mission to its end with the v1 cheats `onehit` and `invincible`; where a
-second row follows, a third process loaded the save written at the next mission's world map and played that one too (continue). Default
-options (levels matched, rewards and side events on, automatic playthrough). Runs in `<scratch dir>/runs/` (not kept).
-
-| Mission | Start (owned, marshals; gold) | Result | Frames | Battles | Next mission's start (owned, marshals) | Load CRC |
-|---|---|---|---|---|---|---|
-| y03 | 17, 4; 3,450 | won | 8,266 | 2 | 17, 4 | same |
-| y04 (continued) | 17, 4; 5,521 | won | 11,212 | 3 | 20, 5 | same |
-| y05 | 21, 5; 6,150 | won | 17,599 | 7 | 24, 6 | same |
-| y12 | 46, 9; 14,950 | won | 11,703 | 4 | 47, 9 | same |
-| y22 | 63, 10; 28,350 | won, the ending, the clear-data save (`story_clear` 1), the title | 10,907 | 2 | | same |
-| y22 with `cleared=2` (Seto cleared: the later-playthrough branch, +30 levels) | 63, 10; 28,350 | won (one battle more: the super boss), ending, `story_clear` 3 | 12,808 | 3 | | same |
-| s03 | 14, 4; 3,450 | won | 15,261 | 3 | 14, 4 | same |
-| s04 (continued) | 14, 4; 5,401 | won | 18,920 | 6 | 20, 6 | same |
-| s11 | 34, 8; 14,800 | won | 20,481 | 8 | 34, 8 | same |
-| s19 | 58, 9; 28,800 | won | 15,171 | 5 | 58, 9 | same |
-| j02 (Yugi and Seto cleared: enemies +60) | 12, 3; 2,500 | won | 11,894 | 4 | 12, 3 | same |
-| j03 (continued) | 12, 3; 4,390 | won | 10,581 | 3 | 15, 4 | same |
-| j06 | 24, 5; 9,300 | won | 9,569 | 3 | 24, 5 | same |
-| j10 | 28, 6; 15,500 | won, the ending, `story_clear` 7, the title | 19,037 | 7 | | same |
-
-`tools/checks/missionsel_flows.py` (all pass): `heroes` (with the switch the hero select lists Joey, RIGHT twice picks him, NEW GAME runs
+`tools/checks/missionsel_flows.py`: `heroes` (with the switch the hero select lists Joey, RIGHT twice picks him, NEW GAME runs
 story 2, mission 0), `nooffer` (without it two heroes: RIGHT twice wraps to Yugi), `menu` (the Cheats tab drawn over the title with the
 Story section, then the section's op starts s05 from the title; the s05 briefing's gifts raised after the briefing), `hub` (a game of y01
 at its world map menu, then a jump to j03 from there).
