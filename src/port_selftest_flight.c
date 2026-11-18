@@ -15,6 +15,7 @@
 #include "port_flight.h"
 #include "port_settings.h"
 #include "port_time.h"
+#include "port_mods_fs.h"
 
 static int failures;
 
@@ -73,23 +74,29 @@ static void set_env(const char* name, const char* value)
 
 /* ---- the ring and the writer, no GPU ------------------------------------------------------------------------------------- */
 
+/* The temp folder for the scratch files (port_fs_temp_dir: the Windows temp folder, else TMPDIR or /tmp); the current folder
+ * only when there is none (on Linux TEMP and TMP are usually unset, and the current folder may be a source checkout). */
+static const char* scratch_tmp(void)
+{
+    static char tmp[600];
+
+    if (!port_fs_temp_dir(tmp, sizeof(tmp))) {
+        snprintf(tmp, sizeof(tmp), ".");
+    }
+    return tmp;
+}
+
 static void test_ring_and_files(void)
 {
     char dir[400];
     char path[460];
     char err[200];
-    const char* tmp = getenv("TEMP");
+    const char* tmp = scratch_tmp();
     int fails;
     FILE* f;
     unsigned char hdr[32];
     int ticks_rows;
 
-    if (tmp == NULL) {
-        tmp = getenv("TMP");
-    }
-    if (tmp == NULL) {
-        tmp = ".";
-    }
     snprintf(dir, sizeof(dir), "%s/fbk_flight_selftest", tmp);
     fails = port_flight_selftest_ring(dir, err, (int)sizeof(err));
     check(fails == 0, "the ring holds about one second of 200 fps frames, recycles them, trims the tick data, and the writer writes them all");
@@ -263,7 +270,7 @@ static void test_gpu_capture(void)
     /* save through the real path: files appear under the settings' folder */
     {
         char dir[300];
-        const char* tmp = getenv("TEMP") != NULL ? getenv("TEMP") : ".";
+        const char* tmp = scratch_tmp();
         char last[520];
         int n = 0;
         uint64_t t1;
@@ -374,7 +381,7 @@ static void test_toggle_storm(void)
     }
     {
         char dir[300];
-        const char* tmp = getenv("TEMP") != NULL ? getenv("TEMP") : ".";
+        const char* tmp = scratch_tmp();
 
         snprintf(dir, sizeof(dir), "%s/fbk_flight_selftest_toggle_save", tmp);
         port_settings_set_string("dev.screenshot_dir", dir);

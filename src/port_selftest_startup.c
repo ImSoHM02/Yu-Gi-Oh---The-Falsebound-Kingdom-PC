@@ -17,6 +17,7 @@
 #include "port_mission_select.h"
 #include "port_paths.h"
 #include "port_settings.h"
+#include "port_mods_fs.h"
 
 static int failures;
 
@@ -130,7 +131,7 @@ static int same_text(const char* a, const char* b)
 
 static void test_folders(void)
 {
-    const char* tmp = getenv("TEMP");
+    char tmp[600];
     const char* hook = getenv("PORT_USER_DIR");
     char dir[600], ini[700], want[700], data[700];
     SDL_PathInfo info;
@@ -147,11 +148,8 @@ static void test_folders(void)
         check(pref != NULL && same_text(pref, port_paths_user_dir()), "folders: the per-user folder is named as SDL names it");
         SDL_free(pref);
     }
-    if (tmp == NULL) {
-        tmp = getenv("TMPDIR");
-    }
-    if (tmp == NULL) {
-        tmp = ".";
+    if (!port_fs_temp_dir(tmp, sizeof(tmp))) { /* the temp folder (TEMP; TMPDIR or /tmp), never the current folder */
+        snprintf(tmp, sizeof(tmp), ".");
     }
     snprintf(dir, sizeof(dir), "%s/fbk_paths_selftest/", tmp);
     SDL_CreateDirectory(dir);
