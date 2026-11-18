@@ -385,7 +385,11 @@ static int print_paths_main(int argc, char* argv[])
     printf("settings: %s\n", port_settings_path());
     printf("mods: %s\n", port_mods_ui_dir());
     printf("user: %s\n", user);
-    printf("saves: %s%sUSA/Card A\n", user, user[0] != '\0' && user[strlen(user) - 1] != '/' && user[strlen(user) - 1] != '\\' ? "/" : "");
+    if (user[0] != '\0' && user[strlen(user) - 1] == '\\') {
+        printf("saves: %sUSA\\Card A\n", user); /* Aurora's GCI folder of slot A (port_card.h) */
+    } else {
+        printf("saves: %s%sUSA/Card A\n", user, user[0] != '\0' && user[strlen(user) - 1] != '/' ? "/" : "");
+    }
     printf("cache: %s\n", port_paths_cache_dir());
     printf("crash: %s\n", getenv("PORT_CRASH_DIR") != NULL && getenv("PORT_CRASH_DIR")[0] != '\0' ? getenv("PORT_CRASH_DIR")
                                                                                                     : port_paths_crash_dir());

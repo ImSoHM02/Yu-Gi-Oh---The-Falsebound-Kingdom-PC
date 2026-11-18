@@ -121,9 +121,9 @@ program: F:\games\fk\
 root: F:\games\fk\
 settings: F:\games\fk\yugioh_fk.ini
 mods: F:/games/fk/mods
-user: F:\games\fk\user/
-saves: F:\games\fk\user/USA/Card A
-cache: F:\games\fk\cache/
+user: F:\games\fk\user\
+saves: F:\games\fk\user\USA\Card A
+cache: F:\games\fk\cache\
 crash: F:\games\fk\crash
 replays: F:\games\fk\replays
 screenshots: F:\games\fk\screenshots

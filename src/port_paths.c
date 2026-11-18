@@ -42,6 +42,14 @@ static int ends_with_sep(const char* s)
     return n > 0 && (s[n - 1] == '/' || s[n - 1] == '\\');
 }
 
+/* the separator a folder name already ends with, so that a subfolder's name does not mix them */
+static const char* sep_of(const char* dir)
+{
+    size_t n = strlen(dir);
+
+    return n > 0 && dir[n - 1] == '\\' ? "\\" : "/";
+}
+
 static void copy_dir(char* out, size_t size, const char* dir)
 {
     snprintf(out, size, "%s", dir != NULL ? dir : "");
@@ -286,7 +294,7 @@ const char* port_paths_aurora_user_dir(void)
         return test != NULL && test[0] != '\0' ? port_paths_user_dir() : "";
     }
     if (g_aurora_user[0] == '\0') {
-        snprintf(g_aurora_user, sizeof(g_aurora_user), "%suser/", port_paths_files_root());
+        snprintf(g_aurora_user, sizeof(g_aurora_user), "%suser%s", port_paths_files_root(), sep_of(port_paths_files_root()));
     }
     return g_aurora_user;
 }
@@ -310,7 +318,7 @@ const char* port_paths_cache_dir(void)
         } else if (files_in_user_dir()) {
             snprintf(g_cache, sizeof(g_cache), "%s", port_paths_files_root());
         } else {
-            snprintf(g_cache, sizeof(g_cache), "%scache/", port_paths_files_root());
+            snprintf(g_cache, sizeof(g_cache), "%scache%s", port_paths_files_root(), sep_of(port_paths_files_root()));
         }
     }
     return g_cache;
