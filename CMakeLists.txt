@@ -352,7 +352,8 @@ if (AURORA_LIBS)
             "-DFILES=port_menu_font_regular=${_menu_font_dir}/AtkinsonHyperlegibleNext-Regular.ttf;port_menu_font_semibold=${_menu_font_dir}/AtkinsonHyperlegibleNext-SemiBold.ttf;port_menu_font_icons=${_menu_font_dir}/lucide-menu.ttf"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_files.cmake"
     DEPENDS ${_menu_font_files} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_files.cmake"
-    COMMENT "Embedding the menu's fonts")
+    COMMENT "Embedding the menu's fonts"
+    VERBATIM)   # the -DFILES list's semicolons stay inside one argument (a POSIX shell would end the command there)
   add_library(port_menu STATIC src/port_menu.cpp src/port_menu_theme.cpp src/port_menu_shell.cpp src/port_menu_controls.cpp src/port_menu_dev.cpp src/port_menu_mods.cpp src/port_menu_cheats.cpp src/port_menu_story.cpp src/port_menu_versus_check.cpp src/port_mouse.cpp
                         src/port_versus_ui.cpp src/port_menu_versus.cpp src/port_menu_replay.cpp src/port_vs_view_ui.cpp src/port_vs_cam_ui.cpp "${_menu_fonts_c}")
   set_target_properties(port_menu PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
