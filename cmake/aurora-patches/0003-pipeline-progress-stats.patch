@@ -1,7 +1,7 @@
 Subject: gfx: count finished pipeline compiles and skipped draws in AuroraStats
 
-Port patch 0003 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001 and 0002 (port/cmake/AuroraPin.cmake,
-port/docs/link-bringup.md "Aurora pin"). Upstream: issue text and diff prepared for the owner to file (lane SHADERMSG, 2026-10-31).
+Port patch 0003 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001 and 0002 (cmake/AuroraPin.cmake,
+docs/link-bringup.md "Aurora pin"). Not yet filed upstream.
 
 AuroraStats has queuedPipelines (compiles waiting or running right now) and createdPipelines (wgpu pipelines made so far, two for a
 pipeline with a prepass variant). Neither says how far a burst of compiles has got, nor whether the player is missing anything: the

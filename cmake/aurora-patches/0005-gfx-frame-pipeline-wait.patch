@@ -1,8 +1,7 @@
 Subject: gfx: optionally wait, at the end of a frame, for the pipelines its draws need
 
-Port patch 0005 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001-0004 (port/cmake/AuroraPin.cmake,
-port/docs/link-bringup.md "Aurora pin"). Lane HEAVYPROPS, 2026-11-01; port/docs/pipeline-seed.md "Waiting for a frame's
-pipelines".
+Port patch 0005 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001-0004 (cmake/AuroraPin.cmake,
+docs/link-bringup.md "Aurora pin"; docs/pipeline-seed.md "Waiting for a frame's pipelines").
 
 A draw whose pipeline is not compiled yet is recorded and then skipped when the frame is encoded (get_pipeline). With the
 starter pipeline cache, the warm-up compiles every known pipeline in the background (47 s on D3D12 on a cold first start);

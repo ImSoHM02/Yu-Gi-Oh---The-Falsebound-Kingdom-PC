@@ -3,8 +3,8 @@
  * for good. include/port_prelude.h renames the calls of every C translation unit that force-includes it (the game, the effect modules,
  * the port's own C files) to these functions.
  *
- * Before 2026-11-02 the calls went to the host C library: on Windows the CRT's per-thread generator (another algorithm), on Linux
- * glibc's (another again), which any library could advance. The effect modules are its main users (981 call sites: sparks, particle
+ * The host C library's rand is another generator: on Windows the CRT's per-thread one (another algorithm), on Linux glibc's (another
+ * again), which any library could advance. The effect modules are its main users (981 call sites: sparks, particle
  * spreads, flicker); the battle's logic draws HSD_Rand, never rand() (docs/multiplayer-plan.md section 1). With MSL's generator the
  * effects draw the console's stream on every system, and online versus can read, set and compare its state (docs/versus-core.md).
  */

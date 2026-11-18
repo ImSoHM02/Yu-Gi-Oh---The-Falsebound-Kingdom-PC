@@ -290,7 +290,7 @@ def run_load_ok(args, chk, tag, prepare, frames=20000):
 
 
 def make_v1(v2):
-    """A version 1 file (PC builds before the new-monster key table, 2026-10-16) from a version 2 save: the console's roster of 0xB1
+    """A version 1 file (PC builds before the new-monster key table) from a version 2 save: the console's roster of 0xB1
     records, the marshals and formations right after it, and in the 0x14 bytes past the payload the host pointers such a build wrote."""
     body = bytearray(v2[0x40:])
     p = body[0x4400:]

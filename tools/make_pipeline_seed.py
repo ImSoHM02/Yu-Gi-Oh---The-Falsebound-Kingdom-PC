@@ -20,7 +20,7 @@ Runs (all by default):
   seto       Seto's story the same way
   joey       Joey's story, started through the mission select (--jump)
 
-Tried and left out (0 new pipelines over the runs above, 2026-10-30): every cut-scene of the debug menu's EVENT row, and five
+Tried and left out (0 new pipelines over the runs above): every cut-scene of the debug menu's EVENT row, and five
 --start-mission maps without input.
 
 Rerun it whenever the Aurora pin changes or the renderer adds pipeline state (docs/pipeline-seed.md, "Regenerating").

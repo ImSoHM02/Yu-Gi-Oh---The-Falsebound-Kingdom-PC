@@ -1259,7 +1259,7 @@ static void on_connection_end(void)
     g.connection_gone = 1;
     if (g.peer_claimed) {
         /* the other player pressed Claim the win while this program sent nothing (minimised, stopped): the series is theirs. During a
-         * battle the way out is the closed screen's Back to the game, which starts the program again (owner answer, 2026-11-02). */
+         * battle the way out is the closed screen's Back to the game, which starts the program again. */
         close_session("%s claimed the win: this game stopped responding for over %d s.", g.peer_name, g.stall_timeout_ms / 1000);
         return;
     }

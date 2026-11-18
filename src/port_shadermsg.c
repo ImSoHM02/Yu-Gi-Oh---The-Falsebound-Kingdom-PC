@@ -268,7 +268,7 @@ int port_selftest_shadermsg(void)
     st_failures = 0;
     memset(&s, 0, sizeof(s));
 
-    /* a warm D3D12 cache: 749 pipelines from Dawn's cache in about 0.3 s (18 frames; 0.35 s measured 2026-10-30) */
+    /* a warm D3D12 cache: 749 pipelines from Dawn's cache in about 0.3 s (about 18 frames) */
     first = run_burst(&s, &now, 0, 749, 749.0 / 21.0, 0, 1, &last, NULL, NULL);
     check(first < 0, "a warm cache (749 pipelines in 0.35 s) never shows it");
 

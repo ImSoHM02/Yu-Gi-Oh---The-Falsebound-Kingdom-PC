@@ -1,6 +1,5 @@
 /*
- * SHA-256 (FIPS 180-4), written for the port (docs/multiplayer-plan.md, section 4: the owner chose SHA-256 for the versus manifest,
- * 2026-11-02). The manifest hashes the executable, the disc image and every mod file with it; the lobby's commit-reveal steps
+ * SHA-256 (FIPS 180-4), written for the port (docs/multiplayer-plan.md, section 4: the versus manifest's hash). The manifest hashes the executable, the disc image and every mod file with it; the lobby's commit-reveal steps
  * (section 5) use the same calls. Checked against the NIST test vectors in the self test (port_selftest_manifest.c).
  *
  * Plain C, no dependencies.

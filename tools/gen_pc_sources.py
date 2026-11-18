@@ -329,7 +329,7 @@ MAP_RULES = [
 # int while sd_group.cpp defines it with a u8 (the console caller passes the int untruncated; the callee keeps the low byte). The
 # battle and event cues pass 0x9000 | index. Under the Windows x64 ABI the callee narrows the argument itself, as on the console;
 # under the System V ABI clang's callee assumes the caller already did, so on Linux sd_play_a saw slot 0x9000 + index and no cue
-# sound played (LINUXRUN, 2026-10-31). The call passes the low byte, which is what the callee keeps on the console.
+# sound played. The call passes the low byte, which is what the callee keeps on the console.
 # ---------------------------------------------------------------------------
 SOUND_IF_RULES = [
     Rule(
@@ -481,7 +481,7 @@ UNITS = {
 # gold suffix and others). The PC compiler keeps the UTF-8 bytes, so those labels drew nothing. Every non-ASCII character
 # inside a string or character literal of a generated unit becomes its Shift-JIS bytes as hex escapes (the console build's
 # bytes); comments are left alone. An escape followed by a hex digit is closed with `" "` so the digit stays a character.
-# (CONSOLE34, 2026-10-30; map.c has all 20 such literals of the PC-compiled game code.)
+# (map.c has all 20 such literals of the PC-compiled game code.)
 # ---------------------------------------------------------------------------
 _LEX = re.compile(r"""/\*.*?\*/|//[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""", re.S)
 _HEX = set("0123456789abcdefABCDEF")

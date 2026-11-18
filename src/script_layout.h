@@ -4,7 +4,7 @@
  * A command is `u8 kind, u8 op, u8 arg[14]`. The interpreters (map_script_step in map.c for the map scene,
  * hub_script_step in hub.c for the story hub) read an argument byte as a `u8` or a pair of bytes as a
  * big-endian `u16`/`s16`, depending on the opcode; the file is big-endian, so on a little-endian host the 16-bit
- * fields must be swapped once at load (user decision 2026-10-08: convert at load from a per-opcode layout table,
+ * fields must be swapped once at load (convert at load from a per-opcode layout table,
  * no byte-swap accessors in game code). This table says which bytes of each opcode are 16-bit fields.
  *
  * The table (script_layout.c) is derived from the interpreters' own reads (ARG_B/ARG_W/ARG_S in the map

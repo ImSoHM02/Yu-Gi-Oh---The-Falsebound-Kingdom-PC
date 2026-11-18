@@ -72,7 +72,7 @@ def main() -> int:
     ap.add_argument("--build-dir", default=default_build_dir())
     ap.add_argument("--aurora", default=os.environ.get("PORT_AURORA_DIR"))
     ap.add_argument("--decomp", default=os.environ.get("PORT_DECOMP_DIR"), help="decomp checkout (default: the decomp/ submodule)")
-    ap.add_argument("--dol", help=argparse.SUPPRESS)  # no longer used (2026-10-29: the build reads no main.dol); accepted and ignored
+    ap.add_argument("--dol", help=argparse.SUPPRESS)  # no longer used (the build reads no main.dol); accepted and ignored
     ap.add_argument("action", choices=["configure", "build", "run"])
     ap.add_argument("rest", nargs=argparse.REMAINDER)
     args = ap.parse_args()

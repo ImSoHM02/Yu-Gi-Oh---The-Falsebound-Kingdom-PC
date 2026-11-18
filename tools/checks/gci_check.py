@@ -6,7 +6,7 @@
 Prints the GCI header (game, maker, file name, block count, comment and icon addresses), the two comment lines, the save header
 (u16 checksum, u16 version at body offset 0x4200) and recomputes the checksum over the payload (body offset 0x4400, 0x1160 bytes:
 GameData[0 .. 0x1160), include/game/save.h): XOR of every halfword of the payload with 0x4C6B (save_checksum). PC saves are PC-native
-(user decision 2026-10-08): the header and the payload are little-endian halfwords. The bytes past the payload (0x14 in version 1, 0x18 in version
+: the header and the payload are little-endian halfwords. The bytes past the payload (0x14 in version 1, 0x18 in version
 2) are the start of the player's ArmySlot[0], whose first two fields are host pointers on x64: version 1 files hold the pointers of the
 process that saved, the port writes zeros since version 2 (docs/playability.md, "Saving and loading", "Memory card edge cases").
 Exit status 1 when a file's checksum does not match.

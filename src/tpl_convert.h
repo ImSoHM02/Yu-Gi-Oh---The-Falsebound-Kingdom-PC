@@ -4,7 +4,7 @@
  * A TPL is three small structs with 32-bit pointer slots: TplPalette (magic, count, descriptor table),
  * TplDescriptor (image, clut) and the image and palette headers (TplImage, TplClut). The game relocates them in
  * place after the load (tpl_unpack); on the host the structs are wider and the fields big-endian, so they are
- * rebuilt instead (user decisions 2026-10-07: host layout at load, typed fields swapped once, texel and palette
+ * rebuilt instead (the port's design: host layout at load, typed fields swapped once, texel and palette
  * data left big-endian for Aurora). The conversion is the generic one of dat_convert.c, driven by the descriptors
  * generated from the DAT_* annotations of include/game/asset_path.h (T_TplPalette); this file only adds the
  * checks and the sizing around it.

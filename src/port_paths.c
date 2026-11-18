@@ -273,7 +273,7 @@ const char* port_paths_files_root(void)
 {
     ensure();
     if (g_mode == PORT_PATHS_PORTABLE && !g_root_writable && port_paths_user_dir()[0] != '\0') {
-        return port_paths_user_dir(); /* settings and mods stay next to the executable, the rest as before 2026-11-18 */
+        return port_paths_user_dir(); /* settings and mods stay next to the executable, the rest in the per-user folder */
     }
     return g_root;
 }

@@ -1064,8 +1064,8 @@ static double g_jump_rot = 100.0;    /* a rotation larger than this many degrees
 static double g_cam_rot = 30.0;    /* a camera that turns more than this many degrees in one tick has cut */
 static double g_cam_trans = 0.6;   /* ... or moves more than this fraction of the distance of what stands still */
 static int g_cam_enabled = 1;
-static int g_inst_enabled = 1;       /* PORT_FRAMEGEN_INST=0 pairs identical models by draw order only (the behaviour before 2026-10-11) */
-static int g_shadow_enabled = 1;     /* PORT_FRAMEGEN_SHADOW=0 leaves the shadow texture matrices at the tick's end value (the behaviour before 2026-10-11) */
+static int g_inst_enabled = 1;       /* PORT_FRAMEGEN_INST=0 pairs identical models by draw order only (a diagnostic) */
+static int g_shadow_enabled = 1;     /* PORT_FRAMEGEN_SHADOW=0 leaves the shadow texture matrices at the tick's end value (a diagnostic) */
 static double g_jump_scale = 4.0;    /* a change of scale by more than this factor is a jump */
 static int g_params_read;
 
@@ -1099,7 +1099,7 @@ static void read_params(void)
         g_inst_enabled = atoi(v) != 0;
     }
     if ((v = getenv("PORT_FRAMEGEN_SHADOW")) != NULL) {
-        g_shadow_enabled = atoi(v) != 0; /* 0: the shadow texture matrices keep the tick's value in every present (the behaviour before 2026-10-11) */
+        g_shadow_enabled = atoi(v) != 0; /* 0: the shadow texture matrices keep the tick's value in every present (a diagnostic) */
     }
     if ((v = getenv("PORT_FRAMEGEN_INST_AMB")) != NULL) { /* "<relative>[,<absolute per sampled write>]": when another match counts as nearly as good */
         double rel = -1.0, ab = -1.0;

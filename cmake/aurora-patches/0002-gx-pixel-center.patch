@@ -1,7 +1,7 @@
 Subject: gx: sample pixels at GX's 7/12 pixel centre (move vertices up and left by 1/12 render pixel)
 
-Port patch 0002 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001 (port/cmake/AuroraPin.cmake, port/docs/link-bringup.md
-"Aurora pin"; release checklist D8). Upstream: issue text and diff prepared for the owner to file (lane PIXCENTER, 2026-10-30).
+Port patch 0002 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001 (cmake/AuroraPin.cmake, docs/link-bringup.md
+"Aurora pin"; release checklist D8). Not yet filed upstream.
 
 The GameCube's rasterizer samples a pixel (non-antialiased modes) at about 7/12 of its width and height, not at 1/2 as D3D, Vulkan
 and WebGPU do (Dolphin hwtests gxtest, pixel-centre test: the sample sits at x = 0.58331; Dolphin PR #306, 2014). So on the console
