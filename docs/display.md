@@ -1,9 +1,9 @@
-# Display: resolution, widescreen and HUD anchoring (2026-10-09)
+# Display: resolution, widescreen and HUD anchoring
 
-State: the game renders at the native resolution of the window at any size, keeps its 4:3 picture centred with black
+The game renders at the native resolution of the window at any size, keeps its 4:3 picture centred with black
 bars (default), or fills a wider window with a Hor+ 3D view and an anchored HUD (`--aspect wide`). Window size, fullscreen,
 aspect mode and HUD placement are settings in one store (`port_settings.c`) that a menu can change while the game runs.
-No Aurora patch, no decomp edit: everything is in `port/`.
+Apart from the map cursor's limits (a small `TARGET_PC` edit, below), everything is in the port.
 
 ## What the game and Aurora do with 640x480
 
@@ -14,8 +14,8 @@ No Aurora patch, no decomp edit: everything is in `port/`.
 * Aurora (`lib/gx`, `lib/window.cpp`, `lib/webgpu/gpu.cpp`) renders into a content framebuffer whose size follows the window and
   presents it with an aspect-preserving blit. `AuroraSetViewportPolicy` chooses how the logical rectangles map onto it:
   `FIT` (the largest 4:3 rectangle of the window, uniform scale), `STRETCH` (the whole window, x and y scaled separately),
-  `NATIVE` (rectangles are native pixels). Before this task nobody called it, so the content framebuffer was the whole window
-  and the 4:3 picture was stretched (the policy variable says FIT but the framebuffer is only fitted once the call is made).
+  `NATIVE` (rectangles are native pixels). The game itself never calls it; without the call the content framebuffer is the whole
+  window and the 4:3 picture is stretched (the policy variable says FIT but the framebuffer is only fitted once the call is made).
 * EFB copies (`GXCopyTex`: the pause snapshot, shadow maps, screen captures) map their source rectangle like a scissor and create
   the destination texture at the scaled size, so they come out at native resolution and stay consistent with the viewport
   mapping in FIT and STRETCH. `GXCopyDisp` and the XFB calls are no-ops; `aurora_end_frame` presents.
@@ -34,7 +34,7 @@ The policy follows the window every frame (`port_display_begin_frame`), so resiz
 live. `a` below is the 4:3 picture's share of the screen width, computed from the content framebuffer Aurora reports
 (`AuroraGetRenderSize`), so it is always consistent with what is on screen: `a = (4/3) / (W/H)` (0.75 at 16:9, 0.571 at 21:9).
 
-## The projection hook (3D, goal 3)
+## The projection hook (3D)
 
 `include/dolphin/gx.h` redirects `GXSetProjection`, `GXSetViewport`, `GXSetScissor`, `GXGetProjectionv` and `GXBegin` for every
 decomp source to `port_GX*` (`port_display_gx.c`), the same way `GXSetChanMatColor` is. The shim keeps the projection as the game
@@ -49,11 +49,11 @@ set it and sends Aurora a corrected one:
 * A viewport that is not full width is left alone (stretched like the rest, consistent with its EFB copy). The only one found
   in a run through the story, the battle demo and the menus is the shadow map's 512x512 render (`[display] sub-viewport` in
   `PORT_TRACE_DISPLAY=1` logs every other one). A render to a texture must not be corrected: the copy undoes Aurora's stretch.
-  **It is snapped to whole framebuffer pixels** (2026-10-11, `port_display_snap_viewport`): Aurora maps a viewport by a float scale but rounds scissors and copy rectangles outwards, so at
+  **It is snapped to whole framebuffer pixels** (`port_display_snap_viewport`): Aurora maps a viewport by a float scale but rounds scissors and copy rectangles outwards, so at
   framebuffer sizes where `512 * width / 640` or `512 * height / 480` is not a whole number (853x480, 1366x768, 1706x960, 3413x1920 = 4x internal resolution at 16:9, ...) the
-  shadow map's last pixel column and row were never drawn and the battle scenery beyond the map came out black (`lighting.md`, cause 5). The viewport goes to Aurora widened to pixel
-  borders (left and top down, right and bottom up); one already on pixel borders is unchanged (the default 4:3 window, 1280x720, 1920x1080: pixel-identical to before).
-  `PORT_VIEWPORT_SNAP=0` turns it off. Self test: 3 checks.
+  shadow map's last pixel column and row would never be drawn and the battle scenery beyond the map would come out black (`lighting.md`, cause 5). The viewport goes to Aurora widened to pixel
+  borders (left and top down, right and bottom up); one already on pixel borders is unchanged (the default 4:3 window, 1280x720, 1920x1080).
+  `PORT_VIEWPORT_SNAP=0` turns it off.
 * The game reads its projection back in one place (`camera.c` `cam_get_projection_mtx44`, for the effect modules); `port_GXGetProjectionv`
   returns the matrix as the game set it, not the corrected one.
 * Quads of the 3D passes that cover the 4:3 view (+-8283 wide at the far plane: screen captures and dimming of the battle intro,
@@ -71,9 +71,9 @@ No frustum culling exists in HSD (`cobj.c`, `jobj.c`, `pobj.c`: none). The game 
   (`map.c`, two calls). The CMake file compiles `map.c` with `map_sphere_visible=port_on_screen_wide`, a copy of the
   function with the x limit divided by `a` (keep it in step with the original).
 
-**The map cursor's box (changed 2026-10-11, `mouse.md`).** The map scene confines its pointer to a screen box of +-230 by (-150..50)
-(`map.c` `map_pointer_update`, `screen_x`) and scrolls the camera when the pointer reaches the box, so on a widescreen display the pointer never
-went into the extra width. The four limits of `map_pointer_update` are now variables of the port on PC (`MAP_PTR_X_MAX` and friends, a small `TARGET_PC` edit, the
+**The map cursor's box (`mouse.md`).** The map scene confines its pointer to a screen box of +-230 by (-150..50)
+(`map.c` `map_pointer_update`, `screen_x`) and scrolls the camera when the pointer reaches the box, so on a widescreen display the pointer would
+never go into the extra width. The four limits of `map_pointer_update` are variables of the port on PC (`MAP_PTR_X_MAX` and friends, a small `TARGET_PC` edit, the
 GameCube object unchanged byte for byte): the pad's box is the game's own on a 4:3 picture and `230 / a` (306.7 at 16:9) on a wider one, so the stick reaches
 the same share of the wider screen and the camera still scrolls at the box's edge; the mouse moves the pointer anywhere on the visible screen (view-space x
 from -320/a to 320/a), and scrolls the map from an edge band instead of the box (`mouse.md`). `a` is the factor above (`port_display_wide_factor`; the mouse mapping
@@ -81,7 +81,7 @@ computes the same number from the window size). Also not changed: world-to-scree
 projections that place HUD markers and damage numbers (`hud.c` `map_world_to_screen`, `battle.c` `battle_draw_portrait_cell` callers): they compute HUD
 coordinates with focal length 633, which is exactly the centre mapping below, so a marker stays on its 3D object.
 
-## The HUD (goal 4)
+## The HUD
 
 2D prims are drawn through `gfx_draw_prim` in HUD units. In widescreen mode each prim of the HUD pass gets an anchor, which is a
 choice of `(s, t)` for the orthographic projection while that prim is drawn:
@@ -111,84 +111,66 @@ at the height's scale), and squares stay square.
    pieces, its text and icons, the pieces of the title logo. The cluster's box decides for all of them: centre in the left third
    (< -110, hysteresis to -80 for a window that already sits left) `left`, in the right third `right`, else `center`; a cluster wider
    than 540 units is `center`.
-   Exceptions (2026-10-11, "Anchor changes" below): a prim drawn over a 3D object (the battle's target markers) is `track` and in no group, and an anchor
-   change is drawn only when the rule gives it two frames in a row. A piece of the selection cursor (2026-10-14) goes with the window it is on, adds nothing to
+   Exceptions ("Anchor changes" below): a prim drawn over a 3D object (the battle's target markers) is `track` and in no group, and an anchor
+   change is drawn only when the rule gives it two frames in a row. A piece of the selection cursor goes with the window it is on, adds nothing to
    that window's box and never joins two windows.
 4. **Per-screen overrides.** The card menu (scenes 1 and 2: the team editor puts 3D previews of monsters into its frames, placed
    for 4:3 by a camera the HUD cannot move) and the story and event scenes (5: portrait frame, text and picture belong together)
    are always `center`. `display.hud_anchor = center` makes every scene `center`.
 
 Why groups and not single prims: the title logo is five overlapping prims whose centres fall in three different thirds; the
-battle HUD's panels are nine-slice frames, text and icons; a naive per-prim rule tears them apart (the first version did, and
-the clusters of the previous frame had the same problem while a window slides in).
+battle HUD's panels are nine-slice frames, text and icons; a per-prim rule tears them apart, and so do the clusters of the previous
+frame while a window slides in.
 
-**The mouse asks where a window went (2026-10-11).** `port_display_hud_anchor_at(x0, y0, x1, y1)` (`port_display_gx.c`) returns the anchor the last drawn HUD pass gave to the cluster that overlaps a box (prim units: x -320..320 and y -240..240 down, the screen's centre is the origin; CENTER when nothing is anchored: 4:3, composed scenes, `hud_anchor = center`). The mouse's menu layouts (`mouse.md`, `port_mouse_ui.c`) use it to place the pointer in the screen units of the window it is over: a left or right anchored window is moved by `320 / a - 320` view units to the screen's edge. The clusters of the previous pass are kept for this.
+**The mouse asks where a window went.** `port_display_hud_anchor_at(x0, y0, x1, y1)` (`port_display_gx.c`) returns the anchor the last drawn HUD pass gave to the cluster that overlaps a box (prim units: x -320..320 and y -240..240 down, the screen's centre is the origin; CENTER when nothing is anchored: 4:3, composed scenes, `hud_anchor = center`). The mouse's menu layouts (`mouse.md`, `port_mouse_ui.c`) use it to place the pointer in the screen units of the window it is over: a left or right anchored window is moved by `320 / a - 320` view units to the screen's edge. The clusters of the previous pass are kept for this.
 
-### Anchor changes (2026-10-11): why parts of the HUD jumped sideways, and what keeps them still
+### Anchor changes: what keeps parts of the HUD from jumping sideways
 
-The user saw parts of the 2D interface jitter sideways in battles and menus (16:9, `hud_anchor = edges`, `graphics.fps = 144`). Three causes were found and
-fixed; the first is the one that made it constant. A fourth, found later in the garrison screens, is below.
+Four things could make HUD windows jump between an edge and the middle (16:9, `hud_anchor = edges`); each has its fix.
 
-1. **Frame generation interpolated between two anchors** (only above 30 frames per second). The HUD layer sends one orthographic projection per anchor
-   change in the HUD pass (left, centre and right differ only in the x translation, `+-(1 - a)`). Frame generation pairs a tick's projection writes with the
-   previous tick's by their order (`frame-rate.md`, "Pair"), and the number of anchor changes differs from tick to tick whenever a HUD item appears, goes or
-   crosses a third. Then the k-th projection of one tick (say the right anchor) was paired with the k-th of the tick before (the centre one) and the
-   in-between presents drew whole panels at blends between the two places: the battle panels slid 135 to 266 pixels (at 800 wide) towards the middle
-   and back, several times a second. Measured in a challenge battle at 144 fps with the flight recorder: 16 and 41 of about 560 in-between presents had the
-   panels somewhere else than at the end of their tick; the user's own recording of the title menus (`fbk64/flight/20261011_124750`, ticks 2258-2343) shows
-   the same pairs (`proj_pairs.py` below). **Fix:** the display layer records the projections it sends for the HUD pass (`port_display_hud_projection`, the
-   six XF parameters, a table of the 16 latest) and `make_interp` in `port_framegen.c` does not interpolate a pair when either side is one of them (the HUD
-   steps at 30 Hz by design, `frame-rate.md`). Other orthographic cameras (the battle's shadow cameras, which move each tick) are still interpolated, and since 2026-10-11 so are the texture matrices of the shadow receivers that read what those cameras render (`frame-rate.md`, "Shadows"). After:
-   0 and 0 presents with the panels displaced (the 5 left in the second recording are the worm's pink skin in the measured band, shift 0).
-2. **Target markers took an anchor** (at every rate). The battle's target markers (`battle_draw_portrait_cell`, placed with focal length 633 over a monster: the centre
-   mapping of the widened 3D view) were grouped and anchored like windows, so a marker that crossed a third as the camera turned jumped 107 units away from its
-   monster (11 times in one challenge battle). **Fix:** the existing PC hook after the draw (`port_battle_marker_note`, `battle.c` `battle_draw_hud`) calls
-   `port_hud_track_last_prim` with the marker's box; the deferred prim with exactly that box gets `PortHudPrim.track`, is drawn `track` (the centre mapping, not
-   clipped to the 4:3 area) and is kept out of the groups. No decomp file changed. The mouse maps markers with `track` too.
-3. **One-frame merges** (at every rate). In the map's menus a text window that opens or closes grows into its neighbours for one frame; the windows then form
-   one group wider than 540 units, the rule says centre, and every window on that side was drawn in the middle for that frame (3 such flip-backs in the mouse
-   flows, e.g. `menus2` frame 8067). **Fix ("one frame of patience", `port_display_hud_assign`):** each prim remembers where it was drawn; the prim of the next
-   frame is matched to the previous frame's prim whose box overlaps it most (intersection over union at least 30 percent, boxes grown by one unit so lines
-   count). A group whose matched prims mostly get an anchor that is new for them (neither where they were drawn nor what the rule proposed for them the frame
-   before) waits a frame: every prim is drawn where it was (a prim new on the screen goes with the nearest prim of its group that was there), so a merged group
-   falls apart into its old windows for that frame. If the rule says the same next frame, the group moves. A real change (a window slid across a third, a
-   new screen) is drawn one frame (33 ms) later; a prim with no match takes the rule at once; the memory is cleared when the scene changes. The hysteresis of
-   the rule (-110 / -80) now compares with the groups of the previous HUD pass instead of the previous deferred batch (the same while a pass is one batch).
-   A first version held prims one by one and tore sliding menu entries (some letters held, some not); the decision is per group for that reason.
+1. **Frame generation would interpolate between two anchors** (above 30 frames per second). The HUD layer sends one orthographic
+   projection per anchor change in the HUD pass (left, centre and right differ only in the x translation, `+-(1 - a)`). Frame generation
+   pairs a tick's projection writes with the previous tick's by their order (`frame-rate.md`, "Pair"), and the number of anchor changes
+   differs from tick to tick whenever a HUD item appears, goes or crosses a third, so a right-anchor projection could be paired with a
+   centre one and the in-between presents would draw whole panels at blends between the two places. **Fix:** the display layer records
+   the projections it sends for the HUD pass (`port_display_hud_projection`, the six XF parameters, a table of the 16 latest) and
+   `make_interp` in `port_framegen.c` does not interpolate a pair when either side is one of them (the HUD steps at 30 Hz by design,
+   `frame-rate.md`). Other orthographic cameras (the battle's shadow cameras, which move each tick) are interpolated, and so are the
+   texture matrices of the shadow receivers that read what those cameras render (`frame-rate.md`, "Shadows").
+2. **Target markers would take an anchor.** The battle's target markers (`battle_draw_portrait_cell`, placed with focal length 633 over
+   a monster: the centre mapping of the widened 3D view) would be grouped and anchored like windows, so a marker crossing a third as the
+   camera turns would jump 107 units away from its monster. **Fix:** the PC hook after the draw (`port_battle_marker_note`, `battle.c`
+   `battle_draw_hud`) calls `port_hud_track_last_prim` with the marker's box; the deferred prim with exactly that box gets
+   `PortHudPrim.track`, is drawn `track` (the centre mapping, not clipped to the 4:3 area) and is kept out of the groups. The mouse maps
+   markers with `track` too.
+3. **One-frame merges.** In the map's menus a text window that opens or closes grows into its neighbours for one frame; the windows
+   then form one group wider than 540 units, the rule says centre, and every window on that side would be drawn in the middle for that
+   frame. **Fix ("one frame of patience", `port_display_hud_assign`):** each prim remembers where it was drawn; the prim of the next
+   frame is matched to the previous frame's prim whose box overlaps it most (intersection over union at least 30 percent, boxes grown by
+   one unit so lines count). A group whose matched prims mostly get an anchor that is new for them (neither where they were drawn nor
+   what the rule proposed for them the frame before) waits a frame: every prim is drawn where it was (a prim new on the screen goes with
+   the nearest prim of its group that was there), so a merged group falls apart into its old windows for that frame. If the rule says
+   the same next frame, the group moves. A real change (a window slid across a third, a new screen) is drawn one frame (33 ms) later; a
+   prim with no match takes the rule at once; the memory is cleared when the scene changes. The hysteresis of the rule (-110 / -80)
+   compares with the groups of the previous HUD pass. The decision is per group: holding prims one by one tears sliding menu entries.
+4. **The selection cursor would bridge two windows** (the map's REPLENISH and HEALING garrison screens). The garrison screen has a
+   window at the left edge (the base and its tiles, box (-307,-224)-(70,224)) and one at the right (the supply unit's message,
+   (-16,-152)-(304,4)), 8 units apart. The tile cursor (`hud_draw_tile_cursor`) draws two square pieces just outside the selected
+   rectangle, 16 units, or 18 on the frames where the frame counter modulo 20 is above 12 (7 of every 20; `decomp/docs/game-engine.md`,
+   2.4). At 18 the right piece comes within the 2 units of touch margin of the right window, the two windows become one group 613 units
+   wide (`center`), and everything on the screen would flip to the middle and back every 20 frames. **Fix:** the display layer knows
+   which prims are the cursor's. `CMakeLists.txt` compiles `hud.c` with the definition renamed to `port_hud_cursor_orig`, and the one
+   function every caller reaches, `hud_draw_tile_cursor` in `port_widescreen_game.c`, brackets the original with
+   `port_display_hud_cursor_begin/_end`; the prims submitted in between carry `PortHudPrim.cursor` (set in `gxstate_host.c`,
+   `prim_hud_info`). `port_display_hud_assign` keeps those boxes out of the touch sweep, then attaches each to the window it overlaps
+   most (the nearest one within the margin when it overlaps none, a group of its own when it touches nothing: `attach_cursor`), so a
+   piece never joins two windows, and leaves it out of its window's box (the box's centre feeds the thirds rule). A general rule
+   (joining two established windows only after some frames of contact) is not used: windows elsewhere re-touch while they animate and
+   would tear; the cursor is the one decoration known to pulse into a neighbour.
 
-4. **The selection cursor bridged two windows** (at every rate; the map's REPLENISH and HEALING garrison screens; found by the mouse flows, fixed 2026-10-14). The
-   garrison screen has a window at the left edge (the base and its tiles, box (-307,-224)-(70,224)) and one at the right (the supply unit's message, (-16,-152)-(304,4)),
-   8 units apart. The tile cursor (`hud_draw_tile_cursor`) draws two square pieces just outside the selected rectangle, 16 units, or 18 on the frames where the frame counter
-   modulo 20 is above 12 (7 of every 20; `decomp/docs/game-engine.md`, 2.4). The right piece reaches x = -19 at 16 and -17 at 18, and the right window's frame starts at -16: at
-   18 it came within the 2 units of touch margin. The two windows became one group of 541 prims, 613 units wide (more than 540: `center`), so for those 7 frames (and one more
-   for the frame of patience, which holds a group for one frame only) everything on the screen, windows, text, tiles and the unit's picture, was drawn in the middle and
-   then at the edges again, every 20 frames. `PORT_TRACE_HUD=<frame>-<last>` showed it: the prim lists of two frames differ only in the pieces' boxes (`hud_draw_tile_cursor`
-   callers, 16 -> 18 units); `PORT_TRACE_HUD_ANCHOR` showed the merged group. The mouse's hit tests follow the last drawn frame, so a click right after a flip landed on
-   the other state's window (the `facility2` flow had to wait for a settled anchor, `settled_at`, which is gone now).
-   **Fix:** the display layer knows which prims are the cursor's. `CMakeLists.txt` compiles `hud.c` with the definition renamed to
-   `port_hud_cursor_orig`, and the one function every caller reaches, `hud_draw_tile_cursor` in `port_widescreen_game.c`, brackets the original with
-   `port_display_hud_cursor_begin/_end`; the prims submitted in between carry `PortHudPrim.cursor` (set in `gxstate_host.c`, `prim_hud_info`). `port_display_hud_assign`
-   keeps those boxes out of the touch sweep, then attaches each to the window it overlaps most (the nearest one within the margin when it overlaps none, a group of its own
-   when it touches nothing: `attach_cursor`), so a piece never joins two windows, and leaves it out of its window's box (the pulse moved the box's edge by 2 units and the
-   box's centre feeds the thirds rule). No decomp source changed. A first version gave every window an identity and joined two established windows only after 12 frames of
-   contact: it fixed this screen but changed 484 passes elsewhere (the title menu's letters and sliding words, the map's sliding windows, battle panels: they re-touch while
-   they animate and tore for 12 frames), so it was dropped; the cursor is the one decoration known to pulse into a neighbour.
-   Measured with 60 consecutive captures per screen (16:9, 1600x900; contact sheets in `<scratch dir>/`, not in the repository): before,
-   the garrison windows stood at the edges in 36 frames, in the middle in 21 and in the one-frame hold in 3 (the `manch` state of the autoplay line), and 6 of the 59 changes
-   between captures moved more than 5 percent of the pixels (up to 41 percent); after, all 60 frames at the edges and no change above 0.1 percent, for REPLENISH and for HEALING.
-   Nothing else moved: a hash of every prim's anchor in every HUD pass of 13 mouse flows (title, hub, map and its base menu, unit list, pause, info, build window, trader,
-   Team Make Up, challenge mode with its battle, battle camera and INFO; 27,686 passes at 16:9 outside `facility2`) is identical with and without the fix; in
-   `facility2` the passes differ only from the first frame of the REPLENISH list on. 4:3 and `stretch` do not run the grouping at all (the deferral is off), so they cannot change; the flows' 4:3 screenshots
-   differ from run to run by capture timing even with one build.
-
-Measured in the seven mouse flows (map, menus, order, capture, hub, menus2, info) plus the challenge flow, 16:9, with `PORT_TRACE_HUD_ANCHOR=1`: anchor changes that
-went back within 3 frames on an overlapping box: 3 before, 0 after (`flipbacks.py`); what is left are single changes (a menu entry sliding across a third, a
-window opening). Steady layouts are unchanged: the title and the battle demo at 16:9, 4:3 and stretch (paced, `PORT_SEED=1`, frames 400-2700) and the map
-menu flow's screenshots are pixel-identical with the build before this work.
-
-Still possible: a group that changes its anchor and back with two or more frames in between (a window that slides across a third and returns) moves twice,
-as the rule says; a HUD item tied to a 3D object other than the target markers (none found in the first mission, the challenge battle or the map) would still
-be grouped. The title's menu entries jump to the edge they slide towards when they cross a third (`title_draw_image`): that is the rule, unchanged.
+Still possible: a group that changes its anchor and back with two or more frames in between (a window that slides across a third and
+returns) moves twice, as the rule says; a HUD item tied to a 3D object other than the target markers would still be grouped. The title's
+menu entries jump to the edge they slide towards when they cross a third (`title_draw_image`): that is the rule.
 
 ### Deferral and barriers (how the groups are known in time)
 
@@ -199,15 +181,11 @@ screen. The cached state setters that game code calls between prims (line width,
 are queued in the batch as commands and replayed in order. Everything else that draws or changes GX state runs
 `port_hud_barrier()` first (`include/port_hud_barrier.h`): the GX shims, the 37 traced GX wrappers in `port_gx3d.h`,
 `GXBegin`, display lists, EFB copies, `gfx_begin_frame`, `gfx_end_frame`, `gfx_invalidate_hsd_state`, `gfx_set_2d_state` and the pass boundaries
-(`port_loop.c` marks the 3D passes and the HUD pass with `port_display_set_pass`). In the first story mission the whole HUD pass of
-the map and of a battle is one batch (about 550 prims); `PORT_TRACE_HUD_FLUSH=1` prints each batch with what flushed it. The
-line-width setter splitting the batches (map scene, `hud.c` `hud_draw_trail`) was found that way.
+(`port_loop.c` marks the 3D passes and the HUD pass with `port_display_set_pass`). The whole HUD pass of the map and of a battle
+is normally one batch (about 550 prims); `PORT_TRACE_HUD_FLUSH=1` prints each batch with what flushed it.
 
-A debug switch, `PORT_DEFER_HUD=1`, defers the HUD pass in every mode. Frames of the first story that are deterministic
-(title, menus, story pictures and dialogue: 12 of the screenshot set) are pixel-identical with and without it. Runs of the game
-are not frame-identical past the first mission scenes even without the switch (two runs of the same build differ in the
-animation phase of the map and the battle), so the map and battle HUD were compared by eye and by difference images
-(differences only in animated parts), not by identity.
+A debug switch, `PORT_DEFER_HUD=1`, defers the HUD pass in every mode; deterministic frames (title, menus, story pictures and
+dialogue) must be pixel-identical with and without it.
 
 ### What each scene does (observed, 16:9)
 
@@ -247,11 +225,11 @@ Rendering settings added with the settings menu (`settings-menu.md`; applied in 
 | `graphics.filter` | `bilinear` (default), `area`: how a fixed internal resolution is scaled to the window (no effect with `window`) | live, `aurora_set_resampler` |
 | `graphics.vsync` | bool, default off (what the port always did); **always on in fullscreen** and when `graphics.fps` is `display` (the value is ignored there and the menu says so) | live, `aurora_enable_vsync` |
 | `graphics.msaa` | `off` (default), `2x`, `4x`, `8x` | at start (`PORT_SETTING_RESTART`: `AuroraConfig.msaa`) |
-| `graphics.backend` | `auto` (default), `d3d12`, `vulkan`, `d3d11`: the graphics API (2026-10-21, "Graphics API" below) | at start (`PORT_SETTING_RESTART`: `AuroraConfig.desiredBackend`) |
+| `graphics.backend` | `auto` (default), `d3d12`, `vulkan`, `d3d11`: the graphics API ("Graphics API" below) | at start (`PORT_SETTING_RESTART`: `AuroraConfig.desiredBackend`) |
 
 Nothing needs a restart except the initial window position, the MSAA setting and the graphics API.
 
-### Graphics API (`graphics.backend`, 2026-10-21)
+### Graphics API (`graphics.backend`)
 
 Aurora starts Dawn on the first backend that gives it a window surface, an adapter and a device, in the order Direct3D 12, Vulkan,
 Direct3D 11 (Null last). `graphics.backend` (`--gpu-backend auto|d3d12|vulkan|d3d11`, `PORT_GRAPHICS_BACKEND`) puts one backend
@@ -259,39 +237,33 @@ first; if it does not start, Aurora goes on through its own order, so a wrong ch
 Graphics tab lists it (restart needed) and its "Current state" line names the backend in use; the crash report records the setting.
 Test hook: `PORT_GPU_BACKEND_RAW=<AuroraBackend value>` asks for any backend, also one this build cannot start (`6` = OpenGL ES),
 which makes Aurora run its fallback path (window destroyed, next backend tried) as when a driver refuses Direct3D 12.
-`PORT_ALLOW_CPU_ADAPTER=1` (2026-10-31) lets Aurora take a CPU device, which it skips otherwise: Mesa's lavapipe for the headless
+`PORT_ALLOW_CPU_ADAPTER=1` lets Aurora take a CPU device, which it skips otherwise: Mesa's lavapipe for the headless
 Linux runs under Xvfb (`linux.md`), WARP on Windows (not tried).
 
-Why it exists: on 2026-10-21, after an AMD driver update and before a restart, `D3D12CreateDevice` failed with
-`DXGI_ERROR_UNSUPPORTED`, Aurora fell back to Vulkan and the process then called a null function pointer inside Aurora's own start-up
-(after "Using surface format", before Aurora's pipeline cache line: the copy and resample pipelines and the first swapchain
-configuration, Aurora, Dawn and driver code only). With the driver healthy again Vulkan, chosen directly or reached through the
-fallback, runs the self test, the title and the map (`crash-reports.md`, "Vulkan start-up crash"). Every port feature that reads the
+Why it exists: a broken Direct3D 12 or Vulkan driver must not leave a player without a way to start the game (`crash-reports.md`,
+"Vulkan start-up crash"). Every port feature that reads the
 GPU (the flight recorder's compute read-back, the EFB copies, MSAA) is backend-neutral WebGPU; the surface format differs (BGRA8 on
 D3D12, RGBA8 on Vulkan) and the flight recorder takes both. Flags: `--window WxH`, `--fullscreen`, `--windowed`,
 `--aspect 4:3|wide|stretch`, `--gpu-backend auto|d3d12|vulkan|d3d11`, `--hud-anchor edges|center`, `--window-pos X,Y` (or `PORT_WINDOW_POS`), `--settings <file>`,
 `--set key=value` (any key), `--settings-script "FRAME:key=value,..."` (a test hook: sets settings at game frames through the
 setters a menu uses). Alt+Enter and F11 toggle fullscreen; the keyboard's Enter (START) is withheld from the game while Alt is
-held (`port_PADRead`, `controller.c` is compiled with `PADRead` redirected). A scripted run (`--input-script`) now keeps a neutral
-virtual pad installed between its events, so a real keyboard or controller cannot change what the script does (an
-attached controller had moved menu cursors in two runs).
+held (`port_PADRead`, `controller.c` is compiled with `PADRead` redirected). A scripted run (`--input-script`) keeps a neutral
+virtual pad installed between its events, so a real keyboard or controller cannot change what the script does.
 
 The settings menu (`settings-menu.md`, Graphics tab) is the UI of these keys. It is drawn by Aurora's ImGui integration on the
 swapchain after the present blit, so it is outside everything this document describes: no GX state, no projection correction, no
-HUD deferral or anchoring. A title screen at 16:9 (HUD anchored) and at 4:3 is pixel-identical with the menu never opened, and
-after it was opened and closed; with it open, every pixel outside the bar and the settings window is identical too. The settings
-store gained a `flags` field (`PORT_SETTING_RESTART`), `port_settings_overridden` (a flag or variable forces the value: the menu
-greys it out) and `port_settings_env_name`; `MAX_SETTINGS` went from 96 to 192 (the controls tab adds about 45 keys).
+HUD deferral or anchoring: the game's picture is the same with the menu never opened, opened and closed, and outside the menu's
+windows while it is open. The store has a `flags` field (`PORT_SETTING_RESTART`), `port_settings_overridden` (a flag or variable forces
+the value: the menu greys it out) and `port_settings_env_name`; `MAX_SETTINGS` is 192.
 
-## Frame rate above 30 (2026-10-09, `frame-rate.md`)
+## Frame rate above 30 (`frame-rate.md`)
 
 The corrections in this document (the widened projection, the render scissors, the HUD anchors, the deferred HUD batches) are all applied when the game submits
-its tick, so they are part of the GX command stream that frame generation holds back and replays: a replayed frame has the layout of the tick it replays (checked
-pixel for pixel at 16:9, `--aspect wide`, in the battle demo). They are therefore computed from the window size at the time of the tick: a window resized
+its tick, so they are part of the GX command stream that frame generation holds back and replays: a replayed frame has the layout of the tick it replays. They are therefore computed from the window size at the time of the tick: a window resized
 during an interval shows the old layout for up to 33 ms. The projections of the HUD pass are not interpolated (see "Anchor changes", cause 1): pairing them by
 order joined different anchors. `graphics.fps = display` turns VSync on (`port_display.c`, `read_settings`), and so does fullscreen: a fullscreen swapchain without VSync gets Aurora's
-Mailbox present mode, and on Windows every present of that mode waited about 25 ms for a free frame, which held the game thread up and slowed the logic to 25.8 ticks per
-second (measured on the development machine's 59 Hz second monitor). With VSync a present costs 0.5 ms. How the presents are spaced for each display: "Pacing" in `frame-rate.md`.
+Mailbox present mode, and on Windows every present of that mode can wait about 25 ms for a free frame, which holds the game thread up and slows the logic below
+30 ticks per second. With VSync a present costs about 0.5 ms. How the presents are spaced for each display: "Pacing" in `frame-rate.md`.
 
 ## Tools and diagnostics
 
@@ -303,53 +275,32 @@ second (measured on the development machine's 59 Hz second monitor). With VSync 
 | `PORT_TRACE_HUD_FLUSH=1` | each deferred batch, with what flushed it |
 | `PORT_TRACE_BIGPRIMS=1` | every distinct screen-sized or very wide prim, once (how the fills and pictures were found) |
 | `PORT_DEFER_HUD=1` | defers the HUD pass in every mode (a test of the deferral) |
-| `PORT_VIEWPORT_SNAP=0` | no snapping of sub-viewports to whole pixels (the old behaviour, for comparison; `lighting.md` cause 5) |
+| `PORT_VIEWPORT_SNAP=0` | no snapping of sub-viewports to whole pixels (for comparison; `lighting.md` cause 5) |
 
-The `PORT_TRACE_*` and `PORT_DEFER_HUD` switches are read through `port_debug.h` now and can be flipped while the game runs from the
-menu's Developer tab; their meaning is unchanged. (`PORT_TRACE_HUD=<frame>` has a button for "the next frame" as well.) `PORT_TRACE_HUD_ANCHOR` is in the same list.
+The `PORT_TRACE_*` and `PORT_DEFER_HUD` switches are read through `port_debug.h` and can be flipped while the game runs from the
+menu's Developer tab. (`PORT_TRACE_HUD=<frame>` has a button for "the next frame" as well.) `PORT_TRACE_HUD_ANCHOR` is in the same list.
 
-Measurement scripts of the jitter work (outside the repository, `build/cw/worker_tools/hud_jitter/` of the main checkout): `proj_pairs.py <pairs.bin>` lists the
-projection pairs of a flight recording and counts HUD projections that frame generation interpolated across a change of the translation (0 since the fix: such
-pairs now show as status 1); `hud_shift.py <flight folder>` measures, for every in-between present, whether the battle panels are where the tick's last present has
-them (column profile of the panels' pink, best shift); `flipbacks.py <logs>` counts anchor changes that went back within N frames in `PORT_TRACE_HUD_ANCHOR` logs.
+`yugioh_fk.exe --selftest` covers the settings store, the HUD rule on prim boxes that reproduce the battle HUD, composed scenes,
+Alt+Enter and START, the anchor stability cases (a target marker touching a panel, a marker sweeping across all thirds with no anchor
+change, an icon blinking at a window's edge, windows that touch for one frame, a window sliding into the middle, the HUD projections known
+to frame generation; some need a window wider than 4:3) and the cursor (`test_hud_cursor`: the garrison screen's pulse over 100 frames,
+the same pulse without the cursor mark reproducing the flip, a piece going with the window it overlaps or the nearest one it touches,
+a lone piece).
 
-`yugioh_fk.exe --selftest` has 45 more checks (settings store, the HUD rule on prim boxes that reproduce the battle HUD, composed
-scenes, Alt+Enter and START): 281 pass, 0 fail. The anchor stability work (2026-10-11) added 10 more, plus 2 that need a window wider than 4:3 (a target
-marker touching a panel, a marker sweeping across all thirds for 60 frames with no anchor change, an icon blinking at a window's edge, windows that touch for one
-frame, a window sliding into the middle, a window moving elsewhere, the HUD projections known to frame generation): 789 pass with an empty settings file, 790
-with a copy of the user's (windowed), 0 fail.
-The cursor fix (2026-10-14) added 7 (`test_hud_cursor`: the garrison screen's pulse over 100 frames, the same pulse without the cursor mark reproducing the flip, a piece goes
-with the window it overlaps and with the nearest one it touches, a piece sticking out of a window does not move the window's anchor, a lone piece): 1,292 pass with an empty settings file
-(1,285 before), 0 fail.
-
-## Checks that were run
-
-* `--selftest`: 281 checks, 0 failures.
-* 4:3 is the old picture: in a 1280x960 window `--aspect 4:3`, `--aspect wide` (nothing to widen, correction off) and
-  `--aspect stretch` (what the game did before any policy call) give pixel-identical screenshots of the title, the menus, the
-  hero select, a dialogue scene and the story map.
-* A 38,500-frame random-input story soak (30,000 frames of random pad input after the first mission's map) in `--aspect wide`
-  1600x900: no crash, final scene the map, 10.6 million prims through the deferral.
-* Live changes while the battle demo runs (`--settings-script`): window 1600x900 -> 1000x700 -> 2200x900, `4:3` -> `wide` ->
-  `stretch`, fullscreen on and off. Fullscreen opened on the second monitor every time (`PORT_TRACE_DISPLAY=1` prints the display
-  id and bounds: `display 2 bounds 1920,0 1920x1080`); a fullscreen start with `--window-pos 2080,100` lands there too.
-  Dragging a window edge by hand was not done; SDL reports it through the same resize event.
-* The deferral (above): 12 deterministic frames pixel-identical with `PORT_DEFER_HUD=1` and without; the rest by eye.
-* No decomp or Aurora file changed (`git diff --stat` of `decomp/src/`, `decomp/include/`, `decomp/config/`, `decomp/tools/`, `decomp/docs/` is empty).
+Worth checking after a change: in a 1280x960 window `--aspect 4:3`, `--aspect wide` (nothing to widen) and `--aspect stretch` must give
+pixel-identical screenshots; live changes while the battle demo runs (`--settings-script`: window sizes, the three modes, fullscreen on
+and off; `PORT_TRACE_DISPLAY=1` prints the display a fullscreen window opened on).
 
 ## Not verified
 
-* The THP movie (the title's opening movie, since 2026-10-09; scene 10, the debug viewer, was not run) draws its frame with `GXBegin`
-  outside the prim layer. In a 16:9 window (1600x900) the movie is the 4:3 picture in the middle with black bars (checked); the quad
-  is not stretched.
+* The THP movie draws its frame with `GXBegin` outside the prim layer; in a 16:9 window it is the 4:3 picture in the middle with black
+  bars. Scene 10, the debug movie viewer, was not run widescreen.
 * No screenshot of a unit label or icon above a 3D unit in the map (icon mode shows the 2D map); markers use the centre mapping
-  by construction. Hits and effects are missing anyway (effect modules are stubs).
+  by construction.
 * Aspect ratios: 16:9 (windowed 1600x900 and fullscreen 1920x1080 on the second monitor), 21:9 (2200x900, battle demo only),
   4:3 and the taller-than-4:3 fallback in a 1000x700 window. 32:9 and portrait windows were not run.
 * High-DPI scaling (`SDL_WINDOW_HIGH_PIXEL_DENSITY`): the window size settings are SDL window units, the framebuffer follows the
   pixel size; not run on a scaled display.
-* Fullscreen was only used on the second monitor of the development machine (never on the primary one); behaviour with one
-  monitor is Aurora's/SDL's borderless fullscreen.
 * The anchoring thresholds (+-110, 540, 600) come from the scenes of the first mission and the menus; scenes of later missions
   (shops, other battle layouts) may have a window that straddles a third.
 * A first-person check of how it feels: the pillarboxed menus and pictures are a design choice (aspect kept); filling the bars

@@ -1,6 +1,6 @@
 # The original debug menu (scene -1)
 
-State (2026-10-21): the retail `main.dol` still contains the developers' debug menu and it works completely, but no retail code
+The retail `main.dol` still contains the developers' debug menu and it works completely, but no retail code
 ever switches to it. The PC port can start it on the original, unmodified disc; on Dolphin or a console a two-byte `main.dol`
 patch (or a Gecko code) does the same. What the menu is, why retail cannot reach it and what every row does is in
 [`decomp/docs/game-engine.md`](../decomp/docs/game-engine.md) section 1.5.1; this page is about getting there.
@@ -31,11 +31,11 @@ Good to know:
   ROUTE/WORLD-MAP/LOCAL-MAP to deploy all ten marshals. The menu reads pad ports 0 and 2; no binding was missing.
 - **A fresh game has empty armies.** BATTLE and PREVIEW use the current save state: right after start every army monster has 0 HP
   and the battle ends at once. Run ROUTE first (A), or LOAD a save, then BATTLE / PREVIEW / LOCAL-MAP.
-- **PREVIEW and BATTLE with arena 19 hang the game**, on the PC as on the console (Dolphin, 2026-10-30): arena 19's camera cursor
+- **PREVIEW and BATTLE with arena 19 hang the game**, on the PC as on the console: arena 19's camera cursor
   masks are all zero and `battle_cam_setup` searches them forever (handbook 1.5.1, "Arena 19 hangs the game"). Use 0 to 18, or install
-  a mod that takes arena 19 over ([new-arenas.md](new-arenas.md); checked 2026-10-31: BATTLE 19 day and night play to the end).
+  a mod that takes arena 19 over ([new-arenas.md](new-arenas.md): BATTLE 19 day and night then play to the end).
 - **LOCAL-MAP needs `dbg.lsc`.** A map started from the menu loads the developers' own mission script `dbg.lsc`, which is not on
-  the disc. Without it the map runs with no mission (on x64 this crashed: see "Decomp edit" below). With a mod that adds the file
+  the disc. Without it the map runs with no mission (on x64 this needs the edit of "Decomp edit" below). With a mod that adds the file
   the row becomes a mission test: any mission script works, for example mission 1:
 
   ```
@@ -43,43 +43,35 @@ Good to know:
   fk_script build y01.txt -o mods/DbgScript/files/dbg.lsc --iso <iso>
   ```
 
-  (`mods/<Mod>/files/` mirrors the disc root, [mods.md](mods.md); a path the disc does not have adds a file.) Checked: ROUTE A,
+  (`mods/<Mod>/files/` mirrors the disc root, [mods.md](mods.md); a path the disc does not have adds a file.) Then ROUTE A,
   LOCAL-MAP 00 A shows mission 1's win and loss conditions on stage 0 and plays it.
 
-With `--autoplay`, the state line carries `dbg=<row>,<event running>,<16 row values>` while the menu is on screen (since
-2026-10-30; `make_pipeline_seed.py` drives the PREVIEW row with it, `pipeline-seed.md`). PREVIEW of arena 19 hangs on PC
-(`known-issues.md`, 2026-10-30).
+With `--autoplay`, the state line carries `dbg=<row>,<event running>,<16 row values>` while the menu is on screen
+(`make_pipeline_seed.py` drives the PREVIEW row with it, `pipeline-seed.md`).
 
 Test hook: `--menu-script "FRAME:debugmenu=open|leave|raw|rawleave"`. `raw` and `rawleave` make the console cheats' byte writes
 below at the start of that tick (same conditions, same bytes), so a PC run checks what the Gecko codes do.
 
-Checked on PC (2026-10-21, windowed, muted, scratch card): the start option and the patched disc both boot into the menu; every row
-was run (PREVIEW with and without armies, TEAM-EDIT, CHALLENGE, BATTLE fresh and after ROUTE, ROUTE, WORLD-MAP, LOCAL-MAP with and
-without `dbg.lsc`, TIME, TITLE, EVENT 02, MOVIE 0, AUTOBLUR, SOFTFOCUS, SE&BGM, LOAD on an empty card, SAVE); "Open" from the title and
-from TEAM-EDIT and back with START; `raw` from the title and `rawleave` from the menu and from PREVIEW; the self test (1,480 PASS);
-a normal start still goes to the title.
-
 ### Decomp edit
 
-`decomp/src/game/hud.c` `map_script_fetch` (one `#ifdef TARGET_PC` block; the GameCube line is unchanged, `main.dol: OK`,
-`233 files OK`, `equiv_check` 115 WARN as before, `behav_check` 0 HIT): the map script's command pointer is
+`decomp/src/game/hud.c` `map_script_fetch` (one `#ifdef TARGET_PC` block; the GameCube line is unchanged): the map script's command pointer is
 `script + 0x130 + pc * 16` with a `u32 pc`. Without `dbg.lsc` the start callback sets `pc = (0 - 0x130) / 16 - 3`, a "negative"
 index: the console's 32-bit address arithmetic wraps to `script - 0x30`, but on x64 the product is a 64-bit offset of about 64 GB
-and the read crashed. On PC the offset is now taken as a signed 32-bit value, which is what the console computes.
+and the read crashes. On PC the offset is taken as a signed 32-bit value, which is what the console computes.
 
 ## On Dolphin or a console
 
-You need one of these; none was run in Dolphin for this page (the owner tests them).
+You need one of these. They have not been run in Dolphin yet: the test guide at the end says what to look for.
 
 ### A. Patched `main.dol` (most reliable)
 
 One instruction: `0x8008F6FC` (DOL file offset `0x8C17C`) `38 60 00 08` (`li r3, 0x8`, the title) becomes `38 60 FF FF`
 (`li r3, -1`, the menu). The game then starts in the menu the way the developer build did, and every row returns to it.
 
-- As a patch file: `debug_menu_boot.fkp` (108 bytes, two changed bytes; apply it in the toolkit's Patch tab or
-  with `fk_isotool patch --disc <iso> --out <new.iso> --patch debug_menu_boot.fkp`). The patched image is game content: never share it.
-- By hand: `build/cw/worker_tools/debugmenu/patchdol.py <retail main.dol> <out.dol>` (checks the retail SHA-1 and the old word),
-  then `fk_isotool patch --disc <iso> --out <new.iso> --file "&&systemdata/main.dol=<out.dol>"`.
+- As a patch file: an `.fkp` patch of those two bytes, applied in the toolkit's Patch tab or with
+  `fk_isotool patch --disc <iso> --out <new.iso> --patch <file>.fkp`. The patched image is game content: never share it.
+- By hand: in a copy of the disc's `main.dol`, check that file offset `0x8C17C` holds `38 60 00 08` and write `FF FF` over the last
+  two bytes, then `fk_isotool patch --disc <iso> --out <new.iso> --file "&&systemdata/main.dol=<out.dol>"`.
 
 ### B. Dolphin patch or Gecko code (unmodified disc)
 
@@ -157,7 +149,7 @@ ANDed, `E0000000 80008000` ending them) in a real code handler; if C does nothin
 
 ### Test guide for Dolphin
 
-1. Easiest: in Dolphin open `debug_menu_boot.iso` (or your own copy patched with `debug_menu_boot.fkp`). Or keep your normal ISO and
+1. Easiest: in Dolphin open an image patched as in A. Or keep your normal ISO and
    add the patch or the Gecko code of B (Config > General > Enable Cheats for Gecko codes; patches need no switch).
 2. Start the game. After the usual black fade you should see a black screen with 16 white rows, PREVIEW at the top highlighted in
    red with `00` next to it, down to SAVE; TITLE shows `1`, SE&BGM `9000`. There is no title screen or company logo first.

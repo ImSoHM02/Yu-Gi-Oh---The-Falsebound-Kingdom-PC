@@ -1,4 +1,4 @@
-# Hold-to-fast-forward (2026-10-13)
+# Hold-to-fast-forward
 
 Hold a key (or a gamepad button) and the game runs faster; let go and it is back at the normal speed at the next tick. The game's logic
 is not changed: it still runs its own 30 Hz ticks, in the same order, with the same retrace count per tick. What changes is how many of
@@ -62,8 +62,7 @@ after every tick in most scenes (`SYSFLAG_STEP`, `sys_step_get`, is set from boo
 copy only matters for the tick in which the pause screen is opened: the map scene sets the pause flag and `sys_disc_error_set(1)` (`SYSFLAG_DISC_ERROR`, `sys_disc_error_get`,
 the request of the moment) when START is pressed, and a disc error raises the same flag. If a silent tick ends with that request up, the loop does
 not discard its commands: it presents the tick once as it is (`port_framegen_tick_end(0)`, `port_framegen_present_now`), which also runs the copy,
-and the group ends there. The pause screen then shows the picture of the tick that opened it, as without fast forward (checked: 0 of 1,228,800 pixels differ,
-`cheat_flows.py ffpause`). Only `sys_disc_error_get` counts: the standing `SYSFLAG_STEP` is on in nearly every scene and would make every silent tick a shown one.
+and the group ends there. The pause screen then shows the picture of the tick that opened it, as without fast forward (`cheat_flows.py ffpause` compares the two pictures). Only `sys_disc_error_get` counts: the standing `SYSFLAG_STEP` is on in nearly every scene and would make every silent tick a shown one.
 The pause and disc-error screens themselves are never fast-forwarded.
 
 ### Where it does not act
@@ -94,31 +93,25 @@ as above and the shown tick of a group is a **live** tick: presented once, not i
 normal tick after the release the frame generation layer starts again with no previous tick to interpolate from (the shown tick of
 the last group cleared it), so the first held-back tick is shown as it is and interpolation resumes at the one after.
 
-## Verification
+## Tests
 
-All on the PC build of this task (`tools/checks/cheat_flows.py`, unpaced autoplay runs unless it says paced; the numbers are from the 2026-10-13 runs).
+* `--selftest` (`port_selftest_fastfwd.c`): the settings and their clamps, the group logic for speeds 2, 4 and 8 (which ticks are
+  silent, which one is shown, a speed changed or the key released in the middle of a group, a blocked tick, a silent tick shown after
+  all), key events (repeats, another key, a rebind, an empty `ff.key`, the window losing the focus, Aurora's pause, a text field being
+  typed in, a rebind waiting for a key), the click-to-capture of the key and of the gamepad button, an SDL virtual gamepad for `ff.pad`,
+  the retrace period, the audio switch, and the frame generation layer's part.
+* `tools/checks/cheat_flows.py` (autoplay runs):
+  * `ff` (paced): ticks per second at x2, x4 and x8, and back to 30 after the release;
+  * `ffstate`: the idle title's battle demo (`PORT_SEED=1`) with and without fast forward held for a stretch must reach the identical
+    game state (scene, battle phase, hit points and energy, the save CRC) at the same ticks: the logic is untouched;
+  * `ffpause`: START on the map with the key held must open the pause screen with the identical picture;
+  * `ffgen` (120 fps): fast-forwarded ticks add no presents;
+  * `ffaudio`: WAV dumps with and without fast forward must be identical up to the key and, after the release, at the same game time
+    (apart from about 20 ms faded in: the decoder resumes without its history);
+  * `ffsoak --speed 6 --frames 40000`: random pad input with START, fast forward flipped at random, cheats used at random, through the
+    map, battles, results and menus; the game must still run at the end with no crash report.
 
-* `--selftest` (`port_selftest_fastfwd.c`, 66 checks): the settings and their clamps, the group logic for speeds 2, 4 and 8 (which ticks are silent, which one is shown,
-  a speed changed in the middle of a group, a release in the middle of a group, a press again, a blocked tick, a silent tick shown after all), key events (the
-  backtick, repeats, another key, a rebind, an empty `ff.key`, the window losing the focus, Aurora's pause, a text field being typed in, a rebind waiting for a key),
-  the click-to-capture of the key and of the gamepad button (a key, Esc, the wrong kind of input), an SDL virtual gamepad for `ff.pad` (bound, unbound, another button, an unknown name), the retrace period (1/60 s, a quarter of it at speed 4), the audio switch,
-  and the frame generation layer's part (a silent tick is held at 30 fps and its commands are dropped, the shown tick is live at 60 fps).
-* Speed, paced (`cheat_flows.py ff`): 60 ticks take 2.00 s normally; fast-forwarded, 120 ticks take 1.96 s at x2 (61 ticks/s), 0.96 s at x4 (125 ticks/s), 0.46 s at
-  x8 (263 ticks/s); 60 ticks after the release take 2.00 s again. The run's summary: x8: 107 silent ticks for 15 shown frames (7 per shown frame); x2: 1 per shown frame.
-* The logic is untouched (`ffstate`): the idle title's battle demo (`PORT_SEED=1`), with fast forward held for ticks 1600 to 1790 and without it, has the identical
-  game state (scene, battle phase, the six monsters' hit points and energy, the save CRC) at ticks 1500, 1800, 2000 and 2099.
-* The pause screen (`ffpause`): START on the map with the key held opens the pause screen with the identical picture (0 pixels differ from the run without
-  fast forward), fast forward is off on it and on again after START closes it.
-* Frame generation (`ffgen`, 120 fps, unpaced: four presents per tick): over 1,001 ticks with 200 of them fast-forwarded (x4), the layer held back 801 ordinary ticks
-  and presented 3,204 frames (4.00 per tick); the 150 silent ticks and 50 shown ones add none.
-* Sound (`ffaudio`, the map of mission 1, x4, 240 ticks fast-forwarded, WAV dumps of a run with and without): the dump of the fast-forwarded run is exactly 8.00 s
-  shorter, is bit for bit the same as the plain run's up to the key (8.35 million sample frames), and after the release it is bit for bit the same as the plain run's
-  at the same game time for 13.3 s, apart from the first 19 ms, which are faded in (the decoder resumes without its history).
-* The idle title, 4:3 and wide, with fast forward unused: the screenshots at ticks 400, 1200, 1760 and 1800 (paced, `PORT_SEED=1`, 30 Hz) are pixel-identical to the
-  build before this task (8 of 8).
-* A soak (`cheat_flows.py ffsoak --speed 6 --frames 40000`, unpaced, mission 1's orders given, then random pad input with START in it, fast forward flipped at random every 200 ticks, cheats switched on and off and used at random every 1,500 ticks): 48,152 frames through the map, the battles, the results and the team menu, 54 activations of fast forward, 12,475 silent ticks and 2,473 shown ones, 9 silent ticks shown after all (a pause request), 3,048 ticks with the key held but not allowed (the pause screen), the game still running at the end, no crash report (123 s, 390 frames/s).
-* `playability_flows.py win` passes.
-
-Not verified: a real keyboard and a real gamepad button held by a person (the key goes through SDL events and the button through SDL's gamepad state, both exercised
-with synthetic events and an SDL virtual gamepad); the sound on a real device (the dumps are what the mixer produces; the device is silent while the key is held by
-construction); high refresh monitors with VSync on (the shown frames are 30 a second whatever the display does; fullscreen forces VSync, see `frame-rate.md`).
+Not verified: a real keyboard and a real gamepad button held by a person (the key goes through SDL events and the button through SDL's
+gamepad state, both exercised with synthetic events and an SDL virtual gamepad); the sound on a real device (the device is silent while
+the key is held by construction); high refresh monitors with VSync on (the shown frames are 30 a second whatever the display does;
+fullscreen forces VSync, see `frame-rate.md`).
