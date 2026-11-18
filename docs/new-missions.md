@@ -1,12 +1,12 @@
-# New missions and new stories (2026-10-30)
+# New missions and new stories
 
-State: **a data mod can add missions to a story after its last retail one** on PC (tier 1 below, working and tested). New map shapes
-(tier 2) are a separate lane, [new-maps.md](new-maps.md). Whole new stories (tier 3) are listed here only: no code yet.
+**A data mod can add missions to a story after its last retail one** on PC (tier 1 below). New map shapes (tier 2) are in
+[new-maps.md](new-maps.md). Whole new stories (tier 3) are listed here only: no code yet.
 
 Code: `src/port_missions.c/.h` (the counts, the ending, the script names and titles, the save clamp), the `[mission.*]` entries in
 `src/port_data_tables.c`, the scan, plan and install in `src/port_mods_data.c`, the scripts served as files in
 `src/port_mods.c` (`add_mission_script`), the generated `hub.c` and `map.c` (`tools/gen_pc_sources.py`, `HUB_RULES` and two
-`MAP_RULES`), the text index in `src/text_host.c`, `src/port_selftest_newmission.c`; since NMPOLISH also the keys, icons, save
+`MAP_RULES`), the text index in `src/text_host.c`, `src/port_selftest_newmission.c`; the keys, icons, save
 record and Apply check in `port_missions.c`, the text blocks and script rewrite in `port_mods_data.c` (`place_text_block`,
 `port_dataset_rewrite_script`) and `port_mods.c` (`renumber_script_text`), the save hooks in `port_monsters.c`, the hub icon rule of
 `gen_pc_sources.py`, `src/port_selftest_nmpolish.c`. Tools: `tools/make_mission_mod.py`
@@ -77,9 +77,9 @@ record and Apply check in `port_missions.c`, the text blocks and script rewrite 
   retail icons, `Texture/SYSTEM.MRG` record 2). An icon needs its `image`. The mission's hub part shows and hides it with opcodes 37 and
   38 and `b2` = n, as a retail icon; another mission's hub does not draw it.
 
-## Mod format additions (2026-10-30, lane NMPOLISH)
+## Mod format additions
 
-Backward compatible: a mod written before them loads unchanged.
+All optional.
 
 | Entry | Member | Meaning |
 |---|---|---|
@@ -176,8 +176,7 @@ The save version stays 2 and the payload is unchanged. The mission record goes i
 (file offset 0x4204, after the checksum and the version; the block is 0x200 bytes and the game reads only its first 4): magic `FKMK`,
 record version 1, the story, the mission, the number n of the story's new missions (0..16), n 64-bit key hashes (little-endian), and a
 32-bit FNV-1a of the record. The game's checksum covers only the payload, so a record that does not check, names another story or
-mission than the payload, or is missing (a save of an earlier build, a version 1 save) is ignored: the load then works by index, as
-before this lane. On a load (`port_save_image_in` -> `port_missions_clamp_save_record`):
+mission than the payload, or is missing (a save of an earlier build, a version 1 save) is ignored: the load then works by index. On a load (`port_save_image_in` -> `port_missions_clamp_save_record`):
 
 * a retail mission (index below the story's retail count): nothing changes; retail saves are unchanged;
 * a new mission whose key is the one the save recorded at that index: nothing changes;
@@ -187,52 +186,29 @@ before this lane. On a load (`port_save_image_in` -> `port_missions_clamp_save_r
   rewards. The log says `[save] the save is at mission 24 of story 0 (a new mission that the installed mods do not have, or have
   changed): it continues at mission 23`, and a message at the bottom of the screen says so for 3.5 seconds;
 * a **finished story** (a clear-data save: the mission index is the ending's, the story's clear bit set) continues at the first new
-  mission it has not played: the first index whose key is not the recorded one (owner's ruling 2026-10-30: a finished story continues into
-  a mod's mission installed later). With no such mission it stays finished (mission = count; LOAD GAME opens the hero select). A retail
+  mission it has not played: the first index whose key is not the recorded one (a finished story continues into a mod's mission
+  installed later). With no such mission it stays finished (mission = count; LOAD GAME opens the hero select). A retail
   clear-data save (Yugi finished: mission 22, his bit set, no new missions recorded) loaded with a mod that adds Yugi's mission 23
-  continues at the new mission, as before;
-* without a record (index only, as before this lane): a save at mission >= the story's count, its clear bit not set, continues at the
+  continues at the new mission;
+* without a record (index only): a save at mission >= the story's count, its clear bit not set, continues at the
   story's last mission; with the clear bit set it is the finished story.
 
-### Verification (2026-10-30)
+### Checks
 
-Build `<build dir>` (x64, clang-cl). Runs: `PORT_WINDOW_POS=2080,100`, windowed, muted, scratch card and settings folders under
-`<scratch dir>/` (not kept), the demo mod written by `make_mission_mod.py`.
+`port_selftest_newmission.c` and `port_selftest_nmpolish.c` cover the entries and their refusals, new missions with a gap after them,
+the scripts at their disc paths through the game's loader, the titles and the mods' message ids, two mods that both write 0x4000..
+(their blocks, the overflow refused) with win_msg, lose_msg and opcode 22 rewritten, keys and icons, base names of new stages, the
+mission select's names and `--start-mission`, the save record and the keyed clamp through `port_save_image_out`/`_in`, and Apply now's
+check. `tools/checks/newmission_flows.py` plays them in the game (`hub`, `spec`, `clamp`, `keyclamp`, `basenames`), and
+`story_run.py --mods-dir` plays a story through a new mission to the ending.
 
-| Check | Result |
-|---|---|
-| `--selftest` | **1,731 PASS, 0 failures** (1,698 before; `port_selftest_newmission.c` adds 33: the retail answers before and after, the entries and their refusals, two new missions with a gap after them, the scripts at their disc paths through the game's loader, the blank defaults, the titles and the mods' message ids, the mission select's names and `--start-mission`, the save clamp with and without the mod) |
-| `story_run.py --from 21 --to 22 --jump --mods-dir <demo>` (cheats `onehit,invincible`) | y22 **won**, and the next process starts at **mission 23** (the hub's next mission, not the ending); y23 won; then the ending (hub mode 9, event 35 = 8010/0), the clear-data save and the title: `story complete` with `mission` 23. Load CRC same at both starts |
-| the same without the mod | y22 won, then the ending and the title (`story complete`): unchanged |
-| `story_run.py --from 22 --to 22 --jump` with the mod | y23 started through the mission select (the 22 retail missions replayed), saved at its world map menu, loaded in a new process (Load CRC same), won, the ending |
-| the same with `cleared=1` (a later playthrough) | the enemies' hit points rise by the +30 levels: monster 70 2,312 -> 2,803, monster 27 1,878 -> 2,269 (battle state `bid=`) |
-| `newmission_flows.py hub` | the Cheats tab's `mission:y23` op starts the new mission from the title; the hub shows the mod's title and its lines with Yugi's portrait; Team Make Up opens; START starts the map; the briefing window shows the mod's victory and defeat conditions (screenshots `hub_title.png`, `hub_2.png`, `map_briefing.png`) |
-| `newmission_flows.py spec` | `--start-mission y23` without the mod: exit 2, "'y23' is not a mission (y01..y22, ...)"; with it: accepted |
-| `newmission_flows.py clamp` | LOAD GAME without the mod of the save made in y23: the world map menu of **y22**, START plays it; the log has the `[save]` line |
-
-### Verification of the polish (2026-10-30, lane NMPOLISH)
-
-Build `<build dir>` (x64, clang-cl). Runs: `PORT_WINDOW_POS=2080,100`, windowed, muted, unpaced, scratch card, settings and mods folders
-under `<scratch dir>/` (not kept); the mods written by `make_mission_mod.py` (ModA: Yugi's 23 with lines "A: ...", ModB: Yugi's 24
-with `--first 23 --text-prefix "B: "`, ModC: another Yugi's 23) and `make_stage_mod.py --mission y01`. Scripts in the main checkout's
-`build/cw/worker_tools/nmpolish/`.
-
-| Check | Result |
-|---|---|
-| `--selftest` | **1,809 PASS, 0 failures** (1,760 before; `port_selftest_nmpolish.c` adds 49: the `key`, `icon.*` and `base.<n>.name/desc` entries and their refusals; base names of new stages and their defaults; two mods that both write 0x4000.. (their blocks, no conflict, the overflow refused), their scripts read through the game's loader with win_msg, lose_msg and opcode 22 rewritten (a new mission's and a whole-file y05.lsc), the mission select's names; keys (default, explicit, another mod's key ignored); icons; the save record and the keyed clamp through `port_save_image_out`/`_in` (same mods, a changed later mission, another mod's mission at the index, no mods, finished stories continuing or staying finished, a retail clear-data save continuing, no record, a damaged record); Apply now's check in the map, the hub at the ending and the title) |
-| `newmission_flows.py hub --mission y23` and `--mission y24`, ModA and ModB together | y23's hub shows "A: One fort in the west still holds out." (ModA's 0x4003), y24's "B: One fort ..." (ModB's own 0x4003, now message 0x400D); both hubs draw retail icon 1 and the mission's own icon 20 at (400, 300) (`hub_y24_icons_2.png`: the green region pictures at both places) |
-| `newmission_flows.py keyclamp` (save in ModA's y23 at its world map menu; LOAD GAME with ModC, then with ModA+ModB) | with ModC: the world map menu of **y22**, log `[save] The save is at mission 23 of Yugi's story, a new mission that the installed mods do not have or have changed: it continues at mission 22` and the same text as a message (`[menu]` line); with ModA+ModB: y23 as saved, no `[save]` line |
-| `newmission_flows.py basenames` (y01 on stage 27) | the unit list's bases tab shows "Iron Keep", "River Camp", "Western Mill", "Forest Watch"; Y opens the status window in full with the description "The enemy's stronghold behind its walls. Take it to win." (`basenames_desc.png`) |
-| `--help`, `-h`, `/?`, `--version`, `--windowed --mute --help` with `PORT_DISC_DIALOG=cancel`, no disc anywhere | each prints and exits 0 in about 60 ms with no `[disc]` line (a dialog would have been answered and logged); `--verify-disc` and `--dump-data` without a disc: their message, exit 1, no dialog. Control: a plain start with the same environment logs `[disc] file dialog answered by PORT_DISC_DIALOG: cancel` |
-| `--dump-data` with ModA, ModB and the stage mod | the disc's tables byte for byte the same as with `--no-mods`, plus `new_content.toml` with `[mission.yugi.22]`, `[mission.yugi.23]` (keys, titles, icons, members) and `[new_stage.27]` (base names, bases, StageDef), and the two text blocks |
-
-Not run in the game: Apply now refused while in a mission (the menu path; its check is in the self test), a new mission of Seto or Joey
-with renumbered text, and an events mod together with renumbered text.
+Not tried in the game: Apply now refused while in a mission (the menu path; its check is in the self test), a new mission of Seto or
+Joey with renumbered text, and an events mod together with renumbered text.
 
 ## Tier 2: new map shapes
 
-Owned by the NEWMAP lane: [new-maps.md](new-maps.md) (stages, terrain, scenery, the mission table's `stage` range). Done 2026-10-30: a new
-mission may name a new stage (`stage = 27`), and the toolkit's Stages tab paints one (`toolkit/STAGES.md`).
+[new-maps.md](new-maps.md) (stages, terrain, scenery, the mission table's `stage` range): a new mission may name a new stage
+(`stage = 27`), and the toolkit's Stages tab paints one (`toolkit/STAGES.md`).
 
 ## Tier 3: whole new stories (list only, nothing built)
 
@@ -262,27 +238,15 @@ misleads); `g_map_light_keys[3][3]` the same.
 changes. **PC:** possible with the generated copies of the decomp units above, a fourth row in every per-story table, and a save version
 bump for the marshal records.
 
-## Toolkit (not in this lane; `port/toolkit` is its own repo)
+## Toolkit
 
-Done since (2026-10-30): the Scripts tab's **New mission…** (blank skeleton, the Mission view for the table entry and lines, the Map
-view for placements), `fk_script check --new-mission`, and the Patch tab's **Mod folder…** writing `missions/`, `data/mission.toml` and
-`data/text.toml` (toolkit `README.md`, "Scripts tab" and "Patch tab"; `SCRIPTS.md`, "New missions"). The list below is the wish list
-this lane wrote before that work.
+The toolkit's Scripts tab has **New mission…** (blank skeleton, the Mission view for the table entry and lines, the Map view for
+placements), `fk_script check --new-mission` accepts the mod's own message ids, and the Patch tab's **Mod folder…** writes `missions/`,
+`data/mission.toml` and `data/text.toml` (toolkit `README.md`, "Scripts tab" and "Patch tab"; `SCRIPTS.md`, "New missions").
 
-* **New mission**: start from a blank skeleton (what `make_mission_mod.py --skeleton` writes: the five sections, a player and an enemy
-  base, eight player and eight enemy placements in them, the hero-down, base-lost, time-up and base-taken conditions, win and loss
-  blocks), in `fk_script` text, for a chosen story and stage.
-* **`fk_script check` and `build`** for PC mods: accept message ids 0x4000..0x7FFF (today: "message 0x4000 is beyond the text bank"); show
-  a mod's `[text]` lines next to the commands that name them.
-* **Structure checks** a new mission needs (all found while writing the demo): the hub part fades in from black (the hub starts black),
-  every block ends in a return, goto or skip, no loop without a waiting command (handbook 3.3), a dialogue's portrait loaded first (opcode
-  43 and a wait), the briefing (26) inside a scene (40 on).
-* **Placement editor**: the stage's eight base positions (`map_stage_nodes`, `map.c`, doubled on x and z), the 90 x 90 terrain grid (free
-  ground vs terrain 0x63, from the stage's `mapNNN` file), placements by mode (in a base or at x, z), enemy orders (opcode 47), camera
-  targets (23, 24), engagement points (33, 54).
-* **Mission table** for the new slot: stage, unit limit, allowed and required units, the enemy army (`[mission.<story>.<n>]`).
-* **Mod output**: `data/mission.toml` (`script`, `title`, the table members), `missions/<file>.lsc`, `data/text.toml` with the mission's
-  lines in the mod range; the mod-folder writer (TKSYNC) learns the `script` and `title` keys.
+What a new mission's script must get right: the hub part fades in from black (the hub starts black), every block ends in a return,
+goto or skip, no loop without a waiting command (handbook 3.3), a dialogue's portrait loaded first (opcode 43 and a wait), the
+briefing (26) inside a scene (40 on).
 
 ## Limits and open questions
 
@@ -298,7 +262,4 @@ this lane wrote before that work.
 * The hub's one picture is the retail one; a new mission can add icons 20 to 31 of its own (12 per mission), drawn with the retail icon
   pictures 1 to 19.
 * New missions use retail stages or the new stages of [new-maps.md](new-maps.md).
-* Owner's rulings (2026-10-30, "go with your recommendations for all"): new missions carry keys and a save is clamped when the mission at
-  its index changed; mods' message ids are renumbered per mod at load; a finished story continues into a mod's missions installed later.
-* Not verified: a new mission for Seto's or Joey's story in a real run (the self test covers the entries and the counts); a script with
-  cut-scenes of its own (events mod) in a new mission; the console route.
+* Not verified: a script with cut-scenes of its own (events mod) in a new mission; the console route.
