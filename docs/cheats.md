@@ -82,7 +82,7 @@ GameCube build are untouched. Unit side: the hook finds the side from the `Battl
   that nothing was lost on the way (levels kept after the result windows, gold plus the prize).
 * `cheat_flows.py ffsoak` (`fast-forward.md`) uses the cheats at random along a long soak.
 
-## More cheats
+## Cheats v2: more cheats
 
 Nine more cheats on the same tab, under the same rules: inert until the master switch is on (a switch set while the master switch is off
 is not taken), all of them off again when the master switch goes off.
