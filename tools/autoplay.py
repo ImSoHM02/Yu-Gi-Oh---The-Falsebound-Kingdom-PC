@@ -13,20 +13,41 @@ and returns the next frame's state. Dev tool: nothing in a normal run reads stdi
         ...
     run(script, args=['--frames', '20000'])
 
-The paths of the disc, the memory card folder and the build are taken from the environment (YUGIOH_DISC, YUGIOH_EXE, YUGIOH_CARD_DIR) or
-the defaults of the 2026-10-09 playability task; a run is always unpaced (PORT_TURBO=1) and muted.
+The paths of the disc and the build are taken from the caller or the environment (YUGIOH_DISC, YUGIOH_EXE; a run stops with a message
+when neither gives them); the memory card folder from the caller, YUGIOH_CARD_DIR or a scratch folder under the system's temp folder
+(scratch_dir). A run is always unpaced (PORT_TURBO=1) and muted.
 """
 import os
 import queue
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
-DEFAULT_EXE = '<home>/AppData/Local/Temp/ps/fbko/yugioh_fk.exe'
-DEFAULT_ISO = '<project>/game/Yu-Gi-Oh! - The Forbidden Kingdom.iso'
-DEFAULT_CARD = '<home>/AppData/Local/Temp/ps/fbko_card'
+def scratch_dir(*parts):
+    """A scratch folder of the test tools under the system's temp folder (never the user's own card or settings)."""
+    return os.path.join(tempfile.gettempdir(), 'yugioh_fk_tests', *parts)
+
+
+def env_path(var, what):
+    """The path in the environment variable `var`; stops with a message when it is not set (no built-in default)."""
+    value = os.environ.get(var)
+    if not value:
+        raise SystemExit(f'{var} is not set: give {what}')
+    return value
+
+
+def default_exe():
+    return env_path('YUGIOH_EXE', 'the yugioh_fk executable to run')
+
+
+def default_disc():
+    return env_path('YUGIOH_DISC', 'your GYFEA4 disc image')
+
+
+DEFAULT_CARD = scratch_dir('card')
 
 
 class State:
@@ -255,8 +276,8 @@ class Game:
 
 
 def start(args=(), log_path=None, env_extra=None, movie='none', iso=None, exe=None, card=None):
-    exe = exe or os.environ.get('YUGIOH_EXE', DEFAULT_EXE)
-    iso = iso or os.environ.get('YUGIOH_DISC', DEFAULT_ISO)
+    exe = exe or default_exe()
+    iso = iso or default_disc()
     card = card or os.environ.get('YUGIOH_CARD_DIR', DEFAULT_CARD)
     env = dict(os.environ)
     env['PORT_TURBO'] = '1'

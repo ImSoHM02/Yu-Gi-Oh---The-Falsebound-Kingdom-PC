@@ -16,7 +16,7 @@ import sys
 _here = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 
-from autoplay import start  # noqa: E402
+from autoplay import scratch_dir, start  # noqa: E402
 from moddata_flows import card, to_challenge_grid  # noqa: E402
 from story_play import TARGET_BUTTON  # noqa: E402
 
@@ -306,9 +306,9 @@ def main():
     ap.add_argument('--tag', default='newmon')
     ap.add_argument('--id', type=int, default=0xBB, help='the id the new monster gets (the first free one: 187)')
     ap.add_argument('--count', type=int, default=1, help='how many new monsters the mods define')
-    ap.add_argument('--exe', default=os.environ.get('YUGIOH_EXE', '<scratch>/fbknew/yugioh_fk.exe'))
-    ap.add_argument('--card', default='<scratch>/newmon/card_flow')
-    ap.add_argument('--ini', default='<scratch>/newmon/flow.ini')
+    ap.add_argument('--exe', default=os.environ.get('YUGIOH_EXE'), help='the build to run (default: YUGIOH_EXE)')
+    ap.add_argument('--card', default=scratch_dir('newmon', 'card_flow'))
+    ap.add_argument('--ini', default=scratch_dir('newmon', 'flow.ini'))
     ap.add_argument('extra', nargs='*', help='extra game arguments (after --)')
     a = ap.parse_args()
     if a.mods == '-':

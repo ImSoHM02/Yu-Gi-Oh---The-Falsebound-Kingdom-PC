@@ -189,7 +189,7 @@ The existing effect test (the stub) forces the stub for the module it uses, so i
 | Soak (`playability_flows.py soak --frames 40000 --chaos 0.3`, muted, unpaced) | 48,152 frames (29,179 in battles, 10,281 on the map), random input at chance 0.3: no crash, the game is still running; 75 effect starts, 58 of them from C modules (b144, b081, b038, b039, b103, b066, b054, b061, b064, b073) |
 | Hit sounds | the battle demo with `PORT_SEED=1`, `--audio-wav`, C effects against `PORT_EFFECTS=stub`: 29 against 2 sound voices started (`PORT_TRACE_SND=1`); the two dumps are identical in 122 of 143 seconds and the other 21 seconds (seconds 86 to 88, 92 to 97, 113 to 115, 131 to 136, 139 to 141: the attacks) have sound in the C run (rms 1,400 to 8,600) and silence in the stub run. So `effect_slot_status`'s event and the cues it guards work |
 
-Screenshots: `%LOCALAPPDATA%/Temp/ps/reference/effects_review/` (game content, not committed): `gallery/<module>_<n>.png`, `sheets/sheet_NN.png` (6 modules
+Screenshots: `<scratch dir>/` (game content, not committed): `gallery/<module>_<n>.png`, `sheets/sheet_NN.png` (6 modules
 per sheet, three shots each), `c1/` and `s1/` (the demo with C effects and with the stub at the same frames: the C run shows the white impact flash and
 the dust, the stub shows nothing).
 
@@ -316,7 +316,7 @@ Battleguards 51/62 with mask `100,7`, Dark Magician 24 and Dark Magician Girl 34
 the Harpie Ladies 167-169 with `100,7`; seed 5). All four then show their monsters in the opening; in z168 only the first of the three
 panes shows its Harpie Lady, the other two stay streaked (the demo's battle may not have fielded all three; resolved 2026-10-30:
 the panes fill one after another, see "Effect look suspects"). Shots and
-labelled contact sheets (6 shots per module, 8 modules per sheet): `<scratch>/work/efxlook/best/<module>_<n>.png`, `sheets/sheet_NN.png`,
+labelled contact sheets (6 shots per module, 8 modules per sheet): `<scratch dir>/best/<module>_<n>.png`, `sheets/sheet_NN.png`,
 `sheetsK/` for the four split-screen runs (scratch, game content, not committed); scripts in the main checkout's
 `build/cw/worker_tools/efxlook/`. Pictures that may be PC bugs (none checked against Dolphin; verdicts of 2026-10-30 in "Effect look
 suspects" below: none is a PC rendering bug; b000 and b011 were a cold shader cache, b136, b161 and z168 are the game's own look):
@@ -373,7 +373,7 @@ blocks give them a fixed value:
 ## Console comparison (2026-10-13/14)
 
 Dolphin against the PC port on the title's battle demo, with the effect started on both sides at the same point. Evidence (game content, never committed) in
-`%LOCALAPPDATA%/Temp/ps/fbkref_review/` (`dol_burst_all.png`, `dol_b111_b112_b138.png`, `dol_b111_m1b.png`, `dol_b080_rows2.png`, `b080_glow.png`,
+`<scratch dir>/` (`dol_burst_all.png`, `dol_b111_b112_b138.png`, `dol_b111_m1b.png`, `dol_b080_rows2.png`, `b080_glow.png`,
 `pc_burst_b097_b119.png`, `pc_b111_zoom.png`, `pc_b097_zoom.png`, `dol_a1s1_zoom.png`, `pc_a1_zoom.png`, `dol_a1_slots.png`); raw frames in `ps/fbkref_dol_out/` (console) and
 `ps/fbkref_pc/` (PC). Tools (main checkout, gitignored): `build/cw/worker_tools/dolphin_ref/` (`mkpatch.py`, `dolrun.py`, `pcrun.py`, `seedscan.sh`, `rows.py`,
 `medsheet.py`, `sharp.py`, `dpair.py`, `cmpdir.py`, `pcdiff.py`, `chain.sh`, `chain_slots.sh`).
@@ -451,7 +451,7 @@ that sat in battles, and all 76 of the mission-1 win flow of `playability_flows.
 **Natural check.** `PORT_FX_FORCE_B=<n>` (see "Using it") makes every monster's basic attack run module b`<n>` through the battle's own start path. Seed 5, 17 modules (b014, b018, b047, b049, b050, b053, b070, b097, b111,
 b112, b113, b127, b138, b148, b160, b165, b166), game frames 2296 to 2488: the camera stays above the ground with the ground drawn, the effect is visible, and the battle's own camera move takes over afterwards. b111's picture
 (white burst with purple rays, a dust trail at the target, sparks) is the console's of `dol_b111_m1b.png` (a different arena and time of day: the console run was a code-cave start in arena 5 at dusk, the PC run the natural
-attack in arena 1). The before/after sheets of the gallery (`PORT_FX_GALLERY_HUDCAM=1` against the default) and the natural rows are in `%LOCALAPPDATA%/Temp/ps/fbkcam_run/` (`ba1.png`, `ba2.png`, `ba3.png`, `nat1.png`,
+attack in arena 1). The before/after sheets of the gallery (`PORT_FX_GALLERY_HUDCAM=1` against the default) and the natural rows are in `<scratch dir>/` (`ba1.png`, `ba2.png`, `ba3.png`, `nat1.png`,
 `nat2.png`; game content, not committed).
 
 **What the modules do to the camera (code facts).** The saved pose is the camera's at the module's *start*. If the battle moves the camera during the effect (its own timed moves, `battle_cam_place` -> `cam_fx_start`), the end of
@@ -522,7 +522,7 @@ None is a PC rendering bug.
   pane 1's Harpie by frame 12, pane 2's from about frame 18 to 21 and pane 3's from about 25 to 27, then the white flash at frame 29.
   EFXLOOK's shots at 12 and 30 just missed panes 2 and 3.
 
-Shots for the owner (not committed): `<scratch>/review/files/efxbug/`. Scripts: `build/cw/worker_tools/efxbug/` (`fx_demo.py`, `run1.sh`,
+Scripts: `build/cw/worker_tools/efxbug/` (`fx_demo.py`, `run1.sh`,
 `gal.sh`, `galseeds.sh`, `sheet.py`).
 
 ## Rocket sparks and b161's blur against the console (2026-10-30, lane CONSOLEFX)
@@ -534,7 +534,7 @@ demos do not show the same monsters or camera (PC seed 5 is arena 5 at dusk; the
 --tod 1` fields other monsters; PC seed 13 and the console's `--mission 0 --slot 1 --arena 1 --tod 0` share arena 1 by day, not the
 battle), so the comparison is of the effect's own look, not pixel for pixel. A console control run without a module shows the yellow
 trails and orange fire at dumps 2460-2530 of the arena-5 demo: they are the demo battle's own attack, not b120's. Scripts and their README:
-`build/cw/worker_tools/consolefx/`; crops for the owner: `<scratch>/review/files/consolefx/`.
+`build/cw/worker_tools/consolefx/`; crops for the owner: `<scratch dir>/`.
 
 * **Rocket sparks (b120, z175; Aurora patch 0001, release checklist D6): the console's after the patch.** On the console the sparks
   (`fx_rkt_sparks_step`'s textured wide line strips) are short solid orange-yellow dashes with a bright head. With 0001 the PC's are the
@@ -611,7 +611,6 @@ so no frame pairs up. What fixes the console's behaviour is its asm: `frsqrte` t
 
 **Tools** (main checkout, gitignored: `build/cw/worker_tools/beam/`): `camrun.py` / `camrun2.py` (a demo run with the gallery or `PORT_FX_FORCE_B`, aspect and frame rate), `grid.py`, `pair.py`, `gal_pairs.py` (sheets), `gal_diff.py` (pixel noise floor), `impl_scan.py` (implicit declarations in every module),
 `uses_frsqrte.py` (modules that reference `__frsqrte`), `sqrt_users.py`, `cmp_objs.py` (GameCube objects of two build trees), `selftest.py`. New: `PORT_FX_GALLERY_AFTER=<n>` (when the gallery starts its first module; 66 is the console cave's tick 60).
-Review sheets: `%LOCALAPPDATA%/Temp/ps/fbkbeam_review/` (game content, not committed).
 
 ## Effect skins and what a module asks of the models (2026-10-16, mods stage 3b)
 

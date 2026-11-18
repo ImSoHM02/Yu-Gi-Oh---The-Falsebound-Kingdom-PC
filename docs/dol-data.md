@@ -121,7 +121,7 @@ classified: **CONTENT** (inside a game table, the text bank, the font, the event
 in a release) or **code** (anything else: a unit's own constants, which the decompiled code defines). Exit status 1 when there is a
 CONTENT hit. It reads `main.dol` and the files and prints only addresses, sizes and names.
 
-Results (2026-10-29, `<scratch>/review` builds, retail `main.dol`, host tables of the retail disc):
+Results (2026-10-29, `<build dir>` builds, retail `main.dol`, host tables of the retail disc):
 
 | Build | `yugioh_fk.exe` (bytes) | CONTENT | code | DLLs, `fonts/` |
 |---|---|---|---|---|
@@ -157,8 +157,8 @@ it now always runs on the disc).
 
 ## Verification (2026-10-29, R1)
 
-Build `<scratch>/review` (x64, clang-cl, RelWithDebInfo); every run windowed, muted, `PORT_WINDOW_POS=2080,100`, scratch card, settings and
-crash folders under `<scratch>/work/r1data`.
+Build `<build dir>` (x64, clang-cl, RelWithDebInfo); every run windowed, muted, `PORT_WINDOW_POS=2080,100`, scratch card, settings and
+crash folders under `<scratch dir>`.
 
 | Check | Result |
 |---|---|
@@ -167,7 +167,7 @@ crash folders under `<scratch>/work/r1data`.
 | `playability_flows.py win` | `mission 1 won: the Team Make Up menu of mission 2 (mission = 1, gold 2873)`, `mission 2 map: 6 bases, 1,1,0,1,1,1`, 0 failed (as before) |
 | `--dump-data --disc <retail>` against the old build's `--dump-data` (built-in tables) | all 16 files byte-identical (every table, `text.toml`, `events.bin`, `events.txt`); the new `host/` folder holds the 17 tables |
 | A toolkit edit (`fk_data apply`: monster 0 HP 3328, ATK 5404, message 183 "Azure Doom Dragon (Test)") | `[doldata] ... 17 of 17 tables read, 2 of them changed`; challenge Team Make Up, INFO of monster 0 at level 80: "Azure Doom Dragon (Test)", HP 4240, ATK 7443 (retail disc: "Blue-Eyes White Dragon (Azrael)", 2812, 5039) |
-| The cut-scene number test image (`<scratch>/files/cutscene_number_test/`) | `--dump-data`: 17 of 17 tables, 1 changed; `[events]` the code patch, 52 cut-scenes |
+| The cut-scene number test image (`<scratch dir>/`) | `--dump-data`: 17 of 17 tables, 1 changed; `[events]` the code patch, 52 cut-scenes |
 | A disc with monster 5's growth class set to 15 | exit status 1, the start check's message on stderr (above), no crash report; `--dump-data` on it refuses with the same message |
 | `--dump-data` without a disc | exit status 1, "--dump-data needs --disc <GYFEA4 image> (or YUGIOH_DISC): the program has no game data of its own." |
 | GameCube build (`python decomp/configure.py && ninja` in the worktree, `event.c` edited) | `build/GYFEA4/main.dol: OK` |

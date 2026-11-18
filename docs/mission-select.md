@@ -142,7 +142,7 @@ Every row: a fresh card, `story_run.py --jump` (the game started with `--start-m
 Team Make Up left, saved at the world map menu, the process quits), then a fresh process loaded that save (the GameData CRC after the
 load equal to the one at the save: "same") and played the mission to its end with the v1 cheats `onehit` and `invincible`; where a
 second row follows, a third process loaded the save written at the next mission's world map and played that one too (continue). Default
-options (levels matched, rewards and side events on, automatic playthrough). Runs in `<scratch>/work/missionsel/runs/` (not kept).
+options (levels matched, rewards and side events on, automatic playthrough). Runs in `<scratch dir>/runs/` (not kept).
 
 | Mission | Start (owned, marshals; gold) | Result | Frames | Battles | Next mission's start (owned, marshals) | Load CRC |
 |---|---|---|---|---|---|---|

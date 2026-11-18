@@ -168,7 +168,7 @@ ops (`shot`, `debugmenu=`) are unchanged. `--selftest` turns developer mode on (
 
 ## Verification (2026-10-29)
 
-Review build `<scratch>/review`; every run windowed on monitor 2, muted, scratch card and settings under `<scratch>/work/startup`, the dialog
+Review build `<build dir>`; every run windowed on monitor 2, muted, scratch card and settings under `<scratch dir>`, the dialog
 answered by `PORT_DISC_DIALOG` and `PORT_NO_MESSAGE_BOX=1` (no dialog or box opened). Test images, made from the owner's ISO and deleted
 afterwards: a text file named `.iso`, the first 32 MB of the disc with the id `GYFPA4`, and the whole disc with the first mission count
 broken.

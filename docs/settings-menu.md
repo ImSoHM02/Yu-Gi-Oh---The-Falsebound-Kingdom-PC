@@ -389,7 +389,7 @@ from the person using the machine, so widgets are driven with the keyboard navig
   script parser, the diagnostic switches, and a virtual gamepad for the gamepad paths (`input.md`).
 * Screenshots of every tab over the title, the first map's HUD and the battle demo (`PORT_SEED=1`), at 4:3 (1280x960) and 16:9
   wide (1600x900), one contact sheet per tab (`tools/checks/menu_checks.py shots`; the sheets of the 2026-10-09 run are in
-  `%LOCALAPPDATA%/Temp/ps/fbkn_shots/matrix/sheet_<tab>.png`: game content, not in the repository).
+  `<scratch dir>/matrix/sheet_<tab>.png`: game content, not in the repository).
 * `tools/checks/menu_checks.py audio` and `hud` repeat the volume and the pixel-identity checks below against a build without the
   menu (`--baseline-exe`).
 * The graphics options (`graphics.*`) were run live (`--settings-script`, 1x then back to window then VSync on, in one run) and from
@@ -436,7 +436,7 @@ The owner's three additions after the sidebar panel.
   (the top line has the content's whole width). The lines are the small font's size plus 10 px apart (a glyph's pill plus 6 px).
   Only when two lines are not enough (the icon rail, small windows, large menu sizes) do the others give way, in this order: the
   category or search prompt first, then the reset, then the change (`draw_prompt_lines`). At 1440 x 900 and 100% both devices use
-  two lines and show every prompt (shots in `<scratch>/review/files/footer2/`).
+  two lines and show every prompt.
 * **Menu sounds** (`audio.menu_sounds`, Audio, card "Menu", on by default; `src/port_menu_sound.c`). The menu plays the game's own
   interface sounds of the common bank (group 0, bank 0xBC of the disc's `sd_intr/grp.pac`) through the game's `snd_play`; nothing is
   embedded. The ids and where the game's menus play them:
@@ -479,7 +479,7 @@ The owner's three additions after the sidebar panel.
   `--selftest-versus` 9/9; `tools/checks/vs_online_test.py all` 20/20 (menu sounds on by default in every session; no hash or replay check changed). A scripted run (`--menu-script` keys and a virtual
   pad, `--audio-wav`) played the expected id for each of 22 actions in order; its WAV and log, and the screenshots of the marker
   (at rest, focused, the row under the pointer, the button under the pointer) and of the footer on a select (keyboard and pad,
-  at the default and changed) are in `<scratch>/review/files/menuplus/` (game content, not in the repository); the scripts in the main
+  at the default and changed) are in `<scratch dir>/` (game content, not in the repository); the scripts in the main
   decomp checkout's `build/cw/worker_tools/menuplus/`.
 * **Not verified.** A real mouse click on the reset button (scripts move the pointer but cannot click), a real gamepad's Y and
   stick, the sounds by ear on speakers (only WAV dumps), the menu sounds during an online battle by two people (the gates ran
@@ -496,7 +496,7 @@ The owner's three additions after the sidebar panel.
   100% and 250%, 250% at 1920 x 1080, a live change from 100% to 250% (the log shows the atlas rebuilt at 51 px), the icon-only
   sidebar at 800 x 600 and 200%, and the versus lobby (hosting, rules, the guest's review, picks, the end screen with Rematch
   focused, the closed screen; `vs_online_test.py --shots`, which since this lane also takes `end_screen` before the end screen's test
-  press): kept for the review in `<scratch>/review/files/sidemenu/` (game content, not in the repository). The script is in the main
+  press): kept for the review in `<scratch dir>/` (game content, not in the repository). The script is in the main
   decomp checkout's `build/cw/worker_tools/sidemenu/evidence.py`. No `[imgui-error]` line in any of those runs.
 * After the finish review (fonts by em, the 62% cap, the footer): the same gates again (2,365 / 0, 9/9, 20/20) and every screenshot
   retaken under the same names, plus `hover_row_mouse.png` (a pushed pointer movement, `mouse=X:Y`).
@@ -506,7 +506,7 @@ The owner's three additions after the sidebar panel.
 
 ## Added with the Cheats tab and fast forward (2026-10-13)
 
-`--selftest` went from 854 to 1,018 checks, 0 failures (1,020 with a copy of the user's settings file): 66 for fast forward (`port_selftest_fastfwd.c`) and 98 for the cheats (`port_selftest_cheats.c`), among them the `cheat=` script ops and the new tab names. The tab was looked at in screenshots over the map scene (Cheats off, on and after the actions, the Controls tab's fast-forward section, the Enhancements paragraph and the indicator; `%LOCALAPPDATA%/Temp/ps/fbkcheat_review/`, game content). Not verified by a person: clicks on the tab's buttons and sliders, the click on the key and button cells (the capture itself is tested: `capture=ff:kb|pad` in `--menu-script`, and the self test presses a key and a virtual gamepad button).
+`--selftest` went from 854 to 1,018 checks, 0 failures (1,020 with a copy of the user's settings file): 66 for fast forward (`port_selftest_fastfwd.c`) and 98 for the cheats (`port_selftest_cheats.c`), among them the `cheat=` script ops and the new tab names. The tab was looked at in screenshots over the map scene (Cheats off, on and after the actions, the Controls tab's fast-forward section, the Enhancements paragraph and the indicator; `<scratch dir>/`, game content). Not verified by a person: clicks on the tab's buttons and sliders, the click on the key and button cells (the capture itself is tested: `capture=ff:kb|pad` in `--menu-script`, and the self test presses a key and a virtual gamepad button).
 
 ## Not verified
 

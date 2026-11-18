@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerates the PC port's starter pipeline cache listing (data/pipeline_seed.txt; docs/pipeline-seed.md).
 
-    python tools/make_pipeline_seed.py --exe <scratch>/review/yugioh_fk.exe --work <scratch>/work/pipeseed/gen [--runs boot,gallery,debug,...]
+    python tools/make_pipeline_seed.py --exe <build dir>/yugioh_fk.exe --work <scratch dir>/gen [--runs boot,gallery,debug,...]
         [--jobs 3] [--out data/pipeline_seed.txt] [--disc <iso>]
 
 Every run starts the game with an empty shader cache of its own (PORT_CACHE_DIR=<work>/<run>/cache), its own card and settings folders,
@@ -41,9 +41,8 @@ import pipeline_seed  # noqa: E402
 
 DEFAULT_DISC = next((p for p in (os.path.join(r, 'game', 'Yu-Gi-Oh! - The Forbidden Kingdom.iso') for r in (REPO, str(DECOMP_ROOT)))
                      if os.path.exists(p)), os.path.join(REPO, 'game', 'Yu-Gi-Oh! - The Forbidden Kingdom.iso'))
-if not os.path.isfile(DEFAULT_DISC):  # a git worktree has no game/ folder: the main checkout's (autoplay.py's default)
-    import autoplay
-    DEFAULT_DISC = autoplay.DEFAULT_ISO
+if not os.path.isfile(DEFAULT_DISC):  # no game/ folder here: --disc or YUGIOH_DISC must give it
+    DEFAULT_DISC = None
 POSITIONS = ['2080,100', '2500,300', '2300,200', '2900,500']
 ALL_RUNS = ['boot', 'gallery', 'gallery2', 'debug', 'yugi', 'seto', 'joey']
 
@@ -238,6 +237,8 @@ def main():
     ap.add_argument('--out', default=os.path.join(REPO, 'data', 'pipeline_seed.txt'))
     ap.add_argument('--merge-only', action='store_true', help='do not run the game; merge the caches already in --work')
     a = ap.parse_args()
+    if not a.disc:
+        ap.error('--disc (or YUGIOH_DISC) is required: no game/ folder holds the disc image')
     ctx = Ctx(a)
     gx_enum = a.gx_enum or os.path.join(os.path.dirname(ctx.exe), '_deps', 'aurora-src', 'include', 'dolphin', 'gx', 'GXEnum.h')
     if not os.path.isfile(gx_enum):

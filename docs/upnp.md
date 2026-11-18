@@ -89,7 +89,7 @@ waits for Windows' refused connect, the slow router 1.5 s):
 | lease renewal | renewal every 1 s: the add is repeated while MAPPED |
 | exit path | `port_upnp_shutdown(3000)` removes the mapping and ends the thread; IDLE after |
 
-Result 2026-11-02 (Windows, `<scratch>/review2`): `--selftest` 2,328 PASS / 0 FAIL, all 24 UPnP checks PASS (6.1 s).
+Result 2026-11-02 (Windows, `<build dir>`): `--selftest` 2,328 PASS / 0 FAIL, all 24 UPnP checks PASS (6.1 s).
 
 A Python version of the mock for manual runs (the game with `PORT_UPNP_IGD_URL` set, once the Host panel calls the module):
 `decomp/build/cw/worker_tools/ov4u/upnp_mock.py` (`--ext-ip`, `--refuse-leases`, `--taken-by`, `--strict-overwrite`,

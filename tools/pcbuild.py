@@ -5,7 +5,7 @@
   pcbuild.py build [target] [extra args]     cmake --build <build dir> (default target: all)
   pcbuild.py run <cmd> [args]                any command inside the MSVC environment
 
-The build directory defaults to C:/Users/<you>/AppData/Local/Temp/ps/fbk64 (short on purpose: Aurora's
+The build directory defaults to %LOCALAPPDATA%/fbk-build (short on purpose: Aurora's
 abseil/Dawn object paths overflow MAX_PATH below a long project root); override with --build-dir
 or PORT_BUILD_DIR. Aurora is downloaded at the commit pinned in cmake/AuroraPin.cmake; --aurora or PORT_AURORA_DIR
 uses a local checkout instead (a warning when its HEAD is not the pin; --aurora "" goes back to the pin). The build reads no game
@@ -38,7 +38,7 @@ def default_build_dir() -> str:
     if os.name != "nt":
         return os.environ.get("PORT_BUILD_DIR", str(Path.home() / "fbk-linux/build"))
     local = os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))
-    return os.environ.get("PORT_BUILD_DIR", str(Path(local) / "Temp/ps/fbk64"))
+    return os.environ.get("PORT_BUILD_DIR", str(Path(local) / "fbk-build"))
 
 
 def aurora_pin() -> str:

@@ -173,7 +173,7 @@ produce the same pictures as before: pixel-identical at the default 4:3 window a
 the broken sizes the scenery is back (review sheets below). `PORT_VIEWPORT_SNAP=0` turns it off for a comparison. It applies to the model previews (Team Make Up) too, which are sub-viewports.
 The upstream fix is the same rounding in `map_logical_viewport` (`fixup/msaa_crash_fog/aurora_viewport_snap.diff`, 25 lines, not applied).
 
-Review sheets (game content, outside the repository): `<home>/AppData/Local/Temp/ps/fbkfix_review/`: `night_sweep1.png` and `night_a6_a7.png` (the night arenas), `a6_night_fog_onoff.png` (fog on and off at the default
+Review sheets (game content, outside the repository): `<scratch dir>/`: `night_sweep1.png` and `night_a6_a7.png` (the night arenas), `a6_night_fog_onoff.png` (fog on and off at the default
 settings: no difference), `a6_night_user_settings.png` (the user's settings, fog on and off: black both), `a6_night_bisect.png` and `a6_night_bisect2.png` (one setting at a time), `a6_scales.png`, `a6_windows.png`
 (which sizes break), `a6_shadowcopy_exp.png` (shadow copy dropped), `a6_snap_fix.png` (before and after the fix at 1366x768 and 4x wide).
 
@@ -235,7 +235,7 @@ Consequences:
   top left 512x480 at its copy; the scene pass that follows clears and fills the frame as before (the pictures above are identical
   outside the shadows).
 
-Checked (shots before and after, fix off and on in the same build, `<scratch>/review/files/shadow/`: 01-02 and 07 the battle, 03 and 10
+Checked (shots before and after, fix off and on in the same build, `<scratch dir>/`: 01-02 and 07 the battle, 03 and 10
 the night castle against the console, 04-06 and 08 other seeds and settings, 09 the shadow maps):
 - mission 1's map and first battle (the slowfight tape, 640x480);
 - the title's battle demo at seeds 15 (castle rooftop, night), 5, 2 and 1, 640x480;
@@ -285,9 +285,9 @@ repeatable and different seeds show different arenas (the loop used for the comp
 
 ## Comparison with Dolphin: how it was done
 
-The installed Dolphin (`F:/Emulation/Emulators/Dolphin/Dolphin.exe`, 2609, Direct3D 11) run with its own user directory
+The installed Dolphin (`Dolphin.exe`, 2609, Direct3D 11) run with its own user directory
 (`-u <scratch>`, nothing of the user's configuration, saves or save state touched; the scratch directory is
-`<home>/AppData/Local/Temp/ps/dolphin_user`) and the options `-b -e <iso>`. Its `Dolphin.ini` has `[Movie] DumpFrames = True`,
+`<scratch dir>`) and the options `-b -e <iso>`. Its `Dolphin.ini` has `[Movie] DumpFrames = True`,
 `DumpFramesSilent = True` and its `GFX.ini` `DumpFramesAsImages = True`, `InternalResolution = 1`, `FrameDumpsResolutionType = 2`
 (raw internal resolution, 640x480, the same framing as the PC window; the first runs used 0, the window size, which squeezes the
 image to 584x480), no vsync, audio off. With these Dolphin writes every presented frame as `Dump/Frames/framedump_N.png` (they
@@ -308,7 +308,7 @@ start (access violation) with `bSaveConfig = 0` and started silently without eff
 
 ## Results
 
-Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
+Screenshots (all outside the repository):
 
 | Scene | PC | Dolphin | Result |
 |---|---|---|---|
@@ -325,12 +325,12 @@ Screenshots (all outside the repository, under `<home>/AppData/Local/Temp/ps/`):
 **How.** The same pad on both sides, frame by frame, from power-on: a recorded input tape (`slowfight`), which
 stays in step with the console through NEW GAME, the hub, START, the map entry, an order and mission 1's first battle (the same
 `HSD_Rand` state on every frame up to 11,128, the frame before the battle). PC: `build/cw/worker_tools/console34/pcshots.py` replays the
-tape on the review build (`<scratch>/review4`) at `--window 640x480 --aspect 4:3`, MSAA off, `graphics.fps=30`, and takes autoplay `SHOT`s
+tape on the review build (`<build dir>`) at `--window 640x480 --aspect 4:3`, MSAA off, `graphics.fps=30`, and takes autoplay `SHOT`s
 every 4 frames of the map (8392-11128) and every 2 of the battle (11129-12400). Console: `gb_dolphin.py --dump 1 --dump-range
 8300-12400` (Dolphin's raw 640x480 frame dumps; dump N is game frame N, 0.04 mean difference on a still frame). Moments are paired by
 state: a fade, a camera move or a menu opening, never a still picture (a still scene matches any offset). Sheets (game content, not in
-the repository): `<scratch>/review/files/console34/sheet_d3.png` (map) and `sheet_d4.png` (battle), numbered crops beside them; all frames
-in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
+the repository): `<scratch dir>/sheet_d3.png` (map) and `sheet_d4.png` (battle), numbered crops beside them; all frames
+in `<scratch dir>/` (`runs/pc3/shots`, `dol/out_fine`).
 
 | Moment (PC frame / console dump) | Mean abs diff (0-255) | Result |
 |---|---|---|
@@ -387,7 +387,6 @@ in `<scratch>/work/console34/` (`runs/pc3/shots`, `dol/out_fine`).
    console on 2026-10-30 (lane CONSOLEFX, [effects.md](effects.md) "Rocket sparks and b161's blur against the console"): with the
    patch the sparks are the console's short orange-yellow dashes (median width 2.29 against 2.28 pixels for z175, 2.56 against
    2.42 for b120); before it b120's were nearly invisible. The toolkit's model-viewer grid (`GX_LINES`, width 6, untextured) looks the same.
-   Crops: `<scratch>/review/files/aurlines/`.
    One small difference stays: the minimap's route line steps down a row halfway on the console and not on the PC, before and after
    the patch. It is not the pixel centre (checked 2026-10-30, lane PIXCENTER, "Pixel centres against the console" below: patch 0002
    leaves it as it was): the line's two ends are whole radar pixels plus half the sprite size (`(f32)(int)(hw + x / inv) + w / 2`,
@@ -483,7 +482,7 @@ picture, 1/12 px up and left (0.04-0.07 px measured), with no drift building ove
 512x512 target since SHADOW) gets the same shift in its own pixels, as on the console; the table's battle arena row includes the
 shadows (residual shift 0.00). The
 toolkit's model viewer (grid of `GX_LINES`, monster 0x1C) differs by 0.18 mean, the grid lines 1/12 px over. Self test 1,811 PASS, 0
-failures. Crops: `<scratch>/review/files/pixcenter/`; scripts: `build/cw/worker_tools/pixcenter/`.
+failures. Crops: `<scratch dir>/`; scripts: `build/cw/worker_tools/pixcenter/`.
 
 ## Not verified
 

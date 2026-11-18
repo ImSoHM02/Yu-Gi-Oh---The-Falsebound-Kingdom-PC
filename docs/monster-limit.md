@@ -460,7 +460,7 @@ hud.c, map.c, model.c, save.c, sys_init.c, text.c. The site list is `decomp/docs
 | (orchestrator, 2026-10-31) | unit tables (`[start_unit.*]`, `[mission.*] enemy.<n>.monster.<k>.id`, `[debug_duel.*] foe`) accept a new monster's id: at the scan any usable id, at install only an id an installed mod defines (else not applied, with a log line); 0..176 and 255 as before | a new monster can join a start unit or an enemy army without a script |
 | (not in the design) | `port_autoplay.c` (the grid cell under the cursor without the 8-bit mask; the GameData CRC stops before the key table), the self tests' copies of `CardMenu` (1.7 MB) and `PlayerData` moved off the stack | test plumbing |
 
-**Measured** (review build `<scratch>/review4`, tools in `build/cw/worker_tools/monlimit/`):
+**Measured** (review build `<build dir>`, tools in `build/cw/worker_tools/monlimit/`):
 
 | What | Result |
 |---|---|

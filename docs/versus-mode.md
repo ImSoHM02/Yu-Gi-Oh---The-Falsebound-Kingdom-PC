@@ -137,7 +137,6 @@ same rails. It is enough for every rule and works with any controller, the keybo
 **Game-styled (realistic later).** The game's own Team Make Up runs for side 1: `cmenu_enter(arg)` takes the side from `arg & 0xF`,
 and the debug menu's TEAM-EDIT row passes 0 or 1. The probe opened it for side 1 (`PORT_VERSUS_TEAMEDIT=1`): it shows the side's
 marshal (Joey for marshal 1), its three monsters at level 20, and the monster grid with side 1's owned monsters (unowned ones as "?").
-Screenshots: `<scratch>/review/files/versus/teamedit_side1_*.png`.
 
 What it needs:
 
@@ -324,4 +323,4 @@ The run script is `decomp/build/cw/worker_tools/versus/run.sh`.
 | `cpu0=1,cpu1=1,rounds=3,heal=1` | three AI battles back to back from the debug menu; full HP every round; all decided by score |
 | `cpu0=0,cpu1=0` + A every 8 frames on port 0 | side 1's monsters attack through the command menu (`acting` 0x100/0x200/0x400 in phase 0x17); round 2 with `heal=0` starts with 275/800 and a 0-HP monster |
 | `PORT_VERSUS_TEAMS` mirror at level 30, cards | any level from 1 to 99; cards with full uses; the same monsters on both sides; the stat rolls differ per build |
-| `PORT_VERSUS_TEAMEDIT=1` | Team Make Up opens on side 1's unit (screenshots in `<scratch>/review/files/versus/`) |
+| `PORT_VERSUS_TEAMEDIT=1` | Team Make Up opens on side 1's unit |

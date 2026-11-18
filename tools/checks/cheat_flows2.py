@@ -26,7 +26,7 @@ import autoplay  # noqa: E402
 import story_path  # noqa: E402
 import story_run  # noqa: E402
 
-SCRATCH = '<scratch>/work/cheats2/flows'
+SCRATCH = autoplay.scratch_dir('cheats2')
 
 
 class Checks:

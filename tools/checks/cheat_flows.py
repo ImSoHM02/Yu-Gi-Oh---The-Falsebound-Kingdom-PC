@@ -22,9 +22,10 @@ _here = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 from story_play import *  # noqa: E402,F401,F403
 import story_play  # noqa: E402
+import autoplay  # noqa: E402
 from autoplay import run, start  # noqa: E402
 
-SCRATCH = os.environ.get('YUGIOH_SCRATCH', '<home>/AppData/Local/Temp/ps/fbkcheat_run')
+SCRATCH = os.environ.get('YUGIOH_SCRATCH') or autoplay.scratch_dir('cheats')
 
 
 class Checks:

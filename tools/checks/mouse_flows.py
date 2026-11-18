@@ -11,8 +11,8 @@ mouse or keyboard. Run it on the second monitor (PORT_WINDOW_POS=2080,100 is the
     python tools/checks/mouse_flows.py menus2 [...]                                 the map's base menu: commands, the team list, back
     python tools/checks/mouse_flows.py challenge [...]                              challenge mode from the title: marshal, team, monsters, the battle (stage 2)
 
-Prints `[check] PASS/FAIL` lines (exit status 1 on a failure) and writes screenshots to --shots (default
-%LOCALAPPDATA%/Temp/ps/reference/mouse_review).
+Prints `[check] PASS/FAIL` lines (exit status 1 on a failure) and writes screenshots to MOUSE_SHOTS (default:
+a scratch folder under the system's temp folder). YUGIOH_EXE and YUGIOH_DISC name the build and the disc.
 """
 import math
 import os
@@ -22,14 +22,12 @@ import sys
 _here = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 
-os.environ.setdefault('YUGIOH_EXE', '<home>/AppData/Local/Temp/ps/fbkv/yugioh_fk.exe')
-os.environ.setdefault('YUGIOH_CARD_DIR', '<home>/AppData/Local/Temp/ps/fbkv_card')
-
 import story_play  # noqa: E402
-from autoplay import start  # noqa: E402
+from autoplay import scratch_dir, start  # noqa: E402
 
-SHOTS = os.environ.get('MOUSE_SHOTS') or os.path.join(os.environ.get('LOCALAPPDATA', '.'), 'Temp', 'ps', 'reference', 'mouse2_review')
-LOGS = os.environ.get('MOUSE_LOGS') or os.path.join(os.environ.get('LOCALAPPDATA', '.'), 'Temp', 'ps', 'fbkv_logs')
+os.environ.setdefault('YUGIOH_CARD_DIR', scratch_dir('mouse', 'card'))
+SHOTS = os.environ.get('MOUSE_SHOTS') or scratch_dir('mouse', 'shots')
+LOGS = os.environ.get('MOUSE_LOGS') or scratch_dir('mouse', 'logs')
 failures = 0
 
 

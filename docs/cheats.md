@@ -91,7 +91,7 @@ reads the six monsters' hit points of every frame from the state line (2026-10-1
 and checks that nothing was lost on the way: before the cheats the ten teams' monsters are level 1; after `monsters:all:30` (10 monsters) and `marshals:all:30` (3 unlocked marshals) every
 monster is 30; after the mission (7 first-hit defeats, 2 losses undone) the levels are still 30 (the experience copy is kept in step; by the code (`battle_mon_regrow`) a stale one would have been written back over the roster at the first
 result window) and the gold is 6,758 (5,000 plus the mission's prize). The Team Make Up menu shows Lv. 30 for the marshal and the three monsters (screenshots in
-`%LOCALAPPDATA%/Temp/ps/fbkcheat_review/`, game content: not in the repository).
+`<scratch dir>/`, game content: not in the repository).
 
 The same soak as for fast forward (`cheat_flows.py ffsoak`, see `fast-forward.md`) used the cheats at random along the way (gold set and added, monsters and marshals raised, both battle switches on and off, the master switch on and off, in every scene it passed through, battles included): the refusals came back with their reasons, the actions that ran changed what they said, 6 enemy monsters fell to a first hit, and the game ran on.
 

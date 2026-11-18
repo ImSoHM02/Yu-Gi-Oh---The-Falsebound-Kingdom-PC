@@ -13,7 +13,7 @@ python tools/pcbuild.py configure          # Aurora at the pinned commit (below)
 python tools/pcbuild.py build yugioh_fk
 ```
 
-The build directory defaults to `%LOCALAPPDATA%/Temp/ps/fbk64` (short on purpose: Aurora's dependencies overflow `MAX_PATH` below a long path); override with
+The build directory defaults to `%LOCALAPPDATA%/fbk-build` (short on purpose: Aurora's dependencies overflow `MAX_PATH` below a long path); override with
 `--build-dir` or `PORT_BUILD_DIR`. Aurora is downloaded at the pinned commit ("Aurora pin" below) and not modified.
 The build reads no game file (since 2026-10-29, release blocker R1): there is no `PORT_DOL` and no `--dol` any more (`pcbuild.py`
 still accepts `--dol` and ignores it). Every game table, the text bank, the font and the event scripts are read from the disc image
@@ -42,9 +42,9 @@ for Aurora work) nothing is applied or changed there: configure reports for each
 
 | Patch | What | Upstream |
 |---|---|---|
-| `0001-gx-lines.patch` | GX lines grow along x or y only (taller than wide: left and right; otherwise up and down), the line texture offset goes on S at the right or lower side; points take their T offset on the lower row; the half-aspect bit halves a wide line's vertical growth (`lighting.md` "Mission 1 against the console" item 3; release checklist D6) | issue text and PR diff ready for the owner (`<scratch>/review/files/aurlines/upstream.md`), not filed yet |
-| `0002-gx-pixel-center.patch` | GX's pixel centre: the console samples a pixel at 7/12 of its width and height, WebGPU at 1/2; every vertex moves 1/12 of a render pixel up and left after the line and point expansion, as Dolphin's `pixel_center_correction` does (`lighting.md` "Pixel centres against the console"; release checklist D8) | issue text and PR diff ready for the owner (`<scratch>/review/files/pixcenter/upstream.md`), not filed yet |
-| `0003-pipeline-progress-stats.patch` | two counters at the end of `AuroraStats`, both since start: `finishedPipelines` (queued pipelines whose compile finished, one per queue entry; with `queuedPipelines` a burst's "N of M") and `skippedDraws` (draws skipped because their pipeline was not compiled yet); for the "Preparing shaders N / M" message (`pipeline-seed.md`, "The shader message") and the `PORT_FRAME_TIMES` columns | issue text and PR diff ready for the owner (`<scratch>/review/files/shadermsg/upstream.md`), not filed yet |
+| `0001-gx-lines.patch` | GX lines grow along x or y only (taller than wide: left and right; otherwise up and down), the line texture offset goes on S at the right or lower side; points take their T offset on the lower row; the half-aspect bit halves a wide line's vertical growth (`lighting.md` "Mission 1 against the console" item 3; release checklist D6) | issue text and PR diff ready for the owner (`<scratch dir>/upstream.md`), not filed yet |
+| `0002-gx-pixel-center.patch` | GX's pixel centre: the console samples a pixel at 7/12 of its width and height, WebGPU at 1/2; every vertex moves 1/12 of a render pixel up and left after the line and point expansion, as Dolphin's `pixel_center_correction` does (`lighting.md` "Pixel centres against the console"; release checklist D8) | issue text and PR diff ready for the owner (`<scratch dir>/upstream.md`), not filed yet |
+| `0003-pipeline-progress-stats.patch` | two counters at the end of `AuroraStats`, both since start: `finishedPipelines` (queued pipelines whose compile finished, one per queue entry; with `queuedPipelines` a burst's "N of M") and `skippedDraws` (draws skipped because their pipeline was not compiled yet); for the "Preparing shaders N / M" message (`pipeline-seed.md`, "The shader message") and the `PORT_FRAME_TIMES` columns | issue text and PR diff ready for the owner (`<scratch dir>/upstream.md`), not filed yet |
 | `0004-gfx-growing-frame-buffers.patch` | the per-frame vertex, uniform, index and storage buffers grow between frames (up to 64, 64, 32 and 64 MiB) instead of `abort()` when a frame passes one; a GX draw checks for room first and is left out whole when it does not fit (that frame only); `aurora_reserve_frame_buffers` lets the host ask for room before a heavy scene; `AuroraStats` gets `droppedDraws`, `frameBufferGrowths` and the four sizes (`props.md`, "The budget"; lane HEAVYPROPS) | not filed (the patch header explains the bug: 2 MiB of indices is about 20 copies of a large scenery piece) |
 | `0005-gfx-frame-pipeline-wait.patch` | `aurora_set_pipeline_wait(ms)`: before a render pass is handed to the render thread, wait (up to `ms` per frame in all) for the pipelines its draws asked for instead of skipping their draws; default 0, the port sets 500 (`pipeline-seed.md`, "Waiting for a frame's pipelines"; lane HEAVYPROPS) | not filed |
 
@@ -77,7 +77,7 @@ other Dawn/SDL3/nod versions than the pin.
   own redirect. A fresh configure and a configure in place both end with Aurora's file. If a later Aurora stopped falling through, the
   missing `zlib` download would show in `port_check_aurora_downloads()`'s warning.
 
-Checked 2026-10-31: on Windows (`<scratch>/review4` against `<scratch>/fbk`) the exe's link line is identical, `package.py` ships the same
+Checked 2026-10-31: on Windows (`<build dir>` against `<main build>`) the exe's link line is identical, `package.py` ships the same
 11 files, `SDL3.dll`, `webgpu_dawn.dll`, `nod.dll`, `dxcompiler.dll` and `dxil.dll` are byte-identical and `zlib1.dll`/`libpng16.dll`
 differ only by the PDB path of their build folder; no configure warning. On Linux SDL's summary went from `Audio drivers: alsa disk
 dummy` / `Video drivers: dummy offscreen x11` to `alsa disk dummy pipewire pulseaudio` / `dummy kmsdrm offscreen wayland x11`, and the

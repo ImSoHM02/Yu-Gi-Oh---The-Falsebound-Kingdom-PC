@@ -25,6 +25,7 @@ import sys
 _here = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 from story_play import *  # noqa: E402,F401,F403
+from autoplay import scratch_dir  # noqa: E402
 
 SAVE_NAME = 'A4-GYFE-Yu_Gi_Oh_FK.gci'
 SAVE_SIZE = 0x40 + 0x6000
@@ -313,10 +314,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cases', nargs='*')
     ap.add_argument('--list', action='store_true')
-    ap.add_argument('--card', default='<scratch>/work/cardedge/card')
-    ap.add_argument('--work', default='<scratch>/work/cardedge')
+    ap.add_argument('--card', default=scratch_dir('cardedge', 'card'))
+    ap.add_argument('--work', default=scratch_dir('cardedge'))
     ap.add_argument('--shots', default='')
-    ap.add_argument('--good', default='<scratch>/work/cardedge/good.gci', help='a save made by `save_ok` (written by it)')
+    ap.add_argument('--good', default=scratch_dir('cardedge', 'good.gci'), help='a save made by `save_ok` (written by it)')
     args = ap.parse_args()
     os.makedirs(args.work, exist_ok=True)
     if args.shots:

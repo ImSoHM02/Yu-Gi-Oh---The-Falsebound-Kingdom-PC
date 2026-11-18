@@ -422,7 +422,7 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_TRACE_GX3D=<first>-<last>`, `PORT_DL_RANGE=<first>-<last>` (with `PORT_DL_FRAME`) | the GX state trace of those game frames, with texture, array and display-list hashes; and a bisect that draws only those display lists of each frame (`lighting.md`, `model-archives.md`) |
 | status line (`--log-every`) and the final summary | presents and ticks, the last tick's stream, matrices, pairs, moving, refused; totals, the timing of a present and its parts, Aurora's last frame (draw calls, uploads) |
 
-The scratch tools used for the runs (not in the repository, in `%LOCALAPPDATA%/Temp/ps/fbkp_tools/` of the development machine): `run.py` (standard
+The scratch tools used for the runs (not in the repository): `run.py` (standard
 launcher), `story_shots.py` (story script plus in-between screenshots, `--live` for the reference), `pngcmp.py` (pixel comparison, diff image),
 `alpha_sweep.py`, `soak.py`.
 
@@ -464,4 +464,4 @@ matrices are interpolated with the shadow pass now ("Shadows" above). To check o
 6. `SCENE.MRG` records 1, 11 and 14 carry shape sets (like the arena 8 forest) but the scenes that load them were not seen; the fix applies to them as well but was not looked at on screen.
 7. Not run: the `playability_flows.py lose` and `soak --paced` flows; Linux and macOS; `graphics.resolution` above 1x with `--aspect stretch` at a high rate; a real Alt+Enter key press with frame generation on.
 
-Screenshots and videos (game content, outside the repository, first in `%LOCALAPPDATA%/Temp/ps/fbkq_shots/`, `fbkq_video/`; the light-bug material has moved to `%LOCALAPPDATA%/Temp/ps/reference/light_bug/`): the floor fix before and after (`video_fix`, `video_seed1`), the 30 Hz comparison against main (`cmp30*`). The light fix of 2026-10-10: `%LOCALAPPDATA%/Temp/ps/fbkr_shots/`.
+Screenshots and videos (game content, outside the repository, first in `<scratch dir>/`, `fbkq_video/`; the light-bug material has moved to `<scratch dir>/`): the floor fix before and after (`video_fix`, `video_seed1`), the 30 Hz comparison against main (`cmp30*`). The light fix of 2026-10-10: `<scratch dir>/`.

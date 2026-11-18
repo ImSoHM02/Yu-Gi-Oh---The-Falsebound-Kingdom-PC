@@ -294,7 +294,7 @@ ratio, volume, mixer volumes, control bits).
 | cost of the mixer (13,000 game frames unpaced, the first battle) | 40.71 s without, 41.22 s with a dump: 1 percent |
 | soaks (unpaced, muted) | story mode with random input, 30,000 frames with the mixer running: no crash; idle title and battle demos, 150,000 frames: no crash. Parked voices rise to 64 and stay; the driver's voice table follows the sounds that play. |
 
-The Dolphin run was 330 s of the idle title (`F:/Emulation/Emulators/Dolphin/Dolphin.exe -u <scratch> -b -e <iso>`, `[Core]
+The Dolphin run was 330 s of the idle title (`Dolphin.exe -u <scratch> -b -e <iso>`, `[Core]
 GFXBackend = Null`, `[DSP] Backend = No Audio Output`, `DumpAudio = True`; the window was moved to the second monitor; no
 user configuration touched). Without input the idle title plays: the opening movie (its audio is THP; the first instance is at about
 7 to 41 s of the dump, the music and the jingle after it to about 73 s), the title with its jingle (it begins at 144.13 s of the dump),

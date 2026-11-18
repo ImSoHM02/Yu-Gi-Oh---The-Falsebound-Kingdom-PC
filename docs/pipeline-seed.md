@@ -27,7 +27,7 @@ At start (`initialize_pipeline_cache`, inside `aurora_initialize`) Aurora opens 
 The **resources path** is `AuroraConfig.resourcesPath`; the port leaves it unset, so Aurora takes `SDL_GetBasePath()`, the folder of
 `yugioh_fk.exe` (Windows: `GetModuleFileName`), not the current folder. A shortcut, a command line from another folder or a drag onto
 the exe all find the seed (checked: the test runs start the exe with another working folder, and the log names
-`<scratch>\review\initial_pipeline_cache.db`). Nothing else in Aurora reads the resources path while RmlUi is off.
+`<build dir>\initial_pipeline_cache.db`). Nothing else in Aurora reads the resources path while RmlUi is off.
 
 ## What one entry holds
 
@@ -92,7 +92,7 @@ producing a seed Aurora would skip.
 ## Regenerating
 
 ```
-python tools/make_pipeline_seed.py --exe <build>/yugioh_fk.exe --work <scratch>/work/<task>/seed
+python tools/make_pipeline_seed.py --exe <build>/yugioh_fk.exe --work <scratch dir>/seed
 ```
 
 Run it from a build of the branch (the `debug` run reads the debug menu's row and values from the autoplay state line, `dbg=`). Every
@@ -235,7 +235,7 @@ line marks each appearance and disappearance (`[port] shader message: shown afte
 skipped so far`, `... gone, 749 pipelines in 49.5 s ..., 0 draws skipped`).
 
 **Where:** the bottom right corner, one low line. Checked in in-app screenshots (`--shot`, `PORT_SHADER_MSG=demo`) over the title,
-the world map, mission 1's map HUD and its four battles at 1600x900 widescreen and 1280x960 4:3 (`<scratch>/review/files/shadermsg/`,
+the world map, mission 1's map HUD and its four battles at 1600x900 widescreen and 1280x960 4:3 (`<scratch dir>/`,
 game content, not in the repository): the map's minimap (top left), time limit (top right) and CURSOR / CAMERA plates (bottom left
 and centre) are clear of it; the battle has status plates in all four corners and the attack names above the bottom ones, all ending
 at about 95% of the window's height, so the message is one line low enough to stay below them (a first two-line box touched the

@@ -173,7 +173,7 @@ fixed; the first is the one that made it constant. A fourth, found later in the 
    box's centre feeds the thirds rule). No decomp source changed. A first version gave every window an identity and joined two established windows only after 12 frames of
    contact: it fixed this screen but changed 484 passes elsewhere (the title menu's letters and sliding words, the map's sliding windows, battle panels: they re-touch while
    they animate and tore for 12 frames), so it was dropped; the cursor is the one decoration known to pulse into a neighbour.
-   Measured with 60 consecutive captures per screen (16:9, 1600x900; contact sheets in `%LOCALAPPDATA%/Temp/ps/reference/hudflip_review/`, not in the repository): before,
+   Measured with 60 consecutive captures per screen (16:9, 1600x900; contact sheets in `<scratch dir>/`, not in the repository): before,
    the garrison windows stood at the edges in 36 frames, in the middle in 21 and in the one-frame hold in 3 (the `manch` state of the autoplay line), and 6 of the 59 changes
    between captures moved more than 5 percent of the pixels (up to 41 percent); after, all 60 frames at the edges and no change above 0.1 percent, for REPLENISH and for HEALING.
    Nothing else moved: a hash of every prim's anchor in every HUD pass of 13 mouse flows (title, hub, map and its base menu, unit list, pause, info, build window, trader,

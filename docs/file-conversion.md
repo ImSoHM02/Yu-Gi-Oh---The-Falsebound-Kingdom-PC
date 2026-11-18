@@ -178,7 +178,7 @@ frames instead of five minutes. Screenshots go to a directory outside the repo.
         --shot-dir <dir> --shot 860,1100,1350,4050,6400,6750,7000,7200,8000,8300
 
 `PORT_TRACE_DVD=1` shows `[file] "y01.lsc": mission script, 397 multi-byte value(s) converted to host order` and the two map
-lines when the hub loads the first mission. The screens (all under `<home>/AppData/Local/Temp/ps/fbkg_run/`, never in
+lines when the hub loads the first mission. The screens (never in
 the repo; frame numbers are game frames of the scripted run):
 
 | Frame | Screen | File |

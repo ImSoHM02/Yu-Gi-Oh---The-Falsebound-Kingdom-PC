@@ -61,7 +61,7 @@ base models by reference); its terrain is one big road, so every open-field batt
 stage (27, 28) is the better base for new missions. On the console a stage 25 or 26 mission would read garbage bases (the bytes after the
 table), as the PC did before this lane.
 
-Screenshots: `<scratch>/work/newmap/shots/b_stage23.png`, `b_stage24.png`, `b_stage24_with_bases_walk.png`, `b_stage25.png`, `b_stage26.png`
+Screenshots: `<scratch dir>/shots/b_stage23.png`, `b_stage24.png`, `b_stage24_with_bases_walk.png`, `b_stage25.png`, `b_stage26.png`
 (scratch; nothing committed).
 
 ## Part C: the prototype
@@ -82,9 +82,9 @@ positions and normals and `RGBA8` vertex colours, display lists of quads or tria
 symbol `scene_data`): the mod loader's record checks and the game's own loader accept it. Lit materials only: the unlit vertex-colour path
 of the HSD material drew black here, so the sky is lit with a white ambient and inward normals (it follows the stage's time of day).
 
-**Verified on the PC (2026-10-30, build `<scratch>/review2`, every run windowed at 2900,500, muted, unpaced, scratch card and settings):**
+**Verified on the PC (2026-10-30, build `<build dir>`, every run windowed at 2900,500, muted, unpaced, scratch card and settings):**
 
-| Check | Result | Screenshot (`<scratch>/work/newmap/shots/`) |
+| Check | Result | Screenshot (`<scratch dir>/shots/`) |
 |---|---|---|
 | y01 on stage 27 (a new game, and `--start-mission y01`, both through `--autoplay`) | the map loads: `[mods] new stage 27 ("NewStage27"): starts as a copy of a retail stage, 7 scenery piece(s), Model/LOCAL27.MRG 0xAD2A0 bytes`; 0 refused; 4 bases at the stage's positions; the minimap; the sky | `c_hq_fort_minimap.png`, `c_wall_gate_sky.png`, `c_mountains.png` |
 | a team walks over the terrain | its height follows the terrain file (`MapUnit.y` from `map_terrain_at`) and the mesh it stands on | `c_river_sparks.png` |
@@ -99,7 +99,7 @@ Not compared with a run of the build before the lane pixel by pixel; the decomp 
 
 **Base names (2026-10-30, NMPOLISH):** with `make_stage_mod.py --mission y01` (it now writes `base.<n>.name` and `.desc`), the unit list's
 bases tab on stage 27 shows the four names and the full status window the description; without them a new stage's bases are "Base 1" to
-"Base 8" (self test). Scratch screenshots `<scratch>/work/nmpolish/runs/basenames_*.png`.
+"Base 8" (self test). Scratch screenshots `<scratch dir>/runs/basenames_*.png`.
 
 ## The mod format (a modder's view)
 

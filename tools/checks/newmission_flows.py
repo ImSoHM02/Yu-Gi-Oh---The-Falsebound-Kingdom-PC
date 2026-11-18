@@ -107,8 +107,8 @@ def hub(out, mods, mission='y23'):
 
 
 def spec(out, mods):
-    exe = os.environ.get('YUGIOH_EXE', autoplay.DEFAULT_EXE)
-    iso = os.environ.get('YUGIOH_DISC', autoplay.DEFAULT_ISO)
+    exe = autoplay.default_exe()
+    iso = autoplay.default_disc()
     os.makedirs(os.path.join(out, 'spec'), exist_ok=True)
     env = dict(os.environ)
     env['PORT_SETTINGS'] = os.path.join(out, 'spec', 'yugioh_fk.ini')

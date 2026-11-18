@@ -32,7 +32,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY xvfb-run -a -n 99 -s "-screen 0 1280x960x24" \
 The wrapper checks inside the session that `DISPLAY` is Xvfb's (`:99`), never WSLg's `:0`, and puts the kill timeout inside the
 session so that `xvfb-run` still stops its server. The disc was read in place from `/mnt/f` (fast enough: the self test takes 12 s).
 
-| Check | Linux (lavapipe) | Windows (same commit, `<scratch>/review6`) |
+| Check | Linux (lavapipe) | Windows (same commit, `<build dir>`) |
 |---|---|---|
 | `--selftest` | **1,868 PASS / 0 FAIL**, 12 s | 1,895 PASS / 0 FAIL, 37 s |
 | Boot run (`--autoplay`, opening movie to the first battle and back, unpaced) | 13,959 game frames in 350 s, no error | (story runs, `playability.md`) |
@@ -45,7 +45,7 @@ The 27 Windows-only checks: the crash reporter's self test (22: the Windows repo
 that differ only in case (3: case-insensitive on Windows, the card check's "save name in other case") and a file held open by
 another program (2: Windows file locking). Every other PASS line is the same on both.
 
-Frames (the flight recorder's, 640 x 480, `half`): `<scratch>/review/files/linuxrun/` (game content, not for the repository):
+Frames (the flight recorder's, 640 x 480, `half`): `<scratch dir>/` (game content, not for the repository):
 `01_opening_movie`, `01b_title`, `02_hub_first_dialogue`, `03_team_make_up`, `04_map_intro`, `05_map_free_cursor`,
 `06_map_orders_given`, `07_battle_start`, `08`-`10_battle_later_a`-`c`, `11_map_after_battle`. They are taken with the autoplay
 command `FLIGHT` (`input.md`) and `--set dev.flight_enabled=true --set dev.flight_seconds=1 --set dev.screenshot_dir=<scratch>/shots`.
@@ -122,11 +122,11 @@ weston --backend=headless --renderer=pixman --socket=la-wayland-1 --width=1280 -
 
 | Check | Result |
 |---|---|
-| `--selftest` under Xvfb (`SDL_AUDIO_DRIVER=dummy`) | **1,977 PASS / 0 FAIL**, 11 s (Windows, same commit, `<scratch>/review4`: 2,004 / 0) |
+| `--selftest` under Xvfb (`SDL_AUDIO_DRIVER=dummy`) | **1,977 PASS / 0 FAIL**, 11 s (Windows, same commit, `<build dir>`: 2,004 / 0) |
 | Sound, `SDL_AUDIO_DRIVER=pulseaudio`, unmuted, 45 s under Xvfb | `[audio] playback device 'LA_null': 48000 Hz, 2 channels (SDL driver pulseaudio)`; the null sink's monitor: silence for 14 s (loading), then RMS 1,700-7,600 through the opening movie and 1,900-3,000 on the title, 67% non-zero samples; the same levels as the game's own `PORT_AUDIO_WAV` dump over the same seconds |
 | Sound, `SDL_AUDIO_DRIVER=pipewire` | `... 'LA_null': 44100 Hz, 2 channels (SDL driver pipewire)`; the monitor recording: RMS 1,850-7,700 from second 15 on, 66% non-zero |
 | Sound, no `SDL_AUDIO_DRIVER`, only the PulseAudio server running (a PulseAudio-only desktop) | SDL took `pulseaudio` (its own order puts PipeWire first; no PipeWire server was running); the movie's sound on the monitor |
-| Wayland: headless Weston, `SDL_VIDEODRIVER=wayland`, no X server, `--autoplay` | `[gpu] backend Vulkan; SDL video driver wayland`, surface BGRA8Unorm, Mailbox; opening movie, title and NEW GAME to the hub's first dialogue (frame 1,351) in 36 s unpaced; flight recorder frames in `<scratch>/review/files/linuxaudio/` (`wayland_01_opening_movie`, `wayland_02_title`, `wayland_03_hub_first_dialogue`) |
+| Wayland: headless Weston, `SDL_VIDEODRIVER=wayland`, no X server, `--autoplay` | `[gpu] backend Vulkan; SDL video driver wayland`, surface BGRA8Unorm, Mailbox; opening movie, title and NEW GAME to the hub's first dialogue (frame 1,351) in 36 s unpaced; flight recorder frames in `<scratch dir>/` (`wayland_01_opening_movie`, `wayland_02_title`, `wayland_03_hub_first_dialogue`) |
 
 The recordings of both sinks (`pulse_null_sink_monitor.wav`, `pipewire_null_sink_monitor.wav`; game content, not for the
 repository) and the per-second levels (`sound_levels.txt`) are in the same folder. The line `[audio] overrun of 'ax' (queue 265 ms,
@@ -141,7 +141,7 @@ dropped) at 0.24 s of audio` appears at the start of every unmuted run: the firs
 | `archive_test --all --scan-models --no-stock --check-extents --tpl` (every model archive and TPL through the descriptor loader) | 197 lines, identical to Windows apart from paths, one pointer value and the timing; same host-layout digest `0xD7E887DFDBBAEE30` | reference |
 | `--dump-data` (every table, the text bank and the event scripts decoded from the disc's `main.dol`, written as mod files) | 33 files, SHA-1 identical to Windows | reference |
 | `--verify-disc` (SHA-1 of the whole image through nod) | DIFFERS, `4668698...`, 60 s | DIFFERS, `4668698...`, 67 s (the owner's image, `disc.md`) |
-| `--selftest` | did not start then: Aurora found no surface (below; runs since 2026-10-31, above) | **1,760 PASS / 0 FAIL** (`<scratch>/review6`) |
+| `--selftest` | did not start then: Aurora found no surface (below; runs since 2026-10-31, above) | **1,760 PASS / 0 FAIL** (`<build dir>`) |
 | Struct layouts: every header of `decomp/include/game`, `decomp/include/sysdolphin/baselib`, `decomp/include/sound` compiled alone with clang's record layout dump, SysV against MSVC bit-field rules (`-mms-bitfields`) | 450 records, the same under both rules (only glibc's `FILE` differs); the only `long` fields (8 bytes here, 4 on Windows) are the SDK's AXFX and AX aux structs, run-time only and unused by the port (silent reverb stand-in, the aux callback is never called) | (MSVC rules) |
 | Crash report on `abort()` | written to stderr and `PORT_CRASH_DIR` (Aurora's fatal "Error creating window") | (Windows reporter unchanged) |
 

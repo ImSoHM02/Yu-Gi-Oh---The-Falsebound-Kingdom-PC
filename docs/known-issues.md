@@ -203,7 +203,7 @@ special itself (battle phase 0x2B, the linked special), and the in-app shots 6, 
 Girl in the left half and Dark Magician in the right half, and the red-haired elf on the left and the brown-haired elf on the right,
 sliding in under the overlay; the beams, sparks and bursts follow as in the gallery. Started from the same team with
 `PORT_FX_GALLERY_ARGS=100,3` (both monsters in the mask), the gallery shows the same pictures; with the old mask 1 and no mod it shows
-the streaks again. Screens: `<scratch>/review/files/k2/` (`z020_battle_*`, `z171_battle_*`, `z0*_gallery_with_mod.png`,
+the streaks again. Screens: `<scratch dir>/` (`z020_battle_*`, `z171_battle_*`, `z0*_gallery_with_mod.png`,
 `z020_gallery_old_streaks.png`); the scripts and the two mods are in the main checkout's `build/cw/worker_tools/k2/`. So the slot-3
 screen copy works on the PC for these modules, and no port change was needed.
 
