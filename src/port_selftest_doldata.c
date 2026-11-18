@@ -46,7 +46,7 @@ static const void* launder(const void* p)
 /*
  * What the retail main.dol decodes to, as SHA-1 of the values (not the data): the mod-format dump of every table (port_data_dump: every
  * member of every element by name, the same text on any host) and of the text bank (port_text_dump), and the host copy of the skill card
- * names (char fields). Established 2026-10-29 from the last build that still compiled the tables in (card_tables.c, card_data.c and the
+ * names (char fields). Established from a build that compiled the tables in (card_tables.c, card_data.c and the
  * configure-time text bank): its `--dump-data` of the built-in tables hashes to the first two, member for member the same as this
  * build's dump of the retail disc; the third is the 61 names of the retail main.dol read by a separate script.
  */

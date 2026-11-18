@@ -6,7 +6,7 @@
  * between processes; the raw GameData hash differed between builds, docs/multiplayer-plan.md section 1). The camera and the HUD are
  * left out on purpose: a presentation option of one player (a mirrored view, a hidden menu) must not trip the check.
  *
- * No network types: OV2 sends the struct's three numbers in whatever form it likes. Plain C.
+ * No network types: the network layer sends the struct's three numbers in whatever form it likes. Plain C.
  */
 #ifndef PORT_STATE_HASH_H
 #define PORT_STATE_HASH_H

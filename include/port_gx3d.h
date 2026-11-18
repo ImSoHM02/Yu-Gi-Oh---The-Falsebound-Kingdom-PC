@@ -29,7 +29,7 @@ void port_texmtx_loaded(const f32* m, u32 id, int type); /* port_shadow_gx.c: ca
 /* Prints the decoded contents of a light object (Aurora's private layout, trace only). */
 void port_gx3d_log_lightobj(const char* what, const GXLightObj* obj, int id);
 
-/* Online versus, the guest's turned view (src/port_vs_view.c, lane OV6): the 3D camera's matrices and lights on their way to GX. */
+/* Online versus, the guest's turned view (src/port_vs_view.c): the 3D camera's matrices and lights on their way to GX. */
 extern int port_vs_mirror_on;
 int port_vs_mirror_pos_mtx(const float in[3][4], float out[3][4], unsigned int id);
 int port_vs_mirror_nrm_mtx(const float in[3][4], float out[3][4], unsigned int id);

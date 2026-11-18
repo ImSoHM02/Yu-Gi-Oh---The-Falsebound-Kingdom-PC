@@ -1064,8 +1064,8 @@ static double g_jump_rot = 100.0;    /* a rotation larger than this many degrees
 static double g_cam_rot = 30.0;    /* a camera that turns more than this many degrees in one tick has cut */
 static double g_cam_trans = 0.6;   /* ... or moves more than this fraction of the distance of what stands still */
 static int g_cam_enabled = 1;
-static int g_inst_enabled = 1;       /* PORT_FRAMEGEN_INST=0 pairs identical models by draw order only (the behaviour before 2026-10-11) */
-static int g_shadow_enabled = 1;     /* PORT_FRAMEGEN_SHADOW=0 leaves the shadow texture matrices at the tick's end value (the behaviour before 2026-10-11) */
+static int g_inst_enabled = 1;       /* PORT_FRAMEGEN_INST=0 pairs identical models by draw order only (a diagnostic) */
+static int g_shadow_enabled = 1;     /* PORT_FRAMEGEN_SHADOW=0 leaves the shadow texture matrices at the tick's end value (a diagnostic) */
 static double g_jump_scale = 4.0;    /* a change of scale by more than this factor is a jump */
 static int g_params_read;
 
@@ -1099,7 +1099,7 @@ static void read_params(void)
         g_inst_enabled = atoi(v) != 0;
     }
     if ((v = getenv("PORT_FRAMEGEN_SHADOW")) != NULL) {
-        g_shadow_enabled = atoi(v) != 0; /* 0: the shadow texture matrices keep the tick's value in every present (the behaviour before 2026-10-11) */
+        g_shadow_enabled = atoi(v) != 0; /* 0: the shadow texture matrices keep the tick's value in every present (a diagnostic) */
     }
     if ((v = getenv("PORT_FRAMEGEN_INST_AMB")) != NULL) { /* "<relative>[,<absolute per sampled write>]": when another match counts as nearly as good */
         double rel = -1.0, ab = -1.0;
@@ -2235,7 +2235,7 @@ typedef struct Framegen {
     double prep_sum, prep_max;         /* milliseconds tick_end spends walking, pairing and preparing the interpolation of a tick */
     double prep_walk_sum, prep_pair_sum; /* of which the stream walk, and the pairing with the interpolation set-up */
     int presents_tick;
-    int blank_ticks;      /* held ticks in a row that showed nothing: the next one's first present is not left out (FLASH144) */
+    int blank_ticks;      /* held ticks in a row that showed nothing: the next one's first present is not left out */
     int can_present;      /* the tick's stream is ready */
     int first_done;
     int fail_tick;        /* Aurora refused a frame this tick: no more tries */
@@ -3250,7 +3250,7 @@ static int do_present(double alpha)
         uint64_t total = t1 - t0;
 
         /* A present longer than a whole tick is an outlier (Aurora waiting for a frame's pipelines to compile, patch 0005: up to
-         * 500 ms; a stall of the machine): it says nothing about the next one, so it counts as one tick at most (FLASH144). */
+         * 500 ms; a stall of the machine): it says nothing about the next one, so it counts as one tick at most. */
         work = work > g.period_ns ? g.period_ns : work;
         total = total > g.period_ns ? g.period_ns : total;
         g.cost_ns = g.cost_ns == 0 ? work : (g.cost_ns * 7 + work) / 8;
@@ -3359,7 +3359,7 @@ int port_framegen_present_first(void)
         /* The first present obeys the same rule as the others: it never delays the next tick. Its time (and, if the display held the
          * last one back for long, the wait for it) must fit in the tick, else the frame is left out (the previous picture stays up).
          * Not after a tick that showed nothing, though (blank_ticks; the grid's first present above too): the estimate only learns from
-         * presents, so one present that took longer than a tick would leave every later one out, for good (FLASH144). */
+         * presents, so one present that took longer than a tick would leave every later one out, for good. */
         if (g.blank_ticks == 0 && (g.throttle_skip || now + expected_cost() > g.base_ns + g.period_ns + OVERRUN_SLACK_NS)) {
             g.throttle_skip = 0;
             g.first_dropped++;

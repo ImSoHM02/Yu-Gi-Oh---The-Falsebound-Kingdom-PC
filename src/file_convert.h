@@ -5,7 +5,7 @@
  * The console reads these as big-endian integers and floats straight out of the loaded buffer. On the host every
  * multi-byte field is converted once, in place, right after the read and before the request's callback runs (the hook
  * is in dvd_host.c, next to the sound cue tables), by file name. Same principle as the archives and the TPL files
- * (user decisions 2026-10-07 and 2026-10-08): typed fields are swapped once at load, no accessors in game code, nothing
+ * (the port's design): typed fields are swapped once at load, no accessors in game code, nothing
  * of the decomp is edited. The converted buffer has the same size and layout as the file image, so the game's raw
  * offsets (the arena slots, the 0x130-byte script header, the 91-float row stride) stay valid. The inventory of every
  * file kind is in docs/file-conversion.md.

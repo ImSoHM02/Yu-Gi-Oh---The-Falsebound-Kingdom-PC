@@ -20,7 +20,7 @@ Runs (all by default):
   seto       Seto's story the same way
   joey       Joey's story, started through the mission select (--jump)
 
-Tried and left out (0 new pipelines over the runs above, 2026-10-30): every cut-scene of the debug menu's EVENT row, and five
+Tried and left out (0 new pipelines over the runs above): every cut-scene of the debug menu's EVENT row, and five
 --start-mission maps without input.
 
 Rerun it whenever the Aurora pin changes or the renderer adds pipeline state (docs/pipeline-seed.md, "Regenerating").
@@ -167,7 +167,7 @@ def run_debug(ctx, d, pos):
         for t in (0, 1, 2, 3):
             dbg_set(g, 7, t)  # TIME
             g.press('A', hold=4, after=10)
-            for arena in range(19):  # 19 (the empty arena) hangs on PC on the way in (known-issues.md, 2026-10-30): left out
+            for arena in range(19):  # 19 (the empty arena) hangs on PC on the way in (known-issues.md): left out
                 dbg_set(g, 0, arena)  # PREVIEW: the arena and both armies at that time of day
                 g.press('A', hold=4)
                 g.wait_until(lambda s: s.scene == 0, max_frames=600, what=f'PREVIEW {arena}')

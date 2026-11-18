@@ -290,7 +290,7 @@ def run_load_ok(args, chk, tag, prepare, frames=20000):
 
 
 def make_v1(v2):
-    """A version 1 file (PC builds before the new-monster key table, 2026-10-16) from a version 2 save: the console's roster of 0xB1
+    """A version 1 file (PC builds before the new-monster key table) from a version 2 save: the console's roster of 0xB1
     records, the marshals and formations right after it, and in the 0x14 bytes past the payload the host pointers such a build wrote."""
     body = bytearray(v2[0x40:])
     p = body[0x4400:]
@@ -490,7 +490,7 @@ def main():
         'load_empty': lambda: run_load_case(args, chk, 'load_empty', lambda c: os.makedirs(card_a(c)), '64d'),
         'load_corrupt': lambda: run_load_case(args, chk, 'load_corrupt', lambda c: put_save(card_a(c), flip(good(), PAYLOAD + 0x300)), '651'),
         'load_delete': lambda: run_load_delete(args, chk, 'load_delete', lambda c: put_save(card_a(c), flip(good(), PAYLOAD + 0x300))),
-        # a cut-off save: before GCIQUAR 0x63C "DAMAGED AND CANNOT BE USED" (card result -5); now set aside, so the card is empty
+        # a cut-off save is set aside at start (Aurora would answer 0x63C "DAMAGED AND CANNOT BE USED" for the card), so the card is empty
         'load_truncated': lambda: (lambda c: chk.check(len(aside_of(c) or b'') == 0x2040, 'load_truncated: the cut-off save is in _unreadable/'))(
             (run_load_case(args, chk, 'load_truncated', lambda c: put_save(card_a(c), good()[:0x2040]), '64d'), args.card)[1]),
         'load_version': lambda: run_load_case(args, chk, 'load_version', lambda c: put_save(card_a(c), flip(good(), 0x40 + 0x4202, 1)), '651'),

@@ -1,5 +1,5 @@
 /*
- * Automatic port mapping on the host's router (lane OV4U, port_upnp.h, docs/upnp.md): miniupnpc on one background thread.
+ * Automatic port mapping on the host's router (port_upnp.h, docs/upnp.md): miniupnpc on one background thread.
  *
  * The main thread only records what it wants (a mapping of port P, or none) under the lock and wakes the worker; the worker talks to
  * the router and publishes the status. Every request bumps a generation number, so a stop that arrives while the worker is inside a

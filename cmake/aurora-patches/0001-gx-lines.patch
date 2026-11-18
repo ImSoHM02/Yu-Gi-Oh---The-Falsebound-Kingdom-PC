@@ -1,7 +1,7 @@
 Subject: gx: expand lines along x or y and put the line texture offset on S
 
-Port patch 0001 on Aurora 77997d4591df5196bd81e5cc758a430864111988 (port/cmake/AuroraPin.cmake, port/docs/link-bringup.md
-"Aurora pin"; release checklist D6). Upstream: issue text and diff prepared for the owner to file (lane AURLINES, 2026-10-30).
+Port patch 0001 on Aurora 77997d4591df5196bd81e5cc758a430864111988 (cmake/AuroraPin.cmake, docs/link-bringup.md
+"Aurora pin"; release checklist D6). Not yet filed upstream.
 
 GX (and Dolphin, VideoCommon/ShaderGenCommon.cpp GenerateLineOffset / GenerateVSLineExpansion) widens a line along one screen
 axis only: a line taller than wide grows left and right, any other (45 degrees included) up and down. The second vertex of each

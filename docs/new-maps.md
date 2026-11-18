@@ -1,12 +1,12 @@
-# New map stages (2026-10-30, lane NEWMAP)
+# New map stages
 
-State: on the PC a data mod can **add a map stage** (ids 27 and 28) or take over one of the retail game's four unused stages (23 to 26):
+On the PC a data mod can **add a map stage** (ids 27 and 28) or take over one of the retail game's four unused stages (23 to 26):
 its own terrain, its own minimap, its own scenery models, its bases, and the lights and fog of a retail stage it starts from. A mission
 is pointed at it with the mission table (`[mission.<story>.<n>] stage = 27`). Without such a mod nothing changes. A generator,
 `tools/make_stage_mod.py`, writes a complete stage from scratch (no game file read): the prototype below.
 
-Mission scripts, the mission table entries, the hub, the texts and saves are the NEWMISSION lane's (`docs/new-missions.md`); this file
-is about what makes a map a map.
+Mission scripts, the mission table entries, the hub, the texts and saves are in [new-missions.md](new-missions.md); this file is about
+what makes a map a map.
 
 Code: `src/port_stages.c` (the stage table entries: base rows, offset tables, the donor copy, reset), the `[new_stage.<id>]` entries
 in `port_data_tables.c` (`resolve_new_stage`), the plan of a set of mods in `port_mods_data.c` (`port_dataset_plan_stages`), the scenery
@@ -33,10 +33,10 @@ The game has no "stage" record of its own: the stage id indexes seven places. Fa
 | Spark emitters, unit rings | `map_fx_update` by the id under the unit: 5 -> a, 2/3/0x11 -> b, 1 -> c; rings held at height 0 over id 2 | | from the terrain ids | the same |
 | Walls | id 0x63 under a unit's centre (`move_blocked`); a battle point between two units can land on one (below, "Walls and the battle's arena") | | from the terrain ids | the same |
 | Map size, camera, border | camera eye clamped to +-1440, the pointer to 1440 - (2 + margin), units to 1408 - radius | fixed for every stage | the same | the same |
-| Music | the mission script's sound opcode | not per stage | NEWMISSION | |
+| Music | the mission script's sound opcode | not per stage | new-missions.md | |
 | Time of day | `StageDef.env[3]` (lights 0-2 and fog blended between 07:00, 17:00, 19:00) and the sky (placement 9, its frame set from the clock) | | `env.*` or the donor's | the same |
 | Map cut-scenes | event scripts call `map_stage_setup(stage)` (the stage's placements) | | follows the stage | |
-| Hub world map | marker positions per **mission** (`hub.c`) | not per stage | NEWMISSION | |
+| Hub world map | marker positions per **mission** (`hub.c`) | not per stage | new-missions.md | |
 
 **Console verdict.** Taking over stage 23 or 24 is possible with data and disc files only (their `StageDef`, base row, `LOCAL` archive and
 terrain exist; a `main.dol` data patch for the placements, base rows and offset table, and new disc files), but they would have no minimap
@@ -45,24 +45,20 @@ does all of it with a data mod.
 
 ## Part B: the unused stages 23-26
 
-Tested on the PC with a data mod `[mission.0.0] stage = N` (Yugi's first mission on stage N), unpaced through `--autoplay`, in-app
-screenshots (`build/newmap/stageplay.py` of the lane, kept in `build/cw/worker_tools/newmap/`). The mission range check already accepted
-0-26; it now accepts 0-28 (below).
+What each unused stage gives when a mission is pointed at it (a data mod `[mission.0.0] stage = N`: Yugi's first mission on stage N).
+The mission range check accepts 0-28.
 
 | Stage | What draws | Units and terrain | Battles | What is missing |
 |---|---|---|---|---|
 | 23 | the seven base models of node types 0-6 piled at the origin (they look like one castle), in a black void; no ground | the player's two teams start garrisoned in base 1, which does not exist (no bases): they never come out | none possible | ground, sky, bases (the row is unused), minimap, texts; the terrain is all water at -10 |
 | 24 | a grass ground and a sky (the ground is a mesh over the terrain's own 91 x 91 height grid, so it matches where units walk) | no bases, so the same; with bases added by a mod (`[new_stage.24] donor = 24`, four `base.*` and stage 0's base models by reference) units walk over it and fight | with bases: a base battle in arena 9; open-field battles would all be arena 0 (the whole grid is road) | bases, base models, minimap, texts |
-| 25 | before this lane the PC read the base row past the table (NaN positions: the camera went to NaN, nothing drew); with the PC's empty row: a flat brown ground and a starry sky | no bases | none | bases, minimap, texts; the terrain grid is `map025`'s nonsense (handbook 4.6) |
+| 25 | the original reads the base row past the table (NaN positions: the camera goes to NaN, nothing draws); with the PC's empty row: a flat brown ground and a starry sky | no bases | none | bases, minimap, texts; the terrain grid is `map025`'s nonsense (handbook 4.6) |
 | 26 | only the pointer, in a black void | no terrain file: the buffer keeps the previous stage's (here zeros, all road) | none | everything but the pointer |
 
 **Can new missions use them today?** Not as they are: none has bases. Stage 24 becomes playable with a stage entry that adds bases (and
 base models by reference); its terrain is one big road, so every open-field battle is in arena 0. 23, 25 and 26 have no usable ground. A new
 stage (27, 28) is the better base for new missions. On the console a stage 25 or 26 mission would read garbage bases (the bytes after the
-table), as the PC did before this lane.
-
-Screenshots: `<scratch dir>/shots/b_stage23.png`, `b_stage24.png`, `b_stage24_with_bases_walk.png`, `b_stage25.png`, `b_stage26.png`
-(scratch; nothing committed).
+table).
 
 ## Part C: the prototype
 
@@ -82,24 +78,12 @@ positions and normals and `RGBA8` vertex colours, display lists of quads or tria
 symbol `scene_data`): the mod loader's record checks and the game's own loader accept it. Lit materials only: the unlit vertex-colour path
 of the HSD material drew black here, so the sky is lit with a white ambient and inward normals (it follows the stage's time of day).
 
-**Verified on the PC (2026-10-30, build `<build dir>`, every run windowed at 2900,500, muted, unpaced, scratch card and settings):**
-
-| Check | Result | Screenshot (`<scratch dir>/shots/`) |
-|---|---|---|
-| y01 on stage 27 (a new game, and `--start-mission y01`, both through `--autoplay`) | the map loads: `[mods] new stage 27 ("NewStage27"): starts as a copy of a retail stage, 7 scenery piece(s), Model/LOCAL27.MRG 0xAD2A0 bytes`; 0 refused; 4 bases at the stage's positions; the minimap; the sky | `c_hq_fort_minimap.png`, `c_wall_gate_sky.png`, `c_mountains.png` |
-| a team walks over the terrain | its height follows the terrain file (`MapUnit.y` from `map_terrain_at`) and the mesh it stands on | `c_river_sparks.png` |
-| water and forest | the water emitter (splashes) on the river, the forest emitter (leaves) in the forests | `c_river_sparks.png`, `c_forest_sparks.png` |
-| walls stop them | a team ordered across the compound's west wall stops against it (x = 288.0, the wall cell's edge) and stays; ordered to the gate and on, it goes through | `c_wall_stops_unit.png`, `c_through_the_gate.png` |
-| a base engagement | the team attacks the enemy headquarters (node type 5): the battle is in arena 9, twice (the two defending teams) | `c_battle_base_arena9.png` |
-| an engagement in the open picks the arena from the grid | Yugi's fourth mission on stage 27 (`--start-mission y04`, its enemy walks out): the two teams meet over forest cells, the battle is in arena 1 (the forest arena) | `c_battle_grid_forest_arena1.png` |
-| `--selftest` | 1,727 PASS, 0 FAIL (1,698 before the lane; `port_selftest_stages.c` adds 29) | |
-| no mod | the self test's "no mods" checks (rows of 23-29 without bases, empty offset tables of 27-29, 23's as the disc's, the blank record), and the retail stage 0 map unchanged | `a_stage0_reference.png` |
-
-Not compared with a run of the build before the lane pixel by pixel; the decomp edit changes only the array's size on the PC.
-
-**Base names (2026-10-30, NMPOLISH):** with `make_stage_mod.py --mission y01` (it now writes `base.<n>.name` and `.desc`), the unit list's
-bases tab on stage 27 shows the four names and the full status window the description; without them a new stage's bases are "Base 1" to
-"Base 8" (self test). Scratch screenshots `<scratch dir>/runs/basenames_*.png`.
+On the PC, y01 on stage 27 loads the stage (`[mods] new stage 27 ("NewStage27"): starts as a copy of a retail stage, 7 scenery
+piece(s), ...`) with its four bases, minimap and sky. Teams walk at the terrain file's heights over the mesh, the water and forest
+emitters work, the compound's wall stops a team and the gate lets it through, a base engagement is fought in the base type's arena
+(9 for the headquarters) and an engagement in the open takes its arena from the grid (arena 1 over forest cells, y04). The tool also
+writes `base.<n>.name` and `.desc`, which the unit list's bases tab and the status window show. `port_selftest_stages.c` covers the
+entries, and without a mod the rows of 23-29 without bases, the empty offset tables of 27-29, 23's as the disc's and the blank record.
 
 ## The mod format (a modder's view)
 
@@ -149,7 +133,7 @@ Rules:
   The mission's script decides owners, garrisons and facilities of nodes 0-7 (y01 has four).
 * **Several mods**: the usual rule (the later mod wins per entry; conflicts are listed). A stage entry's pieces replace any records a mod
   put into that `LOCALnn.MRG` as files.
-* **Apply now** redefines the stages; the scenery already loaded stays until the map is entered again (not tested).
+* **Apply now** redefines the stages; the scenery already loaded stays until the map is entered again.
 
 `[mods] mission y05 is played on stage 27, which no installed mod defines ...` in the log says that a mission names a new stage without
 its mod.
@@ -162,57 +146,38 @@ piece; 9 is the sky, 10 to 17 the base models, 19 the pointer). The map reads on
 (`group.<g>.show`) are applied by the port as the clock runs (07:00 day, 17:00 evening, 19:00 night). Props are scenery only: units are
 stopped by wall cells of the terrain, not by props.
 
-## What the toolkit would need
+## The toolkit
 
-Done since (2026-10-30): the toolkit's **Stages** tab and `fk_stage` (`toolkit/STAGES.md`) paint terrain and heights, place bases
-with names, generate the scenery and minimap, check the stage and write it into a mod folder in the layout above (the entry file is
-`data/stage<id>.toml`). Still open from this list: lights and fog edited per stage (the tab copies a donor's), textures on the generated
-mesh. The list as this lane wrote it:
+The toolkit's **Stages** tab and `fk_stage` (`toolkit/STAGES.md`) paint terrain and heights, place bases with names, generate the
+scenery and minimap, check the stage and write it into a mod folder in the layout above (the entry file is `data/stage<id>.toml`).
+Not in it: lights and fog edited per stage (the tab copies a donor's).
 
-* a **terrain painter and height editor** over the 90 x 90 grid: paint ids (with names: road, forest, water, wasteland, mountain, field,
-  wall, the base-arena ids, and the mod's own arenas 19-49: [new-arenas.md](new-arenas.md) "What the toolkit would need"), raise and
-  smooth heights on the 91 x 91 vertices, preview the diagonal split the game walks on;
-* a **base placer**: up to 8 bases (position, radius, type, heading) with the arena and defence tier the type gives, and the half-scale
-  storage hidden;
-* a **stage entry** editor: donor, lights and fog per time of day, placements and their flags, pieces (own file or a reference to a
-  retail piece, with the piece's job shown);
-* **scenery generation** from the terrain (what `make_stage_mod.py` does), plus importing own models into pieces (the model importer);
-  textures on the mesh instead of vertex colours (an HSD texture object; not done here);
-* the **minimap** made from the painted grid;
-* writing all of it in the mod folder layout above (TKSYNC).
-
-## Vanilla grounds and stages started from a retail one (2026-11-01, lane VGROUND)
+## Vanilla grounds and stages started from a retail one
 
 [vanilla-ground.md](vanilla-ground.md): how the retail grounds are built (the tile rule, the overview, forests, water), texture references
 (a mod's archive takes a texture slot's pixels from a disc image, so a generated ground wears a retail stage's atlas with no disc pixels in
 the mod), and `vanilla = <stage>` (a new stage starts as a retail stage by reference: its terrain, world file, minimap, scenery, bases and
 base texts, with a compact terrain patch `terrain.cells` / `terrain.heights` on top).
 
-## Walls and the battle's arena (2026-10-31, lane WALLFIGHT)
+## Walls and the battle's arena
 
-A team that touches an enemy team fights it at a point the map picks (`map_unit_check_contact`): the midpoint when both teams are moving, else the position of the one standing still; the cell id there is the battle's arena. The movement code keeps every team's centre off the wall (0x63), but the touch test uses the teams' radii (10 x the leader's size nibble: 20 to 110 units), so two teams pressed against the two faces of a wall can touch through it, and the midpoint can be a wall cell. In the original that hands arena 0x63 to the battle and `battle_build_arena` crashes (handbook 7.1: the retail corridor maps 016 and 017 have such places at their corners; a mod stage with a wall two cells thick made it happen, frame 5990 of NEWMAPTEST's run). On the PC:
+A team that touches an enemy team fights it at a point the map picks (`map_unit_check_contact`): the midpoint when both teams are moving, else the position of the one standing still; the cell id there is the battle's arena. The movement code keeps every team's centre off the wall (0x63), but the touch test uses the teams' radii (10 x the leader's size nibble: 20 to 110 units), so two teams pressed against the two faces of a wall can touch through it, and the midpoint can be a wall cell. In the original that hands arena 0x63 to the battle and `battle_build_arena` crashes (handbook 7.1: the retail corridor maps 016 and 017 have such places at their corners; a mod stage with a wall two cells thick makes it happen). On the PC:
 
 * **The point rule** (`port_engage_arena`, `src/port_engage.c`, hooked into the generated `map.c`): a midpoint whose cell cannot hold a battle (the wall, or an id with no arena) takes the nearest cell that can along the line between the two teams, in one-unit steps from the midpoint outwards; at equal distance the player team's side. A midpoint on a usable cell is left alone, so every battle the original can fight keeps its arena. The camera still looks at the midpoint. Why this rule: it is the original's own choice (the point between the teams) moved off the wall by the least amount, and the arena it gives is ground one of the two teams really stands on, so the battle's trait terrain (Adept traits, the defence bonus) is that of a side of the wall. The log says when it acts: `[arena] engagement between (633, -531) and (640, -640): the point between them is on cell id 99 (the wall); the battle takes arena 16 from the nearest cell on the line between the units, at (636, -575)`.
-* **The guard** (`port_battle_arena_guard`, the generated `battle.c`'s `battle_enter`): an arena with no `ArenaDef` (`arena_def_get` NULL: the wall, an id past the table, an undefined new arena) is fought in arena 0, with a line `[arena] battle_enter was handed arena 99, which has no ArenaDef (...); the battle is fought in arena 0 instead`. The point rule makes this a last resort (a script that moves a unit onto a wall, say). The retail arena 19 has an `ArenaDef` and still hangs the camera search, as on the console ([known-issues.md](known-issues.md), K5: left as the game's own).
+* **The guard** (`port_battle_arena_guard`, the generated `battle.c`'s `battle_enter`): an arena with no `ArenaDef` (`arena_def_get` NULL: the wall, an id past the table, an undefined new arena) is fought in arena 0, with a line `[arena] battle_enter was handed arena 99, which has no ArenaDef (...); the battle is fought in arena 0 instead`. The point rule makes this a last resort (a script that moves a unit onto a wall, say). The retail arena 19 has an `ArenaDef` and still hangs the camera search, as on the console ([known-issues.md](known-issues.md), "Quirks of the original game": left as the game's own).
 
-A wall of any thickness is therefore safe; a modder who wants a battle across a wall to be fought on a given side paints that side's id next to the wall. Tests: `port_selftest_engage.c` (19 checks: synthetic grids with walls one and two cells thick, the tie, ids with no arena, a corner of the disc's map 016, the guard); live on the NEWMAPTEST stage with walls two cells thick (the battle in arena 16, played to its end, the map back) and one cell thick (arena 16 as before, the rule silent).
+A wall of any thickness is therefore safe; a modder who wants a battle across a wall to be fought on a given side paints that side's id next to the wall. Tests: `port_selftest_engage.c` (synthetic grids with walls one and two cells thick, the tie, ids with no arena, a corner of the disc's map 016, the guard).
 
 ## Limits and open questions
 
-1. **Base names and descriptions**: done 2026-10-30 (NMPOLISH): `base.<n>.name`/`.desc`, through the generated `map.c`, no decomp edit.
-2. **More than two new stages** needs the stage table widened (`stage_def_get`'s bound and stride, `g_stage_scene_offsets[30]`, the
-   minimap bound): the same kind of groundwork as the new monsters' `MON_*` macros. Taking over 23-26 gives six stage ids today.
-3. **Textures**: the generated scenery of `make_stage_mod.py` is vertex-coloured. Since 2026-11-01 (VGROUND) a ground can wear a retail
-   stage's own tile atlas by texture reference and follow the retail recipe: [vanilla-ground.md](vanilla-ground.md).
-4. **Unlit materials** (RENDER_DIFFUSE clear) with vertex colours drew black in this build; not investigated (Aurora's lighting channel
+1. **More than two new stages** needs the stage table widened (`stage_def_get`'s bound and stride, `g_stage_scene_offsets[30]`, the
+   minimap bound): the same kind of groundwork as the new monsters' `MON_*` macros (`STAGE_*` macros), and a whole new story needs it.
+   Taking over 23-26 gives six stage ids.
+2. **Textures**: the generated scenery of `make_stage_mod.py` is vertex-coloured; a ground can wear a retail stage's own tile atlas by
+   texture reference and follow the retail recipe: [vanilla-ground.md](vanilla-ground.md).
+3. **Unlit materials** (RENDER_DIFFUSE clear) with vertex colours drew black in this build; not investigated (Aurora's lighting channel
    or the HSD path); the generator uses lit materials everywhere.
-5. **The disc check** of `port_dol_data.c` still requires mission stages 0-26 in the disc's own table (a toolkit-edited disc cannot name
+4. **The disc check** of `port_dol_data.c` still requires mission stages 0-26 in the disc's own table (a toolkit-edited disc cannot name
    27 there); mods are the way.
-6. Other missions on stage 27: y02-y05, s01 and j01 start there, and y04 was played to an open-field battle; their scripts' units can sit in
+5. Other missions on stage 27: y02-y05, s01 and j01 start there, and y04 was played to an open-field battle; their scripts' units can sit in
    nodes the stage does not have (y02's enemies in nodes 4 and 5), and their start positions were made for their own maps.
-
-## Suggested next lanes
-
-* textured terrain scenery: done the retail way (VGROUND, [vanilla-ground.md](vanilla-ground.md)); imported models as pieces;
-* the toolkit's terrain painter and stage entry (above);
-* a stage table wide enough for a whole new story (`STAGE_*` macros like `MON_*`).

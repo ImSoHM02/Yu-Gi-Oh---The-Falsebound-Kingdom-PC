@@ -1,12 +1,11 @@
 # Host audio, driver side: the sound driver runs on the main thread
 
-State (2026-10-08): the Konami sound driver (`decomp/src/sound`, decompiled, unchanged) runs its own state machines on the
-main thread. The game's sound interface (`sound_if.c`, matched, unchanged) becomes ready by itself, the title's jingle wait
-ends by itself and sound effects play for the time their samples last. This document is the part of an audio backend that
-the driver's logic needs: the AX voice emulation, the completion queue, the byte order of the driver's files. The mixer
-behind the voices and the output to the device (SDL3, WAV dump) were added after it and are in `audio.md`; the voices'
-timing model described here is still what runs when nothing listens (muted and unpaced runs). `--assume-sound-ready` and
-`--assume-sound-done` are gone. Input is in `input.md`.
+The Konami sound driver (`decomp/src/sound`, decompiled, unchanged) runs its own state machines on the main thread. The game's
+sound interface (`sound_if.c`, unchanged) becomes ready by itself, the title's jingle wait ends by itself and sound effects play
+for the time their samples last. This document is the part of an audio backend that the driver's logic needs: the AX voice
+emulation, the completion queue, the byte order of the driver's files. The mixer behind the voices and the output to the device
+(SDL3, WAV dump) are in `audio.md`; the voices' timing model described here is what runs when nothing listens (muted and unpaced
+runs).
 
 ## What the driver needs from the SDK, and what the port does
 
@@ -21,9 +20,8 @@ timing model described here is still what runs when nothing listens (muted and u
 
 ### Threading
 
-Everything runs on the main thread. Aurora completes its own `DVDReadAsyncPrio` on a worker thread, and before this
-task the driver's header-read callbacks ran there (they only set flags, which is why `loaded` already worked); a
-bank load, which moves state between callbacks and the frame callback, could not have. The driver units are compiled
+Everything runs on the main thread. Aurora completes its own `DVDReadAsyncPrio` on a worker thread; a bank load, which moves
+state between callbacks and the frame callback, cannot run its callbacks there. The driver units are compiled
 with `DVDReadAsyncPrio` renamed to `port_snd_DVDReadAsyncPrio` (`CMakeLists.txt`, `target_compile_definitions`
 on `decomp_sound`), which reads with `DVDReadPrio` (blocking on the worker, as the game's own loader in
 `dvd_host.c` does) and queues the callback. `OSDisableInterrupts` and friends stay plain flags (`sdk_os.c`): the
@@ -46,8 +44,8 @@ into its `AXVPB` (as `__AXServiceVPB` does, so a pending write is never overwrit
 
 ### Completions are never inside the call that queued them
 
-The driver sets its next phase after it has started a read or a transfer (`DVDReadAsyncPrio(...); st->f10 = 0x14;`)
-and its callback checks that phase (`sd_stream_arq_cb` waits for `f10 == 0x136`). Aurora's own `ARQPostRequest` calls the
+The driver sets its next phase after it has started a read or a transfer (`DVDReadAsyncPrio(...); st->load_step = 0x14;`)
+and its callback checks that phase (`sd_stream_arq_cb` waits for `load_step == 0x136`). Aurora's own `ARQPostRequest` calls the
 callback before returning, which makes the stream machine wait forever; running the callbacks from the next AX frame
 restores the console's order (a callback is an interrupt: it runs after the code that queued it has returned). The
 data is already in place when the callback runs, so the driver sees what it would see after the DMA.
@@ -76,8 +74,7 @@ data is already in place when the callback runs, so the driver sees what it woul
   the envelope and the mixer volumes and adds the result to the frame (`audio.md`). The aux buses, ITD, FIR and the DSP's
   cycle budget do not exist.
 
-Timing check: the title's "decide" sound (`0x9000`, 90,876 samples at 44.1 kHz) ends 2.06 s after it starts, 412
-AX frames; the selftest has a 28,000-sample voice end after 175 frames (0.875 s).
+For example the title's "decide" sound (`0x9000`, 90,876 samples at 44.1 kHz) ends 2.06 s after it starts, 412 AX frames.
 
 ### The state header on x64 (generated, no decomp edit)
 
@@ -117,22 +114,22 @@ wrong).
 
 ### One quirk of the matched driver code
 
-`sd_event_post` queues an event with `s->f3C = (s->f3C + 1) % s->f30` and a stream's `f30` (its number of ARAM pieces)
+`sd_event_post` queues an event with `s->fill_chunk = (s->fill_chunk + 1) % s->chunk_count` and a stream's `chunk_count` (its number of ARAM pieces)
 is only set when its header is parsed, after the first ("start") event. On the PowerPC that is a division by zero that
 does not trap and that the parse overwrites; on x64 it traps. `AXInit` (which `sd_init` calls after clearing the
-state) seeds `stream[i].f30 = 1` through `port_snd_on_ax_init()`. Since 2026-10-15 the decomp also writes the driver's divisions whose divisor
+state) seeds `stream[i].chunk_count = 1` through `port_snd_on_ax_init()`. The decomp also writes the driver's divisions whose divisor
 can be zero as `GAME_DIV`/`GAME_MOD`/`GAME_DIVU`/`GAME_MODU` (`decomp/include/game/gdiv.h`, which give the console's result under `TARGET_PC`; sites in
 `decomp/docs/game-engine.md` 7.1, "Division sites"), so this seed is no longer the only protection; the random range `sd_rand_range(lo, lo - 1)` is the
 other driver site that can see a zero divisor (`port_selftest_snd.cpp`, `test_random_range`).
 
-## Verification
+## Checks
 
-`yugioh_fk.exe --disc <image> --selftest` (`port_selftest_snd.cpp`, 35 checks): a one-shot voice ends after its samples
+`yugioh_fk.exe --disc <image> --selftest` (`port_selftest_snd.cpp`): a one-shot voice ends after its samples
 last (175 AX frames for 28,000 samples at 32 kHz) and parks on its loop address; the ratio scales time; a looping voice
 wraps at the expected rate; the `-0x18` fade-out and `AXSetVoiceState(0)` behave; 64 voices, no voice at equal priority,
 stealing order; a driver read and an ARQ request are queued, finished by the next AX frame, once; ARAM copies; the bank
 and stream header conversions; and the driver through the game's own interface: the common bank loads and the interface is
-`ready` after 41 AX frames (0.21 s of virtual time), group 7 loads, the title's jingle (`0x103D`) is ready after 14 more,
+`ready`, group 7 loads, the title's jingle (`0x103D`) gets ready,
 starting it (`0x1001`) runs its two stream voices and they are still running two seconds later; and the 1,728 cues of
 `SECTL.MRG` (read by the game's own loader) decode into plausible types and sounds.
 
@@ -140,22 +137,15 @@ starting it (`0x1001`) runs its two stream voices and they are still running two
 ends; `PORT_TRACE_SND=2` adds a state dump of the streams and voices every 100 AX frames. The status line shows the AX
 frame count, acquired and running voices, the driver's reads and the slowest one.
 
-## Not verified / next
-(2026-10-29: the battle's hit and attack sounds play since the effect modules run their C, all 233 of them; `audio.md`, "The battle's own
-sounds". The first item below is of its date.)
+## Not verified
 
-
-* Run in the game (the first battle, the title, the hero select and the map): the common bank, the title jingle, the menu
-  sounds, the story's and the battle's music (a stream pair that starts at volume 0, and the four-voice map music), the
-  result fanfare. Run in `--selftest`: sound 0 of each battle bank (groups 1 to 6), a shutdown with sounds playing and a
-  second `sd_init`. Not exercised: the `0x8nbb` looping sounds, the timed sequences (`0xFnnn`), stops and fades through
-  `snd_fade`, pause and resume (`AXRegisterCallback(0)` and back), and the battle's hit sounds (they come from the effect
-  and hit animations, which the stubbed effect modules do not run: the battle demo is silent).
-* `sd_shutdown` (driver shutdown, called from `sys_init.c`) busy-waited for fading voices to be freed by AX frames. Fixed:
-  the port wraps it and delivers the frames its wait needs (`audio.md`, "Driver shutdown").
-* Reads block the main thread for as long as the disc layer takes: up to 256 KiB per read, slowest 1.0 ms over the title
-  boot (the status line prints it; warm disk cache, an ISO on a local disk). A cold or network disc could stall a frame; a
-  worker thread that hands completions back at the next AX frame is the remedy and the completion queue already fits it.
+* Not exercised by a test: the `0x8nbb` looping sounds, the timed sequences (`0xFnnn`), stops and fades through `snd_fade`,
+  pause and resume (`AXRegisterCallback(0)` and back).
+* Reads block the main thread for as long as the disc layer takes: up to 256 KiB per read, about a millisecond from an ISO on a
+  local disk (the status line prints the slowest). A cold or network disc could stall a frame; a worker thread that hands
+  completions back at the next AX frame is the remedy and the completion queue already fits it.
 * Disc errors and a missing disc (`DVDGetCommandBlockStatus` states) are not simulated.
-* The movie player's audio is done (2026-10-09): `AXInit` registers the AX frame as the AI's DMA callback, the movie player chains to it
-  and mixes into the frame (`audio.md`, "THP"; `port_ax_step` is now the AI interrupt's callback and runs once per AI tick).
+
+`sd_shutdown` (driver shutdown, called from `sys_init.c`) busy-waits for fading voices to be freed by AX frames: the port wraps it
+and delivers the frames its wait needs (`audio.md`, "Driver shutdown"). The movie player chains to the AX frame as the AI's DMA
+callback and mixes into the frame (`audio.md`, "THP"; `port_ax_step` is the AI interrupt's callback and runs once per AI tick).

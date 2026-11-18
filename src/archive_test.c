@@ -391,7 +391,7 @@ static void add_tally(const char* name, uint32_t count, uint32_t bytes, void* us
 
 static int g_load = 1;
 static int g_tpl;
-static int g_full_scene;   /* obsolete: scene_data is always converted in full (SceneData has all four roots since 2026-10-08) */
+static int g_full_scene;   /* obsolete: scene_data is always converted in full (SceneData has all four roots) */
 
 static void convert_one(uint8_t* raw, size_t size, int verbose, Totals* t)
 {

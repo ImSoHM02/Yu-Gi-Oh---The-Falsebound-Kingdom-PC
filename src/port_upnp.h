@@ -1,5 +1,5 @@
 /*
- * Automatic port mapping on the host's router for online versus (lane OV4U, docs/upnp.md): asks a UPnP Internet Gateway Device
+ * Automatic port mapping on the host's router for online versus (docs/upnp.md): asks a UPnP Internet Gateway Device
  * (miniupnpc) to forward one UDP port to this PC, keeps the mapping alive and removes it again.
  *
  * Plain C with plain types, like port_net.h: no game header, no decomp prelude. Every call below is made on the main thread and

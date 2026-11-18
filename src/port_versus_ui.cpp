@@ -1,7 +1,7 @@
 /*
  * The versus backdrop (port_versus.h): while a versus session runs and no battle is on the screen, an opaque layer covers the whole
  * window, so the debug-menu root the rounds start from is never seen. It is ImGui's background list: the settings menu and its
- * windows still draw over it. The lobby and the result screens (OV4, OV6) will draw their panels on it. Its look is the settings
+ * windows still draw over it. The lobby and the result screens draw their panels on it. Its look is the settings
  * menu's (docs/settings-menu.md "Overlays"): the sidebar's black, a title and a line of secondary text, centred on the part of the
  * window right of the menu's panel (the lobby's screens open the panel over it).
  */

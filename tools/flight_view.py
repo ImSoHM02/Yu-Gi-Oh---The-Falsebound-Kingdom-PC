@@ -16,7 +16,7 @@ and prints the report.
 
 Needs numpy and Pillow (pip install numpy pillow). No other tool; ffmpeg is used for the .mp4 only if it is found.
 
-The flicker measure (the one of the 2026-10-10 flicker investigation): for a frame f_n with neighbours f_(n-1) and f_(n+1)
+The flicker measure (the flicker investigation's): for a frame f_n with neighbours f_(n-1) and f_(n+1)
     e_n = mean |f_n - (f_(n-1) + f_(n+1)) / 2|          s_n = mean |f_(n+1) - f_(n-1)| / 2
 over the region. In smooth motion a frame lies between its neighbours, so e is small against s; a frame that does not (a model that
 jumps to another place and back, one that disappears for a frame) has a large e. Frames equal to the one before are skipped

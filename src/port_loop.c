@@ -486,7 +486,7 @@ int port_loop_suspended(void)
     return g_suspended;
 }
 
-/* Online versus (lane OV4): while the lockstep waits for the other player past the notice time, the picture of the last tick is shown
+/* Online versus: while the lockstep waits for the other player past the notice time, the picture of the last tick is shown
  * again with the menu's overlay ("Waiting for <name>...") over it. Only Aurora and the menu run here: no game code, so nothing of the
  * game's state changes on this PC alone. Aurora presents what its frame buffer holds: the last tick's picture (no game draw in between). */
 static uint64_t g_stall_present_ns;

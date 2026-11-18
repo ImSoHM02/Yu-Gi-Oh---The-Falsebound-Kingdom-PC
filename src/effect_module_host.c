@@ -3,7 +3,7 @@
  *
  * The original reads a relocatable PowerPC module (effect/*_MODULE.MRG) into the game arena, OSLinks it
  * and calls its prolog, effect entry and epilog through 32-bit function offsets in the module header.
- * That cannot run on the host (user decision 2026-10-07: the modules are decompiled, never translated),
+ * That cannot run on the host (the modules are decompiled, never translated),
  * and the header's u32 offsets cannot hold host function pointers anyway. This unit keeps the loader's
  * whole state machine (module entries FREE/LOADING/LINKED/IDLE, eviction by priority, four effect slots,
  * the command protocol of effect_update, argument publishing, delay and pause) with the same API

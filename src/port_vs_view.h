@@ -1,12 +1,12 @@
 /*
- * How a versus match looks to each player (lane OV6, docs/versus-online.md "The view"): presentation only. Nothing here writes game
+ * How a versus match looks to each player (docs/versus-online.md "The view"): presentation only. Nothing here writes game
  * state or changes a tick the game sees; the lockstep and the state hashes are the same with any of it on or off.
  *
  *   - the win screen (R9): after each round both PCs show a Player 1 / Player 2 result screen (names, the winner and how, both
  *     scores, the series standing), drawn as a port overlay (port_vs_view_ui.cpp) in place of player 1's experience windows;
  *   - the guest's mirrored view (multiplayer-plan.md section 6, item 2): the 3D pass drawn with the view turned 180 degrees about the
  *     arena centre, at draw time in the GX wrappers (include/port_gx3d.h), and the guest's left/right swapped before its pad is sent;
- *   - the view settings (versus.bottom_side, versus.mirror) and the answers for the decomp's view hooks (DVSVIEW, wired when they come).
+ *   - the view settings (versus.bottom_side, versus.mirror) and the answers for the decomp's view hooks.
  *
  * Plain C.
  */
@@ -76,7 +76,7 @@ extern int port_vs_mirror_on;
  * screen-space prim matrix (port_vs_mirror_screen_mtx) is loaded as it is. */
 int port_vs_mirror_pos_mtx(const float in[3][4], float out[3][4], uint32_t id);
 int port_vs_mirror_nrm_mtx(const float in[3][4], float out[3][4], uint32_t id);
-/* 1 for gfx_begin_frame's prim slot 2 matrix (y and z flipped, no translation): the screen-space prims, never turned (lane FLASH144). */
+/* 1 for gfx_begin_frame's prim slot 2 matrix (y and z flipped, no translation): the screen-space prims, never turned. */
 int port_vs_mirror_screen_mtx(const float in[3][4]);
 /* tobj.c's shadow case asks for the camera's inverse view (port_shadow_gx.c): 1 and `out` = inv * W under the same condition, so a
  * shadow receiver's turned view-space position reads the shadow map where the unturned one did. */
@@ -84,7 +84,7 @@ int port_vs_mirror_inv_view(const float inv[3][4], float out[3][4]);
 /* D9 (decomp battle_screen_view_hook): the view the battle projects its 2D popups and target markers with; the turned one (a copy) while
  * port_vs_mirror_on, else `view` itself. */
 float (*port_vs_view_screen_view(float (*view)[4]))[4];
-/* For the proposed decomp hook model_view_hook (VSCAM; not in the pinned decomp yet): the view the model slots are culled and
+/* For the proposed decomp hook model_view_hook (not in the pinned decomp yet): the view the model slots are culled and
  * depth-sorted with. The drawn view (a copy) while this PC draws the battle camera turned or moved, else `view` itself. Draw only. */
 float (*port_vs_view_cull_view(float (*view)[4]))[4];
 /* A light's view-space position (GXInitLightPos) or direction (GXInitLightDir), in place under the same condition. */
@@ -106,7 +106,7 @@ void port_vs_mirror_matrix(const float view[3][4], float out[3][4]);
 
 /* 1: this PC shows the arena turned now (the guest, versus.mirror on, a versus battle on the screen). */
 int port_vs_view_mirrored(void);
-/* D7 (decomp DVSVIEW): the side whose plates go to the bottom on this PC: 1 for the guest with versus.bottom_side on, else 0. */
+/* D7: the side whose plates go to the bottom on this PC: 1 for the guest with versus.bottom_side on, else 0. */
 int port_vs_view_side(void);
 
 /* Test only (PORT_VS_VIEW_TEST, docs/versus-online.md "Test hooks"): "mirror" forces the mirror in any versus battle (local sessions

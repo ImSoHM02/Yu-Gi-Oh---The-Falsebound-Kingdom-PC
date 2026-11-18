@@ -4,7 +4,7 @@
 # rows are Aurora's pipeline configuration bytes at this commit.
 #
 # Every value below can be checked from public sources: the Aurora archive is GitHub's tarball of that commit, the package
-# hashes are the sha256 digests GitHub lists for the release assets (and the ones the review build downloaded, 2026-10-29).
+# hashes are the sha256 digests GitHub lists for the release assets.
 include_guard(GLOBAL)
 set(PORT_PIN_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 

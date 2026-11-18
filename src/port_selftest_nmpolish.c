@@ -1,5 +1,5 @@
 /*
- * Self test of the new-mission polish (lane NMPOLISH, docs/new-missions.md and new-maps.md): mission keys and their entries, the
+ * Self test of the new-mission polish (docs/new-missions.md and new-maps.md): mission keys and their entries, the
  * save's mission record and the keyed clamp (in-mission saves, finished stories, saves without a record), the per-mod renumbering of the
  * mods' own lines 0x4000..0x7FFF and the ids rewritten in their scripts (new missions and whole-file y05.lsc), the new missions' own hub
  * icons, the base names of new stages and their defaults, and Apply now's check. Synthetic files only (no game data); everything is put

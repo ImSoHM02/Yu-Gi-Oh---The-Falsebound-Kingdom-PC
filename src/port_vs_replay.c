@@ -1775,7 +1775,7 @@ static void rec_tick_end(void)
 
         port_vs_status(&st);
         if (g_sys.cur_scene == SCENE_BATTLE && !g.hooks_noted) {
-            /* battle_skip_results_hook (lane OV6's) changes the battle's end (no experience windows, no level-up rolls): the playback
+            /* battle_skip_results_hook changes the battle's end (no experience windows, no level-up rolls): the playback
              * must answer it as this session did */
             Buf b = { 0 };
             int set = battle_skip_results_hook != NULL;

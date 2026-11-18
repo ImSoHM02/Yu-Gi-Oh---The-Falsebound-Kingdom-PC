@@ -39,8 +39,8 @@ typedef struct PortStagePiece {
 
 enum { PORT_PIECE_NONE, PORT_PIECE_FILE, PORT_PIECE_DISC };
 
-/* A new stage started from a retail one (docs/vanilla-ground.md, "Starting from a retail stage"): `vanilla = <stage>` takes the
- * retail stage's StageDef and base row (as `donor`), every scenery piece the mod does not give (by reference), its terrain (with the
+/* A new stage started from a retail one (docs/vanilla-ground.md, "Part 3: a new stage started from a retail stage"):
+ * `vanilla = <stage>` takes the retail stage's StageDef and base row (as `donor`), every scenery piece the mod does not give (by reference), its terrain (with the
  * mod's patch on top), its world file, its minimap (while no cell changes) and its base names and descriptions (unless the mod gives
  * them). The patch: rectangles of cells set to an id, rectangles of grid points set to a height, applied in list order. */
 #define PORT_STAGE_VANILLA_LAST 22  /* the retail stages with a map (23-26 have none) */

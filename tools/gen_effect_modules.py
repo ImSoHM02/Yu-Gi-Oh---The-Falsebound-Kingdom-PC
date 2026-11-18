@@ -9,7 +9,7 @@ archive on the disc) is *complete* when every function it lists is defined in C,
     the module's own functions and `_unresolved`) is followed by a definition of that name somewhere in the
     module's expanded source (a function body, or `#define FXTI_NAME <name>` of the trail-init template);
   - `_prolog`, `_epilog` and `_unresolved` are defined.
-Same rule as `tools/module_bodies.py --status` ("none 0"), checked against it on 2026-10-10 (104 modules), but it needs
+Same rule as `tools/module_bodies.py --status` ("none 0"), but it needs
 no disc, so the module list follows the sources whenever CMake reconfigures.
 
 Writes into <out>:

@@ -260,7 +260,7 @@ void port_GXSetProjection(f32 mtx[4][4], GXProjectionType type)
  * row of what the pass draws is never covered. For the shadow map that strip is the edge of the texture, which every receiver
  * outside the map's frustum samples (clamp to edge): it stayed black (in shadow), and the scenery of the battle arenas beyond the
  * map came out solid black at 1366x768, 853x480, 1706x960, 3413x1920 (4x internal resolution at 16:9) and so on
- * (docs/lighting.md, "Shadow map edge"). The viewport is therefore widened to whole physical pixels before it goes to Aurora:
+ * (docs/lighting.md, cause 5). The viewport is therefore widened to whole physical pixels before it goes to Aurora:
  * the left and top edges down, the right and bottom edges up. A viewport that already lies on pixel borders (every size whose
  * scale is exact: 1280x720, 1920x1080, a 4:3 window of 1280x960, ...) is passed on unchanged.
  */
@@ -705,8 +705,8 @@ static const PrimMemo* memo_match(const Box* box)
 /*
  * Anchor changes: groups of which some prims are drawn at another anchor (left, centre or right) than in the previous frame: they moved
  * sideways on the screen by 320 / a - 320 units at once. Counted always (port_display_hud_stats), printed with PORT_TRACE_HUD_ANCHOR. A
- * window that slides across a third changes once, legitimately; an item that changes back and forth is the jitter of
- * docs/known-issues.md. Holds are the prims kept at their previous anchor for a frame.
+ * window that slides across a third changes once, legitimately; an item that changes back and forth is jitter
+ * (docs/display.md, "Anchor changes"). Holds are the prims kept at their previous anchor for a frame.
  */
 static unsigned g_stat_passes, g_stat_clusters, g_stat_changes, g_stat_holds;
 

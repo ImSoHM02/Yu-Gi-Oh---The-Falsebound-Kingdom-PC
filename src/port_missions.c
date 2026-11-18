@@ -334,7 +334,7 @@ int port_missions_clamp_save_record(uint8_t* data, const uint8_t* header_block)
         return 0; /* a retail mission: always the same */
     }
     if (cleared && m == r + rec.n) {
-        /* the finished story: it continues at the first new mission it has not played (owner's ruling 2026-10-30), else stays finished */
+        /* the finished story: it continues at the first new mission it has not played , else stays finished */
         int p = 0;
 
         while (p < rec.n && p < n_c && g_hash[s][p] == rec.keys[p]) {

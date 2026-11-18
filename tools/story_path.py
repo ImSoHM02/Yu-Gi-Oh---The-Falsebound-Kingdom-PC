@@ -144,7 +144,7 @@ class Terrain:
         return None
 
 
-# ---- the game's own walk, simulated (2026-10-22) ---------------------------------------------------------------------------------
+# ---- the game's own walk, simulated ---------------------------------------------------------------------------------------------
 #
 # map_units_move moves a unit of the player's side like this, once per frame, while it has a target (flag 2):
 #   * the velocity points at the target (speed per frame from the speed class) and is recomputed after every frame the unit moved;

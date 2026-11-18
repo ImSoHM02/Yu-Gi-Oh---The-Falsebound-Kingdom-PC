@@ -1,5 +1,5 @@
 /*
- * The replays' part of the Versus tab (lane OV5, docs/versus-online.md "Replays"): the list in the normal game, [Save replay] on the
+ * The replays' part of the Versus tab (docs/versus-online.md "Replays"): the list in the normal game, [Save replay] on the
  * end and closed screens, the playback's own panel and its line over the game. Drawn by port_menu_versus.cpp.
  */
 #ifndef PORT_MENU_REPLAY_HPP

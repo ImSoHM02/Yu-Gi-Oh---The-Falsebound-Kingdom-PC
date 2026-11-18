@@ -199,7 +199,7 @@ static int same_sticks(const PADStatus* a, const PADStatus* b)
 }
 
 /* The stick clamp (input.md, "The stick clamp"): injected input gets the SDK's exact clamp, a device Aurora's rescaling one. The
- * values: CONSOLE34's tape frame, raw 127,83, is 106,69 after HSD's radial clamp to 127, then the console's 48,28 or Aurora's 49,28. */
+ * values: a console tape's frame, raw 127,83, is 106,69 after HSD's radial clamp to 127, then the console's 48,28 or Aurora's 49,28. */
 static void test_clamp(void)
 {
     char err[16];
@@ -227,7 +227,7 @@ static void test_clamp(void)
     check(same_sticks(&b, &want) && b.stickX == 49, "the note is taken once: the next entry clamped (port 1) gets Aurora's");
     port_input_set_scripted_clamp(0);
     read_and_clamp(&a, &b);
-    check(a.stickX == 49 && a.stickY == 28, "--scripted-clamp aurora: injected input takes Aurora's clamp (tapes recorded before 2026-10-31)");
+    check(a.stickX == 49 && a.stickY == 28, "--scripted-clamp aurora: injected input takes Aurora's clamp (older input tapes)");
     port_input_set_scripted_clamp(1);
 
     aurora_update();

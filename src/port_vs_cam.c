@@ -1,5 +1,5 @@
 /*
- * The free camera of a versus battle (lane VSCAM; port_vs_cam.h, docs/versus-online.md "The free camera"). Presentation only: the
+ * The free camera of a versus battle (port_vs_cam.h, docs/versus-online.md "The free camera"). Presentation only: the
  * game's camera is read, never written; the orbit reaches the screen through the GX wrappers' copies (port_vs_view.c).
  */
 #include "port_vs_cam.h"

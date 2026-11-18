@@ -70,12 +70,12 @@ static struct {
     int quit;
     int exit_status;
     const PortVsObserver* obs;
-    int forfeit_pending;  /* player + 1 whose forfeit waits for the battle's end (OV4: a disconnect during a battle) */
-    int round_seed_set;   /* OV4: the next round's random states from round_seed */
+    int forfeit_pending;  /* player + 1 whose forfeit waits for the battle's end (a disconnect during a battle) */
+    int round_seed_set;   /* the next round's random states from round_seed */
     uint32_t round_seed;
     int local_side;       /* online: the side this PC's own player has (0 host, 1 guest; port_vs_set_local_side) */
     int forfeit_why;      /* PortVsGone: why the forfeiting player went (the end screen's and the backdrop's wording) */
-    int gone_phase;       /* OV4X: the last battle phase the gone side was seen in by the menu-back hook (-1 none yet) */
+    int gone_phase;       /* the last battle phase the gone side was seen in by the menu-back hook (-1 none yet) */
     int gone_trail;       /* phase lines logged for it */
     int gone_backs;       /* frames the hook answered B */
 } g;
@@ -122,8 +122,8 @@ int port_vs_battle_force_end(void)
     if (in_battle_session() && g.forfeit_pending != 0) {
         /* a player left: the battle ends by score before the next turn (battle_queue_next asks battle_can_continue). Not while a
          * computer side decides (0x10-0x12): battle_update takes `acting` from battle_queue_next every tick, and phase 0x12 waits
-         * for the command banner, which fades in only while `acting` is set, so a 0 there held the battle in 0x12 for ever (OV6's
-         * disconnect run: both sides computers, the guest killed in its 0x12). The decision ends in a few ticks and the force-end
+         * for the command banner, which fades in only while `acting` is set, so a 0 there would hold the battle in 0x12 for ever
+         * (both sides computers, the other player gone in its 0x12). The decision ends in a few ticks and the force-end
          * then takes effect as during any action. */
         return !(g_battle.phase >= 0x10 && g_battle.phase <= 0x12);
     }
@@ -167,7 +167,7 @@ int port_vs_battle_hide_menu(int side)
     if (!in_battle_session() || side < 0 || side > 1 || g.s.player[side].hide_menu == 0) {
         return 0;
     }
-    /* DVSVIEW also hides the pointing hand (model slot 0x27, asked every tick) with this answer: only while that side is choosing, or
+    /* The hide-menu hook also hides the pointing hand (model slot 0x27, asked every tick) with this answer: only while that side is choosing, or
      * while its command block still fades out (info_fade / info_detail_fade), so during its action the hand shows as for a computer side. The
      * rows and markers draw only in these phases, so they stay hidden; the hand's flag is read by its draw alone (no state effect). */
     return choosing_phase(g_battle.phase) || g_battle.info_fade != 0 || g_battle.info_detail_fade != 0;
@@ -175,7 +175,7 @@ int port_vs_battle_hide_menu(int side)
 
 int port_vs_battle_skip_results(void)
 {
-    /* D4 (DVSVIEW): no side-0 result view in online versus, the win screen (port_vs_view.c) instead. Constant for the whole battle and
+    /* D4: no side-0 result view in online versus, the win screen (port_vs_view.c) instead. Constant for the whole battle and
      * the same on both PCs: it changes the ticks before the pop and the level-up draws. */
     return in_battle_session() && port_vso_active();
 }
@@ -215,7 +215,7 @@ int port_vs_battle_cpu_menu_back(int side, int phase)
     return answer;
 }
 
-/* DVSHOOKS: the decomp's optional hook pointers (battle.h, TARGET_PC; NULL keeps the original). They are set only while a session
+/* The battle hooks: the decomp's optional hook pointers (battle.h, TARGET_PC; NULL keeps the original). They are set only while a session
  * runs and cleared at its end, so story and challenge battles never see them. */
 static s32 hook_pad_port(s32 side)
 {
@@ -269,9 +269,9 @@ static void install_hooks(int on)
     battle_force_end_hook = on ? hook_force_end : NULL;
     battle_hide_menu_hook = on ? hook_hide_menu : NULL;
     battle_turn_timeout_hook = on ? hook_turn_timeout : NULL;
-    battle_cpu_menu_back_hook = on ? hook_cpu_menu_back : NULL; /* DVSBACK: a gone side inside a sub-menu backs out to phase 5 */
-    battle_skip_results_hook = on ? hook_skip_results : NULL;   /* DVSVIEW D4: the win screen instead of side 0's result windows */
-    battle_view_side_hook = on ? hook_view_side : NULL;         /* DVSVIEW D7: the guest's plates at the bottom */
+    battle_cpu_menu_back_hook = on ? hook_cpu_menu_back : NULL; /* a gone side inside a sub-menu backs out to phase 5 */
+    battle_skip_results_hook = on ? hook_skip_results : NULL;   /* D4: the win screen instead of side 0's result windows */
+    battle_view_side_hook = on ? hook_view_side : NULL;         /* D7: the guest's plates at the bottom */
     battle_screen_view_hook = on ? hook_screen_view : NULL;     /* D9: the popups and markers follow the turned view */
 }
 
@@ -527,7 +527,7 @@ static void read_result(PortVsRoundResult* res, int frame)
 int port_vs_round_preview(PortVsRoundResult* res, PortVsSeries* after)
 {
     /* after the result popups (phase 0x81 waits for them): 0x82 the game's own windows, 0x83 the wait before the pop (straight after the
-     * popups with DVSVIEW's D4); battle_update's phase 0x7F has set the winner */
+     * popups with D4); battle_update's phase 0x7F has set the winner */
     if (g.phase != PORT_VS_BATTLE || !g.battle_seen || g.forfeit_pending != 0 || g_sys.cur_scene != SCENE_BATTLE ||
         g_battle.phase < 0x82 || g_battle.phase > 0x83) {
         return 0;
@@ -546,7 +546,7 @@ static void end_round(int frame)
 
     memset(&res, 0, sizeof(res));
     if (g.forfeit_pending != 0) {
-        /* the round a player left is not scored: the series is theirs to lose (owner answer 5) */
+        /* the round a player left is not scored: the series is theirs to lose */
         int p = g.forfeit_pending - 1;
 
         for (side = 0; side < 2; side++) {
@@ -586,7 +586,7 @@ static void end_round(int frame)
 
 int port_vs_frame(int frame)
 {
-    port_vs_view_tick(frame); /* OV6: the guest's mirrored view and pad swap for this tick (presentation, port_vs_view.c) */
+    port_vs_view_tick(frame); /* the guest's mirrored view and pad swap for this tick (presentation, port_vs_view.c) */
     if (g.phase == PORT_VS_OFF) {
         return g.quit;
     }
@@ -840,7 +840,7 @@ void port_vs_backdrop_text(char* title, int title_size, char* detail, int detail
         if (s->outcome == PORT_VS_WON) {
             snprintf(detail, (size_t)detail_size, "%s wins the series", s->winner == 0 ? n0 : n1);
         } else if (s->outcome == PORT_VS_FORFEIT) {
-            /* the verdict as the end screen's heading says it (OV4X's reasons: "left", "was not responding", "lost the connection"),
+            /* the verdict as the end screen's heading says it (the reasons: "left", "was not responding", "lost the connection"),
              * alone: no score over a forfeit (often 0 - 0) */
             port_vs_forfeit_verdict(title, title_size);
             detail[0] = '\0';

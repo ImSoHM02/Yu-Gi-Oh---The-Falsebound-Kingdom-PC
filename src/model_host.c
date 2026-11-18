@@ -5,7 +5,7 @@
  * model_parse_archive hands the archive buffer the DVD loader filled to HSD_ArchiveParse, which relocates the file's 32-bit
  * pointer slots in place by adding the buffer's address, and then asks for the public symbol "scene_data". On the host
  * the structs are wider (8-byte pointers) and the file is big-endian, so that relocation cannot run (the stock parse
- * fails on the first word: "byte-order mismatch"). Per the user's decisions of 2026-10-07 the structs are rebuilt in
+ * fails on the first word: "byte-order mismatch"). By the port's design the structs are rebuilt in
  * host layout at load from the type descriptors (src/dat_convert.c, descriptors generated from the DAT_*
  * annotations of include/game/model.h and the HSD headers, docs/dat-generator.md), typed fields are swapped once,
  * and display lists, vertex arrays, texels, palettes and keyframe streams stay big-endian inside the buffer for

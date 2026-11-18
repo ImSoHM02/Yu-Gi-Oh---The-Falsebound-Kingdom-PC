@@ -98,9 +98,9 @@ add_custom_command(
           "${DECOMP_ROOT}/include/sound/driver_state.h" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_pc_sources.py"
   COMMENT "Generating PC copies of math.c, battle.c, map.c, card_data.c, hub.c, model.c, sound_if.c, debug.c and the sound driver state header")
 list(FILTER GAME_SRC EXCLUDE REGEX "/math\\.c$")
-# The decomp's battle.c was compiled next to the generated copy until 2026-10-31: both defined the same 176 symbols in one library
-# and the linker took whichever member it met first (the generated one with MSVC, the decomp's with GNU ld, so the cheats' battle
-# hooks were silently missing on Linux).
+# The decomp's battle.c must not be compiled next to the generated copy: both define the same 176 symbols in one library and the
+# linker takes whichever member it meets first (the generated one with MSVC, the decomp's with GNU ld, so the cheats' battle hooks
+# would be silently missing on Linux).
 list(FILTER GAME_SRC EXCLUDE REGEX "/battle\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/effect\\.c$")
 list(FILTER GAME_SRC EXCLUDE REGEX "/map\\.c$")

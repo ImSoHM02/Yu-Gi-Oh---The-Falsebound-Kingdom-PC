@@ -52,7 +52,7 @@ static PADStatus virtual_status; /* ... and that status (the script's or autopla
  * one unit off on some diagonals. So a stick pair that came from the injected status alone takes the SDK's exact clamp: the read
  * notes, for port 0, which pairs equal the installed virtual status (no device and no mouse added anything), and the first clamp
  * after the read (port 0: game_pad_adjust_sticks clamps the four ports in order right after HSD_PadRenewStatus) takes the note.
- * --scripted-clamp aurora keeps Aurora's clamp for injected input too (tapes recorded before 2026-10-31).
+ * --scripted-clamp aurora keeps Aurora's clamp for injected input too (older input tapes).
  */
 static int scripted_clamp_sdk = 1;
 static int clamp_note_pending;
@@ -388,7 +388,7 @@ int port_input_pad_is_gamecube(int port)
 
     /* The Nintendo Switch Online GameCube controller (Switch 2), told by its vendor and product first: Aurora's own
      * PADGetControllerTypeForIndex expects SDL to call it a Switch Pro controller, while SDL 3.4.10 gives a virtual 057E:2073 pad
-     * SDL_GAMEPAD_TYPE_GAMECUBE; either way it is this one. Owner's decision 2026-10-31. */
+     * SDL_GAMEPAD_TYPE_GAMECUBE; either way it is this one. */
     PADGetVidPid((u32)port, &vid, &pid);
     if (vid == 0x057E && pid == 0x2073) {
         return PORT_PAD_GAMECUBE_NSO;

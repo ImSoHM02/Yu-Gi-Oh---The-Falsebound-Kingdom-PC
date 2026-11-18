@@ -1,7 +1,7 @@
 # The prim buffer on 64-bit: 32-bit handles
 
-Decision (user, 2026-10-07): keep the prim buffer of `decomp/src/game/gxstate.c` byte-identical to the console and make
-every pointer slot in it a 32-bit handle, under `#ifdef TARGET_PC`. This note is the design; the code carries the
+The prim buffer of `decomp/src/game/gxstate.c` stays byte-identical to the console and every pointer slot in
+it is a 32-bit handle, under `#ifdef TARGET_PC`. This note is the design; the code carries the
 tag `/* PC: 32-bit handle, see docs/prim-handles.md */` at every guarded site (`grep -n "32-bit handle"`).
 
 ## Why
@@ -59,32 +59,17 @@ rewind (pause and disc error screens). 256 entries; overflow panics. The EFB cop
 | `gfx_begin_frame` | `gfx_tex_table_reset()` when it rebuilds buffer and table |
 | end of file | `gfx_link_encode/decode`, `gfx_tex_ref/deref/table_reset`, `gfx_tex_missing` |
 
-The `#else` branches are the existing code unchanged; stripping the `TARGET_PC` branches from both files gives the
-committed text byte for byte (checked), and the decomp build matches as before (per-function `fuzzy_match_percent` of
-all 2813 functions identical before and after, `main.dol: OK`).
+The `#else` branches are the original code unchanged: stripping the `TARGET_PC` branches gives the console text byte for
+byte, so the decomp build still matches.
 
 Not guarded, on purpose: the `cursor + 0x18 > end` pre-checks in the four command builders (the real check with
-the real size is in `gfx_submit_at`). The `hdr.next = NULL` stores in the other units are guarded too, see the audit
-below.
+the real size is in `gfx_submit_at`). The `hdr.next = NULL` stores in the other units are guarded too, see below.
 
-## Int-conversion audit (2026-10-08)
+## NULL stores into link slots
 
-Until now `CMakeLists.txt` built seven units with `-Wno-int-conversion` (clang's default error for a pointer
-stored into an integer), which would also have hidden a real pointer truncation. The flag is gone. To list what it hid,
-the seven units were compiled with the diagnostic on (`-Wno-everything -Wint-conversion`, `-fsyntax-only`, the build's
-other flags) before the edits: 29 sites, all of them in a prim link or texture slot.
-
-| Unit | Sites | What is stored | Class | Fix |
-|---|---|---|---|---|
-| `gxstate.c` | 9 (`w.q.hdr.next` and `q.hdr.next` in the three rectangle builders, four `cmd.hdr.next`, `empty->next` in `gfx_group_end_at`, `p->next` in `gfx_group_begin_at`) | `NULL` into a `GfxLink` | harmless (0 is `GFX_LINK_NULL`) | guarded `= GFX_LINK_NULL` |
-| `battle.c` | 6 (`prim.hdr.next`) | `NULL` | harmless | same |
-| `model.c` | 2 | `NULL` | harmless | same |
-| `scene.c` | 4 | `NULL` | harmless | same |
-| `ui.c` | 3 | `NULL` | harmless | same |
-| `card_menu.c` | 4 | `NULL` | harmless | same |
-| `title.c:1331` | 1 | `q.layer.tex = (GameTexBuf*) tex2;`, a `TplDescriptor*` into the 32-bit layer slot | **bug**: stored the truncated pointer, which `gfx_tex_deref` did not know, so the layered title prims were skipped with a log line | guarded `q.layer.tex = gfx_tex_ref(tex2);` |
-
-So there was exactly one pointer store, the one already known, and 28 NULL stores. Every site now has the form
+`decomp/src/game` builds without `-Wno-int-conversion`, so clang's default error catches a pointer or `NULL` stored into a handle
+slot. The game units store `NULL` into a prim link in 28 places (`gxstate.c` 9, `battle.c` 6, `model.c` 2, `scene.c` 4, `ui.c` 3,
+`card_menu.c` 4), and `title.c` stores a `TplDescriptor*` into a layer's texture slot. Every site has the form
 
 ```c
 #ifdef TARGET_PC
@@ -94,27 +79,18 @@ So there was exactly one pointer store, the one already known, and 28 NULL store
 #endif
 ```
 
-(the `#else` line is the old line, byte for byte; every edit is a pure insertion, the diff has no deleted lines, and
-stripping the `TARGET_PC` branches gives the previous text). With that no unit needs `-Wno-int-conversion`: clang's
-default error is active for all of `decomp/src/game`, so a new prim builder that stores a pointer or `NULL` into a handle slot
-fails to compile on the PC until it gets the same guard (the decomp build is unaffected). The REL effect sources under
-`decomp/src/effect/` (`z310.c`, `b119.c`) have the same `q.hdr.next = NULL` stores; they are not part of the PC build yet and
-need the guard when module code is pulled in. Other typed texture fields that look similar (`HudTrail.tex`,
-`HudSparks.tex`, `HudBillboards.tex` in `decomp/include/game/hud_fx.h`) are ordinary game structs with host pointers, not slots
-of the prim byte stream; the prim gets `gfx_tex_ref()` of them in `prim_set_tex_keep_mode` / `prim_set_tex`.
-
-Also noted: `DrawQuad`, `DrawRect` and `DrawQuadLayered` split `vtx_prog` into two `u32` halves (`vtx_prog_hi`, `vtx_prog_lo`) in
-big-endian order. Only type 7 (rectangle) prims are built that way and `gfx_draw_prim` does not read `vtx_prog` for
-them, so nothing depends on it, but a non-rectangle prim built with the halves would get them swapped on a
-little-endian host.
+(`title.c`'s becomes `q.layer.tex = gfx_tex_ref(tex2);`). A new prim builder in game code that stores a pointer or `NULL` into a
+handle slot fails to compile on the PC until it gets the same guard. The effect modules (`decomp/src/effect/`) store `NULL` into
+`hdr.next` unguarded (`z310.c`, `b119.c`); `decomp_effects` builds with `-Wno-int-conversion`, and the store is 0 =
+`GFX_LINK_NULL`. Other typed texture fields that look similar (`HudTrail.tex`, `HudSparks.tex`, `HudBillboards.tex` in
+`decomp/include/game/hud_fx.h`) are ordinary game structs with host pointers, not slots of the prim byte stream; the prim gets
+`gfx_tex_ref()` of them in `prim_set_tex_keep_mode` / `prim_set_tex`.
 
 ## Checks
 
-* Decomp: `rm -f build/GYFEA4/ok; python decomp/configure.py && ninja -j4` prints `main.dol: OK`; per-function
-  `fuzzy_match_percent` identical to the snapshot before the change; `decomp/tools/equiv_check.py --no-detail` keeps exactly
-  the five known WARNs.
+* Decomp: a change to the guarded sites must keep `main.dol: OK` (`rm -f build/GYFEA4/ok; python configure.py && ninja`).
 * Port, compile time: `src/port_layout_check.c` (sizes and offsets of the records above).
-* Port, run time: `yugioh_fk.exe --selftest` (21 further checks: handle round trips, texture refs, the texture block
+* Port, run time: `yugioh_fk.exe --selftest` (handle checks: handle round trips, texture refs, the texture block
   filled by the game's own `prim_set_tex_keep_mode` / `prim_set_tex`, three rectangles and a command queued through
   `gfx_submit` / `gfx_queue_color_update` and a table walk in the order of `gfx_replay_ot`, buffer advance of 0x30 and
   `sizeof(GfxCmd)`).
@@ -129,7 +105,7 @@ queued with `gfx_submit`, plus a type-9 command, then the pass walks the orderin
 and green rectangles are hidden while the title's fade-in overlay is black, appear as it fades, and show the green
 blend over red; the blue rectangle is on top of the yellow one (the walk draws the highest bucket first). The colours
 look doubled because the game's TEV stage 0 doubles colour and alpha (0x80 is neutral), which is the console's
-behaviour. Screenshots of a run:
+behaviour. A run with screenshots:
 
 ```
 yugioh_fk.exe --disc <image> --skip-text --debug-prims --frames 200 --shot-dir <dir> --shot 40,120,195

@@ -1,16 +1,14 @@
 # TPL textures and the font on 64-bit
 
-Decisions (user, 2026-10-07): structs of a loaded archive are rebuilt in host layout at load from type descriptors,
-typed fields are swapped once, texel and palette data stay big-endian for Aurora, no accessors in game code. This note
-is the TPL case (`Texture/*.MRG`, the font), written 2026-10-08.
+Structs of a loaded archive are rebuilt in host layout at load from type descriptors, typed fields are swapped once, texel and
+palette data stay big-endian for Aurora, and game code has no accessors. This note is the TPL case (`Texture/*.MRG`, the font).
 
 ## The problem
 
 `decomp/src/game/asset_path.c` reads a TPL (magic `0x0020AF30`) into a buffer and relocates it in place with `tpl_unpack`:
 `TplPalette` (12 bytes: magic, count, descriptor table), `TplDescriptor` (8: image, clut), `TplImage` (0x24) and
 `TplClut` (0xC) hold 32-bit offsets that become 32-bit pointers. On the host the structs are wider (16, 16, 0x28, 0x10:
-the pointer slot is 8 bytes) and the file is big-endian, so the relocation cannot run: it fails on the magic, every
-`Texture/*.MRG` load was dropped, and `asset_get_image` / the font lookup (`text.c:320`) dereferenced garbage.
+the pointer slot is 8 bytes) and the file is big-endian, so the relocation cannot run in place: it fails on the magic.
 
 There are three ways a TPL reaches the registry, and the port handles all three:
 
@@ -30,8 +28,7 @@ count, 0 for anything that is not a plausible TPL: magic, count 1..4096, descrip
 after the conversion (root is the first object of the arena, every image and palette has its data inside the file),
 then `unpacked = 1` on the converted structs as `tpl_unpack` does after relocating.
 
-Two small additions to `dat_convert` (default behaviour unchanged, `archive_test --tpl` still reports 293 palettes,
-432 images, 0 bad):
+Two additions to `dat_convert` serve it (the default behaviour is unchanged):
 
 * `base`: a flat file whose pointer slots hold `base + offset` (the font table has absolute addresses; `file` is then the
   bytes that start at address `base`).
@@ -71,31 +68,25 @@ Where the converted structs live:
 * **The font**: a `malloc` block for the life of the process; the glyph pages stay in a `malloc` copy of the disc's font bytes.
 
 The font table is the whole run `0x80148EBC..0x80158F40` of the DOL (palette header, descriptors, two image headers and two
-256x256 I4 pages, `0x10084` bytes). Until 2026-10-29 it was extracted at build time by `tools/extract_dol_data.py`; since then it is read
-from the disc image's `main.dol` at start (`port_doldata_font`, `dol-data.md`). `asset_host.c` and `port_dol_data.c` know the address and
+256x256 I4 pages, `0x10084` bytes). It is read from the disc image's `main.dol` at start (`port_doldata_font`, `dol-data.md`). `asset_host.c` and `port_dol_data.c` know the address and
 the length.
 
 ## Checks
 
-* `yugioh_fk.exe --selftest` (`port_selftest_tpl.c`, 29 of the 71 checks): the converter on synthetic TPLs in both pointer
+* `yugioh_fk.exe --selftest` (`port_selftest_tpl.c`): the converter on synthetic TPLs in both pointer
   forms (every field, data pointers, texels untouched) and its refusals (arena too small, bad magic, no images, table
   past the file, data outside the file); SYSTEM members 0 and 2 loaded through `asset_load` and compared image by image
   with the raw bytes read from the disc; release and reload; the font pages; PICTURE.MRG through `asset_load_picture_archive` (members in
   place, member 0xB1 at 0xD54C0, reload).
 * `archive_test --files decomp/orig/GYFEA4/files --tpl`: all 293 TPL palettes in the 7 containers convert, 432 images, 6 palettes,
   no data outside its TPL.
-* On screen (`--shot`): the fade's "Licensed by Nintendo" line (font, I4 glyphs) and the title scene's logo animation
-  (two texture layers) and the copyright line (the title used to need the diagnostic flags `--assume-sound-ready` and
-  `--assume-sound-done`; the silent host audio, `sound-host.md`, made them unnecessary and they were removed).
+* On screen (`--shot`): the fade's "Licensed by Nintendo" line (font, I4 glyphs), the title scene's logo animation (two texture
+  layers) and the copyright line.
 
-## Not verified / next
+## Not verified
 
-* The 3D parts of the title (the three models of `Model/MONSTER.MRG`) still fail in `HSD_ArchiveParse`: HSD archives need
-  the `dat_convert` integration (next blocker).
-* Textured prims other than the title's and the fade text: the selector icons, card pictures, minimap, event pictures all
-  go through the same registry and converter, but only the TPLs of SYSTEM.MRG (members 0, 1, 2 and 5) have been drawn.
 * EFB copy textures (`GameTexBuf`, `tex_buf_alloc`) are bound by the same `asset_bind_texture` as TPL descriptors, which reads
   `desc->clut` at offset 8. On the host `GameTexBuf` has 4 bytes of padding there that `game_alloc` does not clear, so
-  a copy texture can look like it has a palette. Not hit yet (nothing copies the EFB in the title).
+  a copy texture could look like it has a palette. Not seen.
 * The texel and palette formats Aurora cannot decode, and the CI formats with the `GXLoadTlut` path (C8/C4), have not been
-  drawn (one palette image of SYSTEM member 0 is loaded but not shown).
+  checked on screen.

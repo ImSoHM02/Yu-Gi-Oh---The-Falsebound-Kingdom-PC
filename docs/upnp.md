@@ -1,4 +1,4 @@
-# Router port mapping for online versus (lane OV4U, 2026-11-02)
+# Router port mapping for online versus
 
 The host of an online match must be reachable on one UDP port (multiplayer-plan.md section 3: direct UDP, UPnP as a convenience, a
 VPN as the documented fallback). `src/port_upnp.c` asks the host's router to forward that port with UPnP IGD (miniupnpc), keeps the
@@ -69,8 +69,8 @@ leases) stays until the next start and stop, or until it is removed in the route
 ## Tests
 
 `src/port_upnp_selftest.c` (in `--selftest`, after the network layer) runs a mock router in C on 127.0.0.1 with a system-picked
-port: the root description and the four SOAP actions, with switches for each behaviour. 24 checks in about 6 s (the no-router case
-waits for Windows' refused connect, the slow router 1.5 s):
+port: the root description and the four SOAP actions, with switches for each behaviour (a few seconds: the no-router case waits for
+Windows' refused connect, the slow router 1.5 s):
 
 | Case | Checks |
 |---|---|
@@ -89,28 +89,23 @@ waits for Windows' refused connect, the slow router 1.5 s):
 | lease renewal | renewal every 1 s: the add is repeated while MAPPED |
 | exit path | `port_upnp_shutdown(3000)` removes the mapping and ends the thread; IDLE after |
 
-Result 2026-11-02 (Windows, `<build dir>`): `--selftest` 2,328 PASS / 0 FAIL, all 24 UPnP checks PASS (6.1 s).
-
-A Python version of the mock for manual runs (the game with `PORT_UPNP_IGD_URL` set, once the Host panel calls the module):
-`decomp/build/cw/worker_tools/ov4u/upnp_mock.py` (`--ext-ip`, `--refuse-leases`, `--taken-by`, `--strict-overwrite`,
-`--add-conflict`, `--desc-delay-ms`, `--add-delay-ms`; prints the URL to set). It binds 127.0.0.1 only.
+A Python version of the mock for manual runs (the game with `PORT_UPNP_IGD_URL` set): `tools/checks/upnp_mock.py` (`--ext-ip`,
+`--refuse-leases`, `--taken-by`, `--strict-overwrite`, `--add-conflict`, `--desc-delay-ms`, `--add-delay-ms`; prints the URL to
+set). It binds 127.0.0.1 only. `tools/checks/vs_online_test.py upnp` runs the Host panel's path against it (mapped, and the port
+taken by another device), with discovery forbidden.
 
 ## Not verified
 
-- **Real routers.** Only the mock was used (the lane's rule: no SSDP, no AddPortMapping to a real device). The SSDP discovery path
-  (`upnpDiscover`, `UPNP_GetValidIGD`) has never run. Routers differ in their errors (some answer 402 or 501 to a lease, some 606 to
+- **Real routers.** Only the mock has been used. The SSDP discovery path (`upnpDiscover`, `UPNP_GetValidIGD`) has never run. Routers differ in their errors (some answer 402 or 501 to a lease, some 606 to
   any add from the LAN, some accept an add and drop it); the handling above follows the IGD spec and miniupnpc's own client.
 - **Linux.** The CMake path (pthreads, miniupnpc's non-Windows defines) is written but not built.
 - **IPv6** (WANIPv6FirewallControl pinholes) is not handled; the network layer is IPv4.
 - **Exit wait.** At exit the removal waits up to 3 s; a router that has vanished could make Windows' connect take longer, in which case
   the process ends without the removal and the lease ends the mapping.
 
-## For the Host panel (OV4)
+## How the Host panel uses it
 
-Wired by lane OV4W (2026-11-02) as planned below: [versus-online.md](versus-online.md), "Try UPnP". The mock is also in the port
-repository as `tools/checks/upnp_mock.py`; `tools/checks/vs_online_test.py upnp` runs the Host panel's path against it (mapped, and the port taken by
-another device), with discovery forbidden.
-
+The Versus tab's Host panel ([versus-online.md](versus-online.md), "Try UPnP"):
 
 - When hosting starts with "Try UPnP" ticked: `port_upnp_start(port, NULL)` with the same port as `port_net_host` (either order;
   the network layer does not need the mapping to listen).
@@ -118,4 +113,4 @@ another device), with discovery forbidden.
   show `st.external_ip:port` as the address to give (`lan_ip` for players on the same network). FAILED: show `st.reason` and a link
   to the help (online-connect.md); hosting goes on (a manual forwarding or a VPN may work).
 - When hosting ends (cancel, the match is over, the tab's Stop): `port_upnp_stop()`. Exit is covered by atexit.
-- With the box unticked, or over a VPN, call nothing; the address to show is then the VPN address, which the module does not know.
+- With the box unticked, or over a VPN, it calls nothing; the address to show is then the VPN address, which the module does not know.

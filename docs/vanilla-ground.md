@@ -1,6 +1,6 @@
-# Vanilla grounds: the retail recipe, texture references and stages started from a retail one (2026-11-01, lane VGROUND)
+# Vanilla grounds: the retail recipe, texture references and stages started from a retail one
 
-State: the ground of every retail map stage is now understood well enough to generate a new one that looks like the game's own (the
+The ground of every retail map stage is understood well enough to generate a new one that looks like the game's own (the
 recipe below, checked against the disc). On the PC a mod's own scene archive can take a texture slot's pixels **from the disc**
 (texture references), so a generated ground can wear a retail stage's tile atlas without a single disc pixel in the mod. And a new stage
 (23-28) can **start as a retail stage** by reference (`vanilla = <stage>`): its terrain, world file, minimap, scenery and base texts,
@@ -14,8 +14,8 @@ Related: [new-maps.md](new-maps.md) (what a stage is made of, `[new_stage.<id>]`
 
 ## Part 1: the recipe
 
-Measured with read-only scratch scripts (`<scratch dir>/tools/`: `disc.py` and `hsd.py` read the ISO, `fit.py` fits the rule per
-stage, `rebuild_check.py` rebuilds a stage and compares). Nothing decoded is kept in the repository.
+Measured from the user's disc (the rules were fitted per stage and checked by rebuilding stages). Nothing decoded is kept in the
+repository.
 
 ### The pieces of each stage
 
@@ -55,7 +55,7 @@ Pieces 10-17 are the base models and 19 the pointer on every stage (handbook 4.6
 The rule is in the handbook (corner materials by majority, ties by a per-stage priority, the square that fits the four corners). What a
 generator needs on top:
 
-* **The per-stage parameters** (from `fit.py`, checked on every grid vertex):
+* **The per-stage parameters** (fitted per stage, checked on every grid vertex):
 
 | Stage | Plain squares (id: square) | Forest counts as | Water counts as | Priority (ties) | Vertices the rule matches |
 |---|---|---|---|---|---|
@@ -78,9 +78,9 @@ generator needs on top:
 | 21 | 0: 8, 5: 25 | (none) | | mountain > road | 99.94% |
 
   A pair a stage never ties is free (the generator orders it by the stage's other pairs, then by id). Stages 16 and 17 have no tiles.
-* **The tile table:** for a corner pattern (NW, NE, SE, SW materials) the square and rotation the stage uses most (`tilemap.py`; each
+* **The tile table:** for a corner pattern (NW, NE, SE, SW materials) the square and rotation the stage uses most (each
   stage uses 14 to 57 patterns). A generator should take a source stage's table, then fall back to: any square of the atlas whose
-  corners (classified by colour against the plain squares, `imgcorners.py`) match the pattern in some rotation; else the plain square
+  corners (classified by colour against the plain squares) match the pattern in some rotation; else the plain square
   of the pattern's most common material. Patterns the retail stages never show (a chessboard of two materials, three materials in one
   cell, a pair the atlas has no transition for, such as road against mountain on stage 0) take the fallback and look blocky there: a
   painter should avoid them, or the toolkit should warn.
@@ -90,7 +90,7 @@ generator needs on top:
   the mirror images).
 * **UVs:** each square corner's (u, v) is a fixed value per stage and corner, an inset of 0.3 to 2.7 texels inside the square (stage 3:
   u from 128c + 0.5 to 128c + 126.5 of 1024, v from 128r + 1.5 to 128r + 127.5 of 512, on every cell). A generator copies the source
-  stage's values (most common per square corner, `vgen.py uv_table`).
+  stage's values (most common per square corner).
 
 ### TEX1: the overview, and how the two combine
 
@@ -114,7 +114,7 @@ forest cells' grid vertices (those whose four cells are all forest) by 8 model u
 skirt; textures by reference to the source stage's piece 6 (its images 0, 1 and 2). Approximate: the retail canopy is a modelled mesh
 whose outline is cut between grid points.
 
-### Water (2026-11-01, follow-up: the river's look and its motion)
+### Water
 
 **What gives the water its colour.** Each water layer colours itself: its material's diffuse colour, lit by the stage's lights, with its
 ripple textures on top. Nothing blue lies under it.
@@ -147,22 +147,20 @@ coast) scrolls over 480 frames: TEX0 u and v 0 to 1, TEX1 u 0 to 1 and v 0 to -1
 2.67 on the three meshes. These looks need no fix, because the generator makes no sea yet. A generated sea takes the same layers, by
 reference to a sea stage's pieces 1, 3 and 0.
 
-**The animation's layout** (what the generator writes, `make_vground_mods.py` `matanim_list`): the model set's `matanim` is a one-entry
+**The animation's layout** (what a generator writes): the model set's `matanim` is a one-entry
 list of `HSD_MatAnimJointDesc` (child 0, next 0, `matanim`). Its `HSD_MatAnimDesc` (one per DObj: next 0, `aobjdesc` 0, `texanim`,
 `renderanim` 0) leads to one `HSD_TexAnimDesc` per texture (next, `id` = the TObj's texture map 0..2, `aobjdesc`, no image or palette
 table). Each `HSD_AObjDesc` has flags `0x20000000` (loop), the end frame, and the track list. Each track is an `HSD_FObjDesc`: next,
 length, start frame 0, the type (`HSD_A_T_TRAU` 2, `TRAV` 3, `SCAU` 4, `SCAV` 5, `ROTX`-`ROTZ` 6-8, `BLEND` 9), frac 0 (floats). Its key
 stream (fobj.c) holds, per key, `op | (count - 1) << 4` (CON 1, LIN 2), a little-endian `f32` and the wait in frames as a 7-bit varint.
 A scroll is two keys: `LIN start, wait = end frame` then `LIN end, wait 0`. The retail streams pack the same keys in fixed point (frac
-`0x87`, `0x2D`, `0x4E` ...). The generator decodes them from the source piece (`matanim2.py`) and writes them as floats, with the same
+`0x87`, `0x2D`, `0x4E` ...). The generator decodes them from the source piece and writes them as floats, with the same
 values. The scenery slot plays the first animation set with frames, one frame per tick (30 a second), looping at its end frame:
 `PORT_SCENE_ANIM_TRACE=1` prints each slot's frame once a second on the map.
 
-### The shapes of rivers, coasts, surf and forests (2026-11-01, lane TKVSHAPES)
+### The shapes of rivers, coasts, surf and forests
 
-Measured on the disc with read-only scratch scripts (`<scratch dir>/tools/`: `mesh.py` lists a piece's polygons, `plot.py`
-draws pieces over the terrain cells, `river_sections.py`, `river_width.py`, `river_edt.py`, `coast.py`, `shorefit.py`, `forestfit.py`,
-`forestedge.py`, `topdown.py` renders a ground's tiles from above). Distances are in cells (16 model units).
+Measured on the disc (the pieces' polygons against the terrain cells). Distances are in cells (16 model units).
 
 **Rivers** (pieces 2 and 4 of stages 7, 8, 11, 13, 14):
 * A river is a strip along a **smooth centre line**, with one cross-section about every cell along it (spacing 13 to 19 model units,
@@ -239,11 +237,10 @@ hard edge, and the canopy's outline, lying inside the forest cells, leaves it in
   3-cell river's strip is 39 units wide; a fork is one mesh with a fan; the surf's u takes 1, 2/3, 1/3, 0; over a stair of single cells
   95% of the shoreline's turns are under 12 degrees and none of its points sit on grid points.
 
-### Beaches and bridges (2026-11-01, lane TKBEACH)
+### Beaches and bridges
 
-Measured on the disc with read-only scratch scripts (`<scratch dir>/tools/`: `beach.py` and `beach2.py` count the terrain ids and
-the ground's squares by distance from the water, `minimap.py` reads the minimap colours per id, `bridge.py` and `bridge2.py` list piece 8's
-joints and meshes with the cells, heights and river vertices under each bridge, `crossings.py` finds every crossing). Distances in cells.
+Measured on the disc (the terrain ids and the ground's squares by distance from the water, the minimap colours per id, piece 8's
+joints and meshes with the cells, heights and river vertices under each bridge, every crossing). Distances in cells.
 
 **Beaches** (the sea stages 0, 3, 4, 10, 15; stage 13's lake has none):
 * **A beach is wasteland cells (id 4)**, not a kind of its own and not a look: the ground shows the wasteland's sand square (10) and its
@@ -305,13 +302,13 @@ the ground's tiles, the overview, the minimap and the checks.
   road cells joined to the crossing on the two banks) meets the river's; turned along the road; length = strip width / cos(a) + deck width x
   tan(a) + two cells of bank (a the road's angle from square across the river), at least the game's (scale 1), at most twice; at the
   higher bank's height. Checks warns past 30 degrees, past 1.5 times and when twice is too short.
-* In the game (stage 27 of the proof, `<scratch dir>/`): the props load from the stage's entry as any props (group 19 in
+* In the game: the props load from the stage's entry as any props (group 19 in
   placement 8), both bridges stand where the tab shows them with the river running under them, and a team of Yugi's first mission walks
   over the angled bridge along the road (14 units from its middle at the nearest).
 
 ### Proof: stage 3 rebuilt from its terrain
 
-`rebuild_check.py 3` (the tiles of stage 3 from stage 3's terrain, the parameters above, its tile table and UV table):
+The tiles of stage 3 rebuilt from stage 3's terrain with the parameters above, its tile table and UV table:
 
 | Check | Result |
 |---|---|
@@ -325,7 +322,7 @@ the ground's tiles, the overview, the minimap and the checks.
 
 Stage 1 the same way: 99.23% of the cells, 99.29% of the pixels.
 
-In the game (below, "Tests"): the same rebuild as a mod's piece (stage 26 = stage 3 by reference with the rebuilt ground, both textures
+In the game the same rebuild as a mod's piece (stage 26 = stage 3 by reference with the rebuilt ground, both textures
 by reference) against the disc's own ground at the same frames: 90 to 97% of the pixels identical, mean difference 0.01 to 0.15 of
 255, the rest one-step shading differences (the normals: the modeller's against central differences) and the 0.6% hand edits.
 
@@ -419,33 +416,30 @@ the same stage (one key each). Code: `port_stages.c` (snapshot of the retail ter
 
 ## Tests
 
-| Check | Result | Screenshots (`<scratch dir>/`, the port's own captures) |
-|---|---|---|
-| `--selftest` | **2,181 PASS, 0 FAIL**; `port_selftest_vground.c` adds 30: stage 3's ground numbered (2 images, their sizes), a slot filled byte for byte from the disc's atlas, the model archive check passing it; refusals of another size, another format, an empty piece, a stage that does not exist, a source that is no scenery piece, an image the source lacks, a palette slot, a pixel area holding a pointer; an archive without references; the entries of `vanilla` and the patch and their refusals (a stage without a map, a cell outside the grid, an unusable id, reversed corners, a short entry, a height out of range, an unknown member); a stage 27 piece with a reference loaded through the game's scene loader with the disc's atlas in its slot; the mismatched mod's Mods-tab line; stage 28 = stage 3 (every piece by reference, its placements with stage 28's model ids, its bases with two moved, the terrain with only the patch changed, its world file, its minimap as record 28, base 1's name and description stage 3's, the mod's base name); a mod without these features adds no terrain, world file or minimap | |
-| **stage 27**, generated by the recipe from a painted terrain (fields, a road, a river, three forests, hills, two mountain massifs, a brown field) with stage 3's tiles by reference, its own overview made from the terrain, a forest piece and two river layers with references to stage 3's piece 6 and stage 7's pieces 2 and 4 (and their animation), stage 3's sky, base models and pointer by reference; Yugi's first mission (`[mission.0.0] stage = 27`, start hour 9, 17, 21) | the map loads and plays; 8 texture fills logged; 37 of 8,100 cells on a fallback square | `s27day_*.png`, `s27eve_*.png`, `s27night_*.png` (`map`, `zoom0`, `pan1`-`pan4`) |
-| retail stage 3 with the same mission and the same views, day and night | the reference look | `s3day_*.png`, `s3night_*.png` |
-| **stage 28 = stage 3 by reference**, nothing changed, the same mission and views | **pixel for pixel identical** to stage 3 in all 6 views | `s28plain_*.png` |
-| stage 28 with two bases moved and a wall row of changed cells (and a forest patch): a team ordered from base 1 south across the wall | it stops at z = -480.0, the wall's edge, and stays (300 frames x 12); on the unchanged stage 28 the same order walks on to (608, -24.5); the moved bases stand at their new places on the ground; the minimap warning in the log | `s28wall_map.png`, `s28wall_wall_stop.png`, `s28bases_pan1.png`, `s28bases_pan2.png` |
-| **stage 3's ground rebuilt by the recipe** (stage 26 = stage 3 by reference, scenery.5 the rebuilt ground, atlas and overview by reference) against the disc's ground | 90-97% of the pixels identical, mean difference 0.01-0.15 of 255 | `s26rebuilt_*.png` |
-| **the river, follow-up**: close-ups of retail stage 7's river and stage 27's from the same height and angle, by day and at night (stage 27 with stage 7's lights, `donor = 7`), and two frames one second apart | the same grey-brown sparkling water with soft banks; the middle (98, 95, 82) against (99, 97, 82); in one second 62% (stage 27) and 71% (stage 7) of a river crop's pixels change; the trace shows both stages' pieces 2 and 4 playing 480 and 14,400 frames at 30 a second (`[scene] slot 0x16 (placement 2) model 7702: animation set 0 at frame 327.0 of 480`, stage 7 the same with model 5702) | `river_closeup_day_retail7_vs_s27.png`, `river_closeup_night_retail7_vs_s27.png`, `river_motion_1s_pairs.png` (top stage 7, bottom stage 27), `s7river_pan0*.png`, `s7river_night_pan0*.png`, `s27river_lights7_pan0*.png`, `s27river_lights7_night_pan0*.png`, `s27day_river_pan0*.png` (stage 3's lights), `s0sea_pan0*.png` (the retail sea and surf); the whole stage again with the final river and minimap: `s27day_final_*.png`, `s27night_final_*.png` |
-| a mod without these features (retail stage 3 with a mission redirect) on the merged build before the lane and on this build | pixel for pixel identical in all 6 views | `s3day_mainbuild_*.png` |
-| the Mods tab with a mod of refusals (a wrong size, an empty piece, an image the source lacks, `vanilla = 25`, a cell outside the grid) and a patch without a minimap | "5 refused" and each line; the warning | `mods_tab_checks.png` |
+`port_selftest_vground.c`: stage 3's ground numbered (2 images, their sizes), a slot filled byte for byte from the disc's atlas, the
+model archive check passing it; refusals of another size, another format, an empty piece, a stage that does not exist, a source that
+is no scenery piece, an image the source lacks, a palette slot, a pixel area holding a pointer; an archive without references; the
+entries of `vanilla` and the patch and their refusals (a stage without a map, a cell outside the grid, an unusable id, reversed
+corners, a short entry, a height out of range, an unknown member); a stage 27 piece with a reference loaded through the game's scene
+loader with the disc's atlas in its slot; the mismatched mod's Mods-tab line; stage 28 = stage 3 (every piece by reference, its
+placements with stage 28's model ids, its bases with two moved, the terrain with only the patch changed, its world file, its minimap
+as record 28, base 1's name and description stage 3's, the mod's base name); a mod without these features adds no terrain, world
+file or minimap.
 
-Runs windowed on monitor 2, muted, unpaced, with a scratch card, cache and settings, build `<build dir>`. Drivers and the generator:
-`<scratch dir>/tools/` (`make_vground_mods.py`, `make_runs.py`, `vgplay.py`, `shotcmp.py`, `make_checks_mod.py`, `modstab.py`; the
-mods are scratch, with references only). Not run: Dolphin (all of this is PC-only); a texture reference in a prop's own file live (the
-self test covers the fill path of stage pieces; props' fill is the same function, not run live); an arena piece with references live;
-`battle:` sources live; the decomp build (no decomp source changed).
+In the game: a stage generated by the recipe from a painted terrain with stage 3's tiles, a forest piece and stage 7's river layers
+by reference loads and plays; stage 28 = stage 3 by reference with nothing changed is pixel for pixel identical to stage 3; a wall
+row in the terrain patch stops a team; the moved bases stand at their new places. Not tried in the game: a texture reference in a
+prop's own file (props' fill is the same function as the stage pieces'), an arena piece with references, `battle:` sources. All of
+this is PC-only, so there is no console comparison.
 
-## What the toolkit would need
+## What a generator needs
 
-(Not in this lane; the toolkit is its own repository.)
+The toolkit's Stages tab is such a generator (its `STAGES.md`).
 
 * **The generator rules** (Part 1): per cell the corner materials by majority of the grid point's cells, ties by the source stage's
   priority (the table above), forest cells as the forest square, water not counted (or as the beach where the source stage does that);
   then the source stage's tile table (pattern -> square and rotation), falling back to any atlas square whose corners fit, then to the
-  plain square. Read the tile table, the corner classes and the UV values from the user's disc for the chosen source stage (as
-  `fit.py`, `tilemap.py`, `imgcorners.py`, `vgen.py uv_table` do); ship no disc numbers beyond the rules. Warn on patterns the source never
+  plain square. Read the tile table, the corner classes and the UV values from the user's disc for the chosen source stage; ship no disc numbers beyond the rules. Warn on patterns the source never
   shows (a chessboard of two materials, three materials at a cell, a pair with no transition squares: road against mountain on stage 3)
   and offer to fix them (widen a region by a cell).
 * **The ground archive:** one joint (`ROOT_OPA | OPA | LIGHTING`), one DObj, rendermode 0x2035, ambient 0x808080, diffuse 0xB3B3B3; TEX0 a
@@ -454,7 +448,6 @@ self test covers the fill path of stage pieces; props' fill is the same function
   point ((x + 720) / 1440, (720 - z) / 1440), TEX0 UV per square corner; one quad per cell (SE, SW, NW, NE), all `GX_INDEX16`.
 * **The overview** (the modder's own picture): the tiles' colours softly blended between corner materials, a grain, blurred about 2
   pixels, forests darkened to about 0.45, water as the beach (or the river bed), a dark spot under each base; 256 x 256 CMPR, row = z.
-  A paint-over layer in the editor is the natural next step.
 * **Forests:** the canopy as the 0.5 contour of the forest share of each grid point blurred over a cell (marching squares), 8 model units
   over the ground inside, 2 at the outline, the source's piece 6 textures by reference (images 0, 1: repeats 30 and 4, blending 1.0 and
   0.5), a skirt of 2-unit quads with image 2 along the outline.
@@ -477,8 +470,6 @@ self test covers the fill path of stage pieces; props' fill is the same function
   stage 3, a pattern on 14, 18 and 22), hand-edited cells (0.6%), and the retail forest and water meshes' exact outlines (the toolkit
   follows their measured rules: shorelines within about a tenth of a cell of retail's, canopy outlines within 0.1 to 0.2 cells; its forks'
   fans and the surf's sharp-turn triangles are its own).
-* The scratch generator of this lane makes no sea (the layers and their animation are documented above; the toolkit makes the sea, the
-  surf and the shore).
 * Texture references take scenery pieces (`local:`, `battle:`) as sources; monsters, cut-scene models and TPL textures are not offered.
 * Palette textures cannot be referenced.
 * `vanilla` takes stages 0-22; a vanilla stage's pieces can be replaced but not removed (give a piece of the mod's own to change one).

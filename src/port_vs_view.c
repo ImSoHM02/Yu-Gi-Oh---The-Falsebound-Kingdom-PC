@@ -1,5 +1,5 @@
 /*
- * How a versus match looks to each player (lane OV6): the win screen's state, the guest's mirrored view and pad swap, the view
+ * How a versus match looks to each player: the win screen's state, the guest's mirrored view and pad swap, the view
  * settings. docs/versus-online.md "The view". Presentation only: nothing here writes game state; the matrices and lights are changed
  * on their way to GX (copies), the pad before it is sent (so both PCs run the same, swapped, input).
  */
@@ -60,7 +60,7 @@ static struct {
     int mode;           /* PORT_VS_VIEW_TEST */
     char shots[400];    /* PORT_VS_VIEW_SHOTS */
     int shot_n;
-    int shot_at;        /* PORT_VS_VIEW_SHOT_AT=<tick>: one more shot at that tick of every battle (VSCAM: a culling case both ways) */
+    int shot_at;        /* PORT_VS_VIEW_SHOT_AT=<tick>: one more shot at that tick of every battle (a culling case both ways) */
 } T;
 
 static void test_read(void)
@@ -265,7 +265,7 @@ int port_vs_mirror_screen_mtx(const float in[3][4])
     /* gfx_begin_frame's prim slot 2 (y and z flipped, no translation): the screen-space prims (gfx_draw_screen_copy,
      * gfx_draw_main_tex_fullscreen, gfx_fill_backdrop, the full-screen layers of the HUD and the effects) sit on the screen, not in the
      * arena. Turned, they left the screen: a monster's entry copies the picture to a texture, clears it and draws the copy back with this
-     * matrix, so the guest saw a black arena for most of a battle's first three seconds (lane FLASH144). A model-view matrix of the
+     * matrix, so the guest saw a black arena for most of a battle's first three seconds. A model-view matrix of the
      * battle camera is never exactly this one. */
     return in[0][0] == 1.0f && in[1][1] == -1.0f && in[2][2] == -1.0f && in[0][1] == 0.0f && in[0][2] == 0.0f && in[0][3] == 0.0f &&
            in[1][0] == 0.0f && in[1][2] == 0.0f && in[1][3] == 0.0f && in[2][0] == 0.0f && in[2][1] == 0.0f && in[2][3] == 0.0f;
@@ -324,14 +324,14 @@ float (*port_vs_view_screen_view(float (*view)[4]))[4]
     if (!port_vs_mirror_on || view == NULL) {
         return view;
     }
-    view_transform((const float(*)[4])view, w, NULL); /* the turn and the free camera (VSCAM): the popups and markers follow both */
+    view_transform((const float(*)[4])view, w, NULL); /* the turn and the free camera: the popups and markers follow both */
     mul34(w, (const float(*)[4])view, turned);
     return turned;
 }
 
 float (*port_vs_view_cull_view(float (*view)[4]))[4]
 {
-    /* VSCAM, the answer for the decomp hook model_view_hook (proposed, not in the pinned decomp yet: docs/versus-online.md "The free
+    /* The answer for the decomp hook model_view_hook (proposed, not in the pinned decomp yet: docs/versus-online.md "The free
      * camera"): model_is_in_view and math_view_depth cull and depth-sort the model slots with the battle camera's view; while this PC
      * draws another one (the turn, the free camera) they get that one, W V (a copy), so a monster inside the drawn view is not left out
      * and translucent models sort for the camera that is drawn. Any other view (the shadow camera's, a model camera's) as it is. */
@@ -446,7 +446,7 @@ void port_vs_view_tick(int frame)
     (void)frame;
     test_read();
     in_battle = port_vs_active() && g_sys.cur_scene == SCENE_BATTLE;
-    port_vs_cam_tick(in_battle); /* VSCAM: the free camera's orbit for this tick */
+    port_vs_cam_tick(in_battle); /* the free camera's orbit for this tick */
     if (!in_battle) {
         if (M.battle_ticks != 0 && M.result_ticks != 0) {
             /* the evidence for the win screen's time: how long the game's own result sequence (the exp windows, the jingle, the
@@ -516,7 +516,7 @@ int port_vs_view_swap_lr(struct PADStatus* s)
 
 void port_vs_view_pad_local(struct PADStatus* s)
 {
-    port_vs_cam_pad_local(s); /* VSCAM: the free camera's input (while Z is held: Z, the C-stick and L / R taken off the pad) */
+    port_vs_cam_pad_local(s); /* the free camera's input (while Z is held: Z, the C-stick and L / R taken off the pad) */
     if (!M.pad_swap || s == NULL || s->err != PAD_ERR_NONE) {
         return;
     }
@@ -640,7 +640,7 @@ void port_vs_view_frame(void)
     }
 }
 
-/* a shot's view in its name: turned or plain, and _free while the free camera has moved it (VSCAM) */
+/* a shot's view in its name: turned or plain, and _free while the free camera has moved it */
 static const char* view_tag(void)
 {
     return M.turned ? (port_vs_cam_active() ? "turned_free" : "turned") : (port_vs_cam_active() ? "plain_free" : "plain");
@@ -709,7 +709,7 @@ static void battle_shots(void)
         }
     }
     if (M.cull_shot == 1 || (T.shot_at > 0 && M.battle_ticks == T.shot_at)) {
-        /* VSCAM: the first tick a model the drawn view shows was culled by the game's view, or the asked tick */
+        /* the first tick a model the drawn view shows was culled by the game's view, or the asked tick */
         char tag[64];
 
         snprintf(tag, sizeof(tag), "arena%02d_%s_t%d_%s", M.arena, M.cull_shot == 1 ? "culled" : "at", M.battle_ticks, view_tag());
@@ -719,7 +719,7 @@ static void battle_shots(void)
         shot(tag);
     }
     {
-        /* VSCAM: the free camera moved (40 ticks into a hold) and back at the game's view (6 ticks after it came to rest) */
+        /* the free camera moved (40 ticks into a hold) and back at the game's view (6 ticks after it came to rest) */
         static int held_n, rest_n, was_moved, moved_shots, back_shots;
         PortVsCamState cs;
         char tag[64];

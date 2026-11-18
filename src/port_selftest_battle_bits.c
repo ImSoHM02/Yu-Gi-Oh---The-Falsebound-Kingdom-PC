@@ -4,7 +4,7 @@
  * BattleMonster (include/game/battle_types.h) has four bytes that the battle code reads both through bit-fields (sb.active = 1,
  * stance_bits.guard = 1, ...) and as plain numbers (status_b & 1, (stance >> 3) & 1, the status tint's nibbles). MWCC gives the first
  * bit-field of a byte its top bit, clang its bottom bit, so on PC the bit-fields are declared in reverse under TARGET_PC. Before
- * that (found by the story runs, 2026-10-22) no monster could ever use its special attack on PC (battle_special_ready saw `active` at bit
+ * that no monster could ever use its special attack on PC (battle_special_ready saw `active` at bit
  * 7 instead of bit 0), the computer player never used one either, every monster counted as guarding in the hit and status chances
  * (bit 3 of stance was the high bit of link_b, 3 = no ally), and the status tints showed the wrong colour.
  *

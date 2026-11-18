@@ -1,7 +1,7 @@
 Subject: gfx: per-frame vertex, uniform, index and storage buffers that grow instead of aborting
 
-Port patch 0004 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001-0003 (port/cmake/AuroraPin.cmake,
-port/docs/link-bringup.md "Aurora pin"). Lane HEAVYPROPS, 2026-11-01; port/docs/props.md "The per-frame buffers".
+Port patch 0004 on Aurora 77997d4591df5196bd81e5cc758a430864111988 after 0001-0003 (cmake/AuroraPin.cmake,
+docs/link-bringup.md "Aurora pin"; docs/props.md "The per-frame buffers").
 
 A frame's vertex (5 MiB), uniform (24 MiB), index (2 MiB) and storage (8 MiB) buffers are ranges of a mapped staging
 buffer of fixed size. A push past the end of one calls ByteBuffer::resize on memory it does not own, which calls abort():

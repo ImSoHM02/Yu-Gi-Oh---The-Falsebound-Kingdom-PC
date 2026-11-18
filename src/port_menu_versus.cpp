@@ -1,5 +1,5 @@
 /*
- * The Versus tab (owner ruling R12: "use the settings menu for connecting") and the online versus overlays over the game
+ * The Versus tab (rule R12: connecting goes through the settings menu) and the online versus overlays over the game
  * (docs/versus-online.md). Everything it shows comes from port_vso_view; every button is one of port_vs_online.h's actions, which the
  * test hooks (--vs-auto) call too.
  */
@@ -230,7 +230,7 @@ void draw_offline()
         port_vso_request_session_process();
     }
     take_open_focus("Start online versus");
-    draw_replay_list(); /* OV5 */
+    draw_replay_list(); /* the saved and recent replays */
 }
 
 /* ---- Host / Join ------------------------------------------------------------------------------------------------------------------- */
@@ -706,7 +706,7 @@ void draw_end(const PortVsoView& v)
     if (s->outcome == PORT_VS_WON) {
         snprintf(title, sizeof(title), "%s wins %d\xE2\x80\x93%d", n[s->winner], s->wins[s->winner], s->wins[s->winner ^ 1]);
     } else if (s->outcome == PORT_VS_FORFEIT) {
-        /* the reason (OV4X): "left" for a Leave, "was not responding" after a claim, "lost the connection" after the grace timer */
+        /* the reason: "left" for a Leave, "was not responding" after a claim, "lost the connection" after the grace timer */
         port_vs_forfeit_verdict(title, (int)sizeof(title)); /* the backdrop's verdict too (port_vs_backdrop_text) */
     } else {
         snprintf(title, sizeof(title), "Drawn %d\xE2\x80\x93%d", s->wins[0], s->wins[1]);
@@ -758,7 +758,7 @@ void draw_end(const PortVsoView& v)
         port_vso_leave();
     }
     take_open_focus("Leave");
-    draw_replay_save(false); /* OV5: [Save replay]; the game's own exp windows after each round are OV6's */
+    draw_replay_save(false); /* [Save replay]; the game's own exp windows after each round are replaced by the win screen */
 }
 
 void draw_closed(const PortVsoView& v)
@@ -778,7 +778,7 @@ void draw_closed(const PortVsoView& v)
         port_vso_back_to_game();
     }
     take_open_focus("Back to the game");
-    draw_replay_save(true); /* OV5: [Save replay], the desync report */
+    draw_replay_save(true); /* [Save replay], the desync report */
 }
 
 } // namespace
@@ -788,7 +788,7 @@ void draw_versus_tab()
     PortVsoView v;
 
     if (draw_replay_playback()) {
-        return; /* OV5: a replay's playback has its own panel */
+        return; /* a replay's playback has its own panel */
     }
     port_vso_view(&v);
     switch (v.phase) {
@@ -814,7 +814,7 @@ void draw_versus_tab()
     case PORT_VSO_END: draw_end(v); break;
     default: draw_closed(v); break;
     }
-    draw_versus_view_settings(); /* OV6: how the battle looks to this player */
+    draw_versus_view_settings(); /* how the battle looks to this player */
 }
 
 /* ---- over the game ------------------------------------------------------------------------------------------------------------------- */
@@ -1209,7 +1209,7 @@ void draw_versus_overlays()
     PortVsoView v;
 
     test_activate_step();
-    draw_replay_overlay(); /* OV5: a replay's playback */
+    draw_replay_overlay(); /* a replay's playback */
     if (!port_vso_active() || dev_hide_menu_for_shot()) {
         return;
     }
@@ -1243,7 +1243,7 @@ void draw_versus_overlays()
     }
     draw_stall_buttons(v, text);
     if (v.banner) {
-        /* OV6: with "Show my side at the bottom" the guest's plates are at the bottom (DVSVIEW's D7) */
+        /* with "Show my side at the bottom" the guest's plates are at the bottom (D7) */
         centered_box(port_vs_view_side() ? "Your side is at the bottom" : "You are the top side", 0.12f, FONT_STRONG, pal().text);
     }
     if (v.choosing[0] != '\0') {

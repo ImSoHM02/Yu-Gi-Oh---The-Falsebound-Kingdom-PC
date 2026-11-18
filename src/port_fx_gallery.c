@@ -12,8 +12,8 @@
  *                                same battle tick as the console comparison's code cave, `--effect-after 60`)
  *   PORT_FX_GALLERY_SHOTS=12,30,60,90  frames after the start at which shots are taken (default 12,30,60; at most 16)
  *   PORT_FX_GALLERY_WARM=0       do not wait for Aurora's pipeline queue before the first module (below; the first start is then
- *                                exactly PORT_FX_GALLERY_AFTER frames into the battle, as before 2026-10-30)
- *   PORT_FX_GALLERY_HUDCAM=1     start the module with the HUD camera selected, as the gallery did until 2026-10-14 (shows the
+ *                                exactly PORT_FX_GALLERY_AFTER frames into the battle)
+ *   PORT_FX_GALLERY_HUDCAM=1     start the module with the HUD camera selected (shows the
  *                                camera-shake modules' "camera below the ground": a harness mistake, effects.md "Camera shake modules")
  *
  * It waits for a battle (scene 3) that has run for a while, runs each module when no effect is running, takes shots 12, 30 and

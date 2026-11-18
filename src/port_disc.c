@@ -466,7 +466,7 @@ PortDiscStart port_disc_startup(const char* cli, const char* env, int allow_dial
             in_use(path, src);
             return PORT_DISC_START_OK;
         }
-        tell(msg, !port_console_present(), window); /* as before 2026-10-29: scripts rely on the message and status 1 */
+        tell(msg, !port_console_present(), window); /* scripts rely on the message and status 1 */
         return PORT_DISC_START_FAILED;
     }
     if (src == PORT_DISC_FROM_SETTING) {

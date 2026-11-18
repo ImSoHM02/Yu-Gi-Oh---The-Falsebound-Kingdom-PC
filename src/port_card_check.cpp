@@ -1,5 +1,5 @@
 /*
- * Unreadable files on the memory card (owner decision 2026-10-31; docs/playability.md "Unreadable card files"). See port_card.h.
+ * Unreadable files on the memory card (docs/playability.md "Unreadable card files"). See port_card.h.
  *
  * Aurora keeps a card slot as a folder of GCI files and reads the whole folder when it mounts it (CardGciFolder::open, at CARDInit and
  * aurora_card_remount). One file it cannot take makes the open fail, and the whole card answers CARD_RESULT_IOERROR from then on: the game

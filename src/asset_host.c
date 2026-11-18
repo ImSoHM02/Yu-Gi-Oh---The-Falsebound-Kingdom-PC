@@ -5,7 +5,7 @@
  * The game relocates a freshly read TPL in place (tpl_unpack): three small structs (TplPalette,
  * TplDescriptor, TplImage/TplClut) with 32-bit offsets that become 32-bit pointers. On the host the structs are
  * wider and the file's fields are big-endian, so that relocation cannot run (it fails on the magic, and on a
- * little-endian machine it would have no room for the pointers). Per the user's decisions of 2026-10-07 the structs
+ * little-endian machine it would have no room for the pointers). By the port's design the structs
  * are rebuilt in host layout at load from the type descriptors (src/tpl_convert.c over dat_convert.c), typed
  * fields are swapped once, and texel and palette bytes stay big-endian where they are, for Aurora.
  *

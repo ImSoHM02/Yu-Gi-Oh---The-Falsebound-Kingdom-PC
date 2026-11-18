@@ -195,7 +195,7 @@ static int run_lockstep(uint32_t ticks, uint32_t bad, int* pads_ok, uint64_t* wa
     return same;
 }
 
-/* session messages (lane OV4): what each side's on_session got */
+/* session messages: what each side's on_session got */
 static uint8_t* g_sess_got[2];
 static size_t g_sess_len[2];
 static int g_sess_count[2];

@@ -396,10 +396,10 @@ static void test_tex_handles(void)
     check(port_fx_tex_real(ha + 1) == NULL && port_fx_tex_real(0x7FFFFFF0u) == NULL, "texture handles: a number that was never issued is NULL");
 }
 
-/* ---- the library's square root and aim (2026-10-14) ------------------------------------------------------------------- */
+/* ---- the library's square root and aim ------------------------------------------------------------------------------- */
 
 /*
- * fx_sqrtf calls the CodeWarrior intrinsic __frsqrte. Until 2026-10-14 fxlib.h had no prototype for it, clang assumed `int __frsqrte()`,
+ * fx_sqrtf calls the CodeWarrior intrinsic __frsqrte. Without a prototype in fxlib.h clang would assume `int __frsqrte()`,
  * read the result from the wrong register and fx_sqrtf returned infinity: every effect that aims at its target through the angle
  * atan2(sqrt(dx*dx + dz*dz), dy) got a pitch of exactly 90 degrees (the funnel's mesh and the beam families' outer shells went level
  * while their guide line went to the target), and the splines that normalise by a length were NaN. The compile now refuses implicit

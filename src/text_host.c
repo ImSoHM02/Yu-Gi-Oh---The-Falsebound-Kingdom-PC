@@ -30,7 +30,7 @@ static const u32* rom_index;
 static const u16* rom_blob;
 
 #define PORT_MSG_COUNT (0x4ADC / 4)
-/* Messages after the retail bank: PORT_MSG_EXTRA reserved ids (until 2026-10-31 the texts of the 68 new monster ids of 8-bit ids; kept so
+/* Messages after the retail bank: PORT_MSG_EXTRA reserved ids (once the texts of the 68 new monster ids of 8-bit ids; kept so
  * the numbers below stay), the titles of new missions (port_missions.h), the base texts of new stages (port_stages.h); 0x4000..0x7FFF are
  * free for a mod's own lines ([text]). The index covers every 16-bit id, so an id a script names that no text has reads as the space
  * message instead of past the table (text_get_message does not check its id). From PORT_MSG_NEWMON_FIRST (0x10000) the eight texts of

@@ -24,7 +24,7 @@
  *   --selftest           after game_init, check the DVD loader and the effect stub (port_selftest.c) and exit.
  *   --input-script <s>   scripted pad input, injected below PADRead: "FRAME:INPUTS[/HOLD],..." (see port_input.h).
  *   --scripted-clamp sdk|aurora  the stick clamp of injected input (scripts, autoplay): the SDK's exact clamp (default) or
- *                        Aurora's rescaling one (input tapes recorded before 2026-10-31; input.md "The stick clamp").
+ *                        Aurora's rescaling one (older input tapes; input.md "The stick clamp").
  *   --skip-prim-flush    diagnostic: draw no prims at all.
  *   --debug-prims        diagnostic: draw test rectangles through the game's own prim functions (direct and queued).
  *   --debug-models       diagnostic: cycle every model of MONSTER.MRG through model slot 0x10 (port_debug_models.c).
@@ -333,7 +333,7 @@ static void define_all_settings(void)
     port_disc_define_settings();
     port_vso_define_settings(); /* online versus: the name, the port, the input delay */
     port_vs_replay_define_settings(); /* online versus replays: how many are kept */
-    port_vs_view_define_settings(); /* online versus: how the battle looks (OV6) */
+    port_vs_view_define_settings(); /* online versus: how the battle looks */
 }
 
 /* --print-paths: the mode and every folder and file in force (the settings file, the flags and PORT_* variables applied), then exit 0.

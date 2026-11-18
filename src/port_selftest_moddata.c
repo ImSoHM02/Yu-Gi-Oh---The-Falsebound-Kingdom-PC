@@ -1572,7 +1572,7 @@ static void test_scan_and_merge(void)
 
     port_mods_scan_free(scan);
 
-    /* the monster members renamed on 2026-10-26 (docs/mods.md "Renamed keys"): the new names load, the old ones are unknown */
+    /* the monster members renamed (docs/mods.md "Renamed keys"): the new names load, the old ones are unknown */
     put_file("dr/renamed/data/r.toml", "[monster.7]\nclass_id = 3\nluck = 40\ninitiative = 9\nbook_order = 12\nalpha_order = 13\nunkA = 1\nunk4 = 2\n");
     snprintf(path, sizeof(path), "%s/dr", g_tmp);
     scan = port_mods_scan(path);
