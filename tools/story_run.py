@@ -568,7 +568,7 @@ class MapAI:
     # ---- the economy: HEALING (no-cheat runs) -------------------------------------------------------------------------------------
     #
     # A team's hit points carry from battle to battle; in a base they come back by 1 a game minute (+2 per healing facility, the
-    # garrison tick of fn_80018D4C), so a team that fights twice in a row loses the second time. A player builds a healing facility
+    # garrison tick of map_units_upkeep), so a team that fights twice in a row loses the second time. A player builds a healing facility
     # (EQUIPMENT, facility 4) in a base and pays 1 gold a hit point there (HEALING, which also brings back a beaten monster), and sends
     # a badly hurt team back. Base menu phases (handbook 3.5): EQUIPMENT 0x14 (menu_slot = facility - 1, menu_item = side) -> 0x16 -> 0x1D;
     # HEALING 0x32 (the garrison tiles) -> 0x33 (the monsters, X marks one) -> 0x34 -> 0x3B.

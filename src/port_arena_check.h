@@ -33,7 +33,7 @@ extern "C" {
 #define PORT_TERRAIN_IDS_OFF 0x8164u /* the id grid's first byte in a terrain file (after the 91 x 91 heights) */
 #define PORT_TERRAIN_WALL 0x63      /* a wall cell: move_blocked keeps every unit's middle off it */
 #define PORT_ENGAGE_OP 33           /* the script command "engagement at a point" */
-#define PORT_ENGAGE_ARENA_OFF 11    /* its arena byte (CB_066c(0xB) in map.c); 0xFF = the terrain's */
+#define PORT_ENGAGE_ARENA_OFF 11    /* its arena byte (ARG_B(0xB) in map.c); 0xFF = the terrain's */
 #define PORT_ENGAGE_TERRAIN 0xFF
 
 /* The column the battle camera's cursor starts on in `arena` (battle_cam_setup): 2 in arenas 14, 17 and 18, else 3. */

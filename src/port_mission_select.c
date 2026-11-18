@@ -772,7 +772,7 @@ static void replay_mission(int story, int mission, const PortMissionPlan* plan, 
         }
     }
     if (plan->rewards) {
-        *gold += (unsigned)sc->node[7].unkB[5] * 10u; /* opcode 39: node record 7's last byte x 10 (minus the army's rating, not known here) */
+        *gold += (unsigned)sc->node[7].clear_gold10 * 10u; /* opcode 39: node record 7's clear gold x 10 (minus the army's rating, not known here) */
         for (i = 0; i < 3; i++) {
             if (sc->reward_cards[i] != 0xFF) {
                 skill_card_add(sc->reward_cards[i]);

@@ -5,8 +5,8 @@ The table says which argument bytes of each opcode are 16-bit fields (swapped on
 derived from the reads of the two interpreters, and this tool re-derives it mechanically so that a change of either
 interpreter cannot silently outdate it:
 
-  * the map interpreter, map_script_step in src/game/map.c (CB_066c(o) byte, CW_066c(o) u16, CS_066c(o) s16 at
-    command offset o; CU_066c / CSLOT_066c read bytes 2 and 3; raw `cmd->arg.b[i]` / `arg.w[i]` at 2 + i / 2 + 2 i);
+  * the map interpreter, map_script_step in src/game/map.c (ARG_B(o) byte, ARG_W(o) u16, ARG_S(o) s16 at
+    command offset o; ARG_UNIT / ARG_SLOT read bytes 2 and 3; raw `cmd->arg.b[i]` / `arg.w[i]` at 2 + i / 2 + 2 i);
   * the story hub's, hub_script_step in src/game/hub.c (`arg.b[i]`, `arg.w[i]`).
 
 For every `case N:` of the two switches the set of (offset, byte | 16-bit) reads is collected; the union over both
@@ -31,13 +31,13 @@ def strip_comments(text):
 def reads_in(block):
     """(offset, kind) reads of a case body; kind is 'b', 'w' or 's'."""
     reads = collections.defaultdict(set)
-    for m in re.finditer(r'\bCB_066c\(\s*(0x[0-9A-Fa-f]+|\d+)\s*\)', block):
+    for m in re.finditer(r'\bARG_B\(\s*(0x[0-9A-Fa-f]+|\d+)\s*\)', block):
         reads[int(m.group(1), 0)].add('b')
-    for m in re.finditer(r'\bCW_066c\(\s*(0x[0-9A-Fa-f]+|\d+)\s*\)', block):
+    for m in re.finditer(r'\bARG_W\(\s*(0x[0-9A-Fa-f]+|\d+)\s*\)', block):
         reads[int(m.group(1), 0)].add('w')
-    for m in re.finditer(r'\bCS_066c\(\s*(0x[0-9A-Fa-f]+|\d+)\s*\)', block):
+    for m in re.finditer(r'\bARG_S\(\s*(0x[0-9A-Fa-f]+|\d+)\s*\)', block):
         reads[int(m.group(1), 0)].add('s')
-    if re.search(r'\bCU_066c\b|\bCSLOT_066c\b', block):
+    if re.search(r'\bARG_UNIT\b|\bARG_SLOT\b', block):
         reads[2].add('b')
         reads[3].add('b')
     for m in re.finditer(r'\barg\.w\[(\d+)\]', block):
@@ -53,13 +53,28 @@ def function_body(lines, signature):
     return lines[start:end + 1]
 
 
-def split_cases(body):
+def script_constants(root):
+    """The opcode names the case labels use (SCRIPT_OP_*, SCRIPT_COND_*, SCRIPT_FETCH_*), from the game headers."""
+    names = {}
+    inc = os.path.join(root, 'include/game')
+    for name in sorted(os.listdir(inc)):
+        if name.endswith('.h'):
+            with open(os.path.join(inc, name), encoding='utf-8', errors='replace') as f:
+                for m in re.finditer(r'^#define (SCRIPT_\w+)\s+\(?(0x[0-9A-Fa-f]+|-?\d+)\)?', f.read(), re.M):
+                    names[m.group(1)] = int(m.group(2), 0)
+    return names
+
+
+def split_cases(body, names):
     cases = collections.OrderedDict()
     cur = None
     for line in body:
-        m = re.match(r'^    case (0x[0-9A-Fa-f]+|-?\d+):', line)
+        m = re.match(r'^    case (0x[0-9A-Fa-f]+|-?\d+|[A-Z_][A-Z0-9_]*):', line)
         if m:
-            cur = int(m.group(1), 0)
+            label = m.group(1)
+            if label not in names and not re.match(r'-?\d|0x', label):
+                raise SystemExit('unknown case label %s' % label)
+            cur = names[label] if label in names else int(label, 0)
             cases.setdefault(cur, [])
         elif re.match(r'^    default:', line):
             cur = None
@@ -70,6 +85,7 @@ def split_cases(body):
 
 def interpreter_reads(root):
     result = collections.defaultdict(lambda: collections.defaultdict(set))
+    names = script_constants(root)
     sources = (
         ('src/game/map.c', 'void map_script_step(void)'),
         ('src/game/hub.c', 'void hub_script_step(void)'),
@@ -77,7 +93,7 @@ def interpreter_reads(root):
     for rel, sig in sources:
         with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as f:
             lines = strip_comments(f.read()).split('\n')
-        for op, case_lines in split_cases(function_body(lines, sig)).items():
+        for op, case_lines in split_cases(function_body(lines, sig), names).items():
             for off, kinds in reads_in('\n'.join(case_lines)).items():
                 result[op][off] |= kinds
     return result

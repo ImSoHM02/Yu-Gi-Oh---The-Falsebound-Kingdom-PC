@@ -82,7 +82,7 @@ AX frames; the selftest has a 28,000-sample voice end after 175 frames (0.875 s)
 ### The state header on x64 (generated, no decomp edit)
 
 The driver's state object (`SndState`, `decomp/include/sound/driver_state.h`) is laid out for 32-bit pointers, and the matched
-code addresses it two ways: by member (`g_sd->voice[i]`) and by raw stride (`SND_ROW`, `SND_TAIL`, and
+code addresses it two ways: by member (`g_sd->voice[i]`) and by raw stride (`SND_VIEW`, `SND_HI_VIEW`, and
 `(char*)g_sd + i * 0x40` in `sd_voice_alloc`). On x64, `AXVPB* vpb` made `SndVoice` 0x48 bytes instead of 0x40, so the two
 ways found different records (voice `i` of one is not voice `i` of the other). `tools/gen_pc_sources.py` (the same
 mechanism that patches `math.c` and `debug.c`; each rule fails the build when its anchor is missing) writes a host copy
@@ -91,8 +91,8 @@ of the header into the build directory that
 * replaces `AXVPB* vpb` with `SndVpbRef` (`include/port_snd_vpb.h`), a 32-bit handle (index + 1 into the voice
   pool; null handles dereference to a zeroed stand-in, as a read near address 0 was harmless on the console), so
   `SndVoice` is 0x40 bytes again and the voice table keeps offset `0x30640` and stride `0x40`;
-* takes the padding of the row views from `offsetof(SndState, member)`. The members behind the four `DVDFileInfo`, the
-  two `ARQRequest` and the `AXFX_REVERBSTD` members (`req`, `event`, `greq`, `f32A08`, ...) move on the host because
+* takes the padding of the stride views from `offsetof(SndState, member)`. The members behind the four `DVDFileInfo`, the
+  two `ARQRequest` and the `AXFX_REVERBSTD` members (`req`, `event`, `greq`, `seq_slot`, ...) move on the host because
   those hold pointers; the views follow them. By name every access was right already.
 
 `snd_host.cpp` checks the resulting sizes and offsets with `static_assert`. `sd_init` clears only `0x32A28` bytes of
@@ -106,8 +106,8 @@ The pack headers (`grp.pac`, 0x300 bytes, offsets of the banks; `str.pac`, 0x160
 ADPCM coefficients, priority, volume, pan) and the 0xE0-byte stream headers (flags at +8, two sound entries) are
 big-endian on the disc and read as host integers by the driver. Each is converted once, in place, in the read hook right
 before its callback runs. The same buffer receives sample data, so the bank and stream headers are told apart by the
-phase of the driver's own state machine at the time of the call (bank loader `f32448 == 1`, stream machine
-`stream[ev_stream].f10 == 0xA`), the pack headers by file and destination. Sample data (ADPCM bytes) stays as it is: a
+phase of the driver's own state machine at the time of the call (bank loader `bank_load_step == 1`, stream machine
+`stream[ev_stream].load_step == 0xA`), the pack headers by file and destination. Sample data (ADPCM bytes) stays as it is: a
 mixer reads it from ARAM as the DSP would. `PORT_TRACE_SND=1` names every converted read.
 
 The cue tables of the game's interface layer (`SndIfState::cues`, loaded from `sd_intr/SECTL.MRG` through the game's

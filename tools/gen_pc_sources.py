@@ -88,32 +88,32 @@ DEBUG_RULES = [
 
 # ---------------------------------------------------------------------------
 # include/sound/driver_state.h: the sound driver's state object is laid out for 32-bit pointers and the
-# driver's matched code addresses it two ways, by member name and by raw stride/offset (the SND_ROW and
-# SND_TAIL row views, and `(char*)g_sd + i * 0x40` in sd_voice_alloc). On x64 a pointer member makes the two
+# driver's matched code addresses it two ways, by member name and by raw stride/offset (the SND_VIEW and
+# SND_HI_VIEW stride views, and `(char*)g_sd + i * 0x40` in sd_voice_alloc). On x64 a pointer member makes the two
 # disagree: `AXVPB* vpb` grows SndVoice from 0x40 to 0x48 bytes, so the stride-0x40 loops and the
 # `g_sd->voice[i]` loops would see different records. Two changes keep the object GameCube-exact where the
 # raw views reach it:
 #   * SndVoice::vpb becomes a 32-bit handle (include/port_snd_vpb.h; the AX voice pool of
 #     src/snd_ax.cpp is what it indexes), so SndVoice stays 0x40 bytes and the voice table keeps its
 #     0x30640 offset and 0x40 stride;
-#   * the row views' padding comes from offsetof(SndState, member) instead of the GameCube constants.
+#   * the stride views' padding comes from offsetof(SndState, member) instead of the GameCube constants.
 #     Members behind the DVDFileInfo / ARQRequest / AXFX_REVERBSTD members (which hold pointers and so
 #     grow on the host) move; offsetof gives the host value, and on the GameCube the two are equal.
 # src/snd_host.cpp checks the resulting sizes and offsets at compile time.
 # ---------------------------------------------------------------------------
 SOUND_STATE_ROWS = [
-    # (row type, GameCube pad size, host expression)
-    ("SndVoiceRow", "0x30640", "offsetof(SndState, voice)"),
-    ("SndStreamRow", "0x31680", "offsetof(SndState, stream)"),
-    ("SndReqRow", "0x32064", "offsetof(SndState, req)"),
-    ("SndEventRow", "0x32184", "offsetof(SndState, event)"),
-    ("SndVoiceTail", "0x640", "offsetof(SndState, voice) - 0x30000"),
-    ("SndBankRow", "0x540", "offsetof(SndState, group_bank)"),
-    ("SndSlotRow", "0x32A08", "offsetof(SndState, f32A08)"),
-    ("SndSlotTail", "0x2A08", "offsetof(SndState, f32A08) - 0x30000"),
-    ("SndStreamTail", "0x1680", "offsetof(SndState, stream) - 0x30000"),
-    ("SndGroupTail", "0x1C08", "offsetof(SndState, group) - 0x30000"),
-    ("SndGreqTail", "0x244C", "offsetof(SndState, greq) - 0x30000"),
+    # (view type, GameCube pad size, host expression)
+    ("SndVoiceView", "0x30640", "offsetof(SndState, voice)"),
+    ("SndStreamView", "0x31680", "offsetof(SndState, stream)"),
+    ("SndReqView", "0x32064", "offsetof(SndState, req)"),
+    ("SndEventView", "0x32184", "offsetof(SndState, event)"),
+    ("SndVoiceHiView", "0x640", "offsetof(SndState, voice) - 0x30000"),
+    ("SndBankView", "0x540", "offsetof(SndState, group_bank)"),
+    ("SndSeqView", "0x32A08", "offsetof(SndState, seq_slot)"),
+    ("SndSeqHiView", "0x2A08", "offsetof(SndState, seq_slot) - 0x30000"),
+    ("SndStreamHiView", "0x1680", "offsetof(SndState, stream) - 0x30000"),
+    ("SndGroupHiView", "0x1C08", "offsetof(SndState, group) - 0x30000"),
+    ("SndGreqHiView", "0x244C", "offsetof(SndState, greq) - 0x30000"),
 ]
 
 SOUND_STATE_RULES = [
@@ -233,8 +233,8 @@ MAP_RULES = [
         + "float port_map_move_scale(int side);\n",
     ),
     Rule(
-        r"if \(TestBit\(g->flags, 0\) == 0\) \{\n        g->second \+= 2;",
-        "if (TestBit(g->flags, 0) == 0 && !port_map_clock_frozen()) {\n        g->second += 2;",
+        r"if \(TestBit\(g->flags, MAPBIT_ACTIVE\) == 0\) \{\n        g->second \+= MAP_CLOCK_SECONDS_PER_UPDATE;",
+        "if (TestBit(g->flags, MAPBIT_ACTIVE) == 0 && !port_map_clock_frozen()) {\n        g->second += MAP_CLOCK_SECONDS_PER_UPDATE;",
     ),
     Rule(
         r"speed\[g_map_units\[s\]\[i\]\.speed_class\];",

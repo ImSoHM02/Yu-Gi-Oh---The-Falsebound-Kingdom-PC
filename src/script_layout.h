@@ -7,7 +7,7 @@
  * fields must be swapped once at load (user decision 2026-10-08: convert at load from a per-opcode layout table,
  * no byte-swap accessors in game code). This table says which bytes of each opcode are 16-bit fields.
  *
- * The table (script_layout.c) is derived from the interpreters' own reads (CB_066c/CW_066c/CS_066c in the map
+ * The table (script_layout.c) is derived from the interpreters' own reads (ARG_B/ARG_W/ARG_S in the map
  * interpreter, `arg.b[]`/`arg.w[]` in the hub's) and checked against them by tools/check_script_layout.py.
  * Bytes that no interpreter reads are not listed and stay as they are (the authoring tool left text and stale
  * pointers in the unused tail of many commands).

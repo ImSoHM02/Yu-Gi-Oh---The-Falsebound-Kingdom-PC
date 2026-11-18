@@ -288,7 +288,7 @@ static void test_player(void)
     port_thp_forget();
     if (movie_active[0] != 0) {
         /* game_init entered the title scene, which brought a player up for its opening movie (and opened nothing yet): shut it down
-         * first, as fn_800CBFC0 does when the scene ends. Bringing a player up twice would chain its callback to itself. */
+         * first, as title_exit does when the scene ends. Bringing a player up twice would chain its callback to itself. */
         movie_shutdown();
     }
     check(movie_init(mode) == 1 && movie_active[0] == 1,

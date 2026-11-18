@@ -291,10 +291,10 @@ void test_byte_order()
     put_sound(bank + 0x20 + 255 * 0x60);
     port_snd_swap_group_bank(bank);
 
-    u32 f00, count, rate;
+    u32 sample_size, count, rate;
     u16 loop_flag, format, coef5, priority, pan;
     u32 end_addr;
-    memcpy(&f00, bank + 0x00, 4);
+    memcpy(&sample_size, bank + 0x00, 4);
     memcpy(&count, bank + 0x04, 4);
     memcpy(&rate, bank + 0x20 + 0x08, 4);
     memcpy(&loop_flag, bank + 0x20 + 0x0C, 2);
@@ -303,7 +303,7 @@ void test_byte_order()
     memcpy(&coef5, bank + 0x20 + 0x1C + 10, 2);
     memcpy(&priority, bank + 0x20 + 0x4C, 2);
     memcpy(&pan, bank + 0x20 + 0x50, 2);
-    check(f00 == 0x0059F0A0 && count == 141, "a bank header's size and sound count come out as host integers");
+    check(sample_size == 0x0059F0A0 && count == 141, "a bank header's size and sound count come out as host integers");
     check(rate == 44100 && loop_flag == 1 && format == 0 && end_addr == 0x0001F3A5, "sound entry: rate, loop flag, format, addresses");
     check(coef5 == 0x105 && priority == 18 && pan == 0x40, "sound entry: coefficients, priority, pan");
     memcpy(&rate, bank + 0x20 + 255 * 0x60 + 0x08, 4);

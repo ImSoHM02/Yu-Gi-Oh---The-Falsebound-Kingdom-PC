@@ -220,10 +220,10 @@ static int hit_index(const PortMouseView* v, int n, RectOf rect_of)
 /*
  * One object of state (CardMenu, card_menu.h) and a mode per page:
  *   0  the ten marshals, two columns of five (cur): A opens the formation, Start is the challenge
- *   1  unit view of the marshal (sel 0..2, three tiles of the unit)        2  a monster's traits and skills (unk144C 0..2)
- *   3  the formation (sel 0..2): A picks a monster for the slot             4  the monster grid: 3 by 4 of 56 rows (unk144A, unk144B, scroll unk1449)
- *   5  info of the monster under the grid cursor (unk144C)                  6  the skills of the slot's monster (unk144C)
- *   7  the skill card list, 15 rows (unk1450, scroll unk144E)               8..12 the challenge's results and the ranking
+ *   1  unit view of the marshal (sel 0..2, three tiles of the unit)        2  a monster's traits and skills (skill_slot 0..2)
+ *   3  the formation (sel 0..2): A picks a monster for the slot             4  the monster grid: 3 by 4 of 56 rows (grid_col, grid_row, scroll grid_top)
+ *   5  info of the monster under the grid cursor (skill_slot)               6  the skills of the slot's monster (skill_slot)
+ *   7  the skill card list, 15 rows (skill_row, scroll skill_top)           8..12 the challenge's results and the ranking
  * The D-pad handlers (cmenu_update) change only these indices and play 0x9006 (0x9004 for L/R and page steps). The cursor is drawn by the
  * HUD from the same indices (rect[] in CardMenu, ui_box_queue_now), and its move takes 5 frames during which the game ignores input.
  */
@@ -270,11 +270,11 @@ static Rect card_grid_cell(int i)
 }
 
 /*
- * The shoulder buttons L and R (the card menu reads them as "rep & 0x60"): in the monster grid they step the sort key (unk1446[0], nine of them:
+ * The shoulder buttons L and R (the card menu reads them as "rep & 0x60"): in the monster grid they step the sort key (sort_key[0], nine of them:
  * cmenu_cmp_keys sorts the list by it) and the header row draws them as icons, L at (42, 68) and R at (270, 68), 32 by 32, with the nine keys' icons
  * between them (centres 72 + 21 i, 68, 21 by 21; cmenu_update's draw code, card_menu.c): a click on L or R presses it, a click on a key icon
  * selects that key at once (what L and R reach in steps). In the unit and formation views (modes 1, 2, 3 and 5) they turn the detail window's
- * page (unk1443, three pages), marked by two small orange arrows at the ends of the row of monster tiles (x 15 to 25 on the left, y about 385).
+ * page (detail_page, three pages), marked by two small orange arrows at the ends of the row of monster tiles (x 15 to 25 on the left, y about 385).
  */
 static const Rect k_card_icon_l = { 26.0f, 52.0f, 32.0f, 32.0f };
 static const Rect k_card_icon_r = { 254.0f, 52.0f, 32.0f, 32.0f };

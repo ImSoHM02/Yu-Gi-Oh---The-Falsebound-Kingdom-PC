@@ -17,8 +17,8 @@
  *     ARAM stays as it is: it is ADPCM bytes for the DSP side of a mixer.
  *     The reads are told apart by the file and the destination, and, for the bank and stream headers (the same
  *     buffer also receives sample data), by the phase of the driver's own state machine at the time of the call:
- *     the header read is the one issued in phase 1 of the bank loader (sd_bank_loader_step, SndState::f32448) and in
- *     phase 0xA of the stream machine (sd_stream_loader_step, SndStream::f10).
+ *     the header read is the one issued in phase 1 of the bank loader (sd_bank_loader_step,
+ *     SndState::bank_load_step) and in phase 0xA of the stream machine (sd_stream_loader_step, SndStream::load_step).
  *
  * All of this runs on the main thread: reads and callbacks never overlap with game code, which is what lets the
  * driver keep its own (interrupt-masking) discipline and lets the port keep the OS interrupt calls as flags.
@@ -43,18 +43,18 @@ static_assert(sizeof(SndStream) == 0xEC, "SndStream");
 static_assert(sizeof(SndGroup) == 0x68, "SndGroup");
 static_assert(sizeof(SndStreamReq) == 0x30, "SndStreamReq");
 static_assert(sizeof(SndEvent) == 0x14, "SndEvent");
-static_assert(sizeof(SndSlot08) == 8, "SndSlot08");
+static_assert(sizeof(SndSeqSlot) == 8, "SndSeqSlot");
 static_assert(sizeof(SndGroupReq) == 0xC, "SndGroupReq");
 static_assert(offsetof(SndState, group_bank) == 0x540, "group_bank");
 static_assert(offsetof(SndState, voice) == 0x30640, "voice table");
 static_assert(offsetof(SndState, stream) == 0x31680, "stream records");
 static_assert(offsetof(SndState, group) == 0x31C08, "group records");
-/* Members behind the DVDFileInfo / ARQRequest members (req, event, greq, f32A08, ...) move on the host; the row views
+/* Members behind the DVDFileInfo / ARQRequest members (req, event, greq, seq_slot, ...) move on the host; the stride views
  * follow them through offsetof. */
-static_assert(offsetof(SndSlotRow, s) == offsetof(SndState, f32A08), "slot row view");
-static_assert(offsetof(SndSlotTail, s) + 0x30000 == offsetof(SndState, f32A08), "slot tail view");
-static_assert(offsetof(SndVoiceRow, v) == 0x30640 && offsetof(SndVoiceTail, v) == 0x640, "voice row views");
-static_assert(offsetof(SndBankRow, b) == 0x540, "bank row view");
+static_assert(offsetof(SndSeqView, seq) == offsetof(SndState, seq_slot), "sequence view");
+static_assert(offsetof(SndSeqHiView, seq) + 0x30000 == offsetof(SndState, seq_slot), "sequence hi view");
+static_assert(offsetof(SndVoiceView, voice) == 0x30640 && offsetof(SndVoiceHiView, voice) == 0x640, "voice views");
+static_assert(offsetof(SndBankView, bank) == 0x540, "bank view");
 
 extern "C" {
 extern u8* g_sd_stream_buf;   /* the 0x80040-byte DVD read buffer of the driver (sd_init.cpp) */
@@ -105,7 +105,7 @@ void swap_sound(SndSound* s)
     s->loop_pred_scale = swap16(s->loop_pred_scale);
     s->loop_yn1 = swap16(s->loop_yn1);
     s->loop_yn2 = swap16(s->loop_yn2);
-    s->f4A = swap16(s->f4A);
+    s->excl_class = swap16(s->excl_class);
     s->priority = swap16(s->priority);
     s->volume = swap16(s->volume);
     s->pan = swap16(s->pan);
@@ -116,7 +116,7 @@ void swap_sound(SndSound* s)
  * (not read by the driver, left alone), 256 sound entries. */
 void swap_group_bank(SndGroupBank* b)
 {
-    b->f00 = swap32(b->f00);
+    b->sample_size = swap32(b->sample_size);
     b->count = (s32)swap32((u32)b->count);
     for (int i = 0; i < 256; i++) {
         swap_sound(&b->sound[i]);
@@ -198,11 +198,11 @@ const char* convert_loaded(DVDFileInfo* fi, void* addr, s32 length, s32 offset)
         swap_u32_array(sd_str_header, 0x58);
         return "str.pac header";
     }
-    if (fi == &sd->group_file && sd->f32448 == 1 && addr == g_sd_stream_buf + 0x40040 && length == 0x6020) {
+    if (fi == &sd->group_file && sd->bank_load_step == 1 && addr == g_sd_stream_buf + 0x40040 && length == 0x6020) {
         swap_group_bank(static_cast<SndGroupBank*>(addr));
         return "bank header";
     }
-    if (fi == &sd->stream_file && sd->ev_stream != -1 && sd->stream[sd->ev_stream].f10 == 0xA &&
+    if (fi == &sd->stream_file && sd->ev_stream != -1 && sd->stream[sd->ev_stream].load_step == 0xA &&
         addr == g_sd_stream_buf + 0x20 && length == 0xE0) {
         swap_stream_bank(static_cast<SndStreamBank*>(addr));
         return "stream header";
@@ -226,15 +226,15 @@ extern "C" void port_snd_dump_state(void)
         return;
     }
     printf("[snd] state: ev %u..%u ev_stream %d busy %u  greq %u..%u/%u  volumes a %d b %d c %d  group 0 fades %d %d %d\n",
-           sd->ev_head, sd->ev_tail, sd->ev_stream, sd->busy_flags, sd->f32440, sd->f32444, sd->f32448, sd->volume_a,
+           sd->ev_head, sd->ev_tail, sd->ev_stream, sd->busy_flags, sd->greq_head, sd->greq_tail, sd->bank_load_step, sd->volume_a,
            sd->volume_b, sd->volume_c, sd->group[0].fade[0].cur, sd->group[0].fade[1].cur, sd->group[0].fade[2].cur);
     for (int i = 0; i < 6; i++) {
         const SndStream& s = sd->stream[i];
 
-        if (s.flags != 0 || s.f10 != 0 || s.state != 0) {
-            printf("[snd]   stream %d: flags %08X state %08X f10 %d id %d key %d mask %02X timer %d voices %d/%d fB4 %d "
-                   "fCC %d mono %d pos %u\n",
-                   i, s.flags, s.state, s.f10, s.id, s.key, s.mask, s.timer, s.voice[0], s.voice[1], s.fB4, s.fCC, s.mono,
+        if (s.flags != 0 || s.load_step != 0 || s.state != 0) {
+            printf("[snd]   stream %d: flags %08X state %08X load_step %d id %d key %d mask %02X timer %d voices %d/%d read_offset %d "
+                   "end_addr %d mono %d pos %u\n",
+                   i, s.flags, s.state, s.load_step, s.id, s.key, s.mask, s.timer, s.voice[0], s.voice[1], s.read_offset, s.end_addr, s.mono,
                    s.pos);
         }
     }
@@ -371,12 +371,12 @@ extern "C" void port_ARQPostRequest(ARQRequest* task, u32 owner, u32 type, u32 p
 
 /*
  * Called from AXInit, which sd_init runs after it has cleared the driver state and before it sets the streams
- * up. sd_event_post queues an event with `s->f3C = (s->f3C + 1) % s->f30`, and a stream's f30 (its number of ARAM
- * pieces) is only set when its header is parsed, after the first event (the "start" event) has been queued. On the
- * PowerPC that is a division by zero that does not trap (the compiler's divw / mullw / subf sequence leaves
- * f3C + 1), and the parse overwrites f3C with 1 before anything reads it. On x64 the division traps. A divisor of
- * 1 stands in until the header is parsed; the value it produces for f3C (0 instead of f3C + 1) is overwritten the
- * same way.
+ * up. sd_event_post queues an event with `s->fill_chunk = (s->fill_chunk + 1) % s->chunk_count`, and a stream's
+ * chunk_count (its number of ARAM pieces) is only set when its header is parsed, after the first event (the
+ * "start" event) has been queued. On the PowerPC that is a division by zero that does not trap (the compiler's
+ * divw / mullw / subf sequence leaves fill_chunk + 1), and the parse overwrites fill_chunk with 1 before anything
+ * reads it. On x64 the division traps. A divisor of 1 stands in until the header is parsed; the value it produces
+ * for fill_chunk (0 instead of fill_chunk + 1) is overwritten the same way.
  */
 extern "C" void port_snd_on_ax_init(void)
 {
@@ -384,7 +384,7 @@ extern "C" void port_snd_on_ax_init(void)
         return;
     }
     for (int i = 0; i < 6; i++) {
-        g_sd->stream[i].f30 = 1;
+        g_sd->stream[i].chunk_count = 1;
     }
 }
 
@@ -537,8 +537,8 @@ bool own_voice(const SndVoice& v, const uint32_t* own, int own_n)
 
 /* Whether sd_play_a(group, slot) would start now without stopping or stealing a voice that is not one of `own` (the AX handles
  * of the menu's own voices). It walks what sd_play_voice does first, reading only: sd_make_room stops the playing voices of the
- * same sound class (SndSound::f4A) and frees the lowest-priority, oldest one-shot voice when the pool or the one-shot cap
- * (SndState::f325B0) is full; then AXAcquireVoice takes a free voice or steals the oldest of a lower priority. 0 = it would cut
+ * same sound class (SndSound::excl_class) and frees the lowest-priority, oldest one-shot voice when the pool or the one-shot cap
+ * (SndState::one_shot_max) is full; then AXAcquireVoice takes a free voice or steals the oldest of a lower priority. 0 = it would cut
  * nothing of the game's; 1 no such sound in the bank; 2 a playing sound of the same class; 3 the pool is full; 4 the voice it
  * would get belongs to a sound of the game. */
 extern "C" int port_snd_menu_check(int group, int slot, const uint32_t* own, int own_n)
@@ -553,13 +553,13 @@ extern "C" int port_snd_menu_check(int group, int slot, const uint32_t* own, int
         const SndVoice& v = g_sd->voice[i];
         const bool one_shot = (v.flags & SND_VF_GROUP) != 0 && (v.flags & 0x60000) != 0;
 
-        if (snd.f4A > 0 && one_shot && v.owner == group && v.f18 == (s32)snd.f4A && !own_voice(v, own, own_n)) {
+        if (snd.excl_class > 0 && one_shot && v.owner == group && v.excl_class == (s32)snd.excl_class && !own_voice(v, own, own_n)) {
             return 2;
         }
         total += v.flags != 0 ? 1 : 0;
         busy += one_shot ? 1 : 0;
     }
-    if (busy >= g_sd->f325B0 || total >= 64) {
+    if (busy >= g_sd->one_shot_max || total >= 64) {
         return 3;
     }
     const uint32_t cand = port_ax_acquire_candidate(snd.priority);
@@ -593,7 +593,7 @@ extern "C" uint32_t port_snd_menu_started(int group, int slot)
     return 0;
 }
 
-/* Sound `slot` of `group`: its AX priority and its class (SndSound::f4A: a playing sound of the same class is stopped when it
+/* Sound `slot` of `group`: its AX priority and its class (SndSound::excl_class: a playing sound of the same class is stopped when it
  * starts; 0 = none); 0 when the bank has no such sound. For the self test and the trace. */
 extern "C" int port_snd_sound_info(int group, int slot, int* priority, int* cls)
 {
@@ -601,7 +601,7 @@ extern "C" int port_snd_sound_info(int group, int slot, int* priority, int* cls)
         return 0;
     }
     *priority = g_sd->group_bank[group].sound[slot].priority;
-    *cls = g_sd->group_bank[group].sound[slot].f4A;
+    *cls = g_sd->group_bank[group].sound[slot].excl_class;
     return 1;
 }
 

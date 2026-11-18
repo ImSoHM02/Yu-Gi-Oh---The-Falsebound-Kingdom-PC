@@ -5,7 +5,7 @@
  *     along row 1 and 0..2 steps across the rows; battle_cam_cursor_step (battle.c) loops until cursor_mask[row] has the column's
  *     bit (columns 0..9, rows 0..2), and for cursors 1 and 2 until cursor_mask_b / _c has the position's bit (positions 0..4, start 0);
  *   - map_terrain_at (map.c): the cell id is the arena, 0x11 reads as 3; 0x63 is the wall (move_blocked);
- *   - map_script_step (map.c), opcode 33: the arena is CB_066c(0xB) unless it is 0xFF.
+ *   - map_script_step (map.c), opcode 33: the arena is ARG_B(0xB) unless it is 0xFF.
  */
 #include "port_arena_check.h"
 

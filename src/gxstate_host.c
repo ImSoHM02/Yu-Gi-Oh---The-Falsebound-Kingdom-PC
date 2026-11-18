@@ -299,7 +299,7 @@ static size_t prim_copy_size(const GfxPrim* prim)
     if (tm) {
         end += 8; /* blend, the two nibbles, the texture handle */
         if (ext && prim->tex_layers > 0) {
-            end += (size_t)prim->tex_layers * lbl_800EC948[count];
+            end += (size_t)prim->tex_layers * s_tex_layer_strides[count];
         }
     } else if (flags & 0x1000) {
         end += 2; /* blend */
