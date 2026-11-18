@@ -461,6 +461,13 @@ def write_tar(tree: Path, files: list[str], archive: Path, top: str) -> None:
 def write_appimage(tree: Path, files: list[str], out: Path, tools: Path) -> None:
     """The AppImage of the tree: AppDir = the tree + AppRun + yugioh_fk.desktop + yugioh_fk.png (also .DirIcon)."""
     tool, runtime = fetch_pinned(tools, APPIMAGETOOL), fetch_pinned(tools, APPIMAGE_RUNTIME)
+    # appimagetool is an AppImage itself: run from a copy extracted once next to it (no FUSE needed, nothing left in /tmp).
+    extracted = tools / (tool.name + ".d")
+    if not (extracted / "AppRun").is_file():
+        shutil.rmtree(extracted, ignore_errors=True)
+        with tempfile.TemporaryDirectory(prefix="fbk_tool_", dir=tools) as tmp:
+            subprocess.run([str(tool), "--appimage-extract"], cwd=tmp, check=True, capture_output=True)
+            (Path(tmp) / "squashfs-root").rename(extracted)
     with tempfile.TemporaryDirectory(prefix="fbk_appdir_") as tmp:
         appdir = Path(tmp) / "yugioh_fk.AppDir"
         appdir.mkdir()
@@ -472,8 +479,8 @@ def write_appimage(tree: Path, files: list[str], out: Path, tools: Path) -> None
         (appdir / "yugioh_fk.desktop").write_text(DESKTOP, encoding="utf-8", newline="\n")
         (appdir / "yugioh_fk.png").write_bytes(placeholder_icon())
         os.symlink("yugioh_fk.png", appdir / ".DirIcon")
-        env = dict(os.environ, ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1")   # appimagetool is an AppImage too: no FUSE needed
-        r = subprocess.run([str(tool), "--no-appstream", "--runtime-file", str(runtime), str(appdir), str(out)], env=env,
+        env = dict(os.environ, ARCH="x86_64")
+        r = subprocess.run([str(extracted / "AppRun"), "--no-appstream", "--runtime-file", str(runtime), str(appdir), str(out)], env=env,
                            capture_output=True, text=True)
         if r.returncode != 0 or not out.is_file():
             raise SystemExit(f"package: appimagetool failed (exit {r.returncode}):\n{(r.stdout + r.stderr)[-3000:]}")
