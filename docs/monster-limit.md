@@ -215,7 +215,7 @@ with room for 0x6000 bytes of image) is in handbook section 3.10, "Save data". T
 
 The game reads `data_size_aligned + 0x200` bytes and writes into the existing file without resizing it, so a 3-block file cannot be
 read or saved by a 37-block build. The port converts the file before the game sees it: in `port_card_check.cpp` (it already inspects
-slot A's GCI files before `CARDInit`, GCIQUAR), a save of version 1 or 2, or of version 3 with a different payload size (another cap),
+slot A's GCI files before `CARDInit`, playability.md "Unreadable card files"), a save of version 1 or 2, or of version 3 with a different payload size (another cap),
 is rebuilt as a version 3 file of this build's size:
 
 1. copy the original into `Card A/_backup/<name>.<version>.gci` (never overwritten; a numbered copy if it exists);
@@ -223,7 +223,7 @@ is rebuilt as a version 3 file of this build's size:
    formations and rankings, 68 keys); move every block to the v3 offsets, widen formation and ranking ids (v1 0xBB and v2 0xFF empty
    slots become `MONSTER_NONE`, ranking 0xFF stays 0xFF), keep the key table; recompute the checksum; keep the comment and icon blocks;
 3. write `<name>.gci.tmp` with the new block count and rename it over the original (atomic on the same volume);
-4. log one line and show the start-up notice (as GCIQUAR's) once: "Your save was converted for the larger monster list; a copy of the
+4. log one line and show the start-up notice (as the unreadable-card-file notice) once: "Your save was converted for the larger monster list; a copy of the
    old file is in Card A/_backup".
 
 The key remap at load (`remap_new_monsters`) stays where it is (`port_save_image_in`) and runs for every v3 load: same mods, nothing
@@ -231,7 +231,7 @@ changes; a monster whose key now has another id moves; a missing mod's monster l
 installed monster that the save lacks gets a fresh record. Its arrays (`int map[0x100]`, `recs[PORT_NEWMON_MAX]`) become heap
 arrays of `MONSTER_CAP`.
 
-**Older builds.** A v2 build reading a v3 file: GCIQUAR's size check passes (the GCI is consistent), the game reads its 3-block share,
+**Older builds.** A v2 build reading a v3 file: the unreadable-file check at start passes (the GCI is consistent), the game reads its 3-block share,
 the header says version 3, so the game's own "damaged save" message (0x651) appears and nothing is overwritten unless the player saves
 again, which writes a v2 image into the first blocks of the 37-block file; the next v3 start sees version 2 in the header and converts
 it again (step 2 keys on the header version, not on the size). Nothing is lost silently.
