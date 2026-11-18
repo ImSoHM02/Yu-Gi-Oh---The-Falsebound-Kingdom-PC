@@ -17,6 +17,27 @@ Nothing from the game is in this repository or in a build. You supply your own c
 (ISO/GCM, RVZ, WIA, GCZ, CISO, NKit or TGC). The game reads every table, the text, the font and the cut-scenes from it at start
 and refuses other regions. Put images in `game/` if you like; that folder is ignored.
 
+## Playing a release
+
+Windows releases are a zip of a folder: unpack it and start `yugioh_fk.exe` (its `README.txt` has the rest).
+
+Linux releases (x86-64, glibc 2.38 or later, a Vulkan driver) come in two forms with the same contents:
+
+- `yugioh_fk-<version>-linux-x86_64.tar.gz`, a plain folder: unpack it anywhere you can write to and start `./yugioh_fk`.
+  Everything the game writes stays inside that folder. Launchers that deploy games from inside a sandbox (Flatpak) can use it
+  without extracting an AppImage.
+- `yugioh_fk-<version>-x86_64.AppImage`, one file: `chmod +x` it and start it. The image is read-only, so the game keeps what it
+  writes in `yugioh_fk-data` next to the `.AppImage` (or in its per-user folder when that folder cannot be written). Without
+  FUSE, add `--appimage-extract-and-run`.
+
+Both take `--disc <image>` (otherwise the game asks for the image at the first start and remembers it) and
+`--data-dir <folder>`, one folder for everything the game writes (settings, saves, mods, caches, crash reports); a launcher
+that passes `--data-dir` to the AppImage replaces `yugioh_fk-data`. For example:
+
+```
+./yugioh_fk-<version>-x86_64.AppImage --disc ~/games/gyfea4.rvz --data-dir ~/games/fbk-data
+```
+
 ## Getting the source
 
 ```
