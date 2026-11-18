@@ -1,7 +1,6 @@
-# Settings menu (Dear ImGui overlay, 2026-10-09)
+# Settings menu (Dear ImGui overlay)
 
-An in-game menu in the style of the Harbour Masters ports (Ship of Harkinian and friends): since 2026-11-03 (lane SIDEMENU) a
-full-height panel docked at the left over the running game, with a sidebar of categories (see "Layout" below), drawn with Dear
+An in-game menu in the style of the Harbour Masters ports (Ship of Harkinian and friends): a full-height panel docked at the left over the running game, with a sidebar of categories (see "Layout" below), drawn with Dear
 ImGui. **F1 shows and hides it** (rebindable); holding the
 gamepad's Back (Select) button for one second does the same. The game keeps running behind it. Every option is a setting of the
 central store (`port_settings.h`, `display.md` "Settings"), applied live by the module that owns it and saved in `yugioh_fk.ini`.
@@ -19,19 +18,18 @@ patch and no decomp edit.
 
 | Menu / tab | What is there | State |
 |---|---|---|
-| **Settings > Graphics** | aspect ratio (4:3 / wide / stretch), HUD in widescreen (edges / center), fullscreen (borderless; Alt+Enter and F11 too), window size (presets from 640x480 to 2560x1440 and an exact width x height applied with Enter), remember window size and position; internal resolution (window, 1x to 4x of 640x480), scaling filter (bilinear / area), VSync (always on in fullscreen and with the frame rate `display`), anti-aliasing (off / 2x / 4x / 8x MSAA, needs a restart); graphics API (auto / D3D12 / Vulkan / D3D11, needs a restart; display.md, "Graphics API"); show shader preparation (the "Preparing shaders N / M" message, pipeline-seed.md "The shader message"); the size of this menu (60 to 250 percent of the automatic size); a line with the window, the render size and the backend | all live except MSAA and the graphics API; all checked (the graphics API by its flag, 2026-10-21) |
+| **Settings > Graphics** | aspect ratio (4:3 / wide / stretch), HUD in widescreen (edges / center), fullscreen (borderless; Alt+Enter and F11 too), window size (presets from 640x480 to 2560x1440 and an exact width x height applied with Enter), remember window size and position; internal resolution (window, 1x to 4x of 640x480), scaling filter (bilinear / area), VSync (always on in fullscreen and with the frame rate `display`), anti-aliasing (off / 2x / 4x / 8x MSAA, needs a restart); graphics API (auto / D3D12 / Vulkan / D3D11, needs a restart; display.md, "Graphics API"); show shader preparation (the "Preparing shaders N / M" message, pipeline-seed.md "The shader message"); the size of this menu (60 to 250 percent of the automatic size); a line with the window, the render size and the backend | all live except MSAA and the graphics API; all checked (the graphics API by its flag) |
 | **Settings > Audio** | master volume, mute, music volume, sound-effect volume | live; split by the driver's own voice flags (`audio.md`, "Volume") |
 | **Settings > Controls** | the menu key; pause the pad while the menu is open; open the menu from the gamepad; **Fast forward (hold)**: the speed (2x to 8x), the key (default the backtick; Tab is the Z button) and an optional gamepad button, both click-to-capture, and whether to show the indicator (`fast-forward.md`); a table of every GameCube input (A B X Y Z L R START, D-pad, main stick and C-stick directions) with its keyboard / mouse binding and its gamepad binding, click one and press the key, button or stick movement to rebind (Esc cancels, right-click clears); main and C-stick deadzones, and a second pair for GameCube controllers (an adapter, or the Switch Online one; default 0.15, the console's; a line says which pair the connected pad uses); reset to defaults | live; saved |
 | **Enhancements** | frame rate (30, 60, 90, 120, 144, 165, 240, display, unlimited; the game's logic stays at 30 ticks per second and the frames in between are interpolated: `frame-rate.md`), interpolation on or off, a line with the frames per second being shown; battle effects (`effects.mode`: the decompiled effect modules or the stub, `effects.md`); a paragraph about fast forward (its settings are in Controls) | frame rate live |
 | **Cheats** | the master switch "Enable cheats" (this run only, off at every start, nothing on the tab is saved in the settings file); gold (set, add, maximum); monster levels (all owned monsters, the teams' monsters, or one from a list with names, levels and stats); marshal levels (all unlocked, or one); invincible (the player's monsters never lose hit points) and one-hit wins (the first hit defeats an enemy monster) for battles; counters of what they did; the tab says that gold and levels are written into the game and saved with it. Details, the hook and the verification in `cheats.md` | live (the actions run when the button is pressed) |
 | **Mods** | the mods of the mods folder in load order: a checkbox (enable), up and down arrows (order), the number of whole files and records, a count of refused files; the selected mod's `mod.ini` text (name, version, author, description) and its refusals and warnings (a file over its game buffer, a record over its room, a path that leaves the mod's folder); the conflicts between mods; **Open mods folder** (the system's file manager), **Rescan**, **Apply now**, **Reset load order**; a line with what is loaded this run. Order and enabled state are saved at once (`mods.order`, `mods.disabled`); **Apply now** installs them for files the game opens from then on (models and pictures already in memory stay until their scene is loaded again; a restart applies everything). Details in `mods.md` | live (apply now); mods folder read at start |
-| **Versus** (2026-11-02, lane OV4, `versus-online.md`) | online versus. In the normal game: your name, the input delay (Auto or 1-8 ticks) and **Start online versus** (the program restarts into a session process, `--versus-lobby`). In the session process the tab is the whole lobby and opens by itself on every screen between battles: **Host** (port, Try UPnP, Start hosting; then this PC's addresses and the join code, with Try UPnP the router's answer and its internet address first) or **Join** (address, join code, Connect); the game check (OV3's panel when the games differ); the rules (the host edits them, the guest reads them and presses Accept or Leave); the team (marshal, three monsters, levels, cards; Lock in, "Opponent: locked in"); between rounds the same panel for whoever the rules let change; the end screen (the rounds, Rematch, Change rules for the host, Leave). Over the game, outside the menu: "Waiting for <name>..." during a lockstep wait, "<name> is choosing..." while the other player's command menu is hidden, the guest's "You are the top side" at the battle intro; after 30 s of waiting "<name> is not responding" with **Keep waiting** and **Claim the win** (OV4W: a small window over the stall frame, mouse, keyboard and gamepad) | live; settings `versus.name`, `versus.port`, `versus.delay`, `versus.address`, `versus.upnp` |
-| **Developer** (only with `--developer`, 2026-10-29) | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
-| **Help** | version (`git describe` at build time); **Game disc** (2026-10-29, `disc.md`): the disc image in use, where it came from (command line, environment, `disc.path`, picked at this start), whether its `main.dol` is the retail one or edited, **Change disc...** (a file dialog; the pick's header is checked and it is saved as `disc.path` for the next start) and **Verify disc** (the whole image against the retail disc in the background, a progress bar, a warning only); **Files**: portable or per-user, the settings file, the mods folder, the saves (memory card slot A) and the folder crash reports go to (text only, `crash-reports.md`); the keys (the flight recorder key only with `--developer`); a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`) | |
+| **Versus** (`versus-online.md`) | online versus. In the normal game: your name, the input delay (Auto or 1-8 ticks) and **Start online versus** (the program restarts into a session process, `--versus-lobby`). In the session process the tab is the whole lobby and opens by itself on every screen between battles: **Host** (port, Try UPnP, Start hosting; then this PC's addresses and the join code, with Try UPnP the router's answer and its internet address first) or **Join** (address, join code, Connect); the game check (OV3's panel when the games differ); the rules (the host edits them, the guest reads them and presses Accept or Leave); the team (marshal, three monsters, levels, cards; Lock in, "Opponent: locked in"); between rounds the same panel for whoever the rules let change; the end screen (the rounds, Rematch, Change rules for the host, Leave). Over the game, outside the menu: "Waiting for <name>..." during a lockstep wait, "<name> is choosing..." while the other player's command menu is hidden, the guest's "You are the top side" at the battle intro; after 30 s of waiting "<name> is not responding" with **Keep waiting** and **Claim the win** (OV4W: a small window over the stall frame, mouse, keyboard and gamepad) | live; settings `versus.name`, `versus.port`, `versus.delay`, `versus.address`, `versus.upnp` |
+| **Developer** (only with `--developer`) | frame-rate overlay toggle, frame statistics (frames per second, frame time, the frame's own work time, worst of the last 120, Aurora's draw calls and pipelines), Take screenshot, Save settings now, where the settings file / screenshots / memory card are, the `PORT_TRACE_*` switches (below), "trace the next frame" buttons for GX3D and the HUD prims, and the switches that need a restart | live |
+| **Help** | version (`git describe` at build time); **Game disc** (`disc.md`): the disc image in use, where it came from (command line, environment, `disc.path`, picked at this start), whether its `main.dol` is the retail one or edited, **Change disc...** (a file dialog; the pick's header is checked and it is saved as `disc.path` for the next start) and **Verify disc** (the whole image against the retail disc in the background, a progress bar, a warning only); **Files**: portable or per-user, the settings file, the mods folder, the saves (memory card slot A) and the folder crash reports go to (text only, `crash-reports.md`); the keys (the flight recorder key only with `--developer`); a credits line (decompilation, Aurora, Dear ImGui, the Melee decompilation's HSD source; `CREDITS.md`) | |
 
-There is no menu bar any more (2026-11-03): what it held is in the categories (the Cheats master switch in Cheats, Take screenshot
-and Save settings now in Developer, the number of loaded mods in Mods), its frame rate and "F1 closes this menu" are in the
-panel's footer. A frame-rate overlay (`dev.overlay`) stays up when the menu is closed.
+There is no menu bar: the Cheats master switch is in Cheats, Take screenshot and Save settings in Developer, the number of loaded
+mods in Mods, and the frame rate and "F1 closes this menu" in the panel's footer. A frame-rate overlay (`dev.overlay`) stays up when the menu is closed.
 
 Options that a command-line flag or a `PORT_*` variable forces for the run are **greyed out** with a tooltip that says which one
 (the saved value is not changed and the file is never written with the forced value). Hovering a label or widget shows the help
@@ -80,10 +78,9 @@ the frame generation layer presents the tick several times, and each presented f
   button, gamepad button or axis pull goes to the rebind and to nobody else. A wrong kind of input for the cell waits on; Esc
   cancels; ten seconds without input cancels. The result is applied by `port_input_assign` (a swap when another input held it).
 
-## Layout (2026-11-03, lane SIDEMENU)
+## Layout
 
-The direction (the "category standard" of the modern native ports' menus: 2 Ship 2 Harkinian, Dusklight) was chosen by the owner
-through the impeccable design process; its contract is in the main checkout's untracked `.impeccable/surfaces/src-port-menu-cpp.md`.
+The direction is the "category standard" of the modern native ports' menus (2 Ship 2 Harkinian, Dusklight).
 
 * **The panel** is one ImGui window (`##settings_menu`) docked at the left, full height: 620 x 900 px at scale 1 (43% of a 1440 x 900
   window). All sizes are in design pixels times `ui_scale()`, so the panel keeps its proportions at 4:3 and in very wide windows. The
@@ -96,8 +93,7 @@ through the impeccable design process; its contract is in the main checkout's un
 * **Content** (ground `#17181C`): the search field, the category's title (26 px semibold), the category's settings in cards
   (`#23252B`, 10 px radius; one card per `section()`, its title in 14 px semibold secondary), and a footer with "F1 to close" (the
   bound key) and the frame rate. The content scrolls inside its own child window, each category with its own scroll position.
-* **Footer**: a help band (whole sentences only, at most four lines, the text at its top) of a stable height (FOOTER2,
-  2026-11-05): as many lines as the longest help of any row in the view shown (the category, or the search results), at the
+* **Footer**: a help band (whole sentences only, at most four lines, the text at its top) of a stable height: as many lines as the longest help of any row in the view shown (the category, or the search results), at the
   current panel width and menu size, so the divider and the content's bottom do not move as the focus goes between rows or the
   content scrolls; no band, and the content gets the height, only when no row of the view has help (an empty search).
   `help_collect_begin`/`_end` around the content pass keep every text given to `help_line` that frame (rows scrolled out of
@@ -137,10 +133,10 @@ through the impeccable design process; its contract is in the main checkout's un
   never catch it moving. Nothing else animates.
 * The overlays outside the panel move aside while it is open: everything centred over the game (the win screen, the versus backdrop,
   the notes over a battle, the stall card) is centred on the part of the window right of the panel; the fast-forward indicator and the
-  replay HUD sit beside it in the top left column (the indicator under the HUD during a replay: they overlapped before RESTYLE). The
+  replay HUD sit beside it in the top left column (the indicator under the HUD during a replay). The
   toasts and the shader message share the bottom right column.
 
-### Overlays (2026-11-05, lane RESTYLE)
+### Overlays
 
 Everything the port draws over the game outside the panel uses the panel's design (`port_menu_theme.cpp`, section "surfaces over the
 game"; helpers `text_size`, `draw_text`, `draw_text_wrapped`, `draw_prompt`, `draw_progress`, `input_is_pad`, `score_text`,
@@ -216,8 +212,7 @@ versus lobby screen) is found only while it is shown. Esc clears the query (and 
 * **Typeface**: Atkinson Hyperlegible Next (Braille Institute of America; SIL Open Font License 1.1), Regular and SemiBold, made for
   legibility at a distance; **icons**: Lucide (lucide-static 1.67.0, ISC License), one stroke weight; `third_party/fonts/lucide-menu.ttf`
   is a subset with only the icons the menu draws (the codepoints are listed in `kIconCodes`, `port_menu_theme.cpp`; to add one,
-  re-run the subset with its codepoint from lucide-static's `font/info.json`; the script that made it is in the main decomp
-  checkout's `build/cw/worker_tools/sidemenu/`). The licence texts are next to the files and in `dist/THIRD_PARTY_NOTICES.txt`
+  re-run the subset (a font subsetter such as `pyftsubset`) with its codepoint from lucide-static's `font/info.json`). The licence texts are next to the files and in `dist/THIRD_PARTY_NOTICES.txt`
   (`tools/gen_notices.py`). The files are compiled into the program as byte arrays (`cmake/embed_files.cmake`), so nothing is
   needed next to it and Windows and Linux look the same.
 * **Sizes**, as the em of the text at scale 1: body 16, small text and card titles 13 (semibold), category title 26 semibold; icons
@@ -234,8 +229,8 @@ versus lobby screen) is found only while it is shown. Esc clears the query (and 
   size; Aurora's next `aurora_begin_frame` sees the atlas unbuilt and builds it with its texture. The log says `[menu] fonts rebuilt
   for scale ...`. The glyph ranges are Latin-1 and the punctuation the copy uses (the title font only ASCII), which keeps the atlas
   small at large sizes.
-* Before this the menu used Segoe UI from the system (absent on Linux) built once at window height / 900 and stretched by
-  `FontGlobalScale` for every other size, which made the text jagged at any size but the first (at the owner's 84%, for example).
+* Why fonts by size and not one font stretched by `FontGlobalScale`: a stretched font is jagged at every size but the one it was
+  built at; and the system's Segoe UI is absent on Linux.
 
 ## Settings added with the menu
 
@@ -295,7 +290,7 @@ file at exit (its own test settings had been landing in it).
 
 ## Controls tab
 
-The tab has four parts since 2026-10-11: the menu key, a **Mouse** section (fifteen `mouse.*` settings since stage 3: on or off, which pad button each mouse button presses (left,
+The tab has four parts: the menu key, a **Mouse** section (fifteen `mouse.*` settings: on or off, which pad button each mouse button presses (left,
 right, middle and the two side buttons), whether menus follow the pointer, edge scrolling and its speed, wheel zoom and its step, the middle-drag camera turn and its speed, the
 battle camera on the wheel and the middle drag, and the system pointer's visibility; `mouse.md`), the
 binding table and the gamepad deadzones. "Reset controls to defaults" resets the mouse settings too (`port_mouse_reset_defaults`). The tab's keyboard cells already accepted
@@ -312,8 +307,7 @@ game. "Reset controls to defaults" asks first.
 
 ## Developer tab
 
-**Only with `--developer`** (release blocker R13, 2026-10-29): without the flag the tab and the menu bar's Developer menu are not
-drawn, `--menu-script tab=developer` only logs "[menu] the Developer tab needs --developer", and the developer hotkeys do nothing
+**Only with `--developer`** (release checklist R13): without the flag the tab is not drawn, `--menu-script tab=developer` only logs "[menu] the Developer tab needs --developer", and the developer hotkeys do nothing
 (the flight recorder's save key; the recorder itself still records when `dev.flight_enabled` is set). Every `dev.*` value in the
 settings file keeps its effect (the overlay, the recorder, the debug-menu boot): only the controls are hidden. The Cheats tab is
 unchanged (off by default), as are the `PORT_*` test hooks, `--autoplay`, the effect gallery and the `--menu-script` ops `shot` and
@@ -341,8 +335,7 @@ unchanged (off by default), as are the `PORT_*` test hooks, `--autoplay`, the ef
 
 ## Memory card isolation
 
-Test runs used to share Aurora's memory card (`%APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\USA\Card A`), the player's own save.
-`--card-dir <dir>` (or `PORT_CARD_DIR`, or `card.dir` in the settings) moves it: the folder is created if missing and becomes
+Test runs must not share the player's own memory card. `--card-dir <dir>` (or `PORT_CARD_DIR`, or `card.dir` in the settings) moves it: the folder is created if missing and becomes
 **`AuroraConfig.userPath`**, so the card ends up in `<dir>/USA/Card A` and Aurora's other per-user files (`imgui.ini` and the
 controller mapping files) go there too. `port_card.c`; the effective path is printed at start (`[card] slot A: ...`) and shown in the
 Developer tab. Aurora's `CARDSetBasePath` would have been the card-only call, but it builds its path from `aurora::g_gameName`, a
@@ -370,7 +363,7 @@ silently fell back to the default location (found by running it), so it is not u
 | `versus=start` | the Versus tab's **Start online versus**: the program ends and starts again as an online versus session process (`versus-online.md`) |
 | `vscheck=<case>` | the Developer tab's online versus game check (`multiplayer-plan.md`, section 4, "Manifest"): builds this game's check and shows the panel against simulated case 0-10 (0 the same game, 1 battle effects, 2 a missing mod, 3 an extra mod, 4 a mod version, 5 mod order, 6 disc, 7 program build, 8 system, 9 cheats, 10 release) |
 
-There is **no scripted mouse for the menu**. (The game's own mouse input has one since 2026-10-11: `--input-script` items `MX MY M1 M2 M3 MW` and the `--autoplay` lines `MOUSE`, `MBTN`, `WHEEL`
+There is **no scripted mouse for the menu**. (The game's own mouse input has one: `--input-script` items `MX MY M1 M2 M3 MW` and the `--autoplay` lines `MOUSE`, `MBTN`, `WHEEL`
 inject events into Aurora's router from a synthetic mouse source; they drive the mouse layer of the game, `mouse.md`, but ImGui still takes its pointer from the real mouse, so they
 cannot click the menu.) ImGui's SDL backend asks SDL which window the real mouse is over (`SDL_GetMouseFocus`) to decide
 which window ImGui's pointer is in, and takes the pointer position from the real mouse (`SDL_GetGlobalMouseState`) at every
@@ -381,34 +374,28 @@ from the person using the machine, so widgets are driven with the keyboard navig
 
 ## Verification
 
-* `--selftest`: 353 checks, 0 failures (72 are new): the settings round trip through the file (audio, graphics, deadzone, menu
+* `--selftest`: the settings round trip through the file (audio, graphics, deadzone, menu
   key, key and pad bindings, enum written by name, floats), a forced value kept out of the file, the restart flag, the volume gains,
   bindings applied to the PAD layer by real SDL key events (rebind, swap, mouse button, clear, save, reset to defaults), the
   rebinding capture (the press does not reach the game; Esc; the wrong kind of input; the menu key), an open menu and a focused
   text field keeping Space and Enter from the game, the toggle key (repeat ignored, rebound), the gamepad shortcut's timer, the
   script parser, the diagnostic switches, and a virtual gamepad for the gamepad paths (`input.md`).
 * Screenshots of every tab over the title, the first map's HUD and the battle demo (`PORT_SEED=1`), at 4:3 (1280x960) and 16:9
-  wide (1600x900), one contact sheet per tab (`tools/checks/menu_checks.py shots`; the sheets of the 2026-10-09 run are in
-  `<scratch dir>/matrix/sheet_<tab>.png`: game content, not in the repository).
+  wide (1600x900), one contact sheet per tab (`tools/checks/menu_checks.py shots`; game content, never in the repository).
 * `tools/checks/menu_checks.py audio` and `hud` repeat the volume and the pixel-identity checks below against a build without the
   menu (`--baseline-exe`).
-* The graphics options (`graphics.*`) were run live (`--settings-script`, 1x then back to window then VSync on, in one run) and from
-  the command line: 1x, 3x, 4x and the area filter change the picture, 2x at a 1280x960 window is identical to the native
-  render (it is that size), MSAA 4x and 8x change the edges, VSync on runs, and 1x also at 16:9 wide; none crashes.
+* The graphics options (`graphics.*`) change live (`--settings-script`) and from the command line.
 * Volume: dumps of the title audio (`audio.md`, "Volume").
-* A 14,000-frame story run that opens and closes the menu every 11 frames (tabs cycled, keyboard navigation inside), and a
-  38,500-frame story run with 30,000 frames of random pad input and the menu closed: see the report.
+* `tools/checks/vs_online_test.py menu_focus` checks that every lobby screen puts the navigation on its main button.
 
-## Changed from the default, Left and Right on selects, menu sounds (2026-11-04, lane MENUPLUS)
-
-The owner's three additions after the sidebar panel.
+## Changed from the default, Left and Right on selects, menu sounds
 
 * **Selects change with Left and Right.** A focused select (keyboard arrows, the pad's D-pad or left stick) steps to the previous or
   next choice and applies it at once, exactly as picking it from the list (`combo_step` after the `begin_combo` block; every select
   of the menu uses it: the settings' `setting_enum`, `combo`, the window size presets, the versus choices, the cheats' monster and
   card, the mission select). It stops at the ends (no wrap: a held key stops on the last choice instead of running round, as a
   slider does). A restart-only setting changes only its value for the next start and shows its amber note, as a pick does. The keys
-  belong to the select while it has the focus (`SetKeyOwner`, as the sliders do), so Left on a select no longer goes back to the
+  belong to the select while it has the focus (`SetKeyOwner`, as the sliders do), so Left on a select does not go back to the
   sidebar. Sliders are unchanged. A custom window size steps to the first preset with either key.
 * **Changed from the default.** A setting row whose value differs from its definition's default shows a marker: a 6 px dot
   (radius 3 design px) in the secondary text colour `#A3A6AF`, its centre 11 px after the end of the label's last line, in the middle
@@ -426,7 +413,7 @@ The owner's three additions after the sidebar panel.
   square, with a filled Paper White triangle 40% of the pill's height tall and 34% wide, drawn, not a font character) and "Change";
   with a changed setting focused: "Y Reset" (pad) or "Del Reset" (keyboard). Pad: A Select, ◀ ▶ Change, Y Reset, B Back, Hold Back
   Close, LB RB Category; keyboard: F1 Close, ◀ ▶ Change, Del Reset, Esc Back, Ctrl+F Search. The way to close and the way back always stay (pad: A Select, B Back, Hold Back Close; keyboard: the close key and Esc Back).
-  **Two prompt lines (FOOTER2, 2026-11-04).** When the content's whole list for the device in use (as if the focused row offered
+  **Two prompt lines.** When the content's whole list for the device in use (as if the focused row offered
   both Change and Reset) is longer than the room left of the frame rate (kept for "000 fps" at least), the footer has two prompt
   lines (`prompt_lines`). The count depends only on the device, the panel's width and the menu size, never on the focused row or
   the zone, so the footer does not change height as the focus moves (the help band above still follows its own lines). On two
@@ -472,59 +459,34 @@ The owner's three additions after the sidebar panel.
     `port_ax_acquire_candidate` in `snd_ax.cpp`), and skips the sound when it would stop or steal a voice that is not one of the
     menu's own last eight. With `PORT_TRACE_MENU_SOUND=1` the log names each sound played or not played and why (`=2` also each
     request).
-* **Verification.** `--selftest` 2,376 PASS / 0 FAIL (11 new: the queue's choice and pacing, the drop of an old request and of
-  the setting off in `port_menu_sound.c`; on the real driver while the title jingle's two stream voices play, in
-  `port_selftest_snd.cpp`: the cursor sound starts on a voice of the menu's own, the stream voices keep running, a playing game
-  sound of the same class is never cut, the logic hash is unchanged; the cursor sound has priority 16 and class 0 on the disc).
-  `--selftest-versus` 9/9; `tools/checks/vs_online_test.py all` 20/20 (menu sounds on by default in every session; no hash or replay check changed). A scripted run (`--menu-script` keys and a virtual
-  pad, `--audio-wav`) played the expected id for each of 22 actions in order; its WAV and log, and the screenshots of the marker
-  (at rest, focused, the row under the pointer, the button under the pointer) and of the footer on a select (keyboard and pad,
-  at the default and changed) are in `<scratch dir>/` (game content, not in the repository); the scripts in the main
-  decomp checkout's `build/cw/worker_tools/menuplus/`.
+* **Tests.** The self test checks the queue's choice and pacing, the drop of an old request and of the setting off
+  (`port_menu_sound.c`), and on the real driver while the title jingle's two stream voices play (`port_selftest_snd.cpp`): the cursor
+  sound starts on a voice of the menu's own, the stream voices keep running, a playing game sound of the same class is never cut, the
+  logic hash is unchanged.
 * **Not verified.** A real mouse click on the reset button (scripts move the pointer but cannot click), a real gamepad's Y and
   stick, the sounds by ear on speakers (only WAV dumps), the menu sounds during an online battle by two people (the gates ran
   scripted sessions), Linux.
 
-## The sidebar panel (2026-11-03, lane SIDEMENU)
-
-* `--selftest` 2,365 PASS / 0 FAIL, `--selftest-versus` 9/9, `tools/checks/vs_online_test.py all` 20/20 (its `menu_focus` case checks that
-  every lobby screen still puts the navigation on its main button: Start hosting, Cancel, Offer these rules, Lock in, Rematch,
-  Back to Host / Join).
-* In-app screenshots of every category at 1440 x 900, the search (results, no results, a result chosen with the keyboard landing on
-  its row), the focus ring from the keyboard and from a virtual gamepad (a slider changed with the D-pad, RB to the next category),
-  the Controls capture state, the Mods list with five mods and the selected mod's details, the amber restart note, menu sizes 60%,
-  100% and 250%, 250% at 1920 x 1080, a live change from 100% to 250% (the log shows the atlas rebuilt at 51 px), the icon-only
-  sidebar at 800 x 600 and 200%, and the versus lobby (hosting, rules, the guest's review, picks, the end screen with Rematch
-  focused, the closed screen; `vs_online_test.py --shots`, which since this lane also takes `end_screen` before the end screen's test
-  press): kept for the review in `<scratch dir>/` (game content, not in the repository). The script is in the main
-  decomp checkout's `build/cw/worker_tools/sidemenu/evidence.py`. No `[imgui-error]` line in any of those runs.
-* After the finish review (fonts by em, the 62% cap, the footer): the same gates again (2,365 / 0, 9/9, 20/20) and every screenshot
-  retaken under the same names, plus `hover_row_mouse.png` (a pushed pointer movement, `mouse=X:Y`).
-* Not verified: a real mouse on the new controls (hover states, slider drag, the wheel), a real gamepad, a display with a
-  framebuffer scale other than 1.0, Linux (the fonts are compiled in, so it should look the same), and the slide itself by eye (scripted
-  runs open the menu without it).
-
-## Added with the Cheats tab and fast forward (2026-10-13)
-
-`--selftest` went from 854 to 1,018 checks, 0 failures (1,020 with a copy of the user's settings file): 66 for fast forward (`port_selftest_fastfwd.c`) and 98 for the cheats (`port_selftest_cheats.c`), among them the `cheat=` script ops and the new tab names. The tab was looked at in screenshots over the map scene (Cheats off, on and after the actions, the Controls tab's fast-forward section, the Enhancements paragraph and the indicator; `<scratch dir>/`, game content). Not verified by a person: clicks on the tab's buttons and sliders, the click on the key and button cells (the capture itself is tested: `capture=ff:kb|pad` in `--menu-script`, and the self test presses a key and a virtual gamepad button).
-
 ## Not verified
 
 * A real mouse in the menu (hover, click, drag, scroll): ImGui's SDL3 backend and Aurora's input layers are used unmodified, but no
-  script can drive them (above) and nobody used a mouse on it.
+  script can drive them (above). Also its hover states, slider drag and the wheel on the panel's controls.
 * A real gamepad: its own mapping for its type, rumble, hot-plugging while the menu is open. Everything gamepad-related was run
   with an SDL virtual gamepad (`SDL_AttachVirtualJoystick`, a standard-layout device): the PAD layer and the settings' overrides,
   the rebind capture, the deadzone and the Back shortcut in `--selftest`, and in a paced run of the real frame loop (`vpad=` ops)
   holding Back for a second opened the menu, three D-pad presses moved ImGui's navigation cursor down to the "Exact size" field,
   and holding Back again closed it.
 * High-DPI displays (the layout follows the window height in SDL window units; the font is rasterised at the framebuffer's pixels
-  per point, which was 1.0 in every run); platforms other than Windows (the screenshot item needs Windows; the rest is cross-platform code that was only built here).
+  per point, which was 1.0 in every run); Linux (the fonts are compiled in, so it should look the same; the screenshot item needs
+  Windows); the panel's slide by eye (scripted runs open the menu without it).
 * Fullscreen on the primary monitor (only the second monitor was used).
 * The Help tab's **Change disc...** with a real file dialog (every run answered it through `PORT_DISC_DIALOG`; owner check C10 in
   `release-checklist.md`).
-* MSAA 2x had no effect I could tell from the title's own run-to-run animation noise (about 20,000 pixels differ between two
+* MSAA 2x had no effect that stands out from the title's own run-to-run animation noise (about 20,000 pixels differ between two
   identical runs; 4x changed 44,000 and 8x 49,000, at the edges), VSync's effect on tearing, and the internal resolution in every
   scene (the title, at 4:3 and at 16:9, was compared; 3x and 4x also differ from native, as they should).
-* Alt+Enter while the menu is open: ImGui's keyboard navigation may focus the menu bar when Alt is released.
+* Alt+Enter while the menu is open: ImGui's keyboard navigation may take the Alt release.
+* Clicks on the Cheats tab's buttons and sliders, and on the key and button cells (the capture itself is tested: `capture=ff:kb|pad`
+  in `--menu-script`, and the self test presses a key and a virtual gamepad button).
 * The Developer tab's PrintWindow screenshot while the window is covered by another (the compositor draws it anyway) or minimised
   (it fails and says so).
