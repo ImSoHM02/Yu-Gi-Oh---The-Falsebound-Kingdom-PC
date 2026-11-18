@@ -4,8 +4,8 @@ The PC build loads every GameCube archive (HSD model
 archives, the game's own `scene_data`, Nintendo TPL files) by rebuilding its structs in host layout
 from **type descriptors** (`src/dat_convert.{h,c}`): scalars are byte-swapped once, pointers become
 host pointers, GPU data (textures, display lists, vertex arrays, palettes, keyframe streams) stays
-big-endian where it is. The descriptors are no longer written by hand: `tools/gen_dat_types.py`
-generates them from the decomp headers.
+big-endian where it is. `tools/gen_dat_types.py` generates the descriptors from the `DAT_*` annotations of the
+decomp headers.
 
 ## Running it
 
@@ -16,7 +16,7 @@ From a plain shell, with the Aurora checkout (the same one the build uses):
 It writes `dat_types_gen.c` and `dat_types_gen.h` (plus the readable listing, which is the quickest way
 to review what a header change did). The MSVC environment is captured with `vcenv.py` unless the shell
 already has `INCLUDE` set; clang is Visual Studio's (`--clang` to override). On Linux (`linux.md`) no MSVC environment is used:
-the host layout is `x86_64-pc-linux-gnu` and the GameCube layout `i686-pc-linux-gnu -malign-double` (same output as Windows, 2026-10-30).
+the host layout is `x86_64-pc-linux-gnu` and the GameCube layout `i686-pc-linux-gnu -malign-double` (same output as Windows).
 
 The CMake build does this itself: `port_dat` depends on a custom command that regenerates the files
 into `<build dir>/dat_gen/` when `tools/gen_dat_types.py`, `tools/dat_types.toml` or any header under
@@ -25,11 +25,11 @@ annotations, a checked-in copy could only go stale or be edited by hand, and a f
 the build with a message naming the field at fault. (To review a generated file in a diff instead, point
 `--out-dir` at a source directory; nothing else changes.)
 
-    python tools/checks/test_gen_dat_types.py      # 14 tests, a few seconds
+    python tools/checks/test_gen_dat_types.py      # the generator's unit tests, a few seconds
 
 `tools/dat_types.toml` is the whole input: the headers to include and the root types (`SceneData`, which has all
-four roots of a model archive since 2026-10-08, and `TplPalette`). Every type reachable from a root through pointers
-gets a descriptor (56 types today; `model-archives.md` lists the ones in the game's headers). `[functions]` maps functions that annotations call (`GXGetTexBufferSize`) to host
+four roots of a model archive, and `TplPalette`). Every type reachable from a root through pointers
+gets a descriptor (`model-archives.md` lists the ones in the game's headers). `[functions]` maps functions that annotations call (`GXGetTexBufferSize`) to host
 versions (`dat_GXGetTexBufferSize` in `src/dat_helpers.c`).
 
 ## How it works
@@ -38,13 +38,11 @@ versions (`dat_GXGetTexBufferSize` in `src/dat_helpers.c`).
    the headers, compiled for `x86_64-pc-windows-msvc` with `-DDAT_ANNOTATIONS` (then `decomp/include/dat_macros.h`
    turns the `DAT_*` macros into `btf_decl_tag` attributes, and the dump prints their text). The dump
    is parsed in Python; the type strings clang prints (`f32 (*)[5]`, `struct (unnamed struct at ...)`)
-   by a small parser (`parse_type`). The JSON dump was tried first and does not carry attribute
-   arguments.
+   by a small parser (`parse_type`). (The JSON dump does not carry attribute arguments.)
 2. **GameCube layout** (field offsets, struct sizes) comes from the same headers compiled for
    `i686-pc-windows-msvc`: a probe translation unit of `enum { DATP_n = __builtin_offsetof(T, a.b), ... }`
    whose values the AST dump prints. clang's i686 layout equals the PowerPC EABI layout for these
-   types (the spike's `dat_selfcheck` showed it for the 43 hand-written ones; it passes again for all
-   generated ones on an x86 build, where file offset must equal `offsetof`). Only 1, 2 and 4 byte
+   types (`dat_selfcheck` checks it on an x86 build, where file offset must equal `offsetof`). Only 1, 2 and 4 byte
    scalars are accepted (an 8-byte one is an error) and bit-fields are refused (MWCC and clang allocate
    bits in opposite order: describe such a struct by hand). `-enum int` makes enums 4 bytes, as clang.
 3. **Host layout** is not computed: the generated C says `offsetof(struct X, path)` and `sizeof(struct X)`
@@ -96,8 +94,7 @@ observable: shared arrays are aliased by whichever pointer reaches them first).
    what a declaration cannot say (counts, unions, terminators, blobs, ids). The annotations cost nothing
    in the CodeWarrior build; run the decomp gate after touching a header.
 2. Add the header to `headers` and the type to `roots` in `tools/dat_types.toml` (a type that only
-   exists for the port goes in `port/include`; there is none at the moment, `PortSceneData` was folded into the
-   game's `SceneData`).
+   exists for the port goes in the port's `include/`).
 3. Build; read `dat_gen/dat_types_listing.txt`. The generator fails loudly (incomplete pointee,
    unsupported scalar, bit-field, two terminators for one element type, unknown annotation); fix the
    annotation, never the generated file.
@@ -120,46 +117,30 @@ observable: shared arrays are aliased by whichever pointer reaches them first).
 * `dat_digest(ctx)`: a hash of everything converted (pointers normalised to offsets), the regression
   oracle for descriptor changes.
 
-## Checks (`archive_test`, from the main checkout's disc files)
+## Checks (`archive_test`, from the disc's files)
 
     archive_test --files <decomp/orig/GYFEA4/files> --all --scan-models --no-stock --check-extents --tpl
 
-* **Equivalence with the hand-written descriptors** the spike used: both converted all 601 model
-  archives; a scratch comparison (not kept: it needed both tables) hashed the converted structs of
-  each archive (pointers normalised to offsets inside the arena or the data) and the 601 hashes were
-  identical. `archive_test` output matches the spike's numbers: 187 of 187 MONSTER.MRG records and
-  414 of 414 SCENE/BATTLE/LOCAL archives converted, 527,901 of 717,872 and 147,024 of 180,314
-  relocations explained, 0 unrelocated pointer fields, 0 relocated scalars, 0 untyped, 0 objects reached
-  as two types, `HSD_JObjLoadJoint` on 18,395 and 4,503 JObjs, the same animation results. Host
-  bytes allocated are identical (14,351,584 of 72,161,552 data bytes for MONSTER.MRG). Digests of this
-  version (host layout, two roots): MONSTER 0xA7A2CD21DEAC3A3F, containers 0x06F055217D6379A7; since
-  2026-10-08 `scene_data` is converted with all four roots, digests MONSTER 0x38BEE48B2C21F203, containers
-  0x597664ACA9C7BDAE, TPL 0x48030BDD2A243C0B (unchanged by `dat_trim` and the chunk sizes). Differences in the
-  per-type tally are names (`Vec` for `Vec3`, `floatx4` for `HostMtx`: a matrix is three rows of four,
-  so three structs per matrix) and `HSD_TevRegAnim` getting its own descriptor (it shared `ChanAnim`'s).
-* **x86 in place**: the same descriptors, same results, and `dat_selfcheck` (file offset == `offsetof`)
-  passes for all types.
-* **`--check-extents`**: every PObj of every archive (10,182) has its display list walked; for each of
-  the 34,622 indexed vertex arrays an extent is recorded and `(highest index + 1) * stride` fits
-  inside it (0 too short). (The check had to learn that NBT normals sit in the stream where NRM would,
-  before CLR0.)
-* **`--tpl`**: the 7 containers in `Texture/*.MRG` hold 293 TPLs (178 + 7 + 23 + 9 + 1 + 57 + 18, the
-  counts `asset_path.h` gives), 432 images, 6 with a palette; the image and palette data of every one
-  lies inside its TPL and covers `GXGetTexBufferSize` bytes.
+* **The whole disc**: every model archive (187 MONSTER.MRG records and 414 SCENE/BATTLE/LOCAL archives) converts, with 0 unrelocated
+  pointer fields, 0 relocated scalars, 0 untyped pointers and 0 objects reached as two types; `HSD_JObjLoadJoint` runs on every JObj.
+  It prints the relocations explained, the host bytes allocated, a per-type tally and the digests (`dat_digest`) of MONSTER, the
+  stage containers and the TPLs: a descriptor change that should not change the result must leave the digests alone.
+* **x86 in place**: the same descriptors, same results, and `dat_selfcheck` (file offset == `offsetof`) passes for all types.
+* **`--check-extents`**: every PObj of every archive has its display list walked; for each indexed vertex array an extent is recorded
+  and `(highest index + 1) * stride` must fit inside it. (NBT normals sit in the stream where NRM would, before CLR0.)
+* **`--tpl`**: the 7 containers in `Texture/*.MRG` hold 293 TPLs (178 + 7 + 23 + 9 + 1 + 57 + 18, the counts `asset_path.h` gives),
+  432 images, 6 with a palette; the image and palette data of every one must lie inside its TPL and cover `GXGetTexBufferSize` bytes.
 * `--full-scene` is obsolete (accepted, ignored): `scene_data` is always converted in full.
 
 ## What the unexplained relocations are
 
-The spike left 26.5 % (MONSTER) and 18.5 % (stage containers) of the relocations unexplained.
+About a quarter of MONSTER.MRG's relocations and a sixth of the stage containers' are not reached from the roots.
 
 * `scene_data` is not two pointers: in all 601 archives it is **four**: `models`, `camera`, `lights`
   (NULL-terminated array of `{HSD_LightDesc*, anim list}`, 1,277 light sets, 83 with an animation list)
   and `fog` (`{HSD_FogDesc*, anim list}`, in 41 archives, 10 animated). The game reads the first two and
-  nothing reads the others. The descriptor-generator task described them in a port-only type (`PortSceneData`):
-  relocations explained go from 73.54 % to 73.73 % (MONSTER) and from 81.54 % to 83.05 % (containers) with no new
-  contradiction; the 93 animation lists stay `untyped`. On 2026-10-08 (user permission for annotations in the
-  headers) the game's own `SceneData` in `decomp/include/game/model.h` got the two members and the types behind them
-  (`SceneLightSet`, `SceneFogSet`) and `port_scene.h` was deleted.
+  nothing reads the others. `SceneData` in `decomp/include/game/model.h` declares all four with the types behind them
+  (`SceneLightSet`, `SceneFogSet`); the 93 animation lists stay `untyped`.
 * The rest is data nothing points at: in MONSTER record 0, 8-byte chains `{next, NULL}` (some looping back
   to their head) and 12-byte joint-shaped nodes with NULL third pointers, the shape of empty `RObjAnimJoint`,
   `ShapeAnimDObj` and `MatAnimJoint` trees, referenced from no converted struct; `ModelSetDesc.matanim`
@@ -171,6 +152,5 @@ The spike left 26.5 % (MONSTER) and 18.5 % (stage containers) of the relocations
 ## Not done
 
 * Light and fog animation lists (`SceneLightSet.anim`, `SceneFogSet.anim`).
-* (Done since: TPL loading into the game's asset registry, `tpl-textures.md`; HSD model archives, `model-archives.md`.)
-* A generator for the DOL's data tables (`card_data.c` etc.) and the mission/map/save formats.
-* Descriptors for archives outside `Model/` and `Texture/` (effect module data, sound).
+* Descriptors for the mission, map and save formats, and for archives outside `Model/` and `Texture/` (effect module data, sound).
+  The tables of `main.dol` are read by `port_dol_data.c` (`dol-data.md`).
