@@ -1,7 +1,7 @@
-# The game disc and the port's own folders (2026-10-29)
+# The game disc and the port's own folders
 
-Release blockers R2 (picking the disc), R3 (the disc check), R7 (settings and mods when the executable's folder is read-only) and R13
-(the Developer tab behind a flag) of `release-checklist.md`. Code: `src/port_disc.c/.h`, `src/port_paths.c/.h`,
+How the port picks and checks the disc image, where it keeps its own files, and the Developer tab's flag (release checklist R2, R3,
+R7 and R13). Code: `src/port_disc.c/.h`, `src/port_paths.c/.h`,
 `pc_main.c`, the Help tab in `port_menu.cpp`; self test `port_selftest_startup.c`.
 
 ## Which disc image
@@ -54,32 +54,29 @@ refused image leaves nothing behind.
 **Verify disc** on the Help tab hashes the whole decoded disc in a background thread (a progress bar; about 1.4 GB) and compares it with
 the retail disc; `yugioh_fk --verify-disc [--disc <image>]` does the same, prints the result and exits: status 0 when it matches, 3 when
 it differs, 1 when the image cannot be read to the end. The hash is over the decoded disc (nod's disc stream), so an RVZ and an ISO of
-the same disc agree. Since 2026-11-02 the same pass also computes the image's SHA-256 (the online versus manifest's disc line,
+the same disc agree. The same pass also computes the image's SHA-256 (the online versus manifest's disc line,
 `multiplayer-plan.md` section 4, "Manifest"); `--verify-disc` prints it and stores it in `hash_cache.txt` (in `cache/`, or the per-user folder in per-user mode), so the first
 versus game need not read the image again.
 
 The reference is redump.org's USA entry, "Yu-Gi-Oh! The Falsebound Kingdom" (disc 7562, serial DL-DOL-GYFE-USA, internal serial
-GYFEA4; looked up 2026-10-29): 1,459,978,240 bytes, CRC-32 `8f1e8dca`, MD5 `343dd929ea574503b558c0ac0c1c3886`, **SHA-1
+GYFEA4): 1,459,978,240 bytes, CRC-32 `8f1e8dca`, MD5 `343dd929ea574503b558c0ac0c1c3886`, **SHA-1
 `809a89a8484e898f999e26d3927b5ad816b98cbb`** (`PORT_DISC_RETAIL_SHA1`). The European entry (disc 4969, GYFP) is
 `354c4d3655a3695c95dc564cadb856bcaf45218d`.
 
-**The owner's own image does not match.** `game/Yu-Gi-Oh! - The Forbidden Kingdom.iso` in the main checkout has the right size and
-header (GYFEA4) and the retail `main.dol` (`1fad2150...`), but SHA-1 `4668698865061072a1d2dabf43ae04d2ad3b6ff1` (CRC-32 `37da5157`,
-MD5 `ef771dffb846bec4ec945dcfa6796bf4`). 833 of its 1,393 MiB are all zeros; a GameCube disc's unused areas hold pseudo-random filler,
-so this image looks like a dump whose filler was removed (scrubbed, or rebuilt from a format that drops it). That is an observation, not
-a proof; the game data and every file the game reads are the retail ones. This is why the check only warns: such images are common and
-play the same.
+**Scrubbed images do not match.** A dump whose unused areas were zeroed (a GameCube disc's unused areas hold pseudo-random filler;
+scrubbing, or a rebuild from a format that drops the filler, removes it) has the right size, header and retail `main.dol` and plays the
+same, but its whole-image hash differs. Such images are common, which is why this check only warns.
 
-## Where the port's own files go (R7)
+## Where the port's own files go
 
-**Portable by default (2026-11-18, a request from the recomp community accepted by the owner: "do all your work in the folder your
-executable lives in ... when someone deletes your folder, the game should be gone").** Chosen once at start (`port_paths.c`):
+**Portable by default**: everything the game writes stays in the folder of the executable, so deleting that folder removes the game.
+The mode is chosen once at start (`port_paths.c`):
 
 | Mode | When | Where everything goes |
 |---|---|---|
 | portable | the executable's folder can be written (a probe file that is removed again), or it already holds `yugioh_fk.ini` | the executable's folder, in the layout below |
 | data-dir | `--data-dir <dir>` or `PORT_DATA_DIR=<dir>` (a launcher, an AppImage) | that folder, in the same layout; created if missing; status 1 with a message when it cannot be made or written |
-| per-user | otherwise (an install in a read-only folder such as Program Files) | the per-user folder, as before 2026-11-18 |
+| per-user | otherwise (an install in a read-only folder such as Program Files) | the per-user folder |
 
 The layout of the portable and data-dir modes:
 
@@ -104,8 +101,8 @@ the name is computed without SDL's call, which creates the folder (the self test
 case keeps the old split: a portable folder that holds `yugioh_fk.ini` but cannot be written keeps the settings and mods there and sends
 the rest to the per-user folder.
 
-No migration: saves, caches and controller mappings that an earlier build left in the per-user folder are not moved or read in portable
-mode (owner, 2026-11-18: nothing had been released). To keep them, copy the per-user folder's `USA` folder into `user/`.
+Nothing is migrated: saves, caches and controller mappings in the per-user folder are not moved or read in portable mode. To use them,
+copy the per-user folder's `USA` folder into `user/`.
 
 Overrides, each winning over the mode for its part: `--settings` / `PORT_SETTINGS` (the settings file), `mods.dir` / `--mods-dir` /
 `PORT_MODS_DIR`, `card.dir` / `--card-dir` / `PORT_CARD_DIR` (the memory card and Aurora's other user files), `--cache-dir` /
@@ -134,18 +131,7 @@ flight: F:\games\fk\flight
 The Help tab ("Files") names the mode and lists the settings file, the mods folder, the saves (memory card slot A), the controller
 mappings, the shader caches, the crash folder and the versus replays.
 
-Checked 2026-11-18 (review build, windowed, minimized, muted; the per-user folder listed read-only with sizes and modification times
-before and after each step, unchanged every time):
-
-| Case | Result |
-|---|---|
-| release folder from `tools/package.py` in a scratch folder: its self test, then a 45 s run from the start | 0 failures; new files only inside it (`cache\dawn_cache.db`, `cache\pipeline_cache.db`, `user\USA\Card A\`); after deleting the folder nothing of the game is anywhere else |
-| `--data-dir <scratch>` from the build folder: a 25 s run, `--verify-disc`, `PORT_CRASH_TEST=av` | `cache\` (with `hash_cache.txt`), `user\`, `crash\crash-<date>.txt` in the data folder; the build folder unchanged |
-| `tools/checks/vs_online_test.py --window-mode minimized replay replay_rotate` (each side `PORT_DATA_DIR`) | both PASS; each side's `cache\hash_cache.txt` and `replays\` (the host's `replays\saved\`) in its own data folder; the build folder unchanged |
-| `--data-dir Z:/nope/data` | status 1, "The data folder ... cannot be made or written to" |
-| `--print-paths` on a copy of the program with `icacls /deny <user>:(WD,AD)` | per-user mode, every path in the per-user folder as before (memory card `USA\Card A` and caches at its top); with `PORT_USER_DIR` that folder instead; with a `yugioh_fk.ini` in the copy: portable, settings and mods in the copy, the rest per-user; with `--data-dir`: data-dir; nothing created |
-
-## The Developer tab (R13)
+## The Developer tab
 
 Without `--developer` the settings menu has no Developer tab and the menu bar no Developer menu, `--menu-script tab=developer` does
 nothing (it logs "the Developer tab needs --developer"), and the developer hotkeys do nothing (the flight recorder's save key, F10).
@@ -163,50 +149,43 @@ ops (`shot`, `debugmenu=`) are unchanged. `--selftest` turns developer mode on (
 * `PORT_NO_DIALOG=1`: never open the dialog.
 * `--menu-script disc=change` and `disc=verify`: the Help tab's two buttons (`disc=change` only logs when `PORT_DISC_DIALOG` is not set:
   a script never opens a real dialog).
-* `PORT_USER_DIR=<folder>`: stands in for the per-user folder (everything the per-user mode puts there, since 2026-11-18 Aurora's own
+* `PORT_USER_DIR=<folder>`: stands in for the per-user folder (everything the per-user mode puts there, Aurora's own
   files too unless `card.dir` or `--cache-dir` move them), so that a read-only-folder test never writes into the player's own folder.
 
-## Verification (2026-10-29)
+## Verification
 
-Review build `<build dir>`; every run windowed on monitor 2, muted, scratch card and settings under `<scratch dir>`, the dialog
-answered by `PORT_DISC_DIALOG` and `PORT_NO_MESSAGE_BOX=1` (no dialog or box opened). Test images, made from the owner's ISO and deleted
-afterwards: a text file named `.iso`, the first 32 MB of the disc with the id `GYFPA4`, and the whole disc with the first mission count
-broken.
+The self test (`port_selftest_startup.c`) covers the order of the sources, the header check and its messages, the refusal of a broken
+table and the re-read after a refused image, the path modes and the per-user folder's name. The start-up paths are checked by running the
+game with the hooks above (every dialog answered by `PORT_DISC_DIALOG`, `PORT_NO_MESSAGE_BOX=1`) and these test images: a text file
+named `.iso`, the first 32 MB of the disc with the id changed to `GYFPA4`, and the whole disc with the first mission count broken. The
+cases worth running after a change:
 
-| Case | Result |
+| Case | Expected |
 |---|---|
 | `--disc` missing / not a disc / `GYFPA4` / broken table; `YUGIOH_DISC=` the `GYFPA4` image | status 1 each, with "the file does not exist", "not a disc image this program can read", "This disc is GYFPA4, the European version; ...", the table message |
 | no image, scripted | status 1, "Pass --disc <GYFEA4 image>, set YUGIOH_DISC or set disc.path in ..." |
 | no image, dialog cancelled | status 0, "no disc image chosen" |
-| dialog answers missing, not a disc, `GYFPA4`, broken table, then the retail ISO | each refused with its reason and "Choose another disc image.", then the game runs; `disc.path` written |
-| that settings file, no other source | "from the setting disc.path", runs |
-| `disc.path` missing, dialog answers the ISO | the message, the dialog, runs, `disc.path` rewritten |
-| `disc.path` = broken table, scripted, no hook | status 1 with the table message |
-| `disc.path` missing, dialog cancelled | status 0 |
+| dialog answers missing, not a disc, `GYFPA4`, broken table, then a good image | each refused with its reason and "Choose another disc image.", then the game runs; `disc.path` written |
+| `disc.path` missing, dialog answers a good image | the message, the dialog, runs, `disc.path` rewritten |
+| `disc.path` = broken table, scripted | status 1 with the table message |
 | `--disc` with a broken `disc.path` | `--disc` wins, runs |
-| `--dump-data` with only `disc.path` | 33 files; with `disc.path` = the `GYFPA4` image: refused, status 1 |
-| Change disc (`disc=change` three times): `GYFPA4`, not a disc, then a GYFEA4 image | the first two refused with their reasons (tab text and toast), the third written to `disc.path` |
-| Verify disc (`disc=verify`) and `--verify-disc` on the owner's ISO | DIFFERS, SHA-1 `4668698865061072a1d2dabf43ae04d2ad3b6ff1` = `sha1sum` of the file; `--verify-disc` status 3 |
-| without `--developer`: `tab=developer`, F10 with `dev.flight_enabled=true` | no Developer tab or menu (screenshot), "the Developer tab needs --developer", the recorder records but F10 saves nothing |
-| with `--developer` | the tab and the menu, F10 saves 90 frames |
-| copy of the game folder with `icacls /deny <user>:(WD,AD)` | per-user mode: `yugioh_fk.ini` written to `PORT_USER_DIR`, `[mods] no mods in <user folder>/mods`, `PORT_CRASH_TEST=av` report in `<user folder>/crash` |
-| the same with a `yugioh_fk.ini` in it | portable: the ini next to the exe used and rewritten (the file itself stays writable) |
-| `--start-mission y02` (fix of 2026-10-29: the request is checked after the accepted disc's tables are read; see below) | the mission is built, the world map of mission 2 at frame 2390; `y23`: status 2, "'y23' is not a mission (y01..y22, s01..s21, j01..j10, ...)"; `PORT_START_MISSION=y23`: the same with its prefix; `PORT_START_MISSION=s03` with the disc from the dialog after a refused pick: built |
-| self test, 4:3 | 1,693 PASS, 0 failures (1,663 before; 30 new in `port_selftest_startup.c`); 1,698 after the `--start-mission` fix (5 more) |
-| self test, `--window 1280x720 --aspect wide`, the disc from the dialog hook after a refused broken-table pick | 1,695 PASS, 0 failures (the table checks pass after the refused image) |
-| `playability_flows.py win` | mission 1 won, mission 2's map: 0 failed |
+| `--dump-data` with only `disc.path` = the `GYFPA4` image | refused, status 1 |
+| `disc=change` three times: `GYFPA4`, not a disc, a GYFEA4 image | the first two refused with their reasons (tab text and toast), the third written to `disc.path` |
+| `disc=verify` and `--verify-disc` | the SHA-1 equals `sha1sum` of an ISO file; `--verify-disc` status 0 or 3 |
+| without `--developer`: `tab=developer`, F10 with `dev.flight_enabled=true` | no Developer tab or menu, "the Developer tab needs --developer", F10 saves nothing |
+| a copy of the game folder with `icacls /deny <user>:(WD,AD)` and `PORT_USER_DIR` | per-user mode: `yugioh_fk.ini`, `mods`, crash reports in the stand-in folder; with a `yugioh_fk.ini` in the copy: settings and mods in the copy, the rest per-user; `--print-paths` shows it all and creates nothing |
+| `--data-dir <scratch>` and a release folder from `tools/package.py` | every new file inside that folder (`cache\`, `user\USA\Card A\`, `crash\`); the per-user folder untouched |
+| `--start-mission y02` / `y23`, also through `PORT_START_MISSION` and after a refused image | the mission is built / status 2, "'y23' is not a mission (y01..y22, s01..s21, j01..j10, ...)" |
 
-**`--start-mission` and the disc's mission counts.** Since R1 the mission counts (`mission_counts`, 22, 21, 10) come from the disc and
-reach the game's table in `port_data_tables_init` (`port_mods_init`). `pc_main.c` used to check `--start-mission` and
-`PORT_START_MISSION` while reading the command line, before any disc was open, so every mission was refused ("'y02' is not a mission
-(y01..y00, ...)"). The request is now kept as text and checked right after `port_mods_init`, whichever source named the disc and after
-any refused image; the messages and status 2 are unchanged (the program then shuts down what it started).
+`--start-mission` and `PORT_START_MISSION` are kept as text and checked right after `port_mods_init`, when the disc's mission counts
+(22, 21, 10, `dol-data.md`) have reached the game's table, whichever source named the disc and after any refused image; a bad name ends
+with status 2 after the program shuts down what it started.
 
 ## Not verified
 
-* The dialog and the message boxes on screen (every test run answered them through the hooks; owner checks C9 and C10 in
+* The dialog and the message boxes on screen (test runs answer them through the hooks; checks C9 and C10 in
   `release-checklist.md`), and what the window shows behind the dialog at start (Aurora has not drawn a frame yet).
-* Linux and macOS: SDL's file dialog needs a portal or zenity there; the code is SDL-only but was built on Windows only.
+* SDL's file dialog on Linux and macOS (it needs a portal or zenity there).
 * That an RVZ (or another compressed format) of the disc hashes the same as the ISO: nod decodes the disc stream, so it should, but
-  no compressed image of the disc was at hand. (An RVZ made from the owner's ISO would hash as that ISO, not as the retail disc.)
+  it has not been tried. (An RVZ made from a scrubbed ISO hashes as that ISO, not as the retail disc.)
 * A user folder outside the ANSI code page (the settings file is opened through `_wfopen` with its UTF-8 path; not run).
