@@ -129,7 +129,7 @@ int port_manifest_disc_hash(const char* disc_path, const char* cache_path, char 
 /* Stores a finished whole-disc check in the cache (--verify-disc fills it, so the first versus game need not read the disc again). */
 void port_manifest_disc_cache_store(const char* disc_path, const char* cache_path, const char* sha256, const char* sha1, uint64_t size,
                                     int retail);
-/* The cache file in the user folder (port_paths_user_dir() + PORT_MANIFEST_CACHE_NAME). */
+/* The cache file in the cache folder (port_paths_own_cache_dir() + PORT_MANIFEST_CACHE_NAME: cache/ in the game's folder, not moved by --cache-dir). */
 const char* port_manifest_cache_path(void);
 
 /* ---- this PC's manifest, built in the background ---------------------------------------------------------------------- */

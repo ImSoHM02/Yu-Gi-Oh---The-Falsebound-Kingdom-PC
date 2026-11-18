@@ -9,9 +9,9 @@
  * the executable.
  *
  * Where the report goes (docs/crash-reports.md): to stderr, and to a file `crash/crash-<date>-<time>.txt` next to the
- * executable (the executable is a GUI-subsystem program: started from Explorer, stderr goes nowhere). When the executable's folder
- * cannot be written, the file goes to crash\ in the per-user folder instead (port_paths.h). PORT_CRASH_DIR=<folder> overrides both
- * (developer and test use).
+ * executable (the executable is a GUI-subsystem program: started from Explorer, stderr goes nowhere), or in the --data-dir folder.
+ * When the executable's folder cannot be written, the file goes to crash\ in the per-user folder instead (port_paths.h).
+ * PORT_CRASH_DIR=<folder> overrides both (developer and test use).
  *
  * The report writer runs inside an exception filter, possibly with the heap or the CRT locked by the crashed thread. So it
  * does not allocate and does not use CRT stdio: it formats into a static buffer and writes with WriteFile. The things that
@@ -728,78 +728,20 @@ static DWORD WINAPI watchdog_main(LPVOID unused)
 
 /* ---- the folders --------------------------------------------------------------------------------------------------------------- */
 
-static void strip_file_name(wchar_t* path)
-{
-    wchar_t* last = path;
-    wchar_t* p;
-
-    for (p = path; *p != L'\0'; p++) {
-        if (*p == L'\\' || *p == L'/') {
-            last = p;
-        }
-    }
-    *last = L'\0';
-}
-
-/* Can a file be created in this folder? (A temporary file that deletes itself on close; nothing is left behind.) */
-static int folder_writable(const wchar_t* dir)
-{
-    wchar_t probe[CRASH_PATH_CHARS + 32];
-    HANDLE h;
-
-    if (wcslen(dir) > CRASH_PATH_CHARS - 40) {
-        return 0;
-    }
-    lstrcpyW(probe, dir);
-    lstrcatW(probe, L"\\yugioh_fk_write_test.tmp");
-    h = CreateFileW(probe, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
-    if (h == INVALID_HANDLE_VALUE) {
-        return 0;
-    }
-    CloseHandle(h);
-    return 1;
-}
-
 static void set_dirs(void)
 {
     wchar_t env[CRASH_PATH_CHARS];
-    wchar_t exe[CRASH_PATH_CHARS];
 
     g_dir_count = 0;
     if (GetEnvironmentVariableW(L"PORT_CRASH_DIR", env, CRASH_PATH_CHARS) != 0 && env[0] != L'\0') {
         lstrcpyW(g_dir_w[g_dir_count++], env); /* developer and test override: nothing else is tried */
     } else {
-        if (GetModuleFileNameW(NULL, exe, CRASH_PATH_CHARS) != 0) {
-            strip_file_name(exe);
-            if (folder_writable(exe)) {
-                lstrcpyW(g_dir_w[g_dir_count], exe);
-                lstrcatW(g_dir_w[g_dir_count], L"\\crash");
-                g_dir_count++;
-            }
-        }
-        {
-            /* the per-user folder of the game (port_paths.h: Aurora's folder, where the memory card is; SDL creates it), so that every
-             * per-user file is in one place (release blocker R7; until 2026-10-29 this was %LOCALAPPDATA%\yugioh_fk\crash) */
-            const char* user = port_paths_user_dir();
-            wchar_t base[CRASH_PATH_CHARS];
+        /* crash\ in the game's folder (or the --data-dir folder), or in the per-user folder when the game's files are there
+         * (port_paths.h, release blockers R7 and R11) */
+        const char* dir = port_paths_crash_dir();
 
-            if (user[0] != '\0' && MultiByteToWideChar(CP_UTF8, 0, user, -1, base, CRASH_PATH_CHARS - 8) != 0) {
-                size_t n = wcslen(base);
-
-                while (n > 0 && (base[n - 1] == L'\\' || base[n - 1] == L'/')) {
-                    base[--n] = L'\0';
-                }
-                lstrcpyW(g_dir_w[g_dir_count], base);
-                lstrcatW(g_dir_w[g_dir_count], L"\\crash");
-                g_dir_count++;
-            } else if (GetEnvironmentVariableW(L"LOCALAPPDATA", env, CRASH_PATH_CHARS) != 0 && env[0] != L'\0') {
-                lstrcpyW(base, env);
-                lstrcatW(base, L"\\yugioh_fk");
-                CreateDirectoryW(base, NULL); /* the crash folder itself is made when a report is written */
-                lstrcpyW(g_dir_w[g_dir_count], base);
-                lstrcatW(g_dir_w[g_dir_count], L"\\crash");
-                g_dir_count++;
-            }
+        if (dir[0] != '\0' && MultiByteToWideChar(CP_UTF8, 0, dir, -1, g_dir_w[g_dir_count], CRASH_PATH_CHARS) != 0) {
+            g_dir_count++;
         }
     }
     g_dir_utf8[0] = '\0';

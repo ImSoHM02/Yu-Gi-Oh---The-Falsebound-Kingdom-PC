@@ -261,6 +261,21 @@ static void cache_save(Cache* c)
         files += c->e[i].kind == 'F';
     }
     keep_unused = files <= CACHE_MAX_FILES; /* past the limit, only the entries of this run are kept */
+    {
+        char* slash = NULL;
+        char* p;
+
+        snprintf(tmp, sizeof(tmp), "%s", c->file); /* its folder (cache/ in the game's folder) may not exist yet: --verify-disc on a fresh folder */
+        for (p = tmp; *p != '\0'; p++) {
+            if (*p == '/' || *p == '\\') {
+                slash = p;
+            }
+        }
+        if (slash != NULL) {
+            *slash = '\0';
+            SDL_CreateDirectory(tmp);
+        }
+    }
     snprintf(tmp, sizeof(tmp), "%s.tmp", c->file);
     io = SDL_IOFromFile(tmp, "wb");
     if (io == NULL) {
@@ -291,7 +306,7 @@ const char* port_manifest_cache_path(void)
 {
     static char path[1024];
 
-    snprintf(path, sizeof(path), "%s%s", port_paths_user_dir(), PORT_MANIFEST_CACHE_NAME);
+    snprintf(path, sizeof(path), "%s%s", port_paths_own_cache_dir(), PORT_MANIFEST_CACHE_NAME); /* cache/ in the game's folder (port_paths.h) */
     return path;
 }
 

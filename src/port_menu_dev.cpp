@@ -26,6 +26,7 @@
 #include "port_menu.h"
 #include "port_menu_internal.hpp"
 #include "port_screenshot.h"
+#include "port_paths.h"
 #include "port_settings.h"
 
 namespace menu {
@@ -65,9 +66,7 @@ void shot_path(char* out, size_t n)
     if (dir != nullptr && dir[0] != '\0') {
         snprintf(base, sizeof(base), "%s", dir);
     } else {
-        const char* exe = SDL_GetBasePath();
-
-        snprintf(base, sizeof(base), "%sscreenshots", exe != nullptr ? exe : "");
+        snprintf(base, sizeof(base), "%sscreenshots", port_paths_files_root()); /* the game's folder (port_paths.h) */
     }
     SDL_CreateDirectory(base);
     SDL_GetCurrentTime(&t);
@@ -248,7 +247,7 @@ void draw_developer_tab()
         ImGui::TextDisabled("Settings file: %s", port_settings_path());
         ImGui::TextDisabled("Screenshots: %s", port_settings_get_string("dev.screenshot_dir")[0] != '\0'
                                                     ? port_settings_get_string("dev.screenshot_dir")
-                                                    : "screenshots folder next to the executable");
+                                                    : "the screenshots folder in the game's folder");
         if (port_card_slot_a_path(path, (int)sizeof(path))) {
             ImGui::TextDisabled("Memory card (slot A): %s", path);
         }

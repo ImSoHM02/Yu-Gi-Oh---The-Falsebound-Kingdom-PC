@@ -123,16 +123,30 @@ static void test_change(void)
     set_env("PORT_DISC_DIALOG", NULL);
 }
 
+static int same_text(const char* a, const char* b)
+{
+    return a != NULL && b != NULL && strcmp(a, b) == 0;
+}
+
 static void test_folders(void)
 {
     const char* tmp = getenv("TEMP");
-    char dir[600], ini[700];
+    const char* hook = getenv("PORT_USER_DIR");
+    char dir[600], ini[700], want[700], data[700];
+    SDL_PathInfo info;
     FILE* f;
 
     check(port_paths_decide(1, 0) == 1 && port_paths_decide(1, 1) == 1 && port_paths_decide(0, 1) == 1 && port_paths_decide(0, 0) == 0,
           "folders: portable when the executable's folder is writable or already holds yugioh_fk.ini, else the per-user folder");
-    check(port_paths_user_dir()[0] != '\0' && strstr(port_paths_user_dir(), PORT_APP_NAME) != NULL,
+    check(port_paths_user_dir()[0] != '\0' && strstr(port_paths_user_dir(), hook != NULL && hook[0] != '\0' ? hook : PORT_APP_NAME) != NULL,
           "folders: the per-user folder is Aurora's (named after the application, where the memory card is)");
+    if ((hook == NULL || hook[0] == '\0') && SDL_GetPathInfo(port_paths_user_dir(), &info)) {
+        /* the folder exists already, so asking SDL creates nothing: its answer must be the one computed without creating it */
+        char* pref = SDL_GetPrefPath(NULL, PORT_APP_NAME);
+
+        check(pref != NULL && same_text(pref, port_paths_user_dir()), "folders: the per-user folder is named as SDL names it");
+        SDL_free(pref);
+    }
     if (tmp == NULL) {
         tmp = getenv("TMPDIR");
     }
@@ -143,22 +157,47 @@ static void test_folders(void)
     SDL_CreateDirectory(dir);
     check(port_paths_folder_writable(dir) == 1, "folders: a writable folder is seen as writable (the probe file is removed again)");
     check(port_paths_folder_writable("Z:/no/such/folder/") == 0, "folders: a folder that cannot be written (here: missing) is not");
-    port_paths_reinit_for_test(dir);
-    check(port_paths_portable() == 1 && strcmp(port_paths_base(), port_paths_exe_dir()) == 0,
-          "folders: a writable executable folder keeps the settings and mods next to the executable");
-    port_paths_reinit_for_test("Z:/no/such/folder/");
-    check(port_paths_portable() == 0 && strcmp(port_paths_base(), port_paths_user_dir()) == 0,
-          "folders: an executable folder that cannot be written sends them to the per-user folder");
+
+    port_paths_reinit_for_test(dir, NULL);
+    check(port_paths_mode() == PORT_PATHS_PORTABLE && port_paths_portable() == 1 && same_text(port_paths_base(), port_paths_exe_dir()) &&
+              same_text(port_paths_files_root(), port_paths_exe_dir()),
+          "folders: a writable executable folder holds the settings and mods (portable)");
+    snprintf(want, sizeof(want), "%suser/", dir);
+    check(same_text(port_paths_aurora_user_dir(), want), "folders: portable: the memory card and Aurora's other user files in user/");
+    snprintf(want, sizeof(want), "%scache/", dir);
+    check(port_paths_cache_dir_overridden() || same_text(port_paths_cache_dir(), want),
+          "folders: portable: the shader caches in cache/ (unless --cache-dir or PORT_CACHE_DIR)");
+    snprintf(want, sizeof(want), "%scrash", dir);
+    check(same_text(port_paths_crash_dir(), want), "folders: portable: crash reports in crash/");
+
+    port_paths_reinit_for_test("Z:/no/such/folder/", NULL);
+    check(port_paths_mode() == PORT_PATHS_PER_USER && same_text(port_paths_base(), port_paths_user_dir()) &&
+              (hook != NULL && hook[0] != 0 ? same_text(port_paths_aurora_user_dir(), port_paths_user_dir()) : port_paths_aurora_user_dir()[0] == 0),
+          "folders: an executable folder that cannot be written sends everything to the per-user folder (Aurora's files at its top)");
+    snprintf(want, sizeof(want), "%scrash", port_paths_user_dir());
+    check(same_text(port_paths_crash_dir(), want) && (port_paths_cache_dir_overridden() || same_text(port_paths_cache_dir(), port_paths_user_dir())),
+          "folders: per-user: crash reports in its crash folder, the shader caches at its top (as before)");
+
     snprintf(ini, sizeof(ini), "%s%s", dir, PORT_SETTINGS_FILE_NAME);
     f = fopen(ini, "w");
     if (f != NULL) {
         fputs("# test\n", f);
         fclose(f);
     }
-    port_paths_reinit_for_test(dir);
+    port_paths_reinit_for_test(dir, NULL);
     check(port_paths_portable() == 1, "folders: an executable folder that holds yugioh_fk.ini stays portable");
     remove(ini);
-    port_paths_reinit_for_test(NULL); /* the real choice again (the settings path of this run was fixed at start and is not changed) */
+
+    snprintf(data, sizeof(data), "%sdata_dir_not_made/", dir);
+    port_paths_reinit_for_test("Z:/no/such/folder/", data);
+    snprintf(want, sizeof(want), "%suser/", data);
+    check(port_paths_mode() == PORT_PATHS_DATA_DIR && same_text(port_paths_base(), data) && same_text(port_paths_files_root(), data) &&
+              same_text(port_paths_aurora_user_dir(), want),
+          "folders: --data-dir holds everything in the portable layout, whatever the executable's folder");
+    check(!SDL_GetPathInfo(data, &info), "folders: naming the data folder creates nothing (port_paths_prepare does, at start)");
+    SDL_RemovePath(dir);
+
+    port_paths_reinit_for_test(NULL, NULL); /* the real choice again (the settings path of this run was fixed at start and is not changed) */
     check(port_paths_exe_dir()[0] != '\0', "folders: the executable's folder is known");
 }
 

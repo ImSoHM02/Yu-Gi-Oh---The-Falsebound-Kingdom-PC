@@ -595,7 +595,7 @@ The run ends after the end screen (Leave), a closed session or a mismatch; the e
 [--seeds X,Y,...] [--timeout S] [--port P] [--pos X1,Y1,X2,Y2] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
 `keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, `view` (OV6), OV5's `replay`, `replay_tamper`, `replay_rotate`, `desync` (in `tools/vs_replay_test.py`), `menu_focus`, or `all`; `--pos` puts the host's and the guest's windows elsewhere on monitor 2) starts the host, waits until it listens, starts the guest, and checks both
 logs (`upnp` runs the host alone, twice, each against its own `tools/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
-every folder under `--work` (card, cache, `PORT_USER_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
+every folder under `--work` (card, cache, `PORT_DATA_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
 the `seeds` test hook to both sides. With `--shots` the `view` case also sets `PORT_VS_VIEW_SHOTS`.
 
 **The view's test hooks (OV6, environment):** `PORT_VS_VIEW_TEST=mirror` turns the arena in any versus battle (local sessions too),

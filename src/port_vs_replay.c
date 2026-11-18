@@ -589,7 +589,7 @@ static char g_dir[600];
 const char* port_vs_replay_dir(void)
 {
     if (g_dir[0] == '\0') {
-        snprintf(g_dir, sizeof(g_dir), "%sreplays", port_paths_user_dir());
+        snprintf(g_dir, sizeof(g_dir), "%sreplays", port_paths_files_root()); /* the game's folder, or the per-user folder (port_paths.h) */
     }
     return g_dir;
 }

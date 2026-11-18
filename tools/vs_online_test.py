@@ -63,7 +63,7 @@ class Run:
             d.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ)
         env.update({"PORT_WINDOW_POS": POS[role], "SDL_WINDOW_ACTIVATE_WHEN_SHOWN": "0", "SDL_WINDOW_ACTIVATE_WHEN_RAISED": "0",
-                    "PORT_CACHE_DIR": str(self.dir / f"cache_{role}"), "PORT_USER_DIR": str(side), "PORT_NO_DIALOG": "1",
+                    "PORT_CACHE_DIR": str(self.dir / f"cache_{role}"), "PORT_DATA_DIR": str(side), "PORT_NO_DIALOG": "1",
                     "PORT_WINDOW_MINIMIZED": self.args.window_env})
         if not self.args.paced:
             env["PORT_TURBO"] = "1"

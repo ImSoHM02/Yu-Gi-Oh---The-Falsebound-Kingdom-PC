@@ -70,7 +70,7 @@ def base_env(d, pos):
     for k in list(env):
         if k.startswith('PORT_FX_GALLERY') or k in ('PORT_SEED', 'PORT_START_MISSION', 'PORT_DEBUG_MENU'):
             del env[k]
-    env.update({'PORT_WINDOW_POS': pos, 'PORT_CACHE_DIR': os.path.join(d, 'cache'), 'PORT_USER_DIR': os.path.join(d, 'user'),
+    env.update({'PORT_WINDOW_POS': pos, 'PORT_CACHE_DIR': os.path.join(d, 'cache'), 'PORT_DATA_DIR': os.path.join(d, 'user'),
                 'PORT_SETTINGS': os.path.join(d, 'user', 'yugioh_fk.ini'), 'PORT_TURBO': '1',
                 'PORT_PIPELINE_SEED': '0',  # the build's own seed stays out: record what the run draws with
                 # the window opens without taking focus from the user's foreground app (SDL reads both hints from the environment)

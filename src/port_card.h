@@ -1,14 +1,15 @@
 /*
  * Memory card location of the PC port (setting card.dir, flag --card-dir, variable PORT_CARD_DIR).
  *
- * Aurora keeps the GameCube memory card as a folder of GCI files ("<user path>/USA/Card A") under its user directory
- * (%APPDATA%\<app name> on Windows) unless told otherwise. A test run that saves would write the player's own save, so
- * every run can point the user directory somewhere else: card.dir becomes AuroraConfig.userPath. Aurora keeps its other
- * per-user files there too (controller mappings, imgui.ini), which a test run should not touch either.
+ * Aurora keeps the GameCube memory card as a folder of GCI files ("<user path>/USA/Card A") under its user path. The port sets
+ * that path to user/ in the game's folder (portable mode, or the --data-dir folder: port_paths.h); only when the game's folder
+ * cannot be written is it Aurora's default, the per-user folder (%APPDATA%\<app name> on Windows). A test run that saves would
+ * write the player's own save, so every run can point the user path somewhere else: card.dir becomes AuroraConfig.userPath.
+ * Aurora keeps its other per-user files there too (controller mappings), which a test run should not touch either.
  *
  * Aurora's CARDSetBasePath would be the card-only call, but it builds its path from a 4-byte game id that Aurora stores
  * without a terminator (aurora::g_gameName, read with strlen), and on this build it silently falls back to the default
- * location. userPath is the dependable switch. The setting is empty by default (Aurora's own location).
+ * location. userPath is the dependable switch. The setting is empty by default (the folder above).
  */
 #ifndef PORT_CARD_H
 #define PORT_CARD_H
@@ -22,11 +23,15 @@ extern "C" {
 /* Registers card.dir in the settings store. Call with the other define functions, before the file is read. */
 void port_card_define_settings(void);
 
-/* Before aurora_initialize: creates card.dir when it is set and makes it Aurora's user path. */
+/* Before aurora_initialize: Aurora's user path (card.dir, else user/ in the game's folder) and cache path (--cache-dir, PORT_CACHE_DIR, else
+ * cache/ in the game's folder), each created; both stay Aurora's defaults when the game's files are in the per-user folder. */
 void port_card_configure_aurora(AuroraConfig* config);
 
-/* The directory in force: card.dir, or "" for Aurora's default location. */
+/* The setting card.dir ("" when not set). */
 const char* port_card_directory(void);
+
+/* The folder Aurora keeps the memory card in: card.dir, else user/ in the game's folder (port_paths.h), else the per-user folder. */
+const char* port_card_user_folder(void);
 
 /* After CARDInit: writes the path of slot A (the folder of GCI files) into buf; returns 1, or 0 when no card is available. */
 int port_card_slot_a_path(char* buf, int size);
