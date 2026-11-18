@@ -4,12 +4,12 @@
 Every mouse event is injected inside the game process (Aurora's input router, a synthetic mouse source): nothing here touches the real
 mouse or keyboard. Run it on the second monitor (PORT_WINDOW_POS=2080,100 is the default below) with the scratch memory card.
 
-    python tools/mouse_flows.py map     [--aspect wide --window 1600x900]    the map scene: pointer, hover, click, wheel, drag, edge scroll
-    python tools/mouse_flows.py menus   [...]                                title and map menus: hover and click
-    python tools/mouse_flows.py order   [...]                                a team ordered out of the castle with the mouse
-    python tools/mouse_flows.py hub [...]                                    story: Team Make Up, the world map's plates, the options window, the save screen
-    python tools/mouse_flows.py menus2 [...]                                 the map's base menu: commands, the team list, back
-    python tools/mouse_flows.py challenge [...]                              challenge mode from the title: marshal, team, monsters, the battle (stage 2)
+    python tools/checks/mouse_flows.py map     [--aspect wide --window 1600x900]    the map scene: pointer, hover, click, wheel, drag, edge scroll
+    python tools/checks/mouse_flows.py menus   [...]                                title and map menus: hover and click
+    python tools/checks/mouse_flows.py order   [...]                                a team ordered out of the castle with the mouse
+    python tools/checks/mouse_flows.py hub [...]                                    story: Team Make Up, the world map's plates, the options window, the save screen
+    python tools/checks/mouse_flows.py menus2 [...]                                 the map's base menu: commands, the team list, back
+    python tools/checks/mouse_flows.py challenge [...]                              challenge mode from the title: marshal, team, monsters, the battle (stage 2)
 
 Prints `[check] PASS/FAIL` lines (exit status 1 on a failure) and writes screenshots to --shots (default
 %LOCALAPPDATA%/Temp/ps/reference/mouse_review).
@@ -19,7 +19,8 @@ import os
 import shutil
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 
 os.environ.setdefault('YUGIOH_EXE', '<home>/AppData/Local/Temp/ps/fbkv/yugioh_fk.exe')
 os.environ.setdefault('YUGIOH_CARD_DIR', '<home>/AppData/Local/Temp/ps/fbkv_card')

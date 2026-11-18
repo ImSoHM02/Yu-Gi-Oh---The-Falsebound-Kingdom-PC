@@ -161,7 +161,7 @@ options (levels matched, rewards and side events on, automatic playthrough). Run
 | j06 | 24, 5; 9,300 | won | 9,569 | 3 | 24, 5 | same |
 | j10 | 28, 6; 15,500 | won, the ending, `story_clear` 7, the title | 19,037 | 7 | | same |
 
-`tools/missionsel_flows.py` (all pass): `heroes` (with the switch the hero select lists Joey, RIGHT twice picks him, NEW GAME runs
+`tools/checks/missionsel_flows.py` (all pass): `heroes` (with the switch the hero select lists Joey, RIGHT twice picks him, NEW GAME runs
 story 2, mission 0), `nooffer` (without it two heroes: RIGHT twice wraps to Yugi), `menu` (the Cheats tab drawn over the title with the
 Story section, then the section's op starts s05 from the title; the s05 briefing's gifts raised after the briefing), `hub` (a game of y01
 at its world map menu, then a jump to j03 from there).

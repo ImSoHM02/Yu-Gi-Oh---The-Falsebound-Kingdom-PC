@@ -136,7 +136,7 @@ game's code runs in the same order and the same number of times, so the logic is
   game ran on (two programs of an online versus on one PC, cold shared cache, 144 fps: both pictures stuck on the battle's black
   fade from its second tick to the end of the run, 2,000 ticks). Now a sample counts as one tick at most (such a present is an
   outlier, not the cost of the next), and the first present after a tick that showed nothing is not left out (`blank_ticks`), so a
-  tick without a picture never repeats because of the estimate. `tools/framegen_stall_test.py` (144 fps paced, one present 700 ms
+  tick without a picture never repeats because of the estimate. `tools/checks/framegen_stall_test.py` (144 fps paced, one present 700 ms
   longer at tick 200, `PORT_FRAMEGEN_STALL`): 0.00 presents per tick afterwards before, 4.78 after.
 * A frame period that the display does not keep up with (a wait of more than a quarter of a period, averaged) is stretched by 1/32 per present
   up to 1.5 times and creeps back; one wait (a missed vblank, a hiccup of the driver or compositor) changes nothing: reacting to single waits
@@ -224,7 +224,7 @@ all settled) 0.24 ms.
 | Live recordings of the title (tick 900) and two stretches of the battle demo (ticks 2750 and 3050) at 144, new and old pairing | no swaps in either; in the demo's stretches every block of identical models is matched by draw order (40,848 blocks, none by motion, none ambiguous: the draw order did not change); flicker-measure flags 2 / 43 / 12 (new) against 0 / 45 / 9 (old): the game's own effects and fades, not the pairing |
 | `--selftest` | all pass (801 checks, 779 on main plus the 22 new ones: the assignment against brute force, two to five models in every order, a mesh with no information, close and meeting models, nothing changed, a teleport, a model that appears or goes away, two sets of models, 80 models, 300 random scenes, and three models standing still while the camera dollies 14 units, matched again once the camera's motion is known: the two checks of that case fail with `PORT_FRAMEGEN_CAM=0`) |
 | `playability_flows.py win` at 144 Hz (unpaced, muted, MSAA off, scratch memory card) | passes: mission 1 won (10 battles), mission 2's map with 6 bases, 0 checks failed |
-| `python tools/test_flight_view.py` | the swap is reported on a version 1 recording (by draw order) and not on a version 2 recording (by motion); ambiguous blocks are reported and not judged |
+| `python tools/checks/test_flight_view.py` | the swap is reported on a version 1 recording (by draw order) and not on a version 2 recording (by motion); ambiguous blocks are reported and not judged |
 
 ## Shadows (2026-10-11)
 
@@ -405,7 +405,7 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_SHOT_DELAY_MS=<ms>` | wait before a screenshot is taken. **Needed in unpaced runs**: they present faster than the compositor shows, and a `PrintWindow` right after a present returns an older frame (this cost hours: such shots looked like a 35 percent difference). 100 ms makes `--shot` and the line above exact |
 | `PORT_FRAMEGEN_STATS_FROM=<tick>` | the timing and present counts of the summary start at this tick |
 | `PORT_FRAMEGEN_DROP=<tick>` | Aurora "refuses" the first present of that tick (tests the keep-the-stream path) |
-| `PORT_FRAMEGEN_STALL=<tick>:<ms>` | the first present at or after that tick takes `ms` longer, once (a pipeline wait; `tools/framegen_stall_test.py`) |
+| `PORT_FRAMEGEN_STALL=<tick>:<ms>` | the first present at or after that tick takes `ms` longer, once (a pipeline wait; `tools/checks/framegen_stall_test.py`) |
 | `PORT_FLIGHT_SAVE_AT=<frame>` or `s<scene>+<ticks>` | the flight recorder (when on) saves its ring at the start of that game frame, or that many ticks after the first tick of that scene (`s3+150`: five seconds into the first battle); works on the live 30 Hz path too |
 | `PORT_FRAMEGEN_DUMP_DIR=<dir>` with the shot list (`PORT_FRAMEGEN_SHOT_DIR` and `_SHOT_FRAMES` / `_FROM` / `_TO`) | the raw GX command stream of those ticks as `tNNNNN.bin` (game content: outside the repository). A parser of it (commands, matrix writes masked) shows exactly what Aurora received; two ticks with the same state differ only in matrices, lights and texture-matrix writes |
 | `PORT_FRAMEGEN_KILL_VS=<n>` | turns every draw whose vertex is `n` bytes into NOPs (a bisect: it found the shape-animation draws of `model-archives.md`, 26 bytes per vertex) |

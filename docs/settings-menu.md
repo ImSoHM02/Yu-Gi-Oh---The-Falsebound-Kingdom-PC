@@ -51,7 +51,7 @@ the frame generation layer presents the tick several times, and each presented f
 * the menu is drawn at the window's resolution on top of the finished picture, never through the game's GX state, the widescreen
   projection hook or the HUD deferral (`display.md`); the picture does not change when it opens. Checked: the title's STORY /
   CHALLENGE screen (HUD anchored) at 16:9 wide and at 4:3 is pixel-identical when the menu was never opened and when it was opened and
-  closed again; with the menu open every pixel outside the bar and the window is identical too (`tools/menu_checks.py hud`);
+  closed again; with the menu open every pixel outside the bar and the window is identical too (`tools/checks/menu_checks.py hud`);
 * nothing in the menu allocates game memory or runs game code; with the menu closed and no overlay `port_menu_frame_draw`
   returns at once (it still pumps the script, the gamepad shortcut and the settings autosave);
 * the font is the menu's own (see "Font" below), the same on every platform; the size of everything follows the window's height
@@ -388,9 +388,9 @@ from the person using the machine, so widgets are driven with the keyboard navig
   text field keeping Space and Enter from the game, the toggle key (repeat ignored, rebound), the gamepad shortcut's timer, the
   script parser, the diagnostic switches, and a virtual gamepad for the gamepad paths (`input.md`).
 * Screenshots of every tab over the title, the first map's HUD and the battle demo (`PORT_SEED=1`), at 4:3 (1280x960) and 16:9
-  wide (1600x900), one contact sheet per tab (`tools/menu_checks.py shots`; the sheets of the 2026-10-09 run are in
+  wide (1600x900), one contact sheet per tab (`tools/checks/menu_checks.py shots`; the sheets of the 2026-10-09 run are in
   `%LOCALAPPDATA%/Temp/ps/fbkn_shots/matrix/sheet_<tab>.png`: game content, not in the repository).
-* `tools/menu_checks.py audio` and `hud` repeat the volume and the pixel-identity checks below against a build without the
+* `tools/checks/menu_checks.py audio` and `hud` repeat the volume and the pixel-identity checks below against a build without the
   menu (`--baseline-exe`).
 * The graphics options (`graphics.*`) were run live (`--settings-script`, 1x then back to window then VSync on, in one run) and from
   the command line: 1x, 3x, 4x and the area filter change the picture, 2x at a 1280x960 window is identical to the native
@@ -476,7 +476,7 @@ The owner's three additions after the sidebar panel.
   the setting off in `port_menu_sound.c`; on the real driver while the title jingle's two stream voices play, in
   `port_selftest_snd.cpp`: the cursor sound starts on a voice of the menu's own, the stream voices keep running, a playing game
   sound of the same class is never cut, the logic hash is unchanged; the cursor sound has priority 16 and class 0 on the disc).
-  `--selftest-versus` 9/9; `tools/vs_online_test.py all` 20/20 (menu sounds on by default in every session; no hash or replay check changed). A scripted run (`--menu-script` keys and a virtual
+  `--selftest-versus` 9/9; `tools/checks/vs_online_test.py all` 20/20 (menu sounds on by default in every session; no hash or replay check changed). A scripted run (`--menu-script` keys and a virtual
   pad, `--audio-wav`) played the expected id for each of 22 actions in order; its WAV and log, and the screenshots of the marker
   (at rest, focused, the row under the pointer, the button under the pointer) and of the footer on a select (keyboard and pad,
   at the default and changed) are in `<scratch>/review/files/menuplus/` (game content, not in the repository); the scripts in the main
@@ -487,7 +487,7 @@ The owner's three additions after the sidebar panel.
 
 ## The sidebar panel (2026-11-03, lane SIDEMENU)
 
-* `--selftest` 2,365 PASS / 0 FAIL, `--selftest-versus` 9/9, `tools/vs_online_test.py all` 20/20 (its `menu_focus` case checks that
+* `--selftest` 2,365 PASS / 0 FAIL, `--selftest-versus` 9/9, `tools/checks/vs_online_test.py all` 20/20 (its `menu_focus` case checks that
   every lobby screen still puts the navigation on its main button: Start hosting, Cancel, Offer these rules, Lock in, Rematch,
   Back to Host / Join).
 * In-app screenshots of every category at 1440 x 900, the search (results, no results, a result chosen with the keyboard landing on

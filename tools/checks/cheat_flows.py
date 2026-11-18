@@ -2,10 +2,10 @@
 """Real-game checks of the cheats and of hold-to-fast-forward (docs/cheats.md, docs/fast-forward.md), on top of the autoplay
 controller (tools/autoplay.py, story_play.py). The unit level is `--selftest`; these flows play the game.
 
-    python tools/cheat_flows.py battle --mode off|onehit|invincible|both   # mission 1's first battle with the battle switches
-    python tools/cheat_flows.py progress                                   # gold and levels set on the map, mission 1 won, they are still there
-    python tools/cheat_flows.py ff                                         # fast forward: ticks per shown frame, the game state, speed after release
-    python tools/cheat_flows.py ffaudio                                    # fast forward and the sound driver (WAV dumps)
+    python tools/checks/cheat_flows.py battle --mode off|onehit|invincible|both   # mission 1's first battle with the battle switches
+    python tools/checks/cheat_flows.py progress                                   # gold and levels set on the map, mission 1 won, they are still there
+    python tools/checks/cheat_flows.py ff                                         # fast forward: ticks per shown frame, the game state, speed after release
+    python tools/checks/cheat_flows.py ffaudio                                    # fast forward and the sound driver (WAV dumps)
 
 Environment: YUGIOH_EXE (the build to run), YUGIOH_DISC, and --card (a scratch memory card folder, deleted first). Every run is windowed,
 muted and uses --settings with its own file. `battle` and `progress` run unpaced (PORT_TURBO=1); `ff` and `ffaudio` run in real time.
@@ -18,7 +18,8 @@ import struct
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 from story_play import *  # noqa: E402,F401,F403
 import story_play  # noqa: E402
 from autoplay import run, start  # noqa: E402

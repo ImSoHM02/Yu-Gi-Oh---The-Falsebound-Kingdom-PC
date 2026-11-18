@@ -96,7 +96,7 @@ the last group cleared it), so the first held-back tick is shown as it is and in
 
 ## Verification
 
-All on the PC build of this task (`tools/cheat_flows.py`, unpaced autoplay runs unless it says paced; the numbers are from the 2026-10-13 runs).
+All on the PC build of this task (`tools/checks/cheat_flows.py`, unpaced autoplay runs unless it says paced; the numbers are from the 2026-10-13 runs).
 
 * `--selftest` (`port_selftest_fastfwd.c`, 66 checks): the settings and their clamps, the group logic for speeds 2, 4 and 8 (which ticks are silent, which one is shown,
   a speed changed in the middle of a group, a release in the middle of a group, a press again, a blocked tick, a silent tick shown after all), key events (the

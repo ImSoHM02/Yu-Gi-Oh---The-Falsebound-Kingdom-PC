@@ -108,7 +108,7 @@ A Python version of the mock for manual runs (the game with `PORT_UPNP_IGD_URL` 
 ## For the Host panel (OV4)
 
 Wired by lane OV4W (2026-11-02) as planned below: [versus-online.md](versus-online.md), "Try UPnP". The mock is also in the port
-repository as `tools/upnp_mock.py`; `tools/vs_online_test.py upnp` runs the Host panel's path against it (mapped, and the port taken by
+repository as `tools/checks/upnp_mock.py`; `tools/checks/vs_online_test.py upnp` runs the Host panel's path against it (mapped, and the port taken by
 another device), with discovery forbidden.
 
 

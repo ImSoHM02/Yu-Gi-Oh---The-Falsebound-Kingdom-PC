@@ -10,7 +10,7 @@ Code: `src/port_missions.c/.h` (the counts, the ending, the script names and tit
 record and Apply check in `port_missions.c`, the text blocks and script rewrite in `port_mods_data.c` (`place_text_block`,
 `port_dataset_rewrite_script`) and `port_mods.c` (`renumber_script_text`), the save hooks in `port_monsters.c`, the hub icon rule of
 `gen_pc_sources.py`, `src/port_selftest_nmpolish.c`. Tools: `tools/make_mission_mod.py`
-(a demo mission from a blank skeleton), `tools/newmission_flows.py`, `tools/story_run.py --mods-dir/--script`.
+(a demo mission from a blank skeleton), `tools/checks/newmission_flows.py`, `tools/story_run.py --mods-dir/--script`.
 **Decomp edits: none.**
 
 ## Quick start (for modders)

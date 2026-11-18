@@ -4,6 +4,10 @@ How to run the game for tests: the self test, the options of scripted and diagno
 runs of the game and the toolkit start their windows. Tests of single features are described with them (versus in
 `versus-online.md`, the flight recorder in `flight-recorder.md`, the scripted player in `input.md` and `playability.md`).
 
+The scripts that drive such runs (the story, card, cheat, menu, mouse, mod and versus flows, the loopback and
+frame-generation tests, the tool unit tests) are in `tools/checks/`; each prints its usage with `--help`. The controller they share
+(`tools/autoplay.py`, `story_*.py`) stays in `tools/`.
+
 ## Building and running
 
 Build as in the README ("Building"); the program is `<build dir>/yugioh_fk.exe` (`yugioh_fk` on Linux), and
@@ -119,7 +123,7 @@ PORT_WINDOW_POS=2080,100 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0 SDL_WINDOW_ACTIVATE_WH
   only by a later call, seconds in, or not at all (MINWIN, 2026-11-04).
 - Code: `src/port_test_window.c`, called by `port_display.c` and the toolkit's `tk_main.cpp`.
 
-`tools/vs_online_test.py` starts both programs minimized, or beyond the desktop with `--shots`; `--window-mode
+`tools/checks/vs_online_test.py` starts both programs minimized, or beyond the desktop with `--shots`; `--window-mode
 minimized|offscreen|normal` overrides it.
 
 ## Where a test run's files go

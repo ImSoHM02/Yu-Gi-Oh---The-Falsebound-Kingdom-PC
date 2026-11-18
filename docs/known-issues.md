@@ -19,7 +19,7 @@ on the guest before, 0 after (flight recordings of an online pair on 127.0.0.1 w
 **Cause 2, found on the way: frame generation could stop presenting for good.** One present longer than a tick (Aurora's pipeline
 wait at a battle's start on a cold shader cache) left every later present out: the picture froze on the battle's black fade while
 the game ran on. Probably not what the owner saw (the owner's caches were warm, and a freeze is not a flash), but the same moment. Fixed in `port_framegen.c`
-([frame-rate.md](frame-rate.md), "Pacing", the two limits); `tools/framegen_stall_test.py`.
+([frame-rate.md](frame-rate.md), "Pacing", the two limits); `tools/checks/framegen_stall_test.py`.
 
 **Ruled out** (measured, warm and cold caches): skipped draws. With a copy of the owner's caches no pipeline is compiled at a
 battle's start and no draw is skipped (`PORT_FRAMEGEN_TRACE=1` prints Aurora's counters per tick); cold and shared by two programs,

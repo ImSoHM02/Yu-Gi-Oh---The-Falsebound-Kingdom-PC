@@ -634,8 +634,8 @@ first 51 ids (an extended image's new scripts are then gone), an `FKEV` file bri
 and renames monster 2; `baddata` a mod with a data file of every kind of mistake (all refused, with file and line). Nothing from the disc is needed for these three (the
 mod only names fields). With `--disc <iso>`: `badmodel` (a model archive cut off, one with a corrupt header, one with garbage tables, and textures with a wrong magic, width 0 and
 texels past the record: all refused at scan time, plus one good picture) and `eventmod` (the retail event block with every dialogue window pointed at message 5, which `text.toml`
-renames). `python tools/moddata_flows.py challenge --mods <dir> --out <shots>` plays the title into the challenge's monster grid with the pad and
-takes screenshots (`tools/compare_shots.py` compares two folders of them pixel by pixel).
+renames). `python tools/checks/moddata_flows.py challenge --mods <dir> --out <shots>` plays the title into the challenge's monster grid with the pad and
+takes screenshots (`tools/checks/compare_shots.py` compares two folders of them pixel by pixel).
 
 ## Verification of stage 2 (2026-10-13/14)
 
@@ -679,7 +679,7 @@ and ask this layer on the PC.
 Code: `src/port_monsters.c` (the table of defined ids, the hooks the game calls, the save hooks), the `[new_monster.<key>]`
 entries in `port_data_tables.c`, the id plan and install in `port_mods_data.c`, the own records in `port_mods.c` (`add_monster_record`),
 the picture registration in `asset_host.c`, the texts after the bank in `text_host.c`, `port_selftest_monsters.c`. Tools:
-`tools/make_test_mod.py newmonster` / `newmonster_first`, `tools/newmon_flows.py`.
+`tools/make_test_mod.py newmonster` / `newmonster_first`, `tools/checks/newmon_flows.py`.
 
 ## Quick start
 

@@ -101,7 +101,7 @@ A timed `--input-script` breaks as soon as a fade, a movie or a random number mo
 state and takes one pad line back, at the PAD source (`PADSetVirtualStatus`), so the game runs its own input code on what the pad
 "sends". The controller is `tools/autoplay.py` (`Game`: `step`, `hold`, `wait`, `press`, `wait_until`, `press_until`, `shot`) and
 `tools/story_play.py` (boot to the hub, Team Make Up, the map scene; steer the map cursor; base menu orders; unit orders; battles).
-`tools/playability_flows.py` runs the task's scenarios and prints `[check] PASS/FAIL` lines (exit status 1 on a failure):
+`tools/checks/playability_flows.py` runs the task's scenarios and prints `[check] PASS/FAIL` lines (exit status 1 on a failure):
 
 | Flow | What it does | Result of the last run (the final build of this task) |
 |---|---|---|
@@ -142,7 +142,7 @@ results and a fourth begun (day 2; the A-spam player loses monsters). No crash. 
   0x4200 (u16 checksum, u16 version 1), the payload at 0x4400: `GameData[0 .. 0x1160)`. `decomp/include/game/save.h` has the layout. **PC saves are
   PC-native** (user decision 2026-10-08): the header and the payload are in host (little-endian) byte order, so a GameCube save is not read
   and a PC save is not a GameCube save. The checksum (XOR of the payload's halfwords with 0x4C6B, `save_checksum`) was recomputed independently
-  from the file (`tools/gci_check.py`): it matches.
+  from the file (`tools/checks/gci_check.py`): it matches.
 * **Round trip**: the second process loads the save of the first (a different address space) and the state is the same: `GameData`'s saved
   part has the same CRC-32 (`gd=79a0939d`, 0x114C bytes: mission, story, gold, roster, army formation), `mission` 1, gold 2,873, and the loaded
   game goes on through ASSEMBLE TEAM and START BATTLE into the mission 2 map with the same six bases.
@@ -489,7 +489,7 @@ Later playthroughs:
 
 ## Memory card edge cases (2026-10-30)
 
-Release checklist rows P6 (slot B, a full card) and R10 (the bytes past the payload). `tools/card_flows.py` runs 30 cases (81
+Release checklist rows P6 (slot B, a full card) and R10 (the bytes past the payload). `tools/checks/card_flows.py` runs 30 cases (81
 checks), each with a fresh scratch card folder: it builds the card (dummy files of a made-up game `01-GZZE-dummyNNN.gci` with zero
 bodies, a save, a damaged save), starts the game with `--autoplay` and either `--start-mission y02` (Team Make Up, B, then Z at the world
 map menu) or the title (LOAD GAME, or NEW GAME and STORY), presses A on each of the game's messages, and checks the text id on screen,
@@ -707,8 +707,8 @@ next A press selected LOAD GAME again); 278 G in the Team Make Up menu (a format
 |---|---|
 | `yugioh_fk.exe --autoplay` | the state line out, the pad line in (`input.md`); `evt=` (event script: script, window, command), `pad=` (what the HSD pad layer holds for port 0) and the map, battle and card menu fields |
 | `--movie-file <disc path>` or `none` (`PORT_MOVIE_FILE`) | the title's opening movie from another disc file, or none (the flows use `none`: a scripted run does not want 34 seconds of movie in front of the title) |
-| `tools/autoplay.py`, `story_play.py`, `playability_flows.py` | the controller, the story helpers, the flows above |
-| `tools/gci_check.py` | reads a PC card file: the GCI header, the comments, the version, and recomputes the checksum |
+| `tools/autoplay.py`, `story_play.py`, `checks/playability_flows.py` | the controller, the story helpers, the flows above |
+| `tools/checks/gci_check.py` | reads a PC card file: the GCI header, the comments, the version, and recomputes the checksum |
 | `--audio-wav <file>` | the AX or AI output as a WAV (`audio.md`) |
 
 Off by default: nothing here is on in a normal run, and there is no warp or cheat; every flow plays through the game's own screens.

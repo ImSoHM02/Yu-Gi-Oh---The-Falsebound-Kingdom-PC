@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Tests of tools/gen_dat_types.py.
 
-    python tools/test_gen_dat_types.py
+    python tools/checks/test_gen_dat_types.py
 
 The type-string parser tests need nothing. The pipeline tests run clang (Visual Studio's, as
-vcenv.py finds it) over tools/test_data/dat_sample.h and a few deliberately wrong headers;
+vcenv.py finds it) over tools/checks/test_data/dat_sample.h and a few deliberately wrong headers;
 they are skipped when clang cannot be found.
 """
 import re
@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))  # gen_dat_types.py lives in tools/
 import gen_dat_types as g  # noqa: E402
 
 

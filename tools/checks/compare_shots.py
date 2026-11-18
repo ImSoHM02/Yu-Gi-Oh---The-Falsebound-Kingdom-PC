@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pixel comparison of two folders of screenshots (frame_NNNNN.png): prints the number of differing pixels per frame.
 
-    python tools/compare_shots.py <dir A> <dir B> [<dir C> ...]    # each later folder against the first
+    python tools/checks/compare_shots.py <dir A> <dir B> [<dir C> ...]    # each later folder against the first
 
 Used for the "no mods behaves as before" checks: paced runs with a fixed PORT_SEED write the same frames, and the baseline and the
 new build must agree to the pixel. Needs Pillow.

@@ -59,7 +59,7 @@ typedef struct Msg {
     size_t len;
 } Msg;
 
-/* The test hooks (--vs-auto <file>): a scripted player for the two-program tests (tools/vs_online_test.py). */
+/* The test hooks (--vs-auto <file>): a scripted player for the two-program tests (tools/checks/vs_online_test.py). */
 typedef struct Auto {
     int on;
     int role;                 /* 1 host, 2 join */

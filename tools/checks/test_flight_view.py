@@ -2,7 +2,7 @@
 """Test of flight_view.py on a synthetic recording (no game, no GPU): a square that moves smoothly and pops back once, and three identical
 models whose draw order swaps between two ticks. The pairing is recorded the way the first version made it (by draw order, pairs.bin version 1:
 the swap must be reported), the way the matching of identical models makes it (by motion, version 2: no swap, reported as matched by motion) and
-as an ambiguous match (not paired: not judged). Run: python tools/test_flight_view.py"""
+as an ambiguous match (not paired: not judged). Run: python tools/checks/test_flight_view.py"""
 import csv
 import os
 import struct
@@ -15,7 +15,8 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+TOOLS = os.path.dirname(HERE)  # flight_view.py lives in tools/
+sys.path.insert(0, TOOLS)
 import flight_view as fv  # noqa: E402
 
 W, H = 64, 36
@@ -102,7 +103,7 @@ class FlightViewTest(unittest.TestCase):
     def test_report_pictures_and_swap(self):
         with tempfile.TemporaryDirectory() as d:
             make_recording(d)
-            r = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--top", "3"], capture_output=True, text=True, timeout=300)
+            r = subprocess.run([sys.executable, os.path.join(TOOLS, "flight_view.py"), d, "--top", "3"], capture_output=True, text=True, timeout=300)
             self.assertEqual(r.returncode, 0, r.stderr)
             out = r.stdout
             self.assertIn("presents: 16 (16 with pixels)", out)
@@ -116,14 +117,14 @@ class FlightViewTest(unittest.TestCase):
                 rows = list(csv.DictReader(f))
             worst = max(rows, key=lambda r: float(r["e"]))
             self.assertIn(int(worst["n"]), (POP_FRAME, POP_FRAME + 1, POP_FRAME + 2))  # the pop is frame 10 (1-based), the neighbours see it too
-            r2 = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--tick", "105"], capture_output=True, text=True, timeout=60)
+            r2 = subprocess.run([sys.executable, os.path.join(TOOLS, "flight_view.py"), d, "--tick", "105"], capture_output=True, text=True, timeout=60)
             self.assertEqual(r2.returncode, 0, r2.stderr)
             self.assertIn("PAIRING SWAP", r2.stdout)
 
     def test_motion_pairing_is_not_a_swap(self):
         with tempfile.TemporaryDirectory() as d:
             make_recording(d, "motion")
-            r = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--no-pictures"], capture_output=True, text=True, timeout=300)
+            r = subprocess.run([sys.executable, os.path.join(TOOLS, "flight_view.py"), d, "--no-pictures"], capture_output=True, text=True, timeout=300)
             self.assertEqual(r.returncode, 0, r.stderr)
             out = r.stdout
             self.assertNotIn("PAIRING SWAP", out)
@@ -134,18 +135,18 @@ class FlightViewTest(unittest.TestCase):
     def test_ambiguous_match_is_not_judged_but_reported(self):
         with tempfile.TemporaryDirectory() as d:
             make_recording(d, "ambiguous")
-            r = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--no-pictures"], capture_output=True, text=True, timeout=300)
+            r = subprocess.run([sys.executable, os.path.join(TOOLS, "flight_view.py"), d, "--no-pictures"], capture_output=True, text=True, timeout=300)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertNotIn("PAIRING SWAP", r.stdout)
             self.assertIn("ambiguous (drawn as the tick has them, not interpolated) in ticks 105", r.stdout)
-            r2 = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--tick", "105"], capture_output=True, text=True, timeout=60)
+            r2 = subprocess.run([sys.executable, os.path.join(TOOLS, "flight_view.py"), d, "--tick", "105"], capture_output=True, text=True, timeout=60)
             self.assertEqual(r2.returncode, 0, r2.stderr)
             self.assertIn("AMBIGUOUS", r2.stdout)
 
     def test_roi_excludes_the_pop(self):
         with tempfile.TemporaryDirectory() as d:
             make_recording(d)
-            r = subprocess.run([sys.executable, os.path.join(HERE, "flight_view.py"), d, "--roi", "0,0,64,5", "--no-pictures", "--min-e", "5"], capture_output=True, text=True, timeout=300)
+            r = subprocess.run([sys.executable, os.path.join(TOOLS, "flight_view.py"), d, "--roi", "0,0,64,5", "--no-pictures", "--min-e", "5"], capture_output=True, text=True, timeout=300)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertNotIn("FLAGGED", r.stdout)  # the square is not in the top rows
 

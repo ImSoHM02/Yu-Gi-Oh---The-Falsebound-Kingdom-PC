@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reads the PC memory card file of the game (a GCI: 0x40-byte directory header + 3 blocks) and checks it.
 
-    python tools/gci_check.py "<card-dir>/USA/Card A/A4-GYFE-Yu_Gi_Oh_FK.gci" [...]
+    python tools/checks/gci_check.py "<card-dir>/USA/Card A/A4-GYFE-Yu_Gi_Oh_FK.gci" [...]
 
 Prints the GCI header (game, maker, file name, block count, comment and icon addresses), the two comment lines, the save header
 (u16 checksum, u16 version at body offset 0x4200) and recomputes the checksum over the payload (body offset 0x4400, 0x1160 bytes:

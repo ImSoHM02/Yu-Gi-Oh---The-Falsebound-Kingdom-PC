@@ -12,8 +12,8 @@ section 11 are what this follows.
 | `src/port_relaunch.c/.h` | starting the program again (into the session process, or back to the normal game from a battle) |
 | `src/port_net.c/.h` (OV2's, extended) | protocol 2: session messages, the round-start hold, this PC's addresses |
 | `src/port_versus.c/.h` (OV1's, extended) | `port_vs_restart`, `port_vs_set_round_seed`, a forfeit during a battle |
-| `tools/vs_online_test.py` | the two-program tests on 127.0.0.1 |
-| `tools/upnp_mock.py` | a mock UPnP router on 127.0.0.1 (OV4U's; the `upnp` test case starts it) |
+| `tools/checks/vs_online_test.py` | the two-program tests on 127.0.0.1 |
+| `tools/checks/upnp_mock.py` | a mock UPnP router on 127.0.0.1 (OV4U's; the `upnp` test case starts it) |
 
 Lane OV4W (2026-11-02) added the Host panel's **Try UPnP** (OV4U's `port_upnp.c`), **[Keep waiting] / [Claim the win]** on the stall
 frame, the guest's own pad after a forfeit (`port_vs_set_local_side`), and the test hooks and cases for them.
@@ -452,7 +452,7 @@ would still be turned, so the per-prim rule may want a per-module list instead (
 ## Replays (lane OV5, 2026-11-03)
 
 Owner answer 7 (2026-11-02): every online match is recorded, the last few are kept. `src/port_vs_replay.c/.h` (the file, the recorder,
-the playback), `src/port_menu_replay.cpp/.hpp` (the list and the buttons), `tools/vs_replay_test.py` (the test cases).
+the playback), `src/port_menu_replay.cpp/.hpp` (the list and the buttons), `tools/checks/vs_replay_test.py` (the test cases).
 
 **What is recorded.** Each PC writes its own replay for every session process that ran the lockstep, from lockstep tick 0 to the
 session's end: both pads of every tick (the network's 12-byte pad form, in side order), the session records as the lobby applied them
@@ -533,7 +533,7 @@ asks once more. The folder is named under the list. A playback's [Back to the ga
 `PORT_REPLAY_START_FRAME=N` (a playback starts no earlier than boot frame N), `PORT_REPLAY_LIST_SHOT=<png>` (an in-app screenshot of the
 list), `PORT_VERSUS_REPLAYS_KEPT` (the setting, as for every setting).
 
-**Results (2026-11-03, Windows, unpaced, `tools/vs_online_test.py --port 48831`):**
+**Results (2026-11-03, Windows, unpaced, `tools/checks/vs_online_test.py --port 48831`):**
 
 | Case | Run | Result |
 |---|---|---|
@@ -591,10 +591,10 @@ version, a gap in the inputs, the recorder's writer, the report's name). `--self
 The run ends after the end screen (Leave), a closed session or a mismatch; the exit status is 0 for the expected end. `--menu-script
 "N:versus=start"` presses the normal game's Start online versus.
 
-`python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
+`python tools/checks/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
 [--seeds X,Y,...] [--timeout S] [--port P] [--pos X1,Y1,X2,Y2] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
-`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, `view` (OV6), OV5's `replay`, `replay_tamper`, `replay_rotate`, `desync` (in `tools/vs_replay_test.py`), `menu_focus`, or `all`; `--pos` puts the host's and the guest's windows elsewhere on monitor 2) starts the host, waits until it listens, starts the guest, and checks both
-logs (`upnp` runs the host alone, twice, each against its own `tools/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
+`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, `view` (OV6), OV5's `replay`, `replay_tamper`, `replay_rotate`, `desync` (in `tools/checks/vs_replay_test.py`), `menu_focus`, or `all`; `--pos` puts the host's and the guest's windows elsewhere on monitor 2) starts the host, waits until it listens, starts the guest, and checks both
+logs (`upnp` runs the host alone, twice, each against its own `tools/checks/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
 every folder under `--work` (card, cache, `PORT_DATA_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
 the `seeds` test hook to both sides. With `--shots` the `view` case also sets `PORT_VS_VIEW_SHOTS`.
 
@@ -636,7 +636,7 @@ kill to the host's end; stall, 162 waits, 4.5 s; turn_timer, 24 timeouts, a draw
 | `keep_waiting` | single round; the guest silent for 11 s from tick 300; the host presses Keep waiting by the gamepad, then by the keyboard | Keep waiting at 4.3 s (gamepad: the virtual pad attached, D-pad, A) and at 8.0 s (keyboard: an arrow, Space): the buttons came back after another full 3 s each time; the round went on; the result and state hash equal on both, 166-167 hash checks equal over about 5,000 ticks |
 | `claim_between` | best of 3; after round 1 the guest goes silent at the picks (`stall_tick = pick`) for 20 s; the host claims with the keyboard | the claim lands while the host holds the proposed start of round 2 (phase `starting`): "Bob was not responding: you win the series.", the series forfeited by player 2 at once (no battle to finish), round 1's result kept in the score; the guest closed with the claim line |
 | `freeze` | the guest's whole program stops (no events, no network) for 7 s at tick 300; both grace timers 3 s | host: "Bob lost the connection: you win the series." (the old disconnect rule); guest, back: "This game stopped responding for 7 s and lost the connection to Alice: Alice wins the series." (before OV4W both claimed the win) |
-| `upnp` | the host alone, Try UPnP ticked, against `tools/upnp_mock.py` (first answering the description 1.5 s late, then with the port already forwarded to 192.168.1.50) | mapped: the hosting screen showed "UPnP: asking the router..." then "Your address: 203.0.113.7:<port> (internet)" first, "On your network: 127.0.0.1:<port>", the forwarding line; the mock logged the add (lease 7200, "Falsebound Kingdom versus") and its removal at Cancel. Taken: the orange line with the module's PORT_TAKEN sentence naming 192.168.1.50, nothing added; hosting went on in both |
+| `upnp` | the host alone, Try UPnP ticked, against `tools/checks/upnp_mock.py` (first answering the description 1.5 s late, then with the port already forwarded to 192.168.1.50) | mapped: the hosting screen showed "UPnP: asking the router..." then "Your address: 203.0.113.7:<port> (internet)" first, "On your network: 127.0.0.1:<port>", the forwarding line; the mock logged the add (lease 7200, "Falsebound Kingdom versus") and its removal at Cancel. Taken: the orange line with the module's PORT_TAKEN sentence naming 192.168.1.50, nothing added; hosting went on in both |
 
 **Lane OV4X (2026-11-02, `<scratch>/review6`, unpaced, one run of `all`):** `--selftest` 2,348 PASS / 0 FAIL (4 new: the hook's
 phases, not installed outside a session, the wording), `--selftest-versus` 9 / 9, and all 14 cases PASS (series 157 s, 3 rounds equal,
@@ -691,12 +691,12 @@ ticks (6 queue rounds, no monster able to act, 7501-5114, both standing 2-1) in 
 round 2 proposed on ticks 6431, 6960 and 6958; the logged run's was 6923) and in a local `--versus` session of a scratch build with
 the same seeds, team change and arena (0 to 512 root ticks between the rounds: the same 6,957 ticks). Dragon Treasure's turns (phase 0x60, `battle_run_buff` waiting for module z261, which ends by its frame 300 at the latest)
 come and go within the round. The battle-state lines of a replay show the round moving through queue rounds 1 to 6 as usual. Nothing in
-the port or the game was wrong; `tools/vs_online_test.py` now says where a side was when it stops one (above).
+the port or the game was wrong; `tools/checks/vs_online_test.py` now says where a side was when it stops one (above).
 
 ## Not done here
 
 - Two real PCs, real hosting through a router (all-interfaces bind, the firewall prompt, port forwarding), a VPN: not tried (tests are
-  127.0.0.1 only). Try UPnP has met only the mock router (`tools/upnp_mock.py`); a real router's answers and the SSDP discovery path
+  127.0.0.1 only). Try UPnP has met only the mock router (`tools/checks/upnp_mock.py`); a real router's answers and the SSDP discovery path
   are unverified (upnp.md "Not verified"). The release folder carries `online-connect.md` since OV4X (`tools/package.py`).
 - Linux: not built in this lane (`port_net_local_addresses` and `port_relaunch` have their POSIX paths).
 - Replays (OV5): the list's Watch, the playback's Watch again and Back to the game (all through `port_relaunch`) were not pressed in a

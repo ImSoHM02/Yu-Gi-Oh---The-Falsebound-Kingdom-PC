@@ -2,7 +2,7 @@
  * Self test of the network layer (--selftest, called from port_selftest.c): two sessions in one process, both on 127.0.0.1 with a
  * port the system picks (no firewall prompt, nothing reachable from outside). The handshake, a wrong join code, a build mismatch, a
  * replayed and an edited message, the lockstep exchange (with and without simulated latency and loss), the hash check and a desync.
- * The two-program test of the game itself is tools/net_loopback_test.py (docs/netcore.md).
+ * The two-program test of the game itself is tools/checks/net_loopback_test.py (docs/netcore.md).
  */
 #include "port_net_internal.h"
 

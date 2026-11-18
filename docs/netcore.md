@@ -12,7 +12,7 @@ this layer only connects two programs, keeps them in lockstep and says when they
 | `src/port_net_selftest.c` | `--selftest` part: two sessions in one process on 127.0.0.1 |
 | `src/port_net_game.c/.h` | the game side: the pad hook under `port_PADRead`, the stall path, the default hash, the `--net-*` test hooks |
 | `cmake/NetLibs.cmake` | ENet 1.3.18 and Monocypher 4.0.2, pinned tarballs with SHA-256 |
-| `tools/net_loopback_test.py` | two programs on 127.0.0.1 (the loopback test below) |
+| `tools/checks/net_loopback_test.py` | two programs on 127.0.0.1 (the loopback test below) |
 
 `port_net` is its own library without the decomp prelude (like the menu); `port_net_game.c` is in `port_runtime`.
 
@@ -175,7 +175,7 @@ the host waits) and the whole run is in lockstep from tick 0, so the two process
 
 ## Loopback test (2026-11-02)
 
-`python tools/net_loopback_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--turbo] [--frames N] CASE...`:
+`python tools/checks/net_loopback_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--turbo] [--frames N] CASE...`:
 two programs on 127.0.0.1:47811 run `--start-battle 3` (the player's side against the computer); the host's side is played by a
 scripted pad (A every 25 frames, a few DOWNs), the guest scripts its own pad (it arrives on port 1, which the battle does not read
 before D1). Both write `--net-log`; the case passes when both logs are identical line for line.

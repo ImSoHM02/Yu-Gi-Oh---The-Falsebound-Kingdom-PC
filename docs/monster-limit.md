@@ -344,7 +344,7 @@ Line numbers of `49001835`; the full site list with evidence is NM12.3-12.4 and 
 | src/port_menu_cheats.cpp, port_cheats.c | dynamic monster lists (`tmp[200]`) |
 | src/port_autoplay.c | nothing (prints ints) |
 | src/port_selftest_monsters.c, `_cheats*`, `_moddata`, `_fxskin`, `_model`, `_tpl`, `_doldata` | expectations at the new cap (11 files reference the 8-bit constants) |
-| tools/make_test_mod.py, newmon_flows.py | `--count N`, the cap mod (12) |
+| tools/make_test_mod.py, tools/checks/newmon_flows.py | `--count N`, the cap mod (12) |
 | docs/mods.md, new-monsters (decomp doc section 11 table) | the new ranges, the script escape, the save v3 notes |
 
 ## 12. Tests the implementer adds

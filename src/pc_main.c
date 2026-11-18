@@ -76,7 +76,7 @@
  *   --versus-online <f>  the same boot for online versus' session process: each round waits for port_vs_request_round (the lobby).
  *   --versus-lobby       the online versus session process (docs/versus-online.md): the boot of --versus-online, the Versus tab's
  *                        Host / Join panel first; the Versus tab's Start online versus restarts the program with it.
- *   --vs-auto <file>     test hook: a scripted online versus player (role, rules, team, ...; tools/vs_online_test.py).
+ *   --vs-auto <file>     test hook: a scripted online versus player (role, rules, team, ...; tools/checks/vs_online_test.py).
  *   --selftest-versus    the versus determinism soak (port_selftest_versus.c): an AI-against-AI best of 3, unpaced and muted;
  *                        the exit status says whether it passed.
  *   --help, --version    print the options (or the version) and exit before anything else: no settings, no disc, no dialog, no window.

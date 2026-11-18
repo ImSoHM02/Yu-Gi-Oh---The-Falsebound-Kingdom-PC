@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The playability flows of docs/playability.md, as one tool: `win`, `lose`, `saveload`, `emptycard`, `soak`.
 
-    python tools/playability_flows.py win                 # boot, mission 1 won (both teams to Makhad), mission 2's map
-    python tools/playability_flows.py lose                # mission 1 lost, retried
-    python tools/playability_flows.py saveload            # win, save, quit, restart, LOAD GAME, compare
-    python tools/playability_flows.py emptycard           # LOAD GAME on an empty card, a corrupt, a truncated and a wrong-version file
-    python tools/playability_flows.py soak --frames 54000 --chaos 0.3 [--paced]
+    python tools/checks/playability_flows.py win                 # boot, mission 1 won (both teams to Makhad), mission 2's map
+    python tools/checks/playability_flows.py lose                # mission 1 lost, retried
+    python tools/checks/playability_flows.py saveload            # win, save, quit, restart, LOAD GAME, compare
+    python tools/checks/playability_flows.py emptycard           # LOAD GAME on an empty card, a corrupt, a truncated and a wrong-version file
+    python tools/checks/playability_flows.py soak --frames 54000 --chaos 0.3 [--paced]
 
 Each flow starts `yugioh_fk.exe --autoplay` (YUGIOH_EXE, YUGIOH_DISC, `--card-dir`; unpaced and muted unless --paced) and drives it with
 story_play.py. They print what happened and exit non-zero when a check fails. Screenshots go to --shots (outside the repository).
@@ -18,7 +18,8 @@ import random
 import shutil
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 from story_play import *  # noqa: E402,F401,F403
 import story_play  # noqa: E402
 

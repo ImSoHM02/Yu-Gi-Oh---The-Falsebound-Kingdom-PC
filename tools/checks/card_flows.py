@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Memory card edge cases (release-checklist.md P6, R10; playability.md "Memory card edge cases"), as scripted runs.
 
-    python tools/card_flows.py [case ...] [--card DIR] [--shots DIR]
-    python tools/card_flows.py --list
+    python tools/checks/card_flows.py [case ...] [--card DIR] [--shots DIR]
+    python tools/checks/card_flows.py --list
 
 Each case builds a scratch memory card folder (`--card`, deleted first: never your own card) with dummy files of another game, a save or a
 damaged save, starts `yugioh_fk.exe --autoplay --start-mission y02` (or the title for the load cases), saves at the world map menu (Z) or
@@ -22,7 +22,8 @@ import shutil
 import struct
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 from story_play import *  # noqa: E402,F401,F403
 
 SAVE_NAME = 'A4-GYFE-Yu_Gi_Oh_FK.gci'
