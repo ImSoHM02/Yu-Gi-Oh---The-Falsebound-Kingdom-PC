@@ -191,7 +191,7 @@ its fast copy with 8 pads and the acknowledgements; UDP and IP headers not count
 
 Not covered by the soak: summons, God arenas, cards with random effects and most effect modules (the scripted pad mostly attacks),
 battles to their end (2400 ticks are not enough with this script), the map, and a sound driver that is not muted (both programs run
-`--mute`; the sound driver's own random numbers are seeded from the host clock, multiplayer-plan.md section 10).
+`--mute`; the sound driver's own random numbers are seeded from the host clock, multiplayer-plan.md section 9).
 
 ## Open
 
