@@ -33,3 +33,12 @@ PORT_WINDOW_POS=2080,100 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0 SDL_WINDOW_ACTIVATE_WH
 
 `tools/vs_online_test.py` starts both programs minimized, or beyond the desktop with `--shots`; `--window-mode
 minimized|offscreen|normal` overrides it.
+
+## Where a test run's files go
+
+The game is portable by default (`disc.md`, "Where the port's own files go"): a run of a build folder writes `yugioh_fk.ini`, `user/`
+(the memory card), `cache/`, `crash/` and `replays/` into that build folder, never into the per-user folder. To keep a run's files
+apart, give it its own folder with `--data-dir <scratch>` (the whole layout there), or move single parts with `--card-dir`,
+`--cache-dir` (`PORT_CACHE_DIR`), `--settings`, `--mods-dir` and `PORT_CRASH_DIR`. `--print-paths` (with the same options) shows where a
+run would write, without creating anything. Tests of the read-only fallback use `PORT_USER_DIR=<scratch>` in place of the per-user
+folder, which since 2026-11-18 also takes Aurora's own files.

@@ -50,6 +50,7 @@
 #include "port_debug.h"
 #include "port_flight_internal.hpp"
 #include "port_menu.h"
+#include "port_paths.h"
 #include "port_settings.h"
 #include "port_time.h"
 #include "webgpu/gpu.hpp" /* INTERNAL (build/port-eval/aurora/lib): present_source(), g_graphicsConfig, calculate_present_viewport() */
@@ -72,7 +73,7 @@ const PortSettingDef k_settings[] = {
     { "dev.flight_scale", PORT_SETTING_ENUM, "Developer", "Size of a recorded frame", 1, 0, nullptr, 0, 0, 0, 0, k_scale_names,
       "full = the size of the picture in the window, half = half of that on each side (960x540 for a 1080p window), quarter = a quarter. The frames are shrunk on the GPU." },
     { "dev.flight_key", PORT_SETTING_STRING, "Developer", "Save key", 0, 0, "F10", 0, 0, 0, 0, nullptr,
-      "SDL key name that saves the recorded frames to a new folder under flight/ (next to the executable, or below dev.screenshot_dir)." },
+      "SDL key name that saves the recorded frames to a new folder under flight/ (in the game's folder, or below dev.screenshot_dir)." },
 };
 
 constexpr size_t kMaxRingBytes = size_t(2048) * 1024 * 1024; /* hard cap on the memory the frames take */
@@ -695,9 +696,7 @@ std::string base_dir()
         }
         return d;
     }
-    const char* exe = SDL_GetBasePath();
-
-    return exe != nullptr ? exe : "";
+    return port_paths_files_root(); /* the game's folder, or the per-user folder when the game's files are there (port_paths.h) */
 }
 
 std::string stamp()

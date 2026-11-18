@@ -136,7 +136,7 @@ Several mods can be installed. The settings keep the order and the enabled state
 | Setting | Meaning |
 |---|---|
 | `mods.enabled` | `true` (default): load mods. `--no-mods` or `PORT_MODS=0` turn it off for one run (the menu greys the switch) |
-| `mods.dir` | the mods folder, empty = `mods` next to the executable (or in the per-user folder, as `yugioh_fk.ini`: `disc.md`); `--mods-dir <path>` / `PORT_MODS_DIR`; read at start |
+| `mods.dir` | the mods folder, empty = `mods` next to the executable (or in the `--data-dir` folder, or in the per-user folder, as `yugioh_fk.ini`: `disc.md`); `--mods-dir <path>` / `PORT_MODS_DIR`; read at start |
 | `mods.order` | mod folder names separated by `\|`, **first loaded first**; mods not in the list follow alphabetically, so a newly installed mod loads last and wins; a mod always loads after the mods its `mod.ini` requires ("Requires" below) |
 | `mods.disabled` | folder names separated by `\|` that are installed but not loaded |
 

@@ -41,10 +41,14 @@
  *                        "60:display.aspect=wide,120:display.fullscreen=true".
  *   --menu-script S      test hook: "FRAME:op[=arg],..." drives the settings menu (open, close, tab=graphics, key=NAME,
  *                        capture=SLOT:kb|pad, ...; see port_menu.h and docs/settings-menu.md).
- *   --card-dir <dir>    memory card folder for both slots instead of Aurora's default location (card.dir, PORT_CARD_DIR). Test
+ *   --card-dir <dir>    memory card folder for both slots instead of user/ in the game's folder (card.dir, PORT_CARD_DIR). Test
  *                        runs use it so that they never touch a real save. Created if missing.
- *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or in the per-user folder when the
- *                        executable's folder cannot be written and holds no yugioh_fk.ini; or $PORT_SETTINGS; port_paths.h).
+ *   --settings <path>    settings file (default yugioh_fk.ini next to the executable, or in the --data-dir folder, or in the per-user
+ *                        folder when the executable's folder cannot be written and holds no yugioh_fk.ini; or $PORT_SETTINGS; port_paths.h).
+ *   --data-dir <dir>     keep every file the game writes in this folder, in the layout of the portable mode (PORT_DATA_DIR; created if
+ *                        missing; port_paths.h). --settings, --mods-dir, --card-dir and --cache-dir still win for their part.
+ *   --cache-dir <dir>    the shader and pipeline caches' folder (PORT_CACHE_DIR; default cache/ in the game's folder).
+ *   --print-paths        print the mode and every folder and file the game would use, then exit (status 0) without creating anything.
  *   --mute               no audio output (same as PORT_AUDIO=0). The mixer still runs when a dump is requested.
  *   --effects c|stub     run the decompiled effect modules (default) or stub every effect (effects.mode, PORT_EFFECTS;
  *                        PORT_EFFECT_STUB=b032,z061 stubs single modules; docs/effects.md).
@@ -192,46 +196,76 @@ static const char k_usage[] =
     "Usage: yugioh_fk [options]\n"
     "\n"
     "Yu-Gi-Oh! The Falsebound Kingdom for the PC. It needs your own disc image of the USA version (GYFEA4).\n"
-    "None of the options is needed for a normal run.\n"
+    "None of the options is needed for a normal run. Every setting of the settings file can also be given with --set.\n"
     "\n"
-    "Disc and data:\n"
+    "Playing:\n"
     "  --disc <path>          the disc image (else YUGIOH_DISC, the setting disc.path, then a file dialog)\n"
+    "  --set key=value        any setting of yugioh_fk.ini, for this run only (not written to the file)\n"
+    "  --no-mods              run without mods\n"
     "  --verify-disc          hash the disc image, compare it with the retail disc and exit (no window, no dialog)\n"
     "  --dump-data <dir>      write the disc's tables and text as mod files (and what the installed mods add) and exit\n"
-    "  --settings <path>      the settings file (default yugioh_fk.ini next to the program or in the per-user folder)\n"
-    "  --set key=value        any setting, for this run only\n"
-    "  --card-dir <dir>       the memory card folder\n"
-    "  --mods-dir <dir>       the mods folder\n"
-    "  --no-mods              run without mods\n"
+    "\n"
+    "Files (by default everything is in the program's folder; see --print-paths):\n"
+    "  --data-dir <dir>       keep everything the game writes in this folder instead (PORT_DATA_DIR; created if missing)\n"
+    "  --settings <path>      the settings file (default yugioh_fk.ini in the game's folder)\n"
+    "  --mods-dir <dir>       the mods folder (default mods)\n"
+    "  --card-dir <dir>       the memory card folder (default user)\n"
+    "  --cache-dir <dir>      the shader cache folder (default cache; PORT_CACHE_DIR)\n"
+    "  --print-paths          print the mode and every folder and file the game would use, then exit (creates nothing)\n"
     "\n"
     "Display and sound:\n"
     "  --windowed, --fullscreen   a window, or borderless fullscreen\n"
     "  --window WxH           the window's size\n"
     "  --window-pos X,Y       the window's position (PORT_WINDOW_POS)\n"
-    "  --minimized            start with the window minimized, without taking the focus (test runs; PORT_WINDOW_MINIMIZED=1)\n"
-    "  --offscreen            start with the window beyond the desktop's right edge (test runs with screenshots; PORT_WINDOW_MINIMIZED=offscreen)\n"
-    "  --aspect 4:3|wide|stretch, --hud-anchor edges|center\n"
-    "  --gpu-backend auto|d3d12|vulkan|d3d11\n"
+    "  --aspect 4:3|wide|stretch  pillarbox, widescreen or stretched\n"
+    "  --hud-anchor edges|center  the HUD in widescreen\n"
+    "  --gpu-backend auto|d3d12|vulkan|d3d11  the graphics API tried first\n"
     "  --mute                 no sound\n"
     "  --mouse, --no-mouse    the experimental mouse on or off\n"
     "\n"
-    "Developer and test options:\n"
-    "  --developer            show the settings menu's Developer tab\n"
-    "  --debug-menu           start in the game's own debug menu\n"
+    "Testing:\n"
+    "  --minimized            start with the window minimized, without taking the focus (PORT_WINDOW_MINIMIZED=1)\n"
+    "  --offscreen            start with the window beyond the desktop's right edge (PORT_WINDOW_MINIMIZED=offscreen)\n"
+    "  --selftest             run the self test and exit\n"
+    "  --selftest-versus      the versus determinism soak (an AI best of 3, unpaced) and exit\n"
+    "  --frames <n>           stop after n game frames (30 a second)\n"
+    "  --seconds <s>          stop after s seconds\n"
+    "  --log-every <n>        a status line every n game frames (default 60, 0 = never)\n"
     "  --start-mission <m>    start mission y05, s12, j03 ... from the title (checked once the disc is read)\n"
     "  --start-battle <a>     start a battle on arena <a> from the title (checked once the disc and the mods are read)\n"
-    "  --selftest             run the self test and exit\n"
-    "  --versus <file>        a local versus series from a session file;  --versus-online <file>  the online session process\n"
-    "  --versus-lobby         the online versus session process (Host / Join);  --vs-auto <file>  its test hooks\n"
-    "  --selftest-versus      the versus determinism soak (an AI best of 3, unpaced) and exit\n"
-    "  --frames <n>, --seconds <s>, --log-every <n>, --autoplay, --input-script <s>, --scripted-clamp sdk|aurora,\n"
-    "  --settings-script <s>, --menu-script <s>, --shot-dir <dir>, --shot <f,...>, --audio-wav <path>, --effects c|stub, --movie-file <path>,\n"
-    "  --debug-clear, --debug-prims, --debug-models, --skip-prim-flush, --skip-text\n"
+    "  --autoplay             the bot plays (pressing through menus and battles)\n"
+    "  --input-script <s>     scripted pad input, FRAME:INPUTS[/HOLD],...\n"
+    "  --scripted-clamp sdk|aurora  the stick clamp of scripted input\n"
+    "  --settings-script <s>  settings changed at game frames, FRAME:key=value,...\n"
+    "  --menu-script <s>      the settings menu driven at game frames, FRAME:op[=arg],...\n"
+    "  --shot-dir <dir>       the folder of --shot's screenshots\n"
+    "  --shot <f,...>         screenshots at these game frames\n"
+    "  --audio-wav <path>     write the game's sound to a WAV file\n"
+    "  --movie-file <path>    the cut-scene movie file to play (PORT_MOVIE_FILE)\n"
+    "  --effects c|stub       the decompiled effects (default) or none\n"
+    "\n"
+    "Developer:\n"
+    "  --developer            show the settings menu's Developer tab\n"
+    "  --debug-menu           start in the game's own debug menu\n"
+    "  --debug-clear          clear the screen to blue instead of black\n"
+    "  --debug-prims          draw test rectangles through the game's prim functions\n"
+    "  --debug-models         cycle through every monster model\n"
+    "  --skip-prim-flush      draw no prims\n"
+    "  --skip-text            skip the \"now loading\" text\n"
+    "  --framegen-offline <args>  re-pair a flight recording (first option only; --ticks, --no-inst), no window\n"
+    "\n"
+    "Versus:\n"
+    "  --versus <file>        a local versus series from a session file\n"
+    "  --versus-online <file> the online session process with a session file\n"
+    "  --versus-lobby         the online versus session process (Host / Join)\n"
+    "  --vs-auto <file>       a scripted online versus player (test hook)\n"
+    "  --replay <file>        play a versus replay;  --replay-quit  exit at its end;  --replay-shots <dir>  its screenshots\n"
     "  --net-host <port>, --net-join <addr:port>, --net-code <c>, --net-name <n>, --net-bind <addr>, --net-delay <1-8>,\n"
     "  --net-timeout <ms>, --net-stall-timeout <ms>, --net-sim lat=,jitter=,loss=, --net-log <f>, --net-report <f>,\n"
-    "  --net-test-desync <tick>   online versus test hooks: two programs in lockstep from the first tick (docs/netcore.md)\n"
+    "  --net-test-desync <tick>   online versus test hooks: two programs in lockstep from the first tick\n"
     "\n"
-    "  --help                 this text;  --version  the program's version\n";
+    "  --help, -h             this text\n"
+    "  --version              the program's version\n";
 
 /* --help, -h, -?, /? and --version print and exit at once: before the settings, the disc (no dialog can open) and the window. */
 static int print_and_exit(int argc, char* argv[])
@@ -249,9 +283,119 @@ static int print_and_exit(int argc, char* argv[])
             printf("yugioh_fk %s\n", PORT_VERSION_STRING);
             return 1;
         }
-        if ((strcmp(a, "--disc") == 0 || strcmp(a, "--settings") == 0 || strcmp(a, "--set") == 0) && i + 1 < argc) {
+        if ((strcmp(a, "--disc") == 0 || strcmp(a, "--settings") == 0 || strcmp(a, "--set") == 0 || strcmp(a, "--data-dir") == 0 ||
+             strcmp(a, "--cache-dir") == 0 || strcmp(a, "--card-dir") == 0 || strcmp(a, "--mods-dir") == 0) &&
+            i + 1 < argc) {
             i++; /* a value, even one that reads like an option */
         }
+    }
+    return 0;
+}
+
+/* --data-dir and --cache-dir (read before anything else: the crash handler and the settings file's place depend on them); returns 1 when
+ * --print-paths is among the options. */
+static int scan_path_flags(int argc, char* argv[])
+{
+    int i, print = 0;
+
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--data-dir") == 0 && i + 1 < argc) {
+            port_paths_set_data_dir(argv[++i]);
+        } else if (strcmp(argv[i], "--cache-dir") == 0 && i + 1 < argc) {
+            port_paths_set_cache_dir(argv[++i]);
+        } else if (strcmp(argv[i], "--print-paths") == 0) {
+            print = 1;
+        } else if ((strcmp(argv[i], "--disc") == 0 || strcmp(argv[i], "--settings") == 0 || strcmp(argv[i], "--set") == 0) && i + 1 < argc) {
+            i++;
+        }
+    }
+    return print;
+}
+
+/* Every setting of the store, in the order of the settings menu's tabs. */
+static void define_all_settings(void)
+{
+    port_display_define_settings();
+    port_shadermsg_define_settings();
+    port_cardjump_define_settings();
+    port_framegen_define_settings();
+    port_card_define_settings();
+    port_audio_define_settings();
+    port_menu_sound_define_settings(); /* the settings menu's sounds (Audio) */
+    port_input_define_settings();
+    port_mouse_define_settings();
+    port_ff_define_settings();
+    port_menu_define_settings();
+    port_flight_define_settings();
+    port_mods_define_settings();
+    port_effects_define_settings();
+    port_debug_menu_define_settings();
+    port_disc_define_settings();
+    port_vso_define_settings(); /* online versus: the name, the port, the input delay */
+    port_vs_replay_define_settings(); /* online versus replays: how many are kept */
+    port_vs_view_define_settings(); /* online versus: how the battle looks (OV6) */
+}
+
+/* --print-paths: the mode and every folder and file in force (the settings file, the flags and PORT_* variables applied), then exit 0.
+ * Nothing is created: no folder, no settings file, no window. For launchers and tests. */
+static int print_paths_main(int argc, char* argv[])
+{
+    const char* user;
+    const char* screens;
+    int i;
+
+    define_all_settings();
+    for (i = 1; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--settings") == 0) {
+            port_settings_set_path(argv[i + 1]);
+        }
+    }
+    port_settings_load();
+    port_settings_apply_env();
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--card-dir") == 0 && i + 1 < argc) {
+            set_cli("card.dir", argv[++i]);
+        } else if (strcmp(argv[i], "--mods-dir") == 0 && i + 1 < argc) {
+            set_cli("mods.dir", argv[++i]);
+        } else if (strcmp(argv[i], "--set") == 0 && i + 1 < argc) {
+            char kv[600];
+            char* eq;
+
+            snprintf(kv, sizeof(kv), "%s", argv[++i]);
+            eq = strchr(kv, '=');
+            if (eq != NULL) {
+                *eq = '\0';
+                set_cli(kv, eq + 1);
+            }
+        } else if ((strcmp(argv[i], "--disc") == 0 || strcmp(argv[i], "--settings") == 0 || strcmp(argv[i], "--data-dir") == 0 ||
+                    strcmp(argv[i], "--cache-dir") == 0) &&
+                   i + 1 < argc) {
+            i++;
+        }
+    }
+    user = port_card_user_folder();
+    screens = port_settings_get_string("dev.screenshot_dir");
+
+    printf("mode: %s (%s)\n", port_paths_mode_name(),
+           port_paths_mode() == PORT_PATHS_PORTABLE   ? "everything in the program's folder"
+           : port_paths_mode() == PORT_PATHS_DATA_DIR ? "everything in the --data-dir folder"
+                                                      : "the program's folder cannot be written: the per-user folder");
+    printf("program: %s\n", port_paths_exe_dir());
+    printf("root: %s\n", port_paths_base());
+    printf("settings: %s\n", port_settings_path());
+    printf("mods: %s\n", port_mods_ui_dir());
+    printf("user: %s\n", user);
+    printf("saves: %s%sUSA/Card A\n", user, user[0] != '\0' && user[strlen(user) - 1] != '/' && user[strlen(user) - 1] != '\\' ? "/" : "");
+    printf("cache: %s\n", port_paths_cache_dir());
+    printf("crash: %s\n", getenv("PORT_CRASH_DIR") != NULL && getenv("PORT_CRASH_DIR")[0] != '\0' ? getenv("PORT_CRASH_DIR")
+                                                                                                    : port_paths_crash_dir());
+    printf("replays: %s\n", port_vs_replay_dir());
+    if (screens != NULL && screens[0] != '\0') {
+        printf("screenshots: %s\n", screens);
+        printf("flight: %s%sflight\n", screens, screens[strlen(screens) - 1] == '/' || screens[strlen(screens) - 1] == '\\' ? "" : "/");
+    } else {
+        printf("screenshots: %sscreenshots\n", port_paths_files_root());
+        printf("flight: %sflight\n", port_paths_files_root());
     }
     return 0;
 }
@@ -371,6 +515,22 @@ int main(int argc, char* argv[])
     if (argc >= 2 && strcmp(argv[1], "--framegen-offline") == 0) {
         return port_framegen_offline_main(argc - 2, argv + 2); /* re-pairs a flight recording, no window, no disc (docs/frame-rate.md) */
     }
+    if (scan_path_flags(argc, argv)) {
+        return print_paths_main(argc, argv);
+    }
+    {
+        char err[1300];
+
+        if (!port_paths_prepare(err, (int)sizeof(err))) { /* the --data-dir folder (or the per-user folder) is made here */
+            const char* nobox = getenv("PORT_NO_MESSAGE_BOX");
+
+            fprintf(stderr, "%s\n", err);
+            if (!(nobox != NULL && strcmp(nobox, "0") != 0)) {
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, PORT_APP_NAME, err, NULL);
+            }
+            return 1;
+        }
+    }
     for (i = 1; i < argc; i++) {
         if ((strcmp(argv[i], "--dump-data") == 0 && i + 1 < argc) || strcmp(argv[i], "--verify-disc") == 0) {
             return tool_main(argc, argv);
@@ -382,25 +542,7 @@ int main(int argc, char* argv[])
     opt.log_every = 60;
 
     /* Settings: defaults, then the file, then PORT_* variables, then the flags below (each overrides the one before). */
-    port_display_define_settings();
-    port_shadermsg_define_settings();
-    port_cardjump_define_settings();
-    port_framegen_define_settings();
-    port_card_define_settings();
-    port_audio_define_settings();
-    port_menu_sound_define_settings(); /* the settings menu's sounds (Audio) */
-    port_input_define_settings();
-    port_mouse_define_settings();
-    port_ff_define_settings();
-    port_menu_define_settings();
-    port_flight_define_settings();
-    port_mods_define_settings();
-    port_effects_define_settings();
-    port_debug_menu_define_settings();
-    port_disc_define_settings();
-    port_vso_define_settings(); /* online versus: the name, the port, the input delay */
-    port_vs_replay_define_settings(); /* online versus replays: how many are kept */
-    port_vs_view_define_settings(); /* online versus: how the battle looks (OV6) */
+    define_all_settings();
     port_relaunch_init(argc, argv);
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--settings") == 0) {
@@ -409,9 +551,11 @@ int main(int argc, char* argv[])
     }
     port_settings_load();
     port_settings_apply_env();
-    printf("[paths] %s: settings %s, per-user folder %s, crash reports %s\n",
-           port_paths_portable() ? "portable (next to the executable)" : "the executable's folder cannot be written: per-user folder",
-           port_settings_path(), port_paths_user_dir(), port_crash_report_dir());
+    printf("[paths] %s: folder %s, settings %s, cache %s, crash reports %s\n",
+           port_paths_mode() == PORT_PATHS_PORTABLE   ? "portable (the executable's folder)"
+           : port_paths_mode() == PORT_PATHS_DATA_DIR ? "data folder (--data-dir)"
+                                                      : "the executable's folder cannot be written: per-user folder",
+           port_paths_base(), port_settings_path(), port_paths_cache_dir(), port_crash_report_dir());
     {
         const char* start_env = getenv("PORT_START_MISSION"); /* the same as --start-mission; checked once the disc's tables are read */
 
@@ -600,7 +744,8 @@ int main(int argc, char* argv[])
                 fprintf(stderr, "%s\n", err);
                 return 2;
             }
-        } else if (strcmp(argv[i], "--settings") == 0 && i + 1 < argc) {
+        } else if ((strcmp(argv[i], "--settings") == 0 || strcmp(argv[i], "--data-dir") == 0 || strcmp(argv[i], "--cache-dir") == 0) &&
+                   i + 1 < argc) {
             i++; /* read before the settings file was loaded */
         } else if (strncmp(argv[i], "--net-", 6) == 0) {
             if (port_net_game_parse_arg(argc, argv, &i) < 0) { /* online versus test hooks (port_net_game.c) */

@@ -555,34 +555,9 @@ static void set_dirs(void)
         snprintf(g_dirs[g_dir_count++], CRASH_PATH_CHARS, "%s", env); /* developer and test override: nothing else is tried */
         return;
     }
-    {
-        char exe[CRASH_PATH_CHARS];
-        ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-
-        if (n > 0) {
-            char* slash;
-
-            exe[n] = '\0';
-            slash = strrchr(exe, '/');
-            if (slash != NULL) {
-                *slash = '\0';
-                if (access(exe[0] != '\0' ? exe : "/", W_OK) == 0) {
-                    snprintf(g_dirs[g_dir_count++], CRASH_PATH_CHARS, "%s/crash", exe);
-                }
-            }
-        }
-    }
-    {
-        const char* user = port_paths_user_dir();
-
-        if (user != NULL && user[0] != '\0') {
-            size_t n = strlen(user);
-
-            while (n > 0 && user[n - 1] == '/') {
-                n--;
-            }
-            snprintf(g_dirs[g_dir_count++], CRASH_PATH_CHARS, "%.*s/crash", (int)n, user);
-        }
+    /* crash/ in the game's folder (or the --data-dir folder), or in the per-user folder when the game's files are there (port_paths.h) */
+    if (port_paths_crash_dir()[0] != '\0') {
+        snprintf(g_dirs[g_dir_count++], CRASH_PATH_CHARS, "%s", port_paths_crash_dir());
     }
 }
 

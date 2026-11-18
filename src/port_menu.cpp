@@ -47,6 +47,7 @@
 #include "port_vs_cam.h"
 #include "port_vs_online.h"
 #include "port_vs_view.h"
+#include "port_vs_replay.h"
 #include "port_cardjump.h"
 #include "port_mouse.h"
 
@@ -921,9 +922,12 @@ void draw_help_files()
     const char* crash_dir = port_crash_report_dir();
 
     section("Files");
-    paragraph(port_paths_portable() ? "Portable: the settings and mods go next to the game's executable unless moved by a setting or flag."
-                                    : "The game's folder cannot be written: the settings and mods go to your user folder unless moved by a "
-                                      "setting or flag.");
+    paragraph(port_paths_mode() == PORT_PATHS_PORTABLE ? "Portable: everything the game writes is in the game's folder, unless moved by a "
+                                                         "setting or flag."
+              : port_paths_mode() == PORT_PATHS_DATA_DIR ? "Everything the game writes is in the folder named by --data-dir, unless moved by a "
+                                                           "setting or flag."
+                                                         : "The game's folder cannot be written: its files go to your user folder unless moved "
+                                                           "by a setting or flag.");
     ImGui::Dummy(ImVec2(0.0f, 2.0f * ui_scale()));
     path_line("Settings file", port_settings_path());
     path_line("Mods folder", port_mods_ui_dir());
@@ -933,11 +937,14 @@ void draw_help_files()
             paragraph("%s.", port_card_set_aside_summary());
         }
     } else {
-        path_line("Saves (memory card)", port_card_directory()[0] != '\0' ? port_card_directory() : port_paths_user_dir());
+        path_line("Saves (memory card)", port_card_user_folder());
     }
+    path_line("Controller mappings", port_card_user_folder());
+    path_line("Shader caches", port_paths_cache_dir());
     if (crash_dir != nullptr && crash_dir[0] != '\0') {
         path_line("Crash reports", crash_dir);
     }
+    path_line("Versus replays", port_vs_replay_dir());
 }
 
 } // namespace
@@ -1246,7 +1253,7 @@ const PortSettingDef k_menu_settings[] = {
     { "dev.route_view", PORT_SETTING_BOOL, "Developer", "Show enemy routes", 0, 0, nullptr, 0, 0, 0, 0, nullptr,
       "draws the routes that mods give enemy teams over the map: every route grey, the one each team took yellow, its next point red" },
     { "dev.screenshot_dir", PORT_SETTING_STRING, "Developer", "Screenshot folder", 0, 0, "", 0, 0, 0, 0, nullptr,
-      "where Take screenshot saves its PNG files; empty = a screenshots folder next to the game's executable" },
+      "where Take screenshot saves its PNG files; empty = a screenshots folder in the game's folder" },
 };
 
 /* ---- the toggle key -------------------------------------------------------------------------------------------- */

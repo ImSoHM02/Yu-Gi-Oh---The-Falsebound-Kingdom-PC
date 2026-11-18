@@ -9,11 +9,12 @@ nothing: stderr went nowhere. Now the report goes to **a file** and to stderr.
 | Case | Folder |
 |---|---|
 | normal | `crash/` next to `yugioh_fk.exe` (made when the report is written); file name `crash-<yyyymmdd>-<hhmmss>.txt` |
+| `--data-dir <dir>` / `PORT_DATA_DIR` | `crash/` in that folder |
 | the exe's folder cannot be written (a read-only install) | `crash\` in the per-user folder, `%APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\crash\` (since 2026-10-29: the folder of the memory card and, in that case, of the settings and mods, `disc.md` "Where the port's own files go"; before, `%LOCALAPPDATA%\yugioh_fk\crash\`) |
 | `PORT_CRASH_DIR=<folder>` | exactly that folder, nothing else tried (developer and test use) |
 
-The choice is made at start-up (a probe file that deletes itself in the exe's folder); if the first folder still fails when the crash comes,
-the second is tried. A second report in the same second gets `-2`, `-3`, ... The settings menu's Help tab shows the folder in a line of text
+The choice is made at start-up (`port_paths.c`: a probe file that deletes itself in the exe's folder). Since 2026-11-18 there is one folder
+(before, the per-user folder's `crash\` was a second choice in portable mode too; the portable mode no longer touches the per-user folder). A second report in the same second gets `-2`, `-3`, ... The settings menu's Help tab shows the folder in a line of text
 ("If the game crashes, a report is written to: ..."); it has no button (nothing launches Explorer).
 
 ## What is in a report

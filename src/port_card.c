@@ -10,13 +10,14 @@
 #include <SDL3/SDL_filesystem.h>
 #include <aurora/card.h>
 
+#include "port_paths.h"
 #include "port_settings.h"
 
 static const PortSettingDef k_card_settings[] = {
     { "card.dir", PORT_SETTING_STRING, "Memory card", "Memory card folder", 0, 0, "", 0, 0, 0, 0, NULL,
-      "empty = Aurora's default location under your user data folder; a folder here (created if missing) holds the memory "
-      "card of both slots and Aurora's other per-user files instead. Test runs use this so that they never touch a real "
-      "save. Read when the game starts" },
+      "empty = the user folder next to the game (or your per-user folder when the game's folder cannot be written); a folder here "
+      "(created if missing) holds the memory card of both slots and Aurora's other per-user files instead. Test runs use this so that "
+      "they never touch a real save. Read when the game starts" },
 };
 
 void port_card_define_settings(void)
@@ -29,27 +30,43 @@ const char* port_card_directory(void)
     return port_settings_get_string("card.dir");
 }
 
+const char* port_card_user_folder(void)
+{
+    const char* dir = port_card_directory();
+
+    if (dir != NULL && dir[0] != '\0') {
+        return dir;
+    }
+    return port_paths_aurora_user_dir()[0] != '\0' ? port_paths_aurora_user_dir() : port_paths_user_dir();
+}
+
 void port_card_configure_aurora(AuroraConfig* config)
 {
     const char* dir = port_card_directory();
-    /* Test hook: PORT_CACHE_DIR moves Aurora's shader and pipeline caches (dawn_cache.db, pipeline_cache.db) out of the per-user
-     * folder, so a run can start from an empty cache without touching the player's own (link-bringup.md, "Making a release"). */
-    const char* cache = getenv("PORT_CACHE_DIR");
+    const char* cache = port_paths_cache_dir();
 
-    if (cache != NULL && cache[0] != '\0') {
+    /* The shader and pipeline caches (dawn_cache.db, pipeline_cache.db): cache/ in the game's folder, --cache-dir or PORT_CACHE_DIR (a
+     * run that starts from an empty cache without touching the player's own, link-bringup.md "Making a release"); Aurora's default (the
+     * per-user folder) when the game's files are there. */
+    if (port_paths_cache_dir_overridden() || port_paths_aurora_user_dir()[0] != '\0') {
         if (!SDL_CreateDirectory(cache)) {
             fprintf(stderr, "[card] cannot create %s: %s\n", cache, SDL_GetError());
         }
-        config->cachePath = cache; /* the environment block outlives the call; Aurora copies it */
-        printf("[card] cache folder (PORT_CACHE_DIR): %s\n", cache);
+        config->cachePath = cache; /* port_paths keeps the string; Aurora copies it */
+        printf("[card] cache folder: %s\n", cache);
     }
+    /* The memory card and Aurora's other user files (controller mappings): card.dir, else user/ in the game's folder, else Aurora's
+     * default (the per-user folder). */
     if (dir == NULL || dir[0] == '\0') {
+        dir = port_paths_aurora_user_dir();
+    }
+    if (dir[0] == '\0') {
         return;
     }
     if (!SDL_CreateDirectory(dir)) {
         fprintf(stderr, "[card] cannot create %s: %s\n", dir, SDL_GetError());
     }
-    config->userPath = dir; /* the settings store keeps the string alive; Aurora copies it */
+    config->userPath = dir; /* the settings store or port_paths keeps the string alive; Aurora copies it */
     printf("[card] user folder (memory card, controller mappings): %s\n", dir);
 }
 
