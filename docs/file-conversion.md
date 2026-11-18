@@ -164,10 +164,10 @@ movie (`thp_host.c`, `playability.md`).
 
 ## Run commands, screens and soaks
 
-Build as in `boot-bringup.md` (`pcbuild.py configure`, `build yugioh_fk`). `python tools/story_input.py` prints the
+Build as in `testing.md` (`pcbuild.py configure`, `build yugioh_fk`). `python tools/story_input.py` prints the
 `--input-script` that plays story mode into the map scene: a timetable (START, A, A, A at the title; A every 30 frames through
 the dialogues; B at the Team Make Up menu; START at the world map's menu; A every 40 frames to the map scene's first window; see
-its docstring for the frames). `PORT_TURBO=1` (new, `sdk_vi.c`, `boot-bringup.md`) skips the 30 Hz pacing of the virtual retrace.
+its docstring for the frames). `PORT_TURBO=1` (new, `sdk_vi.c`, `testing.md`) skips the 30 Hz pacing of the virtual retrace.
 The run is the same frame for frame (the game counts retraces, not host time: a paced and an unpaced run of the same script
 gave the same scene changes and the same `GXSetArray` count, 72,162 calls over 11,000 frames) but takes 10 to 40 seconds per 10,000
 frames instead of five minutes. Screenshots go to a directory outside the repo.
@@ -178,7 +178,7 @@ frames instead of five minutes. Screenshots go to a directory outside the repo.
         --shot-dir <dir> --shot 860,1100,1350,4050,6400,6750,7000,7200,8000,8300
 
 `PORT_TRACE_DVD=1` shows `[file] "y01.lsc": mission script, 397 multi-byte value(s) converted to host order` and the two map
-lines when the hub loads the first mission. The screens (all under `<home>/AppData/Local/Temp/ps/fbkg_run/`, never in
+lines when the hub loads the first mission. The screens (never in
 the repo; frame numbers are game frames of the scripted run):
 
 | Frame | Screen | File |
@@ -227,7 +227,7 @@ Next blockers (none needs the scripts again):
    scenery come from the `Model/LOCALnn.MRG` archives converted at load (the minimap picture of the same stage is right), so this is a
    rendering problem of the 3D pass (lighting, colour, or state the ground model needs), the same family as the known dark or tinted 3D
    models (`model-archives.md`, "Not verified"). Not investigated here.
-2. **Sending a team out and the first engagement: solved (2026-10-08, `team-departure-notes.md`).** The team never left because the
+2. **Sending a team out and the first engagement: solved (2026-10-08).** The team never left because the
    scripted input never closed the base menu (the game's own `map_unit_leave_base` refuses to send a unit out while the base menu is in
    phase 0xA or 0xB; the order itself is accepted), and once it did, the battle stalled because the battle command menu table of
    `battle.c` was a zero placeholder (fixed on the decomp side). `python tools/story_input.py --battle 30000` now plays the first

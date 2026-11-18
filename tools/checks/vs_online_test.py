@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Online versus, end to end: two programs on 127.0.0.1 run the lobby with --vs-auto (docs/versus-online.md, "Test hooks").
 
-    python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--seeds X,Y,...] CASE...
+    python tools/checks/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--seeds X,Y,...] CASE...
 
 Cases: series, mismatch, leave_rules, disconnect, stall, turn_timer, claim, keep_waiting, claim_between, freeze, upnp, forfeit_submenu,
-guest_pad, leave_battle, view, and OV5's replay, replay_tamper, replay_rotate, desync (tools/vs_replay_test.py), menu_focus (or all). --pos X1,Y1,X2,Y2 moves the two windows. Each case starts the host, waits until it listens, starts
+guest_pad, leave_battle, view, and OV5's replay, replay_tamper, replay_rotate, desync (tools/checks/vs_replay_test.py), menu_focus (or all). --pos X1,Y1,X2,Y2 moves the two windows. Each case starts the host, waits until it listens, starts
 the guest, and checks both logs: the same round results and state hashes on both, the expected end. The windows go to monitor 2
 (PORT_WINDOW_POS), never take the focus, and are muted; every folder the programs write is under --work. Only the programs this
 script started are ever stopped.
@@ -674,7 +674,7 @@ CASES = {"series": case_series, "mismatch": case_mismatch, "leave_rules": case_l
          "claim_between": case_claim_between, "freeze": case_freeze, "upnp": case_upnp,
          "forfeit_submenu": case_forfeit_submenu, "guest_pad": case_guest_pad, "leave_battle": case_leave_battle,
          "menu_focus": case_menu_focus, "view": case_view, "free_camera": case_free_camera}
-# OV5's replay cases (tools/vs_replay_test.py)
+# OV5's replay cases (tools/checks/vs_replay_test.py)
 import vs_replay_test  # noqa: E402
 for _name in ("replay", "replay_tamper", "replay_rotate", "desync"):
     CASES[_name] = (lambda f: lambda args, port: f(sys.modules[__name__], args, port))(getattr(vs_replay_test, "case_" + _name))

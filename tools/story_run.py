@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plays a whole story with --autoplay, mission by mission, one process per mission (docs/playability.md, "Story runs").
 
-    python tools/story_run.py --out <scratch>/work/story1/run [--story 0] [--from N] [--to N] [--cheats onehit,invincible|none]
+    python tools/story_run.py --out <scratch dir>/run [--story 0] [--from N] [--to N] [--cheats onehit,invincible|none]
 
 Each mission is its own process: the game is started, LOAD GAME loads the save written at the end of the previous process (the start of
 this mission), the hub's menu starts the mission, the map scene is played to the end (the teams are steered toward the mission's win
@@ -1468,10 +1468,10 @@ def main():
         os.makedirs(os.path.join(args.out, d), exist_ok=True)
     args.shots = args.shots or os.path.join(args.out, 'shots')
     os.makedirs(args.shots, exist_ok=True)
-    exe = args.exe or autoplay.DEFAULT_EXE
+    exe = args.exe or autoplay.default_exe()
     args.exe = exe
     fk = os.environ.get('FK_SCRIPT') or os.path.join(os.path.dirname(exe), 'fk_script.exe')
-    iso = os.environ.get('YUGIOH_DISC', autoplay.DEFAULT_ISO)
+    iso = autoplay.default_disc()
     args.dump_dir = None
     args.fk_script = fk
     args.iso = iso

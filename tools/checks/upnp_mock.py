@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A mock UPnP router (Internet Gateway Device) on 127.0.0.1 for the tests of the port's router port mapping (docs/upnp.md): by hand,
-and by tools/vs_online_test.py's case upnp (the Host panel's Try UPnP through the --vs-auto hooks).
+and by tools/checks/vs_online_test.py's case upnp (the Host panel's Try UPnP through the --vs-auto hooks).
 
   python upnp_mock.py [--port 0] [--ext-ip 203.0.113.7] [--refuse-leases] [--taken-by 192.168.1.50]
                       [--strict-overwrite] [--add-conflict] [--desc-delay-ms N] [--add-delay-ms N]

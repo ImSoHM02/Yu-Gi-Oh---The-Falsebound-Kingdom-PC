@@ -128,7 +128,7 @@ None of these is needed for a normal run; `yugioh_fk --help` lists every option,
 
 ## Documentation
 
-- `docs/`: the port's design and features (start with `docs/boot-bringup.md`, `docs/link-bringup.md` and
+- `docs/`: the port's design and features (start with `docs/testing.md`, `docs/link-bringup.md` and
   `docs/release-checklist.md`), modding (`docs/modding-guide.md`, `docs/mods.md`) and known issues (`docs/known-issues.md`).
 - `decomp/docs/game-engine.md`: how the game itself works (engine, systems, data, file formats), in the decomp's repository.
 - `CONTRIBUTING.md`: the rules for changes to this repository.

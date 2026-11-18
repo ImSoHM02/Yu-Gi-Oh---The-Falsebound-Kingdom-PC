@@ -1,5 +1,5 @@
 /*
- * Prototype of a type-description-driven loader for HSD archives (spike).
+ * Prototype of a type-description-driven loader for HSD archives.
  *
  * An HSD archive is a big-endian image of 32-bit-pointer structs plus a
  * relocation table that lists every pointer slot (offsets from the data start).

@@ -6,7 +6,7 @@ position, a turn and a scale per axis, as many as the limits below allow. The ga
 model that fills one of the place's 20 scenery placements, so it loads, draws, fogs and animates like any scenery piece. Without a
 mod that has props nothing changes (the scene archive is still read whole and cut by the disc's offset tables).
 
-Plan and owner rulings: [scene-editor-plan.md](scene-editor-plan.md). Code: `src/port_props_build.c` (the combined archive),
+Code: `src/port_props_build.c` (the combined archive),
 `src/port_props.c` (entries, plan, layout, install, the map's time of day, the scene buffer, the dump), `add_props_records` in
 `src/port_mods.c` (the place's archive served from records), the generator rules for `model.c` in `tools/gen_pc_sources.py`,
 `port_model_scene_is_props` in `src/model_host.c`, `src/port_selftest_props.c`. **No decomp edit.**
@@ -248,7 +248,7 @@ placements when props lay the archive out again.
 
 ## Tests
 
-| Check | Result | Screenshots (`<scratch>/review/files/props/`, the port's own captures) |
+| Check | Result | Screenshots (`<scratch dir>/`, the port's own captures) |
 |---|---|---|
 | `--selftest` | **2,090 PASS, 0 FAIL**; `port_selftest_props.c` adds 24: every member and its refusals; the free placements of every retail place; the scan's refusals (an empty piece, a missing file); a mod without props leaves arena 6's table and archive alone; the resolve's lines (a part the asset lacks, an occupied placement without `replace`, placement 19); three groups on arena 6 in free placements with their flags per time of day; 30 props sharing 2 assets; the combined model through the game's scene loader (one model set per prop, 20 castles from one description); the castle's bytes once; 5 single meshes of one DObj each; two Dark Magicians each skinned to its own joints; two mods on one placement (a conflict line, both placed); a stage group replacing the ground and one shown in the evening and at night (the tick hides it by day); the limits (8 of 520 props and 2 of 18 monsters left out) and the budget (the castle's group left out under a small budget) | |
 | arena 20 (donor 1, like 1), 49 props from three places in four groups (24 copies of four base buildings at three scales, 12 single meshes of arena 6's castle and a mirrored stretched one, 10 torches of arena 6 shown evening and night, two Dark Magicians), the challenge mode's first duel | the battle starts, plays (70 phase changes) and ends; each group built once (`24 props from 4 shared assets`) | `arena20_duel_start.png`, `arena20_duel_fight.png` |
@@ -259,11 +259,11 @@ placements when props lay the archive out again.
 | frame time and heap | see "The budget" (3.4 / 5.6 / 19.4 ms a frame unpaced for 0 / 49 / 336 props; 43 MB of heap free with 336) | |
 | the Mods tab with a mod of refusals (an empty piece, a missing file, part 999, an occupied placement, placement 19, an undefined arena 30) | the mod listed with "5 refused" and each line under it; arena 30 as the one conflict | `mods_tab_props_lines.png` |
 | a mod without props (`[arena.6] env.0.fog_end` only) against no mod, PREVIEW of arena 6 | the night pictures are identical pixel for pixel; the day ones differ only in the sky's fog (the mod's own edit) | |
-| heavy props (lane HEAVYPROPS, build `<scratch>/review3`): 15 to 120 tree rings (`battle:1:3`) on arena 1, PREVIEW and two debug-menu duels; 60 on stage 3 (y04's map) | before: abort at 20 (arena) and on the map with 60 (crash reports `<scratch>/review/files/heavyprops/crash_before_*.txt`); after: no crash at any count, the duels play to their end (139 phase changes), 13 of 60 left out by the 8 MB budget with a line each, the buffers grown once before the first frame (no draw lost) | `<scratch>/review/files/heavyprops/game_*.png` |
+| heavy props (lane HEAVYPROPS, build `<build dir>`): 15 to 120 tree rings (`battle:1:3`) on arena 1, PREVIEW and two debug-menu duels; 60 on stage 3 (y04's map) | before: abort at 20 (arena) and on the map with 60 (crash reports `<scratch dir>/crash_before_*.txt`); after: no crash at any count, the duels play to their end (139 phase changes), 13 of 60 left out by the 8 MB budget with a line each, the buffers grown once before the first frame (no draw lost) | `<scratch dir>/game_*.png` |
 | `--selftest` after the lane | **2,152 PASS, 0 FAIL** (one new: 13 of 60 tree rings past the 8 MB budget) | |
 
-Runs windowed on monitor 2, muted, unpaced, with a scratch card, cache and settings, build `<scratch>/review`. Drivers in
-`<scratch>/work/props/tools/` (`make_props_mods.py`, `arenaplay.py` with a `preview` flow, `stageplay.py`; the main checkout's
+Runs windowed on monitor 2, muted, unpaced, with a scratch card, cache and settings, build `<build dir>`. Drivers in
+`<scratch dir>/tools/` (`make_props_mods.py`, `arenaplay.py` with a `preview` flow, `stageplay.py`; the main checkout's
 `build/cw/worker_tools/` refused the write). Not run: Dolphin (props are PC-only), a group on a stage's ground placement in a live run
 (the self test covers it), props on a new stage 23-26 or 28, scene models (`scene:<n>`) and files of the mod in a live run (the self test
 reads files only through the scan), the card menu over a place with props (the card menu's arena bytes no longer overlap the scenery).
@@ -273,11 +273,11 @@ reads files only through the scan), the card menu over a place with props (the c
 (Not in this lane; the toolkit is its own repository, TKPROPS after TK3D.)
 
 * **Since lane HEAVYPROPS (2026-11-01):** the toolkit builds on the same patched Aurora, so its 3D view no longer ends with many heavy
-  props (checked: 30 and 120 tree rings on arena 6 in the New arenas tab, `<scratch>/review/files/heavyprops/tk_*.png`). **Done (lane
+  props (checked: 30 and 120 tree rings on arena 6 in the New arenas tab, `<scratch dir>/tk_*.png`). **Done (lane
   TKDLMETER, 2026-11-01):** the display-list meter and limit (`FK_PROPS_DL_BYTES 8388608` in `tk_limits.h`; per mesh the sum of
   `n_display * 32` over its PObjs in the same walk as the game's, a whole asset all of them; checked after the props, monster, mesh and
   joint limits, as `resolve` does), "Display lists N of 8 MB" on the tray's meters line of both tabs, and one Checks warning naming the
-  props left out (Go to selects the first). Checked against the game with the toolkit test's mod (`<scratch>/review/files/tkdlmeter/`):
+  props left out (Go to selects the first). Checked against the game with the toolkit test's mod (`<scratch dir>/`):
   the game's asset lines give the toolkit's 174,816 bytes for `battle:1:3` and 147,744 for `battle:6:2`, and on arena 20 (a castle mesh,
   then 49 tree rings, then another castle mesh) both leave out exactly props 48 and 49 and keep the last mesh. Still open, optionally `aurora_reserve_frame_buffers` with the scene's display-list bytes
   when a view loads, so the first frame of a heavy view loses no draws while Aurora's buffers grow, and `aurora_set_pipeline_wait`

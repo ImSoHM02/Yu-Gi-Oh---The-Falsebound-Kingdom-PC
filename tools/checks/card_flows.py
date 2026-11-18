@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Memory card edge cases (release-checklist.md P6, R10; playability.md "Memory card edge cases"), as scripted runs.
 
-    python tools/card_flows.py [case ...] [--card DIR] [--shots DIR]
-    python tools/card_flows.py --list
+    python tools/checks/card_flows.py [case ...] [--card DIR] [--shots DIR]
+    python tools/checks/card_flows.py --list
 
 Each case builds a scratch memory card folder (`--card`, deleted first: never your own card) with dummy files of another game, a save or a
 damaged save, starts `yugioh_fk.exe --autoplay --start-mission y02` (or the title for the load cases), saves at the world map menu (Z) or
@@ -22,8 +22,10 @@ import shutil
 import struct
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 from story_play import *  # noqa: E402,F401,F403
+from autoplay import scratch_dir  # noqa: E402
 
 SAVE_NAME = 'A4-GYFE-Yu_Gi_Oh_FK.gci'
 SAVE_SIZE = 0x40 + 0x6000
@@ -312,10 +314,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cases', nargs='*')
     ap.add_argument('--list', action='store_true')
-    ap.add_argument('--card', default='<scratch>/work/cardedge/card')
-    ap.add_argument('--work', default='<scratch>/work/cardedge')
+    ap.add_argument('--card', default=scratch_dir('cardedge', 'card'))
+    ap.add_argument('--work', default=scratch_dir('cardedge'))
     ap.add_argument('--shots', default='')
-    ap.add_argument('--good', default='<scratch>/work/cardedge/good.gci', help='a save made by `save_ok` (written by it)')
+    ap.add_argument('--good', default=scratch_dir('cardedge', 'good.gci'), help='a save made by `save_ok` (written by it)')
     args = ap.parse_args()
     os.makedirs(args.work, exist_ok=True)
     if args.shots:

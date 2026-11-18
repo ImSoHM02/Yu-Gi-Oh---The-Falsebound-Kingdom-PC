@@ -5,8 +5,6 @@ ever switches to it. The PC port can start it on the original, unmodified disc; 
 patch (or a Gecko code) does the same. What the menu is, why retail cannot reach it and what every row does is in
 [`decomp/docs/game-engine.md`](../decomp/docs/game-engine.md) section 1.5.1; this page is about getting there.
 
-Review screenshots (game content, never committed): `<scratch>/files/debug_menu/`.
-
 ## On PC
 
 | How | What it does |
@@ -78,9 +76,8 @@ You need one of these; none was run in Dolphin for this page (the owner tests th
 One instruction: `0x8008F6FC` (DOL file offset `0x8C17C`) `38 60 00 08` (`li r3, 0x8`, the title) becomes `38 60 FF FF`
 (`li r3, -1`, the menu). The game then starts in the menu the way the developer build did, and every row returns to it.
 
-- Ready-made: `<scratch>/files/debug_menu/debug_menu_boot.fkp` (108 bytes, two changed bytes; apply it in the toolkit's Patch tab or
-  with `fk_isotool patch --disc <iso> --out <new.iso> --patch debug_menu_boot.fkp`) and the patched image
-  `<scratch>/files/debug_menu/debug_menu_boot.iso` (game content: never share it).
+- As a patch file: `debug_menu_boot.fkp` (108 bytes, two changed bytes; apply it in the toolkit's Patch tab or
+  with `fk_isotool patch --disc <iso> --out <new.iso> --patch debug_menu_boot.fkp`). The patched image is game content: never share it.
 - By hand: `build/cw/worker_tools/debugmenu/patchdol.py <retail main.dol> <out.dol>` (checks the retail SHA-1 and the old word),
   then `fk_isotool patch --disc <iso> --out <new.iso> --file "&&systemdata/main.dol=<out.dol>"`.
 

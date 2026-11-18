@@ -4,7 +4,7 @@
  * Aurora has no frame readback API, so this asks the desktop compositor for the window's own content
  * (PrintWindow with PW_RENDERFULLCONTENT) and cuts out the client area, so windows in front of the game
  * do not end up in the picture. The window must not be minimised. The PNG is written with stored
- * (uncompressed) deflate blocks: big files but no dependency. Used by the boot bring-up (`--shot`), never
+ * (uncompressed) deflate blocks: big files but no dependency. Used by test runs (`--shot`), never
  * in a shipping path.
  */
 #include "port_screenshot.h"

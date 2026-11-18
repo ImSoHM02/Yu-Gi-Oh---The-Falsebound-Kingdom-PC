@@ -141,7 +141,7 @@ before and after each step, unchanged every time):
 |---|---|
 | release folder from `tools/package.py` in a scratch folder: its self test, then a 45 s run from the start | 0 failures; new files only inside it (`cache\dawn_cache.db`, `cache\pipeline_cache.db`, `user\USA\Card A\`); after deleting the folder nothing of the game is anywhere else |
 | `--data-dir <scratch>` from the build folder: a 25 s run, `--verify-disc`, `PORT_CRASH_TEST=av` | `cache\` (with `hash_cache.txt`), `user\`, `crash\crash-<date>.txt` in the data folder; the build folder unchanged |
-| `tools/vs_online_test.py --window-mode minimized replay replay_rotate` (each side `PORT_DATA_DIR`) | both PASS; each side's `cache\hash_cache.txt` and `replays\` (the host's `replays\saved\`) in its own data folder; the build folder unchanged |
+| `tools/checks/vs_online_test.py --window-mode minimized replay replay_rotate` (each side `PORT_DATA_DIR`) | both PASS; each side's `cache\hash_cache.txt` and `replays\` (the host's `replays\saved\`) in its own data folder; the build folder unchanged |
 | `--data-dir Z:/nope/data` | status 1, "The data folder ... cannot be made or written to" |
 | `--print-paths` on a copy of the program with `icacls /deny <user>:(WD,AD)` | per-user mode, every path in the per-user folder as before (memory card `USA\Card A` and caches at its top); with `PORT_USER_DIR` that folder instead; with a `yugioh_fk.ini` in the copy: portable, settings and mods in the copy, the rest per-user; with `--data-dir`: data-dir; nothing created |
 
@@ -168,7 +168,7 @@ ops (`shot`, `debugmenu=`) are unchanged. `--selftest` turns developer mode on (
 
 ## Verification (2026-10-29)
 
-Review build `<scratch>/review`; every run windowed on monitor 2, muted, scratch card and settings under `<scratch>/work/startup`, the dialog
+Review build `<build dir>`; every run windowed on monitor 2, muted, scratch card and settings under `<scratch dir>`, the dialog
 answered by `PORT_DISC_DIALOG` and `PORT_NO_MESSAGE_BOX=1` (no dialog or box opened). Test images, made from the owner's ISO and deleted
 afterwards: a text file named `.iso`, the first 32 MB of the disc with the id `GYFPA4`, and the whole disc with the first mission count
 broken.

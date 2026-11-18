@@ -6,10 +6,10 @@ or ticks a box, and **nothing on the page is kept in the settings file**: every 
 game's own data, so a game saved after using them keeps them (the tab says so).
 
 Code: `src/port_cheats.c/.h` (the logic, no menu), `port_menu_cheats.cpp` (the page and the `--menu-script` ops),
-`tools/gen_pc_sources.py` (the eight battle hooks, see below), `port_selftest_cheats.c`, `tools/cheat_flows.py` (a real battle).
+`tools/gen_pc_sources.py` (the eight battle hooks, see below), `port_selftest_cheats.c`, `tools/checks/cheat_flows.py` (a real battle).
 **Cheats v2** (2026-10-21: give monsters, unlock marshals, skill cards, the map clock, team speed, win now, damage multipliers, infinite
 energy, experience multiplier) is described in its own section at the end; its code is `port_cheats_world.c`, the battle part of
-`port_cheats.c`, `port_selftest_cheats2.c` and `tools/cheat_flows2.py`.
+`port_cheats.c`, `port_selftest_cheats2.c` and `tools/checks/cheat_flows2.py`.
 
 ## What each one does
 
@@ -77,7 +77,7 @@ marshal levels (a locked marshal untouched); the names of every owned monster an
 "Shadow Specter", "Yugi"); the ops of `--menu-script`'s `cheat=` and `--autoplay`'s `CHEAT` line; the hook's decision table for both switches (every kind, both sides, a record that
 is not in the battle state), the counters, and the master switch.
 
-`python tools/cheat_flows.py battle --mode off|onehit|invincible|both` plays mission 1's first battle on the PC with the switches set through `--autoplay`'s `CHEAT` line and
+`python tools/checks/cheat_flows.py battle --mode off|onehit|invincible|both` plays mission 1's first battle on the PC with the switches set through `--autoplay`'s `CHEAT` line and
 reads the six monsters' hit points of every frame from the state line (2026-10-13 runs):
 
 | Mode | Frames | Own side | Enemy wolf | Counters |
@@ -87,11 +87,11 @@ reads the six monsters' hit points of every frame from the state line (2026-10-1
 | invincible | 2,507 | 800 / 800 / 480 at the end, never a frame below the start | steps down as usual | 1 loss undone |
 | both | 783 | never a frame below the start | 750 straight to 0 | 1 and 1 |
 
-`python tools/cheat_flows.py progress` sets gold 5000, every monster to level 30, every unlocked marshal to level 30 and both battle switches on the mission's map, wins mission 1
+`python tools/checks/cheat_flows.py progress` sets gold 5000, every monster to level 30, every unlocked marshal to level 30 and both battle switches on the mission's map, wins mission 1
 and checks that nothing was lost on the way: before the cheats the ten teams' monsters are level 1; after `monsters:all:30` (10 monsters) and `marshals:all:30` (3 unlocked marshals) every
 monster is 30; after the mission (7 first-hit defeats, 2 losses undone) the levels are still 30 (the experience copy is kept in step; by the code (`battle_mon_regrow`) a stale one would have been written back over the roster at the first
 result window) and the gold is 6,758 (5,000 plus the mission's prize). The Team Make Up menu shows Lv. 30 for the marshal and the three monsters (screenshots in
-`%LOCALAPPDATA%/Temp/ps/fbkcheat_review/`, game content: not in the repository).
+`<scratch dir>/`, game content: not in the repository).
 
 The same soak as for fast forward (`cheat_flows.py ffsoak`, see `fast-forward.md`) used the cheats at random along the way (gold set and added, monsters and marshals raised, both battle switches on and off, the master switch on and off, in every scene it passed through, battles included): the refusals came back with their reasons, the actions that ran changed what they said, 6 enemy monsters fell to a first hit, and the game ran on.
 
@@ -167,7 +167,7 @@ disc through the game's loader (53 of 53 maps have a win block; y01's is command
 experience through the generated `battle_add_exp` / `battle_add_marshal_exp` (x4 is exactly four times the gain with the affinity bonus); every
 script op.
 
-`python tools/cheat_flows2.py battle` (mission 1's first battle, unpaced, the same battle each run):
+`python tools/checks/cheat_flows2.py battle` (mission 1's first battle, unpaced, the same battle each run):
 
 | Run | Result |
 |---|---|

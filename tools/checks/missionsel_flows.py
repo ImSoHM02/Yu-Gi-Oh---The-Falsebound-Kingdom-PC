@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Flows for the mission select and the story unlocks (docs/mission-select.md), played with --autoplay.
 
-    python tools/missionsel_flows.py heroes  --out <dir>   NEW GAME with "offer all three heroes": Joey is listed and starts story 2
-    python tools/missionsel_flows.py nooffer --out <dir>   the same without the switch: two heroes, RIGHT twice wraps back to Yugi
-    python tools/missionsel_flows.py menu    --out <dir>   the Cheats tab's Story section: start s05 from the title with the menu's op
-    python tools/missionsel_flows.py hub     --out <dir>   a jump from the world map menu of a running game (y01 -> j03)
+    python tools/checks/missionsel_flows.py heroes  --out <dir>   NEW GAME with "offer all three heroes": Joey is listed and starts story 2
+    python tools/checks/missionsel_flows.py nooffer --out <dir>   the same without the switch: two heroes, RIGHT twice wraps back to Yugi
+    python tools/checks/missionsel_flows.py menu    --out <dir>   the Cheats tab's Story section: start s05 from the title with the menu's op
+    python tools/checks/missionsel_flows.py hub     --out <dir>   a jump from the world map menu of a running game (y01 -> j03)
 
 Each flow is one process, unpaced and muted, windowed at PORT_WINDOW_POS (2900,500 by default here), with its own card and settings
 under --out. Paths: YUGIOH_EXE, YUGIOH_DISC (autoplay.py). Exit code 0 when every check passed.
@@ -14,7 +14,8 @@ import os
 import shutil
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 import autoplay  # noqa: E402
 
 failures = 0

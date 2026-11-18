@@ -136,7 +136,7 @@ game's code runs in the same order and the same number of times, so the logic is
   game ran on (two programs of an online versus on one PC, cold shared cache, 144 fps: both pictures stuck on the battle's black
   fade from its second tick to the end of the run, 2,000 ticks). Now a sample counts as one tick at most (such a present is an
   outlier, not the cost of the next), and the first present after a tick that showed nothing is not left out (`blank_ticks`), so a
-  tick without a picture never repeats because of the estimate. `tools/framegen_stall_test.py` (144 fps paced, one present 700 ms
+  tick without a picture never repeats because of the estimate. `tools/checks/framegen_stall_test.py` (144 fps paced, one present 700 ms
   longer at tick 200, `PORT_FRAMEGEN_STALL`): 0.00 presents per tick afterwards before, 4.78 after.
 * A frame period that the display does not keep up with (a wait of more than a quarter of a period, averaged) is stretched by 1/32 per present
   up to 1.5 times and creeps back; one wait (a missed vblank, a hiccup of the driver or compositor) changes nothing: reacting to single waits
@@ -224,7 +224,7 @@ all settled) 0.24 ms.
 | Live recordings of the title (tick 900) and two stretches of the battle demo (ticks 2750 and 3050) at 144, new and old pairing | no swaps in either; in the demo's stretches every block of identical models is matched by draw order (40,848 blocks, none by motion, none ambiguous: the draw order did not change); flicker-measure flags 2 / 43 / 12 (new) against 0 / 45 / 9 (old): the game's own effects and fades, not the pairing |
 | `--selftest` | all pass (801 checks, 779 on main plus the 22 new ones: the assignment against brute force, two to five models in every order, a mesh with no information, close and meeting models, nothing changed, a teleport, a model that appears or goes away, two sets of models, 80 models, 300 random scenes, and three models standing still while the camera dollies 14 units, matched again once the camera's motion is known: the two checks of that case fail with `PORT_FRAMEGEN_CAM=0`) |
 | `playability_flows.py win` at 144 Hz (unpaced, muted, MSAA off, scratch memory card) | passes: mission 1 won (10 battles), mission 2's map with 6 bases, 0 checks failed |
-| `python tools/test_flight_view.py` | the swap is reported on a version 1 recording (by draw order) and not on a version 2 recording (by motion); ambiguous blocks are reported and not judged |
+| `python tools/checks/test_flight_view.py` | the swap is reported on a version 1 recording (by draw order) and not on a version 2 recording (by motion); ambiguous blocks are reported and not judged |
 
 ## Shadows (2026-10-11)
 
@@ -360,7 +360,7 @@ All runs: `PORT_WINDOW_POS=2080,100` (the 59.94 Hz second monitor), `--mute`, `-
 
 | Check | Result |
 |---|---|
-| `--selftest` (walk, pair, math, copy references, camera) and `pcbuild.py census` | 420 checks, 0 failures; nothing missing |
+| `--selftest` (walk, pair, math, copy references, camera) | 420 checks, 0 failures |
 | Logic is unchanged: ticks per second | 30.01 to 30.03 in every paced run above (windowed and fullscreen, 60 / 120 / `display`); 29.96 in the run with live window changes |
 | Logic is unchanged: game state | the battle demo (`PORT_SEED=1`, `PORT_TRACE_BATTLE=1`, paced, 3,100 ticks): the 71 state lines (phase, order, hit points, energy per frame) are **identical** at 30 Hz, at 120 Hz (capped to 59.94: 2 presents per tick) and at 120 Hz with the cap lifted (`PORT_DISPLAY_HZ=144`: 4 presents per tick) |
 | Audio is unchanged | the WAV dump of a scripted title and menu run (unpaced, 1,500 ticks, 6,399,404 bytes) has the same SHA-1 (`afc7786e7a3ea852dcda663223fc74dfae33510c`) at 30 and 120 Hz |
@@ -405,7 +405,7 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_SHOT_DELAY_MS=<ms>` | wait before a screenshot is taken. **Needed in unpaced runs**: they present faster than the compositor shows, and a `PrintWindow` right after a present returns an older frame (this cost hours: such shots looked like a 35 percent difference). 100 ms makes `--shot` and the line above exact |
 | `PORT_FRAMEGEN_STATS_FROM=<tick>` | the timing and present counts of the summary start at this tick |
 | `PORT_FRAMEGEN_DROP=<tick>` | Aurora "refuses" the first present of that tick (tests the keep-the-stream path) |
-| `PORT_FRAMEGEN_STALL=<tick>:<ms>` | the first present at or after that tick takes `ms` longer, once (a pipeline wait; `tools/framegen_stall_test.py`) |
+| `PORT_FRAMEGEN_STALL=<tick>:<ms>` | the first present at or after that tick takes `ms` longer, once (a pipeline wait; `tools/checks/framegen_stall_test.py`) |
 | `PORT_FLIGHT_SAVE_AT=<frame>` or `s<scene>+<ticks>` | the flight recorder (when on) saves its ring at the start of that game frame, or that many ticks after the first tick of that scene (`s3+150`: five seconds into the first battle); works on the live 30 Hz path too |
 | `PORT_FRAMEGEN_DUMP_DIR=<dir>` with the shot list (`PORT_FRAMEGEN_SHOT_DIR` and `_SHOT_FRAMES` / `_FROM` / `_TO`) | the raw GX command stream of those ticks as `tNNNNN.bin` (game content: outside the repository). A parser of it (commands, matrix writes masked) shows exactly what Aurora received; two ticks with the same state differ only in matrices, lights and texture-matrix writes |
 | `PORT_FRAMEGEN_KILL_VS=<n>` | turns every draw whose vertex is `n` bytes into NOPs (a bisect: it found the shape-animation draws of `model-archives.md`, 26 bytes per vertex) |
@@ -422,7 +422,7 @@ the numbers are the game thread's wall time, which includes waiting for Aurora's
 | `PORT_TRACE_GX3D=<first>-<last>`, `PORT_DL_RANGE=<first>-<last>` (with `PORT_DL_FRAME`) | the GX state trace of those game frames, with texture, array and display-list hashes; and a bisect that draws only those display lists of each frame (`lighting.md`, `model-archives.md`) |
 | status line (`--log-every`) and the final summary | presents and ticks, the last tick's stream, matrices, pairs, moving, refused; totals, the timing of a present and its parts, Aurora's last frame (draw calls, uploads) |
 
-The scratch tools used for the runs (not in the repository, in `%LOCALAPPDATA%/Temp/ps/fbkp_tools/` of the development machine): `run.py` (standard
+The scratch tools used for the runs (not in the repository): `run.py` (standard
 launcher), `story_shots.py` (story script plus in-between screenshots, `--live` for the reference), `pngcmp.py` (pixel comparison, diff image),
 `alpha_sweep.py`, `soak.py`.
 
@@ -464,4 +464,4 @@ matrices are interpolated with the shadow pass now ("Shadows" above). To check o
 6. `SCENE.MRG` records 1, 11 and 14 carry shape sets (like the arena 8 forest) but the scenes that load them were not seen; the fix applies to them as well but was not looked at on screen.
 7. Not run: the `playability_flows.py lose` and `soak --paced` flows; Linux and macOS; `graphics.resolution` above 1x with `--aspect stretch` at a high rate; a real Alt+Enter key press with frame generation on.
 
-Screenshots and videos (game content, outside the repository, first in `%LOCALAPPDATA%/Temp/ps/fbkq_shots/`, `fbkq_video/`; the light-bug material has moved to `%LOCALAPPDATA%/Temp/ps/reference/light_bug/`): the floor fix before and after (`video_fix`, `video_seed1`), the 30 Hz comparison against main (`cmp30*`). The light fix of 2026-10-10: `%LOCALAPPDATA%/Temp/ps/fbkr_shots/`.
+Screenshots and videos (game content, outside the repository, first in `<scratch dir>/`, `fbkq_video/`; the light-bug material has moved to `<scratch dir>/`): the floor fix before and after (`video_fix`, `video_seed1`), the 30 Hz comparison against main (`cmp30*`). The light fix of 2026-10-10: `<scratch dir>/`.

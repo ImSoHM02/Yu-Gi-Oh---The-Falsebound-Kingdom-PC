@@ -12,8 +12,8 @@ section 11 are what this follows.
 | `src/port_relaunch.c/.h` | starting the program again (into the session process, or back to the normal game from a battle) |
 | `src/port_net.c/.h` (OV2's, extended) | protocol 2: session messages, the round-start hold, this PC's addresses |
 | `src/port_versus.c/.h` (OV1's, extended) | `port_vs_restart`, `port_vs_set_round_seed`, a forfeit during a battle |
-| `tools/vs_online_test.py` | the two-program tests on 127.0.0.1 |
-| `tools/upnp_mock.py` | a mock UPnP router on 127.0.0.1 (OV4U's; the `upnp` test case starts it) |
+| `tools/checks/vs_online_test.py` | the two-program tests on 127.0.0.1 |
+| `tools/checks/upnp_mock.py` | a mock UPnP router on 127.0.0.1 (OV4U's; the `upnp` test case starts it) |
 
 Lane OV4W (2026-11-02) added the Host panel's **Try UPnP** (OV4U's `port_upnp.c`), **[Keep waiting] / [Claim the win]** on the stall
 frame, the guest's own pad after a forfeit (`port_vs_set_local_side`), and the test hooks and cases for them.
@@ -426,7 +426,7 @@ prim whose every position lies on z = -633 (and the turned one back for the next
 on the screen. Not prototyped in this lane; z298's sphere of 48 points round the screen centre (its ball) is not on the plane and
 would still be turned, so the per-prim rule may want a per-module list instead (`effect_module_host` knows the running modules).
 
-**Results** (VSCAM, `<scratch>/review3`, Windows, unpaced, 127.0.0.1, base port 49030):
+**Results** (VSCAM, `<build dir>`, Windows, unpaced, 127.0.0.1, base port 49030):
 - `--selftest` 2,381 PASS / 0 FAIL (5 new: the orbit at rest is nothing; rigid and the interest stays at the picture's centre; 5-80
   degrees above the interest; inside the camera region; on by default and nothing changed outside a versus battle). `--selftest-versus`
   9 / 9.
@@ -452,7 +452,7 @@ would still be turned, so the per-prim rule may want a per-module list instead (
 ## Replays (lane OV5, 2026-11-03)
 
 Owner answer 7 (2026-11-02): every online match is recorded, the last few are kept. `src/port_vs_replay.c/.h` (the file, the recorder,
-the playback), `src/port_menu_replay.cpp/.hpp` (the list and the buttons), `tools/vs_replay_test.py` (the test cases).
+the playback), `src/port_menu_replay.cpp/.hpp` (the list and the buttons), `tools/checks/vs_replay_test.py` (the test cases).
 
 **What is recorded.** Each PC writes its own replay for every session process that ran the lockstep, from lockstep tick 0 to the
 session's end: both pads of every tick (the network's 12-byte pad form, in side order), the session records as the lobby applied them
@@ -533,7 +533,7 @@ asks once more. The folder is named under the list. A playback's [Back to the ga
 `PORT_REPLAY_START_FRAME=N` (a playback starts no earlier than boot frame N), `PORT_REPLAY_LIST_SHOT=<png>` (an in-app screenshot of the
 list), `PORT_VERSUS_REPLAYS_KEPT` (the setting, as for every setting).
 
-**Results (2026-11-03, Windows, unpaced, `tools/vs_online_test.py --port 48831`):**
+**Results (2026-11-03, Windows, unpaced, `tools/checks/vs_online_test.py --port 48831`):**
 
 | Case | Run | Result |
 |---|---|---|
@@ -550,7 +550,7 @@ recorded in side order: equal).
 
 `--selftest` 2,359 PASS / 0 FAIL (11 new: CRC-32, every record read back, a truncated file, a damaged byte, another file, another format
 version, a gap in the inputs, the recorder's writer, the report's name). `--selftest-versus` 9 / 9. Screenshots:
-`<scratch>/review/files/ov5/`.
+`<scratch dir>/`.
 
 ## Settings
 
@@ -591,10 +591,10 @@ version, a gap in the inputs, the recorder's writer, the report's name). `--self
 The run ends after the end screen (Leave), a closed session or a mismatch; the exit status is 0 for the expected end. `--menu-script
 "N:versus=start"` presses the normal game's Start online versus.
 
-`python tools/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
+`python tools/checks/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--rematch N]
 [--seeds X,Y,...] [--timeout S] [--port P] [--pos X1,Y1,X2,Y2] CASE...` (cases `series`, `mismatch`, `leave_rules`, `disconnect`, `stall`, `turn_timer`, `claim`,
-`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, `view` (OV6), OV5's `replay`, `replay_tamper`, `replay_rotate`, `desync` (in `tools/vs_replay_test.py`), `menu_focus`, or `all`; `--pos` puts the host's and the guest's windows elsewhere on monitor 2) starts the host, waits until it listens, starts the guest, and checks both
-logs (`upnp` runs the host alone, twice, each against its own `tools/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
+`keep_waiting`, `claim_between`, `freeze`, `upnp`, `forfeit_submenu`, `guest_pad`, `leave_battle`, `view` (OV6), OV5's `replay`, `replay_tamper`, `replay_rotate`, `desync` (in `tools/checks/vs_replay_test.py`), `menu_focus`, or `all`; `--pos` puts the host's and the guest's windows elsewhere on monitor 2) starts the host, waits until it listens, starts the guest, and checks both
+logs (`upnp` runs the host alone, twice, each against its own `tools/checks/upnp_mock.py` on 127.0.0.1). Windows on monitor 2 (2080,100 and 2500,300), no focus, muted,
 every folder under `--work` (card, cache, `PORT_DATA_DIR`, settings, mods). It stops only the programs it started. `--seeds` passes
 the `seeds` test hook to both sides. With `--shots` the `view` case also sets `PORT_VS_VIEW_SHOTS`.
 
@@ -625,7 +625,7 @@ not from the round: they are not a battle's length.
 | Start online versus (`--menu-script 300:versus=start`) | the normal game | the program ends and starts again (the new process's command line ends in `--versus-lobby`); its Host / Join panel at frame 700 |
 | Back to the game (`--versus-lobby --menu-script 900:versus=back`) | a session process | "session ended: on to the title", the title's movie; no file in the memory card folder |
 
-**Lane OV4W (2026-11-02, `<scratch>/review5`, the same cases plus five new ones, unpaced):** `--selftest` 2,344 PASS / 0 FAIL (no new
+**Lane OV4W (2026-11-02, `<build dir>`, the same cases plus five new ones, unpaced):** `--selftest` 2,344 PASS / 0 FAIL (no new
 self-test checks: what is new is lobby state, tested end to end), `--selftest-versus` 9 / 9, and all eleven cases PASS in one run
 (series 93 s: 2 rounds compared equal, 400 hash checks equal over 12,015 ticks on each; mismatch; leave_rules; disconnect, 10 s from the
 kill to the host's end; stall, 162 waits, 4.5 s; turn_timer, 24 timeouts, a draw played again). The new cases:
@@ -636,9 +636,9 @@ kill to the host's end; stall, 162 waits, 4.5 s; turn_timer, 24 timeouts, a draw
 | `keep_waiting` | single round; the guest silent for 11 s from tick 300; the host presses Keep waiting by the gamepad, then by the keyboard | Keep waiting at 4.3 s (gamepad: the virtual pad attached, D-pad, A) and at 8.0 s (keyboard: an arrow, Space): the buttons came back after another full 3 s each time; the round went on; the result and state hash equal on both, 166-167 hash checks equal over about 5,000 ticks |
 | `claim_between` | best of 3; after round 1 the guest goes silent at the picks (`stall_tick = pick`) for 20 s; the host claims with the keyboard | the claim lands while the host holds the proposed start of round 2 (phase `starting`): "Bob was not responding: you win the series.", the series forfeited by player 2 at once (no battle to finish), round 1's result kept in the score; the guest closed with the claim line |
 | `freeze` | the guest's whole program stops (no events, no network) for 7 s at tick 300; both grace timers 3 s | host: "Bob lost the connection: you win the series." (the old disconnect rule); guest, back: "This game stopped responding for 7 s and lost the connection to Alice: Alice wins the series." (before OV4W both claimed the win) |
-| `upnp` | the host alone, Try UPnP ticked, against `tools/upnp_mock.py` (first answering the description 1.5 s late, then with the port already forwarded to 192.168.1.50) | mapped: the hosting screen showed "UPnP: asking the router..." then "Your address: 203.0.113.7:<port> (internet)" first, "On your network: 127.0.0.1:<port>", the forwarding line; the mock logged the add (lease 7200, "Falsebound Kingdom versus") and its removal at Cancel. Taken: the orange line with the module's PORT_TAKEN sentence naming 192.168.1.50, nothing added; hosting went on in both |
+| `upnp` | the host alone, Try UPnP ticked, against `tools/checks/upnp_mock.py` (first answering the description 1.5 s late, then with the port already forwarded to 192.168.1.50) | mapped: the hosting screen showed "UPnP: asking the router..." then "Your address: 203.0.113.7:<port> (internet)" first, "On your network: 127.0.0.1:<port>", the forwarding line; the mock logged the add (lease 7200, "Falsebound Kingdom versus") and its removal at Cancel. Taken: the orange line with the module's PORT_TAKEN sentence naming 192.168.1.50, nothing added; hosting went on in both |
 
-**Lane OV4X (2026-11-02, `<scratch>/review6`, unpaced, one run of `all`):** `--selftest` 2,348 PASS / 0 FAIL (4 new: the hook's
+**Lane OV4X (2026-11-02, `<build dir>`, unpaced, one run of `all`):** `--selftest` 2,348 PASS / 0 FAIL (4 new: the hook's
 phases, not installed outside a session, the wording), `--selftest-versus` 9 / 9, and all 14 cases PASS (series 157 s, 3 rounds equal,
 618 hash checks equal over 18,564 ticks; disconnect 12 s from the kill; stall 142 waits, 4.6 s; turn_timer 24 timeouts; the OV4W cases
 as before). The new cases (the guest's side human, `computer = 0`, played by `presses`; every guest monster carries Sparks, card 20):
@@ -652,10 +652,10 @@ as before). The new cases (the guest's side human, `computer = 0`, played by `pr
 | `leave_battle` | the guest presses Leave 6 s into round 1 (both sides computers) | host: "Bob left: you win the series.", "Alice wins: Bob left" on both the end screen and the backdrop |
 
 `tools/package.py` with `--disc`: the release folder now has 13 files with `online-connect.md` (4,070 bytes, Windows line ends);
-the content scan: 0 CONTENT hits. Screenshots of each wording: `<scratch>/review/files/ov4x/` (`claim_not_responding_end`,
+the content scan: 0 CONTENT hits. Screenshots of each wording: `<scratch dir>/` (`claim_not_responding_end`,
 `lost_connection_end_freeze`, `lost_connection_end_stopped`, `guest_pad_guest_end`, `leave_left_end`).
 
-**Lane OV6 (2026-11-03, `<scratch>/review2`, decomp pin 3575c796, `--port 48841 --pos 2900,500,2300,200`, unpaced):** `--selftest`
+**Lane OV6 (2026-11-03, `<build dir>`, decomp pin 3575c796, `--port 48841 --pos 2900,500,2300,200`, unpaced):** `--selftest`
 2,354 PASS / 0 FAIL (6 new: the half turn is its own inverse and takes each monster to its opposite number, the pad swap, the phases
 it applies in, the win screen's words, the defaults), `--selftest-versus` 9 / 9 (local sessions: D4 is not set there, the stored
 hashes hold). One run of `all`: 14 of 15 cases PASS (series 2 rounds equal, 478 hash checks equal over 14,370 ticks); `disconnect`
@@ -672,12 +672,12 @@ new case:
 ticks; disconnect 10 s from the kill; `view` 339 hash checks equal over 10,177 ticks, 15 swapped pad reads). With the default on,
 every guest of every case drew its battles turned (17 battles in all), and every hash check stayed equal.
 
-OV6's screenshots (paced runs of `view`, and the survey): `<scratch>/review/files/ov6/` (`win_screen/` at 1280x960 and 1920x1080, over
+OV6's screenshots (paced runs of `view`, and the survey): `<scratch dir>/` (`win_screen/` at 1280x960 and 1920x1080, over
 the battle and at the root; `guest_view/` the guest's turned view with its plates at the bottom next to the host's view of the same
 tick, and arena 1 both ways with a popup left behind before D9; `survey/` contact sheets of all 19 arenas, plain and turned, at two moments;
 `d9/` the guest's target markers and damage numbers with D9, the popup sheets of the 19 arenas and attack pairs from the survey).
 
-Screenshots: `<scratch>/review/files/ov4w/` (`upnp/mapped`, `upnp/taken`, `claim`, `keep_waiting`, `claim_between`, `freeze`). No run
+Screenshots: `<scratch dir>/` (`upnp/mapped`, `upnp/taken`, `claim`, `keep_waiting`, `claim_between`, `freeze`). No run
 touched a real router (discovery forbidden under the test hooks, the mock on 127.0.0.1 only).
 
 No test run wrote a file to its memory card folder. **The "long battle" was a run stopped early (lane VSHANG, 2026-11-02):** in one
@@ -691,12 +691,12 @@ ticks (6 queue rounds, no monster able to act, 7501-5114, both standing 2-1) in 
 round 2 proposed on ticks 6431, 6960 and 6958; the logged run's was 6923) and in a local `--versus` session of a scratch build with
 the same seeds, team change and arena (0 to 512 root ticks between the rounds: the same 6,957 ticks). Dragon Treasure's turns (phase 0x60, `battle_run_buff` waiting for module z261, which ends by its frame 300 at the latest)
 come and go within the round. The battle-state lines of a replay show the round moving through queue rounds 1 to 6 as usual. Nothing in
-the port or the game was wrong; `tools/vs_online_test.py` now says where a side was when it stops one (above).
+the port or the game was wrong; `tools/checks/vs_online_test.py` now says where a side was when it stops one (above).
 
 ## Not done here
 
 - Two real PCs, real hosting through a router (all-interfaces bind, the firewall prompt, port forwarding), a VPN: not tried (tests are
-  127.0.0.1 only). Try UPnP has met only the mock router (`tools/upnp_mock.py`); a real router's answers and the SSDP discovery path
+  127.0.0.1 only). Try UPnP has met only the mock router (`tools/checks/upnp_mock.py`); a real router's answers and the SSDP discovery path
   are unverified (upnp.md "Not verified"). The release folder carries `online-connect.md` since OV4X (`tools/package.py`).
 - Linux: not built in this lane (`port_net_local_addresses` and `port_relaunch` have their POSIX paths).
 - Replays (OV5): the list's Watch, the playback's Watch again and Back to the game (all through `port_relaunch`) were not pressed in a

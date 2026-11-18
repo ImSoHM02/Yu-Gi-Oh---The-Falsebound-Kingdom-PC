@@ -1,6 +1,6 @@
 /*
  * A small header with every kind of annotation the descriptor generator understands,
- * for tools/test_gen_dat_types.py. Plain C, no SDK.
+ * for tools/checks/test_gen_dat_types.py. Plain C, no SDK.
  */
 #ifndef DAT_SAMPLE_H
 #define DAT_SAMPLE_H

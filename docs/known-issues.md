@@ -19,7 +19,7 @@ on the guest before, 0 after (flight recordings of an online pair on 127.0.0.1 w
 **Cause 2, found on the way: frame generation could stop presenting for good.** One present longer than a tick (Aurora's pipeline
 wait at a battle's start on a cold shader cache) left every later present out: the picture froze on the battle's black fade while
 the game ran on. Probably not what the owner saw (the owner's caches were warm, and a freeze is not a flash), but the same moment. Fixed in `port_framegen.c`
-([frame-rate.md](frame-rate.md), "Pacing", the two limits); `tools/framegen_stall_test.py`.
+([frame-rate.md](frame-rate.md), "Pacing", the two limits); `tools/checks/framegen_stall_test.py`.
 
 **Ruled out** (measured, warm and cold caches): skipped draws. With a copy of the owner's caches no pipeline is compiled at a
 battle's start and no draw is skipped (`PORT_FRAMEGEN_TRACE=1` prints Aurora's counters per tick); cold and shared by two programs,
@@ -203,7 +203,7 @@ special itself (battle phase 0x2B, the linked special), and the in-app shots 6, 
 Girl in the left half and Dark Magician in the right half, and the red-haired elf on the left and the brown-haired elf on the right,
 sliding in under the overlay; the beams, sparks and bursts follow as in the gallery. Started from the same team with
 `PORT_FX_GALLERY_ARGS=100,3` (both monsters in the mask), the gallery shows the same pictures; with the old mask 1 and no mod it shows
-the streaks again. Screens: `<scratch>/review/files/k2/` (`z020_battle_*`, `z171_battle_*`, `z0*_gallery_with_mod.png`,
+the streaks again. Screens: `<scratch dir>/` (`z020_battle_*`, `z171_battle_*`, `z0*_gallery_with_mod.png`,
 `z020_gallery_old_streaks.png`); the scripts and the two mods are in the main checkout's `build/cw/worker_tools/k2/`. So the slot-3
 screen copy works on the PC for these modules, and no port change was needed.
 
@@ -341,7 +341,7 @@ Other arenas at those sizes were probably affected the same way where scenery li
 
 **Not issues in the same shot.**
 - The two logos (top left and bottom right) are drawn by the console's battle demo too.
-- The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art (see the HD texture packs idea in `docs/tool-ideas.md`).
+- The logos look blocky at 1080p because the game's 2D art is 640x480-era texture art.
 
 ## 2026-10-14: effect modules that save and restore the camera put it below the ground on PC - NOT A GAME BUG: the gallery's mistake, FIXED in the tool
 

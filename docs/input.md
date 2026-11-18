@@ -126,7 +126,7 @@ call goes to `port_PADClamp_one` (`decomp_shims.c`, through a compile definition
   travel (127) lands on the octagon's edge. Kept for **real devices**: a gamepad, the keyboard's stick keys and the mouse's wheel and
   drag (whose stick values are worked out for this clamp, `mouse.md`).
 * **The SDK's own clamp**, the decomp's `decomp/src/dolphin/pad/PadClamp.c` compiled under another name (`src/sdk_padclamp.c`, nothing
-  copied): the console's values. Used for **injected input**: `--input-script`, `--autoplay` (the glitch bot's tapes and replays,
+  copied): the console's values. Used for **injected input**: `--input-script`, `--autoplay` (recorded input tapes and replays,
   `story_play.py`, every flow tool).
 
 How a stick is told apart: `port_PADRead` (the HSD read, `port_input.c`) compares port 0's main stick pair and C stick pair with the
@@ -135,8 +135,7 @@ device and no mouse added anything: Aurora's PAD layer sums the virtual status w
 other pair, and every port but 0, takes Aurora's. The note is taken by the first clamp after the read, which is port 0's
 (`game_pad_adjust_sticks` clamps the four ports in order right after the read). Without a script or autoplay nothing is noted.
 
-`--scripted-clamp aurora` gives injected input Aurora's clamp as before; the glitch bot passes it for tapes recorded before this change
-(`glitchbot.md`, "Replays"). Self test: "the SDK's clamp", "injected input ... takes the SDK's clamp on port 0" and five more in
+`--scripted-clamp aurora` gives injected input Aurora's clamp as before, for input tapes recorded before this change. Self test: "the SDK's clamp", "injected input ... takes the SDK's clamp on port 0" and five more in
 `port_selftest_input.c`.
 
 The difference: the raw 127,83 of mission 1's tape is 106,69 after HSD's own radial clamp to 127 (`HSD_PadClamp`, the defaults of
@@ -292,14 +291,14 @@ controller -> game, any number of:   SHOT <path>   screenshot of the frame that 
                                      CHEAT <op>    a cheat action, the text of --menu-script's cheat=<op> (on, gold_set:5000, monsters:all:99, ...; cheats.md)
                                      FF <0|1|auto> hold-to-fast-forward forced down / up, or back to the real key and button (fast-forward.md)
                                      TERRAIN       the map scene's 90 x 90 terrain id grid as one line "@T <hex>" (playability.md, "Story runs")
-                                     ROSTER        both sides' teams and grown monsters as one line "@R ..." (glitchbot.md)
+                                     ROSTER        both sides' teams and grown monsters as one line "@R ..."
                                      FLIGHT        saves the flight recorder's frames (flight-recorder.md; with --set dev.flight_enabled=true),
                                                    the capture that also works where SHOT does not (Linux, linux.md; 2026-10-31)
                                      QUIT          the game leaves its loop after this frame
                                      and exactly one line that ends the frame:   PAD [A B X Y Z L R START UP DOWN LEFT RIGHT] [LX=n LY=n CX=n CY=n TL=n TR=n]
 ```
 
-Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen. Since 2026-10-30 (lane GLITCH1) it also has `rng=<state>,<retraces>` (the outcome generator `HSD_Rand`'s state through `HSD_RandSeedPtr`, the word at 0x802849B8 on the console, and `VIGetRetraceCount()`: two lines give the values a frame drew, for `decomp/tools/rng_predict.py` and `decomp/docs/speedrun-notes.md`) and, in the map scene, `mgold=` (the scene's own gold counter, which reaches `GameData` only when the map ends). Since 2026-10-30 (lane GLITCH2, [glitchbot.md](glitchbot.md)) the map scene also has `uwall=side.unit,...` when a switched-on unit's centre is in a 0x63 cell by the game's own `map_terrain_at` (absent otherwise). With `PORT_AUTOPLAY_PRECISE=1` in the environment (2026-10-31,
+Since 2026-10-13 the state line also has `lv=team:marshal/monster/monster/monster,...` (the levels of the ten teams, read from the roster; 0 = none), `cheat=enabled,invincible,onehit,blocked,one_hits,actions` (once cheats were switched on), `ff=<speed>` while fast forward is in force and `paused=1` on the pause screen. Since 2026-10-30 (lane GLITCH1) it also has `rng=<state>,<retraces>` (the outcome generator `HSD_Rand`'s state through `HSD_RandSeedPtr`, the word at 0x802849B8 on the console, and `VIGetRetraceCount()`: two lines give the values a frame drew, for `decomp/tools/rng_predict.py` and `decomp/docs/speedrun-notes.md`) and, in the map scene, `mgold=` (the scene's own gold counter, which reaches `GameData` only when the map ends). Since 2026-10-30 the map scene also has `uwall=side.unit,...` when a switched-on unit's centre is in a 0x63 cell by the game's own `map_terrain_at` (absent otherwise). With `PORT_AUTOPLAY_PRECISE=1` in the environment (2026-10-31,
 lane STICKCLAMP, for console comparisons) the map scene's line also has `camf=x,z` (the map camera's focus) and `ptrp=x,z` (the
 pointer's position) to four decimals; without it the line is as before, so traces recorded without it stay valid. Since 2026-10-31
 (lane JUMPLAYER) the card menu's line has `jump=1,<digits>` while the card menu jumps' number prompt is up (`<digits>` -1 before the
@@ -322,7 +321,7 @@ reads stdin. The controller runs the game unpaced and muted (`autoplay.py` sets 
   left behind); every key of the layout through real SDL key events (`SDL_PushEvent`, then `aurora_update()`, then
   `PADRead`): 12 buttons, 4 main stick directions, 4 C-stick directions, the analog L from the digital Q, and release.
 * A run: `yugioh_fk.exe --disc <image> --input-script "400:START" --shot-dir <dir> --shot 395,500` shows "PUSH START" at frame
-  395 and the NEW GAME / LOAD GAME menu at frame 500 (`boot-bringup.md`).
+  395 and the NEW GAME / LOAD GAME menu at frame 500 (`testing.md`).
 
 ## Not verified
 

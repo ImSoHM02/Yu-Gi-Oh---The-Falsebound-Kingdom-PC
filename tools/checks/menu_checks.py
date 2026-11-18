@@ -50,7 +50,7 @@ def context(name):
     if name == "title":
         return [], {}, None
     if name == "map":
-        script = subprocess.check_output([sys.executable, str(HERE / "story_input.py")], text=True).strip()
+        script = subprocess.check_output([sys.executable, str(HERE.parent / "story_input.py")], text=True).strip()
         return [], {}, script
     if name == "battle":
         return [], {"PORT_SEED": "1"}, None

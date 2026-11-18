@@ -10,7 +10,7 @@ Code: `src/port_missions.c/.h` (the counts, the ending, the script names and tit
 record and Apply check in `port_missions.c`, the text blocks and script rewrite in `port_mods_data.c` (`place_text_block`,
 `port_dataset_rewrite_script`) and `port_mods.c` (`renumber_script_text`), the save hooks in `port_monsters.c`, the hub icon rule of
 `gen_pc_sources.py`, `src/port_selftest_nmpolish.c`. Tools: `tools/make_mission_mod.py`
-(a demo mission from a blank skeleton), `tools/newmission_flows.py`, `tools/story_run.py --mods-dir/--script`.
+(a demo mission from a blank skeleton), `tools/checks/newmission_flows.py`, `tools/story_run.py --mods-dir/--script`.
 **Decomp edits: none.**
 
 ## Quick start (for modders)
@@ -196,8 +196,8 @@ before this lane. On a load (`port_save_image_in` -> `port_missions_clamp_save_r
 
 ### Verification (2026-10-30)
 
-Build `<scratch>/review` (x64, clang-cl). Runs: `PORT_WINDOW_POS=2080,100`, windowed, muted, scratch card and settings folders under
-`<scratch>/work/newmission/` (not kept), the demo mod written by `make_mission_mod.py`.
+Build `<build dir>` (x64, clang-cl). Runs: `PORT_WINDOW_POS=2080,100`, windowed, muted, scratch card and settings folders under
+`<scratch dir>/` (not kept), the demo mod written by `make_mission_mod.py`.
 
 | Check | Result |
 |---|---|
@@ -212,8 +212,8 @@ Build `<scratch>/review` (x64, clang-cl). Runs: `PORT_WINDOW_POS=2080,100`, wind
 
 ### Verification of the polish (2026-10-30, lane NMPOLISH)
 
-Build `<scratch>/review` (x64, clang-cl). Runs: `PORT_WINDOW_POS=2080,100`, windowed, muted, unpaced, scratch card, settings and mods folders
-under `<scratch>/work/nmpolish/` (not kept); the mods written by `make_mission_mod.py` (ModA: Yugi's 23 with lines "A: ...", ModB: Yugi's 24
+Build `<build dir>` (x64, clang-cl). Runs: `PORT_WINDOW_POS=2080,100`, windowed, muted, unpaced, scratch card, settings and mods folders
+under `<scratch dir>/` (not kept); the mods written by `make_mission_mod.py` (ModA: Yugi's 23 with lines "A: ...", ModB: Yugi's 24
 with `--first 23 --text-prefix "B: "`, ModC: another Yugi's 23) and `make_stage_mod.py --mission y01`. Scripts in the main checkout's
 `build/cw/worker_tools/nmpolish/`.
 

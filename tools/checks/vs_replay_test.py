@@ -1,4 +1,4 @@
-"""The replay cases of tools/vs_online_test.py (lane OV5, docs/versus-online.md "Replays"): replay, replay_tamper, replay_rotate, desync.
+"""The replay cases of tools/checks/vs_online_test.py (lane OV5, docs/versus-online.md "Replays"): replay, replay_tamper, replay_rotate, desync.
 
 A series writes a replay on both sides (replays/ in each side's user folder); playbacks (--replay <file> --replay-quit) run with the
 recorder's own settings file, mods folder and user folder, unpaced (PORT_TURBO) unless --paced, on monitor 2, muted, without the focus.

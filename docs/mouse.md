@@ -334,7 +334,7 @@ the mapping above for that button. "Reset controls to defaults" resets the mouse
   the row's effective alpha as a sixth field) and `hubopt=`. Stage 3 added: `stk=` (the main stick, the C stick and the triggers as the game reads them), `mlist=` (the unit list: row step, rows of the tab,
   units per side, the status window's rectangle and monster, the HUD anchors of the tabs, rows and window), `bcam=` (a battle's viewpoint column, row, two target groups and the depth there), `paused=1`
   while the pause screen is up, and `cardmenu=` gained the monster list's sort key and the detail window's page.
-* `tools/mouse_flows.py map | menus | order | capture | challenge | hub | menus2 | info | unitlist | battlecam | pause | mission1 | m2save [--aspect wide --window 1600x900]`: the flows below (`challenge`, `hub`, `menus2`, `info` are stage 2: a whole challenge game by mouse, the story's world map and CONFIG window, the base menu, the unit info; `unitlist`, `battlecam`, `pause`, `mission1` and `m2save` are stage 3); `[check] PASS/FAIL` lines. The game, the card folder and the settings come from `YUGIOH_EXE`, `YUGIOH_CARD_DIR`, `PORT_SETTINGS`; screenshots go to `MOUSE_SHOTS`. Pass `--windowed --settings <scratch ini>` after the flow's name (they go to the game; the flows do not add them). (`capture`: with the settings menu open, an
+* `tools/checks/mouse_flows.py map | menus | order | capture | challenge | hub | menus2 | info | unitlist | battlecam | pause | mission1 | m2save [--aspect wide --window 1600x900]`: the flows below (`challenge`, `hub`, `menus2`, `info` are stage 2: a whole challenge game by mouse, the story's world map and CONFIG window, the base menu, the unit info; `unitlist`, `battlecam`, `pause`, `mission1` and `m2save` are stage 3); `[check] PASS/FAIL` lines. The game, the card folder and the settings come from `YUGIOH_EXE`, `YUGIOH_CARD_DIR`, `PORT_SETTINGS`; screenshots go to `MOUSE_SHOTS`. Pass `--windowed --settings <scratch ini>` after the flow's name (they go to the game; the flows do not add them). (`capture`: with the settings menu open, an
   injected click does not reach the game's pad; after it closes it does.)
 * These events go through Aurora's router from a synthetic mouse source (`create_source`, `inject`): the same layers, the same capture rules as a
   real mouse. A scripted or `--autoplay` run is **hermetic**: real mouse events are ignored (a person moving the mouse over a test window cannot change
@@ -354,7 +354,7 @@ the mapping above for that button. "Reset controls to defaults" resets the mouse
   units a notch and stops at 100 and 700, a middle drag turns and tilts the camera, the pointer at the right edge scrolls the ground about 2,000 units in three seconds (the camera's cap is 25 units a tick; it stops at the map's border) and rests
   when it is back in the middle. `order`: castle (A), TEAM COMMAND (A), team (A), a ground point chosen with the mouse (A: the order is exactly the ground under the pointer),
   two right clicks (the menu closes and the team marches out of the castle), the marching unit hovered and clicked (A: move), a new point (A: it is redirected there).
-  `menus`: the title's menus and the hero select by hover and click, B back. Screenshots in `%LOCALAPPDATA%/Temp/ps/reference/mouse_review/` (game content, not committed).
+  `menus`: the title's menus and the hero select by hover and click, B back. Screenshots in `<scratch dir>/` (game content, not committed).
 * No change without the mouse: the idle title and the seeded battle demo (`PORT_SEED=1`, paced 30 Hz, 4:3, 1280x960) at frames 300, 1800 and 1900 are **pixel-identical** to a build of
   `c8bc0cba` (main before this task). `playability_flows.py win` (muted): mission 1 won, gold 2,873, the mission 2 map with six bases, same as before.
 
@@ -403,7 +403,7 @@ units are not linked yet, so the DOL hash alone would not have shown a change), 
   the next flow's NEW GAME: the hub flow saves).
 * No change without the mouse: the idle title and the seeded battle demo (`PORT_SEED=1`, paced 30 Hz, 4:3, 1280x960, frames 300, 1800, 1900) are
   **pixel-identical** to a build of `fb0e00a6` (main). `playability_flows.py win` (muted) still wins mission 1 (gold 2,873, the mission 2 map with six bases).
-* Screenshots: `%LOCALAPPDATA%/Temp/ps/reference/mouse2_review/` (and `wide/`; game content, not committed).
+* Screenshots: `<scratch dir>/` (and `wide/`; game content, not committed).
 
 ## Decomp edits (stage 2: two files, all under `#ifdef TARGET_PC`, the GameCube object unchanged)
 
@@ -461,7 +461,7 @@ worktree equal the ones in the main checkout's build; `rm -f build/GYFEA4/ok; py
     story, the skill slots (mode 6) and the skill card list (mode 7).
 * No change without the mouse: the title at frame 400 with the mouse off is **pixel-identical** to the stage 2 reference screenshot (`ps/reference/mouse2_review/menus_pre_push_start.png`, 1280x960).
   With `mouse.enabled` off `port_mouse_begin_frame` returns before it touches the overlay, and the ui resolver before it touches the game.
-* Screenshots: `%LOCALAPPDATA%/Temp/ps/m3/shots/` (game content, not committed): `ulist_*` (the unit list), `bcam_*` (the battle camera and INFO), `fac_*` and `fac2_*` (the build
+* Screenshots: `<scratch dir>/shots/` (game content, not committed): `ulist_*` (the unit list), `bcam_*` (the battle camera and INFO), `fac_*` and `fac2_*` (the build
   window, the trader, REPLENISH, HEALING), `pause_00`, `m1_*`, `chal_02b_arrows`, `chal_04b_sorted`, `cards2_*`.
 
 ## Decomp edits (stage 3: none)

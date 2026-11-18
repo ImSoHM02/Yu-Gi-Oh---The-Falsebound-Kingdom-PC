@@ -1,4 +1,4 @@
-"""The test runners' programs die with the runner (tools/vs_online_test.py, tools/vs_replay_test.py).
+"""The test runners' programs die with the runner (tools/checks/vs_online_test.py, tools/checks/vs_replay_test.py).
 
 On Windows every started program goes into one job object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: the job's only handle is this
 process's, so when the runner ends in any way (a hard Python crash, a killed console, a full disk) Windows closes it and ends every

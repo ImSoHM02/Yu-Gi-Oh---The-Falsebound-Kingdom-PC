@@ -142,7 +142,7 @@ Every row: a fresh card, `story_run.py --jump` (the game started with `--start-m
 Team Make Up left, saved at the world map menu, the process quits), then a fresh process loaded that save (the GameData CRC after the
 load equal to the one at the save: "same") and played the mission to its end with the v1 cheats `onehit` and `invincible`; where a
 second row follows, a third process loaded the save written at the next mission's world map and played that one too (continue). Default
-options (levels matched, rewards and side events on, automatic playthrough). Runs in `<scratch>/work/missionsel/runs/` (not kept).
+options (levels matched, rewards and side events on, automatic playthrough). Runs in `<scratch dir>/runs/` (not kept).
 
 | Mission | Start (owned, marshals; gold) | Result | Frames | Battles | Next mission's start (owned, marshals) | Load CRC |
 |---|---|---|---|---|---|---|
@@ -161,7 +161,7 @@ options (levels matched, rewards and side events on, automatic playthrough). Run
 | j06 | 24, 5; 9,300 | won | 9,569 | 3 | 24, 5 | same |
 | j10 | 28, 6; 15,500 | won, the ending, `story_clear` 7, the title | 19,037 | 7 | | same |
 
-`tools/missionsel_flows.py` (all pass): `heroes` (with the switch the hero select lists Joey, RIGHT twice picks him, NEW GAME runs
+`tools/checks/missionsel_flows.py` (all pass): `heroes` (with the switch the hero select lists Joey, RIGHT twice picks him, NEW GAME runs
 story 2, mission 0), `nooffer` (without it two heroes: RIGHT twice wraps to Yugi), `menu` (the Cheats tab drawn over the title with the
 Story section, then the section's op starts s05 from the title; the s05 briefing's gifts raised after the briefing), `hub` (a game of y01
 at its world map menu, then a jump to j03 from there).

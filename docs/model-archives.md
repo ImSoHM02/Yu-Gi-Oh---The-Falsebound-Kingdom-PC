@@ -121,9 +121,9 @@ the 414 stage archives): the rest is unreachable residue, see `dat-generator.md`
    traces the event script player (script id, position, window texts), `--debug-models` cycles all 186 models through
    model slot 0x10 on any scene (draws are submitted; none showed up on screen in the title's camera, see below).
 
-## How far NEW GAME goes (screenshots under `<home>/AppData/Local/Temp/ps/fbkf_run/`, never in the repo)
+## How far NEW GAME goes
 
-Run commands (build in `<home>/AppData/Local/Temp/ps/fbkf`, scripted input from `input.md`):
+Run commands (scripted input from `input.md`):
 
     yugioh_fk.exe --disc <iso> --frames 560 --input-script "400:START,480:A,560:A" --shot-dir <dir> --shot 470,520,650
 

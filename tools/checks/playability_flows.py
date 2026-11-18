@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The playability flows of docs/playability.md, as one tool: `win`, `lose`, `saveload`, `emptycard`, `soak`.
 
-    python tools/playability_flows.py win                 # boot, mission 1 won (both teams to Makhad), mission 2's map
-    python tools/playability_flows.py lose                # mission 1 lost, retried
-    python tools/playability_flows.py saveload            # win, save, quit, restart, LOAD GAME, compare
-    python tools/playability_flows.py emptycard           # LOAD GAME on an empty card, a corrupt, a truncated and a wrong-version file
-    python tools/playability_flows.py soak --frames 54000 --chaos 0.3 [--paced]
+    python tools/checks/playability_flows.py win                 # boot, mission 1 won (both teams to Makhad), mission 2's map
+    python tools/checks/playability_flows.py lose                # mission 1 lost, retried
+    python tools/checks/playability_flows.py saveload            # win, save, quit, restart, LOAD GAME, compare
+    python tools/checks/playability_flows.py emptycard           # LOAD GAME on an empty card, a corrupt, a truncated and a wrong-version file
+    python tools/checks/playability_flows.py soak --frames 54000 --chaos 0.3 [--paced]
 
 Each flow starts `yugioh_fk.exe --autoplay` (YUGIOH_EXE, YUGIOH_DISC, `--card-dir`; unpaced and muted unless --paced) and drives it with
 story_play.py. They print what happened and exit non-zero when a check fails. Screenshots go to --shots (outside the repository).
@@ -18,9 +18,11 @@ import random
 import shutil
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 from story_play import *  # noqa: E402,F401,F403
 import story_play  # noqa: E402
+import autoplay  # noqa: E402
 
 BUTTONS = ['A', 'B', 'X', 'Y', 'Z', 'L', 'R', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT']
 
@@ -207,9 +209,9 @@ def flow_soak(args, chk):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('flow', choices=['win', 'lose', 'saveload', 'emptycard', 'soak'])
-    ap.add_argument('--card', default=os.environ.get('YUGIOH_CARD_DIR_FLOWS', '<home>/AppData/Local/Temp/ps/fbko_card_flows'),
+    ap.add_argument('--card', default=os.environ.get('YUGIOH_CARD_DIR_FLOWS') or autoplay.scratch_dir('flows', 'card'),
                     help='the memory card folder of the run; it is deleted first (never your own card)')
-    ap.add_argument('--src-card', default='<home>/AppData/Local/Temp/ps/fbko_card_flows', help='emptycard: where a saved game is taken from')
+    ap.add_argument('--src-card', default=autoplay.scratch_dir('flows', 'card'), help='emptycard: where a saved game is taken from')
     ap.add_argument('--shots', default='', help='folder for screenshots (outside the repository)')
     ap.add_argument('--log', default='', help='game log file')
     ap.add_argument('--verbose', action='store_true')

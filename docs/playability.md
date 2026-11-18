@@ -2,9 +2,8 @@
 
 This document is the task's log: what plays now, what was fixed on the way, the dev tools that were added, and what is not verified.
 Test runs of the task all used `PORT_WINDOW_POS=2080,100` (the second monitor), `--mute` unless a test needed sound, and
-`--card-dir <home>/AppData/Local/Temp/ps/fbko_card` (never the real memory card). Screenshots and WAV dumps are game content and
-stay outside the repository (paths below). The scratch scripts are in `<home>/AppData/Local/Temp/ps/fbko_tools/` (not committed;
-the THP checks are in `tools/thp_checks/`).
+`--card-dir <scratch dir>` (never the real memory card). Screenshots and WAV dumps are game content and
+stay outside the repository.
 
 What plays now, from the title screen with no diagnostic flag:
 
@@ -66,7 +65,7 @@ none needed a change of the original code except one pointer line:
 * **Sound against Dolphin and an independent decode**: `audio.md`, "THP: verification". Movie seconds 8 to 22 are the decode bit for bit
   (205 dB or more below the signal) and equal Dolphin's dump (correlation 1.00000, gain 1.0000, 74 to 95 dB below the signal); with the
   title jingle mixed in (seconds 24 to 30) the port's output minus the decode is the AX-only jingle to 1 LSB; the trial movie the same.
-* **Picture against ffmpeg** (`tools/thp_checks/cmp_frames.py`, screenshots of a 1280x960 window brought to 640x480): movie frames 25
+* **Picture against ffmpeg** (screenshots of a 1280x960 window brought to 640x480): movie frames 25
   and 285 (black) identical, 125 and 205 at 52 to 58 dB, 675 and 735 at 46 to 49 dB (luma 45 to 47 dB), 775 at 41 to 43 dB; the trial movie
   frames 75, 275, 675 at 42 to 50 dB. Frames 360 to 660 differ more (28 to 37 dB) because the title applies its own overlay there
   (`dbg_overlay_set`, drawn from the previous frame's snapshot, the pause screen's mechanism), which a plain decode does not show; not compared with
@@ -74,10 +73,6 @@ none needed a change of the original code except one pointer line:
   n elsewhere), which does not change these numbers outside the fades.
 * Paced (30 Hz, real time) run of 1,000 frames: 33.3 ms per frame throughout; decoding a frame costs 3 to 9 ms. START at movie frame 285
   stops the movie and the title screen follows (`skip/frame_00800.png`).
-
-Screens (outside the repository): `<home>/AppData/Local/Temp/ps/fbko_shots/m2/` (frames of the opening movie with ffmpeg's `ref_N.png`
-beside them), `.../trial/` (the trial movie), `.../skip/` (START skip), `.../wide/` (16:9). WAV dumps in
-`<home>/AppData/Local/Temp/ps/fbko_out/` (`idle2.wav`: the idle title with the movie, 120 s; `trial.wav`).
 
 ### Which movies the game plays, and the dev switch
 
@@ -102,7 +97,7 @@ A timed `--input-script` breaks as soon as a fade, a movie or a random number mo
 state and takes one pad line back, at the PAD source (`PADSetVirtualStatus`), so the game runs its own input code on what the pad
 "sends". The controller is `tools/autoplay.py` (`Game`: `step`, `hold`, `wait`, `press`, `wait_until`, `press_until`, `shot`) and
 `tools/story_play.py` (boot to the hub, Team Make Up, the map scene; steer the map cursor; base menu orders; unit orders; battles).
-`tools/playability_flows.py` runs the task's scenarios and prints `[check] PASS/FAIL` lines (exit status 1 on a failure):
+`tools/checks/playability_flows.py` runs the task's scenarios and prints `[check] PASS/FAIL` lines (exit status 1 on a failure):
 
 | Flow | What it does | Result of the last run (the final build of this task) |
 |---|---|---|
@@ -118,7 +113,7 @@ All of them run unpaced and muted with a scratch card folder (`--card`). `--movi
 
 The scripted player reads the state line only: a window waits for A, a battle's target selection (phases 0x15 and 0x16) wants A, Y or X for a
 **living** target (the first run pressed A for ever on a dead slot, and the game answered with its error sound), the base menu takes two A presses
-(open, then ENTER on TEAM COMMAND) and its orders are only carried out when it is closed (`team-departure-notes.md`), a popup ("MAKHAD was
+(open, then ENTER on TEAM COMMAND) and its orders are only carried out when it is closed, a popup ("MAKHAD was
 liberated!") waits for A. With that, mission 1 is played to its end on PC with the game's own code from the title: the teams march, meet the
 wolves and the guards, fight (the battles are the A-spam kind: one plain attack per turn), capture Makhad, get the results screen and the
 rewards, and the story goes on to the next dialogue segment and the Team Make Up menu of mission 2. In the loss flow the garrison is beaten
@@ -143,7 +138,7 @@ results and a fourth begun (day 2; the A-spam player loses monsters). No crash. 
   0x4200 (u16 checksum, u16 version 1), the payload at 0x4400: `GameData[0 .. 0x1160)`. `decomp/include/game/save.h` has the layout. **PC saves are
   PC-native** (user decision 2026-10-08): the header and the payload are in host (little-endian) byte order, so a GameCube save is not read
   and a PC save is not a GameCube save. The checksum (XOR of the payload's halfwords with 0x4C6B, `save_checksum`) was recomputed independently
-  from the file (`tools/gci_check.py`): it matches.
+  from the file (`tools/checks/gci_check.py`): it matches.
 * **Round trip**: the second process loads the save of the first (a different address space) and the state is the same: `GameData`'s saved
   part has the same CRC-32 (`gd=79a0939d`, 0x114C bytes: mission, story, gold, roster, army formation), `mission` 1, gold 2,873, and the loaded
   game goes on through ASSEMBLE TEAM and START BATTLE into the mission 2 map with the same six bases.
@@ -167,9 +162,9 @@ menu's START begins the mission, the map scene is played to its end, and at the 
 world map menu and the process quits. Mission 0 starts with NEW GAME and saves at once. Every save is copied to `<out>/saves/mNN/`
 (the start of mission NN), so `--from NN` resumes anywhere and one stuck mission does not block the rest (`--keep-going`).
 
-    python tools/story_run.py --out <scratch>/work/story1/run1 [--story 0|1|2] [--from N] [--to N]
+    python tools/story_run.py --out <scratch dir>/run1 [--story 0|1|2] [--from N] [--to N]
                                    [--cheats onehit,invincible|none] [--assist MISSION:BASE] [--verbose]
-    python tools/story_run.py --out <scratch>/work/story1/run1 --report          # the table below, from <out>/results.json
+    python tools/story_run.py --out <scratch dir>/run1 --report          # the table below, from <out>/results.json
     python tools/story_run.py --out <dir> --story 1 --from 10 --to 10 --jump [OPTIONS]   # no save needed (below)
 
 `--jump` (2026-10-21): a mission without a start save is started through the mission select (`--start-mission`,
@@ -211,7 +206,7 @@ New state-line fields for it (port_autoplay.c): `snd=`, `own=`, `um0=`/`um1=` (e
 
 ### Results, story 1 (Yugi), all 22 missions and the ending
 
-All played with the cheats `onehit` and `invincible`. Run `<scratch>/work/story1/run1` (logs, saves, screenshots outside the repository). Self test after the task: 1,480 checks, 0 failures; `playability_flows.py win` PASS.
+All played with the cheats `onehit` and `invincible`. Run `<scratch dir>/run1` (logs, saves, screenshots outside the repository). Self test after the task: 1,480 checks, 0 failures; `playability_flows.py win` PASS.
 "Processes" counts the processes that played the mission, including the ones that ended in a tool problem fixed on the way; the frames
 are those of the last, successful one.
 
@@ -247,7 +242,7 @@ frees, `audio.md`) and the running voices go back to 2 (the music stream) after 
 
 ### Story 2 (Seto) and runs without cheats
 
-Story 2 with the same tool (`--story 1`, NEW GAME with Kaiba; run `<scratch>/work/story1/run_seto`, cheats on): **S01 to S19 won** (19 of
+Story 2 with the same tool (`--story 1`, NEW GAME with Kaiba; run `<scratch dir>/run_seto`, cheats on): **S01 to S19 won** (19 of
 21 missions, 279,703 frames, every load CRC the same as the save, voices as in story 1), **S20 stopped**: it is played on Y21's bus
 terminal (the corridor map), and two teams ended up stuck near the goal without the tool finding a way out (a tool limit, not a game
 problem: the game kept running, the clock and the music too). Two tool changes came from it: a goal base that is not taken after 15,000
@@ -283,7 +278,7 @@ The decomp side: `map_enter` (96% fuzzy) carries the stale index on purpose; the
 ## Story runs, part 2: Seto's and Joey's stories (2026-10-22)
 
 The same tool, one process per mission, every mission started from the previous one's save loaded in a fresh process (the GameData CRC
-after LOAD GAME equal to the one at the save, every time). Runs `<scratch>/work/story2/<run>` (logs, saves, terrain grids; game content, outside
+after LOAD GAME equal to the one at the save, every time). Runs `<scratch dir>/<run>` (logs, saves, terrain grids; game content, outside
 the repository). Build of this task (the battle flag fix below) for every run marked so; the cheat runs before the fix are marked "pre-fix".
 
 ### What the tool does now (story_run.py, story_path.py, story_goals.py)
@@ -317,7 +312,7 @@ the repository). Build of this task (the battle flag fix below) for every run ma
 
 ### Results, story 2 (Seto), all 21 missions and the ending
 
-Cheats `onehit` and `invincible`, pre-fix (S20 and S21 with the new routes). Run `<scratch>/work/story2/seto`. Every load CRC the same as the save.
+Cheats `onehit` and `invincible`, pre-fix (S20 and S21 with the new routes). Run `<scratch dir>/seto`. Every load CRC the same as the save.
 
 | Mission | Result | Frames | Battles | Gold | Owned monsters, marshals | Voices max (running, acquired, parked, driver) | Processes |
 |---|---|---|---|---|---|---|---|
@@ -349,7 +344,7 @@ The first S20 process (old routes) stopped as described above (no state change f
 ### Results, story 3 (Joey), all 10 missions and the ending
 
 Started with `--joey-from` from Seto's clear-data save (so Seto's bit is set: enemies and Joey's start monsters +30 levels, the
-"later playthrough" branches of opcode 63). Cheats `onehit` and `invincible`, pre-fix. Run `<scratch>/work/story2/joey`.
+"later playthrough" branches of opcode 63). Cheats `onehit` and `invincible`, pre-fix. Run `<scratch dir>/joey`.
 
 | Mission | Result | Frames | Battles | Gold | Owned monsters, marshals | Voices max | Processes |
 |---|---|---|---|---|---|---|---|
@@ -376,12 +371,12 @@ the title, the scripts (56 mission scripts: `y01`-`y23`, `s01`-`s22`, `j01`-`j11
 story; challenge mode is not a story. What else can be played is the later playthroughs: a story started after another one is cleared
 takes the scripts' `if_story_cleared` branches and +30 enemy levels per cleared story (handbook 3.1, 3.3). Played: Joey's whole story
 (above, Seto cleared) and S21 with Yugi cleared (`--jump cleared=1`, won in 12,531 frames, 3 battles, then the ending and the title,
-run `<scratch>/work/story2/s21later`).
+run `<scratch dir>/s21later`).
 
 ### Without cheats
 
 `--cheats none`, the final build, default options (battle player `smart`, protect and economy off), each mission from the start save of
-the runs above (one try each; runs `<scratch>/work/story2/nc_y`, `nc_s`, `nc_j`):
+the runs above (one try each; runs `<scratch dir>/nc_y`, `nc_s`, `nc_j`):
 
 | Story | Won with no cheats | Lost |
 |---|---|---|
@@ -429,7 +424,7 @@ as on 2026-10-22. The run checks that retail play survived what changed since th
 * the hub's ending check and script names now go through `port_missions.c` (NEWMISSION);
 * `map_stage_nodes` has 30 rows (NEWMAP).
 
-The runs are in `<scratch>/work/storyreg/<run>` (outside the repository). Two stories ran at a time, unpaced, muted and windowed on monitor 2.
+The runs are in `<scratch dir>/<run>` (outside the repository). Two stories ran at a time, unpaced, muted and windowed on monitor 2.
 
 **Result: retail play is unchanged.** Every mission was won, every ending came after its story's last mission, and every invariant held.
 There was no crash, no game softlock and no wrong ending. The one finding was a bug in the tool's battle player (below), now fixed.
@@ -490,13 +485,13 @@ Later playthroughs:
 
 ## Memory card edge cases (2026-10-30)
 
-Release checklist rows P6 (slot B, a full card) and R10 (the bytes past the payload). `tools/card_flows.py` runs 30 cases (81
+Release checklist rows P6 (slot B, a full card) and R10 (the bytes past the payload). `tools/checks/card_flows.py` runs 30 cases (81
 checks), each with a fresh scratch card folder: it builds the card (dummy files of a made-up game `01-GZZE-dummyNNN.gci` with zero
 bodies, a save, a damaged save), starts the game with `--autoplay` and either `--start-mission y02` (Team Make Up, B, then Z at the world
 map menu) or the title (LOAD GAME, or NEW GAME and STORY), presses A on each of the game's messages, and checks the text id on screen,
 the files on the card afterwards and that the game runs on. The autoplay state line's `save=` field now ends in `shown<id>`, the text
 id on screen (`SaveCtx.shown_message`; `msg` is the last id a card step chose, which the flow may override). All 81 checks pass on the
-review build; the screenshots are in `<scratch>/review/files/cardedge/` (outside the repository), named `<case>_<n>_<text id>.png`, and the
+review build; the screenshots are in `<scratch dir>/` (outside the repository), named `<case>_<n>_<text id>.png`, and the
 tool's output is `card_flows_output.txt` there.
 
 How the card behaves on PC: Aurora keeps each slot as a folder of GCI files (`<card dir>/USA/Card A`, `Card B`) and gives it the size of
@@ -600,7 +595,7 @@ check runs before anything is on screen), one per file, at most four (then "N mo
 
     Memory card slot A: a damaged file was set aside.
     01-GZZE-broken.gci (it is 8256 bytes but its header gives 4 blocks (32832 bytes): cut off or padded)
-    was moved to <scratch>\work\gciquar\card\USA\Card A\_unreadable\01-GZZE-broken.gci
+    was moved to <scratch dir>\card\USA\Card A\_unreadable\01-GZZE-broken.gci
     The rest of the card can be used.
 
 A failed move: "Memory card slot A: <file> cannot be read (<reason>) and could not be moved to <folder> (<error>). The card cannot be used
@@ -616,7 +611,7 @@ notice as a set-aside file, a line in the F1 menu's Help tab under the card fold
 the files is damaged, and which ones go is the player's choice. The notices (`port_card_check_folder`):
 
     Memory card slot A holds too many files: 128 save files are in
-    <scratch>\work\padcard\flowcard\USA\Card A
+    <scratch dir>\flowcard\USA\Card A
     and a memory card holds 127. Move some files out of that folder.
     Until then the game will say the card is damaged. No file was moved.
 
@@ -628,7 +623,7 @@ the files is damaged, and which ones go is the player's choice. The notices (`po
 The Help line: "The folder holds 128 save files, more than the 127 a card holds: move some out of it, or the game cannot use the card." or
 "The folder cannot be listed (<reason>): the game cannot use the card." (after the set-aside line when files were set aside too). The
 reason is the system's own message. A listing that stops part way (`directory_iterator::increment` fails) counts as a folder that cannot
-be listed. Screenshot: `<scratch>/review/files/padcard/too_many_notice_title.png`.
+be listed.
 
 **Tests.** The self test (`port_selftest_card.cpp`, 41 checks) builds folders of made-up files and checks each case against Aurora itself:
 it mounts every folder with Aurora's own `CardGciFolder` (its private header from the pinned checkout) before and after the check and
@@ -643,7 +638,7 @@ notice with the folder and the reason, Aurora cannot mount it either) (PADCARD, 
 the good save) and saves (`aside_save`, overwrite) next to a set-aside file, a padded save, a wrong block count, an empty file, another
 file under the save's name, a collision, a failed move (0x63C as before, the notice says so), and the notice itself
 (`aside_notice`: one notice, none at the next start). PADCARD adds `too_many_notice` (128 files: one notice with the folder and the
-count, no file moved, a screenshot at the title). The whole run on the review build: 39 cases, 117 checks, all pass (the 30 older cases unchanged except the three truncated ones). Screenshots and the output: `<scratch>/review/files/gciquar/` (`aside_notice_1_start.png`, `card_flows_output.txt`).
+count, no file moved, a screenshot at the title). The whole run on the review build: 39 cases, 117 checks, all pass (the 30 older cases unchanged except the three truncated ones). Screenshots and the output: `<scratch dir>/` (`aside_notice_1_start.png`, `card_flows_output.txt`).
 
 **Not verified.** A read-only card folder and a file another program holds are tested only in the self test (made-up folders), not in a
 live run; Linux and macOS (the `link` path and the case rule) are compiled in but not run; a card folder changed while the game runs
@@ -708,20 +703,11 @@ next A press selected LOAD GAME again); 278 G in the Team Make Up menu (a format
 |---|---|
 | `yugioh_fk.exe --autoplay` | the state line out, the pad line in (`input.md`); `evt=` (event script: script, window, command), `pad=` (what the HSD pad layer holds for port 0) and the map, battle and card menu fields |
 | `--movie-file <disc path>` or `none` (`PORT_MOVIE_FILE`) | the title's opening movie from another disc file, or none (the flows use `none`: a scripted run does not want 34 seconds of movie in front of the title) |
-| `tools/autoplay.py`, `story_play.py`, `playability_flows.py` | the controller, the story helpers, the flows above |
-| `tools/gci_check.py` | reads a PC card file: the GCI header, the comments, the version, and recomputes the checksum |
-| `tools/thp_checks/` | the movie checks: independent THP audio decode, frame comparison against ffmpeg (`FFMPEG` env var), WAV comparison against Dolphin's dump |
+| `tools/autoplay.py`, `story_play.py`, `checks/playability_flows.py` | the controller, the story helpers, the flows above |
+| `tools/checks/gci_check.py` | reads a PC card file: the GCI header, the comments, the version, and recomputes the checksum |
 | `--audio-wav <file>` | the AX or AI output as a WAV (`audio.md`) |
 
 Off by default: nothing here is on in a normal run, and there is no warp or cheat; every flow plays through the game's own screens.
-
-## Screens and dumps (outside the repository)
-
-* `<home>/AppData/Local/Temp/ps/fbko_shots/gal/`: 28 shots across mission 1 (the map scene, the first battle's phases, the map after the win).
-* `.../flows/`: `win_m2_map.png` (the mission 2 map), `save_prompt.png`, `save_done.png`, `load_msg.png`, `resave_prompt.png` (the overwrite question).
-* `.../m2/`: `m2_free_cursor.png`, `m2_node1_captured.png`, `m2_order_problem.png` (the capture message), and the movie frames with ffmpeg references.
-* `.../soak/`: `stall_f3493_scene5.png` (a long hub dialogue, not a stall), `probe_after_A.png`; `.../ap1` to `ap8`: the first explorations.
-* WAV dumps and logs in `<home>/AppData/Local/Temp/ps/fbko_out/` (`idle2.wav`, `trial.wav`, `ab_old.wav` / `ab_new.wav`, `soak*.log`, `flow_*.log`).
 
 ## Open issues and not verified
 

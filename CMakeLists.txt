@@ -1,4 +1,4 @@
-# Native PC port of Yu-Gi-Oh! The Falsebound Kingdom (spike).
+# Native PC port of Yu-Gi-Oh! The Falsebound Kingdom.
 #
 # Builds the decompiled game units (src/game) and HSD (src/sysdolphin) with a
 # host compiler against Aurora's SDK headers, plus host tests. The decomp's own
@@ -11,7 +11,7 @@
 #
 # Run from a developer environment (vcvars64.bat, or vcvars32.bat for 32-bit
 # without Aurora). Keep the build directory path short: abseil and Dawn object
-# paths exceed MAX_PATH below a long project root (see docs/spike-report.md).
+# paths exceed MAX_PATH below a long project root.
 cmake_minimum_required(VERSION 3.25)
 project(yugioh_fk_port LANGUAGES C CXX)
 
@@ -135,10 +135,9 @@ target_compile_definitions(decomp_env INTERFACE
   TARGET_PC=1 AURORA=1 VERSION_GYFEA4 BUILD_VERSION=0 NDEBUG=1 _CRT_SECURE_NO_WARNINGS
   PORT_GX3D_TRACE=1)   # PORT_TRACE_GX3D wrappers (include/port_gx3d.h); inert unless the environment variable is set
 # The decomp was written for CodeWarrior's C: calls to functions with no prototype
-# are accepted there (and a few units rely on it, see the report). clang rejects
-# them; keep building so the rest can be measured, but tools/compile_survey.py
-# --warn implicit-function-declaration lists every one (on 64-bit an implicit
-# `int` return truncates pointers, so they must be fixed, not ignored).
+# are accepted there. clang rejects them; the warning is off here, but the effect
+# module wrappers turn it into an error (on 64-bit an implicit `int` return
+# truncates pointers, so every one must be fixed, not ignored).
 if (MSVC)  # clang-cl
   target_compile_options(decomp_env INTERFACE /FI "${CMAKE_CURRENT_SOURCE_DIR}/include/port_prelude.h" /w
     /clang:-Wno-implicit-function-declaration)

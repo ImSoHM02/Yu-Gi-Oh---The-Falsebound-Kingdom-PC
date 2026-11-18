@@ -24,7 +24,7 @@
  *   --selftest           after game_init, check the DVD loader and the effect stub (port_selftest.c) and exit.
  *   --input-script <s>   scripted pad input, injected below PADRead: "FRAME:INPUTS[/HOLD],..." (see port_input.h).
  *   --scripted-clamp sdk|aurora  the stick clamp of injected input (scripts, autoplay): the SDK's exact clamp (default) or
- *                        Aurora's rescaling one (glitch bot tapes recorded before 2026-10-31; input.md "The stick clamp").
+ *                        Aurora's rescaling one (input tapes recorded before 2026-10-31; input.md "The stick clamp").
  *   --skip-prim-flush    diagnostic: draw no prims at all.
  *   --debug-prims        diagnostic: draw test rectangles through the game's own prim functions (direct and queued).
  *   --debug-models       diagnostic: cycle every model of MONSTER.MRG through model slot 0x10 (port_debug_models.c).
@@ -76,7 +76,7 @@
  *   --versus-online <f>  the same boot for online versus' session process: each round waits for port_vs_request_round (the lobby).
  *   --versus-lobby       the online versus session process (docs/versus-online.md): the boot of --versus-online, the Versus tab's
  *                        Host / Join panel first; the Versus tab's Start online versus restarts the program with it.
- *   --vs-auto <file>     test hook: a scripted online versus player (role, rules, team, ...; tools/vs_online_test.py).
+ *   --vs-auto <file>     test hook: a scripted online versus player (role, rules, team, ...; tools/checks/vs_online_test.py).
  *   --selftest-versus    the versus determinism soak (port_selftest_versus.c): an AI-against-AI best of 3, unpaced and muted;
  *                        the exit status says whether it passed.
  *   --help, --version    print the options (or the version) and exit before anything else: no settings, no disc, no dialog, no window.
@@ -779,7 +779,7 @@ int main(int argc, char* argv[])
     config.logLevel = LOG_INFO;
     /* MEM1: 64 MB instead of the console's 24 MB. The game reserves its 0xD38000-byte arena at the bottom and HSD takes the rest as its
      * heap (HSD_OSInit), so the heap grows from about 8 MB to about 48 MB: room for the joint trees of props (docs/props.md: a base
-     * building costs about 14 KB of heap per copy). Nothing addresses MEM1 by its size (boot-bringup.md). */
+     * building costs about 14 KB of heap per copy). Nothing addresses MEM1 by its size. */
     config.mem1Size = 64u * 1024u * 1024u;
     config.mem2Size = ARAM_DEFAULT_SIZE; /* ARAM: the sound driver streams banks into it through ARQ */
     /* Window position in desktop coordinates ("X,Y"; a second monitor to the right of a 1920-wide primary starts

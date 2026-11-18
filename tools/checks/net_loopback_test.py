@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two programs in lockstep on 127.0.0.1 (online versus, lane OV2; docs/netcore.md "Loopback test").
 
-    python tools/net_loopback_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch dir> CASE [CASE ...]
+    python tools/checks/net_loopback_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch dir> CASE [CASE ...]
 
 Cases:
   plain    the same --start-battle battle in both, the host's side played by a scripted pad; the per-tick logs must be identical

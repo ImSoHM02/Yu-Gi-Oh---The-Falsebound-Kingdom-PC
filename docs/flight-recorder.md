@@ -209,7 +209,7 @@ recording) exits cleanly with status 0 and, unlike before, without the aborted-m
   capture: the pixels of recorded frames are exactly the clear colour (10, 200, 90), which checks the channel order, the read-back and the sizes; frames in present order with the tick and position given; a GPU
   part that cannot be created (`PORT_FLIGHT_TEST_FAIL`) makes the recorder report itself unavailable with a reason while the frames go on presenting, Save now says no, and switching it off and on again recovers; Save now
   through the real path writes a folder in the background while frames keep presenting; switching off releases the ring.
-* `python tools/test_flight_view.py`: a synthetic recording (a blob that moves smoothly and jumps back once, three identical models whose draw order swaps in one tick): the viewer flags the pop,
+* `python tools/checks/test_flight_view.py`: a synthetic recording (a blob that moves smoothly and jumps back once, three identical models whose draw order swaps in one tick): the viewer flags the pop,
   reports the swap in the right tick, writes its pictures and the animation, honours `--roi` and `--tick`.
 * Smoke runs (monitor 2, muted, scratch settings and memory card, F10 injected inside the process by `--menu-script "300:key=F10"`, which pushes a real SDL key event through Aurora's event queue and
   the pump): the title at 60 presents per second (181 frames over 3.000 s = 60.0 per second, no gap in `seq`, none dropped), at 144 (433 frames over 3.000 s = 144.0 per second), and the live 30 Hz path; `flight_view.py` ran on each.
@@ -230,5 +230,5 @@ recording) exits cleanly with status 0 and, unlike before, without the aborted-m
 ## Files
 
 `src/port_framegen_offline.c` (`yugioh_fk --framegen-offline`: re-pairs a recording with the production code and writes a version 2 pairs.bin), `src/port_flight.h/.cpp` (ring, GPU capture, hotkey, status), `port_flight_save.cpp` (writer), `port_flight_internal.hpp`, `port_menu_flight.cpp` (Developer tab section, `port_menu_toast`,
-`port_menu_capturing`), `port_selftest_flight.c`, `tools/flight_view.py`, `tools/test_flight_view.py`; small edits in `port_framegen.c` (publish, two fields of `MatRec`), `port_loop.c` (live path hook,
+`port_menu_capturing`), `port_selftest_flight.c`, `tools/flight_view.py`, `tools/checks/test_flight_view.py`; small edits in `port_framegen.c` (publish, two fields of `MatRec`), `port_loop.c` (live path hook,
 the key), `pc_main.c` (settings, init, shutdown), `port_menu.cpp/.h`, `port_menu_dev.cpp`, `port_menu_internal.hpp` (the section, two C entry points, the Help line), `CMakeLists.txt`.

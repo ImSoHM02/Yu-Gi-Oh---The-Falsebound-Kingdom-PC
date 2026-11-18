@@ -218,14 +218,14 @@ lookup by path and a walk over the few records of that archive; with no mods ins
 
 ## Verification (2026-10-10)
 
-Build: `<home>/AppData/Local/Temp/ps/fbks` (x64, clang-cl); the baseline for the comparisons is the same tree built before the
+Build: `<build dir>` (x64, clang-cl); the baseline for the comparisons is the same tree built before the
 mod loader. Every run used `PORT_WINDOW_POS=2080,100` (second monitor), a scratch `--card-dir` and no sound device (`--mute`).
 
 | Check | Result |
 |---|---|
 | `--selftest` (`port_selftest_mods.c`, synthetic files only) | 541 checks, **0 failures** (425 before this task, 116 new). Covers the path rules, the layout table against the disc (60 archive layouts, 1,152 records with room: every implied size is the disc file's length, the records tile each file), scan results and refusals, `mod.ini`, a real directory junction that leaves the mod's folder (refused), load order and conflicts in six orders, the bytes of reads over one record, part of one and several (the straddling cases), record zero fill, an appended record, the offset-table archive, `--no-mods`, the menu's back end, and the game's own loader against the real disc: a whole file converted to host float order, a smaller and a larger replacement, a read past the old end, a record of `Texture/MINIMAP.MRG`, an appended `SECTL.MRG` slot (entirely past the disc's end), a file the disc does not have, and the return to the disc's bytes after uninstalling |
 | No mods behave as before | **pixel-identical**: paced (30 Hz), `PORT_SEED=1`, the title at game frames 1000, 1200 and 1400, baseline exe against the new exe with an empty mods folder, with `--no-mods` and with `PORT_MODS=0`: 0 differing pixels in each of the 9 comparisons; three baseline runs agree with each other the same way. Unpaced (`PORT_TURBO=1`) runs of the title are not repeatable in either build (the baseline alone differs from run to run at frame 1000 in 3 of 9 runs, by one step of a fade, and at frames 1200 and 1300 by the blinking PUSH START or a fade step), so the identity was measured paced |
-| Model swap (title) | `Model/MONSTER.MRG/184.dat` = monster 185's model: the title's centre model (the blue-grey giant, id 184) is drawn as a second copy of the golden dragon on the left (id 185). `PORT_TRACE_MODS`: `Model/MONSTER.MRG record 184 <- ... bytes 0x5C00000..0x5C80000`. Shots: `01_*` in `%LOCALAPPDATA%/Temp/ps/reference/mods_review/` |
+| Model swap (title) | `Model/MONSTER.MRG/184.dat` = monster 185's model: the title's centre model (the blue-grey giant, id 184) is drawn as a second copy of the golden dragon on the left (id 185). `PORT_TRACE_MODS`: `Model/MONSTER.MRG record 184 <- ... bytes 0x5C00000..0x5C80000`. Shots: `01_*` in `<scratch dir>/` |
 | Model swap (battle) | the first story battle (`story_input.py --battle`) with six records (ids 39, 54, 64, 73, 81, 84, the monsters it loads) replaced by monster 4's model: every monster of both sides is drawn as that green dragon, the battle plays to its end. Shots `05_*` |
 | Picture swap | `Texture/PICTURE.MRG/001.tpl` = monster 3's picture: in the challenge Team Make Up the tile of monster 1 shows monster 3's picture; the other eleven tiles are unchanged (the ids of the tiles were found by blanking 88 picture records per run, eight runs: a bulk record override works too). Shot `02_*` |
 | Whole file, same size | `Texture/SYSTEM.MRG` with the texels of member 5 zeroed: the title's pictures are black. Shot `03_*` |
@@ -634,19 +634,19 @@ first 51 ids (an extended image's new scripts are then gone), an `FKEV` file bri
 and renames monster 2; `baddata` a mod with a data file of every kind of mistake (all refused, with file and line). Nothing from the disc is needed for these three (the
 mod only names fields). With `--disc <iso>`: `badmodel` (a model archive cut off, one with a corrupt header, one with garbage tables, and textures with a wrong magic, width 0 and
 texels past the record: all refused at scan time, plus one good picture) and `eventmod` (the retail event block with every dialogue window pointed at message 5, which `text.toml`
-renames). `python tools/moddata_flows.py challenge --mods <dir> --out <shots>` plays the title into the challenge's monster grid with the pad and
-takes screenshots (`tools/compare_shots.py` compares two folders of them pixel by pixel).
+renames). `python tools/checks/moddata_flows.py challenge --mods <dir> --out <shots>` plays the title into the challenge's monster grid with the pad and
+takes screenshots (`tools/checks/compare_shots.py` compares two folders of them pixel by pixel).
 
 ## Verification of stage 2 (2026-10-13/14)
 
-Build: `<home>/AppData/Local/Temp/ps/fbkmods` (x64, clang-cl); every game run used `PORT_WINDOW_POS=2900,500`, `--windowed`, a scratch card, settings file and
+Build: `<build dir>` (x64, clang-cl); every game run used `PORT_WINDOW_POS=2900,500`, `--windowed`, a scratch card, settings file and
 mods folder, and no sound device.
 
 | Check | Result |
 |---|---|
 | `--selftest` (`port_selftest_moddata.c` is new; `port_selftest_mods.c` was adapted: its records are now real archives and textures) | **1,044 PASS, 0 failures** (854 before); with a copy of the user's `yugioh_fk.ini` 1,046 PASS, 0 failures in 10 of 10 runs (before the last tests were added). Covers: the TOML reader (every supported form, every refused form, 3,900 mutated documents), every table member of the field engine (set, range, array, nested, card number, arenas, stages) and the refusals with their messages, the table values (since 2026-10-14: every member of all 187 monsters, 57 marshals and 61 skill cards and the plain tables against the bytes of the user's `main.dol`, 8,632 members; `PORT_SELFTEST_DOL` or `decomp/orig/GYFEA4/sys/main.dol` of the source tree), text overrides (check, converter, line breaks, raw glyph codes, hand-made reference nodes, 2,000 replacements, the aliases), **a dump of every table loaded back over a scrambled copy is byte for byte the original**, scan, merge, install and removal of six synthetic mods, the record validation (ten kinds of damaged TPL and ten of damaged HSD records, a joint chain deeper than the limit, whole-file archives) and **all 894 model and texture records of the disc pass it**, and the event scripts (the retail block, a dozen damaged copies, 3,000 mutations, the listing, mods with `events.bin`) |
 | No mods, frames at 30 Hz (paced, `PORT_SEED=1`, game frames 1000, 1200, 1400, 2600, 3400, 4200; 4:3 and wide 1600x900) | with `PORT_TABLE_FIX=0`: **pixel-identical to the build before this task in all 12 frames**. With the host-layout fix (the default, above): the title frames (1000, 1200, 1400, 3400) are identical, the battle demo's frames 2600 and 4200 differ (29,744 and 6,175 pixels at 4:3: the monsters' animation windows are now the right ones) |
-| A data mod applies in game | `datamod_whale` in the challenge's Team Make Up (`moddata_flows.py`): monster 0 is named **Mystic Whale** in the monster grid and the info page; its info page reads HP 5,233 / ATK 5,249 / DEF 4,150 against 2,812 / 5,039 / 4,550 without the mod: the differences are exactly the mod's base values (+2,421 hp = 4,321 - 1,900, +210 atk, -400 def). Shots: `%LOCALAPPDATA%/Temp/ps/fbkmods_review/flow/` |
+| A data mod applies in game | `datamod_whale` in the challenge's Team Make Up (`moddata_flows.py`): monster 0 is named **Mystic Whale** in the monster grid and the info page; its info page reads HP 5,233 / ATK 5,249 / DEF 4,150 against 2,812 / 5,039 / 4,550 without the mod: the differences are exactly the mod's base values (+2,421 hp = 4,321 - 1,900, +210 atk, -400 def). Shots: `<scratch dir>/flow/` |
 | An event mod applies in game | the story's first dialogue window shows the mod's text instead of the retail line (`story_base`/`story_event` in the same folder); with no mods the same frames are pixel-identical to the build before (paced) |
 | Broken records are refused at scan time | `badmodel` and `baddata`: 14 refusals in the log and the Mods tab, each with file, reason and (data) line; no crash. One damaged model made the converter fault; the scan's guard turned that into a refusal and closed its context |
 | Playability | `playability_flows.py win` with no mods: passes (mission 1 won, the map of mission 2); `saveload` with `datamod_whale` installed: passes (win, save, restart, LOAD GAME, mission 2) |
@@ -679,7 +679,7 @@ and ask this layer on the PC.
 Code: `src/port_monsters.c` (the table of defined ids, the hooks the game calls, the save hooks), the `[new_monster.<key>]`
 entries in `port_data_tables.c`, the id plan and install in `port_mods_data.c`, the own records in `port_mods.c` (`add_monster_record`),
 the picture registration in `asset_host.c`, the texts after the bank in `text_host.c`, `port_selftest_monsters.c`. Tools:
-`tools/make_test_mod.py newmonster` / `newmonster_first`, `tools/newmon_flows.py`.
+`tools/make_test_mod.py newmonster` / `newmonster_first`, `tools/checks/newmon_flows.py`.
 
 ## Quick start
 
@@ -826,8 +826,8 @@ so a damaged file is still refused as before.
 
 ## Verification (2026-10-16)
 
-Build `<scratch>/fbknew` (x64, clang-cl). Every run: `PORT_WINDOW_POS=2900,500`, `--windowed`, muted, a scratch card folder and settings
-file, scratch mods folders under `<scratch>/newmon/` (test mods made by `make_test_mod.py`, never committed).
+Build `<build dir>` (x64, clang-cl). Every run: `PORT_WINDOW_POS=2900,500`, `--windowed`, muted, a scratch card folder and settings
+file, scratch mods folders under `<scratch dir>/` (test mods made by `make_test_mod.py`, never committed).
 
 | Check | Result |
 |---|---|
@@ -984,8 +984,8 @@ out.png` writes one texture of the set as a PNG to start a picture from (the dec
 
 ## Verification (2026-10-16)
 
-Build `<scratch>/fbkfx` (x64, clang-cl). Every run windowed and muted on the second monitor (`PORT_WINDOW_POS=2080,100`), with a scratch card
-folder and settings file under `<scratch>/fxskin/`; test mods made by `make_test_mod.py fxskin` and `newmonster` (never committed).
+Build `<build dir>` (x64, clang-cl). Every run windowed and muted on the second monitor (`PORT_WINDOW_POS=2080,100`), with a scratch card
+folder and settings file under `<scratch dir>/`; test mods made by `make_test_mod.py fxskin` and `newmonster` (never committed).
 
 | Check | Result |
 |---|---|
@@ -997,7 +997,7 @@ folder and settings file under `<scratch>/fxskin/`; test mods made by `make_test
 | The same with the green skin (`FxSkinTest`) | the motes draw the green striped texture 45, the glows, the burst ring and the shell are tinted; the trace says `b172 uses battle effect texture 45 (replaced by the skin)` and the start line names the monster and the skin |
 | Challenge mode, the stage 3 test drake (`NewMonTest` + `FxSkinNewMon`: `basic_effect = 172` and the skin) | the drake fights in the challenge's first battle; both of its basic attacks start b172 with `monster 187 (module made for another model), skin fxskinnewmon_green`; the funnel plays on the Red-Eyes model with green motes and tinted glows (the model shells the funnel draws are tinted too); no attachment point missing |
 
-Review pictures (game content, not committed): `%LOCALAPPDATA%/Temp/ps/reference/effect_skin_review/` (`sheet_demo_seed5_base_module_skin.png`:
+Review pictures (game content, not committed): `<scratch dir>/` (`sheet_demo_seed5_base_module_skin.png`:
 five frames, columns own module / b172 / b172 with the skin; two crops; `frames_seed5/` all runs; `challenge/` the drake's two attacks).
 
 **Not verified:** clicks in the Mods tab (the skins show as data edits there; no new UI), Apply now while a skinned effect runs (the slot's

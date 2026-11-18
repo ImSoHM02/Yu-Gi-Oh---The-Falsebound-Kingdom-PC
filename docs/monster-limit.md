@@ -344,7 +344,7 @@ Line numbers of `49001835`; the full site list with evidence is NM12.3-12.4 and 
 | src/port_menu_cheats.cpp, port_cheats.c | dynamic monster lists (`tmp[200]`) |
 | src/port_autoplay.c | nothing (prints ints) |
 | src/port_selftest_monsters.c, `_cheats*`, `_moddata`, `_fxskin`, `_model`, `_tpl`, `_doldata` | expectations at the new cap (11 files reference the 8-bit constants) |
-| tools/make_test_mod.py, newmon_flows.py | `--count N`, the cap mod (12) |
+| tools/make_test_mod.py, tools/checks/newmon_flows.py | `--count N`, the cap mod (12) |
 | docs/mods.md, new-monsters (decomp doc section 11 table) | the new ranges, the script escape, the save v3 notes |
 
 ## 12. Tests the implementer adds
@@ -460,7 +460,7 @@ hud.c, map.c, model.c, save.c, sys_init.c, text.c. The site list is `decomp/docs
 | (orchestrator, 2026-10-31) | unit tables (`[start_unit.*]`, `[mission.*] enemy.<n>.monster.<k>.id`, `[debug_duel.*] foe`) accept a new monster's id: at the scan any usable id, at install only an id an installed mod defines (else not applied, with a log line); 0..176 and 255 as before | a new monster can join a start unit or an enemy army without a script |
 | (not in the design) | `port_autoplay.c` (the grid cell under the cursor without the 8-bit mask; the GameData CRC stops before the key table), the self tests' copies of `CardMenu` (1.7 MB) and `PlayerData` moved off the stack | test plumbing |
 
-**Measured** (review build `<scratch>/review4`, tools in `build/cw/worker_tools/monlimit/`):
+**Measured** (review build `<build dir>`, tools in `build/cw/worker_tools/monlimit/`):
 
 | What | Result |
 |---|---|

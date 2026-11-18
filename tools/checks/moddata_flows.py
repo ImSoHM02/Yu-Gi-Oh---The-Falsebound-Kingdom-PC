@@ -2,7 +2,7 @@
 """In-game proof of the data mods (docs/mods.md, "Stage 2"): plays the title into challenge mode with the pad (through --autoplay) and
 takes screenshots of the screens that show a monster's name and stats, with and without a data mod.
 
-    python tools/moddata_flows.py challenge --mods <mods dir> --out <shot dir> [--exe EXE] [--card DIR] [--ini FILE]
+    python tools/checks/moddata_flows.py challenge --mods <mods dir> --out <shot dir> [--exe EXE] [--card DIR] [--ini FILE]
 
 The mods folder must hold the mods under test (make_test_mod.py datamod); pass an empty folder for the baseline. Everything runs
 windowed and muted on the second monitor (PORT_WINDOW_POS) with its own memory card folder and settings file. Nothing here touches
@@ -13,9 +13,10 @@ import os
 import shutil
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_here, os.path.dirname(_here)]  # tools/checks and tools/ (autoplay, story_*)
 
-from autoplay import start  # noqa: E402
+from autoplay import scratch_dir, start  # noqa: E402
 
 failures = 0
 
@@ -108,9 +109,9 @@ def main():
     ap.add_argument('--mods', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--tag', default='run')
-    ap.add_argument('--exe', default=os.environ.get('YUGIOH_EXE', '<home>/AppData/Local/Temp/ps/fbkmods/yugioh_fk.exe'))
-    ap.add_argument('--card', default='<home>/AppData/Local/Temp/ps/fbkmods_run/card_flow')
-    ap.add_argument('--ini', default='<home>/AppData/Local/Temp/ps/fbkmods_run/flow.ini')
+    ap.add_argument('--exe', default=os.environ.get('YUGIOH_EXE'), help='the build to run (default: YUGIOH_EXE)')
+    ap.add_argument('--card', default=scratch_dir('moddata', 'card_flow'))
+    ap.add_argument('--ini', default=scratch_dir('moddata', 'flow.ini'))
     ap.add_argument('extra', nargs='*', help='extra game arguments (after --)')
     a = ap.parse_args()
     flow_challenge(a)

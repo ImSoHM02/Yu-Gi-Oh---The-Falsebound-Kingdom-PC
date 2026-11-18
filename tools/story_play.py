@@ -92,8 +92,7 @@ def steer(g, tx, tz, tol=8.0, max_frames=900, log=False):
 def order_from_base(g, base_pos, dest, teams=(0,)):
     """From the free cursor: open the base menu of the base at `base_pos` (its castle), pick the teams (garrison slots) in `teams` and
     send each to `dest` (a base position or a point of the ground): A (menu), A (TEAM COMMAND), then per team RIGHT or LEFT to its slot,
-    A (the team), steer, A (the order); then B, B (close the menu: the orders are only carried out once the menu is closed,
-    docs/team-departure-notes.md)."""
+    A (the team), steer, A (the order); then B, B (close the menu: the orders are only carried out once the menu is closed)."""
     steer(g, base_pos[0], base_pos[1])
     g.wait(5)
     g.press('A')                                         # the base menu opens (map mode 2, phase 0: TEAM COMMAND, EQUIPMENT, ...)

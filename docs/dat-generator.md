@@ -1,6 +1,6 @@
 # Archive type descriptors: the generator
 
-Step 1 of section 9 of `spike-report.md`. The PC build loads every GameCube archive (HSD model
+The PC build loads every GameCube archive (HSD model
 archives, the game's own `scene_data`, Nintendo TPL files) by rebuilding its structs in host layout
 from **type descriptors** (`src/dat_convert.{h,c}`): scalars are byte-swapped once, pointers become
 host pointers, GPU data (textures, display lists, vertex arrays, palettes, keyframe streams) stays
@@ -25,7 +25,7 @@ annotations, a checked-in copy could only go stale or be edited by hand, and a f
 the build with a message naming the field at fault. (To review a generated file in a diff instead, point
 `--out-dir` at a source directory; nothing else changes.)
 
-    python tools/test_gen_dat_types.py      # 14 tests, a few seconds
+    python tools/checks/test_gen_dat_types.py      # 14 tests, a few seconds
 
 `tools/dat_types.toml` is the whole input: the headers to include and the root types (`SceneData`, which has all
 four roots of a model archive since 2026-10-08, and `TplPalette`). Every type reachable from a root through pointers
