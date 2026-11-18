@@ -181,7 +181,7 @@ static int g_frame;
 
 static void cursor_sound(void)
 {
-    snd_play(0x9006); /* the sound of a D-pad step */
+    snd_play(SE_CURSOR); /* the sound of a D-pad step */
 }
 
 /* Sets a one-byte selection index; the D-pad's sound when it changed. */
@@ -1127,7 +1127,7 @@ int port_mouse_ui_debug_marker(int i, int* side, int* mon, float* cx, float* cy,
  * fixed places by the hub's own code: A ASSEMBLE TEAM, Y CONFIG, Z SAVE, START START BATTLE. hub_update_menu reads those buttons while the
  * script's menu flag is up and no window waits (game_get_flags() & 2, not & 0x80, mode 0): a click on a plate presses its button.
  * The options window (mode 2, CONFIG) has four rows, opt_row: the sound type (STEREO / MONO, opt_stereo), the two volumes (bars, set through
- * snd_set_vol_b and snd_set_vol_a in steps of 1 of 127) and the subtitles (ON / OFF, opt_sub); the D-pad's left and right change the row's value
+ * snd_set_vol_b and snd_set_vol_a in steps of 1 of 127) and SWAP MODE (ON / OFF, opt_swap_off); the D-pad's left and right change the row's value
  * through the same calls. Here a click on a value sets it (a click on a slider's bar sets the volume where it points, and dragging goes on
  * doing so) and is not A: A closes the window and keeps the values, B closes it and puts the old ones back, and both are plates on the right.
  */
@@ -1222,8 +1222,8 @@ static void ui_hub(const PortMouseView* v, int apply, int pressed, PortUiResult*
                     h->opt_stereo = (u8)right;
                     snd_set_stereo(1 - h->opt_stereo);
                 } else {
-                    h->opt_sub = (u8)right;
-                    game_set_unk25B(h->opt_sub);
+                    h->opt_swap_off = (u8)right;
+                    game_set_swap_off(h->opt_swap_off);
                 }
             }
         }

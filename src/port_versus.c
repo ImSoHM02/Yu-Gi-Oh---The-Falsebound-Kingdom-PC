@@ -168,9 +168,9 @@ int port_vs_battle_hide_menu(int side)
         return 0;
     }
     /* DVSVIEW also hides the pointing hand (model slot 0x27, asked every tick) with this answer: only while that side is choosing, or
-     * while its command block still fades out (hud_40E / hud_40F), so during its action the hand shows as for a computer side. The
+     * while its command block still fades out (info_fade / info_detail_fade), so during its action the hand shows as for a computer side. The
      * rows and markers draw only in these phases, so they stay hidden; the hand's flag is read by its draw alone (no state effect). */
-    return choosing_phase(g_battle.phase) || g_battle.hud_40E != 0 || g_battle.hud_40F != 0;
+    return choosing_phase(g_battle.phase) || g_battle.info_fade != 0 || g_battle.info_detail_fade != 0;
 }
 
 int port_vs_battle_skip_results(void)

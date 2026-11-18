@@ -958,7 +958,7 @@ static void test_menus2(void)
     check(h->opt_row == 2 && r.known && r.suppress && r.click_bits == 0, "hub options: the pointer over the SE VOLUME row selects it and a click there is not A");
     v = ui_view(300.0f, 78.0f + 0x13C - 10.0f, 0);
     port_mouse_ui_resolve(&v, &r);
-    check(h->opt_row == 3, "hub options: and the last row is the subtitles");
+    check(h->opt_row == 3, "hub options: and the last row is SWAP MODE");
     v = ui_view(470.0f, 275.0f, 0);
     port_mouse_ui_resolve(&v, &r);
     check(r.prompt && r.click_bits == 0x0100, "hub options: the plate on the right at 275 is A (ENTER)");
