@@ -1,10 +1,10 @@
 # Audio: the mixer behind the AX voices and the output to the device
 
-State (2026-10-08): the Konami sound driver (`decomp/src/sound`, decompiled, unchanged) now has a mixer behind its AX voices
-and an SDL3 output. What the console plays through the driver is mixed here: sound effects (one-shots), the streamed
-music (the title jingle, the story and battle music), with volume, pan and fades. The logic side (voices, banks, streams,
-fades, the driver's state machines on the virtual clock) is `sound-host.md` and did not change; this document is what was
-added on top, and (2026-10-09) the AI model that the movie player's sound goes through ("THP" below). Not part of it: reverb.
+The Konami sound driver (`decomp/src/sound`, decompiled, unchanged) has a mixer behind its AX voices and an SDL3 output. What the
+console plays through the driver is mixed here: sound effects (one-shots), the streamed music (the title jingle, the story and battle
+music), with volume, pan and fades; and the movie player's sound goes through a model of the console's audio interface (AI, "THP"
+below). The logic side (voices, banks, streams, fades, the driver's state machines on the virtual clock) is `sound-host.md`. Not part
+of it: reverb.
 
 ## Run and switches
 
@@ -18,41 +18,39 @@ added on top, and (2026-10-09) the AI model that the movie player's sound goes t
 | `SDL_AUDIODRIVER=disk` + `SDL_AUDIO_DISK_OUTPUT_FILE=<raw>` | SDL's own switches: the "device" is a file (S16LE stereo at the device rate), for checking the device path without a sound card or without playing over anything. `dummy` discards the output. |
 
 Mixing only happens when something listens (a device or a dump). A muted, unpaced run without a dump moves the voices by
-arithmetic only (below), exactly as before this task, so soaks cost nothing extra.
+arithmetic only (below), so soaks cost nothing extra.
 
 ```
 python tools/pcbuild.py ... build yugioh_fk
 yugioh_fk.exe --disc <image> --input-script "150:START/3" --audio-wav title.wav          (title: START at frame 150 starts the jingle)
 ```
 
-## Volume (settings menu, 2026-10-09)
+## Volume
 
 Four settings (`port_settings.h`; the Audio tab of the settings menu is their UI, `settings-menu.md`): `audio.master` (0 to 100,
 percent), `audio.music`, `audio.sfx` (the same), `audio.mute` (bool). They apply live, are saved in `yugioh_fk.ini`, and a flag or
 `PORT_AUDIO_MASTER` and friends can force them for a run. The default is 100, 100, 100 and off, and at the defaults every sample
-is bit for bit what it was before the settings existed. A fifth, `audio.menu_sounds` (on), lets the settings menu play the game's own interface sounds through `snd_play` at the sound-effect volume, only where they cut no voice of the game (`settings-menu.md`, lane MENUPLUS); with the menu closed nothing changes.
+is bit for bit the unscaled mix. A fifth, `audio.menu_sounds` (on), lets the settings menu play the game's own interface sounds through
+`snd_play` at the sound-effect volume, only where they cut no voice of the game (`settings-menu.md`); with the menu closed nothing changes.
 
-* **Master and mute** multiply the whole output in `port_audio_ai_output` (`audio_out.cpp`), the last stage (since 2026-10-09: the AX
-  mix and the movie's sound are both in it), so a WAV dump shows them (the dump is the output, not the raw mix). Mute is a master gain
-  of 0 (the game's sound keeps running underneath). The gain is linear in amplitude (50 percent is half the amplitude, -6 dB), the same
-  law as the driver's own volumes. Before 2026-10-09 the gain was applied to the float mix before the clip and the rounding; now it
-  scales the 16-bit samples (rounded once more), which differs by at most one LSB.
+* **Master and mute** multiply the whole output in `port_audio_ai_output` (`audio_out.cpp`), the last stage (the AX mix and the movie's
+  sound are both in it), so a WAV dump shows them (the dump is the output, not the raw mix). Mute is a master gain of 0 (the game's
+  sound keeps running underneath). The gain is linear in amplitude (50 percent is half the amplitude, -6 dB), the same law as the
+  driver's own volumes; it scales the 16-bit samples.
 * **The music / sound-effect split is the sound driver's own classification of its voices.** Every voice in the driver's table
   (`SndVoice::flags`, `decomp/include/sound/driver_state.h`) carries `SND_VF_STREAM_MASK` (0x180000: a streamed sound from `str.pac`: the
   title jingle, the map and battle music, the fanfares) or `SND_VF_GROUP_MASK` (0x600000: a one-shot of a group bank from
   `grp.pac`: menu sounds, attacks, hits, monster cries). `port_snd_voice_kinds` (`snd_host.cpp`) maps the driver's voice table to the AX
   voice indices; `port_ax_step` (`snd_ax.cpp`) renders a voice whose kind has a gain other than 1.0 into scratch buffers and adds
-  them scaled, so voices at gain 1.0 take the exact same float additions as before. A voice remembers its last kind for the
+  them scaled, so voices at gain 1.0 take the exact same float additions as without the setting. A voice remembers its last kind for the
   de-pop tail after the driver has let go of it. A voice the driver does not list (not expected) is left at gain 1. The driver's
   own master volumes (`volume_a/b/c`, which the game's sound options and fades change) are separate and untouched.
 * Streamed voices that are not music (if `str.pac` holds spoken lines or jingles, they count as music) are the one place the
   split can differ from a listener's idea of it; nothing in the bank headers says more than "stream".
 
-Checked with WAV dumps (`PORT_TURBO=1`, title: START at frame 150 starts the jingle, A at 480 and 560 play the "decide" sound):
-this build at the default volumes against the build before the menu: identical SHA-1 (810,560 frames); `audio.music=50`: the dump's
-RMS 0.62 of the default (the jingle halved, the sounds not); `audio.sfx=0` / `audio.music=0`: only the music / only the sounds, and
-their sum equals the default dump to within 1 LSB (so every voice is in exactly one class); `audio.master=50`: every sample half
-(within 0.5 LSB); `audio.mute`: silence. These need no device; with a device the same gains reach the SDL stream.
+To check the split: WAV dumps (`PORT_TURBO=1`, the title with START at frame 150 for the jingle and A at 480 and 560 for the "decide"
+sound) with `audio.sfx=0` and with `audio.music=0` must add up to the default dump to within 1 LSB (every voice is in exactly one
+class); `audio.master=50` halves every sample; `audio.mute` gives silence. No device is needed.
 
 ## The pipeline
 
@@ -142,7 +140,7 @@ in real time. The two clocks drift (tens of parts per million), and the game thr
 Pacing is not touched: the mixer runs inside the time `VIWaitForRetrace` would sleep anyway, and a retrace costs a
 few hundred microseconds of mixing (below).
 
-### THP (the movie player's audio): the AI model (2026-10-09)
+### THP (the movie player's audio): the AI model
 
 What `thp.c` does, read from `movie_init` / `movie_ai_dma_cb` / `movie_mix_audio`: it hooks the AI's DMA-done interrupt
 (`AIRegisterDMACallback(movie_ai_dma_cb)`; the call returns the callback that was there, the SDK's AX registers one) and works in
@@ -156,7 +154,7 @@ double buffers of 0x280 bytes = 160 stereo frames = exactly one AX frame (5 ms):
   into its own buffer and programs *that*. So in these modes THP is a filter between AX and the device, not a second source: the
   device plays what THP programmed.
 
-The port now models the AI the way the console works (`snd_ai.cpp`), and `thp.c` runs unchanged on top of it:
+The port models the AI the way the console works (`snd_ai.cpp`), and `thp.c` runs unchanged on top of it:
 
 * **The DMA registers and the tick.** `AIInitDMA` sets the start and length registers, `AIStartDMA` / `AIStopDMA` run or stop the DMA,
   and `port_ai_tick` is one DMA period (160 samples, 5 ms; 200 per second of virtual time, driven by `port_audio_retrace` from
@@ -174,12 +172,11 @@ The port now models the AI the way the console works (`snd_ai.cpp`), and `thp.c`
 * **Sample order and byte order.** A buffer is 160 stereo frames of `s16` in host byte order, **right sample first, then left**. That is
   the console's order (the SDK's `THPAudioDecode` puts a record's first channel in the odd slots and its second in the even ones, and
   the movie's own mixer, `movie_mix_audio`, adds `src[0]` to `cur[0]`), and it is what Dolphin's dump shows once its writer has turned the
-  pair around: the movie's first channel is the dump's left channel, and was verified sample for sample (below). The AX frame is written
+  pair around: the movie's first channel is the dump's left channel (sample for sample, below). The AX frame is written
   right first for the same reason, and `port_audio_ai_output` swaps each pair into the device's left-right order. No byte swap is
   needed anywhere: the AX buffer and THP's buffers are filled and read by host code (`THPAudioDecode` is Aurora's and writes host `s16`).
 * **Master volume and mute** are applied in `port_audio_ai_output` (the last stage), so they cover the movie's sound as well; the AX
-  frame itself is clipped to 16 bits but not scaled. At 100 percent every sample is untouched. (Before this task the gain was applied
-  to the float mix, before the clip and the rounding; the two differ by at most one LSB, and only below 100 percent.)
+  frame itself is clipped to 16 bits but not scaled. At 100 percent every sample is untouched.
 * **`AIGetDMAStartAddr`.** The SDK returns the 32-bit physical address of the buffer, and `thp.c` adds `0x80000000` to get a pointer, which
   a host buffer address cannot survive. `thp.c` has a `#ifdef TARGET_PC` branch for the two lines (`port_AIGetDMAStartPtr`, the
   register's full host pointer); the stripped GameCube text is byte for byte the original (`strip_check.py`). `AIGetDMAStartAddr` itself
@@ -189,29 +186,23 @@ The port now models the AI the way the console works (`snd_ai.cpp`), and `thp.c`
 * The driver's shutdown (`sd_shutdown`) pumps `port_ai_tick` instead of bare AX frames while it waits for its voices to fade, so the
   AI interrupt (and a chained movie callback) is delivered the way the console delivers it.
 
-### THP: verification (2026-10-09)
+### THP: verification
 
-Done with the real opening movie and Dolphin's dump, from WAV dumps (`--audio-wav`) of the port and a reference decode written from the
-THP and DSP-ADPCM formats (not from Aurora's code): a reference decoder decodes the movie's audio record of every frame (ffmpeg's `thp`
-demuxer gives the same frames for the picture).
+Checked from WAV dumps (`--audio-wav`) against a reference decode written from the THP and DSP-ADPCM formats (not from Aurora's code)
+and against Dolphin's audio dump of the idle title:
 
-| Check | Result |
-|---|---|
-| the idle title's dump (the movie starts about 4 s into the run, its first 8 s are silent), movie seconds 8 to 24, against the reference decode | correlation 1.00000, gain 1.0000, error 205 to 216 dB below the signal: **bit for bit** (the residual is float rounding of the comparison) |
-| the same movie in **Dolphin's dump** (`reference/dolphin_audio/..._21-53-43_dspdump.wav`: the opening movie is in it twice, movie second 10 at 16.82 s and at 196.63 s of the dump; each starts silent for 8 s) against the reference decode | correlation 1.00000, gain 1.0000, error 77 to 95 dB below the signal for movie seconds 8 to 22 (Dolphin's clock is 32,028 Hz, so the comparison is per window after alignment): Dolphin plays the same samples, left and right |
-| port against Dolphin directly, movie seconds 8 to 22 | correlation 1.00000, gain 1.0000, error 74 to 95 dB below the signal, both channels |
-| movie seconds 24 to 30, where the title starts the jingle (`0x1001`, an AX stream) over the movie and the player mixes it (mode 1) | the port's output minus the reference decode equals the jingle of an AX-only run (`base_title.wav`): correlation 1.000000, gain 1.00000, **max difference 1 LSB**, both channels: the mix, the AX buffer one call behind (mode 1) and the clamp are right |
-| the jingle alone after the movie's sound ends (movie seconds 30.5 to 36), port against Dolphin's first instance | correlation 0.9997 and 0.9991, gain 0.996 and 0.993, error 32 and 27 dB below the signal (the same quality as the earlier title jingle comparison); the jingle starts 1,171 samples (37 ms) apart in the two runs |
-| `fka_trial.thp` (`--movie-file`), movie seconds 6 to 24 | the same: correlation 1.00000, gain 1.0000, 197 to 217 dB below the signal |
-| the AX-only path before and after the AI model (the same scripted title run, the opening movie off, 2,400 frames = 80 s, the user's earlier build `baseline/` against this one, both `--audio-wav` dumps of the AX source; `fbko_tools/ab_audio.sh`, `ab_cmp.py`) | **bit for bit**: 0 differing samples in 2,559,680 (both channels), the new dump delayed by exactly 160 samples (one AX frame, 5 ms: the AX frame is now handed over as a buffer the AI plays one call later, as on the console). Nothing of the sound driver's audio changed except that delay |
-| `--selftest` | 29 new checks: the loader's conversion of the file's own words, the player opened and run on the real movie through its thread and DVD callbacks (288 game ticks, 1,900 AI ticks), 21,378 samples of frames 262 to 281 equal an independent C decoder's, both channels, pause, stop, shutdown, and AX frames once per AI tick before and after |
-| a paced run of the opening movie with SDL's disk driver (`SDL_AUDIODRIVER=disk`, no sound played) | 33.3 ms per frame throughout (the decode of a 640 x 480 frame costs 3 to 9 ms), no underrun; the one overrun is the disk driver's known 2 percent slow pacing |
+* The movie's sound (movie seconds 8 to 22 of the opening movie, and `fka_trial.thp`) is the reference decode **bit for bit**, and
+  Dolphin plays the same samples, left and right (Dolphin's clock is 32,028 Hz, so that comparison is per window after alignment).
+* Where the title starts the jingle over the movie and the player mixes it (mode 1), the output minus the decode equals the jingle of an
+  AX-only run to 1 LSB: the mix, the AX buffer one call behind and the clamp are right.
+* The AX path through the AI model is the plain AX output delayed by exactly one AX frame (160 samples, 5 ms), as on the console.
+* `--selftest` opens and runs the player on the real movie through its thread and DVD callbacks and compares decoded frames with an
+  independent C decoder, both channels, with pause, stop and shutdown.
 
-**Not matched with Dolphin**: in Dolphin's first instance an extra sound of about -13 dBFS (RMS) is mixed in at movie seconds 22 to 27 that the
-port's dump does not have (the residual of the dump minus the decode is quiet there until the jingle starts at 24.5 s); it is not the movie's
-sound (that is exact to 74 dB or more up to second 22) and not analysed; it belongs to the sound driver's side. **Not compared with Dolphin**: the dimming effect that the title applies over the movie from movie frame 360 to 660 (`dbg_overlay_set`; the
-frames there differ from a plain decode by design), the movie's start time relative to the title's own timeline (the port starts it at
-game frame 125 of a run; nothing in the dump pins Dolphin's start), and anything on a real sound device (only SDL's disk driver was used).
+**Not matched with Dolphin**: in Dolphin's dump an extra sound of about -13 dBFS (RMS) is mixed in at movie seconds 22 to 27 that the
+port's dump does not have; it is not the movie's sound (that is exact up to second 22) and belongs to the sound driver's side; not
+analysed. **Not compared with Dolphin**: the dimming the title applies over the movie from movie frame 360 to 660 (`dbg_overlay_set`), the
+movie's start time relative to the title's own timeline, and anything on a real sound device.
 
 ### Driver shutdown (`sd_shutdown`)
 
@@ -229,24 +220,22 @@ frames) and plays a one-shot.
 
 ### Voice count
 
-The status line prints the AX voices as `N running, M in the driver table, P parked, A acquired`. The silent run's growth of the
-count of "voices" from 7 to 42 over 4,000 frames was the acquired count and is not a leak, in the port or in the driver:
+The status line prints the AX voices as `N running, M in the driver table, P parked, A acquired`. The acquired count rises to 64 and
+stays there; that is not a leak, in the port or in the driver:
 
 * The driver never frees a voice back to the SDK (it never calls `AXFreeVoice`). When a sound ends it parks the voice
   (`sd_voice_free`: state 0 and `AXSetVoicePriority(vpb, 1)`).
 * `AXAcquireVoice` takes a voice from the free stack first and steals only when there is none (`AXAlloc.c`, and the port's
   `snd_ax.cpp` does the same). So every new one-shot takes a fresh voice number until all 64 have been used once, then the
   oldest parked voice (lowest priority, oldest) is reused. The count rises by one per sound to 64 and stays there.
-* Measured over the first battle run (13,000 game frames, 433 s of audio): acquired 64 from frame 4000 on, parked 56 to 64,
-  running 0 to 8; the driver's own voice table (`g_sd->voice[]`, the real bookkeeping) holds 0 to 8 and returns to the sounds
-  that are actually playing. The console does the same.
+* The driver's own voice table (`g_sd->voice[]`, the real bookkeeping) holds only the sounds that are actually playing (up to about
+  8 in a battle). The console does the same.
 
 ### `ARStartDMA` for the sound driver
 
-Already right before this task: `include/dolphin/ar.h` turns `ARStartDMA` into `port_ARStartDMA(type, uintptr_t, aram,
+`include/dolphin/ar.h` turns `ARStartDMA` into `port_ARStartDMA(type, uintptr_t, aram,
 len)` (`snd_host.cpp`), so the host pointer of `sd_init.cpp:225` is not truncated; the 0x640-byte silent block is
-copied to ARAM at `aram_chunk` at init, and every one-shot parks on it (the dumps are silent there). The `PC:` comment at
-that call is stale; it is a decomp comment and was left alone. `thp.c`'s `AIGetDMAStartAddr() + 0x80000000` is guarded under
+copied to ARAM at `aram_chunk` at init, and every one-shot parks on it (the dumps are silent there). `thp.c`'s `AIGetDMAStartAddr() + 0x80000000` is guarded under
 `TARGET_PC` (THP section, above).
 
 ## What the driver does that you will hear
@@ -254,7 +243,7 @@ that call is stale; it is a decomp comment and was left alone. `thp.c`'s `AIGetD
 * **The title jingle** (`0x1001`) is a looping stream pair (two mono streams, one per channel: the left voice has mixer
   volumes L 0x7F00 / R 0x100, the right one the reverse) of about 31 s with a fade-out over the next 2 to 3 s. It starts when START
   is pressed during the logo animation (`title.c`); in the real game it also follows the opening movie (the title starts it at
-  movie frame 741, about 24.7 s into the movie, and the player mixes it into the movie's sound), which the port plays now.
+  movie frame 741, about 24.7 s into the movie, and the player mixes it into the movie's sound).
 * The menu sounds (`0x9000` and friends) are one-shots of the common bank (0xBC): "decide" 2.06 s, the cursor tick 0.078 s.
 * Battle music is a stream pair that starts at volume 0 and is faded in by the driver, one-shots come from the six
   monster banks (groups 1 to 6).
@@ -272,65 +261,41 @@ that call is stale; it is a decomp comment and was left alone. `thp.c`'s `AIGetD
 
 ## Verification
 
-Everything below is checked from internal WAV dumps (`--audio-wav` / `PORT_AUDIO_WAV`), never from a loopback or a system
-recording, with an independent decoder and with Dolphin's own audio dump. The scripts are in `build/cw/worker_tools/audio/`
-(gitignored, main checkout): `run_game.py` (launcher with the dump), `wavstat.py`, `adpcm_ref.py`, `cmp_exact.py`,
-`cmp_stream.py`, `cmp_dolphin.py`, `identify2.py` and a small C decoder (`adpcm_ref.c`) for the searches. The reference
-code was written from the DSP-ADPCM format and the AX documentation, not from the port's code; it reads the sound data from
-the disc's `grp.pac` / `str.pac` and takes the driver's parameters (`PORT_TRACE_SND=1` prints every voice start: addresses,
-ratio, volume, mixer volumes, control bits).
+The mixer is checked from internal WAV dumps (`--audio-wav` / `PORT_AUDIO_WAV`), never from a loopback or a system recording, against
+an independent decoder written from the DSP-ADPCM format and the AX documentation (not from the port's code; it reads the sound data from
+the disc's `grp.pac` / `str.pac` and takes the driver's parameters from `PORT_TRACE_SND=1`, which prints every voice start: addresses,
+ratio, volume, mixer volumes, control bits) and against Dolphin's own audio dump (`DumpAudio`, HLE AX):
 
-| Check | Result |
-|---|---|
-| `--selftest` | 236 checks, 0 failures (30 new: decoder, gains, loop context, de-pop, timing equivalence, the one-shot / loop / fade checks with the mixer on, battle banks, shutdown and restart) |
-| ADPCM decoder against an independent frame-and-byte decoder, random frames, all 8 predictors, scales 0 to 8, 1,400 samples | equal sample for sample |
-| timing path against audio path, 400 random voices | identical state frame by frame (about 200 voices end, 4,000 loop wraps) |
-| the title "decide" sound (`grp.pac` bank 0xBC, sound 0) through the whole game (driver, AX, mixer, dump) against the reference with the same cubic and 16.16 arithmetic | 65,943 samples, max 1 LSB, 99.99 % equal |
-| the title jingle, 31 s, ring wraps and refills included, against a continuous decode of `str.pac` | equal to 2 LSB for the first 20.8 s and from 20.82 s to 31.2 s; 98 samples differ at the wrap (the quirk above); from 31.2 s the driver's own fade-out |
-| sound 0 of the six battle banks (groups 1 to 6) through the game's interface (`snd_set_group_bank`, `snd_play_in_group`) against the reference | 6 of 6: correlation 1.00000, gain 1.0000, max 1 LSB |
-| **Dolphin** (2609, HLE AX, Null video backend, own user directory, `DumpAudio`) against the port, the title jingle, 32 s, sample aligned (both count 160 samples per AX frame) | correlation 0.9990 to 1.0000 in every 2 s window (0.99965 in the first 2 s), gain Dolphin / port 0.989 to 0.998 (about -0.05 dB), error 24 to 51 dB below the signal, left and right. The residual is the converter: Dolphin's polyphase filter against the port's cubic. At the ring wrap (20.8 s) the error is the same as elsewhere (29 to 35 dB below), so Dolphin makes the same click. |
-| the first battle (`story_input.py --battle 12600`, 13,000 game frames, 433 s) | 228 voice starts: menu sounds, the hero-select, map and battle music (stream pairs that start at volume 0 and are faded in), the result fanfare; peak 0 dBFS with 5 clipped samples; deterministic (two runs give the same SHA-1 of the dump) |
-| frame pacing (900 game frames, paced) | 30.33 s muted without a dump, 30.30 s through SDL's disk device, 30.32 s with a dump: unchanged |
-| cost of the mixer (13,000 game frames unpaced, the first battle) | 40.71 s without, 41.22 s with a dump: 1 percent |
-| soaks (unpaced, muted) | story mode with random input, 30,000 frames with the mixer running: no crash; idle title and battle demos, 150,000 frames: no crash. Parked voices rise to 64 and stay; the driver's voice table follows the sounds that play. |
+* `--selftest`: the decoder against an independent frame-and-byte decoder (all 8 predictors), the timing path against the audio path
+  (identical voice state frame by frame), gains, the loop context, de-pop, one-shots, loops and fades with the mixer on, the battle
+  banks, shutdown and restart.
+* Through the whole game (driver, AX, mixer, dump): the title "decide" sound (`grp.pac` bank 0xBC, sound 0) and sound 0 of each of the
+  six battle banks match the reference to 1 LSB; the title jingle matches a continuous decode of `str.pac` to 2 LSB apart from the
+  ring wrap (the quirk above).
+* Against Dolphin, the title jingle (32 s, sample aligned): correlation 0.999 or better, gain within 0.05 dB, left and right; the
+  residual is the converter (Dolphin's polyphase filter against the port's cubic). At the ring wrap the error is no larger than
+  elsewhere, so Dolphin makes the same click.
+* The output is deterministic (two runs give the same dump), the mixer costs about 1 percent of an unpaced run, and pacing is the
+  same with and without a dump.
 
-The Dolphin run was 330 s of the idle title (`Dolphin.exe -u <scratch> -b -e <iso>`, `[Core]
-GFXBackend = Null`, `[DSP] Backend = No Audio Output`, `DumpAudio = True`; the window was moved to the second monitor; no
-user configuration touched). Without input the idle title plays: the opening movie (its audio is THP; the first instance is at about
-7 to 41 s of the dump, the music and the jingle after it to about 73 s), the title with its jingle (it begins at 144.13 s of the dump),
-the movie again (186 to 220 s) and so on. The 2026-10-08 comparison used the jingle, the long streamed sound that covers the volume
-envelope, the pan (the left stream voice at L 0x7F00 / R 0x100 and the right one the reverse), the converter and the loop. The movie's
-sound in the same dump is what the THP comparison above uses (`dspdump.wav` in the scratch directory, not committed).
+Not compared with Dolphin: the one-shot sounds (nothing in the idle title plays them), the battle sounds, the fade-out (the game's own
+timing differs between a START press and the idle flow).
 
-Not compared with Dolphin: the one-shot sounds (nothing in the idle title plays them), the battle sounds (see below), the
-fade-out (the game's own timing differs between a START press and the idle flow).
+## The battle's own sounds
 
-## The battle's own sounds: back for the decompiled effect modules
-
-The battle demo (idle title) and the first battle play their music and the menu sounds but none of the hit and attack
-sounds that Dolphin makes at every attack (bursts of about 2 s, every 6.7 s in the demo). Those sounds are triggered by
-`battle_mon_cues` / `battle_skill_cues` (`battle.c`) when `effect_slot_status(b->fx_slot)` says that the animation of the effect module in the
-slot has an event; `effect_slot_status` and `effect_slot_age` are in `effect_module.c`, which the port replaces by
-`effect_module_host.c`, where every module is a stub that is finished at once: the condition is never true, the functions are
-never reached, and no cue is played. The six battle banks are loaded (groups 1 to 6) and play when asked (selftest). This
-needs no audio work; it came back with the effect modules (2026-10-10, `effects.md`): modules whose C is complete run in a battle, `effect_slot_status`
-sees their event, and the cues play. The battle demo with `PORT_SEED=1` starts 29 sound voices with the effects on and 2 with `PORT_EFFECTS=stub`; the two
-mixed dumps are identical in 122 of 143 seconds, and in the other 21 (the attacks) the stub run is silent. Attacks whose module is not complete yet are
-still silent.
-
-(2026-10-29: every attack has its module now, all 233 run their C.)
+The hit and attack sounds of a battle are triggered by `battle_mon_cues` / `battle_skill_cues` (`battle.c`) when
+`effect_slot_status(b->fx_slot)` says that the animation of the effect module in the slot has an event, so they play only when the
+effect modules run (`effects.md`). With `PORT_EFFECTS=stub` every module finishes at once (`effect_module_host.c`), the condition is
+never true, and battles have their music and menu sounds but no hit or attack sounds.
 
 ## Not verified
 
-* A listening test (no one listened; the machine was in use by the user for another game and Discord during the runs, and all
-  timing was judged from the dumps). The real playback device was used for one short run only (17 s, the title jingle): queue 47 ms,
-  frequency ratio 1.0000, no underrun or overrun. The rate control against a device clock that drifts has only been seen against
-  SDL's disk driver, which runs about 2 percent slow: the ratio went to its 1 percent limit, the queue grew, and an overrun
-  dropped 250 ms once, as designed.
+* A listening test: timing is judged from the dumps. Rate control against a device clock that drifts has been seen only against SDL's
+  disk driver (which runs about 2 percent slow: the ratio goes to its 1 percent limit, the queue grows, and an overrun drops 250 ms
+  once, as designed).
 * PCM16 and PCM8 voices (the driver never starts them), the aux buses and the reverb (never fed), ITD, the surround bus beyond
   the -3 dB fold (the driver's `span` is under 0.4 percent).
-* One-shot levels against Dolphin (above). The jingle matches to 0.05 dB and all voices share one gain law, so they should.
+* One-shot levels against Dolphin. The jingle matches to 0.05 dB and all voices share one gain law, so they should.
 * The `0x8nbb` looping sounds and timed sequences (`0xFnnn`), stops and fades through `snd_fade`, pause and resume of the
   driver.
 * The shutdown from the game's own soft reset: only `--selftest` calls it (the soft reset exits the process on PC).
-* Windows only: SDL's WASAPI device was used; other platforms use the same SDL3 calls but were not run.
