@@ -3,15 +3,14 @@
 A walkthrough for modders, by feature, by hand and with the toolkit: [modding-guide.md](modding-guide.md). This file is the full
 reference.
 
-State (2026-10-10): a modder drops folders into `mods/` next to `yugioh_fk.exe` (since 2026-10-29: in the per-user folder
-instead when the executable's folder cannot be written and holds no `yugioh_fk.ini`, `disc.md` "Where the port's own files go"; the
+A modder drops folders into `mods/` next to `yugioh_fk.exe` (in the per-user folder instead when the executable's folder cannot be written and holds no `yugioh_fk.ini`, `disc.md` "Where the port's own files go"; the
 Help tab names the folder in use). The game then uses their files instead of the
 disc's, with no change to the disc image: whole files (any file the game reads, within the limits of its buffers) and single
 records inside the big `.MRG` archives (a monster's model, a card picture, a scenery model, a texture, a sound cue slot). Stage 1 is
 data only: nothing a mod contains is ever run. **Stage 2** (the game's data tables, the text bank, and the checks of what is inside
-a model or texture record) is described further down ("Mods, stage 2"); **stage 3** (new monsters, 2026-10-16) after it ("Mods,
+a model or texture record) is described further down ("Mods, stage 2"); **stage 3** (new monsters) after it ("Mods,
 stage 3"); it builds on the record layer, the layout table and the data tables. **Stage 3b** (effect skins and the choice of a monster's
-attack effect, 2026-10-16) is at the end ("Mods, stage 3b: effect skins").
+attack effect) is at the end ("Mods, stage 3b: effect skins").
 
 Code: `src/port_mods.c` (scan, load order, hooks, the menu's back end), `port_mods_layouts.c` (the table of archive layouts and
 size rules, each row citing the decomp site), `port_mods_fs.c` (link resolution, the self test's helpers), `port_menu_mods.cpp` (the
@@ -148,7 +147,7 @@ folder name with a `|` in it is ignored (a message says so); the settings value 
 The index is built once at start (`port_mods_resolve`: disc path to override, archive to sorted records), so the per-read check is a
 lookup by path and a walk over the few records of that archive; with no mods installed the hooks return at once.
 
-### Requires (2026-10-31, SHAREDARENA)
+### Requires
 
     requires = ArenaPack, OtherMod      # mod.ini: the mods this one builds on, separated by commas; several lines add up
 
@@ -216,68 +215,36 @@ lookup by path and a walk over the few records of that archive; with no mods ins
   with mods installed (a whole file converted to host order, a size change in both directions, a record of `Texture/MINIMAP.MRG`, an
   appended `SECTL.MRG` record, a new file, and the return to the disc's bytes). The user's own mods folder is not read during the self test.
 
-## Verification (2026-10-10)
-
-Build: `<build dir>` (x64, clang-cl); the baseline for the comparisons is the same tree built before the
-mod loader. Every run used `PORT_WINDOW_POS=2080,100` (second monitor), a scratch `--card-dir` and no sound device (`--mute`).
-
-| Check | Result |
-|---|---|
-| `--selftest` (`port_selftest_mods.c`, synthetic files only) | 541 checks, **0 failures** (425 before this task, 116 new). Covers the path rules, the layout table against the disc (60 archive layouts, 1,152 records with room: every implied size is the disc file's length, the records tile each file), scan results and refusals, `mod.ini`, a real directory junction that leaves the mod's folder (refused), load order and conflicts in six orders, the bytes of reads over one record, part of one and several (the straddling cases), record zero fill, an appended record, the offset-table archive, `--no-mods`, the menu's back end, and the game's own loader against the real disc: a whole file converted to host float order, a smaller and a larger replacement, a read past the old end, a record of `Texture/MINIMAP.MRG`, an appended `SECTL.MRG` slot (entirely past the disc's end), a file the disc does not have, and the return to the disc's bytes after uninstalling |
-| No mods behave as before | **pixel-identical**: paced (30 Hz), `PORT_SEED=1`, the title at game frames 1000, 1200 and 1400, baseline exe against the new exe with an empty mods folder, with `--no-mods` and with `PORT_MODS=0`: 0 differing pixels in each of the 9 comparisons; three baseline runs agree with each other the same way. Unpaced (`PORT_TURBO=1`) runs of the title are not repeatable in either build (the baseline alone differs from run to run at frame 1000 in 3 of 9 runs, by one step of a fade, and at frames 1200 and 1300 by the blinking PUSH START or a fade step), so the identity was measured paced |
-| Model swap (title) | `Model/MONSTER.MRG/184.dat` = monster 185's model: the title's centre model (the blue-grey giant, id 184) is drawn as a second copy of the golden dragon on the left (id 185). `PORT_TRACE_MODS`: `Model/MONSTER.MRG record 184 <- ... bytes 0x5C00000..0x5C80000`. Shots: `01_*` in `<scratch dir>/` |
-| Model swap (battle) | the first story battle (`story_input.py --battle`) with six records (ids 39, 54, 64, 73, 81, 84, the monsters it loads) replaced by monster 4's model: every monster of both sides is drawn as that green dragon, the battle plays to its end. Shots `05_*` |
-| Picture swap | `Texture/PICTURE.MRG/001.tpl` = monster 3's picture: in the challenge Team Make Up the tile of monster 1 shows monster 3's picture; the other eleven tiles are unchanged (the ids of the tiles were found by blanking 88 picture records per run, eight runs: a bulk record override works too). Shot `02_*` |
-| Whole file, same size | `Texture/SYSTEM.MRG` with the texels of member 5 zeroed: the title's pictures are black. Shot `03_*` |
-| Whole file, 7x larger | `Movie/fka_opmv.thp` replaced by the 150,543,832-byte `fka_trial.thp` (the disc's file has 21,558,552): the opening movie shows the trailer's content (movie frame 435 of 3840), and the loader's requests (`PORT_TRACE_DVD`) reach offset 38,063,672, past the old end. Shot `04_*` |
-| The sound driver through the overlay | `sd_intr/grp.pac` and `sd_strm/str.pac` as whole-file overrides with the disc's own bytes (60 and 171 MB): the driver opened them 3 and 9 times through the overlay and the title's audio dump (`--audio-wav`, 1,300 frames, 5,545,644 bytes) has the same MD5 as two runs without the mod |
-| Mods tab | five mods with a conflict, a refused file of every kind and a disabled switch: `06_*` (rendered in a real run; the buttons were not clicked by a person) |
-| Soak | `playability_flows.py saveload` and `win` with the six-record battle model mod (`PORT_MODS_DIR`, `PORT_TRACE_MODS=1`): `saveload` passes all checks in both processes (mission 1 won, save, restart, LOAD GAME, mission 2's map); `win` runs 35,809 game frames (mission 1 won through all its battles, the map of mission 2), 13 mod records served, no crash or hang, 0 checks failed. (With the mod the run is shorter than the 40,516 frames of the playability note: the models' animation lengths set the battle timing, as they do in the original) |
-
 ## Not verified, and known limits
 
-* A person using the Mods tab: it was rendered in a real run and its back end (enable, move, apply, conflicts) is covered by the self test,
-  but no one clicked the checkboxes, arrows, **Apply now** or **Open mods folder** (`SDL_OpenURL` on a `file://` URL would open a
-  file manager window).
+* The Mods tab's back end (enable, move, apply, conflicts) is covered by the self test; its checkboxes, arrows, **Apply now** and
+  **Open mods folder** (`SDL_OpenURL` on a `file://` URL) are not pressed by any test.
 * **Apply now** during a running scene: the self test installs and removes sets between loader requests, which is the only moment the
-  button can run; nothing was applied in the middle of a battle or a model load by hand. Assets already in memory are not reloaded.
-* Other platforms: the link and `realpath` code, `SDL_EnumerateDirectory` and the file manager call were only built and run on
-  Windows. Non-ASCII mod folder names go through SDL's UTF-8 functions and the wide Windows API but were not run.
+  button can run. Assets already in memory are not reloaded.
+* Non-ASCII mod folder names go through SDL's UTF-8 functions and the wide Windows API but have not been tried.
 * `make_test_mod.py` reads a plain `.iso`; a compressed image needs the files extracted first (the script does not use `nod`).
 * Appended `MONSTER.MRG` and `PICTURE.MRG` records (index 187 and up) are accepted and the length logic is the one the self test
   runs on `SECTL.MRG`; since stage 3 new monsters with their own model or picture read them (their ids).
 * A mod file that changes on disk after the scan is read as it is at that moment (a record is read each time it is needed, a whole file
   when it is opened); the size seen by the game is the size at scan time.
 * The sound driver is not asked to convert anything for mods: `grp.pac`, `system.grp` and `str.pac` replacements are read by the same
-  driver code as the disc's files and must be in the disc's own (big-endian) format. The identity of its output was checked with the
-  disc's own bytes as the mod, not with changed sound data.
+  driver code as the disc's files and must be in the disc's own (big-endian) format. Only the disc's own bytes have been tried as such a
+  mod, not changed sound data.
 * The settings value that holds the load order is 1,023 characters (about 70 mods with short names); more is cut off at 128 mods anyway.
 
-## What stages 2 and 3 build on
-
-* **The layout table is the foundation.** Every archive with a regular layout is described once, with its source; stage 2's data mods (the
-  monster, marshal, skill, growth, arena and stage tables and the card number table, as writable copies) change what the game reads, and
-  the records and the index rules follow because the layouts point at the same arrays. (The scenery offset tables of the layouts are not
-  editable yet.)
-* **New monsters** (`decomp/docs/new-monsters.md`): a monster's record index is its id, so a new monster `n` is `MONSTER.MRG/<n>.dat`,
-  `PICTURE.MRG/<n>.tpl` and (with the audio backend) `SECTL.MRG/<n>.bin`, all appendable up to the indices above; what remains is the game's
-  own bounds, ids and tables (the 110 lines of groundwork in that document) and the card-number table. The loader side needs nothing more.
-* **Script and event mods.** Mission scripts (`*.lsc`) and the map and world files are already whole-file overrides, converted at load by
-  their layouts (the exact sizes above). The text bank became overridable in stage 2 (below); the event scripts, also DOL data, are the
-  open part (see "Not done yet" in stage 2).
-* **Loose-file loads.** The game has a load mode that reads loose `m%03d.dat` / `p%03d.tpl` / `sys%03d.tpl` files instead of the archives
-  (`asset_load_mode`, `asset_path.c`, `model.c`). A mod can already add such files as whole files; using them is a decomp-side switch.
+**Loose-file loads.** The game has a load mode that reads loose `m%03d.dat` / `p%03d.tpl` / `sys%03d.tpl` files instead of the
+archives (`asset_load_mode`, `asset_path.c`, `model.c`). A mod can add such files as whole files; using them is a decomp-side switch.
 
 # Mods, stage 2: data tables, text and what the scan checks inside records
 
-State (2026-10-14): a mod can now change **the game's data tables**, **its text bank** and **its event scripts**, and the scan checks the inside
+A mod can change **the game's data tables**, **its text bank** and **its event scripts**, and the scan checks the inside
 of the **model and texture records** a mod provides. Mods stay data only: nothing in a mod is ever run (the event scripts are byte code the game's
 own player interprets, as the mission scripts of stage 1 are; the check below limits them to what the player's 21 commands can do). Stage 1 (whole files
 and archive records) is unchanged; a mod can have a `files/` folder, a `data/` folder, or both.
 
-**Since 2026-10-18 the originals can come from the disc** (`dol-data.md`): when the disc image's `main.dol` is not the retail one (an image
+**The originals come from the disc** (`dol-data.md`): when the disc image's `main.dol` is not the retail one (an image
 changed by the toolkit's Text & Data tab), its tables and text are the originals every reset goes back to, and mods apply on top of them
-(disc < data mods < cheats; the program has no built-in tables since 2026-10-29). `--dump-data <dir> --disc <image>` dumps that image's values.
+(disc < data mods < cheats; the program has no built-in tables). `--dump-data <dir> --disc <image>` dumps that image's values.
 
 Code: `src/port_toml.c` (the file reader), `port_data_tables.c` (the writable tables, the field tables, the resolver, the dump),
 `text_host.c` (the text bank), `port_events.c` (the event scripts), `port_mods_data.c` (scan, merge and install of a mod's data folder),
@@ -329,7 +296,7 @@ A TOML subset (the files also load in any TOML 1.0 reader; the port's reader is 
 * comments (`#`), `[table.header]` sections, `key = value` lines, dotted keys (`trait.1.kind = 3`);
 * integers (`1200`, `1_200`, `0x4B0`, `0o17`, `0b101`, `-5`), floats (`2.5`, `1e3`), `true`/`false`, `"strings"` (the TOML escapes: `\n`, `\t`,
   `\\`, `\"`, `\uXXXX`) and `'literal strings'`, arrays of those on one or several lines, whose items may themselves be arrays of
-  those (one level, since 2026-11-01: an enemy route's `points = [[100, -300], "base:2"]`, [enemy-routes.md](enemy-routes.md));
+  those (one level: an enemy route's `points = [[100, -300], "base:2"]`, [enemy-routes.md](enemy-routes.md));
 * **not supported** (refused with a message): arrays of tables (`[[x]]`), inline tables (`{ ... }`), multi-line strings (use `\n`), dates, quoted
   keys, arrays nested deeper than one level, `nan`/`inf`. A key set twice in a table, or a table defined twice, is an error, as in TOML.
 * A file is read as UTF-8 and must be at most 8 MB; at most 64 files per mod are read; a folder or file that is a link leaving the mod's folder is
@@ -360,15 +327,15 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `arena` | 0..19 | `ArenaDef` | scenery placements, fog, lights of three stories, battle camera paths |
 | `new_arena` | 19..49 | a new battle arena | `donor`, `like` (the retail arena it behaves like where the code tests an arena number), `scenery.<piece>` and the `arena` members; 19 takes over the retail game's empty arena, 20-49 are new; terrain cells, script engagements and duels of the same mod may name it; [new-arenas.md](new-arenas.md) |
 | `stage` | 0..26 | `StageDef` | the same for the map stages (the three blank records behind them are not a table) |
-| `new_stage` | 23..28 | a new map stage | `donor`, `scenery.<piece>`, `base.<n>.*` (with `base.<n>.name` and `.desc`, 2026-10-30) and the `stage` members; `new-maps.md`. Since 2026-11-01 (VGROUND, `vanilla-ground.md`): `vanilla = <stage 0-22>` (the stage starts as that retail stage by reference: terrain, world file, minimap, scenery, bases, base texts) and the terrain patch `terrain.cells`, `terrain.heights` (lists of `[row, column, value]` or `[row0, column0, row1, column1, value]`) |
+| `new_stage` | 23..28 | a new map stage | `donor`, `scenery.<piece>`, `base.<n>.*` (with `base.<n>.name` and `.desc`) and the `stage` members; `new-maps.md`. Also (`vanilla-ground.md`): `vanilla = <stage 0-22>` (the stage starts as that retail stage by reference: terrain, world file, minimap, scenery, bases, base texts) and the terrain patch `terrain.cells`, `terrain.heights` (lists of `[row, column, value]` or `[row0, column0, row1, column1, value]`) |
 | `props` | `arena.0..49`, `stage.0..28` | the props of a place | `prop.<n>.asset` (`battle:<a>:<p>`, `local:<s>:<p>`, `scene:<n>`, `monster:<id>` or a file of the mod), `.part`, `.pos`, `.rot`, `.scale`, `.group`; `group.<g>.place`, `.replace`, `.show`, `.fog`, `.shadow`. Each group becomes one combined model in a free placement; the props of several mods add up. Refused at the scan: an asset the disc does not have, a missing or bad file, bad ids and values; left out at the resolve (a line in the Mods tab): a part the asset lacks or that cannot stand alone, a placement that holds a piece without `replace`, no free placement, the scene buffer (32 MB), the limits (512 props, 16 monsters, 2,048 meshes, 8,192 joints per place); [props.md](props.md) |
-| `enemy_route` | mission (`y01`..`y38`, `s01`..`s37`, `j01`..`j26`, or a new mission's key), enemy unit 0..7 | an enemy unit's routes (2026-11-01) | `route.<0-7>.points` (1 to 32 points, `[x, z]` or `"base:<0-7>"`), `route.<r>.weight` (1..1000), `route.<r>.after` (`"ai"`, `"stay"`, `"loop"`), `route.<r>.start` (`"ai"`, `"mission"`: the team leaves its base on its own); a `"base:<n>"` point on a base of the enemy's own side is walked through (not the last point of a route that does not loop); a unit's routes come from the last mod in the load order that gives it any. Refused when scanned: a bad name, unit or route number, a point not of those forms or outside -1408..1408, a weight, after or start rule out of range; refused when the set is resolved (a message on the mod in the Mods tab): an unknown mission or unit (the unit's routes), a point on a wall cell of the mission's stage (that route), a route without points; a warning: a line between two points that crosses a wall cell. [enemy-routes.md](enemy-routes.md) |
-| `mission` | story 0..2 (or `yugi`, `seto`, `joey`), mission 0..21 / 0..20 / 0..9, and new missions after those | `MissionDef` | since 2026-10-18 (`dol-data.md`): `stage` (0..28: 27 and 28 are new stages, `new-maps.md`), `deploy_max`, `allowed`, `required`, `enemy.0..7` (units); since 2026-10-30 a mission after the story's last retail one, with `script` and `title` (and `key`, `icon.<20..31>.*`), is a **new mission** ([new-missions.md](new-missions.md)) |
+| `enemy_route` | mission (`y01`..`y38`, `s01`..`s37`, `j01`..`j26`, or a new mission's key), enemy unit 0..7 | an enemy unit's routes | `route.<0-7>.points` (1 to 32 points, `[x, z]` or `"base:<0-7>"`), `route.<r>.weight` (1..1000), `route.<r>.after` (`"ai"`, `"stay"`, `"loop"`), `route.<r>.start` (`"ai"`, `"mission"`: the team leaves its base on its own); a `"base:<n>"` point on a base of the enemy's own side is walked through (not the last point of a route that does not loop); a unit's routes come from the last mod in the load order that gives it any. Refused when scanned: a bad name, unit or route number, a point not of those forms or outside -1408..1408, a weight, after or start rule out of range; refused when the set is resolved (a message on the mod in the Mods tab): an unknown mission or unit (the unit's routes), a point on a wall cell of the mission's stage (that route), a route without points; a warning: a line between two points that crosses a wall cell. [enemy-routes.md](enemy-routes.md) |
+| `mission` | story 0..2 (or `yugi`, `seto`, `joey`), mission 0..21 / 0..20 / 0..9, and new missions after those | `MissionDef` (`dol-data.md`): `stage` (0..28: 27 and 28 are new stages, `new-maps.md`), `deploy_max`, `allowed`, `required`, `enemy.0..7` (units); a mission after the story's last retail one, with `script` and `title` (and `key`, `icon.<20..31>.*`), is a **new mission** ([new-missions.md](new-missions.md)) |
 | `start_unit` | story 0..2, unit 0..9 | `UnitSetup` | `marshal_level`, `marshal`, `monster.0..2` with `level`, `id`, `skill` |
 | `debug_duel` | set 0..1, entry 0..9 | `BattleSetup` | `scene_arg`, `variant`, `foe` (a unit) |
 | `text` | message ids | a string | the text bank (below) |
 
-Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out; five were renamed on 2026-10-26, see "Renamed keys" below):
+Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out; five were renamed, see "Renamed keys" below):
 
 | Member | Range | Meaning |
 |---|---|---|
@@ -399,7 +366,7 @@ Members of `monster` (the decomp's names; ranges are the type's unless listed; t
 `fog_type`, `fog_color` = [r, g, b, a], `fog_start`, `fog_end`, `light.N` (8 lights: `flags`, `color`, `pos`, `interest`, `desc`)), and for arenas `cam_pos_a.i.j`
 (x, y, z), `cam_pos_b.i`, `cam_pos_c.i`, `cursor_mask`, `cursor_mask_b`, `cursor_mask_c`, `cam_max`. The exact list for a table is what `--dump-data` writes.
 
-**Arena values the mod loader refuses (2026-10-31, lane ARENACHECK; found by CONSOLEFX).** A battle hangs or crashes as it starts when
+**Arena values the mod loader refuses.** A battle hangs or crashes as it starts when
 its arena cannot hold one, and a mod can bring such an arena in four ways. The limits, all read from the code (`src/port_arena_check.c`
 lists the places):
 
@@ -422,7 +389,7 @@ lists the places):
 **The rule.** A value is refused where it differs from the disc's and the battle could not use it; the disc's own values always load
 (the `--dump-data` output, a mod that re-writes arena 19's zero masks or the debug-only `map025` grid, which holds ids up to 235, as
 they are). Where the disc has nothing to compare with (a new stage's terrain `map026`-`map028`, a new mission's script) every value must
-be usable. "Usable" is judged by the effective arena table (2026-10-31, NEWARENA, [new-arenas.md](new-arenas.md) "The effective
+be usable. "Usable" is judged by the effective arena table ([new-arenas.md](new-arenas.md) "The effective
 table"): while a mod is scanned, the disc's table with that mod's own arena entries (masks it gives an arena, arena 19 taken over with
 `[new_arena.19]`) and the arenas of the mods its `mod.ini` requires ("Requires" above); an arena whose masks pass the check above. So a
 mod that repairs arena 19 may name it in its own files; on the retail disc without such a mod the usable arenas are 0-18, and every
@@ -440,7 +407,7 @@ defines the arena: `` "ArenaPack" defines arena 20: add `requires = ArenaPack` t
 | a new stage that keeps an unusable grid (`[new_stage.25]` without its own terrain plays on the disc's `map025`) | the resolve, as a line among the conflicts (the mod brings no such value, so nothing is refused) | nothing; the line says to give the stage a terrain | `new_stage.25 ("c"): 1441 cells of the terrain map025_map_025.dat (the disc's) hold an id no battle can use, the first id 96 at column 0, row 0: ...; give the stage a terrain of its own (files/map025_map_025.dat)` |
 | a whole-file script `files/y01.lsc` ... `j10.lsc`, `dbg.lsc` | the scan of `files/` | the whole file | `files/y02.lsc: 1 engagement command cannot start a battle; the first is command 3 (offset 0x160), an engagement at a point (opcode 33), names arena 19: arena 19 would hang the battle: ... (byte 11 takes 0xFF for the terrain's arena, or an arena that can hold a battle)` |
 | a new mission's `script = "..."` | the scan of `data/` | the entry (as a script of the wrong size is) | `data/missions.toml line 2: mission.0.22.script: missions/bad.lsc: 1 engagement command cannot start a battle; the first is command 3 ... names arena 25: the game has arenas 0 to 19 only, so a battle in arena 25 would crash ...` |
-| `[new_stage.<id>] terrain.cells` (2026-11-01, `vanilla-ground.md`) | the entry's check | the entry (the whole list) | `data/stage.toml line 4: new_stage.28.terrain.cells entry 2: id 19: ...` |
+| `[new_stage.<id>] terrain.cells` (`vanilla-ground.md`) | the entry's check | the entry (the whole list) | `data/stage.toml line 4: new_stage.28.terrain.cells entry 2: id 19: ...` |
 | `[debug_duel.<s>.<n>] scene_arg` | the entry's check, as an out-of-range value | the entry | `data/debug_duel.toml line 2: debug_duel.0.3.scene_arg = 19 is not an arena that can hold a battle (0 to 18 on the retail disc: 19 has no camera position and hangs the battle, 20 and more crash it)` |
 | any of the above naming an arena of a required mod that is disabled | the resolve | the file or entry | `files/map027_map_027.dat: names arena 20, which "ArenaPack" defines: not loaded (the mod requires "ArenaPack", which is disabled)` |
 
@@ -458,9 +425,9 @@ or A's lookup finds A itself): a way to reuse a model without touching the archi
 with `[new_monster.<key>]` (stage 3)
 (`decomp/docs/new-monsters.md`), new map stages with `[new_stage.<id>]` (`new-maps.md`).
 
-### Renamed keys (2026-10-26)
+### Renamed keys
 
-The batch rename of 2026-10-26 gave five `monster` members (also in `[new_monster.*]`) their real names. The old keys are not accepted any
+A rename gave five `monster` members (also in `[new_monster.*]`) their real names. The old keys are not accepted any
 more: a mod that still uses one gets "no member" with its file and line. Edits files of the toolkit's Text & Data tab use the same names.
 
 | Old key | New key | Meaning |
@@ -492,9 +459,8 @@ whole dump as a mod changes no message**: the self test applies it over a scramb
 dump of every table, the whole text bank and the event block as one mod (45,543 table edits, 4,787 text edits, an event block) is pixel-identical to the same frames
 without it.
 
-**New message ids (2026-10-30):** besides the bank's 4..4790, `[text]` takes the ids **0x4000 to 0x7FFF**, which the retail bank does not
-have: a mod's own lines, for example a new mission's dialogue and conditions ([new-missions.md](new-missions.md)). Since NMPOLISH (2026-10-30)
-they are local to the mod: each mod's lines get their own block at load and the ids in its mission scripts are rewritten, so two mods that
+**New message ids:** besides the bank's 4..4790, `[text]` takes the ids **0x4000 to 0x7FFF**, which the retail bank does not
+have: a mod's own lines, for example a new mission's dialogue and conditions ([new-missions.md](new-missions.md)). They are local to the mod: each mod's lines get their own block at load and the ids in its mission scripts are rewritten, so two mods that
 both use 0x4000 do not conflict (new-missions.md, "Text renumbering").
 
 **What a text can hold:** printable ASCII (letters, digits, punctuation, space) and `\n` for a line break, at most 250 characters, converted to the game's
@@ -534,17 +500,12 @@ data mod:
 A save made while a data mod is active is a normal save: nothing in it names the mod, and loading it without the mod simply uses the retail values again. There is no
 check for it; a modder who changes `exp` or `growth` should say so in the mod's description.
 
-## The table byte-order bug (found on the way, fixed in the decomp)
+## Table members are plain values
 
-`card_tables.c` used to write most members of `MonsterDef` by name but a few as **the console's big-endian bytes** through a union: the 12-bit special-attack module of
-`MonsterDef` and `SkillDef`, the 16-bit values inside the monster's 20-byte block (`anim_win`, `pas.value`, `fx.eff_val`, `fx.eff_val2`) and the three trait
-values. On the console they read right; on the PC they read byte-swapped or from the wrong bits: monster 0's `fx_module` was 0xFF where the console has 0xFFF = none (120
-of the 187 monsters, and a wrong module for most of the others), a trait value of 1,200 was 45,060, a special attack's value 500 was 62,465. Until 2026-10-14 `port_data_tables.c`
-rebuilt those members at start ("host layout", switch `PORT_TABLE_FIX`). **The decomp now types them** (`decomp/include/game/card.h`: the 20-byte block is `anim_win`, `pas` and `fx` in
-sequence, a trait is `{req_level, kind, u16 value}`, the module halfword is written through `fxm.w`; `card_tables.c` holds real values), so the rebuild and `PORT_TABLE_FIX` are
-gone and the writable copies are used as they are (a mod's `fx.eff_val = 500` means 500). The game behaves as it did with the rebuild on: special attacks start the module the console
-starts, trait bonuses and animation windows are the right ones. The self test compares every member of every monster, marshal and skill card, and the plain tables, with the bytes
-of the user's `main.dol` ("table values", below).
+The decomp types every member of the tables (`decomp/include/game/card.h`: the monster's 20-byte block is `anim_win`, `pas` and `fx`
+in sequence, a trait is `{req_level, kind, u16 value}`, the module halfword is written through `fxm.w`), so the writable copies hold
+real values and a mod's `fx.eff_val = 500` means 500. The self test compares every member of every monster, marshal and skill card,
+and the plain tables, with the bytes of the user's `main.dol`.
 
 ## What the scan checks inside a record
 
@@ -557,7 +518,7 @@ and the file in the log and the Mods tab:
 |---|---|
 | model archive | the size word is below 0x20 or beyond the record's room; the header's tables do not fit the size; the converter rejects the header; no public symbol `scene_data`; `scene_data` does not convert (an offset outside the data); structs nested deeper than 512 levels; the model set has no joint tree (`scene_data.models[0].joint`) |
 | texture | not the TPL magic `0x0020AF30`; no or more than 4096 images; the descriptor table outside the record; an image of width or height 0 or over 1024, or in a format the hardware does not have; texels (from `GXGetTexBufferSize`) or a palette running past the end of the record |
-| model archive with texture references (public symbol `texture_refs`, 2026-11-01, `vanilla-ground.md`) | the table is damaged (count 0 or over 64, a field that is no pointer, a source text not ended); a source that is not `local:<stage>:<piece>` or `battle:<arena>:<piece>`, names no piece of the disc or an empty one, or cannot be read; the source has no such image; the slot's width, height, format or mipmaps differ from the image's; a palette format (C4, C8, C14X2) on either side; the slot's pixel area holds a pointer of the archive or overlaps the table, the slot's description or the source text; two references filling the same pixels |
+| model archive with texture references (public symbol `texture_refs`, `vanilla-ground.md`) | the table is damaged (count 0 or over 64, a field that is no pointer, a source text not ended); a source that is not `local:<stage>:<piece>` or `battle:<arena>:<piece>`, names no piece of the disc or an empty one, or cannot be read; the source has no such image; the slot's width, height, format or mipmaps differ from the image's; a palette format (C4, C8, C14X2) on either side; the slot's pixel area holds a pointer of the archive or overlaps the table, the slot's description or the source text; two references filling the same pixels |
 | any | an empty file; a file that cannot be read |
 
 Only a warning: the converter found pointer fields its descriptors do not know (an archive from another exporter). A **whole-file** override of an archive that has a
@@ -612,7 +573,7 @@ logic. The retail scripts use no `jump` and three `call`s, all forward, so the r
 A mod's `events.bin` replaces the whole block; if two mods have one, the later wins (one conflict line, key `events`). Message ids in `talk` commands index the text bank, so an event
 mod and a text mod work together (the `eventmod` test mod points every dialogue window at message 5 and renames message 5).
 
-**Since 2026-10-17 the block comes from the disc** (`events.md`): at start the port reads the offset table, the commands, the ids and the count from the disc image's own
+**The block comes from the disc** (`events.md`): at start the port reads the offset table, the commands, the ids and the count from the disc image's own
 `main.dol`, so an image changed by the toolkit's Cut-scenes tab plays the same on PC as on the console, including images with its code patch "More cut-scene numbers"
 (up to 255 scripts with their own ids). `events.bin` therefore has a **second format**, the toolkit's block file of a patched block, byte for byte: `FKEV`, version 1,
 0, the number of scripts n (u16), the command bytes (u32), the file size (u32); 3 x ceil(n / 3) ids (u32, the padding `0xFFFFFFFF`); n + 1 offsets (u16) padded to 4
@@ -622,13 +583,12 @@ first 51 ids (an extended image's new scripts are then gone), an `FKEV` file bri
 
 ## Not done yet
 
-* **Shops** (they live in the mission scripts). Missions, start units and the debug duels became data-mod tables on 2026-10-18 (`dol-data.md`), with
-  the toolkit's member names (`deploy_max`, `allowed`, `required`, `marshal_level`, `level`) where the decomp's are still `unk*`/`exp`.
-* **New monsters** (ids past 0xBA): done in stage 3 (below).
+* **Shops** (they live in the mission scripts). Missions, start units and the debug duels are data-mod tables (`dol-data.md`), with
+  the toolkit's member names (`deploy_max`, `allowed`, `required`, `marshal_level`, `level`).
 * **Effects**: a monster's attack effect is the module the table names (`fx_module`); a mod can point a monster at another monster's effect module, not add one (effects are code).
 * **New commands for the event player**: the 21 opcodes are what the game has (the player is decompiled code; a new command would be a decomp change).
 
-## Example mod and the checks that were run
+## Example mods
 
 `python tools/make_test_mod.py --out <mods dir> datamod` writes `datamod_whale/` (the files above); `datamod2` a second mod that sets monster 0's `base_hp` too
 and renames monster 2; `baddata` a mod with a data file of every kind of mistake (all refused, with file and line). Nothing from the disc is needed for these three (the
@@ -637,41 +597,16 @@ texels past the record: all refused at scan time, plus one good picture) and `ev
 renames). `python tools/checks/moddata_flows.py challenge --mods <dir> --out <shots>` plays the title into the challenge's monster grid with the pad and
 takes screenshots (`tools/checks/compare_shots.py` compares two folders of them pixel by pixel).
 
-## Verification of stage 2 (2026-10-13/14)
-
-Build: `<build dir>` (x64, clang-cl); every game run used `PORT_WINDOW_POS=2900,500`, `--windowed`, a scratch card, settings file and
-mods folder, and no sound device.
-
-| Check | Result |
-|---|---|
-| `--selftest` (`port_selftest_moddata.c` is new; `port_selftest_mods.c` was adapted: its records are now real archives and textures) | **1,044 PASS, 0 failures** (854 before); with a copy of the user's `yugioh_fk.ini` 1,046 PASS, 0 failures in 10 of 10 runs (before the last tests were added). Covers: the TOML reader (every supported form, every refused form, 3,900 mutated documents), every table member of the field engine (set, range, array, nested, card number, arenas, stages) and the refusals with their messages, the table values (since 2026-10-14: every member of all 187 monsters, 57 marshals and 61 skill cards and the plain tables against the bytes of the user's `main.dol`, 8,632 members; `PORT_SELFTEST_DOL` or `decomp/orig/GYFEA4/sys/main.dol` of the source tree), text overrides (check, converter, line breaks, raw glyph codes, hand-made reference nodes, 2,000 replacements, the aliases), **a dump of every table loaded back over a scrambled copy is byte for byte the original**, scan, merge, install and removal of six synthetic mods, the record validation (ten kinds of damaged TPL and ten of damaged HSD records, a joint chain deeper than the limit, whole-file archives) and **all 894 model and texture records of the disc pass it**, and the event scripts (the retail block, a dozen damaged copies, 3,000 mutations, the listing, mods with `events.bin`) |
-| No mods, frames at 30 Hz (paced, `PORT_SEED=1`, game frames 1000, 1200, 1400, 2600, 3400, 4200; 4:3 and wide 1600x900) | with `PORT_TABLE_FIX=0`: **pixel-identical to the build before this task in all 12 frames**. With the host-layout fix (the default, above): the title frames (1000, 1200, 1400, 3400) are identical, the battle demo's frames 2600 and 4200 differ (29,744 and 6,175 pixels at 4:3: the monsters' animation windows are now the right ones) |
-| A data mod applies in game | `datamod_whale` in the challenge's Team Make Up (`moddata_flows.py`): monster 0 is named **Mystic Whale** in the monster grid and the info page; its info page reads HP 5,233 / ATK 5,249 / DEF 4,150 against 2,812 / 5,039 / 4,550 without the mod: the differences are exactly the mod's base values (+2,421 hp = 4,321 - 1,900, +210 atk, -400 def). Shots: `<scratch dir>/flow/` |
-| An event mod applies in game | the story's first dialogue window shows the mod's text instead of the retail line (`story_base`/`story_event` in the same folder); with no mods the same frames are pixel-identical to the build before (paced) |
-| Broken records are refused at scan time | `badmodel` and `baddata`: 14 refusals in the log and the Mods tab, each with file, reason and (data) line; no crash. One damaged model made the converter fault; the scan's guard turned that into a refusal and closed its context |
-| Playability | `playability_flows.py win` with no mods: passes (mission 1 won, the map of mission 2); `saveload` with `datamod_whale` installed: passes (win, save, restart, LOAD GAME, mission 2) |
-| The whole dump as a mod | `--dump-data` output of every table, the text bank and `events.bin` as `data/` of one mod: 45,543 table edits, 4,787 text edits and an event block, 0 refused; title frame 1400 and battle demo frame 2600 (fix on, paced, `PORT_SEED=1`) are pixel-identical to the same frames without the mod |
-| Mods tab | rendered with four mods (a Data column, refused counts, conflict count): `modstab_data.png` |
-
-(The `PORT_TABLE_FIX=0` comparison in the row above is historical: the rebuild and the switch are gone since the decomp types those members. Checked when it went: `--dump-data` of every table, before (rebuild on) and after, is byte for byte identical in all 13 files, and the self test passes with 1,212 PASS.)
-
-Not verified: a person clicking in the Mods tab; **Apply now** with data mods in the middle of a battle or a menu (the self test installs between loader requests); the guard that
-turns a converter fault into a refusal on other platforms (it is Windows only: elsewhere a damaged archive that crashes the converter crashes the scan); event scripts beyond the first
-dialogue of the story and a modified `events.bin` that adds or moves commands (the check is exact on the retail scripts and on mutations of them); sound ids, model ids and message ids
-inside event commands (not range checked); that an effect module chosen through `fx_module` exists (an unknown module is a missing effect); mods with non-ASCII text.
-
-
 # Mods, stage 3: new monsters
 
-State (2026-10-16; 16-bit ids since 2026-10-31, `docs/monster-limit.md`): a data mod can **add monsters** to the game without replacing
+A data mod can **add monsters** (16-bit ids, `docs/monster-limit.md`) to the game without replacing
 any: up to **9,809** of them, at ids 187..9999 (0xBB..0x270F) except the four reserved ids 255, 439, 530 and 531.
 A new monster starts as a copy of an existing monster (its **donor**) and borrows the donor's model, picture, sounds and basic-attack
 effect; the mod changes its stats and gives it its own name and texts, and may give it its own model and picture. It shows up in the
 card menu's monster grid (with the rest, sorted the same way), can be put into formations, shows in the 3D preview with its own stats,
 fights battles, is saved, and comes back after a load even when the mods change. A script can give it to the player (opcode 35).
 
-What made room for the ids is decomp groundwork (`decomp/docs/new-monsters.md` sections 11 and 12, user decisions of 2026-10-08, 2026-10-16 and
-2026-10-31): on the PC build monster ids are 16-bit (`MonId`), `MONSTER_NONE` (the empty formation slot) is 0xFFFF instead of 0xBB, and
+What made room for the ids is decomp groundwork (`decomp/docs/new-monsters.md` sections 11 and 12): on the PC build monster ids are 16-bit (`MonId`), `MONSTER_NONE` (the empty formation slot) is 0xFFFF instead of 0xBB, and
 every place the game tests, loops over or stores a monster id goes through the names of `decomp/include/game/card.h` (`MON_*`, `MonId`,
 `AssetSub`, `MON_SCRIPT_ID`), which are the original types, constants and expressions on the GameCube build (byte-identical objects)
 and ask this layer on the PC.
@@ -777,7 +712,7 @@ does nothing in a new game).
 
 ## Saves
 
-PC saves are PC-native (user decision 2026-10-08). Since 2026-10-31 the save format is **version 3**: the roster has a record for every id
+PC saves are PC-native. The save format is **version 3**: the roster has a record for every id
 up to 9999, formations and rankings hold 16-bit ids, and a table of the new monsters' keys (an 8-byte hash per id) is part of the saved
 data. The file is 37 blocks (303,168 bytes on Aurora's card, of its 2,043 blocks). An older save (version 1 or 2, three blocks) is
 converted when the game starts, before the card is mounted: the original is copied to `Card A/_backup/A4-GYFE-Yu_Gi_Oh_FK.v2.gci`
@@ -810,8 +745,7 @@ so a damaged file is still refused as before.
   none. Missions' enemy armies and start units (`card_data_missions.inc`) cannot name new monsters (those tables are `const` code-unit
   data, stage 2 "Not done yet"); opcode 41 (an enemy squad) can.
 * **More than 9,809 new monsters** needs a new model key (card numbers past 9998) and a larger save (`docs/monster-limit.md` section 8).
-* **The monster grid** has 3,329 rows at the cap; the main stick pages it 4 rows per repeat, which is slow at that size (a jump layer is a
-  later lane).
+* **The monster grid** has 3,329 rows at the cap; the main stick pages it 4 rows per repeat, which is slow at that size (no jump layer yet).
 * **Scripts** name monsters by fixed id: opcode 35 (give) takes ids up to 9999 as they are; opcodes 36 (remove) and 41 (enemy squad) hold
   a byte, so an id above 254 is written as the escape value 0xBA plus the id as a big-endian halfword in bytes the game does not read
   (bytes 4..5 of opcode 36; bytes 22..23, 24..25, 26..27 of opcode 41's command pair for its three monsters).
@@ -824,26 +758,9 @@ so a damaged file is still refused as before.
 * The model's animation sets: the game picks sets 0..8 and falls back for 3 and 4 by `slot_mask` (stage 2 table); a model without the
   sets the battle uses can misbehave. `--dump-data` does not list new monsters (only the retail tables).
 
-## Verification (2026-10-16)
-
-Build `<build dir>` (x64, clang-cl). Every run: `PORT_WINDOW_POS=2900,500`, `--windowed`, muted, a scratch card folder and settings
-file, scratch mods folders under `<scratch dir>/` (test mods made by `make_test_mod.py`, never committed).
-
-| Check | Result |
-|---|---|
-| `--selftest` | **1,372 PASS, 0 failures** (1,374 with a copy of the user's `yugioh_fk.ini`; 1,307 before; `port_selftest_monsters.c` adds 65: the id tests on PC, the getters and card numbers with and without mods, the scan's refusals, the id plan in two orders, the definition copy and the mods' changes, the texts after the bank, the art donor, the own records through the record layer, the save hooks for the same mods, a moved monster, a missing mod, a damaged file, an unknown version and a version 1 file, and the emptying of live formation slots after Apply now) |
-| No mod: the challenge's Team Make Up, paced (`newmon_flows.py grid --paced`, 8 frames: marshal select, formation, grid, grid moved and far down, a monster picked, two detail pages) | **pixel-identical** to the build before stage 3 |
-| No mod: the battle demo, paced, `PORT_SEED=1`, game frames 1000..4200 (7 frames) | **pixel-identical** |
-| No mod: a save of the build before stage 3 (version 1) loaded by both builds, paced (load message, Team Make Up, formation) | **pixel-identical**; the new build logs the conversion |
-| Challenge mode with a new monster (`newmon_flows.py challenge`, mod `newmonster`) | the grid lists 178 monsters; **Test Drake** sits next to its donor (sort number 8) with Red-Eyes B. Dragon's picture and its name in the header; it goes into a formation (`fmon 187,255,255`), the 3D preview shows the donor's model with the drake's name and stats (level 80 in this challenge: HP 5,162 from its base 4,321), and the challenge battle fields it (`bid 187:5162`) through its whole course: 136 phase changes, command and target phases, no hang at the intro (the donor's sound bank) |
-| The same with its own model and picture (`newmonster --own-art`: monster 4's records as the drake's files) | grid cell with the own picture at the end of the list (sort number 200, 60 rows with an incomplete last row), the own model in the preview and in the battle; log: `card number 9000 ... own model, own picture`, 2 record overrides |
-| A script gives it (`newmonster --script`) and a save | story mode: the drake is owned at the first Team Make Up, goes into formation 0 (`187,81,84`), saved |
-| That save loaded with the same mod / with a mod that loads first / with no mods | formation `187,81,84` / `188,81,84` and `1 moved` / `255,81,84` and `1 removed`; no crash |
-| `playability_flows.py saveload` and `emptycard` (no mods) | pass: mission 1 won (gold 2,873, the map of mission 2 with bases 1,1,0,1,1,1 as in the playability reference), saved as version 2, LOAD GAME in a new process restores the data (GameData CRC equal), mission 2 plays; no card, an empty card, a corrupt payload, a cut file and a wrong version each give the game's own message |
-
 # Mods, stage 3b: effect skins
 
-State (2026-10-16): a mod can choose **which effect a monster's basic attack plays** (any of the game's 183 basic-attack modules) and
+A mod can choose **which effect a monster's basic attack plays** (any of the game's 183 basic-attack modules) and
 can give a monster an **effect skin**: pictures of its own for the textures the effect draws with, and a colour tint, while that
 monster's attack effects run. To pick a module by its look, see the table "What each module shows" at the end of `decomp/docs/game-engine.md` 3.7 (one line per module, with its users). Both work for retail monsters and for new monsters (stage 3). Mods stay data only: the effects are the
 game's own (decompiled) code, a skin only changes what they draw with; `effect/B_MODULE.MRG` and `Z_MODULE.MRG` stay refused.
@@ -981,35 +898,3 @@ The skin layer is the place a later effect composer (timeline effects from the e
 `FxModuleOnly` (the same module, no skin), `FxSkinNoop` (a red skin and a module choice for monster 150, which is not in the battle
 demo) and `FxSkinNewMon` (the stage 3 test drake with b172 and the green skin; install it with `newmonster`). `fxskin --texture 45 --png
 out.png` writes one texture of the set as a PNG to start a picture from (the decoder handles the set's CMPR, IA8 and IA4 images).
-
-## Verification (2026-10-16)
-
-Build `<build dir>` (x64, clang-cl). Every run windowed and muted on the second monitor (`PORT_WINDOW_POS=2080,100`), with a scratch card
-folder and settings file under `<scratch dir>/`; test mods made by `make_test_mod.py fxskin` and `newmonster` (never committed).
-
-| Check | Result |
-|---|---|
-| `--selftest` | **1,412 PASS, 0 failures** (the stage 3 base had 1,372; `port_selftest_fxskin.c` adds the pictures (RGBA8 tiles, PNG round trip, refusals), the format and every refusal listed above, install (skins, references, a missing skin, `basic_effect` for retail and new monsters, a new monster following its donor's changed module), keying (outside a battle, the acting monster's basic and special attack, `special = false`, nobody acting, a new monster), the texture remap and the tint (rectangle, per-vertex prim, screen copy, command, through `gfx_submit`, alpha)). The stage 2 bit-field test now sets `fx_module = 298` (it set 2000, which no longer passes the module check) |
-| GameCube build | `233 files OK`, `main.dol: OK`; all 486 objects byte-identical to the build before the lane |
-| No mods: battle demo `PORT_SEED=5`, `--movie-file none`, paced, 11 shots from game frame 1000 to 2400 (the first attack of monster 54 at 1980) | **pixel-identical** to the build before the lane (same PNG files) |
-| A mod with a skin and a module choice for a monster that is not in that battle (`FxSkinNoop`) | **pixel-identical** |
-| `[monster.54] basic_effect = 172` (`FxModuleOnly`) | monster 54 (Celtic Guardian) attacks with Blue-Eyes White Dragon's funnel instead of its own b054: the motes and glow around it, the blue burst on the target, the shell and the beam |
-| The same with the green skin (`FxSkinTest`) | the motes draw the green striped texture 45, the glows, the burst ring and the shell are tinted; the trace says `b172 uses battle effect texture 45 (replaced by the skin)` and the start line names the monster and the skin |
-| Challenge mode, the stage 3 test drake (`NewMonTest` + `FxSkinNewMon`: `basic_effect = 172` and the skin) | the drake fights in the challenge's first battle; both of its basic attacks start b172 with `monster 187 (module made for another model), skin fxskinnewmon_green`; the funnel plays on the Red-Eyes model with green motes and tinted glows (the model shells the funnel draws are tinted too); no attachment point missing |
-
-Review pictures (game content, not committed): `<scratch dir>/` (`sheet_demo_seed5_base_module_skin.png`:
-five frames, columns own module / b172 / b172 with the skin; two crops; `frames_seed5/` all runs; `challenge/` the drake's two attacks).
-
-**Not verified:** clicks in the Mods tab (the skins show as data edits there; no new UI), Apply now while a skinned effect runs (the slot's
-skin is decided at the effect's start, so a running effect keeps the old one; a skin's pictures are never freed, so nothing dangles), frame
-generation above 30 fps with a skin (the tint is in the prim colours, so the replayed stream carries it; not looked at), skill cards
-(unskinned by design), every one of the 183 modules on a foreign model (only b172 on Celtic Guardian and on the Red-Eyes model), a
-Linux/macOS build (`port_png` needs Aurora's PNG target; without it pictures are refused with "this build reads no PNG files").
-
-**`tint_models` (2026-10-16, user request after the review).** Checks: `--selftest` **1,421 PASS, 0 failures** (new: the flag is read,
-refused when not a boolean, a later mod turns it off over an earlier mod's `true`; a prim sampling copy slot 3 is a model copy and is left
-alone, one sampling slot 0 is a screen copy, a prim with an effect texture is still tinted; the afterimage colour is left alone). Battle
-demo `PORT_SEED=5`, `--movie-file none`, paced: no mods still pixel-identical to the build before the lane (frames 1000 to 2015);
-`tint_models` true gives the same pictures as before the switch existed; `tint_models = false` differs only where the funnel's see-through
-shells are drawn (game frames 2050 and 2080: the big shells around the target keep the scene's colours, the beam, orbs, glows and the
-replaced texture stay green). Shots: `effect_skin_review/tint_models_true_vs_false_f2050_f2080.png` and `frames_tint_models/`.
