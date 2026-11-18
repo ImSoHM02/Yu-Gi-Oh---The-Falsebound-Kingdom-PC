@@ -382,7 +382,7 @@ static void select_item(u8* sel, int item, const char* what)
 {
     if (item >= 0 && *sel != item) {
         *sel = (u8)item;
-        snd_play(0x9006); /* the cursor sound of a D-pad step */
+        snd_play(SE_CURSOR); /* the cursor sound of a D-pad step */
         if (trace()) {
             printf("[mouse] frame %d: %s item %d under the pointer\n", g_frame, what, item);
         }
