@@ -8,7 +8,8 @@ entry). Aurora's answer is a starter cache it reads from the program's folder, `
 ## What Aurora does with it
 
 At start (`initialize_pipeline_cache`, inside `aurora_initialize`) Aurora opens the player's `pipeline_cache.db` in its cache folder
-(`%APPDATA%/yugioh_fk/` by default, `PORT_CACHE_DIR` for test runs), then:
+(`cache/` in the game's folder since 2026-11-18, the per-user folder when the game's folder cannot be written; `--cache-dir` /
+`PORT_CACHE_DIR` for test runs; `disc.md` "Where the port's own files go"), then:
 
 1. **Merges the seed** (`seed_pipeline_cache`): opens `<resources path>/initial_pipeline_cache.db` read-only, checks its schema version
    (table `aurora_schema`, value 1; another value: a warning and the file is ignored), and upserts every row into the player's

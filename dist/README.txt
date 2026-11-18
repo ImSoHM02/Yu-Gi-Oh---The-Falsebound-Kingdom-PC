@@ -33,13 +33,32 @@ PLAYING
 
 WHERE THINGS ARE
 
-- Settings (yugioh_fk.ini) and mods (the mods folder): next to yugioh_fk.exe. If that folder cannot be
-  written to (for example under Program Files), they go to the per-user folder
-  %APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\ instead.
-- Saves (the memory card): the USA folder in that per-user folder.
-- Crash reports: the crash folder next to yugioh_fk.exe, or the crash folder in the per-user folder when
-  the game's own folder cannot be written to.
-- The Help tab shows every folder in use.
+Everything the game writes stays in this folder, so deleting the folder removes the game:
+- yugioh_fk.ini: the settings.
+- mods: the mods.
+- user: the saves (user\USA\Card A, the memory card) and the controller mappings.
+- cache: shader caches (safe to delete; the game builds them again).
+- crash: crash reports.
+- replays: online versus replays.
+If this folder cannot be written to (for example under Program Files), they go to the per-user folder
+%APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\ instead. The Help tab shows every folder in use.
+
+COMMAND LINE
+
+None of these is needed. yugioh_fk.exe --help lists every option.
+  --disc <file>          the disc image to use
+  --fullscreen           full screen;  --windowed  a window
+  --data-dir <folder>    keep everything the game writes in that folder instead of this one
+  --settings <file>      the settings file
+  --mods-dir <folder>    the mods folder
+  --card-dir <folder>    the saves (memory card) folder
+  --cache-dir <folder>   the shader cache folder
+  --no-mods              run without mods
+  --mute                 no sound
+  --gpu-backend <name>   auto, d3d12, vulkan or d3d11: the graphics API to try first
+  --set key=value        any setting of yugioh_fk.ini, for this run only
+  --print-paths          print every folder and file the game would use, then exit
+  --version, --help      print the version or every option, then exit
 
 IF THE GAME CRASHES
 

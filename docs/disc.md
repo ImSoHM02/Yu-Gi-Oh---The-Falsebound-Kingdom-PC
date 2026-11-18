@@ -55,7 +55,7 @@ refused image leaves nothing behind.
 the retail disc; `yugioh_fk --verify-disc [--disc <image>]` does the same, prints the result and exits: status 0 when it matches, 3 when
 it differs, 1 when the image cannot be read to the end. The hash is over the decoded disc (nod's disc stream), so an RVZ and an ISO of
 the same disc agree. Since 2026-11-02 the same pass also computes the image's SHA-256 (the online versus manifest's disc line,
-`multiplayer-plan.md` section 4, "Manifest"); `--verify-disc` prints it and stores it in the per-user `hash_cache.txt`, so the first
+`multiplayer-plan.md` section 4, "Manifest"); `--verify-disc` prints it and stores it in `hash_cache.txt` (in `cache/`, or the per-user folder in per-user mode), so the first
 versus game need not read the image again.
 
 The reference is redump.org's USA entry, "Yu-Gi-Oh! The Falsebound Kingdom" (disc 7562, serial DL-DOL-GYFE-USA, internal serial
@@ -72,24 +72,77 @@ play the same.
 
 ## Where the port's own files go (R7)
 
-Chosen once at start (`port_paths.c`):
+**Portable by default (2026-11-18, a request from the recomp community accepted by the owner: "do all your work in the folder your
+executable lives in ... when someone deletes your folder, the game should be gone").** Chosen once at start (`port_paths.c`):
 
-| Mode | When | `yugioh_fk.ini` and `mods/` |
+| Mode | When | Where everything goes |
 |---|---|---|
-| portable | the executable's folder can be written (a probe file that is removed again), or it already holds `yugioh_fk.ini` | next to `yugioh_fk.exe` (as before) |
-| per-user | otherwise (an install in a read-only folder such as Program Files) | the per-user folder |
+| portable | the executable's folder can be written (a probe file that is removed again), or it already holds `yugioh_fk.ini` | the executable's folder, in the layout below |
+| data-dir | `--data-dir <dir>` or `PORT_DATA_DIR=<dir>` (a launcher, an AppImage) | that folder, in the same layout; created if missing; status 1 with a message when it cannot be made or written |
+| per-user | otherwise (an install in a read-only folder such as Program Files) | the per-user folder, as before 2026-11-18 |
+
+The layout of the portable and data-dir modes:
+
+| Path | What |
+|---|---|
+| `yugioh_fk.ini` | the settings |
+| `mods/` | the mods |
+| `user/` | Aurora's user folder (`AuroraConfig.userPath`): the memory card (`user/USA/Card A`), the controller mappings (`controller_ports.dat`, `keyboard_bindings.dat`) |
+| `cache/` | Aurora's cache folder (`AuroraConfig.cachePath`): `dawn_cache.db`, `pipeline_cache.db`; the disc hash cache `hash_cache.txt` (`--cache-dir` moves only Aurora's two files, so a test with a fresh shader cache keeps the disc's hash) |
+| `crash/` | crash reports (`crash-reports.md`) |
+| `replays/` | online versus replays |
+| `screenshots/`, `flight/` | the developer's screenshots and flight recordings (only when taken) |
+
+No log file is written (the log goes to stdout and stderr; the crash report keeps its last lines). `imgui.ini` is never written (the
+settings menu clears ImGui's ini file name). The self tests use the system's temporary folder for their scratch files and remove them.
 
 **The per-user folder** is Aurora's: `SDL_GetPrefPath(NULL, "Yu-Gi-Oh! The Falsebound Kingdom")`, on Windows
-`%APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\`. The memory card has always been there (`USA\Card A`, Aurora's default user path), with
-Aurora's controller mappings, `imgui.ini` and shader caches. Crash reports used to fall back to a second place,
-`%LOCALAPPDATA%\yugioh_fk\crash`; since 2026-10-29 they fall back to `crash\` in the per-user folder, so that every per-user file of
-the game is in one folder, the one that already holds the saves (the saves did not move: existing saves are found as before).
+`%APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\`, on Linux `~/.local/share/Yu-Gi-Oh! The Falsebound Kingdom/`. In per-user mode
+`yugioh_fk.ini`, `mods/`, `crash/` and `replays/` are in it, and Aurora's own files (the memory card under `USA\Card A`, the controller
+mappings, the shader caches) at its top, where Aurora has always put them. The portable and data-dir modes never create or use it;
+the name is computed without SDL's call, which creates the folder (the self test compares the two when the folder already exists). One
+case keeps the old split: a portable folder that holds `yugioh_fk.ini` but cannot be written keeps the settings and mods there and sends
+the rest to the per-user folder.
 
-Overrides, as before: `--settings` / `PORT_SETTINGS` (the settings file), `mods.dir` / `--mods-dir` / `PORT_MODS_DIR`, `card.dir` /
-`--card-dir` / `PORT_CARD_DIR` (the memory card and Aurora's other per-user files), `PORT_CRASH_DIR`. The settings file is opened with
-its UTF-8 path (`port_fopen_utf8`), so a user folder outside the ANSI code page works.
+No migration: saves, caches and controller mappings that an earlier build left in the per-user folder are not moved or read in portable
+mode (owner, 2026-11-18: nothing had been released). To keep them, copy the per-user folder's `USA` folder into `user/`.
 
-The Help tab ("Files") lists the mode, the settings file, the mods folder, the saves (memory card slot A) and the crash folder.
+Overrides, each winning over the mode for its part: `--settings` / `PORT_SETTINGS` (the settings file), `mods.dir` / `--mods-dir` /
+`PORT_MODS_DIR`, `card.dir` / `--card-dir` / `PORT_CARD_DIR` (the memory card and Aurora's other user files), `--cache-dir` /
+`PORT_CACHE_DIR` (the caches), `PORT_CRASH_DIR` (crash reports). The settings file is opened with its UTF-8 path (`port_fopen_utf8`), so
+a user folder outside the ANSI code page works.
+
+`--print-paths` prints the mode and every folder and file in force (after the settings file, the `PORT_*` variables and the flags) and
+exits with status 0 without creating anything (no folder, no settings file, no window):
+
+```
+mode: portable (everything in the program's folder)
+program: F:\games\fk\
+root: F:\games\fk\
+settings: F:\games\fk\yugioh_fk.ini
+mods: F:/games/fk/mods
+user: F:\games\fk\user\
+saves: F:\games\fk\user\USA\Card A
+cache: F:\games\fk\cache\
+disc hash cache: F:\games\fk\cache\hash_cache.txt
+crash: F:\games\fk\crash
+replays: F:\games\fk\replays
+screenshots: F:\games\fk\screenshots
+flight: F:\games\fk\flight
+```
+
+The Help tab ("Files") names the mode and lists the settings file, the mods folder, the saves (memory card slot A), the controller
+mappings, the shader caches, the crash folder and the versus replays.
+
+Checked 2026-11-18 (review build, windowed, minimized, muted; the per-user folder listed read-only with sizes and modification times
+before and after each step, unchanged every time):
+
+| Case | Result |
+|---|---|
+| release folder from `tools/package.py` in a scratch folder: its self test, then a 45 s run from the start | 0 failures; new files only inside it (`cache\dawn_cache.db`, `cache\pipeline_cache.db`, `user\USA\Card A\`); after deleting the folder nothing of the game is anywhere else |
+| `--data-dir <scratch>` from the build folder: a 25 s run, `--verify-disc`, `PORT_CRASH_TEST=av` | `cache\` (with `hash_cache.txt`), `user\`, `crash\crash-<date>.txt` in the data folder; the build folder unchanged |
+| `--data-dir Z:/nope/data` | status 1, "The data folder ... cannot be made or written to" |
+| `--print-paths` on a copy of the program with `icacls /deny <user>:(WD,AD)` | per-user mode, every path in the per-user folder as before (memory card `USA\Card A` and caches at its top); with `PORT_USER_DIR` that folder instead; with a `yugioh_fk.ini` in the copy: portable, settings and mods in the copy, the rest per-user; with `--data-dir`: data-dir; nothing created |
 
 ## The Developer tab (R13)
 
@@ -109,8 +162,8 @@ ops (`shot`, `debugmenu=`) are unchanged. `--selftest` turns developer mode on (
 * `PORT_NO_DIALOG=1`: never open the dialog.
 * `--menu-script disc=change` and `disc=verify`: the Help tab's two buttons (`disc=change` only logs when `PORT_DISC_DIALOG` is not set:
   a script never opens a real dialog).
-* `PORT_USER_DIR=<folder>`: stands in for the per-user folder (settings, mods, crash fallback; not the memory card, which follows
-  `card.dir`), so that a read-only-folder test never writes into the player's own folder.
+* `PORT_USER_DIR=<folder>`: stands in for the per-user folder (everything the per-user mode puts there, since 2026-11-18 Aurora's own
+  files too unless `card.dir` or `--cache-dir` move them), so that a read-only-folder test never writes into the player's own folder.
 
 ## Verification (2026-10-29)
 

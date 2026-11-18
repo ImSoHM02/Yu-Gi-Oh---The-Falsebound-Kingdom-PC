@@ -15,8 +15,8 @@ Contents: [Getting started](#getting-started) · [Replacing files](#replacing-fi
 
 ## Getting started
 
-**The mods folder.** `mods/` next to `yugioh_fk.exe` (or, when that folder cannot be written, the per-user folder; the Help tab of the
-settings menu names the folder in use). Press **F1** for the settings menu; its **Mods** tab has **Open mods folder**.
+**The mods folder.** `mods/` next to `yugioh_fk.exe` (or in the folder given by `--data-dir`; when the game's folder cannot be written, the
+per-user folder; the Help tab of the settings menu names the folder in use, and `yugioh_fk --print-paths` prints it). Press **F1** for the settings menu; its **Mods** tab has **Open mods folder**.
 
 **A mod is one folder** inside it. The folder's name is the mod's name; a name that starts with `.` or `_` is skipped (a place for work
 in progress). Inside:

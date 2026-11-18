@@ -95,6 +95,36 @@ python3 tools/pcbuild.py --build-dir ~/fbk-linux/build build all -j 4
 `yugioh_fk --selftest --windowed --mute --card-dir <scratch dir> --disc <image>` runs the built-in checks and must report
 0 failures.
 
+## Where the game keeps its files
+
+Everything the game writes stays in its own folder: `yugioh_fk.ini` (the settings), `mods/`, `user/` (the memory card and the
+controller mappings), `cache/` (shader caches), `crash/` and `replays/`. Deleting the folder removes the game. When the folder cannot
+be written (an install under Program Files), these go to the per-user folder instead (`%APPDATA%\Yu-Gi-Oh! The Falsebound Kingdom\`,
+`~/.local/share/Yu-Gi-Oh! The Falsebound Kingdom/`). `--data-dir <dir>` keeps them in another folder; `--print-paths` lists them
+(`docs/disc.md`, "Where the port's own files go").
+
+## Command line
+
+None of these is needed for a normal run; `yugioh_fk --help` lists every option, including the test and developer ones.
+
+| Option | What it does |
+|---|---|
+| `--disc <image>` | the disc image (else `YUGIOH_DISC`, the remembered image, then a file dialog) |
+| `--fullscreen`, `--windowed` | borderless fullscreen or a window |
+| `--data-dir <dir>` | keep everything the game writes in this folder (created if missing; also `PORT_DATA_DIR`) |
+| `--settings <file>` | the settings file |
+| `--mods-dir <dir>` | the mods folder |
+| `--card-dir <dir>` | the memory card folder (saves) |
+| `--cache-dir <dir>` | the shader cache folder (also `PORT_CACHE_DIR`) |
+| `--no-mods` | run without mods |
+| `--mute` | no sound |
+| `--gpu-backend auto\|d3d12\|vulkan\|d3d11` | the graphics API tried first |
+| `--set key=value` | any setting of `yugioh_fk.ini`, for this run only |
+| `--print-paths` | print every folder and file the game would use, then exit (creates nothing) |
+| `--version`, `--help` | print the version or every option, then exit |
+
+`--settings`, `--mods-dir`, `--card-dir` and `--cache-dir` win over `--data-dir` for their part.
+
 ## Documentation
 
 - `docs/`: the port's design and features (start with `docs/boot-bringup.md`, `docs/link-bringup.md` and

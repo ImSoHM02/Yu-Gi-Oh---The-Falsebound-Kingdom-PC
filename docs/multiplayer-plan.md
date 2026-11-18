@@ -330,7 +330,8 @@ format (`FKMANIFEST 2`) parses to its format alone, and the comparison then says
 2,141 bytes with two small mods (about 1.9 KB plus about 160 bytes per mod); detailed 2,671 bytes (plus about 100 bytes per file).
 Parsing limits: 4 MB per message, 128 mods, 100,000 files per mod.
 
-**Cache.** `hash_cache.txt` in the per-user folder (`port_paths_user_dir()`, which `PORT_USER_DIR` moves), tab separated: `F` entries
+**Cache.** `hash_cache.txt` in the cache folder (`port_paths_own_cache_dir()`: `cache/` in the game's folder since 2026-11-18, the per-user
+folder when that cannot be written; `--cache-dir` / `PORT_CACHE_DIR` move only the shader caches), tab separated: `F` entries
 (a file: SHA-256, size, modification time in ns, path) and `D` entries (a disc image: SHA-256, size and time of the image file, decoded
 size, retail flag, SHA-1, path). An entry counts only when path, size and time all match; written whole to `.tmp` and renamed. A
 `--verify-disc` run stores its result there too. Measured on the owner's image (1.46 GB ISO on F:): the first disc line 9.4 s (the
