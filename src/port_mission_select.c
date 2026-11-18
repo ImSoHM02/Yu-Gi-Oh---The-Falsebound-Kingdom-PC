@@ -1198,7 +1198,7 @@ static void run_request(void)
         dbg_overlay_set(0);
     }
     scene_request_replace(SCENE_HUB, 0); /* as the title's NEW GAME: the hub runs the mission's own start */
-    snd_play(0x1036);
+    snd_play(BGM_FADE_TRACK);
     g.raise_after_hub = rep.level; /* the monsters the mission's own hub part gives are raised too, once it is done */
     g.jumped = 1;
     g.go_map = g.want_map;
@@ -1268,7 +1268,7 @@ static void go_map_frame(void)
         printf("[missionsel] map=1: a deployed unit has no monsters, Team Make Up opens\n");
         return;
     }
-    snd_play(0x9002);
+    snd_play(SE_DECIDE);
     g_hub.flags |= HUBFLAG_START_MISSION;
     printf("[missionsel] map=1: the mission's map starts (stage %d)\n", (int)mission_get_stage());
 }

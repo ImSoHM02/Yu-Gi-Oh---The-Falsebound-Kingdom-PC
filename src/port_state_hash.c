@@ -74,7 +74,7 @@ static uint64_t hash_monster(uint64_t h, const BattleMonster* m)
     H(m->status_a);
     H(m->status_b);
     H(m->protect);
-    H(m->unk2D);
+    H(m->pad2D);
     return h;
 }
 
@@ -93,7 +93,7 @@ static uint64_t hash_side(uint64_t h, int side)
     H(s->model_slot);
     H(s->merged_mask);
     H(s->merged_into);
-    H(s->unkD7);
+    H(s->padD7);
     h = hash_slot_monster(h, &s->summon);
     H(s->score);
     H(s->score_shown); /* the shown score counts up in the HUD, but the result phases read it */
@@ -102,7 +102,7 @@ static uint64_t hash_side(uint64_t h, int side)
     HV(s->fled);
     HV(s->marshal_active);
     HV(s->cpu);
-    H(s->unk111);
+    H(s->pad111);
     as = army_slot_get(side, battle_side_army_slot(side));
     HV(as != NULL);
     if (as != NULL) {
@@ -131,7 +131,7 @@ uint64_t port_state_hash_logic(void)
     if (b->order_pos < 6) {
         H(b->order);
     }
-    H(b->unk3B2);
+    H(b->pad3B2);
     H(b->acting);
     H(b->acting_latch);
     H(b->targets);

@@ -173,8 +173,8 @@ static void test_prims(void)
         t.q.hdr.tag = 0x48;
         t.q.hdr.count_m1 = 1;
         check(prim_set_tex_keep_mode(&t.q.hdr, (GameTexBuf*)&dummy[2], 0) == 1, "prim_set_tex_keep_mode accepts a texture");
-        check(gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[2] && (t.q.hdr.flags & 0x2000) == 0, "prim_set_tex_keep_mode: handle stored in the texture block (GfxPrimTex.tex)");
-        check(prim_set_tex(&t.q.hdr, (GameTexBuf*)&dummy[3], 0, 0, 0, 0, 0) == 1 && (t.q.hdr.flags & 0x2000) != 0 && gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[3],
+        check(gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[2] && (t.q.hdr.flags & GFX_PRIM_TEX_BOUND) == 0, "prim_set_tex_keep_mode: handle stored in the texture block (GfxPrimTex.tex)");
+        check(prim_set_tex(&t.q.hdr, (GameTexBuf*)&dummy[3], 0, 0, 0, 0, 0) == 1 && (t.q.hdr.flags & GFX_PRIM_TEX_BOUND) != 0 && gfx_tex_deref(block->tex) == (GameTexBuf*)&dummy[3],
               "prim_set_tex: handle stored, bound flag set");
         gfx_tex_table_reset();
     }

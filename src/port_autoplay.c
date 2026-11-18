@@ -287,8 +287,8 @@ static void state_line(char* buf, size_t size, int frame)
     }
     if (scene == 5) {
         put(&p, end, " hub=%d,%d,%d,%d,%d", (int)h->mode, (int)h->timer, (int)hs->mode, (int)hs->pc, (int)hs->wait);
-        /* the options window: row, stereo, subtitles, BGM and SE volume */
-        put(&p, end, " hubopt=%d,%d,%d,%d,%d", (int)h->opt_row, (int)h->opt_stereo, (int)h->opt_sub, snd_get_vol_b(), snd_get_vol_a());
+        /* the options window: row, stereo, SWAP MODE, BGM and SE volume */
+        put(&p, end, " hubopt=%d,%d,%d,%d,%d", (int)h->opt_row, (int)h->opt_stereo, (int)h->opt_swap_off, snd_get_vol_b(), snd_get_vol_a());
     }
     /* a cut-scene of the event script player runs in the hub and in the map scene (a mission's opcode 12; S17 opens with one) */
     if (scene == 5 || scene == 6) {

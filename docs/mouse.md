@@ -161,7 +161,7 @@ layout arithmetic around them). "Triggers" is what changing the selection does i
 | modes 8..12 | automatic, then A / B | | | click = A |
 | Card menu prompts (`cmenu_build_text_page`, `ui_text_block_draw`) | `cmenu_rows[mode]`, four rows | (464 - indent, 336 + 32 row), 12 per glyph + 56 | pressing the button | click = the row's button |
 | Hub world map (`hub_update_menu`) | buttons only | A (424, 228) 204 by 34, Y (424, 258), Z (424, 288), START (424, 355) | the button | click = the button |
-| Hub CONFIG (`hub_update_menu`, `hub_draw_options`) | `opt_row` 0..3, `opt_stereo`, `opt_sub`, volumes through `snd_set_vol_b` / `snd_set_vol_a` | window (110, 78) 300 by 325; bars (135, 201) and (135, 276) 250 by 28 | sound; the setters of the D-pad | hover, click, drag; plates A (424, 260), B (424, 323) |
+| Hub CONFIG (`hub_update_menu`, `hub_draw_options`) | `opt_row` 0..3, `opt_stereo`, `opt_swap_off`, volumes through `snd_set_vol_b` / `snd_set_vol_a` | window (110, 78) 300 by 325; bars (135, 201) and (135, 276) 250 by 28 | sound; the setters of the D-pad | hover, click, drag; plates A (424, 260), B (424, 323) |
 | Card dialogs (`save_msg_draw`, `save.c`) | `SaveCtx.choice` 1 left, -1 right | labels at 198 - half_w and 466 + half_w, y 252 + half_h | sound 0x9006 | hover, A |
 | Map free cursor (`map_input`) | the pointer in `MapScene.pointer` (stage 1) | | | A, B, wheel, drag, middle click Y, Z plate |
 | Map base menu, mode 2 phase 0 | `menu_kind` 0..4 | (win_x + 8, win_y + 8 + 28 k) 120 by 28 | sound, `FRAME_SNAP(cursor)`, `input_guard++` | hover, A |
@@ -392,7 +392,7 @@ units are not linked yet, so the DOL hash alone would not have shown a change), 
   right click goes back; the START prompt is listed and clicked; the challenge battle runs to its end with the mouse alone: the Attack prompt, then a click on
   the first target marker, 29 attacks, result pages by clicks.
 * `hub` (21 checks): story Team Make Up (hover, an empty tile is not selectable, click, right click), the world map's CONFIG plate, the options rows, MONO and STEREO,
-  a click and a drag on the volume bars (64 and 95 of 127), subtitles OFF, the ENTER plate keeps the values, the SAVE plate opens the card screen; the first save is
+  a click and a drag on the volume bars (64 and 95 of 127), SWAP MODE OFF, the ENTER plate keeps the values, the SAVE plate opens the card screen; the first save is
   made by clicks and a second SAVE asks before overwriting: hover over the NO and YES labels selects them, a click between them leaves the choice, a click on NO answers it.
 * `menus2` (8, also at 16:9) and `info` (13, also at 16:9): the base menu's five commands, the team list's units, a click on a unit picks it, two right clicks go
   back; the plates (RETURN), a middle click on a marching unit opens its info, the three monsters, the skill rows, right click back. `order` (7) at 4:3 and 16:9.

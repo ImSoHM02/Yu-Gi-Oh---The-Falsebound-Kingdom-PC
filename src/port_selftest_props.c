@@ -127,7 +127,7 @@ static ModelSlot* load_place(int battle, int id, int place)
         return NULL;
     }
     port_dvd_pump();
-    return g_model_slots[0x14 + place];
+    return g_model_slots[MODEL_SLOT_SCENERY + place];
 }
 
 static int count_dobjs(const HSD_JObj* j)
@@ -415,13 +415,13 @@ static void test_mods(void)
             g_sys.cur_scene = SCENE_MAP;
             g_map.hour = 10;
             port_props_tick();
-            k = model_get_visible_flag(0x14 + fp);
+            k = model_get_visible_flag(MODEL_SLOT_SCENERY + fp);
             g_map.hour = 18;
             port_props_tick();
-            i = model_get_visible_flag(0x14 + fp);
+            i = model_get_visible_flag(MODEL_SLOT_SCENERY + fp);
             g_map.hour = 3;
             port_props_tick();
-            n = model_get_visible_flag(0x14 + fp);
+            n = model_get_visible_flag(MODEL_SLOT_SCENERY + fp);
             g_sys.cur_scene = scene;
             g_map.hour = hour;
             port_props_tick();

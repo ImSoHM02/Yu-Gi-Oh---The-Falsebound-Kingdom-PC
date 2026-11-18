@@ -415,7 +415,7 @@ static ModelSlot* load_stage_place(int id, int place)
         return NULL;
     }
     port_dvd_pump();
-    return g_model_slots[0x14 + place];
+    return g_model_slots[MODEL_SLOT_SCENERY + place];
 }
 
 static int scan_has(const PortModScan* scan, const char* mod, const char* needle)

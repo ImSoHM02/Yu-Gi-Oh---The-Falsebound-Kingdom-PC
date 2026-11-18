@@ -111,7 +111,7 @@ void port_prim_stats(unsigned* checked, unsigned* bad)
 /* 1 when the prim's vertex program is fine: not a type that runs a vertex program, or a program that emits `count` vertices. */
 static int prim_program_ok(const GfxPrim* prim)
 {
-    u32 type = prim->flags & 0xF;
+    u32 type = prim->flags & GFX_PRIM_TYPE_MASK;
     u64 prog = prim->vtx_prog;
     u32 vertices = 0;
     int i;
@@ -406,9 +406,9 @@ void gfx_draw_prim(GfxPrim* prim)
 {
     PortHudPrim hud;
     u8 tinted[HUD_PRIM_MAX] __attribute__((aligned(16)));
-    int in_pass = port_display_pass() != PORT_PASS_NONE && (prim->flags & 0xF) != 0xF; /* every pass is traced; the HUD pass is anchored */
+    int in_pass = port_display_pass() != PORT_PASS_NONE && (prim->flags & GFX_PRIM_TYPE_MASK) != GFX_PRIM_EMPTY; /* every pass is traced; the HUD pass is anchored */
 
-    if (port_fx_skin_tint_active() && (prim->flags & 0xF) <= 7) {
+    if (port_fx_skin_tint_active() && (prim->flags & GFX_PRIM_TYPE_MASK) <= GFX_PRIM_RECT) {
         /* an effect with a tinted skin draws a prim at once (port_fx_skin.h): a tinted copy is drawn, the caller's prim stays as it is */
         size_t size = prim_copy_size(prim);
 
@@ -442,7 +442,7 @@ void gfx_draw_prim(GfxPrim* prim)
     if (prim_trace_enabled()) {
         printf("[prim] flags %05X tag %u count %u layers %u prog %llX\n", (unsigned)prim->flags, (unsigned)prim->tag,
                (unsigned)prim->count_m1 + 1, (unsigned)prim->tex_layers, (unsigned long long)prim->vtx_prog);
-        if ((prim->flags & 0xF) != 7) {
+        if ((prim->flags & GFX_PRIM_TYPE_MASK) != GFX_PRIM_RECT) {
             fflush(stdout);
             port_print_stack();
         }

@@ -166,7 +166,7 @@ EFFECT_RULES = [
         r"as->\g<1>hp = port_battle_hp_hook(m, 1, as->\g<1>hp, \g<2>);",
     ),
     Rule(
-        r"o->(stats\.)?hp = (v & \(\(-v & ~v\) >> 31\));",
+        r"o->(stats\.)?hp = (val & \(\(-val & ~val\) >> 31\));",
         r"o->\g<1>hp = port_battle_hp_hook(&sd->monster[x], 2, o->\g<1>hp, \g<2>);",
     ),
     # Cheats v2, infinite energy: every store of a BattleMonster's energy (the acting monster's cost of an attack, a special attack, a
@@ -174,29 +174,29 @@ EFFECT_RULES = [
     # port_battle_energy_hook, which keeps the player's side at the old value when the store would lower it. 26 places: 20 of the
     # acting monster `bm` (19 costs and the flee's `= 0`), 2 of its linked allies, 4 of a target `tm`.
     Rule(
-        r"bm->energy = (EFFECT_MAX0\(v\)|0);",
+        r"bm->energy = (EFFECT_MAX0\(val\)|0);",
         r"bm->energy = port_battle_energy_hook(bm, bm->energy, \g<1>);",
         count=20,
     ),
     Rule(
-        r"bs->monster\[ally\]\.energy = (EFFECT_MAX0\(v\));",
+        r"bs->monster\[ally\]\.energy = (EFFECT_MAX0\(val\));",
         r"bs->monster[ally].energy = port_battle_energy_hook(&bs->monster[ally], bs->monster[ally].energy, \g<1>);",
         count=2,
     ),
     Rule(
-        r"tm->energy = (EFFECT_MAX0\(\w+\)|v & \(\(-v & ~v\) >> 31\));",
+        r"tm->energy = (EFFECT_MAX0\(\w+\)|val & \(\(-val & ~val\) >> 31\));",
         r"tm->energy = port_battle_energy_hook(tm, tm->energy, \g<1>);",
         count=4,
     ),
     # Cheats v2, experience multiplier: the two places where the battle adds earned experience to the copies that the result windows
     # level up from (battle_add_exp: a monster's, battle_add_marshal_exp: the marshal's) scale the amount first (port_battle_exp_hook).
     Rule(
-        r"v = sl->stats\.exp \+ bonus;",
-        r"v = sl->stats.exp + port_battle_exp_hook(side, 0, bonus);",
+        r"sum = sl->stats\.exp \+ bonus;",
+        r"sum = sl->stats.exp + port_battle_exp_hook(side, 0, bonus);",
     ),
     Rule(
-        r"v = as->marshal\.exp \+ add;",
-        r"v = as->marshal.exp + port_battle_exp_hook(side, 1, add);",
+        r"sum = as->marshal\.exp \+ add;",
+        r"sum = as->marshal.exp + port_battle_exp_hook(side, 1, add);",
     ),
     # New arenas of mods (src/port_arenas.c, docs/new-arenas.md): every place that tests the arena number (battle_enter's
     # trait terrain switch, battle_build_arena's God-summon tint, battle_cam_setup's God-summon camera, the arena-2 sound cues) sees the
@@ -306,7 +306,7 @@ MAP_RULES = [
     # instead of being taken in.
     Rule(
         r"(        if \(vec_circles_touch\(\(Vec\*\) &unit->x, \(Vec\*\) &g_map_units\[MAP_SIDE_BASES\]\[k\]\.x, unit->radius, g_map_units\[MAP_SIDE_BASES\]\[k\]\.radius\) != 0)\) \{\n"
-        r"(            unit->flags &= ~2;\n            unit->flags \|= 1 << MAPUNIT_AT_BASE;\n)",
+        r"(            unit->flags &= ~\(1 << MAPUNIT_TARGET\);\n            unit->flags \|= 1 << MAPUNIT_AT_BASE;\n)",
         lambda m: m.group(1) + " && !port_routes_pass_base(model_slot, k)) {\n" + m.group(2),
     ),
     Rule(
