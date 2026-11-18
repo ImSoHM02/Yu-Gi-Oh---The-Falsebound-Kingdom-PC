@@ -40,7 +40,7 @@ need the model-key change, a 115-block save and a better grid UI.
 | 10 | asset registry list | linked list, linear `asset_find` | lazy registration of new pictures (5.1) | heap and per-frame walks with thousands of entries | asset_path.c:596, 624-660 |
 | 11 | save image room in the arena | 0x7640 bytes after `SaveCtx` (image at most 0x6000, data at most 0x1C00) | host buffer (6.3) | about 277 ids (dense) without the change | NM12.6 |
 | 12 | save space check | `free_bytes >= 0x6000` | the file's real size (6.3) | any file above 3 blocks | save.c:691 |
-| 13 | save file | 3 blocks (v2, 24,640-byte GCI) | 37 blocks at 10,000 ids (303,168-byte GCI) | the 2043-block card, 127 files, shared with other games | 6.2, docs/playability.md:503 |
+| 13 | save file | 3 blocks (v2, 24,640-byte GCI) | 37 blocks at 10,000 ids (303,168-byte GCI) | the 2043-block card, 127 files, shared with other games | 6.2, playability.md "Memory card edge cases" |
 | 14 | card-menu grid | `grid_top` `u8`; 4 rows per L/R repeat | `u16`; a port jump layer (9) | 777 monsters (overflow); usability from about 1,000 | NM12.2, 12.6 |
 | 15 | grid number | `book_order` / `alpha_order` `u8` | unchanged (ties sort by the next key); optional `u16` (9) | - | card_menu.c:2941 |
 | 16 | mod scan and id plan | linear key lookups inside loops | hash maps (10) | without them the scan is quadratic: about 10 s at 8,000 new monsters | 10 |
