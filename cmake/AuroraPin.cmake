@@ -19,7 +19,7 @@ set(PORT_PIN_NOD_VERSION "v2.0.0-alpha.12")
 
 # Aurora downloads these with a fixed URL but no URL_HASH. FetchContent keeps the first declaration of a name and ignores later
 # ones, so declaring them here, before add_subdirectory(aurora), with Aurora's own URL and options plus a hash makes the download
-# checked without changing Aurora. Windows x64 only (the port's one target); other platforms fall through to Aurora's declarations.
+# checked without changing Aurora. Windows x64 and Linux x64; other platforms fall through to Aurora's declarations.
 macro(port_pin_aurora_downloads)
   include(FetchContent)
   if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|arm64|aarch64")
@@ -34,6 +34,18 @@ macro(port_pin_aurora_downloads)
     FetchContent_Declare(nod_prebuilt
       URL "https://github.com/encounter/nod/releases/download/${PORT_PIN_NOD_VERSION}/libnod-windows-x86_64.tar.gz"
       URL_HASH SHA256=c9dfecf8e52066a5222f3cb1cad18d0740c958ce65bf60cb84e780a3856ed881
+      DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+      EXCLUDE_FROM_ALL)
+  elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    # Linux x64 (docs/linux.md "Making a Linux release"): the same releases' Linux packages. SDL3 has no Linux package; Aurora
+    # builds it from the SDL source tarball (provider "vendor", with Aurora's own patch steps), which stays unhashed.
+    FetchContent_Declare(dawn_prebuilt
+      URL "https://github.com/encounter/dawn/releases/download/${PORT_PIN_DAWN_VERSION}/dawn-linux-x86_64.tar.gz"
+      URL_HASH SHA256=2a4523426ab9b3a8970b4e151c3b005304ad37c2c01bcff80c78fffe486fc768
+      DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
+    FetchContent_Declare(nod_prebuilt
+      URL "https://github.com/encounter/nod/releases/download/${PORT_PIN_NOD_VERSION}/libnod-linux-x86_64.tar.gz"
+      URL_HASH SHA256=920adb1d2386c8728e0521f8d52809057c04bd46913433a0000ee0931d08d69f
       DOWNLOAD_EXTRACT_TIMESTAMP FALSE
       EXCLUDE_FROM_ALL)
   endif ()
