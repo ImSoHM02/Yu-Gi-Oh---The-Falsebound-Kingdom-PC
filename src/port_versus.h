@@ -1,7 +1,7 @@
 /*
- * The versus core (lane OV1, docs/versus-core.md): a 1v1 series of battles between two teams, built with the game's own set-up
- * calls and run one round after another from the debug-menu root behind an opaque backdrop. Shared by online versus (OV2 lockstep,
- * OV4 lobby) and local versus.
+ * The versus core (docs/versus-core.md): a 1v1 series of battles between two teams, built with the game's own set-up
+ * calls and run one round after another from the debug-menu root behind an opaque backdrop. Shared by online versus (the lockstep and
+ * the lobby) and local versus.
  *
  *   port_versus_record.c  the records (rules, teams, players), the text format, the validator, the series scoring: pure C, no game state
  *   port_versus.c         the session in the game: team build, round loop, result capture, the GameData snapshot, the battle hooks
@@ -34,7 +34,7 @@ typedef enum PortVsFormat {
 typedef enum PortVsController {
     PORT_VS_HUMAN,    /* the game's command menu, from the player's own pad port (side 0: port 0, side 1: port 1) */
     PORT_VS_COMPUTER, /* the game's own computer player (battle_side_set_cpu(side, 1)) */
-    PORT_VS_REMOTE,   /* a human on the other PC: the command menu, its pad from the lockstep stream (OV2) */
+    PORT_VS_REMOTE,   /* a human on the other PC: the command menu, its pad from the lockstep stream */
 } PortVsController;
 
 typedef enum PortVsChanges {
@@ -223,10 +223,10 @@ void port_vs_status(PortVsStatus* out);
 int port_vs_set_team(int player, const PortVsTeam* t, char* err, int errlen);
 /* Start the next round in the next port_vs_frame (online: both PCs call it on the same lockstep tick). 0 when not PORT_VS_READY. */
 int port_vs_request_round(void);
-/* A player gave up the series (OV2's disconnect after its grace timer, OV4's Leave). During a battle the player's side is handed to the
+/* A player gave up the series (a disconnect after its grace timer, or Leave). During a battle the player's side is handed to the
  * computer and the battle ends through its own result path before the next turn (the stalemate hook); the series is forfeited then. */
 void port_vs_forfeit(int player);
-/* Why a player went (OV4X): the end screen's heading and the backdrop follow it. port_vs_forfeit is port_vs_forfeit_why(p, LEFT). */
+/* Why a player went: the end screen's heading and the backdrop follow it. port_vs_forfeit is port_vs_forfeit_why(p, LEFT). */
 typedef enum PortVsGone {
     PORT_VS_GONE_LEFT,           /* Leave: "left" / "gave up" */
     PORT_VS_GONE_NOT_RESPONDING, /* the other player claimed the win: "was not responding" */
@@ -238,13 +238,13 @@ const char* port_vs_gone_text(int why); /* "left", "was not responding", "lost t
 /* A forfeited series' verdict, the one wording of the end screen's heading and the backdrop: "Alice wins: Bob left" (": Bob was not
  * responding", ": Bob lost the connection"); empty when the series did not end by a forfeit. */
 void port_vs_forfeit_verdict(char* out, int size);
-/* Online (OV4): a new series in the same session process, from PORT_VS_READY before the first round or from PORT_VS_OVER (rematch,
+/* Online: a new series in the same session process, from PORT_VS_READY before the first round or from PORT_VS_OVER (rematch,
  * changed rules): the record replaced, the series reset, back to PORT_VS_READY. 0 (err) when it does not validate or a round runs. */
 int port_vs_restart(const PortVsSession* s, char* err, int errlen);
-/* Online (OV4): the next round's random states come from this seed (the round's commit-reveal) instead of (session seed, round index).
+/* Online: the next round's random states come from this seed (the round's commit-reveal) instead of (session seed, round index).
  * Used once, by the next round start. */
 void port_vs_set_round_seed(uint32_t seed);
-/* OV6's win screen: after the battle's result popups (phases 0x82-0x83, before the pop that ends the round) the round's result as it will be
+/* The win screen: after the battle's result popups (phases 0x82-0x83, before the pop that ends the round) the round's result as it will be
  * recorded and the series with it added (copies; nothing is recorded). 0 outside them, or when a forfeit ends the round unscored. */
 int port_vs_round_preview(PortVsRoundResult* res, PortVsSeries* after);
 /* The player whose forfeit waits for the battle's end (-1 none). */
@@ -262,7 +262,7 @@ int port_vs_backdrop_visible(void);
 void port_vs_backdrop_text(char* title, int title_size, char* detail, int detail_size);
 void port_vs_draw_backdrop(void); /* port_versus_ui.cpp, from port_menu_frame_draw */
 
-/* The battle hooks' port side (the decomp's DVSHOOKS: NULL there means the original behaviour). Outside a session they give the
+/* The battle hooks' port side (the decomp's hooks: NULL there means the original behaviour). Outside a session they give the
  * original answers. */
 int port_vs_battle_pad_port(int side);   /* the pad port side `side`'s commands are read from: side 0 port 0, side 1 port 1 */
 int port_vs_battle_pad_mask(void);       /* the ports battle_update's shared reads take: ports 0 and 1 (0x3) */
@@ -271,10 +271,10 @@ int port_vs_battle_pad_mask(void);       /* the ports battle_update's shared rea
 void port_vs_set_local_side(int side);
 int port_vs_battle_force_end(void);      /* 1 once the stalemate cap is reached */
 int port_vs_battle_turn_timeout(int side); /* 1 when the acting human of `side` has used up the turn time */
-int port_vs_battle_hide_menu(int side);  /* 1 when `side`'s command menu is hidden (and its pointing hand while it chooses, DVSVIEW) */
-int port_vs_battle_skip_results(void);   /* DVSVIEW D4: 1 in every online versus battle (the win screen replaces side 0's result view) */
-int port_vs_battle_view_side(void);      /* DVSVIEW D7: the side drawn at the bottom on this PC (port_vs_view_side) */
-/* DVSBACK (OV4X): 1 when `side` was handed to the computer because its player went (a forfeit during the battle) and `phase` is one
+int port_vs_battle_hide_menu(int side);  /* 1 when `side`'s command menu is hidden (and its pointing hand while it chooses) */
+int port_vs_battle_skip_results(void);   /* D4: 1 in every online versus battle (the win screen replaces side 0's result view) */
+int port_vs_battle_view_side(void);      /* D7: the side drawn at the bottom on this PC (port_vs_view_side) */
+/* The menu-back hook: 1 when `side` was handed to the computer because its player went (a forfeit during the battle) and `phase` is one
  * of the command sub-menus (port_vs_cpu_back_phase): that frame reads as B, which takes the side back to phase 5, where the computer
  * takes the turn. Never in phase 5 (B is Wait there). */
 int port_vs_battle_cpu_menu_back(int side, int phase);

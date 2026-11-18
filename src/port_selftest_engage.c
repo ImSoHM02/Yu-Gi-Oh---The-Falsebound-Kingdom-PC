@@ -1,5 +1,5 @@
 /*
- * Self test of the arena of a battle point on a cell that has none (port_engage.h, lane WALLFIGHT): the midpoint rule on synthetic grids
+ * Self test of the arena of a battle point on a cell that has none (port_engage.h): the midpoint rule on synthetic grids
  * (an open field, a wall two cells thick as in the mod stage that crashed, a one-cell wall, the tie-break, ids with no arena, a grid with
  * no usable cell), a corridor corner of the disc's own map 016, and battle_enter's guard. Runs with no mod installed. Called from
  * port_selftest.c.

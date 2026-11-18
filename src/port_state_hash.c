@@ -1,5 +1,5 @@
 /*
- * The pointer-free logic hash of the battle (port_state_hash.h). It started as the L hash of the ONLINEVS determinism probe
+ * The pointer-free logic hash of the battle (port_state_hash.h). It started as the logic hash of a determinism probe
  * (docs/multiplayer-plan.md section 1), which copied whole structs; this one hashes field by field, so the host's struct padding (64-bit
  * pointers in BattleMonster, ArmySlotMonster and ArmySlot leave gaps) never enters it, and every pointer counts only as set or not.
  */

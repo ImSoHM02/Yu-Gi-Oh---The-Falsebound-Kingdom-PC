@@ -318,7 +318,7 @@ static void generators(void)
           "versus: the state hash is stable and carries both random states");
 }
 
-/* OV4X: the side whose player went (DVSBACK's hook) and the forfeit's wording */
+/* the side whose player went (the menu-back hook) and the forfeit's wording */
 static void gone(void)
 {
     static const int menus[] = { 8, 0x13, 0x14, 0x15, 0x16, 0x7D, 0x7E };
@@ -353,7 +353,7 @@ static void mul34_t(const float a[3][4], const float b[3][4], float out[3][4])
     }
 }
 
-/* VSCAM: the free camera's orbit (port_vs_cam.c) on the view of view() below */
+/* the free camera's orbit (port_vs_cam.c) on the view of view() below */
 static void free_camera(const float v[3][4], const float eye[3], const float at[3])
 {
     const float d = sqrtf((eye[0] - at[0]) * (eye[0] - at[0]) + (eye[1] - at[1]) * (eye[1] - at[1]) + (eye[2] - at[2]) * (eye[2] - at[2]));
@@ -423,7 +423,7 @@ static void free_camera(const float v[3][4], const float eye[3], const float at[
           "versus free camera: on by default; outside a versus battle the pad goes to the game as it is and the view is the game's");
 }
 
-/* OV6: the view (port_vs_view.c): the half turn's matrix, the pad swap, the win screen's words */
+/* the view (port_vs_view.c): the half turn's matrix, the pad swap, the win screen's words */
 static void view(void)
 {
     /* a battle camera's view: eye (150, 60, 40) looking at (0, 15, 0), y up (MTXLookAt's rows: right, up, back) */
@@ -484,7 +484,7 @@ static void view(void)
     }
     check(err < 1e-3f, "versus view: the turned view shows each monster where its opposite number stands (the sides mirrored through the centre)");
     {
-        /* FLASH144: gfx_begin_frame's screen-space slot (y and z flipped) stays as it is; the camera, the identity and a moved flip do not */
+        /* gfx_begin_frame's screen-space slot (y and z flipped) stays as it is; the camera, the identity and a moved flip do not */
         const float flip[3][4] = { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, -1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, -1.0f, 0.0f } };
         const float ident[3][4] = { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } };
         float moved[3][4];

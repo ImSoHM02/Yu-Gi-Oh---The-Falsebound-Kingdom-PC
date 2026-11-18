@@ -40,7 +40,7 @@ enum {
     NET_M_HASH = 0x26,
     NET_M_BYE = 0x27,
     NET_M_INPUTS = 0x28, /* fast: first tick (4), count (1), count pads: the sender's last inputs, again in every tick */
-    NET_M_SESSION = 0x29, /* a piece of a session message: more (1: another piece follows), the bytes (protocol 2, lane OV4) */
+    NET_M_SESSION = 0x29, /* a piece of a session message: more (1: another piece follows), the bytes (protocol 2) */
 };
 
 typedef struct NetRx {

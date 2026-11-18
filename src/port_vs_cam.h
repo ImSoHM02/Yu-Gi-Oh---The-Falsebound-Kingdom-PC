@@ -1,5 +1,5 @@
 /*
- * The free camera of a versus battle (lane VSCAM, docs/versus-online.md "The free camera"): each player may look around the battle on
+ * The free camera of a versus battle (docs/versus-online.md "The free camera"): each player may look around the battle on
  * their own screen. Presentation only, like the guest's turned view (port_vs_view.c): an orbit and zoom about the game camera's
  * interest point, applied to copies of the matrices on their way to GX (the same wrappers as the turn, include/port_gx3d.h). The
  * game's camera is never written; nothing of it is in the state hash or the replay, so both PCs run the same game whatever each

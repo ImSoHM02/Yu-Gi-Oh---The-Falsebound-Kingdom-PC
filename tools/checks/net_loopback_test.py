@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two programs in lockstep on 127.0.0.1 (online versus, lane OV2; docs/netcore.md "Loopback test").
+"""Two programs in lockstep on 127.0.0.1 (online versus; docs/netcore.md "Loopback test").
 
     python tools/checks/net_loopback_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch dir> CASE [CASE ...]
 

@@ -1,4 +1,4 @@
-"""The replay cases of tools/checks/vs_online_test.py (lane OV5, docs/versus-online.md "Replays"): replay, replay_tamper, replay_rotate, desync.
+"""The replay cases of tools/checks/vs_online_test.py (docs/versus-online.md "Replays"): replay, replay_tamper, replay_rotate, desync.
 
 A series writes a replay on both sides (replays/ in each side's user folder); playbacks (--replay <file> --replay-quit) run with the
 recorder's own settings file, mods folder and user folder, unpaced (PORT_TURBO) unless --paced, on monitor 2, muted, without the focus.
@@ -153,7 +153,7 @@ def case_replay(vot, args, port) -> bool:
     res = play_all(run, [("host", host_file, "host"), ("guest", guest_file, "guest"),
                          ("host", host_file, "host_ff", {"PORT_REPLAY_FF": "1"}),
                          ("guest", guest_file, "guest_late", {"PORT_REPLAY_START_FRAME": str(start_late)}),
-                         # VSCAM: the viewer moves the free camera all through (it stays, a playback's rule): still hash-checked
+                         # the viewer moves the free camera all through (it stays, a playback's rule): still hash-checked
                          ("host", host_file, "host_cam", {"PORT_VS_CAM_TEST": "hold"})], 1200)
     ok = saved
     want_rounds = [h for _, _, h in rh]

@@ -1,5 +1,5 @@
 /*
- * Replays of online versus matches (lane OV5, docs/versus-online.md "Replays").
+ * Replays of online versus matches (docs/versus-online.md "Replays").
  *
  * Recording: every session process that ran the lockstep writes a replay as the match goes (replays/ in the user folder, named by the
  * date, the time and the two names): both pads of every tick, the session records (rules, teams, seeds) and the round starts on the

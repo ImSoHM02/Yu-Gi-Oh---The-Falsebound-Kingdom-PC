@@ -199,7 +199,7 @@ static int same_sticks(const PADStatus* a, const PADStatus* b)
 }
 
 /* The stick clamp (input.md, "The stick clamp"): injected input gets the SDK's exact clamp, a device Aurora's rescaling one. The
- * values: CONSOLE34's tape frame, raw 127,83, is 106,69 after HSD's radial clamp to 127, then the console's 48,28 or Aurora's 49,28. */
+ * values: a console tape's frame, raw 127,83, is 106,69 after HSD's radial clamp to 127, then the console's 48,28 or Aurora's 49,28. */
 static void test_clamp(void)
 {
     char err[16];

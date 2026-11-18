@@ -1,5 +1,5 @@
 /*
- * The network layer of online versus (lane OV2, docs/netcore.md): one host and one guest over ENet (UDP), a join code that
+ * The network layer of online versus (docs/netcore.md): one host and one guest over ENet (UDP), a join code that
  * authenticates an X25519 key exchange, every message after it sealed with XChaCha20-Poly1305 (Monocypher), and the per-tick
  * input lockstep (docs/multiplayer-plan.md section 2).
  *
@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define PORT_NET_PROTOCOL_VERSION 2 /* 2: the session messages (NET_M_SESSION, lane OV4) */
+#define PORT_NET_PROTOCOL_VERSION 2 /* 2: the session messages (NET_M_SESSION) */
 #define PORT_NET_SESSION_MAX (4u << 20) /* the longest session message (a detailed versus manifest at most) */
 #define PORT_NET_DEFAULT_PORT 7777
 #define PORT_NET_MAX_DELAY 8     /* ticks */
@@ -111,7 +111,7 @@ typedef struct PortNetCallbacks {
     void (*on_stall_timeout)(uint32_t tick, uint32_t waited_ms, void* user); /* a wait passed stall_timeout_ms (it keeps waiting) */
     void* user;
     /* a whole session message of the other side (port_net_session_send; the lobby's rules, picks, round starts...). `data` is valid only
-     * during the call. Added by OV4 (keep it last: callers memset the struct). */
+     * during the call. Added with the session messages (keep it last: callers memset the struct). */
     void (*on_session)(const uint8_t* data, size_t len, void* user);
 } PortNetCallbacks;
 
@@ -156,7 +156,7 @@ int port_net_lockstep_ready(void);
 void port_net_lockstep_exchange(const PortNetPad* local, PortNetPad out[2]);
 /* After the tick ran: the state hash every PORT_NET_HASH_INTERVAL ticks (taken through the hash callback), then the next tick. */
 void port_net_lockstep_tick_end(void);
-/* The state hash of the moment, for the desync check. The default (NULL) hashes nothing and the check is skipped. OV1's
+/* The state hash of the moment, for the desync check. The default (NULL) hashes nothing and the check is skipped. the versus session's
  * port_state_hash.c plugs in here. */
 void port_net_set_hash_fn(uint64_t (*fn)(void));
 /* Called by the stall path while it waits (port_net_lockstep_ready returned 0): runs the wait timer, the notice and the timeout. */
@@ -166,7 +166,7 @@ void port_net_lockstep_note_resume(void);
 /* The last PORT_NET_HISTORY_TICKS ticks of both inputs and the hashes as text (a desync report). Returns 0 on success. */
 int port_net_write_report(const char* path);
 
-/* ---- session messages and the round-start hold (lane OV4, docs/versus-online.md) ----------------------------------------------- */
+/* ---- session messages and the round-start hold (docs/versus-online.md) ----------------------------------------------- */
 
 /* Sends one session message (any bytes, up to PORT_NET_SESSION_MAX) on the reliable channel, split into sealed NET_M_SESSION frames;
  * the other side's on_session callback gets it whole, in order with every other message. Allowed once the handshake is done (MEASURING,

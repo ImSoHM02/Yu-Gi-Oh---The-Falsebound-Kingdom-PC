@@ -1,7 +1,7 @@
 /*
  * The game side of the network layer (port_net_game.h, docs/netcore.md).
  *
- * Test hooks (developer options; the real hosting and joining come with the Versus tab, lane OV4):
+ * Test hooks (developer options; the real hosting and joining come with the Versus tab):
  *   --net-host <port>        host on 127.0.0.1:<port> (--net-bind <address> for another interface), wait for the guest
  *   --net-join <addr:port>   join a host
  *   --net-code <code>        the join code (the host makes a new one without it and prints it)
@@ -167,7 +167,7 @@ static uint64_t fnv(uint64_t h, const void* p, size_t n)
     return h;
 }
 
-/* Until OV1's port_state_hash.c plugs in: HSD_Rand's state, the scene and the plain fields of the battle's turn state (the turn
+/* Without a session's hash function: HSD_Rand's state, the scene and the plain fields of the battle's turn state (the turn
  * queue, the acting and target masks, the phase and its timers, the winner, the intro frame). Pointer-free, the same on both PCs
  * whenever the games are in step. */
 static uint64_t default_hash(void)
@@ -336,9 +336,9 @@ unsigned port_net_game_pad_read(struct PADStatus* status, unsigned ret, int* cla
     PortNetPad both[2];
     int i;
 
-    port_vs_view_pad_local(&status[0]); /* OV6: the guest's left and right while it sees the arena turned (before it is sent) */
+    port_vs_view_pad_local(&status[0]); /* the guest's left and right while it sees the arena turned (before it is sent) */
     if (!port_net_lockstep_active()) {
-        /* OV5: a replay's playback puts the logged pads in here, as the lockstep does; a recording after the lockstep notes the
+        /* a replay's playback puts the logged pads in here, as the lockstep does; a recording after the lockstep notes the
          * local ones (port_vs_replay.h) */
         to_net(&status[0], *clamp_bits, &both[0]);
         to_net(&status[1], 0, &both[1]);

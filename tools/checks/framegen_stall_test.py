@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Frame generation keeps presenting after one very long present (lane FLASH144, docs/frame-rate.md "Pacing").
+"""Frame generation keeps presenting after one very long present (docs/frame-rate.md "Pacing").
 
     python tools/checks/framegen_stall_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--stall-ms 700] [--pos X,Y]
 

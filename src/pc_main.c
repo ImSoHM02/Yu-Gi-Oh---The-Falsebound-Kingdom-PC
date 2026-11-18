@@ -333,7 +333,7 @@ static void define_all_settings(void)
     port_disc_define_settings();
     port_vso_define_settings(); /* online versus: the name, the port, the input delay */
     port_vs_replay_define_settings(); /* online versus replays: how many are kept */
-    port_vs_view_define_settings(); /* online versus: how the battle looks (OV6) */
+    port_vs_view_define_settings(); /* online versus: how the battle looks */
 }
 
 /* --print-paths: the mode and every folder and file in force (the settings file, the flags and PORT_* variables applied), then exit 0.

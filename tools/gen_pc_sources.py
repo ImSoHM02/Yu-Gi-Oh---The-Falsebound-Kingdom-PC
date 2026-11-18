@@ -210,7 +210,7 @@ EFFECT_RULES = [
     Rule(r"\barena_id == (ARENA_\w+)", r"port_arena_like(arena_id) == \g<1>", count=4),
     Rule(r"b->arena (==|!=) (ARENA_\w+)",r"port_arena_like(b->arena) \g<1> \g<2>", count=5),
     # An arena with no ArenaDef (arena_def_get NULL: the wall id 0x63 from a map, any id past the table, an undefined new arena) never
-    # reaches battle_build_arena: battle_enter takes arena 0 instead, with a log line (src/port_engage.c, lane WALLFIGHT).
+    # reaches battle_build_arena: battle_enter takes arena 0 instead, with a log line (src/port_engage.c).
     Rule(
         r"(#include <sysdolphin/baselib/random\.h>\n)",
         lambda m: m.group(1) + "/* TARGET_PC (tools/gen_pc_sources.py): an arena no battle can use, src/port_engage.c. */\nint port_battle_arena_guard(int arena);\n",
@@ -278,7 +278,7 @@ MAP_RULES = [
     Rule(r"u->terrain == (\d)", r"port_arena_like(u->terrain) == \g<1>", count=4),
     Rule(r"map_terrain_at\(&(\w+)\) == 2", r"port_arena_like(map_terrain_at(&\g<1>)) == 2", count=3),
     Rule(r"game_set_terrain\((g_map_units\[[^\]]+\]\[[^\]]+\]\.terrain)\)", r"game_set_terrain(port_arena_like(\g<1>))", count=2),
-    # Walls and the battle's arena (src/port_engage.c, lane WALLFIGHT): two moving units that touch fight at the midpoint between
+    # Walls and the battle's arena (src/port_engage.c): two moving units that touch fight at the midpoint between
     # them (map_unit_check_contact); when that point is on a cell no battle can use (the wall 0x63 across a corridor corner or a thick
     # wall), the battle takes the nearest usable cell on the line between the units. The camera focus (battle_pos) stays the midpoint.
     Rule(

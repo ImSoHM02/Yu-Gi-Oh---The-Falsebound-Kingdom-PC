@@ -1,5 +1,5 @@
 /*
- * The arena of a battle on a cell that has none (lane WALLFIGHT, docs/new-maps.md "Walls and the battle's arena").
+ * The arena of a battle on a cell that has none (docs/new-maps.md "Walls and the battle's arena").
  *
  * When two moving units touch (map_unit_check_contact, map.c), the battle point is the midpoint between them and its cell id is the
  * battle's arena (map_terrain_at). Both units stand on open ground (the movement code keeps every unit's middle off the wall id 0x63),

@@ -1,5 +1,5 @@
 /*
- * The free camera's hint (lane VSCAM, port_vs_cam.h): one quiet line over the battle, in the menu theme's colours and small font.
+ * The free camera's hint (port_vs_cam.h): one quiet line over the battle, in the menu theme's colours and small font.
  * Shown for a few seconds in the first versus battle of a run (after the intro's banner), and in a replay's playback while the
  * view stays moved ("tap Z to reset"). Draw only.
  */

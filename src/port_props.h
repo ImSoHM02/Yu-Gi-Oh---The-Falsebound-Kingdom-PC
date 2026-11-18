@@ -103,7 +103,7 @@ typedef struct PortPropsPiece {
     uint32_t disc_off;
     uint32_t size;
     int mod;              /* the load-order position that gave it, -1 the disc */
-    int model_id;         /* PROPS: the combined model's id */
+    int model_id;         /* the combined model's id */
 } PortPropsPiece;
 
 /* Lays out place i of the plan: `base` holds the place's pieces before props (the disc's, a new arena's or stage's, records of mods),

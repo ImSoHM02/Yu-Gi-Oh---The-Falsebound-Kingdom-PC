@@ -4,7 +4,7 @@
     python tools/checks/vs_online_test.py --exe <build>/yugioh_fk.exe --disc <image> --work <scratch> [--shots <dir>] [--paced] [--seeds X,Y,...] CASE...
 
 Cases: series, mismatch, leave_rules, disconnect, stall, turn_timer, claim, keep_waiting, claim_between, freeze, upnp, forfeit_submenu,
-guest_pad, leave_battle, view, and OV5's replay, replay_tamper, replay_rotate, desync (tools/checks/vs_replay_test.py), menu_focus (or all). --pos X1,Y1,X2,Y2 moves the two windows. Each case starts the host, waits until it listens, starts
+guest_pad, leave_battle, view, and the replay cases replay, replay_tamper, replay_rotate, desync (tools/checks/vs_replay_test.py), menu_focus (or all). --pos X1,Y1,X2,Y2 moves the two windows. Each case starts the host, waits until it listens, starts
 the guest, and checks both logs: the same round results and state hashes on both, the expected end. The windows go to monitor 2
 (PORT_WINDOW_POS), never take the focus, and are muted; every folder the programs write is under --work. Only the programs this
 script started are ever stopped.
@@ -361,7 +361,7 @@ TEAM_GC = "2@30; 4@30+20, 5@30+20, 6@30+20"  # every guest monster carries Spark
 
 
 def gone_trail(text: str) -> list[str]:
-    """The phases of the side handed to the computer, from the versus core's menu-back hook (OV4X)."""
+    """The phases of the side handed to the computer, from the versus core's menu-back hook."""
     return re.findall(r"\[versus\] round \d+: side \d \(handed to the computer\) in phase ([0-9A-F]{2})", text)
 
 
@@ -439,7 +439,7 @@ def case_forfeit_submenu(args, port) -> bool:
 
 def case_guest_pad(args, port) -> bool:
     """The host goes (its program stops for 7 s; the guest's grace is 3 s) while the guest's human side is choosing its target
-    (phase 0x16, stall_tick = 1:16 on the host). Afterwards the guest's own pad (port 0, OV4W's port_vs_set_local_side) must drive its
+    (phase 0x16, stall_tick = 1:16 on the host). Afterwards the guest's own pad (port 0, port_vs_set_local_side) must drive its
     side: it confirms the attack (A) after the lockstep has ended, the attack runs (0x17 on), and the battle ends by itself with the
     guest's win. (In the command menu itself the forfeit's force-end ends the battle on the next tick, before any press.)"""
     run = Run(args, "guest_pad", port)
@@ -577,7 +577,7 @@ def case_menu_focus(args, port) -> bool:
 
 
 def case_view(args, port) -> bool:
-    """OV6, the view: a best of 3 with the win screen after every round on both PCs and the guest's turned arena on (versus.mirror =
+    """The view: a best of 3 with the win screen after every round on both PCs and the guest's turned arena on (versus.mirror =
     on in the guest's settings). The guest's side is human for round 1, played by presses that step the camera and the target with
     left and right (swapped by the guest's view before they are sent), so the swapped pad travels in the lockstep. The rounds' results
     and every state hash must stay equal; each PC must show the win screen for every round; the guest must have drawn turned."""
@@ -601,7 +601,7 @@ def case_view(args, port) -> bool:
     wins_g = re.findall(r"\[vsview\] win screen for round (\d+) \(", tg)
     turned = re.findall(r"\[vsview\] arena (\d+): the guest's view is turned \(versus\.mirror\)", tg)
     swaps = re.findall(r"left and right swapped on (\d+) ticks", tg)
-    # FLASH144: the screen-space prims (a monster's entry draws the arena back from a copy with them) are drawn unturned
+    # the screen-space prims (a monster's entry draws the arena back from a copy with them) are drawn unturned
     screen = re.findall(r"(\d+) screen-space left as they are", tg)
     host_turned = "the guest's view is turned" in th
     presses = re.findall(r"\[vso\] test hooks: side 1 presses ([0-9A-F]+) in phase ([0-9A-F]{2})", tg)
@@ -622,7 +622,7 @@ CAM_SEEDS = "1A2B3C4D,5E6F7081,92A3B4C5"
 
 
 def case_free_camera(args, port) -> bool:
-    """VSCAM, the free camera: a best of 3 (both sides computers, the guest's arena turned) in which each side holds Z and moves the
+    """The free camera: a best of 3 (both sides computers, the guest's arena turned) in which each side holds Z and moves the
     C-stick and the triggers through every battle (PORT_VS_CAM_TEST=sweep: on its own pad before it is sent, so what goes out is
     what the camera leaves of it), then the same series again with the same seeds and nobody touching the camera. Both runs must
     agree on both PCs (results, state hashes, every hash check), the camera run's views must have moved on both PCs in every
@@ -674,7 +674,7 @@ CASES = {"series": case_series, "mismatch": case_mismatch, "leave_rules": case_l
          "claim_between": case_claim_between, "freeze": case_freeze, "upnp": case_upnp,
          "forfeit_submenu": case_forfeit_submenu, "guest_pad": case_guest_pad, "leave_battle": case_leave_battle,
          "menu_focus": case_menu_focus, "view": case_view, "free_camera": case_free_camera}
-# OV5's replay cases (tools/checks/vs_replay_test.py)
+# The replay cases (tools/checks/vs_replay_test.py)
 import vs_replay_test  # noqa: E402
 for _name in ("replay", "replay_tamper", "replay_rotate", "desync"):
     CASES[_name] = (lambda f: lambda args, port: f(sys.modules[__name__], args, port))(getattr(vs_replay_test, "case_" + _name))

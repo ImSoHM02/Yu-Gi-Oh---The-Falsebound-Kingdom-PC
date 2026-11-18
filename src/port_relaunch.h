@@ -1,5 +1,5 @@
 /*
- * Starting the program again with other arguments (lane OV4, docs/versus-online.md "The session process"): online versus runs in a
+ * Starting the program again with other arguments (docs/versus-online.md "The session process"): online versus runs in a
  * fresh process of its own (--versus-lobby), so both PCs share their whole history from the boot on (docs/multiplayer-plan.md section
  * 2, "Round start"); leaving a session from the middle of a battle starts the normal game again.
  *
@@ -17,7 +17,7 @@ typedef enum PortRelaunchMode {
     PORT_RELAUNCH_NONE = 0,
     PORT_RELAUNCH_VERSUS, /* the same arguments plus --versus-lobby */
     PORT_RELAUNCH_NORMAL, /* the same arguments without --versus-lobby and --vs-auto <file> */
-    PORT_RELAUNCH_REPLAY, /* OV5: the same arguments plus --replay <file> (port_relaunch_set_replay) */
+    PORT_RELAUNCH_REPLAY, /* the same arguments plus --replay <file> (port_relaunch_set_replay) */
 } PortRelaunchMode;
 
 /* Every mode leaves out --replay <file>, --replay-quit and --replay-shots <dir> of this run (a playback's own arguments). */

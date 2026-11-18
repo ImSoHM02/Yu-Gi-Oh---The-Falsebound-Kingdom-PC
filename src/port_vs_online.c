@@ -49,7 +49,7 @@
 extern BattleState g_battle;
 
 #define VSO_INBOX 64
-#define VSO_GRACE_MS 10000      /* a silent connection is given up after this long: the disconnect's grace timer (owner answer 5) */
+#define VSO_GRACE_MS 10000      /* a silent connection is given up after this long: the disconnect's grace timer */
 #define VSO_BANNER_MS 5000      /* the guest's "You are the top side" banner at the battle intro */
 #define VSO_START_MARGIN 12     /* ticks past the input delay a proposed round start lies ahead */
 #define VSO_TICKS_PER_SECOND 30
@@ -84,14 +84,14 @@ typedef struct Auto {
     char nr_via[64];          /* how: "direct" (the action call), or key / pad / mouse in turn through the real input path */
     int nr_presses;           /* buttons pressed so far */
     int nr_pending;           /* a press is on its way through the input path */
-    /* SMALLFIX: end_press / closed_press = key | pad: on the first end screen / the closed screen this side presses Enter or A once
+    /* end_press / closed_press = key | pad: on the first end screen / the closed screen this side presses Enter or A once
      * through the real input path instead of calling the action, so the press lands on the item the opened tab put the navigation on */
     int end_press, closed_press; /* 0 none, 1 key, 2 pad */
     int end_press_done, closed_press_done;
     uint64_t closed_press_screen_ns; /* the pressed closed screen's phase_since_ns */
     uint64_t start_seen_ns;   /* the Host / Join panel after that press: its phase_since_ns, and the panel's draw count then */
     unsigned start_draws;
-    /* OVFOCUS: the end or closed screen the press waits for: its phase_since_ns once the win screen has gone, and the screen's draw
+    /* the end or closed screen the press waits for: its phase_since_ns once the win screen has gone, and the screen's draw
      * count then (the press comes only after the opened tab has drawn it twice, so the navigation is on its button) */
     uint64_t screen_seen_ns, end_press_ns;
     unsigned screen_draws;
@@ -106,7 +106,7 @@ typedef struct Auto {
     int retries;              /* join: connection attempts left */
     uint64_t next_try_ns;
     int expect_closed;        /* the run ends in CLOSED on purpose (the leaver) */
-    int save_replay;          /* OV5: 1 = press [Save replay] at the end screen (2 saved, a screenshot due; 3 done) */
+    int save_replay;          /* 1 = press [Save replay] at the end screen (2 saved, a screenshot due; 3 done) */
     uint32_t seeds[8];        /* replay a logged run: stage N's agreed seed is replaced by seeds[N - 1] (both sides give the same list) */
     int seed_count;
     int shot_n;
@@ -118,7 +118,7 @@ typedef struct Auto {
     int banner_shot_done;
     int rules_shot_done;
     uint64_t phase_since_ns;
-    /* OV4X: a side played by scripted presses (presses = [!]PHASE:BUTTON,...): each item once, in order, when this side's monster acts
+    /* a side played by scripted presses (presses = [!]PHASE:BUTTON,...): each item once, in order, when this side's monster acts
      * and the battle has stayed in PHASE for AUTO_PRESS_SETTLE ticks; "!" waits until the other player has gone. The presses go in
      * as this PC's own pad (port 0, a virtual status, as --input-script does), so the lockstep carries them like a player's. */
     struct {
@@ -317,7 +317,7 @@ static void set_phase(int p)
         g.phase = p;
         g.au.phase_since_ns = port_clock_ns();
         if (p != PORT_VSO_BATTLE && p != PORT_VSO_OFF && p != PORT_VSO_STARTING && !port_vs_view_win_up()) {
-            /* every lobby screen is the Versus tab (a round closed the menu); after a round OV6's win screen opens it when it goes */
+            /* every lobby screen is the Versus tab (a round closed the menu); after a round the win screen opens it when it goes */
             port_menu_open_tab("versus");
         }
         if (g.au.on && g.au.shots[0] != '\0') {
@@ -724,7 +724,7 @@ static void on_stall_timeout(uint32_t tick, uint32_t waited_ms, void* user)
 
 static uint64_t net_hash(void)
 {
-    /* OV1's state hash for OV2's check every 30 ticks: the battle's logic, both random states and the scene */
+    /* the state hash for the lockstep's check every 30 ticks: the battle's logic, both random states and the scene */
     PortStateHash h;
     uint64_t x;
 
@@ -741,7 +741,7 @@ uint64_t port_vso_state_hash(void)
 static void on_desync(uint32_t tick, uint64_t mine, uint64_t theirs, void* user)
 {
     (void)user;
-    port_vs_replay_note_desync(tick, mine, theirs); /* OV5: the desync report next to the replay */
+    port_vs_replay_note_desync(tick, mine, theirs); /* the desync report next to the replay */
 }
 
 static void install_net_callbacks(void)
@@ -838,7 +838,7 @@ static int build_session(PortVsSession* s, char* err, int errlen)
 
         copy_name(pl->name, p == g.my_side ? g.my_name : g.peer_name);
         pl->controller = (uint8_t)(g.cpu[p] ? PORT_VS_COMPUTER : p == g.my_side ? PORT_VS_HUMAN : PORT_VS_REMOTE);
-        /* owner answer 3: the remote side's command menu is not drawn here ("<name> is choosing..." instead); draw only, so the two
+        /* the remote side's command menu is not drawn here ("<name> is choosing..." instead); draw only, so the two
          * PCs' records may differ in it */
         pl->hide_menu = (uint8_t)(p != g.my_side && !g.cpu[p]);
         pl->team = g.team[p];
@@ -882,7 +882,7 @@ static int apply_stage(void)
         PortVsStatus now;
 
         port_vs_status(&now);
-        port_vs_replay_note_stage(g.stage, g.new_series, now.session, g.team, g.may, g.seed); /* OV5: the replay's session record */
+        port_vs_replay_note_stage(g.stage, g.new_series, now.session, g.team, g.may, g.seed); /* the replay's session record */
     }
     printf("[vso] stage %d applied: seed %08X\n", g.stage, (unsigned)g.seed);
     return 1;
@@ -1276,7 +1276,7 @@ static void on_connection_end(void)
         return;
     }
     if (left && g.lockstep_started && st.series != NULL && st.series->outcome == PORT_VS_ONGOING) {
-        /* owner answer 5: after the grace timer (the connection's timeout) a disconnect forfeits the series; leaving does too */
+        /* after the grace timer (the connection's timeout) a disconnect forfeits the series; leaving does too */
         snprintf(g.forfeit_note, sizeof(g.forfeit_note), "%s %s: you win the series.", g.peer_name,
                  g.net_end == PORT_NET_END_DISCONNECT ? "lost the connection" : "left");
         printf("[vso] %s\n", g.forfeit_note);
@@ -1361,7 +1361,7 @@ static void step(void)
             port_manifest_compare(g.mine, g.theirs, g.peer_name, &g.diff);
             g.check_ready = 1;
             if (g.diff.same) {
-                port_vs_replay_note_lobby(g.my_side, g.mine); /* OV5: the replay keeps this game's check */
+                port_vs_replay_note_lobby(g.my_side, g.mine); /* the replay keeps this game's check */
             }
             printf("[vso] the game check: %s (%d differences)\n", g.diff.same ? "the same game" : "the games differ", g.diff.n);
             if (!g.diff.same) {
@@ -1460,7 +1460,7 @@ void port_vso_frame(void)
     }
 }
 
-/* The test hooks' battle side (OV4X), once per game tick after the pads' script step and before the game reads them: the phase trail,
+/* The test hooks' battle side, once per game tick after the pads' script step and before the game reads them: the phase trail,
  * stall_tick = SIDE:PHASE, and the scripted presses of a human side (presses). */
 static void auto_battle_tick(void)
 {
@@ -1551,7 +1551,7 @@ void port_vso_tick(void)
             PortVsStatus st;
 
             port_vs_status(&st);
-            port_vs_replay_note_round(ns.tick, st.round); /* OV5 */
+            port_vs_replay_note_round(ns.tick, st.round); /* the replay's ROUND record */
             printf("[vso] round starts at lockstep tick %u\n", (unsigned)ns.tick);
             port_menu_set_open(0); /* the battle reads the pad: the settings menu would block it */
             if (g.phase != PORT_VSO_BATTLE) {
@@ -1841,7 +1841,7 @@ void port_vso_back_to_game(void)
     }
     port_net_lockstep_release();
     upnp_end();
-    port_vs_replay_stop("left the session"); /* OV5: the replay's last record */
+    port_vs_replay_stop("left the session"); /* the replay's last record */
     if (g.au.on) {
         /* the test hooks end the run here (their exit status says whether the end was the expected one) */
         g.quit = 1;
@@ -2352,7 +2352,7 @@ static int phase_age_ms(void)
     return (int)((port_clock_ns() - g.au.phase_since_ns) / 1000000ull);
 }
 
-/* OVFOCUS: 1 once this end or closed screen is really up for a test press: OV6's win screen has gone (a press while it shows only
+/* 1 once this end or closed screen is really up for a test press: the win screen has gone (a press while it shows only
  * skips it) and the screen has been drawn twice since, so the tab's focus request has been served. */
 static int auto_screen_ready(Auto* a)
 {
@@ -2553,7 +2553,7 @@ static void auto_frame(void)
         break;
     case PORT_VSO_BATTLE:
         if (strcmp(a->leave, "battle") == 0 && g_sys.cur_scene == SCENE_BATTLE && port_net_lockstep_active() && phase_age_ms() > 6000) {
-            printf("[vso] test hooks: Leave during the battle\n"); /* the other side's forfeit says "left" / "gave up" (OV4X) */
+            printf("[vso] test hooks: Leave during the battle\n"); /* the other side's forfeit says "left" / "gave up" */
             port_vso_leave();
         }
         break;
@@ -2561,7 +2561,7 @@ static void auto_frame(void)
         if (a->save_replay == 1 && phase_age_ms() > 1500) {
             char e[300];
 
-            a->save_replay = port_vs_replay_save(e, (int)sizeof(e)) ? 2 : 3; /* OV5: [Save replay] */
+            a->save_replay = port_vs_replay_save(e, (int)sizeof(e)) ? 2 : 3; /* [Save replay] */
         } else if (a->save_replay == 2 && phase_age_ms() > 2200) {
             auto_shot("replay_saved");
             a->save_replay = 3;
@@ -2571,7 +2571,7 @@ static void auto_frame(void)
         }
         if (a->end_press != 0 && !a->end_press_done) {
             if (!auto_screen_ready(a)) {
-                break; /* the win screen first (OV6), then the opened tab's focus */
+                break; /* the win screen first, then the opened tab's focus */
             }
             auto_shot("end_screen"); /* the end screen with its focus, before the press (--shots) */
             a->end_press_done = 1; /* the button the end screen's tab put the navigation on gets it (Rematch, or Leave) */
@@ -2608,7 +2608,7 @@ static void auto_frame(void)
             port_vso_cancel();
         } else if (a->closed_press != 0 && !a->closed_press_done) {
             if (phase_age_ms() <= 2000 || !auto_screen_ready(a)) {
-                break; /* the win screen first (OV6), then the opened tab's focus */
+                break; /* the win screen first, then the opened tab's focus */
             }
             a->closed_press_done = 1;
             a->closed_press_screen_ns = g.au.phase_since_ns; /* this closed screen (a later one is left by the call) */

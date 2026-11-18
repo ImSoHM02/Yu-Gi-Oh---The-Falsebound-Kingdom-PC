@@ -723,7 +723,7 @@ static void rtt_stats(const NetSession* s, double* median, double* jitter)
     *jitter = j;
 }
 
-/* ---- this PC's addresses (the Host panel, lane OV4) ------------------------------------------------------------------------------------- */
+/* ---- this PC's addresses (the Host panel) ------------------------------------------------------------------------------------- */
 
 void port_net_local_addresses(char* out, size_t size, int port)
 {
@@ -790,7 +790,7 @@ void port_net_local_addresses(char* out, size_t size, int port)
     }
 }
 
-/* ---- session messages (lane OV4) ------------------------------------------------------------------------------------------------ */
+/* ---- session messages ------------------------------------------------------------------------------------------------ */
 
 /* A piece of a session message: [NET_M_SESSION][more][bytes]. The pieces of one message come in order on the reliable channel; the last
  * (more 0) hands the whole message to on_session. */

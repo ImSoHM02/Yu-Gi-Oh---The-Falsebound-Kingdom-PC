@@ -1,5 +1,5 @@
 /*
- * Enemy routes of data mods (lane ENEMYROUTES, docs/enemy-routes.md).
+ * Enemy routes of data mods (docs/enemy-routes.md).
  *
  * The game has no paths: an enemy team walks a straight line at what its AI picked (map_enemy_ai, handbook 3.5), so a walled compound
  * traps it at a corner. A mod may give an enemy unit of a mission one or more routes, each a list of points; at mission start one route
