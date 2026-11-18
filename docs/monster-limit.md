@@ -174,6 +174,10 @@ entries.
 
 ### 5.4 Texts
 
+The retail call sites compute a monster's message id from one of six formulas (handbook section 4.7, "Text ids"); for ids past the table
+the six formulas land in six ranges that do not overlap, so a formula's value and the id together tell which text of which monster a call
+site means. `MON_MSG(id, value)` (decomp `include/game/card.h`, `port_mon_msg` under `TARGET_PC`) uses that to send new monsters' calls to their own texts (`port_monsters.c`).
+
 New monsters' eight messages move to their own block: message `0x10000 + 8 * (id - 0xBB) + which`; `PORT_MSG_TOTAL` becomes
 `0x10000 + 8 * (MONSTER_CAP - 0xBB)` (144,040 entries, 576 KB). The old block (4,791 + 68 x 8) stays reserved so the new missions'
 titles and the new stages' base texts keep their numbers (text_host.c `_Static_assert`s). No message id of a monster is stored anywhere
@@ -201,6 +205,11 @@ layout at the new cap: roster records for every id up to `MONSTER_CAP`, `Formati
 28 bytes per id (a 0x14-byte roster record and an 8-byte key). Aurora's card has 2,043 blocks and 127 files for every game in the folder.
 
 ### 6.3 What the game's save code needs
+
+The console's save path (payload, `save_checksum`'s `u16` counter, the three-block space check, the context in a fixed arena region
+with room for 0x6000 bytes of image) is in handbook section 3.10, "Save data". The PC build's saves are PC-native: version 3, a
+`GameData` with `ROSTER_CAP` roster records, 16-bit monster ids and the key table before `player.slot` (6.1); `save.h`, `save.c` and
+`hud.c` carry the `TARGET_PC` blocks below (the widened checksum counter: section 17).
 
 | Site | Change | Why |
 |---|---|---|

@@ -337,6 +337,20 @@ Nearly empty at every shot: b056, b090, b094 (short physical hits that draw only
 * Modules with `arg` other than 0 (the gallery starts every module with variant 0 and the masks `0x100` / `0x1`); the battle demos and flows use the real ones.
 * A real mouse or a human at the keyboard: not relevant here; the runs were scripted.
 
+## Original slips the PC build pins down (decomp `TARGET_PC` blocks)
+
+Some module bodies read a register or stack value the original never sets, or write one element past a local array; the console's
+result then depends on what was left there (each slip is described in handbook section 3.7, or 4.4 for z171). The decomp's `TARGET_PC`
+blocks give them a fixed value:
+
+| Module (file) | The original | PC |
+|---|---|---|
+| b164 and the other users of the orb draws (`lib/orb/fx_orbs100_draw*.inc`) | the orb draws add an angle base that is never set | `base = 0` |
+| b177 (`b177.c`) | the slow sparks of ticks 0x104-0x149 take their start delay from a loop counter only tick 0x120 sets | the counter starts at 0 |
+| b022 (`b022.c`) | the helix place only ever clears a helix's draw flag | the flag is set before the test |
+| z171 (`z171.c`), z020 (`z020.c`) | a picture slot holding neither expected model (z020: a model id outside its three cases) leaves the picture camera unset | the first case's values |
+| `fx_loops_step`, `fx_twists_step` (`lib/ring/`) | `Vec c[3]` written up to `c[3]` (lands on a dead matrix in the frame) | `Vec c[4]` |
+
 ## Open problems for the decomp lane (module, function, symptom, suspected cause)
 
 1. **b047, b049, b050, b111, b112, b113 (and the first shot of b018)**: in the later shots the lower half of the picture is black below a pale horizon line, with
