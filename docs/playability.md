@@ -242,7 +242,7 @@ won, j08 with the player's special attacks.
 
 | Where | Bug | Fix | Check |
 |---|---|---|---|
-| `decomp/include/game/battle_types.h` `BattleMonster` (decomp header, `#ifdef TARGET_PC`) | the four flag bytes (`stance`, `status_a`, `status_b`, `protect`) are written through bit-fields and read as numbers; clang allocates bit-fields from the bottom bit, MWCC from the top, so on PC `battle_special_ready` never saw a special attack as unlocked (player and computer player), every monster counted as guarding in two hit/status chances and the attack cards' damage, and the status tints read the wrong bits (known-issues.md) | the bit-fields declared in reverse under `TARGET_PC`, every bit in the console's place | `port_selftest_battle_bits.c` |
+| `decomp/include/game/battle_types.h` `BattleMonster` (decomp header, `#ifdef TARGET_PC`) | the four flag bytes (`stance`, `status_a`, `status_b`, `protect`) are written through bit-fields and read as numbers; clang allocates bit-fields from the bottom bit, MWCC from the top, so on PC `battle_special_ready` never saw a special attack as unlocked (player and computer player), every monster counted as guarding in two hit/status chances and the attack cards' damage, and the status tints read the wrong bits | the bit-fields declared in reverse under `TARGET_PC`, every bit in the console's place | `port_selftest_battle_bits.c` |
 
 ## Memory card edge cases
 

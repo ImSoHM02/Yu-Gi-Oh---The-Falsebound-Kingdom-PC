@@ -71,7 +71,7 @@ its own folder, R8 Aurora pinned. R5 is the one left; it also settles the `dxil.
 | K1 | Y15: JAKHUD falls at 08:59:44 before any team can reach it; the story run needs `--assist 14:1` | console | known-issues.md has a test guide |
 | K2 | Dark Magician (z020) and Gemini Elf (z171) opening picture shows only streaks in the effect gallery | done | gallery only, not a PC bug |
 | K3 | Vulkan start-up crash after an AMD driver update | done | environmental; `--gpu-backend` picks another API |
-| K4 | Draws missing while new pipelines compile on a cold shader cache | done | the starter pipeline cache (`pipeline-seed.md`) |
+| K4 | Draws missing while new pipelines compile on a cold shader cache | done | the starter pipeline cache (`pipeline-seed.md`); on D3D11 a draw or two can still be missing in the first minutes of a first start (`known-issues.md`) |
 | K5 | The debug menu's PREVIEW of arena 19 (the empty arena) hangs on the way in | done | the game's own bug (all-zero camera cursor masks); left as it is (developer menu only); the mod loader refuses values that reach the same loop |
 | K6 | A battle between two teams whose midpoint is a wall cell crashed in `battle_build_arena` (the original's own bug, reachable at the corridor corners of retail maps 016/017) | done | the battle takes the nearest usable cell (`new-maps.md` "Walls and the battle's arena") |
 | K7 | Many copies of a heavy prop ended the game and the toolkit's 3D view (Aurora's fixed per-frame buffers) | done | Aurora patch 0004 and an 8 MB display-list budget per place (`props.md` "The budget") |

@@ -2,8 +2,8 @@
 
 Aurora compiles a render pipeline the first time a draw needs it, on a background thread, and skips every draw that needs it until it is
 ready (`pipeline_cache.cpp`, `PipelinePriority::Normal`, "async skip draw"). On a new machine, a new driver or the first run of a graphics
-API that is a draw or a whole pass missing for a few frames: the black ground of b000 in the effect gallery (`known-issues.md`, first
-entry). Aurora's answer is a starter cache it reads from the program's folder, `initial_pipeline_cache.db`; the port ships one.
+API that is a draw or a whole pass missing for a few frames: the black ground of b000 in the effect gallery (`known-issues.md`, "Draws
+missing while new pipelines compile on a cold shader cache"). Aurora's answer is a starter cache it reads from the program's folder, `initial_pipeline_cache.db`; the port ships one.
 
 ## What Aurora does with it
 
