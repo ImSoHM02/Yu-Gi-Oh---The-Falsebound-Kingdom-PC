@@ -21,7 +21,8 @@ and refuses other regions. Put images in `game/` if you like; that folder is ign
 
 Windows releases are a zip of a folder: unpack it and start `yugioh_fk.exe` (its `README.txt` has the rest).
 
-Linux releases (x86-64, glibc 2.38 or later, a Vulkan driver) come in two forms with the same contents:
+Linux releases (x86-64, a Vulkan driver; the current build needs glibc 2.43 and GCC 15's libstdc++ or later,
+`docs/linux.md` "Making a Linux release") come in two forms with the same contents:
 
 - `yugioh_fk-<version>-linux-x86_64.tar.gz`, a plain folder: unpack it anywhere you can write to and start `./yugioh_fk`.
   Everything the game writes stays inside that folder. Launchers that deploy games from inside a sandbox (Flatpak) can use it

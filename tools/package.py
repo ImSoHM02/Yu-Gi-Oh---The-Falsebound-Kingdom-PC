@@ -247,17 +247,17 @@ APPIMAGE_RUNTIME = ("runtime-20251108-x86_64",
                     "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
                     "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d")
 # The AppImage's data folder: next to the .AppImage file, so that saves, settings, mods and caches stay when an update replaces
-# only the .AppImage; a --data-dir of the player's own (or a launcher's) wins; a folder that cannot be written leaves the game's
-# per-user folder.
+# only the .AppImage; a --data-dir or PORT_DATA_DIR of the player's own (or a launcher's) wins; a folder that cannot be written
+# leaves the game's per-user folder.
 APPRUN = """#!/bin/sh
 # AppRun of the yugioh_fk AppImage (tools/package.py). The image itself is read-only, so everything the game writes goes to
-# one folder: --data-dir <folder of the .AppImage>/yugioh_fk-data, unless the command line names its own --data-dir or that
-# folder cannot be written (then the game uses its per-user folder).
+# one folder: --data-dir <folder of the .AppImage>/yugioh_fk-data, unless the command line names its own --data-dir, the
+# environment has PORT_DATA_DIR, or that folder cannot be written (then the game uses its per-user folder).
 HERE="$(dirname "$(readlink -f "$0")")"
 for arg in "$@"; do
-  case "$arg" in --data-dir|--data-dir=*) exec "$HERE/yugioh_fk" "$@" ;; esac
+  case "$arg" in --data-dir) exec "$HERE/yugioh_fk" "$@" ;; esac
 done
-if [ -n "$APPIMAGE" ]; then
+if [ -n "$APPIMAGE" ] && [ -z "$PORT_DATA_DIR" ]; then
   DATA="$(dirname "$APPIMAGE")/yugioh_fk-data"
   if mkdir -p "$DATA" 2>/dev/null && [ -w "$DATA" ]; then
     exec "$HERE/yugioh_fk" --data-dir "$DATA" "$@"
