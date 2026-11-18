@@ -224,8 +224,8 @@ void draw_versus_check_section()
 
     section("Online versus: game check (test)");
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("The check two players' games go through before an online versus game (docs/multiplayer-plan.md, section 4): the "
-                        "program, the disc image, the disc's tables, the enabled mods and the game settings, each with SHA-256. The other "
+    ImGui::TextDisabled("Before an online versus game, both games compare their program, disc image, disc tables, enabled mods and game settings "
+                        "(each by SHA-256), and a match starts only when they are the same. The other "
                         "player is simulated here from this game's own check. The first build reads the whole disc image (a few seconds); "
                         "later ones take it from the cache.");
     ImGui::PopTextWrapPos();
