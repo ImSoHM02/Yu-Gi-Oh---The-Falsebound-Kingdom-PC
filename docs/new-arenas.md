@@ -160,9 +160,7 @@ are not when the arena is `like` 14, 17 or 18 (the God-summon tint), and placeme
 
 ## The toolkit
 
-The toolkit's Arenas tab edits `[new_arena.<id>]` entries (donor, `like`, pieces, lights and fog, the camera with the mask rule
-checked as you edit), offers the mod's own arenas and those of the mods it requires in its terrain painter and duel lists, applies
-the loader's judgement before it writes the mod, and writes `requires` into `mod.ini`.
+The toolkit's Arenas tab edits `[new_arena.<id>]` entries and writes the mod's `requires` line; its own guide has the details.
 
 ## Limits and open questions
 
