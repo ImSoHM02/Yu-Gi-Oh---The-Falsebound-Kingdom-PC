@@ -55,7 +55,7 @@ refused image leaves nothing behind.
 the retail disc; `yugioh_fk --verify-disc [--disc <image>]` does the same, prints the result and exits: status 0 when it matches, 3 when
 it differs, 1 when the image cannot be read to the end. The hash is over the decoded disc (nod's disc stream), so an RVZ and an ISO of
 the same disc agree. Since 2026-11-02 the same pass also computes the image's SHA-256 (the online versus manifest's disc line,
-`multiplayer-plan.md` section 4, "Manifest"); `--verify-disc` prints it and stores it in the per-user `hash_cache.txt`, so the first
+`multiplayer-plan.md` section 4, "Manifest"); `--verify-disc` prints it and stores it in `hash_cache.txt` (in `cache/`, or the per-user folder in per-user mode), so the first
 versus game need not read the image again.
 
 The reference is redump.org's USA entry, "Yu-Gi-Oh! The Falsebound Kingdom" (disc 7562, serial DL-DOL-GYFE-USA, internal serial
@@ -88,7 +88,7 @@ The layout of the portable and data-dir modes:
 | `yugioh_fk.ini` | the settings |
 | `mods/` | the mods |
 | `user/` | Aurora's user folder (`AuroraConfig.userPath`): the memory card (`user/USA/Card A`), the controller mappings (`controller_ports.dat`, `keyboard_bindings.dat`) |
-| `cache/` | Aurora's cache folder (`AuroraConfig.cachePath`): `dawn_cache.db`, `pipeline_cache.db`; the disc hash cache `hash_cache.txt` |
+| `cache/` | Aurora's cache folder (`AuroraConfig.cachePath`): `dawn_cache.db`, `pipeline_cache.db`; the disc hash cache `hash_cache.txt` (`--cache-dir` moves only Aurora's two files, so a test with a fresh shader cache keeps the disc's hash) |
 | `crash/` | crash reports (`crash-reports.md`) |
 | `replays/` | online versus replays |
 | `screenshots/`, `flight/` | the developer's screenshots and flight recordings (only when taken) |
@@ -124,6 +124,7 @@ mods: F:/games/fk/mods
 user: F:\games\fk\user\
 saves: F:\games\fk\user\USA\Card A
 cache: F:\games\fk\cache\
+disc hash cache: F:\games\fk\cache\hash_cache.txt
 crash: F:\games\fk\crash
 replays: F:\games\fk\replays
 screenshots: F:\games\fk\screenshots

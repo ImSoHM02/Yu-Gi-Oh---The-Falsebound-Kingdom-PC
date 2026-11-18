@@ -34,7 +34,7 @@ def main() -> int:
     env = dict(os.environ)
     env.pop("PORT_TURBO", None)
     env.update({"PORT_WINDOW_POS": a.pos, "SDL_WINDOW_ACTIVATE_WHEN_SHOWN": "0", "SDL_WINDOW_ACTIVATE_WHEN_RAISED": "0",
-                "PORT_CACHE_DIR": str(work / "cache"), "PORT_USER_DIR": str(work / "user"), "PORT_NO_DIALOG": "1",
+                "PORT_CACHE_DIR": str(work / "cache"), "PORT_DATA_DIR": str(work / "user"), "PORT_NO_DIALOG": "1",
                 "PORT_DISPLAY_HZ": "144", "PORT_FRAMEGEN_STALL": f"200:{a.stall_ms}"})
     log = work / "stall.log"
     cmd = [a.exe, "--windowed", "--mute", "--card-dir", str(work / "card"), "--settings", str(work / "stall.ini"), "--disc", a.disc,

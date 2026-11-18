@@ -391,6 +391,7 @@ static int print_paths_main(int argc, char* argv[])
         printf("saves: %s%sUSA/Card A\n", user, user[0] != '\0' && user[strlen(user) - 1] != '/' ? "/" : "");
     }
     printf("cache: %s\n", port_paths_cache_dir());
+    printf("disc hash cache: %s\n", port_manifest_cache_path());
     printf("crash: %s\n", getenv("PORT_CRASH_DIR") != NULL && getenv("PORT_CRASH_DIR")[0] != '\0' ? getenv("PORT_CRASH_DIR")
                                                                                                     : port_paths_crash_dir());
     printf("replays: %s\n", port_vs_replay_dir());

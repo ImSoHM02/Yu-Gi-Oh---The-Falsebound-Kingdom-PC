@@ -72,10 +72,13 @@ const char* port_paths_files_root(void); /* where user/, cache/, crash/ and repl
 /* Aurora's user folder when card.dir is empty: <files root>user/, or "" when the files root is the per-user folder (Aurora's default: the
  * per-user folder itself, as always; PORT_USER_DIR's folder in its place when that hook is set). */
 const char* port_paths_aurora_user_dir(void);
-/* Aurora's cache folder (dawn_cache.db, pipeline_cache.db) and the port's own caches: --cache-dir, PORT_CACHE_DIR, <files root>cache/, or
+/* Aurora's cache folder (dawn_cache.db, pipeline_cache.db): --cache-dir, PORT_CACHE_DIR, <files root>cache/, or
  * the per-user folder itself when the files root is the per-user folder. */
 const char* port_paths_cache_dir(void);
 int port_paths_cache_dir_overridden(void); /* 1 when --cache-dir or PORT_CACHE_DIR named it */
+/* The port's own cache (the disc hash cache): <files root>cache/, or the per-user folder itself when the files root is the per-user folder.
+ * Not moved by --cache-dir / PORT_CACHE_DIR, which are about the shader caches: a test run with a fresh shader cache keeps the disc's hash. */
+const char* port_paths_own_cache_dir(void);
 /* The crash report folder, without a trailing separator: <files root>crash (PORT_CRASH_DIR is the crash handlers' own). */
 const char* port_paths_crash_dir(void);
 

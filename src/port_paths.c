@@ -324,6 +324,18 @@ const char* port_paths_cache_dir(void)
     return g_cache;
 }
 
+const char* port_paths_own_cache_dir(void)
+{
+    static char dir[PATH_CHARS + 8];
+
+    if (files_in_user_dir()) {
+        snprintf(dir, sizeof(dir), "%s", port_paths_files_root()); /* where hash_cache.txt has always been in per-user mode */
+    } else {
+        snprintf(dir, sizeof(dir), "%scache%s", port_paths_files_root(), sep_of(port_paths_files_root()));
+    }
+    return dir;
+}
+
 const char* port_paths_crash_dir(void)
 {
     static char dir[PATH_CHARS + 8];

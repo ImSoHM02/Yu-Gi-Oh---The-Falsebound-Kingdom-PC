@@ -306,7 +306,7 @@ const char* port_manifest_cache_path(void)
 {
     static char path[1024];
 
-    snprintf(path, sizeof(path), "%s%s", port_paths_cache_dir(), PORT_MANIFEST_CACHE_NAME); /* cache/ in the game's folder (port_paths.h) */
+    snprintf(path, sizeof(path), "%s%s", port_paths_own_cache_dir(), PORT_MANIFEST_CACHE_NAME); /* cache/ in the game's folder (port_paths.h) */
     return path;
 }
 
