@@ -134,6 +134,16 @@ flight: F:\games\fk\flight
 The Help tab ("Files") names the mode and lists the settings file, the mods folder, the saves (memory card slot A), the controller
 mappings, the shader caches, the crash folder and the versus replays.
 
+Checked 2026-11-18 (review build, windowed, minimized, muted; the per-user folder listed read-only with sizes and modification times
+before and after each step, unchanged every time):
+
+| Case | Result |
+|---|---|
+| release folder from `tools/package.py` in a scratch folder: its self test, then a 45 s run from the start | 0 failures; new files only inside it (`cache\dawn_cache.db`, `cache\pipeline_cache.db`, `user\USA\Card A\`); after deleting the folder nothing of the game is anywhere else |
+| `--data-dir <scratch>` from the build folder: a 25 s run, `--verify-disc`, `PORT_CRASH_TEST=av` | `cache\` (with `hash_cache.txt`), `user\`, `crash\crash-<date>.txt` in the data folder; the build folder unchanged |
+| `--data-dir Z:/nope/data` | status 1, "The data folder ... cannot be made or written to" |
+| `--print-paths` on a copy of the program with `icacls /deny <user>:(WD,AD)` | per-user mode, every path in the per-user folder as before (memory card `USA\Card A` and caches at its top); with `PORT_USER_DIR` that folder instead; with a `yugioh_fk.ini` in the copy: portable, settings and mods in the copy, the rest per-user; with `--data-dir`: data-dir; nothing created |
+
 ## The Developer tab (R13)
 
 Without `--developer` the settings menu has no Developer tab and the menu bar no Developer menu, `--menu-script tab=developer` does
