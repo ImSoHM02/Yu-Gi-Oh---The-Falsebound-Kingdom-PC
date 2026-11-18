@@ -96,9 +96,9 @@ one asset into one group to share them.
     prop.1.part = 12                     # one mesh (DObj) of the asset
     prop.1.group = 1                     # default 0
 
-Changes from the plan's sketch, and why:
+Notes:
 
-* `group.<g>.replace` added: the owner's ruling lets a group take an occupied placement only when the mod says so.
+* A group takes an occupied placement only when the mod says so (`group.<g>.replace`).
 * `prop.<n>.scale` may be one number (the common case).
 * On a **map stage** positions are world units like on an arena: the map draws every scenery slot at scale 2, so the builder halves a
   stage prop's position, and a prop at scale 1 is drawn at the map's size, as the stage's own pieces are.
