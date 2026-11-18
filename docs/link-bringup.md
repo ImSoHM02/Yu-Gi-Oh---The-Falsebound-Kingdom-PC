@@ -1,8 +1,7 @@
-# Link bring-up (x64, clang-cl, Aurora)
+# Building, the Aurora pin and making a release (x64, clang-cl, Aurora)
 
-State: `yugioh_fk.exe` links on x64 once region A's `.data` (`map_stage_nodes`, `map_radar_blink`) is defined in C by the
-decomp. It has never been started; nothing past the link is verified. The runtime tasks (main loop, DVD/video/pad
-host replacements, effect-loader stub, audio) come next.
+How to build the PC executable, how the Aurora dependency is pinned and patched, how to make a release folder, and the build's targets.
+Linux: `linux.md`.
 
 ## Build
 
@@ -14,20 +13,18 @@ python tools/pcbuild.py build yugioh_fk
 ```
 
 The build directory defaults to `%LOCALAPPDATA%/fbk-build` (short on purpose: Aurora's dependencies overflow `MAX_PATH` below a long path); override with
-`--build-dir` or `PORT_BUILD_DIR`. Aurora is downloaded at the pinned commit ("Aurora pin" below) and not modified.
-The build reads no game file (since 2026-10-29, release blocker R1): there is no `PORT_DOL` and no `--dol` any more (`pcbuild.py`
-still accepts `--dol` and ignores it). Every game table, the text bank, the font and the event scripts are read from the disc image
-at start (`dol-data.md`).
+`--build-dir` or `PORT_BUILD_DIR`. Aurora is downloaded at the pinned commit and patched ("Aurora pin" below).
+`--decomp <dir>` (or `PORT_DECOMP_DIR`) names the decomp checkout to build from (default: the `decomp/` submodule).
+The build reads no game file (release checklist R1; `pcbuild.py` accepts `--dol` and ignores it): every game table, the text bank, the
+font and the event scripts are read from the disc image at start (`dol-data.md`).
 
-## Aurora pin (release blocker R8, 2026-10-29)
+## Aurora pin (release checklist R8)
 
 `cmake/AuroraPin.cmake` names the Aurora commit the port builds against, `77997d4591df5196bd81e5cc758a430864111988`
 (encounter/aurora `main` of 2026-10-02, "Allow null output pointers in CARDProbeEx (#261)"). Configured without `PORT_AURORA_DIR`, the
-build downloads GitHub's archive of that commit into `<build>/_deps/aurora-src` and checks its SHA-256. The checkout every build used
-before (`build/port-eval/aurora` in the main checkout: remote `https://github.com/encounter/aurora.git`, a shallow clone at that
-commit, `origin/main` the same, no local change, no untracked file) is byte for byte the archive (line endings aside).
+build downloads GitHub's archive of that commit into `<build>/_deps/aurora-src` and checks its SHA-256.
 
-**Patches (2026-10-30, lane AURLINES).** Fixes the port needs before upstream has them are patch files in `cmake/aurora-patches/`
+**Patches.** Fixes the port needs before upstream has them are patch files in `cmake/aurora-patches/`
 (`NNNN-name.patch`, `git diff` format with `a/` and `b/` paths from Aurora's root, a free-text header saying what and why and where the
 upstream report is). `port_fetch_pinned_aurora()` (`AuroraPin.cmake`) replaces the FetchContent download of Aurora: it downloads the
 archive once to `<build>/_deps/aurora-<commit>.tar.gz`, checks its SHA-256, extracts it to `<build>/_deps/aurora-src` with fresh file
@@ -42,11 +39,11 @@ for Aurora work) nothing is applied or changed there: configure reports for each
 
 | Patch | What | Upstream |
 |---|---|---|
-| `0001-gx-lines.patch` | GX lines grow along x or y only (taller than wide: left and right; otherwise up and down), the line texture offset goes on S at the right or lower side; points take their T offset on the lower row; the half-aspect bit halves a wide line's vertical growth (`lighting.md` "Mission 1 against the console" item 3; release checklist D6) | issue text and PR diff ready for the owner (`<scratch dir>/upstream.md`), not filed yet |
-| `0002-gx-pixel-center.patch` | GX's pixel centre: the console samples a pixel at 7/12 of its width and height, WebGPU at 1/2; every vertex moves 1/12 of a render pixel up and left after the line and point expansion, as Dolphin's `pixel_center_correction` does (`lighting.md` "Pixel centres against the console"; release checklist D8) | issue text and PR diff ready for the owner (`<scratch dir>/upstream.md`), not filed yet |
-| `0003-pipeline-progress-stats.patch` | two counters at the end of `AuroraStats`, both since start: `finishedPipelines` (queued pipelines whose compile finished, one per queue entry; with `queuedPipelines` a burst's "N of M") and `skippedDraws` (draws skipped because their pipeline was not compiled yet); for the "Preparing shaders N / M" message (`pipeline-seed.md`, "The shader message") and the `PORT_FRAME_TIMES` columns | issue text and PR diff ready for the owner (`<scratch dir>/upstream.md`), not filed yet |
-| `0004-gfx-growing-frame-buffers.patch` | the per-frame vertex, uniform, index and storage buffers grow between frames (up to 64, 64, 32 and 64 MiB) instead of `abort()` when a frame passes one; a GX draw checks for room first and is left out whole when it does not fit (that frame only); `aurora_reserve_frame_buffers` lets the host ask for room before a heavy scene; `AuroraStats` gets `droppedDraws`, `frameBufferGrowths` and the four sizes (`props.md`, "The budget"; lane HEAVYPROPS) | not filed (the patch header explains the bug: 2 MiB of indices is about 20 copies of a large scenery piece) |
-| `0005-gfx-frame-pipeline-wait.patch` | `aurora_set_pipeline_wait(ms)`: before a render pass is handed to the render thread, wait (up to `ms` per frame in all) for the pipelines its draws asked for instead of skipping their draws; default 0, the port sets 500 (`pipeline-seed.md`, "Waiting for a frame's pipelines"; lane HEAVYPROPS) | not filed |
+| `0001-gx-lines.patch` | GX lines grow along x or y only (taller than wide: left and right; otherwise up and down), the line texture offset goes on S at the right or lower side; points take their T offset on the lower row; the half-aspect bit halves a wide line's vertical growth (`lighting.md` "Mission 1 against the console" item 3; release checklist D6) | not filed yet |
+| `0002-gx-pixel-center.patch` | GX's pixel centre: the console samples a pixel at 7/12 of its width and height, WebGPU at 1/2; every vertex moves 1/12 of a render pixel up and left after the line and point expansion, as Dolphin's `pixel_center_correction` does (`lighting.md` "Pixel centres against the console"; release checklist D8) | not filed yet |
+| `0003-pipeline-progress-stats.patch` | two counters at the end of `AuroraStats`, both since start: `finishedPipelines` (queued pipelines whose compile finished, one per queue entry; with `queuedPipelines` a burst's "N of M") and `skippedDraws` (draws skipped because their pipeline was not compiled yet); for the "Preparing shaders N / M" message (`pipeline-seed.md`, "The shader message") and the `PORT_FRAME_TIMES` columns | not filed yet |
+| `0004-gfx-growing-frame-buffers.patch` | the per-frame vertex, uniform, index and storage buffers grow between frames (up to 64, 64, 32 and 64 MiB) instead of `abort()` when a frame passes one; a GX draw checks for room first and is left out whole when it does not fit (that frame only); `aurora_reserve_frame_buffers` lets the host ask for room before a heavy scene; `AuroraStats` gets `droppedDraws`, `frameBufferGrowths` and the four sizes (`props.md`, "The budget") | not filed (the patch header explains the bug: 2 MiB of indices is about 20 copies of a large scenery piece) |
+| `0005-gfx-frame-pipeline-wait.patch` | `aurora_set_pipeline_wait(ms)`: before a render pass is handed to the render thread, wait (up to `ms` per frame in all) for the pipelines its draws asked for instead of skipping their draws; default 0, the port sets 500 (`pipeline-seed.md`, "Waiting for a frame's pipelines") | not filed |
 
 A patch leaves the pin when upstream has the fix and the pin is bumped past it (delete the file; the stamp makes every build folder
 extract a clean tree).
@@ -60,7 +57,7 @@ Aurora prefers an installed copy (find_package, pkg-config) over its download fo
 `port_check_aurora_downloads()` warns at configure time when any of them did not come from a pinned download, or when Aurora asks for
 other Dawn/SDL3/nod versions than the pin.
 
-**SDL's system libraries and zlib (2026-10-31, lane LINUXAUDIO).** Two exceptions keep that search narrow instead of global:
+**SDL's system libraries and zlib.** Two exceptions keep that search narrow instead of global:
 
 * *pkg-config inside SDL only.* Where Aurora builds SDL from source (Linux; Windows uses the pinned package), SDL finds PulseAudio,
   PipeWire, Wayland, libdecor, xkbcommon, libdrm/gbm and D-Bus through pkg-config and loads them at run time (`*_SHARED`, `dlopen`).
@@ -77,14 +74,11 @@ other Dawn/SDL3/nod versions than the pin.
   own redirect. A fresh configure and a configure in place both end with Aurora's file. If a later Aurora stopped falling through, the
   missing `zlib` download would show in `port_check_aurora_downloads()`'s warning.
 
-Checked 2026-10-31: on Windows (`<build dir>` against `<main build>`) the exe's link line is identical, `package.py` ships the same
-11 files, `SDL3.dll`, `webgpu_dawn.dll`, `nod.dll`, `dxcompiler.dll` and `dxil.dll` are byte-identical and `zlib1.dll`/`libpng16.dll`
-differ only by the PDB path of their build folder; no configure warning. On Linux SDL's summary went from `Audio drivers: alsa disk
-dummy` / `Video drivers: dummy offscreen x11` to `alsa disk dummy pipewire pulseaudio` / `dummy kmsdrm offscreen wayland x11`, and the
-executable needs no new shared library (`libz.so.1` is now the build's zlib-ng; `linux.md` "Sound and Wayland"). On Linux the
-two warnings about SDL remain: Aurora builds SDL from an unhashed source archive there (`linux.md`, "Disabled or different").
+On Linux SDL then finds the PipeWire, PulseAudio and Wayland drivers (`linux.md` "Sound and Wayland"), and the executable needs no
+new shared library (`libz.so.1` is the build's zlib-ng). On Linux two warnings about SDL remain: Aurora builds SDL from an unhashed
+source archive there (`linux.md`, "Disabled or different").
 
-`-DPORT_AURORA_DIR=<checkout>` (or `pcbuild.py --aurora <checkout>`, `PORT_AURORA_DIR`) still builds against a local checkout, for Aurora
+`-DPORT_AURORA_DIR=<checkout>` (or `pcbuild.py --aurora <checkout>`, `PORT_AURORA_DIR`) builds against a local checkout, for Aurora
 work; both CMake and `pcbuild.py` warn when its HEAD is not the pin or it has local changes. `pcbuild.py --aurora ""` clears a checkout
 an existing build folder remembers.
 
@@ -92,7 +86,7 @@ an existing build folder remembers.
 `https://github.com/encounter/aurora/archive/<commit>.tar.gz` and hash it); compare the new commit's
 `cmake/AuroraDependencyVersions.cmake` and `extern/CMakeLists.txt` with the old ones and update `PORT_PIN_*_VERSION` and the four
 hashes (GitHub shows each release asset's sha256; or hash the file FetchContent downloaded into `_deps/<name>-subbuild`); drop the
-patches upstream now has and rebase the others (configure fails on one that no longer applies); configure a fresh build folder (no
+patches upstream has and rebase the others (configure fails on one that no longer applies); configure a fresh build folder (no
 warnings), rebuild, run the self test; then regenerate the notices (`gen_notices.py`, below) with the new versions and the starter
 pipeline cache (`python tools/make_pipeline_seed.py --exe <build>/yugioh_fk.exe --work <scratch>`, about an hour;
 `pipeline-seed.md`): its rows are Aurora's pipeline configuration bytes, so a new `GXPipelineConfigVersion` or layout makes the old one
@@ -109,11 +103,11 @@ new seed.
    (texts from `_deps` and from upstream at the pinned commits; the versions are written in the script, keep them in step with the pin).
    Review the diff and commit it.
 4. `python tools/package.py --build-dir <build> --out <folder> --disc <image> --zip`. It copies the exe, `yugioh_fk.pdb`
-   (every release carries it, owner's decision 2026-10-29; `--no-pdb` leaves it out), the DLLs the exe loads (from its import table,
+   (every release carries it; `--no-pdb` leaves it out), the DLLs the exe loads (from its import table,
    plus `dxcompiler.dll` and `dxil.dll`, which Dawn loads at run time: below), `initial_pipeline_cache.db` (the starter pipeline cache
 the build makes from `data/pipeline_seed.txt`, `pipeline-seed.md`), the notices, the players'
    readme (`dist/README.txt`) and `online-connect.md` (from `docs/`, with Windows line ends: the online hosting help the Host
-   panel's UPnP failure line names; since 2026-11-02, lane OV4X) and nothing else, then fails on a DLL import that is neither shipped nor Windows or the Visual C++
+   panel's UPnP failure line names) and nothing else, then fails on a DLL import that is neither shipped nor Windows or the Visual C++
    runtime, on a shipped DLL or a library of the exe's link line (`build.ninja`) without a notices entry, and on any game content the
    content scan (`dol-data.md`) finds; `--disc` also scans for the tables in host layout (written by `--dump-data` into a temporary folder
    that is deleted). The scan needs the disc's `main.dol` (`--dol`, default `decomp/orig/GYFEA4/sys/main.dol` of the checkout).
@@ -122,39 +116,20 @@ the build makes from `data/pipeline_seed.txt`, `pipeline-seed.md`), the notices,
 The release needs the Visual C++ Redistributable (x64) on the player's PC (`MSVCP140.dll`, `MSVCP140_ATOMIC_WAIT.dll`,
 `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`; the readme says so) and is not signed. `yugioh_fk.pdb` (43 MB, 11 MB zipped) is in it:
 with it next to the exe a crash report carries function names and source lines (`crash-reports.md`); without it only `module+offset`,
-which the PDB of the same build turns into names later. The package of 2026-10-29: 11 files, 92.2 MB, 32.0 MB zipped.
+which the PDB of the same build turns into names later. A package is about 11 files, 90 MB, 32 MB zipped.
 
-### The shader compiler DLLs (tested 2026-10-29)
+### The shader compiler DLLs
 
 `dxcompiler.dll` (20.2 MB) and `dxil.dll` (1.5 MB) stay in the release: **without them the default D3D12 backend does not start.**
 Aurora asks Dawn for the `use_dxc` toggle on Windows (`lib/webgpu/gpu.cpp`). With the two DLLs Dawn keeps it and compiles HLSL with DXC.
 Without them Dawn does not fall back to FXC: it refuses the D3D12 device (`Device request failed: DynamicLib.Open: dxil.dll Windows
 Error: 126`), and Aurora quietly moves on to Vulkan. FXC (`d3dcompiler_47.dll`, part of Windows) is used only by the D3D11 backend.
-Using FXC on D3D12 would mean patching Aurora's toggle list, which was not done.
+Using FXC on D3D12 would mean patching Aurora's toggle list.
 
-How the compiler was identified: the line `[gpu] backend ...; HLSL compiler: ...` that the program prints at start
-(`port_gpu_info.cpp`, from `dawn::native::GetTogglesUsed` on Aurora's device: `use_dxc` is listed only when Dawn really uses DXC), and
-the modules loaded in the process 25 s after start (DXC package: `dxcompiler.dll`, `dxil.dll`, `d3d12.dll`; without the DLLs: `d3d12.dll`,
-`vulkan-1.dll`; `--gpu-backend d3d11`: `d3dcompiler_47.dll`). The package of 2026-10-29 with the DLLs: D3D12 and DXC.
-
-The comparison (same build, `PORT_SEED=15`, a 1280x960 window, 30 fps, the title's battle demo for 2,950 frames: the title,
-the night castle arena, the blue flame attack; the mission 1 map by the autoplay driver). The shader cache was started empty with
-`PORT_CACHE_DIR`, and the frame times were written by `PORT_FRAME_TIMES` (both are test hooks: `port_card.c`, `port_loop.c`):
-
-| | D3D12 + DXC (package) | without the DLLs: Vulkan | `--gpu-backend d3d11`: FXC |
-|---|---|---|---|
-| self test | 1,663 PASS, 0 failures | 1,663 PASS, 0 failures | not run |
-| pictures against D3D12 (11 demo frames, 2 map frames) | the same run twice: identical; empty cache against a warm one: identical | demo: 69 to 2,530 pixels of 1,228,800 differ by 1 level of 255; map: about 4,900 pixels, at most 6 levels | demo: up to 137,000 pixels by at most 4 levels; the title frame with PUSH START has 240 pixels that differ by up to 134 |
-| empty cache: frames with pipelines still compiling (Aurora skips those draws) | 90 (max 18 waiting) | 73 (max 18) | 183 (max 24) |
-| empty cache: CPU time per frame, mean / 99th percentile / max | 2.88 / 10.2 / 26.9 ms | 2.53 / 8.2 / 29.8 ms | 2.54 / 8.4 / 24.5 ms |
-| warm cache: the same | 2.91 / 10.0 / 31.3 ms | 2.53 / 8.7 / 14.7 ms | 2.50 / 8.3 / 17.9 ms |
-| frames longer than 50 ms (any cache) | 57 | 56 | 56 |
-
-No backend stutters in frame time: frames longer than 50 ms are the game's own two-frame waits (loads, scene changes), the same count
-in every run. An empty cache shows instead as draws that Aurora skips until their pipeline is compiled: 3.0 s of such frames with DXC,
-2.4 s on Vulkan, 6.1 s with FXC. The Vulkan backend runs from a package without the two DLLs (the demo, the map and the self test
-above). The mission 1 map was reached by the autoplay driver; there, the same backend twice differs too (the map's animation at the
-moment of an unpaced screenshot), so only pairs taken in the same state were compared.
+The program prints `[gpu] backend ...; HLSL compiler: ...` at start (`port_gpu_info.cpp`, from `dawn::native::GetTogglesUsed` on
+Aurora's device: `use_dxc` is listed only when Dawn really uses DXC). The three backends draw nearly the same pictures (Vulkan and D3D11
+differ from D3D12 by a few levels in some pixels) and have no frame-time stutter; on an empty shader cache D3D11 with FXC needs about
+twice as long as the others before every pipeline is compiled (`known-issues.md`).
 
 ## Targets (`CMakeLists.txt`)
 
@@ -162,64 +137,13 @@ moment of an unpaced screenshot), so only pairs taken in the same state were com
 |---|---|
 | `decomp_game` | `decomp/src/game/*.c` without `card_tables.c` (data only: read from the disc, `dol-data.md`), `decomp/src/sysdolphin/baselib/*.c`, generated `math.c`/`debug.c`/`battle.c`/`map.c`/`card_data.c` (`gen_pc_sources.py`; `card_data.c` without its mission tables) |
 | `decomp_sound` | `decomp/src/sound/*.cpp`, each compiled through a generated wrapper that puts the file in `extern "C"` (CodeWarrior does not mangle variables; clang-cl does, and `sd_init.cpp` defines `sd_event_scripts`/`sd_str_header` outside its `extern "C"` blocks) |
-| `port_sdk` | `sdk_os.c`, `sdk_vi.c`, `sdk_gx.c`, `audio_stubs.c`, `snd_ax.cpp`, `snd_host.cpp`: SDK symbols Aurora declares but does not define (the last two are the silent host audio) |
-| `port_glue` | `compat.c`, `hsd_glue.c` (`HSD_JObjSetupMatrix`, `HSD_Synth_804D6018`) |
-| `yugioh_fk` | `pc_main.c` (Aurora init, then `game_main_original`) plus everything above and Aurora (now including `aurora::thp`) |
+| `port_sdk`, `port_glue`, `port_runtime` and the other `port_*` libraries | the SDK functions Aurora does not define (`sdk_os.c`, `sdk_vi.c`, `sdk_gx.c`, `sdk_padclamp.c`), the audio interface and AX (`snd_ai.cpp`, `snd_ax.cpp`, `snd_mix.cpp`, `audio_out.cpp`, `audio_stubs.c`; `audio.md`, `sound-host.md`), the sound driver's DVD and ARAM (`snd_host.cpp`), the DVD loader (`dvd_host.c`), the effect loader (`effect_module_host.c`, `effects.md`), HSD glue (`compat.c`, `hsd_glue.c`, `decomp_shims.c`) |
+| `yugioh_fk` | `pc_main.c` (Aurora init, then the game's main loop) plus everything above and Aurora (with `aurora::thp`, `AURORA_ENABLE_THP=ON`) |
 
-## Stubs and shims
-
-Status: **real** = does what the SDK does; **minimal** = keeps the bookkeeping, `TODO(port-runtime)` in the file says
-what the game expects; **silent** = no effect.
-
-| File | Symbols | Status |
-|---|---|---|
-| `sdk_os.c` | `OSReport`, `OSVReport`, `OSPanic` | real (stdout / stderr + abort) |
-| | `OSDisableInterrupts`, `OSEnableInterrupts`, `OSRestoreInterrupts` | real (state flag, returns previous) |
-| | `OSGetSoundMode`, `OSSetSoundMode`, `OSGetResetSwitchState` | real (stored value; switch always off) |
-| | `OSCreateThread`, `OSSuspendThread`, `OSResumeThread`, `OSGetCurrentThread`, `OSCancelThread` | minimal: bookkeeping only, no thread ever runs (`dvd_file.c` loader, `thp.c` decoder) |
-| | `OSResetSystem` | minimal: `exit(0)` |
-| | `OSLink` (returns FALSE), `OSUnlink` | minimal: the effect loader stub must keep real modules away from them |
-| `sdk_vi.c` | `VIGetRetraceCount`, `VISet{Pre,Post}RetraceCallback`, `port_vi_retrace()` | real (virtual retrace: a counter and the two callbacks) |
-| | `VIWaitForRetrace` | real since the boot task: sleeps to the next 1/60 s boundary of the host clock, then delivers one retrace |
-| | `VISetNextFrameBuffer`, `VISetBlack`, `VIGetNextField` | silent (field 0) |
-| `sdk_gx.c` | `GXSetCopyClamp`, `GXSetMisc`, `GXWaitDrawDone` | silent |
-| | `GXInitFogAdjTable` | silent: zeroes the table |
-| `audio_stubs.c` | `AIInit`, `AIRegisterDMACallback`, `AIInitDMA`, `AIStartDMA`, `AIGetDMAStartAddr`, `AISetStreamPlayState`, `AISetStreamVolLeft/Right`, `ARGetBaseAddress` | silent (values kept, nothing plays; `ARGetBaseAddress` is real, 0x4000) |
-| | `AXFXReverbStdInit`, `AXFXReverbStdCallback` | silent |
-| `snd_ax.cpp` | `AXInit`, `AXQuit`, `AXSetMode`, `AXRegisterCallback`, `AXRegisterAuxACallback`, `AXAcquireVoice`, `AXFreeVoice`, `AXSetVoice{Priority,State,Type,Mix,Ve,VeDelta,Loop,LoopAddr,EndAddr,AdpcmLoop}` | real since the audio task: voice pool and DSP-side voice state without mixing, AX frames from the virtual retrace (`sound-host.md`) |
-| `snd_host.cpp` | `port_ARStartDMA`, `port_ARQPostRequest` (the `ARStartDMA` / `ARQPostRequest` macros of the `dolphin/ar.h` shim), `port_snd_DVDReadAsyncPrio` (the sound units' `DVDReadAsyncPrio`) | real: copies and reads at once, completions at the next AX frame, headers converted to host byte order |
-| `hsd_glue.c` | `HSD_Synth_804D6018` | zero-initialised definition |
-
-Header shims added: `decomp/include/dolphin/ar.h` (pulls in Aurora's `arq.h`; `ARStartDMA` and `ARQPostRequest` become the
-port's own functions with `uintptr_t` addresses and a deferred ARQ callback), `include/port_vi.h`, `include/port_audio.h`,
-`include/port_snd_vpb.h`; the prelude now pre-includes the C++ standard headers for the sound driver
-(its header wraps the SDK includes in `extern "C"` and `#define wchar_t`).
-
-The decomp's `snprintf` conflict from the spike no longer exists (the units call the C library's), and
-`HSD_JObjSetupMatrix`, `CARDFormatAsync`, `GXWaitDrawDone`, `GXInitFogAdjTable` and `VIPadFrameBufferWidth` were
-already handled by `hsd_glue.c` and `decomp/include/dolphin/{card,gx,vi}.h`.
-
-## Game data from the DOL
-
-Until 2026-10-29 `tools/extract_dol_data.py` and `tools/dol_data.toml` wrote the tables the decomp declares but does not define
-(`text_msg_index`, `text_bank`, `font_image`, `evt_offsets`, `evt_commands`) into a generated `dol_data_gen.c` from the build machine's
-`main.dol`. Both are gone: the program reads those tables, and every other game table, from the disc image's `main.dol` at start
-(`port_dol_data.c`, `port_events.c`, `dol-data.md`), so the executable carries no game content. `font_image` is a 4-byte token in
-`asset_host.c`; `text_host.c` and `port_events.c` define the writable copies the game reads.
-
-## Things the runtime tasks must know
-
-* **Pointers through 32-bit parameters** (rule 2) that the build accepts but that break at run time on x64:
-  `thp.c` passes `(u32)p->dma[...]` to `AIInitDMA` and reads the buffer back as `AIGetDMAStartAddr() + 0x80000000`
-  (the movie task). The sound driver's `ARStartDMA` and `ARQPostRequest` calls carry `uintptr_t` through the port's
-  macros (`decomp/include/dolphin/ar.h`), so those are fixed.
-* 12 implicit declarations remain in decomp code (`battle.c`: `game_pad_get_stick`, `game_pad_query`, `evt_start_id`,
-  `cmenu_load_ranking_pictures`, `fog_set_simple`; `map.c`: `evt_start_id`, `evt_talk`, `evt_portrait_selected`, `evt_window_busy`,
-  `battle_intro_draw`). All return at most 32 bits, so they are harmless on x64 today, but they break rule 1.
-* The thread stubs never run the DVD loader; `dvd_host.c` (the host DVD loader) serves its queue from the
-  main loop instead. The movie decode thread (`thp.c`) and the effect loader are covered there too.
-* Aurora is configured with `AURORA_ENABLE_THP=ON` now (`thp.c` calls `THPInit`, `THPVideoDecode`,
-  `THPAudioDecode`).
+Header shims: `decomp/include/dolphin/ar.h` (pulls in Aurora's `arq.h`; `ARStartDMA` and `ARQPostRequest` become the port's own
+functions with `uintptr_t` addresses and a deferred ARQ callback) and `include/dolphin/gx.h` (the GX redirects of `display.md`,
+`lighting.md`, `frame-rate.md`); the prelude pre-includes the C++ standard headers for the sound driver (its header wraps the SDK
+includes in `extern "C"` and `#define wchar_t`).
 
 ## Integer division by a value that can be 0
 
@@ -232,11 +156,4 @@ The list of sites with their verdicts (guarded in the original, proven non-zero,
 `port_selftest_div.c` checks the four macros and `FX_DIV`/`FX_MOD` against `divw`'s definition over a grid with 0, -1 and the extremes;
 `port_selftest_snd.cpp` calls the sound driver's random range with a zero divisor. The SDK and MSL objects (48 `divw`/`divwu`) are not covered:
 the port replaces the SDK layer with Aurora, and the MSL ones divide by constants from tables. New decomp code that divides by a variable
-should use the macros (the compiled object shows a `divw` there: `build/cw/worker_tools/effect_modules/run12/divscan.py`).
-
-## Not verified
-
-The executable was never started. The link was verified with the two region A symbols defined by a scratch object
-(and with the real `map.c` from main compiled by hand), not with the merged tree. Aurora's AR/ARQ
-implementation, THP, the generated wrappers' behaviour under C++ exceptions, and every `TODO(port-runtime)` item
-are untested.
+should use the macros (the compiled object shows a `divw` there).
