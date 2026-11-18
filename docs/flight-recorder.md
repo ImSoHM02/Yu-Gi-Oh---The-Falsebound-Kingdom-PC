@@ -1,10 +1,9 @@
-# Flight recorder: save exactly what was on the screen (2026-10-11)
+# Flight recorder: save exactly what was on the screen
 
-State: built and smoke-tested, **off by default**. (2026-10-11, later the same day: the flicker it was built for was found with it and fixed, `frame-rate.md`
-"Identical models"; `pairs.bin` is version 2 now and the viewer judges the pairing that was used.) It keeps the last few seconds of every frame the game presented, together with how frame
+A developer tool, **off by default**. It keeps the last few seconds of every frame the game presented, together with how frame
 generation paired the matrices of each game tick, and writes them to a folder when you press a key. It exists for bugs that are gone
-before a screenshot can be taken (the flicker with frame generation at 144 Hz): you see it, press **F10**, and get the frames you were shown plus the
-data that explains them.
+before a screenshot can be taken (a flicker with frame generation at 144 Hz): you see it, press **F10**, and get the frames you were
+shown plus the data that explains them.
 
 ## How to use it, step by step
 
@@ -89,7 +88,7 @@ It flags frames with `e` over 0.5 (of 255) and over four times the median, and `
 * the timing (spacing before the present, how long `aurora_begin_frame` waited): an uneven spacing is a different problem from a wrong picture;
 * the tick's pairing totals and the status of its matrices (how many were refused as jumps, whether it was a cut, whether the camera moved);
 * **`PAIRING SWAP`**: models drawn from the same data (the same `ctx`) once were told apart only by their draw order; if the order changed from one tick to the next, the
-  pairing joined one model's matrix to another's and the in-between frames blended the two (the Blue-Eyes flicker, fixed on 2026-10-11). The report judges the pairing that was **used**:
+  pairing joined one model's matrix to another's and the in-between frames blended the two (the kind of flicker `frame-rate.md` "Identical models" describes). The report judges the pairing that was **used**:
   for each group of identical draws it compares the total motion the recorded pairing implies with the best possible matching of the group to the previous tick's writes (all of them, found by trying every way
   or with scipy), and says so when the best one is much smaller. Writes that were not paired (ambiguous) are not judged. A recording made by this version shows "blocks of identical models matched with the previous tick: N draw order, M MOTION, K AMBIGUOUS" per tick
   and over the whole recording, so that "paired by motion" can be told from "paired by draw order";
@@ -112,22 +111,13 @@ menu. The memory cap is fixed at 2 GB (`kMaxRingBytes`); the Developer tab shows
 
 ## Cost
 
-Measured on the development machine (AMD Radeon RX 6700 XT), the title, windowed 1920x1080 on the second monitor with the display cap lifted (`PORT_DISPLAY_HZ=144`, so 144 frames
-are presented per second although the monitor shows 60: the cost of the presents is real, the display is not), MSAA 8x, 720 ticks per run:
-
-| Recorder | Present, whole (game thread) | Of that: the capture call | Spacing of the presents | Ring for 3 s | Frames held |
-|---|---|---|---|---|---|
-| off | 0.40 ms | | 6.95 ms, deviation 0.64 | | |
-| quarter (480x270) | 0.43 ms | 0.34 ms | 6.97 ms, deviation 1.00 | 161 MB | 433 (3.000 s at 144.0 fps) |
-| half (960x540) | 0.43 ms | 0.34 ms | 6.95 ms, deviation 0.66 | 642 MB | 433 (3.000 s at 144.0 fps) |
-| full (1920x1080) | 0.43 ms | 0.34 ms | 6.95 ms, deviation 0.65 | 2,047 MB (the cap) | 345 (2.39 s) |
-| off again | 0.41 ms | | 6.96 ms, deviation 1.09 | | |
-
-The capture call moves work that `aurora_end_frame` did anyway (it drains the GX command stream into Aurora's recorder), so a present costs about 0.03 ms more; the compute pass that shrinks the
-picture is recorded in 0.02 to 0.07 ms on the render thread and its GPU time is not measurable at this size. Not one of the 3,000-odd captures in a run was dropped for lack of a
-read-back buffer, and every present was recorded (144.0 frames per second in the saved folders, no gaps in `seq`). Saving 433 half-size frames took a second or two on four threads (179 frames of 640x360: 0.3 s).
-Memory is the real cost: a `half` frame is 1.5 MB (3 bytes per pixel), so `full` at 144 fps holds only 2.4 s inside the 2 GB cap; the summary says what was kept. Frames are not
-compressed in memory. The ring keeps entries for the horizon (`dev.flight_seconds`) and recycles them, so the memory settles after the first seconds.
+Memory is the real cost: a `half` frame of a 1920x1080 picture is 1.5 MB (3 bytes per pixel, not compressed in memory), so 3 s at
+144 fps hold about 640 MB, and `full` at 144 fps keeps only about 2.4 s inside the 2 GB cap; the summary says what was kept. The ring
+keeps entries for the horizon (`dev.flight_seconds`) and recycles them, so the memory settles after the first seconds. Time is cheap:
+the capture call moves work that `aurora_end_frame` did anyway (it drains the GX command stream into Aurora's recorder), so a present
+costs a few hundredths of a millisecond more, and the compute pass that shrinks the picture takes well under 0.1 ms on the render thread.
+The spacing of the presents and the frame generation statistics are the same with the recorder on and off. Saving runs on four to eight
+threads and takes a second or two for 3 s of `half` frames at 144 fps.
 
 ## How it works
 
@@ -156,8 +146,8 @@ menu is drawn, aurora_end_frame()
   **`aurora::webgpu::present_source()` from Aurora's internal header `lib/webgpu/gpu.hpp`** (also `g_graphicsConfig` and `calculate_present_viewport()`, to know the size of the picture in the window). That is the one
   tie to this Aurora version: the library is built with `${PORT_AURORA_DIR}/lib` on its include path (`port_flight` in `CMakeLists.txt`); if Aurora moves those, the build fails (and
   a surface format other than 8-bit RGBA/BGRA makes the recorder report itself unavailable). No Aurora source is changed.
-* **Nothing waits.** The game thread never waits for the GPU: a present whose capture finds no free stage buffer is skipped and counted (`dropped_no_buffer`; zero in every run). The pass break
-  the task needs is a seal and a reload of the EFB (the same thing GXCopyTex does); the frame generation replay is unchanged (checked below).
+* **Nothing waits.** The game thread never waits for the GPU: a present whose capture finds no free stage buffer is skipped and counted (`dropped_no_buffer`). The pass break
+  the task needs is a seal and a reload of the EFB (the same thing GXCopyTex does); the frame generation replay is unchanged.
 * **The ring** (`port_flight.cpp`) is a deque of entries (metadata, an RGB buffer of the recorded size). A new present evicts entries older than `dev.flight_seconds` and recycles them, so the
   memory is stable. A change of the window or scale starts a new ring. Pairing data (`PortFlightTick` and its matrix records) is kept for the ticks the frames belong to, plus the tick before.
 * **Metadata.** `port_framegen.c` publishes each tick's pairing after `pair_ticks` (`flight_publish_tick`; it only reads the results of the pairing, which gained two fields, `cand` and `why`, so that a refused
@@ -167,17 +157,14 @@ menu is drawn, aurora_end_frame()
   (zlib level 3 with the Sub filter, zlib from Aurora's own dependencies), and the ring starts again when the files are written.
 * **Menu**: `port_menu_flight.cpp` (the section of the Developer tab); the key is handled in `port_loop_pump_events` (`port_flight_handle_event`), also between frame generation presents.
 
-## Teardown (2026-10-11): entries are never freed while a capture is in flight
+## Teardown
 
-**The bug.** A crash was seen once in the collector thread, at `port_flight.cpp:250` (`memcpy(e->px, ...)`), while the recorder was being torn down. An entry
-whose capture was queued but whose render-thread task had not run yet looked free to the ring (its state was `PENDING` but its read-back buffer `stage` was still -1,
-and the ring only protected entries that had a stage). Switching the recorder off in the Developer tab, a change of the frame size (window, scale) or the
-shutdown therefore freed entries that Aurora's render thread (`task_cb`, `after_cb`), a map callback (`fail_entry`) or the collector thread (`memcpy`) still wrote to; the
-recycling path (`claim_locked`) could also hand out an entry of the free list whose old capture was still running, and the shutdown destroyed the entries
-before the pending `MapAsync` callbacks had run (the log line `Buffer mapping Aborted: Buffer was destroyed before mapping was resolved` at exit). The new self test
-(80 on/off toggles with read-backs in flight) crashes the old code three runs out of three (access violation in `collector_main`, `memmove`).
+An entry whose capture was queued but whose render-thread task had not run yet must not look free to the ring: switching the recorder
+off, a change of the frame size (window, scale) or the shutdown would then free memory that Aurora's render thread (`task_cb`,
+`after_cb`), a map callback (`fail_entry`) or the collector thread (`memcpy`) still writes to, and the shutdown would destroy entries
+before their pending `MapAsync` callbacks ran.
 
-**The rule now.** `Entry::inflight` (`port_flight_internal.hpp`) is set to 1 by the game thread, inside the lock that claims the entry, when it queues the capture, and
+**The rule.** `Entry::inflight` (`port_flight_internal.hpp`) is set to 1 by the game thread, inside the lock that claims the entry, when it queues the capture, and
 is cleared by **the last step that touches the entry**: Aurora's after-submit callback when no read-back was started, the map callback when the mapping failed, the
 collector once the pixels are copied (after `state` is set and the buffer unmapped), or the game thread when `push_encoder_task` refused. An entry with
 `inflight != 0` is never recycled (`claim_locked` skips it in the free list and stops evicting at it), never freed (`reset_ring_locked` moves it to `g_retired`; the
@@ -190,41 +177,34 @@ stopped and joined, and only then are the ring, the read-back buffers and the GP
 leaked on purpose and a line says so: the process is exiting anyway. Shutdown also forgets the configuration, so `port_flight_init` after it starts recording again if the
 setting is on (the self test does this 12 times).
 
-**At process exit without a shutdown (2026-10-21).** `port_flight_init` starts the collector thread whether or not the recorder is switched on, so
-every exit path has to join it: a `std::thread` still joinable when its static destructor runs calls `std::terminate`. The "cannot open the disc image"
-return in `pc_main.c` skipped `port_flight_shutdown` and aborted that way (`crash-reports.md`, "Exit paths"); it now runs the shutdown, and a static
-`ExitGuard` defined after the threads, the mutex and the condition variable (so destroyed before them) stops and joins the collector and the saver
+**At process exit without a shutdown.** `port_flight_init` starts the collector thread whether or not the recorder is switched on, so
+every exit path has to join it: a `std::thread` still joinable when its static destructor runs calls `std::terminate`. Every return of
+`pc_main.c` runs the shutdown (`crash-reports.md`, "Exit paths"), and a static `ExitGuard` defined after the threads, the mutex and the condition variable (so destroyed before them) stops and joins the collector and the saver
 (`stop_threads_at_exit`) for any exit that still skips it. It frees nothing else. Self test: `port_flight_test_exit_guard` runs the guard on the live
 recorder, checks both threads joined, then shuts down and starts again.
 
-Self tests added (`port_selftest_flight.c`, 6 checks): 80 toggles on/off with presents in between (and a frame size change in the middle of every fourth run), after which every
-capture finished, nothing is retired and the ring holds no memory; switching off while a save writes its files; 12 shutdowns with captures in flight, each followed by a
-restart, always off and empty afterwards; and the recorder records and delivers pixels again after the restarts. `yugioh_fk --set dev.flight_enabled=true --frames 150` (exit while
-recording) exits cleanly with status 0 and, unlike before, without the aborted-mapping warning (5 of 5 runs of the old build printed `Buffer mapping Aborted: Buffer was destroyed before mapping was resolved`, 0 of 5 of the new one; the same line also appears once at the end of `--selftest` in both, from Aurora's own staging buffer).
+## Tests
 
-## Verification
-
-* `--selftest` (written 2026-10-11 at 717 checks, 0 failures; 843 with the later work, 0 failures) (696 on main plus 21): the ring evicts by age and recycles (300 fake frames at 200 per second keep one second and no more memory than that), the tick data is trimmed with
-  the frames, the writer's files (a PNG of the right size, `presents.csv` and `ticks.csv` rows, the `pairs.bin` header, a frame without pixels listed and not written); then real frames through the GPU
-  capture: the pixels of recorded frames are exactly the clear colour (10, 200, 90), which checks the channel order, the read-back and the sizes; frames in present order with the tick and position given; a GPU
-  part that cannot be created (`PORT_FLIGHT_TEST_FAIL`) makes the recorder report itself unavailable with a reason while the frames go on presenting, Save now says no, and switching it off and on again recovers; Save now
-  through the real path writes a folder in the background while frames keep presenting; switching off releases the ring.
-* `python tools/checks/test_flight_view.py`: a synthetic recording (a blob that moves smoothly and jumps back once, three identical models whose draw order swaps in one tick): the viewer flags the pop,
-  reports the swap in the right tick, writes its pictures and the animation, honours `--roi` and `--tick`.
-* Smoke runs (monitor 2, muted, scratch settings and memory card, F10 injected inside the process by `--menu-script "300:key=F10"`, which pushes a real SDL key event through Aurora's event queue and
-  the pump): the title at 60 presents per second (181 frames over 3.000 s = 60.0 per second, no gap in `seq`, none dropped), at 144 (433 frames over 3.000 s = 144.0 per second), and the live 30 Hz path; `flight_view.py` ran on each.
-  The recorder does not change the picture: the same game frame of the title, unpaced (`PORT_TURBO=1`), screenshotted with the recorder off and on, is **pixel-identical** at 30 Hz (the live path, 1280x720) and at 120 (frame
-  generation, 4 presents per tick): 0 pixels differ, maximum difference 0. With it on, the frame generation statistics (presents per tick, spacing, game tick time) are the same as with it off (Cost).
-* The Developer tab section was looked at on screen (title, 1280x1000 window, monitor 2): the controls, the state line and the counters are readable and wrap.
-* The existing suite: `--selftest` with an empty settings file 717 PASS, 0 failures. With a copy of the user's own settings file four mouse checks of `port_selftest_mouse.c` (edge scrolling) fail on main as well; they do not involve this change.
+* `--selftest` (`port_selftest_flight.c`): the ring evicts by age and recycles, the tick data is trimmed with the frames, the writer's
+  files (a PNG of the right size, `presents.csv` and `ticks.csv` rows, the `pairs.bin` header, a frame without pixels listed and not
+  written); real frames through the GPU capture (the pixels are exactly the clear colour, which checks the channel order, the read-back
+  and the sizes); a GPU part that cannot be created (`PORT_FLIGHT_TEST_FAIL`) makes the recorder report itself unavailable while the
+  frames go on presenting, and it recovers when switched off and on; Save now through the real path; the teardown: 80 on/off toggles
+  with read-backs in flight (and frame size changes), switching off while a save writes, 12 shutdowns with captures in flight each
+  followed by a restart, and the exit guard (`port_flight_test_exit_guard`).
+* `python tools/checks/test_flight_view.py`: a synthetic recording (a blob that moves smoothly and jumps back once, three identical models
+  whose draw order swaps in one tick): the viewer must flag the pop, report the swap in the right tick, write its pictures and the
+  animation, and honour `--roi` and `--tick`.
+* By hand: `--menu-script "300:key=F10"` pushes a real SDL key event through Aurora's event queue; the saved folder must hold every
+  present (no gap in `seq`). The same game frame screenshotted with the recorder off and on must be pixel-identical, on the live 30 Hz
+  path and with frame generation.
 
 ## Not verified
 
 * **A real F10 key press.** The key path was exercised with a synthesized SDL key event (nothing injects OS-level input). On Windows F10 is a "system key"; if the real key does not reach the game (or opens
   something), use the **Save now** button or put another key in `dev.flight_key` (`--set dev.flight_key=F9`) and tell us.
-* High-DPI displays (the picture size follows the surface in pixels, which is what Aurora reports), non-Windows platforms (the code is plain Dawn and SDL; only built here), other GPU backends than the
-  one in use (Aurora's Direct3D 12 on this machine), and a window resized while recording (a new ring starts; not looked at).
-* (Superseded: the flicker it was built for was diagnosed with it, and fixed, on 2026-10-11; `frame-rate.md`, "Identical models".)
+* High-DPI displays (the picture size follows the surface in pixels, which is what Aurora reports), GPU backends other than Direct3D 12,
+  and a window resized while recording (a new ring starts).
 * The newest frame of a save may have no picture yet (its read-back had not completed; the summary says how many).
 
 ## Files
