@@ -199,7 +199,7 @@ point it can really walk to (`escape_point`).
 `BattleAI`, default `--battle smart` (`--battle plain` is A on the first target): on each turn of a player monster it asks what the
 game's own menu builder would enable (`bact=`: `battle_mon_can_act`, `battle_special_ready`, `battle_usable_skills`, pure queries) and the
 equipped skills (`bsk=`), and takes the first of: revive a beaten ally (a special of kind 4, a card of effect 1), heal an ally at half its
-hit points or less (special kind 2, card effect 0), the damaging special attack, an attack card (categories 5 to 9), the plain attack on
+hit points or less (special kind 2, card effect 0), the damaging Special, an attack card (categories 5 to 9), the plain attack on
 the enemy with the fewest hit points, guard. A command the game refuses (the phase stays 5) is crossed off for the turn; the target
 choice takes the game's own mask of valid targets (`bat` field 5). The order is the computer player's own (`battle_ai_choose`).
 
@@ -236,7 +236,7 @@ headquarters with half its hit points (handbook 3.5, "Garrison upkeep"), so two 
 empty it before their own monsters are gone. The economy works as a mechanism (HEALING takes a team from 31 to 100 percent) but the gold
 runs out; the hero-protection rule leaves one team alone. A player that wins y03 needs a plan the tool does not have (taking the neutral
 bases first, building, buying cards, or a stronger formation from Team Make Up). With `invincible` alone (no `onehit`) j08 and s19 are
-won, j08 with the player's special attacks.
+won, j08 with the player's Specials.
 
 ### Bug found, and checks
 

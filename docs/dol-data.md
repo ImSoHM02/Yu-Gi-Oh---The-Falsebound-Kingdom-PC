@@ -1,9 +1,9 @@
 # Game data from the disc's main.dol
 
 **The PC executable carries no game data** (release checklist R1). The decomp's `card_tables.c` (arenas, stages, monsters, marshals,
-skill cards, growth, experience, card numbers, the skill card names) is not compiled for the PC, `card_data.c` is compiled through a
+items, growth, experience, card numbers, the item names) is not compiled for the PC, `card_data.c` is compiled through a
 generated copy without `card_data_missions.inc` (missions, debug duels, start units, mission counts; `tools/gen_pc_sources.py`), and the
-build reads no `main.dol`. Every table, the text bank, the font, the skill card names and the cut-scenes are read from the `main.dol`
+build reads no `main.dol`. Every table, the text bank, the font, the item names and the cut-scenes are read from the `main.dol`
 inside the opened disc image once at start (`src/port_dol_data.c`, `src/port_events.c`; Aurora's `DVDGetDOLLocation`), retail or
 edited. The content scan (`tools/content_scan.py`, below) checks a release for leftovers.
 
@@ -39,20 +39,20 @@ fresh read for the next one.
 | monsters | `0x80175540`, 187 x 0x3A | `MonsterDef` | growth class 0-11, energy 0-12, speed 0-4, special module 0-310 or 4095, HP/ATK/DEF up to 9999, required levels up to 99 |
 | card numbers | `0x80179092`, 0xBC x u16 | `u16` | monsters' up to 9999 |
 | marshals | `0x80177F9E`, 57 x 0xA | `MarshalDef` | growth class 0-9, stats 0-10 |
-| skill cards | `0x801788BE`, 61 x 0xE | `SkillDef` | effect module 0-310 or 4095 |
+| items | `0x801788BE`, 61 x 0xE | `SkillDef` | effect module 0-310 or 4095 |
 | monster growth, experience, marshal growth, affinity bonuses and thresholds | `0x801782A0`, `0x801781D8`, `0x80178750`, `0x8017876E`, `0x801788B8` | `GrowthRec`, `u16`, `u8`, `u16`, `u8` | none (every value is valid) |
 | arenas | `0x8015B230`, 20 x 0x990 | `ArenaDef` | fog type 0-5; fog distances, light positions and targets, camera positions and `cam_max` finite floats |
 | stages | `0x80167170`, 0xE3D0 | `StageTable` (27 stages and the three blank records) | as arenas |
 | missions and enemy armies | `0x80159118`, `0x80159D4C`, `0x8015A8F4` (22, 21, 10 x 0x8E) | `MissionDef[53]`, then the three counts | the counts at `0x8015AFFC` are 22, 21, 10; stage 0-26; unit limit 0-10; every enemy unit as below |
-| start units | `0x8015B000`, 30 x 0x11 | `UnitSetup` | levels up to 99, monster ids 0-176 or 255, skill cards 0-60 or 255 |
+| start units | `0x8015B000`, 30 x 0x11 | `UnitSetup` | levels up to 99, monster ids 0-176 or 255, items 0-60 or 255 |
 | debug duels | `0x8015AE80`, 20 x 0x13 | `BattleSetup` | variant 0-2, the opponent unit as above |
 | text bank | start table `0x800ECAA0` (4,791 x u32), glyph codes `0x800F157C` (179,360 x u16) | host-order copies | every message walked as the game's decoder walks it (below) |
 | font | `0x80148EBC`, 0x10084 bytes | the TPL bytes | a TPL whose images and palettes lie inside it (a trial conversion) |
-| skill card names (`skill_dev_names`) | pointer table `0x80178C14` (61 x u32), the names after it | `char[61][48]`, the game's `skill_dev_names` point at them | every pointer inside `main.dol`, every name shorter than 48 bytes |
+| item names (`skill_dev_names`) | pointer table `0x80178C14` (61 x u32), the names after it | `char[61][48]`, the game's `skill_dev_names` point at them | every pointer inside `main.dol`, every name shorter than 48 bytes |
 
 Every value of the retail tables lies inside these ranges, so the retail disc needs no exception. The arrays of missions are read
 one by one: the 21-entry array is followed by two bytes of padding (handbook 4.5). The mission counts are copied into the game's
-`mission_counts` (read-only in the toolkit; the check makes sure they are the arrays' sizes). The skill card names are not used by the game
+`mission_counts` (read-only in the toolkit; the check makes sure they are the arrays' sizes). The item names are not used by the game
 code (a developer table; two of them are Japanese, stored in Shift-JIS on the disc).
 
 **The text bank, whatever its layout.** The toolkit writes the bank in place (an edited message in its own room or in room freed by shorter
@@ -111,7 +111,7 @@ Looks for every run of 32 bytes or more in the release files (a folder: `yugioh_
 every word swapped, and the host-layout tables `--dump-data` writes (`--host-tables`). Runs with too little information (one or two byte
 values, a period of at most 4 bytes, a counting sequence of bytes, halfwords or words: zero fill, ASCII tables, UTF-16 alphabets) are
 skipped. Each hit is reported with its `main.dol` address, the symbol of `decomp/config/GYFEA4/symbols.txt` and the unit of `splits.txt`, and
-classified: **CONTENT** (inside a game table, the text bank, the font, the event scripts, the cut-scene ids or the skill card names: a bug
+classified: **CONTENT** (inside a game table, the text bank, the font, the event scripts, the cut-scene ids or the item names: a bug
 in a release) or **code** (anything else: a unit's own constants, which the decompiled code defines). Exit status 1 when there is a
 CONTENT hit. It reads `main.dol` and the files and prints only addresses, sizes and names.
 
@@ -129,18 +129,18 @@ sine table.
 Self test (`port_selftest_doldata.c`; the `main.dol` is the opened disc's and must be the retail one): SHA-1 test vectors; the
 retail `main.dol` is recognised, all 17 tables decode and pass their checks, the bytes of each table have the retail SHA-1 (none marked
 changed); **the decode against the retail values** without any copy of them: the SHA-1 of the mod-format dump of every table member
-(`port_data_dump`) and of all 4,791 messages (`port_text_dump`), and of the 61 skill card names, established from a build that
+(`port_data_dump`) and of all 4,791 messages (`port_text_dump`), and of the 61 item names, established from a build that
 compiled the tables in;
 the font byte for byte, the mission counts, monster 0's attack and HP; a changed copy made in the test (a monster's attack and growth class,
 an arena light, a mission's unit limit and enemy monster, a start unit, a debug duel, the experience table, and the text bank rewritten in
 reverse message order with shared runs kept shared) is read, the game's tables (through the game's own names and `mission_defs`) hold the
 disc's values and all 4,791 messages read the same; the order (a data mod's member wins, the disc's other changes stay, a text mod wins, a
 reset goes back to the disc's values); refusals (a growth class of 15, a message start past the region, a changed mission count, a broken
-font, fog type 9, monster id 200 in a start unit, a skill card name outside `main.dol`: each table is refused with its reason, the others
+font, fog type 9, monster id 200 in a start unit, an item name outside `main.dol`: each table is refused with its reason, the others
 are still read, and the start check names the first with its reason and lists the others); the start check accepts the retail `main.dol`;
 the text checker (a reference to message 16383, a message off the end of the region, a message that references itself); an empty and a
 cut-off DOL; 60 randomly damaged copies load without a crash. `port_selftest_moddata.c` "table values" compares every member of the
-monsters, marshals and skill cards and the plain tables with the disc's bytes a second, independent way.
+monsters, marshals and items and the plain tables with the disc's bytes a second, independent way.
 
 Worth running by hand after a change: a toolkit edit (`fk_data apply`) must load with `[doldata] ... 2 of them changed` and show its
 values in the game; a disc with monster 5's growth class set to 15 must exit with status 1 and the start check's message, and

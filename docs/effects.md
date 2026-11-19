@@ -262,7 +262,7 @@ their starts were not read for this). Started from any other
 monster, as the gallery does with its default mask `c` = 1, the picture is empty and only the module's overlay shows (z020 and z171:
 cyan and violet vertical streaks). To see the real picture, give the demo's player side those
 monsters with a scratch data mod (`[start_unit.0.0]`..`[start_unit.0.4]`, the units the battle demo picks from; levels above the
-special's `fx.req_level` if the demo should also use the special by itself) and name every one in the mask:
+Special's `special.req_level` if the demo should also use the Special by itself) and name every one in the mask:
 
     PORT_FX_GALLERY=<dir> PORT_FX_GALLERY_MODS=z020 PORT_FX_GALLERY_ARGS=100,3 PORT_SEED=5 PORT_TURBO=1         yugioh_fk --mods-dir <scratch mods> --card-dir <scratch> --windowed --mute --frames 8000
 
@@ -363,7 +363,7 @@ Mods can choose a monster's basic-attack module (`basic_effect`) and give its at
 set replaced, colours tinted): `docs/mods.md`, "Mods, stage 3b". The pieces on this side:
 
 * `effect_start` asks `port_fx_skin_effect_start` which battle monster the effect is for (the acting monster whose basic-attack or
-  special-attack module is the one starting) and makes the slot's skin current around the start call and every tick
+  Special module is the one starting) and makes the slot's skin current around the start call and every tick
   (`port_fx_skin_enter`/`_leave`); `effect_slot_free` forgets it. The `PORT_TRACE_EFFECTS` start line names the monster and the skin.
 * The prelude's texture lookup (`port_fx_tex_lookup`) passes the game's descriptor through `port_fx_skin_texture`, which answers the
   skin's picture (a host-layout `TplDescriptor` over a GX RGBA8 image) for a replaced image; the handle table treats it like any other
