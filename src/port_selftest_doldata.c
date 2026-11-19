@@ -50,7 +50,7 @@ static const void* launder(const void* p)
  * configure-time text bank): its `--dump-data` of the built-in tables hashes to the first two, member for member the same as this
  * build's dump of the retail disc; the third is the 61 names of the retail main.dol read by a separate script.
  */
-#define RETAIL_TABLES_DUMP_SHA1 "cac96e4e02629750ea4d463f16a96e2532efa040"
+#define RETAIL_TABLES_DUMP_SHA1 "7c0a60972164f04cae565721109bbd0e0c0b52e2"
 #define RETAIL_TEXT_DUMP_SHA1 "20152b4d24aea743203ec02c9c5ee90d8a1e506a"
 #define RETAIL_SKILL_NAMES_SHA1 "b7e69fc632f4ea0249eca7e0a26e8f09dae1f81c"
 

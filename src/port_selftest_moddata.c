@@ -353,7 +353,7 @@ static void test_tables(void)
     check(refused_with("[monster.1]\naff = 5\n", "array of 3") && refused_with("[monster.1]\naff.3 = 5\n", "out of range") &&
               refused_with("[monster.1]\naff = [1, 2]\n", "needs 3 values"),
           "tables: arrays need an index or the right number of values");
-    check(refused_with("[monster.1]\ntrait = 5\n", "needs an index"), "tables: a struct array without an index is refused");
+    check(refused_with("[monster.1]\nability = 5\n", "needs an index"), "tables: a struct array without an index is refused");
     check(refused_with("[monster.1]\nability.3.kind = 1\n", "out of range"), "tables: a struct array index past the end is refused");
     check(apply_toml("[monster.1]\nability.1.kind = 255\n", err, sizeof(err)) == 0 && refused_with("[monster.1]\nability.1.kind = 256\n", "out of range"),
           "tables: an ability kind is a byte");
