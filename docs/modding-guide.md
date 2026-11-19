@@ -104,7 +104,7 @@ animations and joints the battle expects of that monster (use the monster's own 
 
 ## Stats and tables
 
-The game's tables (monsters, skill cards, marshals, growth and experience, affinities, arenas and stages, missions with their enemy
+The game's tables (monsters, items, marshals, growth and experience, affinities, arenas and stages, missions with their enemy
 armies, start units, the card menu's duels) take edits by section and member:
 
     # data/monsters.toml
@@ -112,7 +112,7 @@ armies, start units, the card menu's duels) take edits by section and member:
     base_hp = 4321
     base_atk = 3210
     name = "Mystic Whale"
-    trait.0.name = "Sea Lord"
+    ability.0.name = "Sea Lord"
 
     [exp]
     level.5 = 200
@@ -123,7 +123,7 @@ A member left out keeps the disc's value. The names are the ones `--dump-data` w
 **Export edits…** writes the same file to share.
 
 **Refused:** an unknown table, element or member (the message lists the real names), a value of the wrong type or outside its range, a
-special attack module that names no effect, a monster or stage number past the table (use [new monsters](#new-monsters) and
+Special module that names no effect, a monster or stage number past the table (use [new monsters](#new-monsters) and
 [new map stages](#new-map-stages)). **Saves:** a save keeps levelled stats; changed base values count for monsters a save does not
 have yet, a changed experience table changes every level at once.
 
@@ -366,7 +366,7 @@ A mod can add arenas 20 to 49 next to the retail ones, and take over the empty a
     env.2.fog_color = [200, 40, 40, 255]
 
 Use it by its number: terrain cells of a stage, byte 11 of a script's engagement at a point, a new mission's script, or a challenge
-duel's `scene_arg`. **like** picks the retail arena whose special cases it takes: the forest's trait terrain, the water rings on the map,
+duel's `scene_arg`. **like** picks the retail arena whose special cases it takes: the forest's terrain for the Adept abilities, the water rings on the map,
 or the God arenas' (14, 17, 18) tint and camera. Without a donor the arena has no camera, so give it the cursor masks and camera
 positions yourself. **Refused:** ids 0 to 18 (change those with `[arena.<n>]`) and past 49; a donor past 18; a piece that is not a scene
 archive, or an empty reference; masks that would hang the battle. Pieces past the scene buffer (32 MB for all of them) are left
@@ -520,7 +520,7 @@ picture, sounds, attack effect); the mod changes what it wants.
     name = "Fire Drake"
     base_hp = 4321
     base_atk = 3210
-    special1_name = "Drake Blast"
+    battle_art_name = "Drake Blast"
     book_order = 200                      # where the card menu sorts it
     # id = 5000                           # a fixed id, for a script that gives the monster
     # model = "monsters/drake/model.dat"
@@ -569,7 +569,7 @@ and a colour tint:
     basic_effect = 172                      # play the effect of module 172 (Blue-Eyes White Dragon's beam)
     effect_skin = "greendragon_green"
 
-A new monster takes `basic_effect` and `effect_skin` in its own `[new_monster.<key>]` section. `fx_module` (the special attack's
+A new monster takes `basic_effect` and `effect_skin` in its own `[new_monster.<key>]` section. `fx_module` (the Special's
 effect) is a normal monster member.
 
 **With the toolkit:** the Effect skins tab: a skin's tint, hue and flags, the 66 effect textures with the disc's beside yours (**Save

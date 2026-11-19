@@ -101,7 +101,7 @@ inventory (state, positions, what a change triggers) follows this table.
 | **Card menu, formation** (mode 3, unit view mode 1) | the slot tile | A: the monster grid | |
 | **Card menu, monster grid** (mode 4) | the cell (the scroll follows the wheel) | A: puts the monster in the slot; the scroll bar scrolls and does not pick; **the L and R icons of the header press L and R, a sort key's icon selects that key** | wheel: one row a notch (also over the header) |
 | **Card menu, unit and formation views** (modes 1, 2, 3, 5) | (as before) | **the orange arrows at the ends of the row of monster tiles are L and R: they turn the detail window's page** | |
-| **Card menu, skills and traits** (modes 2, 5, 6, 7) | the row | A | wheel scrolls the skill card list; its scroll bar drags |
+| **Card menu, items and abilities** (modes 2, 5, 6, 7) | the row | A | wheel scrolls the item list; its scroll bar drags |
 | Card menu, challenge results and ranking (modes 8 to 12) | | A turns the page | |
 | **Battle: command menu** (phase 5), skill list (8) | | the button prompt under the pointer presses its button (ATTACK is A ...) | **wheel zooms the camera, a middle drag steps the viewpoint (the D-pad)** |
 | **Battle: target selection** (phases 0x15, 0x16) | | a click on a monster's marker presses A, Y or X (its slot); a click elsewhere does nothing | **a sideways middle drag steps the view** |
@@ -156,9 +156,9 @@ layout arithmetic around them). "Triggers" is what changing the selection does i
 | Card menu mode 0, marshals (`cmenu_update`, `card_menu.c`) | `CardMenu.cur` 0..9, tiles valid when `marshal_is_unlocked(side, i)` and a formation | (304 + 72 (i / 5), 184 + 56 (i % 5)) 72 by 56 | sound 0x9006 (the preview and the stats are drawn from `cur` each frame) | hover, A, prompts |
 | mode 3 and 1, formation / unit view | `sel` 0..2 (slot = `cmenu_slot_order[sel]`) | (29 + 87 sel, 346) 80 by 80 | sound | hover, A |
 | mode 4, monster grid | `grid_col` column, `grid_row` row, `grid_top` first row (0..0x37 retail; 16-bit on the PC, up to `card_grid_last()` with new monsters) | (29 + 87 c, 120 + 80 r) 80 by 80; scroll bar (25, 432) 262 by 28 | sound | hover, wheel, bar drag, A |
-| mode 2, 5, traits and skills of a monster | `skill_slot` 0..2 | (22, 254 + 28 r) 268 by 32 | sound | hover |
+| mode 2, 5, abilities and items of a monster | `skill_slot` 0..2 | (22, 254 + 28 r) 268 by 32 | sound | hover |
 | mode 6, the slot's skills | `skill_slot` | (317, 141 + 27 r) 254 by 27 | sound | hover, A |
-| mode 7, skill card list | `skill_row` row 0..14, `skill_top` first | (29, 29 + 27 r) 254 by 27; bar as above | sound | hover, wheel, bar, A |
+| mode 7, item list | `skill_row` row 0..14, `skill_top` first | (29, 29 + 27 r) 254 by 27; bar as above | sound | hover, wheel, bar, A |
 | modes 8..12 | automatic, then A / B | | | click = A |
 | Card menu prompts (`cmenu_build_text_page`, `ui_text_block_draw`) | `cmenu_rows[mode]`, four rows | (464 - indent, 336 + 32 row), 12 per glyph + 56 | pressing the button | click = the row's button |
 | Hub world map (`hub_update_menu`) | buttons only | A (424, 228) 204 by 34, Y (424, 258), Z (424, 288), START (424, 355) | the button | click = the button |
@@ -221,7 +221,7 @@ vertical steps only in the command menu, horizontal ones also while a target is 
 drag stepped the viewpoint (2, 1) to (1, 1) and (1, 0); the target choice's sideways drag moved the target group.
 
 The battle's INFO (Y in the command menu: phases 0x7D and 0x7E, the Team Make Up detail window over the battle) follows the pointer: the three monster tiles (the card menu's slot
-tiles, `phase_arg`), the rows of the check page (the card menu's trait rows, `info_row`), a click on a tile is A (CHECK), the two orange page arrows at the ends of the row of
+tiles, `phase_arg`), the rows of the check page (the card menu's ability rows, `info_row`), a click on a tile is A (CHECK), the two orange page arrows at the ends of the row of
 tiles are L and R, and the prompts (A CHECK, Y FLIP, B RETURN) work as always.
 
 ### The pad values the game reads (measured)

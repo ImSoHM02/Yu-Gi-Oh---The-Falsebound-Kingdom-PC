@@ -266,19 +266,19 @@ static int dec_monster(const uint8_t* dol, size_t size, void* out, char* why, si
         for (k = 0; k < 4; k++) {
             d->anim_win[k >> 1][k & 1] = (u16)be16(b + 0x1A + 2 * k);
         }
-        d->pas.req_level = b[0x22];
-        d->pas.kind = b[0x23];
-        d->pas.value = (u16)be16(b + 0x24);
-        d->fx.req_level = b[0x26];
-        d->fx.target_kind = b[0x27];
-        d->fx.target_mode = b[0x28];
-        d->fx.eff_up = b[0x29];
-        d->fx.eff_val = (u16)be16(b + 0x2A);
-        d->fx.eff_val2 = (u16)be16(b + 0x2C);
+        d->battle_art.req_level = b[0x22];
+        d->battle_art.kind = b[0x23];
+        d->battle_art.value = (u16)be16(b + 0x24);
+        d->special.req_level = b[0x26];
+        d->special.target_kind = b[0x27];
+        d->special.target_mode = b[0x28];
+        d->special.eff_up = b[0x29];
+        d->special.eff_val = (u16)be16(b + 0x2A);
+        d->special.eff_val2 = (u16)be16(b + 0x2C);
         for (k = 0; k < 3; k++) {
-            d->trait[k].req_level = b[0x2E + 4 * k];
-            d->trait[k].kind = b[0x2F + 4 * k];
-            d->trait[k].value = (u16)be16(b + 0x30 + 4 * k);
+            d->ability[k].req_level = b[0x2E + 4 * k];
+            d->ability[k].kind = b[0x2F + 4 * k];
+            d->ability[k].value = (u16)be16(b + 0x30 + 4 * k);
         }
         if (d->growth_class > 11 || d->energy > 12 || d->speed > 4) {
             return fail(why, n, "monster %d: growth class %u, energy %u or speed %u is out of range (0-11, 0-12, 0-4)", i, d->growth_class, d->energy,
@@ -290,8 +290,8 @@ static int dec_monster(const uint8_t* dol, size_t size, void* out, char* why, si
         if (d->base_hp > 9999 || d->base_atk > 9999 || d->base_def > 9999) {
             return fail(why, n, "monster %d: HP/ATK/DEF %u/%u/%u (at most 9999)", i, d->base_hp, d->base_atk, d->base_def);
         }
-        if (!lv_ok(d->pas.req_level) || !lv_ok(d->fx.req_level) || !lv_ok(d->trait[0].req_level) || !lv_ok(d->trait[1].req_level) ||
-            !lv_ok(d->trait[2].req_level)) {
+        if (!lv_ok(d->battle_art.req_level) || !lv_ok(d->special.req_level) || !lv_ok(d->ability[0].req_level) || !lv_ok(d->ability[1].req_level) ||
+            !lv_ok(d->ability[2].req_level)) {
             return fail(why, n, "monster %d: a required level is above 99", i);
         }
     }
@@ -331,18 +331,18 @@ static int dec_marshal(const uint8_t* dol, size_t size, void* out, char* why, si
         MarshalDef* d = &t[i];
 
         d->growth_class = b[0] >> 4;
-        d->stat_a = b[0] & 0xF;
-        d->stat_b = b[1] >> 4;
-        d->stat_c = b[1] & 0xF;
+        d->battle_power = b[0] & 0xF;
+        d->life_power = b[1] >> 4;
+        d->action_power = b[1] & 0xF;
         memcpy(d->aff, b + 2, 3);
         d->unk5 = b[5];
         d->ability_level = b[6];
         d->ability = b[7];
         d->unk8[0] = b[8];
         d->unk8[1] = b[9];
-        if (d->growth_class > 9 || d->stat_a > 10 || d->stat_b > 10 || d->stat_c > 10) {
-            return fail(why, n, "marshal %d: growth class %u or a stat (%u, %u, %u) is out of range (0-9, 0-10)", i, d->growth_class, d->stat_a, d->stat_b,
-                        d->stat_c);
+        if (d->growth_class > 9 || d->battle_power > 10 || d->life_power > 10 || d->action_power > 10) {
+            return fail(why, n, "marshal %d: growth class %u or Battle-P, Life-P or Action-P (%u, %u, %u) is out of range (0-9, 0-10)", i, d->growth_class, d->battle_power, d->life_power,
+                        d->action_power);
         }
     }
     return 1;
@@ -874,7 +874,7 @@ static const TableDesc k_tab[PDT_COUNT] = {
                           "16d53654a7982009e6d7ad6e76b9368845ec4328" },
     [PDT_MARSHAL] = { "marshal", "Marshals", 0x80177F9Eu, MARSHAL_COUNT * 0xA, sizeof(MarshalDef) * MARSHAL_COUNT, dec_marshal,
                       { { 0x80177F9Eu, MARSHAL_COUNT * 0xA } }, "52a28448585a1ec3b6d6180c1267d37c958b4621" },
-    [PDT_SKILL] = { "skill", "Skill cards", 0x801788BEu, SKILL_COUNT * 0xE, sizeof(SkillDef) * SKILL_COUNT, dec_skill,
+    [PDT_SKILL] = { "skill", "Items", 0x801788BEu, SKILL_COUNT * 0xE, sizeof(SkillDef) * SKILL_COUNT, dec_skill,
                     { { 0x801788BEu, SKILL_COUNT * 0xE } }, "2105f7ddc660b5dece76618c767e63b046834606" },
     [PDT_GROWTH] = { "growth", "Monster growth", 0x801782A0u, 5 * 240, 5 * 240, dec_growth, { { 0x801782A0u, 5 * 240 } },
                      "90dc5bd04438a973747d1ebe1cfbd70e91262660" },

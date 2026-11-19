@@ -32,7 +32,7 @@ Pick the story, the mission (listed with its first win condition, from the scrip
 |---|---|---|
 | Playthrough | Automatic | Automatic = no story cleared for Yugi and Seto, Yugi and Seto cleared for Joey (how the game reaches Joey). "First playthrough" = none. "The other stories cleared" = the other two bits |
 | Army level | Match the mission's enemies | raise every monster and marshal you have to the average level of the mission's enemy monsters (with the +30 per cleared story), through the game's own level-up (`level_to_exp` + `roster_grow` / `marshal_grow`, as the level cheats). "As the story gives them" keeps the levels the start units and gifts give; "Fixed level" asks for one. Never lowers a level |
-| Give the skipped missions' rewards | on | each skipped mission's prize money and its three reward skill cards (as opcode 39 pays them) |
+| Give the skipped missions' rewards | on | each skipped mission's prize money and its three reward items (as opcode 39 pays them) |
 | Give the monsters of the skipped missions' side events | on | see "How the state is built" |
 
 **Start mission** works on the title (logo, main menu, the NEW GAME menus, the hero select) and on the world map menu between missions
@@ -75,7 +75,7 @@ mission's script from the mod.
      is won. A block that ends in "end mission, lost" is left out with everything it gave or took (y07's loss block takes Joey and Mai
      away again). The victory is searched after the side events, because some victories depend on them (Y13 is won only when Mai's team
      met Joey: flag 1 = 2).
-   - What the walk applies: opcode 35 (a monster at its level, owned and seen: `roster_init_from_def` + `monster_set_owned`; a skill card,
+   - What the walk applies: opcode 35 (a monster at its level, owned and seen: `roster_init_from_def` + `monster_set_owned`; an item,
      `skill_card_add`; a start unit, `start_unit_give`), opcode 36 (a marshal locked and undeployed; a monster out of every formation and not
      owned), opcode 42 (the map interpreter's `start_unit_give` of a formation: Seto's S04 brings Pegasus that way). A monster gift of a
      monster owned at that point is skipped (the scripts guard every gift with opcode 59; a repeat would reset its level).
@@ -84,7 +84,7 @@ mission's script from the mod.
    the mission's required units (`MissionDef.required`) that are unlocked deployed in mask order (`marshal_set_army_slot`), as the debug menu's
    WORLD-MAP row does. The debug row also unlocks a required unit that is not unlocked (`start_unit_give`); the replay never needs that on
    the retail disc (0 of 53 missions: the units the mission's own briefing gives are accounted for), but a mod's script could.
-4. **Levels** (optional), then the skill cards sorted (`skill_cards_sort`). The monsters the chosen mission's own briefing gives are raised
+4. **Levels** (optional), then the items sorted (`skill_cards_sort`). The monsters the chosen mission's own briefing gives are raised
    too: the port raises again once the briefing reached its skip (GameData flag 8), before Team Make Up opens.
 
 ### What is approximate
@@ -94,7 +94,7 @@ mission's script from the mod.
 | Side recruitments (an ambush beaten, a place visited, a monster bought into the army by an event) | what the player happened to do | all of them (`side=1`) or none (`side=0`). On the retail disc the two bound a real run: before y08, 37 or 26 monsters (the scripted story run had 30) |
 | Levels and experience | earned in battles | the start units' and gifts' levels, or raised to the mission's enemy level (the stat growth is the game's own, with its random rolls) |
 | Gold | prizes minus the army's rating (opcode 39), plus base income, minus purchases | 1000 + the full prizes (the rating, base income and purchases are not known) |
-| Skill cards | rewards, gifts, shop purchases, cards used up in battles | rewards and gifts only |
+| Items | rewards, gifts, shop purchases, cards used up in battles | rewards and gifts only |
 | Equipped skills, formations | what the player arranged | the start units' formations and whatever the gifts and removals leave; Team Make Up opens at once, as at the start of every mission |
 | A later playthrough's roster | everything the earlier stories left (the further-hero set-up keeps the roster) | a fresh roster plus the hero's start monsters at +30 per cleared story |
 | Seen-only monsters (met in battle, not owned) | from play | none |

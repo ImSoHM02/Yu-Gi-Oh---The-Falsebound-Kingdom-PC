@@ -125,13 +125,13 @@ void draw_story_section()
         tooltip("The levels a real run earns in its battles cannot be rebuilt. \"Match\" raises every monster and marshal you have to the "
                 "average level of the mission's enemy monsters, through the game's own level-up (as the level cheats do). Levels are never lowered.");
     }
-    menu::checkbox("Give the skipped missions' rewards (prize money and skill cards)", &g_rewards);
-    tooltip("Each won mission pays its prize money (less a little for the army's strength, which is not known here) and up to three skill "
-            "cards. Off: you start with the 1000 gold and the cards of a new game, plus the cards the scripts give.");
+    menu::checkbox("Give the skipped missions' rewards (prize money and items)", &g_rewards);
+    tooltip("Each won mission pays its prize money (less a little for the army's strength, which is not known here) and up to three "
+            "items. Off: you start with the 1000 gold and the cards of a new game, plus the cards the scripts give.");
     menu::checkbox("Give the monsters of the skipped missions' side events", &g_side);
     tooltip("Many missions give a monster for something you may or may not do on the way (beat an ambush, visit a place). On: as if you "
             "had done all of them. Off: only the monsters of the story's own path (the briefings, the set-up and the victory). Marshals, "
-            "skill cards and the monsters the story takes away always count.");
+            "items and the monsters the story takes away always count.");
 
     if (why != nullptr) {
         ImGui::BeginDisabled();

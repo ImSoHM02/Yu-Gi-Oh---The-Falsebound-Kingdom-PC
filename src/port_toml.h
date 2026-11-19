@@ -10,7 +10,7 @@
  * level, nan and inf. A key set twice in one table is an error, as TOML says. Every file is read as UTF-8 (a BOM is skipped).
  *
  * Everything is returned as a flat list of entries in file order; the entry's `table` is the dotted header path ("" before
- * the first header) and `key` the dotted key, so `[monster.42]` + `trait.1.kind = 3` is table "monster.42", key "trait.1.kind".
+ * the first header) and `key` the dotted key, so `[monster.42]` + `ability.1.kind = 3` is table "monster.42", key "ability.1.kind".
  */
 #ifndef PORT_TOML_H
 #define PORT_TOML_H

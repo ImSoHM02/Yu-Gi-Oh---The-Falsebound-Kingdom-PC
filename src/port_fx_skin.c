@@ -373,7 +373,7 @@ void port_fx_skins_log(void)
         }
         printf("[mods] effect skin \"%s\" (\"%s\"): %d texture(s), tint %d %d %d %d, hue %g%s%s%s%s; used by %d monster(s)%s%s\n", s->name, s->mod,
                s->n_tex, s->tint[0], s->tint[1], s->tint[2], s->tint[3], s->hue, s->tint_screen ? "" : ", not on screen copies", s->tint_models ? "" : ", not on model copies",
-               s->basic ? "" : ", not on basic attacks", s->special ? "" : ", not on special attacks", n, n ? ": " : "", users);
+               s->basic ? "" : ", not on basic attacks", s->special ? "" : ", not on Specials", n, n ? ": " : "", users);
     }
 }
 

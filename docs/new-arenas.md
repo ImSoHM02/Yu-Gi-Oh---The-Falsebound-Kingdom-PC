@@ -22,11 +22,11 @@ An arena id selects, without any other table (handbook 4.6, "Every place that te
 |---|---|---|
 | its `ArenaDef`: 20 scenery placements, three environments (fog, 8 lights), the battle camera (positions, cursor masks, `cam_max`) | `arena_def_get` (card_data.c), read by `battle_build_arena`, `battle_cam_setup`, `battle_cam_place`, `battle_cam_cursor_step`, `battle_cam_push_out`, `model_load_scene` | the port's table; the generated `card_data.c` asks `port_new_arena_def` past 19 (the original returns NULL there) |
 | its scenery archive `Model/BATTLEnn.MRG` cut by its offset table | `model_load_scene`, `model_scene_load_done` (`g_arena_scene_offsets[20]`) | the mod loader serves the pieces as records of a stand-in file (the disc has no `BATTLE20.MRG`); the generated `model.c` asks `port_arena_scene_offsets` for the table |
-| the trait terrain (Adept traits, the base defence bonus) | `battle_enter`'s switch: 0 road, 1 forest, 2 and 3 water, ... | the `like` arena's |
+| the terrain the Adept abilities test, the base defence bonus | `battle_enter`'s switch: 0 road, 1 forest, 2 and 3 water, ... | the `like` arena's |
 | the God-summon tint of scenery slots 0x14 and 0x15 | `battle_build_arena` (14, 17, 18) | the `like` arena's |
 | the God-summon camera: centre, minimum distance, cursor start column 2 | `battle_cam_setup` (14, 17, 18) | the `like` arena's |
 | the sea-shore sound cues (mode 1: not in arena 2, mode 2: only in arena 2) | `battle_mon_cues` | the `like` arena's |
-| on the map, as a terrain cell: the spark emitter under a unit (5 / 2, 3 / 1), the rings held at height 0 over water (2), the status windows' trait terrain (the raw id, handbook 7.1) | `map_fx_update`, `unit_rings_draw`, `pointer_ring_draw`, `map_draw_range_ring`, `map_status_update`, `map_draw_unit_info` | the `like` arena's |
+| on the map, as a terrain cell: the spark emitter under a unit (5 / 2, 3 / 1), the rings held at height 0 over water (2), the status windows' terrain for the Adept abilities (the raw id, handbook 7.1) | `map_fx_update`, `unit_rings_draw`, `pointer_ring_draw`, `map_draw_range_ring`, `map_status_update`, `map_draw_unit_info` | the `like` arena's |
 | the battle music | `battle_start_music`: by story, not by arena | nothing to do |
 | saves | no saved byte holds an arena or a cell id (the saved part of `GameData` ends at `+0x114C`) | no key, no clamp |
 
@@ -71,7 +71,7 @@ Rules:
 * **Donor**: a retail arena 0-18 (19 has nothing to copy). Without one the arena starts empty: no camera position, so the mod must give
   `cursor_mask`, `cursor_mask_b` and `cursor_mask_c` (and camera positions) itself, or nothing may name the arena.
 * **like**: 0-19; the arena behaves like that retail arena wherever the code tests an arena number (the table above). 19 means none of
-  the special cases (trait terrain "none", no sparks on the map, the normal camera start). A `like` of 14, 17 or 18 also moves the
+  the special cases (no terrain for the Adept abilities, no sparks on the map, the normal camera start). A `like` of 14, 17 or 18 also moves the
   camera cursor's start to column 2, so the arena's masks are checked against that column.
 * **Pieces**: a file (checked like a record of a scene archive) or a reference `battle:<arena 0-18>:<piece>` / `local:<stage
   0-26>:<piece>` (an empty piece is refused). Laid out in placement order on 32-byte boundaries, at most 0x2000000 bytes (32 MB on the PC, [props.md](props.md) "The budget"; the scene
@@ -171,7 +171,7 @@ The toolkit's Arenas tab edits `[new_arena.<id>]` entries and writes the mod's `
 3. **Each mod is judged on its own** and with the mods its `mod.ini` requires: a mod names another mod's arena only through
    `requires` (above). A required mod's own requirements do not count (no chain): a mod that uses arenas of two packs
    names both.
-4. **The map's status windows** use the raw cell id as the trait terrain (handbook 7.1); a new arena's cell gets its `like` arena's
+4. **The map's status windows** use the raw cell id as the terrain for the Adept abilities (handbook 7.1); a new arena's cell gets its `like` arena's
    raw id there, so it shows what the same retail cell would show (not the battle's terrain).
 5. **`like` of a God-summon arena** (14, 17, 18) also takes their tint of scenery slots 0x14 and 0x15 and their camera centre and
    distance; their scenery is built around that centre, other scenery may not be.

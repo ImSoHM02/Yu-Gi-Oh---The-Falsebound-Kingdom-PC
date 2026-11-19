@@ -183,7 +183,7 @@ static void test_toml(void)
         "   3, # inside\n"
         "   4,\n"
         "]\n"
-        "trait . 1 . kind = 3\n"
+        "ability . 1 . kind = 3\n"
         "[0x2A]\n";
     PortToml t;
     char err[200];
@@ -224,7 +224,7 @@ static void test_toml(void)
                 check(t.entries[i].value.kind == PTOML_ARRAY && t.entries[i].value.n_items == 4 && t.entries[i].value.items[3].i == 4 &&
                           t.entries[i].line == 16,
                       "toml: an array over several lines with a comment and a trailing comma");
-            } else if (strcmp(t.entries[i].key, "trait.1.kind") == 0) {
+            } else if (strcmp(t.entries[i].key, "ability.1.kind") == 0) {
                 check(t.entries[i].value.i == 3, "toml: a dotted key with spaces around the dots");
             }
         }
@@ -289,17 +289,17 @@ static void test_tables(void)
     port_data_tables_reset();
 
     /* arrays, nested members */
-    check(apply_toml("[monster.9]\naff = [11, 22, 33]\ntrait.1.kind = 3\ntrait.1.value = 1200\ntrait.2.req_level = 50\nfx.eff_val = 777\npas.value = 321\n"
+    check(apply_toml("[monster.9]\naff = [11, 22, 33]\nability.1.kind = 3\nability.1.value = 1200\nability.2.req_level = 50\nspecial.eff_val = 777\nbattle_art.value = 321\n"
                      "anim_win = [1, 2, 3, 4]\n",
                      err, sizeof(err)) == 0 &&
-              monster_defs[9].aff[0] == 11 && monster_defs[9].aff[2] == 33 && monster_defs[9].trait[1].kind == 3 && monster_defs[9].trait[1].value == 1200 &&
-              monster_defs[9].trait[2].req_level == 50 && monster_defs[9].fx.eff_val == 777 && monster_defs[9].pas.value == 321 &&
+              monster_defs[9].aff[0] == 11 && monster_defs[9].aff[2] == 33 && monster_defs[9].ability[1].kind == 3 && monster_defs[9].ability[1].value == 1200 &&
+              monster_defs[9].ability[2].req_level == 50 && monster_defs[9].special.eff_val == 777 && monster_defs[9].battle_art.value == 321 &&
               monster_defs[9].anim_win[0][0] == 1 && monster_defs[9].anim_win[1][1] == 4,
-          "tables: arrays (aff), nested members (trait.1.kind, fx.eff_val, pas.value) and a 2x2 array (anim_win) are set by name");
+          "tables: arrays (aff), nested members (ability.1.kind, special.eff_val, battle_art.value) and a 2x2 array (anim_win) are set by name");
     check(apply_toml("[monster.9]\naff.1 = 99\nanim_win.1 = [8, 9]\n", err, sizeof(err)) == 0 && monster_defs[9].aff[1] == 99 && monster_defs[9].anim_win[1][0] == 8,
           "tables: one element of an array by index (aff.1 = 99), a row of a 2-D array (anim_win.1 = [8, 9])");
-    check(apply_toml("[monster.9.trait.0]\nkind = 7\n", err, sizeof(err)) == 0 && monster_defs[9].trait[0].kind == 7,
-          "tables: the member path may continue in the section name ([monster.9.trait.0])");
+    check(apply_toml("[monster.9.ability.0]\nkind = 7\n", err, sizeof(err)) == 0 && monster_defs[9].ability[0].kind == 7,
+          "tables: the member path may continue in the section name ([monster.9.ability.0])");
     port_data_tables_reset();
 
     /* card numbers (a member kept in another array) */
@@ -308,8 +308,8 @@ static void test_tables(void)
     port_data_tables_reset();
 
     /* the other tables */
-    check(apply_toml("[marshal.2]\ngrowth_class = 4\nstat_a = 7\nability = 9\n[skill.3]\nprice = 321\nvalue = 77\nmax_uses = 5\n", err, sizeof(err)) == 0 &&
-              marshal_defs[2].growth_class == 4 && marshal_defs[2].stat_a == 7 && marshal_defs[2].ability == 9 && skill_defs[3].price == 321 &&
+    check(apply_toml("[marshal.2]\ngrowth_class = 4\nbattle_power = 7\nability = 9\n[skill.3]\nprice = 321\nvalue = 77\nmax_uses = 5\n", err, sizeof(err)) == 0 &&
+              marshal_defs[2].growth_class == 4 && marshal_defs[2].battle_power == 7 && marshal_defs[2].ability == 9 && skill_defs[3].price == 321 &&
               skill_defs[3].value == 77 && skill_defs[3].max_uses == 5,
           "tables: marshals and skill cards");
     check(apply_toml("[growth.3.5]\nmin = 9\nmax = 99\n[exp]\nlevel.5 = 777\n[marshal_growth.2]\nperiod = [4, 5, 6]\n[affinity.1.4]\nbonus = [1, 2, 3, 4, 5]\n"
@@ -353,17 +353,17 @@ static void test_tables(void)
     check(refused_with("[monster.1]\naff = 5\n", "array of 3") && refused_with("[monster.1]\naff.3 = 5\n", "out of range") &&
               refused_with("[monster.1]\naff = [1, 2]\n", "needs 3 values"),
           "tables: arrays need an index or the right number of values");
-    check(refused_with("[monster.1]\ntrait = 5\n", "needs an index"), "tables: a struct array without an index is refused");
-    check(refused_with("[monster.1]\ntrait.3.kind = 1\n", "out of range"), "tables: a struct array index past the end is refused");
-    check(apply_toml("[monster.1]\ntrait.1.kind = 255\n", err, sizeof(err)) == 0 && refused_with("[monster.1]\ntrait.1.kind = 256\n", "out of range"),
-          "tables: a trait kind is a byte");
+    check(refused_with("[monster.1]\nability = 5\n", "needs an index"), "tables: a struct array without an index is refused");
+    check(refused_with("[monster.1]\nability.3.kind = 1\n", "out of range"), "tables: a struct array index past the end is refused");
+    check(apply_toml("[monster.1]\nability.1.kind = 255\n", err, sizeof(err)) == 0 && refused_with("[monster.1]\nability.1.kind = 256\n", "out of range"),
+          "tables: an ability kind is a byte");
     check(refused_with("[arena.20]\ncam_max = 1\n", "does not exist") && refused_with("[stage.27]\nplace.0.model_id = 1\n", "does not exist"), "tables: arena 20 and stage 27 do not exist");
     check(refused_with("[arena.1]\ncam_max = 1e39\n", "usable float") && refused_with("[arena.1]\ncam_max = \"x\"\n", "needs a number"), "tables: float checks");
     check(refused_with("[widgets.1]\nx = 1\n", "unknown table") && refused_with("[widgets.1]\nx = 1\n", "monster"), "tables: an unknown table is refused and the real names are listed");
     check(refused_with("x = 1\n", "outside any [table]"), "tables: a key before any section is refused");
     check(refused_with("[growth.12.0]\nmin = 1\n", "does not exist") && refused_with("[growth.1]\nmin = 1\n", "2 id(s)"), "tables: two-level ids");
     check(refused_with("[exp]\nlevel.0 = 1\n", "out of range") && refused_with("[exp]\nlevel.101 = 1\n", "out of range"), "tables: experience levels run from 1 to 100");
-    check(apply_toml("[monster.0xB6]\nspecial1_desc = \"x\"\n", err, sizeof(err)) == 0 && refused_with("[monster.0xB7]\nspecial1_desc = \"x\"\n", "ids 0..182"),
+    check(apply_toml("[monster.0xB6]\nbattle_art_desc = \"x\"\n", err, sizeof(err)) == 0 && refused_with("[monster.0xB7]\nbattle_art_desc = \"x\"\n", "ids 0..182"),
           "tables: description texts exist for ids up to 0xB6 only");
     port_data_tables_reset();
     port_text_reset();
@@ -465,12 +465,12 @@ static int table_bad_monster(const MonsterDef* d, const uint8_t* b)
     for (k = 0; k < 4; k++) {
         TV(d->anim_win[k >> 1][k & 1] == be16(b + 0x1A + 2 * k));
     }
-    TV(d->pas.req_level == b[0x22] && d->pas.kind == b[0x23] && d->pas.value == be16(b + 0x24));
-    TV(d->fx.req_level == b[0x26] && d->fx.target_kind == b[0x27] && d->fx.target_mode == b[0x28] && d->fx.eff_up == b[0x29]);
-    TV(d->fx.eff_val == be16(b + 0x2A) && d->fx.eff_val2 == be16(b + 0x2C));
+    TV(d->battle_art.req_level == b[0x22] && d->battle_art.kind == b[0x23] && d->battle_art.value == be16(b + 0x24));
+    TV(d->special.req_level == b[0x26] && d->special.target_kind == b[0x27] && d->special.target_mode == b[0x28] && d->special.eff_up == b[0x29]);
+    TV(d->special.eff_val == be16(b + 0x2A) && d->special.eff_val2 == be16(b + 0x2C));
     for (k = 0; k < 3; k++) {
-        TV(d->trait[k].req_level == b[0x2E + 4 * k] && d->trait[k].kind == b[0x2E + 4 * k + 1]);
-        TV(d->trait[k].value == be16(b + 0x2E + 4 * k + 2));
+        TV(d->ability[k].req_level == b[0x2E + 4 * k] && d->ability[k].kind == b[0x2E + 4 * k + 1]);
+        TV(d->ability[k].value == be16(b + 0x2E + 4 * k + 2));
     }
     return bad;
 }
@@ -479,8 +479,8 @@ static int table_bad_marshal(const MarshalDef* d, const uint8_t* b)
 {
     int bad = 0;
 
-    TV(d->growth_class == (b[0] >> 4) && d->stat_a == (b[0] & 0xF));
-    TV(d->stat_b == (b[1] >> 4) && d->stat_c == (b[1] & 0xF));
+    TV(d->growth_class == (b[0] >> 4) && d->battle_power == (b[0] & 0xF));
+    TV(d->life_power == (b[1] >> 4) && d->action_power == (b[1] & 0xF));
     TV(d->aff[0] == b[2] && d->aff[1] == b[3] && d->aff[2] == b[4]);
     TV(d->unk5 == b[5] && d->ability_level == b[6] && d->ability == b[7]);
     TV(d->unk8[0] == b[8] && d->unk8[1] == b[9]);
@@ -546,11 +546,11 @@ static void test_table_values(void)
 
         for (i = 0; i < MONSTER_COUNT; i++) {
             for (k = 0; k < 3; k++) {
-                found += monster_defs[i].trait[k].kind == 3 && monster_defs[i].trait[k].value == 1200;
+                found += monster_defs[i].ability[k].kind == 3 && monster_defs[i].ability[k].value == 1200;
             }
         }
         check(monster_defs[0].fxm.w.fx_module == 0xFFF && found > 0,
-              "table values: monster 0 has no module (0xFFF, was 0xFF byte-swapped) and some trait is a +1200 attack bonus (was 45,060)");
+              "table values: monster 0 has no module (0xFFF, was 0xFF byte-swapped) and some ability is a +1200 attack bonus (was 45,060)");
     }
     if (g_dol == NULL || dol_at(0x80175540, MONSTER_COUNT * 0x3A) == NULL) {
         printf("[selftest] table values: no disc main.dol: the member-by-member comparison is skipped\n");
@@ -688,18 +688,18 @@ static void test_text_aliases(void)
 
     port_data_tables_reset();
     port_text_reset();
-    check(apply_toml("[monster.5]\nname = \"Sea Titan\"\ntrait.1.name = \"Tidal\"\nspecial1_name = \"Wave\"\nspecial2_desc = \"A big wave.\\nIt hurts.\"\n"
+    check(apply_toml("[monster.5]\nname = \"Sea Titan\"\nability.1.name = \"Tidal\"\nbattle_art_name = \"Wave\"\nspecial_desc = \"A big wave.\\nIt hurts.\"\n"
                      "[marshal.1]\nname = \"Captain Test\"\n[skill.2]\nname = \"Potion\"\n[text]\n10 = \"CUSTOM\"\n",
                      err, sizeof(err)) == 0,
-          "text: names through the tables (monster.N.name, trait.N.name, special names and descriptions, marshal and skill names) and [text] ids");
+          "text: names through the tables (monster.N.name, ability.N.name, Battle Art and Special names and descriptions, marshal and skill names) and [text] ids");
     port_text_decode(5 + 0xB7, buf, sizeof(buf), &plain);
     check(strcmp(buf, "Sea Titan") == 0, "text: monster.5.name replaces message 0xB7 + 5");
     port_text_decode(5 * 3 + 1 + 0x321, buf, sizeof(buf), &plain);
-    check(strcmp(buf, "Tidal") == 0, "text: monster.5.trait.1.name replaces message 5 * 3 + 1 + 0x321");
+    check(strcmp(buf, "Tidal") == 0, "text: monster.5.ability.1.name replaces message 5 * 3 + 1 + 0x321");
     port_text_decode(5 + 0x1AB, buf, sizeof(buf), &plain);
-    check(strcmp(buf, "Wave") == 0, "text: monster.5.special1_name replaces message 5 + 0x1AB");
+    check(strcmp(buf, "Wave") == 0, "text: monster.5.battle_art_name replaces message 5 + 0x1AB");
     port_text_decode(5 + 0x747, buf, sizeof(buf), &plain);
-    check(strcmp(buf, "A big wave.\nIt hurts.") == 0, "text: monster.5.special2_desc replaces message 5 + 0x747, with its line break");
+    check(strcmp(buf, "A big wave.\nIt hurts.") == 0, "text: monster.5.special_desc replaces message 5 + 0x747, with its line break");
     port_text_decode(1 + 0x172, buf, sizeof(buf), &plain);
     check(strcmp(buf, "Captain Test") == 0, "text: marshal.1.name replaces message 0x172 + 1");
     port_text_decode(2 + 0x552, buf, sizeof(buf), &plain);
@@ -1493,7 +1493,7 @@ static void test_scan_and_merge(void)
     put_file("dm/alpha/data/text.toml", "[text]\n300 = \"alpha 300\"\n");
     put_file("dm/beta/data/monsters.toml", "[monster.5]\nbase_hp = 333\n[monster.5]\nbase_atk = 5\n"); /* a table twice: a syntax error */
     put_file("dm/beta/data/ok.toml", "[monster.5]\nbase_hp = 333\n[text]\n188 = \"Beta Name\"\n");
-    put_file("dm/gamma/data/bad.toml", "[monster.5]\nbase_hp = 99999\nbogus = 1\n[monster.500]\nbase_hp = 1\n[marshal.1]\nstat_a = 2\n");
+    put_file("dm/gamma/data/bad.toml", "[monster.5]\nbase_hp = 99999\nbogus = 1\n[monster.500]\nbase_hp = 1\n[marshal.1]\nbattle_power = 2\n");
     put_file("dm/gamma/data/readme.txt", "not data\n");
     put_file("dm/delta/files/y01.lsc.txt", "x");  /* a mod with files and no data */
     put_file("dm/epsilon/data/e.toml", "# only a comment\n");
@@ -1524,7 +1524,7 @@ static void test_scan_and_merge(void)
     /* merge: alpha then beta, beta wins */
     idx = port_mods_resolve(scan, "alpha|beta|gamma|delta|epsilon", "", 1);
     port_mods_index_info(idx, &info);
-    /* fields: monster.5.base_hp (beta over alpha), monster.5.base_atk, monster.6.base_hp, marshal.1.stat_a; texts: 188 (beta over alpha), 300 */
+    /* fields: monster.5.base_hp (beta over alpha), monster.5.base_atk, monster.6.base_hp, marshal.1.battle_power; texts: 188 (beta over alpha), 300 */
     check(info.data_edits == 4 && info.text_edits == 2, "moddata merge: the counts of the winning edits are 4 table edits and 2 text edits");
     check(info.conflicts == 2, "moddata merge: monster.5.base_hp and message 188 (alpha's monster.5.name against beta's [text] 188) are conflicts");
     {

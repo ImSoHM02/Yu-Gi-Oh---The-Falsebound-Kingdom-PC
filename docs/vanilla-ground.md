@@ -246,7 +246,7 @@ joints and meshes with the cells, heights and river vertices under each bridge, 
 * **A beach is wasteland cells (id 4)**, not a kind of its own and not a look: the ground shows the wasteland's sand square (10) and its
   transitions into field (5, 13, 21; on stage 15, which has no field, into id 15: 3, 11, 16). Every id-4 cell of these five stages lies
   within 5 cells of the water: wasteland exists there only as beach. So a beach plays as wasteland: a battle on it is fought in arena 4
-  (the desert dunes) with the wasteland terrain for the traits, and it moves units like any open cell (only the wall id stops them).
+  (the desert dunes) with the wasteland terrain for the Adept abilities, and it moves units like any open cell (only the wall id stops them).
 * **The minimap** paints the beach pale sand: (178, 169, 137) on stage 3, (190, 180, 149) on 0, (211, 196, 166) on 10, against field at
   about (71, 72, 46).
 * **The band** (share of id 4 among land cells by distance from the nearest water cell's middle): 92 to 100% at 1 (the coastal cells; 74%

@@ -1471,7 +1471,7 @@ def flow_cards2(args):
             for row in (2, 1, 0):
                 at(g, 22 + 120, 254 + 28 * row + 16, 2)
                 s = g.wait(8)
-                check(card(s)[7] == row, 'monster info: the pointer over trait row %d selects it (row %d)' % (row, card(s)[7]))
+                check(card(s)[7] == row, 'monster info: the pointer over ability row %d selects it (row %d)' % (row, card(s)[7]))
             g.click(3, hold=2)
             s = g.wait_until(lambda s: card(s)[0] == 4, what='the grid', max_frames=100)
             check(card(s)[0] == 4, 'a right click goes back to the grid')

@@ -78,7 +78,7 @@ not find), `port_mon_fx_b_table`, `g_mon_skin` (port_fx_skin.c:169), the roster 
 | Id | Why | Effect |
 |---|---|---|
 | 0xFF (255) | the byte-wide "none" of opcode 41, of `RankMonster.id` (written 0xFF, card_data.c:79-81, read through "is a roster monster"), of `UnitSetupMonster.id` in the retail tables, and the asset wildcard `ASSET_ANY` | never defined: every byte-wide 0xFF keeps meaning "empty" with no edit, and `MON_IS_ROSTER(0xFF)` stays false |
-| 0x1B7, 0x212, 0x213 | `port_mon_msg(id, value)` gets only the formula value: a trait name and a description have the same value for these ids (NM12.4) | never defined; no call site changes (the alternative, 25 text call sites rewritten to name the text, is not worth three ids) |
+| 0x1B7, 0x212, 0x213 | `port_mon_msg(id, value)` gets only the formula value: an ability name and a description have the same value for these ids (NM12.4) | never defined; no call site changes (the alternative, 25 text call sites rewritten to name the text, is not worth three ids) |
 
 The escape value of the scripts, 0xBA, is a model-only retail id, not a new one (4). The allocator skips the reserved ids and refuses a
 fixed `id` on them with a reason. Today's range 187..254 is untouched, so every existing mod's fixed id keeps its meaning.

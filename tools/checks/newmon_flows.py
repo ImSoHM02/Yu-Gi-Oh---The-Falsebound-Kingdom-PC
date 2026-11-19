@@ -113,7 +113,7 @@ def flow_challenge(a):
         g.wait(90)
         check(a.id in fmon(g.state), 'the formation holds the new monster (fmon %s)' % (fmon(g.state),))
         shot(g, a, '04_formation_preview.png')
-        g.press('R', after=40)                                  # the detail window's other pages (traits, specials)
+        g.press('R', after=40)                                  # the detail window's other pages (abilities, Battle Arts)
         shot(g, a, '05_detail_page2.png')
         g.press('R', after=40)
         shot(g, a, '05b_detail_page3.png')

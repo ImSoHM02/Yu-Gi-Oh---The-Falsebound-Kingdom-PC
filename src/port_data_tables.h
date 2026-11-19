@@ -8,7 +8,7 @@
  * copies through the same symbols as before. A reset copies the originals back, so a set of mods can be applied, replaced and
  * removed while the game runs.
  *
- * An edit names a field by the member names of the decomp's types ("monster.42", "trait.1.kind = 3"). Checking an edit
+ * An edit names a field by the member names of the decomp's types ("monster.42", "ability.1.kind = 3"). Checking an edit
  * (field exists, value has the right type and range, the element exists) is separate from applying it, so a mod's files are
  * checked when they are scanned and written only when the set is installed.
  *
@@ -79,7 +79,7 @@ enum {
 };
 
 /* One checked, resolved change. For PORT_EDIT_FIELD `target` points into the writable table; the key names the member
- * ("monster.42.trait.1.kind") and is what decides whether two mods change the same thing. */
+ * ("monster.42.ability.1.kind") and is what decides whether two mods change the same thing. */
 typedef struct PortDataEdit {
     PortDataEditKind kind;
     const struct PortDataField* field;
@@ -169,7 +169,7 @@ void* port_data_arena_defs(void);
 int port_data_table_count(void);
 const char* port_data_table_name(int index);
 
-/* Resolves the entry `key = value` in the table section `[section]` (for example section "monster.42", key "trait.1.kind")
+/* Resolves the entry `key = value` in the table section `[section]` (for example section "monster.42", key "ability.1.kind")
  * into one or more edits appended to `out` (an array value expands to one edit per element). Returns 1, or 0 and a one-line
  * reason in `err`. `section` "text" holds messages: key = message id (decimal or 0x..), value = string or glyph codes.
  * Nothing is written to the tables. */

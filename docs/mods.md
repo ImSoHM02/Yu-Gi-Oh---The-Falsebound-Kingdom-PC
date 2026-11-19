@@ -268,8 +268,8 @@ Code: `src/port_toml.c` (the file reader), `port_data_tables.c` (the writable ta
     base_hp = 4321
     base_atk = 3210
     name = "Mystic Whale"
-    special1_name = "Tidal Crash"
-    trait.0.name = "Sea Lord"
+    battle_art_name = "Tidal Crash"
+    ability.0.name = "Sea Lord"
 
     [monster.1]
     base_hp = 9999
@@ -293,7 +293,7 @@ that for every table).
 
 A TOML subset (the files also load in any TOML 1.0 reader; the port's reader is small and refuses what it does not support, naming the line):
 
-* comments (`#`), `[table.header]` sections, `key = value` lines, dotted keys (`trait.1.kind = 3`);
+* comments (`#`), `[table.header]` sections, `key = value` lines, dotted keys (`ability.1.kind = 3`);
 * integers (`1200`, `1_200`, `0x4B0`, `0o17`, `0b101`, `-5`), floats (`2.5`, `1e3`), `true`/`false`, `"strings"` (the TOML escapes: `\n`, `\t`,
   `\\`, `\"`, `\uXXXX`) and `'literal strings'`, arrays of those on one or several lines, whose items may themselves be arrays of
   those (one level: an enemy route's `points = [[100, -300], "base:2"]`, [enemy-routes.md](enemy-routes.md));
@@ -303,9 +303,9 @@ A TOML subset (the files also load in any TOML 1.0 reader; the port's reader is 
   refused.
 
 A section names a table and its element: `[monster.42]`, `[growth.3.5]` (two ids), `[exp]` (no id). The keys name a member by the **member names of
-the decomp's types** (`decomp/include/game/card.h`, `scene_def.h`): `base_hp`, `trait.1.kind`, `env.1.fog_color`. A member that is an array takes an index
-(`aff.1 = 5`) or the whole array (`aff = [1, 2, 3]`); a member that is a struct is entered by name (`fx.eff_val`, `place.4.model_id`). The section
-name may carry part of the path: `[monster.9.trait.0]` + `kind = 7` is `[monster.9]` + `trait.0.kind = 7`. Numbers in ids and indexes are decimal or `0x..`.
+the decomp's types** (`decomp/include/game/card.h`, `scene_def.h`): `base_hp`, `ability.1.kind`, `env.1.fog_color`. A member that is an array takes an index
+(`aff.1 = 5`) or the whole array (`aff = [1, 2, 3]`); a member that is a struct is entered by name (`special.eff_val`, `place.4.model_id`). The section
+name may carry part of the path: `[monster.9.ability.0]` + `kind = 7` is `[monster.9]` + `ability.0.kind = 7`. Numbers in ids and indexes are decimal or `0x..`.
 
 Every entry is **checked when the mod is scanned** (not when the game reads it): the table and the element exist, the member exists (the message lists
 the real names), the value has the member's type (an integer for an integer member: `1.5` is refused), is inside its range (the type's, or a narrower one
@@ -318,7 +318,7 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 |---|---|---|---|
 | `monster` | 0..186 (0xBA) | `MonsterDef` | `card.h`; also `card_number` (the card number table) and the names (text) |
 | `marshal` | 0..56 (0x38) | `MarshalDef` | |
-| `skill` | 0..60 (0x3C) | `SkillDef` | skill (magic and item) cards |
+| `skill` | 0..60 (0x3C) | `SkillDef` | items, magic cards included |
 | `growth` | class 0..11, group 0..19 | `GrowthRec` | the monsters' level-up table (`growth_class` picks the row; a group is 5 levels) |
 | `exp` | none | `level.1` .. `level.100` | experience needed for each level (`exp.level.5 = 200`); level n is element n - 1 of the game's table |
 | `marshal_growth` | 0..9 | `period = [a, b, c]` | marshal stat growth periods |
@@ -335,7 +335,7 @@ not parse is refused as a whole. Nothing of this needs the game to run.
 | `debug_duel` | set 0..1, entry 0..9 | `BattleSetup` | `scene_arg`, `variant`, `foe` (a unit) |
 | `text` | message ids | a string | the text bank (below) |
 
-Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out; five were renamed, see "Renamed keys" below):
+Members of `monster` (the decomp's names; ranges are the type's unless listed; the meanings are from `card.h`, several are not worked out):
 
 | Member | Range | Meaning |
 |---|---|---|
@@ -350,17 +350,17 @@ Members of `monster` (the decomp's names; ranges are the type's unless listed; t
 | `unk9` | byte | not worked out |
 | `book_order`, `alpha_order` | byte | the card menu's book and alphabetical sort positions |
 | `aff` | 3 bytes | initial affinity values, compared with the marshal's |
-| `fx_module` (12 bit), `fx_arg` (4 bit) | 0..4095, 0..15 | the special attack's effect module (0xFFF = none) and its argument; what each module looks like, and which monsters use it: `decomp/docs/game-engine.md` 3.7, "What each module shows" |
+| `fx_module` (12 bit), `fx_arg` (4 bit) | 0..4095, 0..15 | the Special's effect module (0xFFF = none) and its argument; what each module looks like, and which monsters use it: `decomp/docs/game-engine.md` 3.7, "What each module shows" |
 | `base_hp`, `base_atk`, `base_def` | 0..65535 | initial hp, attack and defence of a new roster monster (then levelled by the growth table) |
 | `size_x`, `size_y`, `size_z` | 0..65535 | model size in tenths of a unit |
 | `anim_win.0`, `.1` | 2 x u16 | battle: two windows of animation frames |
-| `pas.req_level`, `pas.kind`, `pas.value` | 0..99, byte, u16 | passive ability |
-| `fx.req_level`, `.target_kind`, `.target_mode`, `.eff_up`, `.eff_val`, `.eff_val2` | | the special attack's gate, targets and values |
-| `trait.0` .. `trait.2` with `req_level` (0..99), `kind`, `value` | | the three traits |
+| `battle_art.req_level`, `battle_art.kind`, `battle_art.value` | 0..99, byte, u16 | the Battle Art |
+| `special.req_level`, `.target_kind`, `.target_mode`, `.eff_up`, `.eff_val`, `.eff_val2` | | the Special's gate, targets and values (the Special is the battle command next to ATTACK) |
+| `ability.0` .. `ability.2` with `req_level` (0..99), `kind`, `value` | | the three abilities |
 | `card_number` | 0..9999 | the monster's card number (below) |
-| `name`, `trait.N.name`, `special1_name`, `special1_desc`, `special2_name`, `special2_desc` | text | the monster's texts (below) |
+| `name`, `ability.N.name`, `battle_art_name`, `battle_art_desc`, `special_name`, `special_desc` | text | the monster's texts (below) |
 
-`marshal`: `growth_class` (0..9), `stat_a`, `stat_b`, `stat_c` (0..10), `aff`, `unk5`, `ability_level`, `ability`, `unk8`, `name`. `skill`: `unk0`,
+`marshal`: `growth_class` (0..9), `battle_power`, `life_power`, `action_power` (0..10: the BATTLE-P, LIFE-P and ACTION-P of the marshal window), `aff`, `unk5`, `ability_level`, `ability`, `unk8`, `name`. `skill`: `unk0`,
 `category`, `target_mode`, `effect`, `sub_effect`, `value`, `value2`, `start_stock` (1 bit), `price` (15 bits), `refill_price` (13), `max_uses` (3),
 `fx_module`, `fx_arg`, `name`. `arena`/`stage`: `place.N` (20 placements: `model_id`, `pos`, `rot_deg`, `flags_e`, `flags_f`, `joint_mask`), `env.N` (3 stories:
 `fog_type`, `fog_color` = [r, g, b, a], `fog_start`, `fog_end`, `light.N` (8 lights: `flags`, `color`, `pos`, `interest`, `desc`)), and for arenas `cam_pos_a.i.j`
@@ -425,19 +425,6 @@ or A's lookup finds A itself): a way to reuse a model without touching the archi
 with `[new_monster.<key>]` (stage 3)
 (`decomp/docs/new-monsters.md`), new map stages with `[new_stage.<id>]` (`new-maps.md`).
 
-### Renamed keys
-
-A rename gave five `monster` members (also in `[new_monster.*]`) their real names. The old keys are not accepted any
-more: a mod that still uses one gets "no member" with its file and line. Edits files of the toolkit's Text & Data tab use the same names.
-
-| Old key | New key | Meaning |
-|---|---|---|
-| `unk0_hi` | `class_id` | the monster's class |
-| `unk4` | `luck` | critical-hit and dodge chance |
-| `unk5` | `initiative` | turn-order base |
-| `unkA` | `book_order` | card-menu book order (the number in its grid cell) |
-| `unkB` | `alpha_order` | card-menu alphabetical order |
-
 ## Text
 
 The text bank holds 4,791 messages (menus, names, battle texts, dialogue). `[text]` + `<message id> = "text"` replaces one:
@@ -446,8 +433,8 @@ The text bank holds 4,791 messages (menus, names, battle texts, dialogue). `[tex
     183 = "Mystic Whale"
     5 = "PREVIEW MOD"
 
-and the monster, marshal and skill members `name`, `trait.N.name`, `special1_name`, ... set the messages the game's formulas give them
-(`monster.N.name` is message `0xB7 + N`, `trait.I.name` is `N * 3 + I + 0x321`, `special1_name`/`special2_name` are `N + 0x1AB`/`N + 0x266`, the descriptions
+and the monster, marshal and skill members `name`, `ability.N.name`, `battle_art_name`, ... set the messages the game's formulas give them
+(`monster.N.name` is message `0xB7 + N`, `ability.I.name` is `N * 3 + I + 0x321`, `battle_art_name`/`special_name` are `N + 0x1AB`/`N + 0x266`, the descriptions
 `N + 0x690`/`N + 0x747` for ids up to 0xB6, `marshal.N.name` is `0x172 + N`, `skill.N.name` is `0x552 + N`). Both ways give the same key, so two mods that
 name the same message in different ways are a conflict. The dump's `text.toml` lists the messages.
 
@@ -494,7 +481,7 @@ data mod:
 * new monsters and marshals get the mod's base values; monsters already in a save keep the stats they have (the roster stores the levelled values);
 * a changed `exp` table changes the **level** of every monster and marshal (the save keeps experience, the level is computed from the table); a changed `growth`
   or `growth_class` changes how they level from now on;
-* `slot_mask`, `energy`, the special attack and the traits are read from the table at every use, so a save plays by the mod's rules as soon as it is loaded;
+* `slot_mask`, `energy`, the Battle Art, the Special and the abilities are read from the table at every use, so a save plays by the mod's rules as soon as it is loaded;
 * names and texts are never stored.
 
 A save made while a data mod is active is a normal save: nothing in it names the mod, and loading it without the mod simply uses the retail values again. There is no
@@ -502,9 +489,9 @@ check for it; a modder who changes `exp` or `growth` should say so in the mod's 
 
 ## Table members are plain values
 
-The decomp types every member of the tables (`decomp/include/game/card.h`: the monster's 20-byte block is `anim_win`, `pas` and `fx`
-in sequence, a trait is `{req_level, kind, u16 value}`, the module halfword is written through `fxm.w`), so the writable copies hold
-real values and a mod's `fx.eff_val = 500` means 500. The self test compares every member of every monster, marshal and skill card,
+The decomp types every member of the tables (`decomp/include/game/card.h`: the monster's 20-byte block is `anim_win`, `battle_art` and `special`
+in sequence, an ability is `{req_level, kind, u16 value}`, the module halfword is written through `fxm.w`), so the writable copies hold
+real values and a mod's `special.eff_val = 500` means 500. The self test compares every member of every monster, marshal and item,
 and the plain tables, with the bytes of the user's `main.dol`.
 
 ## What the scan checks inside a record
@@ -636,9 +623,9 @@ the picture registration in `asset_host.c`, the texts after the bank in `text_ho
     base_def = 2109
     book_order = 200                  # the number shown in its grid cell (the default sort key)
     name = "Fire Drake"
-    trait.0.name = "Drake Scale"
-    special1_name = "Drake Blast"
-    special1_desc = "Burns one enemy.\nThe flames last two turns."
+    ability.0.name = "Drake Scale"
+    battle_art_name = "Drake Blast"
+    battle_art_desc = "Burns one enemy.\nThe flames last two turns."
     # optional
     # id = 0xC0                       # a fixed id, for scripts that give the monster
     # model = "monsters/drake/model.dat"
@@ -656,11 +643,11 @@ save stores, so keep it stable and unique: start it with your mod's name. Every 
 | Entry | Value | Meaning |
 |---|---|---|
 | `donor` | 0..176 (a roster monster) | The monster the new one starts as: its `MonsterDef` (every member below), its card number (so its model and picture), its eight texts, and its sound bank, sound cues and basic-attack effect module |
-| `id` | 187..9999, not 255, 439, 530 or 531 | A fixed id. Without it the monster gets the lowest free id (below); use it when a script must name the monster. The four reserved ids are refused ("a reserved id"): the game reads 255 as "none" in its byte-wide fields, and for the other three a trait name's text formula gives the value of a description's. Take fixed ids from a range of your own (for example 5000..5099) so two mods rarely clash |
+| `id` | 187..9999, not 255, 439, 530 or 531 | A fixed id. Without it the monster gets the lowest free id (below); use it when a script must name the monster. The four reserved ids are refused ("a reserved id"): the game reads 255 as "none" in its byte-wide fields, and for the other three an ability name's text formula gives the value of a description's. Take fixed ids from a range of your own (for example 5000..5099) so two mods rarely clash |
 | `model` | a path inside the mod's folder | Its own model: an HSD archive of at most 0x80000 bytes, the format of a `Model/MONSTER.MRG` record (stage 1). It is checked when the mod is scanned like such a record |
 | `picture` | a path inside the mod's folder | Its own card picture: a TPL of at most 0x1240 bytes, a `Texture/PICTURE.MRG` record (a 96x96 CMPR image) |
-| any member of `[monster.N]` | as in stage 2 | `base_hp`, `growth_class`, `slot_mask`, `aff`, `size_x`, `trait.1.kind`, `fx.eff_val`, `fx_module`, `card_number`, ... (the stage 2 table of monster members) |
-| `name`, `trait.N.name`, `special1_name`, `special1_desc`, `special2_name`, `special2_desc` | text | Its texts (the stage 2 text rules: ASCII and `\n`, at most 250 characters, or an array of glyph codes). The two descriptions exist for every new monster |
+| any member of `[monster.N]` | as in stage 2 | `base_hp`, `growth_class`, `slot_mask`, `aff`, `size_x`, `ability.1.kind`, `special.eff_val`, `fx_module`, `card_number`, ... (the stage 2 table of monster members) |
+| `name`, `ability.N.name`, `battle_art_name`, `battle_art_desc`, `special_name`, `special_desc` | text | Its texts (the stage 2 text rules: ASCII and `\n`, at most 250 characters, or an array of glyph codes). The two descriptions exist for every new monster |
 
 Everything is checked when the mod is scanned, with the file and line of a refused entry: a key that is not a key, a donor that is not a
 roster monster, an id outside 187..9999 or a reserved one, an unknown member or a value out of range (stage 2), a model or picture path that is empty,
@@ -681,12 +668,12 @@ later donor's, with every member edit on top).
 
 | | Where it comes from |
 |---|---|
-| stats, growth, traits, special attack, size, energy, icon, affinity, sort numbers (`book_order`, `alpha_order`) | its own `MonsterDef` (the donor's, changed by the mod) |
+| stats, growth, abilities, Battle Art, Special, size, energy, icon, affinity, sort numbers (`book_order`, `alpha_order`) | its own `MonsterDef` (the donor's, changed by the mod) |
 | model | the donor's (through the donor's card number); with `model`, its own, served as a file of its own (`Model/NEWMON/<id / 100>/<id>.dat`), and it then gets a card number of its own: the mod's `card_number` (0..9998) when no other monster has it, else the lowest free number from 1000 up (then from 0); card numbers are not saved, so they may change when the mods change |
 | card picture | the donor's; with `picture`, its own, served as a file of its own (`Texture/NEWMON/<id / 100>/<id>.tpl`): the card menu registers it when it first draws it, the map and the battle read it when they load the monster's picture |
 | sound bank, sound cues | the donor's (the battle intro waits for every monster's bank, so a monster needs one that exists) |
 | basic-attack effect | the donor's B module, or the one `basic_effect` names (stage 3b); its look can change with an effect skin (stage 3b). The effects are code: a new one is decompiled C, not a mod |
-| special-attack effect | `fx_module` of its own definition (the donor's unless changed): one of the 50 Z modules (stage 3b checks the number) |
+| Special effect | `fx_module` of its own definition (the donor's unless changed): one of the 50 Z modules (stage 3b checks the number) |
 | texts | eight messages of its own (0x10000 + 8 * (id - 187) + which), first the donor's texts, replaced by the mod's |
 
 Note: the size of a monster in the 3D preview and on the map comes from `size_x/y/z` of its own definition, but the model's
@@ -790,7 +777,7 @@ module), `include/port_effect_prelude.h` (texture lookup, afterimage colours, no
     # tint_screen = false                   # leave the prims that draw a copy of the screen untinted (default: tint them too)
     # tint_models = false                   # leave the see-through copies of monster models untinted (default: tint them too)
     # basic = true                          # the skin applies to the basic attack (default true)
-    # special = true                        # ... and to the special attack (default true)
+    # special = true                        # ... and to the Special (default true)
 
     [monster.67]
     basic_effect = 172                      # the basic attack plays module b172 (Blue-Eyes White Dragon's funnel)
@@ -817,10 +804,10 @@ for the four model-only monsters) but hold no module. Without the entry a retail
 donor's (also when a mod changed the donor's). On the PC a module that is not decompiled yet plays nothing and the hit lands at once
 (`docs/effects.md`); `--dump-data` lists every monster's `basic_effect`.
 
-**`fx_module = <n>`** (stage 2, unchanged meaning): the special attack's module, `z<n>` of `effect/Z_MODULE.MRG`. Stage 3b checks the
+**`fx_module = <n>`** (stage 2, unchanged meaning): the Special's module, `z<n>` of `effect/Z_MODULE.MRG`. Stage 3b checks the
 number: only the 50 slots that hold a module (8, 9, 10, 20, 30, 34, 37, 39, 42, 47, 48, 61, 64, 68, 69, 71, 75, 88, 94, 97, 98, 110,
 111, 121, 132, 149, 150, 151, 154, 162, 163, 164, 168, 171, 175, 180, 181, 182, 257, 261, 267, 269, 270, 271, 273, 276, 278, 298, 299,
-310), 4095 (no special attack) or a value the retail tables use (skill card 50, Electro-Whip, names slot 306, which is empty on the disc)
+310), 4095 (no Special) or a value the retail tables use (item 50, Electro-Whip, names slot 306, which is empty on the disc)
 are accepted. The same check applies to `[skill.N] fx_module`. A new monster takes `fx_module` like any member.
 
 **`[effect_skin.<name>]`**: a skin, named like a new monster's key (1 to 47 letters, digits, `_`, `-`; start it with your mod's name).
@@ -832,7 +819,7 @@ are accepted. The same check applies to `[skill.N] fx_module`. A new monster tak
 | `hue` | degrees, -180..180 | rotates the hue of those colours (before the tint). Colours that are grey (white glows) have no hue to rotate: give them a tint, or a texture of your own |
 | `tint_screen` | `true` / `false` (default `true`) | whether the prims that draw a copy of the screen (screen flashes, distortion bands) are tinted too |
 | `tint_models` | `true` / `false` (default `true`) | whether the copies of monster models the effect draws are tinted too: the see-through model shells around the attacker (the Blue-Eyes funnel b000, b162, b163, b172, b173, b181, b182; the model chains of b009, b079 and the scr bodies), model captures (blur and flare bodies) and the colours of a target's afterimage (b057, b061). The rest of the effect is tinted as before |
-| `basic`, `special` | `true` / `false` (default `true`) | whether the skin applies to the monster's basic attack and to its special attack |
+| `basic`, `special` | `true` / `false` (default `true`) | whether the skin applies to the monster's basic attack and to its Special |
 
 **The model copies.** Several effects make a monster glow by drawing it again: they copy the picture around the monster into a texture and
 draw that copy as see-through shells that grow around it, or draw the model alone into a texture and fade it out. With the tint on these
@@ -858,9 +845,9 @@ an earlier mod's skin, turn `effect_skin.<name>.tint_models` off, or point a mon
 ## What a skin changes, and what it does not
 
 * **Which effects.** An effect is the monster's when the battle starts it for that monster's attack: the acting monster's basic attack
-  (kind 0, its `basic_effect` module) or special attack (kind 1, its `fx_module`). The port finds the monster from the battle's acting
-  monster (`BattleState.acting_latch`) and the module that starts (`port_fx_skin_effect_start`). Skill cards start their own module:
-  they get no skin, unless the card's module happens to be the acting monster's special attack module too. Keying skills by the card
+  (kind 0, its `basic_effect` module) or Special (kind 1, its `fx_module`). The port finds the monster from the battle's acting
+  monster (`BattleState.acting_latch`) and the module that starts (`port_fx_skin_effect_start`). Items start their own module:
+  they get no skin, unless the card's module happens to be the acting monster's Special module too. Keying skills by the card
   would be cheap (the card in use is `BattleState.skill_slot` of the acting monster), but nothing asks for it yet.
 * **Textures.** Only the battle effect set (`asset_get_image(4, 0, n)`): the effect prelude's texture lookup asks the skin while the module
   runs. A texture the effect fetched once at its start is the skin's for the whole effect, as it should be. Render textures (screen
