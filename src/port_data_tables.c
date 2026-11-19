@@ -10,8 +10,8 @@
  *     the decomp's members, with the type and the range a value must have;
  *   - the resolver (section + key + value -> checked edits), the writer, and the dump.
  *
- * A name in a mod file is a path through these tables: `[monster.42]` selects element 42, `trait.1.kind` descends into
- * member trait, element 1, member kind. A member that is an array takes an index (`aff.1 = 5`) or a whole array
+ * A name in a mod file is a path through these tables: `[monster.42]` selects element 42, `ability.1.kind` descends into
+ * member ability, element 1, member kind. A member that is an array takes an index (`aff.1 = 5`) or a whole array
  * (`aff = [1, 2, 3]`).
  */
 #include "port_data_tables.h"
@@ -123,7 +123,7 @@ static void blank_mission(MissionDef* m)
 static MonsterDef g_newmon_scratch;
 
 /*
- * (History: card_tables.c used to write the special-attack module, the 20-byte attack block and the trait values of
+ * (History: card_tables.c used to write the Special module, the 20-byte attack block and the ability values of
  * MonsterDef, and the module of SkillDef, as the console's big-endian bytes through a union, so on the host they read
  * byte-swapped; a "host layout" rebuild here fixed them at start, switchable with PORT_TABLE_FIX. The decomp now types
  * those members and writes real values, so the copies below are used as they are and PORT_TABLE_FIX is gone. The self
@@ -278,9 +278,9 @@ BITS_FN(MonsterDef, speed, speed)
 BITS_FN(MonsterDef, fx_module, fxm.w.fx_module)
 BITS_FN(MonsterDef, fx_arg, fxm.b.fx_arg)
 BITS_FN(MarshalDef, growth_class, growth_class)
-BITS_FN(MarshalDef, stat_a, stat_a)
-BITS_FN(MarshalDef, stat_b, stat_b)
-BITS_FN(MarshalDef, stat_c, stat_c)
+BITS_FN(MarshalDef, battle_power, battle_power)
+BITS_FN(MarshalDef, life_power, life_power)
+BITS_FN(MarshalDef, action_power, action_power)
 BITS_FN(SkillDef, category, category)
 BITS_FN(SkillDef, target_mode, target_mode)
 BITS_FN(SkillDef, start_stock, start_stock)
@@ -411,30 +411,30 @@ static const StructDef k_arena_sd = SD(k_arena_fields);
 
 /* -- monsters, marshals, skill cards (card.h) -- */
 
-static const PortDataField k_trait_fields[] = {
-    F_REL(K_U8, MonsterDef, "req_level", trait[0].req_level, trait, RANGE(0, MAX_LEVEL)),
-    F_REL(K_U8, MonsterDef, "kind", trait[0].kind, trait, NR),
-    F_REL(K_U16, MonsterDef, "value", trait[0].value, trait, NR),
+static const PortDataField k_ability_fields[] = {
+    F_REL(K_U8, MonsterDef, "req_level", ability[0].req_level, ability, RANGE(0, MAX_LEVEL)),
+    F_REL(K_U8, MonsterDef, "kind", ability[0].kind, ability, NR),
+    F_REL(K_U16, MonsterDef, "value", ability[0].value, ability, NR),
     F_TEXT("name", 0x321, 3, 0),
 };
-static const StructDef k_trait_sd = SD(k_trait_fields);
+static const StructDef k_ability_sd = SD(k_ability_fields);
 
-static const PortDataField k_pas_fields[] = {
-    F_REL(K_U8, MonsterDef, "req_level", pas.req_level, pas, RANGE(0, MAX_LEVEL)),
-    F_REL(K_U8, MonsterDef, "kind", pas.kind, pas, NR),
-    F_REL(K_U16, MonsterDef, "value", pas.value, pas, NR),
+static const PortDataField k_battle_art_fields[] = {
+    F_REL(K_U8, MonsterDef, "req_level", battle_art.req_level, battle_art, RANGE(0, MAX_LEVEL)),
+    F_REL(K_U8, MonsterDef, "kind", battle_art.kind, battle_art, NR),
+    F_REL(K_U16, MonsterDef, "value", battle_art.value, battle_art, NR),
 };
-static const StructDef k_pas_sd = SD(k_pas_fields);
+static const StructDef k_battle_art_sd = SD(k_battle_art_fields);
 
-static const PortDataField k_fx_fields[] = {
-    F_REL(K_U8, MonsterDef, "req_level", fx.req_level, fx, RANGE(0, MAX_LEVEL)),
-    F_REL(K_U8, MonsterDef, "target_kind", fx.target_kind, fx, NR),
-    F_REL(K_U8, MonsterDef, "target_mode", fx.target_mode, fx, NR),
-    F_REL(K_U8, MonsterDef, "eff_up", fx.eff_up, fx, NR),
-    F_REL(K_U16, MonsterDef, "eff_val", fx.eff_val, fx, NR),
-    F_REL(K_U16, MonsterDef, "eff_val2", fx.eff_val2, fx, NR),
+static const PortDataField k_special_fields[] = {
+    F_REL(K_U8, MonsterDef, "req_level", special.req_level, special, RANGE(0, MAX_LEVEL)),
+    F_REL(K_U8, MonsterDef, "target_kind", special.target_kind, special, NR),
+    F_REL(K_U8, MonsterDef, "target_mode", special.target_mode, special, NR),
+    F_REL(K_U8, MonsterDef, "eff_up", special.eff_up, special, NR),
+    F_REL(K_U16, MonsterDef, "eff_val", special.eff_val, special, NR),
+    F_REL(K_U16, MonsterDef, "eff_val2", special.eff_val2, special, NR),
 };
-static const StructDef k_fx_sd = SD(k_fx_fields);
+static const StructDef k_special_sd = SD(k_special_fields);
 
 static const PortDataField k_monster_fields[] = {
     F_BITS(MonsterDef, "class_id", class_id, 4, NR),
@@ -460,26 +460,26 @@ static const PortDataField k_monster_fields[] = {
     F_SCALAR(K_U16, MonsterDef, "size_y", size_y, NR),
     F_SCALAR(K_U16, MonsterDef, "size_z", size_z, NR),
     F_ARRAY2(K_U16, MonsterDef, "anim_win", anim_win, 2, 2, 4, 2, NR),
-    F_SUB("pas", MonsterDef, pas, &k_pas_sd),
-    F_SUB("fx", MonsterDef, fx, &k_fx_sd),
-    { .name = "trait", .kind = FK_STRUCT, .offset = (uint32_t)offsetof(MonsterDef, trait), .ndims = 1, .dims = { 3 },
-      .strides = { (uint32_t)sizeof(((MonsterDef*)0)->trait[0]) }, .sub = &k_trait_sd, NR },
+    F_SUB("battle_art", MonsterDef, battle_art, &k_battle_art_sd),
+    F_SUB("special", MonsterDef, special, &k_special_sd),
+    { .name = "ability", .kind = FK_STRUCT, .offset = (uint32_t)offsetof(MonsterDef, ability), .ndims = 1, .dims = { 3 },
+      .strides = { (uint32_t)sizeof(((MonsterDef*)0)->ability[0]) }, .sub = &k_ability_sd, NR },
     { .name = "card_number", .kind = FK_U16, .ext_base = monster_card_numbers, .ext_stride = 2, RANGE(0, 9999) },
     /* mods stage 3b: the basic attack's effect module (B_MODULE.MRG slot; port_monsters.c, MON_FX_B in card.h) */
     { .name = "basic_effect", .kind = FK_U8, .ext_base = port_mon_fx_b_table, .ext_stride = 1, RANGE(0, PORT_FX_B_MAX) },
     F_TEXT("name", 0xB7, 1, 0),
-    F_TEXT("special1_name", 0x1AB, 1, 0),
-    F_TEXT("special1_desc", 0x690, 1, 0xB6),
-    F_TEXT("special2_name", 0x266, 1, 0),
-    F_TEXT("special2_desc", 0x747, 1, 0xB6),
+    F_TEXT("battle_art_name", 0x1AB, 1, 0),
+    F_TEXT("battle_art_desc", 0x690, 1, 0xB6),
+    F_TEXT("special_name", 0x266, 1, 0),
+    F_TEXT("special_desc", 0x747, 1, 0xB6),
 };
 static const StructDef k_monster_sd = SD(k_monster_fields);
 
 static const PortDataField k_marshal_fields[] = {
     F_BITS(MarshalDef, "growth_class", growth_class, 4, RANGE(0, 9)),
-    F_BITS(MarshalDef, "stat_a", stat_a, 4, RANGE(0, 10)),
-    F_BITS(MarshalDef, "stat_b", stat_b, 4, RANGE(0, 10)),
-    F_BITS(MarshalDef, "stat_c", stat_c, 4, RANGE(0, 10)),
+    F_BITS(MarshalDef, "battle_power", battle_power, 4, RANGE(0, 10)),
+    F_BITS(MarshalDef, "life_power", life_power, 4, RANGE(0, 10)),
+    F_BITS(MarshalDef, "action_power", action_power, 4, RANGE(0, 10)),
     F_ARRAY(K_U8, MarshalDef, "aff", aff, 1, 3, NR),
     F_SCALAR(K_U8, MarshalDef, "unk5", unk5, NR),
     F_SCALAR(K_U8, MarshalDef, "ability_level", ability_level, NR),
@@ -562,7 +562,7 @@ static const PortDataField k_unit_monster_fields[] = {
     { .name = "id", .kind = FK_U16, .offset = (uint32_t)offsetof(UnitSetupMonster, id), NR, .valid = valid_unit_monster,
       .valid_what = "a playable monster (0 to 176), 255 (none) or a new monster's id (187 to 9999, not a reserved id)" },
     { .name = "skill", .kind = FK_U8, .offset = (uint32_t)offsetof(UnitSetupMonster, skill), .ndims = 1, .dims = { 3 }, .strides = { 1 }, NR,
-      .valid = valid_unit_skill, .valid_what = "a skill card (0 to 60) or 255 (none)" },
+      .valid = valid_unit_skill, .valid_what = "an item (0 to 60) or 255 (none)" },
 };
 static const StructDef k_unit_monster_sd = SD(k_unit_monster_fields);
 
@@ -603,7 +603,7 @@ static const StructDef k_debug_duel_sd = SD(k_debug_duel_fields);
 static const TableDef k_tables[] = {
     { "monster", monster_defs, sizeof(MonsterDef), 1, { MONSTER_COUNT, 0 }, &k_monster_sd, "monster (ids 0..0xBA)" },
     { "marshal", marshal_defs, sizeof(MarshalDef), 1, { MARSHAL_COUNT, 0 }, &k_marshal_sd, "marshal" },
-    { "skill", skill_defs, sizeof(SkillDef), 1, { SKILL_COUNT, 0 }, &k_skill_sd, "skill card" },
+    { "skill", skill_defs, sizeof(SkillDef), 1, { SKILL_COUNT, 0 }, &k_skill_sd, "item" },
     { "growth", monster_growth, sizeof(GrowthRec), 2, { 12, 20 }, &k_growth_sd, "growth row (class 0..11, level group 0..19)" },
     { "exp", exp_table, sizeof(ExpTable), 0, { 0, 0 }, &k_exp_sd, "experience table" },
     { "marshal_growth", marshal_growth, 3, 1, { 10, 0 }, &k_marshal_growth_sd, "marshal growth class" },

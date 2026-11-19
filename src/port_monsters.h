@@ -30,7 +30,7 @@ extern "C" {
 #define PORT_NEWMON_LAST 9999  /* the last: MONSTER_CAP - 1 (card.h; checked in port_monsters.c) */
 #define PORT_NEWMON_MAX (PORT_NEWMON_LAST - PORT_NEWMON_FIRST + 1)
 #define PORT_NEWMON_KEY_MAX 48 /* bytes of a key, with the terminating zero */
-#define PORT_NEWMON_TEXTS 8    /* name, trait 0..2 names, special 1 and 2 names, special 1 and 2 descriptions */
+#define PORT_NEWMON_TEXTS 8    /* name, ability 0..2 names, Battle Art and Special names and descriptions */
 #define PORT_NEWMON_DONOR_MAX 0xB0 /* donors are roster monsters */
 
 /* Which text of a monster (the order of the messages a new monster gets after the retail bank). */

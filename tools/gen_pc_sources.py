@@ -199,7 +199,7 @@ EFFECT_RULES = [
         r"sum = as->marshal.exp + port_battle_exp_hook(side, 1, add);",
     ),
     # New arenas of mods (src/port_arenas.c, docs/new-arenas.md): every place that tests the arena number (battle_enter's
-    # trait terrain switch, battle_build_arena's God-summon tint, battle_cam_setup's God-summon camera, the arena-2 sound cues) sees the
+    # terrain switch for the Adept abilities, battle_build_arena's God-summon tint, battle_cam_setup's God-summon camera, the arena-2 sound cues) sees the
     # retail arena a new arena behaves like (`like`); a retail arena is its own.
     Rule(
         r"(#include <sysdolphin/baselib/random\.h>\n)",
@@ -269,7 +269,7 @@ MAP_RULES = [
     ),
     # New arenas of mods (src/port_arenas.c, docs/new-arenas.md): a terrain cell's id is the arena of a battle fought on it, and
     # the map tests it in three places: the spark emitter under a unit (map_fx_update: 5, 2 and 3, 1), the rings held at height 0 over
-    # water (id 2: unit_rings_draw, pointer_ring_draw, map_draw_range_ring) and the trait terrain of the status windows
+    # water (id 2: unit_rings_draw, pointer_ring_draw, map_draw_range_ring) and the status windows' terrain for the Adept abilities
     # (map_status_update, map_draw_unit_info hand the raw id to game_set_terrain). A new arena's cell behaves there like its `like`.
     Rule(
         r"(#include <game/event\.h>\n)",

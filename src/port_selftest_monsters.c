@@ -231,10 +231,10 @@ static void test_mods(void)
              "[new_monster.drake]\n"
              "donor = 6\n"
              "base_hp = 4321\n"
-             "trait.1.value = 77\n"
+             "ability.1.value = 77\n"
              "name = \"Test Drake\"\n"
-             "trait.2.name = \"Drake Scale\"\n"
-             "special2_desc = \"A long text\\nwith a line break\"\n"
+             "ability.2.name = \"Drake Scale\"\n"
+             "special_desc = \"A long text\\nwith a line break\"\n"
              "[new_monster.fixed]\n"
              "donor = 1\n"
              "id = 0xF0\n"
@@ -296,7 +296,7 @@ static void test_mods(void)
     check(MON_IS_ROSTER(id_d) && !MON_NOT_DEF(id_d) && !MON_IS_ROSTER(0xC2) && MON_NOT_DEF(0xEF) && MON_IS_ROSTER(0xF0) && !MON_IS_ROSTER(0xF1),
           "ids: defined new ids are roster monsters, the ids between them that nobody defined are not");
     check(monster_def_get(id_d) == &monster_defs[id_d] && monster_defs[id_d].base_hp == 4321 && monster_defs[id_d].base_atk == 1234 &&
-              monster_defs[id_d].trait[1].value == 77 && monster_defs[id_d].base_def == monster_defs[6].base_def &&
+              monster_defs[id_d].ability[1].value == 77 && monster_defs[id_d].base_def == monster_defs[6].base_def &&
               monster_defs[id_d].slot_mask == monster_defs[6].slot_mask && monster_defs[id_d].fxm.w.fx_module == monster_defs[6].fxm.w.fx_module,
           "definition: the donor's MonsterDef with the mods' changes (a later mod's member too); the rest is the donor's");
     check(monster_defs[6].base_hp != 4321, "definition: the donor itself is unchanged");
@@ -312,10 +312,10 @@ static void test_mods(void)
         int fname = MON_MSG(id_f, id_f + 0xB7);
 
         check(name >= port_text_message_count() && name < port_text_total_count() && t2 == name + 3 && d2 == name + 7,
-              "texts: a new monster's eight messages follow the retail bank, in the order name, traits 0..2, specials, descriptions");
+              "texts: a new monster's eight messages follow the retail bank, in the order name, abilities 0..2, Battle Art and Special names, descriptions");
         check(text_is(name, "Test Drake") && text_is(t2, "Drake Scale") && text_is(d2, "A long text\nwith a line break"),
-              "texts: the mod's name, trait name and description are the monster's");
-        check(text_is(t0, "") == 0 && port_mon_msg(id_d, id_d * 3 + 0x321) == t0 && t0 == name + 1, "texts: a trait name formula gives the trait's message");
+              "texts: the mod's name, ability name and description are the monster's");
+        check(text_is(t0, "") == 0 && port_mon_msg(id_d, id_d * 3 + 0x321) == t0 && t0 == name + 1, "texts: an ability name formula gives the ability's message");
         {
             uint16_t a1[300], a2[300];
             int n1 = port_text_codes(s1, a1, 300), n2 = port_text_codes(6 + 0x1AB, a2, 300);

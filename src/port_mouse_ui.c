@@ -220,7 +220,7 @@ static int hit_index(const PortMouseView* v, int n, RectOf rect_of)
 /*
  * One object of state (CardMenu, card_menu.h) and a mode per page:
  *   0  the ten marshals, two columns of five (cur): A opens the formation, Start is the challenge
- *   1  unit view of the marshal (sel 0..2, three tiles of the unit)        2  a monster's traits and skills (skill_slot 0..2)
+ *   1  unit view of the marshal (sel 0..2, three tiles of the unit)        2  a monster's abilities and items (skill_slot 0..2)
  *   3  the formation (sel 0..2): A picks a monster for the slot             4  the monster grid: 3 by 4 of 56 rows (grid_col, grid_row, scroll grid_top)
  *   5  info of the monster under the grid cursor (skill_slot)               6  the skills of the slot's monster (skill_slot)
  *   7  the skill card list, 15 rows (skill_row, scroll skill_top)           8..12 the challenge's results and the ranking
@@ -400,7 +400,7 @@ static void ui_card_menu(const PortMouseView* v, int apply, int pressed, int whe
         i = hit_index(v, 3, card_trait_row);
         if (i >= 0) {
             if (apply) {
-                select_u8(&m->skill_slot, i, "trait row");
+                select_u8(&m->skill_slot, i, "ability row");
             }
             return;
         }

@@ -360,7 +360,7 @@ Members of `monster` (the decomp's names; ranges are the type's unless listed; t
 | `card_number` | 0..9999 | the monster's card number (below) |
 | `name`, `ability.N.name`, `battle_art_name`, `battle_art_desc`, `special_name`, `special_desc` | text | the monster's texts (below) |
 
-`marshal`: `growth_class` (0..9), `stat_a`, `stat_b`, `stat_c` (0..10), `aff`, `unk5`, `ability_level`, `ability`, `unk8`, `name`. `skill`: `unk0`,
+`marshal`: `growth_class` (0..9), `battle_power`, `life_power`, `action_power` (0..10: the BATTLE-P, LIFE-P and ACTION-P of the marshal window), `aff`, `unk5`, `ability_level`, `ability`, `unk8`, `name`. `skill`: `unk0`,
 `category`, `target_mode`, `effect`, `sub_effect`, `value`, `value2`, `start_stock` (1 bit), `price` (15 bits), `refill_price` (13), `max_uses` (3),
 `fx_module`, `fx_arg`, `name`. `arena`/`stage`: `place.N` (20 placements: `model_id`, `pos`, `rot_deg`, `flags_e`, `flags_f`, `joint_mask`), `env.N` (3 stories:
 `fog_type`, `fog_color` = [r, g, b, a], `fog_start`, `fog_end`, `light.N` (8 lights: `flags`, `color`, `pos`, `interest`, `desc`)), and for arenas `cam_pos_a.i.j`

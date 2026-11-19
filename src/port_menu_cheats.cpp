@@ -227,8 +227,8 @@ void draw_cheats_world()
         }
     }
 
-    /* ---- skill cards ---- */
-    section("Skill cards");
+    /* ---- items ---- */
+    section("Items");
     {
         int held = port_cheats_cards_held();
 
@@ -502,16 +502,16 @@ void draw_cheats_tab()
             if (menu::combo("##dmgmine", &im, mine_n, 3)) {
                 port_cheats_set_damage_mine(mine_v[im]);
             }
-            tooltip("The hit points an enemy monster loses to a hit (attack, special attack or skill) are multiplied, down to 0. The game's own damage formula runs first; the damage number on the screen shows the game's value.");
+            tooltip("The hit points an enemy monster loses to a hit (attack, Special or item) are multiplied, down to 0. The game's own damage formula runs first; the damage number on the screen shows the game's value.");
             row_label("Enemy damage");
             if (menu::combo("##dmgenemy", &ie, enemy_n, 3)) {
                 port_cheats_set_damage_enemy(enemy_v[ie]);
             }
-            tooltip("The hit points one of your monsters loses to a hit are multiplied by 1/2 or 0. Damage over time of a status and what your own skills cost are not hits.");
+            tooltip("The hit points one of your monsters loses to a hit are multiplied by 1/2 or 0. Damage over time of a status and what your own items cost are not hits.");
             if (menu::checkbox("Infinite energy: my monsters' energy never runs out", &energy)) {
                 port_cheats_set_infinite_energy(energy);
             }
-            tooltip("Attacks (1), special attacks (2), skills, fleeing and the enemy's energy drain leave your monsters' energy where it was.");
+            tooltip("Attacks (1), Specials (2), items, fleeing and the enemy's energy drain leave your monsters' energy where it was.");
             row_label("Experience");
             if (menu::combo("##expmult", &ix, exp_n, 3)) {
                 port_cheats_set_exp_mult(mine_v[ix]);

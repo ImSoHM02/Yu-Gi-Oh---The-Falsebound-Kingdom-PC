@@ -801,7 +801,7 @@ static void test_menus(void)
     port_mouse_ui_test_card_rect(5, 4, &x, &y, &w, &h);
     check(x == 116 && y == 200 && w == 80 && h == 80, "card menu: grid cell 4 (column 1, row 1) is (116, 200)");
     port_mouse_ui_test_card_rect(2, 2, &x, &y, &w, &h);
-    check(x == 22 && y == 310 && w == 268 && h == 32, "card menu: trait row 2 is (22, 310) 268 by 32");
+    check(x == 22 && y == 310 && w == 268 && h == 32, "card menu: ability row 2 is (22, 310) 268 by 32");
     port_mouse_ui_test_card_rect(3, 1, &x, &y, &w, &h);
     check(x == 317 && y == 168 && w == 254, "card menu: skill slot 1 of the right panel is (317, 168)");
     port_mouse_ui_test_card_rect(4, 14, &x, &y, &w, &h);

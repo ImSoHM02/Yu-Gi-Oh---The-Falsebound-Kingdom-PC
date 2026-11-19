@@ -245,8 +245,8 @@ static void test_marshals(void)
     port_cheats_set_enabled(1);
     check(lvl0 == 5 && s0->marshal.level == 5, "setup: the first marshal is level 5");
     check(port_cheats_marshal_level(PORT_CHEATS_ONE, 0, 60) == 1 && exp_to_level(rec0->exp) == 60, "one marshal to level 60");
-    check(rec0->stat_a >= before0.stat_a && rec0->stat_b >= before0.stat_b && rec0->stat_c >= before0.stat_c &&
-              rec0->stat_a + rec0->stat_b + rec0->stat_c > before0.stat_a + before0.stat_b + before0.stat_c,
+    check(rec0->battle_power >= before0.battle_power && rec0->life_power >= before0.life_power && rec0->action_power >= before0.action_power &&
+              rec0->battle_power + rec0->life_power + rec0->action_power > before0.battle_power + before0.life_power + before0.action_power,
           "... its stats grew by the game's own routine");
     check(s0->marshal.level == 60 && s0->marshal.exp == rec0->exp, "... the team's unit record shows level 60");
     check(exp_to_level(rec1->exp) == 5, "... another marshal is untouched");

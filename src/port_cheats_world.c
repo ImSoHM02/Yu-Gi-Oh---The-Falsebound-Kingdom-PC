@@ -332,7 +332,7 @@ int port_cheats_give_card(int id, int count)
         return -1;
     }
     if (id < 0 || id >= SKILL_COUNT || skill_def_get(id) == NULL) {
-        port_cheats_say("There is no skill card %d.", id);
+        port_cheats_say("There is no item %d.", id);
         return 0;
     }
     port_cheats_skill_name(id, name, (int)sizeof(name));

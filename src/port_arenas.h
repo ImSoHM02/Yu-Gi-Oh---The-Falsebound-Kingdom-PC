@@ -5,12 +5,12 @@
  * file and model.c has an offset table (21 zeros) for it, and arena 19's ArenaDef is all zeros (no scenery, no lights, no camera
  * position, so a battle in it hangs). An arena consists of its ArenaDef (scenery placements, lights, fog of the three times of day,
  * the battle camera), its scenery archive Model/BATTLEnn.MRG cut by g_arena_scene_offsets[nn], and the places in the code that test
- * the arena number (the God-summon arenas 14, 17 and 18, the trait terrain of battle_enter, the sea-shore sound cues of arena 2).
+ * the arena number (the God-summon arenas 14, 17 and 18, the terrain battle_enter sets for the Adept abilities, the sea-shore sound cues of arena 2).
  *
  * A `[new_arena.<id>]` entry defines the first two: id 19 takes over the retail game's empty arena, ids 20-49 are new. For a new id the
  * generated card_data.c asks port_new_arena_def past 19 (arena_def_get returns NULL there in the original), the generated model.c asks
  * port_arena_scene_offsets for the offset table (model.c's table has 20 rows), and the places that test an arena number (battle.c's
- * God-summon arenas, its trait terrain switch and the arena-2 sound cues; map.c's tests of a cell id: the spark emitters, the water
+ * God-summon arenas, its terrain switch for the Adept abilities and the arena-2 sound cues; map.c's tests of a cell id: the spark emitters, the water
  * rings, the status window's terrain) ask port_arena_like, so the arena behaves there like the retail arena its `like` names.
  *
  * Ids: a terrain cell, a script's engagement byte and a duel's scene_arg are bytes; 20-49 are free in all of them (0x11 is read as 3,

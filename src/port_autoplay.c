@@ -549,7 +549,7 @@ static void state_line(char* buf, size_t size, int frame)
         /* phase, order head and position, the acting monster, side and monster of the info window, banner, skill slot, and the info window's page and row */
         put(&p, end, " bat=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (int)b->phase, (int)b->order_head, (int)b->order_pos, (int)b->acting, (int)b->phase_scratch,
             (int)b->phase_arg, (int)b->banner, (int)b->skill_slot, (int)b->phase_mode, (int)b->info_row);
-        /* the battle's arena and the trait terrain battle_enter set from it (new arenas: docs/new-arenas.md) */
+        /* the battle's arena and the terrain for the Adept abilities battle_enter set from it (new arenas: docs/new-arenas.md) */
         put(&p, end, " barena=%d,%d", (int)b->arena, game_get_terrain());
         /* the camera's viewpoint (column, row, target group, target group) and its depth at that viewpoint (mouse.md, "Battle camera") */
         put(&p, end, " bcam=%d,%d,%d,%d,%.2f", (int)b->cam_pos_idx[0], (int)b->cam_pos_idx[1], (int)b->cam_pos_idx[2], (int)b->cam_pos_idx[3],
@@ -607,8 +607,8 @@ static void state_line(char* buf, size_t size, int frame)
                 if (it) {
                     can |= 4;
                 }
-                put(&p, end, " bact=%d,%d,%x,%x,%d,%d", i, can, (unsigned)sp, (unsigned)it, (int)mo->slot->def->fx.target_mode,
-                    (int)mo->slot->def->fx.target_kind);
+                put(&p, end, " bact=%d,%d,%x,%x,%d,%d", i, can, (unsigned)sp, (unsigned)it, (int)mo->slot->def->special.target_mode,
+                    (int)mo->slot->def->special.target_kind);
                 put(&p, end, " bsk=");
                 for (k = 0; k < 3; k++) {
                     const SkillDef* sk = skill_def_get(mo->slot->stats.skill[k].id);

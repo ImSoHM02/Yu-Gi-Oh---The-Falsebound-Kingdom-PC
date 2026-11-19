@@ -101,7 +101,7 @@ static void key_table_add(int slot)
 }
 
 /* Ids the game cannot use for a new monster (docs/monster-limit.md 3.2): 0xFF is the byte-wide "none" of scripts, rankings, unit tables
- * and the asset wildcard; for 0x1B7, 0x212 and 0x213 a trait name's message formula gives the value of a description's (MON_MSG cannot tell
+ * and the asset wildcard; for 0x1B7, 0x212 and 0x213 an ability name's message formula gives the value of a description's (MON_MSG cannot tell
  * them apart). */
 int port_monsters_id_usable(int id)
 {
@@ -152,7 +152,7 @@ int port_monsters_text_msg(int id, int which)
 }
 
 /*
- * The game computes a monster's message ids by formulas (name id + 0xB7, trait names id * 3 + i + 0x321, ...). For a new id
+ * The game computes a monster's message ids by formulas (name id + 0xB7, ability names id * 3 + i + 0x321, ...). For a new id
  * those land on other monsters' and the marshals' texts, so the call sites pass the formula's value through here (MON_MSG):
  * the difference to the id tells which text it is. For ids 0xBB..0xFE the six formulas give six ranges that do not overlap.
  */

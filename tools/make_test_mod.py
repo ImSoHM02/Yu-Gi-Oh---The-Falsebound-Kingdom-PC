@@ -173,8 +173,8 @@ base_hp = 4321
 base_atk = 3210
 base_def = 2100
 name = "Mystic Whale"
-special1_name = "Tidal Crash"
-trait.0.name = "Sea Lord"
+battle_art_name = "Tidal Crash"
+ability.0.name = "Sea Lord"
 card_number = 4242
 
 [monster.1]
@@ -319,8 +319,8 @@ base_atk = 3210
 base_def = 2109
 book_order = 200
 name = "Test Drake"
-trait.0.name = "Drake Scale"
-special1_name = "Drake Blast"
+ability.0.name = "Drake Scale"
+battle_art_name = "Drake Blast"
 """
 
 NEWMON_ART_TOML = """model = "monsters/drake/model.dat"
