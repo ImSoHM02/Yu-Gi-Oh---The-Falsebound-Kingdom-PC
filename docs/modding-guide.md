@@ -1,7 +1,8 @@
 # Modding guide
 
 How to mod Yu-Gi-Oh! The Falsebound Kingdom on PC: what a mod can change, how to make each kind by hand and with the Falsebound Kingdom
-Toolkit, and what the game refuses. You need the game, your own disc image and the toolkit; no source code.
+Toolkit, and what the game refuses. You need the game, your own disc image and the toolkit
+([Yu-Gi-Oh---The-Falsebound-Kingdom-Toolkit](https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom-Toolkit)); no source code.
 
 A mod is a folder of files. It never changes your disc image, and nothing in it is ever run: models, pictures, scripts and tables are
 data the game reads instead of the disc's. The game checks what it can before it uses a mod and refuses the rest with a message, but a

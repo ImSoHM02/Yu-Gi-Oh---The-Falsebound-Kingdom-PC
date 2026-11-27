@@ -6,8 +6,7 @@ draws through Direct3D 12 or Vulkan (Dawn). There is no emulator in it. Features
 anchored HUD, uncapped frame rates over the original 30 Hz game logic, keyboard and gamepad (mouse experimental), an in-game
 settings menu, and data mods (new monsters, missions, stages, arenas and props among them).
 
-The decompilation is its own repository,
-[Yu-Gi-Oh---The-Falsebound-Kingdom](https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom), included here as a git
+The decompilation is its own repository, [falsebound](https://github.com/ImSoHM02/falsebound), included here as a git
 submodule at `decomp/`, pinned to a commit. This repository holds only the port: the host replacements of the platform units,
 the main loop, rendering glue, input, audio, the settings menu and the mod loader.
 
@@ -45,19 +44,19 @@ that passes `--data-dir` to the AppImage replaces `yugioh_fk-data`. For example:
 git clone --recurse-submodules https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom-PC.git
 ```
 
-(Placeholder URL: the repository's final name may differ.) In a clone made without `--recurse-submodules`, run
-`git submodule update --init`. When this repository moves its `decomp` pin, `git submodule update` brings your checkout along.
-To build against another decomp checkout (for example one you are matching in), configure with `--decomp <dir>` or set
+In a clone made without `--recurse-submodules`, run `git submodule update --init`. When this repository moves its `decomp` pin,
+`git submodule update` brings your checkout along. To build against another decomp checkout (for example one you are matching in), configure with `--decomp <dir>` or set
 `PORT_DECOMP_DIR`.
 
 ### The toolkit (optional)
 
 The Falsebound Kingdom Toolkit (`fk_toolkit`, the viewer, extractor and mod editor, with the command-line tools `fk_isotool`,
-`fk_stage`, `fk_script`, `fk_data` and `fk_event`) is its own repository. Clone it into `toolkit/` (ignored here) and the
-same build adds it:
+`fk_stage`, `fk_script`, `fk_data` and `fk_event`) is its own repository,
+[Yu-Gi-Oh---The-Falsebound-Kingdom-Toolkit](https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom-Toolkit). Clone it into `toolkit/`
+(ignored here) and the same build adds it:
 
 ```
-git clone <toolkit repository> toolkit
+git clone https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom-Toolkit.git toolkit
 ```
 
 ## Building
@@ -132,6 +131,10 @@ None of these is needed for a normal run; `yugioh_fk --help` lists every option,
   `docs/release-checklist.md`), modding (`docs/modding-guide.md`, `docs/mods.md`) and known issues (`docs/known-issues.md`).
 - `decomp/docs/game-engine.md`: how the game itself works (engine, systems, data, file formats), in the decomp's repository.
 - `CONTRIBUTING.md`: the rules for changes to this repository.
+
+## Licence
+
+No licence has been chosen yet: all rights reserved. The credits for imported code, libraries and community research are in CREDITS.md.
 
 ## Credits and licences
 
