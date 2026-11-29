@@ -23,6 +23,13 @@ in-game settings menu.
 - How the game works (engine, systems, data, file formats) is documented in `decomp/docs/game-engine.md`; knowledge that only
   concerns the PC port stays in this repository's `docs/`.
 
+## Getting started
+
+You need your own copy of the USA disc. `README.md` has the build ("Building": `tools/pcbuild.py configure`, then `build`) and
+the check every change must pass: `yugioh_fk --selftest --windowed --mute --card-dir <scratch dir> --disc <image>` reports
+0 failures. `docs/testing.md` describes the other test runs; `tools/content_scan.py` checks a release folder for game data
+(`docs/dol-data.md`, "Content scan").
+
 ## Port design decisions
 
 - 64-bit build, with load-time struct rebuilds from type descriptors (the `DAT_*` annotations of the decomp headers,
@@ -46,5 +53,5 @@ in-game settings menu.
 ## Repository rules
 
 - Never commit game assets, disc images, extracted content, or original assembly or binaries. Users supply their own disc.
-- The toolkit is its own repository, checked out at `toolkit/` when present (ignored here); the build adds it.
+- The toolkit is its own repository (linked from `README.md`), checked out at `toolkit/` when present (ignored here); the build adds it.
 - Port-layer changes are reviewed by the maintainer before merge.
