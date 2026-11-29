@@ -316,7 +316,7 @@ int port_vs_mirror_pos_mtx(const float in[3][4], float out[3][4], uint32_t id)
 
 float (*port_vs_view_screen_view(float (*view)[4]))[4]
 {
-    /* D9 (decomp d724e027): the view battle_popups_draw and battle_draw_hud's target markers project with. On the turned guest, V R = W V
+    /* D9 (decomp 8fb50048): the view battle_popups_draw and battle_draw_hud's target markers project with. On the turned guest, V R = W V
      * (W from this same view), a copy: the game's matrix is never written. Draw only. */
     static float turned[3][4];
     float w[3][4];
