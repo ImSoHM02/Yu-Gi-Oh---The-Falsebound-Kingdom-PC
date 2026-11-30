@@ -123,6 +123,27 @@ functions with `-rdynamic`; static functions print `?`, and `addr2line -f -e yug
 Not ported: the Error Reporting dialog switch (`port_crash_error_mode()` is 0), the CRT invalid-parameter and `/GS` hooks (glibc has
 no equivalent), and the self test of the reporter (`port_selftest_crash.c` checks Windows behaviour; it reports nothing on Linux).
 
+## Running a Linux package
+
+There are no Linux release packages yet (the current build's runtime needs, "glibc baseline" below, are too new for most
+systems). A package made with `tools/package.py` ("Making a Linux release") needs x86-64, a Vulkan driver, glibc 2.43 and GCC 15's
+libstdc++ or later, and comes in two forms with the same contents:
+
+- `yugioh_fk-<version>-linux-x86_64.tar.gz`, a plain folder: unpack it anywhere you can write to and start `./yugioh_fk`.
+  Everything the game writes stays inside that folder. Launchers that deploy games from inside a sandbox (Flatpak) can use it
+  without extracting an AppImage.
+- `yugioh_fk-<version>-x86_64.AppImage`, one file: `chmod +x` it and start it. The image is read-only, so the game keeps what it
+  writes in `yugioh_fk-data` next to the `.AppImage` (or in its per-user folder when that folder cannot be written). Without
+  FUSE, add `--appimage-extract-and-run`.
+
+Both take `--disc <image>` (otherwise the game asks for the image at the first start and remembers it) and
+`--data-dir <folder>`, one folder for everything the game writes (settings, saves, mods, caches, crash reports); a launcher
+that passes `--data-dir` to the AppImage replaces `yugioh_fk-data`. For example:
+
+```
+./yugioh_fk-<version>-x86_64.AppImage --disc ~/games/gyfea4.rvz --data-dir ~/games/fbk-data
+```
+
 ## Making a Linux release
 
 Two downloads with the same files: a plain tarball (`yugioh_fk-<version>-linux-x86_64.tar.gz`, for players and for launchers that

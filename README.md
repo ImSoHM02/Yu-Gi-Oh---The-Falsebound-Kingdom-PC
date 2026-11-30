@@ -1,44 +1,49 @@
 # Yu-Gi-Oh! The Falsebound Kingdom: native PC port
 
-A native PC version of Yu-Gi-Oh! The Falsebound Kingdom (GameCube, USA, `GYFEA4`), built from its decompilation. The game's own
-code is compiled for 64-bit Windows and Linux; the GameCube SDK is replaced by [Aurora](https://github.com/encounter/aurora), which
-draws through Direct3D 12 or Vulkan (Dawn). There is no emulator in it. Features: higher resolutions, widescreen with an
-anchored HUD, uncapped frame rates over the original 30 Hz game logic, keyboard and gamepad (mouse experimental), an in-game
-settings menu, and data mods (new monsters, missions, stages, arenas and props among them).
+A native PC version of Yu-Gi-Oh! The Falsebound Kingdom (GameCube, USA), built from its decompilation. The game's own code is
+compiled for 64-bit Windows and Linux; the GameCube SDK is replaced by [Aurora](https://github.com/encounter/aurora), which draws
+through Direct3D 12 or Vulkan. There is no emulator in it, and nothing from the game in it: it runs from your own disc image.
+
+How the game works (systems, file formats, quirks and bugs) is written up on the project's website: <https://snorl.ax/fbk/>.
+
+## Features
+
+- Higher resolutions and widescreen, with the HUD anchored to the screen edges.
+- Uncapped frame rates over the original 30 Hz game logic.
+- Keyboard and gamepad, every button remappable (mouse experimental).
+- An in-game settings menu (F1).
+- Data mods: new monsters, missions, stages, arenas and props among them.
+- Online versus.
+
+## What you need
+
+- Your own copy of the USA disc (`GYFEA4`) as an image (ISO/GCM, RVZ, WIA, GCZ, CISO, NKit or TGC). The game reads every table,
+  the text, the font and the cut-scenes from it at start and refuses other regions. Nothing from the game is in this repository
+  or in a release.
+- Windows 10 or 11, 64-bit.
+- A graphics card with Direct3D 12 or Vulkan.
+- The Microsoft Visual C++ Redistributable (x64); most PCs already have it. If the game says `VCRUNTIME140.dll` or
+  `MSVCP140.dll` is missing, install it from Microsoft: <https://aka.ms/vs/17/release/vc_redist.x64.exe>.
+
+## Download and play
+
+Releases are on the [Releases page](https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom-PC/releases). The first one is a
+Windows pre-release.
+
+1. Unzip it anywhere you can write to.
+2. Start `yugioh_fk.exe`.
+3. Pick your disc image in the file dialog; the game remembers it.
+
+F1 opens the settings menu. The zip's `README.txt` has the keyboard layout, where the game keeps its files and what to do after a
+crash.
+
+Linux release packages come later; on Linux the game builds from source today ([docs/linux.md](docs/linux.md)).
+
+## Source
 
 The decompilation is its own repository, [falsebound](https://github.com/ImSoHM02/falsebound), included here as a git
 submodule at `decomp/`, pinned to a commit. This repository holds only the port: the host replacements of the platform units,
-the main loop, rendering glue, input, audio, the settings menu and the mod loader.
-
-## You need your own disc
-
-Nothing from the game is in this repository or in a build. You supply your own copy of the USA disc (`GYFEA4`) as an image
-(ISO/GCM, RVZ, WIA, GCZ, CISO, NKit or TGC). The game reads every table, the text, the font and the cut-scenes from it at start
-and refuses other regions. Put images in `game/` if you like; that folder is ignored.
-
-## Playing a release
-
-Windows releases are a zip of a folder: unpack it and start `yugioh_fk.exe` (its `README.txt` has the rest).
-
-Linux releases (x86-64, a Vulkan driver; the current build needs glibc 2.43 and GCC 15's libstdc++ or later,
-`docs/linux.md` "Making a Linux release") come in two forms with the same contents:
-
-- `yugioh_fk-<version>-linux-x86_64.tar.gz`, a plain folder: unpack it anywhere you can write to and start `./yugioh_fk`.
-  Everything the game writes stays inside that folder. Launchers that deploy games from inside a sandbox (Flatpak) can use it
-  without extracting an AppImage.
-- `yugioh_fk-<version>-x86_64.AppImage`, one file: `chmod +x` it and start it. The image is read-only, so the game keeps what it
-  writes in `yugioh_fk-data` next to the `.AppImage` (or in its per-user folder when that folder cannot be written). Without
-  FUSE, add `--appimage-extract-and-run`.
-
-Both take `--disc <image>` (otherwise the game asks for the image at the first start and remembers it) and
-`--data-dir <folder>`, one folder for everything the game writes (settings, saves, mods, caches, crash reports); a launcher
-that passes `--data-dir` to the AppImage replaces `yugioh_fk-data`. For example:
-
-```
-./yugioh_fk-<version>-x86_64.AppImage --disc ~/games/gyfea4.rvz --data-dir ~/games/fbk-data
-```
-
-## Getting the source
+the main loop, rendering glue, input, audio, the settings menu and the mod loader. To get it:
 
 ```
 git clone --recurse-submodules https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom-PC.git
@@ -53,7 +58,7 @@ In a clone made without `--recurse-submodules`, run `git submodule update --init
 The Falsebound Kingdom Toolkit (`fk_toolkit`, the viewer, extractor and mod editor, with the command-line tools `fk_isotool`,
 `fk_stage`, `fk_script`, `fk_data` and `fk_event`) is its own repository,
 [Yu-Gi-Oh---The-Falsebound-Kingdom-Toolkit](https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom-Toolkit). Clone it into `toolkit/`
-(ignored here) and the same build adds it:
+(ignored here) and the same build adds it (the toolkit also has its own releases):
 
 ```
 git clone https://github.com/ImSoHM02/Yu-Gi-Oh---The-Falsebound-Kingdom-Toolkit.git toolkit
@@ -127,16 +132,24 @@ None of these is needed for a normal run; `yugioh_fk --help` lists every option,
 
 ## Documentation
 
-- `docs/`: the port's design and features (start with `docs/testing.md`, `docs/link-bringup.md` and
-  `docs/release-checklist.md`), modding (`docs/modding-guide.md`, `docs/mods.md`) and known issues (`docs/known-issues.md`).
+- `docs/`: the port's design and features (start with `docs/testing.md` and `docs/link-bringup.md`), modding
+  (`docs/modding-guide.md`, `docs/mods.md`), Linux (`docs/linux.md`) and known issues (`docs/known-issues.md`).
 - `decomp/docs/game-engine.md`: how the game itself works (engine, systems, data, file formats), in the decomp's repository.
+  The project's website explains it for readers: <https://snorl.ax/fbk/>.
 - `CONTRIBUTING.md`: the rules for changes to this repository.
+
+## Use of AI
+
+This project was made with heavy use of AI: most of the code, the tools and the docs were written by Claude (Anthropic) working as
+coding agents under the maintainer's direction, and the maintainer decides, reviews and tests. Changes are checked by the
+program's built-in self test (`--selftest`, "Checking a build" above); underneath, the decompiled game code is the decomp's, whose
+build is byte-identical to the original; and the maintainer plays the game and reviews every port change before it is merged.
+
+## Credits
+
+`CREDITS.md` lists the work this port builds on; `dist/THIRD_PARTY_NOTICES.txt` (written by `tools/gen_notices.py`) has the
+licence texts of the libraries a release links and ships. The decompiled game code is credited in `decomp/CREDITS.md`.
 
 ## Licence
 
 No licence has been chosen yet: all rights reserved. The credits for imported code, libraries and community research are in CREDITS.md.
-
-## Credits and licences
-
-`CREDITS.md` lists the work this port builds on; `dist/THIRD_PARTY_NOTICES.txt` (written by `tools/gen_notices.py`) has the
-licence texts of the libraries a release links and ships. The decompiled game code is credited in `decomp/CREDITS.md`.
