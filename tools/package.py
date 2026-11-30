@@ -675,7 +675,7 @@ def main() -> int:
     if vc:
         print(f"  needs the Visual C++ Redistributable (x64) for: {', '.join(sorted(vc))}")
     if args.zip:
-        archive = out.with_suffix(".zip")
+        archive = out.with_name(out.name + ".zip")  # not with_suffix: a version such as v0.1.0 puts dots in the name
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for name in files:
                 z.write(out / name, name)
