@@ -134,6 +134,13 @@ None of these is needed for a normal run; `yugioh_fk --help` lists every option,
   The project's website explains it for readers: <https://snorl.ax/fbk/>.
 - `CONTRIBUTING.md`: the rules for changes to this repository.
 
+## Use of AI
+
+This project was made with heavy use of AI: most of the code, the tools and the docs were written by Claude (Anthropic) working as
+coding agents under the maintainer's direction, and the maintainer decides, reviews and tests. Changes are checked by the
+program's built-in self test (`--selftest`, "Checking a build" above); underneath, the decompiled game code is the decomp's, whose
+build is byte-identical to the original; and the maintainer plays the game and reviews every port change before it is merged.
+
 ## Credits
 
 `CREDITS.md` lists the work this port builds on; `dist/THIRD_PARTY_NOTICES.txt` (written by `tools/gen_notices.py`) has the
