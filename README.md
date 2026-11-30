@@ -4,6 +4,8 @@ A native PC version of Yu-Gi-Oh! The Falsebound Kingdom (GameCube, USA), built f
 compiled for 64-bit Windows and Linux; the GameCube SDK is replaced by [Aurora](https://github.com/encounter/aurora), which draws
 through Direct3D 12 or Vulkan. There is no emulator in it, and nothing from the game in it: it runs from your own disc image.
 
+How the game works (systems, file formats, quirks and bugs) is written up on the project's website: <https://snorl.ax/fbk/>.
+
 ## Features
 
 - Higher resolutions and widescreen, with the HUD anchored to the screen edges.
