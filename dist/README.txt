@@ -25,9 +25,9 @@ PLAYING
 
 - F1 opens and closes the menu: graphics (widescreen, resolution, frame rate), audio, controls, mods and help.
 - Alt+Enter or F11 switches between a window and full screen.
-- Keyboard: arrow keys = D-pad, W A S D = control stick, Space = A, Left Shift = B, F = X, R = Y, Tab = Z,
-  Q / E = L / R, Enter = START, hold ` (backtick) to fast-forward. A gamepad works too. Change any of it in
-  F1 > Settings > Controls.
+- Keyboard: arrow keys = D-pad, W A S D = control stick, I J K L = C-stick, Space = A, Left Shift = B,
+  F = X, R = Y, Tab = Z, Q / E = L / R, Enter = START, hold ` (backtick) to fast-forward. A gamepad works
+  too. Change any of it in F1 > Controls.
 - Online versus (F1 > Versus): online-connect.md, next to yugioh_fk.exe, says how to let the other player
   reach you when you host.
 
