@@ -482,6 +482,9 @@ if (AURORA_LIBS)
   # pipe or terminal the parent passes (src/win_console.c).
   add_executable(yugioh_fk WIN32 src/pc_main.c src/crash_handler.c src/crash_handler_posix.c src/win_console.c)
   target_include_directories(yugioh_fk PRIVATE ${AURORA_INCLUDE})
+  # pc_main.c names the build's version (--version, crash reports, the online handshake) from the generated port_version.h
+  set_source_files_properties(src/pc_main.c PROPERTIES INCLUDE_DIRECTORIES "${VERSION_DIR}")
+  add_dependencies(yugioh_fk port_version)
   if (WIN32)
     target_link_libraries(yugioh_fk PRIVATE dbghelp)
   elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
