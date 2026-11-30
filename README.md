@@ -22,6 +22,8 @@ How the game works (systems, file formats, quirks and bugs) is written up on the
   or in a release.
 - Windows 10 or 11, 64-bit.
 - A graphics card with Direct3D 12 or Vulkan.
+- The Microsoft Visual C++ Redistributable (x64); most PCs already have it. If the game says `VCRUNTIME140.dll` or
+  `MSVCP140.dll` is missing, install it from Microsoft: <https://aka.ms/vs/17/release/vc_redist.x64.exe>.
 
 ## Download and play
 
